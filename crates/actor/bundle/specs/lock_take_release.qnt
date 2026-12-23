@@ -45,6 +45,10 @@
 //     taken in one call and let go in another. A lock of the port may only be
 //     able to run closed sections, as one that masks interrupts meanwhile
 //     (#1286).
+//   - The state has what a context found when it asked (`foundHeld`).
+//     `ReentrantLock.lock` asks and waits in one call. The port has a call
+//     that asks and a call that may put its caller to sleep, and the cell must
+//     not make the second one for a free lock.
 //   - `try_with` has no original. Pekko takes no lock where the kernel calls
 //     it: the context of a logger is a field (event/Logging.scala:1644), and
 //     `ManagedActorClassification` swaps its mappings and tries again
@@ -68,11 +72,21 @@ module lock_take_release {
   pure val NoOne = ""
   pure val Tids = Set(TA, TB)
 
-  // The ways in, and "" for a context that does not hold the lock.
+  // What a lock offers: `try_acquire` and `release`, or closed sections only.
   pure val Calls = "calls"
-  pure val Section = "section"
+  pure val Sections = "sections"
+  pure val Offers = Set(Calls, Sections)
+
+  // The calls of the raw lock that let a context in, and "" for a context that
+  // does not hold the lock.
+  pure val TryAcquire = "try_acquire"
+  pure val TryLock = "try_lock"
+  pure val Lock = "lock"
   pure val NoWay = ""
-  pure val Ways = Set(Calls, Section)
+
+  // The call that finds out whether a lock is free. `try_acquire` on a lock
+  // that keeps the port's defaults only says that it cannot tell.
+  pure def askingCall(offered: str): Way = if (offered == Calls) TryAcquire else TryLock
 
   // The method of the cell that a context calls.
   pure val With = "with"
@@ -85,33 +99,35 @@ module lock_take_release {
   pure val Inside = "inside"
   pure val Cleared = "cleared"
 
-  // The way in that the lock offers for a take that finds it free.
-  var offers: Way
+  var offers: str
   var stage: Tid -> Stage
   // The way in that each context used for the lock it holds.
   var way: Tid -> Way
+  // Whether each context found the lock held when it asked for it.
+  var foundHeld: Tid -> bool
   // Who holds the raw lock, and whom the owner record names.
   var holder: Tid
   var record: Tid
   var reentryPanics: int
 
-  action initWith(offered: Way): bool = all {
+  action initWith(offered: str): bool = all {
     offers' = offered,
     stage' = Tids.mapBy(_ => Idle),
     way' = Tids.mapBy(_ => NoWay),
+    foundHeld' = Tids.mapBy(_ => false),
     holder' = NoOne,
     record' = NoOne,
     reentryPanics' = 0,
   }
 
   action init = {
-    nondet offered = Ways.oneOf()
+    nondet offered = Offers.oneOf()
     initWith(offered)
   }
 
   def holds(t: Tid): bool = Set(Taken, Inside, Cleared).contains(stage.get(t))
 
-  action holderUnchanged: bool = all { way' = way, holder' = holder }
+  action holderUnchanged: bool = all { way' = way, holder' = holder, foundHeld' = foundHeld }
   action recordUnchanged: bool = all { record' = record, reentryPanics' = reentryPanics }
 
   // The raw lock lets `t` in through `usedWay`.
@@ -120,26 +136,29 @@ module lock_take_release {
     stage' = stage.set(t, Taken),
     way' = way.set(t, usedWay),
     holder' = t,
+    foundHeld' = foundHeld,
     recordUnchanged,
   }
 
   // `with` or `try_with` on the free lock: `try_acquire` takes it when the
-  // lock offers that, and a closed section opens when it does not.
+  // lock offers that, and `try_lock` opens a closed section when it does not.
   action takeFree(t: Tid, method: str): bool = all {
     stage.get(t) == Idle,
     holder == NoOne,
     Methods.contains(method),
-    take(t, offers),
+    take(t, askingCall(offers)),
   }
 
-  // `with` on a lock that the other context holds: `try_acquire` takes
+  // `with` on a lock that the other context holds: the call that asks takes
   // nothing, the record does not name `t`, and `t` waits in `lock`.
   action findHeld(t: Tid): bool = all {
     stage.get(t) == Idle,
     holder != NoOne,
     offers' = offers,
     stage' = stage.set(t, Waiting),
-    holderUnchanged,
+    way' = way,
+    holder' = holder,
+    foundHeld' = foundHeld.set(t, true),
     recordUnchanged,
   }
 
@@ -147,7 +166,7 @@ module lock_take_release {
   action openSection(t: Tid): bool = all {
     stage.get(t) == Waiting,
     holder == NoOne,
-    take(t, Section),
+    take(t, Lock),
   }
 
   // The cell records the holder and runs the section's code.
@@ -204,6 +223,7 @@ module lock_take_release {
     stage' = stage.set(t, Idle),
     way' = way.set(t, NoWay),
     holder' = NoOne,
+    foundHeld' = foundHeld.set(t, false),
     recordUnchanged,
   }
 
@@ -231,17 +251,25 @@ module lock_take_release {
   // The record names the context whose code runs, and no one otherwise.
   val recordNamesTheOneInside = Tids.forall(t => (stage.get(t) == Inside) iff (record == t))
   // Only a lock that offers the two calls is taken with them, so a lock that
-  // keeps the port's defaults never gets a `release`.
+  // keeps the port's defaults never gets a `release`. A lock that offers them
+  // is not asked with `try_lock`.
   val waysMatchTheLock = Tids.forall(t => all {
     (way.get(t) == NoWay) iff not(holds(t)),
-    (way.get(t) == Calls) implies (offers == Calls),
+    (way.get(t) == TryAcquire) implies (offers == Calls),
+    (way.get(t) == TryLock) implies (offers == Sections),
   })
+  // `lock` may put its caller to sleep, so it is called for a lock that was
+  // found held, and for no other.
+  val lockIsForAHeldLock = Tids.forall(t =>
+    (stage.get(t) == Waiting or way.get(t) == Lock) iff foundHeld.get(t)
+  )
 
   val invariant = all {
     oneContextInside,
     heldFromTakeToLetGo,
     recordNamesTheOneInside,
     waysMatchTheLock,
+    lockIsForAHeldLock,
   }
 
   // A section whose code returns lets the lock go, and the other context
@@ -253,7 +281,7 @@ module lock_take_release {
       .then(returnFrom(TA))
       .then(letGo(TA))
       .then(takeFree(TB, TryWith))
-      .expect(holder == TB and way.get(TB) == Calls)
+      .expect(holder == TB and way.get(TB) == TryAcquire)
 
   // Code that unwinds leaves by the same steps, and the context that waited
   // gets the lock in a closed section.
@@ -266,17 +294,19 @@ module lock_take_release {
       .then(all { assert(holder == TA and record == NoOne), letGo(TA) })
       .then(openSection(TB))
       .then(recordHolder(TB))
-      .expect(record == TB and way.get(TB) == Section)
+      .expect(record == TB and way.get(TB) == Lock)
 
-  // A lock that keeps the port's defaults goes through closed sections only.
+  // A lock that keeps the port's defaults goes through closed sections only:
+  // `try_lock` when it is free, and `lock` when it was found held.
   run defaultsUseClosedSectionsTest =
-    initWith(Section)
+    initWith(Sections)
       .then(takeFree(TA, With))
       .then(recordHolder(TA))
+      .then(findHeld(TB))
       .then(unwindFrom(TA))
-      .then(all { assert(way.get(TA) == Section), letGo(TA) })
-      .then(takeFree(TB, TryWith))
-      .expect(way.get(TB) == Section)
+      .then(all { assert(way.get(TA) == TryLock), letGo(TA) })
+      .then(openSection(TB))
+      .expect(way.get(TB) == Lock and foundHeld.get(TB))
 
   // The holder's own calls from inside: `with` panics, `try_with` refuses,
   // and the lock stays held.
@@ -308,6 +338,7 @@ module lock_take_release {
     stage' = stage.set(t, Idle),
     way' = way.set(t, NoWay),
     holder' = holder,
+    foundHeld' = foundHeld.set(t, false),
     record' = NoOne,
     reentryPanics' = reentryPanics,
   }
@@ -319,6 +350,7 @@ module lock_take_release {
     stage' = stage.set(t, Idle),
     way' = way.set(t, NoWay),
     holder' = NoOne,
+    foundHeld' = foundHeld.set(t, false),
     recordUnchanged,
   }
 
@@ -341,11 +373,11 @@ module lock_take_release {
     recordUnchanged,
   }
 
-  // `try_acquire` returns `true` for a lock that is held.
+  // `try_acquire` takes a lock that is held.
   action takeBugIgnoresTheHolder(t: Tid): bool = all {
     stage.get(t) == Idle,
     holder != NoOne,
-    take(t, offers),
+    take(t, askingCall(offers)),
   }
 
   // The cell counts a lock that keeps the defaults as taken by `try_acquire`,
@@ -353,8 +385,28 @@ module lock_take_release {
   action takeBugCallsADefault(t: Tid): bool = all {
     stage.get(t) == Idle,
     holder == NoOne,
-    offers == Section,
-    take(t, Calls),
+    offers == Sections,
+    take(t, TryAcquire),
+  }
+
+  // The cell opens a closed section of a free lock that offers the two calls.
+  action takeBugRunsASection(t: Tid): bool = all {
+    stage.get(t) == Idle,
+    holder == NoOne,
+    offers == Calls,
+    take(t, TryLock),
+  }
+
+  // The cell goes straight to `lock` for a lock that keeps the defaults, also
+  // when the lock is free.
+  action waitBugForAFreeLock(t: Tid): bool = all {
+    stage.get(t) == Idle,
+    holder == NoOne,
+    offers == Sections,
+    offers' = offers,
+    stage' = stage.set(t, Waiting),
+    holderUnchanged,
+    recordUnchanged,
   }
 
   // Negative controls (#1876): broken transitions must violate `invariant`.
@@ -395,7 +447,19 @@ module lock_take_release {
       .expect(not(oneContextInside) and not(invariant))
 
   run bugDefaultIsReleasedTest =
-    initWith(Section)
+    initWith(Sections)
       .then(takeBugCallsADefault(TA))
       .expect(not(waysMatchTheLock) and not(invariant))
+
+  run bugTheTwoCallsAreNotUsedTest =
+    initWith(Calls)
+      .then(takeBugRunsASection(TA))
+      .expect(not(waysMatchTheLock) and not(invariant))
+
+  // A caller that must not sleep can no longer take a free lock.
+  run bugAFreeLockIsWaitedForTest =
+    initWith(Sections)
+      .then(waitBugForAFreeLock(TA))
+      .then(all { assert(not(lockIsForAHeldLock) and not(invariant)), openSection(TA) })
+      .expect(way.get(TA) == Lock and not(lockIsForAHeldLock) and not(invariant))
 }

@@ -20,7 +20,7 @@ use std::hint;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 
-use fraktor_actor_port::sync::{LockFactory, RawLock};
+use fraktor_actor_port::sync::{AcquireRefusal, LockFactory, RawLock};
 
 #[cfg(test)]
 #[path = "std_lock_factory_test.rs"]
@@ -137,8 +137,12 @@ unsafe impl RawLock for StdRawLock {
     true
   }
 
-  fn try_acquire(&self) -> bool {
-    self.try_take()
+  fn try_acquire(&self) -> Result<(), AcquireRefusal> {
+    if self.try_take() {
+      Ok(())
+    } else {
+      Err(AcquireRefusal::Held)
+    }
   }
 
   unsafe fn release(&self) {

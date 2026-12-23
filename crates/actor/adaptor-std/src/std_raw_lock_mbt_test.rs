@@ -138,7 +138,7 @@ const EACH_WAY_IN: [WayIn; 2] = [WayIn::ClosedSection, WayIn::TwoCalls];
 
 impl WayIn {
   fn run(self, lock: &StdRawLock, section: &mut dyn FnMut()) {
-    if matches!(self, Self::ClosedSection) || !lock.try_acquire() {
+    if matches!(self, Self::ClosedSection) || lock.try_acquire().is_err() {
       return lock.lock(section);
     }
     section();

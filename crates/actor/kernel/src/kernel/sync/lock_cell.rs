@@ -21,7 +21,7 @@ use core::cell::UnsafeCell;
 use core::panic::Location;
 use core::ptr;
 
-use fraktor_actor_port::sync::RawLock;
+use fraktor_actor_port::sync::{AcquireRefusal, RawLock};
 use portable_atomic::{AtomicPtr, Ordering};
 
 use super::spin_lock_factory::SpinRawLock;
@@ -103,24 +103,27 @@ impl<L> RecordedLock<L> {
 
 impl<L: LockStorage> RecordedLock<L> {
   /// Takes the lock when it is free now and records that `context` took it at
-  /// `place`. Returns `None` when the lock is held, and always for a lock that
-  /// only runs closed sections.
+  /// `place`. Otherwise returns why the raw lock took nothing.
   #[inline]
-  fn try_acquire(&self, context: Option<usize>, place: Place) -> Option<Acquired<'_, L>> {
-    if !self.storage.raw().try_acquire() {
-      return None;
-    }
+  fn try_acquire(&self, context: Option<usize>, place: Place) -> Result<Acquired<'_, L>, AcquireRefusal> {
+    self.storage.raw().try_acquire()?;
     let acquired = Acquired(self);
     self.owner.record(context);
     self.record_place(place);
-    Some(acquired)
+    Ok(acquired)
   }
 
-  /// Runs `section` once in a closed section of the lock, for which it waits,
-  /// or panics when `context` holds the lock further out on its call stack.
+  /// Runs `section` once in a closed section of the lock, after `try_acquire`
+  /// returned `refusal`. Waits when the lock is held, or panics when `context`
+  /// holds it further out on its call stack.
   #[cold]
   #[inline(never)]
-  fn wait(&self, context: Option<usize>, place: Place, section: &mut dyn FnMut()) {
+  fn run_section(&self, refusal: AcquireRefusal, context: Option<usize>, place: Place, section: &mut dyn FnMut()) {
+    // The refusal does not say whether a lock that only runs sections is free,
+    // and `lock` is for a lock that is held.
+    if refusal == AcquireRefusal::SectionsOnly && self.try_section(context, place, section) {
+      return;
+    }
     if self.owner.is_held_by(context) {
       self.reentered(place);
     }
@@ -175,7 +178,8 @@ impl<L: LockStorage> RecordedLock<L> {
 /// A lock that offers `RawLock::try_acquire` is taken with it while it is
 /// free, and the closure runs without a `dyn` call around it (#2379). A lock
 /// that is held, or that only runs closed sections, runs the closure in one.
-/// The record and the panic are the same either way.
+/// The record and the panic are the same either way, and only a lock that was
+/// found held is waited for.
 pub(crate) struct LockCell<T, L = Box<dyn RawLock>> {
   lock: RecordedLock<L>,
   value: UnsafeCell<T>,
@@ -218,23 +222,29 @@ impl<T, L: LockStorage> LockCell<T, L> {
   #[track_caller]
   pub(crate) fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
     let (context, place) = (OwnerRecord::caller(), Location::caller());
-    if let Some(_acquired) = self.lock.try_acquire(context, place) {
+    match self.lock.try_acquire(context, place) {
       // SAFETY: `_acquired` holds the lock, so no other context reaches the
       // value and no other reference to it exists until `f` has ended.
-      return f(unsafe { &mut *self.value.get() });
+      | Ok(_acquired) => f(unsafe { &mut *self.value.get() }),
+      | Err(refusal) => self.with_section(refusal, context, place, f),
     }
-    self.with_section(context, place, f)
   }
 
   /// Runs `f` on the value in a closed section of the lock, for which it
-  /// waits.
+  /// waits when the lock is held.
   #[cold]
   #[inline(never)]
-  fn with_section<R>(&self, context: Option<usize>, place: Place, f: impl FnOnce(&mut T) -> R) -> R {
+  fn with_section<R>(
+    &self,
+    refusal: AcquireRefusal,
+    context: Option<usize>,
+    place: Place,
+    f: impl FnOnce(&mut T) -> R,
+  ) -> R {
     let mut f = Some(f);
     let mut result = None;
     let value = self.value.get();
-    self.lock.wait(context, place, &mut || {
+    self.lock.run_section(refusal, context, place, &mut || {
       let f = f.take().expect("RawLock::lock runs the section only once");
       // SAFETY: the lock is held, so no other section of this cell runs and
       // no other reference to the value exists until the section ends.
@@ -249,10 +259,12 @@ impl<T, L: LockStorage> LockCell<T, L> {
   #[track_caller]
   pub(crate) fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
     let (context, place) = (OwnerRecord::caller(), Location::caller());
-    if let Some(_acquired) = self.lock.try_acquire(context, place) {
+    match self.lock.try_acquire(context, place) {
       // SAFETY: `_acquired` holds the lock, so no other context reaches the
       // value and no other reference to it exists until `f` has ended.
-      return Some(f(unsafe { &mut *self.value.get() }));
+      | Ok(_acquired) => return Some(f(unsafe { &mut *self.value.get() })),
+      | Err(AcquireRefusal::Held) => return None,
+      | Err(AcquireRefusal::SectionsOnly) => {},
     }
     let mut f = Some(f);
     let mut result = None;

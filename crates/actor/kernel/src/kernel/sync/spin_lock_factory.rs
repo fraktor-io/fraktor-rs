@@ -19,8 +19,7 @@
 use alloc::boxed::Box;
 use core::mem;
 
-use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::sync::RawLock;
+use fraktor_actor_port::sync::{AcquireRefusal, LockFactory, RawLock};
 
 #[cfg(test)]
 #[path = "spin_lock_factory_test.rs"]
@@ -71,8 +70,8 @@ unsafe impl RawLock for SpinRawLock {
   }
 
   #[inline]
-  fn try_acquire(&self) -> bool {
-    self.0.try_lock().map(mem::forget).is_some()
+  fn try_acquire(&self) -> Result<(), AcquireRefusal> {
+    self.0.try_lock().map(mem::forget).ok_or(AcquireRefusal::Held)
   }
 
   #[inline]

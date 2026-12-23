@@ -24,11 +24,13 @@
 //!
 //! | model | real cell |
 //! |---|---|
-//! | `offers` | `calls` for [`GatedLock`], which writes `try_acquire` and `release`, and `section` for [`SectionsOnly`], which keeps the port's defaults |
+//! | `offers` | `calls` for [`GatedLock`], which writes `try_acquire` and `release`, and `sections` for [`SectionsOnly`], which keeps the port's defaults |
 //! | `taken` | stopped in `try_acquire` once it took the lock, or in the closed section before the cell's part of it |
 //! | `inside` | the closure of `with` or `try_with` runs |
 //! | `cleared` | stopped at the start of `release`, or in the closed section after the cell's part of it |
 //! | `waiting` | stopped at the start of `lock` |
+//! | `way` | the call of the lock in which the context stopped once it was let in |
+//! | `foundHeld` | the driver's own `try_lock` on the spin lock failed when the context stopped at the start of `lock` |
 //! | `holder` | the driver's own `try_lock` on the spin lock fails, and the context that took it last |
 //! | `record` | the cell's `OwnerRecord`, asked about each worker |
 
@@ -44,6 +46,7 @@ use alloc::{
 use core::cell::RefCell;
 use core::mem::ManuallyDrop;
 use core::panic::Location;
+use core::result;
 use core::time::Duration;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
@@ -51,7 +54,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::thread_local;
 
-use fraktor_actor_port::sync::{LockFactory, RawLock};
+use fraktor_actor_port::sync::{AcquireRefusal, LockFactory, RawLock};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -72,7 +75,11 @@ const CELL_NAME: &str = "LockTakeRelease::cell";
 const CONTEXTS: [&str; 2] = ["A", "B"];
 
 const CALLS: &str = "calls";
-const SECTION: &str = "section";
+const SECTIONS: &str = "sections";
+
+const TRY_ACQUIRE: &str = "try_acquire";
+const TRY_LOCK: &str = "try_lock";
+const LOCK: &str = "lock";
 const NO_WAY: &str = "";
 
 const TRY_WITH: &str = "try_with";
@@ -91,6 +98,8 @@ struct TakeReleaseState {
   offers: String,
   stage: BTreeMap<String, String>,
   way: BTreeMap<String, String>,
+  #[serde(rename = "foundHeld")]
+  found_held: BTreeMap<String, bool>,
   holder: String,
   record: String,
   #[serde(rename = "reentryPanics")]
@@ -164,17 +173,17 @@ fn stop_at(gate: Gate) {
 /// The kernel's spin lock with a gate at each stage of a take.
 struct GatedLock(Arc<dyn RawLock>);
 
-fn between_gates(section: &mut dyn FnMut()) {
-  struct StopOnDrop;
+fn between_gates(call: &'static str, section: &mut dyn FnMut()) {
+  struct StopOnDrop(&'static str);
 
   impl Drop for StopOnDrop {
     fn drop(&mut self) {
-      stop_at(Gate::Cleared(SECTION));
+      stop_at(Gate::Cleared(self.0));
     }
   }
 
-  stop_at(Gate::Taken(SECTION));
-  let _cleared = StopOnDrop;
+  stop_at(Gate::Taken(call));
+  let _cleared = StopOnDrop(call);
   section();
 }
 
@@ -183,23 +192,21 @@ fn between_gates(section: &mut dyn FnMut()) {
 unsafe impl RawLock for GatedLock {
   fn lock(&self, section: &mut dyn FnMut()) {
     stop_at(Gate::Waits);
-    self.0.lock(&mut || between_gates(section));
+    self.0.lock(&mut || between_gates(LOCK, section));
   }
 
   fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    self.0.try_lock(&mut || between_gates(section))
+    self.0.try_lock(&mut || between_gates(TRY_LOCK, section))
   }
 
-  fn try_acquire(&self) -> bool {
-    let taken = self.0.try_acquire();
-    if taken {
-      stop_at(Gate::Taken(CALLS));
-    }
-    taken
+  fn try_acquire(&self) -> result::Result<(), AcquireRefusal> {
+    self.0.try_acquire()?;
+    stop_at(Gate::Taken(TRY_ACQUIRE));
+    Ok(())
   }
 
   unsafe fn release(&self) {
-    stop_at(Gate::Cleared(CALLS));
+    stop_at(Gate::Cleared(TRY_ACQUIRE));
     // SAFETY: the caller's promise, passed on.
     unsafe { self.0.release() };
   }
@@ -308,6 +315,7 @@ struct TakeReleaseDriver {
   workers: BTreeMap<String, Worker>,
   stage: BTreeMap<String, String>,
   way: BTreeMap<String, String>,
+  found_held: BTreeMap<String, bool>,
   last_taker: String,
   unwinds: bool,
   reentry_panics: i64,
@@ -333,6 +341,7 @@ impl TakeReleaseDriver {
       cell,
       stage: each(IDLE),
       way: each(NO_WAY),
+      found_held: CONTEXTS.iter().map(|t| ((*t).to_string(), false)).collect(),
       last_taker: String::new(),
       unwinds: false,
       reentry_panics: 0,
@@ -360,7 +369,10 @@ impl TakeReleaseDriver {
   // Sends `order` and takes over where the worker says it is.
   fn advance(&mut self, t: &str, order: Order) -> Result {
     match self.ask(t, order)? {
-      | Report::At(Gate::Waits) => self.put(t, WAITING, NO_WAY),
+      | Report::At(Gate::Waits) => {
+        self.put(t, WAITING, NO_WAY);
+        self.found_held.insert(t.to_string(), !self.is_free());
+      },
       | Report::At(Gate::Taken(way)) => {
         self.last_taker = t.to_string();
         self.put(t, TAKEN, way);
@@ -370,18 +382,16 @@ impl TakeReleaseDriver {
       },
       | Report::At(Gate::Cleared(way)) => self.put(t, CLEARED, way),
       | Report::Refused => {},
-      | Report::Returned if !self.unwinds => self.put(t, IDLE, NO_WAY),
-      | Report::Unwound if self.unwinds => self.put(t, IDLE, NO_WAY),
+      | Report::Returned if !self.unwinds => self.leave(t),
+      | Report::Unwound if self.unwinds => self.leave(t),
       | report => return Err(mismatch(format!("{t} answered {report:?}")).into()),
     }
     Ok(())
   }
 
-  // Calls the cell. A lock that keeps the port's defaults is entered through
-  // `lock` also when it is free, and then its gate does not mean a wait.
-  fn call(&mut self, t: &str, order: Order) -> Result {
-    self.advance(t, order)?;
-    self.open_section(t)
+  fn leave(&mut self, t: &str) {
+    self.put(t, IDLE, NO_WAY);
+    self.found_held.insert(t.to_string(), false);
   }
 
   fn open_section(&mut self, t: &str) -> Result {
@@ -414,6 +424,7 @@ impl State<TakeReleaseDriver> for TakeReleaseState {
       offers: driver.offers.clone(),
       stage: driver.stage.clone(),
       way: driver.way.clone(),
+      found_held: driver.found_held.clone(),
       holder: if driver.is_free() { String::new() } else { driver.last_taker.clone() },
       record: recorded.map(|(t, _)| t.clone()).unwrap_or_default(),
       reentry_panics: driver.reentry_panics,
@@ -435,8 +446,8 @@ impl Driver for TakeReleaseDriver {
     let method = pick_value::<String>(step, "method")?;
     let before = self.way[&t].clone();
     match action {
-      | "takeFree" if method == TRY_WITH => self.call(&t, Order::TryWith)?,
-      | "takeFree" | "findHeld" => self.call(&t, Order::With)?,
+      | "takeFree" if method == TRY_WITH => self.advance(&t, Order::TryWith)?,
+      | "takeFree" | "findHeld" => self.advance(&t, Order::With)?,
       | "openSection" => self.open_section(&t)?,
       | "recordHolder" => self.advance(&t, Order::Go)?,
       | "reenter" => self.reenter(&t)?,
@@ -466,15 +477,15 @@ fn lock_take_release_mbt() {
   let mut want = |action: &str, offers: &str, way: &str| {
     wanted.insert((action.to_string(), offers.to_string(), way.to_string()));
   };
-  for (offers, way) in [(CALLS, CALLS), (CALLS, SECTION), (SECTION, SECTION)] {
+  for (offers, way) in [(CALLS, TRY_ACQUIRE), (CALLS, LOCK), (SECTIONS, TRY_LOCK), (SECTIONS, LOCK)] {
     for action in ["recordHolder", "reenter", "refuse", "returnFrom", "unwindFrom", "letGo"] {
       want(action, offers, way);
     }
   }
-  for offers in [CALLS, SECTION] {
-    want("takeFree by with", offers, offers);
-    want("takeFree by try_with", offers, offers);
-    want("openSection", offers, SECTION);
+  for (offers, asking) in [(CALLS, TRY_ACQUIRE), (SECTIONS, TRY_LOCK)] {
+    want("takeFree by with", offers, asking);
+    want("takeFree by try_with", offers, asking);
+    want("openSection", offers, LOCK);
     want("findHeld", offers, NO_WAY);
     want("refuse", offers, NO_WAY);
   }
@@ -530,9 +541,9 @@ fn lock_take_release_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "defaults-are-taken-with-the-calls",
-          from: "    Methods.contains(method),\n    take(t, offers),",
-          to: "    Methods.contains(method),\n    take(t, Calls),",
-          differs: |model, rust| rust.offers == SECTION && model.way != rust.way,
+          from: "    Methods.contains(method),\n    take(t, askingCall(offers)),",
+          to: "    Methods.contains(method),\n    take(t, TryAcquire),",
+          differs: |model, rust| rust.offers == SECTIONS && model.way != rust.way,
         },
         "takeFree",
       ),
@@ -541,9 +552,20 @@ fn lock_take_release_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "the-two-calls-are-not-used",
-          from: "    Methods.contains(method),\n    take(t, offers),",
-          to: "    Methods.contains(method),\n    take(t, Section),",
+          from: "    Methods.contains(method),\n    take(t, askingCall(offers)),",
+          to: "    Methods.contains(method),\n    take(t, TryLock),",
           differs: |model, rust| rust.offers == CALLS && model.way != rust.way,
+        },
+        "takeFree",
+      ),
+      // A free lock that keeps the port's defaults is entered through the call
+      // that waits.
+      (
+        Mutant {
+          name: "a-free-lock-is-waited-for",
+          from: "    Methods.contains(method),\n    take(t, askingCall(offers)),",
+          to: "    Methods.contains(method),\n    take(t, if (offers == Calls) TryAcquire else Lock),",
+          differs: |model, rust| rust.offers == SECTIONS && model.way != rust.way,
         },
         "takeFree",
       ),
@@ -565,7 +587,7 @@ fn lock_take_release_mbt_rejects_each_mutant() {
 /// The cell, except that it lets the lock go on the line after the code: an
 /// unwind passes that line.
 fn with_release_after_the_code(cell: &LockCell<()>, code: &dyn Fn()) {
-  let Some(acquired) = cell.lock.try_acquire(OwnerRecord::caller(), Location::caller()) else {
+  let Ok(acquired) = cell.lock.try_acquire(OwnerRecord::caller(), Location::caller()) else {
     return real_with(cell, code);
   };
   let acquired = ManuallyDrop::new(acquired);
@@ -585,7 +607,7 @@ fn with_record_cleared_last(cell: &LockCell<()>, code: &dyn Fn()) {
     }
   }
 
-  if !cell.lock.storage.raw().try_acquire() {
+  if cell.lock.storage.raw().try_acquire().is_err() {
     return real_with(cell, code);
   }
   let _acquired = ReleaseThenClear(cell);
@@ -595,11 +617,20 @@ fn with_record_cleared_last(cell: &LockCell<()>, code: &dyn Fn()) {
 
 /// The cell, except that it does not record who took the lock.
 fn with_no_record(cell: &LockCell<()>, code: &dyn Fn()) {
-  let Some(_acquired) = cell.lock.try_acquire(OwnerRecord::caller(), Location::caller()) else {
+  let Ok(_acquired) = cell.lock.try_acquire(OwnerRecord::caller(), Location::caller()) else {
     return real_with(cell, code);
   };
   cell.lock.owner.clear();
   code();
+}
+
+/// The cell, except that it goes straight to `lock` whatever the lock answered.
+fn with_a_wait_for_a_free_lock(cell: &LockCell<()>, code: &dyn Fn()) {
+  let (context, place) = (OwnerRecord::caller(), Location::caller());
+  match cell.lock.try_acquire(context, place) {
+    | Ok(_acquired) => code(),
+    | Err(_) => cell.lock.run_section(AcquireRefusal::Held, context, place, &mut || code()),
+  }
 }
 
 // Negative controls the other way round: the traces of the model itself, on
@@ -608,7 +639,7 @@ fn with_no_record(cell: &LockCell<()>, code: &dyn Fn()) {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn lock_take_release_mbt_rejects_each_broken_cell() {
   type Differs = fn(&TakeReleaseState, &TakeReleaseState) -> bool;
-  let broken: [(&str, With, Option<&str>, Differs); 3] = [
+  let broken: [(&str, With, Option<&str>, Differs); 4] = [
     ("release-after-the-code", with_release_after_the_code, Some("unwindFrom"), |_, rust| {
       !rust.holder.is_empty() && rust.stage[&rust.holder] == IDLE
     }),
@@ -618,6 +649,10 @@ fn lock_take_release_mbt_rejects_each_broken_cell() {
     }),
     ("no-record", with_no_record, Some("recordHolder"), |model, rust| {
       model.stage == rust.stage && rust.record.is_empty() && model.record == model.holder
+    }),
+    ("waits-for-a-free-lock", with_a_wait_for_a_free_lock, Some("takeFree"), |model, rust| {
+      let waits = |t: &&str| rust.stage[*t] == WAITING && !rust.found_held[*t] && model.stage[*t] == TAKEN;
+      rust.offers == SECTIONS && rust.holder.is_empty() && CONTEXTS.iter().any(waits)
     }),
   ];
   assert_all_rejected(broken.into_iter().map(|(name, with, at, differs)| {

@@ -21,6 +21,7 @@ use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use super::RawLock;
+use crate::sync::AcquireRefusal;
 
 /// A lock that writes only what every lock must.
 struct ClosedSections(AtomicBool);
@@ -57,7 +58,7 @@ fn a_lock_of_closed_sections_takes_nothing_in_try_acquire() {
 
   let taken = lock.try_acquire();
 
-  assert!(!taken, "the default never takes the lock");
+  assert_eq!(taken, Err(AcquireRefusal::SectionsOnly), "the default never takes the lock");
   assert!(lock.try_lock(&mut || ran.set(true)), "the lock is still free");
   assert!(ran.get());
 }
@@ -79,13 +80,16 @@ fn the_default_release_says_what_the_lock_is_missing() {
       self.0.try_lock(section)
     }
 
-    fn try_acquire(&self) -> bool {
-      !self.0 .0.swap(true, Ordering::Acquire)
+    fn try_acquire(&self) -> Result<(), AcquireRefusal> {
+      if self.0 .0.swap(true, Ordering::Acquire) {
+        return Err(AcquireRefusal::Held);
+      }
+      Ok(())
     }
   }
 
   let lock = HalfWritten(ClosedSections(AtomicBool::new(false)));
-  assert!(lock.try_acquire());
+  assert_eq!(lock.try_acquire(), Ok(()));
   // SAFETY: the line above took the lock, and nothing has released it.
   unsafe { lock.release() };
 }

@@ -32,7 +32,7 @@ use super::{LockCell, StaticLockCell};
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
 use crate::kernel::tests::StdLockFactory;
-use fraktor_actor_port::sync::{LockFactory, RawLock};
+use fraktor_actor_port::sync::{AcquireRefusal, LockFactory, RawLock};
 
 mod lock_owner_mbt_test;
 mod lock_take_release_mbt_test;
@@ -55,14 +55,14 @@ fn each_lock() -> [Box<dyn RawLock>; 2] {
 fn each_lock_makes_one_lock_of_each_kind() {
   let taken = each_lock().map(|lock| {
     let taken = lock.try_acquire();
-    if taken {
+    if taken.is_ok() {
       // SAFETY: the line above took the lock on this thread.
       unsafe { lock.release() };
     }
     taken
   });
 
-  assert_eq!(taken, [true, false]);
+  assert_eq!(taken, [Ok(()), Err(AcquireRefusal::SectionsOnly)]);
 }
 
 fn panic_text(payload: &(dyn Any + Send)) -> String {
@@ -278,12 +278,10 @@ unsafe impl RawLock for LoggedLock {
     ran
   }
 
-  fn try_acquire(&self) -> bool {
-    let taken = self.lock.try_acquire();
-    if taken {
-      self.log("try_acquire");
-    }
-    taken
+  fn try_acquire(&self) -> Result<(), AcquireRefusal> {
+    self.lock.try_acquire()?;
+    self.log("try_acquire");
+    Ok(())
   }
 
   unsafe fn release(&self) {
@@ -313,6 +311,102 @@ fn each_take_is_released_once_and_the_last_one_first() {
   assert_eq!(*log.lock().expect("the log"), [one_round, one_round, one_round].concat());
 }
 
+/// A lock that logs each call, and that its first caller finds held when the
+/// test says so.
+struct AskedLock {
+  held_at_first: AtomicBool,
+  calls: Calls,
+  lock: Box<dyn RawLock>,
+}
+
+type Calls = Arc<Mutex<Vec<&'static str>>>;
+
+impl AskedLock {
+  fn log(&self, call: &'static str) {
+    self.calls.lock().expect("the calls").push(call);
+  }
+
+  fn is_held(&self) -> bool {
+    self.held_at_first.swap(false, Ordering::Relaxed)
+  }
+}
+
+// SAFETY: every call that takes the lock goes to the spin lock, which keeps the
+// contract.
+unsafe impl RawLock for AskedLock {
+  fn lock(&self, section: &mut dyn FnMut()) {
+    self.log("lock");
+    self.lock.lock(section);
+  }
+
+  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
+    self.log("try_lock");
+    !self.is_held() && self.lock.try_lock(section)
+  }
+
+  fn try_acquire(&self) -> Result<(), AcquireRefusal> {
+    self.log("try_acquire");
+    if self.is_held() {
+      return Err(AcquireRefusal::Held);
+    }
+    self.lock.try_acquire()
+  }
+
+  unsafe fn release(&self) {
+    self.log("release");
+    // SAFETY: the caller's promise, passed on.
+    unsafe { self.lock.release() };
+  }
+}
+
+/// An [`AskedLock`] that keeps the port's defaults for the two calls.
+struct SectionsOnly(AskedLock);
+
+// SAFETY: as for `AskedLock`.
+unsafe impl RawLock for SectionsOnly {
+  fn lock(&self, section: &mut dyn FnMut()) {
+    self.0.lock(section);
+  }
+
+  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
+    self.0.try_lock(section)
+  }
+}
+
+/// The calls that a lock gets when `take` takes a cell of it.
+fn calls_of(two_calls: bool, held_at_first: bool, take: fn(&LockCell<i32>) -> Option<i32>) -> (Option<i32>, String) {
+  let calls = Calls::default();
+  let asked = AskedLock {
+    held_at_first: AtomicBool::new(held_at_first),
+    calls: Arc::clone(&calls),
+    lock: SpinLockFactory.new_lock(),
+  };
+  let lock: Box<dyn RawLock> = if two_calls { Box::new(asked) } else { Box::new(SectionsOnly(asked)) };
+  let taken = take(&LockCell::new(lock, "asked", 7));
+  let calls = calls.lock().expect("the calls").join(", ");
+  (taken, calls)
+}
+
+// `lock` is the call that may put its caller to sleep, so it is made only for a
+// lock that was found held, and no lock is asked twice whether it is free. A
+// lock that keeps the port's defaults gets the calls that it always got.
+#[test]
+fn a_lock_is_asked_once_and_waited_for_only_when_it_is_held() {
+  let with = |cell: &LockCell<i32>| Some(cell.with(|value| *value));
+  let try_with = |cell: &LockCell<i32>| cell.try_with(|value| *value);
+  let calls = |text: &str| String::from(text);
+
+  assert_eq!(calls_of(false, false, with), (Some(7), calls("try_lock")));
+  assert_eq!(calls_of(false, true, with), (Some(7), calls("try_lock, lock")));
+  assert_eq!(calls_of(false, false, try_with), (Some(7), calls("try_lock")));
+  assert_eq!(calls_of(false, true, try_with), (None, calls("try_lock")));
+
+  assert_eq!(calls_of(true, false, with), (Some(7), calls("try_acquire, release")));
+  assert_eq!(calls_of(true, true, with), (Some(7), calls("try_acquire, lock")));
+  assert_eq!(calls_of(true, false, try_with), (Some(7), calls("try_acquire, release")));
+  assert_eq!(calls_of(true, true, try_with), (None, calls("try_acquire")));
+}
+
 /// The interrupt mask of the one core that the next test pretends to run on.
 type Mask = Arc<AtomicBool>;
 
@@ -331,26 +425,25 @@ impl MaskingLock {
   }
 }
 
-// SAFETY: `held` lets one holder in at a time, until its `release`. The cell
-// asks for a closed section only when the lock is held, and none runs then.
+// SAFETY: `held` lets one holder in at a time, until its `release`. No closed
+// section runs.
 unsafe impl RawLock for MaskingLock {
   fn lock(&self, _section: &mut dyn FnMut()) {
     panic!("one core has no one to wait for");
   }
 
   fn try_lock(&self, _section: &mut dyn FnMut()) -> bool {
-    assert!(self.held.load(Ordering::Relaxed), "the cell takes a free lock with `try_acquire`");
-    false
+    panic!("the cell asks this lock with `try_acquire`");
   }
 
-  fn try_acquire(&self) -> bool {
+  fn try_acquire(&self) -> Result<(), AcquireRefusal> {
     let found = self.mask.swap(true, Ordering::Relaxed);
     if self.held.swap(true, Ordering::Acquire) {
       self.mask.store(found, Ordering::Relaxed);
-      return false;
+      return Err(AcquireRefusal::Held);
     }
     self.found.store(found, Ordering::Relaxed);
-    true
+    Ok(())
   }
 
   unsafe fn release(&self) {

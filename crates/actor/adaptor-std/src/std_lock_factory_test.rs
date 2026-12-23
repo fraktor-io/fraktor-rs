@@ -25,7 +25,7 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
 
-use fraktor_actor_port::sync::{LockFactory, RawLock};
+use fraktor_actor_port::sync::{AcquireRefusal, LockFactory, RawLock};
 
 use super::StdLockFactory;
 
@@ -41,7 +41,7 @@ fn in_a_closed_section(lock: &dyn RawLock, section: &mut dyn FnMut()) {
 /// Runs a section as the kernel does: between `try_acquire` and `release` when
 /// the lock is free, and in a closed section when it is held.
 fn between_the_two_calls(lock: &dyn RawLock, section: &mut dyn FnMut()) {
-  if !lock.try_acquire() {
+  if lock.try_acquire().is_err() {
     return lock.lock(section);
   }
   section();
@@ -217,8 +217,8 @@ fn more_threads_than_cores_lose_no_update_and_all_finish() {
 fn a_lock_taken_with_try_acquire_is_held_until_release() {
   let lock = StdLockFactory.new_lock();
 
-  assert!(lock.try_acquire());
-  assert!(!lock.try_acquire());
+  assert_eq!(lock.try_acquire(), Ok(()));
+  assert_eq!(lock.try_acquire(), Err(AcquireRefusal::Held));
   assert!(!lock.try_lock(&mut || panic!("a section ran in a held lock")));
   // SAFETY: the first `try_acquire` took the lock on this thread.
   unsafe { lock.release() };
@@ -233,6 +233,6 @@ fn try_acquire_takes_nothing_while_a_section_runs() {
 
   lock.lock(&mut || taken = Some(lock.try_acquire()));
 
-  assert_eq!(taken, Some(false));
+  assert_eq!(taken, Some(Err(AcquireRefusal::Held)));
   assert!(lock.try_lock(&mut || {}), "the section let the lock go");
 }

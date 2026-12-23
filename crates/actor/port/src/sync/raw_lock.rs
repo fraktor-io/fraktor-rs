@@ -16,6 +16,8 @@
 
 //! The port for one lock that the kernel takes.
 
+use crate::sync::AcquireRefusal;
+
 #[cfg(test)]
 #[path = "raw_lock_test.rs"]
 mod tests;
@@ -41,15 +43,23 @@ mod tests;
 /// The two are optional, and a lock writes both or neither. A lock that can
 /// only run closed sections, such as one on `critical_section::with`, keeps
 /// the defaults: `try_acquire` takes nothing, so `release` is never called,
-/// and every section runs in `lock` or `try_lock`. The kernel asks
-/// `try_acquire` first and then goes straight to `lock`, also when the lock is
-/// free. It calls `try_lock` only where it does not wait. A take of such a
-/// lock therefore costs more than a take in two calls.
+/// and every section runs in `lock` or `try_lock`.
+///
+/// `try_acquire` says why it took nothing, and the kernel goes on from there:
+///
+/// - After [`Held`](AcquireRefusal::Held) it does not ask again. It waits in
+///   `lock`, or gives up where it must not wait.
+/// - After [`SectionsOnly`](AcquireRefusal::SectionsOnly), the answer of the
+///   default, it asks `try_lock`, and waits in `lock` only when `try_lock`
+///   found the lock held.
+///
+/// Either way `lock`, which may put its caller to sleep, is called only for a
+/// lock that was found held.
 ///
 /// The kernel keeps these promises to a lock that writes the two:
 ///
-/// - it calls `release` once for each `try_acquire` that returned `true`, in
-///   the execution context that took the lock, also when the code in between
+/// - it calls `release` once for each `try_acquire` that took the lock, in
+///   the execution context that took it, also when the code in between
 ///   unwinds;
 /// - a context that has taken several locks releases them in the reverse
 ///   order;
@@ -67,7 +77,7 @@ mod tests;
 ///   lock, and only then stores the state it found, in the lock. `release`
 ///   reads that state, frees the lock, and restores the state last. No one
 ///   else touches the stored state while the lock is held.
-/// - **A `false` leaves nothing behind.** When the lock is not free,
+/// - **A refusal leaves nothing behind.** When the lock is not free,
 ///   `try_acquire` restores the state it found before it returns, and does
 ///   not touch the state that the holder stored.
 /// - **Nothing repairs a forgotten release.** The lock stays held and
@@ -100,12 +110,12 @@ mod tests;
 /// An implementation that writes [`try_acquire`](Self::try_acquire) and
 /// [`release`](Self::release) must also:
 ///
-/// - return `true` from `try_acquire` only when that call took the lock, and
-///   change nothing when it returns `false`;
+/// - return `Ok` from `try_acquire` only when that call took the lock, and
+///   change nothing when it returns `Err`;
 /// - keep the lock held from then until `release`, as if a section ran: no
 ///   section of `lock` or `try_lock` runs and no other `try_acquire` returns
-///   `true`, on any thread, in any interrupt, or in the context that holds
-///   the lock. Nothing but `release` ends it;
+///   `Ok`, on any thread, in any interrupt, or in the context that holds the
+///   lock. Nothing but `release` ends it;
 /// - make every write of one holder visible to the next one, whichever way
 ///   each of them took the lock: `try_acquire` takes it with an acquire, and
 ///   `release` lets it go with a release.
@@ -136,17 +146,24 @@ pub unsafe trait RawLock: Send + Sync {
   /// runs.
   fn try_lock(&self, section: &mut dyn FnMut()) -> bool;
 
-  /// Takes the lock when it is free now and returns `true`: the lock is then
-  /// held until [`release`](Self::release). Returns `false` at once when it
+  /// Takes the lock when it is free now and returns `Ok`: the lock is then
+  /// held until [`release`](Self::release). Otherwise returns at once why it
   /// did not take the lock.
   ///
-  /// The default takes nothing and returns `false`, for a lock that can only
+  /// The default takes nothing and returns
+  /// [`SectionsOnly`](AcquireRefusal::SectionsOnly), for a lock that can only
   /// run closed sections. A lock that writes this method writes `release`
   /// too; see
   /// [Taking and releasing in two calls](Self#taking-and-releasing-in-two-calls).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`Held`](AcquireRefusal::Held) when the lock is held, and
+  /// [`SectionsOnly`](AcquireRefusal::SectionsOnly) when it only runs closed
+  /// sections.
   #[must_use = "a lock that was taken stays held until `release`"]
-  fn try_acquire(&self) -> bool {
-    false
+  fn try_acquire(&self) -> Result<(), AcquireRefusal> {
+    Err(AcquireRefusal::SectionsOnly)
   }
 
   /// Lets go of the lock that [`try_acquire`](Self::try_acquire) took.
@@ -156,7 +173,7 @@ pub unsafe trait RawLock: Send + Sync {
   ///
   /// # Safety
   ///
-  /// A call of `try_acquire` on this lock returned `true` in the execution
+  /// A call of `try_acquire` on this lock returned `Ok` in the execution
   /// context of the caller, and the lock has not been released since.
   unsafe fn release(&self) {
     panic!("a `RawLock` that takes the lock in `try_acquire` must also write `release`")
