@@ -47,9 +47,8 @@
 // stops takes them along; the actors here are no relatives.
 //
 // The replays are separate_mailboxes.rs and balancing_team.rs in
-// crates/actor/bundle/tests/mailbox_contract/. They run `settledStep` and `oneBusyMemberStep` on
-// systems with a fork-join pool or a thread pool, which nothing else drives. docs/pekko-differences/
-// says where fraktor differs today.
+// crates/actor/bundle/tests/mailbox_contract/. They run `settledStep` and `settledTeamStep` on
+// systems with a fork-join pool or a thread pool, which nothing else drives.
 
 // The contract as pure functions. This is the module to import.
 module mailbox_ownership_rules {
@@ -294,33 +293,14 @@ module mailbox_ownership {
     }
   }
 
-  // Temporary, until #70 gives the members of a team one mailbox. Then `settledTeamStep` is replayed
-  // instead. This is the part of it that needs no shared mailbox: users send only while no member handles
-  // or is suspended, and the recipient takes the message itself.
-  action oneBusyMemberStep = {
-    nondet actor = Team.oneOf()
-    any {
-      all { canBegin(actor), mailbox(actor).head().recipient == actor, beginMessage(actor) },
-      all {
-        mailbox(actor) == List(),
-        any {
-          all {
-            s.running == Set(),
-            s.suspended == Set(),
-            Team.fold(0, (n, x) => n + s.sends.get(x)) < 2 * MaxSends,
-            sendTo(actor),
-          },
-          returnFrom(actor), failIn(actor), resumeActor(actor), stopIn(actor),
-        },
-      },
-    }
-  }
-
   val invariant = contractHolds(s, quiet)
 
   // Broken versions, not part of `init` or `step`. In the first, two ordinary actors share one queue.
   action initBugOrdinaryActorsShare =
     initWith(Map("a" -> "shared", "b" -> "shared", "p" -> "team", "q" -> "team"))
+
+  // Each member of the team has a mailbox of its own.
+  action initBugMembersApart = initWith(Map("a" -> "a", "b" -> "b", "p" -> "p", "q" -> "q"))
 
   action stopBugEmptiesTheTeam = {
     nondet actor = Team.oneOf()
@@ -385,6 +365,10 @@ module mailbox_ownership {
     initBugOrdinaryActorsShare.then(sendTo("a")).then(beginMessage("a")).then(sendTo("b"))
       .then(stopIn("a"))
       .expect(not(ownMessagesOnly(s)) and not(asIfAlone(s, quiet)))
+
+  run membersApartLeaveTheMessageTest =
+    initBugMembersApart.then(sendTo("p")).then(beginMessage("p")).then(sendTo("p"))
+      .expect(not(canBegin("q")) and not(teamKeepsEveryMessage(s, quiet)))
 
   run stopBugEmptiesTheTeamTest =
     init.then(sendTo("p")).then(beginMessage("p")).then(sendTo("q")).then(stopBugEmptiesTheTeam)

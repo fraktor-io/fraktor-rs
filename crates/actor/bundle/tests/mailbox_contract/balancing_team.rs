@@ -16,11 +16,7 @@
 
 //! Replays the team of `mailbox_ownership.qnt` against the two members of a `BalancingPool`.
 
-use std::{
-  collections::BTreeMap,
-  sync::mpsc::Sender,
-  time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, sync::mpsc::Sender, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, dispatch_settings::DispatchSettings, supervision::Directive},
@@ -30,12 +26,11 @@ use fraktor_actor_kernel::kernel::{
     Routee,
   },
 };
-use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use quint_connect::{runner::run_test, Result};
 
 use crate::{
-  cast::{Command, Event, House, Note, Pool, Work, Worker, GENEROUS},
-  replay::{Outcome, Picks, Replay, SharedLog, Stage, Walks},
+  cast::{Command, Event, House, Note, Pool, Work, Worker, GENEROUS, SHORT},
+  replay::{assert_each_is_caught, Broken, Outcome, Picks, Replay, SharedLog, Stage, Walks},
   separate_mailboxes::{Item, Seen},
 };
 
@@ -111,7 +106,7 @@ impl Stage for BalancingTeam {
     let name = picks.name("actor");
     let target = team.target(&name);
     match action {
-      | "beginMessage" => {
+      | "beginMessage" | "beginBugLeavesTheMessage" => {
         let unnamed = team.names.is_empty();
         let began =
           team.house.pick_event(|event| matches!(event, Event::Began { actor, .. } if unnamed || *actor == target));
@@ -134,7 +129,7 @@ impl Stage for BalancingTeam {
         team.house.await_failure(&target)?;
       },
       | "resumeActor" => team.house.decide(&target, Directive::Resume)?,
-      | "stopIn" => {
+      | "stopIn" | "stopBugEmptiesTheTeam" => {
         let control = team.controls.remove(&name).expect("the handler runs");
         control.send(Command::StopItself)?;
         team.house.done()?;
@@ -155,10 +150,7 @@ impl Stage for BalancingTeam {
   }
 }
 
-/// The part of the team that needs no shared mailbox. The fix of #70 changes `step` to
-/// `settledTeamStep`, which also lets a free member take the message of a busy one.
-const WALKS: Walks =
-  Walks { spec: "mailbox_ownership", init: "init", step: "oneBusyMemberStep", count: 150, steps: 25 };
+const WALKS: Walks = Walks { spec: "mailbox_ownership", init: "init", step: "settledTeamStep", count: 150, steps: 25 };
 const ACTIONS: [&str; 7] = ["init", "beginMessage", "sendTo", "returnFrom", "failIn", "resumeActor", "stopIn"];
 
 fn replay(stage: BalancingTeam, walks: Walks) -> Outcome {
@@ -169,39 +161,34 @@ fn replay(stage: BalancingTeam, walks: Walks) -> Outcome {
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
-fn a_balancing_team_on_a_fork_join_pool_agrees_while_one_member_is_busy() {
+fn a_balancing_team_on_a_fork_join_pool_shares_one_mailbox() {
   replay(BalancingTeam::new(Pool::ForkJoin, GENEROUS), WALKS).assert_agreement(&ACTIONS);
 }
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
-fn a_balancing_team_on_a_thread_pool_agrees_while_one_member_is_busy() {
+fn a_balancing_team_on_a_thread_pool_shares_one_mailbox() {
   replay(BalancingTeam::new(Pool::ThreadPool, GENEROUS), WALKS).assert_agreement(&ACTIONS);
 }
 
-/// Shows a known defect, not wanted behaviour. In Pekko the members of a `BalancingPool` share one
-/// mailbox, so the free member takes a message that was sent to the busy one
-/// (`teamMemberTakesTheMessageOfABusyOneTest` in the spec). Here each member has a mailbox of its own
-/// (#19, #70). The fix of #70 deletes this test and replays the whole team model instead, see `WALKS`.
+const BROKEN: [Broken; 3] = [
+  Broken { init: "initBugMembersApart", step: "settledTeamStep", caught: &[("beginMessage", &["handled"])] },
+  Broken {
+    init: "init",
+    step: "any { settledTeamStep, stopBugEmptiesTheTeam }",
+    caught: &[("beginMessage", &["handled"])],
+  },
+  Broken {
+    init: "init",
+    step: "any { settledTeamStep, beginBugLeavesTheMessage }",
+    caught: &[("beginMessage", &["handled"]), ("beginBugLeavesTheMessage", &["handled"])],
+  },
+];
+
 #[test]
-fn known_defect_70_a_free_member_leaves_the_message_of_a_busy_one() {
-  for pool in [Pool::ForkJoin, Pool::ThreadPool] {
-    let mut team = Members::new(pool, GENEROUS).expect("the members start");
-    let busy = team.refs[0].clone();
-    let began = |event: &Event| matches!(event, Event::Began { .. });
-    let work = |nth| Work { name: "p".to_owned(), nth };
-
-    busy.tell(work(0), busy.no_sender());
-    let Some(Event::Began { actor, control, .. }) = team.house.pick_event(began) else { panic!("nobody begins") };
-    assert_eq!(actor, busy);
-    busy.tell(work(1), busy.no_sender());
-
-    // Pekko: the free member begins the second message now.
-    let nothing_until = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_millis(300));
-    assert!(team.house.next_event(nothing_until).is_none(), "the free member took the message: #70 is fixed");
-
-    control.send(Command::Return).expect("the handler waits for a command");
-    let Some(Event::Began { actor, work, .. }) = team.house.pick_event(began) else { panic!("nobody begins") };
-    assert_eq!((actor, work.nth), (busy, 1));
-  }
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn a_balancing_team_differs_from_each_broken_team() {
+  assert_each_is_caught(Walks { count: 60, ..WALKS }, &BROKEN, |walks| {
+    replay(BalancingTeam::new(Pool::ForkJoin, SHORT), walks)
+  });
 }

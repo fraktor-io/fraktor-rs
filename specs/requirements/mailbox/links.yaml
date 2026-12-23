@@ -40,7 +40,7 @@ quint:
     - spec: crates/actor/bundle/specs/mailbox_throughput.qnt
       model_internal: [init, step, settledStep]
     - spec: crates/actor/bundle/specs/mailbox_ownership.qnt
-      model_internal: [init, step, settledStep, settledTeamStep, oneBusyMemberStep]
+      model_internal: [init, step, settledStep, settledTeamStep]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -625,11 +625,9 @@ scenarios:
     quint_invariants: [mailbox_ownership::invariant]
     quint_actions: [mailbox_ownership::messageBegins, mailbox_ownership::sendMessage, mailbox_ownership::handlerFails, mailbox_ownership::handlerStopsActor]
     mbt_replays: [mbt-replays/mailbox-ownership-team.json, mbt-replays/mailbox-ownership-team-thread-pool.json]
-    mbt_excluded_reason: 忙しい仲間のメッセージを空いている仲間が取る振る舞いは fraktor にまだ無い（#19・#70）。再生するのは、1 つの仲間だけが忙しい間の部分であり、違いは known_defect_70 の試験が示す
     rust_tests:
-      - crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_on_a_fork_join_pool_agrees_while_one_member_is_busy
-      - crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_on_a_thread_pool_agrees_while_one_member_is_busy
-      - crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::known_defect_70_a_free_member_leaves_the_message_of_a_busy_one
+      - crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_on_a_fork_join_pool_shares_one_mailbox
+      - crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_on_a_thread_pool_shares_one_mailbox
     pekko_sources:
       - docs/src/main/paradox/routing.md:341-353
       - actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala:73-93
@@ -1025,14 +1023,21 @@ negative_control_runs:
     breaks: [mailbox_ownership::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs::two_actors_differ_from_actors_that_share_a_mailbox]
+  mailbox_ownership::membersApartLeaveTheMessageTest:
+    ears_ids: [EARS-MBX-037]
+    breaks: [mailbox_ownership::invariant]
+    mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_differs_from_each_broken_team]
   mailbox_ownership::stopBugEmptiesTheTeamTest:
     ears_ids: [EARS-MBX-037]
     breaks: [mailbox_ownership::invariant]
-    mbt_excluded_reason: 仲間がメールボックスを分け合う振る舞いは fraktor にまだ無いので（#19・#70）、壊した版を実物と比べられない
+    mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_differs_from_each_broken_team]
   mailbox_ownership::beginBugLeavesTheMessageTest:
     ears_ids: [EARS-MBX-037]
     breaks: [mailbox_ownership::invariant]
-    mbt_excluded_reason: 仲間がメールボックスを分け合う振る舞いは fraktor にまだ無いので（#19・#70）、壊した版を実物と比べられない
+    mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_differs_from_each_broken_team]
 source_cases:
   # ActorMailboxSpec.scala (33 cases)
   - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded message queue by default", scenarios: [SCN-MBX-001]}

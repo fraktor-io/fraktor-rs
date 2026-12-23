@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/mailbox_ownership.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/balancing_team.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "test": "balancing_team::a_balancing_team_differs_from_each_broken_team",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

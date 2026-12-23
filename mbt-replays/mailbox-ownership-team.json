@@ -6,11 +6,11 @@
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [
-    "mailbox-ownership-mutants"
+    "mailbox-ownership-team-mutants"
   ],
   "package": "fraktor-actor",
   "target": "mailbox_contract",
-  "test": "balancing_team::a_balancing_team_on_a_fork_join_pool_agrees_while_one_member_is_busy",
+  "test": "balancing_team::a_balancing_team_on_a_fork_join_pool_shares_one_mailbox",
   "job": "quint",
   "step": "Actor bundle MBT"
 }
