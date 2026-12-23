@@ -41,6 +41,7 @@ use crate::kernel::executor::timing::FsmTimerRequest;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
 
+mod actor_liveness_mbt_test;
 #[cfg(feature = "test-support")]
 mod bounded_death_watch_mbt_test;
 mod bounded_stash_mbt_test;
