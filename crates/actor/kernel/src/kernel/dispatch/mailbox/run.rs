@@ -181,19 +181,32 @@ impl<C: MailboxCell> MailboxRun<C> {
 // a run that waits in it.
 impl<C: MailboxCell> Mailbox<C> {
   /// Reserves the mailbox and, when this call wins, hands the run to the
-  /// dispatcher.
-  pub(crate) fn schedule(mailbox: &Arc<Self>) {
-    if let Some(run) = Self::try_schedule(mailbox) {
-      mailbox.hand_over(ManualTask::Run(run));
-    }
+  /// dispatcher. Returns `false` when the dispatcher's executor refused the
+  /// ticket of this call twice ([`hand_over`](Self::hand_over)).
+  pub(crate) fn schedule(mailbox: &Arc<Self>) -> bool {
+    Self::try_schedule(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
   }
 
   /// Hands `task` to the dispatcher of this mailbox. Without one (the system
   /// is gone), the task is dropped here, outside every lock.
-  pub(crate) fn hand_over(&self, task: ManualTask<C>) {
-    if let Some(executor) = self.executor() {
-      executor.submit(task);
-    }
+  ///
+  /// Returns `false` when the dispatcher's executor refused the ticket of this
+  /// call twice. The task itself may still run, when another ticket or the end of the
+  /// system has taken it. A caller that sends for an actor cell then reports the
+  /// receiver ([`SharedTables::report_rejected_send`]), as Pekko catches the
+  /// rejection in `actor/dungeon/Dispatch.scala:136-179`.
+  ///
+  /// The run reserved at the end of another one has no sender, and
+  /// [`ManualExecutor::submit_queued`] logs its rejection as uncaught.
+  ///
+  /// The start of an actor does not report it. Pekko does not catch it there
+  /// (`actor/dungeon/Dispatch.scala:130-134`), so it fails the caller of
+  /// `context.actorOf`, or the guardian after `system.actorOf`. That is not
+  /// done here yet (#2483).
+  ///
+  /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
+  pub(crate) fn hand_over(&self, task: ManualTask<C>) -> bool {
+    self.executor().is_none_or(|executor| executor.submit(task))
   }
 
   /// Returns the dispatcher of this mailbox, while its system is alive. The

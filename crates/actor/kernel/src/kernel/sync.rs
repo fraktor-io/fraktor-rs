@@ -32,6 +32,7 @@ mod lock_cell;
 mod owner_record;
 mod reentrant_cell;
 mod reentrant_monitor;
+mod set_once;
 mod spin_lock_factory;
 pub mod switch;
 
@@ -39,6 +40,7 @@ pub(crate) use lock_cell::{LockCell, StaticLockCell};
 pub(crate) use owner_record::OwnerRecord;
 pub(crate) use reentrant_cell::{Entered, ReentrantCell, Suspended};
 pub(crate) use reentrant_monitor::ReentrantMonitor;
+pub(crate) use set_once::SetOnce;
 pub use spin_lock_factory::SpinLockFactory;
 
 use core::mem::ManuallyDrop;

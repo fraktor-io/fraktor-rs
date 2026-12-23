@@ -91,6 +91,10 @@ pub enum PersistenceCommand {
     selection: SnapshotSelection,
   },
   /// Delete journal messages up to and including `to_sequence_nr` for retention enforcement.
+  ///
+  /// Report the result to
+  /// [`PersistentActor::on_messages_deleted`](super::PersistentActor::on_messages_deleted), which
+  /// deletes the older snapshots next.
   DeleteMessages {
     /// Active session identifier.
     session_id: u64,

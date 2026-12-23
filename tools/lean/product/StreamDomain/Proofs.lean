@@ -5,6 +5,9 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 |---|---|---|
 | `pull_in_requires_open_in_ready` | `crates/stream/kernel/specs/port_protocol.qnt` | `pullIn` precondition, `atMostOneActivePhase` |
 | `push_requires_out_ready` | `crates/stream/kernel/specs/port_protocol.qnt` | `pushOut` precondition, `noPushWithoutPull` |
+| `push_uses_demand_and_enqueues_iff_open` | `crates/stream/kernel/specs/port_protocol.qnt` | `pushOut` / `pushOutIgnored`, `noPushWithoutPull` |
+| `cancel_discards_element_iff_upstream_open` | `crates/stream/kernel/specs/port_protocol.qnt` | `cancelDiscardsElement` / `cancelIn`, `cancelKeepsElementOfEndedUpstream` / `cancelDiscardsElementOfOpenUpstream` |
+| `cancel_discards_element_iff_cancel_reaches_upstream` | `crates/stream/kernel/specs/port_protocol.qnt` | `cancelIn` / `deliverCancel`, `cancelKeepsElementOfEndedUpstream` / `cancelDiscardsElementOfOpenUpstream` |
 | `decode_never_push_after_cancel` | `crates/stream/kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCancel`, `noPushDeliveredAfterCancel` |
 | `decode_push_before_close` | `crates/stream/kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCompleteOrFail`, `pendingPushDeliveredBeforeClose` |
 | `fail_sets_out_closed` | `crates/stream/kernel/specs/port_protocol.qnt` | `failOut`, `failedFlagRequiresOutClosed` |
@@ -160,6 +163,44 @@ theorem push_requires_out_ready (s : PortState) (tr : PortTransition)
       port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq,
       port.port_phase.PortPhase.read_discriminant] at h
   all_goals exact ⟨rfl, rfl⟩
+
+/- Informal: case split on all 32 combinations of `PortState`; every successful `push_out`
+uses up the demand (`phase = Pushing`), whether or not the inlet is cancelled, and only the
+event for an open inlet is enqueued (`GraphStage.scala:872-893`). -/
+theorem push_uses_demand_and_enqueues_iff_open (s : PortState) (tr : PortTransition)
+    (h : port.port_state.PortState.push_out s = ok (.Ok tr)) :
+    tr.state = { s with phase := .Pushing } ∧ tr.enqueue = !s.in_closed ∧
+      tr.closed_port = false := by
+  cases s with | mk ph ic oc inf =>
+  cases ph <;> cases ic <;> cases oc <;> cases inf <;>
+    simp [port.port_state.PortState.push_out,
+      core.cmp.PartialEq.ne.trait_default,
+      core.cmp.PartialEq.ne.default,
+      port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq,
+      port.port_phase.PortPhase.read_discriminant] at h
+  all_goals (subst h; exact ⟨rfl, rfl, rfl⟩)
+
+/- Informal: a cancellation discards the ungrabbed element exactly while the upstream is open,
+and keeps it once the upstream has completed or failed (`GraphInterpreter.scala:924-925`). -/
+theorem cancel_discards_element_iff_upstream_open (s : PortState) :
+    port.port_state.PortState.cancel_discards_element s ⦃ discards =>
+      discards = true ↔ s.out_closed = false ⦄ := by
+  cases s with | mk ph ic oc inf =>
+  cases oc <;> simp [port.port_state.PortState.cancel_discards_element]
+
+/- Informal: on all 32 states, the element is discarded exactly when the state after the cancel
+still delivers `Cancel` to the upstream. So the decision agrees with `cancel_in`, also for a
+second cancellation before the first one is delivered. -/
+theorem cancel_discards_element_iff_cancel_reaches_upstream (s : PortState) :
+    port.port_state.PortState.cancel_in s ⦃ tr =>
+      port.port_state.PortState.cancel_discards_element s = ok true ↔
+        port.port_state.PortState.decode_event tr.state = ok .Cancel ⦄ := by
+  cases s with | mk ph ic oc inf =>
+  cases ph <;> cases ic <;> cases oc <;> cases inf <;>
+    simp [port.port_state.PortState.cancel_in,
+      port.port_state.PortState.cancel_discards_element,
+      port.port_state.PortState.decode_event,
+      port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq]
 
 /- Informal: case split on `PortState` with `in_closed = true`; `decode_event`
 returns only `Cancel` or `NoEvent`, never `Push` or `PushThenClose`. -/

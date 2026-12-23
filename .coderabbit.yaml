@@ -101,7 +101,7 @@ reviews:
         - Verify workflow design rules A–E (triggers, concurrency, `shell: bash` for multi-line Windows `run`, parity with `check_pr.sh`, least-privilege permissions).
     - path: "**/*.{rs,qnt,lean,py}"
       instructions: |-
-        - Flag as an "origin-check candidate" any sign of copied GPL/LGPL/AGPL code (including OpenJDK under GPLv2 + Classpath Exception) or line-by-line Java translation preserving line order, variable names, or branch structure. Do not assert infringement as fact; ask the author to cite Apache Pekko v2.0.0 (`file:line`) or public API documentation. Criteria: `docs/guides/porting-and-design.md` §9 and `docs/guides/coding-rules.md`.
+        - Flag as an "origin-check candidate" any sign of copied GPL/LGPL/AGPL code (including OpenJDK under GPLv2 + Classpath Exception) or line-by-line Java translation preserving line order, variable names, or branch structure. Do not assert infringement as fact; ask the author to cite Apache Pekko v2.0.0 (`file:line`), a reference that a §9 exception permits for that crate, or public API documentation. Criteria: `docs/guides/porting-and-design.md` §9 and `docs/guides/coding-rules.md`.
         - Watch for four indicators: non-Pekko JDK class/method/internal-field names used verbatim, comments translating non-Pekko JDK implementation notes, `@author` / Oracle or Sun Microsystems copyright lines / GPL or Classpath Exception text, and comments citing JDK `.java` source paths or URLs.
         - Do not flag JDK public API names called by Apache Pekko v2.0.0 when the upstream `file:line` citation is present.
     - path: "**/{Cargo.toml,Cargo.lock,package.json,package-lock.json}"

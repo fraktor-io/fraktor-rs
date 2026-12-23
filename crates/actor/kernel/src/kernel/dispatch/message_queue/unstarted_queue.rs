@@ -102,12 +102,12 @@ impl UnstartedQueue {
   /// `RepointableActorRef.scala:211-238`). Does nothing once the real queue
   /// has taken over.
   ///
-  /// `in_gate` runs its work inside the mailbox's gate, where everything
-  /// kept is taken at once and the move begins. Each taken envelope is
-  /// classified by the real queue outside the gate (invariant I16; a panic
-  /// there drops the envelope) and handed to `offer`, which puts it on the
-  /// real queue inside the gate as a send would, or hands it back when the
-  /// queue has no room or the mailbox has closed. A send that comes while
+  /// `in_gate` runs its work inside the mailbox's gate and tells it whether
+  /// the mailbox has closed. There everything kept is taken at once and the
+  /// move begins. Outside the gate each taken envelope is classified by the
+  /// real queue (invariant I16; a panic there drops the envelope) and handed to
+  /// `offer`, which puts it on the real queue, or hands it back when the queue
+  /// has no room or the mailbox has closed. A send that comes while
   /// the move runs, from another thread or from inside it (a `classify`, a
   /// dead letter's subscriber), is classified by the real queue and kept
   /// behind; the move puts those on the real queue after what was kept,
@@ -116,15 +116,17 @@ impl UnstartedQueue {
   /// `refused` takes what the real queue had no room for once the move has
   /// ended, so it may send to the actor again.
   ///
-  /// The mailbox may have closed before, on another thread. Its close has
-  /// drained what was kept and nobody will drain the real queue, so the real
-  /// queue is drained before it takes over: one that closes on its drain
-  /// then hands back what is sent to it later.
+  /// The mailbox may close meanwhile, on another thread. Its close drains
+  /// outside the gate, and may be done before the real queue takes over. So
+  /// the move of a closed mailbox never ends: every send goes on taking the
+  /// gate, where the mailbox turns it away, and nothing reaches a real queue
+  /// that nobody drains. What waits behind the move is left to the drain of
+  /// the close, which has yet to come for it.
   ///
   /// Returns what the factory threw, for the actor's `Create` to raise.
   pub(crate) fn build_and_move(
     &self,
-    in_gate: impl Fn(&mut dyn FnMut()),
+    in_gate: impl Fn(&mut dyn FnMut(bool)),
     offer: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Option<Envelope>,
     mut refused: impl FnMut(Envelope),
   ) -> Option<PanicPayload> {
@@ -133,10 +135,7 @@ impl UnstartedQueue {
     }
     let (real, failure) = self.build();
     let mut kept = Vec::new();
-    in_gate(&mut || {
-      if self.buffer.is_closed() {
-        kept.extend(real.drain());
-      }
+    in_gate(&mut |_| {
       kept.extend(self.buffer.drain());
       self.moving.store(true, Ordering::Release);
       self.real.call_once(|| Arc::clone(&real));
@@ -148,7 +147,10 @@ impl UnstartedQueue {
       };
       refusals.extend(offer(real.as_ref(), classified));
     }
-    in_gate(&mut || {
+    in_gate(&mut |closed| {
+      if closed {
+        return;
+      }
       let late = self.late.with(mem::take);
       refusals.extend(late.into_iter().filter_map(|classified| real.enqueue_classified(classified).err()));
       self.moving.store(false, Ordering::Release);

@@ -3847,8 +3847,9 @@ impl SharedTables {
       }
       return;
     };
-    if let Err(message) = Mailbox::system_send(&mailbox, SystemMessage::Terminate) {
-      self.route_closed_system_message(message, target.clone());
+    match Mailbox::system_send(&mailbox, SystemMessage::Terminate) {
+      | Ok(dispatched) => target.report_unless(dispatched, &mailbox),
+      | Err(message) => self.route_closed_system_message(message, target.clone()),
     }
   }
 
@@ -4844,9 +4845,9 @@ impl SharedTables {
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
-      let next = ManualExecutor::pop(&self.manual).or_else(|| {
+      let next = self.take_task(DrivenTasks::OffPools).or_else(|| {
         self.advance_termination();
-        ManualExecutor::pop(&self.manual)
+        self.take_task(DrivenTasks::OffPools)
       });
       let Some(task) = next else {
         if polled {
@@ -4870,9 +4871,9 @@ impl SharedTables {
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
-      let next = ManualExecutor::pop_any(&self.manual).or_else(|| {
+      let next = self.take_task(DrivenTasks::All).or_else(|| {
         self.advance_termination();
-        ManualExecutor::pop_any(&self.manual)
+        self.take_task(DrivenTasks::All)
       });
       let Some(task) = next else {
         if polled {
@@ -4884,7 +4885,7 @@ impl SharedTables {
             continue;
           }
           self.advance_termination();
-          if let Some(task) = ManualExecutor::pop_any(&self.manual) {
+          if let Some(task) = self.take_task(DrivenTasks::All) {
             self.run_task(task, None);
             if self.has_unsubscriber_debug() {
               return;
@@ -5091,7 +5092,7 @@ impl SharedTables {
   }
 
   fn run_one_ready(&self) -> bool {
-    while let Some(task) = ManualExecutor::pop(&self.manual) {
+    while let Some(task) = self.take_task(DrivenTasks::OffPools) {
       if self.run_task(task, Some(Throughput::new(1))) {
         return true;
       }
@@ -5171,11 +5172,42 @@ impl SharedTables {
     }
   }
 
+  /// Takes the next of `tasks` off the run list and enters its run frame.
+  ///
+  /// Both happen in one section of the executor's lock. Another context that
+  /// decides about the end of the system then finds the task in the list or
+  /// its run active, and a reserved end waits for it (#2322,
+  /// `reserved_end_waits.qnt`). A drive that finds no task enters no frame:
+  /// one that did would turn away the settle of another context and owe it.
+  fn take_task(&self, tasks: DrivenTasks) -> Option<TakenTask<'_>> {
+    let context = self.effective_context_key();
+    let (task, entered) = self.inner.with(|s| {
+      let task = match tasks {
+        | DrivenTasks::OffPools => ManualExecutor::pop(&self.manual),
+        | DrivenTasks::All => ManualExecutor::pop_any(&self.manual),
+      }?;
+      Some((task, self.enter_run_frame(s, context)))
+    })?;
+    Some(TakenTask { task, in_run: entered.then(|| InRunGuard { shared: self, context, left: false }) })
+  }
+
+  /// Counts a run of `context` from this section on, and returns whether the
+  /// system still runs work.
+  fn enter_run_frame(&self, s: &mut ExecutorState, context: usize) -> bool {
+    if self.routes_closed.load(Ordering::SeqCst) {
+      return false;
+    }
+    s.active_runs += 1;
+    s.run_frames.push((context, None));
+    true
+  }
+
   /// Runs one piece of work and returns whether it handed a normal message to
   /// an actor or delivered an envelope.
-  pub(super) fn run_task(&self, (task, user_turn): ReadyTask<ActorCell>, budget: Option<Throughput>) -> bool {
+  pub(super) fn run_task(&self, taken: TakenTask<'_>, budget: Option<Throughput>) -> bool {
     let fatal = FatalOnUnwind::delivery(self);
-    let Some(in_run) = InRunGuard::try_enter(self) else {
+    let TakenTask { task: (task, user_turn), in_run } = taken;
+    let Some(in_run) = in_run else {
       drop(task);
       fatal.disarm();
       return false;
@@ -5335,7 +5367,7 @@ impl SharedTables {
     if message.is::<PoisonPill>() {
       return self.invoke_poison_pill(cell, mailbox);
     }
-    let payload_type = message.payload_type_id();
+    let payload_type = message.receive_timeout_type_id();
     let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
     let catcher = self.failure_catcher();
     let failed_type = message.payload_type_name();
@@ -5404,7 +5436,7 @@ impl SharedTables {
       return Some((message, sender));
     };
     let Some(unwrapped) = cell.intercept_timer_msg(&header) else {
-      let payload_type = message.payload_type_id();
+      let payload_type = message.receive_timeout_type_id();
       let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
       self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
       self.fire_due_timers();
@@ -5436,7 +5468,7 @@ impl SharedTables {
   #[cfg(feature = "test-support")]
   fn invoke_actor_control(&self, cell: &mut ActorCell, message: &Message, control: &ActorControl) -> Next {
     let key = cell.key();
-    let payload_type = message.payload_type_id();
+    let payload_type = message.receive_timeout_type_id();
     let timeout_check = control.check_receive_timeout.then(|| self.receive_timeout_begin(cell, Some(payload_type)));
     if let Some(handle) = cell.handle().cloned() {
       let snapshot = self.caught_probe_snapshot(cell);
@@ -6601,7 +6633,7 @@ impl SharedTables {
           if let Some(run) = Mailbox::try_schedule(&mailbox) {
             if mailbox.pool_slot().is_some() {
               // Its dispatcher runs it on a thread of its own (#256).
-              mailbox.hand_over(ManualTask::Run(run));
+              recipient.report_unless(mailbox.hand_over(ManualTask::Run(run)), &mailbox);
             } else {
               self.run_mailbox(run, budget);
             }
@@ -8129,6 +8161,23 @@ impl Drop for DeathReleaseGuard<'_> {
   }
 }
 
+/// Which tasks of the run list a caller's drive takes.
+#[derive(Clone, Copy)]
+enum DrivenTasks {
+  /// Those that no executor of the pools runs.
+  OffPools,
+  /// Every one, for a caller that must finish the end itself.
+  All,
+}
+
+/// A task a caller's drive has taken off the run list, and the run frame it
+/// entered with it. A system that has closed its routes gives no frame, and
+/// the task is dropped instead of run.
+pub(super) struct TakenTask<'a> {
+  task: ReadyTask<ActorCell>,
+  in_run: Option<InRunGuard<'a>>,
+}
+
 pub(super) struct InRunGuard<'a> {
   shared: &'a SharedTables,
   context: usize,
@@ -8138,14 +8187,7 @@ pub(super) struct InRunGuard<'a> {
 impl<'a> InRunGuard<'a> {
   pub(super) fn try_enter(shared: &'a SharedTables) -> Option<Self> {
     let context = shared.effective_context_key();
-    let entered = shared.inner.with(|s| {
-      if shared.routes_closed.load(Ordering::SeqCst) {
-        return false;
-      }
-      s.active_runs += 1;
-      s.run_frames.push((context, None));
-      true
-    });
+    let entered = shared.inner.with(|s| shared.enter_run_frame(s, context));
     entered.then(|| Self { shared, context, left: false })
   }
 

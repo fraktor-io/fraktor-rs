@@ -373,6 +373,14 @@ structure port.transitions.port_transition.PortTransition where
   enqueue : Bool
   closed_port : Bool
 
+/-- [fraktor_stream_kernel_domain::port::transitions::port_chase_transition::PortChaseTransition]
+    Source: 'crates/stream/kernel-domain/src/port/transitions/port_chase_transition.rs', lines 23:0-30:1
+    Visibility: public -/
+structure port.transitions.port_chase_transition.PortChaseTransition where
+  state : port.port_chase_state.PortChaseState
+  enqueue : Bool
+  closed_port : Bool
+
 /-- [fraktor_stream_kernel_domain::port::port_protocol_error::PortProtocolError]
     Source: 'crates/stream/kernel-domain/src/port/port_protocol_error.rs', lines 21:0-30:1
     Visibility: public -/
@@ -382,14 +390,6 @@ inductive port.port_protocol_error.PortProtocolError where
 | CannotPullTwice : port.port_protocol_error.PortProtocolError
 | CannotPushClosedPort : port.port_protocol_error.PortProtocolError
 | CannotPushWithoutPull : port.port_protocol_error.PortProtocolError
-
-/-- [fraktor_stream_kernel_domain::port::transitions::port_chase_transition::PortChaseTransition]
-    Source: 'crates/stream/kernel-domain/src/port/transitions/port_chase_transition.rs', lines 23:0-30:1
-    Visibility: public -/
-structure port.transitions.port_chase_transition.PortChaseTransition where
-  state : port.port_chase_state.PortChaseState
-  enqueue : Bool
-  closed_port : Bool
 
 /-- [fraktor_stream_kernel_domain::port::port_event::PortEvent]
     Source: 'crates/stream/kernel-domain/src/port/port_event.rs', lines 21:0-36:1

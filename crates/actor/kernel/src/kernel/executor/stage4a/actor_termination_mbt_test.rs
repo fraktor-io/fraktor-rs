@@ -74,6 +74,7 @@ use alloc::{
 
 use serde::Deserialize;
 
+use super::run_popped_task;
 use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::actor_ref::ActorRef,
@@ -748,7 +749,7 @@ impl World {
             held.push((name, task));
           },
           | None => {
-            executor.run_task((task, turn), None);
+            run_popped_task(executor, (task, turn));
           },
         }
       }
@@ -762,7 +763,7 @@ impl World {
     self.held = others;
     Executor::lend(self.system.executor_for_test(), |executor| {
       for (_, task) in mine {
-        executor.run_task((task, None), None);
+        run_popped_task(executor, (task, None));
       }
     });
     let respawned = self.shared.lock().unwrap().respawned.take();

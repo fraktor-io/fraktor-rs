@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/set_once.qnt",
+  "source": "crates/actor/kernel/src/kernel/sync/set_once_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::sync::set_once::tests::set_once_mbt_test::set_once_mbt_rejects_each_mutant"
+}

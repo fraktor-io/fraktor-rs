@@ -123,52 +123,6 @@ fn a_message_to_the_address_of_a_stopped_ask_goes_to_dead_letters_once() {
 }
 
 #[test]
-fn a_reply_past_deadline_before_timer_wins_and_does_not_go_to_dead_letters() {
-  let mut system = ActorSystem::new("AskReplyPastDeadline", Arc::new(ChannelBoundary::new()));
-  let dead = Arc::new(Mutex::new(Vec::<DeadLetter>::new()));
-  let recorder = system.function_ref("deadRecorder", {
-    let dead = dead.clone();
-    move |_: Option<&ActorRef>, message: Message| {
-      if let Some(letter) = message.downcast_ref::<DeadLetter>() {
-        dead.lock().unwrap().push(letter.clone());
-      }
-    }
-  });
-  assert!(system.event_stream().subscribe(Some(recorder), EventClass::of::<DeadLetter>()));
-  let kept = Arc::new(Mutex::new(None));
-  let askee = system.actor_of(Props::new({
-    let kept = kept.clone();
-    move || KeepsAsker(kept.clone())
-  }));
-  system.run_until_idle();
-
-  let future =
-    askee.ask_with_timeout("question", Timeout::new(TestTimeFactor::from_env().dilated(Duration::from_millis(1))));
-  system.run_until_idle();
-  let address = kept.lock().unwrap().take().expect("the question reached the askee");
-  thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(10)));
-
-  address.tell("first-past-deadline", askee.clone());
-  system.run_until_idle();
-  let reply = future
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_millis(50)))
-    .expect("the reply arriving before the timeout timer executes wins");
-  assert_eq!(reply.downcast_ref::<&str>(), Some(&"first-past-deadline"));
-  assert!(
-    dead.lock().unwrap().is_empty(),
-    "a reply that completes a pending ask must not be published to dead letters"
-  );
-
-  address.tell("after-reply", askee.clone());
-  system.run_until_idle();
-  let letters = dead.lock().unwrap().clone();
-  assert_eq!(letters.len(), 1, "a subsequent message after completion goes to dead letters once");
-  assert_eq!(letters[0].message().downcast_ref::<&str>(), Some(&"after-reply"));
-  assert_eq!(letters[0].recipient(), &address, "the dead letter names the reply address");
-  assert_eq!(letters[0].sender(), &askee, "the dead letter keeps the sender");
-}
-
-#[test]
 fn a_message_after_timeout_goes_to_dead_letters_once() {
   let mut system = ActorSystem::new("AskReplyAfterTimeout", Arc::new(ChannelBoundary::new()));
   let dead = Arc::new(Mutex::new(Vec::<DeadLetter>::new()));

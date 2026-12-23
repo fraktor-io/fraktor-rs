@@ -1,0 +1,21 @@
+category: Different construction, same behavior
+topic: The queue of the typed default mailbox
+pekko_source: >-
+  `actor-typed/src/main/resources/reference.conf:29-32`,
+  `actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:412-429` and
+  `:691-704`,
+  `actor/src/main/java/org/apache/pekko/dispatch/AbstractNodeQueue.java:20-26`,
+  `:91-94` and `:167-188`
+current_behavior: >-
+  Users cannot see this difference. Pekko's `SingleConsumerOnlyUnboundedMailbox`
+  is an `AbstractNodeQueue`. A sender makes its node the new head with one
+  exchange and then links the previous head to it. The only consumer follows
+  the links and takes no lock. If a sender stops between its two steps, the
+  consumer waits for it in a loop. fraktor uses `UnboundedQueue` for this
+  mailbox as well as for the classic default. Its sender makes its node visible
+  in one step, so the consumer never waits for a sender.
+issue: '#2412'
+resolution_plan: >-
+  Open. Rust can have Pekko's shape too, so the environment is no reason for
+  this difference. #2412 decides it with the counts of a prototype.
+status: —

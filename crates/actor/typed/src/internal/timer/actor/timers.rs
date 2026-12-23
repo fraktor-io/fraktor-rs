@@ -18,6 +18,7 @@
 
 use alloc::{sync::Arc, vec::Vec};
 use core::{
+  any::{Any, TypeId},
   mem,
   sync::atomic::{AtomicUsize, Ordering},
   time::Duration,
@@ -32,7 +33,7 @@ use spin::Mutex;
 use crate::{
   internal::timer::{
     actor::{ActorTimer, ActorTimersHandle},
-    TimerGeneration, TimerInterceptDecision, TimerMsg, TimerSchedulerImpl,
+    ErasedTimerPayload, TimerGeneration, TimerInterceptDecision, TimerMsg, TimerSchedulerImpl,
   },
   timer::TimerKey,
 };
@@ -88,6 +89,9 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
   }
 
   fn start_timer(&self, key: TimerKey, msg: T, delay: Duration, repeat: Repeat) {
+    let message_type = (&msg as &dyn Any)
+      .downcast_ref::<ErasedTimerPayload>()
+      .map_or_else(TypeId::of::<T>, ErasedTimerPayload::message_type_id);
     let (generation, replaced) = {
       let mut timers = self.timers.lock();
       let replaced = timers.1.iter().position(|timer| timer.key == key).map(|index| timers.1.remove(index));
@@ -107,10 +111,11 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
         old_task.cancel();
       }
     }
-    let timer_msg = TimerMsg::new(key.clone(), generation, self.owner);
+    let timer_msg = TimerMsg::new(key.clone(), generation, self.owner, message_type);
     let self_ref = self.self_ref.clone();
     let no_sender = self.no_sender.clone();
-    let task = Arc::new(FnSchedulerTask::new(move || self_ref.tell(timer_msg.clone(), no_sender.clone())));
+    let task =
+      Arc::new(FnSchedulerTask::new(move || self_ref.tell(timer_msg.clone().into_message(), no_sender.clone())));
     let executor = Arc::clone(&self.executor);
     let scheduled = match repeat {
       | Repeat::Once => self.scheduler.schedule_once(delay, task, executor),

@@ -88,7 +88,7 @@ requirements:
 - id: EARS-PDM-013
   parent: SRS-PDM-007
   pattern: event_driven
-  text: When a redelivery tick runs, the redelivery policy shall select only deliveries sent at least one interval ago, up to the burst limit.
+  text: When a redelivery tick runs, the redelivery policy shall select only deliveries that were never sent or were sent at least one interval ago, up to the burst limit.
   status: reverse-draft
   sources:
   - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-336

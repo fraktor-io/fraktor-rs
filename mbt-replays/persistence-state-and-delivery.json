@@ -36,6 +36,7 @@
       "deliver",
       "confirm_delivery",
       "on_redeliver_tick",
+      "complete_recovery",
       "get_delivery_snapshot",
       "set_delivery_snapshot"
     ],

@@ -100,8 +100,9 @@ impl CustomerRepository {
       let future_result = self.data_access.update(customer);
       context.pipe_to_self(future_result, move |result| match result {
         | Ok(_) => Command::WrappedUpdateResult { result: OperationResult::UpdateSuccess(id), reply_to },
-        | Err(reason) => {
-          Command::WrappedUpdateResult { result: OperationResult::UpdateFailure { id, reason }, reply_to }
+        | Err(reason) => Command::WrappedUpdateResult {
+          result: OperationResult::UpdateFailure { id, reason: reason.to_string() },
+          reply_to,
         },
       });
     }

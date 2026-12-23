@@ -664,10 +664,8 @@ mbt-replays/std-shutdown-hooks-signal.json
 mbt-replays/std-shutdown-hooks.json
 mbt-replays/std-thread-context-controls.json
 mbt-replays/std-thread-context.json
-mbt-replays/std-thread-pool-controls.json
 mbt-replays/std-thread-pool-factory-controls.json
 mbt-replays/std-thread-pool-factory.json
-mbt-replays/std-thread-pool.json
 mbt-replays/stdout-logger-mutants.json
 mbt-replays/stdout-logger.json
 mbt-replays/stopped-mailbox-tell.json
@@ -836,8 +834,6 @@ mbt-replays/stream-numeric-ack-rounding.json
 mbt-replays/stream-numeric-ack-values-nan-matches-nan.json
 mbt-replays/stream-numeric-ack-values-zeros-keep-their-sign.json
 mbt-replays/stream-numeric-ack-values.json
-mbt-replays/stream-port-protocol-mutants.json
-mbt-replays/stream-port-protocol.json
 mbt-replays/stream-rate-buffer-ops-mutants.json
 mbt-replays/stream-rate-buffer-ops.json
 mbt-replays/stream-ref-pairing-mutants.json

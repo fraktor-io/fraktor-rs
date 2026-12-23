@@ -10,6 +10,8 @@ import WorkflowsPolicy
 #print axioms workflows_domain.fixed_cargo_make_task
 #print axioms workflows_domain.main_push_fault_order
 #print axioms workflows_domain.main_push_accepted
+#print axioms workflows_domain.publisher_queue_fault_order
+#print axioms workflows_domain.publisher_queue_accepted
 #print axioms workflows_domain.main_cadence_fault_order
 #print axioms workflows_domain.main_cadence_accepted
 #print axioms workflows_domain.lean_queue_accepted

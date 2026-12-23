@@ -33,3 +33,17 @@
     前提 接続が InReady 状態で chasedPull が使用可能である
     もし 下流が chasing 経路で pull した直後に cancel を呼ぶ
     ならば chasedPull は空になり接続はイベントキューへ戻され上流へ cancel が 1 回届く
+
+  @SCN-SPP-006 @EARS-SPP-009 @status:reverse-draft
+  シナリオ: cancel が上流へ届く前の push は要素を捨てて出口の需要を使う
+    前提 接続は pull 配送後の OutReady 状態で下流が cancel を呼んだがまだ上流へ届いていない
+    もし 上流が push する
+    ならば 要素は配送されず OutReady が下りて次の push は拒否される
+    かつ 上流へ cancel が 1 回だけ届く
+
+  @SCN-SPP-007 @EARS-SPP-010 @status:reverse-draft
+  シナリオ: cancel は上流が開いていれば未取得の要素を捨て上流が閉じていれば残す
+    前提 下流へ配送された要素がまだ grab されていない
+    もし 下流が cancel を呼ぶ
+    ならば 上流が開いていれば要素は捨てられ grab できない
+    かつ 上流が既に complete または fail していれば要素は残り grab できる

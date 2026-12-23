@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use crate::port::transitions::PortChaseTransition;
-use crate::port::{PortChaseState, PortEvent, PortProtocolError};
+use crate::port::{PortChaseState, PortEvent, PortPhase, PortProtocolError, PortState};
 
 fn outlet_with_demand() -> PortChaseState {
   let pulled = PortChaseState::new().pull_in_chased().unwrap();
@@ -62,9 +62,10 @@ fn chasing_does_not_allocate_a_slot_for_a_pull_or_push_to_a_closed_peer() {
   assert_eq!(pull.state.port.decode_event(), PortEvent::Complete);
 
   let cancelled = outlet_with_demand().cancel_in_with_chase().state;
+  let port = PortState { phase: PortPhase::Pushing, ..cancelled.port };
   assert_eq!(
     cancelled.push_out_chased(),
-    Ok(PortChaseTransition { state: cancelled, enqueue: false, closed_port: false })
+    Ok(PortChaseTransition { state: PortChaseState { port, ..cancelled }, enqueue: false, closed_port: false })
   );
 }
 

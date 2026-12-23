@@ -1,0 +1,7 @@
+category: 一時的（原典どおりに戻す）
+topic: スレッドプールの executor が混み具合を答えない
+pekko_source: '`actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:534-535`（`thread-pool-executor` の `atFullThrottle` は `getActiveCount >= getPoolSize`）'
+current_behavior: '`DispatcherExecutor::is_at_full_throttle` に `ForkJoinExecutor` は原典どおり答えるが、`ThreadPoolExecutor` は既定の答え（満杯でない）を返す。原典のプールはスレッドを必要になってから増やし、しばらく使わないと減らすので、1 本も無い時（`0 >= 0`）と、いまある全部が仕事中の時に満杯と答える。このプールは作る時に全部のスレッドを起こすので、いまの作りのまま式だけを写すと答えが原典とずれる'
+issue: '#2399'
+resolution_plan: スレッドプールを、仕事に合わせてスレッドを増減させる作りに変え、`is_at_full_throttle` を原典の式で答えるようにして、この記録を消す
+status: open

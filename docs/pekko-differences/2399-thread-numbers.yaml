@@ -1,0 +1,15 @@
+category: 一時的（原典どおりに戻す）
+topic: Which threads take the numbers in their names from one sequence
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:235-253,
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:517-520 and
+  actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:926-927
+current_behavior: >-
+  Pekko counts the threads of every executor of a system, and those its thread factory starts, with one
+  counter, because MonitorableThreadFactory.withName hands the counter on to the renamed copy. fraktor
+  counts the threads of each executor from 1, and those of StdThreadFactory from 1 as well. The form of
+  the name, <name>-<n>, is the same.
+issue: '#2399'
+resolution_plan: >-
+  #2399 lets the executors of a system count their threads together.
+status: open

@@ -17,6 +17,7 @@
 //! Configuration for a [`crate::lifecycle::PersistentActor`].
 
 use alloc::string::String;
+use core::num::NonZeroU64;
 
 use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
 use fraktor_persistence_port::PersistencePluginId;
@@ -24,7 +25,7 @@ use fraktor_persistence_port::PersistencePluginId;
 use crate::replay::ReplayFilterMode;
 
 /// `stash-capacity` in the `reference.conf:29` of Pekko's `persistence-typed`.
-const DEFAULT_STASH_CAPACITY: u64 = 4096;
+const DEFAULT_STASH_CAPACITY: NonZeroU64 = NonZeroU64::new(4096).expect("not zero");
 
 /// Configuration governing recovery, replay filtering, stashing, retention, and write backoff.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,7 +39,9 @@ pub struct PersistenceConfig {
   /// Automatic snapshot and deletion retention policy.
   pub retention: RetentionCriteria,
   /// Maximum number of commands stashed during recovery or persistence, `4096` by default.
-  pub stash_capacity: u64,
+  ///
+  /// Never zero, which would refuse each of these commands (`EventSourcedSettings.scala:64-65`).
+  pub stash_capacity: NonZeroU64,
   /// Policy for overlapping writers detected during replay.
   pub replay_filter_mode: ReplayFilterMode,
   /// Sliding window size for [`crate::replay::ReplayFilter`].
