@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::{
+  cargo_steps,
+  changes::{Changes, Package, Tests},
+  gate_steps, placements, Step,
+};
+
+fn package(name: &str, workspace: &str, tests: Tests) -> Package {
+  let manifest = format!("{workspace}/{name}/Cargo.toml");
+  Package { name: name.into(), workspace: workspace.into(), manifest, tests }
+}
+
+fn commands(changes: &Changes) -> Vec<String> {
+  let (here, _) = placements(changes);
+  cargo_steps(changes, &here).iter().map(Step::command_line).collect()
+}
+
+#[test]
+fn a_stream_change_runs_its_crates_and_the_check_no_ci_job_runs() {
+  let tests = Tests { lib: true, targets: ["spec".to_owned()].into(), ..Tests::default() };
+  let changes = Changes {
+    product: true,
+    stream_kernel: true,
+    packages: vec![package("fraktor-stream-kernel", "", tests), package("fraktor-stream", "", Tests::default())],
+    ..Changes::default()
+  };
+  let commands = commands(&changes);
+  assert_eq!(commands[0], "cargo fmt --all -- --check");
+  assert!(commands[1].ends_with(
+    "--bin clippy-public-docs -- clippy -p fraktor-stream-kernel -p fraktor-stream --all-targets -- -D warnings"
+  ));
+  assert_eq!(
+    commands[2..],
+    [
+      "cargo test --locked -p fraktor-stream-kernel --lib --test spec",
+      "RUSTFLAGS=\"-D warnings\" cargo check --locked -p fraktor-stream-kernel --target thumbv7em-none-eabihf",
+      "cargo check --locked -p fraktor-stream-kernel --features blocking-api --target thumbv7em-none-eabihf",
+    ]
+  );
+}
+
+#[test]
+fn a_test_that_requires_features_runs_with_them() {
+  let features = ["a".to_owned(), "b".to_owned()].into();
+  let tests = Tests { targets: ["t".to_owned()].into(), features, ..Tests::default() };
+  let changes = Changes { packages: vec![package("fraktor-actor", "", tests)], ..Changes::default() };
+  assert_eq!(commands(&changes).last().unwrap(), "cargo test --locked -p fraktor-actor --test t --features a,b");
+}
+
+const ROOT_FMT: &str = "cargo fmt --all -- --check";
+const DRAFT_READY_FMT: &str = "cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check";
+
+#[test]
+fn a_formatting_setting_checks_the_format_that_ci_checks() {
+  let changes = Changes { formatting: true, ..Changes::default() };
+  assert_eq!(commands(&changes), [ROOT_FMT, DRAFT_READY_FMT]);
+}
+
+#[test]
+fn a_draft_ready_change_checks_its_format() {
+  let packages = vec![package("draft-ready", "tools/xtask/draft-ready", Tests::default())];
+  assert_eq!(commands(&Changes { packages, ..Changes::default() })[0], DRAFT_READY_FMT);
+}
+
+#[test]
+fn a_kernel_source_runs_the_unit_tests_through_their_host_crate() {
+  let changes = Changes { kernel_source: true, ..Changes::default() };
+  assert_eq!(commands(&changes), [
+    "cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support"
+  ]);
+}
+
+#[test]
+fn a_tool_change_runs_no_workspace_crate() {
+  let bins = Tests { bins: true, ..Tests::default() };
+  let changes = Changes { packages: vec![package("t", "tools/t", bins)], ..Changes::default() };
+  assert_eq!(
+    commands(&changes),
+    [
+      "cargo check --locked --manifest-path tools/t/t/Cargo.toml --all-targets",
+      "cargo test --locked --manifest-path tools/t/t/Cargo.toml --bins",
+    ]
+  );
+}
+
+#[test]
+fn every_check_left_out_names_its_ci_job() {
+  let changes = Changes { product: true, stream_kernel: true, ..Changes::default() };
+  let (here, left) = placements(&changes);
+  assert_eq!(here.len(), 1);
+  assert!(left.len() > 15, "{left:#?}");
+  assert!(left.iter().all(|line| line.contains(".yml ") && line.contains("PR")), "{left:#?}");
+}
+
+#[test]
+fn a_documentation_change_leaves_nothing_to_list() {
+  let (here, left) = placements(&Changes { docs_only: true, product: true, ..Changes::default() });
+  assert!(here.is_empty() && left.is_empty(), "{left:#?}");
+}
+
+#[test]
+fn the_fast_gates_are_light_only_when_ci_runs_them_in_full() {
+  let line = |docs_only| gate_steps(docs_only)[0].command_line();
+  assert_eq!(line(false), "FAST_GATES_LIGHT=\"1\" bash scripts/check_fast_gates.sh");
+  assert_eq!(line(true), "FAST_GATES_LIGHT=\"0\" bash scripts/check_fast_gates.sh");
+}

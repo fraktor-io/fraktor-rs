@@ -39,6 +39,26 @@ const CARGO_TASKS: &[&str] = &[
   "scripts/check_crate_packaging_test.py",
 ];
 
+/// Python tasks that start `cargo run` on `tools/xtask` themselves.
+/// A task missing here can be killed on macOS (exit -9) and then fails; it never passes unchecked.
+/// Add it here when that happens.
+const XTASK_STARTERS: &[&str] = &[
+  "scripts/check_mbt_gate.py",
+  "scripts/check_mbt_gate.py --io-adaptor",
+  "scripts/check_mbt_gate_test.py",
+  "scripts/check_mbt_gate_traces_test.py",
+  "scripts/check_pr_entry_test.py",
+  "scripts/check_workflows_test.py",
+  "scripts/mbt_test_selection_test.py",
+  "scripts/quint_pr_changed_test.py",
+  "scripts/select_fast_gates_closure_test.py",
+  "scripts/workflow_triggers_test.py",
+];
+
+/// Tasks other than the Python tests that a light run leaves to CI (#2363).
+const HEAVY_TASKS: &[&str] =
+  &["xtask public-api-coverage", "ledger-scala-cases reads pekko/ as the Python scanner did"];
+
 /// One executable fast-gate command parsed from the tab-separated manifest.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct GateTask {
@@ -49,12 +69,25 @@ pub(crate) struct GateTask {
   pub(crate) resource: Option<&'static str>,
 }
 
+impl GateTask {
+  /// Whether a light run keeps the task whatever the change is.
+  pub(crate) fn is_light(&self) -> bool {
+    let file = self.label.rsplit('/').next().unwrap_or(&self.label);
+    let python_test = file.ends_with("_test.py") || file.starts_with("test_") && file.ends_with(".py");
+    !python_test && !HEAVY_TASKS.contains(&self.label.as_str())
+  }
+}
+
 pub(crate) fn task_weight(label: &str) -> u32 {
   TASK_WEIGHTS.iter().find(|(name, _)| *name == label).map_or(1, |(_, weight)| *weight)
 }
 
-pub(crate) fn task_resource(label: &str) -> Option<&'static str> {
-  if CARGO_TASKS.contains(&label) {
+/// The resource a task holds alone. On macOS every `cargo run` replaces `target/debug/xtask`, and the
+/// system policy kills a start of the binary in that moment (exit -9), so `xtask_is_replaced` makes
+/// every task that starts it wait for the others (#2363).
+pub(crate) fn task_resource(label: &str, program: &str, xtask_is_replaced: bool) -> Option<&'static str> {
+  let starts_xtask = matches!(program, "cargo" | "makers") || XTASK_STARTERS.contains(&label);
+  if CARGO_TASKS.contains(&label) || xtask_is_replaced && starts_xtask {
     Some("cargo")
   } else {
     None
@@ -81,7 +114,7 @@ pub(crate) fn parse_tasks(text: &str) -> Result<Vec<GateTask>, String> {
     let label = parts[1].to_owned();
     let command: Vec<String> = parts[2..].iter().map(|part| (*part).to_owned()).collect();
     let weight = task_weight(&label);
-    let resource = task_resource(&label);
+    let resource = task_resource(&label, &command[0], cfg!(target_os = "macos"));
     tasks.push(GateTask { gate, label, command, weight, resource });
   }
   Ok(tasks)
