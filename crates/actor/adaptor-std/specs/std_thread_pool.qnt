@@ -19,6 +19,13 @@
 //     starts a thread for a task, and ends one that is idle for too long.
 //   - Each pool and each thread factory counts its threads from 1. In Pekko the
 //     pools and the thread factory of one system share a counter.
+//   - The queue has no limit. Pekko limits it with `task-queue-size`, lets the
+//     pool grow up to `max-pool-size` when the queue is full, and runs a task that
+//     still does not fit on the thread that submits it
+//     (dispatch/AbstractDispatcher.scala:567-591 and
+//     dispatch/ThreadPoolBuilder.scala:319).
+//   - The pool does not tell whether all its threads are busy, as `atFullThrottle`
+//     does (dispatch/AbstractDispatcher.scala:534-536).
 //
 // Pekko has no counterpart for `Drop`, which closes a pool as `shutdown` does.
 //
