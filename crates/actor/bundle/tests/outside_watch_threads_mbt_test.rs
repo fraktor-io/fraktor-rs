@@ -32,11 +32,12 @@ mod support {
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::fmt;
 use std::fs;
 use std::io;
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::process;
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
@@ -469,12 +470,15 @@ fn threads_reject_each_mutant_of_a_watch_from_outside() {
   ];
   for (name, from, to, expected) in mutants {
     assert_eq!(source.matches(from).count(), 1, "the {name} mutation names one place in the model");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("outside-watch-{name}"));
+    // The check of the trace evidence (#1982) takes a changed copy for the registered
+    // spec only when it lies outside the repository and has the same file name.
+    let dir = env::temp_dir().join(format!("fraktor-outside-watch-{}-{name}", process::id()));
     fs::create_dir_all(&dir).expect("make a directory for the mutant");
     fs::write(dir.join("death_watch.qnt"), source.replacen(from, to, 1)).expect("write the mutant");
     let spec = dir.join("death_watch_delivery.qnt");
     fs::copy(SPEC, &spec).expect("copy the spec next to the mutant");
     let log = replay(name, spec.to_str().expect("a UTF-8 path"));
+    fs::remove_dir_all(&dir).expect("remove the directory of the mutant");
     let found: BTreeSet<_> = log.differences.iter().map(|(model, actors)| difference(model, actors)).collect();
     assert_eq!(found, expected.iter().copied().collect(), "how the actors differ from {name}");
   }
