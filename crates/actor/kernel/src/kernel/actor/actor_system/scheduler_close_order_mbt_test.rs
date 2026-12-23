@@ -33,6 +33,7 @@
 //! tasks the replay asked for is the driver's bookkeeping.
 
 use alloc::{boxed::Box, format, string::String};
+use core::result::Result as CoreResult;
 use core::time::Duration;
 
 use std::io;
@@ -93,7 +94,7 @@ struct CloseOrderState {
 struct ThreadPerTask(AtomicBool);
 
 impl DispatcherExecutor for ThreadPerTask {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> core::result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> CoreResult<(), RejectedExecution> {
     if self.0.load(Ordering::SeqCst) {
       return Err(RejectedExecution::new(task));
     }
@@ -187,7 +188,7 @@ struct Hands {
 }
 
 impl Hands {
-  fn book(&self, on_close: bool) -> core::result::Result<(), ScheduleError> {
+  fn book(&self, on_close: bool) -> CoreResult<(), ScheduleError> {
     // The scheduler drops its tasks when it closes, so a task that holds the
     // scheduler does not keep it.
     let fate = Fate {
@@ -220,7 +221,7 @@ enum Command {
   Panic,
 }
 
-type Booked = core::result::Result<(), ScheduleError>;
+type Booked = CoreResult<(), ScheduleError>;
 
 struct Rig {
   // Dropped before the system: dropping the system runs the callbacks that
