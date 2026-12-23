@@ -5,7 +5,7 @@ English | [日本語](README.ja.md)
 Record each difference from the [Pekko baseline](../baseline/README.md) in its own YAML file.
 
 1. List every difference here.
-2. Count temporary differences at two levels. Exclude only cases that observe the difference or still have `#[ignore]` from the ported case count. A node cannot be green if it contains any such case or if the feature it tests has a temporary difference. A difference in another node alone does not disqualify it (#1243).
+2. Count temporary differences at two levels. Exclude only cases that observe the difference or still have `#[ignore]` from the ported case count. A node cannot be green if it contains any such case or if the feature it tests has a temporary difference. A difference in another node alone does not disqualify it (#1243). For a difference in internal structure, see [Managing `docs/pekko-differences/`](../guides/porting-and-design.md#8-managing-docspekko-differences).
 3. Fix temporary differences before porting more features.
 4. Before introducing a difference in a PR, open an issue and add the entry here.
 
