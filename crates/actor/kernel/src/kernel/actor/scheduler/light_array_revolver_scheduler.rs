@@ -28,6 +28,7 @@ use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
 
 use super::scheduled_tasks::ScheduledTasks;
+use super::scheduler_log_event::{failure_event, Failure};
 use super::wheel_state::WheelState;
 use super::{
   round_up, AtomicCancellable, Cancellable, NotCancellable, RepeatControl, ScheduleError, Scheduler, SchedulerLogEvent,
@@ -135,27 +136,6 @@ impl SchedulerClock {
 
 /// Where the scheduler logs what its driver and its `close` report.
 pub(crate) type TimerTaskLog = Arc<dyn Fn(SchedulerLogEvent) + Send + Sync>;
-
-/// Which failure a failed run reports.
-#[derive(Clone, Copy)]
-enum Failure {
-  /// A task failed.
-  Task,
-  /// The driver failed outside a task.
-  Driver,
-}
-
-/// The event that reports `outcome` as `failure`, or `None` when it did not
-/// fail.
-fn failure_event(outcome: RunOutcome, failure: Failure) -> Option<SchedulerLogEvent> {
-  let RunOutcome::Failed { message, cause_type, payload } = outcome else {
-    return None;
-  };
-  Some(match failure {
-    | Failure::Task => SchedulerLogEvent::TaskFailed { message, cause_type, payload },
-    | Failure::Driver => SchedulerLogEvent::DriverFailed { message, cause_type, payload },
-  })
-}
 
 /// Ends the background driver's tick, even when the tick unwinds, and wakes
 /// a `close` that waits for it.
