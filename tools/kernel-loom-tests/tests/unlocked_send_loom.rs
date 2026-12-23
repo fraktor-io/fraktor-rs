@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, WakeSignal};
 use kernel_loom_tests::atomics::{LeftOut, Watching};
 use kernel_loom_tests::explore::explore_within;
-use kernel_loom_tests::{default_queue, wake_up};
+use kernel_loom_tests::{default_queue, team_wake_up, wake_up};
 
 /// The host of the models. Nothing in them waits on a signal or reads the
 /// clock, and the host names no context.
@@ -193,4 +193,25 @@ fn a_message_that_meets_the_close_of_its_mailbox_ends_once() {
   );
 
   assert_eq!(failure, None);
+}
+
+const TEAM_MODELS: [(&str, fn()); 2] = [
+  ("a_message_for_a_busy_member_meets_the_end_of_a_run", team_wake_up::a_message_for_a_busy_member_meets_the_end_of_a_run),
+  ("a_kept_message_meets_the_end_of_a_run", team_wake_up::a_kept_message_meets_the_end_of_a_run),
+];
+
+#[test]
+fn no_idle_member_of_a_team_stands_beside_a_message() {
+  for (name, model) in TEAM_MODELS {
+    assert_eq!(explore(name, team_wake_up::WATCHED, LeftOut::Nothing, model), None);
+  }
+}
+
+#[test]
+fn loom_finds_the_idle_member_beside_a_message_without_the_fence() {
+  for (name, model) in TEAM_MODELS {
+    let message = explore(name, team_wake_up::WATCHED, LeftOut::Fences, model)
+      .expect("loom finds the order in which neither side sees the other");
+    assert!(message.contains("an idle member stands beside 1 message(s) on the shared queue"), "{name}: {message}");
+  }
 }

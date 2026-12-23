@@ -26,6 +26,7 @@ use super::Mailbox;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::dispatch::balancing_dispatcher::BalancingTeam;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::Next;
@@ -119,7 +120,8 @@ fn unbounded() -> Arc<dyn MessageQueue> {
 
 fn mailbox(queue: Arc<dyn MessageQueue>, shared: bool) -> Mailbox<Keeper> {
   if shared {
-    Mailbox::sharing(Keeper::default(), queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory)
+    let team = Arc::new(BalancingTeam::new(queue, true, &SpinLockFactory));
+    Mailbox::of_team(Keeper::default(), team, RunLimits::new(Throughput::new(5)), &SpinLockFactory)
   } else {
     Mailbox::new(Keeper::default(), queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory)
   }
@@ -512,7 +514,9 @@ fn a_queue_built_after_the_close_hands_every_envelope_back() {
   assert!(mailbox.enqueue(envelope(1)).is_ok());
   assert_eq!(mailbox.close().messages.iter().map(number).collect::<Vec<_>>(), [1]);
 
-  assert!(mailbox.build_unstarted_queue(|_| panic!("the close took what was kept")).is_none());
+  assert!(mailbox
+    .build_unstarted_queue(|_| panic!("the close took what was kept"), || panic!("no executor refuses a run"))
+    .is_none());
   let refused = mailbox.enqueue(envelope(2)).map_err(|refused| number(&refused));
   assert_eq!(refused, Err(2), "the sender gets its envelope back");
   assert_eq!(mailbox.number_of_messages(), 0, "an envelope reached the queue of a closed mailbox");
@@ -999,7 +1003,7 @@ impl<C: MailboxCell> Mailbox<C> {
     Self::with_queue(
       Some(boxed::Box::new(cell)),
       queue,
-      false,
+      None,
       limits,
       locks,
       Weak::new(),
@@ -1007,13 +1011,13 @@ impl<C: MailboxCell> Mailbox<C> {
     )
   }
 
-  /// Creates the mailbox of `cell` for a balancing team that shares `queue`.
-  /// Closing the mailbox leaves the queue to the rest of the team.
-  pub(crate) fn sharing(cell: C, queue: Arc<dyn MessageQueue>, limits: RunLimits, locks: &dyn LockFactory) -> Self {
+  /// Creates the mailbox of `cell` in `team`. Closing the mailbox leaves the
+  /// queue to the rest of the team.
+  pub(crate) fn of_team(cell: C, team: Arc<BalancingTeam<C>>, limits: RunLimits, locks: &dyn LockFactory) -> Self {
     Self::with_queue(
       Some(boxed::Box::new(cell)),
-      queue,
-      true,
+      Arc::clone(team.queue()),
+      Some(team),
       limits,
       locks,
       Weak::new(),

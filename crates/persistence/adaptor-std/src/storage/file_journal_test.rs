@@ -20,7 +20,10 @@ use std::{
   io::{self, ErrorKind, Write},
   path::{Path, PathBuf},
   process, slice,
-  sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+  sync::{
+    atomic::{AtomicU64, AtomicUsize, Ordering},
+    mpsc,
+  },
   time::Duration,
 };
 
@@ -33,7 +36,7 @@ use fraktor_persistence_testkit::dilated;
 
 use super::{encode_batch_frame, encode_high_water, FileJournal, OwnedRead};
 use crate::{
-  driver::SyncDriver,
+  driver::{DriverError, SyncDriver},
   storage::{
     atomic_io::{ensure_dir_durable, sync_dir},
     FileDurableStateStore, LocalSnapshotStore,
@@ -689,4 +692,21 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
     Some(snap)
   );
   assert_eq!(drv.drive(reopened_d.get_object("anchored")).expect("driver").expect("get"), (Some(state), 1));
+}
+
+#[test]
+fn highest_sequence_nr_waits_for_a_write_that_the_driver_gave_up() {
+  let dir = TempDir::new("late-write");
+  let journal = FileJournal::open(dir.path()).expect("open");
+  let hasty = SyncDriver::new().with_timeout(dilated(Duration::from_millis(50)));
+  let (release, held) = mpsc::channel::<()>();
+  journal.executor.submit(Box::new(move || held.recv().expect("released")));
+
+  let batch = JournalWriteBatch::new("late".into(), vec![record("late", 1)]).expect("batch");
+  assert_eq!(hasty.drive(journal.write_messages(vec![batch])), Err(DriverError::TimedOut));
+  let early = hasty.drive(journal.read_highest_sequence_nr("late", 0));
+  assert_eq!(early, Err(DriverError::TimedOut), "the write has not finished");
+
+  release.send(()).expect("the worker waits");
+  assert_eq!(driver().drive(journal.read_highest_sequence_nr("late", 0)).expect("driver"), Ok(1));
 }

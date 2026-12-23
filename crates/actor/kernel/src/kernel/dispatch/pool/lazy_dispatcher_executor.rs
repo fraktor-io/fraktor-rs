@@ -224,6 +224,15 @@ impl LazyDispatcherExecutor {
     self.executor_for(false)
   }
 
+  /// Returns whether the executor has no thread to spare. Makes the executor
+  /// when there is none, as `teamWork` does by reading the lazy `executor`
+  /// (`BalancingDispatcher.scala:116`, `Dispatcher.scala:53`): the answer of a
+  /// new one depends on its kind. It is `false` when no executor can be had,
+  /// so that the run is handed over and refused as any other.
+  pub(crate) fn is_at_full_throttle(&self) -> bool {
+    self.executor().is_some_and(|executor| executor.is_at_full_throttle())
+  }
+
   /// Resolves or creates the executor for the current generation. Mailbox
   /// callers (`allow_after_terminate == false`) are refused once the
   /// dispatcher has terminated, while attached execution-context tasks may

@@ -51,7 +51,8 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
 };
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
-  DispatchFailureReporting, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+  DispatchFailureReporting, DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
+  DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
@@ -492,6 +493,99 @@ impl Actor for Holding {
     }
     Ok(())
   }
+}
+
+/// A sender whose addressee is busy wakes an idle actor of the balancing team.
+/// When that run is rejected twice, the send reports its addressee, as the
+/// rejection leaves `teamWork` through the cell the message was sent to
+/// (`BalancingDispatcher.scala:106-124`, `Dispatch.scala:172-179`).
+#[test]
+fn a_rejected_run_of_a_teammate_names_the_addressee_after_the_dispatcher() {
+  let rejecting = Rejecting::default();
+  let team = DispatcherConfig { id: REJECTING_DISPATCHER.to_string(), kind: DispatcherKind::Balancing };
+  let dispatchers = Dispatchers::new(vec![team])
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(1));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let reports = record_reports(&mut system);
+  let (held_on, release) = (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)));
+  let busy = {
+    let (held_on, release) = (Arc::clone(&held_on), Arc::clone(&release));
+    let props = Props::new(move || Holding {
+      held_on: Arc::clone(&held_on),
+      release: Arc::clone(&release),
+      received: Arc::default(),
+    });
+    system.actor_of(props.with_dispatcher(REJECTING_DISPATCHER))
+  };
+  busy.tell("held", system.dead_letters());
+  assert!(wait_until(|| held_on.lock().unwrap().is_some()), "the addressee holds its first message");
+  let received = Arc::new(AtomicUsize::new(0));
+  let idle = {
+    let received = Arc::clone(&received);
+    let props = Props::new(move || Counting { received: Arc::clone(&received) });
+    system.actor_of(props.with_dispatcher(REJECTING_DISPATCHER))
+  };
+  idle.tell("warmup", system.dead_letters());
+  assert!(wait_until(|| received.load(Ordering::SeqCst) == 1), "the teammate handles the first message");
+  let only_busy_runs = || rejecting.pending_tasks.load(Ordering::SeqCst) == 1;
+  assert!(wait_until(only_busy_runs), "the teammate is idle");
+
+  rejecting.set(true);
+  busy.tell("for the teammate", system.dead_letters());
+  rejecting.set(false);
+  let reported = reports.lock().unwrap().clone();
+  release.store(true, Ordering::SeqCst);
+
+  assert_eq!(reported, rejected_send(&busy));
+}
+
+/// What is sent to an actor before its guardian starts it is sent again when it
+/// starts (`RepointableActorRef.scala:242-243`). When that wakes an idle actor
+/// of the balancing team and its run is rejected twice, the starting actor is
+/// reported as the receiver. The rejection of its own first run then has only
+/// the report of the dispatcher (#2483).
+#[test]
+fn a_rejected_run_for_a_kept_message_names_the_starting_member_after_the_dispatcher() {
+  let rejecting = Rejecting::default();
+  let team = DispatcherConfig { id: REJECTING_DISPATCHER.to_string(), kind: DispatcherKind::Balancing };
+  // The guardian starts nothing while its only thread is held.
+  let dispatchers = Dispatchers::new(vec![team])
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(1)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(1));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let reports = record_reports(&mut system);
+  let received = Arc::new(AtomicUsize::new(0));
+  let member = {
+    let received = Arc::clone(&received);
+    Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER)
+  };
+  let idle = system.actor_of(member.clone());
+  idle.tell("warmup", system.dead_letters());
+  assert!(wait_until(|| received.load(Ordering::SeqCst) == 1), "the teammate handles the first message");
+  rejecting.await_idle();
+  let (held_on, release) = (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)));
+  let holder = {
+    let (held_on, release) = (Arc::clone(&held_on), Arc::clone(&release));
+    system.actor_of(Props::new(move || Holding {
+      held_on: Arc::clone(&held_on),
+      release: Arc::clone(&release),
+      received: Arc::default(),
+    }))
+  };
+  holder.tell("held", system.dead_letters());
+  assert!(wait_until(|| held_on.lock().unwrap().is_some()), "the thread of the guardian is held");
+
+  let starting = system.actor_of(member);
+  starting.tell("kept until the start", system.dead_letters());
+  rejecting.set(true);
+  release.store(true, Ordering::SeqCst);
+  let mut expected = rejected_send(&starting).to_vec();
+  expected.push((String::from(DISPATCHER), String::from(REJECTED_TWICE)));
+  let all_reported = wait_until(|| reports.lock().unwrap().len() >= expected.len());
+  rejecting.set(false);
+
+  assert_eq!(*reports.lock().unwrap(), expected, "all reported: {all_reported}");
 }
 
 /// The next run that an actor reserves at the end of a run has no sender. Its

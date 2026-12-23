@@ -51,10 +51,10 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::timing::SYSTEM_BOUND_PRUNE_MIN;
 use super::{
   boundary_gate::BoundaryGate,
-  cell::{AllForOneChildren, CellActivity, CellFrame, ChildRecord, ChildTable, SupervisionSends},
+  cell::{AllForOneChildren, CellActivity, CellFrame, ChildRecord, ChildTable, CreationFailure, SupervisionSends},
   child_names::ChildNames,
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
-  dispatcher_mailbox::{ConfiguredDispatcher, DefaultExecutorFallback, DispatcherLookup},
+  dispatcher_mailbox::{ConfiguredDispatcher, DefaultExecutorFallback, DispatcherInstance, DispatcherLookup},
   dispatcher_task_executor::DispatcherTaskExecutor,
   end_stage::{EndStage, SystemDown},
   executor_id::ExecutorId,
@@ -852,9 +852,8 @@ pub(super) struct ExecutorState {
   /// guardians, and a pool head until it is registered.
   pub(super) entryless_child_names: BTreeMap<ActorKey, ChildNames>,
   pub(super) dispatchers: Dispatchers,
-  /// The slot among the pools of each dispatcher that has an executor of
-  /// its own, and the throughput of its runs (#256).
-  pub(super) pool_slots: BTreeMap<String, (usize, Throughput)>,
+  /// What has been made of each configured dispatcher.
+  pub(super) dispatcher_instances: BTreeMap<String, DispatcherInstance>,
   /// How to make the executor of each actor of a pinned dispatcher (#256).
   pub(super) pinned_factories: BTreeMap<String, Arc<dyn DispatcherExecutorFactory>>,
   /// How to make a fallback executor for a configured dispatcher that has no
@@ -913,6 +912,12 @@ enum ExecutorTimer {
 }
 
 impl ExecutorState {
+  /// Returns the slot of the executor of the dispatcher `id` among the pools,
+  /// when it has one, and the throughput of its runs.
+  pub(super) fn place_of(&self, id: &str) -> Option<(usize, Throughput)> {
+    self.dispatcher_instances.get(id).and_then(|instance| instance.place)
+  }
+
   fn can_settle_termination(&self) -> bool {
     self.active_runs == 0 && !self.driving_termination_callbacks
   }
@@ -1345,7 +1350,7 @@ impl Executor {
       termination_hooks: Vec::new(),
       entryless_child_names: BTreeMap::new(),
       dispatchers: Dispatchers::with_defaults(),
-      pool_slots: BTreeMap::new(),
+      dispatcher_instances: BTreeMap::new(),
       pinned_factories: BTreeMap::new(),
       default_executor_factory: None,
       self_shared: Weak::new(),
@@ -2229,7 +2234,7 @@ impl SharedTables {
       "Mailbox Type [{}] not configured",
       mailbox.unwrap_or_default()
     );
-    let (capacities, mailbox) = match self.build_mailbox(self.plan_mailbox_of(&props), true, false) {
+    let (setup, mailbox) = match self.build_mailbox(self.plan_mailbox_of(&props), true, false) {
       | Ok(built) => built,
       | Err(payload) => execution_host::resume_panic(payload),
     };
@@ -2245,7 +2250,7 @@ impl SharedTables {
       root_strategy,
       SpawnOrigin::External,
       props,
-      capacities,
+      setup,
     );
   }
 
@@ -3226,7 +3231,7 @@ impl SharedTables {
   pub(super) fn default_place(&self) -> Option<(usize, Throughput, bool)> {
     let (pool_slot, pinned) = self.inner.with(|s| match Self::lookup_dispatcher_in(s, None) {
       | DispatcherLookup::Configured(ConfiguredDispatcher { id: terminal, .. }) => {
-        let pool_slot = s.pool_slots.get(terminal).map(|(slot, throughput)| (*slot, *throughput, false));
+        let pool_slot = s.place_of(terminal).map(|(slot, throughput)| (slot, throughput, false));
         let kind = s.dispatchers.kind_of(terminal);
         let pinned = pool_slot
           .is_none()
@@ -3667,8 +3672,16 @@ impl SharedTables {
       self.route_drained_system_message(message, child.clone());
     }
     self.leave_to_dead_letters(drain.messages, child);
+    Self::wake_teammate(&entry.mailbox);
     self.run_termination_callbacks(child);
     self.check_guardian_branch_progress();
+  }
+
+  /// Hands over an idle actor of the balancing team of `mailbox`, when the
+  /// team has a message left that `mailbox` does not take. Returns `false`
+  /// when the executor refused that run twice ([`Mailbox::hand_over`]).
+  fn wake_teammate(mailbox: &Mailbox<ActorCell>) -> bool {
+    mailbox.reserve_teammate().is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
   }
 
   /// Handles `Watch` in the run of `cell` (Pekko's `DeathWatch.addWatcher`).
@@ -3733,6 +3746,26 @@ impl SharedTables {
     }
   }
 
+  /// Records that `mailbox` took the notice for `key`, which the end of the
+  /// system then waits for.
+  ///
+  /// It does not wait for one on the queue of a team. Any member may take that
+  /// notice, and one that does not watch the actor drops it
+  /// (`DeathWatch.scala:82-95`), so the watcher may never see it.
+  fn record_queued_notice(
+    &self,
+    death_watch: &mut DeathWatch,
+    mailbox: &Mailbox<ActorCell>,
+    key: WatchKey,
+    custom: &mut Option<Message>,
+  ) {
+    if mailbox.has_team() {
+      death_watch.retain_uncounted(key, custom);
+    } else if death_watch.queue_terminated(key, custom) {
+      self.queued_notices.fetch_add(1, Ordering::Relaxed);
+    }
+  }
+
   /// Handles `DeathWatchNotification` while the caller owns the cell.
   /// The current mailbox run can deliver accepted notices. A CallingThread
   /// direct receive schedules them after returning the cell.
@@ -3754,13 +3787,12 @@ impl SharedTables {
         mailbox.observer.dispatch(&self_ref);
         match mailbox.enqueue(envelope) {
           | Ok(()) => {
-            if cell.death_watch_mut().queue_terminated(key, &mut custom) {
-              self.queued_notices.fetch_add(1, Ordering::Relaxed);
-            }
+            self.record_queued_notice(cell.death_watch_mut(), mailbox, key, &mut custom);
+            self_ref.report_unless(Self::wake_teammate(mailbox), mailbox);
           },
           | Err(refused) => {
             if !mailbox.is_closed() {
-              cell.death_watch_mut().retain_rejected(key, &mut custom);
+              cell.death_watch_mut().retain_uncounted(key, &mut custom);
             }
             mailbox.route_refused(refused.with_recipient(self_ref));
           },
@@ -3791,13 +3823,12 @@ impl SharedTables {
     local.reset_incarnation();
     let frame = cell.enter_hook_frame();
     let dead_letters = self.dead_letters();
-    let mut creation_failure = cell.take_creation_failure();
-    let wrapper =
-      if creation_failure.is_some() { InitializationWrapper::CellCreation } else { InitializationWrapper::Creation };
+    let creation_failure = cell.take_creation_failure();
+    let wrapper = creation_failure.as_ref().map_or(InitializationWrapper::Creation, CreationFailure::wrapper);
     let outcome = {
       let mut context = ActorContext::new(&self_ref, dead_letters, self, &mut stack, &mut local);
-      run_actor_hook(catcher, false, || match creation_failure.take() {
-        | Some(payload) => execution_host::resume_panic(payload),
+      run_actor_hook(catcher, false, || match creation_failure {
+        | Some(failure) => failure.raise(),
         | None => cell.create(&mut context, entry_is_new),
       })
     };
@@ -4434,6 +4465,11 @@ impl SharedTables {
     let stash = cell.take_stash();
     let (overflow, remaining) = Self::split_stash_overflow(cell.capacities(), stash, backlog);
     self.leave_to_dead_letters(overflow, &target);
+    // The stash goes back to the queue before the actor leaves it, as
+    // `Stash.postStop` does (`Stash.scala:99-101`). The queue of a balancing
+    // team keeps it for the others; any other queue ends as dead letters here.
+    let remaining =
+      if mailbox.has_team() { Mailbox::send_first(&mailbox, remaining).err().unwrap_or_default() } else { remaining };
     let drain = mailbox.close();
     let runs = self.manual.take_runs_of(&mailbox);
     drop(runs);
@@ -4449,6 +4485,7 @@ impl SharedTables {
     } else {
       self.leave_to_dead_letters(drain.messages, &target);
     }
+    Self::wake_teammate(&mailbox);
   }
 
   /// Returns `stash` to the front of `owner`'s mailbox queue.
@@ -4494,10 +4531,10 @@ impl SharedTables {
     for (key, count) in queued_terminations {
       if count == 0 {
         if mailbox.has_bounded_deque() {
-          death_watch.retain_rejected(key, &mut None);
+          death_watch.retain_uncounted(key, &mut None);
         }
-      } else if death_watch.queue_terminated(key, &mut None) {
-        self.queued_notices.fetch_add(1, Ordering::Relaxed);
+      } else {
+        self.record_queued_notice(death_watch, &mailbox, key, &mut None);
       }
     }
   }
@@ -6252,7 +6289,7 @@ impl SharedTables {
     self.close_user_guardian_watch();
     let unsubscriber_deaths = self.inner.with(|s| mem::take(&mut s.unsubscriber_deaths));
     drop(unsubscriber_deaths);
-    let (pending, mut lanes, fn_refs, fn_parents, watches, entries) = self.inner.with(|s| {
+    let (pending, mut lanes, fn_refs, fn_parents, watches, entries, teams) = self.inner.with(|s| {
       s.lifecycle.end_terminating();
       let pending = s.system_termination_callbacks.close_and_take();
       let dropped_pending = if was_fatal {
@@ -6271,10 +6308,11 @@ impl SharedTables {
       let fn_watching = mem::take(&mut s.function_watching);
       let nc_watching = mem::take(&mut s.non_cell_watching);
       let entries = mem::take(&mut s.actors);
+      let teams: Vec<_> = s.dispatcher_instances.values_mut().filter_map(|instance| instance.team.take()).collect();
       if s.active_runs > 0 {
         s.cut_off.extend(entries.iter().map(|(key, entry)| (*key, Arc::clone(&entry.activity))));
       }
-      (dropped_pending, lanes, fn_refs, fn_parents, (nc_watching, fn_watching), entries)
+      (dropped_pending, lanes, fn_refs, fn_parents, (nc_watching, fn_watching), entries, teams)
     });
     let mut unsent = Vec::with_capacity(lanes.len());
     for lane in &mut lanes {
@@ -6289,6 +6327,7 @@ impl SharedTables {
     for entry in entries.values() {
       held.push(entry.mailbox.close());
     }
+    let shared: Vec<_> = teams.iter().map(|(team, ..)| team.end()).collect();
     let (undelivered, tasks) = self.close_queued_tasks();
     drop(pending);
     drop(fn_refs);
@@ -6296,6 +6335,8 @@ impl SharedTables {
     let (nc_watching, fn_watching) = watches;
     self.release_non_cell_watches(nc_watching, fn_watching);
     drop(held);
+    drop(shared);
+    drop(teams);
     drop(tasks);
     drop(unsent);
     drop(lanes);
@@ -6799,11 +6840,15 @@ impl SharedTables {
     // this call stack, still takes the envelope into its open mailbox, as
     // Pekko's `Dispatcher.dispatch` enqueues without asking whether the
     // actor runs (`Dispatcher.scala:80-84`). A closed mailbox hands it back.
-    if let Some(mailbox) = self.mailbox_of(&recipient) {
+    // The queue of a balancing team takes it also for an actor that has
+    // stopped, as `BalancingDispatcher.dispatch` does not ask whether the
+    // receiver is open (`BalancingDispatcher.scala:106-109`).
+    let team_member = || recipient.mailbox_endpoint().filter(|mailbox| mailbox.has_team()).map(Arc::clone);
+    if let Some(mailbox) = self.mailbox_of(&recipient).or_else(team_member) {
       mailbox.observer.dispatch(&recipient);
       match mailbox.enqueue(Envelope::without_recipient(message, sender)) {
         | Ok(()) => {
-          if let Some(run) = Mailbox::try_schedule(&mailbox) {
+          if let Some(run) = Mailbox::reserve_for_message(&mailbox) {
             if mailbox.pool_slot().is_some() {
               // Its dispatcher runs it on a thread of its own (#256).
               recipient.report_unless(mailbox.hand_over(ManualTask::Run(run)), &mailbox);
@@ -7836,10 +7881,10 @@ impl SharedTables {
       | FailureKind::Initialization => {
         let child = failure.child.path();
         let origin = failure.initialization_origin().or(failure.original_actor.as_ref()).unwrap_or(&child);
-        FailureCause::from_chain(vec![CauseLink::wrapping(
-          FailureKind::Initialization,
-          failure.initialization_wrapper().cause_message(origin, failure.message.as_deref()),
-          origin.clone(),
+        FailureCause::from_chain(vec![Self::initialization_link(
+          failure.initialization_wrapper(),
+          origin,
+          failure.message.as_deref(),
           thrown(FailureKind::MessageHandling),
         )])
       },
@@ -7862,6 +7907,23 @@ impl SharedTables {
     }
   }
 
+  /// Returns the link for a failure to initialize the actor at `origin`,
+  /// around `thrown` when `wrapper` has a cause.
+  fn initialization_link(
+    wrapper: InitializationWrapper,
+    origin: &ActorPath,
+    message: Option<&str>,
+    thrown: FailureCause,
+  ) -> CauseLink {
+    let text = wrapper.cause_message(origin, message);
+    match wrapper {
+      | InitializationWrapper::WrongQueue => CauseLink::uncaused(FailureKind::Initialization, text, origin.clone()),
+      | InitializationWrapper::Creation | InitializationWrapper::CellCreation => {
+        CauseLink::wrapping(FailureKind::Initialization, text, origin.clone(), thrown)
+      },
+    }
+  }
+
   /// Appends to `chain` the cause a restart answered and, while that cause
   /// is a failed restart, the causes it wraps in turn, as
   /// `PostRestartException.originalCause` nests them.
@@ -7877,10 +7939,10 @@ impl SharedTables {
       let link = match current.cause_name {
         | ACTOR_INITIALIZATION_CAUSE => {
           let origin = current.origin_path().unwrap_or(fallback_path);
-          CauseLink::wrapping(
-            FailureKind::Initialization,
-            current.initialization_wrapper().cause_message(origin, current.message.text()),
-            origin.clone(),
+          Self::initialization_link(
+            current.initialization_wrapper(),
+            origin,
+            current.message.text(),
             thrown(FailureKind::MessageHandling),
           )
         },

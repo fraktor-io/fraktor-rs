@@ -33,7 +33,7 @@ use fraktor_actor_kernel_domain::supervision::RestartHistory;
 use fraktor_actor_port::PanicPayload;
 
 use super::{
-  cell::{CellActivity, ChildRecord},
+  cell::{CellActivity, CellSetup, ChildRecord},
   child_names::ChildNames,
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
   executor_value::{ActorEntry, ActorKey, CtdLockGuard, ExecutorState, ParentEntry, SharedTables, TERMINATED_MESSAGE},
@@ -48,7 +48,6 @@ use crate::kernel::{
     actor_path::ActorPath,
     actor_ref::{next_actor_id, ActorRef, ActorRefKind},
     deploy::Deploy,
-    dispatch_settings::CapacityLimit,
     error::{
       ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException,
       UnsupportedOperationException,
@@ -377,12 +376,12 @@ impl SharedTables {
     require_unique_name: bool,
   ) -> Result<ActorRef, ActorCreationError> {
     let Draft { path, props, mailbox: plan } = draft;
-    let (capacities, mailbox) = match self.build_spawn_mailbox(plan, origin) {
+    let (setup, mailbox) = match self.build_spawn_mailbox(plan, origin) {
       | Ok(built) => built,
       | Err(payload) => return Err(Self::refuse_queue(Self::queue_problem(&path, &props), payload).into()),
     };
     let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox));
-    self.install_actor(self_ref, mailbox, path, props, parent, strategy, origin, kind, require_unique_name, capacities)
+    self.install_actor(self_ref, mailbox, path, props, parent, strategy, origin, kind, require_unique_name, setup)
   }
 
   /// Builds the mailbox `plan` chose for an actor created through `origin`.
@@ -425,7 +424,7 @@ impl SharedTables {
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
     props: Props,
-    capacities: (CapacityLimit, CapacityLimit),
+    setup: CellSetup,
   ) -> ActorRef {
     let self_ref = self_ref.with_kind(ActorRefKind::Child).with_parent(&parent);
     let parent_path = parent.path();
@@ -434,7 +433,7 @@ impl SharedTables {
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
     let activity = Arc::new(CellActivity::new());
-    let cell = ActorCell::pending(self_ref.clone(), Some(parent.clone()), props, capacities, Arc::clone(&activity));
+    let cell = ActorCell::pending(self_ref.clone(), Some(parent.clone()), props, setup, Arc::clone(&activity));
     #[cfg(feature = "test-support")]
     let cell = cell.with_strategy(strategy.clone());
     mailbox.put_back_cell(Box::new(cell));
@@ -529,7 +528,7 @@ impl SharedTables {
       }
     }
     mailbox.observer.notify_registered();
-    Mailbox::schedule(mailbox);
+    Mailbox::attach(mailbox);
     // A guardian has no turn and logs here.
     if parent.is_none() {
       if let Some(guardian) = self.guardian_at(parent_path) {
@@ -550,7 +549,7 @@ impl SharedTables {
     origin: SpawnOrigin,
     kind: ActorRefKind,
     require_unique_name: bool,
-    capacities: (CapacityLimit, CapacityLimit),
+    setup: CellSetup,
   ) -> Result<ActorRef, ActorCreationError> {
     self.install_actor_inner(
       self_ref,
@@ -562,7 +561,7 @@ impl SharedTables {
       origin,
       kind,
       require_unique_name,
-      capacities,
+      setup,
       #[cfg(feature = "test-support")]
       None,
     )
@@ -580,7 +579,7 @@ impl SharedTables {
     origin: SpawnOrigin,
     kind: ActorRefKind,
     require_unique_name: bool,
-    capacities: (CapacityLimit, CapacityLimit),
+    setup: CellSetup,
     #[cfg(feature = "test-support")] test_handle: Option<ActorHandle>,
   ) -> Result<ActorRef, ActorCreationError> {
     // A top-level actor is created without a parent handle; the user
@@ -604,7 +603,7 @@ impl SharedTables {
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
     let activity = Arc::new(CellActivity::new());
-    let cell = ActorCell::pending(self_ref.clone(), parent.clone(), props, capacities, Arc::clone(&activity));
+    let cell = ActorCell::pending(self_ref.clone(), parent.clone(), props, setup, Arc::clone(&activity));
     #[cfg(feature = "test-support")]
     let cell = cell.with_strategy(strategy.clone());
     mailbox.put_back_cell(Box::new(cell));
@@ -915,7 +914,7 @@ impl SharedTables {
         let (_, message, sender) = envelope.into_parts();
         self.route_undeliverable(message, sender, child.clone());
       };
-      if let Some(failure) = mailbox.build_unstarted_queue(refused) {
+      if let Some(failure) = mailbox.build_unstarted_queue(refused, || child.report_unless(false, &mailbox)) {
         Self::hold_creation_failure(&mailbox, Some(failure));
         drop(pool);
         child.clear_routed_routees();

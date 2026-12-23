@@ -150,8 +150,9 @@ fn typed_default_mailbox_is_rejected_on_balancing_dispatcher_while_explicit_and_
   actor.tell(2);
   assert_eq!(probe.receive_messages(2), vec![1, 2]);
 
-  let bounded_probe = kit.create_test_probe::<usize>();
-  let bounded_reply = bounded_probe.actor_ref().clone();
+  // `actor` shares the queue and may take this message (`BalancingDispatcher.scala:106-124`),
+  // so both answer to one probe.
+  let bounded_reply = probe.actor_ref().clone();
   let explicit_bounded = Props::from(MailboxSelector::bounded(2)).with_dispatcher_from_config(BALANCING_DISPATCHER);
   let bounded_actor = kit.spawn_with_props(
     Behaviors::receive_message(move |value: usize| {
@@ -161,7 +162,7 @@ fn typed_default_mailbox_is_rejected_on_balancing_dispatcher_while_explicit_and_
     explicit_bounded,
   );
   bounded_actor.tell(10);
-  assert_eq!(bounded_probe.receive_message(), 10);
+  assert_eq!(probe.receive_message(), 10);
   kit.shutdown_test_kit();
 
   let mut overridden_settings = DispatchSettings::new();

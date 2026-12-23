@@ -154,24 +154,23 @@ impl SharedTables {
     self.assert_running();
     let capacities = (CapacityLimit::Unlimited, CapacityLimit::Unlimited);
     let place = self.default_place();
-    let (capacities, mailbox) =
-      match self.build_mailbox_for(capacities, MailboxKind::Unbounded, false, false, place, false) {
-        | Ok(built) => built,
-        | Err(payload) => {
-          if let Some((slot, _, true)) = place {
-            if let Some(pool) = self.manual.pool() {
-              pool.remove(slot);
-            }
+    let (setup, mailbox) = match self.build_mailbox_for(capacities, MailboxKind::Unbounded, false, false, place, false)
+    {
+      | Ok(built) => built,
+      | Err(payload) => {
+        if let Some((slot, _, true)) = place {
+          if let Some(pool) = self.manual.pool() {
+            pool.remove(slot);
           }
-          execution_host::resume_panic(payload)
-        },
-      };
+        }
+        execution_host::resume_panic(payload)
+      },
+    };
     let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox));
     // The strategy of `/system`, which every `systemActorOf` gets
     // (`ActorSystem.scala:1100`).
     let strategy = SupervisorStrategy::default_strategy();
-    let listener =
-      self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props, capacities);
+    let listener = self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props, setup);
     let previous = self.inner.with(|s| s.dead_letter_listener.replace(listener.clone()));
     drop(previous);
     listener

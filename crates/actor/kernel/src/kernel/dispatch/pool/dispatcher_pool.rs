@@ -82,6 +82,15 @@ impl PoolSlot {
     }
   }
 
+  /// Returns whether the slot's executor has no thread to spare
+  /// (`LoadMetrics.atFullThrottle`).
+  fn is_at_full_throttle(&self) -> bool {
+    match self {
+      | Self::Fixed(executor) => executor.is_at_full_throttle(),
+      | Self::Lazy(dispatcher) => dispatcher.is_at_full_throttle(),
+    }
+  }
+
   /// Runs `task` on the slot, trying once more when it is refused
   /// (`Dispatcher.executeTask`).
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
@@ -208,6 +217,13 @@ impl DispatcherPool {
       ),
       rejected,
     }
+  }
+
+  /// Returns whether the executor of `slot` has no thread to spare. It is
+  /// asked outside the lock of the slots.
+  pub(crate) fn is_at_full_throttle(&self, slot: usize) -> bool {
+    let executor = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
+    executor.is_some_and(|executor| executor.is_at_full_throttle())
   }
 
   /// Does what a ticket owes that an executor refused twice.

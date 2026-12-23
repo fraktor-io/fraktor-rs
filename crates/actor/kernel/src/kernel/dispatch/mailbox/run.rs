@@ -187,6 +187,37 @@ impl<C: MailboxCell> Mailbox<C> {
     Self::try_schedule(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
   }
 
+  /// Starts the actor on its dispatcher, once `Create` is queued: the mailbox
+  /// joins its balancing team, if it has one, and is scheduled for its first
+  /// run (`MessageDispatcher.attach`). Joining before `Create` is queued would
+  /// let the team run it for a normal message first.
+  pub(crate) fn attach(mailbox: &Arc<Self>) {
+    if let Some(team) = &mailbox.team {
+      team.join(mailbox);
+      // A close that came first found nobody to remove.
+      if mailbox.is_closed() {
+        team.leave(mailbox);
+      }
+    }
+    Self::schedule(mailbox);
+  }
+
+  /// Reserves a run for a message just put on the queue: of this mailbox, or
+  /// of an idle one of its balancing team when this one cannot be reserved
+  /// (`BalancingDispatcher.dispatch`, `BalancingDispatcher.scala:106-109`).
+  pub(crate) fn reserve_for_message(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
+    Self::try_schedule(mailbox).or_else(|| mailbox.reserve_teammate())
+  }
+
+  /// Reserves an idle mailbox of the balancing team when a message is left on
+  /// its queue (`teamWork`). A mailbox without a team reserves nothing.
+  pub(crate) fn reserve_teammate(&self) -> Option<MailboxRun<C>> {
+    let team = self.team.as_ref()?;
+    let executor = self.executor();
+    let pool = executor.as_ref().and_then(|executor| executor.pool());
+    team.reserve_idle(|| pool.zip(self.pool_slot).is_some_and(|(pool, slot)| pool.is_at_full_throttle(slot)))
+  }
+
   /// Hands `task` to the dispatcher of this mailbox. Without one (the system
   /// is gone), the task is dropped here, outside every lock.
   ///

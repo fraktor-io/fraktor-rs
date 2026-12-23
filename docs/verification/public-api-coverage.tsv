@@ -400,6 +400,7 @@ pub const fn fraktor_actor_port::ConditionTicket::new(value: u64) -> Self	gap-po
 pub const fn fraktor_actor_port::ConditionTicket::value(self) -> u64	gap-ports
 pub const fn fraktor_actor_port::executor::ExecutorSettings::empty() -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::has_executor_overrides(&self) -> bool	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_attempt_teamwork(mut self, attempt_teamwork: bool) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_factor(mut self, factor: f64) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_max(mut self, max: usize) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_min(mut self, min: usize) -> Self	data-value
@@ -7565,6 +7566,7 @@ pub fraktor_actor_port::dns::resolv_conf::ResolvConfParseError::InvalidNdots	dat
 pub fraktor_actor_port::executor::ExecutorKind::Default	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ForkJoin	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ThreadPool	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::attempt_teamwork: Option<bool>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_factor: Option<f64>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_max: Option<usize>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_min: Option<usize>	data-value

@@ -19,13 +19,17 @@
 
 mod activity;
 mod all_for_one_children;
+mod cell_setup;
 mod child_table;
+mod creation_failure;
 mod frame;
 mod supervision_sends;
 
 pub(super) use activity::CellActivity;
 pub(super) use all_for_one_children::AllForOneChildren;
+pub(super) use cell_setup::CellSetup;
 pub(super) use child_table::ChildRecord;
 pub(super) use child_table::ChildTable;
+pub(super) use creation_failure::CreationFailure;
 pub(super) use frame::CellFrame;
 pub(super) use supervision_sends::SupervisionSends;

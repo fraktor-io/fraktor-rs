@@ -373,6 +373,16 @@ impl DispatchSettings {
     Ok(())
   }
 
+  /// Returns what an actor with `requirement` requires and gets instead when
+  /// its dispatcher gives it a queue of `kind`, or `None` when that fulfills
+  /// the requirement.
+  pub(crate) fn queue_mismatch(&self, kind: &MailboxKind, requirement: &MailboxRequirement) -> Option<String> {
+    self
+      .verify_mailbox_requirements(kind, Some(requirement), None)
+      .err()
+      .map(|_| format!("requires mailbox type [{requirement:?}] got [{:?}]", kind.semantics()))
+  }
+
   fn default_mailbox_for(requirement: &MailboxRequirement) -> Option<&'static str> {
     match requirement {
       | MailboxRequirement::MultipleConsumer | MailboxRequirement::Semantics(MailboxSemantics::Unbounded) => {
