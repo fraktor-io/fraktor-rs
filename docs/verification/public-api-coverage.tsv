@@ -4689,7 +4689,7 @@ pub fn fraktor_persistence_kernel::replay::ReplayFilter::flush(&mut self) -> Vec
 pub fn fraktor_persistence_kernel::replay::ReplayFilter::new(mode: ReplayFilterMode, window_size: usize, max_old_writers: usize) -> Self	persistence-replay-filter
 pub fn fraktor_persistence_kernel::replay::ReplayFilter::push(&mut self, record: JournalRecord) -> Result<Vec<JournalRecord>, JournalError>	persistence-replay-filter
 pub fn fraktor_persistence_kernel::replay::ReplayPager::accept_page(&mut self, session_id: u64, batch_id: u64, result: ReplayResult) -> Option<Result<Vec<JournalRecord>, ReplayFailure>>	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::replay::ReplayPager::new(persistence_id: String, session_id: u64, batch_id: u64, from_sequence_nr: u64, to_sequence_nr: u64, max_rows: u64, page_size: u64) -> Self	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::replay::ReplayPager::new(persistence_id: String, session_id: u64, batch_id: u64, from_sequence_nr: u64, to_sequence_nr: u64, max_events: u64, page_size: u64) -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::replay::ReplayPager::next_read(&self) -> Option<ReplayRead<'_>>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::resolve_durable_state_store<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a mut R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a mut dyn ErasedDurableStateStore, DurableStateError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::resolve_journal<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a mut R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a mut dyn ErasedJournal, JournalError>	persistence-recovery-and-journal
