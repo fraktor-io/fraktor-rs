@@ -229,16 +229,21 @@ impl State<SupervisorSignalOrder> for Observed {
 /// Replays the walks that start with the action `init` of the spec.
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(SupervisorSignalOrder::default());
-  let gen_config = RunConfig {
-    spec: SPEC.to_string(),
-    main: None,
-    init: Some(init.to_owned()),
-    step: None,
-    max_samples: Some(SAMPLES),
-    max_steps: Some(STEPS),
-    seed: SEED.to_owned(),
-  };
-  let outcome = run_test(recorder, Config { test_name: format!("supervisor_signal_order {init}"), gen_config });
+  let outcome = run_test(
+    recorder,
+    Config {
+      test_name: format!("supervisor_signal_order {init}"),
+      gen_config: RunConfig {
+        spec: SPEC.to_string(),
+        main: None,
+        init: Some(init.to_owned()),
+        step: None,
+        max_samples: Some(SAMPLES),
+        max_steps: Some(STEPS),
+        seed: SEED.to_owned(),
+      },
+    },
+  );
   walks.finish(outcome)
 }
 
