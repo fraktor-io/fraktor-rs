@@ -82,7 +82,7 @@ requirements:
 - id: EARS-SHB-009
   parent: SRS-SHB-003
   pattern: ubiquitous
-  text: PartitionHub は、常に要素を partitioner が選んだ登録中の消費者のキューにだけ入れ、負の添字の要素を捨てなければならない。
+  text: PartitionHub は、常に要素を、消費者を待っていた要素も含めて partitioner が選んだ登録中の消費者のキューにだけ入れ、負の添字の要素を捨てなければならない。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1348-1359
@@ -103,3 +103,20 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550
+- id: EARS-SHB-014
+  parent: SRS-SHB-003
+  pattern: event_driven
+  text: partitioner が例外を投げるか、登録されていない消費者を選んだとき、PartitionHub はその誤りで失敗し、登録待ちを含むすべての消費者を完了させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1212-1236
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
+- id: EARS-SHB-015
+  parent: SRS-SHB-003
+  pattern: state_driven
+  text: 登録された消費者の数が一度も startAfterNrOfConsumers に届いていない状態の間、PartitionHub は上流から要素を受け取らないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1332-1337
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1386
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420

@@ -3,6 +3,9 @@
     "crates/stream/kernel-domain/Cargo.toml",
     "crates/stream/kernel-domain/src/lib.rs",
     "crates/stream/kernel-domain/src/hub.rs",
+    "crates/stream/kernel-domain/src/hub/partition_admission.rs",
+    "crates/stream/kernel-domain/src/hub/partition_intake.rs",
+    "crates/stream/kernel-domain/src/hub/partition_route.rs",
     "crates/stream/kernel-domain/src/hub/producer_demand.rs"
   ],
   "src_dir": "product",
@@ -13,7 +16,7 @@
   "axioms_file": "product/StreamHub/Axioms.lean",
   "extract": {
     "crate_dir": "crates/stream/kernel-domain",
-    "start_from": "crate::hub::producer_demand::ProducerDemand::new,crate::hub::producer_demand::ProducerDemand::threshold,crate::hub::producer_demand::ProducerDemand::take_one,crate::hub::producer_demand::ProducerDemand::on_read",
+    "start_from": "crate::hub::partition_intake::PartitionIntake::new,crate::hub::partition_intake::PartitionIntake::on_registrations,crate::hub::partition_intake::PartitionIntake::releases_waiting,crate::hub::partition_intake::PartitionIntake::has_started,crate::hub::partition_intake::PartitionIntake::admit,crate::hub::partition_route::PartitionRoute::judge,crate::hub::producer_demand::ProducerDemand::new,crate::hub::producer_demand::ProducerDemand::threshold,crate::hub::producer_demand::ProducerDemand::take_one,crate::hub::producer_demand::ProducerDemand::on_read",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

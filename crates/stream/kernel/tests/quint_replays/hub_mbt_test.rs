@@ -18,8 +18,8 @@
 
 use std::{
   io::Error,
-  panic::{catch_unwind, AssertUnwindSafe},
-  sync::{Arc, Weak},
+  panic::catch_unwind,
+  sync::{Arc, Mutex},
 };
 
 use fraktor_stream_kernel::kernel::{
@@ -36,8 +36,8 @@ use crate::mbt_support_test::{action_name, assert_rejects_run_mutants, replay_mb
 
 const SPEC: &str = "specs/hub.qnt";
 
-/// The state of the spec that the hubs show. `bLockHeld` and `bInCallback` are left out: the real hub
-/// runs a registration and an `Initialize` callback each inside one call.
+/// The state of the spec that the hubs show. `bLockHeld` and `bInCallback` are left out: the real
+/// hub runs a registration and an `Initialize` callback each inside one call.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct ModelState {
@@ -70,18 +70,37 @@ struct ModelState {
 
 type Slots<P> = [Option<P>; 2];
 
-// Status codes of hub.qnt: a merge producer or broadcast consumer is 1 while pending,
-// a partition consumer is active from registration on.
+// Status codes of hub.qnt. A PartitionHub tells a consumer that failed (5) from one that completed.
 fn peer_code<P>(peer: Option<&P>, status: impl Fn(&P) -> HubPeerStatus, partition: bool) -> usize {
-  match (peer.map(status), partition) {
-    | (None, _) => 0,
-    | (Some(HubPeerStatus::Pending), _) => 1,
-    | (Some(HubPeerStatus::Active), false) => 2,
-    | (Some(HubPeerStatus::Active), true) => 1,
-    | (Some(HubPeerStatus::Completed | HubPeerStatus::Failed(_)), _) => 3,
-    | (Some(HubPeerStatus::Detached), false) => 4,
-    | (Some(HubPeerStatus::Detached), true) => 2,
+  match peer.map(status) {
+    | None => 0,
+    | Some(HubPeerStatus::Pending) => 1,
+    | Some(HubPeerStatus::Active) => 2,
+    | Some(HubPeerStatus::Failed(_)) if partition => 5,
+    | Some(HubPeerStatus::Completed | HubPeerStatus::Failed(_)) => 3,
+    | Some(HubPeerStatus::Detached) => 4,
   }
+}
+
+/// Where the partitioner sends an element of the spec.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+  /// The consumer that the spec calls 0 or 1.
+  Consumer(usize),
+  Drop,
+  Unknown,
+}
+
+/// Ids of the consumers that the spec calls 0 and 1, once they have registered.
+type ConsumerIds = Arc<Mutex<[Option<usize>; 2]>>;
+
+fn partition_hub(start_after: usize, ids: &ConsumerIds) -> PartitionHub<Target> {
+  let ids = Arc::clone(ids);
+  PartitionHub::new(start_after, 2, move |_, target: &Target| match *target {
+    | Target::Consumer(slot) => Some(ids.lock().expect("ids")[slot].unwrap_or(usize::MAX)),
+    | Target::Drop => None,
+    | Target::Unknown => Some(usize::MAX),
+  })
 }
 
 fn first_where<P>(slots: &Slots<P>, keep: impl Fn(&P) -> bool) -> Result<&P, String> {
@@ -98,20 +117,23 @@ struct Harness {
   producers: Slots<MergeHubProducer<u32>>,
   broadcast: BroadcastHub<u32>,
   b_consumers: Slots<BroadcastHubConsumer<u32>>,
-  partition: PartitionHub<Option<usize>>,
-  p_consumers: Slots<PartitionHubConsumer<Option<usize>>>,
+  partition: PartitionHub<Target>,
+  p_consumers: Slots<PartitionHubConsumer<Target>>,
+  p_ids: ConsumerIds,
   s: ModelState,
 }
 
 impl Harness {
   fn new() -> Self {
+    let p_ids = ConsumerIds::default();
     Self {
       merge: MergeHub::new(3, 2),
       producers: [None, None],
       broadcast: BroadcastHub::new(2),
       b_consumers: [None, None],
-      partition: PartitionHub::new(2, |_, target: &Option<usize>| *target),
+      partition: partition_hub(0, &p_ids),
       p_consumers: [None, None],
+      p_ids,
       s: ModelState::default(),
     }
   }
@@ -128,8 +150,12 @@ impl Harness {
     out.b_closed = if self.broadcast.is_closed() { self.s.b_closed } else { 0 };
     (out.pc0, out.pc1, out.pq0, out.pq1) = (partition_code(0), partition_code(1), queued(0), queued(1));
     (out.p_outstanding, out.p_pend) = (self.partition.buffered(), self.partition.buffered() - queued(0) - queued(1));
-    if self.s.p_closed == 1 && self.partition.is_stopped() {
-      out.p_closed = 3;
+    if self.partition.is_stopped() {
+      out.p_closed = match self.partition.failure() {
+        | None => 3,
+        | Some(error) if error.to_string().contains("upstream failed") => 2,
+        | Some(_) => 4,
+      };
     }
     out
   }
@@ -223,29 +249,54 @@ impl Harness {
     Ok(())
   }
 
-  // The hub drops silently, like Pekko: an accepted offer that leaves the buffer unchanged.
-  fn partition_offer(&mut self, target: Option<usize>) {
-    let before = self.partition.buffered();
-    if self.partition.offer(target).is_ok() && self.partition.buffered() == before {
-      self.s.p_dropped += 1;
+  // The hub drops silently, like Pekko: elements leave the buffer of a running hub without a
+  // consumer.
+  fn count_dropped(&mut self, buffered: usize) {
+    if !self.partition.is_stopped() {
+      self.s.p_dropped += buffered - self.partition.buffered();
     }
   }
 
-  fn partition_target(&self, index: usize) -> Result<Option<usize>, String> {
-    Ok(Some(slot(&self.p_consumers, index)?.id()))
+  fn partition_offer(&mut self, target: Target) {
+    let before = self.partition.buffered();
+    if self.partition.offer(target).is_ok() {
+      self.count_dropped(before + 1);
+    }
+  }
+
+  fn partition_register(&mut self, slot: usize) {
+    let consumer = self.partition.source().register();
+    self.p_ids.lock().expect("ids")[slot] = Some(consumer.id());
+    self.p_consumers[slot] = Some(consumer);
   }
 
   fn partition_step(&mut self, action: &str) -> Result<bool, String> {
     match action {
-      | "partitionRegister0" => self.p_consumers[0] = Some(self.partition.register()),
-      | "partitionRegister1" => self.p_consumers[1] = Some(self.partition.register()),
-      | "partitionPublishPending" | "partitionPublishDrop" => self.partition_offer(None),
-      | "partitionPublishTo0" | "bugPartitionIgnoresBackpressure" | "bugRouteToUnregistered" => {
-        self.partition_offer(self.partition_target(0)?);
+      | "initStartingAfterTwo" => self.partition = partition_hub(2, &self.p_ids),
+      | "partitionRegister0" => self.partition_register(0),
+      | "partitionRegister1" => self.partition_register(1),
+      | "partitionProcessRegistrations" | "bugWaitingSkipsPartitioner" | "bugLeaverIsNotCounted" => {
+        let before = self.partition.buffered();
+        self.partition.process_registrations();
+        self.count_dropped(before);
       },
-      | "partitionPublishTo1" => self.partition_offer(self.partition_target(1)?),
+      | "partitionPublishWaitingForDrop" | "partitionPublishDrop" | "partitionOfferRefused" => {
+        self.partition_offer(Target::Drop);
+      },
+      | "partitionPublishWaitingFor0"
+      | "partitionPublishTo0"
+      | "bugPartitionIgnoresBackpressure"
+      | "bugRouteToUnregistered"
+      | "bugStartsTooEarly" => self.partition_offer(Target::Consumer(0)),
+      | "partitionPublishWaitingFor1" | "partitionPublishTo1" => self.partition_offer(Target::Consumer(1)),
+      | "partitionPublishUnknown" | "bugUnknownConsumerDrops" => self.partition_offer(Target::Unknown),
       | "partitionConsume" => {
-        drop(first_where(&self.p_consumers, |c| c.queued() > 0)?.poll());
+        let consumer = first_where(&self.p_consumers, |c| c.queued() > 0)?;
+        let owner = self.p_consumers.iter().position(|c| c.as_ref().is_some_and(|c| c.id() == consumer.id()));
+        let polled = consumer.poll();
+        if !matches!(polled, HubPoll::Element(Target::Consumer(slot)) if Some(slot) == owner) {
+          return Err(format!("consumer {owner:?} got {polled:?}"));
+        }
       },
       | "partitionConsumerCompletes" => {
         let consumer =
@@ -260,7 +311,6 @@ impl Harness {
       },
       | "partitionUpstreamFail" | "bugPartitionCloseSkipsConsumer" => {
         self.partition.fail(StreamError::from_message("upstream failed"));
-        self.s.p_closed = 2;
       },
       | _ => return Ok(false),
     }
@@ -303,13 +353,13 @@ impl State<Harness> for ModelState {
 fn hubs_refuse_an_invalid_buffer_size() {
   assert!(catch_unwind(|| MergeHub::<u32>::new(0, 0)).is_err());
   assert!(catch_unwind(|| BroadcastHub::<u32>::new(3)).is_err());
-  assert!(catch_unwind(|| PartitionHub::<u32>::new(0, |_, _| None)).is_err());
+  assert!(catch_unwind(|| PartitionHub::<u32>::new(0, 0, |_, _| None)).is_err());
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn hub_replays_the_runs() {
-  let runs: [(&str, usize); 14] = [
+  let runs: [(&str, usize); 21] = [
     ("mergeHappyPathTest", 8),
     ("mergeRespectsProducerBufferTest", 18),
     ("mergeProducersHaveOwnBuffersTest", 16),
@@ -319,11 +369,18 @@ fn hub_replays_the_runs() {
     ("broadcastCompletionTest", 11),
     ("broadcastFailureNotifiesPendingTest", 8),
     ("broadcastUnregisterDuringRegistrationTest", 11),
-    ("partitionRoutingTest", 7),
-    ("partitionUnregisterTest", 8),
-    ("partitionCloseNotifiesConsumersTest", 5),
-    ("partitionUpstreamFinishTest", 7),
-    ("partitionUpstreamFinishWithoutConsumersTest", 2),
+    ("partitionRoutingTest", 9),
+    ("partitionWaitingElementsAreRoutedTest", 8),
+    ("partitionWaitsAgainWithoutConsumersTest", 8),
+    ("partitionWaitingForUnknownStopsTest", 6),
+    ("partitionUnknownConsumerStopsTest", 7),
+    ("partitionStartsAfterTwoConsumersTest", 10),
+    ("partitionCountsConsumerThatLeftTest", 6),
+    ("partitionWaitingElementGoesWithItsConsumerTest", 7),
+    ("partitionUnregisterTest", 9),
+    ("partitionCloseNotifiesConsumersTest", 6),
+    ("partitionUpstreamFinishTest", 8),
+    ("partitionUpstreamFinishWithoutConsumersTest", 4),
   ];
   replay_mbt(SPEC, &runs, Harness::new);
 }
@@ -333,7 +390,7 @@ fn hub_replays_the_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn hub_rejects_each_broken_hub() {
-  let defects: [(&str, &str); 14] = [
+  let defects: [(&str, &str); 18] = [
     ("bugPushWithoutDemandTest", "step 6 bugPushWithoutDemand.mBuf: expected 4, got 3"),
     ("bugDemandAfterEveryReadTest", "step 7 mergeProducerPush0.mBuf: expected 3, got 2"),
     ("bugDemandToOtherProducerTest", "step 13 mergeProducerPush1.mBuf: expected 5, got 4"),
@@ -344,25 +401,14 @@ fn hub_rejects_each_broken_hub() {
     ("bugPublishBeyondBufferTest", "step 3 bugPublishBeyondBuffer.bTail: expected 3, got 2"),
     ("bugHeadPassesSlowConsumerTest", "step 10 bugHeadPassesSlowConsumer.bHead: expected 1, got 0"),
     ("bugCloseSkipsPendingRegistrationTest", "step 3 bugCloseSkipsPendingRegistration.bc0: expected 1, got 3"),
-    ("bugPartitionIgnoresBackpressureTest", "step 4 bugPartitionIgnoresBackpressure.pq0: expected 3, got 2"),
-    ("bugRouteToUnregisteredTest", "step 3 bugRouteToUnregistered.pOutstanding: expected 0, got 1"),
-    ("bugPartitionCloseSkipsConsumerTest", "step 2 bugPartitionCloseSkipsConsumer.pc0: expected 1, got 3"),
-    ("bugPartitionFinishDropsBufferedTest", "step 3 bugPartitionFinishDropsBuffered.pq0: expected 0, got 1"),
+    ("bugPartitionIgnoresBackpressureTest", "step 5 bugPartitionIgnoresBackpressure.pOutstanding: expected 3, got 2"),
+    ("bugRouteToUnregisteredTest", "step 4 bugRouteToUnregistered.pPend: expected 0, got 1"),
+    ("bugPartitionCloseSkipsConsumerTest", "step 3 bugPartitionCloseSkipsConsumer.pc0: expected 2, got 5"),
+    ("bugPartitionFinishDropsBufferedTest", "step 4 bugPartitionFinishDropsBuffered.pq0: expected 0, got 1"),
+    ("bugWaitingSkipsPartitionerTest", "step 3 bugWaitingSkipsPartitioner.pDropped: expected 0, got 1"),
+    ("bugUnknownConsumerDropsTest", "step 3 bugUnknownConsumerDrops.pClosed: expected 0, got 4"),
+    ("bugStartsTooEarlyTest", "step 3 bugStartsTooEarly.pOutstanding: expected 1, got 0"),
+    ("bugLeaverIsNotCountedTest", "step 5 partitionOfferRefused.pDropped: expected 0, got 1"),
   ];
   assert_rejects_run_mutants(SPEC, &defects, Harness::new);
-}
-
-#[test]
-fn partition_offer_reserves_its_slot_while_the_partitioner_runs() {
-  let hub = Arc::new_cyclic(|this: &Weak<PartitionHub<u32>>| {
-    let this = Weak::clone(this);
-    PartitionHub::new(1, move |ids: &[usize], element: &u32| {
-      assert!(*element != 2, "partitioner fails");
-      assert!(*element != 1 || this.upgrade().expect("hub").offer(3) == Err(3), "reentrant offer passed a full buffer");
-      ids.first().copied()
-    })
-  });
-  let _consumer = hub.register();
-  assert!(catch_unwind(AssertUnwindSafe(|| hub.offer(2))).is_err());
-  assert_eq!((hub.offer(1), hub.buffered()), (Ok(()), 1));
 }
