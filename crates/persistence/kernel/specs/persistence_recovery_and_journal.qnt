@@ -574,7 +574,9 @@ module persistence_recovery_and_journal {
     lastAction' = CommitWrite({ decisions: decisions }),
     phase == "persisting",
     val nextSeq = lastSeq + 1
-    val recommends = nextSeq % 2 == 0
+    // `lastRecommendedSeq` is 0 while no retention is in progress. A saved snapshot starts deletions,
+    // which this model leaves unanswered (persistence_retention.qnt has them).
+    val recommends = nextSeq % 2 == 0 and lastRecommendedSeq == 0
     all {
       phase' = if (stopPending) "stopping" else "ready",
       recoveryNone' = recoveryNone,
@@ -779,7 +781,7 @@ module persistence_recovery_and_journal {
     }
   }
 
-  // Failed snapshot save preserves any outstanding snapshot recommendation.
+  // A failed save that answers the recommendation ends retention until the next period.
   action snapshotSavedFailed(seq: int): bool = all {
     lastAction' = SnapshotSavedFailed({ seq: seq }),
     phase != "idle",
@@ -808,9 +810,12 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
-    lastRecommendedSeq' = lastRecommendedSeq,
+    val ended = snapshotRecommended and seq >= lastRecommendedSeq
+    all {
+      lastRecommendedSeq' = if (ended) 0 else lastRecommendedSeq,
+      snapshotRecommended' = if (ended) false else snapshotRecommended,
+    },
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
-    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "snapshotSaveFailed",
   }
 
@@ -1014,10 +1019,12 @@ module persistence_recovery_and_journal {
     init.then(start(true)).then(receiveHighest(0))
       .then(startPersist).then(commitWrite(1))
       .then(startPersist).then(commitWrite(1))
+      .then(snapshotSavedFailed(2))
+      .expect(invariant and not(snapshotRecommended))
       .then(startPersist).then(commitWrite(1))
       .then(startPersist).then(commitWrite(1))
       .then(snapshotSavedOk(2))
-      .then(snapshotSavedFailed(4))
+      .expect(invariant and snapshotRecommended)
       .then(snapshotSavedOk(4))
       .expect(invariant and lastSeq == 4 and not(snapshotRecommended))
 }

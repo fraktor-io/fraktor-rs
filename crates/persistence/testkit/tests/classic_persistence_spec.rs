@@ -311,12 +311,6 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   assert_eq!(actor.on_write_result(session_id, batch_id, ok).0.len(), 2);
   assert!(actor.snapshot_recommended());
 
-  snaps.inject_fault(SnapshotFault::SaveFail(SnapshotError::IoFailure("io".into())));
-  let sf = sync_run(snaps.save_snapshot(s_rec("ret", 2, b"s2")));
-  assert!(matches!(
-    actor.on_snapshot_saved(session_id, 2, sf, true).0.as_slice(),
-    [PersistenceOutcome::SnapshotSaveFailed(_)]
-  ));
   let sok = sync_run(snaps.save_snapshot(s_rec("ret", 2, b"s2")));
   let (out, rcmds) = actor.on_snapshot_saved(session_id, 2, sok, true);
   assert_eq!(out, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
@@ -325,6 +319,12 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
       assert!(sync_run(journal.delete_messages_to(&persistence_id, to_sequence_nr)).is_ok());
     }
   }
+  snaps.inject_fault(SnapshotFault::SaveFail(SnapshotError::IoFailure("io".into())));
+  let sf = sync_run(snaps.save_snapshot(s_rec("ret", 2, b"s2")));
+  assert!(matches!(
+    actor.on_snapshot_saved(session_id, 2, sf, true).0.as_slice(),
+    [PersistenceOutcome::SnapshotSaveFailed(_)]
+  ));
   let read = ReplayRead {
     persistence_id: "ret",
     session_id: 1,
