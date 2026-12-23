@@ -3,5 +3,5 @@ topic: Reset of the restart count of `JournalFailurePolicy::RestartWithBackoff`
 pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:243-250,403`'
 current_behavior: Pekko v2.0.0 resets the restart count after the actor ran for `resetBackoffAfter` without a failure. In fraktor, a successful write resets it, because the kernel cannot measure time.
 issue: '#2400'
-resolution_plan: 'Keep.'
+resolution_plan: 'Keep. Delete this entry when the host can tell the kernel how long the actor ran without a failure.'
 status: —

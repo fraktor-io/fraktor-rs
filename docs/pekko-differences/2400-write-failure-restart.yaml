@@ -1,7 +1,7 @@
 category: Compatible extension (opt-in, the default matches Pekko)
 topic: Restart of a classic `PersistentActor` after a failed write
 pekko_source: '`persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:901-908`'
-current_behavior: In Pekko v2.0.0, a classic persistent actor always stops after a failed write. Only the typed actor can restart with a backoff. In fraktor, `PersistentActor` stops by default too, and `JournalFailurePolicy::RestartWithBackoff` makes it wait and recover again.
+current_behavior: In Pekko v2.0.0, a classic persistent actor always stops after a failed write. Only the typed actor can restart with a backoff. In fraktor, `PersistentActor` stops by default too, and `JournalFailurePolicy::RestartWithBackoff` makes it wait and recover again. A rejected write never restarts it. It continues, as the classic actor of Pekko does (lines 893-900), while the typed actor stops (`persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:849-856`).
 issue: '#2400'
-resolution_plan: 'Keep. The default does not change.'
+resolution_plan: 'Keep. The default does not change. Delete this entry when only the typed persistent actor can select a restart.'
 status: —
