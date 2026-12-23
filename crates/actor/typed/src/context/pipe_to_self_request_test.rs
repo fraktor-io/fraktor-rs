@@ -23,6 +23,7 @@ use alloc::{
   vec::Vec,
 };
 use core::{
+  fmt::Debug,
   future::{poll_fn, ready, Future},
   pin::Pin,
   sync::atomic::{AtomicUsize, Ordering},
@@ -120,7 +121,7 @@ fn a_kept_pipe_hands_no_handle_back() {
 }
 
 /// What a function got from a future that panicked: the text of the panic.
-fn panic_text(result: Result<u32, PipedFailure<()>>) -> String {
+fn panic_text<V: Debug>(result: Result<V, PipedFailure<()>>) -> String {
   match result {
     | Err(PipedFailure::Panicked(panic)) => panic.to_string(),
     | other => panic!("the function got {other:?}, not a panic"),
@@ -128,8 +129,8 @@ fn panic_text(result: Result<u32, PipedFailure<()>>) -> String {
 }
 
 /// The text the function of `future` gives once every poll of it ran.
-fn piped_panic(
-  future: impl Future<Output = Result<u32, ()>> + Send + 'static,
+fn piped_panic<V: Debug + Send + 'static>(
+  future: impl Future<Output = Result<V, ()>> + Send + 'static,
   keeps: bool,
   deferred: bool,
 ) -> Option<String> {
@@ -184,6 +185,26 @@ impl Drop for PanicsWhenDropped {
 fn a_future_whose_drop_panics_gives_its_function_the_first_panic() {
   assert_eq!(piped_panic(PanicsWhenDropped { panics: false }, true, false).as_deref(), Some("the drop panics"));
   assert_eq!(piped_panic(PanicsWhenDropped { panics: true }, true, false).as_deref(), Some("the poll panics"));
+}
+
+/// A value that panics when it is dropped.
+#[derive(Debug)]
+struct ValuePanicsWhenDropped;
+
+impl Drop for ValuePanicsWhenDropped {
+  fn drop(&mut self) {
+    panic!("the drop of the value panics");
+  }
+}
+
+#[test]
+fn the_drop_of_a_lost_value_that_panics_does_not_replace_the_panic_of_its_future() {
+  let held = PanicsWhenDropped { panics: false };
+  let future = poll_fn(move |_| {
+    let _held = &held;
+    Poll::Ready(Ok(ValuePanicsWhenDropped))
+  });
+  assert_eq!(piped_panic(future, true, false).as_deref(), Some("the drop panics"));
 }
 
 /// Ready at once, counting its polls, and holding `_held` until it is
