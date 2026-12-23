@@ -35,7 +35,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::{DeadlineKey, DeadlineQueue, Sleep, Turn};
+use crate::deadline_queue::{DeadlineKey, DeadlineQueue, Sleep, Turn};
 
 const SPEC: &str = "specs/std_deadline_queue.qnt";
 const SEED: &str = "0x2408";

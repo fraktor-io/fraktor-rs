@@ -682,7 +682,7 @@ pub(crate) struct AskHandle {
   /// until the ask ends (`ActorRef.scala:740`, `ActorRefProvider.scala:612`).
   /// The `/temp` table holds the address weakly; holding it here instead
   /// leaves no cycle, since nothing the address reaches holds the handle.
-  address: Option<ActorRef>,
+  _address: Option<ActorRef>,
   /// The asked actor's system tables, held weakly as a fallback dispatcher for
   /// timeout deliveries to recipients without their own system tables.
   asked_system: Option<Weak<SharedTables>>,
@@ -718,7 +718,7 @@ impl AskHandle {
     });
     state.outcome = Some(outcome);
     state.awaiter = AskAwaiter::Settled;
-    Self { slot: Arc::new(new_slot(state)), reply: None, wait_drivers: None, address: None, asked_system: None }
+    Self { slot: Arc::new(new_slot(state)), reply: None, wait_drivers: None, _address: None, asked_system: None }
   }
 
   fn expire_if_due(&self) {
@@ -972,6 +972,6 @@ impl ActorRef {
     let unwind = StopOnUnwind::new(replier.clone());
     let sent = send(replier);
     unwind.disarm();
-    (AskHandle { slot, reply: Some(reply), wait_drivers, address: Some(address), asked_system }, Some(sent))
+    (AskHandle { slot, reply: Some(reply), wait_drivers, _address: Some(address), asked_system }, Some(sent))
   }
 }
