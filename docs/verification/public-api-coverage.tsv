@@ -2796,7 +2796,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_warning_en
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A])	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::new(event_stream: &EventStream, log_source: &str, log_class: LogClass) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::set_mdc(&mut self, mdc: Option<&Mdc>)	gap-actor-event
-pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::warning_with_cause<C, A>(&self, cause: C, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + 'static, A: fmt::Display	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::warning_with_cause<C, A>(&self, cause: C, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + 'static, A: fmt::Display	stream-stage-error-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationException::message(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationException::new(message: String) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::default_logger() -> Self	gap-actor-event
@@ -6067,7 +6067,7 @@ pub fn fraktor_stream_kernel::kernel::stage::StageLogic::label(&self) -> &str	ga
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::new(in_connections: Vec<usize>, out_connections: Vec<usize>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::own_actor(&mut self, actor: ActorRef)	stream-typed-actor-source-sink
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::pending_cancellation_inlets(&self) -> Vec<InletId>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_attributes(&mut self, effective: &Attributes)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_attributes(&mut self, effective: &Attributes)	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) + Send + 'static)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_in_handler(&mut self, index: usize, handler: Box<dyn InHandler>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_label(&mut self, label: impl Into<String>)	gap-stream-runtime
