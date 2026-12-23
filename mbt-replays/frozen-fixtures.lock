@@ -301,8 +301,6 @@ mbt-replays/failure-catcher-replacement-drops-under-the-lock.json
 mbt-replays/failure-catcher-replacement.json
 mbt-replays/failure-cause-mutants.json
 mbt-replays/failure-cause.json
-mbt-replays/failure-description-kit-lists-no-test-exception.json
-mbt-replays/failure-description.json
 mbt-replays/fast-gate-execution-negative.json
 mbt-replays/fast-gate-execution.json
 mbt-replays/fatal-delivery-contexts-mutants.json

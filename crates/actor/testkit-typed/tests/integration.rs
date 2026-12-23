@@ -136,4 +136,5 @@ mod typed_classic_adapter_test;
 mod typed_pipe_to_self_scheduling_test;
 mod typed_supervising_classic_spec;
 mod typed_watching_classic_spec;
+mod unmatched_panic_description_test;
 mod watch_spec;

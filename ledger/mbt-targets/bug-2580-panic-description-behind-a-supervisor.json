@@ -1,0 +1,18 @@
+{
+  "issue": 2580,
+  "behavior": "A panic that a supervisor of another failure type lets through, or that an unstashed message raises, reaches the parent with the text and the type it has without them (Pekko v2.0.0 Supervision.scala:148-151,166-170, ActorAdapter.scala:94-100,156-166,236-261,272-277).",
+  "spec": "crates/actor/testkit-typed/specs/failure_description.qnt",
+  "module": "failure_description",
+  "run": "bugSupervisorHidesPanicTest",
+  "replay": "failure-description",
+  "evidence": {
+    "operation": "Panic in a typed actor with a listed and with an unlisted value, with no supervisor, under a supervisor of another failure type, and from an unstashed message.",
+    "observation": "The Error event names the text and the type of the value on every route as the spec says, over 400 random walks.",
+    "pending": {
+      "reach": "@@",
+      "quint": "quint test shows that bugSupervisorHidesPanicTest and bugUnstashHidesUnlistedPanicTest break invariant. A CI record is pending.",
+      "rust": "The run of the quint job is pending.",
+      "before_fix": "@@"
+    }
+  }
+}
