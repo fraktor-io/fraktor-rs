@@ -289,11 +289,15 @@ impl Replay {
       && (!self.gates.is_empty() || rests)
   }
 
-  /// Waits for the reports, up to the limit. The comparison names what is missing.
-  fn settle(&mut self) {
-    while !self.is_settled() {
-      let Ok(event) = self.events.recv_timeout(dilated(SETTLE_LIMIT)) else { break };
-      self.note(event);
+  /// Waits for the reports, up to the limit, and returns whether all of them came.
+  /// The comparison names what is missing.
+  fn settle(&mut self) -> bool {
+    let mut in_time = true;
+    while in_time && !self.is_settled() {
+      match self.events.recv_timeout(dilated(SETTLE_LIMIT)) {
+        | Ok(event) => self.note(event),
+        | Err(_) => in_time = false,
+      }
     }
     // What the pool does beyond that shows in the state too.
     while let Ok(event) = self.events.try_recv() {
@@ -301,9 +305,12 @@ impl Replay {
     }
     self.observed.running = self.gates.keys().next().copied().unwrap_or(0);
     self.observed.ended = self.has_ended();
+    in_time
   }
 
-  fn apply(&mut self, step: &Step) -> Result {
+  /// Gives the threads the input of a step and returns whether they came to rest
+  /// in time.
+  fn apply(&mut self, step: &Step) -> Result<bool> {
     match step.action_taken.as_str() {
       | init if init.starts_with("init") => *self = Self::new(),
       | "execute" => {
@@ -323,8 +330,7 @@ impl Replay {
       | "factorySpawnNested" => self.start_factory_thread(true),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
-    self.settle();
-    Ok(())
+    Ok(self.settle())
   }
 }
 
@@ -360,6 +366,8 @@ struct Walks {
   action: String,
   /// Whether the current walk has diverged, so that the rest of it says nothing.
   diverged: bool,
+  /// Whether the real threads missed the limit. Each later walk could miss it too.
+  stalled: bool,
   compared: BTreeSet<String>,
   /// The first divergence of each walk that has one.
   found: Vec<Divergence>,
@@ -402,11 +410,13 @@ impl<'de> Deserialize<'de> for Side {
 }
 
 impl PartialEq for Side {
-  /// Notes a divergence and lets the replay go on with the next walk.
+  /// Notes a divergence and lets the replay go on with the next walk, unless the
+  /// real threads missed the limit.
   fn eq(&self, other: &Self) -> bool {
     let (Self::Model(model), Self::Real(real, walks)) = (self, other) else { return false };
-    walks.borrow_mut().compare(model, real);
-    true
+    let mut walks = walks.borrow_mut();
+    walks.compare(model, real);
+    !walks.stalled
   }
 }
 
@@ -426,7 +436,7 @@ impl Driver for PoolDriver {
 
   fn step(&mut self, step: &Step) -> Result {
     if self.walks.borrow_mut().enter(&step.action_taken) {
-      self.replay.apply(step)?;
+      self.walks.borrow_mut().stalled = !self.replay.apply(step)?;
     }
     Ok(())
   }
@@ -453,15 +463,18 @@ fn replay(init: &str) -> Walks {
       seed,
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
-  walks.take()
+  let ran = run_test(driver, config);
+  let walks = walks.take();
+  assert!(!walks.stalled, "{init}: the threads did not come to rest after {}: {:#?}", walks.action, walks.found.last());
+  ran.unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
+  walks
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_thread_pool_matches_quint_spec() {
   let walks = replay("init");
-  assert!(walks.found.is_empty(), "the threads left the model: {:#?}", walks.found);
+  assert!(walks.found.is_empty(), "the threads left the model: {:#?}", walks.found.first());
   let inputs = ["dropLastHandle", "execute", "factorySpawn", "factorySpawnNested", "init", "release", "shutdownPool"];
   assert_eq!(walks.compared.iter().map(String::as_str).collect::<Vec<_>>(), inputs);
 }
