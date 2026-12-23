@@ -16,8 +16,10 @@
 
 //! Top-N heavy-hitter tracker (`TopHeavyHitters.scala`).
 
+use alloc::borrow::ToOwned;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::borrow::Borrow;
 
 use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
 
@@ -87,10 +89,34 @@ impl<T: Eq + SketchHashable> HeavyHitters<T> {
   /// Returns `true` if `item` was newly admitted as a heavy hitter, or `false` if it was
   /// rejected or already present (in which case its weight is updated in place).
   pub fn update(&mut self, item: T, count: i64) -> bool {
+    let admitted = self.reweigh(&item, count);
+    if let Some(hash_code) = admitted {
+      self.insert_known_new_heavy(hash_code, item, count);
+    }
+    admitted.is_some()
+  }
+
+  /// [`Self::update`] for a borrowed item, which is copied only when it is newly admitted.
+  pub(super) fn update_borrowed<Q>(&mut self, item: &Q, count: i64)
+  where
+    T: Borrow<Q>,
+    Q: Eq + SketchHashable + ToOwned<Owned = T> + ?Sized,
+  {
+    if let Some(hash_code) = self.reweigh(item, count) {
+      self.insert_known_new_heavy(hash_code, item.to_owned(), count);
+    }
+  }
+
+  /// Updates the weight of a tracked `item`; returns the hash of an untracked one that qualifies.
+  fn reweigh<Q>(&mut self, item: &Q, count: i64) -> Option<i32>
+  where
+    T: Borrow<Q>,
+    Q: Eq + SketchHashable + ?Sized,
+  {
     let count = count.max(0);
     let hash_code = item.sketch_hash();
     let start_index = self.capacity.hash_slot(hash_code) as usize;
-    if let Some(slot) = self.find_item_idx(start_index, hash_code, &item) {
+    if let Some(slot) = self.find_item_idx(start_index, hash_code, item) {
       let old_count = self.weights[slot];
       self.weights[slot] = count;
       if let Some(pos) = self.heap_index[slot] {
@@ -100,19 +126,20 @@ impl<T: Eq + SketchHashable> HeavyHitters<T> {
           self.fix_heap_up(pos);
         }
       }
-      false
-    } else if HeavyHitterCapacity::qualifies_new(count, self.lowest_hitter_weight()) {
-      self.insert_known_new_heavy(hash_code, item, count);
-      true
+      None
     } else {
-      false
+      HeavyHitterCapacity::qualifies_new(count, self.lowest_hitter_weight()).then_some(hash_code)
     }
   }
 
-  fn find_item_idx(&self, start_index: usize, hash_code: i32, target: &T) -> Option<usize> {
+  fn find_item_idx<Q>(&self, start_index: usize, hash_code: i32, target: &Q) -> Option<usize>
+  where
+    T: Borrow<Q>,
+    Q: Eq + ?Sized,
+  {
     let mut index = start_index;
     for _ in 0..self.capacity.table_capacity() {
-      if self.hashes[index] == hash_code && self.items[index].as_ref() == Some(target) {
+      if self.hashes[index] == hash_code && self.items[index].as_ref().is_some_and(|item| item.borrow() == target) {
         return Some(index);
       }
       index = self.capacity.next_slot(index as u32) as usize;
@@ -121,6 +148,7 @@ impl<T: Eq + SketchHashable> HeavyHitters<T> {
   }
 
   fn insert_known_new_heavy(&mut self, hash_code: i32, item: T, count: i64) {
+    let count = count.max(0);
     if let Some(slot) = self.heap[0] {
       (self.items[slot], self.heap_index[slot], self.hashes[slot], self.weights[slot]) = (None, None, 0, 0);
     }

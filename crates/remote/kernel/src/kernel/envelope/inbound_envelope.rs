@@ -16,7 +16,7 @@
 
 //! A decoded inbound envelope.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{borrow::Cow, string::String, vec::Vec};
 
 use fraktor_remote_kernel_domain::compression_table::TableVersion;
 use fraktor_remote_port::RemoteSerializerPort;
@@ -43,23 +43,26 @@ impl InboundEnvelope {
     &self.header
   }
 
+  /// The class manifest, read from the peer's table when the frame carries its id.
+  pub(crate) fn resolve_manifest(
+    &self,
+    manifests: &mut InboundCompression<String>,
+  ) -> Result<Cow<'_, str>, EnvelopeError> {
+    match &self.header.manifest {
+      | HeaderRef::Literal(text) => Ok(Cow::Borrowed(text)),
+      | HeaderRef::Compressed(index) => {
+        let version = TableVersion::from_wire(self.header.manifest_table_version);
+        let resolved = manifests.decompress(self.header.origin_uid, version, *index);
+        resolved.ok().flatten().map(Cow::Owned).ok_or(EnvelopeError::UnknownManifest)
+      },
+    }
+  }
+
   pub(crate) fn deserialize<M>(
     &self,
     serializer: &impl RemoteSerializerPort<M>,
-    manifests: &mut InboundCompression<String>,
+    manifest: &str,
   ) -> Result<M, EnvelopeError> {
-    let resolved;
-    let manifest = match &self.header.manifest {
-      | HeaderRef::Literal(text) => text,
-      | HeaderRef::Compressed(index) => {
-        let version = TableVersion::from_wire(self.header.manifest_table_version);
-        resolved = manifests
-          .decompress(self.header.origin_uid, version, *index)
-          .map_err(|_| EnvelopeError::UnknownManifest)?
-          .ok_or(EnvelopeError::UnknownManifest)?;
-        &resolved
-      },
-    };
     serializer.deserialize(self.header.serializer, manifest, self.payload()).ok_or(EnvelopeError::InvalidUserPayload)
   }
 
