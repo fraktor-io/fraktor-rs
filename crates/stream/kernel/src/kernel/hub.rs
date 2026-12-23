@@ -24,6 +24,7 @@ mod merge_hub;
 mod merge_hub_producer;
 mod partition_hub;
 mod partition_hub_consumer;
+mod partition_hub_source;
 
 pub use broadcast_hub::BroadcastHub;
 pub use broadcast_hub_consumer::BroadcastHubConsumer;
@@ -33,3 +34,4 @@ pub use merge_hub::MergeHub;
 pub use merge_hub_producer::MergeHubProducer;
 pub use partition_hub::PartitionHub;
 pub use partition_hub_consumer::PartitionHubConsumer;
+pub use partition_hub_source::PartitionHubSource;

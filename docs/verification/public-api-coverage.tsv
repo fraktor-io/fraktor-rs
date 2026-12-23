@@ -1561,6 +1561,11 @@ pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::add_availabl
 pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::offer(self, available: bool, priority: u64) -> PriorityPick	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::start(random: u64, total: u64) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::graph_ops::WireTapBranch::controls_upstream(self) -> bool	stream-wire-tap-branch-decision
+pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::admit(self, open: bool, buffered: usize, attached: usize) -> PartitionAdmission	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::new(start_after: usize, buffer_size: usize) -> Option<Self>	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::on_registrations(self, attached: usize) -> Self	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::releases_waiting(self, attached: usize) -> bool	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::PartitionRoute::judge(chosen: Option<usize>, offered: bool, attached: bool) -> Self	stream-hub
 pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::new(buffer_size: usize) -> Option<Self>	stream-hub
 pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::on_read(self) -> Self	stream-hub
 pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::take_one(self) -> Option<Self>	stream-hub
@@ -2172,6 +2177,8 @@ pub enum fraktor_stream_kernel_domain::graph_ops::OrElseInput	stream-or-else-inp
 pub enum fraktor_stream_kernel_domain::graph_ops::PartitionTarget	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::PriorityPick	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::WireTapBranch	stream-wire-tap-branch-decision
+pub enum fraktor_stream_kernel_domain::hub::PartitionAdmission	stream-hub
+pub enum fraktor_stream_kernel_domain::hub::PartitionRoute	stream-hub
 pub enum fraktor_stream_kernel_domain::lifecycle::CancelCauseKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::lifecycle::IteratorCompletion	stream-iterator-completion
@@ -5864,16 +5871,19 @@ pub fn fraktor_stream_kernel::kernel::hub::MergeHubProducer::finish(&self)	strea
 pub fn fraktor_stream_kernel::kernel::hub::MergeHubProducer::push(&self, element: T) -> Result<(), T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHubProducer::status(&self) -> HubPeerStatus	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::buffered(&self) -> usize	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::complete(&self)	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::fail(&self, error: StreamError)	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::complete(&mut self)	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::fail(&mut self, error: StreamError)	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::failure(&self) -> Option<StreamError>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::is_stopped(&self) -> bool	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::new(buffer_size: usize, partitioner: impl Fn(&[usize], &T) -> Option<usize> + Send + Sync + 'static) -> Self	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::offer(&self, element: T) -> Result<(), T>	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::register(&self) -> PartitionHubConsumer<T>	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::new(start_after_nr_of_consumers: usize, buffer_size: usize, partitioner: impl FnMut(&[usize], &T) -> Option<usize> + Send + 'static) -> Self	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::offer(&mut self, element: T) -> Result<(), T>	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::process_registrations(&mut self)	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::source(&self) -> PartitionHubSource<T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::cancel(&self)	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::poll(&self) -> HubPoll<T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::queued(&self) -> usize	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::status(&self) -> HubPeerStatus	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHubSource::register(&self) -> PartitionHubConsumer<T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_all(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_delivered_slot(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::deliver_slot(&mut self)	gap-stream-runtime
@@ -8663,6 +8673,12 @@ pub fraktor_stream_kernel_domain::graph_ops::PriorityPick::Selected	gap-stream-d
 pub fraktor_stream_kernel_domain::graph_ops::PriorityPick::Skip(PriorityDraw)	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::WireTapBranch::Main	stream-wire-tap-branch-decision
 pub fraktor_stream_kernel_domain::graph_ops::WireTapBranch::Tap	stream-wire-tap-branch-decision
+pub fraktor_stream_kernel_domain::hub::PartitionAdmission::Refuse	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionAdmission::Route	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionAdmission::Wait	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionRoute::Deliver(usize)	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionRoute::Discard	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionRoute::Unknown(usize)	stream-hub
 pub fraktor_stream_kernel_domain::interpreter::ChaseBudget::limit: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::interpreter::ChaseBudget::remaining: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::interpreter::EventBudget::limit: u32	gap-stream-domain
@@ -10035,6 +10051,7 @@ pub struct fraktor_stream_kernel::kernel::hub::MergeHub<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::MergeHubProducer<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::PartitionHub<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::PartitionHubConsumer<T>	stream-hub
+pub struct fraktor_stream_kernel::kernel::hub::PartitionHubSource<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::interpreter::Connection	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::GraphInterpreter	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot	gap-stream-runtime
@@ -10188,6 +10205,7 @@ pub struct fraktor_stream_kernel_domain::graph_ops::PartitionDownstreams	gap-str
 pub struct fraktor_stream_kernel_domain::graph_ops::PortBounds	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel_domain::graph_ops::PortSlot	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::graph_ops::PriorityDraw	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::hub::PartitionIntake	stream-hub
 pub struct fraktor_stream_kernel_domain::hub::ProducerDemand	stream-hub
 pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver

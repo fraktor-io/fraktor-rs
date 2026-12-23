@@ -3984,7 +3984,17 @@
       "tools/lean/product/StreamHub/Proofs.lean#on_read_is_accounted",
       "tools/lean/product/StreamHub/Proofs.lean#on_read_returns_demand_in_batches",
       "tools/lean/product/StreamHub/Proofs.lean#unread_never_exceeds_the_buffer",
-      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read"
+      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read",
+      "tools/lean/product/StreamHub/Proofs.lean#partition_hub_needs_a_buffer",
+      "tools/lean/product/StreamHub/Proofs.lean#new_intake_has_not_started",
+      "tools/lean/product/StreamHub/Proofs.lean#start_counts_every_registration",
+      "tools/lean/product/StreamHub/Proofs.lean#waiting_elements_go_out_after_the_start",
+      "tools/lean/product/StreamHub/Proofs.lean#an_element_is_taken_only_when_it_can_be_published",
+      "tools/lean/product/StreamHub/Proofs.lean#nothing_is_taken_before_the_start",
+      "tools/lean/product/StreamHub/Proofs.lean#an_element_waits_only_without_consumers",
+      "tools/lean/product/StreamHub/Proofs.lean#partition_buffer_stays_bounded",
+      "tools/lean/product/StreamHub/Proofs.lean#an_element_goes_only_to_the_chosen_attached_consumer",
+      "tools/lean/product/StreamHub/Proofs.lean#only_an_id_that_was_not_offered_is_unknown"
     ],
     "mbt": [
       "stream-hub"
@@ -3992,7 +4002,7 @@
     "quint": [
       "crates/stream/kernel/specs/hub.qnt#invariant"
     ],
-    "scope": "MergeHub admission, demand of each producer, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
+    "scope": "MergeHub admission, demand of each producer, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub start after a number of consumers, waiting elements, routing, unknown consumers, unregistration, completion and failure."
   },
   "stream-io-byte-cursor": {
     "mbt": [

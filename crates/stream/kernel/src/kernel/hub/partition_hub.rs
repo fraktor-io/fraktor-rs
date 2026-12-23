@@ -17,66 +17,103 @@
 //! Fan-out hub that routes each element to one consumer chosen by a partitioner
 //! (`PartitionHub`).
 
-use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, format, vec::Vec};
 use core::mem::take;
+
+use fraktor_stream_kernel_domain::hub::{PartitionAdmission, PartitionIntake, PartitionRoute};
 
 use crate::kernel::{
   error::StreamError,
-  hub::{HubPeerStatus, HubPoll, PartitionHubConsumer},
+  hub::{HubPeerStatus, HubPoll, PartitionHubSource},
   sync::{Arc, LockCell},
 };
 
-type Partitioner<T> = Box<dyn Fn(&[usize], &T) -> Option<usize> + Send + Sync>;
+type Partitioner<T> = Box<dyn FnMut(&[usize], &T) -> Option<usize> + Send>;
 
 /// Producer side of a `PartitionHub`: consumers share one buffer of `buffer_size` elements.
+///
+/// One operator drives the hub, so publishing takes `&mut self`: the partitioner sees one element
+/// at a time, in the order of the offers. Consumers attach through [`source`](Self::source).
 pub struct PartitionHub<T> {
   state: Arc<LockCell<PartitionHubState<T>>>,
   partitioner: Partitioner<T>,
 }
 
 impl<T: Send + 'static> PartitionHub<T> {
-  /// Creates a hub whose `partitioner` picks an attached consumer id per element, or `None` to drop it.
+  /// Creates a hub that takes no element until `start_after_nr_of_consumers` consumers are
+  /// attached.
+  ///
+  /// The `partitioner` picks one of the attached consumer ids for each element, or `None` to drop
+  /// it. It is never called without an attached consumer. A panic or another id stops the hub.
   ///
   /// # Panics
   ///
   /// Panics if `buffer_size` is zero.
   #[must_use]
-  pub fn new(buffer_size: usize, partitioner: impl Fn(&[usize], &T) -> Option<usize> + Send + Sync + 'static) -> Self {
-    assert!(buffer_size > 0, "buffer size must be positive");
-    Self { state: Arc::new(LockCell::new(PartitionHubState::new(buffer_size))), partitioner: Box::new(partitioner) }
+  pub fn new(
+    start_after_nr_of_consumers: usize,
+    buffer_size: usize,
+    partitioner: impl FnMut(&[usize], &T) -> Option<usize> + Send + 'static,
+  ) -> Self {
+    let state = PartitionHubState {
+      intake: PartitionIntake::new(start_after_nr_of_consumers, buffer_size).expect("buffer size must be positive"),
+      peers: Vec::new(),
+      left_before_attached: Vec::new(),
+      pending: VecDeque::new(),
+      phase: Phase::Open,
+    };
+    Self { state: Arc::new(LockCell::new(state)), partitioner: Box::new(partitioner) }
   }
 
-  /// Attaches a consumer that takes the pending elements; an ended hub closes it at once.
+  /// Handle through which consumers attach (the `Source` that the hub materializes to).
   #[must_use]
-  pub fn register(&self) -> PartitionHubConsumer<T> {
-    let id = self.state.with(PartitionHubState::register);
-    PartitionHubConsumer::new(self.state.clone(), id)
+  pub fn source(&self) -> PartitionHubSource<T> {
+    PartitionHubSource::new(self.state.clone())
   }
 
-  /// Offers `element` on a reserved slot, calling the partitioner off the lock; unrouted ones drop.
+  /// Attaches the registered consumers, then routes the elements that waited for a consumer.
+  pub fn process_registrations(&mut self) {
+    let (waiting, consumers) = self.state.with(PartitionHubState::attach_pending);
+    for element in waiting {
+      if self.is_stopped() {
+        break;
+      }
+      self.route(element, &consumers);
+    }
+  }
+
+  /// Publishes `element`: routes it, or keeps it until a consumer is attached.
+  ///
+  /// Routing can stop the hub; [`failure`](Self::failure) then tells why.
   ///
   /// # Errors
   ///
-  /// Returns the element when the shared buffer is full or upstream already ended.
-  pub fn offer(&self, element: T) -> Result<(), T> {
+  /// Returns the element when the shared buffer is full, too few consumers have been attached yet,
+  /// or the hub has finished.
+  pub fn offer(&mut self, element: T) -> Result<(), T> {
     if let Some((element, consumers)) = self.state.with(|state| state.admit(element))? {
-      let reservation = Reservation(&self.state);
-      let target = (self.partitioner)(&consumers, &element);
-      let dropped = self.state.with(|state| state.route(element, target));
-      drop((reservation, dropped));
+      self.route(element, &consumers);
     }
     Ok(())
   }
 
+  // The partitioner runs off the lock. A consumer that leaves meanwhile takes the element with it,
+  // as if it had left right after the element was queued.
+  fn route(&mut self, element: T, consumers: &[usize]) {
+    let target = StreamError::catching(|| (self.partitioner)(consumers, &element));
+    let discarded = self.state.with(|state| state.route(element, target, consumers));
+    drop(discarded);
+  }
+
   /// Finishes upstream: consumers complete after draining, and a hub without consumers stops.
-  pub fn complete(&self) {
+  pub fn complete(&mut self) {
     let discarded = self.state.with(PartitionHubState::finish_upstream);
     drop(discarded);
   }
 
-  /// Fails the hub and every attached consumer, discarding all queued elements.
-  pub fn fail(&self, error: StreamError) {
-    let discarded = self.state.with(|state| state.fail(&error));
+  /// Fails the hub and every consumer, discarding all queued elements.
+  pub fn fail(&mut self, error: StreamError) {
+    let discarded = self.state.with(|state| state.fail(error));
     drop(discarded);
   }
 
@@ -89,16 +126,17 @@ impl<T: Send + 'static> PartitionHub<T> {
   /// Whether the hub has stopped after failure or after its last consumer completed.
   #[must_use]
   pub fn is_stopped(&self) -> bool {
-    self.state.with(|state| state.stopped)
+    self.state.with(|state| matches!(state.phase, Phase::Stopped { .. }))
   }
-}
 
-// Releases the slot `admit` reserved, also when the partitioner panics.
-struct Reservation<'a, T>(&'a LockCell<PartitionHubState<T>>);
-
-impl<T> Drop for Reservation<'_, T> {
-  fn drop(&mut self) {
-    self.0.with(|state| state.reserved -= 1);
+  /// The error that stopped the hub: the one passed to [`fail`](Self::fail), a panic of the
+  /// partitioner, or an id that the partitioner made up.
+  #[must_use]
+  pub fn failure(&self) -> Option<StreamError> {
+    self.state.with(|state| match &state.phase {
+      | Phase::Stopped { failure, .. } => failure.clone(),
+      | Phase::Open | Phase::Finishing => None,
+    })
   }
 }
 
@@ -107,59 +145,98 @@ struct PartitionPeer<T> {
   queue: VecDeque<T>,
 }
 
+enum Phase {
+  Open,
+  // Upstream has finished and the attached consumers read what is queued for them.
+  Finishing,
+  // `consumers` is how the hub ends its consumers, also those that register later.
+  Stopped { consumers: HubPeerStatus, failure: Option<StreamError> },
+}
+
 pub(crate) struct PartitionHubState<T> {
-  buffer_size: usize,
-  reserved: usize,
+  intake: PartitionIntake,
   peers: Vec<PartitionPeer<T>>,
+  // Consumers that left before the hub handled their registration.
+  left_before_attached: Vec<usize>,
   pending: VecDeque<T>,
-  upstream: Option<Option<StreamError>>,
-  stopped: bool,
+  phase: Phase,
 }
 
 impl<T> PartitionHubState<T> {
-  const fn new(buffer_size: usize) -> Self {
-    Self { buffer_size, reserved: 0, peers: Vec::new(), pending: VecDeque::new(), upstream: None, stopped: false }
-  }
-
   fn buffered(&self) -> usize {
     self.pending.len() + self.peers.iter().map(|peer| peer.queue.len()).sum::<usize>()
   }
 
-  // Hub.scala:1403-1418: the first consumer takes the pending elements.
-  fn register(&mut self) -> usize {
-    let (status, queue) = match &self.upstream {
-      | None => (HubPeerStatus::Active, take(&mut self.pending)),
-      | Some(failure) => (HubPeerStatus::closed_by(failure.as_ref()), VecDeque::new()),
+  fn attached(&self) -> Vec<usize> {
+    (0..self.peers.len()).filter(|&id| self.peers[id].status.is_active()).collect()
+  }
+
+  // Hub.scala:1512-1524: a closed hub completes or fails the registrant at once.
+  pub(crate) fn register(&mut self) -> usize {
+    let status = match &self.phase {
+      | Phase::Open => HubPeerStatus::Pending,
+      | Phase::Finishing => HubPeerStatus::Completed,
+      | Phase::Stopped { consumers, .. } => consumers.clone(),
     };
-    self.peers.push(PartitionPeer { status, queue });
+    self.peers.push(PartitionPeer { status, queue: VecDeque::new() });
     self.peers.len() - 1
   }
 
-  // Hub.scala:1339-1359: nothing is accepted while the buffer, reservations included, is full.
-  fn admit(&mut self, element: T) -> Result<Option<(T, Vec<usize>)>, T> {
-    if self.upstream.is_some() || self.buffered() + self.reserved >= self.buffer_size {
-      return Err(element);
+  // Hub.scala:1403-1430: the caller routes the returned elements like any other one. The `UnRegister` of
+  // a consumer that has left meanwhile comes behind its registration, so that consumer counts, and it
+  // takes the elements that the partitioner gives it.
+  fn attach_pending(&mut self) -> (VecDeque<T>, Vec<usize>) {
+    for peer in self.peers.iter_mut().filter(|peer| matches!(peer.status, HubPeerStatus::Pending)) {
+      peer.status = HubPeerStatus::Active;
     }
-    let active: Vec<usize> = (0..self.peers.len()).filter(|&id| self.peers[id].status.is_active()).collect();
-    if active.is_empty() {
-      self.pending.push_back(element);
-      return Ok(None);
-    }
-    self.reserved += 1;
-    Ok(Some((element, active)))
+    let mut attached = self.attached();
+    attached.append(&mut self.left_before_attached);
+    attached.sort_unstable();
+    self.intake = self.intake.on_registrations(attached.len());
+    let waiting = if self.intake.releases_waiting(attached.len()) { take(&mut self.pending) } else { VecDeque::new() };
+    (waiting, attached)
   }
 
-  // Hub.scala:1353-1357: an id outside the attached consumers drops the element.
-  fn route(&mut self, element: T, target: Option<usize>) -> Option<T> {
-    let peer = target.and_then(|id| self.peers.get_mut(id)).filter(|peer| peer.status.is_active());
-    let Some(peer) = peer else { return Some(element) };
-    peer.queue.push_back(element);
-    None
+  fn admit(&mut self, element: T) -> Result<Option<(T, Vec<usize>)>, T> {
+    let attached = self.peers.iter().filter(|peer| peer.status.is_active()).count();
+    match self.intake.admit(matches!(self.phase, Phase::Open), self.buffered(), attached) {
+      | PartitionAdmission::Refuse => Err(element),
+      | PartitionAdmission::Wait => {
+        self.pending.push_back(element);
+        Ok(None)
+      },
+      | PartitionAdmission::Route => Ok(Some((element, self.attached()))),
+    }
+  }
+
+  // Hub.scala:1353-1357, :1212-1236: an unknown id throws, which fails the operator. Its `postStop`
+  // then completes the consumers (:1446-1475).
+  fn route(
+    &mut self,
+    element: T,
+    target: Result<Option<usize>, StreamError>,
+    consumers: &[usize],
+  ) -> (Option<T>, VecDeque<T>) {
+    let error = match target.map(|chosen| self.judge(chosen, consumers)) {
+      | Ok(PartitionRoute::Discard) => return (Some(element), VecDeque::new()),
+      | Ok(PartitionRoute::Deliver(id)) => {
+        self.peers[id].queue.push_back(element);
+        return (None, VecDeque::new());
+      },
+      | Ok(PartitionRoute::Unknown(id)) => StreamError::from_message(format!("Invalid stream identifier: {id}")),
+      | Err(error) => error,
+    };
+    (Some(element), self.stop(HubPeerStatus::Completed, Some(error)))
+  }
+
+  fn judge(&self, chosen: Option<usize>, consumers: &[usize]) -> PartitionRoute {
+    let offered = chosen.is_some_and(|id| consumers.contains(&id));
+    let attached = chosen.and_then(|id| self.peers.get(id)).is_some_and(|peer| peer.status.is_active());
+    PartitionRoute::judge(chosen, offered, attached)
   }
 
   // Hub.scala:1537-1550: a consumer completes after reading what was queued before finish.
   pub(crate) fn poll(&mut self, id: usize) -> HubPoll<T> {
-    let finishing = matches!(self.upstream, Some(None));
     let peer = &mut self.peers[id];
     if !peer.status.is_active() {
       return HubPoll::from_status(&peer.status);
@@ -167,19 +244,21 @@ impl<T> PartitionHubState<T> {
     if let Some(element) = peer.queue.pop_front() {
       return HubPoll::Element(element);
     }
-    if !finishing {
-      return HubPoll::Empty;
+    if matches!(self.phase, Phase::Finishing) {
+      peer.status = HubPeerStatus::Completed;
+      self.stop_if_drained();
     }
-    peer.status = HubPeerStatus::Completed;
-    self.stop_if_drained();
-    HubPoll::Completed
+    HubPoll::from_status(&self.peers[id].status)
   }
 
-  // Hub.scala:1422-1429: unregistering discards the consumer's queue.
+  // Hub.scala:1422-1430: unregistering discards the consumer's queue.
   pub(crate) fn unregister(&mut self, id: usize) -> VecDeque<T> {
     let peer = &mut self.peers[id];
-    if !peer.status.is_active() {
+    if !peer.status.is_live() {
       return VecDeque::new();
+    }
+    if matches!(peer.status, HubPeerStatus::Pending) {
+      self.left_before_attached.push(id);
     }
     peer.status = HubPeerStatus::Detached;
     let discarded = take(&mut peer.queue);
@@ -187,37 +266,46 @@ impl<T> PartitionHubState<T> {
     discarded
   }
 
+  // No element waits while the hub finishes, so there is nothing to discard.
   fn stop_if_drained(&mut self) {
-    self.stopped |= matches!(self.upstream, Some(None)) && !self.peers.iter().any(|peer| peer.status.is_active());
+    if matches!(self.phase, Phase::Finishing) && !self.peers.iter().any(|peer| peer.status.is_active()) {
+      self.phase = Phase::Stopped { consumers: HubPeerStatus::Completed, failure: None };
+    }
   }
 
   // Hub.scala:1370-1381: without consumers the hub stops at once and drops pending elements.
   fn finish_upstream(&mut self) -> VecDeque<T> {
-    if self.upstream.is_some() {
+    if !matches!(self.phase, Phase::Open) {
       return VecDeque::new();
     }
-    self.upstream = Some(None);
-    self.stop_if_drained();
-    if self.stopped {
-      take(&mut self.pending)
+    if !self.peers.iter().any(|peer| peer.status.is_active()) {
+      return self.stop(HubPeerStatus::Completed, None);
+    }
+    for peer in self.peers.iter_mut().filter(|peer| peer.status.is_live() && !peer.status.is_active()) {
+      peer.status = HubPeerStatus::Completed;
+    }
+    self.phase = Phase::Finishing;
+    VecDeque::new()
+  }
+
+  // Hub.scala:1433-1475: failure fails every consumer and discards every queued element.
+  fn fail(&mut self, error: StreamError) -> VecDeque<T> {
+    if matches!(self.phase, Phase::Open) {
+      self.stop(HubPeerStatus::Failed(error.clone()), Some(error))
     } else {
       VecDeque::new()
     }
   }
 
-  // Hub.scala:1433-1475: failure fails every consumer and discards every queued element.
-  fn fail(&mut self, error: &StreamError) -> Vec<VecDeque<T>> {
-    if self.upstream.is_some() {
-      return Vec::new();
-    }
-    let mut discarded = Vec::from([take(&mut self.pending)]);
+  fn stop(&mut self, consumers: HubPeerStatus, failure: Option<StreamError>) -> VecDeque<T> {
+    let mut discarded = take(&mut self.pending);
     for peer in &mut self.peers {
-      if peer.status.is_active() {
-        peer.status = HubPeerStatus::Failed(error.clone());
+      if peer.status.is_live() {
+        peer.status = consumers.clone();
       }
-      discarded.push(take(&mut peer.queue));
+      discarded.append(&mut peer.queue);
     }
-    (self.upstream, self.stopped) = (Some(Some(error.clone())), true);
+    self.phase = Phase::Stopped { consumers, failure };
     discarded
   }
 

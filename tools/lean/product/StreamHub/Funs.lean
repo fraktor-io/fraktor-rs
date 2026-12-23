@@ -21,6 +21,86 @@ set_option maxRecDepth 2048
 
 namespace fraktor_stream_kernel_domain
 
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::new]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 32:2-37:3
+    Visibility: public -/
+def hub.partition_intake.PartitionIntake.new
+  (start_after : Std.Usize) (buffer_size : Std.Usize) :
+  Result (Option hub.partition_intake.PartitionIntake)
+  := do
+  if buffer_size = 0#usize
+  then ok none
+  else ok (some { start_after, buffer_size, initialized := false })
+
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::on_registrations]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 42:2-44:3
+    Visibility: public -/
+def hub.partition_intake.PartitionIntake.on_registrations
+  (self : hub.partition_intake.PartitionIntake) (attached : Std.Usize) :
+  Result hub.partition_intake.PartitionIntake
+  := do
+  if self.initialized
+  then ok self
+  else ok { self with initialized := (attached >= self.start_after) }
+
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::releases_waiting]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 48:2-50:3
+    Visibility: public -/
+def hub.partition_intake.PartitionIntake.releases_waiting
+  (self : hub.partition_intake.PartitionIntake) (attached : Std.Usize) :
+  Result Bool
+  := do
+  if self.initialized
+  then ok (attached > 0#usize)
+  else ok false
+
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::has_started]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 53:2-55:3 -/
+def hub.partition_intake.PartitionIntake.has_started
+  (self : hub.partition_intake.PartitionIntake) : Result Bool := do
+  if self.initialized
+  then ok true
+  else ok (self.start_after = 0#usize)
+
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::admit]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 62:2-71:3
+    Visibility: public -/
+def hub.partition_intake.PartitionIntake.admit
+  (self : hub.partition_intake.PartitionIntake) («open» : Bool)
+  (buffered : Std.Usize) (attached : Std.Usize) :
+  Result hub.partition_admission.PartitionAdmission
+  := do
+  if «open»
+  then
+    let b ← hub.partition_intake.PartitionIntake.has_started self
+    if b
+    then
+      if buffered >= self.buffer_size
+      then ok hub.partition_admission.PartitionAdmission.Refuse
+      else
+        if attached = 0#usize
+        then ok hub.partition_admission.PartitionAdmission.Wait
+        else ok hub.partition_admission.PartitionAdmission.Route
+    else ok hub.partition_admission.PartitionAdmission.Refuse
+  else ok hub.partition_admission.PartitionAdmission.Refuse
+
+/-- [fraktor_stream_kernel_domain::hub::partition_route::{fraktor_stream_kernel_domain::hub::partition_route::PartitionRoute}::judge]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_route.rs', lines 36:2-43:3
+    Visibility: public -/
+def hub.partition_route.PartitionRoute.judge
+  (chosen : Option Std.Usize) (offered : Bool) (attached : Bool) :
+  Result hub.partition_route.PartitionRoute
+  := do
+  match chosen with
+  | none => ok hub.partition_route.PartitionRoute.Discard
+  | some id =>
+    if offered
+    then
+      if attached
+      then ok (hub.partition_route.PartitionRoute.Deliver id)
+      else ok hub.partition_route.PartitionRoute.Discard
+    else ok (hub.partition_route.PartitionRoute.Unknown id)
+
 /-- [fraktor_stream_kernel_domain::hub::producer_demand::{fraktor_stream_kernel_domain::hub::producer_demand::ProducerDemand}::threshold]:
     Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 39:2-41:3 -/
 def hub.producer_demand.ProducerDemand.threshold

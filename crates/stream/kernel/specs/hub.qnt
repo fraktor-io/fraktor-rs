@@ -9,6 +9,7 @@
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430  (MergeHub producer sink)
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:576-871  (BroadcastHub sink logic)
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:879-992  (BroadcastHub consumer source)
+//   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1212-1236 (PartitionHub queue of a consumer)
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1296-1480 (PartitionHub sink logic)
 //
 // Changed on purpose:
@@ -16,8 +17,6 @@
 //     polled by their caller.
 //
 // Not Pekko yet, and a bug in the hubs as well:
-//   - A PartitionHub gives every waiting element to the first consumer, never chooses an unknown consumer and
-//     starts without a minimum number of consumers (:1212-1236, :1332-1359, :1403-1420). See #2470.
 //   - No producer, consumer or hub goes away without cleanup, although postStop covers that (:346-362,
 //     :401-404, :813-852, :965-973, :1446-1475, :1552-1555). See #2473.
 //   - A BroadcastHub stays open when upstream has finished and no consumer is left (:621, :676-688,
@@ -55,9 +54,14 @@ module hub {
   //                    3 = cancelled by hub, 4 = finished (deregistered)
   // BroadcastHub consumer: 0 = none, 1 = registration pending, 2 = active,
   //                        3 = completed or failed by hub, 4 = unregistered
-  // PartitionHub consumer: 0 = none, 1 = active, 2 = unregistered, 3 = completed or failed by hub
+  // PartitionHub consumer: 0 = none, 1 = registration pending, 2 = active, 3 = completed by hub,
+  //                        4 = unregistered, 5 = failed by hub
   // PartitionHub pClosed: 0 = open, 1 = upstream finished (consumers drain their queues),
-  //                       2 = failed, 3 = stopped after completion
+  //                       2 = failed by upstream, 3 = stopped after completion,
+  //                       4 = failed because the partitioner chose an unknown consumer
+  // Each PartitionHub element carries the choice of the partitioner: one of the two consumers, or
+  // `drop`. A waiting element is counted under its choice in pWait0, pWait1 and pWaitDrop.
+  // pStrayed counts the elements that did not go where the partitioner sent them.
   // The last action, so that a replay can repeat it: `quint test` records no action name.
   // Apalache cannot type a sum type of one variant, so `init` has its own.
   type LastAction = Began({ name: str }) | Taken({ name: str })
@@ -96,6 +100,17 @@ module hub {
   var pq0: int
   var pq1: int
   var pPend: int
+  var pWait0: int
+  var pWait1: int
+  var pWaitDrop: int
+  var pStartAfter: int
+  var pInitialized: bool
+  // A consumer left before the hub handled its registration.
+  var pLeft0: bool
+  var pLeft1: bool
+  // The largest set of consumers that the hub had when it handled registrations.
+  var pMostAttached: int
+  var pStrayed: int
   var pDropped: int
   var pClosed: int
   var pOutstanding: int
@@ -114,8 +129,8 @@ module hub {
   // Hub.scala:1354 — a negative partition index drops the element.
   pure def partitionDrops(index: int): bool = index < 0
 
-  action init: bool = all {
-    lastAction' = Began({ name: "init" }),
+  action initStartingAfter(consumers: int): bool = all {
+    lastAction' = Began({ name: if (consumers == 0) "init" else "initStartingAfterTwo" }),
     mp0' = 0, mp1' = 0, mBuf' = 0, mDelivered' = 0, mQueue' = [],
     mDemand0' = MERGE_PER_PRODUCER, mDemand1' = MERGE_PER_PRODUCER,
     mUntil0' = mergeDemandThreshold(MERGE_PER_PRODUCER), mUntil1' = mergeDemandThreshold(MERGE_PER_PRODUCER),
@@ -124,7 +139,14 @@ module hub {
     bc0' = 0, bc1' = 0, bo0' = 0, bo1' = 0, bHead' = 0, bTail' = 0,
     bUpstreamDone' = false, bClosed' = 0, bLockHeld' = false, bInCallback' = false,
     pc0' = 0, pc1' = 0, pq0' = 0, pq1' = 0, pPend' = 0, pDropped' = 0, pClosed' = 0,
-    pOutstanding' = 0,
+    pOutstanding' = 0, pWait0' = 0, pWait1' = 0, pWaitDrop' = 0,
+    pStartAfter' = consumers, pInitialized' = false, pStrayed' = 0,
+    pLeft0' = false, pLeft1' = false, pMostAttached' = 0,
+  }
+
+  action init: bool = {
+    nondet consumers = Set(0, 2).oneOf()
+    initStartingAfter(consumers)
   }
 
   action keepDemand: bool = all {
@@ -146,7 +168,17 @@ module hub {
   action keepPartition: bool = all {
     pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1,
     pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed, pOutstanding' = pOutstanding,
+    keepWaiting, keepStart, pStrayed' = pStrayed,
   }
+
+  action keepWaiting: bool = all { pWait0' = pWait0, pWait1' = pWait1, pWaitDrop' = pWaitDrop }
+  // Remembers a consumer that leaves before the hub has handled its registration.
+  action partitionLeaves(before0: bool, before1: bool): bool = all {
+    pStartAfter' = pStartAfter, pInitialized' = pInitialized, pMostAttached' = pMostAttached,
+    pLeft0' = (pLeft0 or before0), pLeft1' = (pLeft1 or before1),
+  }
+
+  action keepStart: bool = partitionLeaves(false, false)
 
   // ===== MergeHub =====
   val mergeGateOpen =
@@ -450,74 +482,149 @@ module hub {
 
   // ===== PartitionHub =====
   val partitionTotal = pq0 + pq1 + pPend
-  val partitionCanPublish = pClosed == 0 and partitionTotal < PARTITION_BUF
-  pure def partitionCompleteIfLive(c: int): int = if (c == 1) 3 else c
+  val partitionHasConsumer = pc0 == 2 or pc1 == 2
+  // Hub.scala:1332-1337, :1341-1346, :1383-1386 — upstream is pulled only while the buffer has room, and
+  // with a positive startAfterNrOfConsumers only once that many consumers were attached.
+  val partitionCanPublish =
+    pClosed == 0 and partitionTotal < PARTITION_BUF and (pInitialized or pStartAfter == 0)
+  // How a hub that has stopped ends a consumer that registers.
+  pure def partitionEndCode(closed: int): int = if (closed == 2) 5 else 3
+  pure def partitionEnd(c: int, code: int): int = if (c == 1 or c == 2) code else c
 
-  // Hub.scala:1403-1418 — a registered consumer receives the pending elements;
-  // a hub that has stopped completes or fails it at once (closed state).
+  action partitionKeepQueues: bool = all {
+    pq0' = pq0, pq1' = pq1, pPend' = pPend, keepWaiting,
+    pDropped' = pDropped, pOutstanding' = pOutstanding, pStrayed' = pStrayed,
+  }
+
+  // The hub stops: it ends its consumers with `code` and discards every element.
+  action partitionStop(closed: int, code: int): bool = all {
+    pc0' = partitionEnd(pc0, code), pc1' = partitionEnd(pc1, code),
+    pq0' = 0, pq1' = 0, pPend' = 0, pWait0' = 0, pWait1' = 0, pWaitDrop' = 0,
+    pDropped' = pDropped, pOutstanding' = 0, pStrayed' = pStrayed,
+    pClosed' = closed, keepStart,
+  }
+
+  // Hub.scala:1510-1530 — a registration waits for the hub; a hub that has stopped completes or fails
+  // the consumer at once (closed state).
   action partitionRegister0: bool = all {
     lastAction' = Taken({ name: "partitionRegister0" }),
     pc0 == 0, pClosed != 1,
-    val open = pClosed == 0
-    all {
-      pc0' = if (open) 1 else 3, pc1' = pc1,
-      pq0' = if (open) pq0 + pPend else pq0, pq1' = pq1,
-      pPend' = if (open) 0 else pPend, pDropped' = pDropped,
-      pClosed' = pClosed, pOutstanding' = pOutstanding,
-      keepMerge, keepBroadcast,
-    },
+    pc0' = if (pClosed == 0) 1 else partitionEndCode(pClosed), pc1' = pc1,
+    pClosed' = pClosed, keepStart, partitionKeepQueues,
+    keepMerge, keepBroadcast,
   }
 
   action partitionRegister1: bool = all {
     lastAction' = Taken({ name: "partitionRegister1" }),
     pc1 == 0, pClosed != 1,
-    val open = pClosed == 0
-    all {
-      pc0' = pc0, pc1' = if (open) 1 else 3,
-      pq0' = pq0, pq1' = if (open) pq1 + pPend else pq1,
-      pPend' = if (open) 0 else pPend, pDropped' = pDropped,
-      pClosed' = pClosed, pOutstanding' = pOutstanding,
-      keepMerge, keepBroadcast,
-    },
+    pc0' = pc0, pc1' = if (pClosed == 0) 1 else partitionEndCode(pClosed),
+    pClosed' = pClosed, keepStart, partitionKeepQueues,
+    keepMerge, keepBroadcast,
   }
 
-  // Hub.scala:1339-1359, :1344-1346 — publish while not full; with no consumer
-  // the element waits in pending.
-  action partitionPublishPending: bool = all {
-    lastAction' = Taken({ name: "partitionPublishPending" }),
-    partitionCanPublish, pc0 != 1, pc1 != 1,
-    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1,
-    pPend' = pPend + 1, pDropped' = pDropped, pClosed' = pClosed,
-    pOutstanding' = pOutstanding + 1,
+  // Hub.scala:1403-1430 — RegistrationPending attaches every registered consumer. Once enough of them
+  // are attached, each waiting element goes through the partitioner like any other one. The UnRegister
+  // of a consumer that has left meanwhile comes behind it, so that consumer counts, and it takes the
+  // elements that the partitioner gives it.
+  action partitionProcessRegistrations: bool = all {
+    lastAction' = Taken({ name: "partitionProcessRegistrations" }),
+    pClosed == 0, pc0 == 1 or pc1 == 1 or pLeft0 or pLeft1,
+    val next0 = if (pc0 == 1) 2 else pc0
+    val next1 = if (pc1 == 1) 2 else pc1
+    val there0 = (next0 == 2 or pLeft0)
+    val there1 = (next1 == 2 or pLeft1)
+    val attached = (if (there0) 1 else 0) + (if (there1) 1 else 0)
+    val gone = pWaitDrop + (if (pLeft0) pWait0 else 0) + (if (pLeft1) pWait1 else 0)
+    val initialized = (pInitialized or attached >= pStartAfter)
+    if (initialized and ((pWait0 > 0 and not(there0)) or (pWait1 > 0 and not(there1)))) partitionStop(4, 3)
+    else all {
+      pc0' = next0, pc1' = next1,
+      pStartAfter' = pStartAfter, pInitialized' = initialized,
+      pLeft0' = false, pLeft1' = false,
+      pMostAttached' = if (attached > pMostAttached) attached else pMostAttached,
+      pq0' = if (initialized and next0 == 2) pq0 + pWait0 else pq0,
+      pq1' = if (initialized and next1 == 2) pq1 + pWait1 else pq1,
+      pDropped' = if (initialized) pDropped + gone else pDropped,
+      pOutstanding' = if (initialized) pOutstanding - gone else pOutstanding,
+      pPend' = if (initialized) 0 else pPend,
+      pWait0' = if (initialized) 0 else pWait0,
+      pWait1' = if (initialized) 0 else pWait1,
+      pWaitDrop' = if (initialized) 0 else pWaitDrop,
+      pClosed' = pClosed, pStrayed' = pStrayed,
+    },
+    keepMerge, keepBroadcast,
+  }
+
+  // Hub.scala:1348-1352 — without a consumer the element waits, and the partitioner is not called.
+  action partitionWait(for0: int, for1: int, forDrop: int): bool = all {
+    partitionCanPublish, not(partitionHasConsumer),
+    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1, pPend' = pPend + 1,
+    pWait0' = pWait0 + for0, pWait1' = pWait1 + for1, pWaitDrop' = pWaitDrop + forDrop,
+    pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
+    pClosed' = pClosed, keepStart,
+    keepMerge, keepBroadcast,
+  }
+
+  action partitionPublishWaitingFor0: bool = all {
+    lastAction' = Taken({ name: "partitionPublishWaitingFor0" }),
+    partitionWait(1, 0, 0),
+  }
+
+  action partitionPublishWaitingFor1: bool = all {
+    lastAction' = Taken({ name: "partitionPublishWaitingFor1" }),
+    partitionWait(0, 1, 0),
+  }
+
+  action partitionPublishWaitingForDrop: bool = all {
+    lastAction' = Taken({ name: "partitionPublishWaitingForDrop" }),
+    partitionWait(0, 0, 1),
+  }
+
+  // Hub.scala:1353-1356 — the element goes to the consumer that the partitioner chose.
+  action partitionRoute(to0: int, to1: int): bool = all {
+    partitionCanPublish,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0 + to0, pq1' = pq1 + to1, pPend' = pPend, keepWaiting,
+    pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
+    pClosed' = pClosed, keepStart,
     keepMerge, keepBroadcast,
   }
 
   action partitionPublishTo0: bool = all {
     lastAction' = Taken({ name: "partitionPublishTo0" }),
-    partitionCanPublish, pc0 == 1,
-    pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1,
-    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed,
-    pOutstanding' = pOutstanding + 1,
-    keepMerge, keepBroadcast,
+    pc0 == 2,
+    partitionRoute(1, 0),
   }
 
   action partitionPublishTo1: bool = all {
     lastAction' = Taken({ name: "partitionPublishTo1" }),
-    partitionCanPublish, pc1 == 1,
-    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1 + 1,
-    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed,
-    pOutstanding' = pOutstanding + 1,
+    pc1 == 2,
+    partitionRoute(0, 1),
+  }
+
+  // Hub.scala:1354 — a negative partition index drops the element.
+  action partitionPublishDrop: bool = all {
+    lastAction' = Taken({ name: "partitionPublishDrop" }),
+    partitionCanPublish, partitionHasConsumer, pDropped < BOUND,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1, pPend' = pPend, keepWaiting,
+    pDropped' = pDropped + 1, pOutstanding' = pOutstanding, pStrayed' = pStrayed,
+    pClosed' = pClosed, keepStart,
     keepMerge, keepBroadcast,
   }
 
-  // Hub.scala:1353-1357 — a negative partition index drops the element.
-  action partitionPublishDrop: bool = all {
-    lastAction' = Taken({ name: "partitionPublishDrop" }),
-    partitionCanPublish, pc0 == 1 or pc1 == 1, pDropped < BOUND,
-    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1,
-    pPend' = pPend, pDropped' = pDropped + 1, pClosed' = pClosed,
-    pOutstanding' = pOutstanding,
+  // Hub.scala:1212-1236 — `queue.offer` throws for an id that is not attached. The exception fails the
+  // operator, and `postStop` (:1446-1475) finds the hub open, so it completes the consumers at once.
+  action partitionPublishUnknown: bool = all {
+    lastAction' = Taken({ name: "partitionPublishUnknown" }),
+    partitionCanPublish, partitionHasConsumer,
+    partitionStop(4, 3),
     keepMerge, keepBroadcast,
+  }
+
+  // Hub.scala:1335-1346, :1383-1386 — the hub does not pull, so upstream keeps the element.
+  action partitionOfferRefused: bool = all {
+    lastAction' = Taken({ name: "partitionOfferRefused" }),
+    not(partitionCanPublish),
+    keepPartition, keepMerge, keepBroadcast,
   }
 
   action partitionConsume: bool = all {
@@ -526,30 +633,31 @@ module hub {
     pc0' = pc0, pc1' = pc1,
     pq0' = if (pq0 > 0) pq0 - 1 else pq0,
     pq1' = if (pq0 > 0) pq1 else pq1 - 1,
-    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed,
+    pPend' = pPend, keepWaiting, pDropped' = pDropped, pStrayed' = pStrayed,
     pOutstanding' = pOutstanding - 1,
+    pClosed' = pClosed, keepStart,
     keepMerge, keepBroadcast,
   }
 
-  // Hub.scala:1422-1429 — unregister removes the consumer's queue; with upstream
+  // Hub.scala:1422-1430 — unregister removes the consumer's queue; with upstream
   // closed and no consumer left the hub completes.
   action partitionUnregister0: bool = all {
     lastAction' = Taken({ name: "partitionUnregister0" }),
-    pc0 == 1,
-    pc0' = 2, pc1' = pc1, pq0' = 0, pq1' = pq1,
-    pPend' = pPend, pDropped' = pDropped,
-    pClosed' = if (pClosed == 1 and pc1 != 1) 3 else pClosed,
+    pc0 == 1 or pc0 == 2,
+    pc0' = 4, pc1' = pc1, pq0' = 0, pq1' = pq1,
+    pPend' = pPend, keepWaiting, pDropped' = pDropped, pStrayed' = pStrayed,
     pOutstanding' = pOutstanding - pq0,
+    pClosed' = if (pClosed == 1 and pc1 != 2) 3 else pClosed, partitionLeaves(pc0 == 1, false),
     keepMerge, keepBroadcast,
   }
 
   action partitionUnregister1: bool = all {
     lastAction' = Taken({ name: "partitionUnregister1" }),
-    pc1 == 1,
-    pc0' = pc0, pc1' = 2, pq0' = pq0, pq1' = 0,
-    pPend' = pPend, pDropped' = pDropped,
-    pClosed' = if (pClosed == 1 and pc0 != 1) 3 else pClosed,
+    pc1 == 1 or pc1 == 2,
+    pc0' = pc0, pc1' = 4, pq0' = pq0, pq1' = 0,
+    pPend' = pPend, keepWaiting, pDropped' = pDropped, pStrayed' = pStrayed,
     pOutstanding' = pOutstanding - pq1,
+    pClosed' = if (pClosed == 1 and pc0 != 2) 3 else pClosed, partitionLeaves(false, pc1 == 1),
     keepMerge, keepBroadcast,
   }
 
@@ -558,15 +666,11 @@ module hub {
   action partitionUpstreamFinish: bool = all {
     lastAction' = Taken({ name: "partitionUpstreamFinish" }),
     pClosed == 0,
-    val noneActive = pc0 != 1 and pc1 != 1
-    all {
-      pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1,
-      pPend' = if (noneActive) 0 else pPend,
-      pDropped' = pDropped,
-      pClosed' = if (noneActive) 3 else 1,
-      pOutstanding' = if (noneActive) pOutstanding - pPend else pOutstanding,
-      keepMerge, keepBroadcast,
-    },
+    if (partitionHasConsumer) all {
+      pc0' = if (pc0 == 1) 3 else pc0, pc1' = if (pc1 == 1) 3 else pc1,
+      pClosed' = 1, keepStart, partitionKeepQueues,
+    } else partitionStop(3, 3),
+    keepMerge, keepBroadcast,
   }
 
   // Hub.scala:1378-1381, :1537-1550 — a consumer that has read its queue reaches
@@ -574,15 +678,14 @@ module hub {
   action partitionConsumerCompletes: bool = all {
     lastAction' = Taken({ name: "partitionConsumerCompletes" }),
     pClosed == 1,
-    (pc0 == 1 and pq0 == 0) or (pc1 == 1 and pq1 == 0),
-    val done0 = pc0 == 1 and pq0 == 0
+    (pc0 == 2 and pq0 == 0) or (pc1 == 2 and pq1 == 0),
+    val done0 = (pc0 == 2 and pq0 == 0)
     val nextPc0 = if (done0) 3 else pc0
     val nextPc1 = if (done0) pc1 else 3
     all {
-      pc0' = nextPc0, pc1' = nextPc1, pq0' = pq0, pq1' = pq1,
-      pPend' = pPend, pDropped' = pDropped,
-      pClosed' = if (nextPc0 != 1 and nextPc1 != 1) 3 else 1,
-      pOutstanding' = pOutstanding,
+      pc0' = nextPc0, pc1' = nextPc1,
+      pClosed' = if (nextPc0 != 2 and nextPc1 != 2) 3 else 1,
+      keepStart, partitionKeepQueues,
       keepMerge, keepBroadcast,
     },
   }
@@ -592,9 +695,7 @@ module hub {
   action partitionUpstreamFail: bool = all {
     lastAction' = Taken({ name: "partitionUpstreamFail" }),
     pClosed == 0,
-    pc0' = partitionCompleteIfLive(pc0), pc1' = partitionCompleteIfLive(pc1),
-    pq0' = 0, pq1' = 0, pPend' = 0, pDropped' = pDropped,
-    pClosed' = 2, pOutstanding' = 0,
+    partitionStop(2, 5),
     keepMerge, keepBroadcast,
   }
 
@@ -630,10 +731,15 @@ module hub {
     broadcastHubStop,
     partitionRegister0,
     partitionRegister1,
-    partitionPublishPending,
+    partitionProcessRegistrations,
+    partitionPublishWaitingFor0,
+    partitionPublishWaitingFor1,
+    partitionPublishWaitingForDrop,
     partitionPublishTo0,
     partitionPublishTo1,
     partitionPublishDrop,
+    partitionPublishUnknown,
+    partitionOfferRefused,
     partitionConsume,
     partitionUnregister0,
     partitionUnregister1,
@@ -674,8 +780,23 @@ module hub {
     bClosed != 0 implies (bc0 != 1 and bc0 != 2 and bc1 != 1 and bc1 != 2)
   val broadcastNoCallbackUnderLock = not(bLockHeld and bInCallback)
   val partitionBufferBounded = pq0 + pq1 + pPend <= PARTITION_BUF
-  val partitionRoutesOnlyToActive = (pq0 > 0 implies pc0 == 1) and (pq1 > 0 implies pc1 == 1)
-  val partitionClosedNotifiesConsumers = (pClosed == 2 or pClosed == 3) implies (pc0 != 1 and pc1 != 1)
+  val partitionRoutesOnlyToActive = (pq0 > 0 implies pc0 == 2) and (pq1 > 0 implies pc1 == 2)
+  // A failure of upstream fails the consumers; every other end completes them.
+  val partitionClosedNotifiesConsumers = and {
+    pClosed >= 2 implies (pc0 != 1 and pc0 != 2 and pc1 != 1 and pc1 != 2),
+    (pc0 == 5 or pc1 == 5) implies pClosed == 2,
+  }
+  // The partitioner decides for every element, also for one that waited for a consumer.
+  val partitionFollowsPartitioner = pStrayed == 0
+  val partitionWaitsOnlyWithoutConsumers = and {
+    pPend == pWait0 + pWait1 + pWaitDrop,
+    pPend > 0 implies not(partitionHasConsumer),
+  }
+  val partitionStartsWithEnoughConsumers =
+    (pStartAfter > 0 and not(pInitialized)) implies (partitionTotal == 0 and pDropped == 0)
+  // A consumer counts at the start also when it left before the hub handled its registration.
+  val partitionCountsEveryRegistration =
+    (pClosed == 0 and pStartAfter > 0) implies (pInitialized iff pMostAttached >= pStartAfter)
   // Elements published and not yet consumed, dropped by index or discarded
   // (unregister, failure) are exactly the ones still queued or pending.
   val partitionElementsAccounted = pOutstanding == pq0 + pq1 + pPend
@@ -695,6 +816,10 @@ module hub {
     partitionRoutesOnlyToActive,
     partitionClosedNotifiesConsumers,
     partitionElementsAccounted,
+    partitionFollowsPartitioner,
+    partitionWaitsOnlyWithoutConsumers,
+    partitionStartsWithEnoughConsumers,
+    partitionCountsEveryRegistration,
   }
 
   // --- Negative-control bug actions ---
@@ -802,36 +927,83 @@ module hub {
   // Publishes although the partition buffer is full.
   action bugPartitionIgnoresBackpressure: bool = all {
     lastAction' = Taken({ name: "bugPartitionIgnoresBackpressure" }),
-    partitionTotal >= PARTITION_BUF, pc0 == 1,
-    pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1,
-    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed, pOutstanding' = pOutstanding,
+    partitionTotal >= PARTITION_BUF, pc0 == 2,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1, pPend' = pPend, keepWaiting,
+    pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
+    pClosed' = pClosed, keepStart,
     keepMerge, keepBroadcast,
   }
 
   // Routes an element to a consumer that has unregistered.
   action bugRouteToUnregistered: bool = all {
     lastAction' = Taken({ name: "bugRouteToUnregistered" }),
-    pc0 == 2,
-    pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1,
-    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed, pOutstanding' = pOutstanding,
+    pc0 == 4,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1, pPend' = pPend, keepWaiting,
+    pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
+    pClosed' = pClosed, keepStart,
     keepMerge, keepBroadcast,
   }
 
   // Closing the PartitionHub forgets a registered consumer.
   action bugPartitionCloseSkipsConsumer: bool = all {
     lastAction' = Taken({ name: "bugPartitionCloseSkipsConsumer" }),
-    pClosed == 0, pc0 == 1,
-    pc0' = pc0, pc1' = partitionCompleteIfLive(pc1), pq0' = 0, pq1' = 0,
-    pPend' = 0, pDropped' = pDropped, pClosed' = 2, pOutstanding' = 0,
+    pClosed == 0, pc0 == 2,
+    pc0' = pc0, pc1' = partitionEnd(pc1, 5), pq0' = 0, pq1' = 0,
+    pPend' = 0, pWait0' = 0, pWait1' = 0, pWaitDrop' = 0,
+    pDropped' = pDropped, pOutstanding' = 0, pStrayed' = pStrayed,
+    pClosed' = 2, keepStart,
     keepMerge, keepBroadcast,
   }
 
   // Normal upstream finish throws away elements the consumers have not read.
   action bugPartitionFinishDropsBuffered: bool = all {
     lastAction' = Taken({ name: "bugPartitionFinishDropsBuffered" }),
-    pClosed == 0, pc0 == 1, pq0 > 0,
-    pc0' = pc0, pc1' = pc1, pq0' = 0, pq1' = pq1,
-    pPend' = pPend, pDropped' = pDropped, pClosed' = 1, pOutstanding' = pOutstanding,
+    pClosed == 0, pc0 == 2, pq0 > 0,
+    pc0' = pc0, pc1' = pc1, pq0' = 0, pq1' = pq1, pPend' = pPend, keepWaiting,
+    pDropped' = pDropped, pOutstanding' = pOutstanding, pStrayed' = pStrayed,
+    pClosed' = 1, keepStart,
+    keepMerge, keepBroadcast,
+  }
+
+  // The first consumer takes every waiting element, whatever the partitioner says.
+  action bugWaitingSkipsPartitioner: bool = all {
+    lastAction' = Taken({ name: "bugWaitingSkipsPartitioner" }),
+    pClosed == 0, pc0 == 1, pPend > 0,
+    pc0' = 2, pc1' = pc1, pq0' = pq0 + pPend, pq1' = pq1,
+    pPend' = 0, pWait0' = 0, pWait1' = 0, pWaitDrop' = 0,
+    pDropped' = pDropped, pOutstanding' = pOutstanding, pStrayed' = pStrayed + pWait1 + pWaitDrop,
+    pClosed' = pClosed, pStartAfter' = pStartAfter, pInitialized' = true,
+    pLeft0' = pLeft0, pLeft1' = pLeft1, pMostAttached' = 1,
+    keepMerge, keepBroadcast,
+  }
+
+  // An element for an unknown consumer disappears, and the hub goes on.
+  action bugUnknownConsumerDrops: bool = all {
+    lastAction' = Taken({ name: "bugUnknownConsumerDrops" }),
+    partitionCanPublish, partitionHasConsumer,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1, pPend' = pPend, keepWaiting,
+    pDropped' = pDropped, pOutstanding' = pOutstanding, pStrayed' = pStrayed + 1,
+    pClosed' = pClosed, keepStart,
+    keepMerge, keepBroadcast,
+  }
+
+  // The hub routes to the first consumer although it has to wait for a second one.
+  action bugStartsTooEarly: bool = all {
+    lastAction' = Taken({ name: "bugStartsTooEarly" }),
+    pClosed == 0, not(pInitialized), pStartAfter > 0, pc0 == 2,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1, pPend' = pPend, keepWaiting,
+    pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
+    pClosed' = pClosed, keepStart,
+    keepMerge, keepBroadcast,
+  }
+
+  // Two consumers registered, but the hub forgets the one that has left and does not start.
+  action bugLeaverIsNotCounted: bool = all {
+    lastAction' = Taken({ name: "bugLeaverIsNotCounted" }),
+    pClosed == 0, not(pInitialized), pStartAfter == 2, pLeft0, pc1 == 1,
+    pc0' = pc0, pc1' = 2, pStartAfter' = pStartAfter, pInitialized' = false,
+    pLeft0' = false, pLeft1' = false, pMostAttached' = 2,
+    pClosed' = pClosed, partitionKeepQueues,
     keepMerge, keepBroadcast,
   }
 
@@ -839,7 +1011,7 @@ module hub {
 
   // --- Positive witness runs ---
   run mergeHappyPathTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(mergeProducerStart1)
       .then(mergeProcessRegister)
@@ -851,7 +1023,7 @@ module hub {
 
   // HubSpec.scala:102-153 — a producer waits until half of its buffer, rounded up, has been read.
   run mergeRespectsProducerBufferTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(mergeProcessRegister)
       .then(3.reps(_ => mergeProducerPush0))
@@ -870,7 +1042,7 @@ module hub {
 
   // A full producer does not hold back another one, and the total buffer only stops new producers.
   run mergeProducersHaveOwnBuffersTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(mergeProducerStart1)
       .then(mergeProcessRegister)
@@ -883,7 +1055,7 @@ module hub {
       .expect(and { invariant, mBuf == 6, mDemand0 == 0, mDemand1 == 0, mUntil1 == 2 })
 
   run mergeAdmissionAndDrainingTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(mergeProcessRegister)
       .then(mergeProducerPush0)
@@ -898,7 +1070,7 @@ module hub {
                     mergeBufferFull(2, 2), not(mergeBufferFull(0, 5)), not(mergeBufferFull(2, 1)) })
 
   run mergeConsumerCancelTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(mergeProcessRegister)
       .then(mergeProducerStart1)
@@ -907,7 +1079,7 @@ module hub {
       .expect(and { invariant, mp0 == 3, mp1 == 3, mBuf == 0 })
 
   run broadcastSlowestControlsRateTest =
-    init
+    initStartingAfter(0)
       .then(broadcastRegister0)
       .then(broadcastReleaseLock)
       .then(broadcastInitialize)
@@ -925,7 +1097,7 @@ module hub {
       .expect(and { invariant, bHead == 1, bTail == 3, bo0 == 2, bo1 == 1 })
 
   run broadcastCompletionTest =
-    init
+    initStartingAfter(0)
       .then(broadcastRegister0)
       .then(broadcastReleaseLock)
       .then(broadcastInitialize)
@@ -939,7 +1111,7 @@ module hub {
       .expect(and { invariant, bc0 == 3, bc1 == 3, bClosed == 1 })
 
   run broadcastFailureNotifiesPendingTest =
-    init
+    initStartingAfter(0)
       .then(broadcastRegister0)
       .then(broadcastReleaseLock)
       .then(broadcastInitialize)
@@ -950,7 +1122,7 @@ module hub {
       .expect(and { invariant, bc0 == 3, bc1 == 3, bClosed == 2 })
 
   run broadcastUnregisterDuringRegistrationTest =
-    init
+    initStartingAfter(0)
       .then(broadcastRegister0)
       .then(broadcastReleaseLock)
       .then(broadcastInitialize)
@@ -964,61 +1136,140 @@ module hub {
       .expect(and { invariant, bc0 == 4, bc1 == 2, bo1 == bHead })
 
   run partitionRoutingTest =
-    init
-      .then(partitionPublishPending)
+    initStartingAfter(0)
       .then(partitionRegister0)
       .then(partitionRegister1)
+      .then(partitionProcessRegistrations)
       .then(partitionPublishTo1)
+      .then(partitionPublishTo0)
+      .then(partitionOfferRefused)
       .then(partitionConsume)
       .then(partitionPublishDrop)
       .expect(and { invariant, pq0 == 0, pq1 == 1, pDropped == 1,
                     partitionDrops(-1), not(partitionDrops(0)),
                     partitionDemandThreshold(3) == 2, partitionDemandThreshold(4) == 2 })
 
-  run partitionUnregisterTest =
-    init
+  run partitionWaitingElementsAreRoutedTest =
+    initStartingAfter(0)
+      .then(partitionPublishWaitingFor1)
+      .then(partitionPublishWaitingForDrop)
+      .then(partitionOfferRefused)
       .then(partitionRegister0)
       .then(partitionRegister1)
+      .then(partitionProcessRegistrations)
+      .then(partitionConsume)
+      .expect(and { invariant, pq0 == 0, pq1 == 0, pDropped == 1, pOutstanding == 0 })
+
+  run partitionWaitsAgainWithoutConsumersTest =
+    initStartingAfter(0)
+      .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
+      .then(partitionPublishTo0)
+      .then(partitionUnregister0)
+      .then(partitionPublishWaitingFor1)
+      .then(partitionRegister1)
+      .then(partitionProcessRegistrations)
+      .expect(and { invariant, pc0 == 4, pq1 == 1, pOutstanding == 1 })
+
+  run partitionWaitingForUnknownStopsTest =
+    initStartingAfter(0)
+      .then(partitionPublishWaitingFor0)
+      .then(partitionPublishWaitingFor1)
+      .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
+      .then(partitionRegister1)
+      .expect(and { invariant, pClosed == 4, pc0 == 3, pc1 == 3, pOutstanding == 0 })
+
+  run partitionUnknownConsumerStopsTest =
+    initStartingAfter(0)
+      .then(partitionRegister0)
+      .then(partitionRegister1)
+      .then(partitionProcessRegistrations)
+      .then(partitionPublishTo1)
+      .then(partitionPublishUnknown)
+      .then(partitionOfferRefused)
+      .expect(and { invariant, pClosed == 4, pc0 == 3, pc1 == 3, pq1 == 0 })
+
+  run partitionStartsAfterTwoConsumersTest =
+    initStartingAfter(2)
+      .then(partitionOfferRefused)
+      .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
+      .then(partitionOfferRefused)
+      .then(partitionRegister1)
+      .then(partitionProcessRegistrations)
+      .then(partitionPublishTo1)
+      .then(partitionUnregister1)
+      .then(partitionPublishTo0)
+      .expect(and { invariant, pInitialized, pc1 == 4, pq0 == 1 })
+
+  run partitionCountsConsumerThatLeftTest =
+    initStartingAfter(2)
+      .then(partitionRegister0)
+      .then(partitionRegister1)
+      .then(partitionUnregister0)
+      .then(partitionProcessRegistrations)
+      .then(partitionPublishTo1)
+      .expect(and { invariant, pInitialized, pc0 == 4, pq1 == 1 })
+
+  run partitionWaitingElementGoesWithItsConsumerTest =
+    initStartingAfter(0)
+      .then(partitionPublishWaitingFor0)
+      .then(partitionPublishWaitingFor1)
+      .then(partitionRegister0)
+      .then(partitionRegister1)
+      .then(partitionUnregister0)
+      .then(partitionProcessRegistrations)
+      .expect(and { invariant, pc0 == 4, pDropped == 1, pq1 == 1 })
+
+  run partitionUnregisterTest =
+    initStartingAfter(0)
+      .then(partitionRegister0)
+      .then(partitionRegister1)
+      .then(partitionProcessRegistrations)
       .then(partitionPublishTo0)
       .then(partitionPublishTo1)
       .then(partitionUnregister0)
       .then(partitionConsume)
       .then(partitionUnregister1)
-      .expect(and { invariant, pc0 == 2, pc1 == 2, pq0 == 0, pq1 == 0 })
+      .expect(and { invariant, pc0 == 4, pc1 == 4, pq0 == 0, pq1 == 0 })
 
   run partitionCloseNotifiesConsumersTest =
-    init
+    initStartingAfter(0)
       .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
       .then(partitionPublishTo0)
       .then(partitionUpstreamFail)
       .then(partitionRegister1)
-      .expect(and { invariant, pc0 == 3, pc1 == 3, pq0 == 0, pClosed == 2, pOutstanding == 0 })
+      .expect(and { invariant, pc0 == 5, pc1 == 5, pq0 == 0, pClosed == 2, pOutstanding == 0 })
 
   run partitionUpstreamFinishTest =
-    init
+    initStartingAfter(0)
       .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
       .then(partitionPublishTo0)
       .then(partitionUpstreamFinish)
       .then(partitionConsume)
       .then(partitionConsumerCompletes)
       .then(partitionRegister1)
-      .expect(and { invariant, pc0 == 3, pc1 == 3, pClosed == 3,
-                    pOutstanding == 0 })
+      .expect(and { invariant, pc0 == 3, pc1 == 3, pClosed == 3, pOutstanding == 0 })
 
   run partitionUpstreamFinishWithoutConsumersTest =
-    init
+    initStartingAfter(0)
+      .then(partitionPublishWaitingFor0)
+      .then(partitionRegister0)
       .then(partitionUpstreamFinish)
-      .expect(and { invariant, pClosed == 3 })
+      .expect(and { invariant, pc0 == 3, pClosed == 3, pOutstanding == 0 })
 
   // --- Negative-control runs ---
   run bugAdmitWhileDrainingTest =
-    init
+    initStartingAfter(0)
       .then(mergeStartDraining)
       .then(bugAdmitWhileDraining)
       .expect(not(mergeNoAdmissionWhileDraining) and not(invariant))
 
   run bugAdmitAfterProducerSwapWhileDrainingTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart1)
       .then(mergeProcessRegister)
       .then(mergeStartDraining)
@@ -1027,20 +1278,22 @@ module hub {
       .expect(not(mergeNoAdmissionWhileDraining) and not(invariant))
 
   run bugPartitionFinishDropsBufferedTest =
-    init
+    initStartingAfter(0)
       .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
       .then(partitionPublishTo0)
       .then(bugPartitionFinishDropsBuffered)
       .expect(not(partitionElementsAccounted) and not(invariant))
 
   run bugPartitionCloseSkipsConsumerTest =
-    init
+    initStartingAfter(0)
       .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
       .then(bugPartitionCloseSkipsConsumer)
       .expect(not(partitionClosedNotifiesConsumers) and not(invariant))
 
   run bugPushWithoutDemandTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(mergeProcessRegister)
       .then(3.reps(_ => mergeProducerPush0))
@@ -1048,7 +1301,7 @@ module hub {
       .expect(not(mergeProducerBufferBounded) and not(invariant))
 
   run bugDemandAfterEveryReadTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(mergeProcessRegister)
       .then(3.reps(_ => mergeProducerPush0))
@@ -1057,7 +1310,7 @@ module hub {
       .then(mergeProducerPush0)
 
   run bugDemandToOtherProducerTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(mergeProducerStart1)
       .then(mergeProcessRegister)
@@ -1069,13 +1322,13 @@ module hub {
       .then(mergeProducerPush1)
 
   run bugStopLeavesQueuedRegisterTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(bugStopLeavesQueuedRegister)
       .expect(not(mergeStopCancelsProducers) and not(invariant))
 
   run bugDrainCompletesWithBufferedTest =
-    init
+    initStartingAfter(0)
       .then(mergeProducerStart0)
       .then(mergeProcessRegister)
       .then(mergeProducerPush0)
@@ -1084,14 +1337,14 @@ module hub {
       .expect(not(mergeDrainCompletesWhenEmpty) and not(invariant))
 
   run bugPublishBeyondBufferTest =
-    init
+    initStartingAfter(0)
       .then(broadcastPublish)
       .then(broadcastPublish)
       .then(bugPublishBeyondBuffer)
       .expect(not(broadcastBufferBounded) and not(invariant))
 
   run bugHeadPassesSlowConsumerTest =
-    init
+    initStartingAfter(0)
       .then(broadcastRegister0)
       .then(broadcastReleaseLock)
       .then(broadcastInitialize)
@@ -1105,30 +1358,62 @@ module hub {
       .expect(not(broadcastNoGap) and not(invariant))
 
   run bugCloseSkipsPendingRegistrationTest =
-    init
+    initStartingAfter(0)
       .then(broadcastRegister0)
       .then(broadcastReleaseLock)
       .then(bugCloseSkipsPendingRegistration)
       .expect(not(broadcastClosedNotifiesConsumers) and not(invariant))
 
   run bugInitializeUnderLockTest =
-    init
+    initStartingAfter(0)
       .then(broadcastRegister0)
       .then(bugInitializeUnderLock)
       .expect(not(broadcastNoCallbackUnderLock) and not(invariant))
 
   run bugPartitionIgnoresBackpressureTest =
-    init
+    initStartingAfter(0)
       .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
       .then(partitionPublishTo0)
       .then(partitionPublishTo0)
       .then(bugPartitionIgnoresBackpressure)
       .expect(not(partitionBufferBounded) and not(invariant))
 
   run bugRouteToUnregisteredTest =
-    init
+    initStartingAfter(0)
       .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
       .then(partitionUnregister0)
       .then(bugRouteToUnregistered)
       .expect(not(partitionRoutesOnlyToActive) and not(invariant))
+
+  run bugWaitingSkipsPartitionerTest =
+    initStartingAfter(0)
+      .then(partitionPublishWaitingForDrop)
+      .then(partitionRegister0)
+      .then(bugWaitingSkipsPartitioner)
+      .expect(not(partitionFollowsPartitioner) and not(invariant))
+
+  run bugUnknownConsumerDropsTest =
+    initStartingAfter(0)
+      .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
+      .then(bugUnknownConsumerDrops)
+      .expect(not(partitionFollowsPartitioner) and not(invariant))
+
+  run bugStartsTooEarlyTest =
+    initStartingAfter(2)
+      .then(partitionRegister0)
+      .then(partitionProcessRegistrations)
+      .then(bugStartsTooEarly)
+      .expect(not(partitionStartsWithEnoughConsumers) and not(invariant))
+
+  run bugLeaverIsNotCountedTest =
+    initStartingAfter(2)
+      .then(partitionRegister0)
+      .then(partitionRegister1)
+      .then(partitionUnregister0)
+      .then(bugLeaverIsNotCounted)
+      .then(partitionOfferRefused)
+      .expect(not(partitionCountsEveryRegistration) and not(invariant))
 }
