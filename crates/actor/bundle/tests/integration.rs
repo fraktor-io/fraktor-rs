@@ -259,6 +259,7 @@ mod readme_hello_echo;
 mod receive_timeout_clock_test;
 mod receive_timeout_lifecycle_test;
 mod receive_timeout_max_delay_test;
+mod receive_timeout_pool_test;
 mod receive_timeout_property_test;
 mod receive_timeout_spec;
 mod recency_list_spec;
