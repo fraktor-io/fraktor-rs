@@ -27,6 +27,7 @@ use std::{
   any::Any,
   error::Error,
   fmt,
+  panic::panic_any,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -445,7 +446,7 @@ fn unstash_into(inner: Behavior<&'static str>, seen: ActorRef<String>) -> Behavi
 fn two_unstashes_deep(panics: bool, seen: ActorRef<String>) -> Behavior<&'static str> {
   let fails = Behaviors::try_receive(move |_ctx: &mut dyn ActorContext<&'static str>, _message| {
     if panics {
-      std::panic::panic_any(MyError("boom"));
+      panic_any(MyError("boom"));
     }
     Err(ActorError::from(MyError("boom")))
   });
