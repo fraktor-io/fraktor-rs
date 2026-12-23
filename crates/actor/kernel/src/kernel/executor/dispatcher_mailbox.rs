@@ -44,7 +44,6 @@ use crate::kernel::message::Message;
 use crate::kernel::{
   actor::{
     actor_path::ActorPath,
-    actor_ref::ActorRef,
     deploy::{classify_dispatcher_ref, Deploy},
     dispatch_settings::{
       CapacityLimit, MailboxKind, MailboxSemantics, PushTimeout, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
@@ -66,6 +65,8 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::setup::BootstrapSetup;
