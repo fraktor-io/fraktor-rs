@@ -16,10 +16,13 @@
 
 //! The switch itself: one atomic state and one reentrant monitor.
 
+use core::panic::{RefUnwindSafe, UnwindSafe};
+
+use fraktor_actor_port::sync::LockFactory;
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::{locked_switch::LockedSwitch, revert_guard::RevertGuard};
-use crate::kernel::sync::ReentrantMonitor;
+use crate::kernel::sync::{ReentrantCell, SpinLockFactory};
 
 #[cfg(test)]
 #[path = "switch_value_test.rs"]
@@ -31,7 +34,7 @@ mod tests;
 /// `LockUtil.scala`): the state is an `AtomicBoolean`, and the operations
 /// the original marks as locking synchronize on the switch itself. The
 /// port keeps the state in the single `AtomicBool` and synchronizes on a
-/// `ReentrantMonitor`, so the immediate operations (`is_on`, `if_on`, and
+/// monitor of its own, so the immediate operations (`is_on`, `if_on`, and
 /// the other `if` forms) never take it.
 ///
 /// As with the original's monitor, an action, a `fold` branch, or the code
@@ -45,14 +48,32 @@ mod tests;
 /// entering the monitor again, on every host.
 pub struct Switch {
   on: AtomicBool,
-  monitor: ReentrantMonitor,
+  monitor: ReentrantCell<()>,
 }
+
+// A panic leaves nothing half done in a switch: its state is one atomic, which
+// the revert guard puts back, and a section that unwinds leaves the monitor.
+impl UnwindSafe for Switch {}
+impl RefUnwindSafe for Switch {}
 
 impl Switch {
   /// Creates a switch that starts on if `start_as_on` is true, and off
   /// otherwise.
   pub fn new(start_as_on: bool) -> Self {
-    Self { on: AtomicBool::new(start_as_on), monitor: ReentrantMonitor::new() }
+    Self::with_lock_factory(start_as_on, &SpinLockFactory)
+  }
+
+  /// Creates a switch as [`Switch::new`] does, whose monitor keeps its
+  /// record of who holds it behind a lock of `locks` and not behind the
+  /// kernel's spin lock.
+  pub fn with_lock_factory(start_as_on: bool, locks: &dyn LockFactory) -> Self {
+    Self { on: AtomicBool::new(start_as_on), monitor: ReentrantCell::new(locks.new_lock(), "Switch::monitor", ()) }
+  }
+
+  // The original's `synchronized` on the switch itself.
+  fn synchronized<R>(&self, section: impl FnOnce() -> R) -> R {
+    let _entered = self.monitor.enter();
+    section()
   }
 
   /// Returns whether the switch is immediately on (no locking).
@@ -68,13 +89,13 @@ impl Switch {
   /// Switches the switch on if it is off, under the monitor. Returns
   /// whether the state changed.
   pub fn switch_on(&self) -> bool {
-    self.monitor.enter(|| self.on.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok())
+    self.synchronized(|| self.on.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok())
   }
 
   /// Switches the switch off if it is on, under the monitor. Returns
   /// whether the state changed.
   pub fn switch_off(&self) -> bool {
-    self.monitor.enter(|| self.on.compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst).is_ok())
+    self.synchronized(|| self.on.compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst).is_ok())
   }
 
   /// Switches the switch on and runs `action` under the monitor, if it was
@@ -85,13 +106,13 @@ impl Switch {
   /// while the monitor is still held, as the original reverts on any
   /// `Throwable`.
   pub fn switch_on_with<E>(&self, action: impl FnOnce() -> Result<(), E>) -> Result<bool, E> {
-    self.monitor.enter(|| self.transcend(false, action))
+    self.synchronized(|| self.transcend(false, action))
   }
 
   /// Switches the switch off and runs `action` under the monitor, if it
   /// was on. The mirror of [`Switch::switch_on_with`].
   pub fn switch_off_with<E>(&self, action: impl FnOnce() -> Result<(), E>) -> Result<bool, E> {
-    self.monitor.enter(|| self.transcend(true, action))
+    self.synchronized(|| self.transcend(true, action))
   }
 
   // The original's `transcend`: flip the state with a CAS, run the action,
@@ -165,19 +186,19 @@ impl Switch {
   /// Runs `action` under the monitor and returns its value, if the switch
   /// is on.
   pub fn while_on_yield<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
-    self.monitor.enter(|| self.if_on_yield(action))
+    self.synchronized(|| self.if_on_yield(action))
   }
 
   /// Runs `action` under the monitor and returns its value, if the switch
   /// is off.
   pub fn while_off_yield<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
-    self.monitor.enter(|| self.if_off_yield(action))
+    self.synchronized(|| self.if_off_yield(action))
   }
 
   /// Runs `on` or `off` under the monitor, depending on the state, and
   /// returns its value.
   pub fn fold<T>(&self, on: impl FnOnce() -> T, off: impl FnOnce() -> T) -> T {
-    self.monitor.enter(|| if self.is_on() { on() } else { off() })
+    self.synchronized(|| if self.is_on() { on() } else { off() })
   }
 
   /// Runs `code` while holding this switch's monitor, protected from
@@ -188,7 +209,7 @@ impl Switch {
   /// state without entering the monitor again, which is the way to do so
   /// on a host that cannot name the caller's context.
   pub fn locked<T>(&self, code: impl FnOnce(&LockedSwitch<'_>) -> T) -> T {
-    self.monitor.enter(|| code(&LockedSwitch::new(self)))
+    self.synchronized(|| code(&LockedSwitch::new(self)))
   }
 
   // The state cell, for the locked window.

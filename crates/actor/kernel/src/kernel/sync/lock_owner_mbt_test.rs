@@ -15,15 +15,16 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based tests that replay `specs/lock_owner.qnt` traces against a
-//! real [`LockCell`] and a real [`ReentrantMonitor`] via `quint-connect`
-//! (#1294).
+//! real [`LockCell`] and a real [`ReentrantCell`], the monitor of the model,
+//! via `quint-connect` (#1294).
 //!
 //! Each of the model's two contexts is a worker thread, which the execution
 //! host names apart. A worker runs every section the model opens in the
 //! closure of the section around it, so a nested step takes the lock again
 //! from inside, and a take by the other worker waits on the real lock. The
 //! driver keeps each worker's stack of sections and whether it waits from
-//! what the workers acknowledge, and reads the cell's owner record itself.
+//! what the workers acknowledge. It reads the cell's owner record itself, and
+//! asks the monitor whom it lets in while it is held.
 
 use crate::kernel::tests::dilated;
 use alloc::{
@@ -45,7 +46,7 @@ use serde::Deserialize;
 
 use super::super::LockCell;
 use crate::kernel::{
-  sync::{Arc, OwnerRecord, ReentrantMonitor, SpinLockFactory},
+  sync::{Arc, OwnerRecord, ReentrantCell, SpinLockFactory},
   tests::{assert_rejects_mutants, pick_value, run_mbt, StdLockFactory, TraceMutant},
 };
 
@@ -56,6 +57,7 @@ const SEED: &str = "0x1294";
 const SAMPLES: usize = 60;
 const STEPS: usize = 14;
 const CELL_NAME: &str = "LockOwner::cell";
+const MONITOR_NAME: &str = "LockOwner::monitor";
 const CONTEXTS: [&str; 2] = ["A", "B"];
 const CELL: &str = "cell";
 const MONITOR: &str = "monitor";
@@ -85,13 +87,13 @@ struct LockOwnerState {
 
 type NewLock = fn() -> Box<dyn RawLock>;
 
-/// The cell's lock: one that is taken and released in two calls, and one that
-/// only runs closed sections (#2379).
+/// The lock of the cell, and the one inside the monitor: one that is taken and
+/// released in two calls, and one that only runs closed sections (#2379).
 const EACH_LOCK: [NewLock; 2] = [|| SpinLockFactory.new_lock(), || StdLockFactory.new_lock()];
 
 struct Locks {
   cell: LockCell<()>,
-  monitor: ReentrantMonitor,
+  monitor: ReentrantCell<()>,
 }
 
 enum Cmd {
@@ -165,10 +167,10 @@ fn serve(locks: &Locks, cmds: &Receiver<Cmd>, acks: &Sender<Ack>) -> Exit {
         acks.send(Ack::Left).ok();
       },
       | Ok(Cmd::EnterMonitor) => {
-        let exit = locks.monitor.enter(|| {
-          acks.send(Ack::Entered).ok();
-          serve(locks, cmds, acks)
-        });
+        let entered = locks.monitor.enter();
+        acks.send(Ack::Entered).ok();
+        let exit = serve(locks, cmds, acks);
+        drop(entered);
         match exit {
           | Exit::Leave => acks.send(Ack::Left).ok(),
           | Exit::Closed => return Exit::Closed,
@@ -227,7 +229,10 @@ struct LockOwnerDriver {
 
 impl LockOwnerDriver {
   fn new(new_lock: NewLock) -> Self {
-    let locks = Arc::new(Locks { cell: LockCell::new(new_lock(), CELL_NAME, ()), monitor: ReentrantMonitor::new() });
+    let locks = Arc::new(Locks {
+      cell: LockCell::new(new_lock(), CELL_NAME, ()),
+      monitor: ReentrantCell::new(new_lock(), MONITOR_NAME, ()),
+    });
     let workers = CONTEXTS.iter().map(|t| ((*t).to_string(), Worker::spawn(Arc::clone(&locks)))).collect();
     let stacks = CONTEXTS.iter().map(|t| ((*t).to_string(), Vec::new())).collect();
     let waits = CONTEXTS.iter().map(|t| ((*t).to_string(), String::new())).collect();
@@ -330,27 +335,23 @@ impl LockOwnerDriver {
     }
   }
 
-  fn recorded(&self, record: &OwnerRecord) -> String {
-    self
-      .workers
-      .iter()
-      .find(|(_, worker)| record.is_held_by(worker.context))
-      .map(|(t, _)| t.clone())
-      .unwrap_or_default()
+  fn recorded(&self, is_holder: impl Fn(Option<usize>) -> bool) -> String {
+    self.workers.iter().find(|(_, worker)| is_holder(worker.context)).map(|(t, _)| t.clone()).unwrap_or_default()
   }
 }
 
 impl State<LockOwnerDriver> for LockOwnerState {
   fn from_driver(driver: &LockOwnerDriver) -> Result<Self> {
-    let monitor_holder = if driver.locks.monitor.is_held() { driver.holder(MONITOR) } else { String::new() };
+    let monitor = &driver.locks.monitor;
+    let monitor_holder = if monitor.is_held() { driver.holder(MONITOR) } else { String::new() };
     let monitor_depth =
       driver.stacks.get(&monitor_holder).map_or(0, |stack| stack.iter().filter(|held| *held == MONITOR).count() as i64);
     Ok(Self {
       stacks: driver.stacks.clone(),
       waits: driver.waits.clone(),
       cell_holder: driver.holder(CELL),
-      cell_record: driver.recorded(&driver.locks.cell.lock.owner),
-      monitor_record: driver.recorded(&driver.locks.monitor.owner),
+      cell_record: driver.recorded(|context| driver.locks.cell.lock.owner.is_held_by(context)),
+      monitor_record: driver.recorded(|context| monitor.is_held() && monitor.try_enter_as(context).is_some()),
       monitor_holder,
       monitor_depth,
       reentry_panics: driver.reentry_panics,

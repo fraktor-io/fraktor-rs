@@ -3693,6 +3693,7 @@ pub fn fraktor_actor_kernel::kernel::sync::switch::Switch::while_off(&self, acti
 pub fn fraktor_actor_kernel::kernel::sync::switch::Switch::while_off_yield<T>(&self, action: impl FnOnce() -> T) -> Option<T>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::sync::switch::Switch::while_on(&self, action: impl FnOnce()) -> bool	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::sync::switch::Switch::while_on_yield<T>(&self, action: impl FnOnce() -> T) -> Option<T>	gap-host-sync
+pub fn fraktor_actor_kernel::kernel::sync::switch::Switch::with_lock_factory(start_as_on: bool, locks: &dyn LockFactory) -> Self	switch-lock-factory
 pub fn fraktor_actor_kernel::kernel::text::glob::GlobPattern::matches(&self, input: &str) -> bool	glob
 pub fn fraktor_actor_kernel::kernel::text::glob::GlobPattern::new(pattern: &str) -> Self	glob
 pub fn fraktor_actor_kernel::kernel::text::helpers::current_time_millis_to_utc_string(timestamp: i64) -> String	gap-collections
