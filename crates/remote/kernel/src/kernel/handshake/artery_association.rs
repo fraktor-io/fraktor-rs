@@ -27,7 +27,7 @@ use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
 use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem};
 use crate::kernel::{
-  compression::{AssociationCompression, CompressionMessage, CompressionTable, TableKind},
+  compression::{AssociationCompression, CompressionMessage},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   serialization::CompressionLimits,
 };
@@ -338,14 +338,30 @@ where
   /// (`TopHeavyHitters(settings.Manifests.Max)`, `InboundCompressions.scala:137`).
   #[must_use]
   pub fn advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage> {
-    let peer = self.state.peer_uid()?;
-    let from = self.local.clone();
-    let tables = self.admitted_compression(peer)?.manifests_mut();
+    let (compression, local) = self.live_compression()?;
     let manifests: Vec<String> = manifests.into_iter().take(CompressionLimits::DEFAULT_MAX_ENTRIES).collect();
-    let dictionary = (0..).zip(&manifests).map(|(id, manifest)| (manifest.clone(), id)).collect();
-    let version = tables.inbound_mut().advertise(manifests)?;
-    let table = CompressionTable::new(peer, version, dictionary);
-    Some(CompressionMessage::Advertisement { kind: TableKind::Manifest, from, table })
+    compression.advertise_manifests(manifests, local)
+  }
+
+  /// The timer [`TimerKey::AdvertisementResend`] fired, which the owner of the streams schedules
+  /// every `manifests.advertisement-interval` (`Codecs.scala:362-365`). Returns the table to send on
+  /// the control stream: the one on offer again, up to three times, or a new one of the manifests
+  /// that the peer used most. An idle peer, and a lane that does not run, get no new table
+  /// (`InboundCompressions.scala:499-560`).
+  #[must_use]
+  pub fn advertise_used_manifests(&mut self) -> Option<CompressionMessage> {
+    let lane_running = self.phase.is_running();
+    let (compression, local) = self.live_compression()?;
+    compression.next_manifest_advertisement(local, lane_running)
+  }
+
+  /// The tables shared with a peer that is known and not quarantined, and the local address.
+  fn live_compression(&mut self) -> Option<(&mut AssociationCompression, &UniqueAddress)> {
+    let peer = self.state.peer_uid()?;
+    if !self.admit_user(peer) {
+      return None;
+    }
+    Some((self.compression.as_mut()?, &self.local))
   }
 
   /// Applies a compression message of `origin_uid` and returns the acknowledgement to send. A

@@ -26000,13 +26000,13 @@ nodes:
     tests_not_counted:
     - test: count_min_sketch_validates_and_estimates_monotonically
       kind: auxiliary
-      reason: 'CountMinSketch validation and monotonicity property check (#451).'
+      reason: 'CountMinSketch validation and monotonicity property check (#1043).'
     - test: remote_heavy_hitters_replay
       kind: auxiliary
-      reason: 'Quint MBT positive trace replay against HeavyHitters and CountMinSketch (#451).'
+      reason: 'Quint MBT positive trace replay against HeavyHitters and CountMinSketch (#1043).'
     - test: remote_heavy_hitters_rejects_mutants
       kind: auxiliary
-      reason: 'Quint MBT negative control mutant divergence assertions (#451).'
+      reason: 'Quint MBT negative control mutant divergence assertions (#1043).'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ImmutableLongMapSpec.scala

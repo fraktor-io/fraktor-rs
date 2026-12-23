@@ -1,0 +1,14 @@
+category: Temporary
+topic: Which stream has to run before a compression table is offered
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/InboundCompressions.scala:529'
+current_behavior: >-
+  Pekko offers a new table only while the ordinary stream to the peer is
+  active, which it is not before the first ordinary message is sent. The
+  kernel asks whether the lane of the association runs, because it does not
+  own the streams. A system that only receives therefore offers tables, which
+  Pekko does not.
+issue: '#451'
+resolution_plan: >-
+  Let the owner of the streams report the state of the ordinary stream when
+  Stage 7 of docs/design/remote-port-plan.md adds it.
+status: open

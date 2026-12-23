@@ -283,9 +283,9 @@ fn messages_in_flight_from_the_earlier_incarnation_change_nothing() {
 #[test]
 fn a_repeated_handshake_keeps_the_tables() {
   let mut system = System::with_tables();
-  let before = system.compression().clone();
+  let before = system.manifests().clone();
   system.handshake(PEER);
-  assert_eq!(system.compression(), &before);
+  assert_eq!(system.manifests(), &before);
 }
 
 #[test]

@@ -2049,6 +2049,17 @@
     ],
     "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
   },
+  "remote-compression-advertise": {
+    "mbt": [
+      "remote-compression-advertise"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_compression_advertise.qnt#idlePeerGetsNoTable",
+      "crates/remote/kernel/specs/remote_compression_advertise.qnt#offerHoldsCountedManifests",
+      "crates/remote/kernel/specs/remote_compression_advertise.qnt#resendsAreBounded"
+    ],
+    "scope": "通常ストリームで受けたクラス名を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
+  },
   "remote-compression-bucket": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#bucket_within_width",
