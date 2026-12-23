@@ -561,20 +561,21 @@ impl Actor for ParentGreeter {
 // this one (`ActorCell.parent`), even when an earlier function reference has
 // the same path.
 #[test]
-fn parent_is_the_creator_when_two_function_refs_share_a_path() {
+fn parent_is_the_creator_when_a_function_ref_shares_its_path() {
   let (mut system, _clock) = new_system();
-  let (first, first_log) = make_probe(&mut system, "p");
-  let (second, second_log) = make_probe(&mut system, "p");
-  assert_eq!(first.path(), second.path(), "both function references share the path");
+  let (function_ref, function_ref_log) = make_probe(&mut system, "p");
+  let (probe, log) = make_probe(&mut system, "probe");
+  let parent = system.system_actor_of(TestActor::props(probe), "p").expect("spawn the parent");
+  assert_eq!(parent.path(), function_ref.path(), "the function reference and the actor share the path");
 
   system
     .downgrade()
-    .try_spawn_child(&second, Props::new(|| ParentGreeter), Some("child"), SupervisorStrategy::default_strategy())
-    .expect("the child spawns under the second function reference");
+    .try_spawn_child(&parent, Props::new(|| ParentGreeter), Some("child"), SupervisorStrategy::default_strategy())
+    .expect("the child spawns under the actor");
   system.run_until_idle();
 
-  assert_eq!(take_messages(&second_log), vec!["HELLO_PARENT"]);
-  assert!(take_messages(&first_log).is_empty(), "the earlier function reference is not the parent");
+  assert_eq!(take_messages(&log), vec!["STARTED", "HELLO_PARENT"]);
+  assert!(take_messages(&function_ref_log).is_empty(), "the earlier function reference is not the parent");
 }
 
 // Regression (#2401): the strategy the back-off supervisor builds around the

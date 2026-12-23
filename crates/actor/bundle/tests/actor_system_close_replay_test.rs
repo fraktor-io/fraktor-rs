@@ -38,7 +38,6 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::{blocking::TerminationWaitError, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
   system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
   Actor, ActorContext, Props,
@@ -110,20 +109,16 @@ fn closing(name: &str, limit: Duration) -> Closing {
     .with_setup(CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(limit));
   let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
   let system_guardian = system.resolve_actor_ref(&system.dead_letters().path().parent().with_child("system"));
-  let holder = system.function_ref("holder", |_: Option<&ActorRef>, _: Message| {});
   let (notifier, notified) = mpsc::channel();
   let hook = system
-    .downgrade()
-    .try_spawn_child(
-      &holder,
+    .system_actor_of(
       Props::new({
         let log = log.clone();
         move || Hook { system_guardian: system_guardian.clone(), notified: notifier.clone(), log: log.clone() }
       }),
-      Some("hook"),
-      SupervisorStrategy::default_strategy(),
+      "hook",
     )
-    .expect("the live holder takes the hook");
+    .expect("the running system takes the hook");
   system
     .register_on_termination({
       let log = log.clone();

@@ -741,20 +741,23 @@ fn r8_decider_panicked_normal_parent_publishes_only_grandparent_error() {
   system.terminate();
 }
 
-// R8 (`inline_decide` / `FunctionRef` parent path): when an inline decider
+// R8 (`inline_decide` / `/system` guardian path): when an inline decider
 // panics, the child's original failure is not published; only the decider panic
-// is published directly on `inline_decide`, and the created child resumes.
+// is published directly on `inline_decide`, and the created child resumes. The
+// guardian asks the strategy given at the spawn for every failure only when it
+// is all-for-one.
 #[test]
-fn r8_decider_panicked_inline_function_ref_publishes_only_decider_panic() {
+fn r8_decider_panicked_below_the_system_guardian_publishes_only_decider_panic() {
   let (mut system, sink) = system_with_sink(ActorSystemSetup::empty());
   let log = new_log();
-  let fn_parent = system.function_ref("fn-panic-parent", |_: Option<&ActorRef>, _: Message| {});
-  let panicking_strategy = SupervisorStrategy::one_for_one(3).with_decider(|_, _| -> Directive {
-    panic!("inline decider panic");
-  });
+  let guardian = system.system_guardian();
+  let panicking_strategy =
+    SupervisorStrategy::all_for_one(3, RestartWindow::Unbounded).with_decider(|_, _| -> Directive {
+      panic!("inline decider panic");
+    });
 
   let child = system.downgrade().spawn_child(
-    &fn_parent,
+    &guardian,
     worker_props("inline-child", "inline-child-original-boom", &log),
     Some("inline-child"),
     panicking_strategy,

@@ -57,11 +57,13 @@
 // every actor below stops and no top-level actor starts any more; the
 // system ends once they have gone (LocalActorRefProvider's
 // rootGuardianStrategy, ActorRefProvider.scala:525-529, and the chain of
-// init, :620-627). ROOT may instead stand for a function reference parent
-// (fnRoot: init chooses it, and a run takes rootIsAFunctionRef), whose
-// failing decider resumes a child with an instance and leaves a child whose
-// start failed as it is (stage 4a's rule, which #335 keeps for function
-// references only). A slot is one name, and a later incarnation reuses it
+// init, :620-627). ROOT may instead stand for the /system guardian (fnRoot:
+// init chooses it, and a run takes rootIsAFunctionRef; both names come from
+// the time before #2508, when ROOT was a function reference), whose failing
+// decider resumes a child with an instance and leaves a child whose start
+// failed as it is (stage 4a's rule, which #335 changed for /user only; Pekko
+// gives /system the default strategy, whose decider does not fail,
+// ActorRefProvider.scala:539). A slot is one name, and a later incarnation reuses it
 // once the name is free again. p watches c1, and an outside watcher watches
 // every actor. p's strategy is one-for-one or all-for-one (`afo`, chosen at
 // the start); the others are one-for-one.
@@ -463,7 +465,7 @@ module actor_termination_core {
   // notices: the Terminated each incarnation's watchers were sent; parentNotices:
   // the ChildTerminated its parent was sent (or, under the guardian, the
   // release of its name). Both count, so a notice sent twice shows.
-  // fnRoot: ROOT is a function reference parent instead of the /user
+  // fnRoot: ROOT is the /system guardian instead of the /user
   // guardian. guardianDown: the /user guardian failed or was stopped
   // (Pekko's /user is terminating; the executor's mark that /user stops).
   type World = {
@@ -655,7 +657,7 @@ module actor_termination_core {
   // mailbox: Restart (while the budget lasts) or Stop, by the guardian's
   // strategy. A failing decider is the guardian's own failure (Pekko's
   // Escalate from /user, ActorSystemSpec.scala:376-392), and the guardian
-  // goes down. Under a function reference parent, the failing decider
+  // goes down. Under the /system guardian (fnRoot), the failing decider
   // resumes a child that has an instance and leaves a child whose start
   // failed as it is (stage 4a's rule), as GuardianIgnoresFailure does for
   // the guardian.
@@ -1334,9 +1336,9 @@ module actor_termination_core {
 
   action killGuardian: bool = killGuardianMode(mode)
 
-  // Before the first spawn: ROOT stands for a function reference parent
-  // (testkit's child_actor_of) instead of the /user guardian. The runs use
-  // it; the simulation chooses fnRoot in init instead.
+  // Before the first spawn: ROOT stands for the /system guardian instead of
+  // the /user guardian. The runs use it; the simulation chooses fnRoot in
+  // init instead. The recorded traces hold the name of the action.
   action rootIsAFunctionRef: bool = all {
     not(w.fnRoot),
     not(w.guardianDown),
@@ -1466,7 +1468,7 @@ module actor_termination_core {
   // so the actor created again stays suspended; `undone`).
   //
   // Left out: the actors below one whose failed start nobody answers. That
-  // is a child of a function reference parent whose decider failed on its
+  // is a child of the /system guardian whose decider failed on its
   // failed start (it leaves the child as it is, as in stage 4a; section
   // 11.13.4); its failure suspended its children, and they stay suspended
   // with it. Under the /user guardian nothing is left out: the guardian
@@ -1561,7 +1563,7 @@ module actor_termination_core {
 
   // ---- initial states and the step ---------------------------------------
 
-  // fnRoot: ROOT stands for a function reference parent instead of the /user
+  // fnRoot: ROOT stands for the /system guardian instead of the /user
   // guardian (see rootIsAFunctionRef).
   action initWithRoot(md: Mode, afo: bool, fnRoot: bool): bool =
     initWithRestartBudget(md, afo, fnRoot, RESTARTS)
