@@ -19,6 +19,8 @@ quint:
       model_internal: [init, step, lockToWatchBug, watchAndUnlockBug, deliverNoticeOwnedOnlyBug]
     - spec: crates/actor/bundle/specs/actor_event_bus_order.qnt
       model_internal: [init, step]
+    - spec: crates/actor/bundle/specs/actor_event_bus_swap.qnt
+      model_internal: [init, initWith, step]
     - spec: crates/actor/bundle/specs/event_bus_classification.qnt
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/event_bus_cleanup.qnt
@@ -202,6 +204,8 @@ scenarios:
       - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::classifier_termination_stashes_unregister_and_later_registrations
       - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::termination_without_a_classifier_key_processes_unregister
       - crates/actor/bundle/tests/event_bus_spec.rs::actor_event_bus_must_keep_subscriber_even_if_its_subscription_actors_have_died
+      - crates/actor/bundle/tests/event_debug_log_class_spec.rs::actor_event_bus_debug_tells_the_watch_and_then_the_end_of_a_subscriber_that_had_stopped
+      - crates/actor/bundle/tests/event_debug_log_class_spec.rs::actor_event_bus_debug_tells_the_end_of_a_subscriber_once_and_each_unregister
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:288-295
@@ -459,6 +463,43 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:256-263
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:99-155
+  SCN-ES-037:
+    quint_runs:
+      - actor_event_bus_swap::aStopAndASubscribeBothTakeEffectTest
+      - actor_event_bus_swap::aHeldLockIsWaitedForTest
+      - actor_event_bus_swap::anUnsubscribeWinsAgainstTheEndTest
+      - actor_event_bus_swap::aSubscriberThatEndedBeforeLeavesTest
+      - actor_event_bus_swap::anEndDuringTheRegistrationIsLoggedAfterItTest
+      - actor_event_bus_swap::aSecondRegistrationKeepsTheWatchTest
+      - actor_event_bus_swap::anEndDuringASecondRegistrationTakesEffectAtOnceTest
+      - actor_event_bus_swap::anEndFoundTwiceIsLoggedOnceTest
+    quint_invariants: [actor_event_bus_swap::callsTakeEffect, actor_event_bus_swap::membersAreWatched, actor_event_bus_swap::endsTakeEffect, actor_event_bus_swap::endsAreLoggedOnce, actor_event_bus_swap::registrationsAreLoggedFirst, actor_event_bus_swap::answersAreTrue]
+    quint_actions: [actor_event_bus_swap::calls, actor_event_bus_swap::ends, actor_event_bus_swap::tells, actor_event_bus_swap::enters, actor_event_bus_swap::findsItHeld, actor_event_bus_swap::leaves, actor_event_bus_swap::watches]
+    mbt_replays: [mbt-replays/actor-event-bus-swap.json]
+    rust_tests:
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_mappings_test.rs::a_change_that_loses_the_race_starts_again_from_the_state_that_won
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_mappings_test.rs::a_change_that_changes_nothing_leaves_the_state_in_its_place
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_mappings_test.rs::a_replaced_state_goes_outside_the_lock
+      - crates/actor/bundle/tests/actor_event_bus_termination_race_test.rs::a_bus_in_use_and_stopping_subscribers_do_not_hinder_each_other
+      - crates/actor/bundle/tests/actor_event_bus_termination_race_test.rs::an_actor_that_subscribes_after_its_end_was_told_does_not_stay
+      - crates/actor/bundle/tests/event_debug_log_class_spec.rs::actor_event_bus_debug_tells_an_end_after_the_watch_that_a_listener_hears_of_first
+      - crates/actor/bundle/tests/event_debug_log_class_spec.rs::actor_event_bus_debug_listener_that_panics_at_a_registration_ends_no_watch
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:277-300
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:309-330
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-73
+  SCN-ES-038:
+    quint_runs: [actor_event_bus_swap::anEventDoesNotReachTheEndedTest]
+    quint_invariants: [actor_event_bus_swap::eventsReachTheCurrentMembers, actor_event_bus_swap::sameAddressSameState]
+    quint_actions: [actor_event_bus_swap::calls, actor_event_bus_swap::tells, actor_event_bus_swap::enters, actor_event_bus_swap::leaves]
+    mbt_replays: [mbt-replays/actor-event-bus-swap.json]
+    rust_tests:
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_mappings_test.rs::a_state_that_is_still_current_is_not_read_again
+      - crates/actor/bundle/tests/actor_event_bus_termination_race_test.rs::a_bus_in_use_and_stopping_subscribers_do_not_hinder_each_other
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
 
 # These runs violate invariants in deliberately broken versions (FaultMode / bug*). They link directly to EARS without scenarios.
 negative_control_runs:
@@ -738,6 +779,54 @@ negative_control_runs:
     ears_ids: [EARS-ES-033]
     breaks: [event_bus_classification::deliveryMatchesPairs]
     mbt_replays: [mbt-replays/event-bus-classification-mutants.json]
+  actor_event_bus_swap::bugTheCallbackGivesUpTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::endsTakeEffect]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
+  actor_event_bus_swap::bugTheBusGivesUpTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::callsTakeEffect]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
+  actor_event_bus_swap::bugASubscriptionIsLostTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::callsTakeEffect]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json]
+  actor_event_bus_swap::bugARetryLosesASubscriptionTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::callsTakeEffect]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-broken-versions.json]
+  actor_event_bus_swap::bugAWatchIsLostTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::membersAreWatched]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json]
+  actor_event_bus_swap::bugALostRaceIsLoggedTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::endsAreLoggedOnce]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json]
+  actor_event_bus_swap::bugALostRaceAnswersTrueTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::answersAreTrue]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json]
+  actor_event_bus_swap::bugTheEndIsLoggedFirstTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::registrationsAreLoggedFirst]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
+  actor_event_bus_swap::bugNobodyAsksTest:
+    ears_ids: [EARS-ES-016]
+    breaks: [actor_event_bus_swap::endsTakeEffect]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
+  actor_event_bus_swap::bugALiveSubscriberIsCalledEndedTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::callsTakeEffect]
+    mbt_excluded_reason: Broken mode. quint test observes the violation
+  actor_event_bus_swap::bugAnEventReachesTheEndedTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::eventsReachTheCurrentMembers]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
+  actor_event_bus_swap::bugAnAddressIsUsedAgainTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::sameAddressSameState, actor_event_bus_swap::eventsReachTheCurrentMembers]
+    mbt_excluded_reason: Broken mode. quint test observes the violation
 
 # Upstream cases (parented by ledger/nodes.yaml node ID and case name).
 source_cases:

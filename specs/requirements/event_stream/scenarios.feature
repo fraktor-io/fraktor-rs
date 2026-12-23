@@ -224,3 +224,17 @@ Feature: Subscribing, delivering, unsubscribing, log control, and suppression in
     When the same event is published repeatedly, 1 subscription pair is unsubscribed, and the event is published again
     Then each publication reaches each matching pair exactly 1 time and reaches neither the removed pair nor any non-matching pair
     And no one receives the event if no pair matches
+
+  @SCN-ES-037 @EARS-ES-034 @status:reverse-draft
+  Scenario: The end of a subscriber and a change of the subscriptions on another thread both take effect
+    Given one thread uses a ManagedActorClassification bus while a subscriber stops on another thread
+    When both threads change the subscription table, in any order of their steps
+    Then the subscribe or unsubscribe has done what it answers, the stopped subscriber is not in the table, and its end is logged once for each time that the bus watched it
+    And a subscriber that the call starts to watch has its registration logged before its end, and one that was watched before stays watched
+    And a thread that finds the table in use by the other one waits for it and does not fail
+
+  @SCN-ES-038 @EARS-ES-034 @status:reverse-draft
+  Scenario: An event reaches the subscribers of the current table and not a subscriber whose end was told before
+    Given one thread uses a ManagedActorClassification bus while a subscriber stops on another thread
+    When an event is published after the end of the subscriber was told
+    Then the event reaches each remaining subscriber and does not reach the stopped one

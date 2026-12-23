@@ -25,6 +25,7 @@ use crate::kernel::tests::ChannelBoundary;
 use super::ActorEventBus;
 
 mod actor_event_bus_order_mbt_test;
+mod actor_event_bus_swap_mbt_test;
 mod event_bus_classification_mbt_test;
 mod event_bus_classification_pbt_test;
 mod event_bus_cleanup_mbt_test;
