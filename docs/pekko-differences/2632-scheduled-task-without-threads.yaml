@@ -1,0 +1,7 @@
+category: 一時的（原典どおりに戻す）
+topic: 既定の dispatcher がスレッドを持たない系で、scheduler に予約した処理が動くスレッド
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:403-413`（scheduler のスレッドは `executionContext.execute` を呼ぶだけで、処理は既定の dispatcher のスレッドで動く）'
+current_behavior: '既定の dispatcher がスレッドを持たず、さらに次のどれかのときは、`default_task_executor()` に渡した処理が scheduler を動かすスレッドの上で動く（`dispatcher_task_executor.rs`）。(1) 境界が `default_dispatcher_executor_factory()` で `None` を返す。(2) 利用者が `SchedulerSetup` で scheduler を渡した。(3) プラットフォームが実行中のスレッドを区別できない（`ExecutionHost::context_id()` が `None`）。その処理が満杯の有界メールボックスの空きを待つと、scheduler の後の処理も遅れる。既定の dispatcher がスレッドを持つ系と、`ChannelBoundary`・`TokioBoundary` で組み込みの scheduler を使う系は、原典と同じく scheduler のスレッドを空ける。系を手で回すスレッドが取り出した処理は、そのスレッドで動かす（#938）'
+issue: '#2632'
+resolution_plan: '#2632 で、スレッドへ渡せる系では原典どおりに渡し、渡す先が無い系は環境の差として扱うかを決める'
+status: open

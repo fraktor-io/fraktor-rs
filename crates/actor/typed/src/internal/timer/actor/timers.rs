@@ -26,7 +26,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef,
-  actor::scheduler::{FnSchedulerTask, Scheduler, TaskExecutor},
+  actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Scheduler},
 };
 use spin::Mutex;
 
@@ -64,28 +64,15 @@ pub(crate) struct ActorTimers<T> {
   self_ref: ClassicActorRef,
   no_sender: ClassicActorRef,
   scheduler: Arc<dyn Scheduler>,
-  executor: Arc<dyn TaskExecutor>,
   /// The next generation, and the active timers in the order they started.
   timers: Mutex<(TimerGeneration, Vec<ActorTimer<T>>)>,
 }
 
 impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
   /// Creates the timers of the actor `self_ref`, sending through `scheduler`.
-  pub(crate) fn new(
-    self_ref: ClassicActorRef,
-    no_sender: ClassicActorRef,
-    scheduler: Arc<dyn Scheduler>,
-    executor: Arc<dyn TaskExecutor>,
-  ) -> Self {
+  pub(crate) fn new(self_ref: ClassicActorRef, no_sender: ClassicActorRef, scheduler: Arc<dyn Scheduler>) -> Self {
     let owner = NEXT_OWNER.fetch_add(1, Ordering::Relaxed);
-    Self {
-      owner,
-      self_ref,
-      no_sender,
-      scheduler,
-      executor,
-      timers: Mutex::new((TimerGeneration::initial(), Vec::new())),
-    }
+    Self { owner, self_ref, no_sender, scheduler, timers: Mutex::new((TimerGeneration::initial(), Vec::new())) }
   }
 
   fn start_timer(&self, key: TimerKey, msg: T, delay: Duration, repeat: Repeat) {
@@ -116,7 +103,10 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
     let no_sender = self.no_sender.clone();
     let task =
       Arc::new(FnSchedulerTask::new(move || self_ref.tell(timer_msg.clone().into_message(), no_sender.clone())));
-    let executor = Arc::clone(&self.executor);
+    // The scheduler's thread sends, as with `ExecutionContext.parasitic`
+    // (`TimerSchedulerImpl.scala:124-133`), so timers of the same tick arrive
+    // in order.
+    let executor = Arc::new(InlineTaskExecutor::new());
     let scheduled = match repeat {
       | Repeat::Once => self.scheduler.schedule_once(delay, task, executor),
       | Repeat::FixedDelay(initial_delay) => {

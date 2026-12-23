@@ -17,6 +17,8 @@
 //! Clocks, timers, and timeouts the executor tracks for its actors.
 
 mod clock_generation;
+#[cfg(test)]
+mod failed_handler_test;
 mod fsm_timers;
 mod not_influence_registry;
 mod not_influence_snapshot;

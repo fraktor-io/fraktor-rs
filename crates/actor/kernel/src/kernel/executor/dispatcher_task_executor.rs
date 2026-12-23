@@ -20,6 +20,7 @@ use alloc::boxed::Box;
 use alloc::string::ToString;
 use core::any::Any;
 
+use super::dispatcher_execution_context::DispatcherExecutionContext;
 use super::executor_value::ACTOR_LOG_CLASS;
 use crate::kernel::actor::logging::{Error, EventSink};
 use crate::kernel::actor::scheduler::TaskExecutor;
@@ -33,24 +34,34 @@ use fraktor_actor_port::sync::LockFactory;
 #[path = "dispatcher_task_executor_test.rs"]
 mod tests;
 
-/// Runs scheduled work inline and reports its failures as Pekko's default
+/// Runs scheduled work on the threads of the default dispatcher, and reports its failures as Pekko's default
 /// dispatcher does: `MessageDispatcher.reportFailure` reports
 /// `Error(t, getClass.getName, getClass, t.getMessage)` to the event stream
 /// through `DispatchFailureReporting`.
+///
+/// A default dispatcher that is driven by hand has no threads. Work that the
+/// scheduler's own thread takes out then goes to the executor that the boundary
+/// makes for the system's execution context, so that the thread stays free.
+/// Any other thread, such as one that drives the system, runs it in place.
 ///
 /// The event names [`DEFAULT_DISPATCHER_ID`] as its source and goes to the
 /// system's event stream and to an installed sink, the path the system's own
 /// error events take.
 pub(crate) struct DispatcherTaskExecutor {
+  dispatcher: Arc<DispatcherExecutionContext>,
   event_stream: LockCell<Option<EventStream>>,
   event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
 }
 
 impl DispatcherTaskExecutor {
-  /// Creates an executor that publishes to the sink held in `event_sink`.
-  pub(crate) fn new(event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>) -> Self {
+  /// Creates an executor that hands work to the threads of `dispatcher` and
+  /// publishes to the sink held in `event_sink`.
+  pub(crate) fn new(
+    dispatcher: Arc<DispatcherExecutionContext>,
+    event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
+  ) -> Self {
     let event_stream = LockCell::new(SpinLockFactory.new_lock(), "DispatcherTaskExecutor::event_stream", None);
-    Self { event_stream, event_sink }
+    Self { dispatcher, event_stream, event_sink }
   }
 
   /// Installs the event stream failures are published to.
@@ -73,7 +84,11 @@ impl DispatcherTaskExecutor {
 
 impl TaskExecutor for DispatcherTaskExecutor {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    task();
+    if self.dispatcher.takes_scheduled_work() {
+      self.dispatcher.execute(task);
+    } else {
+      task();
+    }
   }
 
   fn report_failure(&self, message: Option<&str>) {

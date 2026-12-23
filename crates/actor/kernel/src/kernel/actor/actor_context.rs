@@ -866,6 +866,15 @@ impl<'a> ActorContext<'a> {
   }
 
   /// Returns the default task executor for scheduled tasks on this system.
+  ///
+  /// It is the default dispatcher when that has threads. Otherwise a task that
+  /// the thread of the system's own scheduler takes out runs on threads that the
+  /// boundary provides, as a task of the [execution context] does. A task runs
+  /// in place when somebody drives the system and so takes it out, when the user
+  /// supplied the scheduler, and when the boundary provides no threads or the
+  /// platform cannot tell them apart.
+  ///
+  /// [execution context]: crate::kernel::actor::actor_system::ActorSystem::execution_context
   pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {
     self.shared.default_task_executor()
   }

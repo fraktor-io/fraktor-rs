@@ -1260,9 +1260,6 @@ impl Executor {
     let arrivals = signal.map(|signal| Arc::new(ArrivalNotice::new(signal)));
     let function_refs = vec![dead_letters.as_ref().clone()];
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
-    let dispatcher_task_executor = Arc::new(DispatcherTaskExecutor::new(Arc::clone(&event_sink)));
-    let default_task_executor: Arc<dyn TaskExecutor> =
-      Arc::from(Box::new(Arc::clone(&dispatcher_task_executor)) as Box<dyn TaskExecutor>);
     let default_pool_name = format!("{}-{DEFAULT_DISPATCHER_ID}", root.root().address().system());
     let dispatcher_scheduler = custom_scheduler
       .as_ref()
@@ -1275,6 +1272,10 @@ impl Executor {
       boundary.default_dispatcher_executor_factory(),
       dispatcher_scheduler,
     ));
+    let dispatcher_task_executor =
+      Arc::new(DispatcherTaskExecutor::new(Arc::clone(&dispatcher_execution_context), Arc::clone(&event_sink)));
+    let default_task_executor: Arc<dyn TaskExecutor> =
+      Arc::from(Box::new(Arc::clone(&dispatcher_task_executor)) as Box<dyn TaskExecutor>);
     let internal_task_executor = InternalTaskExecutor::new(
       Arc::clone(&boundary),
       Arc::downgrade(&manual),
@@ -5438,22 +5439,16 @@ impl SharedTables {
     } else {
       cell.receive(self, message, sender, catcher)
     };
-    self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
-    self.fire_due_timers();
-    match outcome {
-      | HookOutcome::Completed => Next::Continue,
-      | HookOutcome::Failed { message, cause_type, cause, .. } => {
-        cell.set_failed_message(Some(FailedMessage {
-          sender,
-          message: failed_payload,
-          message_type: failed_type,
-          is_child_failure: false,
-        }));
-        // A stop after a reply, which the message asked for before it
-        // failed, wins: its `Terminate` is queued, and no decision applies.
-        if cell.has_deferred_replies() {
-          return Next::Continue;
-        }
+    if let HookOutcome::Failed { message, cause_type, cause, .. } = outcome {
+      cell.set_failed_message(Some(FailedMessage {
+        sender,
+        message: failed_payload,
+        message_type: failed_type,
+        is_child_failure: false,
+      }));
+      // A stop after a reply, which the message asked for before it
+      // failed, wins: its `Terminate` is queued, and no decision applies.
+      if !cell.has_deferred_replies() {
         let (kind, cause_name, message, cause_type, cause_payload) = match death_pact {
           | Some(exception) => (
             FailureKind::DeathPact,
@@ -5477,9 +5472,13 @@ impl SharedTables {
           escalation: false,
         };
         self.handle_invoke_failure(cell, mailbox, failure, &[]);
-        Next::Continue
-      },
+      }
     }
+    // The failure is reported first, as the check stands in the `finally` of
+    // Pekko's `invoke` (`ActorCell.scala:567-585`).
+    self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
+    self.fire_due_timers();
+    Next::Continue
   }
 
   /// Intercepts an internal timer envelope, discarding stale deliveries and

@@ -32,7 +32,7 @@ use portable_atomic::Ordering;
 
 #[cfg(feature = "blocking-api")]
 use super::system_bound_deadline::SystemBoundDeadline;
-use crate::kernel::actor::scheduler::{ScheduleError, Scheduler, SchedulerTask};
+use crate::kernel::actor::scheduler::{InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor};
 use crate::kernel::executor::executor_value::{ExecutorState, SharedTables};
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::sync::{Arc, Weak};
@@ -328,7 +328,11 @@ impl SharedTables {
     }
     let task: Arc<dyn SchedulerTask> =
       Arc::from(Box::new(ScatterGatherSchedulerTask { shared, key }) as Box<dyn SchedulerTask>);
-    match scheduler.schedule_once(within, task, Arc::clone(&self.default_task_executor)) {
+    // Pekko fails the promise and pipes it to the sender on the scheduler's
+    // thread, through `ExecutionContext.parasitic` (`AskSupport.scala:727-728`,
+    // `ScatterGatherFirstCompleted.scala:60`).
+    let parasitic: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
+    match scheduler.schedule_once(within, task, parasitic) {
       | Ok(cancellable) => {
         let stale = self.inner.with(|state| match state.custom_scatter_gather_timeouts.get_mut(&key) {
           | Some(entry) => entry.1.replace(cancellable),
