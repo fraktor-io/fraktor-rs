@@ -397,31 +397,109 @@ fn actor_event_bus_debug_tells_an_end_after_the_watch_that_a_listener_hears_of_f
   spec.terminate();
 }
 
-// A listener that fails at the line of a registration makes Register fail before
-// `context.watch`, and a restart keeps the watches (ActorCell.scala:737-740).
+// Subscribes a listener that panics at the lines with `text` in them, as long as
+// the flag is set.
+fn listener_that_fails_at(spec: &mut FraktorSpec, text: &'static str) -> Arc<AtomicBool> {
+  let fails = Arc::new(AtomicBool::new(true));
+  let listener = spec.system_mut().function_ref("fails", {
+    let fails = Arc::clone(&fails);
+    move |_, message: Message| {
+      let line = message.downcast_ref::<Debug>().and_then(LogEvent::message);
+      let hears_it = line.is_some_and(|line| line.contains(text));
+      assert!(!(hears_it && fails.load(Ordering::SeqCst)), "the listener fails");
+    }
+  });
+  spec.system().event_stream().subscribe(Some(listener), EventClass::of::<Debug>());
+  fails
+}
+
+const REACHES_THE_CALLER: &str = "the panic of the listener reaches the caller";
+
+// ActorClassificationUnsubscriber.scala:44-50: a listener that fails at the line
+// of a registration makes Register fail before `context.watch`. So nobody hears
+// of the end, and the subscription stays.
+#[test]
+fn actor_event_bus_debug_listener_that_panics_at_the_first_registration_starts_no_watch() {
+  let mut spec = FraktorSpec::new("ActorBusPanicAtFirstRegister");
+  let fails = listener_that_fails_at(&mut spec, "registered watch for ");
+  let stream = spec.system().event_stream();
+  let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  let classifier = spec.system().dead_letters();
+  let target = spec.system_mut().function_ref("target", |_, _| {});
+
+  let answer = catch_unwind(AssertUnwindSafe(|| bus.subscribe(target.clone(), classifier.clone())));
+  fails.store(false, Ordering::SeqCst);
+  assert!(answer.is_err(), "{REACHES_THE_CALLER}");
+
+  spec.system_mut().stop(&target);
+  assert!(bus.unsubscribe(&target, &classifier), "the end of an actor that is not watched changes nothing");
+  spec.terminate();
+}
+
+// The same for an actor that is watched already: a restart of the unsubscriber
+// keeps its watches (ActorCell.scala:737-740).
 #[test]
 fn actor_event_bus_debug_listener_that_panics_at_a_registration_ends_no_watch() {
   let mut spec = FraktorSpec::new("ActorBusPanickingListenerDebug");
+  let fails = listener_that_fails_at(&mut spec, "registered watch for ");
   let stream = spec.system().event_stream();
-  let fails = Arc::new(AtomicBool::new(false));
-  let listener = spec.system_mut().function_ref("fails", {
-    let fails = Arc::clone(&fails);
-    move |_, _| assert!(!fails.load(Ordering::SeqCst), "the listener fails")
-  });
-  stream.subscribe(Some(listener), EventClass::of::<Debug>());
   let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
   let (first, second) = (spec.system().dead_letters(), spec.test_actor());
   let target = spec.system_mut().function_ref("target", |_, _| {});
+  fails.store(false, Ordering::SeqCst);
   assert!(bus.subscribe(target.clone(), first.clone()));
 
   fails.store(true, Ordering::SeqCst);
   let answer = catch_unwind(AssertUnwindSafe(|| bus.subscribe(target.clone(), second.clone())));
-  fails.store(false, Ordering::SeqCst);
-  assert!(answer.is_err(), "the panic of the listener reaches the caller");
+  assert!(answer.is_err(), "{REACHES_THE_CALLER}");
 
   spec.system_mut().stop(&target);
   let left = [&first, &second].map(|classifier| bus.unsubscribe(&target, classifier));
   assert_eq!(left, [false, false], "the end removes both subscriptions");
+  spec.terminate();
+}
+
+// ActorClassificationUnsubscriber.scala:55-61: a listener that fails at the line
+// of a removal makes Unregister fail before `context.unwatch`.
+#[test]
+fn actor_event_bus_debug_listener_that_panics_at_a_removal_ends_no_watch() {
+  let mut spec = FraktorSpec::new("ActorBusPanicAtUnregister");
+  let fails = listener_that_fails_at(&mut spec, "unregistered watch of ");
+  let stream = spec.system().event_stream();
+  let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  let (first, second) = (spec.system().dead_letters(), spec.test_actor());
+  let target = spec.system_mut().function_ref("target", |_, _| {});
+  assert!(bus.subscribe(target.clone(), first.clone()));
+  assert!(bus.subscribe(target.clone(), second.clone()));
+
+  let answer = catch_unwind(AssertUnwindSafe(|| bus.unsubscribe(&target, &first)));
+  fails.store(false, Ordering::SeqCst);
+  assert!(answer.is_err(), "{REACHES_THE_CALLER}");
+
+  spec.system_mut().stop(&target);
+  let left = [&first, &second].map(|classifier| bus.unsubscribe(&target, classifier));
+  assert_eq!(left, [false, false], "the call removed the first subscription, and the end the second one");
+  spec.terminate();
+}
+
+// ActorClassificationUnsubscriber.scala:66-72: a listener that fails at the line
+// of an end makes Terminated fail before `unsubscribe`. The watch is gone by
+// then (DeathWatch.scala:104-109).
+#[test]
+fn actor_event_bus_debug_listener_that_panics_at_an_end_leaves_the_subscriptions() {
+  let mut spec = FraktorSpec::new("ActorBusPanicAtTerminated");
+  let fails = listener_that_fails_at(&mut spec, " has terminated, ");
+  let stream = spec.system().event_stream();
+  let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  let classifier = spec.system().dead_letters();
+  let target = spec.system_mut().function_ref("target", |_, _| {});
+  spec.system_mut().stop(&target);
+
+  let answer = catch_unwind(AssertUnwindSafe(|| bus.subscribe(target.clone(), classifier.clone())));
+  fails.store(false, Ordering::SeqCst);
+  assert!(answer.is_err(), "{REACHES_THE_CALLER}");
+
+  assert!(bus.unsubscribe(&target, &classifier), "nothing was removed after the line");
   spec.terminate();
 }
 
