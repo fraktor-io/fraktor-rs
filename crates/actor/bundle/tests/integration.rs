@@ -279,6 +279,7 @@ mod restart_strategy_spec;
 mod restart_window_precision_test;
 mod retry_spec;
 mod round_robin_spec;
+mod router_deadline_pool_test;
 mod routing_management_test;
 mod routing_spec;
 mod routing_stage1_pool_test;
