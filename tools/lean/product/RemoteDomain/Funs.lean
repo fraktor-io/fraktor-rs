@@ -2006,6 +2006,133 @@ def handshake.liveness_probe_interval.LivenessProbeInterval.nanos
   then ok idle_interval
   else ok retry
 
+/-- [fraktor_remote_kernel_domain::instrument_metadata::instrument_id::{fraktor_remote_kernel_domain::instrument_metadata::instrument_id::InstrumentId}::value]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/instrument_id.rs', lines 40:2-42:3
+    Visibility: public -/
+def instrument_metadata.instrument_id.InstrumentId.value
+  (self : instrument_metadata.instrument_id.InstrumentId) : Result Std.U8 := do
+  ok self
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::entry_match::{fraktor_remote_kernel_domain::instrument_metadata::entry_match::EntryMatch}::decide]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/entry_match.rs', lines 36:2-44:3
+    Visibility: public -/
+def instrument_metadata.entry_match.EntryMatch.decide
+  («local» : instrument_metadata.instrument_id.InstrumentId)
+  (entry : instrument_metadata.instrument_id.InstrumentId) :
+  Result instrument_metadata.entry_match.EntryMatch
+  := do
+  let i ← instrument_metadata.instrument_id.InstrumentId.value entry
+  let i1 ← instrument_metadata.instrument_id.InstrumentId.value «local»
+  if i = i1
+  then ok instrument_metadata.entry_match.EntryMatch.Read
+  else
+    if i > i1
+    then ok instrument_metadata.entry_match.EntryMatch.SkipLocal
+    else ok instrument_metadata.entry_match.EntryMatch.SkipEntry
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::instrument_id::{fraktor_remote_kernel_domain::instrument_metadata::instrument_id::InstrumentId}::MAX]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/instrument_id.rs', lines 26:2-26:25
+    Visibility: public -/
+@[global_simps, irreducible]
+def instrument_metadata.instrument_id.InstrumentId.MAX : Std.U8 := 31#u8
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::instrument_id::{fraktor_remote_kernel_domain::instrument_metadata::instrument_id::InstrumentId}::new]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/instrument_id.rs', lines 30:2-36:3
+    Visibility: public -/
+def instrument_metadata.instrument_id.InstrumentId.new
+  (value : Std.U8) :
+  Result (Option instrument_metadata.instrument_id.InstrumentId)
+  := do
+  if value <= instrument_metadata.instrument_id.InstrumentId.MAX
+  then ok (some value)
+  else ok none
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::LENGTH_LIMIT]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 31:2-31:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT : Std.U32 :=
+  67108864#u32
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::new]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 35:2-41:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.new
+  (id : instrument_metadata.instrument_id.InstrumentId) (length : Std.U32) :
+  Result (Option instrument_metadata.metadata_entry.MetadataEntry)
+  := do
+  if length < instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
+  then ok (some { id, length })
+  else ok none
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::id]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 45:2-47:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.impl.id
+  (self : instrument_metadata.metadata_entry.MetadataEntry) :
+  Result instrument_metadata.instrument_id.InstrumentId
+  := do
+  ok self.id
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::length]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 51:2-53:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.impl.length
+  (self : instrument_metadata.metadata_entry.MetadataEntry) :
+  Result Std.U32
+  := do
+  ok self.length
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::word]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 57:2-59:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.word
+  (self : instrument_metadata.metadata_entry.MetadataEntry) :
+  Result Std.U32
+  := do
+  let i ← instrument_metadata.instrument_id.InstrumentId.value self.id
+  let i1 ← lift (UScalar.cast .U32 i)
+  let i2 ← i1 * instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
+  i2 + self.length
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::from_word]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 64:2-69:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.from_word
+  (word : Std.U32) :
+  Result (Option instrument_metadata.metadata_entry.MetadataEntry)
+  := do
+  let i ←
+    word / instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
+  let i1 ← lift (UScalar.cast .U8 i)
+  let o ← instrument_metadata.instrument_id.InstrumentId.new i1
+  match o with
+  | none => ok none
+  | some id =>
+    let i2 ←
+      word % instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
+    ok (some { id, length := i2 })
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::data_end]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 74:2-80:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.data_end
+  (self : instrument_metadata.metadata_entry.MetadataEntry) (start : Std.Usize)
+  (limit : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if start <= limit
+  then
+    let i ← lift (UScalar.cast .Usize self.length)
+    let i1 ← limit - start
+    if i <= i1
+    then
+      let i2 ← lift (UScalar.cast .Usize self.length)
+      let i3 ← start + i2
+      ok (some i3)
+    else ok none
+  else ok none
+
 /-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::{fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState}::admits_inbound]:
     Source: 'crates/remote/kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 36:2-41:3
     Visibility: public -/

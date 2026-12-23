@@ -209,84 +209,78 @@ fn sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors() {
   for (pid, seq) in [("orders", 1u64), ("ledger", 1)] {
     let batch = JournalWriteBatch::new(pid.into(), vec![journal_rec(pid, seq, "w1", false)]).expect("batch");
     assert_eq!(
-      driver.drive_journal(&mut reg, None, |j| j.write_messages_erased(vec![batch])).expect("driver").expect("write"),
+      driver.drive_journal(&reg, None, |j| j.write_messages_erased(vec![batch])).expect("driver").expect("write"),
       vec![Ok(())]
     );
     assert_eq!(
       driver
-        .drive_journal(&mut reg, Some(&j_id), |j| j.read_highest_sequence_nr_erased(pid, 0))
+        .drive_journal(&reg, Some(&j_id), |j| j.read_highest_sequence_nr_erased(pid, 0))
         .expect("driver")
         .expect("high"),
       seq
     );
     assert_eq!(
       driver
-        .drive_journal_replay(&mut reg, None, |j| j.replay_messages_erased(replay_req(pid, 1, seq, 5)))
+        .drive_journal_replay(&reg, None, |j| j.replay_messages_erased(replay_req(pid, 1, seq, 5)))
         .expect("driver")
         .expect("replay")
         .len(),
       1
     );
-    driver.drive_journal(&mut reg, None, |j| j.delete_messages_to_erased(pid, seq)).expect("driver").expect("delete");
+    driver.drive_journal(&reg, None, |j| j.delete_messages_to_erased(pid, seq)).expect("driver").expect("delete");
 
     let snap = snap_rec(pid, seq, 100);
-    driver
-      .drive_snapshot_store(&mut reg, None, |s| s.save_snapshot_erased(snap.clone()))
-      .expect("driver")
-      .expect("save");
+    driver.drive_snapshot_store(&reg, None, |s| s.save_snapshot_erased(snap.clone())).expect("driver").expect("save");
     assert_eq!(
       driver
-        .drive_snapshot_store(&mut reg, Some(&s_id), |s| s.load_snapshot_erased(pid, SnapshotSelection::latest()))
+        .drive_snapshot_store(&reg, Some(&s_id), |s| s.load_snapshot_erased(pid, SnapshotSelection::latest()))
         .expect("driver")
         .expect("load"),
       Some(snap)
     );
     driver
-      .drive_snapshot_store(&mut reg, None, |s| s.delete_snapshot_erased(pid, seq, Some(100)))
+      .drive_snapshot_store(&reg, None, |s| s.delete_snapshot_erased(pid, seq, Some(100)))
       .expect("driver")
       .expect("del");
 
     let st = state_rec(pid, seq, "v1");
     driver
-      .drive_durable_state_store(&mut reg, None, |s| s.upsert_object_erased(st.clone()))
+      .drive_durable_state_store(&reg, None, |s| s.upsert_object_erased(st.clone()))
       .expect("driver")
       .expect("upsert");
     assert_eq!(
-      driver
-        .drive_durable_state_store(&mut reg, Some(&d_id), |s| s.get_object_erased(pid))
-        .expect("driver")
-        .expect("get"),
+      driver.drive_durable_state_store(&reg, Some(&d_id), |s| s.get_object_erased(pid)).expect("driver").expect("get"),
       (Some(st), seq)
     );
     driver
-      .drive_durable_state_store(&mut reg, None, |s| s.delete_object_erased(pid, Some(seq + 1)))
+      .drive_durable_state_store(&reg, None, |s| s.delete_object_erased(pid, Some(seq + 1)))
       .expect("driver")
       .expect("delete");
   }
 
   assert!(matches!(
-    driver.drive_journal(&mut reg, Some(&missing), |j| j.write_messages_erased(Vec::new())).expect("driver"),
+    driver.drive_journal(&reg, Some(&missing), |j| j.write_messages_erased(Vec::new())).expect("driver"),
     Err(JournalError::Unavailable(_))
   ));
   assert!(matches!(
-    driver.drive_journal_replay(&mut reg, Some(&missing), |j| j.replay_messages_erased(replay_req("o", 1, 1, 5))).expect("driver"),
+    driver.drive_journal_replay(&reg, Some(&missing), |j| j.replay_messages_erased(replay_req("o", 1, 1, 5))).expect("driver"),
     Err(err) if matches!(err.cause, JournalError::Unavailable(_))
   ));
   assert!(matches!(
     driver
-      .drive_snapshot_store(&mut reg, Some(&missing), |s| s.load_snapshot_erased("o", SnapshotSelection::latest()))
+      .drive_snapshot_store(&reg, Some(&missing), |s| s.load_snapshot_erased("o", SnapshotSelection::latest()))
       .expect("driver"),
     Err(SnapshotError::Unavailable(_))
   ));
   assert!(matches!(
-    driver.drive_durable_state_store(&mut reg, Some(&missing), |s| s.get_object_erased("o")).expect("driver"),
+    driver.drive_durable_state_store(&reg, Some(&missing), |s| s.get_object_erased("o")).expect("driver"),
     Err(DurableStateError::Unavailable(_))
   ));
 
   let direct = TempDir::new("direct-all");
-  let mut journal = FileJournal::open(direct.path().join("j")).expect("open j");
-  let mut snaps = LocalSnapshotStore::open(direct.path().join("s")).expect("open s");
-  let mut states = FileDurableStateStore::open(direct.path().join("d")).expect("open d");
+  let journal = FileJournal::open(direct.path().join("j")).expect("open j");
+  let snaps = LocalSnapshotStore::open(direct.path().join("s")).expect("open s");
+  let states = FileDurableStateStore::open(direct.path().join("d")).expect("open d");
   assert_eq!(
     (journal.root_dir(), snaps.root_dir(), states.root_dir()),
     (
@@ -434,7 +428,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   );
   let journal_dir = dir.path().join("journal");
   {
-    let mut journal = FileJournal::open(&journal_dir).expect("open journal");
+    let journal = FileJournal::open(&journal_dir).expect("open journal");
     let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone(), r2a.clone()]).expect("b1");
     let b2 = JournalWriteBatch::new("orders".into(), vec![r2b.clone(), r3.clone()]).expect("b2");
     driver.drive(journal.write_messages(vec![b1, b2])).expect("driver").expect("write");
@@ -449,7 +443,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   drop(handle);
 
   {
-    let mut recovered = FileJournal::open(&journal_dir).expect("recover journal");
+    let recovered = FileJournal::open(&journal_dir).expect("recover journal");
     assert!(!tmp_file.exists(), "leftover .tmp must be removed on open");
     assert_eq!(driver.drive(recovered.read_highest_sequence_nr("orders", 0)).expect("driver").expect("high"), 3);
     let rows =
@@ -466,7 +460,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
 
   for mode in TckMode::all() {
     let corrupt_dir = TempDir::new("corrupt-prefix");
-    let mut journal = FileJournal::open(corrupt_dir.path()).expect("open");
+    let journal = FileJournal::open(corrupt_dir.path()).expect("open");
     let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone(), r2a.clone()]).expect("b1");
     let b2 = JournalWriteBatch::new("orders".into(), vec![r2b.clone(), r3.clone()]).expect("b2");
     driver.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
@@ -487,7 +481,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
 
   let snap_dir = dir.path().join("snaps");
   {
-    let mut snaps = LocalSnapshotStore::open(&snap_dir).expect("open snaps");
+    let snaps = LocalSnapshotStore::open(&snap_dir).expect("open snaps");
     driver.drive(snaps.save_snapshot(snap_rec("p1", 5, 500))).expect("driver").expect("save");
   }
   let snap_tmp = snap_dir.join("s_7031_00000000000000000006_00000000000000000600.snap.1.1.tmp");
@@ -501,7 +495,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
 
   let state_dir = dir.path().join("states");
   {
-    let mut states = FileDurableStateStore::open(&state_dir).expect("open states");
+    let states = FileDurableStateStore::open(&state_dir).expect("open states");
     driver.drive(states.upsert_object(state_rec("p1", 1, "t1"))).expect("driver").expect("rev 1");
     driver.drive(states.upsert_object(state_rec("p1", 2, "t2"))).expect("driver").expect("rev 2");
     driver.drive(states.delete_object("p1", Some(3))).expect("driver").expect("tombstone rev 3");
@@ -509,7 +503,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   let state_tmp = state_dir.join("d_7031.state.1.1.tmp");
   fs::write(&state_tmp, b"incomplete").expect("plant state tmp");
   {
-    let mut states = FileDurableStateStore::open(&state_dir).expect("reopen states");
+    let states = FileDurableStateStore::open(&state_dir).expect("reopen states");
     assert!(!state_tmp.exists());
     assert_eq!(driver.drive(states.get_object("p1")).expect("driver").expect("get"), (None, 3));
     assert_eq!(

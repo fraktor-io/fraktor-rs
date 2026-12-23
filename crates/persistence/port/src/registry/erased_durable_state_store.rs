@@ -30,25 +30,11 @@ pub trait ErasedDurableStateStore: Send + Sync + 'static {
   ) -> RegistryFuture<'a, Result<(Option<DurableStateRecord>, u64), DurableStateError>>;
 
   /// Dispatches [`DurableStateStorePort::upsert_object`].
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::{durable_state::DurableStateRecord, registry::ErasedDurableStateStore};
-  /// fn shared(store: &dyn ErasedDurableStateStore, record: DurableStateRecord) {
-  ///   drop(store.upsert_object_erased(record));
-  /// }
-  /// ```
-  fn upsert_object_erased(&mut self, record: DurableStateRecord) -> RegistryFuture<'_, Result<(), DurableStateError>>;
+  fn upsert_object_erased(&self, record: DurableStateRecord) -> RegistryFuture<'_, Result<(), DurableStateError>>;
 
   /// Dispatches [`DurableStateStorePort::delete_object`].
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::registry::ErasedDurableStateStore;
-  /// fn shared(store: &dyn ErasedDurableStateStore) {
-  ///   drop(store.delete_object_erased("orders", None));
-  /// }
-  /// ```
   fn delete_object_erased<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     expected_revision: Option<u64>,
   ) -> RegistryFuture<'a, Result<(), DurableStateError>>;
@@ -62,12 +48,12 @@ impl<S: DurableStateStorePort> ErasedDurableStateStore for S {
     RegistryFuture::erase(self.get_object(persistence_id))
   }
 
-  fn upsert_object_erased(&mut self, record: DurableStateRecord) -> RegistryFuture<'_, Result<(), DurableStateError>> {
+  fn upsert_object_erased(&self, record: DurableStateRecord) -> RegistryFuture<'_, Result<(), DurableStateError>> {
     RegistryFuture::erase(self.upsert_object(record))
   }
 
   fn delete_object_erased<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     expected_revision: Option<u64>,
   ) -> RegistryFuture<'a, Result<(), DurableStateError>> {

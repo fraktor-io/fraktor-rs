@@ -18,11 +18,19 @@
 
 use std::mem;
 
+use fraktor_persistence_port::PersistencePluginId;
 use tokio::sync::mpsc;
 
 use crate::driver::TokioDriverError;
 
 use super::{TokioPersistenceResponse, TokioTaskReply};
+
+/// The end of a request, as its task reports it to the supervisor.
+pub(super) struct EndedCall {
+  pub(super) reply: TokioTaskReply,
+  /// The journal plugin whose earlier writes hold back the reply.
+  pub(super) ordered_by: Option<PersistencePluginId>,
+}
 
 /// Sends exactly one reply, when it is dropped.
 ///
@@ -30,13 +38,19 @@ use super::{TokioPersistenceResponse, TokioTaskReply};
 pub(super) struct PendingReply {
   session_id: u64,
   request_id: u64,
+  ordered_by: Option<PersistencePluginId>,
   outcome: Result<TokioPersistenceResponse, TokioDriverError>,
-  reply_tx: mpsc::UnboundedSender<TokioTaskReply>,
+  reply_tx: mpsc::UnboundedSender<EndedCall>,
 }
 
 impl PendingReply {
-  pub(super) const fn new(session_id: u64, request_id: u64, reply_tx: mpsc::UnboundedSender<TokioTaskReply>) -> Self {
-    Self { session_id, request_id, outcome: Err(TokioDriverError::RuntimeStopped), reply_tx }
+  pub(super) const fn new(
+    session_id: u64,
+    request_id: u64,
+    ordered_by: Option<PersistencePluginId>,
+    reply_tx: mpsc::UnboundedSender<EndedCall>,
+  ) -> Self {
+    Self { session_id, request_id, ordered_by, outcome: Err(TokioDriverError::RuntimeStopped), reply_tx }
   }
 
   pub(super) fn send(mut self, outcome: Result<TokioPersistenceResponse, TokioDriverError>) {
@@ -47,6 +61,7 @@ impl PendingReply {
 impl Drop for PendingReply {
   fn drop(&mut self) {
     let outcome = mem::replace(&mut self.outcome, Err(TokioDriverError::RuntimeStopped));
-    drop(self.reply_tx.send(TokioTaskReply { session_id: self.session_id, request_id: self.request_id, outcome }));
+    let reply = TokioTaskReply { session_id: self.session_id, request_id: self.request_id, outcome };
+    drop(self.reply_tx.send(EndedCall { reply, ordered_by: self.ordered_by.take() }));
   }
 }

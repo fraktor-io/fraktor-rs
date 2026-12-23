@@ -5,8 +5,10 @@ current_behavior: >-
   By default Pekko runs the journal and snapshot store plugins on a dispatcher that it owns. That dispatcher does not
   shut down while it has work, and it creates its executor again when work arrives later, so an open storage call goes
   on. fraktor runs the supervised calls on the Tokio runtime of the application. When the application stops that
-  runtime, every open call fails with TokioDriverError::RuntimeStopped. The store can lose a write that it has
-  accepted, so the result of such a write is unknown.
+  runtime, every open call fails with TokioDriverError::RuntimeStopped. Tokio drops the queued and the waiting calls,
+  so a store can lose a write that it has accepted, and the result of such a write is unknown. Only a store that
+  works outside the runtime, as FileJournal does with its worker thread, still finishes the calls that it has received.
+  Pekko never shuts down an executor that the application passed in.
 issue: '#2586'
 resolution_plan: >-
   Run the supervised calls on an executor that fraktor owns and that finishes every accepted call (#2586), then delete

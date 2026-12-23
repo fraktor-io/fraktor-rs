@@ -291,6 +291,13 @@ impl Actor for FailsAfterRestart {
   }
 }
 
+/// Lets a child of a guardian fail, and then fail again in its `post_restart`.
+///
+/// `/system` has the default strategy whatever its children were given
+/// (`ActorRefProvider.scala:539`, `:598`). It restarts the child, and stops it for the
+/// second failure, because a `PostRestartException` is an `ActorInitializationException`
+/// (`Actor.scala:247-251`, `FaultHandling.scala:218-223`). The system goes on. `/` has no
+/// strategy here, so the one of its first child decides and escalates.
 fn exercise_post_restart(system_branch: bool) {
   let setup = ActorSystemSetup::empty()
     .and(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
@@ -313,7 +320,6 @@ fn exercise_post_restart(system_branch: bool) {
 
   let trace = Trace::default();
   let selected = trace.clone();
-  // Without a dead-letter listener, the first child installs the governing strategy.
   let strategy = SupervisorStrategy::one_for_one(3).with_decider(move |child, cause| {
     record(&selected, format!("{:?} {}", cause.kind(), child.path()));
     if cause.kind() == FailureKind::PostRestart {
@@ -333,7 +339,9 @@ fn exercise_post_restart(system_branch: bool) {
   system.run_until_idle();
 
   let path = child.path().to_string();
-  assert_eq!(*trace.lock().unwrap(), [format!("MessageHandling {path}"), format!("PostRestart {path}")]);
+  let asked =
+    if system_branch { vec![] } else { vec![format!("MessageHandling {path}"), format!("PostRestart {path}")] };
+  assert_eq!(*trace.lock().unwrap(), asked, "what the strategy given for the child was asked");
   let errors = errors.lock().unwrap();
   eprintln!(
     "branch={system_branch} PostRestart selected; terminal={}; provider={:?}",
@@ -345,13 +353,18 @@ fn exercise_post_restart(system_branch: bool) {
       .collect::<Vec<_>>()
   );
   assert!(system.is_actor_terminated(&child));
-  assert_eq!(system.when_terminated().result().expect("upper stop finished").is_ok(), system_branch);
   let provider = errors.iter().filter(|error| error.log_source() == "LocalActorRefProvider").collect::<Vec<_>>();
-  assert_eq!(provider.len(), 1);
-  assert_eq!(
-    provider[0].with_cause_ref::<FailureSentinel, _>(|failure| Arc::ptr_eq(&token.0, &failure.0)),
-    Ok(Some(true)),
-  );
+  if system_branch {
+    assert!(!system.is_terminated(), "the child of /system stops alone");
+    assert_eq!(provider.len(), 0, "no guardian has failed");
+  } else {
+    assert!(system.when_terminated().result().expect("upper stop finished").is_err());
+    assert_eq!(provider.len(), 1);
+    assert_eq!(
+      provider[0].with_cause_ref::<FailureSentinel, _>(|failure| Arc::ptr_eq(&token.0, &failure.0)),
+      Ok(Some(true)),
+    );
+  }
   assert!(errors.iter().any(|error| {
     error.cause_name() == Some("PostRestartException")
       && error

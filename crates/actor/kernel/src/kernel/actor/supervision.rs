@@ -27,6 +27,8 @@ mod error_cause;
 mod failure_cause;
 mod failure_descriptions;
 mod failure_kind;
+#[cfg(test)]
+mod guardian_strategy_mbt_test;
 mod guardian_supervisor_strategy;
 mod hook_outcome;
 mod restart_limit;

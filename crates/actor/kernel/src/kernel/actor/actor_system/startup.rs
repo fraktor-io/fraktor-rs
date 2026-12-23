@@ -44,7 +44,6 @@ use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
 use crate::kernel::actor::dead_letter::DeadLetterSettings;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::error::ConfigurationException;
-use crate::kernel::actor::extension::ExtensionCreationTimeout;
 use crate::kernel::actor::extension::ExtensionError;
 use crate::kernel::actor::extension::ExtensionPreparation;
 use crate::kernel::actor::extension::LibraryExtension;
@@ -212,8 +211,7 @@ impl ActorSystem {
       dispatchers.validate_shutdown_timeouts(scheduler.wheel.tick_duration())?;
       dispatchers.validate_interceptors()?;
     }
-    let creation_timeout = setup.get::<ExtensionCreationTimeout>().copied().unwrap_or_default();
-    let extensions = ExtensionAccess::owned(creation_timeout);
+    let extensions = ExtensionAccess::owned(&setup);
     let protocol = setup.get::<BootstrapSetup>().and_then(BootstrapSetup::protocol).unwrap_or(DEFAULT_LOCAL_PROTOCOL);
     let executor = Arc::new_cyclic(|self_handle| {
       Executor::new_for_system(

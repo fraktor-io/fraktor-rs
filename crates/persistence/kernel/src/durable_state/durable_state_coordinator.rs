@@ -475,7 +475,7 @@ impl DurableStateCoordinator {
   /// Executes a `get_object` call through [`PersistencePluginRegistry`] using `ErasedDurableStateStore`.
   pub fn execute_get_via_registry<R: PersistencePluginRegistry + ?Sized, E>(
     &mut self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     waker: &Waker,
     wait: impl FnMut() -> Result<(), E>,
@@ -497,10 +497,10 @@ impl DurableStateCoordinator {
     }
   }
 
-  /// Executes a direct [`DurableStateStorePort::upsert_object`] call borrowing `store` via `&mut S`.
+  /// Executes a direct [`DurableStateStorePort::upsert_object`] call borrowing `store`.
   pub fn execute_upsert<S: DurableStateStorePort, E>(
     &mut self,
-    store: &mut S,
+    store: &S,
     record: DurableStateRecord,
     waker: &Waker,
     wait: impl FnMut() -> Result<(), E>,
@@ -516,7 +516,7 @@ impl DurableStateCoordinator {
   /// Executes an `upsert_object` call through [`PersistencePluginRegistry`] using `ErasedDurableStateStore`.
   pub fn execute_upsert_via_registry<R: PersistencePluginRegistry + ?Sized, E>(
     &mut self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     record: DurableStateRecord,
     waker: &Waker,
@@ -537,7 +537,7 @@ impl DurableStateCoordinator {
     self.finish_driven_write(incarnation, request_id, driven)
   }
 
-  /// Executes a direct [`DurableStateStorePort::delete_object`] call borrowing `store` via `&mut S`.
+  /// Executes a direct [`DurableStateStorePort::delete_object`] call borrowing `store`.
   ///
   /// When `expected_revision` is `None`, reads the current record via
   /// [`DurableStateStorePort::get_object`] and performs a revision-checked CAS delete (retrying
@@ -545,7 +545,7 @@ impl DurableStateCoordinator {
   /// carries the tag, timestamp, and tombstone revision of the version actually deleted.
   pub fn execute_delete<S: DurableStateStorePort, E>(
     &mut self,
-    store: &mut S,
+    store: &S,
     expected_revision: Option<u64>,
     waker: &Waker,
     wait: impl FnMut() -> Result<(), E>,
@@ -576,7 +576,7 @@ impl DurableStateCoordinator {
   /// change carries the tag, timestamp, and tombstone revision of the version actually deleted.
   pub fn execute_delete_via_registry<R: PersistencePluginRegistry + ?Sized, E>(
     &mut self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     expected_revision: Option<u64>,
     waker: &Waker,

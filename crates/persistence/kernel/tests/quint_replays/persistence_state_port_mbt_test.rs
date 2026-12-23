@@ -19,7 +19,7 @@
 use std::{
   future::Future,
   pin::Pin,
-  sync::{atomic::Ordering, Arc},
+  sync::{atomic::Ordering, Arc, Mutex},
   task::{Context, Poll, Waker},
 };
 
@@ -56,9 +56,15 @@ fn record(revision: u64, tag: &str) -> DurableStateRecord {
 
 #[derive(Default)]
 struct Store {
-  stored: Option<DurableStateRecord>,
-  revision: u64,
+  /// The stored record and its revision.
+  state: Mutex<(Option<DurableStateRecord>, u64)>,
   deferred: bool,
+}
+
+impl Store {
+  fn state(&self) -> (Option<DurableStateRecord>, u64) {
+    self.state.lock().unwrap().clone()
+  }
 }
 
 struct Read<'a> {
@@ -77,7 +83,7 @@ impl Future for Read<'_> {
       return Poll::Pending;
     }
     assert_eq!(self.id, ID, "read.persistence_id");
-    Poll::Ready(Ok((self.store.stored.clone(), self.store.revision)))
+    Poll::Ready(Ok(self.store.state()))
   }
 }
 
@@ -87,7 +93,7 @@ enum Mutation<'a> {
 }
 
 struct Write<'a> {
-  store: &'a mut Store,
+  store: &'a Store,
   mutation: Option<Mutation<'a>>,
   pending: bool,
 }
@@ -111,12 +117,12 @@ impl Future for Write<'_> {
         (revision, None)
       },
     };
-    let expected = self.store.revision.checked_add(1).expect("bounded revision");
+    let mut state = self.store.state.lock().unwrap();
+    let expected = state.1.checked_add(1).expect("bounded revision");
     if let Some(actual) = proposed.filter(|revision| *revision != expected) {
       return Poll::Ready(Err(DurableStateError::RevisionConflict { expected, actual }));
     }
-    self.store.revision = expected;
-    self.store.stored = value;
+    *state = (value, expected);
     Poll::Ready(Ok(()))
   }
 }
@@ -130,25 +136,25 @@ impl DurableStateStorePort for Store {
     Read { store: self, id, pending: self.deferred }
   }
 
-  fn upsert_object(&mut self, row: DurableStateRecord) -> Write<'_> {
+  fn upsert_object(&self, row: DurableStateRecord) -> Write<'_> {
     Write { pending: self.deferred, store: self, mutation: Some(Mutation::Upsert(row)) }
   }
 
-  fn delete_object<'a>(&'a mut self, id: &'a str, revision: Option<u64>) -> Write<'a> {
+  fn delete_object<'a>(&'a self, id: &'a str, revision: Option<u64>) -> Write<'a> {
     Write { pending: self.deferred, store: self, mutation: Some(Mutation::Delete(id, revision)) }
   }
 }
 
 impl PersistencePluginRegistry for Store {
-  fn durable_state_store(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+  fn durable_state_store(&self, id: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore> {
     (id.as_str() == "state").then_some(self)
   }
 
-  fn journal(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
+  fn journal(&self, _: &PersistencePluginId) -> Option<&dyn ErasedJournal> {
     None
   }
 
-  fn snapshot_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
+  fn snapshot_store(&self, _: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore> {
     None
   }
 
@@ -157,7 +163,7 @@ impl PersistencePluginRegistry for Store {
   }
 }
 
-fn lookup(registry: &mut dyn PersistencePluginRegistry) -> &mut dyn ErasedDurableStateStore {
+fn lookup(registry: &dyn PersistencePluginRegistry) -> &dyn ErasedDurableStateStore {
   registry.durable_state_store(&PersistencePluginId::new("state").unwrap()).unwrap()
 }
 
@@ -181,7 +187,7 @@ fn observe(row: Option<&DurableStateRecord>, revision: u64, result: &str, expect
 }
 
 impl Route {
-  fn read(self, store: &mut Store, id: &str) -> Output {
+  fn read(self, store: &Store, id: &str) -> Output {
     let (row, revision) =
       if self.registry { self.run(lookup(store).get_object_erased(id)) } else { self.run(store.get_object(id)) }
         .expect("read.result");
@@ -193,10 +199,13 @@ impl Route {
     observe(row.as_ref(), revision, result, 0)
   }
 
-  fn call(self, store: &mut Store, step: &Step) -> Output {
+  fn call(self, store: &Store, step: &Step) -> Output {
     let id = String::from(ID);
     let (proposed, result) = match step.action_taken.as_str() {
-      | "Init" => return observe(store.stored.as_ref(), store.revision, "idle", 0),
+      | "Init" => {
+        let (stored, revision) = store.state();
+        return observe(stored.as_ref(), revision, "idle", 0);
+      },
       | "Read" => return self.read(store, &id),
       | "Upsert" => {
         let revision = pick(step, "rev");
@@ -230,7 +239,8 @@ impl Route {
       },
       | Err(other) => panic!("unexpected store failure {other}"),
     };
-    observe(store.stored.as_ref(), store.revision, status, expected)
+    let (stored, revision) = store.state();
+    observe(stored.as_ref(), revision, status, expected)
   }
 }
 
@@ -292,14 +302,13 @@ fn state_rejects_broken_traces() {
 
 #[test]
 fn unpolled_and_interrupted_operations_leave_the_test_store_unchanged() {
-  let mut store = Store { stored: Some(record(1, "red")), revision: 1, deferred: true };
-  drop(lookup(&mut store).upsert_object_erased(record(2, "blue")));
-  drop(lookup(&mut store).delete_object_erased(ID, None));
-  let pending = lookup(&mut store).delete_object_erased(ID, Some(2));
+  let store = Store { state: Mutex::new((Some(record(1, "red")), 1)), deferred: true };
+  drop(lookup(&store).upsert_object_erased(record(2, "blue")));
+  drop(lookup(&store).delete_object_erased(ID, None));
+  let pending = lookup(&store).delete_object_erased(ID, Some(2));
   let signal = Arc::new(Signal::default());
   let waker = Waker::from(signal.clone());
   assert_eq!(drive(pending, &waker, || Err("stop")), Err("stop"));
   assert_eq!(signal.0.load(Ordering::Relaxed), 1);
-  assert_eq!(store.stored, Some(record(1, "red")));
-  assert_eq!(store.revision, 1);
+  assert_eq!(store.state(), (Some(record(1, "red")), 1));
 }

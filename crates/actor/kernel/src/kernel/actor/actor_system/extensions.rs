@@ -53,6 +53,7 @@ struct ActorSystemExtensions {
   entries: LockCell<BTreeMap<TypeId, ExtensionEntry>>,
   adapter: AdapterSlot,
   creation_timeout: Duration,
+  setup: ActorSystemSetup,
 }
 
 type AdapterSlot = Once<Box<dyn Any + Send + Sync>>;
@@ -81,6 +82,8 @@ pub(crate) trait ExtensionRegistry: Send + Sync {
     fail_on_reentry: bool,
   ) -> Result<Option<ExtensionEntry>, ExtensionError>;
   fn adapter(&self) -> &AdapterSlot;
+  /// The setup the system was created with.
+  fn setup(&self) -> &ActorSystemSetup;
 }
 
 pub(super) enum ExtensionAccess {
@@ -89,11 +92,13 @@ pub(super) enum ExtensionAccess {
 }
 
 impl ExtensionAccess {
-  pub(super) fn owned(creation_timeout: ExtensionCreationTimeout) -> Self {
+  pub(super) fn owned(setup: &ActorSystemSetup) -> Self {
+    let creation_timeout = setup.get::<ExtensionCreationTimeout>().copied().unwrap_or_default();
     let registry: Box<dyn ExtensionRegistry> = Box::new(ActorSystemExtensions {
       entries: LockCell::new(SpinLockFactory.new_lock(), "ActorSystem::extensions", BTreeMap::new()),
       adapter: Once::new(),
       creation_timeout: creation_timeout.duration(),
+      setup: setup.clone(),
     });
     Self::Owner(Arc::from(registry))
   }
@@ -197,6 +202,10 @@ impl ExtensionRegistry for ActorSystemExtensions {
 
   fn adapter(&self) -> &AdapterSlot {
     &self.adapter
+  }
+
+  fn setup(&self) -> &ActorSystemSetup {
+    &self.setup
   }
 }
 
