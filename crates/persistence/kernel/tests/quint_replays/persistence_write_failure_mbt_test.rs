@@ -29,7 +29,7 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, WriterUuid},
   snapshot::SnapshotRecord,
 };
-use quint_connect::{Config, Driver, Result, State, Step};
+use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
@@ -210,7 +210,7 @@ impl Host {
     "writing"
   }
 
-  fn answer(&mut self, decision: std::result::Result<(), JournalError>) -> &'static str {
+  fn answer(&mut self, decision: Result<(), JournalError>) -> &'static str {
     let (session_id, batch_id, record) = self.writing.take().expect("a write");
     if decision.is_ok() {
       self.journal.store(record);
@@ -319,7 +319,7 @@ impl Driver for Host {
     Config { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &Step) -> QuintResult {
     self.outcome = match step.action_taken.as_str() {
       | "Init" => "init",
       | "Start" => {
@@ -357,7 +357,7 @@ impl Driver for Host {
 }
 
 impl State<Host> for Observation {
-  fn from_driver(host: &Host) -> Result<Self> {
+  fn from_driver(host: &Host) -> QuintResult<Self> {
     let actor = host.actor.as_ref();
     let pending = actor.and_then(PersistentActor::pending_restart);
     Ok(Self {
