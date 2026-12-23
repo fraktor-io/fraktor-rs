@@ -54,6 +54,7 @@ use crate::{
     behavior::PartialAnyReceive,
     supervision::{FailureMatcher, SupervisorSignal, TypedActorFailedError},
     timer::{actor::ActorTimersHandle, TimerMsg},
+    UnstashException,
   },
   props::{DispatcherSelector, MailboxSelector, Props as TypedProps},
 };
@@ -173,6 +174,10 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   fn handle_message(&mut self, classic: &mut ClassicActorContext<'_>, message: T) -> Result<(), ActorError> {
+    UnstashException::unwrapping(|| self.interpret_message(classic, message))
+  }
+
+  fn interpret_message(&mut self, classic: &mut ClassicActorContext<'_>, message: T) -> Result<(), ActorError> {
     let interpreted = {
       let mut context =
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
@@ -187,6 +192,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   fn handle_any_message(
+    &mut self,
+    classic: &mut ClassicActorContext<'_>,
+    message: Box<dyn Any + Send>,
+  ) -> Result<(), ActorError> {
+    UnstashException::unwrapping(|| self.interpret_any_message(classic, message))
+  }
+
+  fn interpret_any_message(
     &mut self,
     classic: &mut ClassicActorContext<'_>,
     message: Box<dyn Any + Send>,
@@ -263,6 +276,10 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   fn handle_signal(&mut self, classic: &mut ClassicActorContext<'_>, signal: &Signal) -> Result<(), ActorError> {
+    UnstashException::unwrapping(|| self.interpret_signal(classic, signal))
+  }
+
+  fn interpret_signal(&mut self, classic: &mut ClassicActorContext<'_>, signal: &Signal) -> Result<(), ActorError> {
     let next = {
       let mut context =
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
@@ -272,6 +289,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   fn handle_supervisor_signal(
+    &mut self,
+    classic: &mut ClassicActorContext<'_>,
+    signal: SupervisorSignal,
+  ) -> Result<(), ActorError> {
+    UnstashException::unwrapping(|| self.interpret_supervisor_signal(classic, signal))
+  }
+
+  fn interpret_supervisor_signal(
     &mut self,
     classic: &mut ClassicActorContext<'_>,
     signal: SupervisorSignal,
@@ -312,6 +337,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       | NextBehaviorStep::Fail | NextBehaviorStep::Stop => {
         if let Some(cause) = next.failed_cause() {
           if self.rethrow_typed_failure {
+            let cause = UnstashException::unwrap(cause);
             let described = classic.system().describe_failure(cause).unwrap_or_else(|| cause.clone());
             return Err(ActorError::from(TypedActorFailedError::new(described)));
           }

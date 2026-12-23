@@ -38,7 +38,10 @@ use crate::{
     PreStartTarget, ReceiveTarget, RestartSupervisorStrategy, Signal, SignalTarget,
   },
   context::ActorContext,
-  internal::supervision::{FailureMatcher, StashedInput, SupervisorDecision, SupervisorSignal},
+  internal::{
+    supervision::{FailureMatcher, StashedInput, SupervisorDecision, SupervisorSignal},
+    UnstashException,
+  },
   logging::LogLevel,
 };
 
@@ -396,8 +399,8 @@ impl<T: Send + 'static> RestartSupervisor<T> {
   /// (`Supervision.scala:407-416`), in the steps of
   /// `StashBufferImpl.interpretUnstashedMessages`: the inputs behind one that
   /// stops the actor go to the dead letters, and while a behavior handles an
-  /// input the context keeps it, so that a failure signals `PreRestart` or
-  /// `PostStop` to it, as `UnstashException` carries it. `StashBuffer` itself
+  /// input the context keeps it, so that a failure, which gets the layer of an
+  /// [`UnstashException`], signals `PreRestart` or `PostStop` to it. `StashBuffer` itself
   /// needs messages of one type that are `Clone`, which the inputs of a
   /// supervisor are not.
   fn replay_stashed(
@@ -413,7 +416,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     while let Some(input) = inputs.pop_front() {
       let current = behavior;
       let kept = ctx.keep_behavior_on_failure(&current);
-      let next = match FailureMatcher::run_intercepted(|| input.interpret(ctx, &current)) {
+      let next = match UnstashException::wrapping(&current, || input.interpret(ctx, &current)) {
         | Ok(next) => next,
         | Err(error) => {
           self.restore_stash_front(inputs);

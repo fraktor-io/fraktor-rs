@@ -27,5 +27,7 @@ pub mod receptionist;
 pub mod routing;
 pub mod supervision;
 pub mod timer;
+mod unstash_exception;
 
 pub(crate) use misc_message_serializer::MiscMessageSerializer;
+pub(crate) use unstash_exception::UnstashException;

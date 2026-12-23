@@ -29,6 +29,7 @@ use crate::{
   internal::{
     adapter::carried::CarriedMessage,
     routing::{GroupRouterImpl, RoutingLogic, RoutingLogicLoan},
+    UnstashException,
   },
   receptionist::{Listing, Receptionist, ServiceKey},
 };
@@ -92,11 +93,10 @@ impl<T: Send + 'static> InitialGroupRouterImpl<T> {
         return Ok(());
       };
       let kept = ctx.keep_behavior_on_failure(active_behavior);
-      let result = active.receive(ctx, stashed_message);
+      UnstashException::wrapping(active_behavior, || active.receive(ctx, stashed_message))?;
       if kept {
         ctx.forget_behavior_on_failure();
       }
-      result?;
     }
   }
 

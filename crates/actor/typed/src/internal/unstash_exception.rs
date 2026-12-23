@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2018-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The failure of a behavior while an unstash hands it a message.
+
+use alloc::{format, string::String};
+use core::{error::Error, fmt};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::execution_host;
+
+use crate::{behavior::Behavior, internal::supervision::FailureMatcher};
+
+/// A failure, and the behavior that failed while an unstash handed it a
+/// message.
+///
+/// Mirrors `UnstashException` (`StashBufferImpl.scala:270-295`). Each unstash
+/// adds one layer. A supervisor, its log, and the actor adapter each look
+/// below one layer only, so a failure two unstashes deep shows them the inner
+/// layer. The behavior itself stays with the actor context, which signals
+/// `PreRestart` or `PostStop` to it.
+#[derive(Debug)]
+pub(crate) struct UnstashException {
+  cause: ActorError,
+  behavior: String,
+}
+
+impl UnstashException {
+  /// Runs `body`, in which `behavior` handles an unstashed message, and adds
+  /// one layer to its failure, also to a panic.
+  pub(crate) fn wrapping<T: 'static, R>(
+    behavior: &Behavior<T>,
+    body: impl FnOnce() -> Result<R, ActorError>,
+  ) -> Result<R, ActorError> {
+    FailureMatcher::run_intercepted(body)
+      .map_err(|cause| ActorError::from(Self { cause, behavior: format!("{behavior:?}") }))
+  }
+
+  /// Returns the failure below one layer, or `error` when it has none.
+  ///
+  /// Mirrors `UnstashException.unwrap`.
+  pub(crate) fn unwrap(error: &ActorError) -> &ActorError {
+    error.downcast_ref::<Self>().map_or(error, |unstash| &unstash.cause)
+  }
+
+  /// Runs `body`, in which the behavior of an actor handles one input, and
+  /// takes one layer off its failure.
+  ///
+  /// Mirrors `ActorAdapter.handleUnstashException`
+  /// (`ActorAdapter.scala:156-166`). A panic with anything else goes on as it
+  /// is.
+  pub(crate) fn unwrapping<R>(body: impl FnOnce() -> Result<R, ActorError>) -> Result<R, ActorError> {
+    let (mut body, mut outcome) = (Some(body), None);
+    let caught = execution_host().catch(&mut || outcome = body.take().map(|run| run()));
+    let error = match (caught, outcome) {
+      | (Ok(()), Some(Ok(value))) => return Ok(value),
+      | (Ok(()), Some(Err(error))) => error,
+      | (Ok(()), None) => unreachable!("the execution host runs the body once"),
+      | (Err(payload), _) => match payload.downcast::<ActorError>() {
+        | Ok(error) if error.is::<Self>() => *error,
+        | Ok(error) => execution_host().resume(error),
+        | Err(payload) => execution_host().resume(payload),
+      },
+    };
+    Err(Self::unwrap(&error).clone())
+  }
+}
+
+impl fmt::Display for UnstashException {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(formatter, "[{}: {}] when unstashing in [{}]", self.cause.cause_type(), self.cause, self.behavior)
+  }
+}
+
+impl Error for UnstashException {}

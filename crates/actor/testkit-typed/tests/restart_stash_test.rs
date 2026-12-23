@@ -160,8 +160,8 @@ impl BehaviorInterceptor<&'static str> for PassOn {
 
 #[test]
 fn a_restart_sends_its_whole_stash_to_dead_letters_when_an_intercepted_behavior_starts_as_stopped() {
-  // `InterceptorImpl.preStart` starts the behavior below it and returns one
-  // that is not alive without the interceptor (`InterceptorImpl.scala:82-108`).
+  // `InterceptorImpl.preStart` starts the behavior below it (`InterceptorImpl.scala:82-85`),
+  // and `deduplicate` returns one that is not alive without the interceptor (`:106-110`).
   type Stopped = fn() -> Behavior<&'static str>;
   let stopped: [(&str, Stopped); 4] = [
     ("direct", || Behaviors::intercept(|| PassOn, Behaviors::stopped())),
