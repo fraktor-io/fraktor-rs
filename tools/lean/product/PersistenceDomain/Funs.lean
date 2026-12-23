@@ -58,22 +58,19 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.impl.max_unconfirmed
   ok self.max_unconfirmed
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::restore]:
-    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 59:2-65:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 61:2-67:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.restore
   (last_delivery_id : Std.U64) (unconfirmed : Std.U64)
   (max_unconfirmed : Std.U64) :
   Result (Option at_least_once_delivery.delivery_window.DeliveryWindow)
   := do
-  if unconfirmed <= max_unconfirmed
-  then
-    if unconfirmed <= last_delivery_id
-    then ok (some { last_delivery_id, unconfirmed, max_unconfirmed })
-    else ok none
+  if unconfirmed <= last_delivery_id
+  then ok (some { last_delivery_id, unconfirmed, max_unconfirmed })
   else ok none
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::deliver]:
-    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 72:2-82:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 74:2-84:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
   (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
@@ -90,7 +87,7 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
       ok (some { self with last_delivery_id, unconfirmed := i })
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::confirm]:
-    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 89:2-95:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 91:2-97:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.confirm
   (self : at_least_once_delivery.delivery_window.DeliveryWindow)
@@ -123,20 +120,23 @@ def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.new
   ok { redeliver_interval, burst_limit, warn_after_attempts }
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::is_overdue]:
-    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 38:2-43:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 39:2-47:3
     Visibility: public -/
 def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.is_overdue
   (self : at_least_once_delivery.redelivery_policy.RedeliveryPolicy)
-  (sent_at : Std.U64) (now : Std.U64) :
+  (sent_at : Option Std.U64) (now : Std.U64) :
   Result Bool
   := do
-  let o ← lift (U64.checked_sub now self.redeliver_interval)
-  match o with
-  | none => ok false
-  | some deadline => ok (sent_at <= deadline)
+  match sent_at with
+  | none => ok true
+  | some sent_at1 =>
+    let o ← lift (U64.checked_sub now self.redeliver_interval)
+    match o with
+    | none => ok false
+    | some deadline => ok (sent_at1 <= deadline)
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::within_burst]:
-    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 48:2-50:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 52:2-54:3
     Visibility: public -/
 def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.within_burst
   (self : at_least_once_delivery.redelivery_policy.RedeliveryPolicy)
@@ -146,7 +146,7 @@ def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.within_burst
   ok (redelivered < self.burst_limit)
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::warns_at]:
-    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 55:2-57:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 59:2-61:3
     Visibility: public -/
 def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.warns_at
   (self : at_least_once_delivery.redelivery_policy.RedeliveryPolicy)
