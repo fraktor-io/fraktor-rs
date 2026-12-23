@@ -17,7 +17,7 @@
 //! `BehaviorInterceptor` implementing `SupervisorStrategy::restart` and
 //! `SupervisorStrategy::restart_with_backoff`.
 
-use alloc::{boxed::Box, collections::VecDeque, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::{
   any::{Any, TypeId},
   convert::Infallible,
@@ -25,10 +25,7 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  scheduler::Cancellable,
-  supervision::{ActorError, FailureCause},
-};
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use spin::Mutex;
 
 use crate::{
@@ -118,7 +115,6 @@ struct RestartState<T: 'static> {
   restart_count: u32,
   deadline: Option<Duration>,
   in_progress: Option<RestartInProgress<T>>,
-  reset_timer: Option<Arc<dyn Cancellable>>,
   jitter_state: u64,
 }
 
@@ -128,7 +124,6 @@ impl<T: 'static> RestartState<T> {
       restart_count: 0,
       deadline: None,
       in_progress: None,
-      reset_timer: None,
       jitter_state: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1),
     }
   }
@@ -286,9 +281,8 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       ctx.stop_child(child);
     }
 
-    let (old_timer, schedule_delay) = {
+    let schedule_delay = {
       let mut guard = self.state.lock();
-      let old_timer = guard.reset_timer.take();
       let has_time_left =
         if reset_window_if_expired { guard.deadline_has_time_left(now, self.config.is_backoff) } else { true };
       let next_count =
@@ -308,23 +302,17 @@ impl<T: Send + 'static> RestartSupervisor<T> {
         got_scheduled_restart,
       });
 
-      let schedule_delay = if self.config.is_backoff {
+      if self.config.is_backoff {
         let jitter = guard.next_unit_f64();
         Some(self.calculate_backoff_delay(delay_count, jitter))
       } else {
         None
-      };
-      (old_timer, schedule_delay)
+      }
     };
 
-    if let Some(timer) = old_timer {
-      timer.cancel();
-    }
-
     if let Some(delay) = schedule_delay {
-      let scheduled =
-        ctx.schedule_supervisor_signal(delay, SupervisorSignal::ScheduledRestart { owner_id: self.owner_id });
-      drop(scheduled);
+      // As in Pekko (`Supervision.scala:386`), nothing keeps the handle.
+      drop(ctx.schedule_supervisor_signal(delay, SupervisorSignal::ScheduledRestart { owner_id: self.owner_id }));
       Ok(Behaviors::empty())
     } else if children_to_stop.is_empty() {
       self.restart_completed(ctx, true)
@@ -351,17 +339,11 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     };
 
     if let Some(current_count) = reset_schedule {
-      let timer = ctx.schedule_supervisor_signal(
+      // An outdated reset arrives and does nothing (`Supervision.scala:245-250,403`).
+      drop(ctx.schedule_supervisor_signal(
         self.config.reset_backoff_after,
         SupervisorSignal::ResetRestartCount { current: current_count, owner_id: self.owner_id },
-      );
-      let prev = {
-        let mut guard = self.state.lock();
-        guard.reset_timer.replace(timer)
-      };
-      if let Some(old) = prev {
-        old.cancel();
-      }
+      ));
     }
 
     let started = match FailureMatcher::run_intercepted(|| self.initial.clone().start(ctx)) {
@@ -739,16 +721,11 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for RestartSupervisor<T> {
         }
       },
       | SupervisorSignal::ResetRestartCount { current, owner_id } if owner_id == self.owner_id => {
-        let old_timer = {
-          let mut guard = self.state.lock();
-          if guard.restart_count == current {
-            guard.restart_count = 0;
-            guard.reset_timer.take()
-          } else {
-            None
-          }
-        };
-        drop(old_timer);
+        let mut guard = self.state.lock();
+        if guard.restart_count == current {
+          guard.restart_count = 0;
+        }
+        drop(guard);
         Ok(Behaviors::same())
       },
       | other => {
