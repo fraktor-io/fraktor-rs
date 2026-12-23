@@ -14,7 +14,7 @@ The three largest costs overlap, because the first one counts by owner and the o
 2. **Taking locks: 22.5 % of the samples.** One actor takes a lock 141 times from its creation to its end, 16 of them spin locks that the kernel makes itself.
 3. **Allocating and copying memory: 21.7 % of the samples.** One creation allocates 47 times and asks for 7 KB.
 
-The work lands in stages, one pull request each, the largest gain first. [Stage 1](#stage-1-one-map-per-parent-in-the-actor-tree) keeps a child in one map of the actor tree instead of four maps and two sets. [Stage 2](#stage-2-one-map-in-the-child-table-boxed-actor-entries) does the same for the child table of a parent and boxes the entries of the actor table. [Stage 3](#stage-3-fewer-sections-on-the-central-state) stops asking the shared state for what the actor already knows. [Stage 4](#stage-4-fewer-allocations-in-a-creation) allocates only what a new actor needs. [Stage 5](#stage-5-choose-the-mailbox-of-an-actor-once) chooses the mailbox of an actor with one look at the shared state. The first four stages take 37 % of the instructions, 57 % of the allocations and 55 % of the allocated bytes away. Stage 5 takes away 6 % of the instructions that are left then.
+The work lands in stages, one pull request each, the largest gain first. [Stage 1](#stage-1-one-map-per-parent-in-the-actor-tree) keeps a child in one map of the actor tree instead of four maps and two sets. [Stage 2](#stage-2-one-map-in-the-child-table-boxed-actor-entries) does the same for the child table of a parent and boxes the entries of the actor table. [Stage 3](#stage-3-fewer-sections-on-the-central-state) stops asking the shared state for what the actor already knows. [Stage 4](#stage-4-fewer-allocations-in-a-creation) allocates only what a new actor needs. [Stage 5](#stage-5-choose-the-mailbox-of-an-actor-once) chooses the mailbox of an actor with one look at the shared state. [Stage 6](#stage-6-fewer-looks-when-an-actor-starts) joins two sections in the start of an actor and shortens the comparison of names. The first four stages take 37 % of the instructions, 57 % of the allocations and 55 % of the allocated bytes away. Stages 5 and 6 together take away 10 % of the instructions that are left then.
 
 ## How it was counted
 
@@ -386,3 +386,44 @@ Measured like stage 2, with stage 4 as the version before. Both versions contain
 | Allocations of the whole life | 23.0 | 23.0 | 0 % |
 
 The creation takes all of the gain. The whole life takes 5 % fewer instructions with 10 children and 5 % fewer with 10,000. This note claims no gain in time, because the machine was busy.
+
+## Stage 6: fewer looks when an actor starts
+
+### Before
+
+After stage 5 a creation takes the central lock seven times. Three of these belong to the start of the child. It asks whether the actor waits for its children, makes the entry of the actor as a parent, and writes the strategy of the actor there. An actor without a strategy of its own writes the default strategy over the default strategy.
+
+A parent finds a child by name in two maps, one in the actor tree and one in its child table. The key is the path of the child, so every comparison reads the path of another child from memory.
+
+### After
+
+- One section asks whether the actor waits for its children, and makes its entry as a parent when it does not.
+- An actor writes its strategy only when it is not the default one, or when its entry was there before this start.
+- The key of a child holds the first eight bytes of its name as a number. A search reads the path of another child only when both names begin alike.
+
+### Why nobody can see a difference
+
+| Behavior | Before and after |
+|:--|:--|
+| A child that `pre_start` starts is placed under the strategy of the actor | A new entry has the default strategy, and any other strategy is written before `pre_start` |
+| A start that is tried again replaces the strategy of the failed one | The entry was there before, so the strategy is written every time |
+| An actor that waits for its children is not started | The section that makes the entry asks first |
+| The order of `children()`, and which names are taken | The key compares the first eight bytes and then the whole name, which is the order of the text |
+
+No Quint model changes. Two sections that one thread ran one after the other become one, and the write that is gone changed nothing. So every run that is possible now was possible before. The models that start actors are replayed against the changed code: `constructor_children.qnt`, `restart_pending_child.qnt`, `child_name_reservation.qnt`, `child_announcement.qnt` and `top_level_attach.qnt`.
+
+### Result
+
+Measured like stage 2, with stage 5 as the version before. These are the medians for 1,000 children:
+
+| Per actor | Before | After | Change |
+|:--|--:|--:|--:|
+| Takes of the central lock in one creation | 7 | 5 | −29 % |
+| All lock takes of the whole life | 70 | 68 | −3 % |
+| Instructions of one creation | 22,800 | 20,800 | −9 % |
+| Instructions of one message | 7,970 | 7,970 | 0 % |
+| Instructions of one stop | 23,900 | 23,300 | −2 % |
+| Instructions of the whole life | 54,600 | 52,100 | −5 % |
+| Allocations of the whole life | 23.0 | 23.0 | 0 % |
+
+The five takes that are left are the section that chooses the mailbox, the one that enters the child, the one in the run of the child, and the two of the thread pool task. The stop gains only from the new key. The key is eight bytes larger, so a creation asks for 26 bytes more. The whole life takes 2 % fewer instructions with 10 children and 6 % fewer with 10,000. This note claims no gain in time, because the machine was busy.
