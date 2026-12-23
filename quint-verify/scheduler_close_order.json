@@ -1,9 +1,9 @@
 {
   "spec": "crates/actor/bundle/specs/scheduler_close_order.qnt",
-  "main": "scheduler_close_order",
-  "invariant": "invariant",
-  "max_steps": 6,
+  "main": "scheduler_close_order_induction",
+  "invariant": "inductive",
+  "max_steps": 1,
   "timeout_sec": 60,
-  "full_max_steps": 8,
-  "full_timeout_sec": 600
+  "full_max_steps": 1,
+  "full_timeout_sec": 120
 }

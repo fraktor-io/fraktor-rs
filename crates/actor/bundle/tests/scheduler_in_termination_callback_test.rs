@@ -14,7 +14,6 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1513: closing the scheduler of a system on a real clock waits for the
 //! The scheduler of the system while the callbacks registered with
 //! `register_on_termination` run (#2554).
 //!

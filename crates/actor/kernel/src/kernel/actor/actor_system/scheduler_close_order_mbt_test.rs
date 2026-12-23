@@ -32,7 +32,7 @@
 //! scheduler is open is read from the wheel. Only how many callbacks and
 //! tasks the replay asked for is the driver's bookkeeping.
 
-use alloc::{boxed::Box, format, string::String, vec::Vec};
+use alloc::{boxed::Box, format, string::String};
 use core::time::Duration;
 
 use std::io;
@@ -73,7 +73,8 @@ const DELAY: Duration = Duration::from_secs(1);
 struct CloseOrderState {
   threads: bool,
   registered: i64,
-  ran: Vec<i64>,
+  started: i64,
+  latest: i64,
   running: bool,
   open: bool,
   accepted: i64,
@@ -346,7 +347,8 @@ impl Rig {
     let deadline = Instant::now() + dilated(LIMIT);
     while Instant::now() < deadline {
       if let Ok(number) = self.started.1.recv_timeout(dilated(Duration::from_millis(1))) {
-        self.state.ran.push(number);
+        self.state.started += 1;
+        self.state.latest = number;
         self.state.running = true;
         return Ok(());
       }
@@ -415,7 +417,8 @@ impl State<CloseOrderDriver> for CloseOrderState {
     Ok(Self {
       threads: rig.state.threads,
       registered: rig.state.registered,
-      ran: rig.state.ran.clone(),
+      started: rig.state.started,
+      latest: rig.state.latest,
       running: rig.state.running,
       open: !rig.hands.scheduler.is_closed(),
       accepted: rig.state.accepted,
@@ -462,8 +465,8 @@ fn the_scheduler_rejects_each_broken_close_order() {
       (
         Mutant {
           name: "closes-before-the-callbacks",
-          from: "{ ...st, running: true, open: st.open, ran:",
-          to: "{ ...st, running: true, open: false, ran:",
+          from: "{ ...st, running: true, open: st.open, started:",
+          to: "{ ...st, running: true, open: false, started:",
           differs: |model, rust| model.running && !model.open && rust.running && rust.open,
         },
         "terminate",
