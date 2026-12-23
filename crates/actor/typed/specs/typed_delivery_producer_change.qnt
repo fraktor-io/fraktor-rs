@@ -16,6 +16,8 @@ module typed_delivery_producer_change {
     sent: int,
     // Highest sequence the consumer requested.
     limit: int,
+    // The producer was asked for its next message and has not sent it.
+    requested: bool,
     // Highest confirmation the producer received.
     confirmed: int,
     // Confirmation carried by the last RequestNext.
@@ -49,20 +51,26 @@ module typed_delivery_producer_change {
   // registered to `other`; `skipped` is a switch that left stashed messages without it.
   var history: { at: int, skipped: bool }
 
-  // ProducerControllerImpl L463-522: a request that ends the lack of demand sends RequestNext.
+  pure def max(a: int, b: int): int = if (a > b) a else b
+
+  // ProducerControllerImpl L463-522: a request that raises the limit past the next sequence asks
+  // the producer again. That RequestNext carries the confirmation of the request.
   pure def request(p: Producer, n: int, through: int): Producer = {
-    ...p, confirmed: n, limit: through,
-    acknowledged: if (p.sent == p.limit and p.sent < through) n else p.acknowledged,
+    val renewed = not(p.requested) and through > p.limit and through > p.sent + 1
+    {
+      ...p, confirmed: max(p.confirmed, n), limit: max(p.limit, through), requested: p.requested or renewed,
+      acknowledged: if (renewed) n else p.acknowledged,
+    }
   }
 
   pure def sendOne(p: Producer): Producer = {
-    ...p, sent: p.sent + 1,
+    ...p, sent: p.sent + 1, requested: p.sent + 1 < p.limit,
     acknowledged: if (p.sent + 1 < p.limit) p.confirmed else p.acknowledged,
   }
 
   action init = all {
-    current' = { sent: 1, limit: 4, confirmed: 0, acknowledged: 0, processed: 0 },
-    other' = { sent: 0, limit: 1, confirmed: 0, acknowledged: 0, processed: 0 },
+    current' = { sent: 1, limit: 4, requested: true, confirmed: 0, acknowledged: 0, processed: 0 },
+    other' = { sent: 0, limit: 1, requested: true, confirmed: 0, acknowledged: 0, processed: 0 },
     consumer' = { received: 1, held: true, first: 1, window: 4, upto: 1, waiting: false, registering: false },
     met' = false,
     fresh' = true,
@@ -74,7 +82,7 @@ module typed_delivery_producer_change {
   action switchTo(left: Producer, joined: Producer): bool = {
     val seq = joined.confirmed + 1
     all {
-      current' = request(joined, joined.confirmed, seq + 3),
+      current' = request(joined, 0, seq + 3),
       other' = left,
       consumer' = {
         received: seq, held: true, first: seq, window: seq + 3, upto: joined.sent, waiting: false, registering: false,
@@ -94,7 +102,7 @@ module typed_delivery_producer_change {
   // ConsumerControllerImpl L267-388: stash while a delivery is in flight, discard while
   // registering, else deliver.
   action send = all {
-    current.sent < current.limit,
+    current.requested,
     val seq = current.sent + 1
     val stepped =
       if (consumer.held) { ...consumer, upto: if (consumer.waiting) consumer.upto else seq }
@@ -105,7 +113,7 @@ module typed_delivery_producer_change {
 
   // Only a message marked first makes the consumer switch.
   action sendOther = all {
-    met, other.sent < other.limit,
+    met, other.requested,
     if (fresh and not(consumer.held)) switchTo(current, sendOne(other))
     else keep(current, sendOne(other), { ...consumer, waiting: consumer.waiting or fresh }, false),
   }
@@ -161,6 +169,9 @@ module typed_delivery_producer_change {
     if (consumer.held) consumer.received <= consumer.upto else consumer.received == consumer.upto,
     consumer.upto <= current.sent,
     current.sent <= current.limit, other.sent <= other.limit,
+    current.requested implies current.sent < current.limit, other.requested implies other.sent < other.limit,
+    current.sent + 1 < current.limit implies current.requested,
+    other.sent + 1 < other.limit implies other.requested,
     current.limit == consumer.window, current.limit <= current.confirmed + 4,
     fresh implies other.sent == other.confirmed,
   }

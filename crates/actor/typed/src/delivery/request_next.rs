@@ -31,7 +31,10 @@ pub struct RequestNext<T> {
   pub producer_id: String,
   /// Sequence number that will be assigned to the next message.
   pub current_seq_nr: u64,
-  /// Most recent cumulative confirmation received by the producer controller.
+  /// Highest sequence number confirmed by the consumer.
+  ///
+  /// When a request of the consumer caused this demand, this is the confirmation in that request.
+  /// It is 0 when a new consumer has not confirmed anything yet, even if an earlier consumer has.
   pub confirmed_seq_nr: u64,
   /// Destination for one payload.
   pub send_next_to: ActorRef<T>,
