@@ -4,11 +4,12 @@
     "tools/xtask/lean-layer1/src/*",
     "tools/xtask/specs/lean_layer1.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/LeanLayer1.lean",
-    "tools/lean/LeanLayer1/*"
+    "tools/lean/tooling/LeanLayer1.lean",
+    "tools/lean/tooling/LeanLayer1/*"
   ],
-  "axioms_file": "LeanLayer1/Axioms.lean",
+  "axioms_file": "tooling/LeanLayer1/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/lean-layer1-domain",
     "start_from": "crate::decide,crate::lean_threads",
@@ -17,8 +18,8 @@
     "llbc_name": "LeanLayer1.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/LeanLayer1/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/LeanLayer1/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/LeanLayer1/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/LeanLayer1/Funs.lean"}
     ]
   }
 }

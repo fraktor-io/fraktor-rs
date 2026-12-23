@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/testkit/src/manual_scheduler.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/ManualRegistration.lean",
-    "tools/lean/ManualRegistration/*"
+    "tools/lean/product/ManualRegistration.lean",
+    "tools/lean/product/ManualRegistration/*"
   ],
-  "axioms_file": "ManualRegistration/Axioms.lean",
+  "axioms_file": "product/ManualRegistration/Axioms.lean",
   "extract": null,
   "depends_on": []
 }

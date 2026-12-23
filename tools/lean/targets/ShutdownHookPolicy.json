@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/actor/shutdown_hook_policy.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/ShutdownHookPolicy.lean",
-    "tools/lean/ShutdownHookPolicy/*"
+    "tools/lean/product/ShutdownHookPolicy.lean",
+    "tools/lean/product/ShutdownHookPolicy/*"
   ],
-  "axioms_file": "ShutdownHookPolicy/Axioms.lean",
+  "axioms_file": "product/ShutdownHookPolicy/Axioms.lean",
   "extract": null,
   "depends_on": [
     "RestartHistory"

@@ -1,7 +1,7 @@
 """Break RestartHistory::request_permission (crate fraktor-actor-kernel-domain) or the translated Spec one way at a time and check
 that the proofs no longer build (#1687).
 
-usage: python3 mutants.py [name ...]   (run from tools/lean/RestartHistory; it takes the
+usage: python3 mutants.py [name ...]   (run from tools/lean/product/RestartHistory; it takes the
 machine-wide Lean lock through ../scripts/build.sh, #1697)
 
 A code mutant edits the Rust source in the working tree, translates it with extract.sh, and puts

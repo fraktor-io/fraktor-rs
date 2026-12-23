@@ -7,11 +7,12 @@
     "crates/config/domain/src/text/path_expr.rs",
     "crates/config/domain/src/text/segment_span.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/ConfigPath.lean",
-    "tools/lean/ConfigPath/*"
+    "tools/lean/product/ConfigPath.lean",
+    "tools/lean/product/ConfigPath/*"
   ],
-  "axioms_file": "ConfigPath/Axioms.lean",
+  "axioms_file": "product/ConfigPath/Axioms.lean",
   "extract": {
     "crate_dir": "crates/config/domain",
     "start_from": "crate::text::char_class::CharClass::classify,crate::text::char_class::CharClass::is_hocon_whitespace,crate::text::char_class::CharClass::is_newline,crate::text::char_class::CharClass::is_forbidden_in_unquoted,crate::text::char_class::CharClass::can_appear_in_unquoted,crate::text::segment_span::SegmentSpan::new,crate::text::segment_span::SegmentSpan::start,crate::text::segment_span::SegmentSpan::end,crate::text::path_expr::PathExpr::scan,crate::text::nesting_budget::NestingBudget::new,crate::text::nesting_budget::NestingBudget::enter,crate::text::nesting_budget::NestingBudget::leave,crate::text::nesting_budget::NestingBudget::consume",
@@ -20,8 +21,8 @@
     "llbc_name": "ConfigPath.llbc",
     "aeneas_flags": ["-loops-to-rec", "-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/ConfigPath/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/ConfigPath/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/product/ConfigPath/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/product/ConfigPath/Funs.lean"}
     ]
   }
 }

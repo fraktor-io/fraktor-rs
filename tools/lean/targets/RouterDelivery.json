@@ -7,10 +7,11 @@
     "crates/actor/kernel-domain/src/routing/tail_chopping_schedule.rs",
     "crates/actor/kernel-domain/src/routing/tail_chopping_step.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/RouterDelivery.lean",
-    "tools/lean/RouterDelivery/*"
+    "tools/lean/product/RouterDelivery.lean",
+    "tools/lean/product/RouterDelivery/*"
   ],
-  "axioms_file": "RouterDelivery/Axioms.lean",
+  "axioms_file": "product/RouterDelivery/Axioms.lean",
   "extract": null
 }

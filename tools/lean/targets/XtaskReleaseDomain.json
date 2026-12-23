@@ -4,11 +4,12 @@
     "tools/xtask/specs/release.qnt",
     "tools/xtask/specs/recovery.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/XtaskReleaseDomain.lean",
-    "tools/lean/XtaskReleaseDomain/*"
+    "tools/lean/tooling/XtaskReleaseDomain.lean",
+    "tools/lean/tooling/XtaskReleaseDomain/*"
   ],
-  "axioms_file": "XtaskReleaseDomain/Axioms.lean",
+  "axioms_file": "tooling/XtaskReleaseDomain/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/xtask-release-domain",
     "start_from": "crate::decide,crate::dependency_allowed,crate::evidence,crate::ordered,crate::completed,crate::eligible,crate::within_window,crate::unsent,crate::recoverable,crate::succeeded,crate::preserve_pending,crate::advances,crate::confirmed,crate::fresh,crate::receipt_valid,crate::intent_matches",
@@ -23,11 +24,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/XtaskReleaseDomain/Types.lean"
+        "committed": "tools/lean/tooling/XtaskReleaseDomain/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/XtaskReleaseDomain/Funs.lean"
+        "committed": "tools/lean/tooling/XtaskReleaseDomain/Funs.lean"
       }
     ]
   }

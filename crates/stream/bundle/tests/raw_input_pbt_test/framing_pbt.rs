@@ -17,7 +17,7 @@
 //! Raw-input and chunk-split property tests for `fraktor-stream-kernel-domain::framing`
 //! and the real framing stages (`DelimiterFramingStage`, `LengthFieldFramingStage`,
 //! `JsonObjectScannerStage`), matching the stage 10B Lean theorems in
-//! `tools/lean/StreamDomain/Proofs.lean`.
+//! `tools/lean/product/StreamDomain/Proofs.lean`.
 
 use std::slice;
 

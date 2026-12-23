@@ -4,10 +4,11 @@
     "examples/src/classic_pipe_to/completed.rs",
     "examples/src/classic_pipe_to/update_result.rs"
   ],
+  "src_dir": "examples",
   "lean_paths": [
-    "tools/lean/ClassicPipeToExample.lean",
-    "tools/lean/ClassicPipeToExample/*"
+    "tools/lean/examples/ClassicPipeToExample.lean",
+    "tools/lean/examples/ClassicPipeToExample/*"
   ],
-  "axioms_file": "ClassicPipeToExample/Axioms.lean",
+  "axioms_file": "examples/ClassicPipeToExample/Axioms.lean",
   "extract": null
 }

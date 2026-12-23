@@ -7,11 +7,12 @@
     "tools/xtask/xtask/src/mbt_negative/*",
     "tools/xtask/specs/mbt_control_links.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/CheckRunner.lean",
-    "tools/lean/CheckRunner/*"
+    "tools/lean/tooling/CheckRunner.lean",
+    "tools/lean/tooling/CheckRunner/*"
   ],
-  "axioms_file": "CheckRunner/Axioms.lean",
+  "axioms_file": "tooling/CheckRunner/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
     "start_from": "crate::inventory_parity,crate::evidence::bind,crate::evidence::evidence_verdict,crate::evidence::cache_write_allowed,crate::evidence::advance,crate::plan::CheckPlan::lane,crate::release::release,crate::replay_control::classify",
@@ -28,11 +29,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/CheckRunner/Types.lean"
+        "committed": "tools/lean/tooling/CheckRunner/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/CheckRunner/Funs.lean"
+        "committed": "tools/lean/tooling/CheckRunner/Funs.lean"
       }
     ]
   }

@@ -5,7 +5,8 @@ require aeneas from ".aeneas/backends/lean"
 
 package «fraktor_lean_verification»
 
-lean_lib «CoreTime» {}
+lean_lib «CoreTime» where
+  srcDir := "product"
 
 /-! Each `targets/<Name>.json` declares the `lean_lib «Name»` (#2426), so adding a target edits no
 shared line here. `src_dir` sets its `srcDir`, `roots` (module names) its `roots`, and
@@ -32,4 +33,5 @@ run_cmd do
     | .error err => throwError err
 
 lean_exe «round_up_cases» where
+  srcDir := "product"
   root := `RoundUpModel

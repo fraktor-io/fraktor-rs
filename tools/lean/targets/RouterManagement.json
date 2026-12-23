@@ -5,10 +5,11 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/routing/effective_pool_size_change.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/RouterManagement.lean",
-    "tools/lean/RouterManagement/*"
+    "tools/lean/product/RouterManagement.lean",
+    "tools/lean/product/RouterManagement/*"
   ],
-  "axioms_file": "RouterManagement/Axioms.lean",
+  "axioms_file": "product/RouterManagement/Axioms.lean",
   "extract": null
 }

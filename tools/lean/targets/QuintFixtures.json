@@ -7,11 +7,12 @@
     "tools/xtask/specs/quint_fixture_violations.qnt",
     "tools/xtask/specs/quint_fixture_simulation.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/QuintFixtures.lean",
-    "tools/lean/QuintFixtures/*"
+    "tools/lean/tooling/QuintFixtures.lean",
+    "tools/lean/tooling/QuintFixtures/*"
   ],
-  "axioms_file": "QuintFixtures/Axioms.lean",
+  "axioms_file": "tooling/QuintFixtures/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/quint-fixtures-domain",
     "start_from": "crate::state_source,crate::shard,crate::aligned,crate::accept_edit,crate::include_key,crate::bound,crate::status,crate::violation_baseline_holds,crate::violation_action_ok,crate::violation_traces_agree,crate::violation_clean,crate::simulation_outcome_ok,crate::simulation_has_rows,crate::role_carried",
@@ -20,8 +21,8 @@
     "llbc_name": "QuintFixtures.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/QuintFixtures/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/QuintFixtures/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/QuintFixtures/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/QuintFixtures/Funs.lean"}
     ]
   }
 }

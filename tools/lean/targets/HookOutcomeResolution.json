@@ -5,13 +5,14 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/supervision/hook_outcome_resolution.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/HookOutcomeResolution.lean",
-    "tools/lean/HookOutcomeResolution/*",
-    "tools/lean/RestartHistory/Types.lean",
-    "tools/lean/RestartHistory/Funs.lean"
+    "tools/lean/product/HookOutcomeResolution.lean",
+    "tools/lean/product/HookOutcomeResolution/*",
+    "tools/lean/product/RestartHistory/Types.lean",
+    "tools/lean/product/RestartHistory/Funs.lean"
   ],
-  "axioms_file": "HookOutcomeResolution/Axioms.lean",
+  "axioms_file": "product/HookOutcomeResolution/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::supervision::hook_outcome_resolution::HookOutcomeResolution::resolve,crate::supervision::hook_outcome_resolution::HookOutcomeResolution::is_failed",
@@ -24,7 +25,7 @@
     "generated_files": [
       {
         "generated": "HookOutcomeResolution.lean",
-        "committed": "tools/lean/HookOutcomeResolution/Generated.lean"
+        "committed": "tools/lean/product/HookOutcomeResolution/Generated.lean"
       }
     ]
   }

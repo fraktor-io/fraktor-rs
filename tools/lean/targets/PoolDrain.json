@@ -6,13 +6,14 @@
     "crates/actor/kernel-domain/src/executor.rs",
     "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/PoolDrain.lean",
-    "tools/lean/PoolDrain/*",
-    "tools/lean/RestartHistory/Types.lean",
-    "tools/lean/RestartHistory/Funs.lean"
+    "tools/lean/product/PoolDrain.lean",
+    "tools/lean/product/PoolDrain/*",
+    "tools/lean/product/RestartHistory/Types.lean",
+    "tools/lean/product/RestartHistory/Funs.lean"
   ],
-  "axioms_file": "PoolDrain/Axioms.lean",
+  "axioms_file": "product/PoolDrain/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::executor::pool_drain_decision::PoolDrainDecision::decide",
@@ -27,11 +28,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/PoolDrain/Types.lean"
+        "committed": "tools/lean/product/PoolDrain/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/PoolDrain/Funs.lean"
+        "committed": "tools/lean/product/PoolDrain/Funs.lean"
       }
     ]
   }

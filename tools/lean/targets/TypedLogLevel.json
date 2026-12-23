@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/typed/src/logging/log_level.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/TypedLogLevel.lean",
-    "tools/lean/TypedLogLevel/*"
+    "tools/lean/product/TypedLogLevel.lean",
+    "tools/lean/product/TypedLogLevel/*"
   ],
-  "axioms_file": "TypedLogLevel/Axioms.lean",
+  "axioms_file": "product/TypedLogLevel/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed",
     "start_from": "crate::logging::log_level::LogLevel::rank,crate::logging::log_level::LogLevel::from_classic_code,crate::logging::log_level::LogLevel::to_classic_code,crate::logging::log_level::LogLevel::is_enabled_for_classic_level_code,crate::logging::log_level::LogLevel::matches_filter,crate::logging::log_level::LogLevel::keeps_cause",
@@ -19,7 +20,7 @@
     "generated_files": [
       {
         "generated": "TypedLogLevel.lean",
-        "committed": "tools/lean/TypedLogLevel/Generated.lean"
+        "committed": "tools/lean/product/TypedLogLevel/Generated.lean"
       }
     ]
   }

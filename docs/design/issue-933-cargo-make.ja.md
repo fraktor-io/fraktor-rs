@@ -6,7 +6,7 @@
 
 ## 最初のタスク（#1571）
 
-`check-tests` の `Download nextest archive` は `makers ci-check-workflows-download` を実行し、line count ワークフローの手順は `makers ci-line-count` と `makers ci-line-count-badges` を実行する。`xtask check-workflows` は、`cargo_make::TASKS` の審査済みルートタスク、`cargo_make::STEPS` の変換済み手順、導入用のアクション、ワークフローの既定値、ジョブ内の手順と順序を照合する。Lean 4 の定理は `tools/lean/WorkflowsPolicy.lean` の `fixed_cargo_make_task` にあり、状態と再生は `tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `make-*` にある。
+`check-tests` の `Download nextest archive` は `makers ci-check-workflows-download` を実行し、line count ワークフローの手順は `makers ci-line-count` と `makers ci-line-count-badges` を実行する。`xtask check-workflows` は、`cargo_make::TASKS` の審査済みルートタスク、`cargo_make::STEPS` の変換済み手順、導入用のアクション、ワークフローの既定値、ジョブ内の手順と順序を照合する。Lean 4 の定理は `tools/lean/tooling/WorkflowsPolicy.lean` の `fixed_cargo_make_task` にあり、状態と再生は `tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `make-*` にある。
 
 `check` ジョブは依存先の JSON を `CHECK_NEEDS` で `makers ci-check-workflows-needs` に渡す。手元で `scripts/check_fast_gates.sh` を実行する前に `makers` 0.37.24 を検索パスに入れる。スクリプトの両経路は選択結果を `CHECK_GATES` で `makers ci-check-workflows-if-needed` に渡す。選択が空でも空文字を1引数として渡す。変数が未設定の場合やタスクに余計な引数がある場合は失敗する。`tools/xtask/tests/makers_mbt.rs` が実際の呼び出しを再生する。
 
@@ -45,7 +45,7 @@ CARGO_MAKE_DISABLE_UPDATE_CHECK=true RUNNER_TEMP="$nextest_dir" GITHUB_PATH="$ne
 
 裏付け：
 
-- Lean 4：`tools/lean/WorkflowsPolicy.lean` は、各判定の表を Rust のコードとは別に書き（`fieldSpec`・`argumentSpec`・`invocationSpec`）、抽出がすべての入力でそれを計算することを証明する。ほかに `other_key_rejected`・`other_table_rejected`・`missing_command_rejected`・`missing_run_rejected`・`substitution_rejected`・`second_command_rejected`・`doubled_space_rejected`・`reviewed_task_accepted` を、一般の定理から導いて証明する。抽出された関数は、モナドの bind を持たない純粋な match である。
+- Lean 4：`tools/lean/tooling/WorkflowsPolicy.lean` は、各判定の表を Rust のコードとは別に書き（`fieldSpec`・`argumentSpec`・`invocationSpec`）、抽出がすべての入力でそれを計算することを証明する。ほかに `other_key_rejected`・`other_table_rejected`・`missing_command_rejected`・`missing_run_rejected`・`substitution_rejected`・`second_command_rejected`・`doubled_space_rejected`・`reviewed_task_accepted` を、一般の定理から導いて証明する。抽出された関数は、モナドの bind を持たない純粋な match である。
 - Quint：`tools/xtask/specs/workflows_policy.qnt` の `make-*` の状態（スクリプト、組み込み task、workspace、シェル、名前を保ったままの差し替え、置換、2 つ目の命令、空白、固定していないアクション、command の欄が無い task、run の無い step）。
 - MBT：`tools/xtask/tests/workflows_policy_mbt.rs` が、状態ごとに実物の `check-workflows` を流し、診断の行まで確かめる。負の対照 `rejects_scripted_makefile`・`rejects_rebound_task`・`rejects_missing_command`・`rejects_missing_run` は、スクリプトを通す検査、task の名前を信じる検査、`command` と `args` をまとめて組み立て直す検査、名前を読む前に `run` の無い step を飛ばす検査を表し、それぞれ状態 27・31・36・37 で食い違わなければならない。
 - `tools/xtask/xtask/tests/workflows.rs` は、項目・引数・呼び出し・step の設定・アクションの変更を、それぞれの診断つきで退ける。また、代わりの `curl` を相手に ARM64 の導入を流し、取得の失敗や変わったアーカイブを、何かを展開する前に退けることを示す。

@@ -6,11 +6,11 @@
   },
   "constraint": "Signed 32-bit UID parsed from an optional leading ASCII '+' or '-' followed by one or more UTF-8-encoded Unicode BMP Nd decimal digits whose value lies in [-2147483648, 2147483647].",
   "lean_predicate": {
-    "file": "tools/lean/ActorPathUid/Spec.lean",
+    "file": "tools/lean/product/ActorPathUid/Spec.lean",
     "symbol": "ActorPathUid.Spec.isValidUidBytes"
   },
   "correspondence_theorem": {
-    "file": "tools/lean/ActorPathUid/Proofs.lean",
+    "file": "tools/lean/product/ActorPathUid/Proofs.lean",
     "symbol": "ActorPathUid.Proofs.constructor_accepts_iff_predicate"
   }
 }

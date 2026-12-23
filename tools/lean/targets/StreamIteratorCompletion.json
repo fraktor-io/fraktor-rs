@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/stream/kernel-domain/src/lifecycle/iterator_completion.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/StreamIteratorCompletion.lean",
-    "tools/lean/StreamIteratorCompletion/*"
+    "tools/lean/product/StreamIteratorCompletion.lean",
+    "tools/lean/product/StreamIteratorCompletion/*"
   ],
-  "axioms_file": "StreamIteratorCompletion/Axioms.lean",
+  "axioms_file": "product/StreamIteratorCompletion/Axioms.lean",
   "extract": {
     "crate_dir": "crates/stream/kernel-domain",
     "start_from": "crate::lifecycle::iterator_completion::IteratorCompletion::after_push",
@@ -17,7 +18,7 @@
     "generated_files": [
       {
         "generated": "StreamIteratorCompletion.lean",
-        "committed": "tools/lean/StreamIteratorCompletion/Generated.lean"
+        "committed": "tools/lean/product/StreamIteratorCompletion/Generated.lean"
       }
     ]
   }

@@ -5,10 +5,11 @@
     "crates/actor/testkit-typed/src/logging_test_kit.rs",
     "crates/actor/testkit-typed/src/logging_test_kit/logging_test_kit_impl.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/Slf4jMessage.lean",
-    "tools/lean/Slf4jMessage/*"
+    "tools/lean/product/Slf4jMessage.lean",
+    "tools/lean/product/Slf4jMessage/*"
   ],
-  "axioms_file": "Slf4jMessage/Axioms.lean",
+  "axioms_file": "product/Slf4jMessage/Axioms.lean",
   "extract": null
 }

@@ -19,7 +19,7 @@ ignore:
   - '**/Funs.lean'
   - '**/TypesExternal_Template.lean'
   - '**/FunsExternal_Template.lean'
-  - tools/lean/syn-check/SynCheck/Judge.lean
+  - tools/lean/tooling/syn-check/SynCheck/Judge.lean
   - '**/lake-manifest.json'
   - Cargo.lock
   - '**/Cargo.lock'

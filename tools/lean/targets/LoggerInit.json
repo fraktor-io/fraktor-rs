@@ -6,10 +6,11 @@
     "crates/actor/kernel-domain/src/event/logger_init_reply.rs",
     "crates/actor/kernel-domain/src/event/logger_init_verdict.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/LoggerInit.lean",
-    "tools/lean/LoggerInit/*"
+    "tools/lean/product/LoggerInit.lean",
+    "tools/lean/product/LoggerInit/*"
   ],
-  "axioms_file": "LoggerInit/Axioms.lean",
+  "axioms_file": "product/LoggerInit/Axioms.lean",
   "extract": null
 }

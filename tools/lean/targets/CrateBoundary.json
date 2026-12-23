@@ -4,11 +4,12 @@
     "tools/xtask/xtask/src/crate_boundary.rs",
     "tools/xtask/specs/crate_boundary.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/CrateBoundary.lean",
-    "tools/lean/CrateBoundary/*"
+    "tools/lean/tooling/CrateBoundary.lean",
+    "tools/lean/tooling/CrateBoundary/*"
   ],
-  "axioms_file": "CrateBoundary/Axioms.lean",
+  "axioms_file": "tooling/CrateBoundary/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/crate-boundary-domain",
     "start_from": "crate::boundary_verdict",
@@ -17,8 +18,8 @@
     "llbc_name": "CrateBoundary.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/CrateBoundary/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/CrateBoundary/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/CrateBoundary/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/CrateBoundary/Funs.lean"}
     ]
   }
 }

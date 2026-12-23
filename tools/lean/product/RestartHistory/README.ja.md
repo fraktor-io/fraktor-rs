@@ -34,18 +34,18 @@
 
 ```sh
 cd tools/lean
-scripts/build.sh run bash RestartHistory/extract.sh          # 訳し直し（.extract に出る）
-cp RestartHistory/.extract/Types.lean RestartHistory/.extract/Funs.lean RestartHistory/
+scripts/build.sh run bash product/RestartHistory/extract.sh          # 訳し直し（.extract に出る）
+cp product/RestartHistory/.extract/Types.lean product/RestartHistory/.extract/Funs.lean product/RestartHistory/
 ```
 
 証明と公理の確認は Draft の PR の CI（`lean-verify.yml`）が流す。次のブロックはその参考で、手元では流さない。
 
 ```sh
 scripts/build.sh lake build RestartHistory
-scripts/build.sh lake env lean RestartHistory/Axioms.lean
+scripts/build.sh lake env lean product/RestartHistory/Axioms.lean
 ```
 
-`mutants.py` は負の対照を確かめたいときだけ流す（`scripts/build.sh run python3 RestartHistory/mutants.py`）。`extract.sh` と `mutants.py` は直接流しても、自分で `build.sh` を通ってロックを取る。
+`mutants.py` は負の対照を確かめたいときだけ流す（`scripts/build.sh run python3 product/RestartHistory/mutants.py`）。`extract.sh` と `mutants.py` は直接流しても、自分で `build.sh` を通ってロックを取る。
 
 ## 壊したコードと Spec
 

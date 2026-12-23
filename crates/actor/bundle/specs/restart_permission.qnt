@@ -39,7 +39,7 @@
 //
 // The code is crates/actor/kernel/src/kernel/supervision/
 // restart_history.rs (`RestartHistory::request_permission`), and the Lean
-// proof tools/lean/RestartHistory translates the action `requestWith("none",
+// proof tools/lean/product/RestartHistory translates the action `requestWith("none",
 // ...)` and the invariants below (#1687).
 //
 // Encoding: an omitted limit or window (`None`) is -1. The window is in

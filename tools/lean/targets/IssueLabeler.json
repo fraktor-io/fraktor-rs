@@ -3,11 +3,12 @@
     "tools/xtask/issue-labeler-domain/src/*",
     "tools/xtask/xtask/src/issue_labeler.rs"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/IssueLabeler.lean",
-    "tools/lean/IssueLabeler/*"
+    "tools/lean/tooling/IssueLabeler.lean",
+    "tools/lean/tooling/IssueLabeler/*"
   ],
-  "axioms_file": "IssueLabeler/Axioms.lean",
+  "axioms_file": "tooling/IssueLabeler/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/issue-labeler-domain",
     "start_from": "crate::classify::select_explicit_issue_type,crate::classify::should_emit_label,crate::reconcile::ascii_lower_byte,crate::reconcile::eq_ignore_ascii_case_bytes,crate::reconcile::should_add_missing_label,crate::reconcile::decide_issue_write,crate::glob::next_glob_token,crate::glob::step_literal,crate::glob::step_star,crate::glob::step_double_star,crate::glob::step_double_star_slash",
@@ -24,11 +25,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/IssueLabeler/Types.lean"
+        "committed": "tools/lean/tooling/IssueLabeler/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/IssueLabeler/Funs.lean"
+        "committed": "tools/lean/tooling/IssueLabeler/Funs.lean"
       }
     ]
   }

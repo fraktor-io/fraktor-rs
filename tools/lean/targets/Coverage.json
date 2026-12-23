@@ -1,7 +1,8 @@
 {
   "rust_paths": ["tools/xtask/coverage-domain/src/*", "tools/xtask/xtask/src/bin/coverage/*", "tools/xtask/specs/coverage_pipeline.qnt"],
-  "lean_paths": ["tools/lean/Coverage.lean", "tools/lean/Coverage/*"],
-  "axioms_file": "Coverage/Axioms.lean",
+  "src_dir": "tooling",
+  "lean_paths": ["tools/lean/tooling/Coverage.lean", "tools/lean/tooling/Coverage/*"],
+  "axioms_file": "tooling/Coverage/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/coverage-domain",
     "start_from": null,
@@ -10,8 +11,8 @@
     "llbc_name": "Coverage.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/Coverage/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/Coverage/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/Coverage/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/Coverage/Funs.lean"}
     ]
   }
 }

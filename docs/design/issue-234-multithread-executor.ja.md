@@ -7018,7 +7018,7 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 - **Pinned**：アクターごとの実行器は mailbox が閉じたときに止める（#1565）。既定の dispatcher が Pinned の場合、mailbox に属さない仕事の実行器はシステムの終了時に止める（#1566）
 - **`dispatcher_execution_context.qnt` の直し**：停止のあとのタスクが 2 回断られる run（`shutdownCausesDoubleRejectionTest`）は原典と違っていた。作り直して走る run（`shutdownRecreatesExecutorTest`）に替えた
 
-**形式検証**は `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` が停止予約と住人の関係を定義し、`tools/lean/DispatcherLifecycle` が Rust の状態遷移との対応と不変条件を証明する。MBT は本物の実行器と scheduler で 8 本を再生する。scheduler を破棄した後に再度アイドルになったときも、予約数と停止回数を比較する。負の対照は `noRecreate`、`ignoreInhabitants`、`forgetSchedule` の 3 本である。
+**形式検証**は `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` が停止予約と住人の関係を定義し、`tools/lean/product/DispatcherLifecycle` が Rust の状態遷移との対応と不変条件を証明する。MBT は本物の実行器と scheduler で 8 本を再生する。scheduler を破棄した後に再度アイドルになったときも、予約数と停止回数を比較する。負の対照は `noRecreate`、`ignoreInhabitants`、`forgetSchedule` の 3 本である。
 
 ### 11.15 段 7b の配送を段 6 より先に入れる（[Issue #259](https://github.com/fraktor-io/fraktor-rs/issues/259)）
 

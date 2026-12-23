@@ -294,7 +294,7 @@ let config = ConfigFactory::new()
 | ルートの `Cargo.toml` | crate を作るスライスで、`members` と `[workspace.dependencies]` に足す。 |
 | crate のマニフェスト | `version = "0.0.0"`、`publish = false`、`license.workspace = true`、`exclude = ["**/*.qnt"]`、`[lints] workspace = true`。`LICENSE-APACHE` と `NOTICE` はルートのファイルとバイト単位で同じ写しで、`scripts/check_crate_packaging.py` が確かめる。ルートの `NOTICE` は Pekko の移植を説明しているので、独立に切り出すときに書き直す（OD-15）。 |
 | `scripts/check_pr.sh` と `.github/workflows/ci.yml` | どちらも `thumbv7em` の crate を列挙しているので、`no_std` の crate（domain、port、kernel、既定の feature なしのファサード）ごとに、それぞれへ `cargo check --target thumbv7em-none-eabihf` の行を 1 行足す。`check_pr.sh` の行は `in_scope` で絞る。`ci.yml` の行のため、crate を作るスライスは CI の変更になる。 |
-| `tools/lean/targets/` | Lean の対象（`ConfigPath`、`ConfigLiteral`、`ConfigConcat`、`ConfigUnits`、`ConfigMerge`、`ConfigResolve`、`ConfigEnv`、`ConfigInclude`）ごとに JSON を 1 つ置き、それぞれ `tools/lean/<Name>.lean` の根と `<Name>/{Types,Funs,Proofs,Axioms}.lean` を持つ。`lakefile.lean` は対象のディレクトリを読むので変えない。 |
+| `tools/lean/targets/` | Lean の対象（`ConfigPath`、`ConfigLiteral`、`ConfigConcat`、`ConfigUnits`、`ConfigMerge`、`ConfigResolve`、`ConfigEnv`、`ConfigInclude`）ごとに JSON を 1 つ置き、それぞれ `tools/lean/<src_dir>/<Name>.lean` の根と `<Name>/{Types,Funs,Proofs,Axioms}.lean` を持つ。`lakefile.lean` は対象のディレクトリを読むので変えない。 |
 | `quint-verify/` | 仕様ごとに JSON を 1 つ。 |
 | `mbt-replays/` | 仕様ごとに正の登録を 1 つと負の対照を 2 つ以上。 |
 | `tools/syn-check/cohesion.lock` | 変えない。3.2 節と 10 節の配置はどちらの上限も下回る。 |

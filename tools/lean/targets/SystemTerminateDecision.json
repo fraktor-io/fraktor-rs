@@ -5,10 +5,11 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/actor/system_terminate_decision.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/SystemTerminateDecision.lean",
-    "tools/lean/SystemTerminateDecision/*"
+    "tools/lean/product/SystemTerminateDecision.lean",
+    "tools/lean/product/SystemTerminateDecision/*"
   ],
-  "axioms_file": "SystemTerminateDecision/Axioms.lean",
+  "axioms_file": "product/SystemTerminateDecision/Axioms.lean",
   "extract": null
 }

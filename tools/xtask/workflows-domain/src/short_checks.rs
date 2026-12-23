@@ -2,7 +2,7 @@
 //! Pure `#![no_std]` completeness decision for the consolidated `kernel-no-std` short-checks job (#2187).
 //!
 //! Extracted to Lean 4 via Charon/Aeneas (`tools/lean/targets/WorkflowsPolicy.json`) and proved in
-//! `tools/lean/WorkflowsPolicy.lean`.
+//! `tools/lean/tooling/WorkflowsPolicy.lean`.
 
 /// Outcome of one workflow step as reported by GitHub Actions `steps.<id>.outcome`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

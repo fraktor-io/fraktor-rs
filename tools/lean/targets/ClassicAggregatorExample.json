@@ -2,11 +2,12 @@
   "rust_paths": [
     "examples/src/classic_aggregator/aggregator.rs"
   ],
+  "src_dir": "examples",
   "lean_paths": [
-    "tools/lean/ClassicAggregatorExample.lean",
-    "tools/lean/ClassicAggregatorExample/*"
+    "tools/lean/examples/ClassicAggregatorExample.lean",
+    "tools/lean/examples/ClassicAggregatorExample/*"
   ],
-  "axioms_file": "ClassicAggregatorExample/Axioms.lean",
+  "axioms_file": "examples/ClassicAggregatorExample/Axioms.lean",
   "extract": null,
   "depends_on": []
 }

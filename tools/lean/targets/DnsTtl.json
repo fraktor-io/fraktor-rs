@@ -5,12 +5,13 @@
     "crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs",
     "crates/actor/kernel/src/kernel/io/dns/settings/non_positive_ttl_error.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/DnsTtl.lean",
-    "tools/lean/DnsTtl/*",
-    "tools/lean/CoreTime.lean"
+    "tools/lean/product/DnsTtl.lean",
+    "tools/lean/product/DnsTtl/*",
+    "tools/lean/product/CoreTime.lean"
   ],
-  "axioms_file": "DnsTtl/Axioms.lean",
+  "axioms_file": "product/DnsTtl/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::io::dns::settings::ttl::Ttl::from_positive,crate::kernel::io::dns::settings::ttl_setting::TtlSetting::cache_policy",
@@ -26,19 +27,19 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/DnsTtl/Types.lean"
+        "committed": "tools/lean/product/DnsTtl/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/DnsTtl/Funs.lean"
+        "committed": "tools/lean/product/DnsTtl/Funs.lean"
       },
       {
         "generated": "TypesExternal_Template.lean",
-        "committed": "tools/lean/DnsTtl/TypesExternal_Template.lean"
+        "committed": "tools/lean/product/DnsTtl/TypesExternal_Template.lean"
       },
       {
         "generated": "FunsExternal_Template.lean",
-        "committed": "tools/lean/DnsTtl/FunsExternal_Template.lean"
+        "committed": "tools/lean/product/DnsTtl/FunsExternal_Template.lean"
       }
     ]
   }

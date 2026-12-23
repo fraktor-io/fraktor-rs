@@ -5595,7 +5595,7 @@ Decisions:
 - **Pinned**: Per-actor executors stop when the mailbox closes (#1565). When the default dispatcher is Pinned, the executor for non-mailbox work stops at system shutdown (#1566)
 - **Fix to `dispatcher_execution_context.qnt`**: The run where a post-shutdown task was rejected twice (`shutdownCausesDoubleRejectionTest`) differed from upstream. Replaced with a run that recreates and executes (`shutdownRecreatesExecutorTest`)
 
-**Formal verification**: `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` defines the relationship between shutdown scheduling and inhabitants, and `tools/lean/DispatcherLifecycle` proves correspondence with Rust state transitions and invariants. MBT replays 8 traces against real executors and the real scheduler, including comparing schedule counts and shutdown counts when going idle again after the scheduler is dropped. The three negative controls are `noRecreate`, `ignoreInhabitants`, and `forgetSchedule`.
+**Formal verification**: `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` defines the relationship between shutdown scheduling and inhabitants, and `tools/lean/product/DispatcherLifecycle` proves correspondence with Rust state transitions and invariants. MBT replays 8 traces against real executors and the real scheduler, including comparing schedule counts and shutdown counts when going idle again after the scheduler is dropped. The three negative controls are `noRecreate`, `ignoreInhabitants`, and `forgetSchedule`.
 
 ### 11.15 Landing Stage 7b Dispatch Ahead of Stage 6 ([Issue #259](https://github.com/fraktor-io/fraktor-rs/issues/259))
 

@@ -38,7 +38,7 @@ fn affected_paths() {
     ("scripts/domain-lean-coverage-baseline.json", "ledger hygiene"),
     ("scripts/lean_proof_source.py", "public-api python ledger hygiene aislop"),
     ("tools/lean/targets/PoolDrain.json", "public-api python hygiene"),
-    ("tools/lean/PoolDrain/Proofs.lean", "public-api python hygiene"),
+    ("tools/lean/product/PoolDrain/Proofs.lean", "public-api python hygiene"),
     ("scripts/direct-spin-mutex-baseline.json", "ledger hygiene"),
     ("scripts/direct-spin-mutex-exclusions.json", "ledger hygiene"),
     ("scripts/quint_lean_inventory.py", "public-api python ledger hygiene aislop"),

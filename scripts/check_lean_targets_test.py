@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_lean_targets  # noqa: E402
+import lean_axioms_parse  # noqa: E402
 import lean_verify_ci  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,8 +55,8 @@ class CheckLeanTargetsTests(unittest.TestCase):
             root = Path(tmp)
             copy_minimal_repo(root)
             errors = check_lean_targets.check_target_paths(root, lean_verify_ci.load_targets(root))
-            self.assertTrue(any("tools/lean/syn-check/SynCheck.lean" in e for e in errors), errors)
-            self.assertTrue(any("tools/lean/RoundUp.lean" in e for e in errors), errors)
+            self.assertTrue(any("tools/lean/tooling/syn-check/SynCheck.lean" in e for e in errors), errors)
+            self.assertTrue(any("tools/lean/product/RoundUp.lean" in e for e in errors), errors)
 
     def test_pull_request_paths_filter_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,7 +90,7 @@ class CheckLeanTargetsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             copy_minimal_repo(root)
-            proof = root / "tools/lean/PermitAcquire/Proofs.lean"
+            proof = root / "tools/lean/product/PermitAcquire/Proofs.lean"
             proof.parent.mkdir(parents=True, exist_ok=True)
             proof.write_text("import RestartHistory.Funs\n", encoding="utf-8")
             targets = lean_verify_ci.load_targets(root)
@@ -103,7 +104,7 @@ class CheckLeanTargetsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             copy_minimal_repo(root)
-            nested = root / "tools/lean/syn-check/SynCheck/Spec.lean"
+            nested = root / "tools/lean/tooling/syn-check/SynCheck/Spec.lean"
             nested.parent.mkdir(parents=True, exist_ok=True)
             nested.write_text("import RestartHistory.Funs\n", encoding="utf-8")
             errors = check_lean_targets.check_lean_import_dependencies(root, lean_verify_ci.load_targets(root))
@@ -130,7 +131,7 @@ class CheckLeanTargetsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             copy_minimal_repo(root)
-            proof = root / "tools/lean/PoolDrain/Proofs.lean"
+            proof = root / "tools/lean/product/PoolDrain/Proofs.lean"
             proof.parent.mkdir(parents=True, exist_ok=True)
             proof.write_text("import Alternate.Funs\nimport Mathlib.Tactic\n", encoding="utf-8")
             targets = lean_verify_ci.load_targets(root)
@@ -183,6 +184,20 @@ class CheckLeanTargetsTests(unittest.TestCase):
                 },
             ]
             self.assertEqual(check_lean_targets.check_lean_import_dependencies(root, targets), [])
+
+    def test_a_target_does_not_own_the_files_of_a_longer_name(self) -> None:
+        files = [
+            "tools/lean/other/CircuitBreaker.lean",
+            "tools/lean/other/CircuitBreaker/Proofs.lean",
+            "tools/lean/other/CircuitBreakerRegistry/Types.lean",
+        ]
+        target = {
+            "name": "CircuitBreaker",
+            "src_dir": "other",
+            "lean_paths": [files[0], "tools/lean/other/CircuitBreaker/*", files[2]],
+        }
+        owned = lean_axioms_parse.target_own_files(target, [(rel, Path(rel)) for rel in files])
+        self.assertEqual([rel for rel, _ in owned], files[:2])
 
     def test_import_owner_takes_the_longest_root(self) -> None:
         owners = {"Foo": "Foo", "Foo.Bar": "Other"}

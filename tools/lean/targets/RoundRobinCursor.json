@@ -3,11 +3,12 @@
     "crates/actor/typed-domain/src/routing.rs",
     "crates/actor/typed-domain/src/routing/round_robin_cursor.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/RoundRobinCursor.lean",
-    "tools/lean/RoundRobinCursor/*"
+    "tools/lean/product/RoundRobinCursor.lean",
+    "tools/lean/product/RoundRobinCursor/*"
   ],
-  "axioms_file": "RoundRobinCursor/Axioms.lean",
+  "axioms_file": "product/RoundRobinCursor/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed-domain",
     "start_from": "crate::routing::round_robin_cursor::RoundRobinCursor::new,crate::routing::round_robin_cursor::RoundRobinCursor::next_index,crate::routing::round_robin_cursor::RoundRobinCursor::select,crate::routing::round_robin_cursor::RoundRobinCursor::routees_updated",
@@ -22,7 +23,7 @@
     "generated_files": [
       {
         "generated": "RoundRobinCursor.lean",
-        "committed": "tools/lean/RoundRobinCursor/Generated.lean"
+        "committed": "tools/lean/product/RoundRobinCursor/Generated.lean"
       }
     ]
   }

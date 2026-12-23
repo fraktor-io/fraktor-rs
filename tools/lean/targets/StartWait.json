@@ -1,10 +1,11 @@
 {
   "group": "product",
   "rust_paths": [],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/StartWait.lean",
-    "tools/lean/StartWait/*"
+    "tools/lean/product/StartWait.lean",
+    "tools/lean/product/StartWait/*"
   ],
-  "axioms_file": "StartWait/Axioms.lean",
+  "axioms_file": "product/StartWait/Axioms.lean",
   "extract": null
 }

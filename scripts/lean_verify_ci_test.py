@@ -85,7 +85,7 @@ class TargetSelectionTests(unittest.TestCase):
         self.assertIn("LoggerInit", names)
 
     def test_dependent_proof_change_selects_self_and_extracts_dependency(self) -> None:
-        selected = lean_verify_ci.select_targets(self.targets, {"tools/lean/PermitAcquire/Proofs.lean"}, run_all=False)
+        selected = lean_verify_ci.select_targets(self.targets, {"tools/lean/product/PermitAcquire/Proofs.lean"}, run_all=False)
         self.assertEqual([t["name"] for t in selected], ["PermitAcquire"])
         extract_targets = lean_verify_ci.resolve_extract_targets(self.targets, ["PermitAcquire"])
         self.assertEqual([t["name"] for t in extract_targets], ["PermitAcquire", "RestartHistory"])
@@ -265,7 +265,7 @@ class GitEventsTests(unittest.TestCase):
             self.root,
             "tools/lean/targets/TokenBucket.json",
             json.dumps(
-                {"rust_paths": [], "lean_paths": ["tools/lean/TokenBucket/*"], "axioms_file": None, "extract": None}
+                {"rust_paths": [], "lean_paths": ["tools/lean/product/TokenBucket/*"], "axioms_file": None, "extract": None}
             ),
         )
         git(self.root, "add", "-A")

@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/FraktorBits.lean",
-    "tools/lean/FraktorBits/*"
+    "tools/lean/product/FraktorBits.lean",
+    "tools/lean/product/FraktorBits/*"
   ],
-  "axioms_file": "FraktorBits/Axioms.lean",
+  "axioms_file": "product/FraktorBits/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::collections::frequency_sketch::bits::Bits::ceiling_power_of_two,crate::kernel::collections::frequency_sketch::bits::Bits::is_power_of_two,crate::kernel::collections::frequency_sketch::bits::Bits::power_of_two_exponent",
@@ -20,7 +21,7 @@
     "generated_files": [
       {
         "generated": "Generated.lean",
-        "committed": "tools/lean/FraktorBits/Generated.lean"
+        "committed": "tools/lean/product/FraktorBits/Generated.lean"
       }
     ]
   }

@@ -34,18 +34,18 @@ Locally, run only extraction regeneration (#632).
 
 ```sh
 cd tools/lean
-scripts/build.sh run bash RestartHistory/extract.sh          # Regenerate extraction (outputs to .extract)
-cp RestartHistory/.extract/Types.lean RestartHistory/.extract/Funs.lean RestartHistory/
+scripts/build.sh run bash product/RestartHistory/extract.sh          # Regenerate extraction (outputs to .extract)
+cp product/RestartHistory/.extract/Types.lean product/RestartHistory/.extract/Funs.lean product/RestartHistory/
 ```
 
 Draft PR CI (`lean-verify.yml`) runs proof and axiom checks. The next block is for reference only; do not run it locally.
 
 ```sh
 scripts/build.sh lake build RestartHistory
-scripts/build.sh lake env lean RestartHistory/Axioms.lean
+scripts/build.sh lake env lean product/RestartHistory/Axioms.lean
 ```
 
-Run `mutants.py` only when you want to verify the negative controls (`scripts/build.sh run python3 RestartHistory/mutants.py`). Even when invoked directly, `extract.sh` and `mutants.py` acquire the lock through `build.sh`.
+Run `mutants.py` only when you want to verify the negative controls (`scripts/build.sh run python3 product/RestartHistory/mutants.py`). Even when invoked directly, `extract.sh` and `mutants.py` acquire the lock through `build.sh`.
 
 ## Mutated code and Spec
 

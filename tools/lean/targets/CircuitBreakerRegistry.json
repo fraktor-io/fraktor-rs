@@ -8,10 +8,11 @@
     "crates/actor/kernel-domain/src/pattern/resolve_circuit_breaker_setting.rs",
     "crates/actor/kernel-domain/src/pattern/circuit_breaker_duration_millis.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/CircuitBreakerRegistry.lean",
-    "tools/lean/CircuitBreakerRegistry/*"
+    "tools/lean/product/CircuitBreakerRegistry.lean",
+    "tools/lean/product/CircuitBreakerRegistry/*"
   ],
-  "axioms_file": "CircuitBreakerRegistry/Axioms.lean",
+  "axioms_file": "product/CircuitBreakerRegistry/Axioms.lean",
   "extract": null
 }

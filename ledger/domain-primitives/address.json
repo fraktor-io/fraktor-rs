@@ -6,11 +6,11 @@
   },
   "constraint": "Actor system address with protocol, system name, and optional host/port pair; when host is present its final dot-separated label must not contain '_'.",
   "lean_predicate": {
-    "file": "tools/lean/Address/Spec.lean",
+    "file": "tools/lean/product/Address/Spec.lean",
     "symbol": "Address.Spec.isValidAuthorityAddress"
   },
   "correspondence_theorem": {
-    "file": "tools/lean/Address/Proofs.lean",
+    "file": "tools/lean/product/Address/Proofs.lean",
     "symbol": "Address.Proofs.constructor_accepts_iff_predicate"
   }
 }

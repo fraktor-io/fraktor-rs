@@ -4,11 +4,12 @@
     "tools/xtask/xtask/src/veil.rs",
     "tools/xtask/specs/veil_registration.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/VeilRegistration.lean",
-    "tools/lean/VeilRegistration/*"
+    "tools/lean/tooling/VeilRegistration.lean",
+    "tools/lean/tooling/VeilRegistration/*"
   ],
-  "axioms_file": "VeilRegistration/Axioms.lean",
+  "axioms_file": "tooling/VeilRegistration/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/veil-domain",
     "start_from": "crate::verdict,crate::name_start,crate::name_continue,crate::hourly",
@@ -17,8 +18,8 @@
     "llbc_name": "VeilRegistration.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/VeilRegistration/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/VeilRegistration/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/VeilRegistration/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/VeilRegistration/Funs.lean"}
     ]
   }
 }

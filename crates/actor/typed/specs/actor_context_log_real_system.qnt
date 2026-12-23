@@ -176,7 +176,7 @@ module actor_context_log_real_system {
     stopAndLog,
   }
 
-  // Pure level laws translated to `tools/lean/TypedLogLevel/Proofs.lean` (#1719):
+  // Pure level laws translated to `tools/lean/product/TypedLogLevel/Proofs.lean` (#1719):
   // - `levelOrderStrict`: strict severity rank order `Off < Error < Warn < Info < Debug < Trace`.
   // - `classicRoundTrip`: classic 4-level bijection (`Error..Debug`), `Off` invalid, `Trace` unmapped.
   // - `traceFilterExact`: `LoggingTestKit.trace` (`matchesFilter(..., true, Trace)`) matches only `Trace`.

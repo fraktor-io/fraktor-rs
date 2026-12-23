@@ -215,7 +215,7 @@ Each target has `tools/lean/targets/<Name>.json` with exact `rust_paths`. One ru
 - Any other text conversion stays out of `start_from`. Tests with negative controls cover it, and each control breaks one rule and fails a test.
 - `aeneas_flags` is `["-loops-to-rec", "-split-files"]` when an extracted function loops, and `["-split-files"]` otherwise.
 
-Proofs live in `tools/lean/<Name>/Proofs.lean`. No `sorry`, `admit`, or `axiom`, and no new `omega`.
+Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, or `axiom`, and no new `omega`.
 
 | Target | Theorems |
 |---|---|

@@ -2,7 +2,7 @@ name: Merge Line
 run-name: ${{ format('Merge Line ({0}, stage {1}, {2})', vars.MERGE_LINE_MODE == 'act' && 'act' || 'shadow', vars.MERGE_LINE_STAGE == '1' && '1' || '2', github.event_name) }}
 
 # Moves the merge line (#569, #584, #746) via `xtask merge-line` (`merge-line-domain`, verified
-# in Lean 4 at `tools/lean/MergeLine.lean` and replayed against `merge_line.qnt`, `review_gate.qnt`,
+# in Lean 4 at `tools/lean/tooling/MergeLine.lean` and replayed against `merge_line.qnt`, `review_gate.qnt`,
 # and `review_scan.qnt`): open non-draft PRs to main from this repository, `bug` label first, then
 # larger change first, then oldest created first. PRs with a failed or running required check, an
 # unresolved review thread, a conflict or the `merge-hold` label are skipped. Every remaining PR

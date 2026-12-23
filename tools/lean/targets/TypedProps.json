@@ -3,11 +3,12 @@
     "crates/actor/typed/src/props/entry_kind.rs",
     "crates/actor/typed/src/props/lookup.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/TypedProps.lean",
-    "tools/lean/TypedProps/*"
+    "tools/lean/product/TypedProps.lean",
+    "tools/lean/product/TypedProps/*"
   ],
-  "axioms_file": "TypedProps/Axioms.lean",
+  "axioms_file": "product/TypedProps/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed",
     "start_from": "crate::props::lookup::PropsLookup::first_index_of,crate::props::lookup::PropsLookup::count_of,crate::props::lookup::PropsLookup::resolve_dispatcher_code",
@@ -22,7 +23,7 @@
     "generated_files": [
       {
         "generated": "TypedProps.lean",
-        "committed": "tools/lean/TypedProps/Generated.lean"
+        "committed": "tools/lean/product/TypedProps/Generated.lean"
       }
     ]
   }

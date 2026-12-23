@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/ActorSystemName.lean",
-    "tools/lean/ActorSystemName/*"
+    "tools/lean/product/ActorSystemName.lean",
+    "tools/lean/product/ActorSystemName/*"
   ],
-  "axioms_file": "ActorSystemName/Axioms.lean",
+  "axioms_file": "product/ActorSystemName/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::actor::actor_system::invalid_actor_system_name_exception::InvalidActorSystemNameException::check",
@@ -21,15 +22,15 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/ActorSystemName/Types.lean"
+        "committed": "tools/lean/product/ActorSystemName/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/ActorSystemName/Funs.lean"
+        "committed": "tools/lean/product/ActorSystemName/Funs.lean"
       },
       {
         "generated": "FunsExternal_Template.lean",
-        "committed": "tools/lean/ActorSystemName/FunsExternal_Template.lean"
+        "committed": "tools/lean/product/ActorSystemName/FunsExternal_Template.lean"
       }
     ]
   }

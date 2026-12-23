@@ -28,5 +28,5 @@ tools/lean/scripts/build.sh lake env lean FsmTransition/Axioms.lean
 `mutants.py` は負の対照を確かめたいときだけ流す。`tools/lean/scripts/build.sh` のロックの中で動く。
 
 ```sh
-tools/lean/scripts/build.sh run python3 tools/lean/FsmTransition/mutants.py
+tools/lean/scripts/build.sh run python3 tools/lean/product/FsmTransition/mutants.py
 ```

@@ -2,10 +2,11 @@
   "rust_paths": [
     "examples/src/classic_graceful_stop/coordinator.rs"
   ],
+  "src_dir": "examples",
   "lean_paths": [
-    "tools/lean/ClassicGracefulStopExample.lean",
-    "tools/lean/ClassicGracefulStopExample/*"
+    "tools/lean/examples/ClassicGracefulStopExample.lean",
+    "tools/lean/examples/ClassicGracefulStopExample/*"
   ],
-  "axioms_file": "ClassicGracefulStopExample/Axioms.lean",
+  "axioms_file": "examples/ClassicGracefulStopExample/Axioms.lean",
   "extract": null
 }

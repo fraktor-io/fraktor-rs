@@ -19,9 +19,9 @@ import check_lean_omega  # noqa: E402
 class CheckLeanOmegaTest(unittest.TestCase):
     def test_pr_175_new_omega_in_ask_pipe_timeout_proofs_fails(self) -> None:
         # Fail-First proof against real past mistake: PR #175 introduced `omega`
-        # in tools/lean/AskPipeTimeout/Proofs.lean.
+        # in tools/lean/product/AskPipeTimeout/Proofs.lean.
         proof = "theorem timeout_bound (n : Nat) (h : n < 10) : n <= 10 := by\n  omega\n"
-        violations = check_lean_omega.check_file("tools/lean/AskPipeTimeout/Proofs.lean", proof)
+        violations = check_lean_omega.check_file("tools/lean/product/AskPipeTimeout/Proofs.lean", proof)
         self.assertEqual(len(violations), 1)
         self.assertEqual(violations[0].line, 2)
         formatted = check_lean_omega.format_violation(violations[0])
@@ -38,7 +38,7 @@ class CheckLeanOmegaTest(unittest.TestCase):
             "theorem timeout_bound (n : Nat) (h : n < 10) : n <= 10 := by\n"
             "  exact Nat.le_of_lt h\n"
         )
-        violations = check_lean_omega.check_file("tools/lean/AskPipeTimeout/Proofs.lean", proof)
+        violations = check_lean_omega.check_file("tools/lean/product/AskPipeTimeout/Proofs.lean", proof)
         self.assertEqual(violations, [])
 
     def test_ascii_tactic_bullet_omega_fails_while_qualified_name_passes(self) -> None:

@@ -78,7 +78,7 @@ def target_own_files(target: dict, all_lean_files: list[tuple[str, Path]]) -> li
     """
     base = source_dir(target)
     modules = (target["name"], *target.get("roots", []))
-    own_prefixes = tuple(f"{base}/{module.replace('.', '/')}" for module in modules)
+    own_prefixes = tuple(f"{base}/{module.replace('.', '/')}{end}" for module in modules for end in "/.")
     own_patterns = [p for p in target["lean_paths"] if p == f"{base}/*" or p.startswith(own_prefixes)]
     return [(rel, path) for rel, path in all_lean_files if any(fnmatchcase(rel, pat) for pat in own_patterns)]
 

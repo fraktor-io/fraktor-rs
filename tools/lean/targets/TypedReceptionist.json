@@ -5,11 +5,12 @@
     "crates/actor/typed-domain/src/receptionist/*.rs",
     "crates/actor/typed/src/receptionist/listing.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/TypedReceptionist.lean",
-    "tools/lean/TypedReceptionist/*"
+    "tools/lean/product/TypedReceptionist.lean",
+    "tools/lean/product/TypedReceptionist/*"
   ],
-  "axioms_file": "TypedReceptionist/Axioms.lean",
+  "axioms_file": "product/TypedReceptionist/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed-domain",
     "start_from": "crate::receptionist::membership::Membership::apply,crate::receptionist::membership::Membership::holds_a_role,crate::receptionist::membership::Membership::merge,crate::receptionist::membership::Membership::needs_watch,crate::receptionist::membership::Membership::ends_service_watch",
@@ -24,7 +25,7 @@
     "generated_files": [
       {
         "generated": "TypedReceptionist.lean",
-        "committed": "tools/lean/TypedReceptionist/Generated.lean"
+        "committed": "tools/lean/product/TypedReceptionist/Generated.lean"
       }
     ]
   }

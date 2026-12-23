@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/adaptor-std/src/delivery_pool_decision.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/DeliveryPoolDecision.lean",
-    "tools/lean/DeliveryPoolDecision/*"
+    "tools/lean/product/DeliveryPoolDecision.lean",
+    "tools/lean/product/DeliveryPoolDecision/*"
   ],
-  "axioms_file": "DeliveryPoolDecision/Axioms.lean",
+  "axioms_file": "product/DeliveryPoolDecision/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/adaptor-std",
     "start_from": "crate::delivery_pool_decision::DeliveryPoolDecision::on_submit,crate::delivery_pool_decision::DeliveryPoolDecision::on_spawn_failure,crate::delivery_pool_decision::DeliveryPoolDecision::should_retire",
@@ -20,7 +21,7 @@
     "generated_files": [
       {
         "generated": "Generated.lean",
-        "committed": "tools/lean/DeliveryPoolDecision/Generated.lean"
+        "committed": "tools/lean/product/DeliveryPoolDecision/Generated.lean"
       }
     ]
   }

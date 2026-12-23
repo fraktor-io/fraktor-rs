@@ -4,10 +4,11 @@
     "examples/src/typed_tail_chopping.rs",
     "examples/src/typed_mini_rate_limiter.rs"
   ],
+  "src_dir": "examples",
   "lean_paths": [
-    "tools/lean/TypedTimerExamples.lean",
-    "tools/lean/TypedTimerExamples/*"
+    "tools/lean/examples/TypedTimerExamples.lean",
+    "tools/lean/examples/TypedTimerExamples/*"
   ],
-  "axioms_file": "TypedTimerExamples/Axioms.lean",
+  "axioms_file": "examples/TypedTimerExamples/Axioms.lean",
   "extract": null
 }

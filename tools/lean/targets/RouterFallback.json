@@ -6,10 +6,11 @@
     "crates/actor/kernel-domain/src/routing/router_fallback.rs",
     "crates/actor/kernel-domain/src/routing/router_family.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/RouterFallback.lean",
-    "tools/lean/RouterFallback/*"
+    "tools/lean/product/RouterFallback.lean",
+    "tools/lean/product/RouterFallback/*"
   ],
-  "axioms_file": "RouterFallback/Axioms.lean",
+  "axioms_file": "product/RouterFallback/Axioms.lean",
   "extract": null
 }

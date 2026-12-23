@@ -13,7 +13,7 @@
 // invariants check them against the weights. Measuring stops at MAX_TOTAL, so
 // a rounded-up quotient is the count of the multiples below it, which
 // Apalache checks without dividing. The weights stay far below the u64 cap of
-// the Rust; tools/lean/QuintShards/Balance.lean covers the cap.
+// the Rust; tools/lean/tooling/QuintShards/Balance.lean covers the cap.
 // quint_shards_balance_small is what Apalache checks; quint_shards_balance_runs
 // holds the fixed runs that the MBT replay reads.
 module quint_shards_balance {

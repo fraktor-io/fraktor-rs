@@ -2,11 +2,12 @@
   "rust_paths": [
     "tools/xtask/fsm-timer-scan-domain/src/*"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/FsmTimerScan.lean",
-    "tools/lean/FsmTimerScan/*"
+    "tools/lean/tooling/FsmTimerScan.lean",
+    "tools/lean/tooling/FsmTimerScan/*"
   ],
-  "axioms_file": "FsmTimerScan/Axioms.lean",
+  "axioms_file": "tooling/FsmTimerScan/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/fsm-timer-scan-domain",
     "start_from": "crate::expected_rows,crate::extra,crate::scan,crate::entered,crate::scanned,crate::compare,crate::grown",
@@ -15,8 +16,8 @@
     "llbc_name": "FsmTimerScan.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/FsmTimerScan/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/FsmTimerScan/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/FsmTimerScan/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/FsmTimerScan/Funs.lean"}
     ]
   }
 }

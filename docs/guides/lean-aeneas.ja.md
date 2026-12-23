@@ -7,7 +7,7 @@
 
 ## 1. 位置づけと対象範囲
 
-- Lean 4 の証明は `tools/lean/` に置く。対象の Rust ファイルや証明を変更する PR は `Lean Verify Gate` で検証する。新しい対象は `tools/lean/targets/<Name>.json` を 1 つ足して登録する。登録ファイルの名前がターゲットと `lean_lib` の名前になる。[Lean Verify のワークフロー](../../.github/workflows/lean-verify.yml)
+- Lean 4 の証明は、`crates/` の Rust が対象なら `tools/lean/product/`、`examples/` の Rust なら `tools/lean/examples/`、それ以外の道具なら `tools/lean/tooling/` に置く。対象の Rust ファイルや証明を変更する PR は `Lean Verify Gate` で検証する。新しい対象は `tools/lean/targets/<Name>.json` を 1 つ足して登録する。登録ファイルの名前がターゲットと `lean_lib` の名前になる。[Lean Verify のワークフロー](../../.github/workflows/lean-verify.yml)
   - 書く欄：`rust_paths`（変わったら再抽出と証明を流す Rust のパス）、`lean_paths`（証明のパス）、`axioms_file`（`tools/lean` からのパス、無ければ `null`）、`extract`（Charon・Aeneas の引数と生成物、手書きだけなら `null`）、`depends_on`（import するほかのターゲット）。`src_dir`（`lean_lib` の `srcDir`。証明を置くディレクトリを `tools/lean` からのパスで書く）、`group`（`product`・`tooling`・`examples` のどれか。`rust_paths` が空なら必須で、空でなければ書けない）、`"default_target": false`（引数なしの `lake build` から外す）は要るときだけ書く。`src_dir` と `group` は `xtask lean-layout` が検査する（#2224）。
   - Lake は `lakefile.lean` が変わるまで設定を使い回すので、`tools/lean/scripts/build.sh` はターゲットのファイルが変わったときだけ `lake -R` で流して設定を作り直す。`scripts/check_lean_targets.py` は、`lakefile.lean` にターゲットの `lean_lib` を書くことと、廃止した `tools/lean/targets.json` を置くことを落とす。
   - 出どころ：オーナー決定（2026-12-07）、#2426、`scripts/lean_verify_ci.py`、`tools/lean/lakefile.lean`
@@ -100,7 +100,7 @@
   - `tools/lean/scripts/build.sh lint <Target...>`（Layer 1 なしで約 0.1 秒）：Lean 4.36 の静的 lint（`import` より前の `/-- ... -/`・`/-! ... -/`、`WP.` なしの未修飾 `spec_ok`、非推奨の `if_pos`/`if_neg`/`dif_pos`/`dif_neg`、`sorry`/`admit`/`sorryAx`/独自 `axiom`）に加え、`check_lean_targets.py`・`check_lean_axioms_isolation.py`・`check_lean_omega.py` を流す。共有 Layer 1 ストアが初期化済みであれば単一ターゲットの `lean` 検査も続けて実行し、未初期化の場合はシード手順のヒントを表示して静的検査のみで正常終了する。
   - `tools/lean/scripts/build.sh check <Target...>`（Layer 1 ありで約 5〜10 秒）：CI と同じ `lean-layer1` のキーと内容ダイジェスト規約で読み取り専用の共有 Layer 1 ストア（既定 `$HOME/.cache/lean/layer1`、`FRAKTOR_LEAN_LAYER1_STORE` で上書き可）を検証し、要求されたターゲットのローカルモジュール DAG（`Types -> Funs -> Proofs/<Target> -> Axioms`）だけを一時スクラッチディレクトリへ `LEAN_PATH` 経由でコンパイルする。非生成ファイルには `-DwarningAsError=true` を適用して Lean 4.36 のエラーと警告を報告し（`--allow-warnings` で警告のみ表示可）、`#print axioms` も検証する。共有ストアや worktree 側の `.lake/` は一切変更せず、Layer 1 が未初期化・改ざんされている場合はシードコマンドを案内して非 0 で終了する。
   - `tools/lean/scripts/build.sh seed-layer1`：`$HOME/.cache/lean/lean.lock` を取得して `$HOME/.cache/lean/layer1/<key>` を 1 回だけ構築・封印するシーダー。すべての git worktree から検証済み読み取り専用 Layer 1 を重複なしで共有できる（`--dry-run` でキーと手順を確認可能）。
-- `tools/lean/syn-check/` と `tools/lean/ledger-domain/` の `extract.sh` は、スクリプト自身が `build.sh` を経由する。再生成にはそのまま直接実行する。`tools/lean/ledger-domain/check.sh` は `lake build` と公理の監査を流す。これは CI で `lean-verify.yml` が `LedgerDomain` の対象として流すので、手元では流さない。`mutants.py` と `ledger-domain/negative_control.sh` は必要なときだけ流す負の対照で、これも `build.sh` を経由する。
+- `tools/lean/tooling/syn-check/` と `tools/lean/tooling/ledger-domain/` の `extract.sh` は、スクリプト自身が `build.sh` を経由する。再生成にはそのまま直接実行する。`tools/lean/tooling/ledger-domain/check.sh` は `lake build` と公理の監査を流す。これは CI で `lean-verify.yml` が `LedgerDomain` の対象として流すので、手元では流さない。`mutants.py` と `ledger-domain/negative_control.sh` は必要なときだけ流す負の対照で、これも `build.sh` を経由する。
 - `build.sh` は何かを流す前に `xtask lean-lock` を通じて機械全体で1つのロック（`$HOME/.cache/lean/lean.lock`）を取る。Lean は機械全体で同時1本になり、2本目は1本目が終わるまで待つ。ロックの中で始めたスクリプトがもう一度 `build.sh` を呼んでも、自分を待つことはない。GitHub Actions はロックを取らない。[build.sh の試験](../../tools/xtask/tests/lean_lock.rs) と [lean-lint の試験](../../tools/xtask/tests/lean_lint.rs) がこれを確かめる。Charon・Aeneas やローカル Lean 検査を呼ぶときは必ず `build.sh` を通す。[実行時の強制手段](../../AGENTS.ja.md#ルールと強制手段の対応表)
 
 ## 7. ドメインクレート向け Trait Laws チェックリストとテンプレート
@@ -121,12 +121,12 @@
   - 全順序性（完全性）: `cmp a b ⦃ o => o ≠ .gt ⦄ ∨ cmp b a ⦃ o => o ≠ .gt ⦄`
   - 整合性（coherence）: `cmp a b = ok o → partial_cmp a b = ok (some o)`、`cmp a b = ok o → (o = .eq ↔ eq a b = ok true)`、`partial_cmp a b = ok opt → (opt = some .eq ↔ eq a b = ok true)`
 - **衛生規約と公理監査の登録**:
-  - 追加した公開定理はすべて `tools/lean/<Target>/Axioms.lean` に `#print axioms <Namespace>.<theorem>` として登録する。
+  - 追加した公開定理はすべて `tools/lean/<src_dir>/<Target>/Axioms.lean` に `#print axioms <Namespace>.<theorem>` として登録する。
   - `sorry`・`admit` を残さず、`omega` タクティクを使わず（`scripts/check_lean_omega.py`）、`Spec.lean` から `Proofs.lean` や `TraitLaws.lean` を import しない。
 
 ### 再利用可能な Lean 4 テンプレート
 
-参照実装: [tools/lean/Address/TraitLaws.lean](../../tools/lean/Address/TraitLaws.lean) と [tools/lean/Address/Axioms.lean](../../tools/lean/Address/Axioms.lean)。
+参照実装: [tools/lean/product/Address/TraitLaws.lean](../../tools/lean/product/Address/TraitLaws.lean) と [tools/lean/product/Address/Axioms.lean](../../tools/lean/product/Address/Axioms.lean)。
 
 ```lean
 import <ExtractedTarget>.Funs
@@ -188,7 +188,7 @@ end <Target>.TraitLaws
 
 ## 8. Rust から Aeneas Lean への型・表現クイックリファレンス
 
-このリポジトリで固定している Charon / Aeneas ツールチェーンが、主な Rust 構文を Lean 4（`tools/lean/*/Types.lean`・`Funs.lean`）へどのように翻訳するかをまとめる。
+このリポジトリで固定している Charon / Aeneas ツールチェーンが、主な Rust 構文を Lean 4（`tools/lean/*/*/Types.lean`・`Funs.lean`）へどのように翻訳するかをまとめる。
 
 | Rust 構文 | Aeneas Lean 4 での表現 | 補足・証明時の注意点 |
 |---|---|---|

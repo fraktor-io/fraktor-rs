@@ -9,10 +9,11 @@
     "crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs",
     "crates/actor/kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/MailboxRouting.lean",
-    "tools/lean/MailboxRouting/*"
+    "tools/lean/product/MailboxRouting.lean",
+    "tools/lean/product/MailboxRouting/*"
   ],
-  "axioms_file": "MailboxRouting/Axioms.lean",
+  "axioms_file": "product/MailboxRouting/Axioms.lean",
   "extract": null
 }

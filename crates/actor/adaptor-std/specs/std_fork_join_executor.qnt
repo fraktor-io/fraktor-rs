@@ -19,7 +19,7 @@
 // The notification itself, which the executor sends after it lets the lock go,
 // is not a step. Nor is a worker that answers a left-over signal itself instead
 // of sleeping: here it sleeps, and the signalled one wakes and sleeps again,
-// which ends in the same counts. `tools/lean/ForkJoinDecision` has both steps.
+// which ends in the same counts. `tools/lean/product/ForkJoinDecision` has both steps.
 //
 // Rust-specific transitions:
 //   (1) in-flight / deferred : a claimed task whose callback has not returned,
