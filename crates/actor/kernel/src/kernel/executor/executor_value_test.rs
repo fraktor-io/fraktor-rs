@@ -48,6 +48,8 @@ mod bounded_stash_mbt_test;
 mod child_announcement_mbt_test;
 #[cfg(feature = "test-support")]
 mod child_name_reservation_mbt_test;
+mod clock_switch_mbt_test;
+mod clock_switch_test;
 mod constructor_children_mbt_test;
 mod death_watch_mbt_test;
 mod debug_subscriber_failure_mbt_test;

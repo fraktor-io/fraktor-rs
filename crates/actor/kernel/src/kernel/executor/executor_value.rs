@@ -2193,24 +2193,38 @@ impl SharedTables {
   }
 
   /// Installs the monotonic clock that a time-windowed strategy reads.
+  ///
+  /// The clocks are read outside the executor's lock, because an installed
+  /// clock is code from outside. Another switch may come in between, and then
+  /// the time read does not belong to the installed clock any more. The switch
+  /// changes nothing in that case and reads the clocks again (#2301).
   pub(crate) fn set_clock(&self, clock: Arc<dyn Clock>) {
-    let previous_now = self.now_opt();
-    let installed_now = clock.monotonic();
-    let retired = self.inner.with(|s| {
-      let old_scheduler_clock =
-        self.scheduler.replace_clock(Arc::clone(&clock), previous_now.unwrap_or(Duration::ZERO), installed_now);
-      s.clock_generation.advance();
-      let generation = s.clock_generation;
-      let (old_clock, _) = self.clock.with(|slot| mem::replace(slot, (Some(clock), generation)));
-      let mut dropped = Vec::new();
-      if let Some(previous_now) = previous_now.filter(|_| self.custom_scheduler.is_none()) {
-        let delta_nanos = (installed_now.as_nanos() as i128).saturating_sub(previous_now.as_nanos() as i128);
-        s.rebase_receive_timeouts(previous_now, installed_now);
-        s.rebase_fsm_timers(previous_now, installed_now, delta_nanos, &mut dropped);
-        s.rebase_scatter_gather_timeouts(previous_now, installed_now);
+    let retired = loop {
+      let (previous, read_generation) = self.clock_sample();
+      let previous_now = self.clock_now(previous.as_deref());
+      let installed_now = clock.monotonic();
+      let switched = self.inner.with(|s| {
+        if s.clock_generation != read_generation {
+          return None;
+        }
+        let old_scheduler_clock =
+          self.scheduler.replace_clock(Arc::clone(&clock), previous_now.unwrap_or(Duration::ZERO), installed_now);
+        s.clock_generation.advance();
+        let installed = (Some(Arc::clone(&clock)), s.clock_generation);
+        let (old_clock, _) = self.clock.with(|slot| mem::replace(slot, installed));
+        let mut dropped = Vec::new();
+        if let Some(previous_now) = previous_now.filter(|_| self.custom_scheduler.is_none()) {
+          let delta_nanos = (installed_now.as_nanos() as i128).saturating_sub(previous_now.as_nanos() as i128);
+          s.rebase_receive_timeouts(previous_now, installed_now);
+          s.rebase_fsm_timers(previous_now, installed_now, delta_nanos, &mut dropped);
+          s.rebase_scatter_gather_timeouts(previous_now, installed_now);
+        }
+        Some((old_clock, old_scheduler_clock, dropped))
+      });
+      if let Some(retired) = switched {
+        break retired;
       }
-      (old_clock, old_scheduler_clock, dropped)
-    });
+    };
     drop(retired);
   }
 
