@@ -23,11 +23,11 @@
 //   come, and a thread can come back late with the task it made.
 // - `otherRun` has no counterpart: a run on a thread also sends what is due
 //   before it handles a message.
-// - A deadline can be sent one tick late. A look after a tick boundary places
-//   the next task from the boundary after it, as `checkQueue` does. Pekko
-//   placed the task of the next actor earlier, when that actor set it.
-// Both differences are recorded in
-// docs/pekko-differences/36-receive-timeout-one-booking.yaml.
+// - `place` files a task at the tick of the deadline itself, where `checkQueue`
+//   counts a delay from the next boundary. A look after a boundary could not
+//   reach the boundary after it with a delay, so the next actor would get its
+//   timeout a tick later than in Pekko, which booked it when the actor set it.
+// None of these shows: a timeout comes at the tick it comes at in Pekko.
 //
 // Time is counted in half ticks, so a reading can fall between two boundaries.
 // The order of the messages of one actor is modelled in receive_timeout.qnt,
@@ -81,11 +81,10 @@ module receive_timeout_booking {
   var s: State
   var last: Action
 
-  pure def maxInt(a: int, b: int): int = if (a > b) a else b
   pure def boundary(at: int): int = (at + TICK - 1) / TICK * TICK
 
-  // A task counts its delay from the next boundary and waits at least a tick.
-  pure def placedAt(at: int, now: int): int = maxInt(at, boundary(now) + TICK)
+  // A task goes to the tick of its deadline, however late it is placed.
+  pure def placedAt(at: int, now: int): int = at
 
   pure def covers(st: State, deadline: int): bool = st.at != NONE and st.at <= deadline
 
@@ -199,15 +198,17 @@ module receive_timeout_booking {
     | _ => all { false, s' = s, last' = last }
   }
 
-  // The scheduler's thread runs the tasks that are due. A task that was
-  // replaced does nothing.
+  // The scheduler's thread runs the tasks that are due, one after another. A
+  // task that was replaced does nothing.
   action taskComes = {
     val due = s.wheel.filter(t => t.due <= s.now)
-    val rest = { ...s, wheel: s.wheel.exclude(due) }
+    val first = due.fold({ token: NONE, due: NONE }, (found, t) =>
+      if (found.token == NONE or t.due < found.due or (t.due == found.due and t.token < found.token)) t else found)
+    val rest = { ...s, wheel: s.wheel.exclude(Set(first)) }
     all {
       s.phase.get(SCHEDULER) == Idle,
       taskIsDue,
-      s' = if (s.at != NONE and due.exists(t => t.token == s.token))
+      s' = if (s.at != NONE and first.token == s.token)
           { ...rest, at: NONE, kept: NONE, phase: s.phase.set(SCHEDULER, Looking) }
         else rest,
       last' = TaskComes,
@@ -278,16 +279,12 @@ module receive_timeout_booking {
 
   action rest = all { s' = s, last' = Rest }
 
-  // The scheduler's thread takes a new task in only when it is free, so time
-  // stands while the replay holds it.
-  action replayAdvance(by: int): bool = all { s.phase.get(SCHEDULER) == Idle, advance(by) }
-
   // The interleavings the replay can make on the real system.
   action replayStep =
     if (not(isSettled)) settle
     else if (anyDue(s, s.now)) {
       nondet by = Set(1, 3).oneOf()
-      any { otherRun, replayAdvance(by) }
+      any { otherRun, keep(SCHEDULER), advance(by) }
     } else {
       nondet delay = Set(1, 2, 5).oneOf()
       nondet by = Set(1, 3).oneOf()
@@ -300,8 +297,8 @@ module receive_timeout_booking {
         keep(0),
         keep(1),
         keep(SCHEDULER),
-        replayAdvance(by),
-        replayAdvance(by),
+        advance(by),
+        advance(by),
       }
     }
 
@@ -333,13 +330,13 @@ module receive_timeout_booking {
     }),
   })
 
-  // Unless a thread was held up, the task comes at most a tick late.
-  val atMostATickLate = or {
+  // Unless a thread was held up, the task comes at the tick of the deadline.
+  val onTime = or {
     s.delayed,
     Threads.exists(t => s.phase.get(t) != Idle),
     Actors.forall(a => or {
       s.deadline.get(a) == NONE,
-      s.wheel.exists(t => t.token == s.token and t.due <= s.deadline.get(a) + TICK),
+      s.wheel.exists(t => t.token == s.token and t.due <= s.deadline.get(a)),
     }),
   }
 
@@ -347,7 +344,7 @@ module receive_timeout_booking {
     everyDeadlineIsCovered,
     everyBookingHasATask,
     everyTaskIsCurrentOrLeaves,
-    atMostATickLate,
+    onTime,
     not(s.sentEarly),
     not(s.sentToStopped),
   }
@@ -384,15 +381,15 @@ module receive_timeout_booking {
       .then(advance(1)).then(advance(1)).then(4.reps(_ => settle))
       .expect(s.sent == Map(0 -> 2, 1 -> 0) and invariant)
 
-  // A replaced task comes before its thread is back to cancel it. It does not
-  // act: the look at the same deadline is booked for the tick after it.
+  // A replaced task comes before its thread is back to cancel it, at the same
+  // tick as the present one. One of them looks and books the next look.
   run replacedTaskComesTest =
     init.then(setTimeout(0, 2)).then(settle).then(setTimeout(1, 1)).then(settle).then(release(1))
-      .then(advance(3)).then(4.reps(_ => settle)).then(release(SCHEDULER))
-      .then(advance(1)).then(4.reps(_ => settle))
-      .expect(s.sent == Map(0 -> 0, 1 -> 1) and s.at != NONE and invariant)
-      .then(advance(1)).then(advance(1)).then(4.reps(_ => settle)).then(release(0))
-      .expect(s.sent == Map(0 -> 1, 1 -> 1) and s.at == NONE and invariant)
+      .then(advance(1)).then(advance(1)).then(4.reps(_ => settle)).then(release(SCHEDULER))
+      .then(setTimeout(1, 5)).then(advance(1)).then(advance(1)).then(6.reps(_ => settle))
+      .expect(s.sent == Map(0 -> 1, 1 -> 1) and isPlaced(s, SCHEDULER) and invariant)
+      .then(release(SCHEDULER)).then(4.reps(_ => settle))
+      .expect(not(isPlaced(s, SCHEDULER)) and s.at == 12 and invariant)
 
   run stoppedActorTest =
     init.then(setTimeout(0, 1)).then(settle).then(release(0)).then(stopActor(0))
@@ -409,16 +406,17 @@ module receive_timeout_booking {
   run adjacentDeadlinesTest =
     init.then(setTimeout(0, 1)).then(settle).then(release(0)).then(setTimeout(1, 2))
       .then(advance(3)).then(4.reps(_ => settle)).then(release(SCHEDULER))
-      .then(advance(1)).then(4.reps(_ => settle))
       .expect(s.sent == Map(0 -> 1, 1 -> 0) and invariant)
-      .then(advance(1)).then(advance(1)).then(4.reps(_ => settle))
+      .then(advance(1)).then(4.reps(_ => settle))
       .expect(s.sent == Map(0 -> 1, 1 -> 1) and invariant)
 
-  // The run of another actor and the look do not both send a deadline.
+  // The run of another actor sends a deadline while the scheduler's thread is
+  // still booking the look at it. That look then finds nothing.
   run otherRunTest =
     init.then(setTimeout(0, 1)).then(settle).then(release(0)).then(setTimeout(1, 2))
-      .then(advance(3)).then(4.reps(_ => settle)).then(release(SCHEDULER))
+      .then(advance(3)).then(5.reps(_ => settle))
       .then(advance(1)).then(otherRun)
-      .then(advance(3)).then(4.reps(_ => settle))
-      .expect(s.sent == Map(0 -> 1, 1 -> 1) and invariant)
+      .expect(s.sent == Map(0 -> 1, 1 -> 1) and isPlaced(s, SCHEDULER))
+      .then(release(SCHEDULER)).then(4.reps(_ => settle))
+      .expect(s.sent == Map(0 -> 1, 1 -> 1) and s.at == NONE and invariant)
 }

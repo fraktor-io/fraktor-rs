@@ -20,6 +20,10 @@ use core::{mem, time::Duration};
 
 use crate::kernel::{actor::scheduler::Cancellable, sync::Arc};
 
+#[cfg(test)]
+#[path = "receive_timeout_booking_test.rs"]
+mod tests;
+
 /// The one booked look at the receive timeouts of a system: when it comes, and
 /// the task that makes it.
 ///
@@ -78,7 +82,3 @@ impl ReceiveTimeoutBooking {
     self.token == token && self.at.is_some()
   }
 }
-
-#[cfg(test)]
-#[path = "receive_timeout_booking_test.rs"]
-mod tests;

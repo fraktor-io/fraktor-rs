@@ -332,7 +332,7 @@ impl SharedTables {
       Ok(self.request_look_for(s, key))
     })?;
     if let Some(request) = request {
-      self.book_look(request, now);
+      self.book_look(request);
     }
     Ok(())
   }

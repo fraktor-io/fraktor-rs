@@ -1,7 +1,0 @@
-category: 環境の違い（別々のアクターの期限が 1 刻み違いで並んだときだけ遅い。早く届くことはない）
-topic: 受信タイムアウトの予約（スレッドで動くアクター。系に 1 件）
-pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:56-78・95-102`（アクターごとに `scheduleOnce` で予約し、取り消して入れ直す）、`LightArrayRevolverScheduler.scala:181-186・285-305・331-363`（予約を次の刻みから数えて車輪に入れる）'
-current_behavior: '原典はアクターごとに scheduler へ 1 件予約する。fraktor は実行器が期限の表を持ち、一番早い期限に表を見る予約を系に 1 件だけ scheduler へ入れる（`receive_timeout_look.rs`、`receive_timeout_booking.rs`）。スレッドを持たない系（手で回す系、Embassy、wasm）には期限を判定する scheduler のスレッドが無く、表が要るので、どの系でも判定を 1 か所にまとめた。(1) 期限が 1 刻み（既定 10 ミリ秒）違いで並ぶと、後の期限の予約は前の期限で表を見た後に入る。それが刻みの境の後なら、後の方は最大で 1 刻み遅れて届く。早く届くことはなく、届く回数と順番の決まりは原典と同じである（`receive_timeout_booking.qnt` の `atMostATickLate` と `adjacentDeadlinesTest`、本物の系での再生）。(2) 表を見る処理は scheduler のスレッドでメッセージを箱に入れるだけで、アクターを動かさない。そのため、呼んだスレッドで動く dispatcher のアクターの期限は予約せず、これまでどおり、系を回したときか、ほかのアクターが動いたときに届く。原典では scheduler のスレッドがそのアクターを動かす'
-issue: '#36'
-resolution_plan: 環境の違いとして確定
-status: —

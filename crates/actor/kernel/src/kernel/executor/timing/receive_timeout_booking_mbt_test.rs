@@ -35,19 +35,19 @@
 use std::boxed::Box;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::string::String;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc as StdArc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 use std::vec::Vec;
-use std::{format, io, mem};
+use std::{format, io, mem, result, thread_local};
 
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, ThreadFactory, WakeSignal, WakeSignalFactory,
 };
 use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
+use serde::de::IgnoredAny;
 use serde::Deserialize;
 
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -78,7 +78,7 @@ const GIVE_UP: Duration = Duration::from_secs(30);
 
 type Task = Box<dyn FnOnce() + Send>;
 
-std::thread_local! {
+thread_local! {
   /// Which thread of the model this one is.
   static THREAD: Cell<Option<usize>> = const { Cell::new(None) };
 }
@@ -140,14 +140,14 @@ impl Stage {
 
   /// Runs the tasks of `thread`'s dispatcher on that thread until none is left
   /// or, with `holds`, it books a look.
-  fn run(self: &std::sync::Arc<Self>, thread: usize, holds: bool) {
+  fn run(self: &StdArc<Self>, thread: usize, holds: bool) {
     self.with(|state| {
       state.running.insert(thread);
       if holds {
         state.held_back.insert(thread);
       }
     });
-    let stage = std::sync::Arc::clone(self);
+    let stage = StdArc::clone(self);
     thread::spawn(move || {
       THREAD.set(Some(thread));
       loop {
@@ -172,7 +172,7 @@ impl Stage {
 
 struct StageSignal {
   id: u64,
-  stage: std::sync::Arc<Stage>,
+  stage: StdArc<Stage>,
 }
 
 impl WakeSignal for StageSignal {
@@ -210,17 +210,17 @@ impl WakeSignal for StageSignal {
   }
 }
 
-struct StageSignals(std::sync::Arc<Stage>);
+struct StageSignals(StdArc<Stage>);
 
 impl WakeSignalFactory for StageSignals {
   fn new_signal(&self) -> Box<dyn WakeSignal> {
     let id = self.0.signals.fetch_add(1, Ordering::SeqCst);
-    Box::new(StageSignal { id, stage: std::sync::Arc::clone(&self.0) })
+    Box::new(StageSignal { id, stage: StdArc::clone(&self.0) })
   }
 }
 
 /// Starts the scheduler's thread, which is held back in every booking.
-struct SchedulerThread(std::sync::Arc<Stage>);
+struct SchedulerThread(StdArc<Stage>);
 
 impl ThreadFactory for SchedulerThread {
   fn spawn(&self, body: Task) {
@@ -234,7 +234,7 @@ impl ThreadFactory for SchedulerThread {
 
 struct StageBoundary {
   mailbox: ChannelBoundary,
-  stage: std::sync::Arc<Stage>,
+  stage: StdArc<Stage>,
 }
 
 impl ShardBoundary for StageBoundary {
@@ -243,7 +243,7 @@ impl ShardBoundary for StageBoundary {
   }
 
   fn thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
-    Some(Arc::new(SchedulerThread(std::sync::Arc::clone(&self.stage))))
+    Some(Arc::new(SchedulerThread(StdArc::clone(&self.stage))))
   }
 
   fn post(&self, envelope: Envelope) {
@@ -271,11 +271,11 @@ impl ShardBoundary for StageBoundary {
 #[derive(Clone)]
 struct StageExecutor {
   thread: usize,
-  stage: std::sync::Arc<Stage>,
+  stage: StdArc<Stage>,
 }
 
 impl DispatcherExecutor for StageExecutor {
-  fn execute(&self, task: Task) -> core::result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Task) -> result::Result<(), RejectedExecution> {
     self.stage.with(|state| state.tasks.entry(self.thread).or_default().push(task));
     Ok(())
   }
@@ -304,7 +304,7 @@ struct Waiting {
 }
 
 impl Actor for Waiting {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> core::result::Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     assert_eq!(THREAD.get(), Some(self.thread), "an actor runs only on its dispatcher");
     if let Some(SetTimeout(setting)) = message.downcast_ref::<SetTimeout>() {
       context.set_receive_timeout(*setting);
@@ -312,7 +312,7 @@ impl Actor for Waiting {
       self.handled.fetch_add(1, Ordering::SeqCst);
       context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
     } else if message.is::<StopNow>() {
-      let own = context.self_ref().clone();
+      let own = context.self_ref();
       context.stop(&own);
     }
     Ok(())
@@ -321,22 +321,22 @@ impl Actor for Waiting {
 
 struct World {
   system: ActorSystem,
-  stage: std::sync::Arc<Stage>,
+  stage: StdArc<Stage>,
   actors: [(ActorRef, Arc<AtomicU64>); 2],
   bystander: ActorRef,
 }
 
 impl World {
   fn new() -> Self {
-    let stage = std::sync::Arc::new(Stage::default());
+    let stage = StdArc::new(Stage::default());
     let mut dispatchers = Dispatchers::with_defaults();
     for thread in [0, 1, BYSTANDER] {
-      let executor = StageExecutor { thread, stage: std::sync::Arc::clone(&stage) };
+      let executor = StageExecutor { thread, stage: StdArc::clone(&stage) };
       dispatchers = dispatchers.with_executor(DISPATCHERS[thread], Arc::new(executor), Throughput::new(5));
     }
-    let signals = DispatcherPrerequisites::new(Arc::new(StageSignals(std::sync::Arc::clone(&stage))));
+    let signals = DispatcherPrerequisites::new(Arc::new(StageSignals(StdArc::clone(&stage))));
     let setup = ActorSystemSetup::empty().with_setup(signals).with_setup(dispatchers);
-    let boundary = StageBoundary { mailbox: ChannelBoundary::new(), stage: std::sync::Arc::clone(&stage) };
+    let boundary = StageBoundary { mailbox: ChannelBoundary::new(), stage: StdArc::clone(&stage) };
     let mut system = ActorSystem::with_setup("ReceiveTimeoutBooking", Arc::new(boundary), setup);
     let mut start = |thread: usize| {
       let handled = Arc::new(AtomicU64::new(0));
@@ -381,7 +381,9 @@ impl World {
           state.booking.remove(&thread)
         });
         if thread == SCHEDULER {
-          self.stage.wait_until("the scheduler's thread sleeps", |state| state.asleep);
+          self.stage.wait_until("the scheduler's thread sleeps or books again", |state| {
+            state.asleep || state.booking.contains(&SCHEDULER)
+          });
         } else {
           self.stage.with(|state| state.asleep = !state.booking.contains(&SCHEDULER));
           self.stage.wait_for(thread);
@@ -425,8 +427,8 @@ impl Drop for World {
 enum Phase {
   Idle,
   Looking,
-  Noted(serde::de::IgnoredAny),
-  Placed(serde::de::IgnoredAny),
+  Noted(IgnoredAny),
+  Placed(IgnoredAny),
 }
 
 #[derive(Deserialize)]
@@ -565,11 +567,11 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // A task that was replaced makes a look of its own.
   RunMutant {
     name: "replaced-task-looks",
-    from: "due.exists(t => t.token == s.token)",
-    to: "due.exists(t => t.token <= s.token)",
+    from: "first.token == s.token",
+    to: "first.token <= s.token",
     run: "replacedTaskComesTest",
-    at: "Look",
-    differs: |model, rust| model.sent == [1, 1] && rust.sent == [0, 1],
+    at: "Place",
+    differs: |model, rust| held(model, SCHEDULER) && !held(rust, SCHEDULER),
   },
   // The deadline of a stopped actor stays in the index.
   RunMutant {
@@ -589,14 +591,15 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
     at: "Look",
     differs: |model, rust| model.sent == [0, 1] && rust.sent == [0, 0],
   },
-  // A look between two boundaries reaches the very next one.
+  // A look between two boundaries does not reach the very next one, as a delay
+  // would not.
   RunMutant {
-    name: "next-look-on-time",
-    from: "maxInt(at, boundary(now) + TICK)",
-    to: "at",
+    name: "next-look-a-tick-late",
+    from: "pure def placedAt(at: int, now: int): int = at",
+    to: "pure def placedAt(at: int, now: int): int = if (at > boundary(now) + TICK) at else boundary(now) + TICK",
     run: "adjacentDeadlinesTest",
-    at: "Look",
-    differs: |model, rust| model.sent == [1, 1] && rust.sent == [1, 0],
+    at: "Advance",
+    differs: |model, rust| model.sent == [1, 0] && rust.sent == [1, 1],
   },
 ];
 

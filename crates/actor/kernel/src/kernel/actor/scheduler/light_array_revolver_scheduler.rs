@@ -307,7 +307,12 @@ impl SchedulerInner {
 
     check_max_delay(self.tick_duration, delay).map_err(ScheduleError::DelayTooLong)?;
     let ticks = (delay.as_nanos() / self.tick_duration.as_nanos()) as i32;
-    let holder = Arc::new(TaskHolder::new(task, ticks, executor));
+    self.enqueue(TaskHolder::new(task, ticks, executor))
+  }
+
+  /// Puts a task on the queue and wakes the driver to take it in.
+  fn enqueue(&self, holder: TaskHolder) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    let holder = Arc::new(holder);
     let queued = Arc::clone(&holder);
     self.queue.with(|queue| {
       queue.push(queued);
@@ -853,6 +858,30 @@ impl LightArrayRevolverScheduler {
     let wheel_now = at_nanos as i64;
     let start = self.inner.wheel.with(|wheel| wheel.ensure_started(wheel_now));
     at_nanos - i128::from(wheel_now.wrapping_sub(start))
+  }
+
+  /// Returns the time `at` of the clock as counted from the start of the
+  /// wheel. A replaced clock does not change that count.
+  pub(crate) fn wheel_elapsed_nanos(&self, at: Duration) -> i64 {
+    let at = at.as_nanos() as i64;
+    self.inner.wheel.with(|wheel| at.wrapping_sub(wheel.ensure_started(at)))
+  }
+
+  /// Schedules `task` for the tick of `due_nanos`, a time that
+  /// [`wheel_elapsed_nanos`](Self::wheel_elapsed_nanos) returned.
+  ///
+  /// A delay counts from the next tick boundary, so it cannot name that
+  /// boundary itself once a tick has begun. A due time can.
+  pub(crate) fn schedule_at(
+    &self,
+    due_nanos: i64,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    if self.inner.is_closed() {
+      return Err(ScheduleError::SchedulerShutDown(String::from(SHUTDOWN_MESSAGE)));
+    }
+    self.inner.enqueue(TaskHolder::due_at(task, due_nanos, executor))
   }
 
   /// Installs the system clock and preserves its wheel and fixed-rate time bases.
