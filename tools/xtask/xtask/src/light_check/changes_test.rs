@@ -118,6 +118,19 @@ fn the_stream_kernel_is_touched_through_its_dependencies_and_root_manifests() {
 }
 
 #[test]
+fn the_files_that_decide_the_formatting_are_noticed() {
+  for (path, formatting) in [
+    ("rustfmt.toml", true),
+    ("rust-toolchain.toml", true),
+    ("Cargo.toml", true),
+    ("Cargo.lock", false),
+    ("crates/base/src/lib.rs", false),
+  ] {
+    assert_eq!(read(&[path]).formatting, formatting, "{path}");
+  }
+}
+
+#[test]
 fn the_selector_of_ci_decides_what_is_documentation_only() {
   let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
   for (paths, expected) in [

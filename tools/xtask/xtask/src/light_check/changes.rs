@@ -46,6 +46,8 @@ pub(super) struct Changes {
   /// CI answers a pull request with this change with its documentation jobs alone.
   pub(super) docs_only: bool,
   pub(super) product: bool,
+  /// A file that decides how every crate is formatted.
+  pub(super) formatting: bool,
   pub(super) stream_kernel: bool,
   /// A source of `fraktor-actor-kernel`, whose unit tests run in `tools/kernel-source-tests`.
   pub(super) kernel_source: bool,
@@ -185,6 +187,11 @@ fn root_input(path: &str) -> bool {
   matches!(path, "Cargo.toml" | "Cargo.lock" | "clippy.toml") || path.starts_with("rust-toolchain")
 }
 
+/// The settings, the toolchain and the workspace edition that `cargo fmt` reads.
+fn formatting_input(path: &str) -> bool {
+  matches!(path, "rustfmt.toml" | "Cargo.toml") || path.starts_with("rust-toolchain")
+}
+
 impl Changes {
   pub(super) fn read(root: &Path, paths: &BTreeSet<String>, docs_only: bool) -> Result<Self, String> {
     let root = &root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
@@ -199,6 +206,7 @@ impl Changes {
     let mut changes = Self {
       docs_only,
       product: paths.iter().any(|path| root_input(path)),
+      formatting: paths.iter().any(|path| formatting_input(path)),
       ..Self::default()
     };
     let workspace = metadata(root, "Cargo.toml")?;

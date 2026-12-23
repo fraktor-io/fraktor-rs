@@ -47,6 +47,21 @@ fn a_test_that_requires_features_runs_with_them() {
   assert_eq!(commands(&changes).last().unwrap(), "cargo test --locked -p fraktor-actor --test t --features a,b");
 }
 
+const ROOT_FMT: &str = "cargo fmt --all -- --check";
+const DRAFT_READY_FMT: &str = "cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check";
+
+#[test]
+fn a_formatting_setting_checks_the_format_that_ci_checks() {
+  let changes = Changes { formatting: true, ..Changes::default() };
+  assert_eq!(commands(&changes), [ROOT_FMT, DRAFT_READY_FMT]);
+}
+
+#[test]
+fn a_draft_ready_change_checks_its_format() {
+  let packages = vec![package("draft-ready", "tools/xtask/draft-ready", Tests::default())];
+  assert_eq!(commands(&Changes { packages, ..Changes::default() })[0], DRAFT_READY_FMT);
+}
+
 #[test]
 fn a_kernel_source_runs_the_unit_tests_through_their_host_crate() {
   let changes = Changes { kernel_source: true, ..Changes::default() };

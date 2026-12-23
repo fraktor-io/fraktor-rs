@@ -28,7 +28,9 @@ pub(crate) use ci_table::fast_gates_job;
 use ci_table::{HeavyCheck, LocalCheck, HEAVY_CHECKS};
 
 /// The workspaces whose crates CI holds to clippy without warnings. The others get `cargo check`.
-const CLIPPY_WORKSPACES: [&str; 2] = ["tools/xtask", "tools/xtask/draft-ready"];
+const CLIPPY_WORKSPACES: [&str; 2] = ["tools/xtask", DRAFT_READY];
+/// The one workspace outside the root whose formatting CI checks.
+const DRAFT_READY: &str = "tools/xtask/draft-ready";
 const LANE_FAILED: &str = "a check panicked";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -102,8 +104,14 @@ fn tool_steps(package: &Package) -> Vec<Step> {
 fn cargo_steps(changes: &Changes, here: &[&HeavyCheck]) -> Vec<Step> {
   let mut steps = vec![];
   let packages = root_packages(changes);
-  if !packages.is_empty() {
+  if changes.formatting || !packages.is_empty() {
     steps.push(Step::new("cargo fmt", "cargo", ["fmt", "--all", "--", "--check"]));
+  }
+  if changes.formatting || changes.packages.iter().any(|package| package.workspace == DRAFT_READY) {
+    let args = ["fmt", "--manifest-path", "tools/xtask/draft-ready/Cargo.toml", "--check"];
+    steps.push(Step::new("cargo fmt draft-ready", "cargo", args));
+  }
+  if !packages.is_empty() {
     let wrapper = "run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs --";
     let mut args: Vec<_> = wrapper.split(' ').map(str::to_owned).collect();
     args.push("clippy".to_owned());
