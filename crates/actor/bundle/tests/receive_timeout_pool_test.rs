@@ -27,6 +27,7 @@
 //! system's own waits would drive the system, and so fire the timeout
 //! themselves.
 
+use std::iter;
 use std::num::NonZeroUsize;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -125,53 +126,92 @@ struct SetTimeout(ReceiveTimeoutSetting);
 /// A message that only resets the receive timeout.
 struct Touch;
 
+/// Asks how long ago the actor set its timeout.
+struct SinceSet(Sender<Duration>);
+
 /// Stops the actor that handles it.
 struct StopNow;
 
-/// Reports every receive timeout with the time it was handled at, and changes
-/// its own only when it is told to.
+/// Changes its own receive timeout only when it is told to, and reports every
+/// one it gets with the time since the message before the last one.
+///
+/// The threads of the pool can stand still at any point, and a deadline that
+/// passes meanwhile is right to fire. So the tests judge by when the actor
+/// handled its messages, not by when they were sent.
 struct Told {
-  timeouts: Sender<(Duration, Instant)>,
-  stopped: Sender<()>,
+  timeouts: Sender<(Duration, Duration)>,
+  stopped: Sender<Duration>,
+  set_at: Instant,
+  handled: [Instant; 2],
 }
 
 impl Actor for Told {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(SetTimeout(setting)) = message.downcast_ref::<SetTimeout>() {
-      context.set_receive_timeout(*setting);
-    } else if let Some(timeout) = message.downcast_ref::<ReceiveTimeout>() {
+    if let Some(timeout) = message.downcast_ref::<ReceiveTimeout>() {
       context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
-      self.timeouts.send((timeout.timeout(), Instant::now())).unwrap_or(());
+      self.timeouts.send((timeout.timeout(), self.handled[0].elapsed())).unwrap_or(());
+      return Ok(());
+    }
+    self.handled = [self.handled[1], Instant::now()];
+    if let Some(SetTimeout(setting)) = message.downcast_ref::<SetTimeout>() {
+      if matches!(setting, ReceiveTimeoutSetting::Finite(_)) {
+        self.set_at = self.handled[1];
+      }
+      context.set_receive_timeout(*setting);
+    } else if let Some(SinceSet(answer)) = message.downcast_ref::<SinceSet>() {
+      answer.send(self.set_at.elapsed()).unwrap_or(());
     } else if message.is::<StopNow>() {
-      let own = context.self_ref().clone();
+      let own = context.self_ref();
       context.stop(&own);
     }
     Ok(())
   }
 
   fn post_stop(&mut self) -> Result<(), ActorError> {
-    self.stopped.send(()).unwrap_or(());
+    self.stopped.send(self.set_at.elapsed()).unwrap_or(());
     Ok(())
   }
 }
 
-fn told(system: &mut ActorSystem) -> (ActorRef, Receiver<(Duration, Instant)>) {
-  let (actor, received, _) = told_until_stopped(system);
-  (actor, received)
+fn told_props() -> (Props, Receiver<(Duration, Duration)>, Receiver<Duration>) {
+  let ((timeouts, received), (stopped, ended)) = (channel(), channel());
+  let props = Props::new(move || Told {
+    timeouts: timeouts.clone(),
+    stopped: stopped.clone(),
+    set_at: Instant::now(),
+    handled: [Instant::now(); 2],
+  });
+  (props, received, ended)
 }
 
-fn told_until_stopped(system: &mut ActorSystem) -> (ActorRef, Receiver<(Duration, Instant)>, Receiver<()>) {
-  let ((timeouts, received), (stopped, ended)) = (channel(), channel());
-  let props = Props::new(move || Told { timeouts: timeouts.clone(), stopped: stopped.clone() });
-  (system.actor_of(props), received, ended)
+fn told(system: &mut ActorSystem) -> (ActorRef, Receiver<(Duration, Duration)>) {
+  let (props, received, _) = told_props();
+  (system.actor_of(props), received)
 }
 
 fn set(system: &ActorSystem, actor: &ActorRef, timeout: Duration) {
   actor.tell(SetTimeout(ReceiveTimeoutSetting::Finite(timeout)), system.dead_letters());
 }
 
+fn turn_off(system: &ActorSystem, actor: &ActorRef) {
+  actor.tell(SetTimeout(ReceiveTimeoutSetting::Undefined), system.dead_letters());
+}
+
+/// How long after it set its timeout `actor` had handled all it was sent.
+fn since_set(system: &ActorSystem, actor: &ActorRef) -> Duration {
+  let (answer, answered) = channel();
+  actor.tell(SinceSet(answer), system.dead_letters());
+  wait(&answered)
+}
+
+/// Returns the outcome of the first attempt that was made before its deadline.
+/// An attempt that a busy machine held up beyond it says nothing.
+fn in_time<T>(attempt: impl FnMut() -> Option<T>) -> T {
+  iter::repeat_with(attempt).take(50).flatten().next().expect("an attempt ends before its deadline")
+}
+
 fn wait<T>(received: &Receiver<T>) -> T {
-  received.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the receive timeout arrives")
+  received.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the message arrives")
 }
 
 /// Whether nothing arrives for several times the timeout.
@@ -189,21 +229,21 @@ fn a_receive_timeout_arrives_once() {
   assert!(stays_quiet(&received));
 }
 
+/// The last message can be handled while the timeout is on its way, so only
+/// the one before it is sure to have put the timeout off.
 #[test]
 fn a_message_puts_the_receive_timeout_off() {
   let mut system = system("ReceiveTimeoutPoolReset", DEFAULT_DISPATCHER_ID);
   let (actor, received) = told(&mut system);
   set(&system, &actor, TIMEOUT);
-  let mut last = Instant::now();
-  for _ in 0..4 {
-    assert!(received.recv_timeout(TIMEOUT / 4).is_err() || last.elapsed() >= TIMEOUT);
-    last = Instant::now();
+  let early = (0..8).find_map(|_| {
     actor.tell(Touch, system.dead_letters());
-  }
+    received.recv_timeout(TIMEOUT / 4).ok()
+  });
 
-  let (timeout, at) = wait(&received);
+  let (timeout, since_message) = early.unwrap_or_else(|| wait(&received));
   assert_eq!(timeout, TIMEOUT);
-  assert!(at.duration_since(last) >= TIMEOUT, "the last message puts the timeout off");
+  assert!(since_message >= TIMEOUT, "the timeout came {since_message:?} after a message");
 }
 
 #[test]
@@ -234,10 +274,12 @@ fn a_later_deadline_still_comes_after_an_earlier_one() {
 #[test]
 fn a_receive_timeout_that_was_turned_off_does_not_arrive() {
   let mut system = system("ReceiveTimeoutPoolOff", DEFAULT_DISPATCHER_ID);
-  let (actor, received) = told(&mut system);
-  let sender = system.dead_letters();
-  set(&system, &actor, TIMEOUT * 2);
-  actor.tell(SetTimeout(ReceiveTimeoutSetting::Undefined), sender);
+  let received = in_time(|| {
+    let (actor, received) = told(&mut system);
+    set(&system, &actor, TIMEOUT * 2);
+    turn_off(&system, &actor);
+    (since_set(&system, &actor) < TIMEOUT * 2).then_some(received)
+  });
 
   assert!(stays_quiet(&received));
 }
@@ -257,15 +299,18 @@ impl Actor for DeadTimeouts {
 
 #[test]
 fn a_stopped_actor_gets_no_receive_timeout() {
-  let mut system = system("ReceiveTimeoutPoolStopped", DEFAULT_DISPATCHER_ID);
-  let (dead, dead_received) = channel();
-  let listener = system.actor_of(Props::new(move || DeadTimeouts(dead.clone())));
-  system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
-  let (actor, received, stopped) = told_until_stopped(&mut system);
-  set(&system, &actor, TIMEOUT * 2);
-  actor.tell(StopNow, system.dead_letters());
+  let (_system, received, dead_received) = in_time(|| {
+    let mut system = system("ReceiveTimeoutPoolStopped", DEFAULT_DISPATCHER_ID);
+    let (dead, dead_received) = channel();
+    let listener = system.actor_of(Props::new(move || DeadTimeouts(dead.clone())));
+    system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+    let (props, received, stopped) = told_props();
+    let actor = system.actor_of(props);
+    set(&system, &actor, TIMEOUT * 2);
+    actor.tell(StopNow, system.dead_letters());
+    (wait(&stopped) < TIMEOUT * 2).then_some((system, received, dead_received))
+  });
 
-  stopped.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the actor stops by itself");
   assert!(stays_quiet(&received));
   assert!(dead_received.try_recv().is_err());
 }
@@ -283,16 +328,18 @@ fn an_actor_of_a_calling_thread_dispatcher_does_not_run_on_the_schedulers_thread
   );
   let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
   let mut system = ActorSystem::with_setup("ReceiveTimeoutPoolCalling", Arc::new(ChannelBoundary::new()), setup);
-  let (looked_at, _never) = told(&mut system);
-  let (timeouts, received) = channel();
-  let props = Props::new(move || Told { timeouts: timeouts.clone(), stopped: channel().0 });
+  let (props, received, _) = told_props();
   let actor = system.actor_of(props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID));
   system.run_until_idle();
+  // Leaves a booked look that has nothing to send and comes after the deadline
+  // of the calling-thread actor.
+  in_time(|| {
+    let (looked_at, _) = told(&mut system);
+    set(&system, &looked_at, TIMEOUT * 3);
+    turn_off(&system, &looked_at);
+    (since_set(&system, &looked_at) < TIMEOUT).then_some(())
+  });
   set(&system, &actor, TIMEOUT);
-  // Books a look that comes after the deadline of the other actor, and then
-  // leaves nothing for it to send.
-  set(&system, &looked_at, TIMEOUT * 2);
-  looked_at.tell(SetTimeout(ReceiveTimeoutSetting::Undefined), system.dead_letters());
 
   assert!(stays_quiet(&received), "nobody drives the system");
   system.run_until_idle();
