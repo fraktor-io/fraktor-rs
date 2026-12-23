@@ -288,8 +288,6 @@ mbt-replays/event-stream-subchannel-unsubscribe-keeps-target.json
 mbt-replays/event-stream-subchannel-unsubscribe-removes-other-branch.json
 mbt-replays/event-stream-subchannel-unsubscribe-subclass-removes-super.json
 mbt-replays/event-stream-subchannel.json
-mbt-replays/executor-timer-deadline-mutants.json
-mbt-replays/executor-timer-deadline.json
 mbt-replays/explicitly-triggered-scheduler-cancel-marks-only-success.json
 mbt-replays/explicitly-triggered-scheduler-cancel-one-cancels-all.json
 mbt-replays/explicitly-triggered-scheduler-cancelled-task-fires.json
