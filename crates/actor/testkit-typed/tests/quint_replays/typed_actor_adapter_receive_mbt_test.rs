@@ -227,7 +227,8 @@ impl Record {
     let system = kit.system().classic();
     let listener = system.downgrade().function_ref("events", move |_: Option<&ClassicActorRef>, event: Message| {
       if let Some(info) = event.downcast_ref::<Info>() {
-        if info.log_source() == path {
+        // The dead letter listener logs an unhandled message with this source too.
+        if info.log_source() == path && info.message() == Some("logged") {
           record.lock().last_logger = info.logger_name().unwrap_or("default").to_owned();
         }
       } else if let Some(unhandled) = event.downcast_ref::<ClassicUnhandledMessage>() {
