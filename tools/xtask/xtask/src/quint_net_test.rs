@@ -705,7 +705,7 @@ fn reports_a_failed_job_outside_quint_once_per_cause() {
   let mut client = FakeClient::new(vec![failed_job("fast-gates")]);
   assert!(run_publish(&mut client, &config_for(50_979_453_297, 1, &sha)).0);
   assert!(client.issues[&1].title.starts_with("ci: fast-gates failed on main (ddddddddd"));
-  assert!(!client.issues[&1].body.contains("mbt n/3"), "Quint advice in {}", client.issues[&1].body);
+  assert!(!client.issues[&1].body.contains("quint (mbt)"), "Quint advice in {}", client.issues[&1].body);
   assert_ascii_english(&client.issues[&1].body);
 
   client.jobs = vec![failed_job("fast-gates")];

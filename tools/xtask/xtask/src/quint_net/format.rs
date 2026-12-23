@@ -125,7 +125,7 @@ pub(super) fn recovery_steps(line: Option<usize>, outcome: Outcome, name: &str) 
   if !SWITCHED_PARTS.contains(&quint_part(name)) {
     return [
       "- Fix the root cause of the failure.",
-      "- If this is an `mbt` failure, investigate why PR `quint (mbt n/3)` did not catch the regression and add a \
+      "- If this is an `mbt` failure, investigate why PR `quint (mbt)` did not catch the regression and add a \
        check that catches it.",
     ]
     .join("\n");

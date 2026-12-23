@@ -14,6 +14,8 @@ use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, LINTS, SINGLE, TESTS, TO
 
 #[path = "workflows/docs_deploy.rs"]
 mod docs_deploy;
+#[path = "workflows/quint_shard_tables.rs"]
+mod quint_shard_tables;
 
 #[test]
 fn publish_requires_both_success_and_evidence() {
