@@ -288,3 +288,42 @@ fn pass_along_early_cancellation() {
   assert!(events.contains(&InterpreterTestEvent::Cancel("up1".into(), None)));
   assert!(events.contains(&InterpreterTestEvent::Cancel("up2".into(), None)));
 }
+
+/// `Merge` with `eagerComplete` cancels every inlet once one upstream finishes, and still emits an
+/// element that a completed inlet holds (`Graph.scala:128-143,162-170`). No upstream case covers
+/// this order.
+#[test]
+fn emit_the_element_of_a_completed_input_after_an_eager_completion() {
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  let last = b.add(GraphSourceProbe::<i32>::new("last", log.clone()));
+  let empty = b.add(GraphSourceProbe::<i32>::new("empty", log.clone()));
+  let merge = b.add(Merge::<i32>::new(2, true).unwrap());
+  let probe = b.add(GraphSinkProbe::<i32>::new("probe", log.clone()));
+  b.connect(last, merge.in_port(0)).unwrap();
+  b.connect(empty, merge.in_port(1)).unwrap();
+  b.connect(merge.outlet(), probe).unwrap();
+  let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
+  kit.step_all();
+  kit.clear_events();
+
+  // The push of `last` is delivered first, then the end of `empty`, then the end of `last`.
+  let out = OutletId::new(0);
+  kit
+    .interpreter_mut()
+    .with_stage_context(last.stage(), |cx| {
+      cx.push(out, 1_i32).unwrap();
+      cx.complete(out);
+    })
+    .unwrap();
+  kit.interpreter_mut().with_stage_context(empty.stage(), |cx| cx.complete(out)).unwrap();
+  kit.step_all();
+  assert!(kit.last_events().is_empty());
+
+  kit.request_downstream(probe.stage(), LIMIT);
+  assert_eq!(
+    kit.last_events(),
+    vec![InterpreterTestEvent::OnNext("probe".into(), "1".into()), InterpreterTestEvent::OnComplete("probe".into())]
+  );
+}

@@ -4064,6 +4064,13 @@
     ],
     "scope": "出力しない解析を設定上限で止め、再入の pull を現在の解析が戻るまで遅らせる。"
   },
+  "stream-port-cancel-discards": {
+    "lean": [
+      "tools/lean/product/StreamDomain/Proofs.lean#cancel_discards_element_iff_upstream_open",
+      "tools/lean/product/StreamDomain/Proofs.lean#cancel_discards_element_iff_cancel_reaches_upstream"
+    ],
+    "scope": "取り消しが未取得の要素を捨てるのは、上流がまだ開いていて取り消しが届くときだけであることを、全状態で証明する。"
+  },
   "stream-port-decode-event": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#decode_never_push_after_cancel",
@@ -4079,7 +4086,8 @@
   },
   "stream-port-protocol": {
     "mbt": [
-      "stream-port-protocol"
+      "stream-port-protocol",
+      "stream-port-protocol-walks"
     ],
     "quint": [
       "crates/stream/kernel/specs/port_protocol.qnt#invariant"
@@ -4094,7 +4102,8 @@
   },
   "stream-port-push-out": {
     "lean": [
-      "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready"
+      "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready",
+      "tools/lean/product/StreamDomain/Proofs.lean#push_uses_demand_and_enqueues_iff_open"
     ],
     "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
   },

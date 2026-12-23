@@ -394,6 +394,9 @@ impl<'a> StageContext<'a> {
   }
 
   /// Cancels `inlet` immediately, aborting `chasedPull` (`GraphInterpreter.scala:920-935`).
+  ///
+  /// [`PortState::cancel_discards_element`](fraktor_stream_kernel_domain::port::PortState::cancel_discards_element)
+  /// decides whether an element that was not grabbed yet stays available for `grab`.
   fn cancel_now(&mut self, inlet: InletId, cause: Option<StreamError>) {
     let conn_id = self.in_connections[inlet.index()];
     let chase_state = self.connections[conn_id].port_chase_state();
@@ -402,10 +405,11 @@ impl<'a> StageContext<'a> {
       *self.chased_pull = None;
     }
     self.connections[conn_id].set_port_chase_state(tr.state);
-    if !tr.state.port.out_closed {
+    self.connections[conn_id].set_slot(None);
+    if chase_state.port.cancel_discards_element() {
       self.connections[conn_id].set_cancel_cause(cause);
+      self.connections[conn_id].clear_delivered_slot();
     }
-    self.connections[conn_id].clear_slot();
     if tr.enqueue {
       self.enqueue_connection(conn_id);
     }
