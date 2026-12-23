@@ -121,7 +121,11 @@ fn the_stream_kernel_is_touched_through_its_dependencies_and_root_manifests() {
 fn the_files_that_decide_the_formatting_are_noticed() {
   for (path, formatting) in [
     ("rustfmt.toml", true),
+    (".rustfmt.toml", true),
+    ("crates/rustfmt.toml", true),
+    ("tools/xtask/rustfmt.toml", true),
     ("rust-toolchain.toml", true),
+    ("rust-toolchain", true),
     ("Cargo.toml", true),
     ("Cargo.lock", false),
     ("crates/base/src/lib.rs", false),

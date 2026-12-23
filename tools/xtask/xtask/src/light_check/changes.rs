@@ -187,9 +187,11 @@ fn root_input(path: &str) -> bool {
   matches!(path, "Cargo.toml" | "Cargo.lock" | "clippy.toml") || path.starts_with("rust-toolchain")
 }
 
-/// The settings, the toolchain and the workspace edition that `cargo fmt` reads.
+/// The settings, the toolchain and the workspace edition that `cargo fmt` reads. rustfmt looks for
+/// its settings in every directory above a source, so they count wherever they are.
 fn formatting_input(path: &str) -> bool {
-  matches!(path, "rustfmt.toml" | "Cargo.toml") || path.starts_with("rust-toolchain")
+  let name = path.rsplit('/').next();
+  matches!(name, Some("rustfmt.toml" | ".rustfmt.toml")) || path == "Cargo.toml" || path.starts_with("rust-toolchain")
 }
 
 impl Changes {
