@@ -98,7 +98,10 @@ fn sealed(root: &Path, store: &Path) -> PathBuf {
   let staging_arg = staging.to_str().unwrap();
   let output = cli(root, &["seal", "--store", store.to_str().unwrap(), "--staging", staging_arg]);
   let key = String::from_utf8(output.stdout).unwrap().split_whitespace().next().unwrap().to_string();
-  store.join(key)
+  // The mutants stand for a writer that has permission.
+  let dir = store.join(key);
+  lean_layer1::set_tree_writable(&dir, true).unwrap();
+  dir
 }
 
 /// Builds the store of one trace state and returns the binary's decision code.
@@ -208,6 +211,8 @@ fn replay(mutant: Mutant, domain: Option<fn(&Value) -> i64>) -> Result<(), Diver
     fs::create_dir(&root).unwrap();
     let decision = observe_decision(&state["current"]["probe"], mutant, &root);
     let threads = observe_threads(&state["current"]["quota"], mutant, &root);
+    // A tree that the probe accepts becomes read-only.
+    lean_layer1::set_tree_writable(&root, true).unwrap();
     fs::remove_dir_all(&root).unwrap();
     let expected = state["decision"].as_str().unwrap();
     if decision != expected {
