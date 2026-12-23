@@ -90,6 +90,27 @@ impl MessageEnvelope for Timeless {
   }
 }
 
+/// Panics both when the receive timeout is looked at and when it is dropped.
+struct TimelessDropPanic;
+
+impl MessageEnvelope for TimelessDropPanic {
+  type Message = String;
+
+  fn message_type_id(&self) -> TypeId {
+    TypeId::of::<String>()
+  }
+
+  fn receive_timeout_type_id(&self) -> TypeId {
+    panic!("no receive timeout type")
+  }
+}
+
+impl Drop for TimelessDropPanic {
+  fn drop(&mut self) {
+    panic!("drop of lost envelope panics")
+  }
+}
+
 /// Records its starts and what it handles, and stashes an envelope.
 struct Recorder {
   record: Record,
@@ -186,6 +207,26 @@ fn an_envelope_that_panics_for_the_receive_timeout_is_lost_and_its_actor_goes_on
   let (record, errors) = receive_between(ReceiveTimeoutSetting::Finite(Duration::from_secs(3600)));
   assert_eq!(record, ["started", "before", "after"]);
   assert_eq!(errors, [uncaught("no receive timeout type")]);
+}
+
+#[test]
+fn a_lost_envelope_whose_drop_also_panics_does_not_end_the_system() {
+  let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
+  let mut system = ActorSystem::with_setup("EnvelopePanicTest", Arc::new(ChannelBoundary::new()), setup);
+  let errors = Arc::new(Errors::default());
+  system.set_event_sink(Arc::clone(&errors) as Arc<dyn EventSink>);
+  let record = Record::default();
+  let recorder = Arc::clone(&record);
+  let timeout = ReceiveTimeoutSetting::Finite(Duration::from_secs(3600));
+  let actor = system.actor_of(Props::new(move || Recorder { record: Arc::clone(&recorder), timeout }));
+  actor.tell("before", actor.no_sender());
+  actor.tell(Message::from_envelope(TimelessDropPanic), actor.no_sender());
+  actor.tell("after", actor.no_sender());
+  let unwound = catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).is_err();
+  assert!(!unwound, "the drop panic of the lost envelope left the run of the system");
+  assert!(!system.is_terminated(), "the system goes on");
+  assert_eq!(noted(&record), ["started", "before", "after"]);
+  assert_eq!(noted(&errors.0), [uncaught("no receive timeout type")]);
 }
 
 #[test]

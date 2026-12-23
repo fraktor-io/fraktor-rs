@@ -5405,7 +5405,7 @@ impl SharedTables {
     if message.is::<PoisonPill>() {
       return self.invoke_poison_pill(cell, mailbox);
     }
-    let Ok(payload_type) = self.receive_timeout_type(cell, &message) else {
+    let Ok((message, payload_type)) = self.receive_timeout_type(cell, message) else {
       // The exception ends the run of Pekko's mailbox (`Mailbox.scala:262-293`).
       return Next::Yield;
     };
@@ -5477,7 +5477,8 @@ impl SharedTables {
       return Some((message, sender));
     };
     let Some(unwrapped) = cell.intercept_timer_msg(&header) else {
-      let payload_type = self.receive_timeout_type(cell, &message).ok()?;
+      let (message, payload_type) = self.receive_timeout_type(cell, message).ok()?;
+      drop(message);
       let timeout_begun = self.receive_timeout_begin(cell, payload_type);
       self.receive_timeout_end(cell, payload_type, timeout_begun);
       self.fire_due_timers();

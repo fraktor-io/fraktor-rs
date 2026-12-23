@@ -18,7 +18,7 @@
 
 use alloc::{sync::Arc, vec::Vec};
 use core::{
-  any::{Any, TypeId},
+  any::Any,
   mem,
   sync::atomic::{AtomicUsize, Ordering},
   time::Duration,
@@ -91,7 +91,7 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
   fn start_timer(&self, key: TimerKey, msg: T, delay: Duration, repeat: Repeat) {
     let message_type = (&msg as &dyn Any)
       .downcast_ref::<ErasedTimerPayload>()
-      .map_or_else(TypeId::of::<T>, ErasedTimerPayload::message_type_id);
+      .map_or_else(|| ErasedTimerPayload::unwrapped_type_id(&msg), ErasedTimerPayload::message_type_id);
     let (generation, replaced) = {
       let mut timers = self.timers.lock();
       let replaced = timers.1.iter().position(|timer| timer.key == key).map(|index| timers.1.remove(index));

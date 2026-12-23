@@ -163,23 +163,30 @@ impl SharedTables {
   ///
   /// # Errors
   ///
-  /// Returns `Err(())` after it has logged the panic of the envelope.
+  /// Returns `Err(())` after it has logged the panic of the envelope and
+  /// dropped the lost message under the failure catcher (so a panicking `Drop`
+  /// on the lost envelope cannot unwind out of the mailbox run either).
   pub(in super::super) fn receive_timeout_type(
     &self,
     cell: &ActorCell,
-    message: &Message,
-  ) -> Result<Option<TypeId>, ()> {
+    message: Message,
+  ) -> Result<(Message, Option<TypeId>), ()> {
     if !cell.activity().receive_timeout_set() {
-      return Ok(None);
+      return Ok((message, None));
     }
     let Some(catcher) = self.failure_catcher() else {
-      return Ok(Some(message.receive_timeout_type_id()));
+      let payload_type = message.receive_timeout_type_id();
+      return Ok((message, Some(payload_type)));
     };
     let mut asked = None;
     match catcher.run(&mut || asked = Some(message.receive_timeout_type_id())) {
-      | RunOutcome::Completed => Ok(asked),
+      | RunOutcome::Completed => Ok((message, asked)),
       | failure => {
         self.report_uncaught_error(failure, catcher);
+        let mut lost = Some(message);
+        if let RunOutcome::Failed { payload: Some(payload), .. } = catcher.run(&mut || drop(lost.take())) {
+          Self::drop_caught(payload, catcher);
+        }
         Err(())
       },
     }
