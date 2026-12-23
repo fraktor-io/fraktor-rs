@@ -21,9 +21,9 @@ use alloc::vec::Vec;
 use core::iter;
 use core::time::Duration;
 
-use super::super::WheelDue;
+use super::super::wheel::WheelDue;
+use super::super::{InlineTaskExecutor, SchedulerTask, TaskExecutor, TaskHolder};
 use super::WheelState;
-use crate::kernel::actor::scheduler::{InlineTaskExecutor, SchedulerTask, TaskExecutor, TaskHolder};
 use crate::kernel::sync::Arc;
 
 struct Nothing;

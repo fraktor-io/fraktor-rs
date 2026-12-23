@@ -14,10 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The timer wheel of [`LightArrayRevolverScheduler`](super::LightArrayRevolverScheduler).
+//! What the timer wheel of [`LightArrayRevolverScheduler`](super::LightArrayRevolverScheduler) files its tasks by.
 
 mod wheel_due;
-mod wheel_state;
 
 pub(crate) use wheel_due::WheelDue;
-pub(crate) use wheel_state::WheelState;

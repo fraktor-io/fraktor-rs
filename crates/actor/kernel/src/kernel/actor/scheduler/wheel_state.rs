@@ -14,12 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Revolving hashed-wheel state machine for [`LightArrayRevolverScheduler`](crate::kernel::actor::scheduler::LightArrayRevolverScheduler).
+//! Revolving hashed-wheel state machine for [`LightArrayRevolverScheduler`](super::LightArrayRevolverScheduler).
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use crate::kernel::actor::scheduler::{Cancellable, TaskHolder};
+use super::{Cancellable, TaskHolder};
 use crate::kernel::sync::Arc;
 use fraktor_actor_kernel_domain::actor::WheelSlot;
 

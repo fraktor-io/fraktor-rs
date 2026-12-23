@@ -29,7 +29,8 @@ use spin::Once;
 
 use super::scheduled_tasks::ScheduledTasks;
 use super::scheduler_log_event::{failure_event, Failure};
-use super::wheel::{WheelDue, WheelState};
+use super::wheel::WheelDue;
+use super::wheel_state::WheelState;
 use super::{
   round_up, AtomicCancellable, Cancellable, NotCancellable, RepeatControl, ScheduleError, Scheduler, SchedulerLogEvent,
   SchedulerTask, TaskExecutor, TaskHolder,
