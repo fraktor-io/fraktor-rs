@@ -22,8 +22,7 @@ use alloc::string::{String, ToString};
 use core::any::{self, Any, TypeId};
 use core::fmt;
 
-use crate::kernel::actor::{Identify, Kill, PoisonPill, Terminated};
-use crate::kernel::message::MessageEnvelope;
+use crate::kernel::message::{MessageEnvelope, MessageKind};
 use crate::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
 use crate::kernel::sync::{arc_dyn, Arc};
 
@@ -453,7 +452,7 @@ impl Message {
   ///
   /// `ActorSelectionMessage` is one in Pekko too, but no cell receives one here.
   pub(crate) fn is_auto_received(&self) -> bool {
-    self.is::<PoisonPill>() || self.is::<Kill>() || self.is::<Identify>() || self.is::<Terminated>()
+    MessageKind::of(self) == MessageKind::AutoReceived
   }
 }
 

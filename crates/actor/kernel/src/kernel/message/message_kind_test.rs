@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use alloc::string::String;
+
+use fraktor_actor_kernel_domain::actor::Address;
+
+use super::MessageKind;
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::test_support::ActorControl;
+use crate::kernel::{
+  actor::{
+    actor_path::{ActorPath, RootActorPath},
+    actor_ref::next_actor_ref,
+    timer::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerMsgHeader, TimerOwnerId},
+    Identify, Kill, PoisonPill, Terminated,
+  },
+  executor::NoOpBoundary,
+  message::Message,
+  sync::Arc,
+};
+
+#[test]
+fn the_cell_handles_what_pekko_auto_receives() {
+  let path = ActorPath::from_root(RootActorPath::new(Address::new("fraktor", "kinds"))).with_child("stopped");
+  let terminated = Terminated::new(next_actor_ref(path, Arc::new(NoOpBoundary)), true, false);
+
+  assert_eq!(MessageKind::of(&Message::new(PoisonPill)), MessageKind::AutoReceived);
+  assert_eq!(MessageKind::of(&Message::new(Kill)), MessageKind::AutoReceived);
+  assert_eq!(MessageKind::of(&Message::new(Identify::new(7_i32))), MessageKind::AutoReceived);
+  assert_eq!(MessageKind::of(&Message::new(terminated)), MessageKind::AutoReceived);
+}
+
+#[test]
+fn both_envelopes_of_a_timer_are_a_tick() {
+  let header = || TimerMsgHeader { key: String::from("tick"), generation: 1, owner: TimerOwnerId::new() };
+
+  assert_eq!(MessageKind::of(&Message::new(InfluenceReceiveTimeoutTimerMsg(header()))), MessageKind::TimerTick);
+  assert_eq!(MessageKind::of(&Message::new(NotInfluenceReceiveTimeoutTimerMsg(header()))), MessageKind::TimerTick);
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn what_a_test_asks_is_a_control() {
+  let control = ActorControl { sequence: 1, check_receive_timeout: false };
+
+  assert_eq!(MessageKind::of(&Message::new(control)), MessageKind::ActorControl);
+}
+
+#[test]
+fn any_other_message_is_ordinary() {
+  assert_eq!(MessageKind::of(&Message::new("text")), MessageKind::Ordinary);
+  assert_eq!(MessageKind::of(&Message::with_display(7_i32)), MessageKind::Ordinary);
+}

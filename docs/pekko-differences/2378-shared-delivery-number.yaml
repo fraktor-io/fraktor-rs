@@ -1,0 +1,7 @@
+category: Temporary (to be brought back to upstream)
+topic: All actors of a system take the number of each delivery from one shared word
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-184`'
+current_behavior: '`stash` refuses to put the same message aside twice. Pekko compares the current envelope with the last one of the stash of the same actor. fraktor-rs gives each delivery a number and compares the numbers. `SharedTables::next_delivery_id` takes that number from a word of the system with an atomic update, so every delivery of every actor writes the same word. No user can observe it.'
+issue: '#2378'
+resolution_plan: 'Item 2 of #2378 keeps the number in the cell of the actor, which only the running delivery writes'
+status: open

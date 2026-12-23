@@ -16,8 +16,17 @@
 
 //! Unit tests for [`Message`](super::Message).
 
-use super::Message;
+use super::{Message, Payload};
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::sync::{arc_dyn, Arc};
+use crate::kernel::tests::ChannelBoundary;
+use alloc::boxed::Box;
 use alloc::{format, string::String};
+use core::any::{self, Any, TypeId};
+use core::fmt;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 #[test]
 fn a_static_string_equals_the_same_text() {
@@ -113,4 +122,66 @@ fn display_text_formats_display_strings_integers_and_booleans() {
 #[test]
 fn display_text_falls_back_to_the_payload_type_name() {
   assert_eq!(Message::new(UniquePayload(7)).display_text(), core::any::type_name::<UniquePayload>());
+}
+
+/// A payload that counts how often it is asked what it is.
+struct Questioned(Arc<AtomicUsize>);
+
+impl Payload for Questioned {
+  fn payload_type_id(&self) -> TypeId {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    TypeId::of::<Self>()
+  }
+
+  fn type_name(&self) -> &'static str {
+    any::type_name::<Self>()
+  }
+
+  fn as_any(&self) -> Option<&dyn Any> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    Some(self)
+  }
+
+  fn take_into(&mut self, _slot: &mut dyn Any) {}
+
+  fn take_erased(&mut self) -> Box<dyn Any + Send> {
+    Box::new(())
+  }
+
+  fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
+    None
+  }
+
+  fn has_display(&self) -> bool {
+    false
+  }
+}
+
+/// Counts what it receives without looking at it.
+struct Counting(Arc<AtomicUsize>);
+
+impl Actor for Counting {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+#[test]
+fn an_ordinary_message_is_asked_once_what_it_is_on_its_way_to_the_actor() {
+  let mut system = ActorSystem::new("QuestionedPayload", Arc::new(ChannelBoundary::new()));
+  let received = Arc::new(AtomicUsize::new(0));
+  let actor = system.actor_of(Props::new({
+    let received = Arc::clone(&received);
+    move || Counting(Arc::clone(&received))
+  }));
+  system.run_until_idle();
+  let questions = Arc::new(AtomicUsize::new(0));
+  let payload = Questioned(Arc::clone(&questions));
+
+  actor.tell(Message { payload: arc_dyn::<_, dyn Payload>(payload, |pointer| pointer) }, system.dead_letters());
+  system.run_until_idle();
+
+  assert_eq!(received.load(Ordering::SeqCst), 1, "the actor received the message");
+  assert_eq!(questions.load(Ordering::SeqCst), 1);
 }
