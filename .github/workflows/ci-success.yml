@@ -10,7 +10,7 @@ on:
 
 permissions: {}
 
-# Every run takes a group of its own and is never cancelled, matching pr-readiness.yml (#1342).
+# Every run takes a group of its own and is never cancelled (#1342).
 concurrency:
   group: >-
     ${{ format('ci-success-run-{0}', github.run_id) }}
