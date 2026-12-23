@@ -22,8 +22,6 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-// Links the execution host that catches a panic of the partitioner.
-use fraktor_actor as _;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   hub::{

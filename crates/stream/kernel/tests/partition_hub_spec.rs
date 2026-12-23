@@ -17,7 +17,10 @@
 //! `PartitionHub` cases of `HubSpec.scala` on the hub itself, and the rules behind them.
 
 use std::{
-  array, iter,
+  array,
+  error::Error,
+  fmt::{self, Debug, Display, Formatter},
+  iter,
   sync::{mpsc, Arc},
 };
 
@@ -213,6 +216,20 @@ impl Drop for Reentrant {
   }
 }
 
+impl Debug for Reentrant {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+    formatter.write_str("Reentrant")
+  }
+}
+
+impl Display for Reentrant {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+    Debug::fmt(self, formatter)
+  }
+}
+
+impl Error for Reentrant {}
+
 #[test]
 fn discarded_elements_are_dropped_off_the_lock() {
   let route = |ids: &[usize], _: &Reentrant| ids.first().copied();
@@ -233,4 +250,23 @@ fn discarded_elements_are_dropped_off_the_lock() {
   assert!(hub.offer(waiting).is_ok());
   hub.complete();
   assert!(hub.is_stopped());
+}
+
+#[test]
+fn an_ignored_failure_is_dropped_off_the_lock() {
+  let mut hub = PartitionHub::new(0, 4, |ids: &[usize], _: &Reentrant| ids.first().copied());
+  let consumer = hub.source().register();
+  hub.process_registrations();
+  hub.complete();
+  hub.fail(StreamError::from_error(Reentrant(hub.source())));
+  assert!(!hub.is_stopped());
+  assert!(matches!(consumer.poll(), HubPoll::Completed));
+  assert!(hub.is_stopped());
+  hub.fail(StreamError::from_error(Reentrant(hub.source())));
+  assert!(hub.failure().is_none());
+
+  let mut failed = PartitionHub::new(0, 4, |ids: &[usize], _: &Reentrant| ids.first().copied());
+  failed.fail(StreamError::from_message("first"));
+  failed.fail(StreamError::from_error(Reentrant(failed.source())));
+  assert_eq!(failed.failure().map(|error| error.to_string()).as_deref(), Some("first"));
 }

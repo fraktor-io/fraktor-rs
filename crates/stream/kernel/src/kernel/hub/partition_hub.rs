@@ -113,7 +113,7 @@ impl<T: Send + 'static> PartitionHub<T> {
 
   /// Fails the hub and every consumer, discarding all queued elements.
   pub fn fail(&mut self, error: StreamError) {
-    let discarded = self.state.with(|state| state.fail(error));
+    let discarded = self.state.with(|state| state.fail(&error));
     drop(discarded);
   }
 
@@ -288,10 +288,11 @@ impl<T> PartitionHubState<T> {
     VecDeque::new()
   }
 
-  // Hub.scala:1433-1475: failure fails every consumer and discards every queued element.
-  fn fail(&mut self, error: StreamError) -> VecDeque<T> {
+  // Hub.scala:1433-1475: failure fails every consumer and discards every queued element. The error is
+  // borrowed, so the caller drops one that an ended hub ignores off the lock.
+  fn fail(&mut self, error: &StreamError) -> VecDeque<T> {
     if matches!(self.phase, Phase::Open) {
-      self.stop(HubPeerStatus::Failed(error.clone()), Some(error))
+      self.stop(HubPeerStatus::Failed(error.clone()), Some(error.clone()))
     } else {
       VecDeque::new()
     }
