@@ -708,7 +708,8 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
-| `crates/actor/kernel/src/kernel/event/actor_event_bus.rs:78` | `ActorEventBus`、`Subscriptions`、`SharedSubscriptions` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/event/actor_event_bus.rs:77` | `ActorEventBus`、`DebugEvents` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/event/actor_event_bus_mappings.rs:43` | `Mappings`、`SharedMappings` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak） |
 | `crates/actor/kernel/src/kernel/event/dead_letter_listener.rs:65` | `DeadLetterListener` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/event/event_class.rs:36` | `EventClass` | ランタイム機構 | kernel 残置 | — | — | — | `core::any::TypeId` で Rust の実行時の型を名指しする。Lean に写せず、ドメインの値ではない |
 | `crates/actor/kernel/src/kernel/event/event_stream.rs:92` | `UnsubscriberNotice`、`EventStream`、`StreamSetup` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |

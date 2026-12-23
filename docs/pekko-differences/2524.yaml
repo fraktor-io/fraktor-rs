@@ -1,0 +1,16 @@
+category: 一時的（原典どおりに戻す）
+topic: 2 本のスレッドが使う `ActorEventBus` の debug の事象の順番と、その聞き手の panic
+pekko_source: '`event/ActorClassificationUnsubscriber.scala:44-72`（番号の順に 1 件ずつログを出す）、`event/EventBus.scala:419-430`（`subscribe`・`unsubscribe` はメッセージを送るだけ）'
+current_behavior: >-
+  原典は、バスごとに 1 つのアクター（unsubscriber）が購読の変更を番号の順に受け取り、ログを出してから watch を始めたり外したりする。
+  fraktor は、バスを使うスレッドと、購読者が止まるスレッドが、自分の変更のログをそれぞれ出す。違いは 2 つで、どちらも debug のログを出す設定のときだけ見える。
+  (1) 2 本のスレッドの行が混ざり、変更の順と入れ替わることがある。例：ある分類を購読しているアクターを別の分類にも購読させ、その `registered watch` を出している間にアクターが止まると、
+  `has terminated` と `unregistered watch` がその行より先に出て、`has terminated` が後でもう一度出る。
+  (2) 関数参照のように直接呼ばれる聞き手が panic すると、`subscribe`・`unsubscribe` の呼び手に panic が届く。購読の変更は済んでいる。
+  原典では呼び出しはもう返っていて、unsubscriber が失敗し、監督者が再起動する。
+  購読の表、返った呼び出しの返事、事象の届け先は原典と同じ。
+issue: '#2524'
+resolution_plan: >-
+  unsubscriber の仕事を 1 か所で番号の順に行う形を設計し、オーナーの承認を受けてから直す（#2446 と関係する）。
+  `crates/actor/bundle/specs/actor_event_bus_swap.qnt` に、番号の順とわざと壊した版を足す。
+status: open

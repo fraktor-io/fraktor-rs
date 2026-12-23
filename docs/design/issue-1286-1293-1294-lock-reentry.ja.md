@@ -64,7 +64,7 @@ pub unsafe trait RawLock: Send + Sync {
 
 既定の実装は置けません（`lock` で代わりをすると、待ってしまう）。必須のメソッドなので、実装する型がすべて変わります。製品は `SpinRawLock`（kernel）と `StdRawLock`（adaptor-std）、kernel の試験は `StdLockFactory`、`HookedRawLock`、`CheckedLock` です。`tools/kernel-loom-tests` の `LoomRawLock`（#1289）も足します。`scripts/pub_api_diff.py` で公開 API の差分を見ます。
 
-`kernel/sync.rs` の `lock` は、`try_lock` に失敗すると `already borrowed: re-entrant or concurrent use` で panic します。使うのは `GatedExecutor` の permit と `actor_event_bus.rs` の5か所で、別の文脈との競合も panic にします（D5）。移した後も、`RawLock::try_lock` が偽を返したら同じ文で panic すれば、意味は変わりません。この panic は再入だけでなく競合でも起きるので、#1294 の検知とは別の物として残します。
+`kernel/sync.rs` の `lock` は、`try_lock` に失敗すると `already borrowed: re-entrant or concurrent use` で panic します。使うのは `GatedExecutor` の permit と `actor_event_bus.rs` の5か所で、別の文脈との競合も panic にします（D5）。移した後も、`RawLock::try_lock` が偽を返したら同じ文で panic すれば、意味は変わりません。この panic は再入だけでなく競合でも起きるので、#1294 の検知とは別の物として残します。`actor_event_bus.rs` の5か所は #2454 で無くしました。バスを使っている間に購読者がプールのスレッドで止まることがあり、どちらも断ってはならないからです。今のバスは、購読を指すポインタだけを守る `LockCell` を待ちます。
 
 `GatedExecutor` の permit は、ガードを関数の間で渡します（`take_permit` が `spin::MutexGuard` を返し、`executor_value.rs` の `with_permit` が受け取る）。閉区間の形に直すと、`with_permit` が `take_permit` の閉包の中で動く形になります。#688・#689 の「再入か、別の文脈か」の判定と、`already borrowed` の panic（D5）は、`try_lock` が偽を返したときに今と同じ判定をすれば変わりません。 終了のコールバックの位置も保ちます。今の `with_permit` は、持ち主の記録を消して permit を手放してから、終了のコールバックを走らせます（`executor_value.rs` の `drop(permit)` の後の `run_callbacks`）。閉区間の形でも、コールバックは区間の中で取り出すだけにし、区間を抜けてから走らせます。区間の中で走らせると、コールバックが `register_on_termination` などで `Executor::lend` を通ったとき、記録は消えているのに permit は持たれているので、`already borrowed` で panic します。
 

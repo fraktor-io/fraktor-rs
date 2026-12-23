@@ -1,0 +1,13 @@
+category: 一時的（原典どおりに戻す）
+topic: '`ActorEventBus` と `EventStream` の debug の事象の文面と出どころ'
+pekko_source: '`event/ActorClassificationUnsubscriber.scala:40,47,58,69`、`event/EventStreamUnsubscriber.scala:44,56,63,92`、`event/EventStream.scala:63,77,89,114-117,131-133`、`actor/ActorRef.scala:186-188`（`toString`）'
+current_behavior: >-
+  原典は、アクターを `Actor[<パス>#<uid>]` と書き、出どころ（`logSource`）をログを出すクラスの名前にし、
+  unsubscriber が始まるときに `will monitor <バス>`・`registering unsubscriber with <ストリーム>` を出す。
+  fraktor は、アクターをパスだけで書き、出どころを `ActorEventBus` ではバスの名前、`EventStream` では `eventStreamUnsubscriber`（先頭が小文字）にし、始まりの 2 行を出さない。
+  違うのは debug の事象の文面と出どころだけで、購読と配送は変わらない。
+issue: '#2525'
+resolution_plan: >-
+  アクターを `ActorRef` の `Display`（原典の `toString` と同じ形）で書き、出どころと始まりの行を原典に合わせる。
+  移植した試験の期待する文も、パスではなく参照の表記に戻す。
+status: open

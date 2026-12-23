@@ -1,0 +1,14 @@
+category: 一時的（原典どおりに戻す）
+topic: 自分自身を購読している分類のアクターへの `ActorEventBus::subscribe`
+pekko_source: '`event/EventBus.scala:319-320`（`associate` の `if (monitors.contains(monitored)) false`）'
+current_behavior: >-
+  原典は、分類のアクターが自分自身を購読している間、ほかのアクターの `subscribe` に `false` を返し、購読を足さない。
+  先に購読していたアクターは残り、分類のアクターが自分の購読を解けば、また足せる。
+  fraktor は、足そうとしているアクターがすでにいるかだけを調べる。そのため `true` を返して購読を足し、そのアクターにも事象を送る
+  （`crates/actor/kernel/src/kernel/event/actor_event_bus_mappings.rs` の `Mappings::associate`）。
+  `crates/actor/bundle/specs/actor_event_bus_order.qnt` の `subscribe` も同じ形で書かれている。
+issue: '#2523'
+resolution_plan: >-
+  分類のアクターが自分の購読者の中にいるとき、`associate` が `None` を返すようにする。
+  `actor_event_bus_order.qnt` に同じ規則、不変条件、わざと壊した版を足し、再生試験で `subscribe` の返事を比べる。
+status: open
