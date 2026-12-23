@@ -242,8 +242,7 @@ async fn tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_
     assert_eq!((persisted.outcomes.len(), persisted.commands.len(), actor.last_sequence_nr()), (2, 0, 2));
 
     let mut restarted = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
-    let replayed =
-      TokioPersistenceBundle::recover_actor(&driver, &reg, &cfg, &mut restarted).await.expect("recover 2");
+    let replayed = TokioPersistenceBundle::recover_actor(&driver, &reg, &cfg, &mut restarted).await.expect("recover 2");
     assert_eq!(restarted.last_sequence_nr(), 2);
     assert_eq!(replayed.iter().filter(|o| matches!(o, PersistenceOutcome::RecoveredEvent(_))).count(), 2);
 
@@ -266,16 +265,10 @@ async fn tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_
       StdPersistenceBundle::file_plugin_registry(dir.path(), j_id.clone(), s_id.clone(), d_id.clone()).expect("files");
     let mut file_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
     TokioPersistenceBundle::recover_actor(&driver, &file_reg, &cfg, &mut file_actor).await.expect("file recover");
-    TokioPersistenceBundle::persist_events(
-      &driver,
-      &file_reg,
-      &cfg,
-      &mut file_actor,
-      vec![event_rec(pid, b"disk-1")],
-    )
-    .await
-    .expect("drive")
-    .expect("file persist");
+    TokioPersistenceBundle::persist_events(&driver, &file_reg, &cfg, &mut file_actor, vec![event_rec(pid, b"disk-1")])
+      .await
+      .expect("drive")
+      .expect("file persist");
     drop(file_reg);
     let file_reopened =
       StdPersistenceBundle::file_plugin_registry(dir.path(), j_id.clone(), s_id.clone(), d_id.clone()).expect("reopen");
@@ -616,8 +609,7 @@ async fn tokio_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
   shutdown.trigger();
   let shutdown_driver = TokioDriver::new().with_shutdown(shutdown);
   let mut sd_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
-  let sd_err =
-    TokioPersistenceBundle::recover_actor(&shutdown_driver, &reg, &cfg, &mut sd_actor).await.unwrap_err();
+  let sd_err = TokioPersistenceBundle::recover_actor(&shutdown_driver, &reg, &cfg, &mut sd_actor).await.unwrap_err();
   assert_eq!(sd_err, TokioDriverError::Shutdown);
   assert_eq!(sd_actor.phase(), EffectorPhase::Stopped);
   assert_eq!(sd_actor.session_id(), 2);
