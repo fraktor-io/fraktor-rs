@@ -3,11 +3,12 @@
     "tools/xtask/xtask-domain/src/light_check.rs",
     "tools/xtask/specs/light_check.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/LightCheck.lean",
-    "tools/lean/LightCheck/*"
+    "tools/lean/tooling/LightCheck.lean",
+    "tools/lean/tooling/LightCheck/*"
   ],
-  "axioms_file": "LightCheck/Axioms.lean",
+  "axioms_file": "tooling/LightCheck/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/xtask-domain",
     "start_from": "crate::light_check::place,crate::light_check::reach",
@@ -16,8 +17,8 @@
     "llbc_name": "LightCheck.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/LightCheck/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/LightCheck/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/LightCheck/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/LightCheck/Funs.lean"}
     ]
   }
 }
