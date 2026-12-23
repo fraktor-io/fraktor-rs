@@ -171,7 +171,7 @@ impl SharedTables {
       | RunOutcome::Completed => Ok(asked),
       | RunOutcome::Failed { message, cause_type, payload } => {
         let text = format!("Uncaught error from the run of [{}]", cell.self_ref().path());
-        let source = format!("ActorSystem({})", self.root.root().name());
+        let source = format!("ActorSystem({})", self.root.root().address().system());
         let error =
           Error::with_cause_and_message(String::from(cause_type), message, source, ACTOR_LOG_CLASS, Some(&text));
         self.report_caught_failure(error, payload, catcher);
