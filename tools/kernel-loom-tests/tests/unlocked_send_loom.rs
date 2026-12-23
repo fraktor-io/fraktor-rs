@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, WakeSignal};
 use kernel_loom_tests::atomics::{LeftOut, Watching};
+use kernel_loom_tests::explore::explore_within;
 use kernel_loom_tests::{default_queue, wake_up};
 
 /// The host of the models. Nothing in them waits on a signal or reads the
@@ -149,6 +150,37 @@ fn loom_finds_the_message_stranded_without_the_fence() {
 
   let message = failure.expect("loom finds the order in which neither side sees the other");
   assert!(message.contains("nobody runs the mailbox, and its queue still holds [2]"), "{message}");
+}
+
+/// This model has hundreds of thousands of orders. loom tries those that take
+/// the processor from a thread that could go on at most this often.
+const SWITCHES: Option<usize> = Some(4);
+
+#[test]
+fn whoever_loses_the_bit_to_a_run_finds_it_in_the_count() {
+  let failure = explore_within(
+    SWITCHES,
+    "a_context_leaves_the_message_to_a_run",
+    wake_up::WATCHED,
+    LeftOut::Nothing,
+    wake_up::a_context_leaves_the_message_to_a_run,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn loom_finds_the_run_that_counts_only_after_it_has_the_bit() {
+  let failure = explore_within(
+    SWITCHES,
+    "a_context_leaves_the_message_to_a_run_that_counts_late",
+    wake_up::WATCHED,
+    LeftOut::Nothing,
+    wake_up::a_context_leaves_the_message_to_a_run_that_counts_late,
+  );
+
+  let message = failure.expect("loom finds the look between the bit and the count");
+  assert!(message.contains("nothing is live, and the message still waits for its run"), "{message}");
 }
 
 #[test]

@@ -19,7 +19,7 @@
 | `src/bounded_wait.rs` | 本物の `Mailbox` と `BlockingBoundedQueue` を `LoomLockFactory` で組み、筋書きを2つ置く。負の対照の `QueueBeforeA79cb2f`（a79cb2f の前の `wait_for_room`）もここに置く |
 | `tests/bounded_wait_loom.rs` | loom の execution host（`define_execution_host!`）と試験 3 件。host の signal は `loom::sync::{Mutex, Condvar}` を使う |
 | `src/atomics.rs`（#95） | kernel のソースが `portable_atomic` という名前で見つけるもの。筋書きが選んだファイルの atomic と、すべての fence を loom のものにする。順序の指定を 1 種類だけ抜くこともできる（負の対照） |
-| `src/default_queue.rs`、`src/wake_up.rs`、`tests/unlocked_send_loom.rs`（#95） | 既定のキューの送信・取り出し・件数・閉じる処理と、送信と実行の終わりの起床のやり取り。筋書き 5 つと試験 7 件 |
+| `src/default_queue.rs`、`src/wake_up.rs`、`tests/unlocked_send_loom.rs`（#95） | 既定のキューの送信・取り出し・件数・閉じる処理と、送信と実行の終わりの起床のやり取り。筋書き 7 つと試験 9 件 |
 
 実行は次のとおり。`--cfg loom` を付けないと試験は空になる。
 
@@ -93,8 +93,12 @@ macOS 27（Apple M4 Max）、`--release` で 1 回測った。
 | `a_message_that_meets_the_close_of_its_mailbox_ends_once` | 今の実装 | 全通り通る | 7 | 3 ms |
 | `loom_finds_the_envelope_read_before_it_is_written_without_acquire_or_release`（負の対照） | `Release` を抜く、`Acquire` を抜く | どちらも causality violation で退ける | どちらも 1,112 回目で失敗 | 0.11 s ずつ |
 | `loom_finds_the_message_stranded_without_the_fence`（負の対照） | fence を抜く | 2 通目がキューに残るので退ける | 1 回目で失敗 | 0.2 ms |
+| `whoever_loses_the_bit_to_a_run_finds_it_in_the_count`（#2532） | 今の実装 | 切り替え 4 回までの全通りで通る | 5,230 | 0.35 s |
+| `loom_finds_the_run_that_counts_only_after_it_has_the_bit`（#2532、負の対照） | bit を取ってから数える | 数えられていない実行を見つけて退ける | 880 回目で失敗 | 0.05 s |
 
 fence を抜いた版が落ちるのは、次の順序である。送信者は封筒を積んでから status を読み、まだ実行中だと見て帰る。実行の終わりは status の bit を下ろしてからキューを読み、空だと見て帰る。どちらも相手の書き込みを見ていないので、封筒は、だれも実行しないメールボックスに残る。同じ順序の指定を写した小さいプログラムを Apple silicon で 3,000 万往復させても、この順序は出なかった（#2319 のレビュー）。
+
+#2532 の 2 つでは、2 つのスレッドが 1 つの mailbox の scheduled の bit を争い、取れなかった方が、生きている仕事の数（`ReservationTracker`）を読む。系の終わりも、この数が 0 かどうかで決まる。実行は bit を取る前に数に入るので、取れなかった方は、封筒を任せた実行を必ず数の中に見つける。順序が数十万通りを超えるので、`explore_within` で、動けるスレッドから切り替える回数を 4 回までにする。
 
 ### 分かったこと
 

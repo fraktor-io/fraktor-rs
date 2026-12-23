@@ -242,7 +242,7 @@ fn model_id(event: &AnyDeadLetter) -> String {
 
 fn run_next(executor: &Executor) {
   let task = ManualExecutor::pop(&executor.manual).expect("a run is scheduled");
-  assert!(matches!(task.0, ManualTask::Run(_)), "a run is scheduled");
+  assert!(matches!(*task.0, ManualTask::Run(_)), "a run is scheduled");
   run_popped_task(executor, task);
 }
 

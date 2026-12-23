@@ -8,8 +8,14 @@
 //! The queue's lock used to order the two. A sender takes none now, so only
 //! the fence in `Mailbox::can_be_scheduled` does.
 //!
-//! The mailbox is the kernel's own. loom sees its status word, the front of
-//! the list its senders push onto, its gate and the queue's lock.
+//! A sender that loses the bit leaves its message to the run that has it, and
+//! so does the end of a system that tells an actor to stop. The end asks the
+//! count of the live work whether anything is left to run. So a run must be in
+//! that count from before its bit is up (#2532).
+//!
+//! The mailbox and the count are the kernel's own. loom sees the status word
+//! of the mailbox, the front of the list its senders push onto, its gate, the
+//! queue's lock, and the count.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -17,7 +23,7 @@ use alloc::vec::Vec;
 use loom::thread;
 
 use crate::kernel::dispatch::{
-  mailbox::{CloseDrain, Mailbox, MailboxCell, MailboxRun, Next, RunOutcome},
+  mailbox::{CloseDrain, Mailbox, MailboxCell, MailboxRun, Next, ReservationTracker, RunOutcome},
   message_queue::UnboundedQueue,
   RunLimits, SystemMessage, Throughput,
 };
@@ -27,7 +33,8 @@ use crate::loom_lock_factory::LoomLockFactory;
 use crate::numbered_envelope::{number, numbered};
 
 /// The files whose atomics loom sees in these models.
-pub const WATCHED: &[&str] = &["message_queue/unbounded_queue.rs", "mailbox/status.rs"];
+pub const WATCHED: &[&str] =
+  &["message_queue/unbounded_queue.rs", "mailbox/status.rs", "mailbox/reservation_tracker.rs"];
 
 /// A run handles the first message while a sender sends the second. Whoever
 /// wins the scheduled bit runs the mailbox, as its dispatcher would. Both
@@ -70,6 +77,59 @@ pub fn a_message_comes_while_the_mailbox_closes() {
   assert_eq!(ended, [1], "the message is drained or refused, once");
 }
 
+/// A message is in the mailbox, and two contexts try for the run that handles
+/// it. Whoever does not win asks the count whether anything is left to run, as
+/// the end of a system does. When nothing is, the message has been handled.
+pub fn a_context_leaves_the_message_to_a_run() {
+  two_contexts_try_for_the_run(|system| Mailbox::try_schedule(&system.mailbox));
+}
+
+/// The same with contexts that take the bit first and count their run after
+/// that.
+pub fn a_context_leaves_the_message_to_a_run_that_counts_late() {
+  two_contexts_try_for_the_run(|system| {
+    if !system.mailbox.reserve() {
+      return None;
+    }
+    assert!(system.reservations.try_acquire(), "the end is not complete yet");
+    Some(MailboxRun::new(Arc::clone(&system.mailbox)))
+  });
+}
+
+fn two_contexts_try_for_the_run(schedule: fn(&System) -> Option<MailboxRun<Recorder>>) {
+  let system = System::new();
+  assert!(system.mailbox.enqueue(numbered(1)).is_ok(), "the mailbox is open");
+  let other = {
+    let system = system.clone();
+    thread::spawn(move || run_until_idle(schedule(&system)))
+  };
+
+  let run = schedule(&system);
+  if run.is_none() && system.reservations.live() == 0 {
+    assert!(!system.mailbox.has_messages(), "nothing is live, and the message still waits for its run");
+  }
+  run_until_idle(run);
+
+  other.join().expect("the other context");
+  assert_eq!(system.reservations.live(), 0, "every run gives its place back");
+}
+
+/// A mailbox whose runs count as live work of its system.
+#[derive(Clone)]
+struct System {
+  mailbox: Arc<Mailbox<Recorder>>,
+  reservations: Arc<ReservationTracker>,
+}
+
+impl System {
+  fn new() -> Self {
+    let reservations = Arc::new(ReservationTracker::new(&LoomLockFactory));
+    let mailbox = Arc::new(new_mailbox().with_reservations(Arc::clone(&reservations)));
+    assert!(!mailbox.has_messages() && reservations.live() == 0);
+    Self { mailbox, reservations }
+  }
+}
+
 /// The actor of the models: it notes what it is handed.
 #[derive(Default)]
 struct Recorder {
@@ -89,9 +149,13 @@ impl MailboxCell for Recorder {
   }
 }
 
+fn mailbox() -> Arc<Mailbox<Recorder>> {
+  Arc::new(new_mailbox())
+}
+
 /// A mailbox that hands one message to its actor per run, so that a run ends
 /// after each.
-fn mailbox() -> Arc<Mailbox<Recorder>> {
+fn new_mailbox() -> Mailbox<Recorder> {
   let mailbox = Mailbox::for_actor(
     Arc::new(UnboundedQueue::new(&LoomLockFactory)),
     RunLimits::new(Throughput::new(1)),
@@ -101,7 +165,7 @@ fn mailbox() -> Arc<Mailbox<Recorder>> {
   );
   mailbox.put_back_cell(Box::new(Recorder::default()));
   assert!(!mailbox.has_messages() && !mailbox.is_closed());
-  Arc::new(mailbox)
+  mailbox
 }
 
 fn run_until_idle(mut next: Option<MailboxRun<Recorder>>) {

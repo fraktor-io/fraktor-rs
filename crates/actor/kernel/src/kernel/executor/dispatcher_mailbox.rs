@@ -39,7 +39,7 @@ use super::{
   actor_cell::ActorCell,
   executor_value::{Executor, ExecutorState, SharedTables, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
 };
-use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::message::Message;
 use crate::kernel::{
   actor::{
@@ -496,16 +496,15 @@ impl SharedTables {
   /// runnable task of the executor `slot` of the pools in the list, on a
   /// thread of that executor (#256), in the one run frame of the ticket (#94).
   ///
-  /// The frame comes before the run is taken: in between, a decision about
-  /// the end of the system would see neither a waiting run nor a running one
-  /// (#105). A system that has closed lets no frame in, and no run waits in a
-  /// mailbox then, because the close has moved them into the list.
+  /// The frame comes before the run is taken (#105). A system that has closed
+  /// lets no frame in, and no run waits in a mailbox then, because the close
+  /// has moved them into the list.
   pub(super) fn run_ticket(&self, slot: usize, named: Option<RunRef<ActorCell>>) {
     let Some(in_run) = super::executor_value::InRunGuard::try_enter(self) else {
       return;
     };
     self.fire_due_timers();
-    let claimed = named.and_then(|run| run.claim().ok()).map(|run| (ManualTask::Run(run), None));
+    let claimed = named.and_then(|run| run.claim().ok()).map(|run| (run.into(), None));
     match claimed.or_else(|| ManualExecutor::pop_for(&self.manual, slot)) {
       | Some(task) => self.run_ticket_task(in_run, task),
       | None => {

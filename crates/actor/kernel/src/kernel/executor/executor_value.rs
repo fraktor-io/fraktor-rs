@@ -144,6 +144,7 @@ use crate::kernel::actor::SharedTrampoline;
 use crate::kernel::actor::Terminated;
 use crate::kernel::actor::WatchNotice;
 use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
+use crate::kernel::dispatch::calling_thread::CountedTask;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::ReadyTask;
@@ -939,7 +940,7 @@ impl ExecutorState {
     flag
   }
 
-  fn termination_settle_decision(&self, start_now: bool, manual_empty: bool) -> TerminationSettleDecision {
+  fn termination_settle_decision(&self, start_now: bool, no_work: bool) -> TerminationSettleDecision {
     TerminationSettleDecision::decide(TerminationSettleInput {
       active_runs: self.active_runs,
       driving_callbacks: self.driving_termination_callbacks,
@@ -948,7 +949,7 @@ impl ExecutorState {
       finish_ready: self.lifecycle.is_finish_ready() && self.termination_callback_queue.is_empty(),
       end_requested: self.lifecycle.is_end_requested() || self.lifecycle.end().is_some(),
       reserved: self.lifecycle.is_reserved(),
-      manual_empty: start_now || manual_empty,
+      manual_empty: start_now || no_work,
     })
   }
 
@@ -962,9 +963,9 @@ impl ExecutorState {
     &mut self,
     context: Option<usize>,
     start_now: bool,
-    manual_empty: bool,
+    no_work: bool,
   ) -> TerminationSettleDecision {
-    let decision = self.termination_settle_decision(start_now, manual_empty);
+    let decision = self.termination_settle_decision(start_now, no_work);
     if decision == TerminationSettleDecision::Idle && self.active_runs == 0 {
       if self.driving_termination_callbacks {
         self.lifecycle.owe_callbacks(context);
@@ -1150,7 +1151,9 @@ pub(crate) struct SharedTables {
   extensions: Option<Weak<dyn ExtensionRegistry>>,
   /// Execution context ID currently between `boundary.poll()` and
   /// `manual.queue_envelope()`, serialized so concurrent `run_one` drivers
-  /// preserve FIFO boundary delivery order without holding `inner`.
+  /// preserve FIFO boundary delivery order without holding `inner`. A stage of
+  /// the end holds it while it looks for work, so that no envelope is between
+  /// the two then.
   boundary_poll_owner: AtomicUsize,
   termination: TerminationFuture,
   pub(super) reservations: Arc<ReservationTracker>,
@@ -1263,6 +1266,8 @@ impl Executor {
     let manual = manual.with_dead_letters(Arc::downgrade(&dead_letters));
     let settle_attention = Arc::new(SettleAttention::new());
     let manual = manual.with_attention(Arc::clone(&settle_attention));
+    let reservations = Arc::new(ReservationTracker::new(&*locks));
+    let manual = manual.with_reservations(Arc::clone(&reservations));
     #[cfg(feature = "blocking-api")]
     let manual = manual.with_wait_drivers(Arc::clone(termination.wait_drivers()));
     let manual = Arc::new(manual);
@@ -1455,7 +1460,7 @@ impl Executor {
         self_handle,
         extensions,
         termination,
-        reservations: Arc::new(ReservationTracker::new()),
+        reservations,
         inner: LockCell::new(locks.new_lock(), "SharedTables::inner", state),
         initialized: AtomicBool::new(false),
         locks,
@@ -2644,17 +2649,29 @@ impl SharedTables {
   /// in-flight workers, re-drive the executor, or finish as idle.
   ///
   /// A system that has not closed is not idle while another context moves its
-  /// end on: it is ready to close, another context drives the end, or a run of
-  /// another context is active. The close is made where a drive returns with
-  /// no run active, and a run of another context, such as the ticket of a
-  /// pinned executor, can hold it past the caller's own return (#2486).
+  /// end on: it is ready to close, another context drives the end, or holds
+  /// work. The close is made where a drive returns with no run active, and a
+  /// run of another context, such as the ticket of a pinned executor, can hold
+  /// it past the caller's own return (#2486).
   pub(crate) fn pool_drain_decision(&self, observed_epoch: u64) -> PoolDrainDecision {
-    let context = self.effective_context_key();
-    let end_moves_elsewhere = !self.is_terminated()
-      && self
-        .inner
-        .with(|s| s.lifecycle.is_finish_ready() || s.lifecycle.is_terminating() || s.has_other_active_runs(context));
+    // A drive that has let go of the end has left it ready to close by then.
+    let end_moves_elsewhere =
+      !self.is_terminated() && (self.end_is_held_elsewhere() || self.inner.with(|s| s.lifecycle.is_finish_ready()));
     self.internal_task_executor.drain_decision(observed_epoch, end_moves_elsewhere)
+  }
+
+  /// Returns whether another context drives the end or holds work, for a
+  /// caller that is in no run and finds no task it can take. The work may be a
+  /// task on its way from the list into its run frame, so the count is read
+  /// before the frames.
+  fn end_is_held_elsewhere(&self) -> bool {
+    self.reservations.live() > 0 || self.end_is_driven_elsewhere()
+  }
+
+  /// Returns whether another context drives the end or is in a run frame.
+  fn end_is_driven_elsewhere(&self) -> bool {
+    let context = self.effective_context_key();
+    self.inner.with(|s| s.lifecycle.is_terminating() || s.has_other_active_runs(context))
   }
 
   /// Waits outside the system permit for in-flight pool workers to complete.
@@ -4936,9 +4953,9 @@ impl SharedTables {
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
-      let next = self.take_task(DrivenTasks::OffPools).or_else(|| {
+      let next = ManualExecutor::pop(&self.manual).or_else(|| {
         self.advance_termination();
-        self.take_task(DrivenTasks::OffPools)
+        ManualExecutor::pop(&self.manual)
       });
       let Some(task) = next else {
         if polled {
@@ -4955,35 +4972,41 @@ impl SharedTables {
 
   /// Runs every task that is left, also one an executor of the pools runs,
   /// until nothing is left, as a caller that must finish the end itself does.
+  /// The caller holds no work, so it waits for all work that others hold.
   pub(crate) fn run_end_until_idle(&self) {
-    let context = self.effective_context_key();
+    self.drive_end_while(Self::end_is_held_elsewhere);
+  }
+
+  /// Drives the end as [`run_end_until_idle`](Self::run_end_until_idle) does.
+  /// A caller in no run goes round without a task while `waits` holds.
+  fn drive_end_while(&self, waits: fn(&Self) -> bool) {
     loop {
       self.fire_due_timers_in_drain();
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
-      let next = self.take_task(DrivenTasks::All).or_else(|| {
+      let next = ManualExecutor::pop_any(&self.manual).or_else(|| {
         self.advance_termination();
-        self.take_task(DrivenTasks::All)
+        ManualExecutor::pop_any(&self.manual)
       });
       let Some(task) = next else {
         if polled {
           continue;
         }
         if !self.is_terminated() && !self.has_own_active_run() {
-          if self.inner.with(|s| s.has_other_active_runs(context) || s.lifecycle.is_terminating()) {
+          if waits(self) {
             hint::spin_loop();
             continue;
           }
           self.advance_termination();
-          if let Some(task) = self.take_task(DrivenTasks::All) {
+          if let Some(task) = ManualExecutor::pop_any(&self.manual) {
             self.run_task(task, None);
             if self.has_unsubscriber_debug() {
               return;
             }
             continue;
           }
-          if self.inner.with(|s| s.has_other_active_runs(context) || s.lifecycle.is_terminating()) {
+          if waits(self) {
             continue;
           }
         }
@@ -5183,7 +5206,7 @@ impl SharedTables {
   }
 
   fn run_one_ready(&self) -> bool {
-    while let Some(task) = self.take_task(DrivenTasks::OffPools) {
+    while let Some(task) = ManualExecutor::pop(&self.manual) {
       if self.run_task(task, Some(Throughput::new(1))) {
         return true;
       }
@@ -5216,18 +5239,25 @@ impl SharedTables {
     true
   }
 
-  /// Waits until no other context reads the boundary. A context that already
-  /// has its turn goes on without a new one, or it would wait for itself.
-  fn await_boundary_turn(&self) -> Option<BoundaryPollGuard<'_>> {
-    let owner = self.effective_context_key().saturating_add(1);
-    let acquired = loop {
-      match self.boundary_poll_owner.compare_exchange_weak(0, owner, Ordering::Acquire, Ordering::Relaxed) {
-        | Ok(_) => break true,
-        | Err(current) if current == owner => break false,
-        | Err(_) => hint::spin_loop(),
+  /// Waits until no other context reads the boundary.
+  fn await_boundary_turn(&self) -> BoundaryPollGuard<'_> {
+    loop {
+      if let Some(turn) = self.try_boundary_turn() {
+        return turn;
       }
-    };
-    acquired.then(|| BoundaryPollGuard { owner: &self.boundary_poll_owner })
+      hint::spin_loop();
+    }
+  }
+
+  /// Lets this context alone take envelopes from the boundary until it drops the
+  /// guard. Returns `None` while another context does. A context that already
+  /// has its turn goes on with it, or it would wait for itself.
+  fn try_boundary_turn(&self) -> Option<BoundaryPollGuard<'_>> {
+    let owner = self.effective_context_key().saturating_add(1);
+    match self.boundary_poll_owner.compare_exchange(0, owner, Ordering::Acquire, Ordering::Relaxed) {
+      | Err(current) if current != owner => None,
+      | entered => Some(BoundaryPollGuard { owner: &self.boundary_poll_owner, outermost: entered.is_ok() }),
+    }
   }
 
   /// Hands the envelopes waiting at the boundary to the pool once the end
@@ -5295,44 +5325,15 @@ impl SharedTables {
     }
   }
 
-  /// Takes the next of `tasks` off the run list and enters its run frame.
-  ///
-  /// Both happen in one section of the executor's lock. Another context that
-  /// decides about the end of the system then finds the task in the list or
-  /// its run active, and a reserved end waits for it (#2322,
-  /// `reserved_end_waits.qnt`). A drive that finds no task enters no frame:
-  /// one that did would turn away the settle of another context and owe it.
-  fn take_task(&self, tasks: DrivenTasks) -> Option<TakenTask<'_>> {
-    let context = self.effective_context_key();
-    let (task, entered) = self.inner.with(|s| {
-      let task = match tasks {
-        | DrivenTasks::OffPools => ManualExecutor::pop(&self.manual),
-        | DrivenTasks::All => ManualExecutor::pop_any(&self.manual),
-      }?;
-      Some((task, self.enter_run_frame(s, context)))
-    })?;
-    Some(TakenTask { task, in_run: entered.then(|| InRunGuard { shared: self, context, left: false }) })
-  }
-
-  /// Counts a run of `context` from this section on, and returns whether the
-  /// system still runs work.
-  fn enter_run_frame(&self, s: &mut ExecutorState, context: usize) -> bool {
-    if self.routes_closed.load(Ordering::SeqCst) {
-      return false;
-    }
-    s.active_runs += 1;
-    s.run_frames.push((context, None));
-    true
-  }
-
   /// Runs one piece of work and returns whether it handed a normal message to
   /// an actor or delivered an envelope.
-  pub(super) fn run_task(&self, taken: TakenTask<'_>, budget: Option<Throughput>) -> bool {
+  pub(super) fn run_task(&self, taken: ReadyTask<ActorCell>, budget: Option<Throughput>) -> bool {
     let fatal = FatalOnUnwind::delivery(self);
-    let TakenTask { task: (task, turn), in_run } = taken;
-    let Some(in_run) = in_run else {
-      // The routes had closed and the list had not, so the close did not find
-      // the task there.
+    let (task, turn) = taken;
+    let (share, task) = task.into_parts();
+    let Some(mut in_run) = InRunGuard::try_enter(self) else {
+      drop(share);
+      // The system has closed, and its close did not find the task in the list.
       match task {
         | ManualTask::Envelope(envelope) if self.delivers_on_pool() => self.route_to_dead_letters(envelope),
         | task => drop(task),
@@ -5342,7 +5343,9 @@ impl SharedTables {
     };
     let delivered = self.run_in_frame(task, budget);
     let turn_ready = turn.is_some_and(Turn::finish);
-    let run_ready = in_run.finish();
+    let run_ready = in_run.leave();
+    // The work is done, and the settles below decide by what is left.
+    drop(share);
     self.finish_requested_fatal_shutdown();
     fatal.disarm();
     // The end moves on outside the delivery's guard: a panic in a stage's
@@ -5365,10 +5368,12 @@ impl SharedTables {
   /// system fatal while the frame still counts, so no other context closes
   /// the system before the mark is complete.
   pub(super) fn run_ticket_task(&self, mut in_run: InRunGuard<'_>, (task, turn): ReadyTask<ActorCell>) {
+    let (share, task) = task.into_parts();
     let fatal = FatalOnUnwind::delivery(self);
     self.run_in_frame(task, None);
     let turn_ready = turn.is_some_and(Turn::finish);
     let run_ready = in_run.leave();
+    drop(share);
     fatal.disarm();
     if (turn_ready || run_ready) && !self.is_terminated() {
       self.manual.notify();
@@ -5880,11 +5885,12 @@ impl SharedTables {
     let mut refused = Vec::new();
     let started = self.inner.with(|s| {
       refused = self.gather_runs(s);
-      let manual_empty = self.manual.is_empty();
+      // The refused runs still count, and go as soon as this section ends.
+      let no_work = self.reservations.live() == refused.len();
       let decision = if owe {
-        s.settle_decision_from(context, start_now, manual_empty)
+        s.settle_decision_from(context, start_now, no_work)
       } else {
-        s.termination_settle_decision(start_now, manual_empty)
+        s.termination_settle_decision(start_now, no_work)
       };
       if decision != TerminationSettleDecision::AdvanceEnd {
         return None;
@@ -5926,20 +5932,21 @@ impl SharedTables {
         self.inner.with(|s| s.lifecycle.enter_stage());
       }
       if !self.end_stage_complete(end.stage) {
-        // The boundary's envelopes are work too: a registration a stopping
-        // actor sends must reach its receiver before the stage moves on.
-        let idle = self.manual.is_empty() && !self.boundary.has_pending();
+        let idle = self.end_has_no_work();
         // A notice that waits in a suspended mailbox cannot be delivered,
         // so with no work left it does not hold back the branches after it.
         let undeliverable = idle && matches!(end.stage, EndStage::UserNotices | EndStage::SystemNotices(_));
         if !undeliverable {
           // With no work left the branch must still stop what has not been
           // asked to: a reference made after the stage began, or an actor
-          // whose stop a recreation took back.
+          // whose stop a recreation took back. A reference stops at once, and
+          // no other drive may come to see that the stage is complete then.
           if idle {
             self.stop_again(end.stage);
           }
-          break;
+          if !idle || !self.end_stage_complete(end.stage) {
+            break;
+          }
         }
       }
       self.leave_end_stage(end.stage, end.order);
@@ -5951,6 +5958,26 @@ impl SharedTables {
     let owed = self.inner.with(|s| s.lifecycle.finish_drive());
     fatal.disarm();
     owed
+  }
+
+  /// Returns whether no work is left that may still move the stage the end is
+  /// at.
+  ///
+  /// The boundary's envelopes are work too: a registration a stopping actor
+  /// sends must reach its receiver before the stage moves on. A run can put an
+  /// envelope there, and a drive takes it from there into the list, where it
+  /// counts. So the look at the boundary comes last, and no other drive takes an
+  /// envelope while the places are read. A run gives its place in the count back
+  /// inside its frame, so the count is read before the frames.
+  fn end_has_no_work(&self) -> bool {
+    let nothing_runs = || self.reservations.live() == 0 && self.inner.with(|s| s.active_runs == 0);
+    while nothing_runs() {
+      if let Some(_turn) = self.try_boundary_turn() {
+        return nothing_runs() && !self.boundary.has_pending();
+      }
+      hint::spin_loop();
+    }
+    false
   }
 
   /// Starts `stage`: a branch is asked to stop, and the last stage marks the
@@ -6055,10 +6082,10 @@ impl SharedTables {
   }
 
   /// Moves the runs that wait in their mailboxes into the list, once the end
-  /// of the system has been asked for (#105). A decision of the end reads the
-  /// list to learn whether work is left, so the first one moves the runs
-  /// before it reads, in the section of `inner` it decides in. From the
-  /// request on, a new run goes to the list by itself.
+  /// of the system has been asked for (#105), so that a caller that finishes
+  /// the end finds them there. The first decision of the end does it, in the
+  /// section of `inner` it decides in. From the request on, a new run goes to
+  /// the list by itself.
   ///
   /// Returns the runs the list refused. The caller drops them outside
   /// `inner`, because the last one can complete the end.
@@ -6333,16 +6360,16 @@ impl SharedTables {
 
   /// Closes the list of work and returns what it held: the envelopes a pool
   /// had still to deliver, and the other tasks.
-  fn close_queued_tasks(&self) -> (Vec<ManualTask<ActorCell>>, Vec<ManualTask<ActorCell>>) {
+  fn close_queued_tasks(&self) -> (Vec<CountedTask<ActorCell>>, Vec<CountedTask<ActorCell>>) {
     let on_pool = self.delivers_on_pool();
-    self.manual.close().into_iter().partition(|task| on_pool && matches!(task, ManualTask::Envelope(_)))
+    self.manual.close().into_iter().partition(|task| on_pool && matches!(&**task, ManualTask::Envelope(_)))
   }
 
   /// Sends what a pool had still to deliver to dead letters, as a mailbox
   /// that closes sends what it holds there (`Mailbox.scala:355-373`).
-  fn route_undelivered(&self, undelivered: Vec<ManualTask<ActorCell>>) {
+  fn route_undelivered(&self, undelivered: Vec<CountedTask<ActorCell>>) {
     for task in undelivered {
-      if let ManualTask::Envelope(envelope) = task {
+      if let ManualTask::Envelope(envelope) = task.into_task() {
         self.route_to_dead_letters(envelope);
       }
     }
@@ -6543,7 +6570,11 @@ impl SharedTables {
     } else if let Err(payload) = catch_unwind(|| {
       self.begin_termination();
       self.advance_end(true, false);
-      self.run_end_until_idle();
+      // The count is no reason to wait here, as a run in it can wait for this
+      // thread: the next run of a calling-thread actor that the thread has in
+      // hand, or a run that needs the mailbox the thread still holds. Pekko's
+      // `terminate()` waits for no run (`ActorSystem.scala:1120-1135`).
+      self.drive_end_while(Self::end_is_driven_elsewhere);
     }) {
       execution_host::ignore_unwind(|| drop(payload));
       !self.is_terminated()
@@ -6853,11 +6884,11 @@ impl SharedTables {
       };
       Arc::clone(s.run_frames[index].1.get_or_insert_with(|| Arc::new(AtomicBool::new(false))))
     });
-    drop(self.manual.enqueue_user_failure(ManualTask::UserGuardianFailure {
+    self.manual.enqueue_user_failure(ManualTask::UserGuardianFailure {
       failure: Box::new(failure),
       table_parent,
       after_run,
-    }));
+    });
   }
 
   fn user_guardian_cannot_decide(&self) -> bool {
@@ -8208,11 +8239,15 @@ impl Drop for DeferredCompletionContextGuard<'_> {
 
 struct BoundaryPollGuard<'a> {
   owner: &'a AtomicUsize,
+  /// Whether no call further out on the stack of this context has a guard.
+  outermost: bool,
 }
 
 impl Drop for BoundaryPollGuard<'_> {
   fn drop(&mut self) {
-    self.owner.store(0, Ordering::Release);
+    if self.outermost {
+      self.owner.store(0, Ordering::Release);
+    }
   }
 }
 
@@ -8266,23 +8301,6 @@ impl Drop for DeathReleaseGuard<'_> {
   }
 }
 
-/// Which tasks of the run list a caller's drive takes.
-#[derive(Clone, Copy)]
-enum DrivenTasks {
-  /// Those that no executor of the pools runs.
-  OffPools,
-  /// Every one, for a caller that must finish the end itself.
-  All,
-}
-
-/// A task a caller's drive has taken off the run list, and the run frame it
-/// entered with it. A system that has closed its routes gives no frame, and
-/// the task is dropped instead of run.
-pub(super) struct TakenTask<'a> {
-  task: ReadyTask<ActorCell>,
-  in_run: Option<InRunGuard<'a>>,
-}
-
 pub(super) struct InRunGuard<'a> {
   shared: &'a SharedTables,
   context: usize,
@@ -8292,7 +8310,14 @@ pub(super) struct InRunGuard<'a> {
 impl<'a> InRunGuard<'a> {
   pub(super) fn try_enter(shared: &'a SharedTables) -> Option<Self> {
     let context = shared.effective_context_key();
-    let entered = shared.inner.with(|s| shared.enter_run_frame(s, context));
+    let entered = shared.inner.with(|s| {
+      if shared.routes_closed.load(Ordering::SeqCst) {
+        return false;
+      }
+      s.active_runs += 1;
+      s.run_frames.push((context, None));
+      true
+    });
     entered.then(|| Self { shared, context, left: false })
   }
 

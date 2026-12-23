@@ -31,8 +31,8 @@ pub struct TerminationSettleInput {
   pub finish_ready: bool,
   /// Whether immediate termination has been requested.
   pub end_requested: bool,
-  /// Whether termination has been reserved until the manual queue empties.
+  /// Whether termination has been reserved until no work is left.
   pub reserved: bool,
-  /// Whether the manual queue is currently empty.
+  /// Whether no work is left, neither queued nor in hand.
   pub manual_empty: bool,
 }
