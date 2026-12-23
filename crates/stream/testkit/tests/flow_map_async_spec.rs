@@ -431,6 +431,76 @@ fn a_flow_with_map_async_must_resume_when_map_async_throws() {
   probe.request(10).expect_next_n([1, 2, 4, 5]).expect_complete();
 }
 
+// A panic is Rust's thrown exception: in `f` it is a failure to produce the future, and while the
+// future is polled it is a failed future.
+
+/// `Future { throw ... }` on the dispatcher: pending first, then panics when it is polled again.
+async fn panics_later(element: i32) -> Result<i32, StreamError> {
+  let element = DispatchedFuture::successful(element).await?;
+  assert!(element != 3, "err5");
+  Ok(element)
+}
+
+// A Flow with mapAsync must: resume when mapAsync throws (thrown, not returned)
+#[test]
+fn a_flow_with_map_async_must_resume_when_map_async_panics() {
+  let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(
+    elements(1..=5),
+    map_async(4, resuming(), |n: i32| {
+      assert!(n != 3, "err4");
+      Ok(DispatchedFuture::successful(n))
+    }),
+  );
+  probe.request(10).expect_next_n([1, 2, 4, 5]).expect_complete();
+}
+
+// A Flow with mapAsync must: resume after future failure (thrown in the body of the future)
+#[test]
+fn a_flow_with_map_async_must_resume_after_a_future_panics() {
+  let mut later =
+    AsyncTimeProbe::<i32, i32>::from_elements(elements(1..=5), map_async(4, resuming(), |n: i32| Ok(panics_later(n))));
+  later.request(10).expect_next_n([1, 2, 4, 5]).expect_complete();
+  let mut at_once = AsyncTimeProbe::<i32, i32>::from_elements(
+    elements(1..=5),
+    map_async(4, resuming(), |n: i32| {
+      Ok(async move {
+        assert!(n != 3, "err5");
+        Ok(n)
+      })
+    }),
+  );
+  at_once.request(10).expect_next_n([1, 2, 4, 5]).expect_complete();
+}
+
+// A Flow with mapAsync must: signal error from mapAsync (thrown, not returned)
+#[test]
+fn a_flow_with_map_async_must_signal_a_panic_once_the_decider_stops() {
+  let decided = Arc::new(AtomicUsize::new(0));
+  let count = decided.clone();
+  let decider = SupervisionDecider::on_error_continue(
+    move |_error| {
+      count.fetch_add(1, Ordering::SeqCst);
+      false
+    },
+    |_error| {},
+  );
+  let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(
+    elements(1..=5),
+    map_async(1, decider.clone(), |n: i32| {
+      assert!(n != 3, "err4");
+      Ok(DispatchedFuture::successful(n))
+    }),
+  );
+  probe.request(10);
+  expect_error_message(&mut probe, "err4");
+  assert_eq!(decided.load(Ordering::SeqCst), 1);
+  let mut probe =
+    AsyncTimeProbe::<i32, i32>::from_elements(elements(1..=5), map_async(1, decider, |n: i32| Ok(panics_later(n))));
+  probe.request(10);
+  expect_error_message(&mut probe, "err5");
+  assert_eq!(decided.load(Ordering::SeqCst), 2);
+}
+
 // A Flow with mapAsync must: should handle cancel properly
 #[test]
 fn a_flow_with_map_async_should_handle_cancel_properly() {
