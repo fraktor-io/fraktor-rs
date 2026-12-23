@@ -1,0 +1,16 @@
+{
+  "spec": "crates/edge/kernel/specs/edge_gateway_session.qnt",
+  "source": "crates/edge/kernel/tests/edge_kernel/edge_gateway_session_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-edge-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "edge-gateway-session-mutants"
+  ],
+  "package": "fraktor-edge-kernel",
+  "target": "edge_kernel",
+  "test": "edge_gateway_session_mbt_test::edge_gateway_session_matches_quint_spec",
+  "job": "quint",
+  "step": "Edge session and gateway proxy MBT"
+}

@@ -545,6 +545,11 @@ pub const fn fraktor_edge_kernel::EdgeGatewayProxy::credits(&self) -> EdgeCredit
 pub const fn fraktor_edge_kernel::EdgeGatewayProxy::inbound_window(&self) -> EdgeCreditBudget	edge-gateway-proxy
 pub const fn fraktor_edge_kernel::EdgeGatewayProxy::new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self	edge-gateway-proxy
 pub const fn fraktor_edge_kernel::EdgeGatewayProxy::state(&self) -> EdgeSessionState	edge-gateway-proxy
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::credits(&self) -> EdgeCreditBudget	edge-gateway-session
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::is_connected(&self) -> bool	edge-gateway-session
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::link_mut(&mut self) -> Option<&mut L>	edge-gateway-session
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self	edge-gateway-session
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::state(&self) -> EdgeSessionState	edge-gateway-session
 pub const fn fraktor_edge_kernel::message::EdgeActorId::new(value: u32) -> Self	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeActorId::value(self) -> u32	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeMessage::new(target: EdgeActorId, payload: Vec<u8>) -> Self	edge-message
@@ -4487,6 +4492,12 @@ pub fn fraktor_edge_kernel::EdgeGatewayProxy::poll_link(&mut self, link: &mut dy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::queued_messages(&self) -> usize	edge-gateway-proxy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::reject_handshake(&mut self, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError>	edge-gateway-proxy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::tell(&mut self, message: &EdgeMessage, link: &mut dyn EdgeLinkPort) -> Result<EdgeTellOutcome, EdgeLinkError>	edge-gateway-proxy
+pub fn fraktor_edge_kernel::EdgeGatewaySession::close(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::exchange(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::open(&mut self, link: L)	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::queued_messages(&self) -> usize	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::stop(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::tell(&mut self, message: &EdgeMessage) -> Result<EdgeTellOutcome, EdgeLinkError>	edge-gateway-session
 pub fn fraktor_edge_kernel::message::EdgeMessage::payload(&self) -> &[u8]	edge-message
 pub fn fraktor_edge_kernel::wire::EdgeFrameDecoder::next_frame(&mut self) -> Result<Option<EdgeFrame>, EdgeLinkError>	edge-frame-decoder
 pub fn fraktor_edge_kernel::wire::EdgeFrameDecoder::push(&mut self, bytes: &[u8])	edge-frame-decoder
@@ -9454,6 +9465,7 @@ pub struct fraktor_edge_domain::session::EdgeSessionTransition	edge-session-doma
 pub struct fraktor_edge_domain::wire::EdgeFrameLimit	edge-frame-limit
 pub struct fraktor_edge_kernel::EdgeClientBridge	edge-client-bridge
 pub struct fraktor_edge_kernel::EdgeGatewayProxy	edge-gateway-proxy
+pub struct fraktor_edge_kernel::EdgeGatewaySession<L>	edge-gateway-session
 pub struct fraktor_edge_kernel::message::EdgeActorId	edge-message
 pub struct fraktor_edge_kernel::message::EdgeMessage	edge-message
 pub struct fraktor_edge_kernel::wire::EdgeFrameDecoder	edge-frame-decoder
