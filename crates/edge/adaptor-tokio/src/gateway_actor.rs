@@ -19,7 +19,7 @@ use fraktor_edge_kernel::{
 use tokio::task::JoinSet;
 
 use crate::{
-  link::{LinkEvent, LinkServer, TokioEdgeLink},
+  link::{LinkEvent, LinkServer, SystemEnd, TokioEdgeLink},
   TokioEdgeGateway,
 };
 
@@ -63,7 +63,8 @@ impl GatewayActor {
     }
   }
 
-  /// Resets the connections, and reports the messages that were never sent.
+  /// Accepts no more connections, gives the current one up, and reports the messages that were never
+  /// sent. A connection that only finishes its writes goes on without the actor.
   fn end(&mut self, context: &ActorContext<'_>) {
     drop(mem::take(&mut self.server));
     for message in self.session.stop() {
@@ -97,7 +98,8 @@ impl Actor for GatewayActor {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let gateway = &self.gateway;
     let listener = gateway.listener().ok_or_else(|| ActorError::message("the listener of the gateway is closed"))?;
-    let server = LinkServer::new(listener, gateway.profile, context.self_ref().downgrade());
+    let system = SystemEnd::of(&context.system()).map_err(|error| ActorError::message(error.to_string()))?;
+    let server = LinkServer::new(listener, gateway.profile, context.self_ref().downgrade(), system);
     self.server.spawn_on(server.run(), &gateway.executor);
     Ok(())
   }

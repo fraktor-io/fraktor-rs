@@ -15,7 +15,7 @@ use tokio::{
   sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender},
 };
 
-use super::{LinkEvent, LinkWaker};
+use super::{LinkEvent, LinkWaker, SystemEnd};
 
 /// Forwards each event, and `None` for the marker of [`Probe::events_so_far`].
 struct Forwarder(UnboundedSender<Option<LinkEvent>>);
@@ -33,6 +33,7 @@ impl Actor for Forwarder {
 pub(crate) struct Probe {
   actor: ActorRef,
   events: UnboundedReceiver<Option<LinkEvent>>,
+  end: SystemEnd,
   system: SpawnedActorSystem,
 }
 
@@ -40,10 +41,19 @@ impl Probe {
   pub(crate) fn start(name: &str) -> Self {
     let (sender, events) = unbounded_channel();
     let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-    let (system, actor) = spawn_system(&Handle::current(), name, setup, |system| {
-      system.actor_of(Props::new(move || Forwarder(sender.clone())))
+    let (system, (actor, end)) = spawn_system(&Handle::current(), name, setup, |system| {
+      let end = SystemEnd::of(&system.downgrade()).expect("the system runs");
+      (system.actor_of(Props::new(move || Forwarder(sender.clone()))), end)
     });
-    Self { actor, events, system }
+    Self { actor, events, end, system }
+  }
+
+  pub(crate) fn actor(&self) -> &ActorRef {
+    &self.actor
+  }
+
+  pub(crate) fn system_end(&self) -> SystemEnd {
+    self.end.clone()
   }
 
   pub(crate) fn waker(&self) -> LinkWaker {

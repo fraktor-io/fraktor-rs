@@ -46,8 +46,6 @@ struct Observed {
 struct SocketDriver {
   host: Option<Host>,
   device: Option<RawDevice>,
-  /// Device whose connection the current one has replaced. It has not left yet.
-  old: Option<RawDevice>,
   policy: EdgeOfflinePolicy,
   told: u32,
   /// Whether the device sends a message before it leaves.
@@ -69,7 +67,6 @@ impl SocketDriver {
       runtime: Runtime::new().expect("a runtime"),
       host: None,
       device: None,
-      old: None,
       policy: EdgeOfflinePolicy::DropNewest,
       told: 0,
       last_words: false,
@@ -81,7 +78,6 @@ impl SocketDriver {
   /// Starts a gateway in place of the current one, if any.
   async fn restart(&mut self) {
     self.device = None;
-    self.old = None;
     if let Some(host) = self.host.replace(Host::start("edge-session", self.policy).await) {
       host.shutdown().await;
     }
@@ -115,15 +111,17 @@ impl SocketDriver {
       let mut old = self.device.replace(device).ok_or_else(|| io::Error::other("no device is connected"))?;
       self.arrived.extend(old.read_to_end().await);
       self.observed.replaced += 1;
-      self.old = Some(old);
     }
     if action == "openWithoutHandshake" {
       let mut stranger = RawDevice::new(host.raw_connection().await);
       stranger.send(EdgeFrameKind::Data, &MESSAGE).await;
       self.arrived.extend(stranger.read_to_end().await);
     }
-    if action == "oldLinkEnds" {
-      drop(self.old.take());
+    if action == "leaveAtOnce" {
+      let mut device = RawDevice::new(host.raw_connection().await);
+      let messages: &[_] = if pick::<u32>(step, "left")? == 1 { &[MESSAGE] } else { &[] };
+      device.greet_and_leave(messages).await;
+      self.arrived.extend(device.read_to_end().await);
     }
     if action == "stop" {
       host.stop_gateway().await;
@@ -163,7 +161,7 @@ impl SocketDriver {
         }
         device.leave().await;
       },
-      | "tellSome" | "stop" | "connectOverTheOld" | "openWithoutHandshake" | "oldLinkEnds" => {},
+      | "tellSome" | "stop" | "connectOverTheOld" | "openWithoutHandshake" => {},
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
     let ends = ["breakUnexpected", "breakOversized", "closeLink", "stop"];
@@ -221,11 +219,10 @@ impl Driver for SocketDriver {
         self.observed.connected = false;
         Ok(())
       },
-      // `act_on` refuses a name that it does not know. Only these two may run without a device.
+      // `act_on` refuses a name that it does not know. Only these may run without a device.
       | "tellSome" | "stop" => runtime.block_on(self.act(step)),
-      | action if self.device.is_some() || action == "connect" || action == "openWithoutHandshake" => {
-        runtime.block_on(self.act(step))
-      },
+      | "connect" | "openWithoutHandshake" | "leaveAtOnce" => runtime.block_on(self.act(step)),
+      | _ if self.device.is_some() => runtime.block_on(self.act(step)),
       | other => Err(io::Error::other(format!("the action `{other}` needs a device")).into()),
     }
   }
@@ -269,8 +266,8 @@ fn tcp_gateway_matches_the_session_spec() {
     "deviceTell",
     "grantSome",
     "init",
+    "leaveAtOnce",
     "linkDies",
-    "oldLinkEnds",
     "openWithoutHandshake",
     "pingFew",
     "repeatFrame",
@@ -322,15 +319,16 @@ fn tcp_gateway_rejects_each_mutant() {
       ],
     ),
     // Only the gateway hands over the message that arrived before the end.
-    ("initLosesUnreadFrames", &[("closeLink", &["delivered"])]),
+    ("initLosesUnreadFrames", &[("closeLink", &["delivered"]), ("leaveAtOnce", &["delivered"])]),
+    // Only the gateway hears a device that leaves right after its handshake.
+    ("initNeedsTheAcknowledgement", &[("leaveAtOnce", &["delivered"])]),
     // The model sends its messages in another order.
     ("initPutsTheNewestFirst", &[OTHER_MESSAGE]),
     // Only the gateway serves a device that comes back before its old connection has ended.
     ("initWaitsForTheOldLink", &[("connectOverTheOld", &["replaced"])]),
-    // Only the model lets another connection end the current one.
-    ("initEndsWithTheOldLink", &[("oldLinkEnds", &["connected"])]),
     // Only the model adds the credit of the old connection to that of the new one.
     ("initAddsUpCredits", &[OTHER_MESSAGES, ("tellSome", &["dropped"])]),
+    // Only the model lets another connection end the current one.
     ("initEndsForAStranger", &[("openWithoutHandshake", &["connected"])]),
   ];
   for_each_mutant(&expected, |(mutant, ways)| {

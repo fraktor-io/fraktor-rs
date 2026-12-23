@@ -6,7 +6,7 @@
   "run": "queueOutlivesTheConnectionTest",
   "replay": "edge-tcp-gateway-session",
   "evidence": {
-    "operation": "Drive the gateway actor inside an actor system, and a device on a TCP connection, through every action of the spec's socketStep: connect, connectOverTheOld, oldLinkEnds, openWithoutHandshake, tellSome, pingFew, deviceTell, grantSome, repeatFrame, breakOversized, breakUnexpected, writeAll, linkDies, closeLink, and stop.",
+    "operation": "Drive the gateway actor inside an actor system, and a device on a TCP connection, through every action of the spec's socketStep: connect, connectOverTheOld, openWithoutHandshake, leaveAtOnce, tellSome, pingFew, deviceTell, grantSome, repeatFrame, breakOversized, breakUnexpected, writeAll, linkDies, closeLink, and stop.",
     "observation": "The connection, the messages and pongs that reach the device, the messages that reach the receiver, and the dead letters agree with 400 random walks of the spec. Each of the twelve spec mutants whose broken rule shows at the ends of the gateway diverges only at the actions and fields listed for it.",
     "pending": {
       "reach": "The local tcp_gateway_matches_the_session_spec replay asserts that the walks take all fifteen actions. The run of the quint job (shard 3) is pending.",

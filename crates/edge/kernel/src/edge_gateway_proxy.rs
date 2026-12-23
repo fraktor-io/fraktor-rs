@@ -118,7 +118,9 @@ impl EdgeGatewayProxy {
   /// Handles a frame received from the edge device, then sends queued messages that have credit.
   ///
   /// A `Handshake` opens the session. When the link delivers that frame again, the proxy repeats
-  /// its acknowledgement and grants nothing more.
+  /// its acknowledgement and grants nothing more. The session is open even if the acknowledgement does
+  /// not fit the link's send queue, because the frames that follow the handshake may have arrived
+  /// already.
   ///
   /// # Errors
   /// Returns [`EdgeLinkError::DuplicateFrame`] for a frame that is not newer than the last accepted
@@ -134,6 +136,7 @@ impl EdgeGatewayProxy {
       | EdgeFrameKind::Handshake => {
         self.flow.screen(frame)?;
         self.accept_handshake(frame, link)?;
+        return self.flow.flush(link);
       },
       | EdgeFrameKind::Data | EdgeFrameKind::CreditGrant | EdgeFrameKind::Ping => {
         self.ensure_active()?;
@@ -201,15 +204,20 @@ impl EdgeGatewayProxy {
     Ok(())
   }
 
+  /// Opens the session, and then reports whether the acknowledgement was sent.
   fn accept_handshake(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
     let request = SessionOffer::decode(frame.payload())?;
     let next = self.state_after_handshake().map_err(|_| EdgeLinkError::MalformedFrame)?;
     let answer = self.flow.offer();
-    self.flow.send_control(EdgeFrameKind::HandshakeAck, answer.encode(), link)?;
+    let acknowledged = self.flow.send_control(EdgeFrameKind::HandshakeAck, answer.encode(), link);
+    if acknowledged.is_err_and(|error| error != EdgeLinkError::Backpressure) {
+      return acknowledged;
+    }
     self.state = next;
     self.flow.open(request);
     self.accepted_handshake = Some(AcceptedHandshake { frame: frame.clone(), answer });
-    Ok(())
+    self.flow.commit(frame);
+    acknowledged
   }
 
   fn repeat_handshake_ack(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {

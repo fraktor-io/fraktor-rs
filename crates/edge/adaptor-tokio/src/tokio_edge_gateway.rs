@@ -35,7 +35,10 @@ use crate::gateway_actor::GatewayActor;
 /// The gateway does not authenticate the device. Use it only on a closed network.
 ///
 /// Stopping the actor closes the listener, resets the connection, and sends the messages that wait to
-/// dead letters. A restart does the same, but keeps the listener, so the device can connect again.
+/// dead letters. A restart does the same, but keeps the listener, so the device can connect again. A
+/// connection whose device has ended its sending side is not reset by either: it still writes the
+/// messages that it has taken, and then closes. If the device does not read them, that connection stays
+/// until the actor system terminates.
 ///
 /// The actor needs a mailbox without a bound. A connection wakes the actor once and then waits for
 /// it, so it would stall if a full mailbox refused that message.

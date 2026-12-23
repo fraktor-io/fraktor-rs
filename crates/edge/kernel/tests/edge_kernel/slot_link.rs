@@ -88,6 +88,17 @@ impl SlotTransport {
   }
 }
 
+/// The transport of a device that has ended its sending side still writes. Any other one aborts.
+impl Drop for SlotLink {
+  fn drop(&mut self) {
+    let mut queues = self.0.borrow_mut();
+    if !queues.ended {
+      queues.dead = true;
+      queues.sending.clear();
+    }
+  }
+}
+
 impl EdgeLinkPort for SlotLink {
   fn send_frame(&mut self, frame: &EdgeFrame) -> Result<(), EdgeLinkError> {
     let mut queues = self.0.borrow_mut();

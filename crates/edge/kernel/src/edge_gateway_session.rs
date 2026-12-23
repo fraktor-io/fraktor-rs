@@ -27,9 +27,9 @@ use crate::{
 /// hand over the frames that arrived before the end, and only then report
 /// [`EdgeLinkError::Closed`]. The session then delivers those frames and keeps new messages for the
 /// next connection. It holds on to the link without closing it, because a device that has ended only
-/// its sending side still gets the frames that the link has accepted. The next connection, or
-/// [`Self::stop`], ends that. An earlier link that ends late cannot affect the current one, because only the
-/// link itself reports its end.
+/// its sending side still gets the frames that the link has accepted. The next connection ends that.
+/// An earlier link that ends late cannot affect the current one, because only the link itself reports
+/// its end.
 #[derive(Debug)]
 pub struct EdgeGatewaySession<L> {
   proxy: EdgeGatewayProxy,
@@ -141,7 +141,8 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
 
   /// Gives the link up for good, and returns the messages that were never sent.
   ///
-  /// The link is dropped without being closed, so the transport aborts the connection.
+  /// The link is dropped without being closed, so the transport aborts the connection. A link whose
+  /// device has ended its sending side still gets its accepted frames written.
   #[must_use = "the returned messages are lost unless the host sends them to dead letters"]
   pub fn stop(&mut self) -> Vec<EdgeMessage> {
     self.link = LinkSlot::empty();

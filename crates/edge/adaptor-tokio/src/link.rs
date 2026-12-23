@@ -11,7 +11,7 @@ mod probe_test;
 mod tokio_edge_link;
 
 pub(crate) use link_event::LinkEvent;
-pub(crate) use link_server::LinkServer;
+pub(crate) use link_server::{LinkServer, SystemEnd};
 pub(crate) use link_waker::LinkWaker;
 pub(crate) use outbound_queue::{OutboundQueue, QueuedFrame};
 pub(crate) use tokio_edge_link::TokioEdgeLink;

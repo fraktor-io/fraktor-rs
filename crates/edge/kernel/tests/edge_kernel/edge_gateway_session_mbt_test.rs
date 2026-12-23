@@ -32,6 +32,7 @@ const SPEC: &str = "specs/edge_gateway_session.qnt";
 struct Observed {
   state: String,
   connected: bool,
+  finishing: bool,
   credits: i64,
   queued: i64,
   received: i64,
@@ -181,6 +182,15 @@ impl Driver for SessionDriver {
         self.open(EdgeFrameKind::Data, &MESSAGE);
         return Ok(());
       },
+      | "leaveAtOnce" => {
+        let (mut transport, link) = SlotTransport::open();
+        transport.send(EdgeFrameKind::Handshake, &[0, 8, 0, 8]);
+        if integer_pick(step, "left")? == 1 {
+          transport.send(EdgeFrameKind::Data, &MESSAGE);
+        }
+        transport.end_side();
+        self.delivered += self.session.open(link).len();
+      },
       | "tellSome" => return (0..integer_pick(step, "n")?).try_for_each(|_| self.tell()),
       | "tellOnAFailedLink" => {
         self.transport()?.fail();
@@ -214,7 +224,7 @@ impl Driver for SessionDriver {
       },
       | "stop" => {
         self.dead_lettered += self.session.stop().len();
-        self.finishing = None;
+        self.finishing.take_if(|transport| transport.is_closed());
         self.transport = None;
         return Ok(());
       },
@@ -244,6 +254,7 @@ impl State<SessionDriver> for Observed {
     Ok(Self {
       state: state_name(session.state()),
       connected: driver.transport.is_some(),
+      finishing: driver.finishing.is_some(),
       credits: session.credits().available().into(),
       queued: session.queued_messages().try_into()?,
       received: driver.received,
@@ -257,8 +268,9 @@ impl State<SessionDriver> for Observed {
   }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
-fn replay(init: &str) -> (Result<()>, SharedLog) {
+/// Replays the walks that start with the action `init` of the spec and go on with `step`, by default
+/// with every action.
+fn replay(init: &str, step: Option<&str>) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(SessionDriver::new(EdgeOfflinePolicy::DropNewest), &log);
   let config = Config {
@@ -267,7 +279,7 @@ fn replay(init: &str) -> (Result<()>, SharedLog) {
       spec: SPEC.to_string(),
       main: None,
       init: Some(init.to_string()),
-      step: None,
+      step: step.map(str::to_owned),
       max_samples: Some(SAMPLES),
       max_steps: Some(STEPS),
       seed: SEED.to_string(),
@@ -279,7 +291,7 @@ fn replay(init: &str) -> (Result<()>, SharedLog) {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn edge_gateway_session_matches_quint_spec() {
-  let (outcome, log) = replay("init");
+  let (outcome, log) = replay("init", None);
   let expected = [
     "breakOversized",
     "breakUnexpected",
@@ -290,6 +302,7 @@ fn edge_gateway_session_matches_quint_spec() {
     "deviceTell",
     "grantSome",
     "init",
+    "leaveAtOnce",
     "linkDies",
     "oldLinkEnds",
     "openWithoutHandshake",
@@ -301,6 +314,10 @@ fn edge_gateway_session_matches_quint_spec() {
     "writeAll",
     "writeOne",
   ];
+  assert_eq!(agreed_actions(outcome, log), expected.map(str::to_owned).into());
+
+  let (outcome, log) = replay("init", Some("queueStep"));
+  let expected = ["connect", "grantSome", "init", "tellSome", "writeAll", "writeOne"];
   assert_eq!(agreed_actions(outcome, log), expected.map(str::to_owned).into());
 }
 
@@ -314,7 +331,7 @@ fn edge_gateway_session_rejects_each_mutant() {
   // Both lose as many messages, but not the same ones. The next numbers to arrive show it.
   const OTHER_MESSAGES: [Way; 2] = [("writeAll", &["lastReceived"]), ("writeOne", &["lastReceived"])];
 
-  let expected: [(&str, &[Way]); 22] = [
+  let expected: [(&str, &[Way]); 24] = [
     // Control frames take the slots of the model, so it sends fewer of the messages that have credit.
     (
       "initSharesSlots",
@@ -380,12 +397,23 @@ fn edge_gateway_session_rejects_each_mutant() {
     // Only the session handles the message that arrived before the end.
     (
       "initLosesUnreadFrames",
-      &[("closeLink", &["delivered"]), ("connectAgain", &["delivered"]), ("deviceEndsItsSide", &["delivered"])],
+      &[
+        ("closeLink", &["delivered"]),
+        ("connectAgain", &["delivered"]),
+        ("deviceEndsItsSide", &["delivered"]),
+        ("leaveAtOnce", &["delivered"]),
+      ],
+    ),
+    // Only the session hears a device whose connection has ended before its acknowledgement.
+    (
+      "initNeedsTheAcknowledgement",
+      &[("leaveAtOnce", &["delivered"]), ("leaveAtOnce", &["state"]), ("leaveAtOnce", &["delivered", "state"])],
     ),
     // The model leaves messages behind that arrived beyond the turn of the host.
     ("initLeavesFramesBeyondTheTurn", &[("connectAgain", &["delivered"])]),
     // The model loses the frames that a finishing link still writes.
-    ("initCutsOffTheRest", &[("connect", &["replaced"])]),
+    ("initCutsOffTheRest", &[("deviceEndsItsSide", &["finishing"])]),
+    ("initStopCutsOffTheRest", &[("stop", &["finishing"])]),
     // The model lets the finishing link go on beside the new one.
     ("initFinishesBesideTheNewLink", &[("connectAgain", &["replaced"])]),
     // The model sends its messages in another order.
@@ -451,7 +479,8 @@ fn edge_gateway_session_rejects_each_mutant() {
     ),
   ];
   for_each_mutant(&expected, |(mutant, ways)| {
-    let (outcome, log) = replay(mutant);
+    let step = (*mutant == "initForgetsToWakeUp").then_some("queueStep");
+    let (outcome, log) = replay(mutant, step);
     let allowed: Vec<_> = ways.iter().map(|(action, fields)| Divergence::new(action, fields)).collect();
     assert_every_divergence(mutant, outcome, log, &allowed);
   });

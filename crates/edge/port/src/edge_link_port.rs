@@ -7,6 +7,8 @@ use crate::{frame::EdgeFrame, EdgeLinkError};
 /// Bidirectional edge transport link that never blocks.
 ///
 /// A link that is dropped without [`Self::close`] aborts its connection, because its host has stopped.
+/// If the device has ended its sending side by then, the transport writes what the link has accepted and
+/// closes the connection instead.
 pub trait EdgeLinkPort {
   /// Sends a single framed message over the link.
   ///

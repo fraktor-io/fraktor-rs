@@ -25,8 +25,11 @@ use tokio::{
 
 use super::{
   super::probe_test::Probe, connect_timeout, greet, send, LinkEvent, LinkServer, OutboundQueue, TokioEdgeLink,
+  CHUNK_FRAMES, READ_BYTES,
 };
 
+/// Size of the socket buffers. The system may round it up.
+const BUFFER_BYTES: u32 = 1 << 16;
 const PROFILE: EdgeProfile = EdgeProfile::constrained();
 /// Profile whose send queue holds a MiB.
 const LARGE: EdgeProfile = EdgeProfile::standard();
@@ -43,17 +46,26 @@ fn encoded(frame: &EdgeFrame) -> Vec<u8> {
   bytes
 }
 
-/// Returns the two ends of a connection whose buffers hold much less than a full send queue of
-/// [`LARGE`].
-async fn connected() -> (TcpStream, TcpStream) {
-  const BUFFER_BYTES: u32 = 1 << 16;
+/// Listens on a free port. What it accepts buffers much less than a full send queue of [`LARGE`].
+fn listen() -> TcpListener {
   let listener = TcpSocket::new_v4().expect("socket");
   listener.set_send_buffer_size(BUFFER_BYTES).expect("buffer size");
   listener.bind(SocketAddr::from(([127, 0, 0, 1], 0))).expect("bind");
-  let listener = listener.listen(1).expect("listen");
+  listener.listen(1).expect("listen")
+}
+
+/// Connects a device that buffers as little.
+async fn connect(listener: &TcpListener) -> TcpStream {
   let device = TcpSocket::new_v4().expect("socket");
   device.set_recv_buffer_size(BUFFER_BYTES).expect("buffer size");
-  let device = device.connect(listener.local_addr().expect("address")).await.expect("connect");
+  device.connect(listener.local_addr().expect("address")).await.expect("connect")
+}
+
+/// Returns the two ends of a connection whose buffers hold much less than a full send queue of
+/// [`LARGE`].
+async fn connected() -> (TcpStream, TcpStream) {
+  let listener = listen();
+  let device = connect(&listener).await;
   let (gateway, _) = listener.accept().await.expect("accept");
   (device, gateway)
 }
@@ -61,10 +73,15 @@ async fn connected() -> (TcpStream, TcpStream) {
 /// Serves `gateway` once it has greeted, and returns the task and the offered link.
 async fn served(gateway: TcpStream, profile: EdgeProfile, probe: &mut Probe) -> (JoinHandle<()>, TokioEdgeLink) {
   let greeted = greet(gateway, profile, Arc::new(Semaphore::new(1))).await.expect("a greeting");
-  let connection = tokio::spawn(greeted.serve(profile, Arc::new(probe.waker())));
+  let connection = tokio::spawn(greeted.serve(profile, Arc::new(probe.waker()), probe.system_end()));
+  (connection, opened(probe).await)
+}
+
+/// Waits for the next link that is offered.
+async fn opened(probe: &mut Probe) -> TokioEdgeLink {
   loop {
     match probe.next().await {
-      | Some(LinkEvent::Opened(link, _offer)) => return (connection, link),
+      | Some(LinkEvent::Opened(link, _offer)) => return link,
       // An earlier connection has woken the actor.
       | Some(LinkEvent::Ready) => {},
       | None => panic!("no call asks for the events so far"),
@@ -185,6 +202,52 @@ async fn a_new_connection_ends_the_last_writes_of_the_old_one() {
   probe.stop().await;
 }
 
+/// The gateway stops while the device has yet to read. Its task is aborted, and it drops the link.
+#[tokio::test]
+async fn a_gateway_that_stops_still_lets_a_half_closed_connection_write_its_queue() {
+  let mut probe = Probe::start("stopped-gateway");
+  let listener = Arc::new(listen());
+  let mut device = connect(&listener).await;
+  let server = LinkServer::new(listener, LARGE, probe.actor().downgrade(), probe.system_end());
+  let server = tokio::spawn(server.run());
+  device.write_all(&encoded(&handshake())).await.expect("write");
+  let mut link = opened(&mut probe).await;
+  let queued = fill(&mut link);
+  device.shutdown().await.expect("end the sending side");
+  ended(&mut link).await;
+
+  server.abort();
+  assert!(server.await.is_err_and(|error| error.is_cancelled()));
+  drop(link);
+  let mut bytes = Vec::new();
+  device.read_to_end(&mut bytes).await.expect("an orderly end");
+  assert!(bytes == queued, "{} of {} bytes arrived", bytes.len(), queued.len());
+  probe.stop().await;
+}
+
+/// Nobody reads, so only the end of the actor system can end the connection.
+#[tokio::test]
+async fn the_end_of_the_actor_system_ends_the_last_writes() {
+  let mut probe = Probe::start("ended-system");
+  let (mut device, gateway) = connected().await;
+  device.write_all(&encoded(&handshake())).await.expect("write");
+  let (connection, mut link) = served(gateway, LARGE, &mut probe).await;
+  let queued = fill(&mut link);
+  device.shutdown().await.expect("end the sending side");
+  ended(&mut link).await;
+  drop(link);
+  yield_now().await;
+  assert!(!connection.is_finished(), "the device may take its time");
+
+  probe.stop().await;
+  connection.await.expect("the connection ends");
+  let mut device = device.into_std().expect("a socket that does not block");
+  let mut arrived = Vec::new();
+  let end = device.read_to_end(&mut arrived).map_err(|error| error.kind());
+  assert!(matches!(end, Err(ErrorKind::ConnectionReset | ErrorKind::WouldBlock)), "no orderly end: {end:?}");
+  assert!(arrived.len() < queued.len(), "all {} bytes arrived", queued.len());
+}
+
 #[tokio::test]
 async fn only_a_session_that_stops_resets_its_connection() {
   let mut probe = Probe::start("stopped-session");
@@ -274,6 +337,53 @@ async fn a_new_connection_leaves_no_message_of_the_old_one_behind() {
   probe.stop().await;
 }
 
+/// More frames arrive at once than the actor leaves unread, and a message with credit is the last one.
+#[tokio::test]
+async fn a_new_connection_leaves_no_frame_of_the_last_read_behind() {
+  let mut probe = Probe::start("last-read");
+  let (mut device, gateway) = connected().await;
+  device.write_all(&encoded(&handshake())).await.expect("write");
+  let (_old, mut link) = served(gateway, PROFILE, &mut probe).await;
+  link.start_turn();
+  let mut session = EdgeGatewaySession::new(PROFILE, EdgeOfflinePolicy::DropNewest);
+  assert_eq!(session.open(link), []);
+  assert!(matches!(probe.next().await, Some(LinkEvent::Ready)), "the acknowledgement has been written");
+  session.link_mut().expect("a link").start_turn();
+  let last = CHUNK_FRAMES as u32 - 4;
+  let mut bytes: Vec<_> =
+    (2..last).flat_map(|seq| encoded(&EdgeFrame::new(seq, EdgeFrameKind::Ping, Vec::new()))).collect();
+  bytes.extend(encoded(&EdgeFrame::new(last, EdgeFrameKind::Data, vec![0, 0, 0, 1, 7])));
+  assert!(bytes.len() <= READ_BYTES, "one read takes everything");
+  device.write_all(&bytes).await.expect("write");
+  assert!(matches!(probe.next().await, Some(LinkEvent::Ready)), "the frames have arrived");
+
+  let (mut device, gateway) = connected().await;
+  device.write_all(&encoded(&handshake())).await.expect("write");
+  let (_new, mut link) = served(gateway, PROFILE, &mut probe).await;
+  link.start_turn();
+  assert_eq!(session.open(link).len(), 1);
+  probe.stop().await;
+}
+
+/// The connection has ended before the actor looks at it for the first time.
+#[tokio::test]
+async fn a_message_that_follows_the_greeting_outlives_its_connection() {
+  let mut probe = Probe::start("short-visit");
+  let (mut device, gateway) = connected().await;
+  let message = EdgeFrame::new(2, EdgeFrameKind::Data, vec![0, 0, 0, 1, 7]);
+  let bytes = [encoded(&handshake()), encoded(&message), OVERSIZED.to_vec()].concat();
+  device.write_all(&bytes).await.expect("write");
+  let (connection, mut link) = served(gateway, PROFILE, &mut probe).await;
+  connection.await.expect("the connection ends");
+
+  link.start_turn();
+  let mut session = EdgeGatewaySession::new(PROFILE, EdgeOfflinePolicy::DropNewest);
+  assert_eq!(session.open(link), []);
+  assert_eq!(session.exchange().len(), 1);
+  assert!(!session.is_connected());
+  probe.stop().await;
+}
+
 /// macOS refuses socket options once the peer has reset the connection, but still hands over what had
 /// arrived.
 #[cfg(target_os = "macos")]
@@ -292,11 +402,13 @@ async fn a_device_that_has_already_left_is_still_heard() {
 async fn a_connection_that_never_greets_is_closed_after_the_connect_timeout() {
   let listener = Arc::new(TcpListener::bind("127.0.0.1:0").await.expect("bind"));
   let address = listener.local_addr().expect("address");
-  tokio::spawn(LinkServer::new(listener, PROFILE, ActorRef::ignore().downgrade()).run());
+  let probe = Probe::start("silent-connection");
+  tokio::spawn(LinkServer::new(listener, PROFILE, ActorRef::ignore().downgrade(), probe.system_end()).run());
 
   let start = Instant::now();
   let mut silent = TcpStream::connect(address).await.expect("connect");
   let end = silent.read(&mut [0]).await.map_err(|error| error.kind());
   assert_eq!(end, Err(ErrorKind::ConnectionReset), "the gateway aborts the connection");
   assert!(start.elapsed() >= connect_timeout(PROFILE));
+  probe.stop().await;
 }

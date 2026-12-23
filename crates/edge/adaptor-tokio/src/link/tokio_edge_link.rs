@@ -20,7 +20,7 @@ use super::{LinkWaker, OutboundQueue};
 /// dropping it before that resets the connection.
 ///
 /// Once the device has ended its sending side, the connection goes on until the frames in the send
-/// queue have been written, or until the link is closed or dropped.
+/// queue have been written, or until the link is closed. Dropping the link then changes nothing.
 ///
 /// The link does not report `queued_outbound_frames`, because the kernel would then hold messages to
 /// the limit of control frames. [`OutboundQueue`] bounds both.

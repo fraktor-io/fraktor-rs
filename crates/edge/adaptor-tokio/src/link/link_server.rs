@@ -8,7 +8,10 @@ mod tests;
 
 use std::{io, pin::pin, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_ref::WeakActorRef,
+  actor_system::{RejectedExecutionException, WeakActorSystem},
+};
 use fraktor_edge_domain::EdgeProfile;
 use fraktor_edge_kernel::wire::{EdgeFrameDecoder, EdgeWireCodec};
 use fraktor_edge_port::{frame::EdgeFrame, EdgeCodecPort};
@@ -18,10 +21,10 @@ use tokio::{
     tcp::{ReadHalf, WriteHalf},
     TcpListener, TcpStream,
   },
-  select,
+  select, spawn,
   sync::{
-    mpsc::{channel, Sender, UnboundedReceiver},
-    oneshot, OwnedSemaphorePermit, Semaphore,
+    mpsc::{channel, PermitIterator, Sender, UnboundedReceiver},
+    oneshot, watch, OwnedSemaphorePermit, Semaphore,
   },
   task::{yield_now, JoinSet},
   time::timeout,
@@ -30,6 +33,10 @@ use tokio::{
 use super::{LinkEvent, LinkWaker, OutboundQueue, QueuedFrame, TokioEdgeLink};
 
 const READ_BYTES: usize = 4096;
+/// Bytes of a frame without a payload: its number, its kind, and the length of the payload.
+const HEADER_BYTES: usize = 7;
+/// Most frames that one read can complete. The first may have begun in an earlier one.
+const CHUNK_FRAMES: usize = READ_BYTES / HEADER_BYTES + 1;
 /// The actor has dropped the link without closing it.
 const ACTOR_GONE: io::ErrorKind = io::ErrorKind::BrokenPipe;
 /// The device has ended its sending side after a complete frame.
@@ -40,33 +47,39 @@ const NOT_A_FRAME: io::ErrorKind = io::ErrorKind::InvalidData;
 /// Accepts the connections of one edge device and offers each to the actor after its first frame.
 ///
 /// The actor decides whether a connection takes the place of the current one. A connection that
-/// stays silent delays neither the others nor the current one.
+/// stays silent does not delay the current one. It takes one of the places to wait, and a new
+/// connection is closed while all of them are taken.
 pub(crate) struct LinkServer {
   listener: Arc<TcpListener>,
   profile: EdgeProfile,
   actor: WeakActorRef,
+  system: SystemEnd,
 }
 
 impl LinkServer {
-  pub(crate) const fn new(listener: Arc<TcpListener>, profile: EdgeProfile, actor: WeakActorRef) -> Self {
-    Self { listener, profile, actor }
+  pub(crate) const fn new(
+    listener: Arc<TcpListener>,
+    profile: EdgeProfile,
+    actor: WeakActorRef,
+    system: SystemEnd,
+  ) -> Self {
+    Self { listener, profile, actor, system }
   }
 
-  /// Runs until the task is aborted. Connections that are still open are then reset.
+  /// Runs until the task is aborted. Connections that wait to greet are then reset. One that has
+  /// been offered goes on, and ends with its link.
   pub(crate) async fn run(self) {
     // The actor looks at one offered connection at a time.
     let offer = Arc::new(Semaphore::new(1));
     let mut greetings = JoinSet::<io::Result<Greeted>>::new();
-    let mut connections = JoinSet::new();
     loop {
       select! {
         // A connection that has greeted no longer waits, so it must not count when the next one comes.
         biased;
         Some(greeting) = greetings.join_next() => if let Ok(Ok(greeted)) = greeting {
           let waker = Arc::new(LinkWaker::new(self.actor.clone()));
-          connections.spawn(greeted.serve(self.profile, waker));
+          spawn(greeted.serve(self.profile, waker, self.system.clone()));
         },
-        Some(_) = connections.join_next() => {},
         stream = self.accept() => {
           let waiting = u16::try_from(greetings.len()).unwrap_or(u16::MAX);
           if self.profile.admits_connection(waiting) {
@@ -91,10 +104,29 @@ const fn connect_timeout(profile: EdgeProfile) -> Duration {
   Duration::from_millis(profile.connect_timeout_millis() as u64)
 }
 
-/// Number of received frames that wait for the actor: the messages that the device has credit for, and
-/// as many control frames as the other direction holds.
+/// Number of received frames with which the gateway still reads on: the messages that the device has
+/// credit for, and as many control frames as the other direction holds.
 fn inbound_frames(profile: EdgeProfile) -> usize {
   usize::from(profile.initial_credits()) + usize::from(profile.max_outbound_queue())
+}
+
+/// Tells when the actor system has terminated.
+#[derive(Clone)]
+pub(crate) struct SystemEnd(watch::Receiver<()>);
+
+impl SystemEnd {
+  /// # Errors
+  /// Returns [`RejectedExecutionException`] if `system` is already terminating.
+  pub(crate) fn of(system: &WeakActorSystem) -> Result<Self, RejectedExecutionException> {
+    let (running, end) = watch::channel(());
+    system.register_on_termination(move || drop(running))?;
+    Ok(Self(end))
+  }
+
+  async fn reached(mut self) {
+    // Nothing is ever sent, so this waits until the sender is dropped.
+    while self.0.changed().await.is_ok() {}
+  }
 }
 
 /// Socket that is reset when it is dropped, unless the connection has come to its end.
@@ -134,7 +166,12 @@ async fn greet(stream: TcpStream, profile: EdgeProfile, offer: Arc<Semaphore>) -
   connection.stream.set_nodelay(true).unwrap_or_default();
   let mut reader = FrameReader { decoder: EdgeFrameDecoder::new(profile), chunk: [0; READ_BYTES] };
   timeout(connect_timeout(profile), async {
-    let first = reader.next(&mut connection.stream).await?;
+    let first = loop {
+      match reader.next()? {
+        | Some(frame) => break frame,
+        | None => reader.read(&mut connection.stream).await?,
+      }
+    };
     let offer = offer.acquire_owned().await.map_err(io::Error::other)?;
     Ok(Greeted { first, connection, reader, offer })
   })
@@ -145,25 +182,33 @@ impl Greeted {
   /// Moves frames until either side ends the connection.
   ///
   /// A device that ends only its sending side still gets the frames that are in the send queue,
-  /// however long that takes, unless the actor gives the link up. A device that sends anything but
-  /// frames is reset at once, and so is every device once the actor has gone.
-  async fn serve(self, profile: EdgeProfile, waker: Arc<LinkWaker>) {
-    let Self { first, mut connection, reader, offer } = self;
-    let (inbound, received) = channel(inbound_frames(profile));
+  /// however long that takes and even if the actor stops, unless the actor closes the link or the
+  /// actor system terminates. A device that sends anything but frames is reset at once, and so is
+  /// every other device once the actor has gone.
+  async fn serve(self, profile: EdgeProfile, waker: Arc<LinkWaker>, system: SystemEnd) {
+    let Self { first, mut connection, mut reader, offer } = self;
+    let (inbound, received) = channel(inbound_frames(profile) + CHUNK_FRAMES);
     let (queue, outbound) = OutboundQueue::new(profile);
     let queue = Arc::new(queue);
     let (closed, mut given_up) = oneshot::channel();
     if inbound.send(first).await.is_err() {
       return;
     }
+    // The frames that came with the first one must be there before the actor can give the link up.
+    let handed_over = match inbound.reserve_many(CHUNK_FRAMES).await {
+      | Ok(room) => reader.hand_over(room),
+      | Err(_) => return,
+    };
     waker.tell(LinkEvent::Opened(TokioEdgeLink::new(Arc::clone(&queue), received, closed, Arc::clone(&waker)), offer));
     let closes = {
       let (read, write) = connection.stream.split();
       let mut sending = pin!(send(outbound, write, EdgeWireCodec::new(profile), &waker));
       let end = select! {
-        received = receive(reader, read, &inbound, &waker) => received,
-        sent = &mut sending => sent,
+        // A link that is gone also ends the other two, so its end must count first.
+        biased;
         closed = &mut given_up => closed.map_err(|_| ACTOR_GONE.into()),
+        received = receive(handed_over, reader, read, &inbound, &waker) => received,
+        sent = &mut sending => sent,
       }
       .map_err(|error| error.kind());
       // New messages wait for the next connection. The link reports the end once the actor has taken
@@ -174,10 +219,11 @@ impl Greeted {
       match end {
         | Err(NOT_A_FRAME | ACTOR_GONE) => false,
         | Err(DEVICE_ENDED) => select! {
-          // The link lets go of the queue when it reports the end, so the queue ends after its last
-          // frame.
+          // The link lets go of the queue when it reports the end or is dropped, so the queue ends after
+          // its last frame.
           _ = sending => true,
-          closed = given_up => closed.is_ok(),
+          Ok(()) = given_up => true,
+          () = system.reached() => false,
         },
         | _ => true,
       }
@@ -194,30 +240,52 @@ struct FrameReader {
 }
 
 impl FrameReader {
-  async fn next(&mut self, read: &mut (impl AsyncRead + Unpin)) -> io::Result<EdgeFrame> {
-    loop {
-      if let Some(frame) = self.decoder.next_frame().map_err(|error| io::Error::new(NOT_A_FRAME, error))? {
-        return Ok(frame);
-      }
-      match read.read(&mut self.chunk).await? {
-        | 0 if self.decoder.is_empty() => return Err(DEVICE_ENDED.into()),
-        | 0 => return Err(NOT_A_FRAME.into()),
-        | count => self.decoder.push(&self.chunk[..count]),
+  fn next(&mut self) -> io::Result<Option<EdgeFrame>> {
+    self.decoder.next_frame().map_err(|error| io::Error::new(NOT_A_FRAME, error))
+  }
+
+  /// Reads once. The caller has taken every complete frame before.
+  async fn read(&mut self, read: &mut (impl AsyncRead + Unpin)) -> io::Result<()> {
+    match read.read(&mut self.chunk).await? {
+      | 0 if self.decoder.is_empty() => Err(DEVICE_ENDED.into()),
+      | 0 => Err(NOT_A_FRAME.into()),
+      | count => {
+        self.decoder.push(&self.chunk[..count]);
+        Ok(())
+      },
+    }
+  }
+
+  /// Gives every complete frame to the actor. It takes `room` for [`CHUNK_FRAMES`], so it never waits.
+  fn hand_over(&mut self, room: PermitIterator<'_, EdgeFrame>) -> io::Result<()> {
+    for place in room {
+      match self.next()? {
+        | Some(frame) => place.send(frame),
+        | None => break,
       }
     }
+    Ok(())
   }
 }
 
+/// Reads and hands frames over until the connection ends.
+///
+/// It waits for room before it reads, and not between a read and the last frame of it. So nothing that
+/// has been read is lost when the actor gives the link up and this future is dropped.
 async fn receive(
+  handed_over: io::Result<()>,
   mut reader: FrameReader,
   mut read: ReadHalf<'_>,
   inbound: &Sender<EdgeFrame>,
   waker: &LinkWaker,
 ) -> io::Result<()> {
+  handed_over?;
   loop {
-    let frame = reader.next(&mut read).await?;
-    inbound.send(frame).await.map_err(io::Error::other)?;
+    let room = inbound.reserve_many(CHUNK_FRAMES).await.map_err(io::Error::other)?;
+    reader.read(&mut read).await?;
+    let handed_over = reader.hand_over(room);
     waker.wake();
+    handed_over?;
   }
 }
 

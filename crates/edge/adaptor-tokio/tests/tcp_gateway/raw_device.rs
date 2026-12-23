@@ -2,7 +2,7 @@
 
 //! Edge side that sends any frame, whether the protocol allows it or not.
 
-use std::io::ErrorKind;
+use std::{io::ErrorKind, iter};
 
 use fraktor_edge_domain::EdgeProfile;
 use fraktor_edge_kernel::wire::{EdgeFrameDecoder, EdgeWireCodec};
@@ -55,6 +55,19 @@ impl RawDevice {
     self.send(EdgeFrameKind::Handshake, &[0, 8, 0, credit]).await;
     let answer = self.next().await.map(|frame| frame.kind());
     assert_eq!(answer, Some(EdgeFrameKind::HandshakeAck), "the gateway accepts the device");
+  }
+
+  /// Greets the gateway without credit, sends `messages`, and ends the sending side, all at once.
+  pub(crate) async fn greet_and_leave(&mut self, messages: &[[u8; 5]]) {
+    let greeting = EdgeFrame::new(FIRST, EdgeFrameKind::Handshake, vec![0, 8, 0, 0]);
+    let messages = messages.iter().map(|payload| (EdgeFrameKind::Data, payload.to_vec()));
+    let frames = (FIRST + 1..).zip(messages).map(|(seq, (kind, payload))| EdgeFrame::new(seq, kind, payload));
+    let mut bytes = Vec::new();
+    for frame in iter::once(greeting).chain(frames) {
+      EdgeWireCodec::new(PROFILE).encode(&frame, &mut bytes).expect("a frame within the limits");
+    }
+    self.write_bytes(&bytes).await;
+    self.leave().await;
   }
 
   /// Waits until the gateway has handled all earlier frames, and returns what it sent before.
