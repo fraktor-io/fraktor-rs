@@ -156,21 +156,29 @@ theorem events_deleted_only_on_request (r : RetentionCriteria) (s : U64) (only_o
       simp
     cases U64.checked_mul k n <;> simp
 
-/- A saved snapshot deletes older ones at once only when no event is deleted, and never beyond
-the saved snapshot (`Running.scala:936-943`). -/
+/- A saved snapshot deletes older ones at once only when no event is deleted, and keeps those of the
+last `k` periods of `n` events (`Running.scala:936-943`). -/
 theorem snapshots_after_save_spec (r : RetentionCriteria) (s : U64) (only_one : Bool) :
     RetentionCriteria.snapshots_to_delete_after_save r s only_one ⦃ res => ∀ u, res = some u →
-      0 < u.val ∧ u.val ≤ s.val ∧ only_one = false ∧ ∃ n k, r = RetentionCriteria.SnapshotEvery n k false ⦄ := by
+      0 < u.val ∧ only_one = false ∧
+        ∃ n k, r = RetentionCriteria.SnapshotEvery n k false ∧ u.val + k.val * n.val = s.val ⦄ := by
   unfold RetentionCriteria.snapshots_to_delete_after_save RetentionCriteria.delete_upper_sequence_nr
   cases r with
   | Disabled => simp
   | SnapshotEvery n k d =>
-    cases d <;> cases only_one <;> simp only [lift, bind_ok, Bool.false_eq_true, ↓reduceIte] <;>
-      cases U64.checked_mul k n <;> simp
-    rename_i kept
-    have := u64_saturating_sub_val s kept
-    split <;> simp
-    scalar_tac
+    have hspec := U64.checked_mul_bv_spec k n
+    cases d <;> cases only_one <;> simp only [lift, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    · cases h : U64.checked_mul k n with
+      | none => simp
+      | some kept =>
+        rw [h] at hspec
+        have := u64_saturating_sub_val s kept
+        simp
+        split <;> simp
+        scalar_tac
+    · cases U64.checked_mul k n <;> simp
+    · simp
+    · simp
 
 /- Deleted events delete the snapshots below the last of them, and keep the one at it
 (`Running.scala:1048-1066`). -/

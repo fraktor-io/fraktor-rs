@@ -1,7 +1,0 @@
-category: Intended difference (the standard adaptor has no logging)
-topic: Damaged snapshot files in `LocalSnapshotStore` of `fraktor-persistence-adaptor-std`
-pekko_source: '`LocalSnapshotStore.scala:45,53-73,111-127`; `reference.conf:287-290`'
-current_behavior: Both try the three newest matching snapshots and fail when none of them can be read. Pekko v2.0.0 logs an error for each snapshot that it cannot read, and `max-load-attempts` changes the number of attempts. In fraktor, the crate has no logging and the number is fixed, so a load that falls back to an older snapshot does not report the damaged file.
-issue: '#2430'
-resolution_plan: Keep the number fixed until persistence plugins are configured from HOCON (#1029).
-status: —

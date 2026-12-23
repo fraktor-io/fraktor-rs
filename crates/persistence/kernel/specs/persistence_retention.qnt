@@ -22,16 +22,21 @@
 //     925-935    a saved snapshot deletes events, and leaves the snapshots for later
 //     936-943    without deletion of events, it deletes the older snapshots at once
 //     1048-1066  deleted events delete the snapshots below the last deleted event
-//     1068-1070  a failed deletion of events deletes no snapshot
+//     1067-1069  a failed deletion of events deletes no snapshot
 //   ExternalInteractions.scala
 //     internalDeleteEvents, internalDeleteSnapshots: nothing to delete at or below zero
-//   ../scaladsl/RetentionCriteriaImpl.scala
+//   RetentionCriteriaImpl.scala
 //     36-45      when to save a snapshot, and the bound of a deletion
 //
 // Deliberate changes to Pekko's sequence:
-//   - The snapshot store runs one deletion at a time, the oldest request first. Pekko sends each
-//     request at once, and the store keeps their order.
+//   - `requests` merges two queues, one of the journal and one of the snapshot store. In Pekko they are
+//     two actors (AsyncWriteJournal.scala, SnapshotStore.scala), so their answers may come in any
+//     order. Here the oldest request is always answered first. A deletion of snapshots stays below the
+//     events that are already deleted, so its place among the deletions of events does not matter.
 //   - A failed deletion changes nothing in the store.
+//   - Temporary, #2423 fixes it: a snapshot is saved, and asks for deletions, while the deletions of an
+//     earlier one still run. Pekko skips both until those are done (Running.scala:816-830,
+//     BehaviorSetup.scala:201-303).
 module persistence_retention {
   type Config = { every: int, keep: int, deleteEvents: bool, onlyOne: bool }
 

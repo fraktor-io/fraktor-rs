@@ -809,6 +809,34 @@ fn snapshot_save_clears_recommendation_after_non_triggering_event_and_ignores_st
 }
 
 #[test]
+fn deleted_events_delete_the_snapshots_below_them() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let session = actor.session_id();
+  actor.start();
+  // Pekko ignores a result that arrives during recovery.
+  assert_eq!(actor.on_messages_deleted(session, 4, &Ok(()), false), None);
+  actor.on_highest_sequence_nr(session, Ok(0));
+
+  let Some(PersistenceCommand::DeleteSnapshots { session_id, persistence_id, selection }) =
+    actor.on_messages_deleted(session, 4, &Ok(()), false)
+  else {
+    panic!("expected DeleteSnapshots");
+  };
+  assert_eq!((session_id, persistence_id.as_str()), (session, "p1"));
+  assert_eq!((selection.min_sequence_nr, selection.max_sequence_nr), (0, 3));
+
+  let failed = Err(JournalError::IoFailure("disk full".into()));
+  assert_eq!(actor.on_messages_deleted(session, 4, &failed, false), None);
+  assert_eq!(actor.on_messages_deleted(0, 4, &Ok(()), false), None);
+  assert_eq!(actor.on_messages_deleted(session + 1, 4, &Ok(()), false), None);
+  assert_eq!(actor.on_messages_deleted(session, 4, &Ok(()), true), None);
+  assert_eq!(actor.on_messages_deleted(session, 1, &Ok(()), false), None);
+}
+
+#[test]
 fn zero_replay_page_size_clamps_and_completes_recovery() {
   let mut config = PersistenceConfig::new("p1".into(), "w1".into());
   config.replay_page_size = 0;

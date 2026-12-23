@@ -444,7 +444,9 @@ impl<M> PersistentActor<M> {
   /// Handles the result of [`PersistenceCommand::DeleteMessages`], and returns the deletion of the
   /// snapshots that the remaining events do not need.
   ///
-  /// A failed deletion keeps every snapshot, because the events that were to go still need them.
+  /// A failed deletion keeps every snapshot, because the events that were to go still need them. A
+  /// result that arrives during recovery is ignored (`ReplayingSnapshot.scala:157-162`,
+  /// `ReplayingEvents.scala:226-227`).
   #[must_use]
   pub fn on_messages_deleted(
     &self,
@@ -453,7 +455,8 @@ impl<M> PersistentActor<M> {
     result: &Result<(), JournalError>,
     only_one_snapshot: bool,
   ) -> Option<PersistenceCommand> {
-    if session_id == 0 || session_id > self.session_id || result.is_err() {
+    let recovering = matches!(self.phase, EffectorPhase::Recovering { .. });
+    if recovering || session_id == 0 || session_id > self.session_id || result.is_err() {
       return None;
     }
     let upper = self.config.retention.snapshots_to_delete_after_events(to_sequence_nr, only_one_snapshot)?;

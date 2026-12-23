@@ -18,7 +18,7 @@
 
 use std::collections::BTreeSet;
 
-use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
+use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
 use fraktor_persistence_kernel::lifecycle::{PersistenceCommand, PersistenceConfig, PersistentActor};
 use fraktor_persistence_port::{journal::JournalError, snapshot::SnapshotError};
 use quint_connect::{Config, Driver, Result, State, Step};
@@ -55,9 +55,11 @@ struct Retention {
 impl Retention {
   fn configure(&mut self, criteria: RetentionCriteria, only_one: bool) {
     let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+    config.recovery = Recovery::None;
     config.retention = criteria;
     let mut actor = PersistentActor::new(config);
     actor.start();
+    actor.on_highest_sequence_nr(actor.session_id(), Ok(0));
     self.actor = Some(actor);
     self.only_one = only_one;
   }
