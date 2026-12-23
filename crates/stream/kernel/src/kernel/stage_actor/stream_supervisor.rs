@@ -29,7 +29,8 @@ use fraktor_actor_kernel::kernel::actor::FunctionRef;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventStream;
 use fraktor_actor_kernel::kernel::message::Message;
-use portable_atomic::{AtomicU64, Ordering};
+use fraktor_actor_kernel::kernel::sync::SharedU64;
+use portable_atomic::Ordering;
 
 use super::{AbortHook, IgnoredControl, StreamSupervisorActor, SupervisorAborts};
 use crate::{
@@ -45,8 +46,8 @@ use crate::{
 /// `pekko.stream.materializer.stage-actor-drain-batch` (`reference.conf:91`).
 const DEFAULT_DRAIN_BATCH: usize = 16;
 
-static SUPERVISOR_COUNTER: AtomicU64 = AtomicU64::new(0);
-static INTERPRETER_COUNTER: AtomicU64 = AtomicU64::new(0);
+static SUPERVISOR_COUNTER: SharedU64 = SharedU64::new(0);
+static INTERPRETER_COUNTER: SharedU64 = SharedU64::new(0);
 
 /// The supervisor actor of a materializer: stage actors are function references on its cell, and
 /// its system's event stream receives their warnings.

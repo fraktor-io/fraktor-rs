@@ -617,6 +617,12 @@
     ],
     "scope": "StdProcessExit::exit terminates a child process with the requested exit status code across representative codes (#549)."
   },
+  "critical-u64": {
+    "pbt": [
+      "crates/actor/kernel/src/kernel/sync/critical_u64_test.rs#every_call_answers_as_a_64_bit_atomic"
+    ],
+    "scope": "CriticalU64, which SharedU64 names on targets without 64-bit atomics, answers every load, fetch_add and fetch_update of random sequences as the 64-bit atomic that SharedU64 names elsewhere, the wrap around at the width included. scripts/issue-263/irq-model compiles and runs the test, natively and on armv5te."
+  },
   "data-value": {
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"

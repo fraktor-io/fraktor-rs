@@ -219,6 +219,7 @@ pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::n
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(value: i32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(self) -> i32	data-value
+pub const fn fraktor_actor_kernel::kernel::sync::CriticalU64::new(initial: u64) -> Self	critical-u64
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::get(self) -> i32	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::is_defined(self) -> bool	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::new(value: i32) -> Self	actor-address
@@ -3716,6 +3717,9 @@ pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerDetails::ne
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::identifier_from_config(&self, key: &str) -> Option<SerializerId>	serialization-identifiers
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::system(&mut self) -> &mut ActorSystem	serialization-extension-creation
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::types(&mut self) -> &mut SerializableTypes	serialization-config
+pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::fetch_add(&self, step: u64, _order: Ordering) -> u64	critical-u64
+pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::fetch_update(&self, _set_order: Ordering, fetch_order: Ordering, mut next: impl FnMut(u64) -> Option<u64>) -> Result<u64, u64>	critical-u64
+pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::load(&self, _order: Ordering) -> u64	critical-u64
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::is_off(&self) -> bool	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::is_on(&self) -> bool	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::switch_off(&self) -> bool	gap-host-sync
@@ -9506,6 +9510,7 @@ pub struct fraktor_actor_kernel::kernel::serialization::Serializers	data-value
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup	serialization-config
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializerDetails	data-value
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext<'a>	data-value
+pub struct fraktor_actor_kernel::kernel::sync::CriticalU64	critical-u64
 pub struct fraktor_actor_kernel::kernel::sync::SpinLockFactory	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::sync::switch::LockedSwitch<'a>	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::sync::switch::Switch	gap-host-sync
@@ -10455,6 +10460,8 @@ pub type fraktor_actor_kernel::kernel::collections::index::ConcurrentMultiMap<K,
 pub type fraktor_actor_kernel::kernel::message::MessageEnvelope::Message	data-value
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	target-portable-arc-alias
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = sync::Arc<T>	target-portable-arc-alias
+pub type fraktor_actor_kernel::kernel::sync::SharedU64 = CriticalU64	critical-u64
+pub type fraktor_actor_kernel::kernel::sync::SharedU64 = portable_atomic::AtomicU64	critical-u64
 pub type fraktor_actor_port::DeadLetterJob = Box<dyn FnOnce() + Send + 'static>	gap-ports
 pub type fraktor_actor_port::DeadlineDecision = Box<dyn FnOnce() -> Option<DeadlineJob> + Send>	gap-ports
 pub type fraktor_actor_port::DeadlineJob = Box<dyn FnOnce() + Send>	gap-ports
