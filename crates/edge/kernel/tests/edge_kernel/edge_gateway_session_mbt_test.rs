@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
   model_value::{integer_pick, policy_pick, state_name},
-  replay::{agreed_actions, assert_every_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
+  replay::{
+    agreed_actions, assert_every_divergence, for_each_mutant, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS,
+  },
   slot_link::{SlotLink, SlotTransport},
 };
 
@@ -30,12 +32,14 @@ const SPEC: &str = "specs/edge_gateway_session.qnt";
 struct Observed {
   state: String,
   connected: bool,
+  finishing: bool,
   credits: i64,
   queued: i64,
   received: i64,
   last_received: i64,
   pongs: i64,
   delivered: i64,
+  replaced: i64,
   dropped: i64,
   dead_lettered: i64,
 }
@@ -43,6 +47,11 @@ struct Observed {
 struct SessionDriver {
   session: EdgeGatewaySession<SlotLink>,
   transport: Option<SlotTransport>,
+  /// Transport of the link that the current one has replaced.
+  old: Option<SlotTransport>,
+  /// Transport that still writes, although the device has ended its sending side.
+  finishing: Option<SlotTransport>,
+  replaced: i64,
   told: u32,
   received: i64,
   last_received: u32,
@@ -61,6 +70,9 @@ impl SessionDriver {
     Self {
       session: EdgeGatewaySession::new(EdgeProfile::constrained(), policy),
       transport: None,
+      old: None,
+      finishing: None,
+      replaced: 0,
       told: 0,
       received: 0,
       last_received: 0,
@@ -73,23 +85,41 @@ impl SessionDriver {
 
   fn open(&mut self, kind: EdgeFrameKind, payload: &[u8]) {
     let (mut transport, link) = SlotTransport::open();
-    self.session.open(link);
     transport.send(kind, payload);
-    self.transport = Some(transport);
-    self.exchange();
+    self.delivered += self.session.open(link).len();
+    if transport.is_closed() {
+      return;
+    }
+    if let Some(finishing) = self.finishing.take() {
+      self.replaced += i64::from(finishing.is_closed());
+    }
+    if let Some(old) = self.transport.replace(transport) {
+      self.replaced += i64::from(old.is_closed());
+      self.old = Some(old);
+    }
+  }
+
+  fn greet(&mut self, step: &Step) -> Result {
+    let [high, low] = integer_pick(step, "credit")?.to_be_bytes();
+    self.open(EdgeFrameKind::Handshake, &[0, 8, high, low]);
+    Ok(())
+  }
+
+  /// Returns the transport that writes frames.
+  fn writer(&mut self) -> Result<&mut SlotTransport> {
+    let writer = self.transport.as_mut().or(self.finishing.as_mut());
+    Ok(writer.ok_or_else(|| io::Error::other("no transport writes"))?)
   }
 
   fn transport(&mut self) -> Result<&mut SlotTransport> {
     Ok(self.transport.as_mut().ok_or_else(|| io::Error::other("no transport runs"))?)
   }
 
-  /// Handles one wake-up. The transport ends when the session has given the link up, and the host
-  /// is told so.
+  /// Handles one wake-up. The transport ends when the session has given the link up.
   fn exchange(&mut self) {
     self.delivered += self.session.exchange().len();
     if !self.session.is_connected() {
       self.transport = None;
-      self.delivered += self.session.close().len();
     }
   }
 
@@ -106,7 +136,7 @@ impl SessionDriver {
   /// Takes frames as a transport does, and lets the device receive them.
   fn write(&mut self, most: usize) -> Result {
     for _ in 0..most {
-      let Some(frame) = self.transport()?.take() else { break };
+      let Some(frame) = self.writer()?.take() else { break };
       match (frame.kind(), frame.payload()) {
         | (EdgeFrameKind::Data, [_, _, _, _, number @ ..]) => {
           self.received += 1;
@@ -116,7 +146,8 @@ impl SessionDriver {
         | _ => {},
       }
     }
-    if self.transport()?.is_idle() {
+    if self.writer()?.is_idle() {
+      self.finishing = None;
       self.exchange();
     }
     Ok(())
@@ -133,13 +164,32 @@ impl Driver for SessionDriver {
         return Ok(());
       },
       | "connect" => {
-        let [high, low] = integer_pick(step, "credit")?.to_be_bytes();
-        self.open(EdgeFrameKind::Handshake, &[0, 8, high, low]);
+        self.greet(step)?;
         return Ok(());
       },
+      | "connectAgain" => {
+        if let Some(old) = &mut self.transport {
+          old.end_turn_after(1);
+          for _ in 0..integer_pick(step, "left")? {
+            old.send(EdgeFrameKind::Data, &MESSAGE);
+          }
+        }
+        self.greet(step)?;
+        return Ok(());
+      },
+      | "oldLinkEnds" => self.old.take().ok_or_else(|| io::Error::other("no link was replaced"))?.die(),
       | "openWithoutHandshake" => {
         self.open(EdgeFrameKind::Data, &MESSAGE);
         return Ok(());
+      },
+      | "leaveAtOnce" => {
+        let (mut transport, link) = SlotTransport::open();
+        transport.send(EdgeFrameKind::Handshake, &[0, 8, 0, 8]);
+        if integer_pick(step, "left")? == 1 {
+          transport.send(EdgeFrameKind::Data, &MESSAGE);
+        }
+        transport.end_side();
+        self.delivered += self.session.open(link).len();
       },
       | "tellSome" => return (0..integer_pick(step, "n")?).try_for_each(|_| self.tell()),
       | "tellOnAFailedLink" => {
@@ -159,12 +209,22 @@ impl Driver for SessionDriver {
         }
         return Ok(());
       },
+      | "deviceEndsItsSide" => {
+        if integer_pick(step, "left")? == 1 {
+          self.transport()?.send(EdgeFrameKind::Data, &MESSAGE);
+        }
+        self.transport()?.end_side();
+        self.finishing = self.transport.take();
+        self.exchange();
+        return Ok(());
+      },
       | "closeLink" => {
-        self.delivered += self.session.close().len();
+        self.exchange();
         return Ok(());
       },
       | "stop" => {
         self.dead_lettered += self.session.stop().len();
+        self.finishing.take_if(|transport| transport.is_closed());
         self.transport = None;
         return Ok(());
       },
@@ -194,20 +254,23 @@ impl State<SessionDriver> for Observed {
     Ok(Self {
       state: state_name(session.state()),
       connected: driver.transport.is_some(),
+      finishing: driver.finishing.is_some(),
       credits: session.credits().available().into(),
       queued: session.queued_messages().try_into()?,
       received: driver.received,
       last_received: driver.last_received.into(),
       pongs: driver.pongs,
       delivered: driver.delivered.try_into()?,
+      replaced: driver.replaced,
       dropped: driver.dropped,
       dead_lettered: driver.dead_lettered.try_into()?,
     })
   }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
-fn replay(init: &str) -> (Result<()>, SharedLog) {
+/// Replays the walks that start with the action `init` of the spec and go on with `step`, by default
+/// with every action.
+fn replay(init: &str, step: Option<&str>) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(SessionDriver::new(EdgeOfflinePolicy::DropNewest), &log);
   let config = Config {
@@ -216,7 +279,7 @@ fn replay(init: &str) -> (Result<()>, SharedLog) {
       spec: SPEC.to_string(),
       main: None,
       init: Some(init.to_string()),
-      step: None,
+      step: step.map(str::to_owned),
       max_samples: Some(SAMPLES),
       max_steps: Some(STEPS),
       seed: SEED.to_string(),
@@ -228,16 +291,20 @@ fn replay(init: &str) -> (Result<()>, SharedLog) {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn edge_gateway_session_matches_quint_spec() {
-  let (outcome, log) = replay("init");
+  let (outcome, log) = replay("init", None);
   let expected = [
     "breakOversized",
     "breakUnexpected",
     "closeLink",
     "connect",
+    "connectAgain",
+    "deviceEndsItsSide",
     "deviceTell",
     "grantSome",
     "init",
+    "leaveAtOnce",
     "linkDies",
+    "oldLinkEnds",
     "openWithoutHandshake",
     "pingSome",
     "repeatFrame",
@@ -247,6 +314,10 @@ fn edge_gateway_session_matches_quint_spec() {
     "writeAll",
     "writeOne",
   ];
+  assert_eq!(agreed_actions(outcome, log), expected.map(str::to_owned).into());
+
+  let (outcome, log) = replay("init", Some("queueStep"));
+  let expected = ["connect", "grantSome", "init", "tellSome", "writeAll", "writeOne"];
   assert_eq!(agreed_actions(outcome, log), expected.map(str::to_owned).into());
 }
 
@@ -260,12 +331,13 @@ fn edge_gateway_session_rejects_each_mutant() {
   // Both lose as many messages, but not the same ones. The next numbers to arrive show it.
   const OTHER_MESSAGES: [Way; 2] = [("writeAll", &["lastReceived"]), ("writeOne", &["lastReceived"])];
 
-  let expected: [(&str, &[Way]); 14] = [
+  let expected: [(&str, &[Way]); 24] = [
     // Control frames take the slots of the model, so it sends fewer of the messages that have credit.
     (
       "initSharesSlots",
       &[
         ("connect", &["credits", "queued"]),
+        ("connectAgain", &["credits", "queued"]),
         ("tellSome", &["credits", "queued"]),
         ("grantSome", &["credits", "queued"]),
         // The same, when the transport has just freed a slot.
@@ -311,14 +383,39 @@ fn edge_gateway_session_rejects_each_mutant() {
         ("breakOversized", &["queued"]),
         ("breakUnexpected", &["queued"]),
         ("closeLink", &["queued"]),
+        ("deviceEndsItsSide", &["queued"]),
         ("tellOnAFailedLink", &["queued"]),
         // The same, when the queue of the session was full.
         ("tellOnAFailedLink", &["dropped", "queued"]),
         ("stop", &["deadLettered"]),
+        // The messages that wait go out over the new connection, as far as it has credit.
+        ("connectAgain", &["credits"]),
+        ("connectAgain", &["queued"]),
+        ("connectAgain", &["credits", "queued"]),
       ],
     ),
     // Only the session handles the message that arrived before the end.
-    ("initLosesUnreadFrames", &[("closeLink", &["delivered"])]),
+    (
+      "initLosesUnreadFrames",
+      &[
+        ("closeLink", &["delivered"]),
+        ("connectAgain", &["delivered"]),
+        ("deviceEndsItsSide", &["delivered"]),
+        ("leaveAtOnce", &["delivered"]),
+      ],
+    ),
+    // Only the session hears a device whose connection has ended before its acknowledgement.
+    (
+      "initNeedsTheAcknowledgement",
+      &[("leaveAtOnce", &["delivered"]), ("leaveAtOnce", &["state"]), ("leaveAtOnce", &["delivered", "state"])],
+    ),
+    // The model leaves messages behind that arrived beyond the turn of the host.
+    ("initLeavesFramesBeyondTheTurn", &[("connectAgain", &["delivered"])]),
+    // The model loses the frames that a finishing link still writes.
+    ("initCutsOffTheRest", &[("deviceEndsItsSide", &["finishing"])]),
+    ("initStopCutsOffTheRest", &[("stop", &["finishing"])]),
+    // The model lets the finishing link go on beside the new one.
+    ("initFinishesBesideTheNewLink", &[("connectAgain", &["replaced"])]),
     // The model sends its messages in another order.
     ("initPutsTheNewestFirst", &OTHER_MESSAGES),
     // Only the model keeps its credit.
@@ -328,6 +425,7 @@ fn edge_gateway_session_rejects_each_mutant() {
         ("breakOversized", &["credits"]),
         ("breakUnexpected", &["credits"]),
         ("closeLink", &["credits"]),
+        ("deviceEndsItsSide", &["credits"]),
         ("tellOnAFailedLink", &["credits"]),
         ("stop", &["credits"]),
       ],
@@ -342,10 +440,48 @@ fn edge_gateway_session_rejects_each_mutant() {
         ("tellOnAFailedLink", &["connected", "credits", "state"]),
       ],
     ),
+    // Only the session replaces the old connection, whatever else that changes.
+    (
+      "initWaitsForTheOldLink",
+      &[
+        ("connectAgain", &["replaced"]),
+        ("connectAgain", &["credits", "replaced"]),
+        ("connectAgain", &["delivered", "replaced"]),
+        ("connectAgain", &["queued", "replaced"]),
+        ("connectAgain", &["credits", "delivered", "replaced"]),
+        ("connectAgain", &["credits", "queued", "replaced"]),
+        ("connectAgain", &["delivered", "queued", "replaced"]),
+        ("connectAgain", &["credits", "delivered", "queued", "replaced"]),
+      ],
+    ),
+    // The model loses messages that wait with the old connection. The session sends them over the new one.
+    (
+      "initSendsOverTheOldLink",
+      &[("connectAgain", &["credits"]), ("connectAgain", &["queued"]), ("connectAgain", &["credits", "queued"])],
+    ),
+    // Only the model adds the credit of the old connection to that of the new one.
+    (
+      "initAddsUpCredits",
+      &[("connectAgain", &["credits"]), ("connectAgain", &["queued"]), ("connectAgain", &["credits", "queued"])],
+    ),
+    // Only the model lets the old connection end the new one. It loses the credit too, if any is left.
+    (
+      "initEndsWithTheOldLink",
+      &[("oldLinkEnds", &["connected", "state"]), ("oldLinkEnds", &["connected", "credits", "state"])],
+    ),
+    // The same for a new connection that does not greet the session.
+    (
+      "initEndsForAStranger",
+      &[
+        ("openWithoutHandshake", &["connected", "state"]),
+        ("openWithoutHandshake", &["connected", "credits", "state"]),
+      ],
+    ),
   ];
-  for (mutant, ways) in expected {
-    let (outcome, log) = replay(mutant);
+  for_each_mutant(&expected, |(mutant, ways)| {
+    let step = (*mutant == "initForgetsToWakeUp").then_some("queueStep");
+    let (outcome, log) = replay(mutant, step);
     let allowed: Vec<_> = ways.iter().map(|(action, fields)| Divergence::new(action, fields)).collect();
     assert_every_divergence(mutant, outcome, log, &allowed);
-  }
+  });
 }

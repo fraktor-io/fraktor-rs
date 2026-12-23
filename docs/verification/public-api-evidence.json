@@ -896,7 +896,7 @@
     "quint": [
       "crates/edge/kernel/specs/edge_gateway_session.qnt#invariant"
     ],
-    "scope": "EdgeGatewaySession opening, frame exchange, bounded sending, end of the connection, delivery of the frames that arrived before the end, and return of unsent messages replayed against its spec with negative controls."
+    "scope": "EdgeGatewaySession opening, replacement of the current connection by a new one, frame exchange, bounded sending, end of the connection, delivery of the frames that arrived before the end, and return of unsent messages replayed against its spec with negative controls."
   },
   "edge-message": {
     "mbt": [
@@ -987,6 +987,21 @@
       "crates/edge/kernel/specs/edge_session.qnt#invariant"
     ],
     "scope": "Session transition table and the meaning of the armed deadline in each state."
+  },
+  "edge-tokio-gateway": {
+    "mbt": [
+      "edge-tcp-gateway-session"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_gateway_session.qnt#invariant"
+    ],
+    "scope": "The actor of TokioEdgeGateway carries messages between actors and one edge device over real TCP connections, ends the connection of a device that breaks the protocol, lets a device come back while its earlier connection remains, keeps waiting messages for the next connection, and reports lost and unsent messages as dead letters, replayed against the session spec with negative controls."
+  },
+  "edge-waiting-connections": {
+    "lean": [
+      "tools/lean/product/EdgeSession/Proofs.lean#profile_admits_connection_spec"
+    ],
+    "scope": "A gateway lets another connection wait exactly while the profile has a free place."
   },
   "edge-wire-codec": {
     "pbt": [

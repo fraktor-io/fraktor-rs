@@ -109,7 +109,7 @@ def edge_credit_budget.EdgeCreditBudget.reconnect_window
   ok (core.num.U16.saturating_sub capacity buffered)
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::constrained]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 22:2-32:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 23:2-34:3
     Visibility: public -/
 def edge_profile.EdgeProfile.constrained
   : Result edge_profile.EdgeProfile := do
@@ -119,13 +119,14 @@ def edge_profile.EdgeProfile.constrained
       initial_credits := 8#u16,
       max_outbound_queue := 8#u16,
       max_offline_queue := 8#u16,
+      max_waiting_connections := 4#u16,
       connect_timeout_millis := 10000#u32,
       min_backoff_millis := 500#u32,
       max_backoff_millis := 30000#u32
     }
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::standard]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 36:2-46:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 38:2-49:3
     Visibility: public -/
 def edge_profile.EdgeProfile.standard : Result edge_profile.EdgeProfile := do
   ok
@@ -134,41 +135,56 @@ def edge_profile.EdgeProfile.standard : Result edge_profile.EdgeProfile := do
       initial_credits := 64#u16,
       max_outbound_queue := 64#u16,
       max_offline_queue := 256#u16,
+      max_waiting_connections := 16#u16,
       connect_timeout_millis := 10000#u32,
       min_backoff_millis := 500#u32,
       max_backoff_millis := 30000#u32
     }
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::max_frame_bytes]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 50:2-52:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 53:2-55:3
     Visibility: public -/
 def edge_profile.EdgeProfile.impl.max_frame_bytes
   (self : edge_profile.EdgeProfile) : Result Std.U16 := do
   ok self.max_frame_bytes
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::initial_credits]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 57:2-59:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 60:2-62:3
     Visibility: public -/
 def edge_profile.EdgeProfile.impl.initial_credits
   (self : edge_profile.EdgeProfile) : Result Std.U16 := do
   ok self.initial_credits
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::max_outbound_queue]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 63:2-65:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 66:2-68:3
     Visibility: public -/
 def edge_profile.EdgeProfile.impl.max_outbound_queue
   (self : edge_profile.EdgeProfile) : Result Std.U16 := do
   ok self.max_outbound_queue
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::max_offline_queue]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 69:2-71:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 72:2-74:3
     Visibility: public -/
 def edge_profile.EdgeProfile.impl.max_offline_queue
   (self : edge_profile.EdgeProfile) : Result Std.U16 := do
   ok self.max_offline_queue
 
+/-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::max_waiting_connections]:
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 79:2-81:3
+    Visibility: public -/
+def edge_profile.EdgeProfile.impl.max_waiting_connections
+  (self : edge_profile.EdgeProfile) : Result Std.U16 := do
+  ok self.max_waiting_connections
+
+/-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::admits_connection]:
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 86:2-88:3
+    Visibility: public -/
+def edge_profile.EdgeProfile.admits_connection
+  (self : edge_profile.EdgeProfile) (waiting : Std.U16) : Result Bool := do
+  ok (waiting < self.max_waiting_connections)
+
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::connect_timeout_millis]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 75:2-77:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 92:2-94:3
     Visibility: public -/
 def edge_profile.EdgeProfile.impl.connect_timeout_millis
   (self : edge_profile.EdgeProfile) : Result Std.U32 := do
@@ -186,7 +202,7 @@ def edge_reconnect_backoff.EdgeReconnectBackoff.new
   else ok { min_millis, max_millis, delay_millis := min_millis }
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::reconnect_backoff]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 81:2-83:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 98:2-100:3
     Visibility: public -/
 def edge_profile.EdgeProfile.reconnect_backoff
   (self : edge_profile.EdgeProfile) :
@@ -196,7 +212,7 @@ def edge_profile.EdgeProfile.reconnect_backoff
     self.max_backoff_millis
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::empty_credit_budget]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 87:2-89:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 104:2-106:3
     Visibility: public -/
 def edge_profile.EdgeProfile.empty_credit_budget
   (self : edge_profile.EdgeProfile) :

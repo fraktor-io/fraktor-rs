@@ -14,6 +14,7 @@ deduplication rules:
 | `creditsBounded` (`EdgeCreditBudget::new`, `full`, `replenish`) | `credit_budget_new_bounded`, `credit_budget_full_bounded`, `credit_budget_replenish_bounded` |
 | `grantSome`, `handshakeAccept` (`EdgeCreditBudget::admissible_grant`, `reconnect_window`) | `credit_budget_admissible_grant_spec`, `credit_budget_reconnect_window_spec` |
 | `inactiveHasNoCredits` (`EdgeProfile::empty_credit_budget`) | `profile_empty_budget_bounded` |
+| no action, the specs leave sockets out (`EdgeProfile::admits_connection`) | `profile_admits_connection_spec` |
 | `tellActive` credit guard and debit (`can_send`, `try_consume`) | `credit_budget_can_send_spec`, `credit_budget_try_consume_spec` |
 | `connect`, `openLink`, `handshakeAccept`, `handshakeReject`, `closeLink` | `session_transition_refines`, `session_transition_total`, `session_all_states_reachable`, `session_active_only_from_handshaking` |
 | `deadlineElapsed` | `deadline_event_is_permitted`, `deadline_event_none_iff_settled` |
@@ -166,6 +167,17 @@ theorem profile_empty_budget_bounded (p : EdgeProfile) :
       CreditBudgetInvariant b ∧ b.available.val = 0 ∧ b.capacity = p.initial_credits ⦄ := by
   unfold EdgeProfile.empty_credit_budget EdgeCreditBudget.new CreditBudgetInvariant
   split_ifs <;> simp only [WP.spec_ok] <;> exact ⟨by scalar_tac, by scalar_tac, trivial⟩
+
+/- Informal outline: `admits_connection` returns the boolean comparison
+   `waiting < p.max_waiting_connections`, whose two directions follow via `decide_eq_true_eq` and
+   `scalar_tac`. -/
+/-- `EdgeProfile::admits_connection` lets another connection wait iff fewer than the limit wait. -/
+theorem profile_admits_connection_spec (p : EdgeProfile) (waiting : U16) :
+    EdgeProfile.admits_connection p waiting ⦃ admitted =>
+      admitted = true ↔ waiting.val < p.max_waiting_connections.val ⦄ := by
+  unfold EdgeProfile.admits_connection
+  simp only [WP.spec_ok, decide_eq_true_eq]
+  constructor <;> intro h <;> scalar_tac
 
 /- Informal outline: exhaustively check all 5 × 6 constructor pairs `(state, event)` so that
    downstream transition theorems fold `EdgeSessionTransition.next_state` to `nextStateSpec`. -/
@@ -326,7 +338,7 @@ theorem waiting_message_is_queued_or_one_is_lost (policy : EdgeOfflinePolicy)
   have hc : capacity = 0#u16 ↔ capacity.val = 0 := by scalar_tac
   have hlt : queued < capacity ↔ queued.val < capacity.val := by scalar_tac
   cases policy <;> simp only [EdgeOfflinePolicy.decide_offline, hc, hlt] <;>
-    split_ifs <;> simp only [WP.spec_ok, queuedAfter] <;> simp_all <;> scalar_tac
+    split_ifs <;> simp only [WP.spec_ok, queuedAfter] <;> simp_all; scalar_tac
 
 /- Informal outline: replace the decision by `decideSpec`; its active row has only these two results. -/
 /-- An active session sends or refuses: the queue does not grow. -/

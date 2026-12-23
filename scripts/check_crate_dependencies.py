@@ -46,6 +46,7 @@ TYPED_DOMAIN = "fraktor-actor-typed-domain"
 EDGE_DOMAIN = "fraktor-edge-domain"
 EDGE_PORT = "fraktor-edge-port"
 EDGE_KERNEL = "fraktor-edge-kernel"
+EDGE_ADAPTOR_TOKIO = "fraktor-edge-adaptor-tokio"
 EDGE_BUNDLE = "fraktor-edge"
 STREAM_KERNEL_DOMAIN = "fraktor-stream-kernel-domain"
 STREAM_KERNEL = "fraktor-stream-kernel"
@@ -94,6 +95,8 @@ ALLOWED = {
     EDGE_DOMAIN: set(),
     EDGE_PORT: set(),
     EDGE_KERNEL: {EDGE_DOMAIN, EDGE_PORT, KERNEL_DOMAIN},
+    # The gateway is an actor that hosts the edge kernel (#2068).
+    EDGE_ADAPTOR_TOKIO: {EDGE_DOMAIN, EDGE_PORT, EDGE_KERNEL, KERNEL},
     EDGE_BUNDLE: {EDGE_DOMAIN, EDGE_PORT, EDGE_KERNEL},
     STREAM_KERNEL_DOMAIN: set(),
     STREAM_PORT: set(),
@@ -124,6 +127,7 @@ KERNEL_TEST_ALLOWED = {KERNEL_TESTS: {PORT, KERNEL_DOMAIN}, KERNEL_TEST_HOST: {P
 DEV_ONLY = {
     BUNDLE: {"fraktor-testkit", TESTKIT_PBT},
     KERNEL: {TESTKIT_PBT},
+    EDGE_ADAPTOR_TOKIO: {BUNDLE},
     STREAM_KERNEL: {BUNDLE},
     STREAM_BUNDLE: {BUNDLE, STREAM_TESTKIT, TESTKIT_PBT},
     STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED},
@@ -137,6 +141,7 @@ EXTERNAL_ALLOWED = {
     ADAPTOR_EMBASSY: {"critical-section", "embassy-time", "portable-atomic"},
     ADAPTOR_WASM: set(),
     EDGE_KERNEL: set(),
+    EDGE_ADAPTOR_TOKIO: {"tokio"},
     EDGE_BUNDLE: set(),
     STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
     STREAM_ADAPTOR_STD: set(),
@@ -184,7 +189,7 @@ DEPENDENCY_FREE = {
 # Enforce the actor, edge, and remote domain boundaries for packages without an allowlist.
 DOMAIN_USERS = {
     KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS, EDGE_KERNEL},
-    EDGE_DOMAIN: {EDGE_KERNEL, EDGE_BUNDLE},
+    EDGE_DOMAIN: {EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, EDGE_BUNDLE},
     REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL},
 }
 

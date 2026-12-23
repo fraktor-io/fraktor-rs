@@ -526,6 +526,7 @@ pub const fn fraktor_edge_domain::EdgeCreditBudget::new(capacity: u16, initial: 
 pub const fn fraktor_edge_domain::EdgeCreditBudget::reconnect_window(capacity: u16, buffered: u16) -> u16	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::replenish(&mut self, count: u16)	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::try_consume(&mut self, count: u16) -> bool	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeProfile::admits_connection(&self, waiting: u16) -> bool	edge-waiting-connections
 pub const fn fraktor_edge_domain::EdgeProfile::connect_timeout_millis(&self) -> u32	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::constrained() -> Self	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::empty_credit_budget(&self) -> EdgeCreditBudget	edge-credit-budget
@@ -533,6 +534,7 @@ pub const fn fraktor_edge_domain::EdgeProfile::initial_credits(&self) -> u16	edg
 pub const fn fraktor_edge_domain::EdgeProfile::max_frame_bytes(&self) -> u16	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::max_offline_queue(&self) -> u16	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::max_outbound_queue(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_waiting_connections(&self) -> u16	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::reconnect_backoff(&self) -> EdgeReconnectBackoff	edge-reconnect-backoff
 pub const fn fraktor_edge_domain::EdgeProfile::standard() -> Self	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeReconnectBackoff::advance(&mut self)	edge-reconnect-backoff
@@ -572,6 +574,7 @@ pub const fn fraktor_edge_kernel::message::EdgeActorId::new(value: u32) -> Self	
 pub const fn fraktor_edge_kernel::message::EdgeActorId::value(self) -> u32	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeMessage::new(target: EdgeActorId, payload: Vec<u8>) -> Self	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeMessage::target(&self) -> EdgeActorId	edge-message
+pub const fn fraktor_edge_kernel::wire::EdgeFrameDecoder::is_empty(&self) -> bool	edge-frame-decoder
 pub const fn fraktor_edge_kernel::wire::EdgeFrameDecoder::new(profile: EdgeProfile) -> Self	edge-frame-decoder
 pub const fn fraktor_edge_kernel::wire::EdgeWireCodec::new(profile: EdgeProfile) -> Self	edge-wire-codec
 pub const fn fraktor_edge_port::frame::EdgeFrame::kind(&self) -> EdgeFrameKind	edge-port-dto
@@ -4556,6 +4559,8 @@ pub fn fraktor_config_kernel::value::Origin::description(&self) -> &str	stored-v
 pub fn fraktor_config_kernel::value::Origin::line(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::Origin::new(description: &str, line: usize) -> Self	data-value
 pub fn fraktor_config_kernel::value::Origin::with_line(&self, line: usize) -> Self	stored-value
+pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::into_props(self) -> Props	edge-tokio-gateway
+pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::new(listener: TcpListener, executor: Handle, profile: EdgeProfile, offline_policy: EdgeOfflinePolicy, receiver: ActorRef) -> Self	edge-tokio-gateway
 pub fn fraktor_edge_kernel::EdgeClientBridge::connect(&mut self, clock: &dyn EdgeClockPort, timer: &mut dyn EdgeTimerPort) -> Result<(), EdgeSessionError>	edge-client-bridge
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_queued(&mut self) -> Vec<EdgeMessage>	edge-client-bridge
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_received(&mut self) -> Vec<EdgeMessage>	edge-client-bridge
@@ -4577,9 +4582,8 @@ pub fn fraktor_edge_kernel::EdgeGatewayProxy::poll_link(&mut self, link: &mut dy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::queued_messages(&self) -> usize	edge-gateway-proxy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::reject_handshake(&mut self, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError>	edge-gateway-proxy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::tell(&mut self, message: &EdgeMessage, link: &mut dyn EdgeLinkPort) -> Result<EdgeTellOutcome, EdgeLinkError>	edge-gateway-proxy
-pub fn fraktor_edge_kernel::EdgeGatewaySession::close(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
 pub fn fraktor_edge_kernel::EdgeGatewaySession::exchange(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
-pub fn fraktor_edge_kernel::EdgeGatewaySession::open(&mut self, link: L)	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::open(&mut self, mut link: L) -> Vec<EdgeMessage>	edge-gateway-session
 pub fn fraktor_edge_kernel::EdgeGatewaySession::queued_messages(&self) -> usize	edge-gateway-session
 pub fn fraktor_edge_kernel::EdgeGatewaySession::stop(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
 pub fn fraktor_edge_kernel::EdgeGatewaySession::tell(&mut self, message: &EdgeMessage) -> Result<EdgeTellOutcome, EdgeLinkError>	edge-gateway-session
@@ -9641,6 +9645,7 @@ pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
 pub struct fraktor_config_kernel::value::FiniteF64	config-kernel-json
 pub struct fraktor_config_kernel::value::Origin	config-kernel-json
 pub struct fraktor_edge::EdgeConfig	edge-bundle
+pub struct fraktor_edge_adaptor_tokio::TokioEdgeGateway	edge-tokio-gateway
 pub struct fraktor_edge_domain::EdgeCreditBudget	edge-credit-budget
 pub struct fraktor_edge_domain::EdgeProfile	edge-profile-dto
 pub struct fraktor_edge_domain::EdgeReconnectBackoff	edge-reconnect-backoff
