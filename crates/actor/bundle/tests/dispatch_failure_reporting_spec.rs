@@ -256,6 +256,8 @@ fn keep_concurrent_reports_and_their_nested_stdout_output_isolated() {
 const REJECTED_TWICE: &str = "registerForExecution was rejected twice!";
 const SWALLOWING: &str = "swallowing exception during message send";
 const DISPATCHER: &str = "org.apache.pekko.dispatch.Dispatcher";
+/// The path of the second top-level actor, which the first upstream case logs to.
+const LOGGER: &str = "fraktor://DispatchFailureReportingSpec/user/$b";
 const REJECTING_DISPATCHER: &str = "rejecting-dispatcher";
 
 /// The switch and the count of the original's `RejectingExecutorConfigurator`.
@@ -426,14 +428,13 @@ fn not_recurse_into_a_stack_overflow_error() {
     unsubscribe(&system.event_stream(), &counter);
 
     assert_eq!(published.load(Ordering::SeqCst), 2, "the two reports of the send reach the event stream");
-    println!("logger={}", logger.path());
+    assert_eq!(logger.path().to_string(), LOGGER);
   });
   if let Some(stdout) = stdout {
-    let logger = stdout.lines().find_map(|line| line.split_once("logger=")).expect("the child names the logger").1;
     let rejected = stdout.lines().filter(|line| line.contains(REJECTED_TWICE)).count();
-    let nested = stdout.lines().filter(|line| line.contains(SWALLOWING) && line.contains(logger)).count();
+    let nested = stdout.lines().filter(|line| line.contains(SWALLOWING) && line.contains(LOGGER)).count();
     assert_eq!(rejected, 3, "the send's own report and one nested in each of its two reports: {stdout}");
-    assert_eq!(nested, 2, "each nested rejection names the logger {logger}: {stdout}");
+    assert_eq!(nested, 2, "each nested rejection names the logger {LOGGER}: {stdout}");
   }
 }
 
