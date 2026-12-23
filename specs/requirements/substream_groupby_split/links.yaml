@@ -25,7 +25,7 @@ scenarios:
     quint_invariants:
     - budgetNeverExceeded
     - firstPushKeptAliveBeforeComplete
-    - heldElemOwnerIsOpen
+    - heldElementHasAnOwner
     - noReentrantDoublePull
     quint_actions:
     - openSubstream
@@ -72,11 +72,13 @@ scenarios:
   SCN-SGS-004:
     quint_runs:
     - groupByOverMaxFailsTest
+    - closedKeysCountAgainstTheBudgetTest
     quint_invariants:
     - budgetNeverExceeded
     - abortDrainsAllSubstreams
     quint_actions:
     - openSubstream
+    - substreamCancel
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
@@ -116,49 +118,65 @@ scenarios:
   SCN-SGS-007:
     quint_runs:
     - timeoutOfAnUnusedSubstreamTest
+    - cancelAfterTheTimeoutFreesTheStageTest
+    - cancelDropsTheHeldElementTest
+    - timerOutlivesACancelledSubstreamTest
+    - oldTimerHitsARecreatedSubstreamTest
+    - recreatedSubstreamReplacesTheTimerTest
     - timersAreIndependentTest
     - waitingSubstreamHasNoTimerTest
+    - elementReachesItsSubstreamTest
     - doublePullTest
     quint_invariants:
     - onlyAnUnusedHandleHasATimer
-    - heldElemOwnerIsOpen
+    - heldElementHasAnOwner
     quint_actions:
     - openSubstream
     - openSubstreamWithoutDemand
     - downstreamTakesWaiting
     - holdNextElementBackpressure
+    - enableRecreationMode
+    - elementReachesItsSubstream
     - substreamPullDeliversPending
+    - substreamCancel
     - subscriptionTimeout
     - longWait
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
-    - crates/stream/kernel/tests/group_by_subscription_timeout_test.rs::a_dropped_handle_does_not_stall_the_other_substreams
-    - crates/stream/kernel/tests/group_by_subscription_timeout_test.rs::a_handle_that_is_kept_unused_does_not_stall_the_other_substreams
+    - crates/stream/kernel/tests/quint_replays/substream_edges_test.rs::a_late_consumer_gets_the_elements_of_a_substream_that_timed_out
+    - crates/stream/kernel/tests/quint_replays/substream_edges_test.rs::the_first_pull_ends_the_subscription_timeout
+    - crates/stream/kernel/tests/quint_replays/substream_edges_test.rs::demand_after_the_timeout_of_the_held_element_s_substream_fails_the_stage
+    - crates/stream/kernel/tests/quint_replays/substream_edges_test.rs::a_forgotten_substream_acts_on_the_newer_one_of_its_key
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:445-450
-    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:500-520
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:500-566
   SCN-SGS-008:
     quint_runs:
     - finishWaitsForTheFirstElementTest
     - timeoutCompletesAFinishedStreamTest
-    - timeoutCancelsAnAbandonedStageTest
+    - timeoutLeavesAnAbandonedStageTest
+    - forgottenFirstElementDelaysTheCompletionTest
+    - waitingSubstreamDoesNotKeepAnAbandonedStageTest
     - finishedStreamClosesEachSubstreamTest
-    - droppedHandleFreesTheStageTest
     quint_invariants:
     - onlyAnUnusedHandleHasATimer
     - firstPushKeptAliveBeforeComplete
     quint_actions:
     - openSubstream
-    - substreamHandleDropped
+    - openSubstreamWithoutDemand
+    - substreamPullDeliversPending
+    - substreamCancel
     - subscriptionTimeout
     - onUpstreamFinish
     - onMasterDownstreamCancel
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
-    - crates/stream/kernel/tests/group_by_subscription_timeout_test.rs::an_unused_substream_does_not_keep_a_completed_stream_open
-    - crates/stream/kernel/tests/group_by_subscription_timeout_test.rs::a_handle_that_is_dropped_after_its_first_pull_does_not_stall_the_other_substreams
+    - crates/stream/kernel/tests/quint_replays/substream_edges_test.rs::an_unused_substream_does_not_keep_a_completed_stream_open
+    - crates/stream/kernel/tests/quint_replays/substream_edges_test.rs::a_dropped_substream_that_nobody_used_ends_by_its_timeout
+    - crates/stream/kernel/tests/quint_replays/substream_edges_test.rs::group_by_holds_a_new_key_once_downstream_cancelled
+    - crates/stream/kernel/tests/group_by_subscription_timeout_test.rs::an_unused_substream_does_not_keep_a_completed_stream_open_on_threads
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464-520
 negative_control_runs:
@@ -170,13 +188,13 @@ negative_control_runs:
     - onlyAnUnusedHandleHasATimer
     - noReentrantDoublePull
     mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
-  droppedHandleFreesTheStageTest:
+  cancelAfterTheTimeoutFreesTheStageTest:
     ears_ids:
     - EARS-SGS-005
     breaks:
-    - heldElemOwnerIsOpen
+    - heldElementHasAnOwner
     mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
-  groupByOverMaxFailsTest:
+  closedKeysCountAgainstTheBudgetTest:
     ears_ids:
     - EARS-SGS-001
     breaks:

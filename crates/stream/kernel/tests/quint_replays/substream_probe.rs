@@ -27,17 +27,19 @@ use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry},
   kernel::{
     attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
-    error::{StreamError, SubscriptionTimeoutError},
+    error::StreamError,
     interpreter::{Connection, GraphInterpreter},
     operators::FlowStage,
     shape::{InletId, OutletId},
     stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    substream::{GroupByStage, SplitStage, SubstreamEvent, SubstreamHandle},
+    substream::{GroupByStage, SplitStage, SubstreamEvent},
     supervision::SupervisionDecider,
   },
 };
 use fraktor_stream_kernel_domain::{port::PortPhase, supervision::SupervisionDirective};
 use serde::{Deserialize, Serialize};
+
+use crate::substream_consumer::Consumer;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -84,11 +86,11 @@ struct IoLog {
   /// `in` was pulled, and its element did not arrive yet.
   pending: bool,
   overlaps: usize,
-  handles: Vec<SubstreamHandle<Item>>,
+  handles: Vec<Consumer>,
   failure: Option<StreamError>,
 }
 
-struct Io(Arc<Mutex<IoLog>>);
+struct Io(Arc<Mutex<IoLog>>, Stage);
 
 impl OutHandler for Io {
   fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -101,8 +103,11 @@ impl OutHandler for Io {
 
 impl InHandler for Io {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let handle = cx.grab(IN)?;
-    self.0.lock().expect("log").handles.push(handle);
+    let consumer = match self.1 {
+      | Stage::GroupBy { .. } => Consumer::of_source(cx.grab(IN)?),
+      | Stage::SplitWhen | Stage::SplitAfter => Consumer::Handle(cx.grab(IN)?),
+    };
+    self.0.lock().expect("log").handles.push(consumer);
     Ok(())
   }
 
@@ -113,10 +118,12 @@ impl InHandler for Io {
 }
 
 struct Open {
-  handle: SubstreamHandle<Item>,
+  handle: Consumer,
   key: u8,
   /// The consumer got the element that opened the substream.
   delivered: bool,
+  /// The consumer pulled, and no element arrived yet.
+  waits: bool,
 }
 
 enum Slot {
@@ -134,6 +141,11 @@ impl Slot {
       | Self::Open(open) if open.delivered => 2,
       | Self::Waiting(_) | Self::Open(_) => 1,
     }
+  }
+
+  /// Whether the substream delivered its first element and its consumer asks for nothing.
+  fn idle(&self) -> bool {
+    self.state() == 2 && matches!(self, Self::Open(open) if !open.waits)
   }
 
   fn open(&mut self) -> &mut Open {
@@ -208,9 +220,9 @@ impl SubstreamProbe {
     let logic = build(stage, &registry);
     let log: Arc<Mutex<IoLog>> = Arc::default();
     let mut source = StageLogic::new(vec![], vec![0]);
-    source.set_out_handler(0, Box::new(Io(log.clone())));
+    source.set_out_handler(0, Box::new(Io(log.clone(), stage)));
     let mut sink = StageLogic::new(vec![1], vec![]);
-    sink.set_in_handler(0, Box::new(Io(log.clone())));
+    sink.set_in_handler(0, Box::new(Io(log.clone(), stage)));
     let mut graph = GraphInterpreter::new(
       vec![source, logic, sink],
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
@@ -222,6 +234,7 @@ impl SubstreamProbe {
 
   fn settle(&mut self) {
     self.graph.execute(EVENTS);
+    // The consumers run when they are asked for their events.
     while !self.graph.async_inputs().is_empty() {
       self.graph.run_async_inputs(16, EVENTS);
     }
@@ -238,7 +251,8 @@ impl SubstreamProbe {
     !out.in_closed && !out.out_closed && out.phase == PortPhase::OutReady
   }
 
-  fn offer(&mut self, item: Item) {
+  /// Emits `item` whether `out` has demand or not.
+  pub(crate) fn offer(&mut self, item: Item) {
     self.log.lock().expect("log").pending = false;
     self.on_stage(SOURCE, |cx| cx.push(OUT, item).expect("demand on `in`"));
   }
@@ -255,22 +269,22 @@ impl SubstreamProbe {
     self.offer(item);
   }
 
-  pub(crate) fn take_handle(&mut self) -> Option<SubstreamHandle<Item>> {
+  pub(crate) fn take_handle(&mut self) -> Option<Consumer> {
     self.log.lock().expect("log").handles.pop()
   }
 
-  pub(crate) fn push_open(&mut self, item: Item) -> SubstreamHandle<Item> {
+  pub(crate) fn push_open(&mut self, item: Item) -> Consumer {
     self.push(item);
     self.take_handle().expect("a substream")
   }
 
-  pub(crate) fn pull(&mut self, handle: &SubstreamHandle<Item>) {
+  pub(crate) fn pull(&mut self, handle: &Consumer) {
     handle.pull();
     self.settle();
   }
 
-  pub(crate) fn cancel(&mut self, handle: &SubstreamHandle<Item>) {
-    handle.cancel(None);
+  pub(crate) fn cancel(&mut self, handle: &Consumer) {
+    handle.cancel();
     self.settle();
   }
 
@@ -320,7 +334,7 @@ impl SubstreamProbe {
     let (slot, key) = self.free_slot();
     self.push(Item::Key(key));
     if let Some(handle) = self.take_handle() {
-      self.slots[slot] = Slot::Open(Open { handle, key, delivered: false });
+      self.slots[slot] = Slot::Open(Open { handle, key, delivered: false, waits: false });
     }
   }
 
@@ -336,7 +350,7 @@ impl SubstreamProbe {
     let handle = self.take_handle().expect("the waiting substream");
     let slot = self.slots.iter_mut().find(|slot| matches!(slot, Slot::Waiting(_))).expect("a waiting slot");
     if let Slot::Waiting(key) = *slot {
-      *slot = Slot::Open(Open { handle, key, delivered: false });
+      *slot = Slot::Open(Open { handle, key, delivered: false, waits: false });
     }
   }
 
@@ -351,63 +365,65 @@ impl SubstreamProbe {
 
   /// Emits an element for a substream without demand.
   pub(crate) fn hold(&mut self) {
-    let slot = (0..2).max_by_key(|&slot| (self.slots[slot].state(), 1 - slot)).expect("two slots");
+    let slot =
+      (0..2).max_by_key(|&slot| (self.slots[slot].idle(), self.slots[slot].state() == 1, 1 - slot)).expect("two slots");
     let key = self.slots[slot].open().key;
     self.push(Item::Key(key));
     assert!(self.slots[slot].open().handle.poll_event().is_none(), "the substream has no demand");
     self.held_by = Some(slot);
   }
 
+  /// Emits an element for a substream whose consumer waits for it.
+  pub(crate) fn deliver(&mut self) {
+    let waits = |slot: &Slot| matches!(slot, Slot::Open(open) if open.waits && !open.handle.is_closed());
+    let slot = self.slots.iter().position(waits).expect("a waiting consumer");
+    let key = self.slots[slot].open().key;
+    self.push(Item::Key(key));
+    let event = self.slots[slot].open().handle.poll_event();
+    assert!(matches!(event, Some(SubstreamEvent::Element(_))), "slot {slot} got {event:?}");
+    self.slots[slot].open().waits = false;
+  }
+
   /// Pulls the substream that has an element to get, if any.
   pub(crate) fn pull_pending(&mut self) {
     let state = [self.slots[0].state(), self.slots[1].state()];
     let first = state.iter().position(|state| *state == 1);
-    let slot = first.or(self.held_by).unwrap_or(usize::from(state[0] != 2));
+    let slot = first.or(self.held_by).unwrap_or(usize::from(!self.slots[0].idle()));
     self.slots[slot].open().handle.pull();
     self.settle();
     let event = self.slots[slot].open().handle.poll_event();
     let expects_element = first.is_some() || self.held_by == Some(slot);
     assert_eq!(matches!(event, Some(SubstreamEvent::Element(_))), expects_element, "slot {slot} got {event:?}");
     self.slots[slot].open().delivered = true;
+    self.slots[slot].open().waits = !expects_element;
     if first.is_none() {
       self.held_by = None;
     }
   }
 
   pub(crate) fn cancel_substream(&mut self) {
-    let slot = usize::from(self.slots[1].state() != 0);
-    self.slots[slot].open().handle.cancel(None);
+    let taken = !matches!(self.slots[1], Slot::Waiting(_)) && self.slots[1].state() != 0;
+    let slot = usize::from(taken);
+    self.slots[slot].open().handle.cancel();
     self.settle();
-    self.close(slot);
-  }
-
-  pub(crate) fn drop_handle(&mut self) {
-    self.slots[0] = Slot::Closed;
-    self.settle();
-    self.close(0);
-  }
-
-  fn close(&mut self, slot: usize) {
     assert_eq!(self.slots[slot].state(), 0, "the substream is closed");
     self.held_by = self.held_by.filter(|owner| *owner != slot);
   }
 
-  /// Moves the clock to the earliest deadline, which must fail one substream with the timeout.
+  /// Moves the clock to the earliest deadline.
   pub(crate) fn time_out(&mut self) {
-    let open = [0, 1].map(|slot| self.slots[slot].state() != 0);
     let deadline = self.registry.next_deadline().expect("a booked timer");
     let deadline = Duration::from_nanos(u64::try_from(deadline).expect("a deadline"));
     self.advance(deadline - self.clock.now());
-    let late: Vec<usize> = (0..2).filter(|&slot| open[slot] && self.slots[slot].state() == 0).collect();
-    let [slot] = late[..] else { panic!("{late:?} timed out") };
-    let event = self.slots[slot].open().handle.poll_event();
-    let Some(SubstreamEvent::Fail(error)) = event else { panic!("the late substream got {event:?}") };
-    assert!(error.downcast_ref::<SubscriptionTimeoutError>().is_some(), "{error}");
-    self.close(slot);
   }
 
   pub(crate) fn wait_long(&mut self) {
     self.advance(TIMEOUT * 2);
+  }
+
+  /// How many timers are booked.
+  pub(crate) fn booked(&self) -> usize {
+    self.registry.queued()
   }
 
   pub(crate) fn observe(&self) -> Observation {
@@ -415,10 +431,15 @@ impl SubstreamProbe {
     let log = self.log.lock().expect("log");
     let stage = self.graph.stage(STAGE);
     let stage_failed = log.failure.is_some();
+    // A substream that waits for demand has no consumer that could see its end.
+    let state = |slot: &Slot| match slot {
+      | Slot::Waiting(_) if stage.is_finalized() => 0,
+      | slot => slot.state(),
+    };
     Observation {
-      sub0: self.slots[0].state(),
-      sub1: self.slots[1].state(),
-      booked: self.registry.queued(),
+      sub0: state(&self.slots[0]),
+      sub1: state(&self.slots[1]),
+      booked: self.booked(),
       keep_going: stage.shutdown_counter().keep_going,
       parent_in_pulled: !parent.out_closed && parent.phase == PortPhase::OutReady,
       parent_pull_overlap_count: log.overlaps,

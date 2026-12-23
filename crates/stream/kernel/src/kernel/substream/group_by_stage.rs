@@ -16,16 +16,18 @@
 
 //! Key-partitioned substream fan-out stage (`GroupBy`, `StreamOfStreams.scala:385-575`).
 use super::{
-  substream_outlet::pull_in, SubstreamControl, SubstreamHandle, SubstreamOutlet, TooManySubstreamsOpenError,
+  source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
+  substream_outlet::pull_in,
+  TooManySubstreamsOpenError,
 };
 use crate::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   kernel::{
     attributes::{Attributes, SubscriptionTimeoutAttribute},
-    error::{StreamError, SubscriptionTimeoutError},
+    error::StreamError,
     operators::SharedCore,
     shape::{InletId, OutletId},
-    stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{InHandler, OutHandler, StageContext, StageLogic},
     supervision::SupervisionDecider,
     sync::Arc,
   },
@@ -33,7 +35,7 @@ use crate::{
 use alloc::{
   boxed::Box,
   collections::{BTreeMap, BTreeSet},
-  format, vec,
+  vec,
 };
 use core::{mem, num::NonZeroUsize, time::Duration};
 use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
@@ -42,7 +44,7 @@ const OUT: OutletId = OutletId::new(0);
 type KeyDyn<T, K> = dyn Fn(&T) -> Result<K, StreamError> + Send + Sync;
 type KeyFn<T, K> = Arc<KeyDyn<T, K>>;
 
-/// Partitions incoming elements by key into bounded substreams emitted as [`SubstreamHandle`]s
+/// Partitions incoming elements by key into bounded substreams emitted as [`SubSource`]s
 /// (`StreamOfStreams.scala:385-575`).
 pub struct GroupByStage<T, K> {
   max_substreams: NonZeroUsize,
@@ -76,15 +78,6 @@ impl<T, K> GroupByStage<T, K> {
     self.allow_closed_substream_recreation
   }
 }
-/// One open substream (`SubstreamSource`).
-struct Open<T> {
-  outlet: SubstreamOutlet<T>,
-  /// The element that opened the substream, until its first pull (`firstElement`).
-  first: Option<T>,
-  /// The subscription timer that runs from the push of the handle to its first pull. The keys of
-  /// the timers of one stage are the lowest free ones, so they stay bounded by the open substreams.
-  timer: Option<TimerKey>,
-}
 struct Core<T, K> {
   timers: StageTimers,
   subscription_timeout: Duration,
@@ -92,45 +85,52 @@ struct Core<T, K> {
   allow_recreation: bool,
   key_for: KeyFn<T, K>,
   decider: SupervisionDecider,
-  active: BTreeMap<K, Open<T>>,
+  /// The newest substream of each key (`activeSubstreamsMap`). The subscription timeout takes a
+  /// substream out; the source that downstream has goes on working.
+  active: BTreeMap<K, SubSourceOutlet<T>>,
   closed: BTreeSet<K>,
-  waiting: Option<SubstreamHandle<T>>,
+  /// The substream that waits for demand on `out` (`substreamWaitingToBePushed`).
+  waiting: Option<(K, SubSource<T>)>,
   next_elem: Option<(K, T)>,
+  /// How many substreams did not get their first element yet, whether they are active or not
+  /// (`firstPushCounter`).
+  first_pushes: usize,
+  /// The substreams that had to wait for demand on `out` and were not pulled yet
+  /// (`substreamsJustStared`).
+  just_started: BTreeSet<u64>,
   next_id: u64,
-  control: Option<AsyncCallback<SubstreamControl>>,
+  /// The booked subscription timer of each key. A timer has the lowest free number.
+  booked: BTreeMap<K, TimerKey>,
 }
 impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
-  fn clear_active(&mut self, fail: Option<StreamError>) {
-    for (_, mut open) in mem::take(&mut self.active) {
-      self.cancel_timeout(&mut open);
-      open.outlet.finish(fail.clone());
-    }
-    self.waiting = None;
-  }
-  /// Hands a substream to downstream and books its subscription timeout
-  /// (`push(out, ...); scheduleOnce(key, timeout)`, `StreamOfStreams.scala:447-449` and `:500-502`).
-  fn hand_over(&mut self, cx: &mut StageContext<'_>, handle: SubstreamHandle<T>) -> Result<(), StreamError> {
-    let id = handle.id();
-    cx.push(OUT, handle).map_err(StreamError::from_protocol)?;
-    let booked: BTreeSet<TimerKey> = self.active.values().filter_map(|open| open.timer).collect();
-    let free = (0..).map(TimerKey::new).find(|key| !booked.contains(key));
-    if let (Some(open), Some(timer)) = (self.active.values_mut().find(|open| open.outlet.id() == id), free) {
-      open.timer = Some(timer);
+  /// `scheduleOnce(key, timeout)`: replaces a timer that the key still has.
+  fn book_timeout(&mut self, key: K) {
+    let numbers: BTreeSet<TimerKey> = self.booked.values().copied().collect();
+    let free = (0..).map(TimerKey::new).find(|number| !numbers.contains(number));
+    if let Some(timer) = self.booked.get(&key).copied().or(free) {
+      self.booked.insert(key, timer);
       self.timers.schedule_once(timer, self.subscription_timeout);
     }
-    Ok(())
   }
-  fn cancel_timeout(&self, open: &mut Open<T>) {
-    if let Some(timer) = open.timer.take() {
+  fn cancel_timeout(&mut self, key: &K) {
+    if let Some(timer) = self.booked.remove(key) {
       self.timers.cancel(timer);
     }
   }
+  /// Hands a substream to downstream and books its subscription timeout
+  /// (`push(out, ...); scheduleOnce(key, timeout)`, `StreamOfStreams.scala:447-449` and `:500-502`).
+  fn hand_over(&mut self, cx: &mut StageContext<'_>, key: K, source: SubSource<T>) -> Result<(), StreamError> {
+    cx.push(OUT, source).map_err(StreamError::from_protocol)?;
+    self.book_timeout(key);
+    Ok(())
+  }
   fn try_complete_all(&mut self, cx: &mut StageContext<'_>) -> bool {
-    let pending_first = self.active.values().any(|open| open.first.is_some());
-    if !self.active.is_empty() && (self.next_elem.is_some() || pending_first) {
+    if !self.active.is_empty() && (self.next_elem.is_some() || self.first_pushes > 0) {
       return false;
     }
-    self.clear_active(None);
+    for outlet in mem::take(&mut self.active).values() {
+      outlet.complete();
+    }
     cx.complete_stage();
     true
   }
@@ -138,63 +138,73 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     if !self.active.is_empty() && !(self.active.len() == 1 && self.waiting.is_some()) {
       return false;
     }
-    self.clear_active(None);
     cx.cancel_stage(cause);
     true
   }
-  fn supervise(&mut self, cx: &mut StageContext<'_>, err: StreamError) -> Result<(), StreamError> {
-    if self.decider.decide(&err) == SupervisionDirective::Stop {
-      self.clear_active(Some(err.clone()));
-      self.next_elem = None;
-      cx.fail_stage(err);
+  fn fail(&mut self, cx: &mut StageContext<'_>, error: StreamError) {
+    for outlet in mem::take(&mut self.active).values() {
+      outlet.fail(error.clone());
+    }
+    cx.fail_stage(error);
+  }
+  fn supervise(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    if self.decider.decide(&error) == SupervisionDirective::Stop {
+      self.fail(cx, error);
       return Ok(());
     }
     pull_in(cx, IN)
   }
-  fn open(&mut self, cx: &mut StageContext<'_>, key: K, elem: T) -> Result<(), StreamError> {
-    if cx.is_closed_out(OUT) {
-      return pull_in(cx, IN);
+  /// `needToPull` with the pull that follows it.
+  fn pull_if_needed(&self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if self.next_elem.is_none() && self.waiting.is_none() {
+      pull_in(cx, IN)?;
     }
-    let cb = self.control.clone().ok_or_else(|| StreamError::from_message("control unset"))?;
+    Ok(())
+  }
+  /// `runSubstream`.
+  fn open(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>, key: K, elem: T) -> Result<(), StreamError> {
     let id = self.next_id;
     self.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("id exhausted"))?;
-    let (outlet, handle) = SubstreamOutlet::pair(id, cb);
-    self.active.insert(key, Open { outlet, first: Some(elem), timer: None });
-    cx.set_keep_going(true);
+    let demand = SubstreamDemand { shared: shared.clone(), id, key: key.clone(), first: Some(elem) };
+    let outlet = SubSourceOutlet::new(cx, demand);
+    let source = outlet.source();
+    self.active.insert(key.clone(), outlet);
+    self.first_pushes += 1;
     if cx.is_available_out(OUT) {
-      return self.hand_over(cx, handle);
+      return self.hand_over(cx, key, source);
     }
-    self.waiting = Some(handle);
+    cx.set_keep_going(true);
+    self.just_started.insert(id);
+    self.waiting = Some((key, source));
     Ok(())
   }
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if let Some(handle) = self.waiting.take() {
-      return self.hand_over(cx, handle);
+    if let Some((key, source)) = self.waiting.take() {
+      return self.hand_over(cx, key, source);
     }
-    if let Some((k, _)) = &self.next_elem {
-      if self.active.get(k).is_some_and(|open| open.outlet.is_available()) {
-        if let Some((owner, val)) = self.next_elem.take() {
-          if let Some(open) = self.active.get_mut(&owner) {
-            open.outlet.push(val);
-          }
-        }
-      }
-      return Ok(());
+    let Some((key, elem)) = self.next_elem.take() else { return pull_in(cx, IN) };
+    // Pekko dereferences the missing substream here, and the exception fails the stage.
+    let owner = self
+      .active
+      .get(&key)
+      .ok_or_else(|| StreamError::from_message("IllegalStateException: the substream of the held element timed out"))?;
+    if owner.is_available() {
+      return owner.push(elem);
     }
-    pull_in(cx, IN)
+    self.next_elem = Some((key, elem));
+    Ok(())
   }
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(IN)?;
     let key = match (self.key_for)(&elem) {
-      | Ok(k) => k,
-      | Err(e) => return self.supervise(cx, e),
+      | Ok(key) => key,
+      | Err(error) => return self.supervise(cx, error),
     };
-    if let Some(open) = self.active.get_mut(&key) {
-      if open.outlet.is_available() {
-        open.outlet.push(elem);
-      } else {
-        self.next_elem = Some((key, elem));
+    if let Some(outlet) = self.active.get(&key) {
+      if outlet.is_available() {
+        return outlet.push(elem);
       }
+      self.next_elem = Some((key, elem));
       return Ok(());
     }
     if self.closed.contains(&key) {
@@ -203,125 +213,124 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     if self.active.len().saturating_add(self.closed.len()) >= self.max_substreams {
       return self.supervise(cx, StreamError::from_error(TooManySubstreamsOpenError::new(self.max_substreams)));
     }
-    self.open(cx, key, elem)
+    self.open(cx, shared, key, elem)
   }
-  fn close_entry(&mut self, key: &K, failure: Option<StreamError>) {
-    if let Some(mut open) = self.active.remove(key) {
-      self.cancel_timeout(&mut open);
-      open.outlet.finish(failure);
-    }
+  /// Takes the substream of `key` off the map and, without recreation, retires the key.
+  fn forget(&mut self, key: &K) {
+    self.active.remove(key);
     if !self.allow_recreation {
       self.closed.insert(key.clone());
     }
   }
-  /// Closes the substream of `key`, which its consumer cancelled with `cause` or never pulled
-  /// (`failure`), and lets the stage go on without it (`onDownstreamFinish`, `onTimer`).
-  ///
-  /// Pekko's `onTimer` (`StreamOfStreams.scala:511-520`) only forgets the substream. An element that
-  /// the stage holds for it, or a cancelled `out`, then stalls the stage for good. Here the timeout
-  /// does what a cancellation does.
-  fn close_substream(
+  fn holds_element_for(&self, key: &K) -> bool {
+    self.next_elem.as_ref().is_some_and(|(owner, _)| owner == key)
+  }
+  /// `onTimer` (`StreamOfStreams.scala:511-520`): the stage only forgets the substream. It keeps an
+  /// element that it holds for the substream, and does not pull `in`.
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, timer: TimerKey) {
+    let late = self.booked.iter().find_map(|(key, booked)| (*booked == timer).then(|| key.clone()));
+    let Some(key) = late else { return };
+    self.booked.remove(&key);
+    if self.active.contains_key(&key) {
+      self.forget(&key);
+      if cx.is_closed_in(IN) {
+        self.try_complete_all(cx);
+      }
+    }
+  }
+}
+/// What the consumer of one substream asks for (`SubstreamSource`, `StreamOfStreams.scala:524-569`).
+///
+/// It answers for a substream that the stage has forgotten too. Like Pekko, it finds the timer, the
+/// held element and the entry in the map by the key, which a newer substream may have by then.
+struct SubstreamDemand<T, K> {
+  shared: SharedCore<Core<T, K>>,
+  id: u64,
+  key: K,
+  /// The element that opened the substream, until its first pull (`firstElement`).
+  first: Option<T>,
+}
+impl<T: Send + 'static, K: Ord + Clone + Send + 'static> SubSourceOutletHandler<T> for SubstreamDemand<T, K> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>, outlet: &SubSourceOutlet<T>) -> Result<(), StreamError> {
+    let Self { shared, id, key, first } = self;
+    shared.run(|core| {
+      core.cancel_timeout(key);
+      if let Some(elem) = first.take() {
+        core.first_pushes -= 1;
+        outlet.push(elem)?;
+        core.just_started.remove(id);
+        if core.just_started.is_empty() {
+          cx.set_keep_going(false);
+        }
+      } else if core.holds_element_for(key) {
+        if let Some((_, elem)) = core.next_elem.take() {
+          outlet.push(elem)?;
+        }
+      } else {
+        core.pull_if_needed(cx)?;
+      }
+      if cx.is_closed_in(IN) && !core.holds_element_for(key) {
+        outlet.complete();
+        core.forget(key);
+        core.try_complete_all(cx);
+      }
+      Ok(())
+    })
+  }
+
+  fn on_downstream_finish(
     &mut self,
     cx: &mut StageContext<'_>,
-    key: &K,
+    _outlet: &SubSourceOutlet<T>,
     cause: Option<StreamError>,
-    failure: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    if self.next_elem.as_ref().is_some_and(|(owner, _)| owner == key) {
-      self.next_elem = None;
-    }
-    self.close_entry(key, failure);
-    if cx.is_closed_out(OUT) && self.try_cancel(cx, cause) {
-      return Ok(());
-    }
-    if cx.is_closed_in(IN) {
-      self.try_complete_all(cx);
-    } else if self.next_elem.is_none() && self.waiting.is_none() {
-      pull_in(cx, IN)?;
-    }
-    Ok(())
-  }
-  /// The consumer of a substream did not pull it in time (`onTimer`).
-  fn on_timer(&mut self, cx: &mut StageContext<'_>, timer: TimerKey) -> Result<(), StreamError> {
-    let late = self.active.iter().find_map(|(key, open)| (open.timer == Some(timer)).then(|| key.clone()));
-    let Some(key) = late else { return Ok(()) };
-    let failure = StreamError::from_error(SubscriptionTimeoutError::new(format!(
-      "Substream Source has not been materialized in {:?}",
-      self.subscription_timeout
-    )));
-    self.close_substream(cx, &key, None, Some(failure))
-  }
-  fn on_control(&mut self, cx: &mut StageContext<'_>, cmd: SubstreamControl) -> Result<(), StreamError> {
-    let (id, is_pull, cause) = match cmd {
-      | SubstreamControl::Pull(id) => (id, true, None),
-      | SubstreamControl::Cancel(id, cause) => (id, false, cause),
-      | SubstreamControl::Timeout(id) => (id, false, None),
-    };
-    let Some(key) = self.active.iter().find_map(|(k, open)| (open.outlet.id() == id).then(|| k.clone())) else {
-      return Ok(());
-    };
-    if !is_pull {
-      return self.close_substream(cx, &key, cause, None);
-    }
-    let Some(open) = self.active.get_mut(&key) else {
-      return Ok(());
-    };
-    if let Some(timer) = open.timer.take() {
-      self.timers.cancel(timer);
-    }
-    if let Some(elem) = open.first.take() {
-      open.outlet.push(elem);
-      if !self.active.values().any(|open| open.first.is_some()) && !cx.is_closed_in(IN) && !cx.is_closed_out(OUT) {
-        cx.set_keep_going(false);
+    let Self { shared, key, first, .. } = self;
+    shared.run(|core| {
+      if core.holds_element_for(key) {
+        core.next_elem = None;
       }
-    } else if self.next_elem.as_ref().is_some_and(|(ow, _)| *ow == key) {
-      if let Some((_, val)) = self.next_elem.take() {
-        if let Some(open) = self.active.get_mut(&key) {
-          open.outlet.push(val);
-        }
+      if first.take().is_some() {
+        core.first_pushes -= 1;
       }
-    } else {
-      open.outlet.mark_available();
-      if self.next_elem.is_none() && self.waiting.is_none() {
-        pull_in(cx, IN)?;
+      core.forget(key);
+      if cx.is_closed_out(OUT) {
+        core.try_cancel(cx, cause);
       }
-    }
-    if cx.is_closed_in(IN) && !self.next_elem.as_ref().is_some_and(|(ow, _)| *ow == key) {
-      self.close_entry(&key, None);
-      self.try_complete_all(cx);
-    }
-    Ok(())
+      if cx.is_closed_in(IN) {
+        core.try_complete_all(cx);
+        return Ok(());
+      }
+      core.pull_if_needed(cx)
+    })
   }
 }
 struct Handler<T, K>(SharedCore<Core<T, K>>);
 impl<T: Send + 'static, K: Ord + Clone + Send + 'static> InHandler for Handler<T, K> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.run(|c| c.on_push(cx))
+    self.0.run(|core| core.on_push(cx, &self.0))
   }
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.run(|c| {
-      if !c.try_complete_all(cx) {
+    self.0.run(|core| {
+      if !core.try_complete_all(cx) {
         cx.set_keep_going(true);
       }
       Ok(())
     })
   }
-  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, err: StreamError) -> Result<(), StreamError> {
-    self.0.run(|c| {
-      c.clear_active(Some(err.clone()));
-      c.next_elem = None;
-      cx.fail_stage(err);
+  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    self.0.run(|core| {
+      core.fail(cx, error);
       Ok(())
     })
   }
 }
 impl<T: Send + 'static, K: Ord + Clone + Send + 'static> OutHandler for Handler<T, K> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.run(|c| c.on_pull(cx))
+    self.0.run(|core| core.on_pull(cx))
   }
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    self.0.run(|c| {
-      if !c.try_cancel(cx, cause) {
+    self.0.run(|core| {
+      if !core.try_cancel(cx, cause) {
         cx.set_keep_going(true);
       }
       Ok(())
@@ -330,7 +339,10 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> OutHandler for Handler<
 }
 impl<T: Send + 'static, K: Ord + Clone + Send + 'static> TimerHandler for Handler<T, K> {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError> {
-    self.0.run(|c| c.on_timer(cx, key))
+    self.0.run(|core| {
+      core.on_timer(cx, key);
+      Ok(())
+    })
   }
 }
 impl<T: Send + 'static, K: Ord + Clone + Send + 'static> GroupByStage<T, K> {
@@ -338,9 +350,10 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> GroupByStage<T, K> {
   /// in `registry` and its subscription timeout, supervision and cancellation strategy read from
   /// `inherited`.
   ///
-  /// A substream that is not pulled within the subscription timeout, counted from the push of its
-  /// [`SubstreamHandle`], fails with [`SubscriptionTimeoutError`] and is closed, so it cannot hold up
-  /// the other substreams. As in Pekko, the timeout applies whatever the
+  /// The stage forgets a substream that is not pulled within the subscription timeout, counted from
+  /// the push of its [`SubSource`]: a completed stream no longer waits for it. The source itself
+  /// still works afterwards, and an element that the stage holds for it still blocks the other
+  /// substreams. As in Pekko, the timeout applies whatever the
   /// [`SubscriptionTimeoutMode`](crate::kernel::attributes::SubscriptionTimeoutMode) is.
   ///
   /// # Errors
@@ -368,29 +381,27 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> GroupByStage<T, K> {
         closed: BTreeSet::new(),
         waiting: None,
         next_elem: None,
+        first_pushes: 0,
+        just_started: BTreeSet::new(),
         next_id: 0,
-        control: None,
+        booked: BTreeMap::new(),
       },
       "groupBy",
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("groupBy");
     logic.set_attributes(inherited);
-    let cb_core = shared.clone();
-    let cb = logic.async_callback(move |cx, cmd: SubstreamControl| cb_core.run(|c| c.on_control(cx, cmd)));
-    shared.run(|c| {
-      c.control = Some(cb);
-      Ok(())
-    })?;
     logic.set_in_handler(0, Box::new(Handler(shared.clone())));
     logic.set_out_handler(0, Box::new(Handler(shared.clone())));
     registry.attach(stage_id, Box::new(Handler(shared.clone())));
     let timers = registry.stage_timers(stage_id);
     logic.set_post_stop_fallible(move || {
       timers.release();
-      shared.run(|c| {
-        c.clear_active(None);
-        c.next_elem = None;
+      // The stage closes the substreams that are still open.
+      shared.run(|core| {
+        core.active.clear();
+        core.waiting = None;
+        core.next_elem = None;
         Ok(())
       })
     });
