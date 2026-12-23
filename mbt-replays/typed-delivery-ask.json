@@ -12,7 +12,8 @@
   "negative_controls": [
     "typed-delivery-ask-unacknowledged",
     "typed-delivery-ask-early-reply",
-    "typed-delivery-ask-resend-flag"
+    "typed-delivery-ask-resend-flag",
+    "typed-delivery-ask-no-demand"
   ],
   "test": "reliable_delivery_ask_mbt_test::ask_matches_quint",
   "target_files": [
