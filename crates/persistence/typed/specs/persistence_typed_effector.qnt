@@ -51,9 +51,12 @@
 // back as an `UnstashAll` and an `UnstashOne`, so they unstash while an outer unstash still has
 // commands to take. Each kind of unstash has a `wrap` that adds its mark to a command.
 //
-// One action is one stimulus, and the aggregate then runs until it is idle. `quint verify` checks
-// `persistence_typed_effector_writes` and, in `persistence_typed_effector_stash.qnt`,
-// `persistence_typed_effector_stash_steps`. There each command that leaves a stash is a step of its own.
+// One action is one stimulus, and the aggregate then runs until it is idle. `quint verify` checks three
+// other modules, where each command that leaves a stash is a step of its own:
+// `persistence_typed_effector_writes` here, `persistence_typed_effector_signals_steps` in
+// `persistence_typed_effector_signals.qnt`, and `persistence_typed_effector_stash_steps` in
+// `persistence_typed_effector_stash.qnt`. None of them has a stash together with a signal, a failure, or a
+// `Stop` command. The runs have some of these.
 //
 // A `Persist` command stores one event. The continuation of a `Chain` command stores a second one, and
 // the continuation of a `PersistFail` command fails.
@@ -559,32 +562,6 @@ module persistence_typed_effector {
 
   run callbackFailureTest = init.then(recover).then(send("PersistFail")).then(send("Read"))
     .then(store).expect(invariant and stopped and journal == [1] and log.length() == 2)
-
-  // The write fails after the aggregate handled the signal.
-  run signalDuringWriteTest = init.then(recover).then(signal("Note")).then(send("Persist"))
-    .then(signal("Note")).expect(log.length() == 3 and aggregate.phase == "Persisting")
-    .then(failWrite).expect(invariant and stopped and log.length() == 3)
-
-  run stopBySignalDuringWriteTest = init.then(recover).then(send("Persist")).then(send("Persist"))
-    .then(signal("Stop")).then(send("Read")).expect(unhandled == 1)
-    .then(signal("Note")).expect(log.length() == 3)
-    .then(store).expect(not(stopped) and log.length() == 5)
-    .then(store).expect(invariant and stopped and journal == [1, 2] and deadLetters == 0)
-
-  run stopRequestDuringWriteTest = init.then(recover).then(send("Persist"))
-    .then(signal("Stop")).expect(invariant and not(stopped))
-
-  run stopBySignalWhenReadyTest = init.then(recover).then(signal("Stop")).expect(invariant and stopped)
-
-  run unhandledTerminationTest = init.then(recover).then(send("Persist")).then(send("Read"))
-    .then(signal("Ignore")).expect(invariant and stopped and journal == [] and aggregate.cleared == 1)
-
-  // The error does not depend on the time: it comes when the aggregate is ready and during a write.
-  run switchBySignalTest = init.then(recover).then(signal("Switch"))
-    .expect(invariant and stopped and log.length() == 1)
-
-  run switchBySignalDuringWriteTest = init.then(recover).then(send("Persist")).then(send("Read"))
-    .then(signal("Switch")).expect(invariant and stopped and journal == [] and deadLetters == 0)
 }
 
 // The same aggregate, with a step of its own for each command that leaves a stash, and for what
@@ -615,6 +592,14 @@ module persistence_typed_effector_steps {
   }
 
   action initEmpty = all { whole::init, seen' = whole::NOTHING_SEEN, idle' = true }
+
+  action initRecovered = all {
+    whole::become(whole::recovered(whole::START)),
+    whole::lastAction' = whole::Init,
+    whole::sent' = 0, whole::dropped' = 0, whole::late' = 0, whole::unhandled' = 0, whole::signals' = 0,
+    seen' = whole::NOTHING_SEEN,
+    idle' = true,
+  }
 
   pure def stash(a: whole::Aggregate, id: int, kind: str): whole::Aggregate =
     whole::handle({ ...a, log: [] }, { id: id, kind: kind, mark: "" })
@@ -674,6 +659,20 @@ module persistence_typed_effector_steps {
   action stepWith(kinds: Set[str], stimuli: Set[str]): bool =
     stepFrom({ ...whole::aggregate, log: [] }, seen, kinds, stimuli)
 
+  // The same step for the commands that do not touch the stash. `stashStaysEmpty` allows it to start from
+  // a stash that the model checker knows to be empty, which costs it much less.
+  action stepWithoutStash(stimuli: Set[str]): bool =
+    stepFrom(
+      { ...whole::aggregate, log: [], kept: [], inside: 0, unstashing: 0 },
+      { ...seen, kept: Set(), due: Set(), stashed: Set() },
+      Set("Read", "Persist", "Chain", "Stop", "FailRestart", "FailResume", "PersistFail"),
+      stimuli)
+
+  val stashStaysEmpty = and {
+    whole::aggregate.kept == [], whole::aggregate.inside == 0, whole::aggregate.unstashing == 0,
+    seen.kept == Set(), seen.due == Set(), seen.stashed == Set(),
+  }
+
   val readsRight = and {
     whole::firesFor(seen, whole::journal),
     whole::takesAll(seen, whole::aggregate),
@@ -687,28 +686,17 @@ module persistence_typed_effector_steps {
   // is one question for the model checker.
   val rules = and {
     not(whole::log.length() <= 1 and whole::logIsRight(seen)) implies false,
-    idle implies whole::stateIsRight,
-    idle implies readsRight,
+    idle implies whole::stateIsRight and readsRight,
   }
 }
 
-// The commands that do not touch the stash of the aggregate, with every stimulus.
-// `persistence_typed_effector_stash_steps` has the others.
+// The commands that do not touch the stash of the aggregate, without signals.
+// `persistence_typed_effector_signals_steps` has the signals, and `persistence_typed_effector_stash_steps`
+// has the stash.
 module persistence_typed_effector_writes {
-  import persistence_typed_effector as whole
   import persistence_typed_effector_steps.*
 
   action init = initEmpty
-  // The rule `stashStaysEmpty` allows a step to start from an empty stash that the model checker knows
-  // to be empty, which costs it much less.
-  action step = stepFrom(
-    { ...whole::aggregate, log: [], kept: [], inside: 0, unstashing: 0 },
-    { ...seen, kept: Set(), due: Set(), stashed: Set() },
-    Set("Read", "Persist", "Chain", "Stop", "FailRestart", "FailResume", "PersistFail"),
-    Set("Send", "Signal", "Store", "Recover", "Fail"))
-  val stashStaysEmpty = and {
-    whole::aggregate.kept == [], whole::aggregate.inside == 0, whole::aggregate.unstashing == 0,
-    seen.kept == Set(), seen.due == Set(), seen.stashed == Set(),
-  }
+  action step = stepWithoutStash(Set("Send", "Store", "Recover", "Fail"))
   val invariant = rules and stashStaysEmpty
 }

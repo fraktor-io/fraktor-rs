@@ -48,7 +48,8 @@ module persistence_typed_effector_stash {
 // What `quint verify` checks. The aggregate starts recovered, with two or three commands in its stash.
 // A recovery and those commands lead there, so the steps are left for the commands that open the stash.
 // There are no signals, no failures, and no commands that stop the aggregate.
-// `persistence_typed_effector_writes` checks those without a stash.
+// `persistence_typed_effector_writes` and `persistence_typed_effector_signals_steps` check those without a
+// stash.
 module persistence_typed_effector_stash_steps {
   import persistence_typed_effector_steps.* from "./persistence_typed_effector"
 

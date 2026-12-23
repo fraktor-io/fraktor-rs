@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `persistence_typed_effector.qnt` against an aggregate, its hidden store actor, and a
-//! journal in a real actor system.
+//! Replays `persistence_typed_effector.qnt` and the specifications that import it against an
+//! aggregate, its hidden store actor, and a journal in a real actor system.
 
 use fraktor_actor_typed::{actor_ref::ActorRef, adapter::typed::TypedActorRefOps};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
@@ -31,7 +31,8 @@ use crate::{
 };
 
 const SPEC: &str = "specs/persistence_typed_effector.qnt";
-/// Imports [`SPEC`].
+/// These two import [`SPEC`].
+const SIGNALS_SPEC: &str = "specs/persistence_typed_effector_signals.qnt";
 const STASH_SPEC: &str = "specs/persistence_typed_effector_stash.qnt";
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -166,13 +167,6 @@ fn effector_replays_all_runs() {
     ("restartInsideAfterWaitingTest", 6),
     ("resumeInsideTest", 6),
     ("callbackFailureTest", 5),
-    ("signalDuringWriteTest", 6),
-    ("stopBySignalDuringWriteTest", 9),
-    ("stopRequestDuringWriteTest", 4),
-    ("stopBySignalWhenReadyTest", 3),
-    ("unhandledTerminationTest", 5),
-    ("switchBySignalTest", 3),
-    ("switchBySignalDuringWriteTest", 5),
   ];
   replay_mbt(SPEC, &runs, Effector::start);
 }
@@ -292,6 +286,29 @@ fn effector_rejects_broken_traces() {
       violates: ("stateHasStoredEvents", "store"),
       diverges: "callbackFailureTest step 4 Store.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"},{\"id\":2,\"what\":\"handled\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"}]",
     },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, Effector::start);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn effector_with_signals_replays_all_runs() {
+  let runs = [
+    ("signalDuringWriteTest", 6),
+    ("stopBySignalDuringWriteTest", 9),
+    ("stopRequestDuringWriteTest", 4),
+    ("stopBySignalWhenReadyTest", 3),
+    ("unhandledTerminationTest", 5),
+    ("switchBySignalTest", 3),
+    ("switchBySignalDuringWriteTest", 5),
+  ];
+  replay_mbt(SIGNALS_SPEC, &runs, Effector::start);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn effector_with_signals_rejects_broken_traces() {
+  let mutants = [
     Mutant {
       name: "BugSignalWaits",
       run: "signalDuringWriteTest",
@@ -347,7 +364,7 @@ fn effector_rejects_broken_traces() {
       diverges: "stopBySignalDuringWriteTest step 5 Send.unhandled: expected 0, got 1",
     },
   ];
-  assert_rejects_mutants(SPEC, &mutants, Effector::start);
+  assert_rejects_mutants(SIGNALS_SPEC, &mutants, Effector::start);
 }
 
 #[test]
