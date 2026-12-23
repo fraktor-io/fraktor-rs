@@ -43,7 +43,7 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
-use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe};
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 const LIMIT: usize = 10_000;
@@ -306,6 +306,29 @@ fn shared_kill_switch_must_should_not_cause_problems_if_switch_is_shutdown_after
 
   switch.shutdown();
   assert_eq!(probe.run_async_inputs(), 0);
+}
+
+#[test]
+fn shared_kill_switch_must_provide_flows_that_materialize_to_its_owner_kill_switch() {
+  let switch = KillSwitches::shared("switch");
+  let mut b = GraphDsl::new();
+  let maybe = b.add(GraphSourceProbe::<i32>::new("maybe", Arc::new(Mutex::new(Vec::new()))));
+  let (flow, owner) = b.add_mat::<TypedFlow<_>>(TypedFlow::new(switch.flow::<i32>()));
+  let (sink, completion) = b.add_mat(GraphSeqSink::<i32>::new());
+  b.connect(maybe, flow.inlet()).unwrap();
+  b.connect(flow.outlet(), sink).unwrap();
+  let both = b.combine(owner, completion, |owner, completion| (owner, completion)).unwrap();
+  let graph = b.build(both).unwrap();
+  let (mut interpreter, (switch2, completion)) = graph.materialize(&MaterializationEnv::empty()).unwrap();
+  interpreter.init();
+  interpreter.execute(LIMIT);
+
+  assert_eq!(switch2, switch, "the materialized value is the owner itself");
+  assert_eq!(completion.terminal(), None);
+  switch2.shutdown();
+  interpreter.run_async_inputs(usize::MAX, LIMIT);
+  assert_eq!(completion.terminal(), Some(Ok(())));
+  assert!(interpreter.is_completed());
 }
 
 #[test]

@@ -18,7 +18,10 @@
 
 extern crate fraktor_actor;
 
-use std::sync::{Arc, Mutex};
+use std::{
+  fmt::Debug,
+  sync::{Arc, Mutex},
+};
 
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
@@ -259,6 +262,11 @@ fn suitably_override_attribute_handling_methods() {
   );
 }
 
+/// `verify` of the original: joins `atop` with an identity flow and checks elements and value.
+fn verify_atop<M: Debug + PartialEq + Send + 'static>(atop: BidiFlow<i64, i64, i64, i64, M>, expected: M) {
+  assert_eq!(run(atop.join(GraphFlow::identity()), vec![1, 2]), (vec![3, 4], expected));
+}
+
 #[test]
 fn semi_shortcuted_atop_with_identity_still_works() {
   let no_mat = BidiFlow::from_flows(
@@ -268,20 +276,17 @@ fn semi_shortcuted_atop_with_identity_still_works() {
   .join(GraphFlow::identity());
   assert_eq!(run(no_mat, vec![1]), (vec![1], NotUsed));
 
-  let pipe = BidiFlow::from_flows(GraphFlow::from_fn(|x: i64| x + 1), GraphFlow::from_fn(|x: i64| x + 1))
+  let my_bidi = BidiFlow::from_flows(GraphFlow::from_fn(|x: i64| x + 1), GraphFlow::from_fn(|x: i64| x + 1))
     .map_materialized_value(|NotUsed| "bidi-matval");
   let identity = BidiFlow::<i64, i64, i64, i64, NotUsed>::identity();
-  let verify = |flow| run(flow, vec![1, 2]);
-  let keep_left = identity.clone().atop_mat(pipe.clone(), |empty, _| empty).join(GraphFlow::identity());
-  assert_eq!(run(keep_left, vec![1, 2]), (vec![3, 4], NotUsed));
-  let keep_none = identity.clone().atop_mat(pipe.clone(), |_, _| NotUsed).join(GraphFlow::identity());
-  assert_eq!(run(keep_none, vec![1, 2]), (vec![3, 4], NotUsed));
-  let keep_right = identity.clone().atop_mat(pipe.clone(), |_, mat| mat).join(GraphFlow::identity());
-  assert_eq!(verify(keep_right), (vec![3, 4], "bidi-matval"));
-  let keep_left = pipe.clone().atop_mat(identity.clone(), |mat, _| mat).join(GraphFlow::identity());
-  assert_eq!(verify(keep_left), (vec![3, 4], "bidi-matval"));
-  let keep_none = pipe.clone().atop_mat(identity.clone(), |_, _| NotUsed).join(GraphFlow::identity());
-  assert_eq!(run(keep_none, vec![1, 2]), (vec![3, 4], NotUsed));
-  let keep_right = pipe.atop_mat(identity, |_, empty| empty).join(GraphFlow::identity());
-  assert_eq!(run(keep_right, vec![1, 2]), (vec![3, 4], NotUsed));
+
+  verify_atop(identity.clone().atop_mat(my_bidi.clone(), |left, _| left), NotUsed);
+  verify_atop(identity.clone().atop_mat(my_bidi.clone(), |_, _| NotUsed), NotUsed);
+  verify_atop(identity.clone().atop_mat(my_bidi.clone(), |_, right| right), "bidi-matval");
+  verify_atop(identity.clone().atop_mat(my_bidi.clone(), |_, m| m), "bidi-matval");
+
+  verify_atop(my_bidi.clone().atop_mat(identity.clone(), |left, _| left), "bidi-matval");
+  verify_atop(my_bidi.clone().atop_mat(identity.clone(), |_, _| NotUsed), NotUsed);
+  verify_atop(my_bidi.clone().atop_mat(identity.clone(), |_, right| right), NotUsed);
+  verify_atop(my_bidi.atop_mat(identity, |m, _| m), "bidi-matval");
 }
