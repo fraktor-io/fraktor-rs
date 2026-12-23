@@ -581,9 +581,8 @@ scenarios:
     quint_runs: [mailbox_throughput::otherActorGetsItsTurnTest, mailbox_throughput::aloneActorGoesOnTest, mailbox_throughput::turnMayEndEarlyTest]
     quint_invariants: [mailbox_throughput::neverPassedOverMoreThanATurn, mailbox_throughput::nobodyIsForgotten]
     quint_actions: [mailbox_throughput::sendMessage, mailbox_throughput::handlerReturns, mailbox_throughput::turnBegins, mailbox_throughput::messageBegins, mailbox_throughput::turnEnds]
-    mbt_replays: [mbt-replays/mailbox-throughput.json, mbt-replays/mailbox-throughput-thread-pool.json]
+    mbt_replays: [mbt-replays/mailbox-throughput-thread-pool.json]
     rust_tests:
-      - crates/actor/bundle/tests/mailbox_contract/shared_thread.rs::two_actors_on_one_fork_join_thread_take_turns
       - crates/actor/bundle/tests/mailbox_contract/shared_thread.rs::two_actors_on_one_pool_thread_take_turns
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-294

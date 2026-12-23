@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `mailbox_throughput.qnt` against two actors on a dispatcher with one thread.
+//! Replays `mailbox_throughput.qnt` against two actors on a dispatcher with one thread of a thread pool.
+//! The head of the spec says why no fork-join pool is replayed.
 
 use std::{sync::mpsc::Sender, time::Duration};
 
@@ -50,15 +51,14 @@ struct Pair {
 }
 
 struct SharedThread {
-  pool: Pool,
   limit: Duration,
   began: Vec<String>,
   pair: Option<Pair>,
 }
 
 impl SharedThread {
-  fn new(pool: Pool, limit: Duration) -> Self {
-    Self { pool, limit, began: Vec::new(), pair: None }
+  fn new(limit: Duration) -> Self {
+    Self { limit, began: Vec::new(), pair: None }
   }
 }
 
@@ -68,8 +68,8 @@ impl Stage for SharedThread {
   fn start(&mut self) -> Result<()> {
     self.began.clear();
     self.pair = None;
-    let one_thread = self.pool.factory(1);
-    let dispatchers = self.pool.dispatchers().with_executor(ONE_THREAD, one_thread, Throughput::new(THROUGHPUT));
+    let pool = Pool::ThreadPool;
+    let dispatchers = pool.dispatchers().with_executor(ONE_THREAD, pool.factory(1), Throughput::new(THROUGHPUT));
     let mut house = House::open(dispatchers, DispatchSettings::new(), self.limit);
     let props = Worker::props(&house.reports).with_dispatcher(ONE_THREAD);
     let actors = ["a", "b"].map(|name| (name, house.system.actor_of(props.clone())));
@@ -116,14 +116,8 @@ fn replay(stage: SharedThread, walks: Walks) -> Outcome {
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
-fn two_actors_on_one_fork_join_thread_take_turns() {
-  replay(SharedThread::new(Pool::ForkJoin, GENEROUS), WALKS).assert_agreement(&ACTIONS);
-}
-
-#[test]
-#[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_on_one_pool_thread_take_turns() {
-  replay(SharedThread::new(Pool::ThreadPool, GENEROUS), WALKS).assert_agreement(&ACTIONS);
+  replay(SharedThread::new(GENEROUS), WALKS).assert_agreement(&ACTIONS);
 }
 
 const BROKEN: [Broken; 2] = [
@@ -134,5 +128,5 @@ const BROKEN: [Broken; 2] = [
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_on_one_thread_differ_from_each_broken_turn() {
-  assert_each_is_caught(WALKS, &BROKEN, |walks| replay(SharedThread::new(Pool::ThreadPool, SHORT), walks));
+  assert_each_is_caught(WALKS, &BROKEN, |walks| replay(SharedThread::new(SHORT), walks));
 }

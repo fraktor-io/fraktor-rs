@@ -10,8 +10,14 @@
 //   docs/src/main/paradox/typed/dispatchers.md:121, and actor/src/main/resources/reference.conf:620-622;
 // - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-294 counts the messages of a
 //   turn and then asks for a new turn;
-// - the actors that wait for a thread get it in the order in which they asked, by default:
-//   actor/src/main/resources/reference.conf:488-490.
+// - with the thread-pool executor, the actors that wait for a thread get it in the order in which they
+//   asked: its tasks wait in one LinkedBlockingQueue by default
+//   (actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:59 and 131).
+//
+// The model is about that executor. Pekko does not promise the same with a fork-join pool: an actor
+// that goes on submits to the local queue of its worker, and so it can pass an actor that was woken
+// from outside again and again (ForkJoinPoolStarvationSpec.scala says "they can starve external
+// submissions"). The FIFO of `task-peeking-mode` (reference.conf:488-490) orders one such queue only.
 //
 // Two actors share one thread, because only then can a user see the limit. With a free thread for
 // each actor the limit has no visible effect.
@@ -23,8 +29,9 @@
 // mailbox_contract.qnt, so this model only counts them.
 //
 // The replay is crates/actor/bundle/tests/mailbox_contract/shared_thread.rs. It runs `settledStep` on
-// systems with a dispatcher of one thread, from a fork-join pool or a thread pool, that nothing else
-// drives. A system without a pool is not replayed: there the caller drives the actors.
+// systems with a dispatcher of one thread, from a thread pool, that nothing else drives. A fork-join
+// pool is not replayed, for the reason above; fork_join_pool_starvation_spec.rs checks that fraktor's
+// pool starves nobody. A system without a pool is not replayed: there the caller drives the actors.
 module mailbox_throughput {
   type State = {
     waiting: str -> int,

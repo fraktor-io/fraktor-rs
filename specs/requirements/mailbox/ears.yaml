@@ -299,7 +299,7 @@ requirements:
   - id: EARS-MBX-035
     parent: SRS-MBX-011
     pattern: state_driven
-    text: 複数のアクターが 1 つのスレッドを分け合う状態の間、dispatcher は待っているアクターへ、ほかのアクターが throughput の件数を処理するまでに順番を渡さなければならない。
+    text: 複数のアクターが thread-pool-executor の 1 つのスレッドを分け合う状態の間、dispatcher は待っているアクターへ、ほかのアクターが throughput の件数を処理するまでに順番を渡さなければならない。
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-294

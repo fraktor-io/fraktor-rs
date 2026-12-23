@@ -295,7 +295,7 @@
 
   @SCN-MBX-049 @EARS-MBX-035 @status:reverse-draft
   シナリオ: 1 つのスレッドを分け合う 2 つのアクターは throughput ごとに交代する
-    前提 2 つのアクターが throughput 2 の 1 スレッドの dispatcher にいる
+    前提 2 つのアクターが throughput 2 で 1 スレッドの thread-pool-executor の dispatcher にいる
     もし 両方にメッセージが待っている
     ならば 一方が続けて処理するのは多くて 2 件で、待っているアクターは忘れられない
 
