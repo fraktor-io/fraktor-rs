@@ -82,7 +82,8 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
     self
   }
 
-  /// Limits the commands that wait during recovery or a write. The default is 1024.
+  /// Limits the commands that wait during recovery or a write. The default is the one of
+  /// [`PersistenceConfig::new`](fraktor_persistence_kernel::lifecycle::PersistenceConfig::new).
   #[must_use]
   pub const fn with_stash_capacity(mut self, capacity: u64) -> Self {
     self.persistence.stash_capacity = capacity;

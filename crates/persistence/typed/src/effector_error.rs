@@ -49,6 +49,12 @@ pub enum EffectorError {
   StoreTerminated(String),
   /// The aggregate asked to persist during recovery, during another write, or after it stopped.
   NotReady,
+  /// A signal handler returned another behavior than `same`, `unhandled`, or `stopped`.
+  ChangedBySignal,
+  /// A supervisor inside the effector wanted to restart the aggregate because of this failure.
+  RestartInside(String),
+  /// The callback of a write failed with this failure after the journal had stored the events.
+  CallbackFailed(String),
 }
 
 impl fmt::Display for EffectorError {
@@ -62,6 +68,20 @@ impl fmt::Display for EffectorError {
       | Self::EventConversion(reason) => write!(f, "event conversion failed: {reason}"),
       | Self::StoreTerminated(reason) => write!(f, "event store actor terminated: {reason}"),
       | Self::NotReady => f.write_str("the effector is not ready to persist"),
+      | Self::ChangedBySignal => f.write_str(
+        "a signal handler returned another behavior, but only events change the state: send a command to the aggregate \
+         and persist an event from its handler",
+      ),
+      | Self::RestartInside(cause) => write!(
+        f,
+        "a supervisor inside the effector cannot restart the aggregate yet, because the restart would miss stored \
+         events: put it around the whole effector: {cause}"
+      ),
+      | Self::CallbackFailed(cause) => write!(
+        f,
+        "the callback of stored events failed, so no behavior has their state, and a supervisor cannot resume the \
+         aggregate: {cause}"
+      ),
     }
   }
 }

@@ -34,9 +34,13 @@ type Continuation<E, M> = Box<dyn FnOnce(&mut dyn ActorContext<M>, Vec<E>) -> Re
 struct CellState<E, M: 'static> {
   phase: EffectorPhase,
   current: Option<Behavior<M>>,
+  /// Signals that arrived before the aggregate had a behavior.
+  signals: VecDeque<Signal>,
   waiting: VecDeque<Input<M>>,
   stashed: u64,
   continuation: Option<Continuation<E, M>>,
+  /// Whether the journal stored events that no installed behavior knows yet.
+  unapplied: bool,
 }
 
 /// Phase, stash, and continuation of one start of the aggregate.
@@ -53,9 +57,11 @@ impl<E, M: 'static> EffectorCell<E, M> {
     let state = CellState {
       phase: EffectorPhase::INITIAL,
       current: None,
+      signals: VecDeque::new(),
       waiting: VecDeque::new(),
       stashed: 0,
       continuation: None,
+      unapplied: false,
     };
     Self { capacity, state: Mutex::new(state) }
   }
@@ -63,39 +69,62 @@ impl<E, M: 'static> EffectorCell<E, M> {
   /// Decides on an input that arrives now, and gives it back unless it was stashed.
   pub(crate) fn admit(&self, input: Input<M>) -> (CommandDecision, Option<Input<M>>) {
     let mut state = self.state.lock();
-    let is_signal = matches!(input, Input::Signal(_));
+    let is_command = input.is_command();
     let decision = match state.phase.on_command(state.stashed, self.capacity) {
-      | CommandDecision::Overflow if is_signal => CommandDecision::Stash,
+      | CommandDecision::Overflow if !is_command => CommandDecision::Stash,
       | decision => decision,
     };
     if decision != CommandDecision::Stash {
       return (decision, Some(input));
     }
-    state.stashed += u64::from(!is_signal);
+    state.stashed += u64::from(is_command);
     state.waiting.push_back(input);
     (decision, None)
   }
 
-  /// Takes the oldest waiting input, when the aggregate may handle one.
+  /// Keeps `signal` until the recovery ends, or drops it when the recovery has failed.
+  pub(crate) fn wait(&self, signal: Signal) {
+    let mut state = self.state.lock();
+    if state.phase != EffectorPhase::Stopped {
+      state.signals.push_back(signal);
+    }
+  }
+
+  /// Takes the oldest waiting input, when the aggregate may handle one. Signals come first.
   pub(crate) fn next_ready(&self) -> Option<Input<M>> {
     let mut state = self.state.lock();
     if state.phase != EffectorPhase::Ready {
       return None;
     }
+    if let Some(signal) = state.signals.pop_front() {
+      return Some(Input::Signal(signal));
+    }
     let input = state.waiting.pop_front()?;
-    state.stashed -= u64::from(!matches!(input, Input::Signal(_)));
+    state.stashed -= u64::from(input.is_command());
     Some(input)
   }
 
-  /// Returns whether a waiting `PoisonPill` will stop the aggregate.
-  pub(crate) fn awaits_poison_pill(&self) -> bool {
-    self.state.lock().waiting.iter().any(|input| matches!(input, Input::Signal(Signal::PoisonPill)))
+  /// Returns whether a waiting input will stop the aggregate.
+  pub(crate) fn awaits_stop(&self) -> bool {
+    self.state.lock().waiting.iter().any(Input::requests_stop)
+  }
+
+  /// Stops the aggregate with `stopped` after the write and the commands that wait now.
+  pub(crate) fn stop_after_waiting(&self, stopped: Behavior<M>) {
+    self.state.lock().waiting.push_back(Input::Stop(stopped));
+  }
+
+  /// Returns whether a write or a waiting command has to end before the aggregate stops.
+  pub(crate) fn has_unfinished(&self) -> bool {
+    let state = self.state.lock();
+    matches!(state.phase, EffectorPhase::Persisting { .. }) || !state.waiting.is_empty()
   }
 
   /// Takes every waiting input of an aggregate that ends.
   pub(crate) fn take_waiting(&self) -> VecDeque<Input<M>> {
     let mut state = self.state.lock();
     state.stashed = 0;
+    state.signals.clear();
     mem::take(&mut state.waiting)
   }
 
@@ -127,6 +156,7 @@ impl<E, M: 'static> EffectorCell<E, M> {
   pub(crate) fn complete_persist(&self) -> Option<Continuation<E, M>> {
     let mut state = self.state.lock();
     state.phase = state.phase.on_event(EffectorEvent::PersistCompleted)?;
+    state.unapplied = true;
     state.continuation.take()
   }
 
@@ -140,12 +170,26 @@ impl<E, M: 'static> EffectorCell<E, M> {
     drop(unused);
   }
 
+  /// Accepts the behavior in place as the one that follows the stored events.
+  pub(crate) fn keep_current(&self) {
+    self.state.lock().unapplied = false;
+  }
+
+  /// Returns whether the journal stored events whose callback made no behavior.
+  pub(crate) fn has_unapplied(&self) -> bool {
+    self.state.lock().unapplied
+  }
+
   pub(crate) fn current(&self) -> Option<Behavior<M>> {
     self.state.lock().current.clone()
   }
 
   pub(crate) fn set_current(&self, behavior: Behavior<M>) {
-    let previous = self.state.lock().current.replace(behavior);
+    let previous = {
+      let mut state = self.state.lock();
+      state.unapplied = false;
+      state.current.replace(behavior)
+    };
     drop(previous);
   }
 }

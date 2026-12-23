@@ -18,6 +18,7 @@
 
 use std::{
   cell::Cell,
+  fmt,
   future::{poll_fn, ready, Future, Ready},
   marker::PhantomData,
   pin::Pin,
@@ -27,9 +28,11 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
 use fraktor_actor_typed::{
-  behavior::{Behavior, Behaviors},
+  actor_ref::ActorRef,
+  adapter::typed::TypedActorRefOps,
+  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
-  eventstream::{DeadLetter, Dropped, EventStream},
+  eventstream::{DeadLetter, Dropped, EventStream, UnhandledMessage},
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
@@ -62,6 +65,14 @@ pub(crate) enum Kind {
   Empty,
   PersistTwice,
   PersistThenEmpty,
+  /// Persists, and fails in the callback with [`Resumable`].
+  PersistThenFail,
+  /// Persists, and goes on inside [`supervised`].
+  PersistSupervised,
+  /// Fails with [`Restartable`] or [`Resumable`].
+  FailRestart,
+  FailResume,
+  Panic,
   Stop,
   Crash,
 }
@@ -78,60 +89,142 @@ pub(crate) struct Entry {
   pub(crate) id: u64,
 }
 
-pub(crate) type Log = Arc<Mutex<Vec<Entry>>>;
+/// What an aggregate did, and the state that its last handled command saw.
+#[derive(Default)]
+pub(crate) struct Notes {
+  pub(crate) entries: Mutex<Vec<Entry>>,
+  pub(crate) held: Mutex<Vec<u64>>,
+}
+
+pub(crate) type Log = Arc<Notes>;
 
 pub(crate) fn note(log: &Log, what: &str, id: u64) {
-  log.lock().expect("log").push(Entry { what: what.into(), id });
+  log.entries.lock().expect("log").push(Entry { what: what.into(), id });
+}
+
+/// What the aggregate does when an actor that it watches stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reaction {
+  /// Notes it.
+  Note,
+  /// Notes it, and goes on with a behavior that notes each command as `next handled`.
+  Switch,
+  /// Notes it, and returns `stopped`.
+  Stop,
+  /// Notes it, and fails.
+  Crash,
+  /// Leaves the signal unhandled.
+  Ignore,
+}
+
+pub(crate) type Watched = Arc<Vec<(ActorRef<()>, Reaction)>>;
+
+/// What every behavior of the aggregate uses.
+#[derive(Clone)]
+pub(crate) struct Tools {
+  effector: EventSourcedEffector<State, Event, Command>,
+  log: Log,
+  watched: Watched,
+  handled: &'static str,
+}
+
+impl Tools {
+  pub(crate) const fn new(effector: EventSourcedEffector<State, Event, Command>, log: Log, watched: Watched) -> Self {
+    Self { effector, log, watched, handled: "handled" }
+  }
+
+  fn react(&self, state: &[u64], signal: &Signal) -> Result<Behavior<Command>, ActorError> {
+    let Some(terminated) = signal.terminated() else { return Ok(Behaviors::unhandled()) };
+    let of = |(actor, _): &&(ActorRef<()>, Reaction)| terminated.actor_ref() == actor;
+    Ok(match self.watched.iter().find(of) {
+      | Some((_, Reaction::Note)) => {
+        note(&self.log, "noted", 0);
+        Behaviors::same()
+      },
+      | Some((_, Reaction::Switch)) => {
+        note(&self.log, "switched", 0);
+        aggregate(State(state.to_vec(), PhantomData), Self { handled: "next handled", ..self.clone() })
+      },
+      | Some((_, Reaction::Stop)) => {
+        note(&self.log, "stopping", 0);
+        Behaviors::stopped()
+      },
+      | Some((_, Reaction::Crash)) => {
+        note(&self.log, "crashing", 0);
+        return Err(ActorError::message("a failing signal handler"));
+      },
+      | Some((_, Reaction::Ignore)) | None => Behaviors::unhandled(),
+    })
+  }
 }
 
 /// Handles commands with `state`, whose next value moves into the next behavior.
-pub(crate) fn aggregate(
-  state: State,
-  effector: EventSourcedEffector<State, Event, Command>,
-  log: Log,
-) -> Behavior<Command> {
-  Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Command>, command: Command| {
-    let Command { kind, id, .. } = command;
-    note(&log, "handled", id);
-    let (next, next_log) = (effector.clone(), log.clone());
-    let new_state = State(state.0.iter().copied().chain([id]).collect(), PhantomData);
-    match kind {
-      | Kind::Read => Ok(Behaviors::same()),
-      | Kind::Stop => Ok(Behaviors::stopped()),
-      | Kind::Crash => Err(EffectorError::EventConversion("a failing handler".into()).into()),
-      | Kind::Empty | Kind::Batch => {
-        let events =
-          if kind == Kind::Empty { vec![] } else { vec![Event(id, PhantomData), Event(id + 1, PhantomData)] };
-        effector.persist_events(ctx, events, move |_, events| {
-          note(&next_log, "fired", events.len() as u64);
-          Ok(Behaviors::same())
-        })
-      },
-      | Kind::PersistThenEmpty => {
-        let _first = effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))?;
-        effector.persist_events(ctx, vec![], move |_, _| {
-          note(&next_log, "fired", id);
-          Ok(Behaviors::same())
-        })
-      },
-      | Kind::PersistTwice => {
-        let _first = effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))?;
-        effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))
-      },
-      | Kind::Persist => effector.persist_event(ctx, Event(id, PhantomData), move |_, event| {
-        note(&next_log, "fired", event.0);
-        Ok(aggregate(new_state, next, next_log))
-      }),
-      | Kind::Chain => effector.persist_event(ctx, Event(id, PhantomData), move |ctx, event| {
-        note(&next_log, "fired", event.0);
-        let (second, second_log) = (next.clone(), next_log.clone());
-        next.persist_event(ctx, event, move |_, event| {
-          note(&second_log, "fired", event.0);
-          Ok(aggregate(new_state, second, second_log))
-        })
-      }),
-    }
-  })
+pub(crate) fn aggregate(state: State, tools: Tools) -> Behavior<Command> {
+  let signal_state = state.0.clone();
+  let on_signal = tools.clone();
+  Behaviors::try_receive_with_signal(
+    move |ctx: &mut dyn ActorContext<Command>, command: Command| handle(ctx, &state.0, &tools, command),
+    move |_, signal: &Signal| on_signal.react(&signal_state, signal),
+  )
+}
+
+fn handle(
+  ctx: &mut dyn ActorContext<Command>,
+  state: &[u64],
+  tools: &Tools,
+  Command { kind, id, .. }: Command,
+) -> Result<Behavior<Command>, ActorError> {
+  note(&tools.log, tools.handled, id);
+  *tools.log.held.lock().expect("held") = state.to_vec();
+  let (effector, next) = (&tools.effector, tools.clone());
+  let new_state = State(state.iter().copied().chain([id]).collect(), PhantomData);
+  match kind {
+    | Kind::Read => Ok(Behaviors::same()),
+    | Kind::Stop => Ok(Behaviors::stopped()),
+    | Kind::Crash => Err(EffectorError::EventConversion("a failing handler".into()).into()),
+    | Kind::Empty | Kind::Batch => {
+      let events = if kind == Kind::Empty { vec![] } else { vec![Event(id, PhantomData), Event(id + 1, PhantomData)] };
+      effector.persist_events(ctx, events, move |_, events| {
+        note(&next.log, "fired", events.len() as u64);
+        Ok(Behaviors::same())
+      })
+    },
+    | Kind::PersistThenEmpty => {
+      let _first = effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))?;
+      effector.persist_events(ctx, vec![], move |_, _| {
+        note(&next.log, "fired", id);
+        Ok(Behaviors::same())
+      })
+    },
+    | Kind::Panic => panic!("a panicking handler"),
+    | Kind::FailRestart => Err(ActorError::custom(Restartable)),
+    | Kind::FailResume => Err(ActorError::custom(Resumable)),
+    | Kind::PersistThenFail => effector.persist_event(ctx, Event(id, PhantomData), move |_, event| {
+      note(&next.log, "fired", event.0);
+      Err(ActorError::custom(Resumable))
+    }),
+    | Kind::PersistSupervised => effector.persist_event(ctx, Event(id, PhantomData), move |_, event| {
+      note(&next.log, "fired", event.0);
+      Ok(supervised(aggregate(new_state, next)))
+    }),
+    | Kind::PersistTwice => {
+      let _first = effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))?;
+      effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))
+    },
+    | Kind::Persist => effector.persist_event(ctx, Event(id, PhantomData), move |_, event| {
+      note(&next.log, "fired", event.0);
+      Ok(aggregate(new_state, next))
+    }),
+    | Kind::Chain => effector.persist_event(ctx, Event(id, PhantomData), move |ctx, event| {
+      note(&next.log, "fired", event.0);
+      let (second, mut new_state) = (next.clone(), new_state);
+      new_state.0.push(event.0);
+      next.effector.persist_event(ctx, event, move |_, event| {
+        note(&second.log, "fired", event.0);
+        Ok(aggregate(new_state, second))
+      })
+    }),
+  }
 }
 
 struct IdAdapter;
@@ -278,14 +371,81 @@ pub(crate) fn config(journal: &HeldJournal) -> EventSourcedEffectorConfig<State,
     .with_stash_capacity(3)
 }
 
-/// Returns the behavior that recovers from `journal`, logs each recovered id, and handles commands.
-pub(crate) fn recovering(journal: &HeldJournal, log: &Log) -> Behavior<Command> {
-  let log = log.clone();
-  EventSourcedEffector::behavior(config(journal), move |_, state: State, effector| {
+/// Starts one actor for each of `reactions`. It stops at the first message.
+pub(crate) fn start_watched(kit: &ActorTestKit, reactions: &[Reaction]) -> Watched {
+  let start = |reaction: &Reaction| (kit.spawn(Behaviors::receive_message(|()| Behaviors::stopped())), *reaction);
+  Arc::new(reactions.iter().map(start).collect())
+}
+
+/// A failure that [`supervised`] answers with a restart.
+#[derive(Debug)]
+pub(crate) struct Restartable;
+
+impl fmt::Display for Restartable {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("a restartable failure")
+  }
+}
+
+/// A failure that [`supervised`] answers by resuming.
+#[derive(Debug)]
+pub(crate) struct Resumable;
+
+impl fmt::Display for Resumable {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("a resumable failure")
+  }
+}
+
+/// Puts a supervisor that restarts and one that resumes around `aggregate`. The restart keeps the
+/// children, among them the hidden store actor, so nothing else would end the aggregate.
+pub(crate) fn supervised(aggregate: Behavior<Command>) -> Behavior<Command> {
+  let restarting: Behavior<Command> =
+    Behaviors::supervise(aggregate).on_failure::<Restartable>(SupervisorStrategy::restart().with_stop_children(false));
+  Behaviors::supervise(restarting).on_failure::<Resumable>(SupervisorStrategy::resume())
+}
+
+/// Wraps a behavior of an aggregate.
+pub(crate) type Wrap = fn(Behavior<Command>) -> Behavior<Command>;
+
+pub(crate) fn plain(aggregate: Behavior<Command>) -> Behavior<Command> {
+  aggregate
+}
+
+pub(crate) fn resuming(aggregate: Behavior<Command>) -> Behavior<Command> {
+  Behaviors::supervise(aggregate).on_failure_any(SupervisorStrategy::resume())
+}
+
+pub(crate) fn stopping(aggregate: Behavior<Command>) -> Behavior<Command> {
+  Behaviors::supervise(aggregate).on_failure_any(SupervisorStrategy::stop())
+}
+
+pub(crate) fn restarting(aggregate: Behavior<Command>) -> Behavior<Command> {
+  Behaviors::supervise(aggregate).on_failure_any(SupervisorStrategy::restart())
+}
+
+/// Returns the behavior that recovers from `journal`, logs each recovered id, watches `watched`,
+/// and handles commands.
+pub(crate) fn recovering(journal: &HeldJournal, log: &Log, watched: &Watched) -> Behavior<Command> {
+  recovering_in(journal, log, watched, plain)
+}
+
+/// Works as [`recovering`], and wraps the first behavior of the aggregate with `wrap`.
+pub(crate) fn recovering_in(
+  journal: &HeldJournal,
+  log: &Log,
+  watched: &Watched,
+  wrap: impl Fn(Behavior<Command>) -> Behavior<Command> + Send + Sync + 'static,
+) -> Behavior<Command> {
+  let (log, watched) = (log.clone(), watched.clone());
+  EventSourcedEffector::behavior(config(journal), move |ctx, state: State, effector| {
     for id in &state.0 {
       note(&log, "recovered", *id);
     }
-    Ok(aggregate(state, effector, log.clone()))
+    for (actor, _) in watched.iter() {
+      ctx.watch(actor);
+    }
+    Ok(wrap(aggregate(state, Tools::new(effector, log.clone(), watched.clone()))))
   })
 }
 
@@ -297,10 +457,11 @@ pub(crate) fn run_until_idle(kit: &ActorTestKit) {
 
 pub(crate) type Lost = Arc<Mutex<Vec<&'static str>>>;
 
-/// Records from now on whether each lost command of the aggregate was dropped or a dead letter.
+/// Records from now on whether each lost command of the aggregate was dropped, a dead letter, or
+/// unhandled.
 pub(crate) fn lost_commands(kit: &ActorTestKit) -> Lost {
   let lost = Lost::default();
-  let (drops, dead) = (lost.clone(), lost.clone());
+  let (drops, dead, refused) = (lost.clone(), lost.clone(), lost.clone());
   let on_dropped = kit.spawn(Behaviors::receive_message(move |_: Dropped| {
     drops.lock().expect("lost").push("dropped");
     Behaviors::same()
@@ -311,9 +472,113 @@ pub(crate) fn lost_commands(kit: &ActorTestKit) -> Lost {
     }
     Behaviors::same()
   }));
+  let on_unhandled = kit.spawn(Behaviors::receive_message(move |message: UnhandledMessage| {
+    if message.with_message(|_: &Command| ()).is_some() {
+      refused.lock().expect("lost").push("unhandled");
+    }
+    Behaviors::same()
+  }));
   let stream = kit.system().event_stream();
   stream.tell(EventStream::subscribe(on_dropped));
   stream.tell(EventStream::subscribe(on_dead_letter));
+  stream.tell(EventStream::subscribe(on_unhandled));
   run_until_idle(kit);
   lost
+}
+
+/// An aggregate with a held journal and actors that it watches.
+pub(crate) struct Fixture {
+  pub(crate) kit: ActorTestKit,
+  pub(crate) journal: HeldJournal,
+  pub(crate) log: Log,
+  pub(crate) watched: Watched,
+}
+
+impl Fixture {
+  pub(crate) fn new(name: &str) -> Self {
+    Self::watching(name, &[])
+  }
+
+  pub(crate) fn watching(name: &str, reactions: &[Reaction]) -> Self {
+    Self::over(ActorTestKit::new(name), reactions)
+  }
+
+  pub(crate) fn over(kit: ActorTestKit, reactions: &[Reaction]) -> Self {
+    let watched = start_watched(&kit, reactions);
+    Self { kit, journal: HeldJournal::default(), log: Log::default(), watched }
+  }
+
+  /// Stops the watched actor at `index`.
+  pub(crate) fn stop_watched(&self, index: usize) {
+    self.watched[index].0.tell(());
+    run_until_idle(&self.kit);
+  }
+
+  pub(crate) fn has_stopped(&self, aggregate: &ActorRef<Command>) -> bool {
+    self.kit.system().classic().is_actor_terminated(&aggregate.to_classic().expect("a classic reference"))
+  }
+
+  /// Starts an aggregate that any failure stops, up to its recovery.
+  pub(crate) fn spawn_unsupervised(&self) -> ActorRef<Command> {
+    let aggregate = self.kit.spawn(recovering(&self.journal, &self.log, &self.watched));
+    run_until_idle(&self.kit);
+    aggregate
+  }
+
+  /// Starts a parent that watches its child, an aggregate with `inside` inside the effector and
+  /// `around` around it. Returns the aggregate and what its parent observes.
+  pub(crate) fn spawn_child(&self, inside: Wrap, around: Wrap) -> (ActorRef<Command>, Arc<Mutex<Vec<String>>>) {
+    let recovering = around(recovering_in(&self.journal, &self.log, &self.watched, inside));
+    let (child, observed) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(Vec::new())));
+    let (started, ends) = (child.clone(), observed.clone());
+    let _parent = self.kit.spawn::<()>(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+      let aggregate = ctx.spawn_anonymous(recovering.clone());
+      ctx.watch(&aggregate);
+      *started.lock().expect("child") = Some(aggregate);
+      let ends = ends.clone();
+      Behaviors::receive_signal(move |_: &mut dyn ActorContext<()>, signal: &Signal| {
+        let end = match signal {
+          | Signal::ChildFailed(failed) => {
+            format!("failed: {}", failed.cause().message().unwrap_or("without a message"))
+          },
+          | signal => format!("{signal:?}"),
+        };
+        ends.lock().expect("ends").push(end);
+        Behaviors::same()
+      })
+    }));
+    run_until_idle(&self.kit);
+    let aggregate = child.lock().expect("child").take().expect("an aggregate");
+    (aggregate, observed)
+  }
+
+  /// Starts an aggregate that a failure of its effector restarts, up to its recovery.
+  pub(crate) fn spawn(&self) -> ActorRef<Command> {
+    let recovering = recovering(&self.journal, &self.log, &self.watched);
+    let supervised: Behavior<Command> =
+      Behaviors::supervise(recovering).on_failure::<EffectorError>(SupervisorStrategy::restart());
+    let aggregate = self.kit.spawn(supervised);
+    run_until_idle(&self.kit);
+    aggregate
+  }
+
+  pub(crate) fn send(&self, aggregate: &ActorRef<Command>, kind: Kind, id: u64) {
+    aggregate.tell(Command::new(kind, id));
+    run_until_idle(&self.kit);
+  }
+
+  pub(crate) fn answer(&self, answer: Answer) {
+    self.journal.answer(answer);
+    run_until_idle(&self.kit);
+  }
+
+  /// The state that the last handled command saw.
+  pub(crate) fn held(&self) -> Vec<u64> {
+    self.log.held.lock().expect("held").clone()
+  }
+
+  /// The entries since the last call, such as `fired 1`.
+  pub(crate) fn take_log(&self) -> Vec<String> {
+    self.log.entries.lock().expect("log").drain(..).map(|entry| format!("{} {}", entry.what, entry.id)).collect()
+  }
 }

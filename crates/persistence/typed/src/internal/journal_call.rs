@@ -29,7 +29,10 @@ use core::{
 /// for `Send` there too.
 pub(crate) struct JournalCall<F>(Pin<Box<F>>);
 
-// SAFETY: this target has no threads, so the call is created, polled, and dropped on the only one.
+// SAFETY: without atomics this target has one thread, so the call is created, polled, and dropped on
+// it. `PortFuture` drops its `Send` bound under the same `cfg` for the same reason. Nothing in this
+// crate refuses a build that shares the instance's memory between threads, and none is possible:
+// shared memory needs the `atomics` target feature, which removes this implementation.
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", not(target_feature = "atomics")))]
 unsafe impl<F> Send for JournalCall<F> {}
 

@@ -1,7 +1,7 @@
 category: Temporary
-topic: Signals that reach an `EventSourcedEffector` aggregate during recovery or a write
-pekko_source: '`persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:122-129`, `Running.scala:882-890`'
-current_behavior: Pekko v2.0.0 hands a signal to the signal handler at once, with the state before the write. The handler returns no behavior. In fraktor, the signal waits in the order of arrival with the commands, because the handler of an ordinary behavior can return the next behavior and can persist. `PreRestart` and `PostStop` do not wait.
-issue: '#947'
-resolution_plan: Hand a signal to the behavior at once during a write, decide what happens during recovery, and delete this entry.
+topic: Signals that reach an `EventSourcedEffector` aggregate during recovery
+pekko_source: '`persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:122-129`'
+current_behavior: Pekko v2.0.0 hands a signal to the signal handler at once during a recovery, with the state recovered so far. In fraktor, the aggregate has no behavior before the recovery ends, so nobody can handle the signal. The effector keeps it and hands it to the first behavior, before the waiting commands. When the recovery fails, the signal is lost. `PreRestart` and `PostStop` do not wait.
+issue: '#2513'
+resolution_plan: Add a signal handler to the configuration of the effector, hand it the signals of a recovery, and delete this entry.
 status: open

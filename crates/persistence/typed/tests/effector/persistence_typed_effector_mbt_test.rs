@@ -24,7 +24,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
   aggregate_fixture::{
-    lost_commands, recovering, run_until_idle, Answer, Command, Entry, HeldJournal, Kind, Log, Lost,
+    lost_commands, recovering_in, run_until_idle, start_watched, supervised, Answer, Command, Entry, HeldJournal, Kind,
+    Log, Lost, Reaction, Watched,
   },
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
 };
@@ -36,8 +37,10 @@ const SPEC: &str = "specs/persistence_typed_effector.qnt";
 struct Observed {
   log: Vec<Entry>,
   journal: Vec<u64>,
+  held: Vec<u64>,
   dropped: usize,
   dead_letters: usize,
+  unhandled: usize,
   stopped: bool,
 }
 
@@ -48,6 +51,9 @@ struct Effector {
   log: Log,
   lost: Lost,
   sent: u64,
+  /// The actors that the aggregate watches, two for each reaction, and how many of them ended.
+  watched: Watched,
+  ended: usize,
 }
 
 impl Effector {
@@ -55,9 +61,27 @@ impl Effector {
     let kit = ActorTestKit::new("PersistenceTypedEffectorMbt");
     let (journal, log) = (HeldJournal::default(), Log::default());
     let lost = lost_commands(&kit);
-    let aggregate = kit.spawn(recovering(&journal, &log));
+    let reactions = [Reaction::Note, Reaction::Stop, Reaction::Switch, Reaction::Ignore];
+    let watched = start_watched(&kit, &[reactions, reactions].concat());
+    let aggregate = kit.spawn(recovering_in(&journal, &log, &watched, supervised));
     run_until_idle(&kit);
-    Self { kit, aggregate, journal, log, lost, sent: 0 }
+    Self { kit, aggregate, journal, log, lost, sent: 0, watched, ended: 0 }
+  }
+
+  /// Ends a watched actor to which the aggregate reacts with `kind`.
+  fn signal(&mut self, kind: &str) {
+    let reaction = match kind {
+      | "Note" => Reaction::Note,
+      | "Stop" => Reaction::Stop,
+      | "Switch" => Reaction::Switch,
+      | "Ignore" => Reaction::Ignore,
+      | other => panic!("unknown reaction {other}"),
+    };
+    let half = self.watched.len() / 2;
+    let pair = &self.watched[half * self.ended..];
+    let (actor, _) = pair.iter().find(|(_, of)| *of == reaction).expect("a watched actor");
+    actor.tell(());
+    self.ended += 1;
   }
 
   fn send(&mut self, kind: &str) {
@@ -66,6 +90,9 @@ impl Effector {
       | "Persist" => Kind::Persist,
       | "Chain" => Kind::Chain,
       | "Stop" => Kind::Stop,
+      | "FailRestart" => Kind::FailRestart,
+      | "FailResume" => Kind::FailResume,
+      | "PersistFail" => Kind::PersistThenFail,
       | other => panic!("unknown command {other}"),
     };
     self.sent += 1;
@@ -84,6 +111,7 @@ impl Driver for Effector {
     match step.action_taken.as_str() {
       | "Init" => {},
       | "Send" => self.send(&pick::<String>(step, "kind")),
+      | "Signal" => self.signal(&pick::<String>(step, "kind")),
       | "Recover" | "Store" => self.journal.answer(Answer::Accept),
       | "Reject" => self.journal.answer(Answer::Reject),
       | "FailRecovery" | "Fail" => self.journal.answer(Answer::Fail),
@@ -100,10 +128,12 @@ impl State<Effector> for Observed {
     let lost = driver.lost.lock().expect("lost");
     let aggregate = driver.aggregate.to_classic().expect("a classic reference");
     Ok(Self {
-      log: driver.log.lock().expect("log").clone(),
+      log: driver.log.entries.lock().expect("log").clone(),
       journal: driver.journal.stored_ids(),
+      held: driver.log.held.lock().expect("held").clone(),
       dropped: lost.iter().filter(|what| **what == "dropped").count(),
       dead_letters: lost.iter().filter(|what| **what == "dead letter").count(),
+      unhandled: lost.iter().filter(|what| **what == "unhandled").count(),
       stopped: driver.kit.system().classic().is_actor_terminated(&aggregate),
     })
   }
@@ -123,6 +153,17 @@ fn effector_replays_all_runs() {
     ("failRecoveryTest", 3),
     ("stopWhileWaitingTest", 8),
     ("stopDuringRecoveryTest", 4),
+    ("restartInsideTest", 5),
+    ("restartInsideAfterWaitingTest", 6),
+    ("resumeInsideTest", 6),
+    ("callbackFailureTest", 5),
+    ("signalDuringWriteTest", 6),
+    ("stopBySignalDuringWriteTest", 9),
+    ("stopRequestDuringWriteTest", 4),
+    ("stopBySignalWhenReadyTest", 3),
+    ("unhandledTerminationTest", 5),
+    ("switchBySignalTest", 3),
+    ("switchBySignalDuringWriteTest", 5),
   ];
   replay_mbt(SPEC, &runs, Effector::start);
 }
@@ -148,7 +189,7 @@ fn effector_rejects_broken_traces() {
         "phase: \"Failed\",",
         "phase: \"Failed\", log: a.log.append({ what: \"fired\", id: a.writing.id }),",
       )],
-      violates: ("firesOncePerEvent", "failRecovery"),
+      violates: ("firesOncePerEvent", "send"),
       diverges: "rejectTest step 4 Reject.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"}], got [{\"id\":1,\"what\":\"handled\"}]",
     },
     Mutant {
@@ -174,15 +215,15 @@ fn effector_rejects_broken_traces() {
     Mutant {
       name: "BugDropSilently",
       run: "overflowTest",
-      edits: &[("if (waits and not(fits)) 1 else 0", "0")],
+      edits: &[("if (waits and not(refuses) and not(fits)) 1 else 0", "0")],
       violates: ("eachCommandHasOneFate", "send"),
       diverges: "overflowTest step 4 Send.dropped: expected 0, got 1",
     },
     Mutant {
       name: "BugForgetWaiting",
       run: "chainTest",
-      edits: &[("else drain({ ...fired, phase: \"Ready\" })", "else { ...fired, phase: \"Ready\" }")],
-      violates: ("readyLeavesNothingWaiting", "store"),
+      edits: &[("else drain({ ...applied, phase: \"Ready\" })", "else { ...applied, phase: \"Ready\" }")],
+      violates: ("stopIsKept", "store"),
       diverges: "chainTest step 5 Store.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"},{\"id\":1,\"what\":\"fired\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"},{\"id\":1,\"what\":\"fired\"},{\"id\":2,\"what\":\"handled\"}]",
     },
     Mutant {
@@ -211,6 +252,90 @@ fn effector_rejects_broken_traces() {
       )],
       violates: ("stopReportsOne", "recover"),
       diverges: "stopDuringRecoveryTest step 3 Recover.deadLetters: expected 0, got 1",
+    },
+    Mutant {
+      name: "BugRestartWithRecoveredState",
+      run: "restartInsideTest",
+      edits: &[(
+        "if (c.kind == \"FailRestart\") stopAfterFailure(handled)",
+        "if (c.kind == \"FailRestart\") { ...handled, phase: \"Ready\", state: [] }",
+      )],
+      violates: ("stateHasStoredEvents", "send"),
+      diverges: "restartInsideTest step 4 Send.stopped: expected false, got true",
+    },
+    Mutant {
+      name: "BugResumeForgetsState",
+      run: "resumeInsideTest",
+      edits: &[(
+        "else if (c.kind == \"FailResume\") { ...handled, phase: \"Ready\" }",
+        "else if (c.kind == \"FailResume\") { ...handled, phase: \"Ready\", state: [] }",
+      )],
+      violates: ("stateHasStoredEvents", "send"),
+      diverges: "resumeInsideTest step 5 Send.held: expected [], got [1]",
+    },
+    Mutant {
+      name: "BugResumeAfterFailedCallback",
+      run: "callbackFailureTest",
+      edits: &[(
+        "if (a.writing.kind == \"PersistFail\") stopAfterFailure(fired)",
+        "if (a.writing.kind == \"PersistFail\") drain({ ...fired, phase: \"Ready\" })",
+      )],
+      violates: ("stateHasStoredEvents", "store"),
+      diverges: "callbackFailureTest step 4 Store.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"},{\"id\":2,\"what\":\"handled\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"}]",
+    },
+    Mutant {
+      name: "BugSignalWaits",
+      run: "signalDuringWriteTest",
+      edits: &[(
+        "become(react(aggregate, kind, sent)),",
+        "become(if (aggregate.phase == \"Persisting\") aggregate else react(aggregate, kind, sent)),",
+      )],
+      violates: ("signalsAreHandledAtOnce", "signal"),
+      diverges: "signalDuringWriteTest step 4 Signal.log: expected [{\"id\":0,\"what\":\"noted\"},{\"id\":1,\"what\":\"handled\"}], got [{\"id\":0,\"what\":\"noted\"},{\"id\":1,\"what\":\"handled\"},{\"id\":0,\"what\":\"noted\"}]",
+    },
+    Mutant {
+      name: "BugIgnoreTerminationDuringWrite",
+      run: "unhandledTerminationTest",
+      edits: &[(
+        "if (kind == \"Ignore\") stopAfterFailure(a)",
+        "if (kind == \"Ignore\") (if (a.phase == \"Persisting\") a else stopAfterFailure(a))",
+      )],
+      violates: ("signalsAreHandledAtOnce", "signal"),
+      diverges: "unhandledTerminationTest step 4 Signal.stopped: expected false, got true",
+    },
+    Mutant {
+      name: "BugAcceptBehaviorOfSignal",
+      run: "switchBySignalDuringWriteTest",
+      edits: &[(
+        "stopAfterFailure({ ...a, log: a.log.append({ what: \"switched\", id: 0 }) })",
+        "{ ...a, log: a.log.append({ what: \"switched\", id: 0 }) }",
+      )],
+      violates: ("signalsKeepTheBehavior", "signal"),
+      diverges: "switchBySignalDuringWriteTest step 4 Signal.stopped: expected false, got true",
+    },
+    Mutant {
+      name: "BugStopCutsWriteOff",
+      run: "stopRequestDuringWriteTest",
+      edits: &[("phase: if (a.phase == \"Ready\") \"Stopped\" else a.phase,", "phase: \"Stopped\",")],
+      violates: ("stopFollowsTheWrite", "signal"),
+      diverges: "stopRequestDuringWriteTest step 3 Signal.stopped: expected true, got false",
+    },
+    Mutant {
+      name: "BugForgetStop",
+      run: "stopBySignalDuringWriteTest",
+      edits: &[("{ ...drained, phase: \"Stopped\" }", "drained")],
+      violates: ("stopIsKept", "store"),
+      diverges: "stopBySignalDuringWriteTest step 8 Store.stopped: expected false, got true",
+    },
+    Mutant {
+      name: "BugWaitAfterStop",
+      run: "stopBySignalDuringWriteTest",
+      edits: &[(
+        "val refuses = aggregate.phase == \"Persisting\" and aggregate.stopAfter > 0",
+        "val refuses = false",
+      )],
+      violates: ("stopIsKept", "send"),
+      diverges: "stopBySignalDuringWriteTest step 5 Send.unhandled: expected 0, got 1",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, Effector::start);

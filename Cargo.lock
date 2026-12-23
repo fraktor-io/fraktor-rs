@@ -556,6 +556,7 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
+ "fraktor-actor-port",
  "fraktor-actor-typed",
  "fraktor-persistence-domain",
  "fraktor-persistence-kernel",

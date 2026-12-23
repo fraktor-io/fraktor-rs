@@ -36,7 +36,8 @@ use crate::{
   EffectorError, EventSourcedEffectorConfig,
 };
 
-/// Persists the events of an aggregate that is otherwise an ordinary typed behavior.
+/// Persists the events of an aggregate that is an ordinary typed behavior, except that its signal
+/// handler cannot change the behavior.
 ///
 /// `S` is the aggregate's state, `E` its events and `M` its messages. They only have to be `Send`:
 /// the effector moves them and never copies them.
@@ -60,10 +61,75 @@ use crate::{
 /// ```
 ///
 /// A hidden child actor reads and writes the journal. Commands that arrive during recovery or a
-/// write wait in the order of arrival, and so do signals other than `PreRestart` and `PostStop`.
-/// When too many commands wait, the newest one is published as
+/// write wait in the order of arrival. When too many commands wait, the newest one is published as
 /// [`Dropped`](fraktor_actor_typed::eventstream::Dropped), as Pekko's default
 /// `StashOverflowStrategy.Drop` does (`StashManagement.scala:59-70`).
+///
+/// # Signals
+///
+/// A signal reaches the behavior at once, also during a write. Only events change the state, so a
+/// signal handler returns `same`, `unhandled`, or `stopped`, as Pekko's returns no behavior
+/// (`EventSourcedBehavior.scala:149`). Any other behavior fails the aggregate with
+/// [`EffectorError::ChangedBySignal`]. `stopped` stops the aggregate after the write and the
+/// commands that wait then, as a `PoisonPill` does, and later commands are unhandled. During
+/// recovery, signals other than `PreRestart` and `PostStop` wait, and reach the first behavior
+/// before the commands do.
+///
+/// To change the state when another actor ends, send the aggregate a command, and persist an event
+/// from its handler:
+///
+/// ```
+/// use fraktor_actor_typed::{
+///   actor_ref::ActorRef,
+///   behavior::{Behavior, Behaviors, Signal},
+///   context::ActorContext,
+/// };
+/// use fraktor_persistence_typed::EventSourcedEffector;
+///
+/// struct WorkerLost;
+/// struct NoteLostWorker;
+///
+/// fn pool(
+///   workers: u32,
+///   worker: ActorRef<()>,
+///   effector: EventSourcedEffector<u32, WorkerLost, NoteLostWorker>,
+/// ) -> Behavior<NoteLostWorker> {
+///   let watched = worker.clone();
+///   Behaviors::try_receive_with_signal(
+///     move |ctx: &mut dyn ActorContext<NoteLostWorker>, NoteLostWorker| {
+///       let (worker, next) = (worker.clone(), effector.clone());
+///       effector.persist_event(ctx, WorkerLost, move |_, WorkerLost| Ok(pool(workers - 1, worker, next)))
+///     },
+///     move |ctx: &mut dyn ActorContext<NoteLostWorker>, signal: &Signal| {
+///       if signal.terminated().is_some_and(|terminated| terminated.actor_ref() == &watched) {
+///         ctx.self_ref().tell(NoteLostWorker);
+///         return Ok(Behaviors::same());
+///       }
+///       Ok(Behaviors::unhandled())
+///     },
+///   )
+/// }
+/// ```
+///
+/// # Interceptors inside the aggregate
+///
+/// `on_recovered` can return a behavior inside interceptors, such as `Behaviors::supervise`. They
+/// stay when a callback returns the next behavior, and a supervisor there also handles a failing
+/// callback.
+///
+/// A supervisor there cannot restart the aggregate yet. The behavior would start again with the state
+/// of the last recovery, without the events stored since. When a supervisor decides to restart, the
+/// aggregate fails with [`EffectorError::RestartInside`] instead, before the restart does anything.
+/// Put a supervisor that restarts around the whole effector. It recovers from the journal again, as
+/// in Pekko, which has no supervisor inside a persistent actor (`EventSourcedBehaviorImpl.scala:190-253`).
+///
+/// A supervisor can resume after a handler failed, because a handler has not changed the state. It
+/// cannot resume after a callback failed. The journal has stored the events then, but only the
+/// callback returns a behavior that knows them. The aggregate fails, and a supervisor inside the
+/// effector gets the failure first. Pekko applies the events to the state before it runs a side effect
+/// (`Running.scala:797-833, 1009-1041`).
+///
+/// # Stops and failures
 ///
 /// Commands that still wait when the aggregate stops are discarded without a report, as in Pekko
 /// (`EventSourcedBehaviorImpl.scala:237-242`). Only when a handler or a callback returns `stopped`

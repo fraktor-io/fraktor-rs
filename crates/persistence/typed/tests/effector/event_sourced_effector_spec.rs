@@ -24,55 +24,13 @@ use std::{
   sync::Arc,
 };
 
-use fraktor_actor_typed::{
-  actor_ref::ActorRef,
-  adapter::typed::TypedActorRefOps,
-  behavior::{poison_pill::PoisonPill, Behavior, Behaviors, SupervisorStrategy},
-};
+use fraktor_actor_typed::behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy};
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed::{EffectorError, EventSourcedEffector};
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::aggregate_fixture::{
-  aggregate, config, lost_commands, recovering, run_until_idle, Answer, Command, HeldJournal, Kind, Log,
+  aggregate, config, lost_commands, recovering, run_until_idle, Answer, Fixture, Kind, Tools,
 };
-
-struct Fixture {
-  kit: ActorTestKit,
-  journal: HeldJournal,
-  log: Log,
-}
-
-impl Fixture {
-  fn new(name: &str) -> Self {
-    Self { kit: ActorTestKit::new(name), journal: HeldJournal::default(), log: Log::default() }
-  }
-
-  /// Starts an aggregate that a failure of its effector restarts, up to its recovery.
-  fn spawn(&self) -> ActorRef<Command> {
-    let recovering = recovering(&self.journal, &self.log);
-    let supervised: Behavior<Command> =
-      Behaviors::supervise(recovering).on_failure::<EffectorError>(SupervisorStrategy::restart());
-    let aggregate = self.kit.spawn(supervised);
-    run_until_idle(&self.kit);
-    aggregate
-  }
-
-  fn send(&self, aggregate: &ActorRef<Command>, kind: Kind, id: u64) {
-    aggregate.tell(Command::new(kind, id));
-    run_until_idle(&self.kit);
-  }
-
-  fn answer(&self, answer: Answer) {
-    self.journal.answer(answer);
-    run_until_idle(&self.kit);
-  }
-
-  /// The entries since the last call, such as `fired 1`.
-  fn take_log(&self) -> Vec<String> {
-    self.log.lock().expect("log").drain(..).map(|entry| format!("{} {}", entry.what, entry.id)).collect()
-  }
-}
 
 #[test]
 fn should_recover_the_stored_events_in_a_new_aggregate() {
@@ -116,7 +74,7 @@ fn should_store_what_the_configuration_and_the_adapter_name() {
       .with_journal_plugin(PersistencePluginId::new("held").expect("a plugin id"));
     let log = fixture.log.clone();
     let aggregate = fixture.kit.spawn(EventSourcedEffector::behavior(configured, move |_, state, effector| {
-      Ok(aggregate(state, effector, log.clone()))
+      Ok(aggregate(state, Tools::new(effector, log.clone(), Default::default())))
     }));
     run_until_idle(&fixture.kit);
     fixture.answer(Answer::Accept);
@@ -193,8 +151,8 @@ fn should_handle_the_waiting_commands_before_a_poison_pill_and_none_after_it() {
   assert_eq!(fixture.take_log(), ["handled 1"]);
   fixture.answer(Answer::Accept);
   assert_eq!(fixture.take_log(), ["fired 1", "handled 2"]);
-  assert!(fixture.kit.system().classic().is_actor_terminated(&aggregate.to_classic().expect("a classic reference")));
-  assert!(lost.lock().expect("lost").is_empty());
+  assert!(fixture.has_stopped(&aggregate));
+  assert_eq!(*lost.lock().expect("lost"), ["unhandled"]);
 }
 
 #[test]
@@ -215,7 +173,7 @@ fn should_fail_a_second_write_while_one_is_in_flight() {
 fn should_stop_the_store_of_a_restarted_aggregate_whose_children_survive() {
   let fixture = Fixture::new("RestartKeepingChildren");
   let strategy = SupervisorStrategy::restart().with_stop_children(false);
-  let recovering = recovering(&fixture.journal, &fixture.log);
+  let recovering = recovering(&fixture.journal, &fixture.log, &fixture.watched);
   let aggregate = fixture.kit.spawn(Behaviors::supervise(recovering).on_failure::<EffectorError>(strategy));
   run_until_idle(&fixture.kit);
   fixture.answer(Answer::Accept);
