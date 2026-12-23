@@ -64,29 +64,36 @@ impl InboundEnvelope {
   }
 
   /// Replaces the ids of the recipient and the sender by their paths in the peer's table. A message
-  /// with an id that the table cannot resolve is dropped (`Codecs.scala:462-471`).
-  pub(crate) fn resolve_actor_refs(&mut self, refs: &mut InboundCompression<String>) -> Result<(), EnvelopeError> {
+  /// with an id that the table cannot resolve, or that comes on a stream without tables, is dropped
+  /// (`Codecs.scala:462-471`).
+  pub(crate) fn resolve_actor_refs(
+    &mut self,
+    mut refs: Option<&mut InboundCompression<String>>,
+  ) -> Result<(), EnvelopeError> {
     let version = TableVersion::from_wire(self.header.actor_ref_table_version);
     for reference in [&mut self.header.recipient, &mut self.header.sender].into_iter().flatten() {
       if let HeaderRef::Compressed(index) = reference {
-        let path = refs.decompress(self.header.origin_uid, version, *index).ok().flatten();
+        let path =
+          refs.as_deref_mut().and_then(|refs| refs.decompress(self.header.origin_uid, version, *index).ok().flatten());
         *reference = HeaderRef::Literal(path.ok_or(EnvelopeError::UnknownActorRef)?);
       }
     }
     Ok(())
   }
 
-  /// The class manifest, read from the peer's table when the frame carries its id.
+  /// The class manifest, read from the peer's table when the frame carries its id. An id on
+  /// a stream without tables is unknown.
   pub(crate) fn resolve_manifest(
     &self,
-    manifests: &mut InboundCompression<String>,
+    manifests: Option<&mut InboundCompression<String>>,
   ) -> Result<Cow<'_, str>, EnvelopeError> {
     match &self.header.manifest {
       | HeaderRef::Literal(text) => Ok(Cow::Borrowed(text)),
       | HeaderRef::Compressed(index) => {
         let version = TableVersion::from_wire(self.header.manifest_table_version);
-        let resolved = manifests.decompress(self.header.origin_uid, version, *index);
-        resolved.ok().flatten().map(Cow::Owned).ok_or(EnvelopeError::UnknownManifest)
+        let resolved =
+          manifests.and_then(|manifests| manifests.decompress(self.header.origin_uid, version, *index).ok().flatten());
+        resolved.map(Cow::Owned).ok_or(EnvelopeError::UnknownManifest)
       },
     }
   }

@@ -232,13 +232,17 @@ impl<S> InboundConnection<S> {
     compression: &mut AssociationCompression,
     deliver: impl FnOnce(&InboundEnvelope, &str) -> Result<(), EnvelopeError>,
   ) -> Result<(), EnvelopeError> {
+    // The control and large streams decode with `NoInboundCompressions`: they neither resolve ids nor
+    // count hits (`InboundCompressions.scala:615-633`).
+    let mut compression = (stream == StreamId::Ordinary).then_some(compression);
     // Both tables are read before the message is dropped, as each may switch on its first use.
-    let actor_refs = envelope.resolve_actor_refs(compression.actor_refs_mut().inbound_mut());
-    let manifest = envelope.resolve_manifest(compression.manifests_mut().inbound_mut());
+    let actor_refs =
+      envelope.resolve_actor_refs(compression.as_deref_mut().map(|tables| tables.actor_refs_mut().inbound_mut()));
+    let manifest =
+      envelope.resolve_manifest(compression.as_deref_mut().map(|tables| tables.manifests_mut().inbound_mut()));
     actor_refs?;
     let manifest = manifest?;
-    // Only the ordinary stream decodes with tables that count (`ArteryTcpTransport.scala:398-429`).
-    if stream == StreamId::Ordinary {
+    if let Some(compression) = compression {
       for path in [envelope.sender(), envelope.recipient()].into_iter().flatten() {
         compression.hit_actor_ref(path);
       }

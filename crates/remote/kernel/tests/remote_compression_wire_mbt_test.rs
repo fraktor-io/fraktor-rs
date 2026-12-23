@@ -338,6 +338,58 @@ fn a_message_with_an_unknown_actor_ref_is_dropped_alone() {
   assert_eq!(receiver.receive(StreamId::Ordinary, &next), delivered("next"));
 }
 
+/// The version in use and whether a table is on offer.
+fn inbound_state(receiver: &System, kind: TableKind) -> (TableVersion, bool) {
+  let versions = receiver.tables(kind).expect("a peer").inbound().versions();
+  (versions.active(), versions.is_advertising())
+}
+
+// The decoders of the two streams have no tables (`NoInboundCompressions`,
+// `ArteryTcpTransport.scala:398`, `ArteryTransport.scala:977-979`).
+#[test]
+fn an_id_is_resolved_on_the_ordinary_stream_only() {
+  for (kind, unknown) in
+    [(TableKind::ActorRef, EnvelopeError::UnknownActorRef), (TableKind::Manifest, EnvelopeError::UnknownManifest)]
+  {
+    for stream in [StreamId::Control, StreamId::Large, StreamId::Ordinary] {
+      let (mut sender, mut receiver) = connected();
+      let mut header = header_of(&sender.send(message("m")));
+      receiver.advertise(kind, &["m"]);
+      match kind {
+        | TableKind::ActorRef => {
+          (header.actor_ref_table_version, header.recipient) = (1, Some(HeaderRef::Compressed(0)))
+        },
+        | TableKind::Manifest => (header.manifest_table_version, header.manifest) = (1, HeaderRef::Compressed(0)),
+      }
+      if stream == StreamId::Large {
+        receiver.from_lane = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], ManifestEcho);
+        assert_eq!(receiver.receive(stream, &TcpMagic::DEFAULT.connection_header(stream)), Received::Nothing);
+      }
+      let received = receiver.receive(stream, &frame_of(&header));
+      if stream == StreamId::Ordinary {
+        assert!(matches!(received, Received::Delivered { .. }), "{kind:?}: {received:?}");
+        assert_eq!(inbound_state(&receiver, kind), (version(1), false), "the first use confirms the {kind:?} table");
+      } else {
+        assert_eq!(received, Received::Dropped(unknown), "{kind:?} on {stream:?}");
+        assert_eq!(inbound_state(&receiver, kind), (version(0), true), "{kind:?} on {stream:?} confirms no table");
+      }
+    }
+  }
+}
+
+// `Codecs.scala:430-487` reads the recipient, the sender, and the manifest before it drops a message.
+#[test]
+fn a_message_with_an_unknown_actor_ref_still_confirms_its_manifest_table() {
+  let (mut sender, mut receiver) = connected();
+  let mut header = header_of(&sender.send(message("m")));
+  receiver.advertise(TableKind::Manifest, &["m"]);
+  header.sender = Some(HeaderRef::Compressed(0));
+  (header.manifest_table_version, header.manifest) = (1, HeaderRef::Compressed(0));
+  let received = receiver.receive(StreamId::Ordinary, &frame_of(&header));
+  assert_eq!(received, Received::Dropped(EnvelopeError::UnknownActorRef));
+  assert_eq!(inbound_state(&receiver, TableKind::Manifest), (version(1), false));
+}
+
 /// Advertises version 1 to a connected sender and returns the outcome; nothing may be acknowledged.
 fn refused_advertisement(from: UniqueAddress, origin_uid: u64, entries: usize, stream: StreamId) -> Received {
   let (mut sender, _receiver) = connected();
