@@ -34,6 +34,7 @@ use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
@@ -128,6 +129,20 @@ impl WeakActorSystem {
   /// Panics when the system is gone.
   pub fn uid(&self) -> i64 {
     self.upgrade().system_uid()
+  }
+
+  /// Calls `read` with the setup the system was created with, or returns `None` when the
+  /// [`ActorSystem`](crate::kernel::actor::actor_system::ActorSystem) has been
+  /// dropped.
+  ///
+  /// Mirrors `ActorSystem.settings.setup`, which an actor reads through
+  /// `context.system`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when nothing of the system is left.
+  pub fn read_setup<R>(&self, read: impl FnOnce(&ActorSystemSetup) -> R) -> Option<R> {
+    self.upgrade().extension_registry().map(|extensions| read(extensions.setup()))
   }
 
   /// Returns `error` with the type name and the text that the system's

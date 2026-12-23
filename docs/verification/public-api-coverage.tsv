@@ -408,8 +408,8 @@ pub const fn fraktor_actor_port::executor::ExecutorSettings::with_parallelism_mi
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_throughput(mut self, throughput: u32) -> Self	data-value
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::as_u64(self) -> u64	coordinated-shutdown-hooks
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::new(value: u64) -> Self	coordinated-shutdown-hooks
-pub const fn fraktor_actor_typed::actor_system::Settings::restart_stash_capacity(&self) -> usize	gap-typed-runtime
-pub const fn fraktor_actor_typed::actor_system::Settings::with_restart_stash_capacity(mut self, capacity: usize) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed::actor_system::RestartStashCapacity::get(self) -> usize	stored-value
+pub const fn fraktor_actor_typed::actor_system::RestartStashCapacity::new(capacity: usize) -> Self	data-value
 pub const fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::is_poison_pill_interceptor(&self) -> bool	stored-value
 pub const fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::is_with_mdc_interceptor(&self) -> bool	stored-value
 pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::critical_log_level(&self) -> LogLevel	gap-typed-runtime
@@ -1711,7 +1711,6 @@ pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::IN_TAB
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::NUMBER_UNIT: u64	waiting-run
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::WAITING: u64	waiting-run
 pub const fraktor_actor_kernel_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
-pub const fraktor_actor_typed::actor_system::Settings::DEFAULT_RESTART_STASH_CAPACITY: usize	gap-typed-runtime
 pub const fraktor_actor_typed::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
 pub const fraktor_actor_typed::props::MailboxSelector::DEFAULT_MAILBOX_ID: &'static str	typed-default-mailbox
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-value
@@ -2532,6 +2531,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_ac
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_initialized(&self) -> bool	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::on_termination<F>(&self, callback: F) where F: Fn(&ActorRef) + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_failed_directly(&self, target: &ActorRef) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_setup<R>(&self, read: impl FnOnce(&ActorSystemSetup) -> R) -> Option<R>	restart-stash-capacity-setting
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self)	dead-letter-routing
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_then<E: ExtensionId, S: Send + 'static>(&self, id: &E, state: S, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>, on_complete: impl FnOnce(S, ExtensionOutcome<E>) + Send + 'static) -> Option<(S, ExtensionOutcome<E>)>	extension-registration
@@ -3967,6 +3967,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystemView::receptionist(&self) -
 pub fn fraktor_actor_typed::actor_system::Settings::classic_settings(&self) -> &ClassicSettings	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::name(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::new(classic_settings: ClassicSettings) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::Settings::restart_stash_capacity(&self) -> usize	restart-stash-capacity-setting
 pub fn fraktor_actor_typed::actor_system::Settings::setup(&self) -> &ActorSystemSetup	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::ClassicSchedulerOps::to_typed(&self) -> Arc<dyn Scheduler>	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::PropsAdapter::props<T: Clone + Send + Sync + 'static>(behavior: Behavior<T>, deploy: &Props) -> ClassicProps	gap-typed-runtime
@@ -4126,7 +4127,6 @@ pub fn fraktor_actor_typed::context::ActorContext::watch_ref_with(&mut self, oth
 pub fn fraktor_actor_typed::context::ActorContext::watch_ref_with_debug(&mut self, other: &ActorRef<Infallible>, message: T) where T: PartialEq + fmt::Debug	typed-watch-failure-text
 pub fn fraktor_actor_typed::context::ActorContext::watch_with<U: 'static>(&mut self, other: &ActorRef<U>, message: T) where T: PartialEq	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::watch_with_debug<U: 'static>(&mut self, other: &ActorRef<U>, message: T) where T: PartialEq + fmt::Debug	typed-watch-failure-text
-pub fn fraktor_actor_typed::context::AskRequest::into_map_response(self) -> ErasedAskResponseMapper<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::map_response(&self) -> &ErasedAskResponseMapper<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::map_target<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> AskRequest<U>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::new<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, TimeoutException>) -> T + Send + Sync + 'static) -> Self	gap-typed-runtime
@@ -9518,6 +9518,7 @@ pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdow
 pub struct fraktor_actor_typed::actor_ref::ActorRef<T>	gap-typed-runtime
 pub struct fraktor_actor_typed::actor_ref::ActorRefResolver	typed-actor-ref-resolver
 pub struct fraktor_actor_typed::actor_system::ActorSystem<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed::actor_system::RestartStashCapacity	data-value
 pub struct fraktor_actor_typed::actor_system::Settings	gap-typed-runtime
 pub struct fraktor_actor_typed::adapter::PropsAdapter	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::AnyBehaviorInterceptor<'a>	gap-typed-runtime

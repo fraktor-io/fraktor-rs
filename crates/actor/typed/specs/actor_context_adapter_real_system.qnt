@@ -37,6 +37,8 @@ module actor_context_adapter_real_system {
   var nextFnId: int
   var lastAdapted: int
   var unhandledCount: int
+  // Messages to the adapters of the stopped actor or to a stopped adapter; the
+  // requests of asks are in `zeroRequests` and `terminatedRequests`.
   var deadLetterCount: int
 
   // Ask states by 1-based id: 0 = none, 1 = pending, 2 = replied, 3 = timed_out
@@ -47,7 +49,7 @@ module actor_context_adapter_real_system {
   var deliveredReplies: int
   var deliveredTimeouts: int
   var zeroRequests: int
-  var terminatedFailures: int
+  var terminatedRequests: int
   var immediateFailures: int
   var ignoredLateCompletions: int
 
@@ -72,7 +74,7 @@ module actor_context_adapter_real_system {
     immediateFailures' = immediateFailures,
     ignoredLateCompletions' = ignoredLateCompletions,
     zeroRequests' = zeroRequests,
-    terminatedFailures' = terminatedFailures,
+    terminatedRequests' = terminatedRequests,
   }
 
   action keepAdapters = all {
@@ -108,7 +110,7 @@ module actor_context_adapter_real_system {
     immediateFailures' = 0,
     ignoredLateCompletions' = 0,
     zeroRequests' = 0,
-    terminatedFailures' = 0,
+    terminatedRequests' = 0,
     lastClass' = "",
     lastAskId' = 0,
   }
@@ -262,14 +264,15 @@ module actor_context_adapter_real_system {
       immediateFailures' = immediateFailures,
       ignoredLateCompletions' = ignoredLateCompletions,
       zeroRequests' = zeroRequests,
-      terminatedFailures' = terminatedFailures,
+      terminatedRequests' = terminatedRequests,
       lastClass' = "",
       lastAskId' = id,
       keepAdapters,
     }
   }
 
-  // `context.ask` to a terminated target / deadLetters fails immediately.
+  // `context.ask` to a terminated target / deadLetters fails immediately, and
+  // its request still goes to dead letters (AskPattern.scala:144-183).
   action askTerminated: bool = all {
     actorAlive,
     ask1' = ask1,
@@ -281,7 +284,7 @@ module actor_context_adapter_real_system {
     immediateFailures' = immediateFailures + 1,
     ignoredLateCompletions' = ignoredLateCompletions,
     zeroRequests' = zeroRequests,
-    terminatedFailures' = terminatedFailures + 1,
+    terminatedRequests' = terminatedRequests + 1,
     lastClass' = "",
     lastAskId' = 0,
     keepAdapters,
@@ -303,14 +306,15 @@ module actor_context_adapter_real_system {
       immediateFailures' = immediateFailures,
       ignoredLateCompletions' = ignoredLateCompletions,
       zeroRequests' = zeroRequests,
-      terminatedFailures' = terminatedFailures,
+      terminatedRequests' = terminatedRequests,
       lastClass' = "",
       lastAskId' = id,
       keepAdapters,
     }
   }
 
-  // `context.ask` to a stopped target in another ActorSystem fails immediately (#2010).
+  // `context.ask` to a stopped target in another ActorSystem fails immediately (#2010),
+  // and its request goes to the dead letters of that system.
   action askRemoteTerminated: bool = all {
     actorAlive,
     ask1' = ask1,
@@ -322,7 +326,7 @@ module actor_context_adapter_real_system {
     immediateFailures' = immediateFailures + 1,
     ignoredLateCompletions' = ignoredLateCompletions,
     zeroRequests' = zeroRequests,
-    terminatedFailures' = terminatedFailures + 1,
+    terminatedRequests' = terminatedRequests + 1,
     lastClass' = "",
     lastAskId' = 0,
     keepAdapters,
@@ -342,7 +346,7 @@ module actor_context_adapter_real_system {
     immediateFailures' = immediateFailures + 1,
     ignoredLateCompletions' = ignoredLateCompletions,
     zeroRequests' = zeroRequests + 1,
-    terminatedFailures' = terminatedFailures,
+    terminatedRequests' = terminatedRequests,
     lastClass' = "",
     lastAskId' = 0,
     keepAdapters,
@@ -362,7 +366,7 @@ module actor_context_adapter_real_system {
     immediateFailures' = immediateFailures,
     ignoredLateCompletions' = ignoredLateCompletions,
     zeroRequests' = zeroRequests,
-    terminatedFailures' = terminatedFailures,
+    terminatedRequests' = terminatedRequests,
     lastClass' = "",
     lastAskId' = id,
     keepAdapters,
@@ -382,7 +386,7 @@ module actor_context_adapter_real_system {
     immediateFailures' = immediateFailures,
     ignoredLateCompletions' = ignoredLateCompletions,
     zeroRequests' = zeroRequests,
-    terminatedFailures' = terminatedFailures,
+    terminatedRequests' = terminatedRequests,
     lastClass' = "",
     lastAskId' = id,
     keepAdapters,
@@ -401,7 +405,7 @@ module actor_context_adapter_real_system {
     immediateFailures' = immediateFailures,
     ignoredLateCompletions' = ignoredLateCompletions + 1,
     zeroRequests' = zeroRequests,
-    terminatedFailures' = terminatedFailures,
+    terminatedRequests' = terminatedRequests,
     lastClass' = "",
     lastAskId' = id,
     keepAdapters,
@@ -453,8 +457,8 @@ module actor_context_adapter_real_system {
   val deadLettersOnlyAfterStop: bool =
     (actorAlive and (spawnedAdapterVersion == 0 or spawnedAdapterAlive)) implies deadLetterCount == 0
 
-  val zeroTimeoutStillSends: bool =
-    immediateFailures == terminatedFailures + zeroRequests
+  val failedAsksStillSend: bool =
+    immediateFailures == terminatedRequests + zeroRequests
 
   val invariant: bool = all {
     sharedRefMatchesRegistration,
@@ -462,7 +466,7 @@ module actor_context_adapter_real_system {
     adapterVersionsBounded,
     askAllocationConsistent,
     askOneShotConsistent,
-    zeroTimeoutStillSends,
+    failedAsksStillSend,
     deadLettersOnlyAfterStop,
   }
 

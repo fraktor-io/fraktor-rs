@@ -55,7 +55,7 @@ enum Command {
   StopAdapter(ActorRef<MsgA>, ActorRef<()>),
   Stop,
   AskLive { target: ActorRef<AskReq>, timeout: Duration },
-  AskDead { target: ActorRef<String> },
+  AskDead { target: ActorRef<AskReq> },
   AskZero { target: ActorRef<AskReq> },
   Adapted(u32),
   AskOutcome(AskEvent),
@@ -106,13 +106,14 @@ struct Diverged {
 
 struct Harness {
   kit: ActorTestKit,
-  _remote_kit: ActorTestKit,
+  remote_kit: ActorTestKit,
   actor: ActorRef<Command>,
   adapted_probe: TestProbe<u32>,
   ask_event_probe: TestProbe<AskEvent>,
   ask_target_probe: TestProbe<AskReq>,
   remote_ask_target_probe: TestProbe<AskReq>,
-  remote_dead_target: ActorRef<String>,
+  remote_dead_target: ActorRef<AskReq>,
+  remote_dead_letter_probe: TestProbe<DeadLetter>,
   unhandled_probe: TestProbe<UnhandledMessage>,
   dead_letter_probe: TestProbe<DeadLetter>,
   shared_adapter_ref: Option<ActorRef<Box<dyn Any + Send>>>,
@@ -140,10 +141,11 @@ impl Harness {
     let ask_event_probe = kit.create_test_probe::<AskEvent>();
     let ask_target_probe = kit.create_test_probe::<AskReq>();
     let remote_ask_target_probe = remote_kit.create_test_probe::<AskReq>();
-    let remote_dead_target = remote_kit.spawn(Behaviors::receive_message(|_msg: String| Behaviors::stopped()));
+    let remote_dead_target = remote_kit.spawn(Behaviors::receive_message(|_msg: AskReq| Behaviors::stopped()));
     let remote_term = remote_kit.create_test_probe::<()>();
-    remote_dead_target.tell("stop".to_owned());
+    remote_dead_target.tell(AskReq { reply_to: remote_kit.system().dead_letters() });
     remote_term.expect_terminated(&remote_dead_target);
+    let remote_dead_letter_probe = remote_kit.create_dead_letter_probe();
     let unhandled_probe = kit.create_unhandled_message_probe();
     let dead_letter_probe = kit.create_dead_letter_probe();
 
@@ -199,7 +201,7 @@ impl Harness {
           context.ask(
             &target,
             Duration::from_millis(50),
-            |_reply_to: ActorRef<u32>| "dead".to_owned(),
+            |reply_to: ActorRef<u32>| AskReq { reply_to },
             |res: Result<u32, TimeoutException>| match res {
               | Ok(_) => Command::AskOutcome(AskEvent::Reply),
               | Err(_) => Command::AskOutcome(AskEvent::ImmediateFailure),
@@ -232,13 +234,14 @@ impl Harness {
     let actor = kit.spawn(behavior);
     Self {
       kit,
-      _remote_kit: remote_kit,
+      remote_kit,
       actor,
       adapted_probe,
       ask_event_probe,
       ask_target_probe,
       remote_ask_target_probe,
       remote_dead_target,
+      remote_dead_letter_probe,
       unhandled_probe,
       dead_letter_probe,
       shared_adapter_ref: None,
@@ -381,15 +384,17 @@ impl Harness {
       self.ask_target_probe.expect_no_message();
       self.ask_event_probe.expect_no_message();
     } else if row.action == "askTerminated" {
-      let dead = self.kit.system().dead_letters::<String>();
+      let dead = self.kit.system().dead_letters::<AskReq>();
       self.actor.tell(Command::AskDead { target: dead });
       self.ask_event_probe.expect_message(AskEvent::ImmediateFailure);
       self.immediate_failures += 1;
+      assert_request_is_dead(&self.dead_letter_probe, &self.kit, &row.action);
     } else if row.action == "askRemoteTerminated" {
       let dead = self.remote_dead_target.clone();
       self.actor.tell(Command::AskDead { target: dead });
       self.ask_event_probe.expect_message(AskEvent::ImmediateFailure);
       self.immediate_failures += 1;
+      assert_request_is_dead(&self.remote_dead_letter_probe, &self.remote_kit, &row.action);
     } else if row.action == "askLive" || row.action == "askRemoteLive" {
       let remote = row.action == "askRemoteLive";
       let target = if remote {
@@ -429,6 +434,18 @@ impl Harness {
       panic!("unexpected action in trace: {}", row.action);
     }
   }
+}
+
+/// Checks that `kit` gets the request of an ask as a dead letter whose reply
+/// goes to dead letters. The late replies of earlier steps come before it.
+fn assert_request_is_dead(letters: &TestProbe<DeadLetter>, kit: &ActorTestKit, action: &str) {
+  let reply_to = loop {
+    let letter = letters.receive_message();
+    if let Some(reply_to) = letter.with_message(|request: &AskReq| request.reply_to.clone()) {
+      break reply_to;
+    }
+  };
+  assert_eq!(reply_to, kit.system().dead_letters::<u32>(), "`{action}` sends its request");
 }
 
 fn replay(rows: &[Row]) -> Result<(), Diverged> {

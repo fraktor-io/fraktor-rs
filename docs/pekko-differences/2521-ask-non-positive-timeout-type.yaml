@@ -1,0 +1,12 @@
+category: 一時的（原典どおりに戻す）
+topic: typed の `ActorContext::ask` で、正でない制限時間を渡したときの失敗の型
+pekko_source: >-
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/AskPattern.scala:151-155`、
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:230-243`
+current_behavior: >-
+  Pekko は動いている相手への正でない制限時間を `IllegalArgumentException` で失敗させ、`Try[Res]` を受ける `mapResponse` に渡す。
+  fraktor の `ask` の `map_response` は `Result<Res, TimeoutException>` を受けるので、同じ文の `TimeoutException` が届き、期限切れと型で見分けられない。`ask_with_status` と `BehaviorTestKit` の `ask` も同じ。
+  要求を作って送ることと、終わった相手を先に調べる順番は Pekko と同じである。
+issue: '#2521'
+resolution_plan: '#2521 で Pekko に合わせる。`map_response` が `Result<Res, Arc<dyn Error + Send + Sync>>` を受ける形にする。直したらこのファイルを消す'
+status: open

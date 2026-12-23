@@ -134,7 +134,7 @@
       "crates/actor/bundle/specs/ask_start.qnt#invariant",
       "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#askRemoteTerminated",
       "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#askRemoteLive",
-      "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#zeroTimeoutStillSends"
+      "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#failedAsksStillSend"
     ],
     "scope": "AskStart checks recipient termination before a zero timeout. A live target with a positive timeout starts a pending ask. At zero timeout classic ask skips delivery and typed context ask sends once with a dead-letter reply address."
   },
@@ -2888,6 +2888,13 @@
       "tools/lean/product/RestartHistory/Proofs.lean#request_permission_refines"
     ],
     "scope": "再起動回数と再起動窓の関係を Rust 抽出結果で証明する。"
+  },
+  "restart-stash-capacity-setting": {
+    "pbt": [
+      "crates/actor/testkit-typed/tests/restart_stash_capacity_test.rs#the_settings_of_the_system_name_the_capacity_of_its_setup",
+      "crates/actor/testkit-typed/tests/restart_stash_capacity_test.rs#the_setup_of_the_system_limits_the_restart_stash"
+    ],
+    "scope": "The settings of a running system report the RestartStashCapacity of its setup for 0, 7, 1000 and usize::MAX, and 1000 without one. An actor reads the same setup when it prepares a restart: with capacities 0 to 3 it handles exactly that many of the 4 messages that waited."
   },
   "router-fallback": {
     "lean": [
