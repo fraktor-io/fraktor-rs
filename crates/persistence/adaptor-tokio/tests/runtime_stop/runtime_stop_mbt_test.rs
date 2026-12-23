@@ -68,7 +68,7 @@ struct StoppableCalls {
 
 impl StoppableCalls {
   fn new() -> Self {
-    let runtime = Builder::new_current_thread().build().expect("runtime");
+    let runtime = Builder::new_current_thread().enable_time().build().expect("runtime");
     let handle = runtime.handle().clone();
     let (answer, supervisor) = open_supervisor();
     Self { runtime: Some(runtime), handle, answer, supervisor, calls: BTreeMap::new() }

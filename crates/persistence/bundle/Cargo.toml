@@ -34,7 +34,12 @@ fraktor-persistence-testkit = { workspace = true }
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
+
+[[test]]
+name = "operation_timeouts"
+path = "tests/operation_timeouts/main.rs"
+required-features = ["tokio"]
 
 [[test]]
 name = "persistence_bundle_spec"

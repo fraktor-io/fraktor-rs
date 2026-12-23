@@ -31,10 +31,6 @@
 //
 // Deliberate differences:
 // - A caller can cancel a call, also before the store has it. Pekko has no such request.
-// - The limit of a replay starts when the store receives it, like the limits of the other calls. In Pekko the store
-//   has no limit for a replay (AsyncWriteJournal.scala:355-358). The recovering actor has one, which counts from its
-//   request and starts again with each interval that brought an event (Eventsourced.scala:756-763, 810-818). fraktor
-//   does not have that limit yet (#2420).
 // - A call that exceeds its limit while its first poll blocks the thread fails for the caller at once. In Pekko the
 //   journal actor replies only after the call to the plugin has returned (AsyncWriteJournal.scala:257-271).
 // - The calls run on the runtime of the application, which can stop while they are open (#2586). They then fail for
@@ -42,11 +38,11 @@
 //   dispatcher that it owns and that does not shut down while it has work
 //   (actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:208-305, 597-626).
 //
-// The model has no clock (#2420). For a call that has started, "cancel" also stands for a call that exceeds its limit:
+// The model has no clock. persistence_operation_timeouts.qnt has one (#2420). For a call that has started, "cancel" also stands for a call that exceeds its limit:
 // both fail for the caller at once and go on in the store. As in Pekko, the limit of a write, a deletion, a read of
 // the highest sequence number, or a snapshot call starts just before the call to the store
 // (AsyncWriteJournal.scala:257-258, 348-349, 426-428, SnapshotStore.scala:54-109). Such a call behind a blocked one
-// has no limit yet. The test
+// has no limit of its own yet. The test
 // the_timeout_of_a_call_counts_from_the_moment_when_the_store_receives_it covers that.
 //
 // An outstanding write can still be stored after the next recovery, as in Pekko. A stopped actor, a new writer UUID

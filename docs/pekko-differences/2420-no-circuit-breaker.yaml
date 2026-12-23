@@ -1,0 +1,10 @@
+category: Intended difference (circuit breakers are left out)
+topic: Circuit breakers around journal and snapshot store calls
+pekko_source: 'persistence/src/main/resources/reference.conf:129-133,190-194 and persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:44-50'
+current_behavior: >-
+  Pekko opens a breaker after 10 failed journal calls or 5 failed snapshot calls and then fails calls at once
+  for 30 s or 60 s. fraktor has the same time limit for each call but no breaker, so every call still reaches
+  the store and waits for its own limit.
+issue: '#2420'
+resolution_plan: Open an issue before adding a breaker. A plugin can bring its own.
+status: —

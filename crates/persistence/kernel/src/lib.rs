@@ -39,7 +39,12 @@ pub mod adapter;
 pub mod delivery;
 pub mod durable_state;
 pub mod lifecycle;
+mod operation_timeout;
+mod operation_timeouts;
 pub mod replay;
+
+pub use operation_timeout::OperationTimeout;
+pub use operation_timeouts::OperationTimeouts;
 
 /// Polls a persistence operation on a worker whose producer can progress independently.
 ///
