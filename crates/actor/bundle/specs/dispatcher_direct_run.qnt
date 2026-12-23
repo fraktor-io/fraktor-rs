@@ -543,12 +543,14 @@ module dispatcher_direct_run {
       .then(requestEnd(2)).then(keepsLate(1)).then(decide(2))
       .expect(not(closedKeepsNothing(s)))
   // A caller drives the end by hand and has taken the last entry of the list when another one decides (#2322).
-  run takenBeforeItsFrame(mode: str): bool =
-    startWith(mode, CORE).then(send(1, "a")).then(requestEnd(2)).then(goes(1)).then(decide(2)).then(2.reps(_ => goes(2)))
+  run takenBeforeItsFrameTest =
+    startWith("none", CORE).then(send(1, "a")).then(requestEnd(2)).then(goes(1)).then(decide(2)).then(2.reps(_ => goes(2)))
+      .then(accept(1)).then(driveByHand(1)).then(popAny(1)).then(decide(2)).then(5.reps(_ => goes(1))).then(decide(1))
+      .expect(invariant and s.shares == 0)
+  run decidesByListRaceTest =
+    startWith("decidesByList", CORE).then(send(1, "a")).then(requestEnd(2)).then(goes(1)).then(decide(2)).then(2.reps(_ => goes(2)))
       .then(accept(1)).then(driveByHand(1)).then(popAny(1)).then(decide(2))
-  run takenBeforeItsFrameTest = takenBeforeItsFrame("none").then(5.reps(_ => goes(1))).then(decide(1))
-    .expect(invariant and s.shares == 0)
-  run decidesByListRaceTest = takenBeforeItsFrame("decidesByList").expect(not(decisionSeesEveryRun(s)))
+      .expect(not(decisionSeesEveryRun(s)))
   run storesOutsideTableTest =
     startWith("storesOutsideTable", OUTSIDE).then(send(1, "b")).then(3.reps(_ => goes(1))).then(requestEnd(2))
       .then(decide(2)).then(goes(2))
