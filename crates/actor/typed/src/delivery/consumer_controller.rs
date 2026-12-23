@@ -48,6 +48,14 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   }
 
   /// Connects the destination that confirms deliveries one at a time.
+  ///
+  /// A consumer that was restarted sends this command again and receives the
+  /// message in flight again, with the same `seq_nr`. It can therefore see a
+  /// sequence twice and drops the duplicate by `seq_nr`.
+  ///
+  /// Confirm each message once. [`Confirmed`] carries no sequence number, so a
+  /// second one for the same message, or a late one from the previous
+  /// consumer, confirms the message in flight at that time.
   #[must_use]
   pub const fn start(consumer: ActorRef<Delivery<T>>) -> Self {
     Self(ConsumerCommand::Start(consumer))

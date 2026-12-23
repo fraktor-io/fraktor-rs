@@ -10179,6 +10179,9 @@ nodes:
     - test: rejects_delivery_lost_when_the_consumer_starts_again
       kind: auxiliary
       reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#433). Not an upstream case.'
+    - test: rejects_stop_without_the_last_confirmation
+      kind: auxiliary
+      reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#433). Not an upstream case.'
   goal: null
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala
   name: actor-typed-tests:RouterSpec
