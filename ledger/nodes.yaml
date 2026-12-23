@@ -3069,10 +3069,10 @@ nodes:
     module: actor-tests
     class: DispatchFailureReportingSpec
     test_cases_approx: 5
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: "原典5件のうち、DispatchFailureReporting.report を直接呼ぶ3件（send a nested failure to stdout even when it crosses event streams・release the guard when an EventStream subscriber throws・keep concurrent reports and their nested stdout output isolated）を移植した（#1386）。原典は Console.withOut でスレッドごとの標準出力を読むが、Rust にスレッドごとの標準出力は無いので、出力を読むケースは試験のバイナリを子のプロセスで走らせてその標準出力を読む。L231 の Console.out と System.out が替わらないことの確かめは、標準出力を差し替えない Rust では比べるものが無い。実行器が断る間の送信の2件（not recurse into a StackOverflowError・still dispatch normally once the executor accepts again）は、断る実行器を既定の dispatcher に登録して移植した（#2398）。"
+    reason: "原典5件のうち、DispatchFailureReporting.report を直接呼ぶ3件（send a nested failure to stdout even when it crosses event streams・release the guard when an EventStream subscriber throws・keep concurrent reports and their nested stdout output isolated）を移植した（#1386）。原典は Console.withOut でスレッドごとの標準出力を読むが、Rust にスレッドごとの標準出力は無いので、出力を読むケースは試験のバイナリを子のプロセスで走らせてその標準出力を読む。L231 の Console.out と System.out が替わらないことの確かめは、標準出力を差し替えない Rust では比べるものが無い。実行器が断る間の送信の2件（not recurse into a StackOverflowError・still dispatch normally once the executor accepts again）は、断る実行器を既定の dispatcher に登録して移植した（#2398）。5件とも通るが、断られたときの振る舞いに原典との違いが 3 つ残るので green にしない。mailbox を持たないガーディアンなどへの送信は 1 つ目の報告だけを出す（#2446）。ガーディアンの順番は既定の dispatcher で動くので、その断りがガーディアンにも及ぶ（#2446）。アクターの開始の断りは、開始した側に伝わらない（#2483）。"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'expect-msg', 'test-probe', 'await-assert']
     premise_flags: []
@@ -3100,8 +3100,10 @@ nodes:
     - test: a_rejected_suspend_and_restart_name_their_receiver_after_the_dispatcher
       kind: auxiliary
       reason: "#2398 で追加した、suspend と restart を断られたときの 2 つの報告を確かめる補助試験（Dispatch.scala:150-163）。原典のケースではない。"
+    - test: a_rejection_at_the_end_of_a_run_is_logged_as_uncaught_on_its_thread
+      kind: auxiliary
+      reason: "#2398 で追加した、run の終わりの再登録を断られたときに、1 つ目の報告のあとで系のログが未処理の例外としてスレッドの名前とともに出すことを確かめる補助試験（Mailbox.scala:262-272、ActorSystem.scala:875-880）。原典のケースではない。"
   goal: null
-  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dungeon/DispatchSpec.scala
   name: actor-tests:DispatchSpec
   # 原典 L36 は pekko.actor.serialize-messages の検査。fraktor に直列化の仕組みが無く #1387 待ち（#1268）。除外しない（運用判断、2026-12-06）。

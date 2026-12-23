@@ -215,8 +215,9 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// #2224); a send from inside the actor's own run never gets here, because
   /// that run holds the mailbox's scheduled bit.
   ///
-  /// Returns `false` when the task's executor refused it twice, where Pekko's
-  /// `registerForExecution` throws to the sender (`Dispatcher.scala:146-171`).
+  /// Returns `false` when the executor refused the ticket of this call twice,
+  /// where Pekko's `registerForExecution` throws to the sender
+  /// (`Dispatcher.scala:146-171`).
   pub(crate) fn submit(&self, task: ManualTask<C>) -> bool {
     let task = match (task, self.calling_thread.get()) {
       // A direct receive (`TestActorRef.receive`) has the cell out on this
@@ -234,11 +235,21 @@ impl<C: MailboxCell> ManualExecutor<C> {
   }
 
   /// Puts `task` at the end of the list as [`submit`](Self::submit) does,
-  /// but never runs a calling-thread mailbox on this thread. A run reserved
-  /// while another one unwinds, or one held back while a test actor started,
-  /// goes here: running it at once would run inside the failure it follows.
+  /// but never runs a calling-thread mailbox on this thread. A run reserved at
+  /// the end of another one, also of one that unwinds, goes here: running it
+  /// at once would run inside the failure it follows.
+  ///
+  /// No sender waits for such a run. In Pekko a rejection leaves
+  /// `Mailbox.run` (`Mailbox.scala:262-272`) and reaches the uncaught
+  /// exception handler of the thread
+  /// ([`SharedTables::report_uncaught_rejection`]).
   pub(crate) fn submit_queued(&self, task: ManualTask<C>) {
-    self.enqueue(task, false);
+    if self.enqueue(task, false) {
+      return;
+    }
+    if let Some(shared) = self.system_tables() {
+      shared.report_uncaught_rejection();
+    }
   }
 
   /// Puts `task` at the front of the list, ahead of the work that
@@ -248,7 +259,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.enqueue(task, true);
   }
 
-  /// Returns `false` when the executor of `task` refused it twice.
+  /// Returns `false` when the executor of `task` refused its ticket twice.
   fn enqueue(&self, mut task: ManualTask<C>, first: bool) -> bool {
     let slot = self.slot_of(&task);
     let reservation = match &mut task {

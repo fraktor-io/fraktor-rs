@@ -19,7 +19,7 @@
 //! The settings of an actor system and the log line that shows them.
 
 use alloc::format;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 
 use super::Settings;
 use crate::kernel::actor::actor_system::ActorSystem;
@@ -31,7 +31,13 @@ use crate::kernel::actor::logging::Info;
 const LOG_SOURCE_PREFIX: &str = "org.apache.pekko.actor.ActorSystemImpl";
 
 /// The class the system's own log lines carry, which is not an actor's.
-const LOG_CLASS: i32 = 0;
+pub(crate) const SYSTEM_LOG_CLASS: i32 = 0;
+
+/// Returns the log source of the lines the system `name` logs itself: Pekko's
+/// `getClass.getName + "(" + name + ")"` (`ActorSystem.scala:992-993`).
+pub(crate) fn system_log_source(name: &str) -> String {
+  format!("{LOG_SOURCE_PREFIX}({name})")
+}
 
 impl ActorSystem {
   /// Returns the settings the system was created with.
@@ -51,7 +57,7 @@ impl ActorSystem {
   /// logs `settings.toString` at `INFO` with the system's log source,
   /// `org.apache.pekko.actor.ActorSystemImpl(<name>)`.
   pub fn log_configuration(&self) {
-    let source = format!("{LOG_SOURCE_PREFIX}({})", self.name());
-    self.event_stream().publish(Info::new(source, LOG_CLASS, &self.settings().to_string()));
+    let source = system_log_source(self.name());
+    self.event_stream().publish(Info::new(source, SYSTEM_LOG_CLASS, &self.settings().to_string()));
   }
 }

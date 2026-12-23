@@ -1,0 +1,14 @@
+category: 一時的（原典どおりに戻す）
+topic: アクターの開始を実行器が 2 回断ったとき、開始した側に失敗が伝わらない
+pekko_source: '`Dispatcher.scala:146-171`、`dungeon/Dispatch.scala:130-134`、`dungeon/Children.scala:60-66`・`:322-350`、`RepointableActorRef.scala:97-137`、`ActorRefProvider.scala:752-762`、`ActorCell.scala:541-544`・`:730-733`、`ActorRefProvider.scala:525-529`'
+current_behavior: >-
+  原典の `ActorCell.start` は `RejectedExecutionException` を受け止めないので、断りは開始した側に伝わる。
+  `context.actorOf` では呼び手に例外が出て（子は登録されたまま）、受け止めなければ親が失敗する。ルーターの
+  `context.actorOf` では `ConfigurationException` に包まれて呼び手に出て、名前は空く。`system.actorOf` は
+  `ActorRef` を返し、後でガーディアンが自分の run の中で開始するときに失敗し、
+  その失敗で系が止まる。fraktor はどの場合も 1 つ目の
+  `Error`（`registerForExecution was rejected twice!`）だけを出し、`ActorRef` を返して、どこも失敗しない。
+  アクターは、次のメッセージが mailbox を予約するまで動かない。
+issue: '#2483'
+resolution_plan: 開始の断りを、`context.actorOf` の呼び手とガーディアンの失敗として伝え、この項目を消す。
+status: open

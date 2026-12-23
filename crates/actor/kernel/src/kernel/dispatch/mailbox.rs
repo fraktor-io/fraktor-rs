@@ -303,7 +303,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// `dispatcher.dispatch`: `enqueue` then `registerForExecution`).
   ///
   /// Returns `Ok(false)` when the message is queued but the executor refused
-  /// the run twice ([`hand_over`](Self::hand_over)).
+  /// the ticket of this send twice ([`hand_over`](Self::hand_over)).
   ///
   /// # Errors
   ///
@@ -315,8 +315,8 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Queues a normal router message during startup, or returns it for direct
   /// routing once the head has drained its startup work. The flag beside it
-  /// is `false` when the message is queued but the executor refused the run
-  /// twice ([`hand_over`](Self::hand_over)).
+  /// is `false` when the message is queued but the executor refused the ticket
+  /// of this send twice ([`hand_over`](Self::hand_over)).
   pub(crate) fn send_for_routing(
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
@@ -406,7 +406,7 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Reserves the mailbox and, when this call wins, hands the run to the
   /// dispatcher. Returns `false` when the dispatcher's executor refused the
-  /// run twice ([`hand_over`](Self::hand_over)).
+  /// ticket of this call twice ([`hand_over`](Self::hand_over)).
   pub(crate) fn schedule(mailbox: &Arc<Self>) -> bool {
     Self::try_schedule(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
   }
@@ -414,11 +414,19 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Hands `task` to the dispatcher of this mailbox. Without one (the system
   /// is gone), the task is dropped here, outside every lock.
   ///
-  /// Returns `false` when the dispatcher's executor refused the task twice.
-  /// A caller that sends for an actor cell then reports the receiver
-  /// ([`SharedTables::report_rejected_send`]); one that starts an actor or
-  /// ends a run does not, as Pekko catches the rejection only in
-  /// `actor/dungeon/Dispatch.scala:136-179`.
+  /// Returns `false` when the dispatcher's executor refused the ticket of this
+  /// call twice. A ticket names no task, so the task itself may still run on
+  /// another one. A caller that sends for an actor cell then reports the
+  /// receiver ([`SharedTables::report_rejected_send`]), as Pekko catches the
+  /// rejection in `actor/dungeon/Dispatch.scala:136-179`.
+  ///
+  /// The run reserved at the end of another one has no sender, and
+  /// [`ManualExecutor::submit_queued`] logs its rejection as uncaught.
+  ///
+  /// The start of an actor does not report it. Pekko does not catch it there
+  /// (`actor/dungeon/Dispatch.scala:130-134`), so it fails the caller of
+  /// `context.actorOf`, or the guardian after `system.actorOf`. That is not
+  /// done here yet (#2483).
   ///
   /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
   pub(crate) fn hand_over(&self, task: ManualTask<C>) -> bool {

@@ -1,0 +1,10 @@
+category: 一時的（原典どおりに戻す）
+topic: 組み込みのガーディアンの順番が internal dispatcher ではなく既定の dispatcher で動くので、既定の dispatcher の実行器の断りがガーディアンにも及ぶ
+pekko_source: '`ActorRefProvider.scala:541-606`、`Dispatchers.scala:77`・`:136`、`reference.conf:641-651`'
+current_behavior: >-
+  原典の組み込みのガーディアンは `pekko.actor.internal-dispatcher` で動くので、既定の dispatcher の実行器が仕事を
+  断っても、ガーディアンは子の開始・失敗・停止を処理し続ける。fraktor のガーディアンの順番は既定の dispatcher に
+  切符を出すので、その実行器が断る間は回らず、断りの報告も出る。
+issue: '#2446'
+resolution_plan: 組み込みのガーディアンを internal dispatcher で動かし、この項目を消す。
+status: open

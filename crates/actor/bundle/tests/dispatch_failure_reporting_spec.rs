@@ -255,6 +255,7 @@ fn keep_concurrent_reports_and_their_nested_stdout_output_isolated() {
 
 const REJECTED_TWICE: &str = "registerForExecution was rejected twice!";
 const SWALLOWING: &str = "swallowing exception during message send";
+const UNCAUGHT: &str = "Uncaught error from thread";
 const DISPATCHER: &str = "org.apache.pekko.dispatch.Dispatcher";
 /// The path of the second top-level actor, which the first upstream case logs to.
 const LOGGER: &str = "fraktor://DispatchFailureReportingSpec/user/$b";
@@ -385,9 +386,8 @@ fn record_reports(system: &mut ActorSystem) -> Reports {
     let reports = Arc::clone(&reports);
     system.function_ref("recorder", move |_, message| {
       let Some(error) = message.downcast_ref::<Error>() else { return };
-      let Some(text) = error.message().filter(|text| *text == REJECTED_TWICE || text.starts_with(SWALLOWING)) else {
-        return;
-      };
+      let reported = |text: &&str| [REJECTED_TWICE, SWALLOWING, UNCAUGHT].iter().any(|report| text.starts_with(report));
+      let Some(text) = error.message().filter(reported) else { return };
       reports.lock().unwrap().push((error.log_source().to_string(), text.to_string()));
     })
   };
@@ -469,6 +469,70 @@ fn a_rejected_message_names_its_receiver_after_the_dispatcher() {
   rejecting.set(false);
 
   assert_eq!(*reports.lock().unwrap(), rejected_send(&actor));
+}
+
+/// Holds its first message until the test lets it go, and names the thread it
+/// ran on.
+struct Holding {
+  held_on: Arc<Mutex<Option<String>>>,
+  release: Arc<AtomicBool>,
+  received: Arc<AtomicUsize>,
+}
+
+impl Actor for Holding {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    if self.received.fetch_add(1, Ordering::SeqCst) == 0 {
+      *self.held_on.lock().unwrap() = thread::current().name().map(ToString::to_string);
+      assert!(wait_until(|| self.release.load(Ordering::SeqCst)), "the test releases the actor");
+    }
+    Ok(())
+  }
+}
+
+/// The next run that an actor reserves at the end of a run has no sender. Its
+/// rejection reaches the uncaught exception handler of the thread, which logs
+/// it for the system (`Mailbox.scala:262-272`,
+/// `ForkJoinExecutorConfigurator.scala:82-96`, `ActorSystem.scala:875-880`).
+/// The mailbox is idle again, and a later message runs both.
+#[test]
+fn a_rejection_at_the_end_of_a_run_is_logged_as_uncaught_on_its_thread() {
+  let rejecting = Rejecting::default();
+  let one_message_a_run = Throughput::new(1);
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(rejecting.clone()), one_message_a_run);
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let reports = record_reports(&mut system);
+  let (held_on, release, received) =
+    (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+  let actor = {
+    let (held_on, release, received) = (Arc::clone(&held_on), Arc::clone(&release), Arc::clone(&received));
+    system.actor_of(Props::new(move || Holding {
+      held_on: Arc::clone(&held_on),
+      release: Arc::clone(&release),
+      received: Arc::clone(&received),
+    }))
+  };
+  actor.tell("held", system.dead_letters());
+  assert!(wait_until(|| held_on.lock().unwrap().is_some()), "the actor holds the first message");
+  actor.tell("left for the next run", system.dead_letters());
+
+  rejecting.set(true);
+  release.store(true, Ordering::SeqCst);
+  rejecting.await_idle();
+  rejecting.set(false);
+
+  let thread = held_on.lock().unwrap().clone().expect("the thread of the run has a name");
+  let expected = [
+    (String::from(DISPATCHER), String::from(REJECTED_TWICE)),
+    (
+      String::from("org.apache.pekko.actor.ActorSystemImpl(DispatchFailureReportingSpec)"),
+      format!("{UNCAUGHT} [{thread}]"),
+    ),
+  ];
+  assert_eq!(*reports.lock().unwrap(), expected);
+  assert_eq!(received.load(Ordering::SeqCst), 1, "the second message waits in the idle mailbox");
+  actor.tell("schedules the mailbox", system.dead_letters());
+  assert!(wait_until(|| received.load(Ordering::SeqCst) == 3), "the next message runs the mailbox again");
 }
 
 /// Starts one child on the dispatcher that can reject, and keeps it across a
