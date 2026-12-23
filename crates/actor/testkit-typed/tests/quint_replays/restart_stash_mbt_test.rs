@@ -216,7 +216,7 @@ impl Run {
     let kit = ActorTestKit::with_setup("RestartStashReplay", ManualTime::config());
     let time = ManualTime::from_system(kit.system());
     let record = SharedRecord::default();
-    record.listen(&kit.system().classic());
+    record.listen(kit.system().classic());
     let actor = kit.spawn(record.supervised());
     kit.spawn(record.watcher(actor.clone()));
     let run = Self { _kit: kit, time, actor, record, sent: 0 };

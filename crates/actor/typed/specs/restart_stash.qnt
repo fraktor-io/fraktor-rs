@@ -38,7 +38,7 @@ module restart_stash {
   type Sent = { name: str, to: int }
   type Turn = {
     behavior: int, outcome: str, handled: List[int], unhandled: List[int], dead: List[int],
-    signals: List[Sent], expected: List[Sent], rest: List[Input], lost: int,
+    signals: List[Sent], asPekko: bool, rest: List[Input], lost: int,
   }
 
   var rule: str
@@ -53,8 +53,8 @@ module restart_stash {
   var unhandled: List[int]
   var dead: List[int]
   var signals: List[Sent]
-  // The signals of Pekko, whatever `rule` breaks.
-  var expected: List[Sent]
+  // Whether every turn so far sent the signals of Pekko, no more and no fewer.
+  var signalsAsPekko: bool
   // Messages that nothing accounts for.
   var lost: int
   // Whether a failure went past the supervisor.
@@ -72,7 +72,7 @@ module restart_stash {
     unhandled' = [],
     dead' = [],
     signals' = [],
-    expected' = [],
+    signalsAsPekko' = true,
     lost' = 0,
     escaped' = false,
   }
@@ -86,49 +86,52 @@ module restart_stash {
 
   def startTurn(first: int, outcome: str): Turn = {
     behavior: first, outcome: outcome, handled: handled, unhandled: unhandled, dead: dead,
-    signals: signals, expected: expected, rest: [], lost: lost,
-  }
-
-  // A behavior takes `input` and fails: `outcome` is "failed" under the
-  // supervisor and "escaped" past it.
-  def failTurn(turn: Turn, input: Input, outcome: str, name: str, target: int, pekko: Sent): Turn = {
-    ...turn,
-    outcome: outcome,
-    handled: turn.handled.append(input.id),
-    signals: turn.signals.append({ name: name, to: target }),
-    expected: turn.expected.append(pekko),
+    signals: signals, asPekko: signalsAsPekko, rest: [], lost: lost,
   }
 
   // One input, from the mailbox or, when `replayed`, from the stash.
+  // Each field is decided on its own: a choice between whole turns makes
+  // Apalache merge every list once per kind of input.
   def take(turn: Turn, input: Input, replayed: bool): Turn =
     val current = turn.behavior
-    if (turn.outcome == "stopped")
-      if (rule == "dropsTheRest") { ...turn, lost: turn.lost + 1 } else { ...turn, dead: turn.dead.append(input.id) }
-    else if (turn.outcome == "failed") { ...turn, rest: turn.rest.append(input) }
-    else if (turn.outcome == "escaped") { ...turn, lost: turn.lost + 1 }
-    else if (input.kind == "decline")
-      if (replayed and rule == "silentUnhandled") { ...turn, lost: turn.lost + 1 }
-      else { ...turn, unhandled: turn.unhandled.append(input.id) }
-    else if (input.kind == "become") { ...turn, behavior: current + 1, handled: turn.handled.append(input.id) }
-    else if (input.kind == "stop")
-      // The actor's own behavior is the placeholder of the restart while the
-      // stash is handed out, so a stop then signals no one.
-      val ends = if (replayed) [] else [{ name: "PostStop", to: current }]
-      {
-        ...turn, outcome: "stopped", handled: turn.handled.append(input.id),
-        signals: turn.signals.concat(ends), expected: turn.expected.concat(ends),
-      }
-    else if (input.kind == "fail")
-      failTurn(turn, input, "failed", "PreRestart", current, { name: "PreRestart", to: current })
-    else if (input.kind == "escape")
-      val told = failTurn(turn, input, "escaped", "PostStop", current, { name: "PostStop", to: current })
-      if (replayed and rule == "forgetsTheFailedBehavior") { ...told, signals: turn.signals } else told
-    else if (input.kind == "nested")
-      val pekko = { name: "PreRestart", to: if (replayed) current else 0 }
-      if (rule == "losesTheType") failTurn(turn, input, "escaped", "PostStop", pekko.to, pekko)
-      else if (rule == "signalsTheInnermost") failTurn(turn, input, "failed", "PreRestart", 0, pekko)
-      else failTurn(turn, input, "failed", "PreRestart", pekko.to, pekko)
-    else { ...turn, handled: turn.handled.append(input.id) }
+    val kind = input.kind
+    val alive = turn.outcome == "alive"
+    val declined = alive and kind == "decline"
+    val published = declined and not(replayed and rule == "silentUnhandled")
+    val taken = alive and kind != "decline"
+    val deadLetter = turn.outcome == "stopped" and rule != "dropsTheRest"
+    val waits = turn.outcome == "failed"
+    val losesTheType = kind == "nested" and rule == "losesTheType"
+    // What Pekko signals. The actor's own behavior is the placeholder of the
+    // restart while the stash is handed out, so a stop then signals no one.
+    val ends = taken and (Set("fail", "escape", "nested").contains(kind) or (kind == "stop" and not(replayed)))
+    val pekko = {
+      name: if (kind == "stop" or kind == "escape") "PostStop" else "PreRestart",
+      to: if (kind == "nested" and not(replayed)) 0 else current,
+    }
+    // What `rule` makes of it.
+    val signalled = ends and not(kind == "escape" and replayed and rule == "forgetsTheFailedBehavior")
+    val told = {
+      name: if (losesTheType) "PostStop" else pekko.name,
+      to: if (kind == "nested" and rule == "signalsTheInnermost") 0 else pekko.to,
+    }
+    {
+      behavior: if (taken and kind == "become") current + 1 else current,
+      // "failed" is a failure under the supervisor, "escaped" one past it.
+      outcome:
+        if (not(taken)) turn.outcome
+        else if (kind == "stop") "stopped"
+        else if (kind == "escape" or losesTheType) "escaped"
+        else if (kind == "fail" or kind == "nested") "failed"
+        else "alive",
+      handled: if (taken) turn.handled.append(input.id) else turn.handled,
+      unhandled: if (published) turn.unhandled.append(input.id) else turn.unhandled,
+      dead: if (deadLetter) turn.dead.append(input.id) else turn.dead,
+      signals: if (signalled) turn.signals.append(told) else turn.signals,
+      asPekko: turn.asPekko and (not(ends) or (signalled and told == pekko)),
+      rest: if (waits) turn.rest.append(input) else turn.rest,
+      lost: if (taken or published or deadLetter or waits) turn.lost else turn.lost + 1,
+    }
 
   action finish(turn: Turn): bool = all {
     rule' = rule,
@@ -141,7 +144,7 @@ module restart_stash {
     unhandled' = turn.unhandled,
     dead' = turn.dead,
     signals' = turn.signals,
-    expected' = turn.expected,
+    signalsAsPekko' = turn.asPekko,
     lost' = turn.lost,
   }
 
@@ -154,7 +157,7 @@ module restart_stash {
     if (waiting) all {
       stash' = stash.append(input),
       rule' = rule, behavior' = behavior, waiting' = waiting, stopped' = stopped, escaped' = escaped,
-      handled' = handled, unhandled' = unhandled, dead' = dead, signals' = signals, expected' = expected,
+      handled' = handled, unhandled' = unhandled, dead' = dead, signals' = signals, signalsAsPekko' = signalsAsPekko,
       lost' = lost,
     } else finish(take(startTurn(behavior, "alive"), input, false)),
   }
@@ -201,7 +204,6 @@ module restart_stash {
   // supervisor: nothing unstashes it then.
   val lostOnlyPastTheSupervisor = lost == 0 or escaped
   val stashOnlyWhileWaiting = waiting or stash.length() == 0
-  val signalsAsPekko = signals == expected
   val invariant = everyMessageAccounted and lostOnlyPastTheSupervisor and stashOnlyWhileWaiting and signalsAsPekko
 
   // `StashSpec.scala:688-713` "deal with stop", for a restart.

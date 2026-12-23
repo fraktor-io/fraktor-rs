@@ -144,6 +144,65 @@ fn a_restart_sends_its_whole_stash_to_dead_letters_when_the_behavior_starts_as_s
   dead_letters.expect_no_message();
 }
 
+/// Passes every message on.
+struct PassOn;
+
+impl BehaviorInterceptor<&'static str> for PassOn {
+  fn around_receive(
+    &self,
+    ctx: &mut dyn ActorContext<&'static str>,
+    message: &'static str,
+    target: &ReceiveTarget<'_, &'static str>,
+  ) -> Result<PartialReceive<&'static str>, ActorError> {
+    target.apply(ctx, message)
+  }
+}
+
+#[test]
+fn a_restart_sends_its_whole_stash_to_dead_letters_when_an_intercepted_behavior_starts_as_stopped() {
+  // `InterceptorImpl.preStart` starts the behavior below it and returns one
+  // that is not alive without the interceptor (`InterceptorImpl.scala:82-108`).
+  type Stopped = fn() -> Behavior<&'static str>;
+  let stopped: [(&str, Stopped); 4] = [
+    ("direct", || Behaviors::intercept(|| PassOn, Behaviors::stopped())),
+    ("setup", || Behaviors::intercept(|| PassOn, Behaviors::setup(|_ctx| Behaviors::stopped()))),
+    ("twice", || {
+      let inner = Behaviors::intercept(|| StrToAny, Behaviors::setup(|_ctx| Behaviors::stopped()));
+      Behaviors::intercept(|| PassOn, inner)
+    }),
+    ("supervised", || {
+      let inner = Behaviors::setup(|_ctx| Behaviors::stopped()).on_failure::<OtherError>(SupervisorStrategy::restart());
+      Behaviors::intercept(|| PassOn, inner)
+    }),
+  ];
+  for (name, stopped) in stopped {
+    let (kit, time) = manual_kit(&format!("restart-stash-intercepted-{name}"));
+    let seen = kit.create_test_probe::<String>();
+    let dead_letters = kit.create_dead_letter_probe();
+    let starts = AtomicUsize::new(0);
+    let seen_ref = seen.actor_ref().clone();
+    let actor = kit.spawn(
+      Behaviors::setup(move |_ctx| match starts.fetch_add(1, Ordering::SeqCst) {
+        | 0 => worker(seen_ref.clone()),
+        | _ => stopped(),
+      })
+      .on_failure::<MyError>(backoff()),
+    );
+
+    for message in ["fail", "first", "second"] {
+      actor.tell(message);
+    }
+    time.time_passes(BACKOFF);
+
+    for expected in ["first", "second"] {
+      let letter = dead_letters.receive_message();
+      assert_eq!(letter.with_message(|message: &&'static str| *message), Some(expected), "{name}");
+    }
+    seen.expect_terminated(&actor);
+    dead_letters.expect_no_message();
+  }
+}
+
 #[test]
 fn a_restart_publishes_the_stashed_messages_the_behavior_leaves_unhandled() {
   let (kit, time) = manual_kit("restart-stash-unhandled");
