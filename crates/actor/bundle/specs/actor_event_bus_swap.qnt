@@ -19,15 +19,26 @@
 //   EventBus.scala:309-330, `associate`: `mappings.get` (:310), the next state
 //     (:314, :322), `compareAndSet` (:316, :326), and again after a lost race
 //     (:317, :327).
-//   EventBus.scala:366-383, `dissociate(monitored, monitor)`: the same.
-//   EventBus.scala:332-364, `dissociate(actor)`, called for a subscriber that
-//     has terminated (ActorClassificationUnsubscriber.scala:66-72).
+//   EventBus.scala:332-364, `dissociate(actor)`: one swap that takes the actor
+//     out as a classifier, when it is one (:333-341). Then one `mappings.get`
+//     (:344), and one `dissociate(monitored, monitor)` for each classifier that
+//     has the actor among its subscribers in that state (:345-356).
+//   EventBus.scala:366-383, `dissociate(monitored, monitor)`: one swap that
+//     takes the pair out, when it is there. Then the `Unregister` (:379).
 //   EventBus.scala:395-400, `publish`: one `mappings.get`, then a `tell` for
 //     each subscriber of that state.
 //   ActorClassificationUnsubscriber.scala:44-50, `Register`: the log line, then
 //     `context.watch`. That does nothing for a subscriber that is watched already
 //     (actor/dungeon/DeathWatch.scala:36-49), and also reports one that ended
 //     before. So the end is logged after the registration.
+//   ActorClassificationUnsubscriber.scala:55-61, `Unregister`: the log line,
+//     then `context.unwatch`, also when the subscriber has other pairs left.
+//   ActorClassificationUnsubscriber.scala:66-72, `Terminated`: the log line,
+//     then `dissociate(actor)`. The watch is gone by then
+//     (actor/dungeon/DeathWatch.scala:100-114).
+//   ActorClassificationUnsubscriber.scala:44, :52, :55, :63: a removed
+//     classifier takes a number without a message, so the unsubscriber stashes
+//     all later messages.
 //
 // Changed on purpose, with the reason:
 //   - A lock guards the pointer to the current state. Pekko has none here. A
@@ -45,52 +56,73 @@
 //     (`tells`), and not by a message to an unsubscriber actor. The bus works
 //     without an actor of its own. The two threads race in the same way: the
 //     unsubscriber, too, swaps the mappings while others use the bus.
-//   - The bus itself logs the registration and then watches the subscriber
-//     (`watches`), in a second swap unless it is watched already. From that swap
-//     on the callback finds the subscriber. The bus then asks whether it has
+//   - The unsubscriber keeps its watches to itself. Here two threads change
+//     them, so they lie in the state too, and a watch begins and ends in a swap
+//     of its own, in the place of `context.watch` and `context.unwatch`.
+//   - After the swap that begins a watch the bus asks whether the subscriber has
 //     ended already, because `context.watch` sends `Terminated` in that case.
 //     The question is in the step of the swap: an end that comes between the two
 //     is found by both, as one is that comes just before the swap.
+//   - The callback ends no watch after the lines of its removals. An
+//     `Unregister` that follows `Terminated` does, and by the comment in :69-70
+//     that can do no harm. It can when another thread subscribes the actor again
+//     while the unsubscriber takes out its pairs: the new watch goes, or the
+//     `Terminated` that it has brought (DeathWatch.scala:76, :83), and the new
+//     pair stays for good. Here it goes.
 //   - Pekko's unsubscriber publishes all lines, in the order of the sequence
-//     numbers. Here each thread publishes the lines of its own change after its
-//     swap, so the lines of two threads may mix (#2524). The end of a
-//     subscriber that was not watched before is logged after its registration.
-//   - A subscriber that ends leaves all its classifiers in one swap. Pekko
-//     swaps once for each (:343-357), and a publisher may see the states in
-//     between. A publisher here sees the first or the last of them.
+//     numbers. Here each thread publishes the lines of its own changes, so the
+//     lines of two threads may mix (#2524). The end of a subscriber that was not
+//     watched before is logged after its registration. A call logs its removals
+//     after the last of them, because they are messages to the unsubscriber in
+//     Pekko, and a listener that fails there stops no removal.
 //
-// One classifier is enough here, because a swap replaces the whole state,
-// whatever is in it. A subscriber that is watched and is not a member has a
-// subscription to another classifier. What an operation does to several
-// classifiers, to the watches and to the sequence numbers is in
-// `actor_event_bus_order.qnt`. The classifier is not among its own subscribers
-// here. When it is, Pekko refuses others (EventBus.scala:319-320) and the bus
-// does not yet (#2523).
+// Actors 1 and 2 subscribe, and actors 2 and 3 classify. So actor 1 may have two
+// subscriptions, and actor 2 leaves as a classifier too when it ends. No actor
+// is its own classifier: Pekko then refuses other subscribers
+// (EventBus.scala:319-320), and the bus does not yet (#2523). Pekko goes through
+// the classifiers in the order of its map. The bus takes the order of
+// `ActorRef::compare_to`, which is that of the numbers here.
+//
+// Assumed: an actor answers that it has ended before its end is told, so `ends`
+// comes before `tells`. Not modelled: a function reference that has children
+// answers so only after its end was told (#2598), and one that subscribes in
+// between stays in the table.
 //
 // Rust-specific transitions:
 //   (1) in-flight: a thread holds a next state that is not in the table yet, or
 //       a state that is no longer in it. The other thread meets both.
 //   (2) unwound before completion: no code of a user runs between the start of
 //       a change and its swap, so nothing unwinds there. What a call did
-//       before a log line or a `tell` stays done. A listener that panics at the
-//       line of a registration starts no watch and ends none. In Pekko the
-//       exception fails the unsubscriber before `context.watch`, and a restart
-//       keeps the watches (actor/ActorCell.scala:737-740). Here the panic goes to
-//       the caller of `subscribe`, because the bus has no unsubscriber (#2524).
+//       before a log line or a `tell` stays done, and what comes after the line
+//       is left out, as in the unsubscriber: a listener that panics at a
+//       registration starts no watch, at a removal ends none, and at an end
+//       leaves the pairs. In Pekko the exception fails the unsubscriber, and a
+//       restart keeps the watches (actor/ActorCell.scala:737-740). Here the
+//       panic goes to the caller, because the bus has no unsubscriber (#2524).
 //   (3) callback re-entry: a log line runs the listener on the thread that
 //       logs, and the listener may stop a subscriber. That is `ends` and
-//       `tells` while the bus stands at `logs`.
+//       `tells` while the bus stands at a line.
 module actor_event_bus_swap {
-  type Table = { address: int, members: Set[int], watched: Set[int] }
+  // `pairs` holds (classifier, subscriber). `keys` are the classifiers whose
+  // removal takes a sequence number, also those without a subscriber. Once one
+  // was taken so, `blocked` holds: the unsubscriber stashes all messages, and
+  // the keys are no longer kept.
+  type Table = { address: int, pairs: Set[(int, int)], watched: Set[int], keys: Set[int], blocked: bool }
 
   type Thread = {
     at: str,
-    // What the thread was asked to do, and for whom.
+    // What the thread was asked to do, and the answer if it ended now.
     call: str,
     subscriber: int,
+    classifier: int,
+    answer: bool,
     // The change it makes now, and what its next section of the lock does.
     change: str,
     section: str,
+    // The classifiers that the subscriber has yet to leave, and how many of the
+    // removals are yet to be logged.
+    left: Set[int],
+    unregisters: int,
     // The state it saw last, and the one it swaps in.
     seen: Table,
     next: Table,
@@ -103,6 +135,7 @@ module actor_event_bus_swap {
   type Move = { thread: Thread, outcome: Outcome }
 
   pure val Subscribers = Set(1, 2)
+  pure val Pairs = Set((2, 1), (3, 1), (3, 2))
 
   // The thread that uses the bus, and the one that is told an end.
   pure val Bus = "bus"
@@ -114,21 +147,29 @@ module actor_event_bus_swap {
   pure val Lock = "lock"
   pure val Waits = "waits"
   pure val Inside = "inside"
-  // In a listener of the line that tells a registration.
-  pure val Logs = "logs"
+  // In a listener of the line that tells a registration, an end or a removal.
+  pure val Registered = "registered"
+  pure val Terminated = "terminated"
+  pure val Unregistered = "unregistered"
+  pure val Lines = Set(Registered, Terminated, Unregistered)
 
   // The calls, and the end of a subscriber told to the callback.
   pure val Subscribe = "subscribe"
   pure val Unsubscribe = "unsubscribe"
+  pure val UnsubscribeAll = "unsubscribe_all"
   pure val Publish = "publish"
   pure val Told = "told"
-  pure val Calls = Set(Subscribe, Unsubscribe, Publish)
+  pure val Calls = Set(Subscribe, Unsubscribe, UnsubscribeAll, Publish)
 
-  // The changes of actor_event_bus_mappings.rs.
+  // The changes of actor_event_bus_mappings.rs. `End` and `Unwatch` are both
+  // `unwatch`: the first begins what follows an end, and the second comes after
+  // the line of a removal.
   pure val Associate = "associate"
   pure val Watch = "watch"
-  pure val Dissociate = "dissociate_pair"
-  pure val Terminate = "terminate"
+  pure val End = "end"
+  pure val Unwatch = "unwatch"
+  pure val DissociateClassifier = "dissociate_classifier"
+  pure val DissociatePair = "dissociate_pair"
   pure val NoChange = ""
 
   pure val Read = "read"
@@ -137,7 +178,7 @@ module actor_event_bus_swap {
 
   // Two threads hold at most two states each, next to the current one.
   pure val Addresses = 0.to(4)
-  pure val NoTable: Table = { address: -1, members: Set(), watched: Set() }
+  pure val NoTable: Table = { address: -1, pairs: Set(), watched: Set(), keys: Set(), blocked: false }
   pure val NoOne = 0
 
   pure val Nothing: Outcome = { finished: "", answer: false, reported: Set(), delivered: Set() }
@@ -148,14 +189,28 @@ module actor_event_bus_swap {
   var ended: Set[int]
   var untold: Set[int]
   var outcome: Outcome
-  // For the invariants only: whom the calls so far want in the table, who was
-  // watched when the last call began, and the table before the last step.
-  var wanted: Set[int]
+  // For the invariants only: the pairs that the calls so far want in the table,
+  // those that leave with the end of their subscriber, who was watched when the
+  // last call began and before the last step, and the pairs that the bus has
+  // changed in its call.
+  var wanted: Set[(int, int)]
+  var heard: Set[(int, int)]
   var watchedAtCall: Set[int]
-  var before: Table
+  var watchedBefore: Set[int]
+  var changed: Set[(int, int)]
+
+  pure def classifiersIn(pairs: Set[(int, int)]): Set[int] = pairs.map(p => p._1)
+
+  pure def classifiersOf(t: Table, s: int): Set[int] = t.pairs.filter(p => p._2 == s).map(p => p._1)
+
+  pure def subscribersOf(t: Table, c: int): Set[int] = t.pairs.filter(p => p._1 == c).map(p => p._2)
+
+  // The order of `ActorRef::compare_to`.
+  pure def first(classifiers: Set[int]): int = if (classifiers.contains(2)) 2 else 3
 
   pure def idleThread(seen: Table): Thread = {
-    at: Idle, call: "", subscriber: NoOne, change: NoChange, section: NoSection, seen: seen, next: NoTable,
+    at: Idle, call: "", subscriber: NoOne, classifier: NoOne, answer: false, change: NoChange, section: NoSection,
+    left: Set(), unregisters: 0, seen: seen, next: NoTable,
   }
 
   // Between two calls: the bus saw the state `seen` last, and `gone` ended long
@@ -166,27 +221,32 @@ module actor_event_bus_swap {
     ended' = gone,
     untold' = Set(),
     outcome' = Nothing,
-    wanted' = current.members,
+    wanted' = current.pairs,
+    heard' = current.pairs.filter(p => current.watched.contains(p._2)),
     watchedAtCall' = current.watched,
-    before' = current,
+    watchedBefore' = current.watched,
+    changed' = Set(),
   }
 
-  // `elsewhere` are watched for another classifier.
+  // Nobody hears of the end of `unheard`: a removal of another pair has ended the
+  // watch, or the registration was stashed.
   action init = {
-    nondet members = Subscribers.powerset().oneOf()
-    nondet elsewhere = Subscribers.powerset().oneOf()
-    nondet older = Subscribers.powerset().oneOf()
+    nondet pairs = Pairs.powerset().oneOf()
+    nondet unheard = Subscribers.powerset().oneOf()
+    nondet blocked = Set(true, false).oneOf()
+    nondet older = Pairs.powerset().oneOf()
     nondet stale = Set(true, false).oneOf()
     nondet gone = Subscribers.powerset().oneOf()
-    val away = gone.exclude(members)
-    val current = { address: 0, members: members, watched: members.union(elsewhere.exclude(away)) }
-    initWith(current, if (stale) { address: 1, members: older, watched: older } else current, away)
+    val watched = pairs.map(p => p._2).exclude(unheard)
+    val current = { address: 0, pairs: pairs, watched: watched, blocked: blocked,
+                    keys: if (blocked) Set() else classifiersIn(if (stale) pairs.union(older) else pairs) }
+    initWith(current, if (stale) { ...NoTable, address: 1, pairs: older } else current, gone.exclude(watched))
   }
 
-  pure def finishes(t: Thread, answer: bool, reported: Set[int], delivered: Set[int]): Move = {
+  pure def finishes(t: Thread): Move = {
     thread: { ...t, at: Idle, change: NoChange, section: NoSection, next: NoTable,
               seen: if (t.call == Told) NoTable else t.seen },
-    outcome: { finished: t.call, answer: answer, reported: reported, delivered: delivered },
+    outcome: { ...Nothing, finished: t.call, answer: t.answer },
   }
 
   pure def goesToTheLock(t: Thread, section: str, nextTable: Table): Move = {
@@ -194,52 +254,118 @@ module actor_event_bus_swap {
     outcome: Nothing,
   }
 
-  pure def changesNothing(t: Thread): bool =
-    if (t.change == Associate) t.seen.members.contains(t.subscriber)
-    else if (t.change == Watch) t.seen.watched.contains(t.subscriber)
-    else if (t.change == Dissociate) not(t.seen.members.contains(t.subscriber))
-    else (t.change == Terminate and not(t.seen.watched.contains(t.subscriber)))
+  pure def logs(t: Thread, line: str): Move = {
+    thread: { ...t, at: line, section: NoSection },
+    outcome: Nothing,
+  }
+
+  // One line for each removal whose `Unregister` is not stashed. The call ends
+  // after the last one.
+  pure def logsRemovals(t: Thread): Move =
+    if (t.unregisters == 0) finishes(t) else logs({ ...t, unregisters: t.unregisters - 1 }, Unregistered)
 
   // The change of the thread, on the state that it has seen. A registration
   // leaves the watches as they are.
   pure def follows(t: Thread, address: int): Table = {
-    val s = Set(t.subscriber)
-    if (t.change == Associate) { ...t.seen, address: address, members: t.seen.members.union(s) }
-    else if (t.change == Watch) { ...t.seen, address: address, watched: t.seen.watched.union(s) }
-    else { address: address, members: t.seen.members.exclude(s), watched: t.seen.watched.exclude(s) }
+    val s = t.subscriber
+    val now = { ...t.seen, address: address }
+    if (t.change == Associate)
+      { ...now, pairs: now.pairs.union(Set((t.classifier, s))),
+                keys: if (now.blocked) now.keys else now.keys.union(Set(t.classifier)) }
+    else if (t.change == Watch) { ...now, watched: now.watched.union(Set(s)) }
+    else if (t.change == End or t.change == Unwatch) { ...now, watched: now.watched.exclude(Set(s)) }
+    else if (t.change == DissociateClassifier) {
+      val blocks = now.blocked or now.keys.contains(s)
+      { ...now, pairs: now.pairs.filter(p => p._1 != s), keys: if (blocks) Set() else now.keys, blocked: blocks }
+    }
+    else { ...now, pairs: now.pairs.exclude(Set((first(t.left), s))) }
+  }
+
+  pure def changesNothing(t: Thread): bool = {
+    val s = t.subscriber
+    if (t.change == Associate) t.seen.pairs.contains((t.classifier, s))
+    else if (t.change == Watch) t.seen.watched.contains(s)
+    else if (t.change == End or t.change == Unwatch) not(t.seen.watched.contains(s))
+    else not(t.seen.keys.contains(s) or classifiersIn(t.seen.pairs).contains(s))
+  }
+
+  // The subscriber leaves the next of its classifiers. A pair that is no longer
+  // there takes no swap. After the last one the removals are logged.
+  pure def takesPairsOut(t: Thread, left: Set[int], address: int): Move = {
+    val now = { ...t, change: DissociatePair, left: left.intersect(classifiersOf(t.seen, t.subscriber)) }
+    if (now.left == Set()) logsRemovals(now) else goesToTheLock(now, Swap, follows(now, address))
   }
 
   // The thread computes its next state, which will lie at `address`. A change
-  // that changes nothing ends the call. The answer is `false` when that is the
-  // change that the call asked for.
+  // that changes nothing takes no swap: the thread goes on with what follows it.
   pure def computes(t: Thread, address: int): Move =
-    if (t.call == Publish) finishes(t, true, Set(), t.seen.members)
-    else if (changesNothing(t)) finishes(t, not(Set(Associate, Dissociate).contains(t.change)), Set(), Set())
-    else goesToTheLock(t, Swap, follows(t, address))
+    if (t.call == Publish) {
+      val done = finishes(t)
+      { ...done, outcome: { ...done.outcome, delivered: subscribersOf(t.seen, t.classifier) } }
+    }
+    else if (t.change == DissociatePair) takesPairsOut(t, t.left, address)
+    else if (not(changesNothing(t))) goesToTheLock(t, Swap, follows(t, address))
+    else if (t.change == DissociateClassifier) takesPairsOut(t, classifiersOf(t.seen, t.subscriber), address)
+    else if (t.change == Unwatch) logsRemovals(t)
+    else finishes(t)
 
   // `refresh`: a thread whose state is still the current one goes on without
   // the lock.
   pure def refreshes(t: Thread, current: Table, address: int): Move =
     if (t.seen.address == current.address) computes(t, address) else goesToTheLock(t, Read, NoTable)
 
-  // The swap took place. A registration is logged next. After the watch the bus
-  // asks whether the subscriber is among those who have ended, and takes it out
-  // again if so.
+  // The swap took place. After the watch the bus asks whether the subscriber is
+  // among those who have ended, and carries out its end if so.
   pure def hasSwapped(t: Thread, gone: Set[int], address: int): Move = {
     val now = { ...t, seen: t.next, next: NoTable }
     if (t.change == Associate) {
-      thread: { ...now, at: Logs, section: NoSection },
-      outcome: Nothing,
+      val added = { ...now, answer: true }
+      if (now.seen.blocked) finishes(added) else logs(added, Registered)
     }
-    else if (t.change == Watch and gone.contains(t.subscriber)) computes({ ...now, change: Terminate }, address)
-    else finishes(now, true, if (t.change == Terminate) Set(t.subscriber) else Set(), Set())
+    else if (t.change == Watch) {
+      if (gone.contains(t.subscriber)) computes({ ...now, change: End }, address) else finishes(now)
+    }
+    else if (t.change == End) { ...logs(now, Terminated), outcome: { ...Nothing, reported: Set(t.subscriber) } }
+    else if (t.change == Unwatch) logsRemovals(now)
+    else if (t.change == DissociateClassifier)
+      takesPairsOut(now, classifiersOf(now.seen, t.subscriber), address)
+    else {
+      val unregisters = if (now.seen.blocked) t.unregisters else t.unregisters + 1
+      takesPairsOut({ ...now, answer: true, unregisters: unregisters }, t.left.exclude(Set(first(t.left))), address)
+    }
   }
 
-  action moves(name: str, move: Move, now: Table): bool = all {
-    table' = now,
-    threads' = threads.set(name, move.thread),
-    outcome' = move.outcome,
-    before' = table,
+  // The thread goes on after a line. A subscriber is watched once its
+  // registration is logged, it leaves its classifiers once its end is, and the
+  // removals of a call end its watch.
+  pure def afterTheLine(t: Thread, current: Table, address: int): Move =
+    if (t.at == Registered) refreshes({ ...t, change: Watch }, current, address)
+    else if (t.at == Terminated) refreshes({ ...t, change: DissociateClassifier }, current, address)
+    else if (t.call != Told) refreshes({ ...t, change: Unwatch }, current, address)
+    else logsRemovals(t)
+
+  // The thread stands at `t` now. The end of a subscriber is heard once the bus
+  // logs that it is registered, and not after a call logs a removal. A
+  // registration that is stashed changes nothing in that.
+  def hearsOf(t: Thread, now: Table): Set[(int, int)] = {
+    val added = now.pairs.exclude(table.pairs)
+    if (t.at == Registered) now.pairs.filter(p => heard.contains(p) or p._2 == t.subscriber)
+    else if (t.at == Unregistered and Set(Unsubscribe, UnsubscribeAll).contains(t.call))
+      heard.filter(p => p._2 != t.subscriber)
+    else now.pairs.filter(p => heard.contains(p) or (added.contains(p) and now.watched.contains(p._2)))
+  }
+
+  action moves(name: str, move: Move, now: Table): bool = {
+    val sofar = if (threads.get(Bus).at == Idle) Set() else changed
+    all {
+      table' = now,
+      threads' = threads.set(name, move.thread),
+      outcome' = move.outcome,
+      heard' = hearsOf(move.thread, now),
+      watchedBefore' = table.watched,
+      changed' = if (name == Bus) sofar.union(table.pairs.exclude(now.pairs)).union(now.pairs.exclude(table.pairs))
+                 else changed,
+    }
   }
 
   action othersStay: bool = all {
@@ -256,18 +382,27 @@ module actor_event_bus_swap {
     Threads.forall(name => threads.get(name).next.address != address),
   }
 
-  // `subscribe`, `unsubscribe` or `publish` is called on the bus.
-  action calls(call: str, s: int, address: int): bool = {
-    val t = { ...threads.get(Bus), call: call, subscriber: if (call == Publish) NoOne else s,
-              change: if (call == Subscribe) Associate else if (call == Unsubscribe) Dissociate else NoChange }
+  // A call of the bus. `unsubscribe_all` is about the subscriber of the pair
+  // only, and `publish` about the classifier.
+  action calls(call: str, pair: (int, int), address: int): bool = {
+    val c = if (call == UnsubscribeAll) NoOne else pair._1
+    val s = if (call == Publish) NoOne else pair._2
+    val t = { ...idleThread(threads.get(Bus).seen), call: call, subscriber: s, classifier: c,
+              answer: call == UnsubscribeAll or call == Publish,
+              change: if (call == Subscribe) Associate
+                      else if (call == Unsubscribe) DissociatePair
+                      else if (call == UnsubscribeAll) DissociateClassifier
+                      else NoChange,
+              left: if (call == Unsubscribe) Set(c) else Set() }
     all {
       threads.get(Bus).at == Idle,
       isFree(address),
       moves(Bus, refreshes(t, table, address), table),
       ended' = ended,
       untold' = untold,
-      wanted' = if (call == Subscribe) wanted.union(Set(s))
-                else if (call == Unsubscribe) wanted.exclude(Set(s))
+      wanted' = if (call == Subscribe) wanted.union(Set(pair))
+                else if (call == Unsubscribe) wanted.exclude(Set(pair))
+                else if (call == UnsubscribeAll) wanted.filter(p => p._1 != s and p._2 != s)
                 else wanted,
       watchedAtCall' = table.watched,
     }
@@ -284,15 +419,17 @@ module actor_event_bus_swap {
   }
 
   // The callback is told the end. Ends are told one at a time.
-  action tells(s: int): bool = all {
-    threads.get(Callback).at == Idle,
-    untold.contains(s),
-    moves(Callback, goesToTheLock({ ...threads.get(Callback), call: Told, subscriber: s, change: Terminate }, Read,
-      NoTable), table),
-    ended' = ended,
-    untold' = untold.exclude(Set(s)),
-    wanted' = wanted,
-    watchedAtCall' = watchedAtCall,
+  action tells(s: int): bool = {
+    val t = { ...idleThread(NoTable), call: Told, subscriber: s, answer: true, change: End }
+    all {
+      threads.get(Callback).at == Idle,
+      untold.contains(s),
+      moves(Callback, goesToTheLock(t, Read, NoTable), table),
+      ended' = ended,
+      untold' = untold.exclude(Set(s)),
+      wanted' = wanted,
+      watchedAtCall' = watchedAtCall,
+    }
   }
 
   def isHeld: bool = Threads.exists(name => threads.get(name).at == Inside)
@@ -337,83 +474,93 @@ module actor_event_bus_swap {
     runsTheSection(name, address),
   }
 
-  // The line of the registration is out, and the bus goes on to watch the
-  // subscriber.
-  action watches(address: int): bool = all {
-    threads.get(Bus).at == Logs,
-    isFree(address),
-    moves(Bus, refreshes({ ...threads.get(Bus), change: Watch }, table, address), table),
+  // The line is out, and the thread runs on to its next stop.
+  action runsOn(name: str, address: int): bool = all {
+    Lines.contains(threads.get(name).at),
+    moves(name, afterTheLine(threads.get(name), table, address), table),
     othersStay,
+  }
+
+  action goesOn(name: str, address: int): bool = all {
+    isFree(address),
+    runsOn(name, address),
   }
 
   action step = {
     nondet name = Threads.oneOf()
     nondet s = Subscribers.oneOf()
+    nondet pair = Pairs.oneOf()
     nondet call = Calls.oneOf()
     nondet address = Addresses.filter(a => isFree(a)).oneOf()
     any {
-      calls(call, s, address),
+      calls(call, pair, address),
       ends(s),
       tells(s),
       enters(name),
       findsItHeld(name),
       leaves(name, address),
-      watches(address),
+      goesOn(name, address),
     }
   }
 
-  // A call that has returned has done what it says, whatever the other thread
-  // did meanwhile: no live subscriber is lost, and no one comes back.
-  val callsTakeEffect = Subscribers.forall(s =>
-    (threads.get(Bus).at == Idle or threads.get(Bus).subscriber != s) implies and {
-      (wanted.contains(s) and not(ended.contains(s))) implies table.members.contains(s),
-      table.members.contains(s) implies wanted.contains(s),
-    })
+  // The bus is at work for the actor.
+  def isBusyWith(actor: int): bool = threads.get(Bus).at != Idle and threads.get(Bus).subscriber == actor
 
-  // The bus is adding the subscriber, or is about to watch it.
+  // A call that has returned has done what it says, whatever the other thread
+  // did meanwhile: no pair of live actors is lost, and none comes back.
+  val callsTakeEffect = Pairs.forall(p => not(isBusyWith(p._1) or isBusyWith(p._2)) implies and {
+    wanted.contains(p) implies or { table.pairs.contains(p), ended.contains(p._1), ended.contains(p._2) },
+    table.pairs.contains(p) implies wanted.contains(p),
+  })
+
+  // The bus has added a pair and is about to watch its subscriber.
   def isRegistering(s: int): bool =
     threads.get(Bus).subscriber == s and Set(Associate, Watch).contains(threads.get(Bus).change)
 
-  // The end of everyone in the table will be told to the callback.
-  val membersAreWatched = table.members.forall(s => table.watched.contains(s) or isRegistering(s))
+  // The thread will take the pair out, or see that it is gone.
+  def takesOut(name: str, p: (int, int)): bool = {
+    val t = threads.get(name)
+    and {
+      t.subscriber == p._2,
+      or { t.change == End, t.change == DissociateClassifier, t.change == DissociatePair and t.left.contains(p._1) },
+    }
+  }
 
-  // A subscriber that has ended stays only while someone is left who takes it
-  // out.
-  val endsTakeEffect = table.members.union(table.watched).intersect(ended).forall(s => or {
+  // The end of a subscriber whose end is heard will find it watched, or someone
+  // takes the pair out already.
+  val membersAreWatched = heard.forall(p => or {
+    table.watched.contains(p._2),
+    isRegistering(p._2),
+    Threads.exists(name => takesOut(name, p)),
+  })
+
+  // The watch of a subscriber that has ended stays only while someone is left
+  // who ends it.
+  val endsTakeEffect = table.watched.intersect(ended).forall(s => or {
     untold.contains(s),
-    isRegistering(s),
-    Threads.exists(name => threads.get(name).subscriber == s and threads.get(name).change == Terminate),
+    Threads.exists(name => threads.get(name).subscriber == s and threads.get(name).change == End),
   })
 
   // The swap that ends the watch logs the end, and nothing else does. So an end
   // is logged once for each time that the subscriber was watched.
-  val endsAreLoggedOnce = outcome.reported.forall(s => and {
-    before.watched.contains(s),
-    not(table.watched.contains(s)),
-    not(table.members.contains(s)),
-  })
+  val endsAreLoggedOnce =
+    outcome.reported.forall(s => watchedBefore.contains(s) and not(table.watched.contains(s)))
 
   // While the registration of a subscriber that was not watched before is being
-  // logged, nobody takes it out, so nobody logs its end first.
+  // logged, nobody logs its end.
   val registrationsAreLoggedFirst = {
     val s = threads.get(Bus).subscriber
-    and { threads.get(Bus).at == Logs, not(watchedAtCall.contains(s)) } implies table.members.contains(s)
+    and { threads.get(Bus).at == Registered, not(watchedAtCall.contains(s)) } implies not(outcome.reported.contains(s))
   }
 
   // An event reaches the subscribers of the current state. One whose end was
   // told before the call is not among them.
-  val eventsReachTheCurrentMembers =
-    (outcome.finished == Publish) implies (outcome.delivered == table.members)
+  val eventsReachTheCurrentMembers = (outcome.finished == Publish) implies
+    (outcome.delivered == subscribersOf(table, threads.get(Bus).classifier))
 
   // `subscribe` and `unsubscribe` answer whether they changed the table.
-  val answersAreTrue = {
-    val s = threads.get(Bus).subscriber
-    and {
-      (outcome.finished == Subscribe and not(outcome.answer)) implies table.members.contains(s),
-      (outcome.finished == Unsubscribe) implies
-        (not(table.members.contains(s)) and (outcome.answer iff before.members.contains(s))),
-    }
-  }
+  val answersAreTrue = Set(Subscribe, Unsubscribe).contains(outcome.finished) implies
+    (outcome.answer iff changed.contains((threads.get(Bus).classifier, threads.get(Bus).subscriber)))
 
   // The address alone tells a thread whether the state it saw is current.
   val sameAddressSameState = Threads.forall(name =>
@@ -430,129 +577,173 @@ module actor_event_bus_swap {
     sameAddressSameState,
   }
 
-  // The table holds `members`, which are watched, and the bus has seen that
-  // state.
-  action startsWith(members: Set[int], gone: Set[int]): bool = {
-    val current = { address: 0, members: members, watched: members }
+  // `pairs` are in the table with all their subscribers watched, and the bus has
+  // seen that state.
+  action startsWith(pairs: Set[(int, int)], gone: Set[int]): bool = {
+    val current = { address: 0, pairs: pairs, watched: pairs.map(p => p._2), keys: classifiersIn(pairs),
+                    blocked: false }
     initWith(current, current, gone)
   }
 
-  // The callback reads the table, takes `s` out and is done.
-  action takesOut(s: int, address: int): bool =
-    tells(s).then(leaves(Callback, address)).then(leaves(Callback, address + 1))
+  def anAddress: int = Addresses.filter(a => isFree(a)).fold(4, (low, a) => if (a < low) a else low)
+
+  // The thread goes on from its line, or through the lock, to its next stop.
+  action goes(name: str): bool =
+    if (Lines.contains(threads.get(name).at)) goesOn(name, anAddress) else leaves(name, anAddress)
+
+  action isCalled(call: str, pair: (int, int)): bool = calls(call, pair, anAddress)
+
+  action stops(s: int): bool = ends(s).then(tells(s))
+
+  // The callback reads the table, ends the watch, logs that, takes one pair out,
+  // logs that, and is done.
+  action leavesItsClassifier(s: int): bool = stops(s).then(5.reps(_ => goes(Callback)))
 
   // A subscriber stops while the bus adds another one. The bus loses the race,
   // reads the new state and adds its subscriber to that one.
   run aStopAndASubscribeBothTakeEffectTest =
-    startsWith(Set(1), Set())
-      .then(calls(Subscribe, 2, 1))
-      .then(ends(1))
-      .then(takesOut(1, 2))
-      .then(all { assert(table.members == Set() and outcome.reported == Set(1)), enters(Bus) })
-      .then(leaves(Bus, 3))
-      .then(all { assert(threads.get(Bus).section == Read), enters(Bus) })
-      .then(leaves(Bus, 1))
-      .then(leaves(Bus, 0))
-      .then(watches(0))
-      .then(leaves(Bus, 2))
-      .expect(and { table.watched == Set(2), outcome.finished == Subscribe, outcome.answer, invariant })
+    startsWith(Set((3, 1)), Set())
+      .then(isCalled(Subscribe, (3, 2)))
+      .then(leavesItsClassifier(1))
+      .then(all { assert(outcome.finished == Told and table.pairs == Set()), goes(Bus) })
+      .then(all { assert(threads.get(Bus).section == Read), goes(Bus) })
+      .then(3.reps(_ => goes(Bus)))
+      .expect(and { table.pairs == Set((3, 2)), table.watched == Set(2), outcome.finished == Subscribe, outcome.answer,
+        invariant })
 
   // A thread that finds the lock held waits, and then goes on.
   run aHeldLockIsWaitedForTest =
-    startsWith(Set(1), Set())
-      .then(ends(1))
-      .then(tells(1))
+    startsWith(Set((3, 1)), Set())
+      .then(stops(1))
       .then(enters(Callback))
-      .then(calls(Unsubscribe, 1, 1))
+      .then(isCalled(Unsubscribe, (3, 1)))
       .then(findsItHeld(Bus))
-      .then(leaves(Callback, 2))
+      .then(goes(Callback))
       .then(enters(Bus))
-      .then(leaves(Bus, 3))
-      .expect(and { table.members == Set(), outcome.finished == Unsubscribe, outcome.answer, invariant })
+      .then(3.reps(_ => goes(Bus)))
+      .expect(and { table.pairs == Set(), outcome.finished == Unsubscribe, outcome.answer, invariant })
 
-  // The other way round: the callback has seen the subscriber, but a call took
-  // it out first. The callback finds nothing left to do and logs nothing.
+  // The other way round: the callback has seen the watch, but a call ended it
+  // first. The callback finds nothing left to do and logs nothing.
   run anUnsubscribeWinsAgainstTheEndTest =
-    startsWith(Set(1), Set())
-      .then(ends(1))
-      .then(tells(1))
-      .then(leaves(Callback, 1))
-      .then(calls(Unsubscribe, 1, 2))
-      .then(leaves(Bus, 3))
-      .then(leaves(Callback, 3))
-      .then(leaves(Callback, 3))
-      .expect(and { outcome.finished == Told, outcome.reported == Set(), table.members == Set(), invariant })
+    startsWith(Set((3, 1)), Set())
+      .then(stops(1))
+      .then(goes(Callback))
+      .then(isCalled(Unsubscribe, (3, 1)))
+      .then(3.reps(_ => goes(Bus)))
+      .then(all { assert(outcome.finished == Unsubscribe and table.watched == Set()), goes(Callback) })
+      .then(goes(Callback))
+      .expect(and { outcome.finished == Told, outcome.reported == Set(), table.pairs == Set(), invariant })
 
   // The end was told before the subscription, so only the question finds it.
   run aSubscriberThatEndedBeforeLeavesTest =
     startsWith(Set(), Set(1))
-      .then(calls(Subscribe, 1, 1))
-      .then(leaves(Bus, 2))
-      .then(all { assert(table.members == Set(1)), watches(2) })
-      .then(leaves(Bus, 3))
-      .then(all { assert(table.watched == Set(1)), leaves(Bus, 0) })
-      .expect(and { table.members == Set(), outcome.reported == Set(1), outcome.answer, invariant })
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(goes(Bus))
+      .then(all { assert(table.pairs == Set((3, 1)) and table.watched == Set()), 2.reps(_ => goes(Bus)) })
+      .then(all { assert(table.watched == Set(1)), goes(Bus) })
+      .then(all { assert(outcome.reported == Set(1) and table.watched == Set()), 3.reps(_ => goes(Bus)) })
+      .expect(and { table.pairs == Set(), outcome.finished == Subscribe, outcome.answer, invariant })
 
   // The end is told while the registration is being logged. The callback leaves
   // it to the bus, which logs the end after the registration.
   run anEndDuringTheRegistrationIsLoggedAfterItTest =
     startsWith(Set(), Set())
-      .then(calls(Subscribe, 1, 1))
-      .then(leaves(Bus, 2))
-      .then(all { assert(threads.get(Bus).at == Logs), ends(1) })
-      .then(tells(1))
-      .then(leaves(Callback, 2))
-      .then(all { assert(outcome.finished == Told and outcome.reported == Set()), watches(2) })
-      .then(leaves(Bus, 3))
-      .then(leaves(Bus, 0))
-      .expect(and { outcome.finished == Subscribe, outcome.reported == Set(1), table.members == Set(), invariant })
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(goes(Bus))
+      .then(all { assert(threads.get(Bus).at == Registered), stops(1) })
+      .then(goes(Callback))
+      .then(all { assert(outcome.finished == Told and outcome.reported == Set()), 3.reps(_ => goes(Bus)) })
+      .then(all { assert(outcome.reported == Set(1)), 3.reps(_ => goes(Bus)) })
+      .expect(and { outcome.finished == Subscribe, outcome.answer, table.pairs == Set(), invariant })
 
-  // Subscriber 1 has a subscription to another classifier, and the registration
-  // of its second one is being logged.
-  action registersAgain: bool = {
-    val current = { address: 0, members: Set(), watched: Set(1) }
-    initWith(current, current, Set()).then(calls(Subscribe, 1, 1)).then(leaves(Bus, 2))
-  }
+  // Subscriber 1 has a subscription, and the registration of its second one is
+  // being logged.
+  action registersAgain: bool =
+    startsWith(Set((2, 1)), Set()).then(isCalled(Subscribe, (3, 1))).then(goes(Bus))
 
   // The watch stays, and the bus starts no second one.
   run aSecondRegistrationKeepsTheWatchTest =
     registersAgain
-      .then(all { assert(threads.get(Bus).at == Logs and table.watched == Set(1)), watches(2) })
-      .expect(and { outcome.finished == Subscribe, outcome.answer, table.members == Set(1), invariant })
+      .then(all { assert(threads.get(Bus).at == Registered and table.watched == Set(1)), goes(Bus) })
+      .expect(and { outcome.finished == Subscribe, outcome.answer, table.pairs == Set((2, 1), (3, 1)), invariant })
 
   // The callback finds the subscriber during its second registration, and takes
   // it out at once. The bus finds the end again after its own watch.
   run anEndDuringASecondRegistrationTakesEffectAtOnceTest =
     registersAgain
-      .then(ends(1))
-      .then(takesOut(1, 2))
-      .then(all { assert(outcome.reported == Set(1) and table.members == Set()), watches(0) })
-      .then(leaves(Bus, 0))
-      .then(leaves(Bus, 1))
-      .then(leaves(Bus, 3))
-      .expect(and { outcome.finished == Subscribe, outcome.reported == Set(1), table.watched == Set(), invariant })
+      .then(stops(1))
+      .then(2.reps(_ => goes(Callback)))
+      .then(all { assert(outcome.reported == Set(1)), 5.reps(_ => goes(Callback)) })
+      .then(all { assert(outcome.finished == Told and table.pairs == Set()), 4.reps(_ => goes(Bus)) })
+      .then(all { assert(outcome.reported == Set(1)), goes(Bus) })
+      .expect(and { outcome.finished == Subscribe, table.watched == Set(), invariant })
 
   // The question of the bus and the callback both find the end, and one of them
   // logs it.
   run anEndFoundTwiceIsLoggedOnceTest =
     startsWith(Set(), Set())
-      .then(calls(Subscribe, 1, 1))
-      .then(leaves(Bus, 2))
-      .then(watches(2))
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(2.reps(_ => goes(Bus)))
       .then(ends(1))
-      .then(leaves(Bus, 3))
-      .then(takesOut(1, 0))
-      .then(all { assert(outcome.reported == Set(1)), leaves(Bus, 4) })
-      .then(leaves(Bus, 4))
-      .expect(and { outcome.finished == Subscribe, outcome.answer, outcome.reported == Set(), invariant })
+      .then(goes(Bus))
+      .then(tells(1))
+      .then(2.reps(_ => goes(Callback)))
+      .then(all { assert(outcome.reported == Set(1)), 2.reps(_ => goes(Bus)) })
+      .then(all { assert(outcome.finished == Subscribe and outcome.answer), 3.reps(_ => goes(Callback)) })
+      .expect(and { outcome.finished == Told, table.pairs == Set(), invariant })
+
+  // A subscriber leaves one classifier in one swap. A publisher sees the states
+  // in between, and the event for the other one becomes a dead letter.
+  run anEndTakesOnePairAtATimeTest =
+    startsWith(Set((2, 1), (3, 1)), Set())
+      .then(stops(1))
+      .then(3.reps(_ => goes(Callback)))
+      .then(all { assert(table.pairs == Set((2, 1), (3, 1)) and table.watched == Set()), goes(Callback) })
+      .then(all { assert(table.pairs == Set((3, 1))), isCalled(Publish, (3, 1)) })
+      .then(goes(Bus))
+      .then(all { assert(outcome.delivered == Set(1)), 3.reps(_ => goes(Callback)) })
+      .expect(and { outcome.finished == Told, table.pairs == Set(), invariant })
+
+  // An actor leaves as a classifier first. That takes a number without a
+  // message, so its other removal is not logged.
+  run anActorLeavesAsAClassifierFirstTest =
+    startsWith(Set((2, 1), (3, 2)), Set())
+      .then(stops(2))
+      .then(4.reps(_ => goes(Callback)))
+      .then(all { assert(table.pairs == Set((3, 2)) and table.blocked), goes(Callback) })
+      .expect(and { outcome.finished == Told, table.pairs == Set(), table.watched == Set(1), invariant })
+
+  // The new subscription is not in the list that the callback goes through. The
+  // callback leaves its watch alone, so the bus finds the end.
+  run aSubscriptionDuringTheRemovalsGoesTooTest =
+    startsWith(Set((2, 1)), Set())
+      .then(stops(1))
+      .then(3.reps(_ => goes(Callback)))
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(4.reps(_ => goes(Bus)))
+      .then(all { assert(table.pairs == Set((2, 1), (3, 1)) and table.watched == Set(1)), 4.reps(_ => goes(Callback)) })
+      .then(all { assert(outcome.finished == Told and table.pairs == Set((3, 1))), 3.reps(_ => goes(Bus)) })
+      .then(all { assert(outcome.reported == Set(1)), 3.reps(_ => goes(Bus)) })
+      .expect(and { outcome.finished == Subscribe, outcome.answer, table.pairs == Set(), invariant })
+
+  // A call ends the watch after the line of its removal. As in Pekko that is so
+  // with another subscription left, which then stays after the end.
+  run aRemovalEndsTheWatchTest =
+    startsWith(Set((2, 1), (3, 1)), Set())
+      .then(isCalled(Unsubscribe, (3, 1)))
+      .then(goes(Bus))
+      .then(all { assert(threads.get(Bus).at == Unregistered and table.watched == Set(1)), 2.reps(_ => goes(Bus)) })
+      .then(all { assert(outcome.finished == Unsubscribe and table.watched == Set()), stops(1) })
+      .then(goes(Callback))
+      .expect(and { outcome.finished == Told, table.pairs == Set((2, 1)), invariant })
 
   // A publish finds the state that it saw replaced, and reads the new one.
   run anEventDoesNotReachTheEndedTest =
-    startsWith(Set(1, 2), Set())
-      .then(ends(1))
-      .then(takesOut(1, 1))
-      .then(calls(Publish, 1, 3))
-      .then(all { assert(outcome.finished == ""), leaves(Bus, 3) })
+    startsWith(Set((3, 1), (3, 2)), Set())
+      .then(leavesItsClassifier(1))
+      .then(isCalled(Publish, (3, 1)))
+      .then(all { assert(outcome.finished == ""), goes(Bus) })
       .expect(and { outcome.finished == Publish, outcome.delivered == Set(2), invariant })
 
   // Negative-control bug actions (#1876, not wired into `step`).
@@ -561,7 +752,7 @@ module actor_event_bus_swap {
   action findsItHeldBugGivesUp(name: str): bool = all {
     threads.get(name).at == Lock,
     isHeld,
-    moves(name, finishes(threads.get(name), false, Set(), Set()), table),
+    moves(name, finishes({ ...threads.get(name), answer: false }), table),
     othersStay,
   }
 
@@ -575,7 +766,7 @@ module actor_event_bus_swap {
   // The swap does not look at what it replaces.
   action leavesBugSwapsBlindly(name: str): bool = all {
     isAtItsSwap(name, true),
-    moves(name, hasSwapped(threads.get(name), Set(), 0), threads.get(name).next),
+    moves(name, hasSwapped(threads.get(name), Set(), anAddress), threads.get(name).next),
     othersStay,
   }
 
@@ -591,7 +782,7 @@ module actor_event_bus_swap {
     val t = threads.get(name)
     all {
       isAtItsSwap(name, true),
-      t.change == Terminate,
+      t.change == End,
       moves(name, { ...goesToTheLock(t, Read, NoTable), outcome: { ...Nothing, reported: Set(t.subscriber) } }, table),
       othersStay,
     }
@@ -600,181 +791,236 @@ module actor_event_bus_swap {
   // A call that lost the race answers as if it had won.
   action leavesBugAnswersForALostRace(name: str): bool = all {
     isAtItsSwap(name, true),
-    moves(name, finishes(threads.get(name), true, Set(), Set()), table),
+    moves(name, finishes({ ...threads.get(name), answer: true }), table),
     othersStay,
   }
 
   // The new subscriber is watched before its registration is logged.
-  action leavesBugWatchesAtOnce(address: int): bool = {
+  action leavesBugWatchesAtOnce: bool = {
     val t = threads.get(Bus)
     val watched = { ...t.next, watched: t.next.watched.union(Set(t.subscriber)) }
     all {
       isAtItsSwap(Bus, false),
       t.change == Associate,
-      moves(Bus, hasSwapped({ ...t, next: watched }, Set(), address), watched),
+      moves(Bus, hasSwapped({ ...t, next: watched }, Set(), anAddress), watched),
       othersStay,
     }
   }
 
   // After the watch the bus takes `gone` for those who have ended.
-  action leavesBugAsksWrongly(gone: Set[int], address: int): bool = {
+  action leavesBugAsksWrongly(gone: Set[int]): bool = {
     val t = threads.get(Bus)
     all {
       isAtItsSwap(Bus, false),
       t.change == Watch,
-      isFree(address),
-      moves(Bus, hasSwapped(t, gone, address), t.next),
+      moves(Bus, hasSwapped(t, gone, anAddress), t.next),
+      othersStay,
+    }
+  }
+
+  // The callback takes the pairs out before it ends the watch.
+  action tellsBugTakesThePairsFirst(s: int): bool = {
+    val t = { ...idleThread(NoTable), call: Told, subscriber: s, answer: true, change: DissociateClassifier }
+    all {
+      untold.contains(s),
+      moves(Callback, goesToTheLock(t, Read, NoTable), table),
+      ended' = ended,
+      untold' = untold.exclude(Set(s)),
+      wanted' = wanted,
+      watchedAtCall' = watchedAtCall,
+    }
+  }
+
+  // The callback ends a watch after the line of a removal, as `Unregister` does.
+  action goesOnBugEndsAWatch: bool = all {
+    threads.get(Callback).at == Unregistered,
+    moves(Callback, refreshes({ ...threads.get(Callback), change: Unwatch }, table, anAddress), table),
+    othersStay,
+  }
+
+  // The callback goes through `list`, which it has from an older state.
+  action goesOnBugKeepsAnOldList(list: Set[int]): bool = {
+    val t = threads.get(Callback)
+    all {
+      t.at == Terminated,
+      t.seen.address == table.address,
+      moves(Callback, takesPairsOut(t, list, anAddress), table),
       othersStay,
     }
   }
 
   // `publish` delivers to the subscribers of the state it saw last.
-  action publishesBugWithoutLooking: bool = all {
-    threads.get(Bus).at == Idle,
-    moves(Bus, finishes({ ...threads.get(Bus), call: Publish, subscriber: NoOne }, true, Set(),
-      threads.get(Bus).seen.members), table),
-    othersStay,
+  action publishesBugWithoutLooking(c: int): bool = {
+    val t = threads.get(Bus)
+    all {
+      t.at == Idle,
+      moves(Bus, computes({ ...idleThread(t.seen), call: Publish, classifier: c, answer: true }, anAddress), table),
+      othersStay,
+    }
   }
 
   // Negative controls (#1876): broken transitions must violate `invariant`.
 
-  // The callback gives up, and the subscriber that has ended stays for ever.
+  // The callback gives up, and the watch of the ended subscriber stays for ever.
   run bugTheCallbackGivesUpTest =
-    startsWith(Set(1), Set())
-      .then(calls(Subscribe, 2, 1))
+    startsWith(Set((3, 1)), Set())
+      .then(isCalled(Subscribe, (3, 2)))
       .then(enters(Bus))
-      .then(ends(1))
-      .then(tells(1))
+      .then(stops(1))
       .then(findsItHeldBugGivesUp(Callback))
       .expect(not(endsTakeEffect) and not(invariant))
 
   // The bus gives up, and its call does nothing.
   run bugTheBusGivesUpTest =
-    startsWith(Set(1), Set())
-      .then(ends(1))
-      .then(tells(1))
+    startsWith(Set((3, 1)), Set())
+      .then(stops(1))
       .then(enters(Callback))
-      .then(calls(Subscribe, 2, 1))
+      .then(isCalled(Subscribe, (3, 2)))
       .then(findsItHeldBugGivesUp(Bus))
       .expect(not(callsTakeEffect) and not(invariant))
 
   // The callback has seen the table before the bus adds a subscriber.
   action theCallbackIsBehind: bool =
-    startsWith(Set(1), Set())
-      .then(ends(1))
-      .then(tells(1))
-      .then(leaves(Callback, 1))
-      .then(calls(Subscribe, 2, 2))
-      .then(leaves(Bus, 3))
+    startsWith(Set((3, 1)), Set())
+      .then(stops(1))
+      .then(goes(Callback))
+      .then(isCalled(Subscribe, (3, 2)))
+      .then(3.reps(_ => goes(Bus)))
+      .then(enters(Callback))
 
   // The callback puts back a table without the subscriber that the bus added.
   run bugASubscriptionIsLostTest =
     theCallbackIsBehind
-      .then(watches(3))
-      .then(leaves(Bus, 4))
-      .then(enters(Callback))
       .then(leavesBugSwapsBlindly(Callback))
       .expect(not(callsTakeEffect) and not(invariant))
 
   // The same with a retry that does not compute again.
   run bugARetryLosesASubscriptionTest =
     theCallbackIsBehind
-      .then(watches(3))
-      .then(leaves(Bus, 4))
-      .then(enters(Callback))
       .then(leavesBugKeepsItsNextState(Callback))
-      .then(leaves(Callback, 4))
+      .then(goes(Callback))
       .expect(not(callsTakeEffect) and not(invariant))
 
   // The callback reads the table while the registration is being logged, and
   // puts back one in which the new subscriber is not watched.
   run bugAWatchIsLostTest =
-    startsWith(Set(1), Set())
-      .then(calls(Subscribe, 2, 1))
-      .then(leaves(Bus, 2))
-      .then(ends(1))
-      .then(tells(1))
-      .then(leaves(Callback, 2))
-      .then(watches(3))
-      .then(leaves(Bus, 4))
+    startsWith(Set((3, 1)), Set())
+      .then(isCalled(Subscribe, (3, 2)))
+      .then(goes(Bus))
+      .then(stops(1))
+      .then(goes(Callback))
+      .then(2.reps(_ => goes(Bus)))
       .then(enters(Callback))
       .then(leavesBugSwapsBlindly(Callback))
       .expect(not(membersAreWatched) and callsTakeEffect and not(invariant))
 
-  // A call takes the subscriber out, and the callback logs its end anyway.
+  // A call ends the watch, and the callback logs the end anyway.
   run bugALostRaceIsLoggedTest =
-    startsWith(Set(1), Set())
-      .then(ends(1))
-      .then(tells(1))
-      .then(leaves(Callback, 1))
-      .then(calls(Unsubscribe, 1, 2))
-      .then(leaves(Bus, 3))
+    startsWith(Set((3, 1)), Set())
+      .then(stops(1))
+      .then(goes(Callback))
+      .then(isCalled(Unsubscribe, (3, 1)))
+      .then(3.reps(_ => goes(Bus)))
       .then(enters(Callback))
       .then(leavesBugLogsALostRace(Callback))
       .expect(not(endsAreLoggedOnce) and not(invariant))
 
-  // The callback takes the subscriber out, and the call says that it did.
+  // The callback takes the pair out, and the call says that it did.
   run bugALostRaceAnswersTrueTest =
-    startsWith(Set(1), Set())
-      .then(ends(1))
-      .then(tells(1))
-      .then(leaves(Callback, 1))
-      .then(calls(Unsubscribe, 1, 2))
-      .then(leaves(Callback, 3))
+    startsWith(Set((3, 1)), Set())
+      .then(stops(1))
+      .then(3.reps(_ => goes(Callback)))
+      .then(isCalled(Unsubscribe, (3, 1)))
+      .then(goes(Bus))
+      .then(goes(Callback))
       .then(enters(Bus))
       .then(leavesBugAnswersForALostRace(Bus))
       .expect(not(answersAreTrue) and callsTakeEffect and not(invariant))
 
-  // The end takes the subscriber away while its registration is being logged.
+  // The end is logged while the registration still is.
   run bugTheEndIsLoggedFirstTest =
     startsWith(Set(), Set())
-      .then(calls(Subscribe, 1, 1))
+      .then(isCalled(Subscribe, (3, 1)))
       .then(enters(Bus))
-      .then(leavesBugWatchesAtOnce(2))
-      .then(ends(1))
-      .then(takesOut(1, 2))
+      .then(leavesBugWatchesAtOnce)
+      .then(stops(1))
+      .then(2.reps(_ => goes(Callback)))
       .expect(not(registrationsAreLoggedFirst) and not(invariant))
+
+  // The bus is about to begin the watch of the subscriber.
+  action isAboutToWatch(gone: Set[int]): bool =
+    startsWith(Set(), gone).then(isCalled(Subscribe, (3, 1))).then(2.reps(_ => goes(Bus))).then(enters(Bus))
 
   // A subscriber whose end was told before it subscribed stays for ever.
   run bugNobodyAsksTest =
-    startsWith(Set(), Set(1))
-      .then(calls(Subscribe, 1, 1))
-      .then(leaves(Bus, 2))
-      .then(watches(2))
-      .then(enters(Bus))
-      .then(leavesBugAsksWrongly(Set(), 3))
+    isAboutToWatch(Set(1))
+      .then(leavesBugAsksWrongly(Set()))
       .expect(not(endsTakeEffect) and not(invariant))
 
   // A live subscriber leaves the table although `subscribe` answered `true`.
   run bugALiveSubscriberIsCalledEndedTest =
-    startsWith(Set(), Set())
-      .then(calls(Subscribe, 1, 1))
-      .then(leaves(Bus, 2))
-      .then(watches(2))
-      .then(enters(Bus))
-      .then(leavesBugAsksWrongly(Set(1), 3))
-      .then(leaves(Bus, 0))
-      .expect(not(callsTakeEffect) and not(invariant))
+    isAboutToWatch(Set())
+      .then(leavesBugAsksWrongly(Set(1)))
+      .then(4.reps(_ => goes(Bus)))
+      .expect(outcome.finished == Subscribe and not(callsTakeEffect) and not(invariant))
+
+  // The bus adds a subscription after the callback has listed the others, finds
+  // the old watch still there and does not ask. Then the watch ends.
+  run bugThePairsGoFirstTest =
+    startsWith(Set((2, 1)), Set())
+      .then(ends(1))
+      .then(tellsBugTakesThePairsFirst(1))
+      .then(goes(Callback))
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(2.reps(_ => goes(Bus)))
+      .then(all { assert(outcome.finished == Subscribe), 3.reps(_ => goes(Callback)) })
+      .then(goesOnBugEndsAWatch)
+      .then(goes(Callback))
+      .expect(not(membersAreWatched) and not(invariant))
+
+  // The bus watches the subscriber for its new subscription, and the callback
+  // ends that watch.
+  run bugARemovalEndsANewWatchTest =
+    startsWith(Set((2, 1)), Set())
+      .then(stops(1))
+      .then(3.reps(_ => goes(Callback)))
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(4.reps(_ => goes(Bus)))
+      .then(3.reps(_ => goes(Callback)))
+      .then(all { assert(invariant), goesOnBugEndsAWatch })
+      .then(goes(Callback))
+      .then(2.reps(_ => goes(Bus)))
+      .expect(outcome.finished == Subscribe and not(membersAreWatched) and not(invariant))
+
+  // The bus adds a subscription after the callback has read the table. The
+  // callback ends the watch on the new state and goes through its old list.
+  run bugAnOldListMissesASubscriptionTest =
+    startsWith(Set((2, 1)), Set())
+      .then(stops(1))
+      .then(goes(Callback))
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(2.reps(_ => goes(Bus)))
+      .then(3.reps(_ => goes(Callback)))
+      .then(all { assert(outcome.reported == Set(1)), goesOnBugKeepsAnOldList(Set(2)) })
+      .then(2.reps(_ => goes(Callback)))
+      .expect(outcome.finished == Told and not(membersAreWatched) and not(invariant))
 
   // An event goes to a subscriber whose end was told before.
   run bugAnEventReachesTheEndedTest =
-    startsWith(Set(1, 2), Set())
-      .then(ends(1))
-      .then(takesOut(1, 1))
-      .then(publishesBugWithoutLooking)
+    startsWith(Set((3, 1), (3, 2)), Set())
+      .then(leavesItsClassifier(1))
+      .then(publishesBugWithoutLooking(3))
       .expect(not(eventsReachTheCurrentMembers) and not(invariant))
 
   // The bus remembers an address and does not hold the state that lay there.
   // A later state comes to lie at the same address, and the bus takes the old
   // one for current.
   run bugAnAddressIsUsedAgainTest =
-    startsWith(Set(1, 2), Set())
-      .then(ends(1))
-      .then(ends(2))
-      .then(takesOut(1, 1))
-      .then(tells(2))
-      .then(all { mayEnter(Callback), runsTheSection(Callback, 0) })
-      .then(leaves(Callback, 3))
-      .then(all { assert(not(sameAddressSameState) and not(invariant)), calls(Publish, 1, 3) })
+    startsWith(Set((3, 1)), Set())
+      .then(stops(1))
+      .then(2.reps(_ => goes(Callback)))
+      .then(all { assert(not(isFree(0))), runsOn(Callback, 0) })
+      .then(goes(Callback))
+      .then(all { assert(not(sameAddressSameState) and not(invariant)), isCalled(Publish, (3, 1)) })
       .expect(not(eventsReachTheCurrentMembers) and not(invariant))
 }

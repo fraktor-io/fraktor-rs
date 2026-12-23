@@ -31,8 +31,9 @@
 //! | `lock` | stopped before it tries the lock |
 //! | `waits` | found the lock held, and stopped before it waits for it |
 //! | `inside` | stopped in the section, before the cell's part of it |
-//! | `logs` | stopped in a listener of the `registered watch` line |
-//! | `table.members`, `table.watched` | [`SharedMappings::get`], read while the lock is free |
+//! | `registered`, `terminated`, `unregistered` | stopped in a listener of that line |
+//! | `table.pairs`, `table.watched` | [`SharedMappings::get`], read while the lock is free |
+//! | actors 1, 2 and 3 | function references that [`ActorRef::compare_to`] puts in that order |
 //! | `ends(s)`, `ended` | `ActorSystem::stop`, and `is_actor_terminated` |
 //! | `outcome` | the answer of the call, the `has terminated` lines, and the events that handlers and dead letters got |
 
@@ -44,7 +45,7 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
-use core::cell::{Cell, OnceCell, RefCell};
+use core::cell::{Cell, RefCell};
 use core::mem;
 use core::time::Duration;
 use std::io;
@@ -58,7 +59,7 @@ use fraktor_actor_port::sync::{LockFactory, RawLock};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-use super::super::{termination_callback, ActorEventBus, DebugEvents, Mappings, SharedMappings};
+use super::super::{termination_callback, ActorEventBus, Mappings, SharedMappings};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -69,10 +70,7 @@ use crate::kernel::{
   event::{EventClass, EventStream},
   message::Message,
   sync::{Arc, SpinLockFactory},
-  tests::{
-    assert_all_rejected, assert_rejects_mutants_at, dilated, pick_bool, pick_i64, pick_value, rejected_as_named,
-    replay_mbt, run_mbt, ChannelBoundary, TraceMutant,
-  },
+  tests::{assert_rejects_mutants_at, dilated, pick_bool, pick_i64, pick_value, run_mbt, ChannelBoundary, TraceMutant},
 };
 
 const SPEC: &str = "../../crates/actor/bundle/specs/actor_event_bus_swap.qnt";
@@ -80,8 +78,9 @@ const SEED: &str = "0x2379";
 const SAMPLES: usize = 100;
 const STEPS: usize = 40;
 const BUS_NAME: &str = "ActorEventBusSwapMbt.Bus";
-const SUBSCRIBERS: [&str; 2] = ["subscriber1", "subscriber2"];
-const EVENT: i64 = 7;
+const ACTORS: [&str; 3] = ["actor1", "actor2", "actor3"];
+/// The model's `Pairs`, each a classifier and its subscriber.
+const PAIRS: [(i64, i64); 3] = [(2, 1), (3, 1), (3, 2)];
 
 const BUS: &str = "bus";
 const CALLBACK: &str = "callback";
@@ -90,7 +89,9 @@ const IDLE: &str = "idle";
 const LOCK: &str = "lock";
 const WAITS: &str = "waits";
 const INSIDE: &str = "inside";
-const LOGS: &str = "logs";
+const REGISTERED: &str = "registered";
+const TERMINATED: &str = "terminated";
+const UNREGISTERED: &str = "unregistered";
 
 /// How long a report that must come may take.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -103,9 +104,11 @@ struct SwapState {
   outcome: Outcome,
 }
 
+type Pairs = BTreeSet<(i64, i64)>;
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 struct TableState {
-  members: BTreeSet<i64>,
+  pairs: Pairs,
   watched: BTreeSet<i64>,
 }
 
@@ -123,8 +126,9 @@ struct Outcome {
 }
 
 enum Order {
-  /// A call of the bus, or the end of a subscriber told to the callback.
-  Call(String, i64),
+  /// A call of the bus, or the end of a subscriber told to the callback, with
+  /// the classifier and the subscriber.
+  Call(String, (i64, i64)),
   /// Leaves the gate.
   Go,
 }
@@ -194,14 +198,14 @@ struct Version {
   lock: fn(GatedLock) -> Box<dyn RawLock>,
   subscribe: fn(&mut ActorEventBus<i64>, &ActorRef, &ActorRef) -> bool,
   publish: fn(&mut ActorEventBus<i64>, &i64),
-  callback: fn(&Arc<SharedMappings>, &EventStream) -> Callback,
+  callback: fn(&Arc<SharedMappings>, &EventStream, &[ActorRef]) -> Callback,
 }
 
 const REAL: Version = Version {
   lock: |lock| Box::new(lock),
   subscribe: |bus, subscriber, to| bus.subscribe(subscriber.clone(), to.clone()),
   publish: |bus, event| bus.publish(event),
-  callback: |mappings, event_stream| Box::new(termination_callback(mappings, event_stream, BUS_NAME, true)),
+  callback: |mappings, event_stream, _| Box::new(termination_callback(mappings, event_stream, BUS_NAME, true)),
 };
 
 #[derive(Default)]
@@ -216,32 +220,101 @@ struct Worker {
   at: &'static str,
   call: String,
   subscriber: i64,
-  /// The sections it has left since its call, or since its last swap.
+  /// Whether it has logged an end in this call.
+  told: bool,
+  /// The sections it has left since its last line or swap, and the swaps since
+  /// its last line.
   sections: usize,
+  swaps: usize,
 }
 
 impl Worker {
   // The thread is left behind, not joined: closing its channel of orders ends
   // it. A version that gives up panics, and its call answers `false`.
-  fn spawn<C: FnMut(&str, i64) -> bool>(start: impl FnOnce() -> C + Send + 'static) -> Self {
+  fn spawn<C: FnMut(&str, (i64, i64)) -> bool>(start: impl FnOnce() -> C + Send + 'static) -> Self {
     let (orders, received) = mpsc::channel();
     let (sent, reports) = mpsc::channel();
     thread::spawn(move || {
       let side = Rc::new(Side { orders: received, reports: sent });
       SIDE.set(Some(Rc::clone(&side)));
       let mut carry_out = start();
-      while let Ok(Order::Call(call, s)) = side.orders.recv() {
+      while let Ok(Order::Call(call, pair)) = side.orders.recv() {
         ON_ITS_WAY_IN.set(false);
-        let answer = panic::catch_unwind(AssertUnwindSafe(|| carry_out(&call, s))).unwrap_or(false);
+        let answer = panic::catch_unwind(AssertUnwindSafe(|| carry_out(&call, pair))).unwrap_or(false);
         side.reports.send(Report::Finished(answer)).ok();
       }
     });
-    Self { orders, reports, at: IDLE, call: String::new(), subscriber: 0, sections: 0 }
+    Self { orders, reports, at: IDLE, call: String::new(), subscriber: 0, told: false, sections: 0, swaps: 0 }
   }
 }
 
 fn mismatch(message: String) -> io::Error {
   io::Error::other(message)
+}
+
+/// What `init` picks.
+#[derive(Default)]
+struct Start {
+  pairs: Pairs,
+  /// The subscribers whose end nobody hears of.
+  unheard: BTreeSet<i64>,
+  /// Whether the sequence misses a number.
+  blocked: bool,
+  /// The pairs of the state that the bus saw last, when that is not the current
+  /// one.
+  older: Option<Pairs>,
+  /// The subscribers that ended long ago, if they are not watched.
+  gone: BTreeSet<i64>,
+}
+
+impl Start {
+  fn picked(step: &Step) -> Result<Self> {
+    let older = pick_value(step, "older")?;
+    Ok(Self {
+      pairs: pick_value(step, "pairs")?,
+      unheard: pick_value(step, "unheard")?,
+      blocked: pick_bool(step, "blocked")?,
+      older: pick_bool(step, "stale")?.then_some(older),
+      gone: pick_value(step, "gone")?,
+    })
+  }
+
+  fn watched(&self) -> BTreeSet<i64> {
+    self.pairs.iter().map(|(_, s)| *s).filter(|s| !self.unheard.contains(s)).collect()
+  }
+
+  /// Brings the mappings to these pairs, and answers the state that the bus saw
+  /// last.
+  fn set_up(&self, system: &mut ActorSystem, mappings: &SharedMappings, actors: &[ActorRef]) -> Arc<Mappings> {
+    let mut seen = mappings.get();
+    let mut bring_to = |pairs: &Pairs| {
+      for (c, s) in PAIRS {
+        let (to, subscriber) = (actor(actors, c), actor(actors, s));
+        if pairs.contains(&(c, s)) {
+          mappings.change(&mut seen, |seen| seen.associate(to, subscriber));
+        } else {
+          mappings.change(&mut seen, |seen| seen.dissociate_pair(to, subscriber));
+        }
+      }
+      mappings.get()
+    };
+    let older = self.older.as_ref().map(&mut bring_to);
+    if self.blocked {
+      // A classifier that goes takes a number without a message.
+      let [to, subscriber] = ["another", "stranger"].map(|name| system.function_ref(name, |_, _| {}));
+      mappings.change(&mut mappings.get(), |seen| seen.associate(&to, &subscriber));
+      mappings.change(&mut mappings.get(), |seen| seen.dissociate_classifier(&to));
+    }
+    bring_to(&self.pairs);
+    for s in self.watched() {
+      mappings.change(&mut mappings.get(), |seen| seen.watch(actor(actors, s)));
+    }
+    if older.is_some() {
+      // Another state, also when it holds the same.
+      mappings.change(&mut mappings.get(), |seen| Some((seen.clone(), ())));
+    }
+    older.unwrap_or_else(|| mappings.get())
+  }
 }
 
 /// What the traces of a replay did.
@@ -251,9 +324,8 @@ struct SwapDriver {
   version: Version,
   reached: Reached,
   system: ActorSystem,
-  subscribers: Vec<ActorRef>,
+  actors: Vec<ActorRef>,
   log: Arc<Mutex<Log>>,
-  classifier: ActorRef,
   /// The spin lock behind the gates.
   raw: Arc<dyn RawLock>,
   mappings: Arc<SharedMappings>,
@@ -266,101 +338,70 @@ struct SwapDriver {
 
 impl SwapDriver {
   fn new(version: Version, reached: Reached) -> Self {
-    let nobody = BTreeSet::new();
-    Self::starting_with(version, reached, (&nobody, &nobody), None, &nobody)
+    Self::starting_with(version, reached, &Start::default())
   }
 
-  /// A bus with `members` and with subscriptions to another classifier, of
-  /// `elsewhere`. It saw a state with the members `older` last when that is
-  /// given. The subscribers `gone` have ended before.
-  fn starting_with(
-    version: Version,
-    reached: Reached,
-    (members, elsewhere): (&BTreeSet<i64>, &BTreeSet<i64>),
-    older: Option<&BTreeSet<i64>>,
-    gone: &BTreeSet<i64>,
-  ) -> Self {
+  fn starting_with(version: Version, reached: Reached, start: &Start) -> Self {
     let mut system = ActorSystem::new("ActorEventBusSwapMbt", Arc::new(ChannelBoundary::new()));
     let log = Arc::new(Mutex::new(Log::default()));
-    let subscribers = new_subscribers(&mut system, &log);
-    listen(&mut system, &subscribers, &log);
-    let [classifier, another] = ["classifier", "another"].map(|name| system.function_ref(name, |_, _| {}));
+    let actors = new_actors(&mut system, &log);
+    listen(&mut system, &actors, &log);
     let raw: Arc<dyn RawLock> = Arc::from(SpinLockFactory.new_lock());
     let mappings = Arc::new(SharedMappings::new((version.lock)(GatedLock(Arc::clone(&raw)))));
-    let bring_to = |to: &ActorRef, wanted: &BTreeSet<i64>| {
-      let mut seen = mappings.get();
-      for (s, subscriber) in (1..).zip(&subscribers) {
-        if !wanted.contains(&s) {
-          mappings.change(&mut seen, |seen| seen.dissociate_pair(to, subscriber));
-        } else if mappings.change(&mut seen, |seen| seen.associate(to, subscriber)).is_some() {
-          mappings.change(&mut seen, |seen| seen.watch(subscriber));
-        }
-      }
-    };
-    let older = older.map(|older| {
-      bring_to(&classifier, older);
-      mappings.get()
-    });
-    bring_to(&classifier, members);
-    bring_to(&another, elsewhere);
-    if older.is_some() {
-      // Another state, also when it holds the same.
-      let stranger = system.dead_letters();
-      mappings.change(&mut mappings.get(), |seen| Some(seen.dissociate(&stranger)));
-    }
-    let current = mappings.get();
-    let seen = older.unwrap_or_else(|| Arc::clone(&current));
-    for (s, subscriber) in (1..).zip(&subscribers) {
-      if gone.contains(&s) {
-        system.stop(subscriber);
-      }
+    let seen = start.set_up(&mut system, &mappings, &actors);
+    for s in start.gone.difference(&start.watched()) {
+      system.stop(actor(&actors, *s));
     }
 
     let event_stream = system.event_stream();
-    let callback = (version.callback)(&mappings, &event_stream);
+    let callback = (version.callback)(&mappings, &event_stream, &actors);
     let told = Worker::spawn({
-      let subscribers = subscribers.clone();
+      let actors = actors.clone();
       move || {
-        move |_: &str, s| {
-          callback(subscriber(&subscribers, s));
+        move |_: &str, (_, s): (i64, i64)| {
+          callback(actor(&actors, s));
           true
         }
       }
     });
     let bus = Worker::spawn({
-      let (system, subscribers, classifier) = (system.downgrade(), subscribers.clone(), classifier.clone());
-      let mappings = Arc::clone(&mappings);
+      let (system, actors, mappings) = (system.downgrade(), actors.clone(), Arc::clone(&mappings));
       move || {
         let mut bus = ActorEventBus {
           system,
           event_stream,
           name: BUS_NAME.to_string(),
           debug: true,
+          // An event is the number of its classifier.
           classify: Box::new({
-            let classifier = classifier.clone();
-            move |_: &i64| classifier.clone()
+            let actors = actors.clone();
+            move |c: &i64| actor(&actors, *c).clone()
           }),
           mappings,
           seen,
         };
-        move |call: &str, s| match call {
-          | "subscribe" => (version.subscribe)(&mut bus, subscriber(&subscribers, s), &classifier),
-          | "unsubscribe" => bus.unsubscribe(subscriber(&subscribers, s), &classifier),
+        move |call: &str, (c, s): (i64, i64)| match call {
+          | "subscribe" => (version.subscribe)(&mut bus, actor(&actors, s), actor(&actors, c)),
+          | "unsubscribe" => bus.unsubscribe(actor(&actors, s), actor(&actors, c)),
+          | "unsubscribe_all" => {
+            bus.unsubscribe_all(actor(&actors, s));
+            true
+          },
           | _ => {
-            (version.publish)(&mut bus, &EVENT);
+            (version.publish)(&mut bus, &c);
             true
           },
         }
       }
     });
-    let table = table_of(&current, &classifier, &subscribers);
+    let current = mappings.get();
+    let table = table_of(&current, &actors);
     Self {
       version,
       reached,
       system,
-      subscribers,
+      actors,
       log,
-      classifier,
       raw,
       mappings,
       threads: BTreeMap::from([(BUS.to_string(), bus), (CALLBACK.to_string(), told)]),
@@ -373,15 +414,21 @@ impl SwapDriver {
   // Lets the thread run on to its next stop.
   fn advance(&mut self, name: &str, order: Order) -> Result {
     let worker = self.threads.get_mut(name).ok_or_else(|| mismatch(format!("unknown thread {name}")))?;
-    if let Order::Call(call, s) = &order {
+    if let Order::Call(call, (_, s)) = &order {
       worker.call.clone_from(call);
-      (worker.subscriber, worker.sections) = (*s, 0);
+      (worker.subscriber, worker.told, worker.sections, worker.swaps) = (*s, false, 0, 0);
     }
     worker.sections += usize::from(worker.at == INSIDE);
     worker.orders.send(order).map_err(|_| mismatch(format!("the thread {name} is gone")))?;
     let report = worker.reports.recv_timeout(dilated(PATIENCE));
     match report.map_err(|error| mismatch(format!("the thread {name} does not answer: {error}")))? {
-      | Report::At(gate) => worker.at = gate,
+      | Report::At(gate) => {
+        worker.at = gate;
+        worker.told |= gate == TERMINATED;
+        if [REGISTERED, TERMINATED, UNREGISTERED].contains(&gate) {
+          (worker.sections, worker.swaps) = (0, 0);
+        }
+      },
       | Report::Finished(answer) => {
         worker.at = IDLE;
         self.outcome.finished.clone_from(&worker.call);
@@ -407,7 +454,7 @@ impl SwapDriver {
   // unless a thread stands inside the lock, where it has not changed them yet.
   fn observe(&mut self, name: Option<&str>) -> Result {
     let log = mem::take(&mut *self.log.lock().unwrap());
-    let ends = (1..).zip(&self.subscribers).flat_map(|(s, subscriber)| {
+    let ends = (1..).zip(&self.actors).flat_map(|(s, subscriber)| {
       let end = format!("actor {} has terminated, unsubscribing it from {BUS_NAME}", subscriber.path());
       log.lines.iter().filter(move |line| **line == end).map(move |_| s)
     });
@@ -416,10 +463,11 @@ impl SwapDriver {
     if self.raw.try_lock(&mut || {}) {
       let current = self.mappings.get();
       if !Arc::ptr_eq(&current, &self.current) {
-        self.table = table_of(&current, &self.classifier, &self.subscribers);
+        self.table = table_of(&current, &self.actors);
         self.current = current;
         if let Some(worker) = name.and_then(|name| self.threads.get_mut(name)) {
           worker.sections = 0;
+          worker.swaps += 1;
         }
       }
     }
@@ -440,34 +488,50 @@ impl SwapDriver {
     if !outcome.reported.is_empty() {
       reached.insert(format!("{name} logs an end"));
     }
-    if outcome.finished == "told" && outcome.reported.is_empty() {
-      let bus = &self.threads[BUS];
-      let registering = bus.at == LOGS && bus.subscriber == worker.subscriber;
+    let [bus, callback] = [BUS, CALLBACK].map(|thread| &self.threads[thread]);
+    let same_subscriber = bus.subscriber == callback.subscriber;
+    if outcome.finished == "told" && !worker.told {
+      let registering = bus.at == REGISTERED && same_subscriber;
       reached.insert(format!("{name} {}", if registering { "leaves an end to the bus" } else { "has nothing to log" }));
     }
-    if outcome.delivered.iter().any(|s| self.system.is_actor_terminated(subscriber(&self.subscribers, *s))) {
-      reached.insert("an event becomes a dead letter".to_string());
+    let is_leaving = callback.told && callback.at != IDLE;
+    if name == BUS && bus.at == REGISTERED {
+      if self.table.watched.contains(&bus.subscriber) {
+        reached.insert("a registration finds its subscriber watched".to_string());
+      }
+      if is_leaving && same_subscriber {
+        reached.insert("an actor registers between its removals".to_string());
+      }
+    }
+    if name == CALLBACK && callback.at == TERMINATED && bus.at == LOCK && bus.call == "subscribe" && same_subscriber {
+      reached.insert("callback is first with an end that the bus finds too".to_string());
+    }
+    for s in &outcome.delivered {
+      if self.system.is_actor_terminated(actor(&self.actors, *s)) {
+        reached.insert("an event becomes a dead letter".to_string());
+      }
+      if is_leaving && callback.subscriber == *s && callback.swaps > 0 {
+        reached.insert("an event reaches an actor between its removals".to_string());
+      }
     }
   }
 }
 
-fn table_of(mappings: &Mappings, classifier: &ActorRef, subscribers: &[ActorRef]) -> TableState {
-  let those = |hold: &dyn Fn(&ActorRef) -> bool| {
-    (1..).zip(subscribers).filter(|(_, subscriber)| hold(subscriber)).map(|(s, _)| s).collect()
-  };
+fn table_of(mappings: &Mappings, actors: &[ActorRef]) -> TableState {
+  let holds = |(c, s)| mappings.subscribers_of(actor(actors, c)).contains(actor(actors, s));
   TableState {
-    members: those(&|subscriber| mappings.subscribers_of(classifier).contains(subscriber)),
-    watched: those(&|subscriber| mappings.watches(subscriber)),
+    pairs: (1..=3).flat_map(|c| (1..=3).map(move |s| (c, s))).filter(|pair| holds(*pair)).collect(),
+    watched: (1..=3).filter(|s| mappings.watches(actor(actors, *s))).collect(),
   }
 }
 
-fn subscriber(subscribers: &[ActorRef], s: i64) -> &ActorRef {
-  &subscribers[usize::try_from(s - 1).expect("a subscriber")]
+fn actor(actors: &[ActorRef], number: i64) -> &ActorRef {
+  &actors[usize::try_from(number - 1).expect("an actor")]
 }
 
-fn number_of(subscribers: &[ActorRef], actor: &ActorRef) -> Result<i64> {
-  let found = (1..).zip(subscribers).find(|(_, subscriber)| *subscriber == actor);
-  Ok(found.map(|(s, _)| s).ok_or_else(|| mismatch(format!("{actor} is not a subscriber of the model")))?)
+fn number_of(actors: &[ActorRef], actor: &ActorRef) -> Result<i64> {
+  let found = (1..).zip(actors).find(|(_, other)| *other == actor);
+  Ok(found.map(|(number, _)| number).ok_or_else(|| mismatch(format!("{actor} is not an actor of the model")))?)
 }
 
 fn each_once(what: &str, subscribers: impl Iterator<Item = i64>) -> Result<BTreeSet<i64>> {
@@ -480,8 +544,8 @@ fn each_once(what: &str, subscribers: impl Iterator<Item = i64>) -> Result<BTree
   Ok(once)
 }
 
-fn new_subscribers(system: &mut ActorSystem, log: &Arc<Mutex<Log>>) -> Vec<ActorRef> {
-  let subscribe = |(s, name): (i64, &&str)| {
+fn new_actors(system: &mut ActorSystem, log: &Arc<Mutex<Log>>) -> Vec<ActorRef> {
+  let new_actor = |(s, name): (i64, &&str)| {
     let log = Arc::clone(log);
     system.function_ref(name, move |_, message: Message| {
       if message.is::<i64>() {
@@ -489,26 +553,30 @@ fn new_subscribers(system: &mut ActorSystem, log: &Arc<Mutex<Log>>) -> Vec<Actor
       }
     })
   };
-  (1..).zip(&SUBSCRIBERS).map(subscribe).collect()
+  let actors: Vec<ActorRef> = (1..).zip(&ACTORS).map(new_actor).collect();
+  assert!(actors.is_sorted_by(|one, other| one.compare_to(other).is_lt()), "the order of the numbers");
+  actors
 }
 
-// Records the lines of the bus and the events for subscribers that have ended.
-// The bus logs a registration before it watches the subscriber.
-fn listen(system: &mut ActorSystem, subscribers: &[ActorRef], log: &Arc<Mutex<Log>>) {
+// Records the lines of the bus and the events for subscribers that have ended,
+// and stops the thread that logs at each line.
+fn listen(system: &mut ActorSystem, actors: &[ActorRef], log: &Arc<Mutex<Log>>) {
   let lines = Arc::clone(log);
   let debug = system.function_ref("debug", move |_, message: Message| {
     let line = message.downcast_ref::<LoggingDebug>().and_then(LogEvent::message);
     if let Some(line) = line.filter(|line| line.ends_with(BUS_NAME)) {
       lines.lock().unwrap().lines.push(line.to_string());
-      if line.starts_with("registered watch for ") {
-        stop_at(LOGS);
-      }
+      stop_at(match line.split(' ').next() {
+        | Some("registered") => REGISTERED,
+        | Some("unregistered") => UNREGISTERED,
+        | _ => TERMINATED,
+      });
     }
   });
-  let (log, subscribers) = (Arc::clone(log), subscribers.to_vec());
+  let (log, actors) = (Arc::clone(log), actors.to_vec());
   let dead_letters = system.function_ref("deadLetters", move |_, message: Message| {
     if let Some(letter) = message.downcast_ref::<DeadLetter>().filter(|letter| letter.message().is::<i64>()) {
-      let s = number_of(&subscribers, letter.recipient()).expect("the bus tells its subscribers only");
+      let s = number_of(&actors, letter.recipient()).expect("the bus tells its subscribers only");
       log.lock().unwrap().delivered.push(s);
     }
   });
@@ -518,7 +586,7 @@ fn listen(system: &mut ActorSystem, subscribers: &[ActorRef], log: &Arc<Mutex<Lo
 
 impl State<SwapDriver> for SwapState {
   fn from_driver(driver: &SwapDriver) -> Result<Self> {
-    let ended = |subscriber: &ActorRef| driver.system.is_actor_terminated(subscriber);
+    let ended = |actor: &ActorRef| driver.system.is_actor_terminated(actor);
     Ok(Self {
       table: driver.table.clone(),
       threads: driver
@@ -526,7 +594,7 @@ impl State<SwapDriver> for SwapState {
         .iter()
         .map(|(name, worker)| (name.clone(), ThreadState { at: worker.at.to_string() }))
         .collect(),
-      ended: (1..).zip(&driver.subscribers).filter(|(_, s)| ended(s)).map(|(s, _)| s).collect(),
+      ended: (1..).zip(&driver.actors).filter(|(_, actor)| ended(actor)).map(|(s, _)| s).collect(),
       outcome: driver.outcome.clone(),
     })
   }
@@ -538,26 +606,21 @@ impl Driver for SwapDriver {
   fn step(&mut self, step: &Step) -> Result {
     let action = step.action_taken.as_str();
     if action == "init" {
-      let picked = |name| pick_value::<BTreeSet<i64>>(step, name);
-      let (members, elsewhere, older) = (picked("members")?, picked("elsewhere")?, picked("older")?);
-      let older = pick_bool(step, "stale")?.then_some(&older);
-      let gone = picked("gone")?.difference(&members).copied().collect();
-      let elsewhere = elsewhere.difference(&gone).copied().collect();
-      *self = Self::starting_with(self.version, Rc::clone(&self.reached), (&members, &elsewhere), older, &gone);
+      *self = Self::starting_with(self.version, Rc::clone(&self.reached), &Start::picked(step)?);
       return Ok(());
     }
     self.outcome = Outcome::default();
     let s = pick_i64(step, "s")?;
     let name = match action {
-      | "calls" | "watches" => BUS.to_string(),
+      | "calls" => BUS.to_string(),
       | "tells" => CALLBACK.to_string(),
       | _ => pick_value::<String>(step, "name")?,
     };
     match action {
-      | "calls" => self.advance(&name, Order::Call(pick_value(step, "call")?, s))?,
-      | "tells" => self.advance(&name, Order::Call("told".to_string(), s))?,
-      | "ends" => self.system.stop(subscriber(&self.subscribers, s)),
-      | "enters" | "findsItHeld" | "watches" => self.advance(&name, Order::Go)?,
+      | "calls" => self.advance(&name, Order::Call(pick_value(step, "call")?, pick_value(step, "pair")?))?,
+      | "tells" => self.advance(&name, Order::Call("told".to_string(), (0, s)))?,
+      | "ends" => self.system.stop(actor(&self.actors, s)),
+      | "enters" | "findsItHeld" | "goesOn" => self.advance(&name, Order::Go)?,
       | "leaves" => self.leave(&name)?,
       | _ => return Err(mismatch(format!("unexpected action `{action}`")).into()),
     }
@@ -575,7 +638,9 @@ impl Driver for SwapDriver {
 fn actor_event_bus_swap_mbt() {
   let reached = Reached::default();
   let driver = SwapDriver::new(REAL, Rc::clone(&reached));
-  run_mbt("actor_event_bus_swap_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
+  // Three times the traces of the controls: about one trace in a hundred meets
+  // the rarest of the situations below.
+  run_mbt("actor_event_bus_swap_mbt", SPEC, None, SEED, 3 * SAMPLES, STEPS, driver);
 
   // The traces are random; the replay counts only when each thread met the
   // other in every way, and each call ended in every way.
@@ -590,20 +655,36 @@ fn actor_event_bus_swap_mbt() {
     "calls ends publish with true",
     "calls ends subscribe with false",
     "calls ends unsubscribe with false",
+    "calls ends unsubscribe_all with true",
     "leaves ends publish with true",
     "leaves ends subscribe with false",
     "leaves ends subscribe with true",
     "leaves ends unsubscribe with false",
     "leaves ends unsubscribe with true",
+    "leaves ends unsubscribe_all with true",
     "leaves ends told with true",
-    "leaves bus: logs",
-    "watches bus: lock",
-    "watches ends subscribe with true",
+    "leaves bus: registered",
+    "leaves bus: terminated",
+    "leaves bus: unregistered",
+    "leaves callback: terminated",
+    "leaves callback: unregistered",
+    "goesOn bus: lock",
+    "goesOn bus: unregistered",
+    "goesOn callback: lock",
+    "goesOn callback: unregistered",
+    "goesOn ends subscribe with true",
+    "goesOn ends unsubscribe with true",
+    "goesOn ends unsubscribe_all with true",
+    "goesOn ends told with true",
     "bus logs an end",
     "callback logs an end",
     "callback has nothing to log",
     "callback leaves an end to the bus",
     "an event becomes a dead letter",
+    "an event reaches an actor between its removals",
+    "a registration finds its subscriber watched",
+    "an actor registers between its removals",
+    "callback is first with an end that the bus finds too",
   ];
   let reached = reached.borrow();
   let missing: Vec<_> = wanted.iter().filter(|what| !reached.contains(**what)).collect();
@@ -616,8 +697,19 @@ fn at<'a>(state: &'a SwapState, name: &str) -> &'a str {
   &state.threads[name].at
 }
 
+fn any_thread(is_so: impl Fn(&str) -> bool) -> bool {
+  [BUS, CALLBACK].into_iter().any(is_so)
+}
+
+const THE_SWAP_COMPARES: &str =
+  "      else if (t.seen.address == table.address) moves(name, hasSwapped(t, ended, address), t.next)";
+const A_LOST_RACE: &str = "      else moves(name, goesToTheLock(t, Read, NoTable), table),";
+const A_CALL_LOOKS: &str = "    if (t.seen.address == current.address) computes(t, address) else";
+const A_PAIR_GOES: &str = "    else { ...now, pairs: now.pairs.exclude(Set((first(t.left), s))) }";
+
 // Negative controls: each mutant is a way in which the two threads could spoil
-// each other's work, and the real bus leaves its traces at the named step.
+// each other's work, or in which an actor does not leave step by step. The real
+// bus leaves its traces at the named step, by the named difference.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn actor_event_bus_swap_mbt_rejects_each_mutant() {
@@ -627,26 +719,45 @@ fn actor_event_bus_swap_mbt_rejects_each_mutant() {
     None,
     (SEED, SAMPLES, STEPS),
     &[
-      // A thread that finds the lock held gives up, as before this change.
+      // A thread that finds the lock held gives up, as before #2454.
       (
         Mutant {
           name: "a-held-lock-refuses",
           from: "    moves(name, { thread: { ...threads.get(name), at: Waits }, outcome: Nothing }, table),",
-          to: "    moves(name, finishes(threads.get(name), false, Set(), Set()), table),",
-          differs: |model, rust| [BUS, CALLBACK].iter().any(|name| at(model, name) == IDLE && at(rust, name) == WAITS),
+          to: "    moves(name, finishes({ ...threads.get(name), answer: false }), table),",
+          differs: |model, rust| any_thread(|name| at(model, name) == IDLE && at(rust, name) == WAITS),
         },
         "findsItHeld",
       ),
-      // The swap puts its state over one that it has not seen.
+      // A swap puts its state over one that it has not seen. The subscription
+      // and the watch that it carries are then in the table at once.
       (
         Mutant {
-          name: "the-swap-does-not-compare",
-          from: "      else if (t.seen.address == table.address) moves(name, hasSwapped(t, ended, address), t.next)",
-          to: "      else if (t.seen.address >= 0) moves(name, hasSwapped(t, ended, address), t.next)",
-          differs: |model, rust| {
-            let retries = |name: &&str| at(model, name) != LOCK && at(rust, name) == LOCK;
-            model.table != rust.table || [BUS, CALLBACK].iter().any(retries)
-          },
+          name: "a-subscription-does-not-compare",
+          from: THE_SWAP_COMPARES,
+          to: "      else if (t.change == Associate or t.seen.address == table.address)\n        moves(name, \
+               hasSwapped(t, ended, address), t.next)",
+          differs: |model, rust| model.table.pairs != rust.table.pairs,
+        },
+        "leaves",
+      ),
+      (
+        Mutant {
+          name: "a-watch-does-not-compare",
+          from: THE_SWAP_COMPARES,
+          to: "      else if (t.change == Watch or t.seen.address == table.address)\n        moves(name, \
+               hasSwapped(t, ended, address), t.next)",
+          differs: |model, rust| model.table.watched != rust.table.watched,
+        },
+        "leaves",
+      ),
+      (
+        Mutant {
+          name: "an-end-does-not-compare",
+          from: THE_SWAP_COMPARES,
+          to: "      else if (t.change == End or t.seen.address == table.address)\n        moves(name, \
+               hasSwapped(t, ended, address), t.next)",
+          differs: |model, rust| any_thread(|name| at(model, name) == TERMINATED && at(rust, name) == LOCK),
         },
         "leaves",
       ),
@@ -654,8 +765,8 @@ fn actor_event_bus_swap_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "nobody-asks",
-          from: "    else if (t.change == Watch and gone.contains(t.subscriber)) computes(",
-          to: "    else if (t.change == Watch and t.subscriber == NoOne) computes(",
+          from: "      if (gone.contains(t.subscriber)) computes({ ...now, change: End }, address)",
+          to: "      if (t.subscriber == NoOne) computes({ ...now, change: End }, address)",
           differs: |model, rust| at(model, BUS) == IDLE && at(rust, BUS) == LOCK,
         },
         "leaves",
@@ -664,20 +775,50 @@ fn actor_event_bus_swap_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "watched-before-the-line",
-          from: "    if (t.change == Associate) { ...t.seen, address: address, members: t.seen.members.union(s) }",
-          to: "    if (t.change == Associate)\n      { address: address, members: t.seen.members.union(s), watched: \
-               t.seen.watched.union(s) }",
-          differs: |model, rust| at(rust, BUS) == LOGS && model.table.watched != rust.table.watched,
+          from: "      { ...now, pairs: now.pairs.union(Set((t.classifier, s))),",
+          to: "      { ...now, watched: now.watched.union(Set(s)), pairs: now.pairs.union(Set((t.classifier, s))),",
+          differs: |model, rust| model.table.watched != rust.table.watched,
         },
         "leaves",
+      ),
+      // A listener that fails at the line of a removal finds the watch gone.
+      (
+        Mutant {
+          name: "unwatched-before-the-line",
+          from: A_PAIR_GOES,
+          to: "    else { ...now, pairs: now.pairs.exclude(Set((first(t.left), s))), watched: \
+               now.watched.exclude(Set(s)) }",
+          differs: |model, rust| model.table.watched != rust.table.watched,
+        },
+        "leaves",
+      ),
+      // An actor leaves all its classifiers in one swap.
+      (
+        Mutant {
+          name: "all-pairs-in-one-swap",
+          from: A_PAIR_GOES,
+          to: "    else { ...now, pairs: now.pairs.filter(p => p._2 != s or not(t.left.contains(p._1))) }",
+          differs: |model, rust| model.table.pairs.len() < rust.table.pairs.len(),
+        },
+        "leaves",
+      ),
+      // The callback ends a watch after the line of a removal, also a new one.
+      (
+        Mutant {
+          name: "the-callback-ends-a-watch",
+          from: "    else if (t.call != Told) refreshes({ ...t, change: Unwatch }, current, address)",
+          to: "    else if (t.call != Publish) refreshes({ ...t, change: Unwatch }, current, address)",
+          differs: |model, rust| at(model, CALLBACK) == LOCK && at(rust, CALLBACK) != LOCK,
+        },
+        "goesOn",
       ),
       // The callback logs an end that it has not carried out.
       (
         Mutant {
           name: "a-lost-race-is-logged",
-          from: "      else moves(name, goesToTheLock(t, Read, NoTable), table),",
+          from: A_LOST_RACE,
           to: "      else moves(name, { ...goesToTheLock(t, Read, NoTable), outcome: { ...Nothing,\n        reported: \
-               if (t.change == Terminate) Set(t.subscriber) else Set() } }, table),",
+               if (t.change == End) Set(t.subscriber) else Set() } }, table),",
           differs: |model, rust| !model.outcome.reported.is_empty() && rust.outcome.reported.is_empty(),
         },
         "leaves",
@@ -686,9 +827,9 @@ fn actor_event_bus_swap_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "a-lost-race-answers",
-          from: "      else moves(name, goesToTheLock(t, Read, NoTable), table),",
-          to: "      else moves(name, finishes(t, true, Set(), Set()), table),",
-          differs: |model, rust| [BUS, CALLBACK].iter().any(|name| at(model, name) == IDLE && at(rust, name) == LOCK),
+          from: A_LOST_RACE,
+          to: "      else moves(name, finishes({ ...t, answer: true }), table),",
+          differs: |model, rust| any_thread(|name| at(model, name) == IDLE && at(rust, name) == LOCK),
         },
         "leaves",
       ),
@@ -696,8 +837,8 @@ fn actor_event_bus_swap_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "publish-does-not-look",
-          from: "    if (t.seen.address == current.address) computes(t, address)",
-          to: "    if (t.call == Publish or t.seen.address == current.address) computes(t, address)",
+          from: A_CALL_LOOKS,
+          to: "    if (t.call == Publish or t.seen.address == current.address) computes(t, address) else",
           differs: |model, rust| model.outcome.finished == "publish" && at(rust, BUS) == LOCK,
         },
         "calls",
@@ -706,8 +847,8 @@ fn actor_event_bus_swap_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "publish-always-reads",
-          from: "    if (t.seen.address == current.address) computes(t, address)",
-          to: "    if (t.call != Publish and t.seen.address == current.address) computes(t, address)",
+          from: A_CALL_LOOKS,
+          to: "    if (t.call != Publish and t.seen.address == current.address) computes(t, address) else",
           differs: |model, rust| at(model, BUS) == LOCK && rust.outcome.finished == "publish",
         },
         "calls",
@@ -717,96 +858,5 @@ fn actor_event_bus_swap_mbt_rejects_each_mutant() {
   );
 }
 
-/// The lock of the bus before this change: whoever finds it held panics.
-struct RefusingLock(GatedLock);
-
-// SAFETY: as for `GatedLock`. A call that finds the lock held runs nothing.
-unsafe impl RawLock for RefusingLock {
-  fn lock(&self, section: &mut dyn FnMut()) {
-    assert!(self.0.try_lock(section), "already borrowed: re-entrant or concurrent use");
-  }
-
-  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    self.0.try_lock(section)
-  }
-}
-
-/// [`termination_callback`], except that it computes the next state once: after
-/// a lost race it tries again with the state that it made from the old one.
-fn callback_that_computes_once(mappings: &Arc<SharedMappings>, event_stream: &EventStream) -> Callback {
-  let (mappings, event_stream) = (Arc::clone(mappings), event_stream.clone());
-  Box::new(move |target| {
-    let first = OnceCell::new();
-    let ended = mappings.change(&mut mappings.get(), |seen| first.get_or_init(|| seen.terminate(target)).clone());
-    if let Some(unregisters) = ended {
-      DebugEvents { publish: |event| event_stream.publish(event), name: BUS_NAME, enabled: true }
-        .terminated(target, unregisters);
-    }
-  })
-}
-
-/// [`ActorEventBus::subscribe`], except that it does not ask whether the
-/// subscriber has ended.
-fn subscribe_without_asking(bus: &mut ActorEventBus<i64>, subscriber: &ActorRef, to: &ActorRef) -> bool {
-  let registers = bus.mappings.change(&mut bus.seen, |seen| seen.associate(to, subscriber));
-  if registers == Some(true) {
-    bus.debug_events().registered(subscriber);
-    bus.mappings.change(&mut bus.seen, |seen| seen.watch(subscriber));
-  }
-  registers.is_some()
-}
-
-/// [`ActorEventBus::subscribe`], except that the subscriber is watched before
-/// its registration is logged.
-fn subscribe_and_watch_at_once(bus: &mut ActorEventBus<i64>, subscriber: &ActorRef, to: &ActorRef) -> bool {
-  let registers = bus.mappings.change(&mut bus.seen, |seen| {
-    let (next, registers) = seen.associate(to, subscriber)?;
-    let watched = next.watch(subscriber).map(|(watched, ())| watched);
-    Some((watched.unwrap_or(next), registers))
-  });
-  if registers.is_some() {
-    bus.debug_events().registered(subscriber);
-  }
-  registers.is_some()
-}
-
-/// [`ActorEventBus::publish`], except that it does not look whether the state
-/// it saw last has been replaced.
-fn publish_without_looking(bus: &mut ActorEventBus<i64>, event: &i64) {
-  for recipient in bus.seen.subscribers_of(&(bus.classify)(event)) {
-    recipient.tell(Message::new(*event), recipient.no_sender());
-  }
-}
-
-// Negative controls the other way round: the traces of the model itself, on
-// versions of the bus that break one rule each.
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn actor_event_bus_swap_mbt_rejects_each_broken_version() {
-  type Differs = fn(&SwapState, &SwapState) -> bool;
-  let broken: [(&str, Version, &str, Differs); 5] = [
-    (
-      "refuses-at-a-held-lock",
-      Version { lock: |lock| Box::new(RefusingLock(lock)), ..REAL },
-      "findsItHeld",
-      |model, rust| [BUS, CALLBACK].iter().any(|name| at(model, name) == WAITS && at(rust, name) == IDLE),
-    ),
-    ("computes-once", Version { callback: callback_that_computes_once, ..REAL }, "leaves", |model, rust| {
-      model.table != rust.table || (at(model, CALLBACK) == IDLE && at(rust, CALLBACK) == LOCK)
-    }),
-    ("does-not-ask", Version { subscribe: subscribe_without_asking, ..REAL }, "leaves", |model, rust| {
-      at(model, BUS) == LOCK && at(rust, BUS) == IDLE
-    }),
-    ("watches-at-once", Version { subscribe: subscribe_and_watch_at_once, ..REAL }, "leaves", |model, rust| {
-      at(rust, BUS) == LOGS && model.table.watched != rust.table.watched
-    }),
-    ("publishes-without-looking", Version { publish: publish_without_looking, ..REAL }, "calls", |model, rust| {
-      at(model, BUS) == LOCK && rust.outcome.finished == "publish"
-    }),
-  ];
-  assert_all_rejected(broken.into_iter().map(|(name, version, at, differs)| {
-    rejected_as_named(name, SwapDriver::new(version, Reached::default()), Some(at), differs, |observed| {
-      replay_mbt(name, SPEC, None, SEED, SAMPLES, STEPS, observed)
-    })
-  }));
-}
+#[cfg(test)]
+mod broken_versions_mbt_test;

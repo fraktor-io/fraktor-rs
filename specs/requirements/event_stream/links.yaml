@@ -473,8 +473,9 @@ scenarios:
       - actor_event_bus_swap::aSecondRegistrationKeepsTheWatchTest
       - actor_event_bus_swap::anEndDuringASecondRegistrationTakesEffectAtOnceTest
       - actor_event_bus_swap::anEndFoundTwiceIsLoggedOnceTest
+      - actor_event_bus_swap::aRemovalEndsTheWatchTest
     quint_invariants: [actor_event_bus_swap::callsTakeEffect, actor_event_bus_swap::membersAreWatched, actor_event_bus_swap::endsTakeEffect, actor_event_bus_swap::endsAreLoggedOnce, actor_event_bus_swap::registrationsAreLoggedFirst, actor_event_bus_swap::answersAreTrue]
-    quint_actions: [actor_event_bus_swap::calls, actor_event_bus_swap::ends, actor_event_bus_swap::tells, actor_event_bus_swap::enters, actor_event_bus_swap::findsItHeld, actor_event_bus_swap::leaves, actor_event_bus_swap::watches]
+    quint_actions: [actor_event_bus_swap::calls, actor_event_bus_swap::ends, actor_event_bus_swap::tells, actor_event_bus_swap::enters, actor_event_bus_swap::findsItHeld, actor_event_bus_swap::leaves, actor_event_bus_swap::goesOn]
     mbt_replays: [mbt-replays/actor-event-bus-swap.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/event/actor_event_bus_mappings_test.rs::a_change_that_loses_the_race_starts_again_from_the_state_that_won
@@ -483,7 +484,10 @@ scenarios:
       - crates/actor/bundle/tests/actor_event_bus_termination_race_test.rs::a_bus_in_use_and_stopping_subscribers_do_not_hinder_each_other
       - crates/actor/bundle/tests/actor_event_bus_termination_race_test.rs::an_actor_that_subscribes_after_its_end_was_told_does_not_stay
       - crates/actor/bundle/tests/event_debug_log_class_spec.rs::actor_event_bus_debug_tells_an_end_after_the_watch_that_a_listener_hears_of_first
+      - crates/actor/bundle/tests/event_debug_log_class_spec.rs::actor_event_bus_debug_listener_that_panics_at_the_first_registration_starts_no_watch
       - crates/actor/bundle/tests/event_debug_log_class_spec.rs::actor_event_bus_debug_listener_that_panics_at_a_registration_ends_no_watch
+      - crates/actor/bundle/tests/event_debug_log_class_spec.rs::actor_event_bus_debug_listener_that_panics_at_a_removal_ends_no_watch
+      - crates/actor/bundle/tests/event_debug_log_class_spec.rs::actor_event_bus_debug_listener_that_panics_at_an_end_leaves_the_subscriptions
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:277-300
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:309-330
@@ -500,6 +504,20 @@ scenarios:
       - crates/actor/bundle/tests/actor_event_bus_termination_race_test.rs::a_bus_in_use_and_stopping_subscribers_do_not_hinder_each_other
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
+  SCN-ES-039:
+    quint_runs:
+      - actor_event_bus_swap::anEndTakesOnePairAtATimeTest
+      - actor_event_bus_swap::anActorLeavesAsAClassifierFirstTest
+      - actor_event_bus_swap::aSubscriptionDuringTheRemovalsGoesTooTest
+    quint_invariants: [actor_event_bus_swap::membersAreWatched, actor_event_bus_swap::endsTakeEffect, actor_event_bus_swap::eventsReachTheCurrentMembers]
+    quint_actions: [actor_event_bus_swap::calls, actor_event_bus_swap::ends, actor_event_bus_swap::tells, actor_event_bus_swap::leaves, actor_event_bus_swap::goesOn]
+    mbt_replays: [mbt-replays/actor-event-bus-swap.json]
+    rust_tests:
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_mappings_test.rs::an_actor_leaves_in_one_swap_for_each_part_that_there_is_to_remove
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:66-72
 
 # These runs violate invariants in deliberately broken versions (FaultMode / bug*). They link directly to EARS without scenarios.
 negative_control_runs:
@@ -790,7 +808,7 @@ negative_control_runs:
   actor_event_bus_swap::bugASubscriptionIsLostTest:
     ears_ids: [EARS-ES-034]
     breaks: [actor_event_bus_swap::callsTakeEffect]
-    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
   actor_event_bus_swap::bugARetryLosesASubscriptionTest:
     ears_ids: [EARS-ES-034]
     breaks: [actor_event_bus_swap::callsTakeEffect]
@@ -798,7 +816,7 @@ negative_control_runs:
   actor_event_bus_swap::bugAWatchIsLostTest:
     ears_ids: [EARS-ES-034]
     breaks: [actor_event_bus_swap::membersAreWatched]
-    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
   actor_event_bus_swap::bugALostRaceIsLoggedTest:
     ears_ids: [EARS-ES-034]
     breaks: [actor_event_bus_swap::endsAreLoggedOnce]
@@ -819,6 +837,18 @@ negative_control_runs:
     ears_ids: [EARS-ES-034]
     breaks: [actor_event_bus_swap::callsTakeEffect]
     mbt_excluded_reason: Broken mode. quint test observes the violation
+  actor_event_bus_swap::bugThePairsGoFirstTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::membersAreWatched]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-broken-versions.json]
+  actor_event_bus_swap::bugARemovalEndsANewWatchTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::membersAreWatched]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
+  actor_event_bus_swap::bugAnOldListMissesASubscriptionTest:
+    ears_ids: [EARS-ES-034]
+    breaks: [actor_event_bus_swap::membersAreWatched]
+    mbt_replays: [mbt-replays/actor-event-bus-swap-broken-versions.json]
   actor_event_bus_swap::bugAnEventReachesTheEndedTest:
     ears_ids: [EARS-ES-034]
     breaks: [actor_event_bus_swap::eventsReachTheCurrentMembers]

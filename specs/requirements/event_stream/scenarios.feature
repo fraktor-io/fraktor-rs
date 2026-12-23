@@ -238,3 +238,11 @@ Feature: Subscribing, delivering, unsubscribing, log control, and suppression in
     Given one thread uses a ManagedActorClassification bus while a subscriber stops on another thread
     When an event is published after the end of the subscriber was told
     Then the event reaches each remaining subscriber and does not reach the stopped one
+
+  @SCN-ES-039 @EARS-ES-034 @status:reverse-draft
+  Scenario: A stopped subscriber leaves the table one subscription at a time
+    Given a ManagedActorClassification bus and a subscriber that has several subscriptions and may be a classifier too
+    When the subscriber stops while another thread uses the bus
+    Then it leaves the table first as a classifier with all its subscribers, and then one of its own subscriptions after the other
+    And an event that is published in between is still sent to it through a subscription that is left
+    And a subscription that another thread adds for it in between leaves the table too
