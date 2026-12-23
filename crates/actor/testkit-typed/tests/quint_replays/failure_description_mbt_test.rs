@@ -198,7 +198,7 @@ impl State<Descriptions> for Observed {
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(Descriptions::default());
   let gen_config = RunConfig {
-    spec: SPEC.to_owned(),
+    spec: SPEC.to_string(),
     main: None,
     init: Some(init.to_owned()),
     step: None,
