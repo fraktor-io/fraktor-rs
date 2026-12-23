@@ -9,5 +9,5 @@
   "target": "remote_compression_drop_mbt_test",
   "test": "remote_compression_drop_rejects_each_mutant",
   "job": "quint",
-  "step": "Remote compression drop MBT"
+  "step": "Remote kernel MBT"
 }

@@ -65,7 +65,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     ),
     (
         2,
-        "Remote compression drop MBT",
+        "Remote kernel MBT",
         (
             "cargo",
             "test",
