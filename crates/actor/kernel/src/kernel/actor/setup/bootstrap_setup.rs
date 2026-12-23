@@ -57,6 +57,12 @@ impl BootstrapSetup {
   }
 
   /// Runs the default dispatcher's mailboxes on `context`.
+  ///
+  /// The scheduler hands its tasks and the receive timeouts of the actors to
+  /// the dispatcher too. A `context` that runs a task on the thread that calls
+  /// `execute` therefore runs them, and the actors they reach, on the
+  /// scheduler's own thread, as in Pekko. A task that waits there, as a send to
+  /// a full bounded mailbox does, holds up every other task of the scheduler.
   #[must_use]
   pub fn with_default_execution_context(mut self, context: Arc<dyn TaskExecutor>) -> Self {
     self.default_execution_context = Some(context);

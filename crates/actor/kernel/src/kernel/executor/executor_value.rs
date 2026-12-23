@@ -1244,9 +1244,6 @@ impl Executor {
     let arrivals = signal.map(|signal| Arc::new(ArrivalNotice::new(signal)));
     let function_refs = vec![dead_letters.as_ref().clone()];
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
-    let dispatcher_task_executor = Arc::new(DispatcherTaskExecutor::new(Arc::clone(&event_sink)));
-    let default_task_executor: Arc<dyn TaskExecutor> =
-      Arc::from(Box::new(Arc::clone(&dispatcher_task_executor)) as Box<dyn TaskExecutor>);
     let default_pool_name = format!("{}-{DEFAULT_DISPATCHER_ID}", root.root().address().system());
     let dispatcher_scheduler = custom_scheduler
       .as_ref()
@@ -1259,6 +1256,10 @@ impl Executor {
       boundary.default_dispatcher_executor_factory(),
       dispatcher_scheduler,
     ));
+    let dispatcher_task_executor =
+      Arc::new(DispatcherTaskExecutor::new(Arc::clone(&dispatcher_execution_context), Arc::clone(&event_sink)));
+    let default_task_executor: Arc<dyn TaskExecutor> =
+      Arc::from(Box::new(Arc::clone(&dispatcher_task_executor)) as Box<dyn TaskExecutor>);
     let internal_task_executor = InternalTaskExecutor::new(
       Arc::clone(&boundary),
       Arc::downgrade(&manual),

@@ -399,6 +399,9 @@ impl ActorSystem {
   }
 
   /// Returns the default task executor used for scheduled tasks on this system.
+  ///
+  /// It is the default dispatcher when that has threads. In a system without
+  /// threads, tasks run where the scheduler is driven.
   pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {
     Arc::clone(&self.default_task_executor)
   }

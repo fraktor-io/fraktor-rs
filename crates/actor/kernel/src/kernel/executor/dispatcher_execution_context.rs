@@ -34,7 +34,7 @@ use crate::kernel::dispatch::{
   calling_thread::ManualExecutor, pool::LazyDispatcherExecutor, DispatchFailureReporting, DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use crate::kernel::event::EventStream;
-use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};
+use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutorFactory, RejectedExecution};
@@ -203,6 +203,24 @@ impl DispatcherExecutionContext {
       ),
       bound: Some(bound),
     }
+  }
+
+  /// Runs `task` on this dispatcher, and reports a dispatcher that refuses it
+  /// instead of unwinding, as Pekko's timer thread does and goes on
+  /// (`LightArrayRevolverScheduler.scala:403-414`).
+  pub(super) fn execute_or_report(&self, task: Box<dyn FnOnce() + Send>) {
+    if let Err(payload) = catch_unwind(|| self.execute(task)) {
+      let (cause_type, message) = describe_panic_payload(payload.as_ref());
+      ignore_unwind(|| self.report_failure_with_cause(message.as_deref(), cause_type, Some(payload)));
+    }
+  }
+
+  /// Returns whether the system has installed threads for its default
+  /// dispatcher.
+  pub(super) fn has_default_pool(&self) -> bool {
+    let installed =
+      |manual: Arc<ManualExecutor<ActorCell>>| manual.pool().is_some_and(|pool| pool.has_default_executor());
+    self.pool_backed.load(Ordering::Acquire) || self.manual.upgrade().is_some_and(installed)
   }
 
   /// Records that the system installed a default dispatcher pool executor, so

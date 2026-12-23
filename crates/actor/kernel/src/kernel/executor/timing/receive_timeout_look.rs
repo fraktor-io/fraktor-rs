@@ -21,14 +21,15 @@
 //! `ReceiveTimeout` (`ReceiveTimeout.scala:74-78`). Here the executor's index
 //! judges every deadline, because a system without threads has nothing else to
 //! judge them, and the scheduler holds one task that looks at the index at the
-//! earliest deadline. The task only puts messages in mailboxes: the actors run
-//! on their dispatchers, so an actor of a calling-thread dispatcher is left out
-//! (`docs/pekko-differences/36-receive-timeout-calling-thread.yaml`).
+//! earliest deadline. The task only hands each message to the dispatcher of its
+//! actor, which puts it in the mailbox (#2493). An actor of a calling-thread
+//! dispatcher is left out
+//! (`docs/pekko-differences/2519-receive-timeout-calling-thread.yaml`).
 
 use alloc::boxed::Box;
 use core::time::Duration;
 
-use crate::kernel::actor::actor_ref::ActorRef;
+use super::receive_timeout::DueReceiveTimeout;
 use crate::kernel::actor::scheduler::wheel::WheelDue;
 use crate::kernel::actor::scheduler::{
   Cancellable, InlineTaskExecutor, LightArrayRevolverScheduler, SchedulerTask, TaskExecutor,
@@ -52,7 +53,7 @@ enum LookStep {
   /// The clock was replaced after it was read.
   ClockMoved,
   /// A deadline came. Nothing is sent when its row was out of date.
-  Came(Option<(ActorRef, Duration)>),
+  Came(Option<DueReceiveTimeout>),
   /// No deadline has come. A look is to be booked unless one covers the next.
   Rest(Option<LookRequest>),
 }

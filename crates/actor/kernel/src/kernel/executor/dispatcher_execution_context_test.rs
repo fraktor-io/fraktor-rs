@@ -254,6 +254,27 @@ fn double_rejection_reports_dispatcher_error_and_panics() {
   assert_eq!(events[0].message.as_deref(), Some(EXECUTE_TASK_REJECTED_TWICE));
 }
 
+/// The timer thread of Pekko hands the exception of a dispatcher that refuses a
+/// task to `reportFailure` and goes on (`LightArrayRevolverScheduler.scala:403-414`).
+#[test]
+fn a_refused_task_is_reported_to_its_dispatcher_without_unwinding() {
+  let (ctx, sink) = context_with_sink(None);
+  let slot = ctx.on_slot(0);
+
+  let ran = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&ran);
+  slot.execute_or_report(Box::new(move || {
+    count.fetch_add(1, Ordering::Release);
+  }));
+
+  assert_eq!(ran.load(Ordering::Acquire), 0, "the system that owned the slot is gone");
+
+  let events = sink.events.lock();
+  let reported: Vec<_> = events.iter().map(|event| (event.source.as_str(), event.message.as_deref())).collect();
+  assert_eq!(reported, [(DISPATCHER_LOG_SOURCE, Some(EXECUTE_TASK_REJECTED_TWICE)); 2]);
+  assert_eq!((events[0].cause_name.is_some(), events[1].cause_name.is_some()), (false, true));
+}
+
 #[test]
 fn context_releases_without_arc_cycles() {
   let (ctx, _sink) = context_with_sink(None);
