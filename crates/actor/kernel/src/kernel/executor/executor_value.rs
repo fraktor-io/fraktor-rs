@@ -103,7 +103,6 @@ use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::logging::Debug;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
-use crate::kernel::actor::logging::LogEvent;
 use crate::kernel::actor::logging::Warning;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutState;
 use crate::kernel::actor::scheduler::Cancellable;
@@ -2352,45 +2351,6 @@ impl SharedTables {
     }
   }
 
-  /// Publishes a log `event` of an actor cell or of a supervisor strategy to
-  /// the system's event stream and to an installed sink.
-  ///
-  /// Mirrors `ActorCell.publish` (ActorCell.scala:747-750) and
-  /// `SupervisorStrategy.publish` (FaultHandling.scala:424-427), which drop
-  /// what the event stream throws: a subscriber called on the spot that
-  /// fails fails neither the actor that logs nor the system, and the
-  /// subscribers after it miss the event, as `EventBus.publish` stops at the
-  /// one that threw. Without a failure catcher the kernel cannot catch, and
-  /// the failure unwinds as any actor's does. A log event Pekko publishes
-  /// straight to `system.eventStream` goes through
-  /// [`Self::publish_failure_event`] instead, which drops nothing.
-  pub(super) fn publish_as_cell<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: E) {
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    let catcher = self.failure_catcher();
-    if let Some(stream) = stream {
-      match catcher {
-        | Some(catcher) => {
-          let mut pending = Some(event.clone());
-          let outcome = catcher.run(&mut || {
-            if let Some(pending) = pending.take() {
-              stream.publish(pending);
-            }
-          });
-          // The failure is dropped outside every lock, its payload under the
-          // catcher, so a value whose `Drop` panics does not unwind either.
-          if let RunOutcome::Failed { payload: Some(payload), .. } = outcome {
-            Self::drop_caught(payload, catcher);
-          }
-        },
-        | None => stream.publish(event.clone()),
-      }
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&event);
-    }
-  }
-
   /// Returns the tags of the actor `source` names, while it has an entry.
   pub(crate) fn actor_tags(&self, source: &ActorRef) -> BTreeSet<String> {
     self.inner.with(|s| s.actors.get(&source.key()).map(|entry| entry.tags.clone()).unwrap_or_default())
@@ -4591,7 +4551,7 @@ impl SharedTables {
   /// Drops a caught failure's `payload` under `catcher`. A `Drop` that
   /// panics yields a new value, which is dropped the same way up to three
   /// times; the last one is let go without running its `Drop`.
-  fn drop_caught(payload: Box<dyn Any + Send>, catcher: &dyn FailureCatcher) {
+  pub(super) fn drop_caught(payload: Box<dyn Any + Send>, catcher: &dyn FailureCatcher) {
     let mut later = payload;
     for _ in 0..3 {
       let mut slot = Some(later);

@@ -1929,6 +1929,8 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
+pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::literal::BoolWord	config-literal-domain
 pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
 pub enum fraktor_config_domain::literal::FieldSeparator	config-literal-domain
@@ -4398,6 +4400,8 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
+pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
 pub fn fraktor_config_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
 pub fn fraktor_config_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain
 pub fn fraktor_config_domain::literal::EscapeDecoding::combine_surrogate_pair(high: u16, low: u16) -> Option<u32>	config-literal-domain
@@ -7543,6 +7547,13 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_config_domain::concat::ConcatDecision::AppendLists	config-concat-domain
+pub fraktor_config_domain::concat::ConcatDecision::JoinStrings	config-concat-domain
+pub fraktor_config_domain::concat::ConcatDecision::MergeObjects	config-concat-domain
+pub fraktor_config_domain::concat::ConcatDecision::Reject	config-concat-domain
+pub fraktor_config_domain::concat::ConcatKind::List	config-concat-domain
+pub fraktor_config_domain::concat::ConcatKind::Object	config-concat-domain
+pub fraktor_config_domain::concat::ConcatKind::Simple	config-concat-domain
 pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
 pub fraktor_config_domain::literal::BoolWord::None	config-literal-domain
 pub fraktor_config_domain::literal::BoolWord::True	config-literal-domain
@@ -8848,6 +8859,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_config_domain::concat	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_kernel::value	namespace

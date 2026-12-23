@@ -14,6 +14,8 @@ use merge_line_domain::{evaluate_review_gate, ReviewGateVerdict, ReviewStatus};
 use serde_json::{json, Value};
 use tempfile::tempdir;
 
+#[path = "merge_line/ejection.rs"]
+mod ejection;
 #[path = "merge_line/wakeup.rs"]
 mod wakeup;
 
@@ -114,7 +116,7 @@ fn pr_node(n: u64, checks: Vec<Value>, labels: &[&str], threads: &[bool], total_
       "nodes": thread_nodes,
       "pageInfo": { "hasNextPage": false, "endCursor": Value::Null }
     },
-    "timelineItems": { "nodes": [{ "__typename": "PullRequestCommit", "commit": { "oid": head_sha(n) } }] },
+    "queueRemovals": { "pageInfo": { "hasPreviousPage": false }, "nodes": [] },
     "ready": { "nodes": [] },
     "commits": {
       "nodes": [{
