@@ -36,8 +36,11 @@ module restart_stash {
   // `to` counts the behaviors of one start from 1; 0 is the behavior that a
   // behavior hands its own stash to, and -1 the one that 0 hands it to.
   type Sent = { name: str, to: int }
+  // Where a message ended: "handled" by a behavior, also one that it made stop
+  // or fail, "unhandled" when it was published as such, or "dead".
+  type End = { id: int, at: str }
   type Turn = {
-    behavior: int, outcome: str, handled: List[int], unhandled: List[int], dead: List[int],
+    behavior: int, outcome: str, ends: List[End],
     signals: List[Sent], asPekko: bool, rest: List[Input], lost: int, cause: str,
   }
 
@@ -48,10 +51,9 @@ module restart_stash {
   var starts: int
   var sent: int
   var stash: List[Input]
-  // Every message a behavior took, also one that made it stop or fail.
-  var handled: List[int]
-  var unhandled: List[int]
-  var dead: List[int]
+  // One list, because each list that a turn may append to costs Apalache a merge
+  // per message.
+  var ends: List[End]
   var signals: List[Sent]
   // Whether every turn so far sent the signals of Pekko, no more and no fewer,
   // and gave the parent its cause.
@@ -72,9 +74,7 @@ module restart_stash {
     starts' = 1,
     sent' = 0,
     stash' = [],
-    handled' = [],
-    unhandled' = [],
-    dead' = [],
+    ends' = [],
     signals' = [],
     asPekkoSoFar' = true,
     lost' = 0,
@@ -92,7 +92,7 @@ module restart_stash {
   action initKeepsTheLayer = initWith("keepsTheLayer")
 
   def startTurn(first: int, outcome: str): Turn = {
-    behavior: first, outcome: outcome, handled: handled, unhandled: unhandled, dead: dead,
+    behavior: first, outcome: outcome, ends: ends,
     signals: signals, asPekko: asPekkoSoFar, rest: [], lost: lost, cause: cause,
   }
 
@@ -118,13 +118,13 @@ module restart_stash {
     val handles = named and not(hidden) and not(losesTheType)
     // What Pekko signals. The actor's own behavior is the placeholder of the
     // restart while the stash is handed out, so a stop then signals no one.
-    val ends = taken and (named or kind == "escape" or (kind == "stop" and not(replayed)))
+    val signalsPekko = taken and (named or kind == "escape" or (kind == "stop" and not(replayed)))
     val pekko = {
       name: if (pekkoHandles) "PreRestart" else "PostStop",
       to: if (ownUnstash and not(replayed)) 0 else current,
     }
     // What `rule` makes of it.
-    val signalled = ends and not(kind == "escape" and replayed and rule == "forgetsTheFailedBehavior")
+    val signalled = signalsPekko and not(kind == "escape" and replayed and rule == "forgetsTheFailedBehavior")
     val told = {
       name: if (handles) "PreRestart" else "PostStop",
       to:
@@ -136,7 +136,7 @@ module restart_stash {
       if (losesTheType) "text"
       else if (hidden or (layers == 1 and rule == "keepsTheLayer")) "unstash"
       else "failure"
-    val asPekko = (not(ends) or (signalled and told == pekko)) and (not(escapes) or (seen == "unstash") == (layers > 1))
+    val asPekko = (not(signalsPekko) or (signalled and told == pekko)) and (not(escapes) or (seen == "unstash") == (layers > 1))
     {
       behavior: if (taken and kind == "become") current + 1 else current,
       // "failed" is a failure under the supervisor, "escaped" one past it.
@@ -146,9 +146,10 @@ module restart_stash {
         else if (escapes) "escaped"
         else if (handles) "failed"
         else "alive",
-      handled: if (taken) turn.handled.append(input.id) else turn.handled,
-      unhandled: if (published) turn.unhandled.append(input.id) else turn.unhandled,
-      dead: if (deadLetter) turn.dead.append(input.id) else turn.dead,
+      ends:
+        if (taken or published or deadLetter)
+          turn.ends.append({ id: input.id, at: if (taken) "handled" else if (published) "unhandled" else "dead" })
+        else turn.ends,
       signals: if (signalled) turn.signals.append(told) else turn.signals,
       asPekko: turn.asPekko and asPekko,
       rest: if (waits) turn.rest.append(input) else turn.rest,
@@ -163,9 +164,7 @@ module restart_stash {
     stopped' = (turn.outcome == "stopped" or turn.outcome == "escaped"),
     escaped' = (turn.outcome == "escaped"),
     stash' = turn.rest,
-    handled' = turn.handled,
-    unhandled' = turn.unhandled,
-    dead' = turn.dead,
+    ends' = turn.ends,
     signals' = turn.signals,
     asPekkoSoFar' = turn.asPekko,
     lost' = turn.lost,
@@ -181,7 +180,7 @@ module restart_stash {
     if (waiting) all {
       stash' = stash.append(input),
       rule' = rule, behavior' = behavior, waiting' = waiting, stopped' = stopped, escaped' = escaped,
-      handled' = handled, unhandled' = unhandled, dead' = dead, signals' = signals, asPekkoSoFar' = asPekkoSoFar,
+      ends' = ends, signals' = signals, asPekkoSoFar' = asPekkoSoFar,
       lost' = lost, cause' = cause,
     } else finish(take(startTurn(behavior, "alive"), input, false)),
   }
@@ -208,8 +207,19 @@ module restart_stash {
   }
 
   action restart = restartInto("alive")
-  // The setup of the restarted behavior answers `stopped`.
-  action restartStopped = restartInto("stopped")
+  // The setup of the restarted behavior answers `stopped`, so nothing takes the
+  // stash (`StashBufferImpl.scala:200-203`).
+  action restartStopped = all {
+    waiting,
+    starts' = starts + 1,
+    sent' = sent,
+    val drops = rule == "dropsTheRest"
+    val turn = startTurn(1, "stopped")
+    finish(
+      if (drops) turn.with("lost", lost + stash.length())
+      else turn.with("ends", stash.foldl(ends, (all_, input) => all_.append({ id: input.id, at: "dead" })))
+    )
+  }
 
   action step = any {
     tellWork,
@@ -224,9 +234,16 @@ module restart_stash {
     restartStopped,
   }
 
+  // The messages that ended at `place`, in the order in which they did.
+  def endedAt(place: str): List[int] =
+    ends.foldl([], (ids, end) => if (end.at == place) ids.append(end.id) else ids)
+  def handled: List[int] = endedAt("handled")
+  def unhandled: List[int] = endedAt("unhandled")
+  def dead: List[int] = endedAt("dead")
+
   // Every message is in one place: taken, published, stashed or lost.
   val everyMessageAccounted =
-    sent == handled.length() + unhandled.length() + dead.length() + stash.length() + lost
+    sent == ends.length() + stash.length() + lost
   // Pekko loses the rest of the stash only when a failure goes past the
   // supervisor: nothing unstashes it then.
   val lostOnlyPastTheSupervisor = lost == 0 or escaped

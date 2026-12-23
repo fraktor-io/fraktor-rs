@@ -64,8 +64,43 @@ struct Sent {
   to: i64,
 }
 
-/// Fields of the spec's state that the actor and its system show.
+/// Where a message ended, as the spec lists it.
+#[derive(Deserialize)]
+struct End {
+  id: i64,
+  at: String,
+}
+
+/// The variables of the spec that the actor and its system show.
+#[derive(Deserialize)]
+struct Variables {
+  ends: Vec<End>,
+  signals: Vec<Sent>,
+  starts: i64,
+  stopped: bool,
+  cause: String,
+}
+
+impl From<Variables> for Observed {
+  /// Reads `ends` as the spec's `handled`, `unhandled` and `dead` do.
+  fn from(variables: Variables) -> Self {
+    let Variables { ends, signals, starts, stopped, cause } = variables;
+    let ended_at = |place| ends.iter().filter(|end| end.at == place).map(|end| end.id).collect();
+    Self {
+      handled: ended_at("handled"),
+      unhandled: ended_at("unhandled"),
+      dead: ended_at("dead"),
+      signals,
+      starts,
+      stopped,
+      cause,
+    }
+  }
+}
+
+/// What the actor and its system show, and the spec's state says.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "Variables")]
 struct Observed {
   handled: Vec<i64>,
   unhandled: Vec<i64>,
