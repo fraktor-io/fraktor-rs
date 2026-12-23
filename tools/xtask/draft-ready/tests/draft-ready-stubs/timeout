@@ -1,0 +1,67 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in timeout for tests/draft_ready_mbt.rs (#2255). It answers from the files in the working directory.
+if [ "$4" = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100" ]; then
+  echo queued >> calls
+  if [ -f "queued-first" ]; then
+    /bin/cat queued-first
+    /bin/rm queued-first
+    exit 0
+  fi
+  if [ -f "written" ] && [ -f "queued-after-write" ]; then
+    /bin/cat queued-after-write
+    exit 0
+  fi
+  /bin/cat queued
+  exit 0
+fi
+case "$4" in
+  /repos/fraktor-io/fraktor-rs/actions/runners\?per_page=100\&page=*)
+    page="${4##*page=}"
+    echo "runners $page" >> calls
+    if [ -f "runners-err" ]; then
+      /bin/cat "runners-err" >&2
+      exit 1
+    fi
+    if [ -f "written" ] && [ -f "runners-after-write-$page" ]; then
+      /bin/cat "runners-after-write-$page"
+      exit 0
+    fi
+    /bin/cat "runners-$page"
+    exit 0 ;;
+esac
+case "$6" in
+  *pullRequests*) /bin/cat list ;;
+  *mergeQueue*)
+    echo mq-depth >> calls
+    if [ -f "mq-err" ]; then
+      /bin/cat "mq-err" >&2
+      exit 1
+    fi
+    if [ -f "written" ] && [ -f "mq-after-write" ]; then
+      /bin/cat mq-after-write
+    else
+      /bin/cat list
+    fi ;;
+  *markPullRequestReadyForReview*)
+    echo "write ${8#id=}" >> calls
+    : > written
+    printf '{"data":{"markPullRequestReadyForReview":{"pullRequest":{"id":"%s","isDraft":false}}}}' "${8#id=}" ;;
+  *'node(id:'*)
+    echo read >> calls
+    id="${8#id=}"
+    threads=""
+    shift 8
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        threads=*) threads="${1#threads=}" ;;
+      esac
+      shift
+    done
+    if [ -n "$threads" ] && [ -f "${id}-threads-${threads}" ]; then
+      /bin/cat "${id}-threads-${threads}"
+    else
+      /bin/cat "$id"
+    fi ;;
+  *) exit 2 ;;
+esac
