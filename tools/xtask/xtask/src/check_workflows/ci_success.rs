@@ -61,11 +61,8 @@ pub(super) fn check_workflow(doc: &Value) -> Check {
     .ok_or_else(error)?;
   let app_with = &app_step["with"];
   let last = publish_steps.last().ok_or_else(error)?;
-  let group = doc["concurrency"]["group"].as_str().unwrap_or_default();
   if doc["on"] != json!({"workflow_run": {"workflows": watched, "types": ["completed"]}})
     || doc["permissions"] != json!({})
-    || doc["concurrency"]["cancel-in-progress"] != false
-    || !group.contains("github.run_id")
     || names != expected_names
     || has_checkout
     || trusted["runs-on"] != "ubuntu-latest"

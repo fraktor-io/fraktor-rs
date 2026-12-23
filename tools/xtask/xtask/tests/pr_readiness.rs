@@ -1371,7 +1371,11 @@ fn race_before_after_and_lag() {
 #[test]
 fn readiness_docs_contract() {
   let docs = fs::read_to_string("../../../.github/workflows/README.md").unwrap();
-  assert!(docs.contains("`PR readiness` is a required check on `main`"));
+  // `main` requires only CI Success (#1269), so the documentation must not call PR readiness required.
+  assert!(docs.contains("`PR readiness` is not a required check on `main`. Branch protection requires only `CI Success`,"));
+  assert!(!docs.contains("`PR readiness` is a required check") && !docs.contains("required `PR readiness` status"));
+  let docs_ja = fs::read_to_string("../../../.github/workflows/README.ja.md").unwrap();
+  assert!(docs_ja.contains("`PR readiness` は `main` の必須チェックではありません。"));
   assert!(!docs.contains("Never add it to required checks"));
   let writer = include_str!("../../../../.github/workflows/pr-readiness.yml");
   assert!(writer.contains("merge_group:") && !writer.contains("merge-line"));

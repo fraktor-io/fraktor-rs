@@ -14,19 +14,29 @@ pub struct Publisher {
   pub limits:     &'static [(&'static str, u64)],
 }
 
-pub const PUBLISHERS: &[Publisher] = &[Publisher {
-  file:       "pr-readiness.yml",
-  group:      "pr-readiness",
-  own:        &[
-    "github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha)",
-    "github.event_name == 'merge_group' && format('pr-readiness-run-{0}', github.run_id)",
-  ],
-  conditions: &[
-    ("reconcile", "${{ github.event_name != 'merge_group' }}"),
-    ("merge-group", "${{ github.event_name == 'merge_group' }}"),
-  ],
-  limits:     &[("trusted-build", 10), ("reconcile", 10), ("merge-group", 10)],
-}];
+pub const PUBLISHERS: &[Publisher] = &[
+  Publisher {
+    file:       "pr-readiness.yml",
+    group:      "pr-readiness",
+    own:        &[
+      "github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha)",
+      "github.event_name == 'merge_group' && format('pr-readiness-run-{0}', github.run_id)",
+    ],
+    conditions: &[
+      ("reconcile", "${{ github.event_name != 'merge_group' }}"),
+      ("merge-group", "${{ github.event_name == 'merge_group' }}"),
+    ],
+    limits:     &[("trusted-build", 10), ("reconcile", 10), ("merge-group", 10)],
+  },
+  // Every run shares the group (#2211).
+  Publisher {
+    file:       "ci-success.yml",
+    group:      "ci-success",
+    own:        &[],
+    conditions: &[],
+    limits:     &[("trusted-build", 4), ("publish", 10)],
+  },
+];
 
 /// How a publisher queues its runs, as check-workflows read it.
 pub struct PublisherQueue {
