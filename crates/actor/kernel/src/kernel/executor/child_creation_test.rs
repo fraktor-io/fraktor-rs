@@ -20,9 +20,11 @@
 //! does not start.
 
 use super::pooled_ticket_test::Counter;
+use super::router_mailbox_selection_mbt_test::ThrowingQueues;
 use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::dispatch_settings::{MailboxDefinition, MailboxRequirement};
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::{RestartLimit, RestartWindow};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
@@ -250,4 +252,70 @@ fn an_actor_that_already_waits_for_its_children_does_not_start() {
 
   assert_eq!(starts.load(Ordering::SeqCst), 0, "the actor started while it waited");
   assert!(executor.is_actor_terminated(&actor), "the actor did not end after its child");
+}
+
+struct Fails;
+
+impl Actor for Fails {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    panic!("the child fails")
+  }
+}
+
+/// Stops a child that fails, and starts one that fails at once.
+struct StopsItsFailedChild(Arc<AtomicUsize>);
+
+impl Actor for StopsItsFailedChild {
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::stopping_strategy()
+  }
+
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let starts = Arc::clone(&self.0);
+    let child = context.actor_of(
+      Props::new(move || {
+        starts.fetch_add(1, Ordering::SeqCst);
+        Fails
+      }),
+      "child",
+    )?;
+    child.tell("fail", context.self_ref());
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// The guardian builds the queue of a top-level actor. When it throws, the
+/// start fails before there is an instance that knows its strategy
+/// (`RepointableActorRef.scala:112-121`), and a restart brings the first one.
+#[test]
+fn an_actor_whose_queue_threw_supervises_by_its_own_strategy_after_a_restart() {
+  let mut settings = DispatchSettings::new();
+  settings.set_mailbox_kind("throwing", MailboxKind::Custom(Arc::new(ThrowingQueues), MailboxSemantics::Unbounded));
+  let mut system = ActorSystem::with_setup_and_failure_catcher(
+    "ChildCreation",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(settings),
+    Arc::new(UnwindCatcher),
+  );
+  system
+    .executor_for_test()
+    .set_guardian_strategy(SupervisorStrategy::one_for_one_restarting_initialization_failures(1));
+  let (actor_starts, child_starts) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+  let counted = (Arc::clone(&actor_starts), Arc::clone(&child_starts));
+  let props = Props::new(move || {
+    counted.0.fetch_add(1, Ordering::SeqCst);
+    StopsItsFailedChild(Arc::clone(&counted.1))
+  });
+
+  let actor = system.actor_of(props.with_mailbox("throwing"));
+  system.run_until_idle();
+
+  assert_eq!(actor_starts.load(Ordering::SeqCst), 1, "the restart did not start the actor");
+  assert!(!system.is_actor_terminated(&actor));
+  assert_eq!(child_starts.load(Ordering::SeqCst), 1, "the default strategy restarted the child");
+  assert!(system.executor_for_test().children_of(&actor).is_empty(), "the failed child is still there");
 }
