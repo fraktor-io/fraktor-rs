@@ -24,4 +24,4 @@ A covered function must also name `SeqCst`, so that it cannot delegate to a weak
 ## What it does not see
 
 - An ordering inside a macro call, because syn does not parse macro bodies.
-- An access to one of the words from another file. The words are private fields, and the functions of these files are the only way to them.
+- A caller that takes a weaker function of these files. `MailboxStatus::is_closed` and `SettleAttention::needs_settle` read the same words with `Acquire`, which is right for their other callers. A sender that looked at the close with `is_closed` after it left its run would pass this rule and could miss the close.

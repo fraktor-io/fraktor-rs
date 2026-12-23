@@ -1565,6 +1565,7 @@ decrements match the baseline 4-for-4 and are omitted from comparison).
 | Current (`main`), all paths | 2 | 2 | — | — | 4 | 4 |
 | Delivered, sender does not win scheduling (recipient running or scheduled: S1 batch send, S2/S3 self-send) | 2 | 0 | 0 | 0 | 2 | 2 |
 | Delivered, sender wins scheduling (recipient idle: S4 ping-pong, testkit external 1-msg + `run_one`) | 2 | 0 | 1 | 1 | 3 | 4 |
+| Delivered through a pool, sender wins scheduling (#105) | 2 | 0 | 2 (`MailboxRun` and its ticket) | 1 | 4 | 5 |
 | End-of-run re-reservation (`RunOutcome::Again`) | — | — | 0 (moves `MailboxRun`) | 0 (driver holds `ManualExecutor`) | 0 | 0 |
 | Rejected (closed or bounded full) | 2 | 2 (`Envelope` forwarded to executor needs recipient) | 0 | 1 | 4 | 5 |
 
@@ -1578,6 +1579,9 @@ Verdict:
 
 - Delivered paths satisfy Condition 1: at most 3 `Arc` clones (matching §3.4 "totaling 3") and at most 4 atomic ops (within
   current 4)
+- Delivery through a pool (#105) exceeds Condition 1 by one clone. The ticket owns a handle of the mailbox, and the sender
+  keeps its own until the executor has answered, so that it can take a refused run back. The next change of #105 hands the
+  mailbox itself to the executor and removes this clone
 - Rejected paths do not satisfy Condition 1: 4 `Arc` clones (cloning recipient handle clones mailbox `Arc` per message,
   violating 1-1) and 5 atomic ops (exceeding current 4 by 1, violating 1-2). Reason: keeping dead-letter delivery timing
   identical to today (11.11.1) attaches the recipient and forwards to the executor, which requires `upgrade` on the `Weak`
@@ -1603,15 +1607,18 @@ Verdict:
 built-in clone counter, and reading `strong_count` misses temporary clones dropped beforehand. Without placing test counters
 in production code (#985), Rust verifies via 2 mechanisms while Quint maintains the table upper bounds:
 
-- Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, and `ActorEntry`; permit
-  clones only in manual `Endpoint::clone` (1 line per variant) and `Mailbox::try_schedule` (1 scheduling site). Creation
-  clones (into map and `ActorRef`) happen outside the send/receive window
+- Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, `RunRef`, and
+  `ActorEntry`; permit clones only in manual `Endpoint::clone` (1 line per variant), in `Mailbox::try_schedule`
+  (1 scheduling site), and where a run on a pool is named or taken out of its mailbox (`RunRef::clone`,
+  `MailboxRun::name`, `Mailbox::take_waiting_run`; #105). Creation clones (into map and `ActorRef`) happen outside the
+  send/receive window
 - Rust (per-message counts): `scripts/condition_one_coverage.py` runs kernel tests (`kernel/tests/ownership.rs`) built with
   `-C instrument-coverage` at N = 1,000 and N = 2,000 and divides the execution-count delta by 1,000 (setup/teardown cancels
   out). Counts (a) `path` clone in `ActorRef::clone` (1 `Arc` clone, since an `ActorPath` is 1 shared pointer), (b)
-  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`), (c) `MailboxRun` clone on scheduling, and (d)
-  back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions (`LockCell::with`) are reported for visibility only,
-  not gated. Run in CI job `condition-one-coverage` against the table above, capturing temporary clones too
+  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`), (c) `MailboxRun` clone on scheduling, (d)
+  the clone in the ticket of a pool (#105), and (e) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
+  (`LockCell::with`) are reported for visibility only, not gated. Run in CI job `condition-one-coverage` against the
+  table above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued
   envelopes carry no recipient, an active run holds 1 mailbox ref, and no clones leak
 - Quint: `crates/actor/bundle/specs/condition_one_clones.qnt` models per-path steps (lose scheduling, win scheduling,
@@ -1619,7 +1626,8 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
   mutations (extra temp clone, retained recipient, double back-ref `upgrade`) produce counterexamples in CI `quint` specs;
   the model checks table bounds while the Rust coverage test ties them to code
 - Test rows cover S1 (batch external send + `run_until_idle`), S3 (self-send + `run_one`), testkit (1 external send per
-  `run_one`), S4 (2-actor ping-pong), rejected (N sends to stopped actor), and rejected to default dead-letter listener
+  `run_one`), S4 (2-actor ping-pong), a pool (1 external send per ticket; #105), rejected (N sends to stopped actor),
+  and rejected to default dead-letter listener
 
 In Stage 3, I1 is upheld by single-threaded execution and the coarse lock, panicking if cell cannot be taken. I16 is upheld
 by taking the cell before `receive` and dropping outside locks. I9 is verified by P5 below.

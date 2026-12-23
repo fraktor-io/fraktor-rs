@@ -40,7 +40,10 @@ and the number and owns nothing.
   after that. A ticket whose number is gone runs the first entry of the list
   that belongs to its dispatcher.
 - **A ticket refused twice** takes back only its own number and leaves the
-  mailbox idle, as in Pekko.
+  mailbox idle, as in Pekko. The sender keeps a handle of the mailbox for this
+  until the executor has answered. That is one clone more than condition 1 of
+  [the ownership model](issue-234-multithread-executor.md) allows. The next
+  change of #105 hands the mailbox itself over and removes it.
 - **A close** sets the closed flag, takes the number, and then takes the entries
   of the mailbox out of the list.
 - **The end of the system** decides by what the list holds. The first decision
@@ -107,9 +110,8 @@ The caller may be inside a run, and a fatal end waits for that run.
 
 The model is [`dispatcher_direct_run.qnt`](../../crates/actor/bundle/specs/dispatcher_direct_run.qnt).
 Three callers send, close mailboxes, and ask for the end, while two workers run
-tickets. A step is one access to shared state, or one section of a lock. The
-model has no counterpart upstream for the list and the numbers. Both are
-Rust-specific, and the head of the file says so.
+tickets. A step is one access to shared state, or one section of a lock. The head
+of the file names the code of Pekko that it follows and each deliberate change.
 
 ### Which code a step stands for
 

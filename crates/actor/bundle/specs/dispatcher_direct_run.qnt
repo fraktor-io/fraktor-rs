@@ -12,9 +12,37 @@
 // because the end decides by what the list holds. A box whose number is gone is
 // a plain ticket: it runs the first entry of the list.
 //
-// Pekko v2.0.0 hands a mailbox to its executor in `Dispatcher.scala`
-// (`registerForExecution`) and has neither the list nor the number. Both are
-// Rust-specific paths with no upstream counterpart.
+// The code of Pekko v2.0.0 that this follows is below
+// `pekko/actor/src/main/scala/org/apache/pekko`:
+//   dispatch/Dispatcher.scala:146-171 : `registerForExecution` hands the
+//       mailbox that won the bit to the executor. After a refusal it tries once
+//       more, then it lowers the bit and reports the error.
+//   dispatch/Mailbox.scala:216-238, 262-272 : the scheduled bit, and `run`,
+//       which lowers the bit at the end and registers the mailbox again.
+//   dispatch/AbstractDispatcher.scala:279-285 : `unregister` closes the mailbox
+//       of an actor that stops.
+//
+// Deliberate changes. Pekko has no counterpart for any of these states.
+//   the number of a run (`waiting`, `last`, `no`) : Pekko's executor holds the
+//       mailbox, and one that has closed still runs and does nothing
+//       (Mailbox.scala:264). Here a run holds a reservation, and the end of the
+//       system waits until none is left (`shares`). So a close takes the run
+//       away while the executor still has the ticket, and the number tells that
+//       ticket from the one of a later run.
+//   tickets (`boxes`, `tickets`) : the executor port takes a function without
+//       arguments, because the port crate knows no mailbox.
+//   the list and its lock (`list`, `bag`) : a no_std host without threads drives
+//       its system by hand and has no executor that could hold the runs. The
+//       guardians have no mailbox here, so their work is in the list too. In
+//       Pekko they are actors (actor/ActorRefProvider.scala:322-360).
+//   parked tickets (`parked`) : Pekko throws a second refusal at the caller. Work
+//       of a guardian has no caller that could send it again, so its ticket waits
+//       until the executor takes another one.
+//   the end (`ending`, `gathered`, `frame`, `byHand`) : Pekko counts no runs. Its
+//       system has ended when the root guardian has stopped
+//       (actor/ActorRefProvider.scala:455-468). Here a decision ends the system,
+//       and it has to see every run that waits or is active.
+// What a user can notice is in docs/design/issue-105-direct-hand-over.md.
 //
 // What the steps stand for (`crates/actor/kernel/src/kernel`):
 //   send, idled          : `Mailbox::try_schedule` of a sender and of a run
