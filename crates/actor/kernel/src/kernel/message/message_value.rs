@@ -22,6 +22,7 @@ use alloc::string::{String, ToString};
 use core::any::{self, Any, TypeId};
 use core::fmt;
 
+use crate::kernel::actor::{Identify, Kill, PoisonPill, Terminated};
 use crate::kernel::message::MessageEnvelope;
 use crate::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
 use crate::kernel::sync::{arc_dyn, Arc};
@@ -445,6 +446,14 @@ impl Message {
   /// Returns whether the payload has the given type.
   pub fn is<T: Any>(&self) -> bool {
     self.payload.as_any().is_some_and(|any| any.is::<T>())
+  }
+
+  /// Returns whether the cell of an actor receives the message itself, rather
+  /// than the actor (Pekko's `AutoReceivedMessage`).
+  ///
+  /// `ActorSelectionMessage` is one in Pekko too, but no cell receives one here.
+  pub(crate) fn is_auto_received(&self) -> bool {
+    self.is::<PoisonPill>() || self.is::<Kill>() || self.is::<Identify>() || self.is::<Terminated>()
   }
 }
 

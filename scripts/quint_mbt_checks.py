@@ -9,7 +9,7 @@ round-robin sharding in scripts/mbt_test_selection.py and assigns the smaller
 unsharded suites to specific shards:
   - Shard 1: kernel-source-tests 1/3 + fraktor-testkit + fraktor-testkit-typed + fraktor-persistence-adaptor-std + fraktor-stream-kernel + fraktor-edge-kernel + fraktor-actor-adaptor-std + fraktor-persistence-adaptor-tokio + fraktor-persistence
   - Shard 2: kernel-source-tests 2/3 + fraktor-remote-kernel + fraktor-actor-adaptor-embassy
-  - Shard 3: kernel-source-tests 3/3 + fraktor-persistence-kernel + fraktor-edge-adaptor-tokio + fraktor-actor (actor_selection_ask_mbt)
+  - Shard 3: kernel-source-tests 3/3 + fraktor-persistence-kernel + fraktor-edge-adaptor-tokio + fraktor-actor (actor_selection_ask_mbt, auto_receive)
 
 QUINT_SHARD and QUINT_SHARDS select the shard (matching scripts/ci_quint_parts.py).
 With --check-selection, the script runs scripts/mbt_test_selection.py check for
@@ -200,8 +200,19 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     ),
     (
         3,
-        "ActorSelection ask and resolve_one MBT",
-        ("cargo", "test", "-p", "fraktor-actor", "--test", "actor_selection_ask_mbt", "--", "--ignored"),
+        "Actor bundle MBT",
+        (
+            "cargo",
+            "test",
+            "-p",
+            "fraktor-actor",
+            "--test",
+            "actor_selection_ask_mbt",
+            "--test",
+            "auto_receive",
+            "--",
+            "--ignored",
+        ),
     ),
 )
 

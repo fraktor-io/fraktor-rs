@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-23-issue-2413-auto-received-messages",
+  "detected_at": "2026-12-23",
+  "summary": "A cell treated a message differently from Pekko v2.0.0 in six ways. The visible ones: it acted on a Kill or a PoisonPill that watch_with asked for, it gave receive a Terminated that no queued notice stood for, and it gave stash and pre_restart the message of a timer in place of its envelope. The bug escaped into main and was found by playing the same scenes on pekko-actor 2.0.0.",
+  "detection_stage": "post-merge",
+  "detection_method": "other",
+  "target": "crates/actor/bundle/specs/auto_receive.qnt",
+  "prevented_before_merge": false,
+  "is_negative_control": false,
+  "issue": 2413,
+  "pr": null,
+  "evidence": {
+    "detail": "No spec could express the scenes: the message of a watch_with was always an ordinary one, no timer brought a Terminated, and no parent decided inside the turn of its child. auto_receive.qnt now has all three, and its replay runs on the real cell.",
+    "test": "auto_receive_mbt_test::auto_receive_matches_quint_spec"
+  }
+}
