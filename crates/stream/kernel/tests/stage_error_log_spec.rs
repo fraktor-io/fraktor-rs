@@ -47,6 +47,7 @@ use fraktor_stream_kernel::kernel::{
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
+use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 use support::{CapturedLog, LogProbe, TestSystem};
 
 type Handler = fn(&mut StageContext<'_>) -> Result<(), StreamError>;
@@ -335,6 +336,29 @@ fn a_failure_in_post_stop_of_an_aborted_stage_is_logged() {
   interpreter.try_abort(StreamError::from_message("aborted"));
   let expected = [(LogLevel::Error, "Error during postStop in [failing]: late", Some("late"))];
   assert_eq!(summary(&probe.wait_for(1)), expected);
+}
+
+/// The interpreter runs on after a stage has stopped, so what the attributes of the stage hold must
+/// go with the stage. The log of its `postStop` still has the name from them.
+#[test]
+fn a_stopped_stage_keeps_its_name_but_not_the_decider_of_its_attributes() {
+  let (mut system, supervisor) = TestSystem::start("StageErrorLog-Release");
+  let probe = LogProbe::attach(&mut system);
+  let resource = Arc::new(());
+  let held = Arc::downgrade(&resource);
+  let decider = SupervisionDecider::new(move |_| {
+    let _held = &resource;
+    SupervisionDirective::Stop
+  });
+  let attributes = Attributes::supervision_strategy(decider).and(&Attributes::name("mine"));
+  let source = FailingSource { post_stop: || Err(StreamError::from_message("late")), ..FailingSource::QUIET };
+  let mut interpreter = graph_of(source, attributes, None::<TypedFlow<FailingFlow>>).with_supervisor(supervisor);
+  interpreter.init();
+  interpreter.execute(100);
+  let expected = [(LogLevel::Error, "Error during postStop in [failing-mine]: late", Some("late"))];
+  assert_eq!(summary(&probe.wait_for(1)), expected);
+  assert!(held.upgrade().is_none(), "the stopped stage holds the decider");
+  drop(interpreter);
 }
 
 /// A stage that calls `failStage` itself reports nothing: only an uncaught error is logged.

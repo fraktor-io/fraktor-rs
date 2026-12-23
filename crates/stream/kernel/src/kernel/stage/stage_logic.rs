@@ -54,7 +54,9 @@ pub(crate) type StagePartsMut<'a> = (
 /// Holds handlers, connection indices, deferred emit queues, and lifecycle state for one stage.
 pub struct StageLogic {
   label: Option<String>,
-  attributes: Option<Attributes>,
+  /// The `onFailure` level of the attributes, or `None` until the attributes are set.
+  on_failure_level: Option<LogLevel>,
+  attribute_name: Option<String>,
   in_connections: Vec<usize>,
   out_connections: Vec<usize>,
   in_handlers: Vec<Option<Box<dyn InHandler>>>,
@@ -89,7 +91,8 @@ impl StageLogic {
     let emit_iters = (0..out_connections.len()).map(|_| VecDeque::new()).collect();
     Self {
       label: None,
-      attributes: None,
+      on_failure_level: None,
+      attribute_name: None,
       in_connections,
       out_connections,
       in_handlers,
@@ -177,17 +180,22 @@ impl StageLogic {
   /// (`GraphStageLogic.attributes`). The [`CancellationStrategy`], the level at which an error of
   /// the stage is logged and the name in that log come from them.
   ///
+  /// The attributes themselves are not kept, because a supervision decider among them may hold
+  /// resources that must go when the stage stops, before the failure of its `postStop` is logged.
+  ///
   /// A stage with attributes of its own calls this. For any other stage the materializer sets the
   /// attributes that the stage inherits.
   pub fn set_attributes(&mut self, effective: &Attributes) {
     self.cancellation_strategy = effective.effective_cancellation_strategy();
-    self.attributes = Some(effective.clone());
+    let level = effective.get::<LogLevelsAttribute>().map_or(LogLevel::Error, LogLevelsAttribute::on_failure);
+    self.on_failure_level = Some(level);
+    self.attribute_name = effective.get::<NameAttribute>().map(|name| String::from(name.name()));
   }
 
   /// Fills in what a stage of type `stage_type` left unset when it was created with `inherited`.
   /// The innermost wrapper of a stage comes first and has the most specific attributes.
   pub(crate) fn complete_with(&mut self, stage_type: &str, inherited: &Attributes) {
-    if self.attributes.is_none() {
+    if self.on_failure_level.is_none() {
       self.set_attributes(inherited);
     }
     if self.label.is_none() {
@@ -198,16 +206,14 @@ impl StageLogic {
   /// The level at which an error of this stage is logged; without a `LogLevels` attribute it is
   /// `Error`, the default of `pekko.stream.materializer.stage-errors-default-log-level`.
   pub(crate) fn error_log_level(&self) -> LogLevel {
-    let levels = self.attributes.as_ref().and_then(Attributes::get::<LogLevelsAttribute>);
-    levels.map_or(LogLevel::Error, LogLevelsAttribute::on_failure)
+    self.on_failure_level.unwrap_or(LogLevel::Error)
   }
 
   /// The stage in a log: the label, which stands for the class name, and the most specific name of
   /// the attributes (`GraphStageLogic.toString`, `GraphStage.scala:1870-1880`).
   pub(crate) fn log_name(&self) -> String {
     let label = self.label();
-    let name = self.attributes.as_ref().and_then(Attributes::get::<NameAttribute>);
-    name.map_or_else(|| String::from(label), |name| format!("{label}-{}", name.name()))
+    self.attribute_name.as_ref().map_or_else(|| String::from(label), |name| format!("{label}-{name}"))
   }
 
   /// Returns the diagnostic label of this stage: the one it set, or else the name of its type.
