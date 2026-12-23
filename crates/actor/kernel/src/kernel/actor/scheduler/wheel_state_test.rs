@@ -143,6 +143,14 @@ impl TwoWheels {
     self.tasks.push(task);
   }
 
+  /// Cancels one of the tasks, or none.
+  fn cancel_any(&self, random: &mut SplitMix64) {
+    if random.next_bool() && !self.tasks.is_empty() {
+      let [stepping, skipping] = &self.tasks[random.next_u64_below(self.tasks.len() as u64) as usize];
+      assert_eq!(stepping.cancel(), skipping.cancel());
+    }
+  }
+
   /// Brings both wheels up to `now` and returns the tick and the number of
   /// each task that ran, as each wheel ran them.
   fn catch_up(&mut self, now: i64) -> [Vec<(i64, usize)>; 2] {
@@ -183,10 +191,7 @@ fn a_wheel_that_counts_idle_ticks_at_once_runs_each_task_at_the_tick_where_stepp
       for _ in 0..random.next_u64_below(4) {
         wheels.file(1 + random.next_u64_below(200) as i32, now);
       }
-      if random.next_bool() && !wheels.tasks.is_empty() {
-        let number = random.next_u64_below(wheels.tasks.len() as u64) as usize;
-        assert_eq!(wheels.tasks[number][0].cancel(), wheels.tasks[number][1].cancel());
-      }
+      wheels.cancel_any(&mut random);
       now += random.next_u64_below(100) as i64;
       let [stepped, skipped] = wheels.catch_up(now);
       assert_eq!(skipped, stepped, "seed {seed}, up to tick {now}");
@@ -199,4 +204,37 @@ fn a_wheel_that_counts_idle_ticks_at_once_runs_each_task_at_the_tick_where_stepp
   }
   assert!(ran > 1_000, "only {ran} tasks ran");
   assert!(steps < ticks as usize, "no tick was passed over in {ticks} ticks");
+}
+
+#[test]
+fn a_wheel_knows_whether_a_drive_would_run_a_task() {
+  let mut answers = [0, 0];
+  for seed in 1..=64 {
+    let mut random = SplitMix64::new(seed);
+    let mut wheels = TwoWheels::new();
+    let mut now = 0;
+    for _ in 0..100 {
+      if random.next_bool() {
+        wheels.file(1 + random.next_u64_below(40) as i32, now);
+      }
+      wheels.cancel_any(&mut random);
+      now += random.next_u64_below(20) as i64;
+      let due = wheels.stepping.has_due_task(now * TwoWheels::TICK_NANOS);
+      let [stepped, _] = wheels.catch_up(now);
+      assert_eq!(due, !stepped.is_empty(), "seed {seed}, up to tick {now}");
+      answers[usize::from(due)] += 1;
+    }
+  }
+  assert!(answers.iter().all(|&count| count > 1_000), "no and yes: {answers:?}");
+}
+
+#[test]
+fn the_moment_before_a_tick_is_known_once_the_clock_has_reached_the_tick() {
+  let nanos = Duration::from_nanos;
+  let mut wheel = WheelState::new(8, 10, Some(0));
+  assert_eq!(wheel.moment_before_due_tick(nanos(0)), None, "no time comes before the first tick");
+  assert!(wheel.advance_bucket().is_empty());
+  for (now, moment) in [(9, None), (10, Some(9)), (35, Some(9))] {
+    assert_eq!(wheel.moment_before_due_tick(nanos(now)), moment.map(nanos), "at {now} ns");
+  }
 }

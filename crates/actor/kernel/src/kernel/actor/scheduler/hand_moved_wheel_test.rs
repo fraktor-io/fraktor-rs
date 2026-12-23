@@ -18,6 +18,7 @@
 //! clock and files its task itself, so the tests hold a call after that read,
 //! as `stale_clock_read_test` holds a step.
 
+use alloc::boxed::Box;
 use core::time::Duration;
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -26,9 +27,9 @@ use super::stale_clock_read_test::{PausedStep, PausingClock};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
 use fraktor_actor_port::scheduler::TickOutcome;
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{Clock, ThreadFactory, WakeSignal, WakeSignalFactory};
 
 const TICK: Duration = Duration::from_millis(10);
 const DELAY: Duration = Duration::from_millis(100);
@@ -134,7 +135,7 @@ fn the_longest_delay_does_not_run_early_on_a_wheel_that_is_behind() {
     [(Duration::ZERO, false, "at once"), (longest - TICK, false, "a tick early"), (TICK, true, "on time")]
   {
     wheel.clock.advance(passed);
-    wheel.scheduler.fire_due_tasks();
+    wheel.scheduler.fire_due_tasks(&|| {});
     assert_eq!(fired.load(Ordering::SeqCst), runs, "{now}");
   }
   assert!(holds_the_wheel_back.load(Ordering::SeqCst));
@@ -162,5 +163,46 @@ fn a_repeat_shorter_than_a_tick_runs_once_in_every_drive() {
     wheel.catch_up();
     assert_eq!(runs.load(Ordering::SeqCst), expected);
   }
+  // A caller that waits between its drives would not sleep at all otherwise.
+  assert!(!wheel.scheduler.needs_drive(), "the repeat waits for the next tick");
+  wheel.clock.advance(TICK);
+  assert!(wheel.scheduler.needs_drive());
   repeat.cancel();
+}
+
+#[test]
+fn a_drive_is_needed_once_a_task_has_come_due() {
+  let wheel = SystemWheel::at(0);
+  assert!(!wheel.scheduler.needs_drive(), "nothing is scheduled");
+  let fired = schedule(&wheel.scheduler, TICK * 2);
+  for (needs_drive, now) in [(false, "a tick early"), (true, "at its tick")] {
+    wheel.clock.advance(TICK);
+    assert_eq!(wheel.scheduler.needs_drive(), needs_drive, "{now}");
+  }
+  wheel.catch_up();
+  assert!(fired.load(Ordering::SeqCst));
+  assert!(!wheel.scheduler.needs_drive(), "the drive has run the task");
+}
+
+/// A thread of the wheel that does not come to its next look.
+struct HeldThread;
+
+impl ThreadFactory for HeldThread {
+  fn spawn(&self, _body: Box<dyn FnOnce() + Send>) {}
+}
+
+impl WakeSignalFactory for HeldThread {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(CondvarSignal::new())
+  }
+}
+
+#[test]
+fn no_drive_is_needed_where_a_thread_moves_the_wheel() {
+  let wheel = SystemWheel::at(0);
+  LightArrayRevolverScheduler::start_background(&wheel.scheduler, &HeldThread, Some(&HeldThread));
+  let fired = schedule(&wheel.scheduler, TICK);
+  wheel.clock.advance(TICK * 3);
+  assert!(!wheel.scheduler.needs_drive());
+  assert!(!fired.load(Ordering::SeqCst));
 }

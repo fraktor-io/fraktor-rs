@@ -32,6 +32,7 @@ mod tests;
 /// Mirrors the wheel array, `tick`, `totalTick`, `checkQueue`, `executeBucket`,
 /// and `clearAll` mechanics of Pekko's `LightArrayRevolverScheduler`.
 use core::mem;
+use core::time::Duration;
 pub(crate) struct WheelState {
   start_nanos: Option<i64>,
   tick_nanos: i64,
@@ -240,6 +241,28 @@ impl WheelState {
     } else {
       0
     }
+  }
+
+  /// Returns the last moment before the next tick, when `now` has reached that
+  /// tick and there is one.
+  pub(crate) fn moment_before_due_tick(&mut self, now: Duration) -> Option<Duration> {
+    let sleep_nanos = self.sleep_time_nanos(now.as_nanos() as i64);
+    if sleep_nanos > 0 {
+      return None;
+    }
+    now.checked_sub(Duration::from_nanos(sleep_nanos.unsigned_abs() + 1))
+  }
+
+  /// Returns whether stepping up to `now_nanos` would run a task.
+  pub(crate) fn has_due_task(&mut self, now_nanos: i64) -> bool {
+    let behind = self.ticks_behind(now_nanos);
+    let turn = self.wheel.len() as u64;
+    (0..behind.min(turn)).any(|ahead| {
+      let bucket = WheelSlot::bucket_of(self.tick.wrapping_add(ahead as i32), self.wheel_mask);
+      // The wheel passes the bucket once for each whole turn in the count.
+      let is_due = |holder: &Arc<TaskHolder>| holder.ticks() as u64 / turn * turn + ahead < behind;
+      self.wheel[bucket].iter().any(|holder| !holder.is_cancelled() && is_due(holder))
+    })
   }
 
   /// Returns whether a task waits in a bucket, in constant time.
