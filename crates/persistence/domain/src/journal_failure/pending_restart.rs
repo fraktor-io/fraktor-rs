@@ -21,6 +21,6 @@ use core::time::Duration;
 pub struct PendingRestart {
   /// Number of this restart since the last successful write, counted from 1.
   pub attempt: u32,
-  /// Time to wait before [`crate::lifecycle::PersistentActor::restart`].
+  /// Time to wait before the restart.
   pub delay: Duration,
 }

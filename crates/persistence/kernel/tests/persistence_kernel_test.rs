@@ -39,13 +39,13 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria, SnapshotSelectionCriteria},
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy, PendingRestart},
 };
 use fraktor_persistence_kernel::{
   adapter::{EventAdapter, PersistentRepr},
   dispatch_load_snapshot, dispatch_read_highest, dispatch_replay_messages, dispatch_write_messages,
   lifecycle::{
-    JournalFailureBackoff, JournalFailurePolicy, PendingRestart, PersistenceCommand, PersistenceConfig,
-    PersistenceOutcome, PersistentActor, RestartError, WriteCoordinator,
+    PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor, RestartError, WriteCoordinator,
   },
   replay::{ReplayFilter, ReplayFilterMode, ReplayPager},
   resolve_journal, resolve_snapshot_store,
@@ -1174,34 +1174,6 @@ fn a_restarted_actor_writes_as_its_new_writer() {
     panic!("expected WriteBatch, got {command:?}");
   };
   assert_eq!(batches[0].records()[0].writer_uuid, "w2");
-}
-
-#[test]
-fn a_backoff_accepts_only_ordered_positive_delays() {
-  let millis = Duration::from_millis;
-  assert_eq!(JournalFailureBackoff::new(Duration::ZERO, millis(1)), None);
-  assert_eq!(JournalFailureBackoff::new(millis(2), millis(1)), None);
-  assert!(JournalFailureBackoff::new(millis(1), millis(1)).is_some());
-}
-
-#[test]
-fn backoff_delays_double_between_the_minimum_and_the_maximum() {
-  let nanos = Duration::from_nanos;
-  let ranges =
-    [(nanos(1), nanos(1)), (nanos(1), Duration::MAX), (nanos(300), nanos(1_000)), (Duration::MAX, Duration::MAX)];
-  for (min, max) in ranges {
-    let backoff = JournalFailureBackoff::new(min, max).unwrap();
-    assert_eq!(backoff.delay(1), Some(min));
-    for attempt in 1..=40 {
-      let (delay, next) = (backoff.delay(attempt).unwrap(), backoff.delay(attempt + 1).unwrap());
-      assert!((min..=max).contains(&delay), "{min:?} {max:?} {attempt}");
-      let doubled = delay.saturating_mul(2).min(max);
-      assert!(next == doubled || attempt >= 32 && next >= delay, "{min:?} {max:?} {attempt}");
-    }
-    assert!(backoff.delay(u32::MAX).is_some());
-    let limited = backoff.with_max_restarts(NonZeroU32::new(3).unwrap());
-    assert_eq!([3, 4].map(|attempt| limited.delay(attempt).is_some()), [true, false]);
-  }
 }
 
 #[derive(Debug, PartialEq, Eq)]

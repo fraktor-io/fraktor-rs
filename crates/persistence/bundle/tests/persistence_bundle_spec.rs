@@ -43,13 +43,13 @@ use fraktor_persistence_adaptor_tokio::{
   driver::{TokioDriver, TokioDriverError, TokioDriverShutdown},
   supervisor::{TokioPersistenceRequest, TokioPersistenceResponse},
 };
-use fraktor_persistence_domain::effector::EffectorPhase;
+use fraktor_persistence_domain::{
+  effector::EffectorPhase,
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
+};
 use fraktor_persistence_kernel::{
   durable_state::DurableStateOutcome,
-  lifecycle::{
-    JournalFailureBackoff, JournalFailurePolicy, PersistenceCommand, PersistenceConfig, PersistenceOutcome,
-    RestartError,
-  },
+  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, RestartError},
 };
 use fraktor_persistence_port::{
   durable_state::DurableStateRecord,

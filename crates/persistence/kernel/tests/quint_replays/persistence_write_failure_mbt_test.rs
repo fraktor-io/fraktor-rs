@@ -18,10 +18,12 @@
 
 use std::{num::NonZeroU32, time::Duration};
 
-use fraktor_persistence_domain::effector::EffectorPhase;
+use fraktor_persistence_domain::{
+  effector::EffectorPhase,
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy, PendingRestart},
+};
 use fraktor_persistence_kernel::lifecycle::{
-  JournalFailureBackoff, JournalFailurePolicy, PendingRestart, PersistenceCommand, PersistenceConfig,
-  PersistenceOutcome, PersistentActor, RestartError,
+  PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor, RestartError,
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, WriterUuid},
@@ -56,6 +58,7 @@ struct Commands {
 struct Observation {
   phase: String,
   attempt: u32,
+  delay: u64,
   last_seq: u64,
   outcome: String,
   recovered: Vec<Row>,
@@ -171,7 +174,7 @@ fn config(policy: &str, max_restarts: u32) -> PersistenceConfig {
   if policy == "default" {
     return config;
   }
-  let backoff = JournalFailureBackoff::new(Duration::from_millis(1), Duration::from_millis(2)).expect("valid delays");
+  let backoff = JournalFailureBackoff::new(Duration::from_millis(2), Duration::from_millis(3)).expect("valid delays");
   let backoff = NonZeroU32::new(max_restarts).map_or(backoff, |max| backoff.with_max_restarts(max));
   config.journal_failure_policy = JournalFailurePolicy::RestartWithBackoff(backoff);
   config
@@ -356,9 +359,11 @@ impl Driver for Host {
 impl State<Host> for Observation {
   fn from_driver(host: &Host) -> Result<Self> {
     let actor = host.actor.as_ref();
+    let pending = actor.and_then(PersistentActor::pending_restart);
     Ok(Self {
       phase: host.observed_phase(),
-      attempt: actor.and_then(PersistentActor::pending_restart).map_or(0, |pending| pending.attempt),
+      attempt: pending.map_or(0, |pending| pending.attempt),
+      delay: pending.map_or(0, |pending| pending.delay.as_millis().try_into().expect("a short delay")),
       last_seq: actor.map_or(0, PersistentActor::last_sequence_nr),
       outcome: host.outcome.into(),
       recovered: host.recovered.clone(),
@@ -379,6 +384,7 @@ fn persistent_actor_follows_every_write_failure() {
     ("restartWithLateWriteTest", 15),
     ("storedBeforeTimeoutTest", 8),
     ("restartLimitTest", 12),
+    ("delayDoublesUpToMaximumTest", 10),
     ("stopWhileWaitingTest", 8),
     ("stopWhilePersistingTest", 8),
     ("stopWhenReadyTest", 7),
@@ -452,6 +458,20 @@ fn persistent_actor_rejects_broken_write_failures() {
       edits: &[("a.restarts < a.maxRestarts", "a.restarts <= a.maxRestarts")],
       violates: ("restartsWithinLimit", "failWrite"),
       diverges: r#"restartLimitTest step 11 FailWrite.attempt: expected 2, got 0"#,
+    },
+    Mutant {
+      name: "BugDelayPassesMaximum",
+      run: "delayDoublesUpToMaximumTest",
+      edits: &[("else if (2 * a.delay > maxDelay) maxDelay", "else if (2 * a.delay > 2 * maxDelay) maxDelay")],
+      violates: ("delayWithinBounds", "failWrite"),
+      diverges: r#"delayDoublesUpToMaximumTest step 6 FailWrite.delay: expected 4, got 3"#,
+    },
+    Mutant {
+      name: "BugDelayStopsBelowMaximum",
+      run: "delayDoublesUpToMaximumTest",
+      edits: &[("else if (2 * a.delay > maxDelay) maxDelay", "else if (2 * a.delay > maxDelay) a.delay")],
+      violates: ("delayReachesMaximum", "failWrite"),
+      diverges: r#"delayDoublesUpToMaximumTest step 6 FailWrite.delay: expected 2, got 3"#,
     },
     Mutant {
       name: "BugSuccessKeepsRestarts",

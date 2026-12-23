@@ -30,9 +30,12 @@
 //   persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/
 //     EventSourcedBehaviorImpl.scala:72, 199, 253, 299-301
 //              the typed actor can restart with a backoff, and takes a new writer each time
+//   actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala
+//     189-201  each delay is twice the one before, up to the maximum
 //
 // Deliberate differences from Pekko:
 //   - The kernel actor can restart with a backoff, like the typed actor. The default is to stop.
+//   - A delay has no random part, because the kernel has no source of randomness.
 //   - It returns a command to stop or to wait, and the host carries it out.
 //   - A successful write resets the number of restarts. Pekko resets it after a time, and the
 //     kernel has no clock.
@@ -51,6 +54,7 @@ module persistence_write_failure {
     writer: int,
     lastSeq: int,
     restarts: int,
+    delay: int,
     writing: Row,
     // The events that the running actor has applied.
     state: List[Row],
@@ -90,11 +94,17 @@ module persistence_write_failure {
   // What a replay compares, together with `commands`.
   var phase: str
   var attempt: int
+  var delay: int
   var lastSeq: int
   var outcome: str
   var recovered: List[Row]
 
   pure val noRow: Row = { seq: 0, writer: 0, event: 0 }
+
+  // Doubling the minimum passes the maximum, so the second failure in a row already reaches it.
+  // Lean proves the doubling for every minimum and maximum.
+  pure val minDelay: int = 2
+  pure val maxDelay: int = 3
 
   // --- replay ---
 
@@ -138,8 +148,13 @@ module persistence_write_failure {
     a.maxRestarts == 0 or a.restarts < a.maxRestarts,
   }
 
+  pure def nextDelay(a: Actor): int =
+    if (a.restarts == 0) minDelay
+    else if (2 * a.delay > maxDelay) maxDelay
+    else 2 * a.delay
+
   pure def afterFailure(a: Actor): Actor =
-    if (mayRestart(a)) { ...a, phase: "waiting", restarts: a.restarts + 1 }
+    if (mayRestart(a)) { ...a, phase: "waiting", restarts: a.restarts + 1, delay: nextDelay(a) }
     else { ...a, phase: "stopped" }
 
   pure def afterWrite(a: Actor): str = if (a.stopRequested) "stopping" else "ready"
@@ -151,6 +166,7 @@ module persistence_write_failure {
     commands' = c,
     phase' = a.phase,
     attempt' = if (a.phase == "waiting") a.restarts else 0,
+    delay' = if (a.phase == "waiting") a.delay else 0,
     lastSeq' = a.lastSeq,
     outcome' = result,
     recovered' = recovered,
@@ -160,12 +176,13 @@ module persistence_write_failure {
     lastAction' = Init,
     actor' = {
       policy: "none", maxRestarts: 0, phase: "none", stopRequested: false,
-      writer: 0, lastSeq: 0, restarts: 0, writing: noRow, state: [],
+      writer: 0, lastSeq: 0, restarts: 0, delay: 0, writing: noRow, state: [],
     },
     journal' = { rows: [], unfinished: [], from: 0, events: 0 },
     commands' = { next: 1, stash: [], handled: [], unhandled: [], discarded: [], handledWhile: "ready" },
     phase' = "none",
     attempt' = 0,
+    delay' = 0,
     lastSeq' = 0,
     outcome' = "init",
     recovered' = [],
@@ -308,6 +325,7 @@ module persistence_write_failure {
     commands' = commands,
     phase' = phase,
     attempt' = attempt,
+    delay' = delay,
     lastSeq' = lastSeq,
     outcome' = "shown",
     recovered' = survivors(replayable(journal)),
@@ -340,6 +358,10 @@ module persistence_write_failure {
   val rejectionKeepsAlive = outcome == "rejected" implies phase == "ready" or phase == "stopping"
 
   val restartsWithinLimit = actor.maxRestarts > 0 implies actor.restarts <= actor.maxRestarts
+
+  val delayWithinBounds = phase == "waiting" implies minDelay <= delay and delay <= maxDelay
+
+  val delayReachesMaximum = attempt > 1 implies delay == maxDelay
 
   val successResetsRestarts = outcome == "persisted" implies actor.restarts == 0
 
@@ -392,6 +414,8 @@ module persistence_write_failure {
     failureEndsIncarnation,
     rejectionKeepsAlive,
     restartsWithinLimit,
+    delayWithinBounds,
+    delayReachesMaximum,
     successResetsRestarts,
     writerAndNumberAreUnique,
     recoveryKeepsAppliedEvents,
@@ -510,6 +534,18 @@ module persistence_write_failure {
     .then(persist)
     .then(failWrite("lost"))
     .expect(invariant and phase == "stopped")
+
+  run delayDoublesUpToMaximumTest = init
+    .then(start("restart", 0))
+    .then(persist)
+    .then(failWrite("lost"))
+    .then(restart)
+    .then(persist)
+    .then(failWrite("lost"))
+    .then(restart)
+    .then(persist)
+    .then(failWrite("lost"))
+    .expect(invariant and phase == "waiting" and attempt == 3 and delay == 3)
 
   run stopWhileWaitingTest = init
     .then(start("restart", 0))

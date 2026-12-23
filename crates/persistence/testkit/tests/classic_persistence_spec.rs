@@ -34,16 +34,14 @@ use fraktor_persistence_domain::{
   at_least_once_delivery::RedeliveryPolicy,
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria},
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
 use fraktor_persistence_kernel::{
   adapter::EventAdapter,
   delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, UnconfirmedDelivery},
   dispatch_load_snapshot, dispatch_read_highest, dispatch_replay_messages, dispatch_write_messages, drive,
   durable_state::{DurableStateCoordinator, DurableStateOutcome},
-  lifecycle::{
-    JournalFailureBackoff, JournalFailurePolicy, PersistenceCommand, PersistenceConfig, PersistenceOutcome,
-    PersistentActor,
-  },
+  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
   replay::ReplayFilterMode,
 };
 use fraktor_persistence_port::{

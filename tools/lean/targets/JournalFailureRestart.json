@@ -1,0 +1,45 @@
+{
+  "rust_paths": [
+    "crates/persistence/domain/src/journal_failure/journal_failure_backoff.rs",
+    "crates/persistence/domain/src/journal_failure/journal_failure_policy.rs",
+    "crates/persistence/domain/src/journal_failure/pending_restart.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/JournalFailureRestart.lean",
+    "tools/lean/product/JournalFailureRestart/*",
+    "tools/lean/product/CoreTime.lean"
+  ],
+  "axioms_file": "product/JournalFailureRestart/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/persistence/domain",
+    "start_from": "crate::journal_failure::journal_failure_backoff::JournalFailureBackoff::new,crate::journal_failure::journal_failure_backoff::JournalFailureBackoff::delay,crate::journal_failure::journal_failure_backoff::JournalFailureBackoff::next_restart,crate::journal_failure::journal_failure_policy::JournalFailurePolicy::next_restart",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "JournalFailureRestart.llbc",
+    "aeneas_flags": [
+      "-split-files",
+      "-loops-to-rec"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/JournalFailureRestart/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/JournalFailureRestart/Funs.lean"
+      },
+      {
+        "generated": "TypesExternal_Template.lean",
+        "committed": "tools/lean/product/JournalFailureRestart/TypesExternal_Template.lean"
+      },
+      {
+        "generated": "FunsExternal_Template.lean",
+        "committed": "tools/lean/product/JournalFailureRestart/FunsExternal_Template.lean"
+      }
+    ]
+  }
+}

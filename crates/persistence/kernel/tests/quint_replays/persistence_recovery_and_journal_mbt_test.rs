@@ -21,10 +21,10 @@ use std::{num::NonZeroU64, time::Duration};
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria},
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
 use fraktor_persistence_kernel::lifecycle::{
-  JournalFailureBackoff, JournalFailurePolicy, PersistenceCommand, PersistenceConfig, PersistenceOutcome,
-  PersistentActor,
+  PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, ReplayFailure, WriterUuid},

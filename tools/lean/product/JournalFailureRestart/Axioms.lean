@@ -1,0 +1,14 @@
+import JournalFailureRestart
+
+#print axioms JournalFailureRestart.new_accepts_only_ordered_positive_delays
+#print axioms JournalFailureRestart.delay_closed_form
+#print axioms JournalFailureRestart.delay_refines
+#print axioms JournalFailureRestart.delay_within_bounds
+#print axioms JournalFailureRestart.delay_never_falls
+#print axioms JournalFailureRestart.delay_is_maximum_once_doubling_passes_it
+#print axioms JournalFailureRestart.delay_reaches_maximum
+#print axioms JournalFailureRestart.stop_policy_never_restarts
+#print axioms JournalFailureRestart.requested_stop_never_restarts
+#print axioms JournalFailureRestart.restarts_iff_may_restart
+#print axioms JournalFailureRestart.restart_has_next_attempt_and_delay
+#print axioms JournalFailureRestart.attempts_stay_within_limit

@@ -14,14 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::lifecycle::JournalFailureBackoff;
+//! What a persistent actor does when it is uncertain whether the journal stored a write
+//! (`EventSourcedBehaviorImpl.scala:120, 299-301`).
 
-/// What a persistent actor does when it is uncertain whether the journal stored a write.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum JournalFailurePolicy {
-  /// Stop the actor, as Pekko does after `onPersistFailure`.
-  #[default]
-  Stop,
-  /// Wait, then recover again from the journal. The failed write itself is never repeated.
-  RestartWithBackoff(JournalFailureBackoff),
-}
+mod journal_failure_backoff;
+mod journal_failure_policy;
+mod pending_restart;
+
+#[cfg(test)]
+#[path = "journal_failure_test.rs"]
+mod tests;
+
+pub use journal_failure_backoff::JournalFailureBackoff;
+pub use journal_failure_policy::JournalFailurePolicy;
+pub use pending_restart::PendingRestart;

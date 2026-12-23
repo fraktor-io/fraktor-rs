@@ -16,6 +16,8 @@
 
 use core::{num::NonZeroU32, time::Duration};
 
+use super::PendingRestart;
+
 /// Exponential delays between a failed write and the restart of the actor.
 ///
 /// The number of restarts is unlimited unless [`Self::with_max_restarts`] sets one. The delay has
@@ -24,7 +26,7 @@ use core::{num::NonZeroU32, time::Duration};
 pub struct JournalFailureBackoff {
   min: Duration,
   max: Duration,
-  max_restarts: Option<NonZeroU32>,
+  max_restarts: Option<u32>,
 }
 
 impl JournalFailureBackoff {
@@ -32,28 +34,44 @@ impl JournalFailureBackoff {
   ///
   /// Returns `None` unless `0 < min <= max`.
   #[must_use]
-  pub fn new(min: Duration, max: Duration) -> Option<Self> {
-    if min.is_zero() || min > max {
-      return None;
+  pub const fn new(min: Duration, max: Duration) -> Option<Self> {
+    if min.is_zero() || min.as_nanos() > max.as_nanos() {
+      None
+    } else {
+      Some(Self { min, max, max_restarts: None })
     }
-    Some(Self { min, max, max_restarts: None })
   }
 
   /// Stops the actor after `max_restarts` restarts without a successful write.
   #[must_use]
   pub const fn with_max_restarts(mut self, max_restarts: NonZeroU32) -> Self {
-    self.max_restarts = Some(max_restarts);
+    self.max_restarts = Some(max_restarts.get());
     self
   }
 
-  /// Returns the delay before restart number `attempt`, counted from 1, or `None` if the actor
-  /// must stop instead.
+  /// Returns the delay before restart number `attempt`, counted from 1: `min` doubled
+  /// `attempt - 1` times, but at most `max` (`Supervision.scala:189-201`).
   #[must_use]
-  pub fn delay(&self, attempt: u32) -> Option<Duration> {
-    if self.max_restarts.is_some_and(|max| attempt > max.get()) {
-      return None;
+  pub const fn delay(self, attempt: u32) -> Duration {
+    let doublings = attempt.saturating_sub(1);
+    let min = self.min.as_nanos();
+    if doublings >= u128::BITS || min > self.max.as_nanos() >> doublings {
+      self.max
+    } else {
+      Duration::from_nanos_u128(min << doublings)
     }
-    let factor = 1_u32.checked_shl(attempt.saturating_sub(1)).unwrap_or(u32::MAX);
-    Some(self.min.saturating_mul(factor).min(self.max))
+  }
+
+  /// Returns the restart that follows `restarts` restarts without a successful write, or `None`
+  /// if that is the maximum number of restarts.
+  #[must_use]
+  pub const fn next_restart(self, restarts: u32) -> Option<PendingRestart> {
+    match self.max_restarts {
+      | Some(max_restarts) if restarts >= max_restarts => None,
+      | _ => {
+        let attempt = restarts.saturating_add(1);
+        Some(PendingRestart { attempt, delay: self.delay(attempt) })
+      },
+    }
   }
 }

@@ -19,10 +19,13 @@
 use alloc::string::String;
 use core::num::NonZeroU64;
 
-use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
+use fraktor_persistence_domain::{
+  event_sourcing::{Recovery, RetentionCriteria},
+  journal_failure::JournalFailurePolicy,
+};
 use fraktor_persistence_port::PersistencePluginId;
 
-use crate::{lifecycle::JournalFailurePolicy, replay::ReplayFilterMode};
+use crate::replay::ReplayFilterMode;
 
 /// `stash-capacity` in the `reference.conf:29` of Pekko's `persistence-typed`.
 const DEFAULT_STASH_CAPACITY: NonZeroU64 = NonZeroU64::new(4096).expect("not zero");

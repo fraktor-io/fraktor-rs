@@ -40,10 +40,11 @@ use fraktor_persistence_adaptor_tokio::{
   driver::{TokioDriver, TokioDriverError},
   TokioPluginRegistry,
 };
-use fraktor_persistence_domain::effector::EffectorPhase;
-use fraktor_persistence_kernel::lifecycle::{
-  JournalFailureBackoff, JournalFailurePolicy, PersistenceConfig, PersistenceOutcome, PersistentActor,
+use fraktor_persistence_domain::{
+  effector::EffectorPhase,
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
+use fraktor_persistence_kernel::lifecycle::{PersistenceConfig, PersistenceOutcome, PersistentActor};
 use fraktor_persistence_port::{
   journal::{
     JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult, WriterUuid,

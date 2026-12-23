@@ -21,6 +21,7 @@ use alloc::{collections::VecDeque, vec, vec::Vec};
 use fraktor_persistence_domain::{
   effector::{CommandDecision, EffectorEvent, EffectorPhase},
   event_sourcing::{SequenceNr, SnapshotSelectionCriteria},
+  journal_failure::PendingRestart,
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult, WriterUuid},
@@ -30,8 +31,7 @@ use fraktor_persistence_port::{
 use crate::replay::{ReplayFilter, ReplayPager};
 
 use super::{
-  write_decisions::decisions_per_batch, JournalFailurePolicy, PendingRestart, PersistenceCommand, PersistenceConfig,
-  PersistenceOutcome, RestartError,
+  write_decisions::decisions_per_batch, PersistenceCommand, PersistenceConfig, PersistenceOutcome, RestartError,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -755,7 +755,7 @@ impl<M> PersistentActor<M> {
   ) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>) {
     self.session_id = self.session_id.saturating_add(1);
     let stop_pending = matches!(self.phase, EffectorPhase::Persisting { stop_requested: true });
-    let restart = if stop_pending { None } else { self.next_restart() };
+    let restart = self.config.journal_failure_policy.next_restart(self.write_restarts, stop_pending);
     let (phase, command) = match restart {
       | Some(PendingRestart { attempt, delay }) => {
         self.write_restarts = attempt;
@@ -766,14 +766,6 @@ impl<M> PersistentActor<M> {
     self.pending_restart = restart;
     self.phase = phase;
     (vec![PersistenceOutcome::PersistFailed { cause, uncertain_commit: true }], vec![command])
-  }
-
-  fn next_restart(&self) -> Option<PendingRestart> {
-    let JournalFailurePolicy::RestartWithBackoff(backoff) = self.config.journal_failure_policy else {
-      return None;
-    };
-    let attempt = self.write_restarts.saturating_add(1);
-    backoff.delay(attempt).map(|delay| PendingRestart { attempt, delay })
   }
 
   fn read_highest_cmd(&mut self) -> PersistenceCommand {

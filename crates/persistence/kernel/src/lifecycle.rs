@@ -16,9 +16,6 @@
 
 //! Sans-IO persistent actor lifecycle, commands, outcomes, and multi-entity write coordination.
 
-mod journal_failure_backoff;
-mod journal_failure_policy;
-mod pending_restart;
 mod persistence_command;
 mod persistence_config;
 mod persistence_outcome;
@@ -27,9 +24,6 @@ mod restart_error;
 mod write_coordinator;
 mod write_decisions;
 
-pub use journal_failure_backoff::JournalFailureBackoff;
-pub use journal_failure_policy::JournalFailurePolicy;
-pub use pending_restart::PendingRestart;
 pub use persistence_command::PersistenceCommand;
 pub use persistence_config::PersistenceConfig;
 pub use persistence_outcome::PersistenceOutcome;
