@@ -49,9 +49,9 @@ use std::io;
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
-use super::super::{CLOSED, NONE};
-use super::{envelope, id, EnvelopeNode};
-use crate::kernel::dispatch::message_queue::{MessageQueue, UnboundedQueue};
+use super::{envelope, id, EnvelopeNode, UnboundedQueue};
+use crate::kernel::dispatch::message_queue::MessageQueue;
+use crate::kernel::sync::atomic_list::{CLOSED, NONE};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{
   assert_all_rejected, assert_rejects_mutants_with_start, named_mbt_config, pick_i64, rejected_as_named, run_mbt,
@@ -227,7 +227,7 @@ impl QueueDriver {
   }
 
   fn front(&self) -> Result<i64> {
-    self.front_of(self.queue.incoming.latest.load(portable_atomic::Ordering::Acquire))
+    self.front_of(self.queue.incoming.front())
   }
 
   /// The sender whose envelope is in the node at `front`.
@@ -240,7 +240,7 @@ impl QueueDriver {
     let next = envelope(u32::try_from(sender)?);
     let node = match self.finished.remove(&address) {
       | Some(mut node) => {
-        *node = EnvelopeNode { earlier: NONE, envelope: next };
+        *node = *EnvelopeNode::new(next);
         node
       },
       | None => EnvelopeNode::new(next),
@@ -256,7 +256,7 @@ impl QueueDriver {
   /// Notes the front that `node` is linked to by its name in the model, which
   /// may give the address to another node before the sender goes on.
   fn stays_on_its_way(&mut self, sender: i64, node: Box<EnvelopeNode>) -> Result {
-    let front = self.front_of(node.earlier)?;
+    let front = self.front_of(node.linked_to())?;
     self.seen.insert(sender, (front, self.holder(front)));
     self.on_their_way.insert(sender, node);
     Ok(())
@@ -291,7 +291,7 @@ impl QueueDriver {
 
   /// Reads whose envelope `node` holds and keeps the node for its next one.
   fn finish(&mut self, node: Box<EnvelopeNode>) -> i64 {
-    let sender = i64::from(id(&node.envelope));
+    let sender = i64::from(id(&node.value));
     let address = self.node.remove(&sender).expect("a sender whose node was published");
     self.finished.insert(address, node);
     sender
@@ -307,7 +307,7 @@ impl QueueDriver {
   }
 
   fn outgoing(&self) -> Vec<i64> {
-    self.queue.outgoing.with(|outgoing| outgoing.iter().map(|node| i64::from(id(&node.envelope))).collect())
+    self.queue.outgoing.with(|outgoing| outgoing.iter().map(|node| i64::from(id(&node.value))).collect())
   }
 }
 
@@ -359,7 +359,7 @@ impl Driver for QueueDriver {
         }
       },
       | "Glance" => {
-        self.look = if self.queue.incoming.holds_envelope() { Look::SaidYes } else { Look::FoundNoNode };
+        self.look = if self.queue.incoming.holds_value() { Look::SaidYes } else { Look::FoundNoNode };
       },
       | "LookAgain" => self.look_again(),
       | other => return Err(mismatch(format!("unexpected action `{other}` of the unbounded queue")).into()),

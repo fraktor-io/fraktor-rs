@@ -462,8 +462,8 @@ scenarios:
     mbt_replays: [mbt-replays/unbounded-queue.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt
-      - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_test.rs::a_sender_stopped_on_its_way_holds_up_neither_senders_nor_the_consumer
-      - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_test.rs::a_sender_links_to_the_new_node_at_an_address_it_has_seen
+      - crates/actor/kernel/src/kernel/sync/atomic_list_test.rs::a_sender_stopped_on_its_way_holds_up_neither_senders_nor_a_taker
+      - crates/actor/kernel/src/kernel/sync/atomic_list_test.rs::a_sender_links_to_the_new_node_at_an_address_it_has_seen
       - crates/actor/kernel/src/kernel/dispatch/message_queue_test.rs::unlimited_queues_lose_nothing_between_racing_senders_a_consumer_and_a_drain
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
@@ -475,7 +475,7 @@ scenarios:
     mbt_replays: [mbt-replays/unbounded-queue.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt
-      - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_test.rs::a_close_passes_a_stopped_sender_and_hands_its_envelope_back
+      - crates/actor/kernel/src/kernel/sync/atomic_list_test.rs::a_close_passes_a_stopped_sender_and_hands_its_value_back
       - crates/actor/kernel/src/kernel/dispatch/message_queue_test.rs::unlimited_queues_are_first_in_first_out_and_close_on_their_drain
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370

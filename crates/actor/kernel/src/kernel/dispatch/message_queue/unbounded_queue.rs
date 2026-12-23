@@ -19,16 +19,14 @@
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
-use core::marker::PhantomData;
 use core::mem;
-use core::ops::ControlFlow;
-use core::ptr;
-
-use portable_atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::message::Envelope;
+use crate::kernel::sync::atomic_list::AtomicList;
+use crate::kernel::sync::atomic_list::LatestFirst;
+use crate::kernel::sync::atomic_list::ListNode;
 use crate::kernel::sync::LockCell;
 use fraktor_actor_port::sync::LockFactory;
 
@@ -36,12 +34,7 @@ use fraktor_actor_port::sync::LockFactory;
 #[path = "unbounded_queue_test.rs"]
 mod tests;
 
-/// The front of a list that holds no envelope.
-const NONE: usize = 0;
-/// The front of a list that is closed. No node has this address.
-const CLOSED: usize = 1;
-
-const _: () = assert!(mem::align_of::<EnvelopeNode>() > CLOSED, "a node could have the address that says closed");
+type EnvelopeNode = ListNode<Envelope>;
 
 /// A first-in, first-out queue without a limit, whose senders take no lock.
 ///
@@ -59,7 +52,7 @@ const _: () = assert!(mem::align_of::<EnvelopeNode>() > CLOSED, "a node could ha
 /// Its [`drain`](MessageQueue::drain) closes the queue: an envelope that
 /// comes later is handed back.
 pub struct UnboundedQueue {
-  incoming: LatestFirstEnvelopes,
+  incoming: AtomicList<Envelope>,
   outgoing: LockCell<VecDeque<Box<EnvelopeNode>>>,
 }
 
@@ -67,7 +60,7 @@ impl UnboundedQueue {
   /// Creates an empty queue whose consumers share a lock from `locks`.
   pub fn new(locks: &dyn LockFactory) -> Self {
     Self {
-      incoming: LatestFirstEnvelopes::new(),
+      incoming: AtomicList::new(),
       outgoing: LockCell::new(locks.new_lock(), "UnboundedQueue::outgoing", VecDeque::new()),
     }
   }
@@ -81,7 +74,7 @@ impl UnboundedQueue {
   fn take_next(&self) -> Option<Box<EnvelopeNode>> {
     self.outgoing.with(|outgoing| {
       if outgoing.is_empty() {
-        self.incoming.move_to(outgoing);
+        append(self.incoming.take(), outgoing);
       }
       outgoing.pop_front()
     })
@@ -90,7 +83,7 @@ impl UnboundedQueue {
   // Closes the queue. The caller frees the nodes outside the lock.
   fn take_rest(&self) -> VecDeque<Box<EnvelopeNode>> {
     self.outgoing.with(|outgoing| {
-      self.incoming.close(outgoing);
+      append(self.incoming.close(), outgoing);
       mem::take(outgoing)
     })
   }
@@ -99,7 +92,7 @@ impl UnboundedQueue {
   // Both are read under `outgoing`'s lock, so a consumer cannot move the last
   // envelope between the two reads.
   fn holds_envelope(&self) -> bool {
-    self.outgoing.with(|outgoing| !outgoing.is_empty() || self.incoming.holds_envelope())
+    self.outgoing.with(|outgoing| !outgoing.is_empty() || self.incoming.holds_value())
   }
 }
 
@@ -109,25 +102,25 @@ impl MessageQueue for UnboundedQueue {
   }
 
   fn dequeue(&self) -> Option<Envelope> {
-    self.take_next().map(|node| node.envelope)
+    self.take_next().map(|node| node.value)
   }
 
   // A sender that has just put its envelope on `incoming` finds it there and
   // takes no lock.
   fn has_messages(&self) -> bool {
-    self.incoming.holds_envelope() || self.holds_envelope()
+    self.incoming.holds_value() || self.holds_envelope()
   }
 
   // Counts by moving, so that a later count does not walk the same envelopes.
   fn number_of_messages(&self) -> usize {
     self.outgoing.with(|outgoing| {
-      self.incoming.move_to(outgoing);
+      append(self.incoming.take(), outgoing);
       outgoing.len()
     })
   }
 
   fn drain(&self) -> Vec<Envelope> {
-    self.take_rest().into_iter().map(|node| node.envelope).collect()
+    self.take_rest().into_iter().map(|node| node.value).collect()
   }
 
   fn closes_on_drain(&self) -> bool {
@@ -147,142 +140,12 @@ impl MessageQueue for UnboundedQueue {
   }
 }
 
-/// An envelope on its way through the queue, in an allocation that the
-/// sender makes and the consumer frees.
-struct EnvelopeNode {
-  /// The front of the list when the sender last saw it. It means nothing
-  /// once the node is off the list.
-  earlier: usize,
-  envelope: Envelope,
-}
-
-impl EnvelopeNode {
-  fn new(envelope: Envelope) -> Box<Self> {
-    Box::new(Self { earlier: NONE, envelope })
+/// Puts the envelopes that the consumer has just taken off a list behind those
+/// in `outgoing`, the earliest first.
+fn append(taken: LatestFirst<Envelope>, outgoing: &mut VecDeque<Box<EnvelopeNode>>) {
+  let older = outgoing.len();
+  for node in taken {
+    outgoing.push_front(node);
   }
-}
-
-/// The envelopes that senders have put on a queue and its consumer has not
-/// taken, linked from the latest to the earliest.
-///
-/// Pekko keeps a mailbox's system messages this way
-/// (`DefaultSystemMessageQueue`, `Mailbox.scala:487-527`): a sender puts its
-/// message in front with a compare-and-set, the consumer takes the whole list
-/// and reverses it, and a mark in place of the front turns senders away once
-/// the mailbox is closed.
-///
-/// **A sender on its way.** A sender links its node to the front it sees and
-/// makes it the front with one compare-and-set. Until then nobody else knows
-/// the node, so a sender that stops on its way holds up no other sender, no
-/// consumer, and no close. After a close it gets its envelope back.
-///
-/// **Links are addresses.** The consumer may free a node that a sender has
-/// seen, and a new node may get its address before that sender's
-/// compare-and-set. The compare-and-set succeeds then, as it should: the node
-/// at that address is the front. A pointer to the freed node must not be used
-/// to reach the new one, so a link is an address with exposed provenance.
-struct LatestFirstEnvelopes {
-  latest: AtomicUsize,
-  /// The list owns its envelopes and crosses threads only if they may.
-  envelopes: PhantomData<Envelope>,
-}
-
-impl LatestFirstEnvelopes {
-  const fn new() -> Self {
-    Self { latest: AtomicUsize::new(NONE), envelopes: PhantomData }
-  }
-
-  /// Puts `envelope` in front of the list.
-  ///
-  /// # Errors
-  ///
-  /// Hands the envelope back once the list is closed.
-  fn push(&self, envelope: Envelope) -> Result<(), Envelope> {
-    let mut node = self.link(EnvelopeNode::new(envelope));
-    loop {
-      match self.publish(node) {
-        | ControlFlow::Break(outcome) => return outcome,
-        | ControlFlow::Continue(relinked) => node = relinked,
-      }
-    }
-  }
-
-  /// The first step of a push: links `node` to the front it sees.
-  fn link(&self, mut node: Box<EnvelopeNode>) -> Box<EnvelopeNode> {
-    node.earlier = self.latest.load(Ordering::Acquire);
-    node
-  }
-
-  /// The second step of a push: makes `node` the front if the front is still
-  /// what the node is linked to, and otherwise continues with the node linked
-  /// to the front there is now. Breaks with what the push comes to.
-  fn publish(&self, node: Box<EnvelopeNode>) -> ControlFlow<Result<(), Envelope>, Box<EnvelopeNode>> {
-    let earlier = node.earlier;
-    if earlier == CLOSED {
-      return ControlFlow::Break(Err(node.envelope));
-    }
-    let node = Box::into_raw(node);
-    // Release: whoever takes the list sees what this sender wrote into the
-    // node. Acquire: a sender that meets the mark sees what came before it.
-    match self.latest.compare_exchange(earlier, node.expose_provenance(), Ordering::Release, Ordering::Acquire) {
-      | Ok(_) => ControlFlow::Break(Ok(())),
-      | Err(latest) => {
-        // SAFETY: `into_raw` gave the node up just above, and the
-        // compare-and-set that failed told nobody its address.
-        let mut node = unsafe { Box::from_raw(node) };
-        node.earlier = latest;
-        ControlFlow::Continue(node)
-      },
-    }
-  }
-
-  fn holds_envelope(&self) -> bool {
-    is_node(self.latest.load(Ordering::Acquire))
-  }
-
-  fn is_closed(&self) -> bool {
-    self.latest.load(Ordering::Acquire) == CLOSED
-  }
-
-  /// Moves every envelope behind those in `taken`, in the order they came. A
-  /// closed list stays closed.
-  fn move_to(&self, taken: &mut VecDeque<Box<EnvelopeNode>>) {
-    let list = self.latest.fetch_update(Ordering::Acquire, Ordering::Acquire, |latest| is_node(latest).then_some(NONE));
-    if let Ok(latest) = list {
-      append(latest, taken);
-    }
-  }
-
-  /// Closes the list for good and moves what it held as
-  /// [`move_to`](Self::move_to) does.
-  fn close(&self, taken: &mut VecDeque<Box<EnvelopeNode>>) {
-    append(self.latest.swap(CLOSED, Ordering::AcqRel), taken);
-  }
-}
-
-impl Drop for LatestFirstEnvelopes {
-  fn drop(&mut self) {
-    // The nodes leave the list before the first envelope is dropped.
-    self.close(&mut VecDeque::new());
-  }
-}
-
-fn is_node(front: usize) -> bool {
-  front != NONE && front != CLOSED
-}
-
-/// Puts the nodes of a list, whose front the caller has just taken off it,
-/// behind those in `taken`, the earliest first.
-fn append(mut latest: usize, taken: &mut VecDeque<Box<EnvelopeNode>>) {
-  let older = taken.len();
-  while is_node(latest) {
-    // SAFETY: The caller replaced the front, so no other consumer reaches
-    // these nodes, and a sender never follows a link. Each address was
-    // exposed when `into_raw` gave its node up, the acquiring take sees what
-    // the sender wrote there, and the walk meets each node once.
-    let node = unsafe { Box::from_raw(ptr::with_exposed_provenance_mut::<EnvelopeNode>(latest)) };
-    latest = node.earlier;
-    taken.push_front(node);
-  }
-  taken.rotate_left(taken.len() - older);
+  outgoing.rotate_left(outgoing.len() - older);
 }

@@ -19,7 +19,7 @@ use crate::loom_lock_factory::LoomLockFactory;
 use crate::numbered_envelope::{number, numbered};
 
 /// The files whose atomics loom sees in these models.
-pub const WATCHED: &[&str] = &["message_queue/unbounded_queue.rs"];
+pub const WATCHED: &[&str] = &["sync/atomic_list.rs"];
 
 /// Two senders put an envelope each on the queue while a consumer takes and
 /// the queue closes. Every envelope ends once: taken, drained or handed back

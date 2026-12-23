@@ -40,7 +40,7 @@ The queue here uses the shape of the system messages for normal messages, in bot
 
 | Part | Holds | Who writes it |
 |:---|:---|:---|
-| `incoming` (`LatestFirstEnvelopes`) | One word: nothing, the mark for closed, or the address of the latest node. Each node leads to the one before it | Senders, with one compare-and-set per envelope. The consumer, with one exchange per batch |
+| `incoming` (`AtomicList<Envelope>`) | One word: nothing, the mark for closed, or the address of the latest node. Each node leads to the one before it | Senders, with one compare-and-set per envelope. The consumer, with one exchange per batch |
 | `outgoing` (`VecDeque` of nodes in a `LockCell`) | The envelopes that the consumer has taken off `incoming`, in the order of arrival | Consumers only |
 
 A consumer takes envelopes from `outgoing`. Once `outgoing` is empty, it takes everything that `incoming` holds. So the consumer meets the senders once per batch. The lock of `outgoing` stays because the members of a balancing team consume one queue together. A mailbox with a queue of its own takes it too. The lock is free then, unless another thread closes the mailbox or counts its messages during a run. [#2416](https://github.com/fraktor-io/fraktor-rs/issues/2416) takes the lock away from the run of such a mailbox.
@@ -142,8 +142,8 @@ Rust can have this shape too. The only consumer frees a node only after it has f
 | Replays of the three models on the real queue and the real mailbox | `unbounded_queue_mbt_test.rs`, `mailbox_closing_queue_mbt_test.rs`, `unstarted_queue_mbt_test.rs` |
 | Replays of the count, now on a bounded queue | `mailbox_send_admission_mbt_test.rs` |
 | The memory orders. loom runs the real queue and the real mailbox through every order of a send against a take, a count, a close and the end of a run, with the older values that a load may return. It finds a failure when the fence, every `Acquire` or every `Release` is left out | `tools/kernel-loom-tests` (`default_queue.rs`, `wake_up.rs`), in the job `check` of CI |
-| A send takes no lock. A stopped sender holds up nobody. Racing senders, a consumer and a drain lose nothing | `message_queue_test.rs`, `unbounded_queue_test.rs`, `mailbox_test.rs` |
-| The two unsafe blocks | Miri, once by hand for this change, with permissive provenance and 16 seeds |
+| A send takes no lock. A stopped sender holds up nobody. Racing senders, a consumer and a drain lose nothing | `message_queue_test.rs`, `atomic_list_test.rs`, `mailbox_test.rs` |
+| The unsafe blocks of the list | Miri, by hand, with permissive provenance and 16 seeds. Once for this change, and once when the list became a type of its own (`sync/atomic_list.rs`) |
 
 These checks have limits:
 

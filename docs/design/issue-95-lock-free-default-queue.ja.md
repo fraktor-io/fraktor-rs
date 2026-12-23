@@ -40,7 +40,7 @@
 
 | 部分 | 持つもの | 書き込む側 |
 |:---|:---|:---|
-| `incoming`（`LatestFirstEnvelopes`） | 1 語。空、閉じた印、最新のノードのアドレスのどれか。各ノードは 1 つ前のノードにつながる | 送信者は封筒 1 通につき compare-and-set 1 回。取り出す側はまとめて 1 回の交換 |
+| `incoming`（`AtomicList<Envelope>`） | 1 語。空、閉じた印、最新のノードのアドレスのどれか。各ノードは 1 つ前のノードにつながる | 送信者は封筒 1 通につき compare-and-set 1 回。取り出す側はまとめて 1 回の交換 |
 | `outgoing`（`LockCell` の中のノードの `VecDeque`） | 取り出す側が `incoming` から取った封筒。届いた順に並ぶ | 取り出す側だけ |
 
 取り出す側は `outgoing` から封筒を取る。`outgoing` が空になったら、`incoming` にあるものをすべて取る。だから、取り出す側が送信者とぶつかるのは、ひとまとまりにつき 1 回である。`outgoing` のロックは残す。balancing の team の一員が、1 つのキューから一緒に取り出すからである。自分専用のキューを持つメールボックスも、このロックを取る。ほかのスレッドが実行の間にメールボックスを閉じるか件数を数えるときのほかは、ロックは空いている。そのようなメールボックスの実行からロックを外す作業は、[#2416](https://github.com/fraktor-io/fraktor-rs/issues/2416) にある。
@@ -142,8 +142,8 @@
 | 3 つのモデルを、本物のキューと本物のメールボックスで再生する試験 | `unbounded_queue_mbt_test.rs`、`mailbox_closing_queue_mbt_test.rs`、`unstarted_queue_mbt_test.rs` |
 | 送信者の数の再生。有界のキューで行う形にした | `mailbox_send_admission_mbt_test.rs` |
 | メモリの順序。loom が、本物のキューと本物のメールボックスで、送信と、取り出し、件数、閉じる処理、実行の終わりとの間の順序をすべて試す。読み取りが古い値を返す場合も含む。fence、すべての `Acquire`、すべての `Release` のどれか 1 つを除くと、失敗を見つける | `tools/kernel-loom-tests`（`default_queue.rs`、`wake_up.rs`）。CI の `check` の job で動く |
-| 送信がロックを取らないこと。止まった送信者がだれも待たせないこと。競い合う送信者、取り出し、ドレインが何も失わないこと | `message_queue_test.rs`、`unbounded_queue_test.rs`、`mailbox_test.rs` |
-| unsafe のブロック 2 つ | Miri。この変更のために手元で 1 度だけ動かした（permissive provenance、16 の seed） |
+| 送信がロックを取らないこと。止まった送信者がだれも待たせないこと。競い合う送信者、取り出し、ドレインが何も失わないこと | `message_queue_test.rs`、`atomic_list_test.rs`、`mailbox_test.rs` |
+| リストの unsafe のブロック | Miri。手元で動かした（permissive provenance、16 の seed）。この変更のときと、リストを独立した型（`sync/atomic_list.rs`）にしたときの 2 度 |
 
 これらの検査には、届かないところがある。
 
