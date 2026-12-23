@@ -3,7 +3,8 @@ Proofs about `ClosedSystemMessageRoute`, `RejectedEnvelopeRoute`, and `MailboxSt
 (`crates/actor/kernel-domain/src/dispatch/mailbox/`, Issue #57), against the Spec
 translated from `crates/actor/bundle/specs/closed_mailbox_routing.qnt` and
 `crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt`. `WaitingRun.lean` has the proofs
-about `WaitingRunWord`:
+about `WaitingRunWord`, and `StatusWord.lean` the refinement of every query and step of
+`MailboxStatusWord`:
 
 | Quint spec | item | theorem |
 |---|---|---|

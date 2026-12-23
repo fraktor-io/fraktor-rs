@@ -1,6 +1,7 @@
 import MailboxRouting.Proofs
 import MailboxRouting.WaitingRun
 import MailboxRouting.EmptyReference
+import MailboxRouting.StatusWord
 
 #print axioms MailboxRouting.Proofs.closed_routing_invariant
 #print axioms MailboxRouting.Proofs.closed_watch_answered
@@ -57,3 +58,26 @@ import MailboxRouting.EmptyReference
 #print axioms MailboxRouting.Proofs.empty_reference_suppressed_published
 #print axioms MailboxRouting.Proofs.empty_reference_others_published
 #print axioms MailboxRouting.Proofs.empty_reference_at_most_one
+#print axioms MailboxRouting.Proofs.and_not_two_mod
+#print axioms MailboxRouting.Proofs.and_not_two_div
+#print axioms MailboxRouting.Proofs.word_ne_zero
+#print axioms MailboxRouting.Proofs.word_eq_zero
+#print axioms MailboxRouting.Proofs.status_is_closed_refines
+#print axioms MailboxRouting.Proofs.status_is_scheduled_refines
+#print axioms MailboxRouting.Proofs.status_is_suspended_refines
+#print axioms MailboxRouting.Proofs.status_suspend_count_refines
+#print axioms MailboxRouting.Proofs.status_should_process_message_refines
+#print axioms MailboxRouting.Proofs.status_can_be_scheduled_refines
+#print axioms MailboxRouting.Proofs.status_set_as_scheduled_won_refines
+#print axioms MailboxRouting.Proofs.status_become_closed_won_refines
+#print axioms MailboxRouting.Proofs.status_new_refines
+#print axioms MailboxRouting.Proofs.status_with_scheduled_refines
+#print axioms MailboxRouting.Proofs.status_without_scheduled_refines
+#print axioms MailboxRouting.Proofs.status_with_closed_refines
+#print axioms MailboxRouting.Proofs.status_suspend_step_refines
+#print axioms MailboxRouting.Proofs.status_resume_step_refines
+#print axioms MailboxRouting.Proofs.status_step_refines
+#print axioms MailboxRouting.Proofs.status_steps_keep
+#print axioms MailboxRouting.Proofs.status_word_stays_closed
+#print axioms MailboxRouting.Proofs.status_word_gives_one_run_at_a_time
+#print axioms MailboxRouting.Proofs.status_word_keeps_the_unused_bit_clear

@@ -1494,18 +1494,28 @@
       "tools/lean/product/MailboxRouting/Proofs.lean#mailbox_dead_letter_invariant",
       "tools/lean/product/MailboxRouting/Proofs.lean#status_closed_never_can_be_scheduled",
       "tools/lean/product/MailboxRouting/Proofs.lean#status_closed_refuses_suspend",
-      "tools/lean/product/MailboxRouting/Proofs.lean#status_closed_refuses_resume"
+      "tools/lean/product/MailboxRouting/Proofs.lean#status_closed_refuses_resume",
+      "tools/lean/product/MailboxRouting/StatusWord.lean#status_can_be_scheduled_refines",
+      "tools/lean/product/MailboxRouting/StatusWord.lean#status_should_process_message_refines",
+      "tools/lean/product/MailboxRouting/StatusWord.lean#status_set_as_scheduled_won_refines",
+      "tools/lean/product/MailboxRouting/StatusWord.lean#status_become_closed_won_refines",
+      "tools/lean/product/MailboxRouting/StatusWord.lean#status_step_refines",
+      "tools/lean/product/MailboxRouting/StatusWord.lean#status_word_stays_closed",
+      "tools/lean/product/MailboxRouting/StatusWord.lean#status_word_gives_one_run_at_a_time",
+      "tools/lean/product/MailboxRouting/StatusWord.lean#status_word_keeps_the_unused_bit_clear"
     ],
     "mbt": [
       "bounded-mailbox-overflow",
       "closed-mailbox-watch",
+      "mailbox-scheduling",
       "stopped-mailbox-tell"
     ],
     "quint": [
       "crates/actor/bundle/specs/closed_mailbox_routing.qnt#invariant",
-      "crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt#invariant"
+      "crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt#invariant",
+      "crates/actor/bundle/specs/mailbox_scheduling.qnt#invariant"
     ],
-    "scope": "Closed-mailbox system message routing, rejected/overflow user-envelope dead-letter routing, and MailboxStatusWord bit transitions in fraktor-actor-kernel-domain (#57)."
+    "scope": "Closed-mailbox system message routing, rejected/overflow user-envelope dead-letter routing (#57), and every query and step of MailboxStatusWord in fraktor-actor-kernel-domain, among them that a closed word stays closed and that one caller at a time gets the run (#2439)."
   },
   "message-adaption-failure": {
     "mbt": [
