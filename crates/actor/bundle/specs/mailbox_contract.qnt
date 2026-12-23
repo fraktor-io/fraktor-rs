@@ -39,6 +39,7 @@
 // Changed on purpose: nothing a user can observe. The model has the default unbounded mailbox, and
 // one level of parent. It leaves out what other specs state:
 //
+// - that an actor handles its own messages only, whatever happens to others: mailbox_ownership.qnt;
 // - a send to an actor that has stopped, and a full bounded mailbox: mailbox_dead_letter_routing.qnt;
 // - system messages to an actor that has stopped: closed_mailbox_routing.qnt;
 // - how many messages one actor handles before another gets the thread: mailbox_throughput.qnt;
