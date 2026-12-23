@@ -16,9 +16,11 @@
 //
 // Deliberate differences from Pekko:
 // - An instrument gets the bytes of its own entry, as far as the frame holds them. Pekko hands it the
-//   buffer of the frame at the position of the entry.
-// - An entry of 2^26 bytes or more fails its instrument. Pekko cuts the length to 26 bits. No frame is
-//   that large.
+//   buffer of the frame at the position of the entry, and an instrument that reads too far goes on into
+//   the bytes behind it. See docs/pekko-differences/446-instrument-entry-bytes.yaml.
+// - An entry of 2^26 bytes or more fails its instrument. Pekko cuts the length to 26 bits. Only a
+//   configured frame limit above 64 MiB allows it. See
+//   docs/pekko-differences/446-instrument-entry-length.yaml.
 // - A full frame is a flag of the writer (`large`), not a buffer position.
 // - The actions say by identifier what has to happen. They do not follow Pekko's pass, so that the
 //   replay checks the pass against them.
