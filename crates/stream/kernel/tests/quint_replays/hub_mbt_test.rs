@@ -26,11 +26,11 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   hub::{
     BroadcastHub, BroadcastHubConsumer, HubPeerStatus, HubPoll, MergeHub, MergeHubProducer, PartitionHub,
-    PartitionHubConsumer,
+    PartitionHubConsumer, PartitionHubSource,
   },
 };
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::mbt_support_test::{action_name, assert_rejects_run_mutants, replay_mbt};
 
@@ -41,6 +41,7 @@ const SPEC: &str = "specs/hub.qnt";
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct ModelState {
+  #[serde(deserialize_with = "detached_when_vanished")]
   mp0: usize,
   mp1: usize,
   m_buf: usize,
@@ -50,6 +51,7 @@ struct ModelState {
   m_completed: bool,
   m_at_drain0: bool,
   m_at_drain1: bool,
+  #[serde(deserialize_with = "detached_when_vanished")]
   bc0: usize,
   bc1: usize,
   bo0: usize,
@@ -58,6 +60,7 @@ struct ModelState {
   b_tail: usize,
   b_upstream_done: bool,
   b_closed: usize,
+  #[serde(deserialize_with = "detached_when_vanished")]
   pc0: usize,
   pc1: usize,
   pq0: usize,
@@ -66,6 +69,12 @@ struct ModelState {
   p_dropped: usize,
   p_closed: usize,
   p_outstanding: usize,
+}
+
+/// The status of a dropped handle cannot be read, so the replay takes it as detached (4). The spec
+/// writes 6 when the hub still counts on such a peer, and only the rest of the state may tell.
+fn detached_when_vanished<'de, D: Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
+  usize::deserialize(deserializer).map(|code| if code == 6 { 4 } else { code })
 }
 
 type Slots<P> = [Option<P>; 2];
@@ -107,33 +116,48 @@ fn first_where<P>(slots: &Slots<P>, keep: impl Fn(&P) -> bool) -> Result<&P, Str
   slots.iter().flatten().find(|peer| keep(peer)).ok_or_else(|| "no peer matches the action".into())
 }
 
+fn running<H>(hub: Option<H>) -> Result<H, String> {
+  hub.ok_or_else(|| "the hub is gone".into())
+}
+
+/// Drops the handle of a hub or a peer without any call that says so.
+fn vanish<H>(handle: &mut Option<H>) -> Result<(), String> {
+  handle.take().map(drop).ok_or_else(|| "the handle is already gone".into())
+}
+
 fn slot<P>(slots: &Slots<P>, index: usize) -> Result<&P, String> {
   slots[index].as_ref().ok_or_else(|| format!("peer {index} is not attached"))
 }
 
 // `s` holds what the harness counts or requested; `observe` overrides every field the hubs expose.
 struct Harness {
-  merge: MergeHub<u32>,
+  merge: Option<MergeHub<u32>>,
   producers: Slots<MergeHubProducer<u32>>,
-  broadcast: BroadcastHub<u32>,
+  broadcast: Option<BroadcastHub<u32>>,
   b_consumers: Slots<BroadcastHubConsumer<u32>>,
-  partition: PartitionHub<Target>,
+  partition: Option<PartitionHub<Target>>,
+  p_source: PartitionHubSource<Target>,
   p_consumers: Slots<PartitionHubConsumer<Target>>,
   p_ids: ConsumerIds,
+  // Whether producer 0, broadcast consumer 0 and partition consumer 0 dropped their handle.
+  vanished: [bool; 3],
   s: ModelState,
 }
 
 impl Harness {
   fn new() -> Self {
     let p_ids = ConsumerIds::default();
+    let partition = partition_hub(0, &p_ids);
     Self {
-      merge: MergeHub::new(3, 2),
+      merge: Some(MergeHub::new(3, 2)),
       producers: [None, None],
-      broadcast: BroadcastHub::new(2),
+      broadcast: Some(BroadcastHub::new(2)),
       b_consumers: [None, None],
-      partition: partition_hub(0, &p_ids),
+      p_source: partition.source(),
+      partition: Some(partition),
       p_consumers: [None, None],
       p_ids,
+      vanished: [false; 3],
       s: ModelState::default(),
     }
   }
@@ -144,29 +168,37 @@ impl Harness {
     let partition_code = |i: usize| peer_code(self.p_consumers[i].as_ref(), PartitionHubConsumer::status, true);
     let queued = |i: usize| self.p_consumers[i].as_ref().map_or(0, PartitionHubConsumer::queued);
     let mut out = self.s.clone();
-    (out.mp0, out.mp1, out.m_buf, out.m_stopped) =
-      (merge_code(0), merge_code(1), self.merge.buffered(), self.merge.is_stopped());
-    (out.bc0, out.bc1, out.b_head) = (broadcast_code(0), broadcast_code(1), self.s.b_tail - self.broadcast.buffered());
-    out.b_closed = if self.broadcast.is_closed() { self.s.b_closed } else { 0 };
+    // A hub that is gone holds nothing and has stopped.
+    (out.m_buf, out.m_stopped) = self.merge.as_ref().map_or((0, true), |hub| (hub.buffered(), hub.is_stopped()));
+    (out.mp0, out.mp1) = (merge_code(0), merge_code(1));
+    (out.bc0, out.bc1) = (broadcast_code(0), broadcast_code(1));
+    out.b_head = self.s.b_tail - self.broadcast.as_ref().map_or(0, BroadcastHub::buffered);
+    let closed = self.broadcast.as_ref().is_none_or(BroadcastHub::is_closed);
+    out.b_closed = if closed { self.s.b_closed } else { 0 };
     (out.pc0, out.pc1, out.pq0, out.pq1) = (partition_code(0), partition_code(1), queued(0), queued(1));
-    (out.p_outstanding, out.p_pend) = (self.partition.buffered(), self.partition.buffered() - queued(0) - queued(1));
-    if self.partition.is_stopped() {
-      out.p_closed = match self.partition.failure() {
+    out.p_outstanding = self.partition.as_ref().map_or(0, PartitionHub::buffered);
+    out.p_pend = out.p_outstanding - queued(0) - queued(1);
+    if self.partition.as_ref().is_none_or(PartitionHub::is_stopped) {
+      out.p_closed = match self.partition.as_ref().and_then(PartitionHub::failure) {
         | None => 3,
         | Some(error) if error.to_string().contains("upstream failed") => 2,
         | Some(_) => 4,
       };
     }
+    let codes = [&mut out.mp0, &mut out.bc0, &mut out.pc0];
+    codes.into_iter().zip(self.vanished).filter(|(_, vanished)| *vanished).for_each(|(code, _)| *code = 4);
     out
   }
 
   fn merge_step(&mut self, action: &str) -> Result<bool, String> {
     let active = |p: &MergeHubProducer<u32>| matches!(p.status(), HubPeerStatus::Active);
     match action {
-      | "mergeProducerStart0" | "bugAdmitWhileDraining" => self.producers[0] = Some(self.merge.producer()),
-      | "mergeProducerStart1" => self.producers[1] = Some(self.merge.producer()),
+      | "mergeProducerStart0" | "bugAdmitWhileDraining" => {
+        self.producers[0] = Some(running(self.merge.as_ref())?.producer())
+      },
+      | "mergeProducerStart1" => self.producers[1] = Some(running(self.merge.as_ref())?.producer()),
       | "mergeProcessRegister" => {
-        self.merge.process_registration().then_some(()).ok_or("no queued registration")?;
+        running(self.merge.as_ref())?.process_registration().then_some(()).ok_or("no queued registration")?;
       },
       | "mergeProducerPush0" | "bugPushWithoutDemand" => {
         slot(&self.producers, 0)?.push(7).unwrap_or_default();
@@ -177,9 +209,10 @@ impl Harness {
       },
       | "mergeConsumerPull"
       | "mergeDrainComplete"
+      | "mergeConsumerWaits"
       | "bugDrainCompletesWithBuffered"
       | "bugDemandAfterEveryRead"
-      | "bugDemandToOtherProducer" => match self.merge.pull() {
+      | "bugDemandToOtherProducer" => match running(self.merge.as_ref())?.pull() {
         | HubPoll::Element(_) => self.s.m_delivered += 1,
         | HubPoll::Completed => self.s.m_completed = true,
         | HubPoll::Empty | HubPoll::Failed(_) => {},
@@ -192,9 +225,14 @@ impl Harness {
             .is_some_and(|p| matches!(p.status(), HubPeerStatus::Pending | HubPeerStatus::Active))
         };
         (self.s.m_at_drain0, self.s.m_at_drain1, self.s.m_draining) = (live(0), live(1), true);
-        self.merge.drain_and_complete();
+        running(self.merge.as_ref())?.drain_and_complete();
       },
-      | "mergeConsumerCancel" | "bugStopLeavesQueuedRegister" => self.merge.cancel(),
+      | "mergeConsumerCancel" | "bugStopLeavesQueuedRegister" => running(self.merge.as_ref())?.cancel(),
+      | "mergeProducerVanish0" | "bugVanishedProducerStaysLive" => {
+        vanish(&mut self.producers[0])?;
+        self.vanished[0] = true;
+      },
+      | "mergeHubVanish" | "bugVanishedMergeHubLeavesProducer" => vanish(&mut self.merge)?,
       | _ => return Ok(false),
     }
     Ok(true)
@@ -202,11 +240,11 @@ impl Harness {
 
   fn broadcast_step(&mut self, action: &str) -> Result<bool, String> {
     match action {
-      | "broadcastRegister0" => self.b_consumers[0] = Some(self.broadcast.register()),
-      | "broadcastRegister1" => self.b_consumers[1] = Some(self.broadcast.register()),
+      | "broadcastRegister0" => self.b_consumers[0] = Some(running(self.broadcast.as_ref())?.register()),
+      | "broadcastRegister1" => self.b_consumers[1] = Some(running(self.broadcast.as_ref())?.register()),
       | "broadcastReleaseLock" | "broadcastExitCallback" => {},
       | "broadcastInitialize" | "bugInitializeUnderLock" => {
-        let (hub, consumers, s) = (&self.broadcast, &self.b_consumers, &mut self.s);
+        let (hub, consumers, s) = (running(self.broadcast.as_ref())?, &self.b_consumers, &mut self.s);
         hub.process_registrations(|id, offset| {
           // Re-entering the hub here would never return if the callback ran under its lock.
           assert!(hub.buffered() <= 2);
@@ -215,14 +253,14 @@ impl Harness {
         });
       },
       | "broadcastPublish" | "bugPublishBeyondBuffer" => {
-        self.s.b_tail += usize::from(self.broadcast.offer(9).is_ok());
+        self.s.b_tail += usize::from(running(self.broadcast.as_ref())?.offer(9).is_ok());
       },
       | "broadcastConsume0" | "bugHeadPassesSlowConsumer" => self.broadcast_poll(0)?,
       | "broadcastConsume1" => self.broadcast_poll(1)?,
       | "broadcastConsumerCancel0" => slot(&self.b_consumers, 0)?.cancel(),
       | "broadcastConsumerCancel1" => slot(&self.b_consumers, 1)?.cancel(),
       | "broadcastUpstreamFinish" => {
-        self.broadcast.complete();
+        running(self.broadcast.as_ref())?.complete();
         self.s.b_upstream_done = true;
       },
       | "broadcastConsumerReachesEnd" => {
@@ -230,12 +268,20 @@ impl Harness {
         self.broadcast_poll(usize::from(!(active0 && self.s.bo0 == self.s.b_tail)))?;
       },
       | "broadcastUpstreamFail" => {
-        self.broadcast.fail(StreamError::from_message("upstream failed"));
+        running(self.broadcast.as_ref())?.fail(StreamError::from_message("upstream failed"));
         self.s.b_closed = 2;
       },
       | "broadcastHubStop" | "bugCloseSkipsPendingRegistration" => {
-        self.broadcast.stop();
+        running(self.broadcast.as_ref())?.stop();
         self.s.b_closed = self.s.b_closed.max(1);
+      },
+      | "broadcastConsumerVanish0" | "bugVanishedConsumerHoldsBroadcastHead" => {
+        vanish(&mut self.b_consumers[0])?;
+        self.vanished[1] = true;
+      },
+      | "broadcastHubVanish" | "bugVanishedBroadcastHubLeavesConsumer" => {
+        vanish(&mut self.broadcast)?;
+        self.s.b_closed = 1;
       },
       | _ => return Ok(false),
     }
@@ -252,44 +298,51 @@ impl Harness {
   // The hub drops silently, like Pekko: elements leave the buffer of a running hub without a
   // consumer.
   fn count_dropped(&mut self, buffered: usize) {
-    if !self.partition.is_stopped() {
-      self.s.p_dropped += buffered - self.partition.buffered();
+    if let Some(hub) = self.partition.as_ref().filter(|hub| !hub.is_stopped()) {
+      self.s.p_dropped += buffered - hub.buffered();
     }
   }
 
-  fn partition_offer(&mut self, target: Target) {
-    let before = self.partition.buffered();
-    if self.partition.offer(target).is_ok() {
+  fn partition_offer(&mut self, target: Target) -> Result<(), String> {
+    let hub = running(self.partition.as_mut())?;
+    let before = hub.buffered();
+    if hub.offer(target).is_ok() {
       self.count_dropped(before + 1);
     }
+    Ok(())
   }
 
   fn partition_register(&mut self, slot: usize) {
-    let consumer = self.partition.source().register();
+    let consumer = self.p_source.register();
     self.p_ids.lock().expect("ids")[slot] = Some(consumer.id());
     self.p_consumers[slot] = Some(consumer);
   }
 
   fn partition_step(&mut self, action: &str) -> Result<bool, String> {
     match action {
-      | "initStartingAfterTwo" => self.partition = partition_hub(2, &self.p_ids),
+      | "initStartingAfterTwo" => {
+        let partition = partition_hub(2, &self.p_ids);
+        self.p_source = partition.source();
+        self.partition = Some(partition);
+      },
       | "partitionRegister0" => self.partition_register(0),
       | "partitionRegister1" => self.partition_register(1),
       | "partitionProcessRegistrations" | "bugWaitingSkipsPartitioner" | "bugLeaverIsNotCounted" => {
-        let before = self.partition.buffered();
-        self.partition.process_registrations();
+        let hub = running(self.partition.as_mut())?;
+        let before = hub.buffered();
+        hub.process_registrations();
         self.count_dropped(before);
       },
       | "partitionPublishWaitingForDrop" | "partitionPublishDrop" | "partitionOfferRefused" => {
-        self.partition_offer(Target::Drop);
+        self.partition_offer(Target::Drop)?;
       },
       | "partitionPublishWaitingFor0"
       | "partitionPublishTo0"
       | "bugPartitionIgnoresBackpressure"
       | "bugRouteToUnregistered"
-      | "bugStartsTooEarly" => self.partition_offer(Target::Consumer(0)),
-      | "partitionPublishWaitingFor1" | "partitionPublishTo1" => self.partition_offer(Target::Consumer(1)),
-      | "partitionPublishUnknown" | "bugUnknownConsumerDrops" => self.partition_offer(Target::Unknown),
+      | "bugStartsTooEarly" => self.partition_offer(Target::Consumer(0))?,
+      | "partitionPublishWaitingFor1" | "partitionPublishTo1" => self.partition_offer(Target::Consumer(1))?,
+      | "partitionPublishUnknown" | "bugUnknownConsumerDrops" => self.partition_offer(Target::Unknown)?,
       | "partitionConsume" => {
         let consumer = first_where(&self.p_consumers, |c| c.queued() > 0)?;
         let owner = self.p_consumers.iter().position(|c| c.as_ref().is_some_and(|c| c.id() == consumer.id()));
@@ -306,12 +359,17 @@ impl Harness {
       | "partitionUnregister0" => slot(&self.p_consumers, 0)?.cancel(),
       | "partitionUnregister1" => slot(&self.p_consumers, 1)?.cancel(),
       | "partitionUpstreamFinish" | "bugPartitionFinishDropsBuffered" => {
-        self.partition.complete();
+        running(self.partition.as_mut())?.complete();
         self.s.p_closed = 1;
       },
       | "partitionUpstreamFail" | "bugPartitionCloseSkipsConsumer" => {
-        self.partition.fail(StreamError::from_message("upstream failed"));
+        running(self.partition.as_mut())?.fail(StreamError::from_message("upstream failed"));
       },
+      | "partitionConsumerVanish0" | "bugVanishedConsumerKeepsPartitionQueue" => {
+        vanish(&mut self.p_consumers[0])?;
+        self.vanished[2] = true;
+      },
+      | "partitionHubVanish" | "bugVanishedPartitionHubLeavesConsumer" => vanish(&mut self.partition)?,
       | _ => return Ok(false),
     }
     Ok(true)
@@ -359,7 +417,14 @@ fn hubs_refuse_an_invalid_buffer_size() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn hub_replays_the_runs() {
-  let runs: [(&str, usize); 21] = [
+  let runs: [(&str, usize); 28] = [
+    ("mergeVanishedProducersTest", 11),
+    ("mergeVanishedActiveProducerTest", 8),
+    ("mergeVanishedHubTest", 6),
+    ("broadcastVanishedConsumerTest", 14),
+    ("broadcastVanishedHubTest", 8),
+    ("partitionVanishedConsumerTest", 8),
+    ("partitionVanishedHubTest", 7),
     ("mergeHappyPathTest", 8),
     ("mergeRespectsProducerBufferTest", 18),
     ("mergeProducersHaveOwnBuffersTest", 16),
@@ -390,7 +455,25 @@ fn hub_replays_the_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn hub_rejects_each_broken_hub() {
-  let defects: [(&str, &str); 18] = [
+  let defects: [(&str, &str); 24] = [
+    ("bugVanishedProducerStaysLiveTest", "step 5 mergeConsumerWaits.mCompleted: expected false, got true"),
+    (
+      "bugVanishedConsumerHoldsBroadcastHeadTest",
+      "step 11 bugVanishedConsumerHoldsBroadcastHead.bHead: expected 0, got 1",
+    ),
+    (
+      "bugVanishedConsumerKeepsPartitionQueueTest",
+      "step 4 bugVanishedConsumerKeepsPartitionQueue.pOutstanding: expected 1, got 0",
+    ),
+    ("bugVanishedMergeHubLeavesProducerTest", "step 3 bugVanishedMergeHubLeavesProducer.mp0: expected 2, got 3"),
+    (
+      "bugVanishedBroadcastHubLeavesConsumerTest",
+      "step 5 bugVanishedBroadcastHubLeavesConsumer.bc0: expected 2, got 3",
+    ),
+    (
+      "bugVanishedPartitionHubLeavesConsumerTest",
+      "step 3 bugVanishedPartitionHubLeavesConsumer.pc0: expected 2, got 3",
+    ),
     ("bugPushWithoutDemandTest", "step 6 bugPushWithoutDemand.mBuf: expected 4, got 3"),
     ("bugDemandAfterEveryReadTest", "step 7 mergeProducerPush0.mBuf: expected 3, got 2"),
     ("bugDemandToOtherProducerTest", "step 13 mergeProducerPush1.mBuf: expected 5, got 4"),

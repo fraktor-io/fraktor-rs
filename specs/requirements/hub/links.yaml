@@ -297,6 +297,88 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1332-1337
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1386
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+  SCN-SHB-015:
+    quint_runs:
+    - mergeVanishedProducersTest
+    - mergeVanishedActiveProducerTest
+    - broadcastVanishedConsumerTest
+    - partitionVanishedConsumerTest
+    quint_invariants:
+    - vanishedPeersAreForgotten
+    - mergeDrainCompletesWhenEmpty
+    - broadcastNoGap
+    - partitionElementsAccounted
+    quint_actions:
+    - mergeProducerStart0
+    - mergeProducerStart1
+    - mergeProducerVanish0
+    - mergeProcessRegister
+    - mergeProducerPush0
+    - mergeProducerPush1
+    - mergeStartDraining
+    - mergeConsumerPull
+    - mergeConsumerWaits
+    - mergeProducerFinish
+    - mergeDrainComplete
+    - broadcastRegister0
+    - broadcastReleaseLock
+    - broadcastInitialize
+    - broadcastExitCallback
+    - broadcastRegister1
+    - broadcastPublish
+    - broadcastConsume1
+    - broadcastConsumerVanish0
+    - partitionRegister0
+    - partitionRegister1
+    - partitionProcessRegistrations
+    - partitionPublishTo0
+    - partitionPublishTo1
+    - partitionConsumerVanish0
+    mbt_replays: [mbt-replays/stream-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/hub_drop_spec.rs::draining_completes_without_the_dropped_producers
+    - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_broadcast_consumer_frees_its_elements
+    - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_partition_consumer_frees_its_queue
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:401-404
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
+  SCN-SHB-016:
+    quint_runs:
+    - mergeVanishedHubTest
+    - broadcastVanishedHubTest
+    - partitionVanishedHubTest
+    quint_invariants:
+    - mergeStopCancelsProducers
+    - broadcastClosedNotifiesConsumers
+    - partitionClosedNotifiesConsumers
+    quint_actions:
+    - mergeProducerStart0
+    - mergeProcessRegister
+    - mergeProducerPush0
+    - mergeProducerStart1
+    - mergeHubVanish
+    - broadcastRegister0
+    - broadcastReleaseLock
+    - broadcastInitialize
+    - broadcastExitCallback
+    - broadcastRegister1
+    - broadcastHubVanish
+    - partitionRegister0
+    - partitionProcessRegistrations
+    - partitionPublishTo0
+    - partitionUpstreamFinish
+    - partitionHubVanish
+    - partitionRegister1
+    mbt_replays: [mbt-replays/stream-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_hub_completes_its_peers
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:813-852
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
   SCN-SHB-017:
     quint_runs:
     - partitionCountsConsumerThatLeftTest
@@ -430,6 +512,42 @@ negative_control_runs:
     - EARS-SHB-015
     breaks:
     - partitionCountsEveryRegistration
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugVanishedProducerStaysLiveTest:
+    ears_ids:
+    - EARS-SHB-016
+    breaks:
+    - vanishedPeersAreForgotten
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugVanishedConsumerHoldsBroadcastHeadTest:
+    ears_ids:
+    - EARS-SHB-016
+    breaks:
+    - vanishedPeersAreForgotten
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugVanishedConsumerKeepsPartitionQueueTest:
+    ears_ids:
+    - EARS-SHB-016
+    breaks:
+    - vanishedPeersAreForgotten
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugVanishedMergeHubLeavesProducerTest:
+    ears_ids:
+    - EARS-SHB-017
+    breaks:
+    - mergeStopCancelsProducers
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugVanishedBroadcastHubLeavesConsumerTest:
+    ears_ids:
+    - EARS-SHB-017
+    breaks:
+    - broadcastClosedNotifiesConsumers
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugVanishedPartitionHubLeavesConsumerTest:
+    ears_ids:
+    - EARS-SHB-017
+    breaks:
+    - partitionClosedNotifiesConsumers
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala

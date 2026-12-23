@@ -27,6 +27,8 @@ use crate::kernel::{
 };
 
 /// Consumer side of a `MergeHub`, draining the elements of the [`producer`](Self::producer)s.
+///
+/// Dropping the hub shuts it down like [`cancel`](Self::cancel).
 pub struct MergeHub<T> {
   state: Arc<LockCell<MergeHubState<T>>>,
 }
@@ -62,7 +64,7 @@ impl<T: Send + 'static> MergeHub<T> {
     MergeHubProducer::new(self.state.clone(), id)
   }
 
-  /// Processes the oldest queued registration and returns whether there was one.
+  /// Attaches the producer that has waited longest, and returns whether there was one.
   pub fn process_registration(&self) -> bool {
     self.state.with(MergeHubState::process_registration)
   }
@@ -94,6 +96,14 @@ impl<T: Send + 'static> MergeHub<T> {
   #[must_use]
   pub fn is_stopped(&self) -> bool {
     self.state.with(|state| state.stopped)
+  }
+}
+
+impl<T> Drop for MergeHub<T> {
+  // Hub.scala:346-362: `postStop` runs however the operator ends.
+  fn drop(&mut self) {
+    let discarded = self.state.with(MergeHubState::stop);
+    drop(discarded);
   }
 }
 
@@ -129,12 +139,13 @@ impl<T> MergeHubState<T> {
   }
 
   fn process_registration(&mut self) -> bool {
-    let Some(id) = self.registrations.pop_front() else { return false };
-    let status = &mut self.producers[id].status;
-    if matches!(status, HubPeerStatus::Pending) {
-      *status = HubPeerStatus::Active;
+    while let Some(id) = self.registrations.pop_front() {
+      if matches!(self.producers[id].status, HubPeerStatus::Pending) {
+        self.producers[id].status = HubPeerStatus::Active;
+        return true;
+      }
     }
-    true
+    false
   }
 
   pub(crate) fn status(&self, id: usize) -> HubPeerStatus {
@@ -186,3 +197,7 @@ impl<T> MergeHubState<T> {
     take(&mut self.elements)
   }
 }
+
+#[cfg(test)]
+#[path = "merge_hub_test.rs"]
+mod tests;
