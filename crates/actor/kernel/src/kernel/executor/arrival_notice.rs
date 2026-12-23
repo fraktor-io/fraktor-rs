@@ -16,7 +16,7 @@
 
 //! What tells a waiting caller that a function reference handled a message.
 
-use portable_atomic::AtomicU64;
+use portable_atomic::AtomicUsize;
 use portable_atomic::Ordering;
 
 use crate::kernel::sync::Arc;
@@ -32,12 +32,12 @@ use fraktor_actor_port::WakeSignal;
 use core::time::Duration;
 pub(crate) struct ArrivalNotice {
   signal: Arc<dyn WakeSignal>,
-  count: AtomicU64,
+  count: AtomicUsize,
 }
 
 impl ArrivalNotice {
   pub(crate) fn new(signal: Arc<dyn WakeSignal>) -> Self {
-    Self { signal, count: AtomicU64::new(0) }
+    Self { signal, count: AtomicUsize::new(0) }
   }
 
   /// Records that a function reference handled a message, and wakes the
@@ -48,7 +48,10 @@ impl ArrivalNotice {
   }
 
   /// Returns how many messages function references have handled.
-  pub(crate) fn count(&self) -> u64 {
+  ///
+  /// The count wraps around at the width of a pointer, so a caller may only
+  /// compare two counts for equality.
+  pub(crate) fn count(&self) -> usize {
     self.count.load(Ordering::Acquire)
   }
 
