@@ -26,7 +26,7 @@ use spin::{Mutex, MutexGuard};
 use crate::{
   behavior::{Behavior, PartialReceive},
   context::ActorContext,
-  stash::{StashOverflowException, UnstashException},
+  stash::{EffectorUnstash, StashOverflowException, UnstashException},
 };
 
 /// The messages of a buffer and the unstash it is in.
@@ -204,12 +204,14 @@ impl<T: 'static> StashBuffer<T> {
   ///
   /// Mirrors `StashBuffer.unstashAll`.
   ///
+  /// Inside an effector it returns earlier, as [`Self::unstash`] says.
+  ///
   /// # Panics
   ///
   /// Panics as [`Self::unstash`] does.
   pub fn unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Behavior<T>
   where
-    T: Clone,
+    T: Clone + Send,
   {
     self.try_unstash_all(ctx, behavior).unwrap_or_else(|error| raise(error))
   }
@@ -217,14 +219,19 @@ impl<T: 'static> StashBuffer<T> {
   /// Lets `behavior` handle every message the buffer holds now, oldest first,
   /// propagating [`ActorError`] when a message handler fails.
   ///
+  /// Inside an effector it returns earlier, as [`Self::unstash`] says.
+  ///
   /// # Errors
   ///
   /// Returns [`ActorError`] when starting or interpreting `behavior` fails.
   pub fn try_unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Result<Behavior<T>, ActorError>
   where
-    T: Clone,
+    T: Clone + Send,
   {
     let size = self.size();
+    if Self::is_deferred(ctx) {
+      return self.defer_unstash(ctx, behavior, size, |message| message);
+    }
     self.try_unstash(ctx, behavior, size, |message| message)
   }
 
@@ -245,6 +252,13 @@ impl<T: 'static> StashBuffer<T> {
   /// deferred behavior, such as `setup`, that starts as stopped, the call
   /// returns it and leaves the rest in the buffer, as Pekko's
   /// `interpretOne` does.
+  ///
+  /// Inside the `EventSourcedEffector` of `fraktor-persistence-typed`, the call returns before
+  /// `behavior` handles a message. The effector then hands over the messages one by one, each after
+  /// the write of the one before, and only then passes the message through `wrap`. Until their turn
+  /// the messages stay in the buffer as they were stashed. When `behavior` unstashes from this
+  /// buffer again before the first call has taken all its messages, the first call goes on with at
+  /// most the messages that the buffer held at that time. Outside an effector it keeps its count.
   ///
   /// # Panics
   ///
@@ -275,10 +289,10 @@ impl<T: 'static> StashBuffer<T> {
     ctx: &mut dyn ActorContext<T>,
     behavior: Behavior<T>,
     number_of_messages: usize,
-    wrap: impl Fn(T) -> T,
+    wrap: impl Fn(T) -> T + Send + Sync + 'static,
   ) -> Behavior<T>
   where
-    T: Clone,
+    T: Clone + Send,
   {
     self.try_unstash(ctx, behavior, number_of_messages, wrap).unwrap_or_else(|error| raise(error))
   }
@@ -286,6 +300,8 @@ impl<T: 'static> StashBuffer<T> {
   /// Lets `behavior` handle at most `number_of_messages` messages, oldest
   /// first, each passed through `wrap`, propagating [`ActorError`] when a
   /// behavior fails.
+  ///
+  /// Inside an effector it returns earlier, as [`Self::unstash`] says.
   ///
   /// # Errors
   ///
@@ -298,17 +314,95 @@ impl<T: 'static> StashBuffer<T> {
     ctx: &mut dyn ActorContext<T>,
     behavior: Behavior<T>,
     number_of_messages: usize,
-    wrap: impl Fn(T) -> T,
+    wrap: impl Fn(T) -> T + Send + Sync + 'static,
   ) -> Result<Behavior<T>, ActorError>
   where
-    T: Clone,
+    T: Clone + Send,
   {
     if self.is_empty() {
       return Ok(behavior);
     }
+    if Self::is_deferred(ctx) {
+      return self.defer_unstash(ctx, behavior, number_of_messages, wrap);
+    }
     let _progress = UnstashProgress::enter(self);
     let count = number_of_messages.min(self.size());
     self.interpret_unstashed(ctx, behavior, count, &wrap)
+  }
+
+  /// Returns whether an effector carries out the unstashes of `ctx`.
+  fn is_deferred(ctx: &mut dyn ActorContext<T>) -> bool {
+    ctx.effector_scope().is_some_and(|scope| scope.defers_unstash())
+  }
+
+  /// Leaves at most `number_of_messages` messages to the effector, and returns the behavior that
+  /// handles the first one.
+  fn defer_unstash(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    behavior: Behavior<T>,
+    number_of_messages: usize,
+    wrap: impl Fn(T) -> T + Send + Sync + 'static,
+  ) -> Result<Behavior<T>, ActorError>
+  where
+    T: Clone + Send,
+  {
+    let size = self.size();
+    if size == 0 {
+      return Ok(behavior);
+    }
+    let started = behavior.start(ctx)?;
+    assert!(!started.is_unhandled(), "Cannot unstash with unhandled as starting behavior");
+    let depth = ctx.as_erased_context().map_or(0, |erased| erased.nesting_depth());
+    if let Some(scope) = ctx.effector_scope() {
+      scope.defer_unstash(EffectorUnstash::new(self.clone(), wrap, number_of_messages.min(size), size, depth));
+    }
+    Ok(started)
+  }
+
+  /// Lets `behavior` handle the oldest message, passed through `wrap`, and returns the behavior that
+  /// follows, never `same`.
+  pub(crate) fn hand_head_to(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    behavior: &Behavior<T>,
+    wrap: &dyn Fn(T) -> T,
+  ) -> Result<Behavior<T>, ActorError>
+  where
+    T: Clone,
+  {
+    let Some(stashed) = self.take_head() else {
+      return Ok(behavior.clone());
+    };
+    let message = wrap(stashed);
+    let received = behavior.interpret_message(ctx, message.clone())?;
+    Ok(Self::settle(ctx, behavior, message, received))
+  }
+
+  /// Returns the behavior after `current` handled `message`, and reports an unhandled message.
+  fn settle(
+    ctx: &mut dyn ActorContext<T>,
+    current: &Behavior<T>,
+    message: T,
+    received: PartialReceive<T>,
+  ) -> Behavior<T> {
+    match received {
+      | PartialReceive::Unhandled(message) => {
+        ctx.on_unhandled(message);
+        current.clone()
+      },
+      | PartialReceive::Handled(next) if next.is_same() => current.clone(),
+      | PartialReceive::Handled(next) if next.is_unhandled() => {
+        ctx.on_unhandled(message);
+        current.clone()
+      },
+      | PartialReceive::Handled(next) => next,
+    }
+  }
+
+  /// Returns what tells this buffer from others.
+  pub(crate) fn address(&self) -> *const () {
+    Arc::as_ptr(&self.state).cast()
   }
 
   fn interpret_unstashed(
@@ -352,18 +446,7 @@ impl<T: 'static> StashBuffer<T> {
       if kept {
         ctx.forget_behavior_on_failure();
       }
-      let next = match result {
-        | PartialReceive::Unhandled(message) => {
-          ctx.on_unhandled(message);
-          started.clone()
-        },
-        | PartialReceive::Handled(next) if next.is_same() => started.clone(),
-        | PartialReceive::Handled(next) if next.is_unhandled() => {
-          ctx.on_unhandled(message);
-          started.clone()
-        },
-        | PartialReceive::Handled(next) => next,
-      };
+      let next = Self::settle(ctx, &started, message, result);
       if !next.is_alive() {
         self.send_rest_to_dead_letters(ctx, remaining, wrap);
         return Ok(next);
@@ -390,7 +473,7 @@ impl<T: 'static> StashBuffer<T> {
   /// # Panics
   ///
   /// Panics when the message is lent out, as [`Self::exists`] says.
-  fn take_head(&self) -> Option<T> {
+  pub(crate) fn take_head(&self) -> Option<T> {
     let taken = {
       let mut state = self.lock();
       match state.messages.front() {

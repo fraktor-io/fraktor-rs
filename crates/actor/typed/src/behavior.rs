@@ -170,7 +170,13 @@ impl<T: 'static> Behavior<T> {
     Self { kind: Kind::Failed(cause) }
   }
 
-  pub(crate) fn failed_cause(&self) -> Option<&ActorError> {
+  /// Returns the cause when a supervisor inside this behavior stopped it because of a failure.
+  ///
+  /// Not for applications. It is visible only because `fraktor-persistence-typed` keeps an
+  /// aggregate's behavior inside its own. `stopped` lets a write in flight finish, a failure ends the
+  /// aggregate at once, and [`is_alive`](Self::is_alive) answers `false` for both.
+  #[doc(hidden)]
+  pub fn failed_cause(&self) -> Option<&ActorError> {
     match &self.kind {
       | Kind::Failed(cause) => Some(cause),
       | _ => None,
@@ -542,6 +548,35 @@ impl<T: 'static> Behavior<T> {
       | Kind::Stopped(callback) => Behavior { kind: Kind::Stopped(callback) },
       | Kind::Failed(cause) => Behavior::failed(cause),
       | _ => panic!("expected special or terminal behavior, found {self:?}"),
+    }
+  }
+
+  /// Returns this behavior with its innermost behavior replaced by what `map` returns for it. The
+  /// interceptors around it stay.
+  ///
+  /// The innermost behavior is the first one below which no interceptor keeps the message type, so
+  /// an interceptor that changes the type counts as innermost.
+  ///
+  /// Not for applications. It is visible only because `fraktor-persistence-typed` runs the callback
+  /// of a write inside the interceptors of an aggregate, so that they stay and a supervisor among them
+  /// handles its failure. It also watches what the aggregate's own signal handler returns.
+  #[doc(hidden)]
+  pub fn map_innermost(&self, map: &mut dyn FnMut(Behavior<T>) -> Behavior<T>) -> Behavior<T> {
+    if let Kind::Intercepted(intercepted) = &self.kind {
+      if let Some(mapped) = intercepted.map_innermost(map) {
+        return mapped;
+      }
+    }
+    map(self.clone())
+  }
+
+  /// Returns this behavior with the one below `depth` interceptors replaced by what `map` returns for
+  /// it, or the innermost one when there are fewer. `map` gets and returns a boxed behavior of the
+  /// message type at that depth.
+  pub(crate) fn map_nested(&self, depth: usize, map: &mut dyn FnMut(Box<dyn Any>) -> Box<dyn Any>) -> Behavior<T> {
+    match &self.kind {
+      | Kind::Intercepted(intercepted) if depth > 0 => intercepted.map_nested(depth - 1, map),
+      | _ => *map(Box::new(self.clone())).downcast().expect("a behavior of the same message type"),
     }
   }
 

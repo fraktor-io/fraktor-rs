@@ -1972,6 +1972,31 @@
     ],
     "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, time dilation, and reusable Plugin TCK suites across direct/registry and sync/async routes."
   },
+  "persistence-typed-effector": {
+    "mbt": [
+      "persistence-typed-effector",
+      "persistence-typed-effector-pool",
+      "persistence-typed-effector-signals",
+      "persistence-typed-effector-stash"
+    ],
+    "pbt": [
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_again_when_a_failure_restarts_the_aggregate"
+    ],
+    "quint": [
+      "crates/persistence/typed/specs/persistence_typed_effector.qnt#invariant",
+      "crates/persistence/typed/specs/persistence_typed_effector_signals.qnt#invariant",
+      "crates/persistence/typed/specs/persistence_typed_effector_stash.qnt#invariant"
+    ],
+    "scope": "Recover an aggregate through its hidden store actor, keep commands waiting in order during recovery and writes up to the stash capacity, run each continuation once after its events are stored, and fail the aggregate without the continuation when the journal rejects, fails, or crashes, in a real actor system."
+  },
+  "persistence-typed-effector-config": {
+    "pbt": [
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_the_stored_events_in_a_new_aggregate",
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_store_what_the_configuration_and_the_adapter_name",
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_refuse_a_blank_persistence_id"
+    ],
+    "scope": "Store events in their journal form with the configured writer, clock, journal plugin, and adapter manifest, and fold what the adapter reads back over the initial state."
+  },
   "pipe-poll-state": {
     "lean": [
       "tools/lean/product/PipePoll/Proofs.lean#on_wake_refines",
