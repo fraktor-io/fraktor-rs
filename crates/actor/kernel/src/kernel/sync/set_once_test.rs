@@ -19,7 +19,7 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 use core::time::Duration;
 use std::rc::Rc;
-use std::sync::{mpsc, Barrier};
+use std::sync::{mpsc, Barrier, MutexGuard};
 use std::thread;
 
 use portable_atomic::{AtomicUsize, Ordering};
@@ -182,4 +182,7 @@ fn a_slot_crosses_threads_only_with_a_value_that_may() {
   <SetOnce<Rc<usize>> as StaysOnItsThread<_>>::holds();
   <SetOnce<Rc<usize>> as IsNotShared<_>>::holds();
   <SetOnce<Cell<usize>> as IsNotShared<_>>::holds();
+  // A guard may be shared, but not dropped by another thread.
+  <SetOnce<MutexGuard<'static, ()>> as StaysOnItsThread<_>>::holds();
+  <SetOnce<MutexGuard<'static, ()>> as IsNotShared<_>>::holds();
 }
