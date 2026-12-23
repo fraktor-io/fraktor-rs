@@ -294,14 +294,17 @@ impl ActorSystem {
     Executor::lend(&self.executor, |executor| executor.watch(watcher, target));
   }
 
-  /// Returns whether `target` no longer has a running actor behind it.
+  /// Returns whether the actor behind `target` has ended.
   ///
   /// Mirrors `ActorRef.isTerminated` for the actors and function references of
-  /// this system: a handle reports false while its actor runs and true once the
-  /// actor has stopped. A handle to a restarted actor keeps reporting false
-  /// after the restart, because the restarted cell answers for the same
-  /// identifier and generation. A handle of another system, or the reply
-  /// address of an `ask`, has no cell here and reports true.
+  /// this system. An actor has ended once its mailbox is closed, which follows
+  /// its `post_stop`. Until then the answer is false, whatever the actor does:
+  /// while it waits for a message, while it handles one, and while a thread
+  /// that runs it stands between two messages. A restart changes nothing,
+  /// because the restarted cell answers for the same identifier and
+  /// generation. A guardian of this system, a handle of another system and the
+  /// reply address of an `ask` have no cell here, and the answer for them is
+  /// true (#2574). [`ActorRef::is_terminated`] knows the first two.
   pub fn is_actor_terminated(&self, target: &ActorRef) -> bool {
     Executor::lend(&self.executor, |executor| executor.is_actor_terminated(target))
   }

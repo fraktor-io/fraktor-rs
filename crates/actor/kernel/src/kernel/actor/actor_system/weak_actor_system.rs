@@ -813,13 +813,12 @@ impl WeakActorSystem {
     self.upgrade().tell_guardian_to_stop(target)
   }
 
-  /// Returns whether `target` no longer has a running actor behind it.
+  /// Returns whether the actor behind `target` has ended.
   ///
   /// Mirrors
   /// [`ActorSystem::is_actor_terminated`](crate::kernel::actor::actor_system::ActorSystem::is_actor_terminated)
-  /// reached through a non-owning handle: a handle reports false while its actor
-  /// runs and true once the actor has stopped. The scope and its limits are the
-  /// ones `watch` documents.
+  /// reached through a non-owning handle, with the same limits: false until the
+  /// mailbox of the actor is closed, whatever the actor does.
   pub fn is_actor_terminated(&self, target: &ActorRef) -> bool {
     Executor::lend(&self.upgrade(), |executor| executor.is_actor_terminated(target))
   }
