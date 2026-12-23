@@ -151,17 +151,31 @@ pub fn callsite(level: Level, target: &str, fields: &[&str]) -> Option<&'static 
 /// Returns the callsite of `level` that carries the logger name and the other
 /// attributes as text, for events past `MAX_CALLSITES`.
 pub fn fallback(level: Level) -> &'static RuntimeCallsite {
-  static FALLBACKS: OnceLock<[&'static RuntimeCallsite; 5]> = OnceLock::new();
-  let fallbacks = FALLBACKS.get_or_init(|| {
-    let made = [Level::ERROR, Level::WARN, Level::INFO, Level::DEBUG, Level::TRACE]
-      .map(|level| leak(level, FALLBACK_TARGET, &FALLBACK_FIELDS));
-    for callsite in made {
-      callsite::register(callsite);
-    }
-    made
-  });
+  static FALLBACKS: OnceLock<Fallbacks> = OnceLock::new();
   let index = [Level::ERROR, Level::WARN, Level::INFO, Level::DEBUG].iter().position(|known| *known == level);
-  fallbacks[index.unwrap_or(4)]
+  fallbacks_in(&FALLBACKS)[index.unwrap_or(4)]
+}
+
+/// The fallback callsites from the most severe level to the least.
+type Fallbacks = [&'static RuntimeCallsite; 5];
+
+/// Returns the callsites in `cell`, or makes and registers them.
+///
+/// Registering runs the subscriber's code, so it comes after `cell` is filled,
+/// when nobody waits for it. Until then the callsites ask the subscriber about
+/// each event, as every new one does.
+fn fallbacks_in(cell: &OnceLock<Fallbacks>) -> Fallbacks {
+  let mut made = None;
+  let fallbacks = *cell.get_or_init(|| {
+    *made.insert(
+      [Level::ERROR, Level::WARN, Level::INFO, Level::DEBUG, Level::TRACE]
+        .map(|level| leak(level, FALLBACK_TARGET, &FALLBACK_FIELDS)),
+    )
+  });
+  for callsite in made.into_iter().flatten() {
+    callsite::register(callsite);
+  }
+  fallbacks
 }
 
 fn leak(level: Level, target: &str, fields: &[&str]) -> &'static RuntimeCallsite {

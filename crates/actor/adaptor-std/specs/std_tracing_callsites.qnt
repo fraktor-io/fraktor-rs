@@ -22,8 +22,12 @@
 //   (1) in-flight : a callsite that is in the table and not registered yet,
 //       which another thread may already log through.
 //   (2) Drop : a callsite is leaked, so nothing is ever dropped.
-//   (3) re-entry : the subscriber runs with no lock held.
-// `runtime_callsite_test` covers threads that ask for one shape at once.
+//   (3) re-entry : the subscriber runs with none of the file's locks held.
+//       `tracing` holds its own list of subscribers meanwhile.
+// `runtime_callsite_test` covers threads that ask for one shape at once, an
+// event through a callsite that is not registered yet, a subscriber that
+// panics or asks for the fallbacks while one is registered, and that each
+// callsite is registered once.
 //
 // Broken modes (negative controls):
 //   MakeEachTime : an event makes a callsite even when its shape has one
@@ -194,6 +198,9 @@ module std_tracing_callsites {
 
 // The replay makes and registers a callsite in one step, as one call does.
 // Between the two no other thread runs, so the replay has no `StartNever`.
+// `quint verify` checks the invariants on the steps of the module above, which
+// keeps the two apart. The replay checks them on its own walks, which take the
+// same functions in another order.
 module std_tracing_callsites_replay {
   import std_tracing_callsites.*
 

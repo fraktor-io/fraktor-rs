@@ -3344,10 +3344,17 @@
     "scope": "StdOutLogger::print routes each level to error, warning, info, or debug, prints nothing for Off, and hands println the line of Pekko's StdOutLogger format strings: the level tag, the optional marker, the timestamp in MM/dd/yyyy HH:mm:ss.SSS of the system's zone (StdOutLogger::timestamp, empty without a time), the thread, the source, the MDC, the message or null, and for an error a cause in the NoStackTrace form that docs/pekko-differences/304-stdout-logger-cause.yaml records. Random real kernel events and random events with every field drawn are compared with an oracle written from the Pekko format strings, and the negative control rejects a logger without the timestamp and one that prints a warning as an info."
   },
   "std-retry-jitter-seed": {
+    "quint": [
+      "crates/actor/adaptor-std/specs/std_retry_jitter_seed.qnt#seededOnReturn",
+      "crates/actor/adaptor-std/specs/std_retry_jitter_seed.qnt#keepsTheSeed"
+    ],
+    "mbt": [
+      "std-retry-jitter-seed"
+    ],
     "pbt": [
       "crates/actor/bundle/tests/retry_jitter_seed_test.rs#only_the_first_boundary_of_a_process_seeds_the_jitter"
     ],
-    "scope": "seed_retry_jitter calls the given function with a random seed once per process. The kernel's retry delays show that the first ChannelBoundary of a process replaces the seed and that later ones keep each of four seeds. A version that seeds on every call and one that never seeds both fail. The unit test retry_jitter_test.rs also checks that eight threads that call it at once all return after one seed."
+    "scope": "seed_retry_jitter calls the given function with a random seed unless the process has a seed already. No call returns before a seed is stored, and a call that begins after another one has returned stores none; calls at the same time may each store one, and nobody waits. The std-retry-jitter-seed MBT replays three callers that are stopped before and after they store the seed, or that panic. The kernel's retry delays show that the first ChannelBoundary of a process replaces the seed and that later ones keep each of four seeds."
   },
   "std-runtime-callsites": {
     "quint": [

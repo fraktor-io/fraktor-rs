@@ -14,12 +14,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::sync::{Arc, Barrier, Mutex, MutexGuard, PoisonError};
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 
-use tracing_core::metadata::Level;
+use tracing_core::dispatcher::{self, Dispatch};
+use tracing_core::event::Event;
+use tracing_core::metadata::{Level, Metadata};
+use tracing_core::span;
+use tracing_core::subscriber::{Interest, Subscriber};
 
-use super::{callsite, table, RuntimeCallsite, MAX_SHAPE_BYTES};
+use super::{callsite, fallbacks_in, leak, table, Fallbacks, RuntimeCallsite, FALLBACK_TARGET, MAX_SHAPE_BYTES};
 
 mod runtime_callsite_mbt_test;
 
@@ -36,6 +42,59 @@ fn own_table() -> MutexGuard<'static, ()> {
 
 fn shapes_of(target: &str) -> usize {
   table().lock().unwrap_or_else(PoisonError::into_inner).keys().filter(|shape| shape.target == target).count()
+}
+
+/// A subscriber that wants every event of one target and counts what it gets.
+struct Listener {
+  target: &'static str,
+  registered: AtomicUsize,
+  asked: AtomicUsize,
+  events: AtomicUsize,
+  /// Runs while a callsite of the target is registered.
+  on_register: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Listener {
+  fn new(target: &'static str, on_register: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+    let on_register = Box::new(on_register);
+    Arc::new(Self { target, registered: 0.into(), asked: 0.into(), events: 0.into(), on_register })
+  }
+
+  fn counts(&self) -> [usize; 3] {
+    [&self.registered, &self.asked, &self.events].map(|count| count.load(Ordering::SeqCst))
+  }
+}
+
+impl Subscriber for Listener {
+  fn register_callsite(&self, metadata: &'static Metadata<'static>) -> Interest {
+    if metadata.target() != self.target {
+      return Interest::never();
+    }
+    self.registered.fetch_add(1, Ordering::SeqCst);
+    (self.on_register)();
+    Interest::always()
+  }
+
+  fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
+    self.asked.fetch_add(1, Ordering::SeqCst);
+    true
+  }
+
+  fn new_span(&self, _span: &span::Attributes<'_>) -> span::Id {
+    span::Id::from_u64(1)
+  }
+
+  fn record(&self, _span: &span::Id, _values: &span::Record<'_>) {}
+
+  fn record_follows_from(&self, _span: &span::Id, _follows: &span::Id) {}
+
+  fn event(&self, _event: &Event<'_>) {
+    self.events.fetch_add(1, Ordering::SeqCst);
+  }
+
+  fn enter(&self, _span: &span::Id) {}
+
+  fn exit(&self, _span: &span::Id) {}
 }
 
 #[test]
@@ -84,4 +143,67 @@ fn a_shape_with_names_past_the_byte_limit_is_not_leaked() {
   assert_eq!(shapes_of(&target), 0);
   assert!(callsite(Level::INFO, fitting, &["message"]).is_some());
   assert_eq!(shapes_of(fitting), 1);
+}
+
+#[test]
+fn an_event_through_a_callsite_that_is_not_registered_yet_asks_and_arrives() {
+  let _turn = own_table();
+  const TARGET: &str = "tracing_callsites_test::unregistered";
+  let listener = Listener::new(TARGET, || {});
+  dispatcher::with_default(&Dispatch::new(Arc::clone(&listener)), || {
+    leak(Level::INFO, TARGET, &["message"]).dispatch(&["hello"]);
+  });
+  assert_eq!(listener.counts(), [0, 1, 1]);
+}
+
+#[test]
+fn a_callsite_is_registered_once() {
+  let _turn = own_table();
+  const TARGET: &str = "tracing_callsites_test::once";
+  let listener = Listener::new(TARGET, || {});
+  dispatcher::with_default(&Dispatch::new(Arc::clone(&listener)), || {
+    for _ in 0..3 {
+      callsite(Level::INFO, TARGET, &["message"]).expect("the table has room").dispatch(&["hello"]);
+    }
+  });
+  assert_eq!(listener.counts(), [1, 0, 3]);
+}
+
+#[test]
+fn a_callsite_whose_registration_panicked_still_delivers_events() {
+  let _turn = own_table();
+  const TARGET: &str = "tracing_callsites_test::panics";
+  let listener = Listener::new(TARGET, || panic::resume_unwind(Box::new("the subscriber fails")));
+  dispatcher::with_default(&Dispatch::new(Arc::clone(&listener)), || {
+    let failed = panic::catch_unwind(AssertUnwindSafe(|| callsite(Level::INFO, TARGET, &["message"]).is_some()));
+    failed.expect_err("the panic of the subscriber reaches the caller");
+    callsite(Level::INFO, TARGET, &["message"]).expect("the shape is in the table").dispatch(&["hello"]);
+  });
+  assert_eq!(listener.counts(), [1, 1, 1]);
+  assert_eq!(shapes_of(TARGET), 1);
+}
+
+#[test]
+fn a_subscriber_may_ask_for_the_fallbacks_while_one_is_registered() {
+  let _turn = own_table();
+  static FALLBACKS: OnceLock<Fallbacks> = OnceLock::new();
+  static FILLED: AtomicBool = AtomicBool::new(true);
+  // Asking inside the initialization of the cell would never return, so the
+  // subscriber looks first whether the cell is filled.
+  let listener = Listener::new(FALLBACK_TARGET, || {
+    if FALLBACKS.get().is_some() {
+      fallbacks_in(&FALLBACKS);
+    } else {
+      FILLED.store(false, Ordering::SeqCst);
+    }
+  });
+  dispatcher::with_default(&Dispatch::new(Arc::clone(&listener)), || {
+    // `tracing` tells a new subscriber of the fallbacks that other tests made.
+    let before = listener.counts()[0];
+    FILLED.store(true, Ordering::SeqCst);
+    fallbacks_in(&FALLBACKS);
+    fallbacks_in(&FALLBACKS);
+    assert!(FILLED.load(Ordering::SeqCst), "a callsite was registered before the cell was filled");
+    assert_eq!(listener.counts()[0] - before, 5, "each fallback is registered once");
+  });
 }
