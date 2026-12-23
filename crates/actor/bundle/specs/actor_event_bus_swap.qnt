@@ -768,18 +768,16 @@ module actor_event_bus_swap {
 
   action isCalled(call: str, pair: (int, int)): bool = calls(call, pair, anAddress)
 
-  run stops(s: int): bool = ends(s).then(tells(s))
-
-  // The callback reads the table, ends the watch, logs that, takes one pair out,
-  // logs that, and is done.
-  run leavesItsClassifier(s: int): bool = stops(s).then(5.reps(_ => goes(Callback)))
-
-  // A subscriber stops while the bus adds another one. The bus loses the race,
-  // reads the new state and adds its subscriber to that one.
+  // A subscriber stops while the bus adds another one. The callback reads the
+  // table, ends the watch, logs that, takes one pair out, logs that, and is done.
+  // The bus loses the race, reads the new state and adds its subscriber to that
+  // one.
   run aStopAndASubscribeBothTakeEffectTest =
     startsWith(Set((3, 1)), Set())
       .then(isCalled(Subscribe, (3, 2)))
-      .then(leavesItsClassifier(1))
+      .then(ends(1))
+      .then(tells(1))
+      .then(5.reps(_ => goes(Callback)))
       .then(all { assert(outcome.finished == Told and table.pairs == Set()), goes(Bus) })
       .then(all { assert(threads.get(Bus).section == Read), goes(Bus) })
       .then(3.reps(_ => goes(Bus)))
@@ -789,7 +787,8 @@ module actor_event_bus_swap {
   // A thread that finds the lock held waits, and then goes on.
   run aHeldLockIsWaitedForTest =
     startsWith(Set((3, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(enters(Callback))
       .then(isCalled(Unsubscribe, (3, 1)))
       .then(findsItHeld(Bus))
@@ -802,7 +801,8 @@ module actor_event_bus_swap {
   // first. The callback finds nothing left to do and logs nothing.
   run anUnsubscribeWinsAgainstTheEndTest =
     startsWith(Set((3, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(goes(Callback))
       .then(isCalled(Unsubscribe, (3, 1)))
       .then(3.reps(_ => goes(Bus)))
@@ -826,7 +826,8 @@ module actor_event_bus_swap {
     startsWith(Set(), Set())
       .then(isCalled(Subscribe, (3, 1)))
       .then(goes(Bus))
-      .then(all { assert(threads.get(Bus).at == Registered), stops(1) })
+      .then(all { assert(threads.get(Bus).at == Registered), ends(1) })
+      .then(tells(1))
       .then(goes(Callback))
       .then(all { assert(outcome.finished == Told and outcome.reported == Set()), 3.reps(_ => goes(Bus)) })
       .then(all { assert(outcome.reported == Set(1)), 3.reps(_ => goes(Bus)) })
@@ -834,20 +835,21 @@ module actor_event_bus_swap {
 
   // Subscriber 1 has a subscription, and the registration of its second one is
   // being logged.
-  run registersAgain: bool =
+  run registersAgainTest =
     startsWith(Set((2, 1)), Set()).then(isCalled(Subscribe, (3, 1))).then(goes(Bus))
 
   // The watch stays, and the bus starts no second one.
   run aSecondRegistrationKeepsTheWatchTest =
-    registersAgain
+    registersAgainTest
       .then(all { assert(threads.get(Bus).at == Registered and table.watched == Set(1)), goes(Bus) })
       .expect(and { outcome.finished == Subscribe, outcome.answer, table.pairs == Set((2, 1), (3, 1)), invariant })
 
   // The callback finds the subscriber during its second registration, and takes
   // it out at once. The bus finds the end again after its own watch.
   run anEndDuringASecondRegistrationTakesEffectAtOnceTest =
-    registersAgain
-      .then(stops(1))
+    registersAgainTest
+      .then(ends(1))
+      .then(tells(1))
       .then(2.reps(_ => goes(Callback)))
       .then(all { assert(outcome.reported == Set(1)), 5.reps(_ => goes(Callback)) })
       .then(all { assert(outcome.finished == Told and table.pairs == Set()), 4.reps(_ => goes(Bus)) })
@@ -872,7 +874,8 @@ module actor_event_bus_swap {
   // in between, and the event for the other one becomes a dead letter.
   run anEndTakesOnePairAtATimeTest =
     startsWith(Set((2, 1), (3, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(3.reps(_ => goes(Callback)))
       .then(all { assert(table.pairs == Set((2, 1), (3, 1)) and table.watched == Set()), goes(Callback) })
       .then(all { assert(table.pairs == Set((3, 1))), isCalled(Publish, (3, 1)) })
@@ -884,7 +887,8 @@ module actor_event_bus_swap {
   // message, so its other removal is not logged.
   run anActorLeavesAsAClassifierFirstTest =
     startsWith(Set((2, 1), (3, 2)), Set())
-      .then(stops(2))
+      .then(ends(2))
+      .then(tells(2))
       .then(4.reps(_ => goes(Callback)))
       .then(all { assert(table.pairs == Set((3, 2)) and table.blocked), goes(Callback) })
       .expect(and { outcome.finished == Told, table.pairs == Set(), table.watched == Set(1), invariant })
@@ -893,7 +897,8 @@ module actor_event_bus_swap {
   // callback leaves its watch alone, so the bus finds the end.
   run aSubscriptionDuringTheRemovalsGoesTooTest =
     startsWith(Set((2, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(3.reps(_ => goes(Callback)))
       .then(isCalled(Subscribe, (3, 1)))
       .then(4.reps(_ => goes(Bus)))
@@ -909,14 +914,17 @@ module actor_event_bus_swap {
       .then(isCalled(Unsubscribe, (3, 1)))
       .then(goes(Bus))
       .then(all { assert(threads.get(Bus).at == Unregistered and table.watched == Set(1)), 2.reps(_ => goes(Bus)) })
-      .then(all { assert(outcome.finished == Unsubscribe and table.watched == Set()), stops(1) })
+      .then(all { assert(outcome.finished == Unsubscribe and table.watched == Set()), ends(1) })
+      .then(tells(1))
       .then(goes(Callback))
       .expect(and { outcome.finished == Told, table.pairs == Set((2, 1)), invariant })
 
   // A publish finds the state that it saw replaced, and reads the new one.
   run anEventDoesNotReachTheEndedTest =
     startsWith(Set((3, 1), (3, 2)), Set())
-      .then(leavesItsClassifier(1))
+      .then(ends(1))
+      .then(tells(1))
+      .then(5.reps(_ => goes(Callback)))
       .then(isCalled(Publish, (3, 1)))
       .then(all { assert(outcome.finished == ""), goes(Bus) })
       .expect(and { outcome.finished == Publish, outcome.delivered == Set(2), invariant })
@@ -1041,23 +1049,26 @@ module actor_event_bus_swap {
     startsWith(Set((3, 1)), Set())
       .then(isCalled(Subscribe, (3, 2)))
       .then(enters(Bus))
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(findsItHeldBugGivesUp(Callback))
       .expect(not(endsTakeEffect) and not(invariant))
 
   // The bus gives up, and its call does nothing.
   run bugTheBusGivesUpTest =
     startsWith(Set((3, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(enters(Callback))
       .then(isCalled(Subscribe, (3, 2)))
       .then(findsItHeldBugGivesUp(Bus))
       .expect(not(callsTakeEffect) and not(invariant))
 
   // The callback has seen the table before the bus adds a subscriber.
-  run theCallbackIsBehind: bool =
+  run theCallbackIsBehindTest =
     startsWith(Set((3, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(goes(Callback))
       .then(isCalled(Subscribe, (3, 2)))
       .then(3.reps(_ => goes(Bus)))
@@ -1065,13 +1076,13 @@ module actor_event_bus_swap {
 
   // The callback puts back a table without the subscriber that the bus added.
   run bugASubscriptionIsLostTest =
-    theCallbackIsBehind
+    theCallbackIsBehindTest
       .then(leavesBugSwapsBlindly(Callback))
       .expect(not(callsTakeEffect) and not(invariant))
 
   // The same with a retry that does not compute again.
   run bugARetryLosesASubscriptionTest =
-    theCallbackIsBehind
+    theCallbackIsBehindTest
       .then(leavesBugKeepsItsNextState(Callback))
       .then(goes(Callback))
       .expect(not(callsTakeEffect) and not(invariant))
@@ -1082,7 +1093,8 @@ module actor_event_bus_swap {
     startsWith(Set((3, 1)), Set())
       .then(isCalled(Subscribe, (3, 2)))
       .then(goes(Bus))
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(goes(Callback))
       .then(2.reps(_ => goes(Bus)))
       .then(enters(Callback))
@@ -1092,7 +1104,8 @@ module actor_event_bus_swap {
   // A call ends the watch, and the callback logs the end anyway.
   run bugALostRaceIsLoggedTest =
     startsWith(Set((3, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(goes(Callback))
       .then(isCalled(Unsubscribe, (3, 1)))
       .then(3.reps(_ => goes(Bus)))
@@ -1103,7 +1116,8 @@ module actor_event_bus_swap {
   // The callback takes the pair out, and the call says that it did.
   run bugALostRaceAnswersTrueTest =
     startsWith(Set((3, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(3.reps(_ => goes(Callback)))
       .then(isCalled(Unsubscribe, (3, 1)))
       .then(goes(Bus))
@@ -1118,23 +1132,26 @@ module actor_event_bus_swap {
       .then(isCalled(Subscribe, (3, 1)))
       .then(enters(Bus))
       .then(leavesBugWatchesAtOnce)
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(2.reps(_ => goes(Callback)))
       .expect(not(registrationsAreLoggedFirst) and not(invariant))
 
-  // The bus is about to begin the watch of the subscriber.
-  run isAboutToWatch(gone: Set[int]): bool =
-    startsWith(Set(), gone).then(isCalled(Subscribe, (3, 1))).then(2.reps(_ => goes(Bus))).then(enters(Bus))
-
   // A subscriber whose end was told before it subscribed stays for ever.
   run bugNobodyAsksTest =
-    isAboutToWatch(Set(1))
+    startsWith(Set(), Set(1))
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(2.reps(_ => goes(Bus)))
+      .then(enters(Bus))
       .then(leavesBugAsksWrongly(Set()))
       .expect(not(endsTakeEffect) and not(invariant))
 
   // A live subscriber leaves the table although `subscribe` answered `true`.
   run bugALiveSubscriberIsCalledEndedTest =
-    isAboutToWatch(Set())
+    startsWith(Set(), Set())
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(2.reps(_ => goes(Bus)))
+      .then(enters(Bus))
       .then(leavesBugAsksWrongly(Set(1)))
       .then(4.reps(_ => goes(Bus)))
       .expect(outcome.finished == Subscribe and not(callsTakeEffect) and not(invariant))
@@ -1157,7 +1174,8 @@ module actor_event_bus_swap {
   // ends that watch.
   run bugARemovalEndsANewWatchTest =
     startsWith(Set((2, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(3.reps(_ => goes(Callback)))
       .then(isCalled(Subscribe, (3, 1)))
       .then(4.reps(_ => goes(Bus)))
@@ -1171,7 +1189,8 @@ module actor_event_bus_swap {
   // callback ends the watch on the new state and goes through its old list.
   run bugAnOldListMissesASubscriptionTest =
     startsWith(Set((2, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(goes(Callback))
       .then(isCalled(Subscribe, (3, 1)))
       .then(2.reps(_ => goes(Bus)))
@@ -1183,7 +1202,9 @@ module actor_event_bus_swap {
   // An event goes to a subscriber whose end was told before.
   run bugAnEventReachesTheEndedTest =
     startsWith(Set((3, 1), (3, 2)), Set())
-      .then(leavesItsClassifier(1))
+      .then(ends(1))
+      .then(tells(1))
+      .then(5.reps(_ => goes(Callback)))
       .then(publishesBugWithoutLooking(3))
       .expect(not(eventsReachTheCurrentMembers) and not(invariant))
 
@@ -1192,7 +1213,8 @@ module actor_event_bus_swap {
   // one for current.
   run bugAnAddressIsUsedAgainTest =
     startsWith(Set((3, 1)), Set())
-      .then(stops(1))
+      .then(ends(1))
+      .then(tells(1))
       .then(2.reps(_ => goes(Callback)))
       .then(all { assert(not(isFree(0))), runsOn(Callback, 0) })
       .then(goes(Callback))
