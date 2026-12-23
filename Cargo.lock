@@ -500,6 +500,7 @@ dependencies = [
  "fraktor-persistence-testkit",
  "quint-connect",
  "serde",
+ "serde_json",
  "tokio",
 ]
 

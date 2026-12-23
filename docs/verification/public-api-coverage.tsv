@@ -7687,6 +7687,7 @@ pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::sequence_nr: 
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::timestamp_millis: u64	persistence-adaptor-std-storage
 pub fraktor_persistence_adaptor_tokio::driver::TokioDriverError::Cancelled	persistence-adaptor-tokio-driver
 pub fraktor_persistence_adaptor_tokio::driver::TokioDriverError::Panicked	persistence-adaptor-tokio-driver
+pub fraktor_persistence_adaptor_tokio::driver::TokioDriverError::RuntimeStopped	persistence-adaptor-tokio-driver
 pub fraktor_persistence_adaptor_tokio::driver::TokioDriverError::Shutdown	persistence-adaptor-tokio-driver
 pub fraktor_persistence_adaptor_tokio::driver::TokioDriverError::TimedOut	persistence-adaptor-tokio-driver
 pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::DeleteMessagesTo { plugin_id: Option<PersistencePluginId>, persistence_id: String, to_sequence_nr: u64 }	persistence-adaptor-tokio-supervisor
