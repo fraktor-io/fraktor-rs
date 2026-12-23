@@ -120,8 +120,8 @@ use crate::{
 /// reaches the behavior that is in place, before the commands that arrived during a write. A message
 /// that is stashed again waits for the next unstash. When a behavior unstashes while an earlier
 /// unstash still has messages to take, the new one goes first, and the earlier one then takes at
-/// most the messages that the stash held at that time. The messages count against the capacity of the stash until they leave it,
-/// and pass through the `wrap` of `unstash` only then.
+/// most the messages that the stash held at that time. The messages count against the capacity of
+/// the stash until they leave it, and pass through the `wrap` of `unstash` only then.
 ///
 /// # Interceptors inside the aggregate
 ///

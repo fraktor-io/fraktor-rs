@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
-  context::ActorContext,
+  context::{ActorContext, EffectorScope},
 };
 use spin::Mutex;
 
@@ -89,7 +89,12 @@ impl<M: Send + 'static> ContinuationBehavior<M> {
     current: Behavior<M>,
     continuation: StoredContinuation<M>,
   ) -> Result<Behavior<M>, ActorError> {
-    let next = continuation(ctx)?.start(ctx)?;
+    let mut innermost = Behaviors::same();
+    current.map_innermost(&mut |inner| {
+      innermost = inner.clone();
+      inner
+    });
+    let next = EffectorScope::with_current(ctx, &innermost, |ctx| continuation(ctx)?.start(ctx))?;
     if next.is_same() || next.is_unhandled() {
       return Ok(current);
     }
@@ -104,7 +109,7 @@ impl<M: Send + 'static> ContinuationBehavior<M> {
     let mut outcome = Ok(Behaviors::same());
     let caught = execution_host().catch(&mut || {
       if let Some(continuation) = continuation.take() {
-        outcome = continuation(ctx).and_then(|next| next.start(ctx));
+        outcome = EffectorScope::with_current(ctx, &self.inner, |ctx| continuation(ctx)?.start(ctx));
       }
     });
     let outcome = caught.map_err(ActorError::from_panic_payload).and(outcome);

@@ -17,6 +17,7 @@
 //! Specs and model replays of the event-sourced effector in a real actor system.
 
 mod aggregate_fixture;
+mod effector_current_behavior_spec;
 mod effector_signals_spec;
 mod effector_supervision_spec;
 mod effector_with_stash_spec;

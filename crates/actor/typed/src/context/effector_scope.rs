@@ -19,7 +19,9 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::mem;
 
-use crate::stash::EffectorUnstash;
+use crate::{
+  behavior::Behavior, context::ActorContext, internal::context::erased::ErasedContextView, stash::EffectorUnstash,
+};
 
 /// Tells supervisors and stashes that they run inside an effector.
 ///
@@ -47,6 +49,21 @@ impl EffectorScope {
   /// Returns the scope of an effector that runs the code of its aggregate.
   pub fn running() -> Self {
     Self { running: Some(Box::default()) }
+  }
+
+  /// Runs `body` with a context whose `current_behavior` is `current`.
+  ///
+  /// The actor runs the behavior of the effector. If the aggregate got that one and returned it, the
+  /// effector would run inside itself.
+  pub fn with_current<M: Send + 'static, R>(
+    ctx: &mut dyn ActorContext<M>,
+    current: &Behavior<M>,
+    body: impl FnOnce(&mut dyn ActorContext<M>) -> R,
+  ) -> R {
+    match ctx.as_erased_context() {
+      | Some(erased) => body(&mut ErasedContextView::with_current(erased, current)),
+      | None => body(ctx),
+    }
   }
 
   /// Returns whether a supervisor tried to restart.

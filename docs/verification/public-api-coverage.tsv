@@ -4178,6 +4178,7 @@ pub fn fraktor_actor_typed::context::ChildBehavior::start(&self, context: &mut d
 pub fn fraktor_actor_typed::context::EffectorScope::has_refused_restart(&self) -> bool	persistence-typed-effector
 pub fn fraktor_actor_typed::context::EffectorScope::running() -> Self	persistence-typed-effector
 pub fn fraktor_actor_typed::context::EffectorScope::take_unstashes(&mut self) -> Vec<EffectorUnstash>	persistence-typed-effector
+pub fn fraktor_actor_typed::context::EffectorScope::with_current<M: Send + 'static, R>(ctx: &mut dyn ActorContext<M>, current: &Behavior<M>, body: impl FnOnce(&mut dyn ActorContext<M>) -> R) -> R	persistence-typed-effector
 pub fn fraktor_actor_typed::context::PipeHandle::is_held(&self) -> bool	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipeHandle::release(&self)	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipeToSelfRequest::map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U>	typed-pipe-to-self

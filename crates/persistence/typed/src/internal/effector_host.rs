@@ -72,7 +72,7 @@ where
     let (decision, input) = self.cell.admit(input);
     match (decision, input, self.cell.current()) {
       | (CommandDecision::Handle, Some(input), Some(current)) => {
-        let next = Self::interpret(ctx, current, input)?;
+        let next = Self::interpret(ctx, &current, input)?;
         self.advance(ctx, next)
       },
       | (CommandDecision::Overflow, Some(input), _) => {
@@ -88,17 +88,25 @@ where
     }
   }
 
-  /// Lets `current` handle `input`, and returns the behavior that follows it, never `same`.
+  /// Lets `current` handle `input`, and returns the started behavior that follows it, never `same`.
   fn interpret(
     ctx: &mut dyn ActorContext<M>,
-    current: Behavior<M>,
+    current: &Behavior<M>,
+    input: Input<M>,
+  ) -> Result<Behavior<M>, ActorError> {
+    EffectorScope::with_current(ctx, current, |ctx| Self::interpret_inside(ctx, current, input)?.start(ctx))
+  }
+
+  fn interpret_inside(
+    ctx: &mut dyn ActorContext<M>,
+    current: &Behavior<M>,
     input: Input<M>,
   ) -> Result<Behavior<M>, ActorError> {
     let next = match input {
-      | Input::Command(command) => return ctx.try_delegate(current, command),
+      | Input::Command(command) => return ctx.try_delegate(current.clone(), command),
       | Input::Erased(message) => current.interpret_any_message(ctx, message)?,
       | Input::Signal(signal) => {
-        let (next, changed) = SignalGuard::interpret(&current, ctx, &signal)?;
+        let (next, changed) = SignalGuard::interpret(current, ctx, &signal)?;
         if changed {
           return Err(EffectorError::ChangedBySignal.into());
         }
@@ -109,7 +117,7 @@ where
       },
       | Input::Stop(stopped) => return Ok(stopped),
     };
-    next.canonicalize(&current, ctx)
+    next.canonicalize(current, ctx)
   }
 
   /// Runs `body`, which can call user code. The aggregate fails when its state would miss stored
@@ -161,14 +169,13 @@ where
     caught.map_err(ActorError::from_panic_payload).and(outcome)
   }
 
-  /// Installs `next`, and lets it handle its unstashes and then the waiting inputs, until one of them
-  /// starts a write.
+  /// Installs `next`, which has started, and lets it handle its unstashes and then the waiting inputs,
+  /// until one of them starts a write.
   ///
   /// So a message leaves a stash when the one before has been handled or its events are stored, and
   /// before the commands that arrived during a write (`StashManagement.scala:77-90`,
   /// `Running.scala:303-344, 831-833`).
-  fn advance(&self, ctx: &mut dyn ActorContext<M>, next: Behavior<M>) -> Result<Behavior<M>, ActorError> {
-    let mut next = next.start(ctx)?;
+  fn advance(&self, ctx: &mut dyn ActorContext<M>, mut next: Behavior<M>) -> Result<Behavior<M>, ActorError> {
     loop {
       let requests = ctx.effector_scope().map(EffectorScope::take_unstashes);
       self.cell.add_unstashes(requests.unwrap_or_default());
@@ -178,11 +185,13 @@ where
       let current = next;
       self.cell.set_current(current.clone());
       next = if let Some(unstash) = self.cell.next_unstash() {
-        unstash.handle_next(ctx, &current)?.canonicalize(&current, ctx)?.start(ctx)?
+        EffectorScope::with_current(ctx, &current, |ctx| {
+          unstash.handle_next(ctx, &current)?.canonicalize(&current, ctx)?.start(ctx)
+        })?
       } else {
         match self.cell.next_ready() {
           | Some(Input::Signal(signal)) => self.react(ctx, current, signal)?,
-          | Some(input) => Self::interpret(ctx, current, input)?.start(ctx)?,
+          | Some(input) => Self::interpret(ctx, &current, input)?,
           | None => return Ok(Behaviors::same()),
         }
       };
@@ -205,7 +214,7 @@ where
     signal: Signal,
   ) -> Result<Behavior<M>, ActorError> {
     let is_poison_pill = matches!(signal, Signal::PoisonPill);
-    let next = Self::interpret(ctx, current.clone(), Input::Signal(signal))?.start(ctx)?;
+    let next = Self::interpret(ctx, &current, Input::Signal(signal))?;
     if is_poison_pill || next.is_alive() || next.failed_cause().is_some() || !self.cell.has_unfinished() {
       return Ok(next);
     }
@@ -216,13 +225,19 @@ where
   fn on_reply(&self, ctx: &mut dyn ActorContext<M>, reply: StoreReply<S, E>) -> Result<Behavior<M>, ActorError> {
     match reply {
       | StoreReply::Recovered(state) if self.cell.complete_recovery() => {
-        let first = (self.on_recovered)(ctx, state, self.effector.clone())?;
-        self.advance(ctx, first.validate_as_initial())
+        // No behavior runs yet, and `same` cannot be the first one.
+        let first = EffectorScope::with_current(ctx, &Behaviors::same(), |ctx| {
+          let first = (self.on_recovered)(ctx, state, self.effector.clone())?.validate_as_initial();
+          first.start(ctx).map(Behavior::validate_as_initial)
+        })?;
+        self.advance(ctx, first)
       },
       | StoreReply::Persisted(events) => match (self.cell.complete_persist(), self.cell.current()) {
         | (Some(continuation), Some(current)) => {
           let continuation: StoredContinuation<M> = Box::new(move |ctx| continuation(ctx, events));
-          let next = ContinuationBehavior::run(ctx, &current, continuation)?;
+          let next = EffectorScope::with_current(ctx, &current, |ctx| {
+            ContinuationBehavior::run(ctx, &current, continuation)?.start(ctx)
+          })?;
           self.advance(ctx, next)
         },
         | _ => Ok(Behaviors::same()),
@@ -284,7 +299,9 @@ where
       },
       | (Signal::PoisonPill, _) => self.admit(ctx, Input::Signal(Signal::PoisonPill)),
       | (Signal::Supervisor(owned), Some(current)) => {
-        let next = current.interpret_supervisor_signal(ctx, *owned)?.canonicalize(&current, ctx)?;
+        let next = EffectorScope::with_current(ctx, &current, |ctx| {
+          current.interpret_supervisor_signal(ctx, *owned)?.canonicalize(&current, ctx)?.start(ctx)
+        })?;
         self.advance(ctx, next)
       },
       | (signal, Some(current)) => {
@@ -307,7 +324,8 @@ where
     drop(self.cell.take_waiting());
     drop(self.cell.take_unstashes());
     match self.cell.current() {
-      | Some(current) => current.interpret_signal(ctx, signal).map(|_| Behaviors::same()),
+      | Some(current) => EffectorScope::with_current(ctx, &current, |ctx| current.interpret_signal(ctx, signal))
+        .map(|_| Behaviors::same()),
       | None => Ok(Behaviors::same()),
     }
   }

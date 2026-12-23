@@ -108,6 +108,13 @@ impl<'a, U: 'static> ErasedContextView<'a, U> {
     }
   }
 
+  /// Shows `erased` as the context of `current`, at the same nesting depth.
+  ///
+  /// `current` hides the behavior that the actor runs, from this view and from the views inside it.
+  pub(crate) fn with_current(erased: &'a mut dyn ErasedActorContext, current: &'a Behavior<U>) -> Self {
+    Self { fallback_current: Some(current), heterogeneous_boundary: true, ..Self::new(erased) }
+  }
+
   /// Erases `message` into `Box<dyn Any + Send>` without double-boxing when
   /// `M` is already `Box<dyn Any + Send>`.
   pub(crate) fn erase_message<M: Send + 'static>(message: M) -> Box<dyn Any + Send> {

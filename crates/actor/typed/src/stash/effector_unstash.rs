@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, Signal},
-  context::ActorContext,
+  context::{ActorContext, EffectorScope},
   internal::context::erased::{ErasedActorContext, ErasedContextView},
   stash::StashBuffer,
 };
@@ -192,7 +192,9 @@ impl<T: Clone + Send + 'static> ExtensibleBehavior<T> for StashTurn<T> {
     message: Box<dyn Any + Send>,
   ) -> Result<Behavior<T>, ActorError> {
     if message.is::<Turn>() && !self.taken.swap(true, Ordering::Relaxed) {
-      return self.buffer.hand_head_to(ctx, &self.inner, self.wrap.as_ref());
+      return EffectorScope::with_current(ctx, &self.inner, |ctx| {
+        self.buffer.hand_head_to(ctx, &self.inner, self.wrap.as_ref())
+      });
     }
     self.inner.interpret_any_message(ctx, message)
   }
