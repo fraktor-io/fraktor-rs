@@ -1969,6 +1969,15 @@
     ],
     "scope": "符号付きナノ秒と Duration の変換、明示の設定・既定・有界容量の優先順位、3 変種の即時判定と ZERO・INFINITE の値を証明する。正の Duration は値を保ったまま有限待機になる。"
   },
+  "raw-lock-take-release": {
+    "mbt": [
+      "lock-take-release"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/lock_take_release.qnt#invariant"
+    ],
+    "scope": "A lock that writes try_acquire and release is held from the take until the release, which LockCell makes once on every way out of a section, and a lock that keeps the defaults takes nothing and is never released. A lock is waited for only when it was found held."
+  },
   "recency-list": {
     "mbt": [
       "recency-list"

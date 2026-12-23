@@ -171,10 +171,12 @@ pub unsafe trait RawLock: Send + Sync {
 - 持ち主の記録は `OwnerRecord`（`kernel/sync/owner_record.rs`）です。#1282 の `ReentrantMonitor` が持っていた番号の記録を取り出し、`LockCell` と `ReentrantMonitor` の両方が使います（§4.4）。番号は `ExecutionHost::context_id` から読み、`None` の host では何も記録しません。
 - `LockCell::new(lock, name, value)` で名前を受け取ります。今の14か所は `型::欄`（`Mailbox::gate`、`SharedTables::inner` など）で名付けました。
 - `LockCell::with` は `#[track_caller]` で呼んだ場所を取り、区間の中で記録と場所を書きます。区間が戻るか unwind すると、記録を消してから手放します。
-- 取得は、まず `RawLock::try_lock`（#1286 段 1）を試します。取れなかったときだけ記録と自分の番号を比べ、一致すれば、ロックの名前、取り直した場所、持った場所を添えた `re-entrant lock` の文で panic し、一致しなければ `lock` で待ちます。§6 の推定どおり、取り合いのときに待つ側が毎回記録を読むことはなくなりました。
+- 取得は、まず `RawLock::try_acquire` で空いているロックを取ります（#2379。それまでは `RawLock::try_lock`、#1286 段 1）。取れたら、区間は呼んだ側の関数の中でそのまま走り、戻るか unwind すると、ガードが記録を消してから `RawLock::release` を呼びます。閉じた区間しか走らせないロックは、`try_acquire` でそう答えるので、それまでと同じく `try_lock` で取ってみます。ロックが塞がっていれば、記録と自分の番号を比べ、一致すれば、ロックの名前、取り直した場所、持った場所を添えた `re-entrant lock` の文で panic し、一致しなければ `lock` で待ちます。§6 の推定どおり、取り合いのときに待つ側が毎回記録を読むことはなくなりました。
 - release でも有効です（§4.6）。
 
 回帰は `lock_cell_test.rs`（同じ文脈の取り直しが名前と両方の場所つきで panic する、別のスレッドは待つ、unwind の後は記録が消える、負の対照として同じ取り直しを検知の無い std のロックで行うと止まったままになる）と、`crates/actor/bundle/specs/lock_owner.qnt` の再生 `lock_owner_mbt_test.rs` です。再生は文脈2つで、セルの取得・取り直し・戻り・unwind、モニタの入れ子の取得と解放を、本物の `LockCell` と `ReentrantMonitor` に当てます。負の対照の変異は、unwind で記録を消さない版、待つ側が記録を上書きする版、モニタが深さを数えない版の3つです。
+
+1回の取得の手順（取る、記録する、記録を消す、放す）には、専用のモデル `crates/actor/bundle/specs/lock_take_release.qnt` があります（#2379）。`lock_take_release_mbt_test.rs` が、2つの呼び出しを書いたロックと既定の実装のままのロックのそれぞれで、本物の `LockCell` に再生します。負の対照には、区間が unwind してもロックを放さないセル、放してから記録を消すセル、記録なしで区間を走らせるセルがあります。下の計測は #2379 より前のものです。
 
 製品の `LockCell` での再計測（Apple M4 Pro、14 コア、1分の load average 5.6〜7.7、5回、各回は 200 万回の取得を 15 回の中央値。比べる相手は同じ `RawLock` を検知なしで閉区間で取る形）：
 

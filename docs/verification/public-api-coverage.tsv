@@ -1925,6 +1925,7 @@ pub enum fraktor_actor_port::id::IdGeneratorPolicy	gap-ports
 pub enum fraktor_actor_port::scheduler::TickOutcome	gap-ports
 pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdown-hooks
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
+pub enum fraktor_actor_port::sync::AcquireRefusal	raw-lock-take-release
 pub enum fraktor_actor_typed::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
 pub enum fraktor_actor_typed::eventstream::AllDeadLetters	data-value
@@ -3878,6 +3879,7 @@ pub fn fraktor_actor_port::shutdown_hook::ShutdownHooks::remove_hook(&self, id: 
 pub fn fraktor_actor_port::supervision::FailureCatcher::run(&self, body: &mut dyn FnMut()) -> RunOutcome	gap-ports
 pub fn fraktor_actor_port::sync::LockFactory::new_lock(&self) -> Box<dyn RawLock>	gap-ports
 pub fn fraktor_actor_port::sync::RawLock::lock(&self, section: &mut dyn FnMut())	gap-ports
+pub fn fraktor_actor_port::sync::RawLock::try_acquire(&self) -> Result<(), AcquireRefusal>	raw-lock-take-release
 pub fn fraktor_actor_port::sync::RawLock::try_lock(&self, section: &mut dyn FnMut()) -> bool	gap-ports
 pub fn fraktor_actor_typed::actor_ref::ActorRef::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
@@ -7478,6 +7480,8 @@ pub fraktor_actor_port::scheduler::TickOutcome::Stopped	gap-ports
 pub fraktor_actor_port::shutdown_hook::ShutdownHookError::ShutdownInProgress	coordinated-shutdown-hooks
 pub fraktor_actor_port::supervision::RunOutcome::Completed	gap-ports
 pub fraktor_actor_port::supervision::RunOutcome::Failed { message: Option<String>, cause_type: &'static str, payload: Option<Box<dyn Any + Send>> }	gap-ports
+pub fraktor_actor_port::sync::AcquireRefusal::Held	raw-lock-take-release
+pub fraktor_actor_port::sync::AcquireRefusal::SectionsOnly	raw-lock-take-release
 pub fraktor_actor_typed::behavior::PartialReceive::Handled(Behavior<T>)	data-value
 pub fraktor_actor_typed::behavior::PartialReceive::Unhandled(T)	data-value
 pub fraktor_actor_typed::behavior::Signal::ChildFailed(ChildFailed)	gap-typed-runtime
@@ -10359,5 +10363,6 @@ pub type fraktor_stream_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = sync::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Weak<T> = portable_atomic_util::Weak<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Weak<T> = sync::Weak<T>	gap-stream-runtime
+pub unsafe fn fraktor_actor_port::sync::RawLock::release(&self)	raw-lock-take-release
 pub unsafe trait fraktor_actor_port::sync::RawLock: Send + Sync	gap-ports
 pub use fraktor_actor_kernel::kernel::actor::extension::LIBRARY_EXTENSIONS = library_extension::LIBRARY_EXTENSIONS	namespace

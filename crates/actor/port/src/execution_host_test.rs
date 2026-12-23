@@ -29,7 +29,7 @@ fn the_link_name_carries_the_crate_version() {
 fn the_context_id_link_name_carries_the_crate_version() {
   let version = env!("CARGO_PKG_VERSION").replace('.', "_");
   let source = include_str!("execution_host.rs");
-  let name = format!("\"__fraktor_actor_port_context_id_v{version}\"");
+  let name = format!("\"__fraktor_actor_port_context_id_v{version}_number\"");
   assert_eq!(source.matches(name.as_str()).count(), 2, "the declaration and the definition both name {name}");
 }
 
