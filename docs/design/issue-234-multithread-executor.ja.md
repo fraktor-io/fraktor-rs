@@ -6988,7 +6988,8 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 - 容量を指定して作る内部のアクター（既定の dead letter listener）も、既定の dispatcher の実行器で回す
 - `BootstrapSetup` の実行の場所が呼び手のスレッドで仕事を走らせるとき、run が次の run を中から渡すと呼び出しが深くなるので、
   渡しを 1 つの輪で順に行う（原典の `ExecutionContexts.parasitic` の batching に当たる）
-- 断りの報告の中で同じ断りが起きても、報告は 1 回にする（`DispatcherPool::report_rejection` の再入の印）
+- 断りの報告の中で、同じ場所で断りがまた起きたら、event stream ではなく標準出力に出す（`DispatcherPool::publish_once` の再入の印。原典の `DispatchFailureReporting` に当たる、#2398）
+- 断られた切符がアクター宛てのメッセージか system message の送信のものなら、2 つ目の `Error`（`"swallowing exception during message send"`）で受け手のアクターを知らせる（原典の `Dispatch.handleException`）。アクターの開始と run の終わりでは 1 つ目だけを出す（#2398）
 - Pinned の実行器は、作るときに 1 本のスレッドにする（`DispatcherExecutorFactory::create_pinned`。原典の `PinnedDispatcher` が
   `corePoolSize` と `maxPoolSize` を 1 にするのに当たる）。mailbox ができる前の失敗と、表に載らずに捨てる routee の mailbox でも、
   その実行器を止める

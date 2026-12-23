@@ -225,17 +225,17 @@ impl DispatcherPool {
   }
 
   /// Runs `publish` unless a report of a refusal is being published already
-  /// on `context` (#1564, C6).
+  /// on `context` (#1564, C6), and returns whether it ran.
   ///
   /// Keyed per execution context ID (mirroring `DispatchFailureReporting`), so
   /// a nested refusal on the same context is suppressed while an independent
   /// refusal on another thread/context is still reported. Callers resolve the
   /// effective context ID from the execution host with fallback to the
   /// boundary's reentry context ID.
-  pub(crate) fn publish_once(&self, context: Option<usize>, publish: impl FnOnce()) {
+  pub(crate) fn publish_once(&self, context: Option<usize>, publish: impl FnOnce()) -> bool {
     let Some(context) = context.filter(|context| *context != NO_CONTEXT) else {
       publish();
-      return;
+      return true;
     };
     let entered = self.reporting.with(|reporting| {
       if reporting.contains(&context) {
@@ -245,10 +245,11 @@ impl DispatcherPool {
       true
     });
     if !entered {
-      return;
+      return false;
     }
     let _done = ReportDone { reporting: &self.reporting, context };
     publish();
+    true
   }
 
   /// Keeps a ticket of `slot` that found nothing it could run.

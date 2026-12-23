@@ -148,17 +148,21 @@ fn publish_once_suppresses_same_context_reentry_but_allows_other_context() {
   let pool = pool();
   let same_count = AtomicUsize::new(0);
   let other_count = AtomicUsize::new(0);
-  pool.publish_once(Some(11), || {
+  let published = pool.publish_once(Some(11), || {
     same_count.fetch_add(1, Ordering::AcqRel);
-    // Nested report on the same context must be suppressed.
-    pool.publish_once(Some(11), || {
+    // Nested report on the same context must be suppressed, and the caller
+    // learns that it has to report elsewhere (#2398).
+    let nested = pool.publish_once(Some(11), || {
       same_count.fetch_add(1, Ordering::AcqRel);
     });
+    assert!(!nested, "the nested report did not run");
     // Independent report on another context must still run.
-    pool.publish_once(Some(22), || {
+    let other = pool.publish_once(Some(22), || {
       other_count.fetch_add(1, Ordering::AcqRel);
     });
+    assert!(other, "the report of another context ran");
   });
+  assert!(published, "the outermost report ran");
   assert_eq!(same_count.load(Ordering::Acquire), 1, "same-context nested report is suppressed");
   assert_eq!(other_count.load(Ordering::Acquire), 1, "different-context report is not suppressed");
 

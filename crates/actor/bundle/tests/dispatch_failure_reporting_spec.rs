@@ -325,8 +325,8 @@ fn pool(threads: usize) -> ThreadPoolExecutorFactory {
   ThreadPoolExecutorFactory::new(NonZeroUsize::new(threads).expect("a pool has threads"))
 }
 
-/// A system on `dispatchers` without a logger of its own, so that what
-/// reaches the standard output is the fallback of a nested report.
+/// A system on `dispatchers` that starts no logger actor, whose own dispatch
+/// would be rejected too. What the event stream publishes is printed once.
 fn pooled_system(dispatchers: Dispatchers, failed: Directive) -> ActorSystem {
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
@@ -397,7 +397,7 @@ fn rejected_send(receiver: &ActorRef) -> [(String, String); 2] {
   [(String::from(DISPATCHER), String::from(REJECTED_TWICE)), (receiver.path().to_string(), String::from(SWALLOWING))]
 }
 
-// Original L125-162 ("not recurse into a StackOverflowError"). The report
+// Original L128-160 ("not recurse into a StackOverflowError"). The report
 // names the logger whose own dispatch was rejected too, so the test also
 // checks that line.
 #[test]
@@ -428,15 +428,15 @@ fn not_recurse_into_a_stack_overflow_error() {
     println!("logger={}", logger.path());
   });
   if let Some(stdout) = stdout {
-    assert!(stdout.contains(REJECTED_TWICE), "{stdout}");
     let logger = stdout.lines().find_map(|line| line.split_once("logger=")).expect("the child names the logger").1;
-    let nested = stdout.lines().filter(|line| line.contains(SWALLOWING)).collect::<Vec<_>>();
-    assert_eq!(nested.len(), 2, "each published report has the nested one of the logger: {stdout}");
-    assert!(nested.iter().all(|line| line.contains(logger)), "{logger} in {stdout}");
+    let rejected = stdout.lines().filter(|line| line.contains(REJECTED_TWICE)).count();
+    let nested = stdout.lines().filter(|line| line.contains(SWALLOWING) && line.contains(logger)).count();
+    assert_eq!(rejected, 3, "the send's own report and one nested in each of its two reports: {stdout}");
+    assert_eq!(nested, 2, "each nested rejection names the logger {logger}: {stdout}");
   }
 }
 
-// Original L164-180 ("still dispatch normally once the executor accepts
+// Original L162-180 ("still dispatch normally once the executor accepts
 // again").
 #[test]
 fn still_dispatch_normally_once_the_executor_accepts_again() {
@@ -454,7 +454,7 @@ fn still_dispatch_normally_once_the_executor_accepts_again() {
 
 /// A message whose mailbox is rejected twice publishes the dispatcher's
 /// report and then one that names the receiving actor
-/// (`Dispatch.scala:136-149`, `:179-187`).
+/// (`Dispatch.scala:136-149`, `:172-179`).
 #[test]
 fn a_rejected_message_names_its_receiver_after_the_dispatcher() {
   let rejecting = Rejecting::default();
@@ -534,20 +534,20 @@ fn assert_rejected_system_messages(failed: Directive, message: &'static str, sen
   assert_eq!(*reports.lock().unwrap(), expected, "all reported: {all_reported}");
 }
 
-/// `Dispatch.scala:171-175` (`stop`).
+/// `Dispatch.scala:166-170` (`stop`).
 #[test]
 fn a_rejected_stop_names_its_receiver_after_the_dispatcher() {
   assert_rejected_system_messages(Directive::Restart, "stop child", 1);
 }
 
-/// `Dispatch.scala:152-161` (`suspend`, then `resume`): a parent that fails
+/// `Dispatch.scala:150-158` (`suspend`, then `resume`): a parent that fails
 /// suspends its children, and one that resumes resumes them.
 #[test]
 fn a_rejected_suspend_and_resume_name_their_receiver_after_the_dispatcher() {
   assert_rejected_system_messages(Directive::Resume, "fail", 2);
 }
 
-/// `Dispatch.scala:163-166` (`restart`): a parent that keeps its children
+/// `Dispatch.scala:160-163` (`restart`): a parent that keeps its children
 /// across its own restart suspends them and then restarts them.
 #[test]
 fn a_rejected_suspend_and_restart_name_their_receiver_after_the_dispatcher() {

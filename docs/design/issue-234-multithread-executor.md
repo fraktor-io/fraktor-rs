@@ -5566,7 +5566,8 @@ Rules added during 5a-2b review (PR #1508):
 - Addressed envelopes arriving from a boundary dispatch their run to the recipient mailbox's executor if it has one, rather than running on the caller's thread
 - Capacity-configured internal actors (the default dead letter listener) also run on the default dispatcher's executor
 - When `BootstrapSetup`'s execution context runs tasks synchronously on the caller's thread, a run submitting the next run from inside would deepen the call stack, so submissions are drained iteratively in a single loop (corresponding to upstream's `ExecutionContexts.parasitic` batching)
-- If the same rejection occurs while reporting a rejection, report it only once (reentrancy guard in `DispatcherPool::report_rejection`)
+- A rejection met while another one is being reported on the same context goes to the standard output instead of the event stream (reentrancy guard in `DispatcherPool::publish_once`, corresponding to upstream's `DispatchFailureReporting`, #2398)
+- When the rejected ticket was for a message or a system message sent to an actor, a second `Error` (`"swallowing exception during message send"`) names the receiving actor, as upstream's `Dispatch.handleException` does. Starting an actor and ending a run publish only the first one (#2398)
 - Pinned executors are created with 1 thread (`DispatcherExecutorFactory::create_pinned`, corresponding to upstream's `PinnedDispatcher` setting `corePoolSize` and `maxPoolSize` to 1). Also stop the executor on failure before mailbox creation and for discarded routee mailboxes that are never registered in the table
 
 #### 11.14.9 Shutdown Scheduling and Executor Recreation ([Issue #1513](https://github.com/fraktor-io/fraktor-rs/issues/1513), 2026-12-10)

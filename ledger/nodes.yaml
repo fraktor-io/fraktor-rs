@@ -3063,16 +3063,16 @@ nodes:
 - id: actor-tests/src/test/scala/org/apache/pekko/dispatch/DispatchFailureReportingSpec.scala
   name: actor-tests:DispatchFailureReportingSpec
   # v2.0.0 追加（#414）。原典 L100 で pekko.jvm-exit-on-fatal-error = off を設定する。
-  # #393（jvm-exit-on-fatal-error に当たる公開設定）は閉じた。report を直接呼ぶ3件は #1386 で移した。
+  # #393（jvm-exit-on-fatal-error に当たる公開設定）は閉じた。report を直接呼ぶ3件は #1386、実行器が断る間の送信の2件は #2398 で移した。
   kind: test
   pekko:
     module: actor-tests
     class: DispatchFailureReportingSpec
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "原典5件のうち、DispatchFailureReporting.report を直接呼ぶ3件（send a nested failure to stdout even when it crosses event streams・release the guard when an EventStream subscriber throws・keep concurrent reports and their nested stdout output isolated）を移植した（#1386）。原典は Console.withOut でスレッドごとの標準出力を読むが、Rust にスレッドごとの標準出力は無いので、出力を読むケースは試験のバイナリを子のプロセスで走らせてその標準出力を読む。L231 の Console.out と System.out が替わらないことの確かめは、標準出力を差し替えない Rust では比べるものが無い。未移植：実行器が断る間の送信の2件（not recurse into a StackOverflowError・still dispatch normally once the executor accepts again）は、差し替えのできる実行器が系に無く #256 待ち（#1268）"
+    reason: "原典5件のうち、DispatchFailureReporting.report を直接呼ぶ3件（send a nested failure to stdout even when it crosses event streams・release the guard when an EventStream subscriber throws・keep concurrent reports and their nested stdout output isolated）を移植した（#1386）。原典は Console.withOut でスレッドごとの標準出力を読むが、Rust にスレッドごとの標準出力は無いので、出力を読むケースは試験のバイナリを子のプロセスで走らせてその標準出力を読む。L231 の Console.out と System.out が替わらないことの確かめは、標準出力を差し替えない Rust では比べるものが無い。実行器が断る間の送信の2件（not recurse into a StackOverflowError・still dispatch normally once the executor accepts again）は、断る実行器を既定の dispatcher に登録して移植した（#2398）。"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'expect-msg', 'test-probe', 'await-assert']
     premise_flags: []
@@ -3081,13 +3081,27 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 3
-    passing: 3
+    ported: 5
+    passing: 5
     excluded: []
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/dispatch_failure_reporting_spec.rs
+    tests_not_counted:
+    - test: a_rejected_message_names_its_receiver_after_the_dispatcher
+      kind: auxiliary
+      reason: "#2398 で追加した、メッセージを断られたときの 2 つの報告の順と受け手のパスを確かめる補助試験（Dispatch.scala:136-149、:172-179）。原典のケースではない。"
+    - test: a_rejected_stop_names_its_receiver_after_the_dispatcher
+      kind: auxiliary
+      reason: "#2398 で追加した、stop を断られたときの 2 つの報告を確かめる補助試験（Dispatch.scala:166-170）。原典のケースではない。"
+    - test: a_rejected_suspend_and_resume_name_their_receiver_after_the_dispatcher
+      kind: auxiliary
+      reason: "#2398 で追加した、suspend と resume を断られたときの 2 つの報告を確かめる補助試験（Dispatch.scala:150-158）。原典のケースではない。"
+    - test: a_rejected_suspend_and_restart_name_their_receiver_after_the_dispatcher
+      kind: auxiliary
+      reason: "#2398 で追加した、suspend と restart を断られたときの 2 つの報告を確かめる補助試験（Dispatch.scala:150-163）。原典のケースではない。"
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dungeon/DispatchSpec.scala
   name: actor-tests:DispatchSpec
   # 原典 L36 は pekko.actor.serialize-messages の検査。fraktor に直列化の仕組みが無く #1387 待ち（#1268）。除外しない（運用判断、2026-12-06）。

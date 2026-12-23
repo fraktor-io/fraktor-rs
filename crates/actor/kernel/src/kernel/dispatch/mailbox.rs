@@ -302,26 +302,30 @@ impl<C: MailboxCell> Mailbox<C> {
   /// scheduled bit, hands the run to the dispatcher (Pekko's
   /// `dispatcher.dispatch`: `enqueue` then `registerForExecution`).
   ///
+  /// Returns `Ok(false)` when the message is queued but the executor refused
+  /// the run twice ([`hand_over`](Self::hand_over)).
+  ///
   /// # Errors
   ///
   /// Hands the envelope back when [`enqueue`](Self::enqueue) does.
-  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<(), Envelope> {
+  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Envelope> {
     mailbox.enqueue(envelope)?;
-    Self::schedule(mailbox);
-    Ok(())
+    Ok(Self::schedule(mailbox))
   }
 
   /// Queues a normal router message during startup, or returns it for direct
-  /// routing once the head has drained its startup work.
+  /// routing once the head has drained its startup work. The flag beside it
+  /// is `false` when the message is queued but the executor refused the run
+  /// twice ([`hand_over`](Self::hand_over)).
   pub(crate) fn send_for_routing(
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
     envelope: Envelope,
-  ) -> Result<Option<Envelope>, Envelope> {
+  ) -> Result<(Option<Envelope>, bool), Envelope> {
     if !buffering.load(Ordering::Acquire)
       || mailbox.empty_routing_queue_at(buffering).is_some_and(|enqueues| mailbox.open_routing_at(buffering, enqueues))
     {
-      return if mailbox.is_closed() { Err(envelope) } else { Ok(Some(envelope)) };
+      return if mailbox.is_closed() { Err(envelope) } else { Ok((Some(envelope), true)) };
     }
     Self::send_after_routing_check(mailbox, buffering, envelope)
   }
@@ -330,7 +334,7 @@ impl<C: MailboxCell> Mailbox<C> {
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
     envelope: Envelope,
-  ) -> Result<Option<Envelope>, Envelope> {
+  ) -> Result<(Option<Envelope>, bool), Envelope> {
     let mut envelope = envelope;
     let to_route = loop {
       let pointed_before = mailbox.is_pointed();
@@ -352,24 +356,23 @@ impl<C: MailboxCell> Mailbox<C> {
         | Err(again) => envelope = again,
       }
     };
-    if to_route.is_none() {
-      Self::schedule(mailbox);
-    }
-    Ok(to_route)
+    let dispatched = to_route.is_some() || Self::schedule(mailbox);
+    Ok((to_route, dispatched))
   }
 
   /// Puts a system message on the system queue and, when this send wins the
   /// scheduled bit, hands the run to the dispatcher (Pekko's
   /// `systemDispatch`).
   ///
+  /// Returns `Ok(false)` as [`send`](Self::send) does.
+  ///
   /// # Errors
   ///
   /// Hands the message back when [`system_enqueue`](Self::system_enqueue)
   /// does.
-  pub(crate) fn system_send(mailbox: &Arc<Self>, message: SystemMessage) -> Result<(), SystemMessage> {
+  pub(crate) fn system_send(mailbox: &Arc<Self>, message: SystemMessage) -> Result<bool, SystemMessage> {
     mailbox.system_enqueue(message)?;
-    Self::schedule(mailbox);
-    Ok(())
+    Ok(Self::schedule(mailbox))
   }
 
   /// Puts `envelopes` ahead of every queued message, keeping their order, and
@@ -402,19 +405,24 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Reserves the mailbox and, when this call wins, hands the run to the
-  /// dispatcher.
-  pub(crate) fn schedule(mailbox: &Arc<Self>) {
-    if let Some(run) = Self::try_schedule(mailbox) {
-      mailbox.hand_over(ManualTask::Run(run));
-    }
+  /// dispatcher. Returns `false` when the dispatcher's executor refused the
+  /// run twice ([`hand_over`](Self::hand_over)).
+  pub(crate) fn schedule(mailbox: &Arc<Self>) -> bool {
+    Self::try_schedule(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
   }
 
   /// Hands `task` to the dispatcher of this mailbox. Without one (the system
   /// is gone), the task is dropped here, outside every lock.
-  pub(crate) fn hand_over(&self, task: ManualTask<C>) {
-    if let Some(executor) = self.executor() {
-      executor.submit(task);
-    }
+  ///
+  /// Returns `false` when the dispatcher's executor refused the task twice.
+  /// A caller that sends for an actor cell then reports the receiver
+  /// ([`SharedTables::report_rejected_send`]); one that starts an actor or
+  /// ends a run does not, as Pekko catches the rejection only in
+  /// `actor/dungeon/Dispatch.scala:136-179`.
+  ///
+  /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
+  pub(crate) fn hand_over(&self, task: ManualTask<C>) -> bool {
+    self.executor().is_none_or(|executor| executor.submit(task))
   }
 
   /// Returns the dispatcher of this mailbox, while its system is alive. The

@@ -36,10 +36,12 @@ use fraktor_actor_kernel_domain::dispatch::{
 };
 use fraktor_actor_port::{
   executor::ExecutorSettings, sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload,
+  RejectedExecution,
 };
 
 use super::{
   actor_cell::ActorCell,
+  dispatcher_execution_context::DISPATCHER_LOG_SOURCE,
   executor_value::{Executor, ExecutorState, SharedTables, ACTOR_LOG_CLASS, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
   spawn::SpawnOrigin,
 };
@@ -55,7 +57,11 @@ use crate::kernel::{
       DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
     },
     error::ConfigurationException,
-    logging::Error,
+    logging::{
+      empty_mdc,
+      std_out::{StandardOutLogger, StdOutLogger},
+      Error,
+    },
     supervision::ErrorCause,
     Props,
   },
@@ -78,7 +84,7 @@ use crate::kernel::actor::setup::BootstrapSetup;
 use crate::kernel::dispatch::message_queue::SingleConsumerQueue;
 use crate::kernel::execution_host::catch_unwind;
 use alloc::format;
-use core::any::TypeId;
+use core::any::{self, TypeId};
 use core::mem;
 
 #[cfg(test)]
@@ -505,11 +511,7 @@ impl SharedTables {
     });
     let rejected = Box::new(move || {
       if let Some(gate) = gate.upgrade() {
-        Executor::lend(&gate, |executor| {
-          if let Some(pool) = executor.manual.pool() {
-            pool.publish_once(executor.effective_context_id(), || executor.publish_rejected_registration());
-          }
-        });
+        Executor::lend(&gate, |executor| executor.publish_rejected_registration());
       }
     });
     let pool = DispatcherPool::with_dispatchers(executors, default_slot, pinned_default, ticket, rejected);
@@ -533,18 +535,37 @@ impl SharedTables {
   /// `Dispatcher.registerForExecution` publishes
   /// `Error(e, getClass.getName, getClass, "registerForExecution was rejected twice!")`.
   fn publish_rejected_registration(&self) {
-    let error = Error::new(
-      String::from("org.apache.pekko.dispatch.Dispatcher"),
-      ACTOR_LOG_CLASS,
-      "registerForExecution was rejected twice!",
-    );
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
+    let source = String::from(DISPATCHER_LOG_SOURCE);
+    self.report_rejection(Self::rejection(source, "registerForExecution was rejected twice!"));
+  }
+
+  /// Reports that a send to `receiver` queued its message but an executor
+  /// refused the mailbox twice, as Pekko's cell does after the dispatcher's
+  /// own report (`Error(e, self.path.toString, clazz(actor), message)`,
+  /// `actor/dungeon/Dispatch.scala:136-149`).
+  pub(crate) fn report_rejected_send(&self, receiver: &ActorRef) {
+    let error = Self::rejection(receiver.path().to_string(), "swallowing exception during message send")
+      .with_diagnostics(empty_mdc(), self.actor_log_class(receiver));
+    self.report_rejection(error);
+  }
+
+  /// An error of `source` whose cause is the executor's refusal.
+  fn rejection(source: String, message: &str) -> Error {
+    let refusal = RejectedExecution::new(Box::new(|| {}));
+    let cause = String::from(any::type_name::<RejectedExecution>());
+    Error::with_cause_and_message(cause, Some(refusal.to_string()), source, ACTOR_LOG_CLASS, Some(message))
+  }
+
+  /// Publishes a report of a refusal, or prints it when it is met while
+  /// another one is published on the same context: a subscriber or a sink
+  /// that sends to an actor is refused by the same executor, and would
+  /// report again without end (`AbstractDispatcher.scala:70-102`).
+  fn report_rejection(&self, error: Error) {
+    let context = self.effective_context_id();
+    let publish = || self.report_dispatch_failure(error.clone());
+    let published = self.manual.pool().is_some_and(|pool| pool.publish_once(context, publish));
+    if !published {
+      StandardOutLogger.print(&error);
     }
   }
 

@@ -214,7 +214,10 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// `CallingThreadDispatcher.scala:144-160`, `:232-246`, `:310-336`, #1831,
   /// #2224); a send from inside the actor's own run never gets here, because
   /// that run holds the mailbox's scheduled bit.
-  pub(crate) fn submit(&self, task: ManualTask<C>) {
+  ///
+  /// Returns `false` when the task's executor refused it twice, where Pekko's
+  /// `registerForExecution` throws to the sender (`Dispatcher.scala:146-171`).
+  pub(crate) fn submit(&self, task: ManualTask<C>) -> bool {
     let task = match (task, self.calling_thread.get()) {
       // A direct receive (`TestActorRef.receive`) has the cell out on this
       // thread; its run is queued, and the direct receive schedules the
@@ -222,12 +225,12 @@ impl<C: MailboxCell> ManualExecutor<C> {
       | (ManualTask::Run(run), Some(runner)) if run.mailbox().runs_on_calling_thread() && run.mailbox().has_cell() => {
         match runner.run(run) {
           | Some(run) => ManualTask::Run(run),
-          | None => return,
+          | None => return true,
         }
       },
       | (task, _) => task,
     };
-    self.enqueue(task, false);
+    self.enqueue(task, false)
   }
 
   /// Puts `task` at the end of the list as [`submit`](Self::submit) does,
@@ -245,7 +248,8 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.enqueue(task, true);
   }
 
-  fn enqueue(&self, mut task: ManualTask<C>, first: bool) {
+  /// Returns `false` when the executor of `task` refused it twice.
+  fn enqueue(&self, mut task: ManualTask<C>, first: bool) -> bool {
     let slot = self.slot_of(&task);
     let reservation = match &mut task {
       | ManualTask::Run(run) if slot.is_some() => {
@@ -266,21 +270,26 @@ impl<C: MailboxCell> ManualExecutor<C> {
     match refused {
       | Ok(became_ready) => {
         if let Some(slot) = slot {
-          self.dispatch(slot, reservation.as_ref());
-        } else if became_ready {
+          return self.dispatch(slot, reservation.as_ref());
+        }
+        if became_ready {
           self.notify();
         }
       },
       | Err(task) => drop(task),
     }
+    true
   }
 
   /// Hands the executor of `slot` a ticket for a task just queued, and the
-  /// parked tickets again, as the list changed.
-  fn dispatch(&self, slot: usize, reservation: Option<&(Arc<Mailbox<C>>, u64)>) {
-    if self.hand_over(slot, reservation) {
+  /// parked tickets again, as the list changed. Returns whether the executor
+  /// took the ticket of the task just queued.
+  fn dispatch(&self, slot: usize, reservation: Option<&(Arc<Mailbox<C>>, u64)>) -> bool {
+    let accepted = self.hand_over(slot, reservation);
+    if accepted {
       self.hand_parked_tickets_over();
     }
+    accepted
   }
 
   /// Hands the executor of `slot` one ticket, as [`dispatch`](Self::dispatch)
