@@ -19,6 +19,7 @@
 extern crate fraktor_actor;
 
 mod compare_test;
+mod flatten_stage_mbt_test;
 mod map_async_user_panic_mbt_test;
 mod mbt_support_test;
 mod port_protocol_mbt_test;
