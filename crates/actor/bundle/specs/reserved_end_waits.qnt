@@ -21,6 +21,17 @@
 //   the list in place of the count, as it did before #2322. A decision of the
 //   other thread that falls between the two then finds nothing, and the end
 //   starts before the task has run.
+// - A thread that sends to an actor tries for the scheduled bit of its mailbox
+//   (`Mailbox::try_schedule`). Whoever has the bit runs the actor, and everybody
+//   else leaves a message to that run. So a thread first takes a place in the
+//   count and then tries for the bit. With `countsAfterTheBit` it wins the bit
+//   first. A settle between the two then starts the end over a run that others
+//   have left messages to.
+// - A thread that loses the bit gives its place back. A settle can have found
+//   that place and have left the end to the thread. It must not run the work of
+//   the system, so it hands the end on (`ManualExecutor::hand_end_on`): it leaves
+//   an empty internal task, and whoever takes the task settles. With
+//   `losesInSilence` it does nothing, and then nobody starts the end.
 // - A thread that sends to an actor of the calling-thread dispatcher runs that
 //   actor itself (`run_on_calling_thread`), and its runs never enter the list.
 //   A message that comes after a run has looked for the last time gives the
@@ -53,7 +64,10 @@
 //       `runQueue`, a send handles what it sent before it returns.
 //   dispatch/AbstractDispatcher.scala:279-285 : `unregister`, the only place
 //       that closes the mailbox of an actor.
-//   dispatch/Mailbox.scala:262-272 : `run`, one run of one mailbox.
+//   dispatch/Dispatcher.scala:146-171 : `registerForExecution`, a mailbox that
+//       wins its scheduled bit goes to the executor.
+//   dispatch/Mailbox.scala:216-225, 262-272 : `setAsScheduled`, and `run`, one
+//       run of one mailbox.
 //   dispatch/AbstractDispatcher.scala:208-218, 262, 287-295 : a dispatcher
 //       counts a task from before its hand-over to the end of its run, and
 //       shuts its executor down only when it counts nothing.
@@ -78,13 +92,16 @@
 //   the count of live work (`live`) and the run frames (`activeRuns`) : the end
 //       stops the actors from the thread that settles last, so it must not start
 //       while work is left or an actor runs.
+//   a place before the bit (`COUNTED`), and an end that is handed on (`LOST`,
+//       `handedOn`) : Pekko counts no runs of mailboxes, so a thread that loses
+//       the bit has nothing to give back there.
 //   the thread that drives a shutdown (`fatal`) : nobody else drives a system
 //       without an executor, so the thread runs the stops of the actors itself.
 //       It does not wait for a run in hand, as `terminate` does not.
 //
 // Between the request and the shutdown the model allows less than the code. Only
-// the thread that runs an actor moves there, and nothing waits in the list. In
-// the code
+// the thread that runs an actor moves there, nothing waits in the list, and
+// nobody sends from outside. In the code
 // - the thread that drives the shutdown asks the actors to stop, and then runs
 //   what waits in the list (`finish_fatal_termination`, `drive_end_while`). It
 //   waits for run frames, not for the count. So it can return while another
@@ -99,8 +116,9 @@
 //
 // The three Rust-specific transitions:
 // - in-flight: a task that has left the list and has no run frame yet
-//   (`HOLDING`) is the window of the bug, and so is the next run of a thread
-//   that runs its own actor (`KEEPING`). Only the count sees them.
+//   (`HOLDING`) is the window of the bug, and so are the next run of a thread
+//   that runs its own actor (`KEEPING`) and a run that has the bit and is not in
+//   the list yet (`WON`). Only the count sees them.
 // - an unrun `Drop`: a run that unwinds leaves its frame from the guard's
 //   `Drop`, in the section `leaveRun` stands for. `failDelivery` is such a run,
 //   and has left nothing behind when its thread is back. A task that is taken
@@ -132,6 +150,15 @@ module reserved_end_waits {
   // `waitsForTheCount`: it drives a fatal shutdown and waits until nothing
   // counts, with the next run of its own actor in hand.
   pure val WAITING: Doing = 7
+  // It sends from outside every run. Its place counts, and it still has to try
+  // for the bit.
+  pure val COUNTED: Doing = 8
+  // It has the bit, and with it a run that is not in the list yet.
+  pure val WON: Doing = 9
+  // It has lost the bit and has given its place back.
+  pure val LOST: Doing = 10
+  // `countsAfterTheBit`: it has the bit, and its run does not count yet.
+  pure val UNCOUNTED: Doing = 11
 
   type System = {
     mode: str,
@@ -139,12 +166,15 @@ module reserved_end_waits {
     queued: int,
     listed: int,
     ran: int,
-    // The tasks that count as live work.
+    // The places in the count of live work: one for each task, and one for each
+    // thread that tries for a bit.
     live: int,
     activeRuns: int,
     doing1: Doing,
     doing2: Doing,
     reserved: bool,
+    // An empty internal task waits for the next thread that settles.
+    handedOn: bool,
     // A failed delivery has asked for a fatal shutdown that nobody drives yet.
     fatal: bool,
     // Whether the end has started, and whether a reserved one did so before
@@ -168,6 +198,14 @@ module reserved_end_waits {
     | Settle({ t: int })
     | DriveEmptyList({ t: int })
     | FailDelivery({ t: int })
+    | TakePlace({ t: int })
+    | WinBit({ t: int })
+    | LoseBit({ t: int })
+    | ListRun({ t: int })
+    | HandEndOn({ t: int })
+    | TakeHandedEnd({ t: int })
+    | WinBitFirst({ t: int })
+    | CountLate({ t: int })
     | Stutter
 
   var s: System
@@ -187,7 +225,9 @@ module reserved_end_waits {
   pure def counts(now: Doing): int = if (runs(now) or now == LOOKING) 1 else 0
 
   pure def holds(now: Doing): int =
-    if (runs(now) or now == HOLDING or now == KEEPING or now == WAITING) 1 else 0
+    if (runs(now) or Set(HOLDING, KEEPING, WAITING, WON, UNCOUNTED).contains(now)) 1 else 0
+
+  pure def tries(now: Doing): int = if (now == COUNTED) 1 else 0
 
   pure def start(mode: str): System = {
     mode: mode,
@@ -199,6 +239,7 @@ module reserved_end_waits {
     doing1: IDLE,
     doing2: IDLE,
     reserved: false,
+    handedOn: false,
     fatal: false,
     ending: false,
     early: false,
@@ -251,6 +292,16 @@ module reserved_end_waits {
 
   action initWaitsForTheCount = all {
     s' = start("waitsForTheCount"),
+    lastAction' = Init,
+  }
+
+  action initCountsAfterTheBit = all {
+    s' = start("countsAfterTheBit"),
+    lastAction' = Init,
+  }
+
+  action initLosesInSilence = all {
+    s' = start("losesInSilence"),
     lastAction' = Init,
   }
 
@@ -357,6 +408,69 @@ module reserved_end_waits {
     take(FailDelivery({ t: t }), { ...s, fatal: true }),
   }
 
+  // `t` sends to an actor from outside every run, and takes a place in the count
+  // before it tries for the bit of the mailbox. `queueTask` and `sendAndRun` are
+  // such sends too. They take one step, because they show nothing of this.
+  action takePlace(t: int): bool = all {
+    s.mode != "countsAfterTheBit",
+    doing(s, t) == IDLE,
+    not(s.fatal),
+    not(s.ending),
+    take(TakePlace({ t: t }), doingNow({ ...s, live: s.live + 1 }, t, COUNTED)),
+  }
+
+  // The bit was free. From here on others leave their messages to this run.
+  action winBit(t: int): bool = all {
+    doing(s, t) == COUNTED,
+    s.queued < MAX_TASKS,
+    take(WinBit({ t: t }), doingNow({ ...s, queued: s.queued + 1 }, t, WON)),
+  }
+
+  // Another run had the bit, or the mailbox has closed, and `t` gives its place
+  // back. That run can be over by now. A lost bit shows nowhere, so one step
+  // stands for both.
+  action loseBit(t: int): bool = all {
+    doing(s, t) == COUNTED,
+    take(LoseBit({ t: t }), doingNow({ ...s, live: s.live - 1 }, t, LOST)),
+  }
+
+  action listRun(t: int): bool = all {
+    doing(s, t) == WON,
+    take(ListRun({ t: t }), doingNow({ ...s, listed: s.listed + 1 }, t, IDLE)),
+  }
+
+  // `t` looks whether an end is left that nobody else will start.
+  action handEndOn(t: int): bool = all {
+    doing(s, t) == LOST,
+    val alone = s.reserved and s.live == 0 and s.mode != "losesInSilence"
+    take(HandEndOn({ t: t }), doingNow({ ...s, handedOn: s.handedOn or alone }, t, IDLE)),
+  }
+
+  // `t` takes the empty task and settles behind it: a thread of the pool, or the
+  // caller that drives the system by hand.
+  action takeHandedEnd(t: int): bool = all {
+    s.handedOn,
+    doing(s, t) == IDLE,
+    not(s.fatal),
+    take(TakeHandedEnd({ t: t }), decide({ ...s, handedOn: false })),
+  }
+
+  // `countsAfterTheBit`: `t` wins the bit, and its run counts a step later.
+  action winBitFirst(t: int): bool = all {
+    s.mode == "countsAfterTheBit",
+    doing(s, t) == IDLE,
+    s.queued < MAX_TASKS,
+    not(s.fatal),
+    not(s.ending),
+    take(WinBitFirst({ t: t }), doingNow({ ...s, queued: s.queued + 1 }, t, UNCOUNTED)),
+  }
+
+  action countLate(t: int): bool = all {
+    doing(s, t) == UNCOUNTED,
+    take(CountLate({ t: t }), doingNow({ ...s, live: s.live + 1 }, t, WON)),
+  }
+
+  // The steps that the replay takes on two real threads.
   action step = any {
     queueTask,
     nondet t = oneOf(Set(1, 2))
@@ -377,13 +491,32 @@ module reserved_end_waits {
     take(Stutter, s),
   }
 
+  // With the steps of a thread that sends from outside every run. A real thread
+  // takes no lock between its place and the bit, so the replay cannot stop it
+  // there.
+  action stepWithSends = any {
+    step,
+    nondet t = oneOf(Set(1, 2))
+    any {
+      takePlace(t),
+      winBit(t),
+      loseBit(t),
+      listRun(t),
+      handEndOn(t),
+      takeHandedEnd(t),
+      winBitFirst(t),
+      countLate(t),
+    },
+  }
+
   // A reserved end starts after every task that was queued has run.
   pure def endWaitsForTheWork(sys: System): bool = not(sys.early)
 
-  // A reserved end waits for a task that a drive must still take, or for a
-  // thread that settles. A shutdown that is asked for waits for such a thread.
+  // A reserved end waits for a task that a drive must still take, for a thread
+  // that settles or hands the end on, or for whoever takes the end that was
+  // handed on. A shutdown that is asked for waits for a thread that settles.
   pure def somebodyStartsTheEnd(sys: System): bool = and {
-    sys.reserved implies (sys.listed > 0 or sys.doing1 != IDLE or sys.doing2 != IDLE),
+    sys.reserved implies (sys.listed > 0 or sys.doing1 != IDLE or sys.doing2 != IDLE or sys.handedOn),
     sys.fatal implies (sys.doing1 != IDLE or sys.doing2 != IDLE),
   }
 
@@ -396,8 +529,10 @@ module reserved_end_waits {
   pure def everyTaskIsSomewhere(sys: System): bool =
     sys.queued == sys.listed + holds(sys.doing1) + holds(sys.doing2) + sys.ran
 
-  // A task counts wherever it is, until it has run.
-  pure def everyTaskCounts(sys: System): bool = sys.live == sys.queued - sys.ran
+  // A task counts wherever it is, until it has run. A thread counts while it tries
+  // for a bit.
+  pure def everyTaskCounts(sys: System): bool =
+    sys.live == sys.queued - sys.ran + tries(sys.doing1) + tries(sys.doing2)
 
   pure def runsMatchFrames(sys: System): bool =
     sys.activeRuns == counts(sys.doing1) + counts(sys.doing2)
@@ -480,6 +615,39 @@ module reserved_end_waits {
       .then(leaveRun(1)).expect(s.fatal and not(s.ending) and invariant)
       .then(settle(1)).expect(s.ending and not(s.fatal) and not(s.reserved) and invariant)
 
+  // Thread 2 sends while the last run ends. Its own run has the bit when thread 1
+  // settles, and is in neither the list nor a frame. The end waits for it.
+  run fixedRunWithTheBitHoldsTheEndBackTest =
+    init
+      .then(queueTask)
+      .then(takeTask(1))
+      .then(enterFrame(1))
+      .then(reserveEnd(1))
+      .then(takePlace(2)).expect(s.live == 2 and invariant)
+      .then(leaveRun(1))
+      .then(winBit(2)).expect(s.live == 1 and s.listed == 0 and s.activeRuns == 0 and invariant)
+      .then(settle(1)).expect(not(s.ending) and invariant)
+      .then(listRun(2)).expect(s.listed == 1 and invariant)
+      .then(takeTask(1))
+      .then(enterFrame(1))
+      .then(leaveRun(1))
+      .then(settle(1)).expect(s.ending and s.ran == 2 and invariant)
+
+  // Thread 1 settles while thread 2 tries for the bit, and leaves the end to it.
+  // Thread 2 loses the bit and hands the end on.
+  run fixedLostBitHandsTheEndOnTest =
+    init
+      .then(queueTask)
+      .then(takeTask(1))
+      .then(enterFrame(1))
+      .then(reserveEnd(1))
+      .then(takePlace(2))
+      .then(leaveRun(1))
+      .then(settle(1)).expect(not(s.ending) and s.live == 1 and invariant)
+      .then(loseBit(2)).expect(s.live == 0 and invariant)
+      .then(handEndOn(2)).expect(not(s.ending) and s.handedOn and invariant)
+      .then(takeHandedEnd(1)).expect(s.ending and s.ran == 1 and invariant)
+
   // Negative control: the task that thread 1 holds is in neither place when
   // thread 2 looks, so the end starts before the task has run.
   run decidesByListStartsTheEndEarlyTest =
@@ -525,6 +693,32 @@ module reserved_end_waits {
       .then(keepRun(1)).expect(s.live == 1 and invariant)
       .then(runOnward(1)).expect(s.ending and s.live == 1 and not(nobodyWaitsForItself(s)))
 
+  // Negative control: the run of thread 2 has the bit and does not count when
+  // thread 1 settles, so the end starts over it.
+  run countsAfterTheBitStartsTheEndEarlyTest =
+    initCountsAfterTheBit
+      .then(queueTask)
+      .then(takeTask(1))
+      .then(enterFrame(1))
+      .then(reserveEnd(1))
+      .then(leaveRun(1)).expect(invariant)
+      .then(winBitFirst(2)).expect(s.queued == 2 and s.live == 0 and not(everyTaskCounts(s)))
+      .then(settle(1)).expect(s.ending and s.ran == 1 and not(endWaitsForTheWork(s)))
+
+  // Negative control: thread 1 has left the end to thread 2, which loses the bit
+  // and says nothing. Nobody is left to start the end.
+  run losesInSilenceStrandsTheEndTest =
+    initLosesInSilence
+      .then(queueTask)
+      .then(takeTask(1))
+      .then(enterFrame(1))
+      .then(reserveEnd(1))
+      .then(takePlace(2))
+      .then(leaveRun(1))
+      .then(settle(1)).expect(not(s.ending) and invariant)
+      .then(loseBit(2)).expect(s.live == 0 and invariant)
+      .then(handEndOn(2)).expect(not(s.ending) and not(somebodyStartsTheEnd(s)))
+
   // The proof by induction. It starts from any good state of the right code, also
   // from one that no trace reaches, and every step has to lead to a good state.
   //
@@ -535,7 +729,15 @@ module reserved_end_waits {
   pure def theEndTakesItsRequests(sys: System): bool =
     sys.ending implies (not(sys.reserved) and not(sys.fatal))
 
-  pure val DOINGS: Set[Doing] = Set(IDLE, HOLDING, RUNNING, SETTLING, RUNNING_OWN, KEEPING)
+  // They also allow a request for a shutdown that only a thread outside every run
+  // could drive. But such a request comes beside a run, and nobody sends from
+  // outside after it.
+  pure def aShutdownWaitsForARun(sys: System): bool =
+    sys.fatal implies not(Set(sys.doing1, sys.doing2).exists(now => SENDS.contains(now)))
+
+  pure val SENDS: Set[Doing] = Set(COUNTED, WON, LOST)
+
+  pure val DOINGS: Set[Doing] = Set(IDLE, HOLDING, RUNNING, SETTLING, RUNNING_OWN, KEEPING).union(SENDS)
 
   // The ranges that `anyGoodState` picks from. Every field needs the same range in
   // both, or a step could lead to a state that the proof does not start from.
@@ -544,7 +746,7 @@ module reserved_end_waits {
     sys.queued.in(0.to(MAX_TASKS)),
     sys.listed.in(0.to(MAX_TASKS)),
     sys.ran.in(0.to(MAX_TASKS)),
-    sys.live.in(0.to(MAX_TASKS)),
+    sys.live.in(0.to(MAX_TASKS + 2)),
     sys.activeRuns.in(0.to(2)),
     sys.doing1.in(DOINGS),
     sys.doing2.in(DOINGS),
@@ -553,6 +755,7 @@ module reserved_end_waits {
   pure def isGood(sys: System): bool = and {
     keepsItsPromises(sys),
     theEndTakesItsRequests(sys),
+    aShutdownWaitsForARun(sys),
     staysInBounds(sys),
   }
 
@@ -560,11 +763,12 @@ module reserved_end_waits {
     nondet queued = 0.to(MAX_TASKS).oneOf()
     nondet listed = 0.to(MAX_TASKS).oneOf()
     nondet ran = 0.to(MAX_TASKS).oneOf()
-    nondet live = 0.to(MAX_TASKS).oneOf()
+    nondet live = 0.to(MAX_TASKS + 2).oneOf()
     nondet activeRuns = 0.to(2).oneOf()
     nondet doing1 = DOINGS.oneOf()
     nondet doing2 = DOINGS.oneOf()
     nondet reserved = Bool.oneOf()
+    nondet handedOn = Bool.oneOf()
     nondet fatal = Bool.oneOf()
     nondet ending = Bool.oneOf()
     nondet early = Bool.oneOf()
@@ -578,6 +782,7 @@ module reserved_end_waits {
       doing1: doing1,
       doing2: doing2,
       reserved: reserved,
+      handedOn: handedOn,
       fatal: fatal,
       ending: ending,
       early: early,
@@ -596,6 +801,6 @@ module reserved_end_waits_induction {
   import reserved_end_waits as waits
 
   action init = waits::anyGoodState
-  action step = waits::step
+  action step = waits::stepWithSends
   val invariant = waits::isGood(waits::s)
 }

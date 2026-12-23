@@ -34,9 +34,9 @@ const COUNT_MASK: usize = !FATAL_ARMED;
 /// references or executor strong references.
 ///
 /// One reservation is one piece of work that is not done yet, wherever it is:
-/// each [`MailboxRun`](super::MailboxRun) from the scheduled bit it won until
-/// it is dropped, and each other task of the system's list from its place in
-/// the list until its frame is left
+/// each [`MailboxRun`](super::MailboxRun) from just before its scheduled bit
+/// is up until it is dropped, and each other task of the system's list from its
+/// place in the list until its frame is left
 /// ([`WorkShare`](crate::kernel::dispatch::calling_thread::WorkShare)). So one
 /// read of [`live`](Self::live) tells whether anything is left to run. Pekko
 /// counts no runs: its threads and the garbage collector keep a run that is

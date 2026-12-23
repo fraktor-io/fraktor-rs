@@ -658,6 +658,24 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.hand_parked_tickets_over();
   }
 
+  /// Lets the end of the system go on, after a context has given its place in
+  /// the count of the live work back without having done any work.
+  ///
+  /// A drive of the end that finds such a place leaves the end to whoever holds
+  /// it. A run goes on with the end where it returns. A sender that has lost the
+  /// bit of a mailbox does not, because it must not run the work of the system.
+  /// It leaves an empty internal task instead: behind that, a thread of the pool
+  /// goes on with the end, or the caller that drives the system by hand.
+  pub(crate) fn hand_end_on(&self) {
+    let nothing_is_live = self.reservations.as_ref().is_some_and(|reservations| reservations.live() == 0);
+    if !nothing_is_live || !self.attention.is_end_raised() {
+      return;
+    }
+    if let Some(shared) = self.system_tables().filter(|shared| !shared.is_terminated()) {
+      shared.internal_task_executor().execute(Box::new(|| {}));
+    }
+  }
+
   /// Hands the tickets that found nothing they could run to their
   /// executors again, one at a time in this loop and only for a slot that
   /// now has a runnable task (#256). A ticket stays kept until it is handed over, so

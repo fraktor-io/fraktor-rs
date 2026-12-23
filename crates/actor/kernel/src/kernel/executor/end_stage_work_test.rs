@@ -10,13 +10,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A stage of the end waits for the work that is left, wherever that work is
-//! (#2480).
+//! The end waits for the work that is left, wherever that work is, and goes on
+//! once that work is over (#2480).
 
 use super::pooled_ticket_test::{executor_on, Counter, HeldPool};
 use super::reserved_end_waits_test::{hand_driven_executor, hand_driven_executor_on, StopPoint};
 use super::*;
+use crate::kernel::actor::dispatch_settings::{MailboxKind, MailboxSemantics};
 use crate::kernel::actor::ActorContext;
+use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue};
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::executor::end_stage::{EndStage, SystemDown};
 use crate::kernel::tests::StdLockFactory;
@@ -222,4 +224,108 @@ fn a_message_on_its_way_from_the_boundary_into_the_list_is_work() {
   assert!(executor.take_one_from_boundary(), "the message waits at the boundary");
 
   assert!(!answered.recv().expect("the other thread has looked"), "the message is in the hands of a thread");
+}
+
+/// The mailbox with a [`WatchedQueue`].
+const WATCHED: &str = "watched";
+
+/// Makes the queue of the one actor that has it.
+struct WatchedQueues(Arc<Step>);
+
+impl MessageQueueFactory for WatchedQueues {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    Arc::new(WatchedQueue { queue: UnboundedQueue::new(locks), after_a_look: Arc::clone(&self.0) })
+  }
+}
+
+/// A queue that does a step of the test once, after a context has looked for a
+/// message. A sender looks before it tries for the bit of the mailbox.
+struct WatchedQueue {
+  queue: UnboundedQueue,
+  after_a_look: Arc<Step>,
+}
+
+impl MessageQueue for WatchedQueue {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    self.queue.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.queue.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    let has_messages = self.queue.has_messages();
+    SteppedBoundary::do_once(&self.after_a_look);
+    has_messages
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.queue.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.queue.drain()
+  }
+
+  fn closes_on_drain(&self) -> bool {
+    self.queue.closes_on_drain()
+  }
+}
+
+/// The end of a system is reserved, and a sender looks at the mailbox of an
+/// actor. The actor stops before the sender tries for the bit, so the sender
+/// loses it and gives its place in the count back. Another piece of work stands
+/// for that place: the drive of the system finds it and leaves the end to it.
+///
+/// `drive` runs what the system has to do, on another thread than the sender.
+fn a_sender_loses_the_bit_beside_a_reserved_end(executor: &Arc<Executor>, drive: impl Fn(&Executor) + Send + 'static) {
+  let after_a_look = Arc::new(Step::default());
+  let queues = MailboxKind::Custom(Arc::new(WatchedQueues(Arc::clone(&after_a_look))), MailboxSemantics::Unbounded);
+  executor.inner.with(|s| {
+    s.dispatch_settings.set_mailbox_kind(WATCHED, queues);
+  });
+  let props = Props::new(|| Counter(Arc::default())).with_mailbox(WATCHED);
+  let actor = executor.try_spawn_user(props, None).unwrap();
+  drive(executor);
+  assert!(executor.reservations.try_acquire(), "the place of the sender counts");
+  executor.reserve_termination();
+
+  let (system, stopping) = (Arc::clone(executor), actor.clone());
+  *after_a_look.lock().unwrap() = Some(Box::new(move || {
+    let driver = thread::spawn(move || {
+      system.stop(&stopping);
+      drive(&system);
+      assert!(system.is_actor_terminated(&stopping), "the actor stops");
+      assert_eq!(stage_of(&system), None, "the end waits for the place");
+      system.reservations.release();
+    });
+    driver.join().expect("the other thread drives the system");
+  }));
+  actor.tell("late", actor.no_sender());
+
+  assert!(after_a_look.lock().unwrap().is_none(), "the sender has looked at the mailbox");
+  assert_eq!(executor.reservations.live(), 0, "the sender has given its place back");
+}
+
+#[test]
+fn a_thread_of_the_pool_starts_the_end_that_was_left_to_a_sender() {
+  let (executor, pool) = system_on_a_pool("LostBitOnAPool");
+  let threads = pool.clone();
+  a_sender_loses_the_bit_beside_a_reserved_end(&executor, move |_| while threads.run_next() {});
+
+  while pool.run_next() {}
+
+  assert!(executor.is_terminated(), "the sender hands the end on");
+}
+
+#[test]
+fn a_caller_that_waits_for_work_hears_of_the_end_that_was_left_to_a_sender() {
+  let executor = hand_driven_executor("LostBitByHand");
+  a_sender_loses_the_bit_beside_a_reserved_end(&executor, |executor| executor.run_until_idle());
+
+  assert!(executor.await_envelope(Duration::ZERO), "the caller is told to drive the system");
+  Executor::lend(&executor, |executor| executor.run_until_idle());
+
+  assert!(executor.is_terminated(), "the caller goes on with the end");
 }

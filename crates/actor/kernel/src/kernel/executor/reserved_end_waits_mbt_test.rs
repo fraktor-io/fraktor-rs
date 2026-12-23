@@ -42,14 +42,15 @@
 //!   the actor, and gets the failure back ([`fail_a_delivery`]).
 //!
 //! After each action every field but `mode` is read from the system. `listed`
-//! is the length of the run list, `live` the count of live work, and what the
-//! threads do is what each one saw where it stopped. The model ends where the end
-//! starts, and leaves out the work that the end itself queues and runs. The driver
-//! then gives the values that the start requires, and the threads go on with the
-//! end by themselves ([`answer_once_the_end_starts`]). A thread that drives a fatal
-//! shutdown with the next run in hand goes on until its own actor stops in that
-//! run, and stands there. The drive is over then, so the driver reads the values
-//! from the system again.
+//! is the length of the run list, `live` the count of live work, `handedOn`
+//! whether an internal task waits, and what the threads do is what each one saw
+//! where it stopped. The model ends where the end starts, and leaves out the work
+//! that the end itself queues and runs. The driver then gives the values that the
+//! start requires, and the threads go on with the end by themselves
+//! ([`answer_once_the_end_starts`]). A thread that drives a fatal shutdown with the
+//! next run in hand goes on until its own actor stops in that run, and stands
+//! there. The drive is over then, so the driver reads the values from the system
+//! again.
 //!
 //! The rows of the spec's runs (row 0 is the `init`):
 //!
@@ -64,6 +65,13 @@
 //! | `decidesByListForgetsTheKeptRunTest` | 0-3 | 4 (`runOnward`) |
 //! | `lookInFrameStrandsTheEndTest` | 0-5 | 6 (`lookInFrame`) |
 //! | `waitsForTheCountHoldsTheKeptRunBackTest` | 0-3 | 4 (`runOnward`) |
+//!
+//! The spec has four more runs, with the steps of `stepWithSends`. A thread that
+//! sends from outside every run takes a place in the count and then tries for the
+//! bit of the mailbox. It takes no lock in between, so it cannot be stopped there.
+//! `tools/kernel-loom-tests/tests/unlocked_send_loom.rs` runs these steps of the
+//! real mailbox in every order, and `end_stage_work_test.rs` runs them on a real
+//! system, where another piece of work stands for the place.
 
 use alloc::{format, rc::Rc, vec::Vec};
 use core::cell::{Cell, RefCell};
@@ -108,6 +116,7 @@ struct ReservedEndState {
   doing1: i64,
   doing2: i64,
   reserved: bool,
+  handed_on: bool,
   fatal: bool,
   ending: bool,
   early: bool,
@@ -494,6 +503,7 @@ impl State<ReservedEndDriver> for ReservedEndState {
       doing1: driver.threads[0].doing as i64,
       doing2: driver.threads[1].doing as i64,
       reserved,
+      handed_on: !ending && executor.has_internal_tasks(),
       fatal: !ending && shutdown_is_requested(executor),
       ending,
       early: !driver.failed && driver.ran_before_the_end.is_some_and(|ran| ran < driver.queued),

@@ -12,7 +12,7 @@ current_behavior: >-
   nothing. Nobody counts the runs of the mailboxes, and the garbage collector frees what a run used.
   In fraktor the guardians have no mailbox of their own, and a decision outside every run moves the end
   on. It has to know that no work is left, so each system has one count (ReservationTracker). A run of a
-  mailbox holds a place in it from the moment it wins the scheduled bit until it is dropped, and a task
+  mailbox holds a place in it from just before it has the scheduled bit until it is dropped, and a task
   for a guardian from the moment it enters the list until its frame is left. All actors of a system share
   this word. The count also completes whenTerminated after the last run, because the system lets go of
   what its runs use then. No user can observe the count itself.
