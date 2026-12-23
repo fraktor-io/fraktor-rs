@@ -1144,8 +1144,8 @@ pub(crate) struct SharedTables {
   pub(super) self_handle: Weak<Executor>,
   extensions: Option<Weak<dyn ExtensionRegistry>>,
   /// Execution context ID currently between `boundary.poll()` and
-  /// `manual.submit()`, serialized so concurrent `run_one`/`await_envelope`
-  /// drivers preserve FIFO boundary delivery order without holding `inner`.
+  /// `manual.queue_envelope()`, serialized so concurrent `run_one` drivers
+  /// preserve FIFO boundary delivery order without holding `inner`.
   boundary_poll_owner: AtomicUsize,
   termination: TerminationFuture,
   pub(super) reservations: Arc<ReservationTracker>,
@@ -5154,7 +5154,31 @@ impl SharedTables {
     false
   }
 
+  /// Moves the next envelope from the boundary into the list of work, and
+  /// returns whether there was one.
+  ///
+  /// The callers do this one at a time, so that the envelopes enter the list
+  /// in the order in which they left the boundary. Each waits for its turn
+  /// without a limit, so a turn ends before anything outside the system is
+  /// called. The executor that is offered the ticket, the subscribers that
+  /// hear of its refusal, the signal that wakes a waiting caller and the `Drop`
+  /// of an envelope the closed list refuses may each wait for a thread that
+  /// waits for its turn (#2628).
   fn take_one_from_boundary(&self) -> bool {
+    let queued = {
+      let _turn = self.await_boundary_turn();
+      self.boundary.poll().map(|envelope| self.manual.queue_envelope(envelope))
+    };
+    let Some(queued) = queued else {
+      return false;
+    };
+    drop(self.manual.follow_up(queued, None));
+    true
+  }
+
+  /// Waits until no other context reads the boundary. A context that already
+  /// has its turn goes on without a new one, or it would wait for itself.
+  fn await_boundary_turn(&self) -> Option<BoundaryPollGuard<'_>> {
     let owner = self.effective_context_key().saturating_add(1);
     let acquired = loop {
       match self.boundary_poll_owner.compare_exchange_weak(0, owner, Ordering::Acquire, Ordering::Relaxed) {
@@ -5163,13 +5187,7 @@ impl SharedTables {
         | Err(_) => hint::spin_loop(),
       }
     };
-    let _guard = acquired.then(|| BoundaryPollGuard { owner: &self.boundary_poll_owner });
-    if let Some(envelope) = self.boundary.poll() {
-      self.manual.submit(ManualTask::Envelope(envelope));
-      true
-    } else {
-      false
-    }
+    acquired.then(|| BoundaryPollGuard { owner: &self.boundary_poll_owner })
   }
 
   /// Hands the envelopes waiting at the boundary to the pool once the end

@@ -23,6 +23,7 @@ use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
 use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, MailboxRun, RunRef};
 use crate::kernel::dispatch::pool::{DispatcherPool, Ticket};
+use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use dispatcher_tickets_mbt_test::{mailbox, Probe};
 
@@ -45,6 +46,16 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// step (`executor/reserved_end_waits_mbt_test.rs`).
   pub(crate) fn waiting_tasks(&self) -> usize {
     self.tasks.with(|tasks| tasks.as_ref().map_or(0, |queue| queue.tasks.len()))
+  }
+
+  /// Returns what `read` finds in each envelope of the list, in order. A
+  /// closed list answers `None`.
+  pub(crate) fn envelopes_for_replay<T>(&self, read: impl Fn(&Envelope) -> T) -> Option<Vec<T>> {
+    let entry = |task: &ManualTask<C>| match task {
+      | ManualTask::Envelope(envelope) => Some(read(envelope)),
+      | _ => None,
+    };
+    self.tasks.with(|tasks| tasks.as_ref().map(|queue| queue.tasks.iter().filter_map(entry).collect()))
   }
 
   /// The second look of a sender, for a test that puts a step of another
@@ -76,7 +87,7 @@ impl Bench {
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let named = Arc::new(spin::Mutex::new(Vec::new()));
     let tickets = Arc::clone(&named);
-    let pool = DispatcherPool::new(vec![Arc::new(Taking)], None, Box::new(|| {}));
+    let pool = DispatcherPool::new(vec![Arc::new(Taking)], None, Box::new(|_| {}));
     manual.install_pool(
       pool,
       Box::new(move |_, run| {

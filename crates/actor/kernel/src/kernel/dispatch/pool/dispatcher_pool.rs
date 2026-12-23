@@ -158,7 +158,9 @@ pub(crate) struct DispatcherPool {
   /// are running inline inside its outer `execute` loop on the calling thread
   /// while still allowing async execution contexts to run off-thread (#1229).
   default_execution_context: LockCell<Option<Arc<ExecutionContextExecutor>>>,
-  rejected: Box<dyn Fn() + Send + Sync>,
+  /// Does what a refused ticket owes, see
+  /// [`finish_rejection`](Self::finish_rejection).
+  rejected: Box<dyn Fn(bool) + Send + Sync>,
 }
 
 impl DispatcherPool {
@@ -171,7 +173,7 @@ impl DispatcherPool {
     dispatchers: Vec<Arc<LazyDispatcherExecutor>>,
     default_slot: Option<usize>,
     pinned_default: Option<Arc<dyn DispatcherExecutor>>,
-    rejected: Box<dyn Fn() + Send + Sync>,
+    rejected: Box<dyn Fn(bool) + Send + Sync>,
   ) -> Self {
     let mut slots: Vec<PoolSlot> = dispatchers.into_iter().map(PoolSlot::Lazy).collect();
     let default_slot = default_slot.or_else(|| {
@@ -182,7 +184,7 @@ impl DispatcherPool {
     Self::from_slots(slots, default_slot, rejected)
   }
 
-  fn from_slots(slots: Vec<PoolSlot>, default_slot: Option<usize>, rejected: Box<dyn Fn() + Send + Sync>) -> Self {
+  fn from_slots(slots: Vec<PoolSlot>, default_slot: Option<usize>, rejected: Box<dyn Fn(bool) + Send + Sync>) -> Self {
     let system_attached = match default_slot.and_then(|slot| slots.get(slot)) {
       | Some(PoolSlot::Lazy(dispatcher)) => {
         dispatcher.attach();
@@ -208,10 +210,14 @@ impl DispatcherPool {
     }
   }
 
-  /// Reports a task an executor refused twice, as Pekko publishes
-  /// `"registerForExecution was rejected twice!"` (I15).
-  pub(crate) fn report_rejection(&self) {
-    (self.rejected)();
+  /// Does what a ticket owes that an executor refused twice.
+  ///
+  /// It looks after the end of the system, as every call into the system does:
+  /// once the end has been asked for, the refused ticket may have been the last
+  /// thing that would. With `report` it also publishes the refusal, as Pekko
+  /// publishes `"registerForExecution was rejected twice!"` (I15).
+  pub(crate) fn finish_rejection(&self, report: bool) {
+    (self.rejected)(report);
   }
 
   /// Runs `publish` unless a report of a refusal is being published already

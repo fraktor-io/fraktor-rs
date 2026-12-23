@@ -238,7 +238,10 @@ impl<C: MailboxCell> ManualExecutor<C> {
   ///
   /// Returns `false` when the executor refused the ticket of this call twice,
   /// where Pekko's `registerForExecution` throws to the sender
-  /// (`Dispatcher.scala:146-171`).
+  /// (`Dispatcher.scala:146-171`). A ticket with nothing left to run, because
+  /// its mailbox or the system has closed, is no loss, and this returns `true`
+  /// for it: `registerForExecution` returns for a closed mailbox without
+  /// asking the executor (`Mailbox.scala:255-260`).
   pub(crate) fn submit(&self, task: ManualTask<C>) -> bool {
     let task = match (task, self.calling_thread.get()) {
       // A direct receive (`TestActorRef.receive`) has the cell out on this
@@ -317,21 +320,49 @@ impl<C: MailboxCell> ManualExecutor<C> {
       },
       | (task, _) => (task, None),
     };
-    let taken = self.tasks.with(|tasks| match tasks {
-      | Some(_) if matches!(&task, ManualTask::Run(run) if run.mailbox_is_closed()) => Err(task),
+    let queued = self.queue(task, slot, first);
+    self.follow_up(queued, named.as_ref())
+  }
+
+  /// Puts `envelope` at the end of the list, and returns what follows, which
+  /// the caller hands to [`follow_up`](Self::follow_up).
+  ///
+  /// Only what follows calls out of the system. A caller that keeps other
+  /// threads waiting lets them go in between (#2628).
+  pub(crate) fn queue_envelope(&self, envelope: Envelope) -> Queued<C> {
+    let task = ManualTask::Envelope(envelope);
+    let slot = self.slot_of(&task);
+    self.queue(task, slot, false)
+  }
+
+  fn queue(&self, task: ManualTask<C>, slot: Option<usize>, first: bool) -> Queued<C> {
+    self.tasks.with(|tasks| match tasks {
+      | Some(_) if matches!(&task, ManualTask::Run(run) if run.mailbox_is_closed()) => Queued::Refused(task),
       | Some(queue) => {
         let was_ready = slot.is_some() || self.drivable(queue);
         queue.push(task, first);
-        Ok(!was_ready && self.drivable(queue))
+        Queued::taken(slot, !was_ready && self.drivable(queue))
       },
-      | None => Err(task),
-    });
-    let became_ready = taken?;
-    if let Some(slot) = slot {
-      return Ok(self.dispatch(slot, named.as_ref()));
-    }
-    if became_ready {
-      self.notify();
+      | None => Queued::Refused(task),
+    })
+  }
+
+  /// Hands the executor a ticket for the queued task, the run `named` if it
+  /// has a name, or wakes who waits for work to drive.
+  ///
+  /// Returns `false` when the executor refused the ticket twice, as
+  /// [`submit`](Self::submit) does.
+  ///
+  /// # Errors
+  ///
+  /// Returns the task that the list has refused. The caller drops it, or sends
+  /// it elsewhere.
+  pub(crate) fn follow_up(&self, queued: Queued<C>, named: Option<&RunRef<C>>) -> Result<bool, ManualTask<C>> {
+    match queued {
+      | Queued::Ticket(slot) => return Ok(self.dispatch(slot, named)),
+      | Queued::Wake => self.notify(),
+      | Queued::Nothing => {},
+      | Queued::Refused(task) => return Err(task),
     }
     Ok(true)
   }
@@ -366,22 +397,24 @@ impl<C: MailboxCell> ManualExecutor<C> {
 
   /// Hands the executor of `slot` a ticket for a task that waits from now on,
   /// the run `named` if it has a name, and the parked tickets again, as the
-  /// list may have changed. Returns whether the executor took the ticket of
-  /// the task that waits from now on.
+  /// list may have changed. Returns `false` when the executor refused the
+  /// ticket of the task that waits from now on, as [`submit`](Self::submit)
+  /// does.
   fn dispatch(&self, slot: usize, named: Option<&RunRef<C>>) -> bool {
-    let accepted = self.hand_over(slot, named);
-    if accepted {
+    let handed = self.hand_over(slot, named);
+    if handed == Handed::Taken {
       self.hand_parked_tickets_over();
     }
-    accepted
+    handed != Handed::Refused
   }
 
   /// Hands the executor of `slot` one ticket, as [`dispatch`](Self::dispatch)
-  /// does without handing the parked tickets over, and returns whether the
-  /// executor took it.
+  /// does without handing the parked tickets over, and returns what became of
+  /// it.
   ///
-  /// When it refuses twice the refusal is reported, and the task the ticket
-  /// was for loses its ticket. If the task is the run `named` and still
+  /// When it refuses twice the refusal is reported, this call looks after the
+  /// end of the system (`DispatcherPool::finish_rejection`), and the task the
+  /// ticket was for loses its ticket. If the task is the run `named` and still
   /// waits, it is taken back and its mailbox's scheduled bit lowered, so that
   /// a later message can schedule it again, as Pekko's
   /// `Dispatcher.registerForExecution` sets the refused mailbox idle (I15).
@@ -390,19 +423,35 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// then keeps the ticket it is owed, as does a refused ticket that names no
   /// run and a refusal while the termination drives the list by hand, so that
   /// every waiting task keeps a ticket and no newer run is taken back (#1564).
-  fn hand_over(&self, slot: usize, named: Option<&RunRef<C>>) -> bool {
+  ///
+  /// The refusal is not reported once the ticket has nothing left to run,
+  /// because the mailbox of the run `named` or the whole list has closed. In
+  /// Pekko an executor cannot refuse a closed mailbox: none is handed to it
+  /// (`Mailbox.scala:255-260`), and one that was closes only in its own run
+  /// (`dungeon/FaultHandling.scala:247-276`, `AbstractDispatcher.scala:279-285`).
+  /// Here the end of the system takes over the runs that still wait for their
+  /// tickets, and a fatal end closes the mailboxes itself (#2628). This call
+  /// asks after the refusal, so a mailbox that closes in between is silent too.
+  /// Whoever closes it takes care of what it holds.
+  fn hand_over(&self, slot: usize, named: Option<&RunRef<C>>) -> Handed {
     let Some((pool, ticket)) = self.pool.get() else {
-      return false;
+      return Handed::Unneeded;
     };
     let accepted = {
       let mut handing = RecoverHandOver { manual: self, pool, slot, named, accepted: false };
       handing.accepted = pool.dispatch(slot, ticket(slot, named.cloned()));
       handing.accepted
     };
-    if !accepted {
-      pool.report_rejection();
+    if accepted {
+      return Handed::Taken;
     }
-    accepted
+    let handed = if self.has_closed_for(named) { Handed::Unneeded } else { Handed::Refused };
+    pool.finish_rejection(handed == Handed::Refused);
+    handed
+  }
+
+  fn has_closed_for(&self, named: Option<&RunRef<C>>) -> bool {
+    named.is_some_and(RunRef::mailbox_is_closed) || self.tasks.with(|tasks| tasks.is_none())
   }
 
   /// Lets every run an executor refuses stay in the list from now on, for
@@ -464,7 +513,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// them would otherwise overtake.
   pub(crate) fn enqueue_user_supervise(&self, task: ManualTask<C>) {
     let slot = self.slot_of(&task);
-    let refused = self.tasks.with(|tasks| match tasks {
+    let queued = self.tasks.with(|tasks| match tasks {
       | Some(queue) => {
         let was_ready = slot.is_some() || self.drivable(queue);
         let guardian = self.user_guardian;
@@ -476,20 +525,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
         };
         queue.count_in(&task);
         queue.tasks.insert(index, task);
-        Ok(!was_ready && self.drivable(queue))
+        Queued::taken(slot, !was_ready && self.drivable(queue))
       },
-      | None => Err(task),
+      | None => Queued::Refused(task),
     });
-    match refused {
-      | Ok(became_ready) => {
-        if let Some(slot) = slot {
-          self.dispatch(slot, None);
-        } else if became_ready {
-          self.notify();
-        }
-      },
-      | Err(task) => drop(task),
-    }
+    drop(self.follow_up(queued, None));
   }
 
   /// Puts a child's `Supervise` for the system guardian `guardian` ahead of
@@ -497,7 +537,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// queue goes ahead of the normal one.
   pub(crate) fn enqueue_system_supervise(&self, task: ManualTask<C>, guardian: (u64, u32)) {
     let slot = self.slot_of(&task);
-    let refused = self.tasks.with(|tasks| match tasks {
+    let queued = self.tasks.with(|tasks| match tasks {
       | Some(queue) => {
         queue.system_guardian = Some(guardian);
         let was_ready = slot.is_some() || self.drivable(queue);
@@ -508,20 +548,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
         };
         queue.count_in(&task);
         queue.tasks.insert(index, task);
-        Ok(!was_ready && self.drivable(queue))
+        Queued::taken(slot, !was_ready && self.drivable(queue))
       },
-      | None => Err(task),
+      | None => Queued::Refused(task),
     });
-    match refused {
-      | Ok(became_ready) => {
-        if let Some(slot) = slot {
-          self.dispatch(slot, None);
-        } else if became_ready {
-          self.notify();
-        }
-      },
-      | Err(task) => drop(task),
-    }
+    drop(self.follow_up(queued, None));
   }
 
   /// Takes the first runnable task and reserves the guardian's turn, if
@@ -655,7 +686,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       if let Some((_, left)) = remaining.iter_mut().find(|(s, _)| *s == slot) {
         *left -= 1;
       }
-      if !self.hand_over(slot, None) {
+      if self.hand_over(slot, None) != Handed::Taken {
         refused.push(slot);
       }
     }
@@ -759,6 +790,42 @@ impl<C: MailboxCell> ManualExecutor<C> {
   pub(crate) fn close(&self) -> VecDeque<ManualTask<C>> {
     self.tasks.with(Option::take).map(|queue| queue.tasks).unwrap_or_default()
   }
+}
+
+/// What follows once a task was put into the list.
+#[must_use]
+pub(crate) enum Queued<C> {
+  /// The executor of this slot gets a ticket.
+  Ticket(usize),
+  /// The first task a caller can drive by hand has come, so whoever waits for
+  /// one is woken.
+  Wake,
+  Nothing,
+  /// The list has refused the task, which goes back to the caller.
+  Refused(ManualTask<C>),
+}
+
+impl<C> Queued<C> {
+  /// The list has taken a task that runs on the executor of `slot`, or that a
+  /// caller drives, who had none to drive before if it `became_ready`.
+  fn taken(slot: Option<usize>, became_ready: bool) -> Self {
+    match slot {
+      | Some(slot) => Self::Ticket(slot),
+      | None if became_ready => Self::Wake,
+      | None => Self::Nothing,
+    }
+  }
+}
+
+/// What became of a ticket for an executor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Handed {
+  Taken,
+  /// The executor refused it twice, which was reported.
+  Refused,
+  /// The executor refused it twice when nothing was left for it to run, so
+  /// nobody hears of it.
+  Unneeded,
 }
 
 /// Makes a ticket for the executor of a slot. A ticket that names a run takes
