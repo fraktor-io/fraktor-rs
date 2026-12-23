@@ -166,7 +166,10 @@ event stream の設定、バスの購読表）を共有するためのハンド�
 いれば待つ。`subscribe` は 2 回差し替える。購読を足し、ログに出し、そのあとで購読者を watch する。Pekko の unsubscriber と
 同じ順である（`event/ActorClassificationUnsubscriber.scala:44-50`）。すでに watch している購読者は、watch をそのまま残し、
 2 回目の差し替えをしない（`actor/dungeon/DeathWatch.scala:36-49`）。だから、watch していなかった購読者の終了のログは、
-必ず登録のログの後に出る。`publish` は今も Acquire のロード 1 回で済む。バスが最後に見た状態のアドレスを今のものと比べ、
+必ず登録のログの後に出る。`unsubscribe` は、購読を外し、ログに出し、そのあとの差し替えで watch を外す
+（`event/ActorClassificationUnsubscriber.scala:55-61`）。購読者が止まったときは、watch を外し、終了をログに出してから、
+その購読者を表から順に外す。Pekko と同じく、まず分類としての削除で 1 回、そのあと購読 1 件ごとに 1 回ずつ差し替える
+（`event/EventBus.scala:332-364`）。`publish` は今も Acquire のロード 1 回で済む。バスが最後に見た状態のアドレスを今のものと比べ、
 その後に購読者が止まったときだけロックを取る。その代わり、`subscribe`、`unsubscribe`、購読者の終了は、表のうち変える部分を
 写す。2 本のスレッドの手順は `crates/actor/bundle/specs/actor_event_bus_swap.qnt` で仕様にした。
 

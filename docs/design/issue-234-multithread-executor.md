@@ -162,12 +162,15 @@ the subscriber that had stopped stayed in the table. The bus now works as Pekko'
 callback each compute the next state from the one they saw, and put it in its place. Whoever finds that the other was first starts
 again from the new state. A lock guards only the pointer, and a thread that finds it held waits. `subscribe` swaps twice: it adds
 the subscription, logs it, and then watches the subscriber, as Pekko's unsubscriber does
-(`event/ActorClassificationUnsubscriber.scala:44-50`). A subscriber that is watched already keeps its watch, and the second swap is
-left out (`actor/dungeon/DeathWatch.scala:36-49`). So the end of a subscriber that was not watched before is logged after its
-registration. `publish` still costs a single `Acquire` load: it compares the address of the state that the bus saw last with that
-of the current one, and takes the lock only when a subscriber has stopped since. In return `subscribe`, `unsubscribe`, and a
-termination copy the parts of the table that they change. `crates/actor/bundle/specs/actor_event_bus_swap.qnt` models the steps of
-the two threads.
+(`event/ActorClassificationUnsubscriber.scala:44-50`). A subscriber that is watched already keeps its watch, and the second swap
+is left out (`actor/dungeon/DeathWatch.scala:36-49`). So the end of a subscriber that was not watched before is logged after its
+registration. `unsubscribe` removes the subscription, logs that, and then ends the watch in a swap of its own
+(`event/ActorClassificationUnsubscriber.scala:55-61`). When a subscriber stops, its watch ends and the end is logged. Then it
+leaves the table step by step: one swap takes it out as a classifier, and one more takes out each of its subscriptions, as in
+Pekko (`event/EventBus.scala:332-364`). `publish` still costs a single `Acquire` load: it compares the address of the state that
+the bus saw last with that of the current one, and takes the lock only when a subscriber has stopped since. In return `subscribe`,
+`unsubscribe`, and a termination copy the parts of the table that they change.
+`crates/actor/bundle/specs/actor_event_bus_swap.qnt` models the steps of the two threads.
 
 This change also introduces `Arc` more broadly into the system and touches the ownership model decision. Stage 1
 implementation therefore waited together with D2 (owner correction, 2026-11-26). In the decision document revision following

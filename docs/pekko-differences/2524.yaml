@@ -1,16 +1,42 @@
-category: 一時的（原典どおりに戻す）
-topic: 2 本のスレッドが使う `ActorEventBus` の debug の事象の順番と、その聞き手の panic
-pekko_source: '`event/ActorClassificationUnsubscriber.scala:44-72`（番号の順に 1 件ずつログを出す）、`event/EventBus.scala:419-430`（`subscribe`・`unsubscribe` はメッセージを送るだけ）'
+category: Temporary
+topic: The debug events, the watches and the failures of an `ActorEventBus`, which has no unsubscriber actor
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35,44-72,
+  actor/src/main/scala/org/apache/pekko/event/EventBus.scala:419-430,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:286
 current_behavior: >-
-  原典は、バスごとに 1 つのアクター（unsubscriber）が購読の変更を番号の順に受け取り、ログを出してから watch を始めたり外したりする。
-  fraktor は、バスを使うスレッドと、購読者が止まるスレッドが、自分の変更のログをそれぞれ出す。違いは 2 つで、どちらも debug のログを出す設定のときだけ見える。
-  (1) 2 本のスレッドの行が混ざり、変更の順と入れ替わることがある。例：ある分類を購読しているアクターを別の分類にも購読させ、その `registered watch` を出している間にアクターが止まると、
-  `has terminated` と `unregistered watch` がその行より先に出て、`has terminated` が後でもう一度出る。
-  (2) 関数参照のように直接呼ばれる聞き手が panic すると、`subscribe`・`unsubscribe` の呼び手に panic が届く。購読の変更は済んでいる。
-  原典では呼び出しはもう返っていて、unsubscriber が失敗し、監督者が再起動する。
-  購読の表、返った呼び出しの返事、事象の届け先は原典と同じ。
+  In Pekko each bus has an unsubscriber, an actor of its own. subscribe and
+  unsubscribe send it Register and Unregister with the number of their change,
+  and return. It takes the messages in the order of the numbers, logs each one,
+  and then begins or ends a watch. Nobody else knows whom it watches. In fraktor
+  no actor does this. The thread that uses the bus logs its own changes and
+  writes the watches before the call returns, and the thread on which a
+  subscriber stops does the same for the end. So both threads write the watches,
+  which lie in one state with the subscriptions (Mappings in
+  actor_event_bus_mappings.rs). A user sees three differences, all of them only
+  with the debug events switched on. (1) The lines of two threads may mix.
+  Example: an actor with one subscription stops while the bus logs the
+  registration of its second one. Then "has terminated" and "unregistered watch"
+  come before that "registered watch", and "has terminated" comes once more
+  after it. (2) A listener that is called directly, such as a function
+  reference, may panic at a line. The panic then reaches the caller of subscribe
+  or unsubscribe, whose change has been made. In Pekko that call has returned
+  already. The unsubscriber fails, and its supervisor restarts it. (3) A
+  restarted unsubscriber is a new instance that counts from 0, so the number of
+  no later Register or Unregister fits, and it stashes them all. An actor that
+  subscribes after that is not watched, and stays in the table when it stops.
+  fraktor does not lose the number. It watches such an actor and takes it out of
+  the table when it stops. As long as no listener panics, the subscriptions, the
+  answers of the calls and the deliveries are those that Pekko can have, apart
+  from #2523 and #2598. One outcome of Pekko does not occur here. An actor that
+  stops while another thread subscribes it again can stay in Pekko's table for
+  good, because an Unregister of its end also ends the new watch. fraktor takes
+  it out. This was read in the code of Pekko and not run.
 issue: '#2524'
 resolution_plan: >-
-  unsubscriber の仕事を 1 か所で番号の順に行う形を設計し、オーナーの承認を受けてから直す（#2446 と関係する）。
-  `crates/actor/bundle/specs/actor_event_bus_swap.qnt` に、番号の順とわざと壊した版を足す。
+  Design one place that does the work of the unsubscriber in the order of the
+  numbers, and build it after the owner has approved the design (related to
+  #2446). A listener that panics then has the same effect as in Pekko, also on
+  the subscriptions that follow. Add the numbers and broken versions of their
+  order to crates/actor/bundle/specs/actor_event_bus_swap.qnt.
 status: open

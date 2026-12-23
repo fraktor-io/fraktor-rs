@@ -708,7 +708,7 @@ Column definitions:
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/actor/kernel/src/kernel/event/actor_event_bus.rs:77` | `ActorEventBus`, `DebugEvents` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/event/actor_event_bus.rs:85` | `ActorEventBus`, `DebugEvents` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/event/actor_event_bus_mappings.rs:43` | `Mappings`, `SharedMappings` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/event/dead_letter_listener.rs:65` | `DeadLetterListener` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/event/event_class.rs:36` | `EventClass` | Runtime mechanism | Keep in kernel | — | — | — | Names a Rust runtime type via `core::any::TypeId`. Cannot be translated to Lean and is not a domain value |
