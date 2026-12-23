@@ -46,7 +46,7 @@ use fraktor_actor_kernel_domain::pattern::{
 };
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{deadline_timer, execution_host, DeadlineDecision};
-use portable_atomic::{AtomicU64, Ordering};
+use portable_atomic::Ordering;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
@@ -65,7 +65,7 @@ use crate::kernel::pattern::{
   temporary_reply::TemporaryReply, StopOnUnwind,
 };
 use crate::kernel::routing::AskTimeoutException;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
+use crate::kernel::sync::{Arc, LockCell, SharedU64, SpinLockFactory, Weak};
 use crate::kernel::timing::timeout::Timeout;
 
 #[cfg(test)]
@@ -126,7 +126,7 @@ fn now() -> Duration {
 }
 
 /// The counter that names each temporary reply handle apart from the next.
-static NEXT_REPLIER: AtomicU64 = AtomicU64::new(0);
+static NEXT_REPLIER: SharedU64 = SharedU64::new(0);
 
 /// The reply slot of one ask, under the kernel's lock. The waits that sleep
 /// until it changes keep their wakers in its state.
