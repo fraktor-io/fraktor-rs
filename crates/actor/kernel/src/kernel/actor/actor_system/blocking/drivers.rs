@@ -16,13 +16,14 @@
 
 //! The execution contexts whose blocking waits may drive one actor system.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use crate::kernel::execution_host::context_id;
 
 use super::WaitDeadline;
 use crate::kernel::actor::actor_system::WeakActorSystem;
-use crate::kernel::sync::{LockCell, SpinLockFactory};
+use crate::kernel::sync::{LockCell, SetOnce, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
@@ -49,7 +50,7 @@ const NO_CONTEXT: usize = usize::MAX;
 /// (`ExecutionHost::context_id`); a host that cannot tell contexts apart names
 /// them all alike.
 pub(crate) struct WaitDrivers {
-  system: spin::Once<WeakActorSystem>,
+  system: SetOnce<WeakActorSystem>,
   contexts: LockCell<Vec<usize>>,
 }
 
@@ -57,7 +58,7 @@ impl WaitDrivers {
   /// No context drives the system yet.
   pub(crate) fn new() -> Self {
     Self {
-      system: spin::Once::new(),
+      system: SetOnce::new(),
       contexts: LockCell::new(SpinLockFactory.new_lock(), "WaitDrivers::contexts", Vec::new()),
     }
   }
@@ -65,7 +66,7 @@ impl WaitDrivers {
   /// Lets the blocking waits of the calling context drive `system`. Attaching
   /// again from the same context changes nothing.
   pub(crate) fn attach(&self, system: &WeakActorSystem) {
-    self.system.call_once(|| system.clone());
+    drop(self.system.set(Box::new(system.clone())));
     let context = current_context();
     self.contexts.with(|contexts| {
       if !contexts.contains(&context) {

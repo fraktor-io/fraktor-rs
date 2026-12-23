@@ -33,7 +33,7 @@ use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::execution_host::{catch_unwind, context_id};
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
+use crate::kernel::sync::{Arc, LockCell, SetOnce, SpinLockFactory, Weak};
 
 /// Sentinel context ID meaning no context can be identified, matching
 /// `GatedExecutor::NO_HOLDER`.
@@ -150,8 +150,8 @@ impl Drop for DeferredCompletionGuard {
 pub(crate) struct InternalTaskExecutor {
   this: Weak<Self>,
   state: LockCell<InternalTaskState>,
-  signals: spin::Once<Arc<dyn WakeSignalFactory>>,
-  settle: spin::Once<Box<dyn Fn() + Send + Sync>>,
+  signals: SetOnce<Arc<dyn WakeSignalFactory>>,
+  settle: SetOnce<Box<dyn Fn() + Send + Sync>>,
   boundary: Arc<dyn ShardBoundary>,
   manual: Weak<ManualExecutor<ActorCell>>,
   failures: Weak<DispatcherTaskExecutor>,
@@ -168,15 +168,7 @@ impl InternalTaskExecutor {
   ) -> Arc<Self> {
     Arc::new_cyclic(|this| {
       let state = LockCell::new(SpinLockFactory.new_lock(), "InternalTaskExecutor::state", InternalTaskState::new());
-      Self {
-        this: this.clone(),
-        state,
-        signals: spin::Once::new(),
-        settle: spin::Once::new(),
-        boundary,
-        manual,
-        failures,
-      }
+      Self { this: this.clone(), state, signals: SetOnce::new(), settle: SetOnce::new(), boundary, manual, failures }
     })
   }
 
@@ -190,13 +182,13 @@ impl InternalTaskExecutor {
   /// Installs the wake signal factory used when waiting for in-flight pool
   /// workers to finish their popped internal tasks or deferred completions.
   pub(crate) fn set_signals(&self, signals: Arc<dyn WakeSignalFactory>) {
-    self.signals.call_once(|| signals);
+    drop(self.signals.set(Box::new(signals)));
   }
 
   /// Installs what a pool thread does once it has drained the queue: settle
   /// the system, as it does after each run of an actor (#2317).
   pub(crate) fn set_settle(&self, settle: Box<dyn Fn() + Send + Sync>) {
-    self.settle.call_once(|| settle);
+    drop(self.settle.set(Box::new(settle)));
   }
 
   /// Returns whether at least one queued task awaits draining.

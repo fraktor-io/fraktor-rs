@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/set_once.qnt",
+  "main": "set_once",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 240
+}
