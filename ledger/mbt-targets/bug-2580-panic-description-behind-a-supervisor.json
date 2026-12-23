@@ -9,10 +9,10 @@
     "operation": "Panic in a typed actor with a listed and with an unlisted value, with no supervisor, under a supervisor of another failure type, and from an unstashed message.",
     "observation": "The Error event names the text and the type of the value on every route as the spec says, over 400 random walks.",
     "pending": {
-      "reach": "@@",
+      "reach": "The positive replay asserts that the walks take every action, and it passed in a local run. A CI record is pending.",
       "quint": "quint test shows that bugSupervisorHidesPanicTest and bugUnstashHidesUnlistedPanicTest break invariant. A CI record is pending.",
       "rust": "The run of the quint job is pending.",
-      "before_fix": "@@"
+      "before_fix": "A local run of the present tests at 065a32873, which has them but not the fix, failed in three of the four tests of unmatched_panic_description_test and in both replays of failure_description. The fourth test, a_text_panic_keeps_its_text_through_a_supervisor_of_another_type, is a control. There is no CI record."
     }
   }
 }
