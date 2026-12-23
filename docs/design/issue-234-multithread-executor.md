@@ -2100,6 +2100,9 @@ function ref is waiting on children for its own stop (11.12.3). Unlike upstream 
 their own run), names under fraktor guardians free in place during child `finishTerminate` — never slower than waiting for a
 parent run, and sometimes earlier than upstream.
 
+> Since #2508 nothing is below a function ref, so only the guardians are mailbox-less parents. What this document says
+> about function refs as parents describes the code before that.
+
 **`LiveActors` (selection table)**: Still inserted on spawn and removed on close. In upstream, a closed child remains visible
 to `getChild` until the parent processes its notice and routes through its closed mailbox to dead letters; in 4a, the path
 fails to resolve and routes via an empty handle to dead letters. Revisit alongside child-table layout when adding wildcard

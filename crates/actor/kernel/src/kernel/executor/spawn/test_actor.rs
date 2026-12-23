@@ -179,59 +179,23 @@ impl SharedTables {
         handle,
       );
     }
-    let parent_check = self.inner.with(|s| match s.parent_entry(&parent) {
-      | Some(entry) => {
-        if entry.is_terminating() {
-          Some(Err(IllegalStateException::terminating().into()))
-        } else if let Some(name) = name {
-          if entry.children.has_name(name) {
-            Some(Err(InvalidActorNameException::name_taken(name).into()))
-          } else {
-            Some(Ok(()))
-          }
-        } else {
-          Some(Ok(()))
-        }
-      },
-      | None => None,
-    });
-    match parent_check {
-      | Some(Err(error)) => return Err(error),
-      | Some(Ok(())) => {},
-      | None => {
-        if !self.is_live(&parent) && !self.is_guardian(&parent) {
-          return Err(IllegalStateException::terminating().into());
-        }
-      },
+    // Pekko's `TestActorRef` logs an error for a supervisor without a cell and
+    // starts anyway (`TestActorRef.scala:49-53`). Such a parent is refused here.
+    self.check_new_child(&parent)?;
+    if let Some(name) = name {
+      self.check_named_child(&parent, name, true)?;
     }
-    if self.is_terminating(&parent) {
-      return Err(IllegalStateException::terminating().into());
+    // A provided guardian is started with the system, as Pekko's
+    // `LocalActorRef` is, so only an unstarted top-level actor is refused
+    // (`TestActorRef.scala:37-41` refuses only a `RepointableActorRef`).
+    let provided_guardian = self.has_provided_user_guardian() && &parent == self.user_guardian();
+    if let Some(created) = self.mailbox_of(&parent).and_then(|mailbox| mailbox.cell_is_created()) {
+      assert!(created || self.is_running(&parent) || provided_guardian, "cannot attach a TestActor to an unstarted top-level actor, ensure that it is started by sending a message and observing the reply");
     }
-    let (is_function_ref, existing_strategy) = self
-      .inner
-      .with(|s| (s.function_refs.contains(&parent), s.parent_entry(&parent).map(|entry| entry.strategy.clone())));
-    let (strategy, origin) = if is_function_ref {
-      match existing_strategy {
-        | Some(strategy) => (strategy, SpawnOrigin::Inherited),
-        | None => (SupervisorStrategy::default_strategy(), SpawnOrigin::Explicit),
-      }
-    } else {
-      // A provided guardian is started with the system, as Pekko's
-      // `LocalActorRef` is, so only an unstarted top-level actor is refused
-      // (`TestActorRef.scala:37-41` refuses only a `RepointableActorRef`).
-      let provided_guardian = self.has_provided_user_guardian() && &parent == self.user_guardian();
-      if let Some(created) = self.mailbox_of(&parent).and_then(|mailbox| mailbox.cell_is_created()) {
-        assert!(created || self.is_running(&parent) || provided_guardian, "cannot attach a TestActor to an unstarted top-level actor, ensure that it is started by sending a message and observing the reply");
-      }
-      let strategy = match existing_strategy {
-        | Some(strategy) => strategy,
-        | None => self
-          .mailbox_of(&parent)
-          .and_then(|mailbox| mailbox.cell_strategy())
-          .unwrap_or_else(SupervisorStrategy::default_strategy),
-      };
-      (strategy, SpawnOrigin::Inherited)
-    };
+    let existing_strategy = self.inner.with(|s| s.parent_entry(&parent).map(|entry| entry.strategy.clone()));
+    let strategy = existing_strategy
+      .or_else(|| self.mailbox_of(&parent).and_then(|mailbox| mailbox.cell_strategy()))
+      .unwrap_or_else(SupervisorStrategy::default_strategy);
     let path = match name {
       | Some(name) => parent.path().with_child(name),
       | None => parent.path().with_child("$generated"),
@@ -244,6 +208,13 @@ impl SharedTables {
       | None => ChildNames::test_actor_name(next_test_actor_number()),
     };
     let path = parent.path().with_child(&label);
-    self.try_spawn_test_at(Draft { path, ..draft }, Some(parent), strategy, origin, name.is_some(), handle)
+    self.try_spawn_test_at(
+      Draft { path, ..draft },
+      Some(parent),
+      strategy,
+      SpawnOrigin::Inherited,
+      name.is_some(),
+      handle,
+    )
   }
 }

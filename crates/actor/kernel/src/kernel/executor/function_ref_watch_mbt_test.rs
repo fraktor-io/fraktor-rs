@@ -179,7 +179,7 @@ impl Pair {
   fn has_ended(&self) -> bool {
     match self.target.mailbox_endpoint() {
       | Some(mailbox) => mailbox.is_closed(),
-      | None => !self.home.inner.with(|s| s.has_function_ref(&self.target)),
+      | None => !self.home.inner.with(|s| s.function_refs.contains(&self.target)),
     }
   }
 }

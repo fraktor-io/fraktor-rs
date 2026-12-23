@@ -17,7 +17,7 @@ current_behavior: >-
   handled yet. If ActorSystem::watch makes the same reference watch the same
   target, the reference can hear of the end after both watches are over, or not
   hear of it at all. Both were seen in a test run (#2520). Pekko ignores a watch
-  that is set on a FunctionRef from outside (ActorRef.scala:979-984, #2508). No
+  that is set on a FunctionRef from outside (ActorRef.scala:979-984, #2624). No
   production code makes both watches. No counted case observes the difference.
   "watch actors when queue non-empty" of TestProbeSpec stops an actor and then
   watches it, but like Pekko's test it compares only the actor and not

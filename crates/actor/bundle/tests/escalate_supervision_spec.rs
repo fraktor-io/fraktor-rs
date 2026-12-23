@@ -661,53 +661,6 @@ fn r6_user_guardian_escalate_preserves_post_restart_cause_wrapper() {
   );
 }
 
-// R7: a `FunctionRef` parent returning `Directive::Escalate` publishes 0
-// errors, resumes a created child with the failure cause so it keeps processing
-// messages, and does not resume a child whose `pre_start` failed.
-#[test]
-fn r7_function_ref_parent_escalate_resumes_created_child_and_skips_uncreated_child() {
-  let (mut system, sink) = system_with_sink(ActorSystemSetup::empty());
-  let log = new_log();
-  let fn_parent = system.function_ref("fn-parent", |_: Option<&ActorRef>, _: Message| {});
-  let escalate = SupervisorStrategy::one_for_one(3).with_decider(|_, _| Directive::Escalate);
-
-  // Created child: resumes and handles subsequent messages with 0 errors published.
-  let created = system.downgrade().spawn_child(
-    &fn_parent,
-    worker_props("fn-child", "fn-boom", &log),
-    Some("fn-child"),
-    escalate.clone(),
-  );
-  created.tell("ping", system.dead_letters());
-  created.tell("fail", system.dead_letters());
-  created.tell("ping", system.dead_letters());
-  system.run_until_idle();
-
-  assert!(sink.snapshot().is_empty(), "FunctionRef Escalate must publish 0 errors: {:?}", sink.snapshot());
-  assert!(!system.is_actor_terminated(&created));
-  assert_eq!(entries(&log), ["fn-child:ping", "fn-child:ping"]);
-
-  // Uncreated child (pre_start failure): no Resume, 0 errors published.
-  let init_log = Arc::clone(&log);
-  let uncreated = system.downgrade().spawn_child(
-    &fn_parent,
-    Props::new(move || FailingStartLeaf { log: Arc::clone(&init_log) }),
-    Some("fn-init-fail"),
-    escalate,
-  );
-  uncreated.tell("ping", system.dead_letters());
-  system.run_until_idle();
-
-  assert!(
-    sink.snapshot().is_empty(),
-    "FunctionRef Escalate on init failure must publish 0 errors: {:?}",
-    sink.snapshot()
-  );
-  assert!(!entries(&log).contains(&String::from("init-leaf:ping")), "uncreated child must not be resumed");
-
-  system.terminate();
-}
-
 // R8 (normal parent `handle_failed` path): when a normal parent's decider
 // panics, the child's original failure is not published; only the parent's
 // decider panic propagates to the grandparent and is published once there.

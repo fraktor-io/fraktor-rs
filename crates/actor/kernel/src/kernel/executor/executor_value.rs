@@ -58,7 +58,6 @@ use super::{
   dispatcher_task_executor::DispatcherTaskExecutor,
   end_stage::{EndStage, SystemDown},
   executor_id::ExecutorId,
-  function_ref::WaitingFunctionRef,
   guardian::{
     Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder, UserGuardianSenderGeneration,
     UserGuardianWatchDelivery,
@@ -373,11 +372,6 @@ impl ParentEntry {
   /// Returns whether the parent stops (Pekko's `isTerminating`).
   pub(super) fn is_terminating(&self) -> bool {
     matches!(self.waiting, Some(WaitReason::Termination))
-  }
-
-  /// Returns whether a child that was asked to stop has not ended.
-  pub(super) fn has_dying_children(&self) -> bool {
-    !self.dying.is_empty()
   }
 
   /// Returns whether the parent waits for its children (Pekko's
@@ -853,10 +847,8 @@ pub(super) struct ExecutorState {
   debug_lanes: Vec<DebugLane>,
   unsubscriber_deaths: Vec<UnsubscriberDeaths>,
   termination_hooks: Vec<ActorRef>,
-  pub(super) waiting_function_refs: Vec<WaitingFunctionRef>,
   /// The numbers of the parents without an entry of their own: the built-in
-  /// guardians, the function references, and a pool head until it is
-  /// registered.
+  /// guardians, and a pool head until it is registered.
   pub(super) entryless_child_names: BTreeMap<ActorKey, ChildNames>,
   pub(super) dispatchers: Dispatchers,
   /// The slot among the pools of each dispatcher that has an executor of
@@ -1070,8 +1062,17 @@ impl ExecutorState {
 
   /// Takes out what is kept for `parent` as a parent without an entry in the
   /// actor table, for the caller to drop outside the lock.
-  pub(super) fn take_ref_parents(&mut self, parent: &ActorRef) -> Vec<ParentEntry> {
+  fn take_ref_parents(&mut self, parent: &ActorRef) -> Vec<ParentEntry> {
     self.ref_parents.extract_if(.., |entry| &entry.parent == parent).collect()
+  }
+
+  /// Takes out every watch that `watcher`, which has no cell, holds through
+  /// `ActorSystem::watch` and through `FunctionRef.watch`, for the caller to
+  /// release.
+  pub(super) fn take_non_cell_watches(&mut self, watcher: &ActorRef) -> (Vec<NonCellWatch>, Vec<(ActorRef, ActorRef)>) {
+    let ordinary = self.non_cell_watching.extract_if(.., |entry| &entry.watcher == watcher).collect();
+    let functions = self.function_watching.extract_if(.., |(held, _)| held == watcher).collect();
+    (ordinary, functions)
   }
 
   /// Takes out who watches `target`, which has no cell, for the caller to tell.
@@ -1178,9 +1179,10 @@ impl Deref for Executor {
 fn fallback_closed_system_message(message: SystemMessage) {
   if let SystemMessage::Watch { watchee, watcher } = message {
     if !watchee.is_dead_letters() && !watcher.is_dead_letters() {
+      let existence_confirmed = watchee.is_function_ref();
       drop(watcher.send_system_message(SystemMessage::DeathWatchNotification {
         actor: watchee,
-        existence_confirmed: false,
+        existence_confirmed,
         address_terminated: false,
       }));
     }
@@ -1336,7 +1338,6 @@ impl Executor {
       debug_lanes: Vec::new(),
       unsubscriber_deaths: Vec::new(),
       termination_hooks: Vec::new(),
-      waiting_function_refs: Vec::new(),
       entryless_child_names: BTreeMap::new(),
       dispatchers: Dispatchers::with_defaults(),
       pool_slots: BTreeMap::new(),
@@ -1705,6 +1706,11 @@ impl SharedTables {
   }
 
   /// Handles a `Watch` for a target without a local mailbox.
+  ///
+  /// A `Watch` that finds the target ended is answered at once. Pekko's
+  /// `FunctionRef` answers for itself, with `existenceConfirmed = true`
+  /// (`ActorRef.scala:966-999`). For everything else the dead letters answer, as
+  /// for an actor that has gone, with `false` (`:717-724`).
   fn non_cell_add_watcher(&self, target: &ActorRef, watchee: ActorRef, watcher: ActorRef) {
     if watchee == *self.dead_letters {
       return;
@@ -1713,7 +1719,7 @@ impl SharedTables {
       return;
     }
     let answer_dwn = self.inner.with(|s| {
-      let live_function = s.has_function_ref(target);
+      let live_function = s.function_refs.contains(target);
       let untold_guardian = (self.builtin_user_guardian() == Some(target) && !s.lifecycle.is_told(Guardian::User))
         || (target == &self.system_guardian && !s.lifecycle.is_told(Guardian::System))
         || (target == &self.root_guardian && !s.lifecycle.is_told(Guardian::Root));
@@ -1732,9 +1738,10 @@ impl SharedTables {
       }
     });
     if answer_dwn {
+      let existence_confirmed = target.is_function_ref();
       self.send_system_message(
         &watcher,
-        SystemMessage::DeathWatchNotification { actor: watchee, existence_confirmed: false, address_terminated: false },
+        SystemMessage::DeathWatchNotification { actor: watchee, existence_confirmed, address_terminated: false },
       );
     }
   }
@@ -1744,7 +1751,7 @@ impl SharedTables {
   /// every other target ignores the message.
   fn non_cell_rem_watcher(&self, target: &ActorRef, watchee: ActorRef, watcher: ActorRef) {
     let removed: Vec<(ActorRef, ActorRef)> = self.inner.with(|s| {
-      let live_function = s.has_function_ref(target);
+      let live_function = s.function_refs.contains(target);
       let untold_guardian = (self.builtin_user_guardian() == Some(target) && !s.lifecycle.is_told(Guardian::User))
         || (target == &self.system_guardian && !s.lifecycle.is_told(Guardian::System))
         || (target == &self.root_guardian && !s.lifecycle.is_told(Guardian::Root));
@@ -1783,7 +1790,7 @@ impl SharedTables {
       return;
     }
     let (is_live_function, through_function_table, registration) = self.inner.with(|s| {
-      let is_live_function = s.has_function_ref(target);
+      let is_live_function = s.function_refs.contains(target);
       let through_function_table =
         s.function_watching.iter().any(|(held, watched)| held == target && Self::same_watch_target(watched, actor));
       let position = s
@@ -3817,7 +3824,6 @@ impl SharedTables {
   /// Asks every child of `parent` to stop and records the wait for started children.
   pub(super) fn stop_children_and_wait(&self, parent: &ActorRef, reason: WaitReason) -> bool {
     let (children, waits, displaced) = self.inner.with(|s| {
-      s.note_children_asked(parent);
       let Some(entry) = s.parent_entry(parent) else {
         return (Vec::new(), false, None);
       };
@@ -3881,9 +3887,8 @@ impl SharedTables {
   /// system that has already stopped gets its `Terminate` routed to the dead
   /// letters as a suppressed letter, as Pekko's closed mailbox hands the
   /// message to `system.deadLetters`. A temporary reply address handles
-  /// `Terminate` on its own route. The executor closes a local function
-  /// reference's boundary, stops its children, and tells its watchers once
-  /// the last child has gone.
+  /// `Terminate` on its own route. A local function reference ends inside this
+  /// call.
   pub(crate) fn stop(&self, target: &ActorRef) {
     #[cfg(feature = "test-support")]
     self.inner.with(|s| {
@@ -3898,9 +3903,11 @@ impl SharedTables {
       self.send_system_message(target, SystemMessage::Terminate);
       return;
     }
-    let (is_function_ref, mailbox) = self.inner.with(|s| (s.function_refs.contains(target), s.mailbox_of(target)));
-    if is_function_ref {
-      self.stop_function_ref(target);
+    let (function_ref, mailbox) = self
+      .inner
+      .with(|s| (s.function_refs.iter().find(|reference| *reference == target).cloned(), s.mailbox_of(target)));
+    if let Some(reference) = function_ref {
+      self.stop_function_ref(&reference);
       return;
     }
     if self.is_guardian(target) {
@@ -4104,18 +4111,11 @@ impl SharedTables {
     self.check_guardian_branch_progress();
   }
 
-  /// Frees the name of `child` under `parent`, a parent without a mailbox, and
-  /// ends `parent` if it is a function reference that waited for nothing else.
+  /// Frees the name of `child` under `parent`, a parent without a mailbox.
   fn child_ended_under(&self, parent: &ActorRef, child: &ActorRef) {
-    let (removed, ended) = self.inner.with(|s| {
-      let removed = s.parent_entry_mut(parent).and_then(|entry| entry.remove_child(child));
-      (removed, s.take_ended_function_ref(parent))
-    });
+    let removed = self.inner.with(|s| s.parent_entry_mut(parent).and_then(|entry| entry.remove_child(child)));
     self.tree.remove_cell(child);
     drop(removed);
-    if let Some(reference) = ended {
-      self.finish_function_ref(reference);
-    }
   }
 
   /// Handles the `DeathWatchNotification` of `child` when the table of the
@@ -4498,20 +4498,10 @@ impl SharedTables {
     drop(notices);
   }
 
-  /// Clears every watch a watcher without a cell holds, sending `Unwatch` for each.
-  pub(super) fn unwatch_non_cell(&self, watcher: &ActorRef) {
-    let (ordinary, functions) = self.inner.with(|s| {
-      let ordinary = s.non_cell_watching.extract_if(.., |entry| &entry.watcher == watcher).collect();
-      let functions = s.function_watching.extract_if(.., |(held, _)| held == watcher).collect();
-      (ordinary, functions)
-    });
-    self.release_non_cell_watches(ordinary, functions);
-  }
-
   /// Releases the target-side registration shared by both watch APIs. The
   /// `Unwatch` of a function reference follows a `Watch` that its target has not
   /// handled yet, so it goes first and ends both watches of that target.
-  fn release_non_cell_watches(&self, ordinary: Vec<NonCellWatch>, functions: Vec<(ActorRef, ActorRef)>) {
+  pub(super) fn release_non_cell_watches(&self, ordinary: Vec<NonCellWatch>, functions: Vec<(ActorRef, ActorRef)>) {
     let mut released = BTreeSet::new();
     for (watcher, watchee) in functions {
       if released.insert((watcher.watch_key(), watchee.watch_key())) {
@@ -4748,7 +4738,7 @@ impl SharedTables {
       return true;
     }
     self.inner.with(|s| {
-      let live_function = s.has_function_ref(target);
+      let live_function = s.function_refs.contains(target);
       let untold_guardian = [
         (self.user_guardian(), s.lifecycle.is_told(Guardian::User) || self.has_provided_user_guardian()),
         (&self.system_guardian, s.lifecycle.is_told(Guardian::System)),
@@ -4887,7 +4877,7 @@ impl SharedTables {
       return;
     }
     let (handled, dropped) = self.inner.with(|s| {
-      let live_function = s.has_function_ref(target);
+      let live_function = s.function_refs.contains(target);
       let untold_guardian = [
         (self.user_guardian(), s.lifecycle.is_told(Guardian::User) || self.has_provided_user_guardian()),
         (&self.system_guardian, s.lifecycle.is_told(Guardian::System)),
@@ -6147,9 +6137,9 @@ impl SharedTables {
     self.stop_branch_references(guardian);
   }
 
-  /// Asks every function reference below `guardian` to stop.
+  /// Ends every function reference directly below `guardian`. One below an
+  /// actor ends with that actor.
   fn stop_branch_references(&self, guardian: &ActorRef) {
-    self.stop_function_refs_of(guardian);
     // The dead letters reference lives under the root guardian but is not
     // stopped with it: Pekko's `deadLetters` is the provider's, and goes on
     // publishing after the system has terminated (#2017).
@@ -6161,7 +6151,7 @@ impl SharedTables {
         .collect()
     });
     for reference in &references {
-      self.stop(reference);
+      self.stop_function_ref(reference);
     }
   }
 
@@ -6176,9 +6166,6 @@ impl SharedTables {
         .iter()
         .any(|reference| reference != self.dead_letters.as_ref() && Self::path_under(&reference.path(), guardian))
       {
-        return false;
-      }
-      if s.waiting_function_refs.iter().any(|waiting| Self::path_under(&waiting.reference.path(), guardian)) {
         return false;
       }
       if s
@@ -6216,7 +6203,7 @@ impl SharedTables {
     self.close_user_guardian_watch();
     let unsubscriber_deaths = self.inner.with(|s| mem::take(&mut s.unsubscriber_deaths));
     drop(unsubscriber_deaths);
-    let (pending, mut lanes, waiting_fn, fn_refs, fn_parents, watches, entries) = self.inner.with(|s| {
+    let (pending, mut lanes, fn_refs, fn_parents, watches, entries) = self.inner.with(|s| {
       s.lifecycle.end_terminating();
       let pending = s.system_termination_callbacks.close_and_take();
       let dropped_pending = if was_fatal {
@@ -6230,7 +6217,6 @@ impl SharedTables {
       let lanes = mem::take(&mut s.debug_lanes);
       s.lifecycle.clear_reservation();
       s.lifecycle.reset_fatal_delivery();
-      let waiting_fn = mem::take(&mut s.waiting_function_refs);
       let fn_refs = mem::take(&mut s.function_refs);
       let fn_parents = mem::take(&mut s.function_parents);
       let fn_watching = mem::take(&mut s.function_watching);
@@ -6239,7 +6225,7 @@ impl SharedTables {
       if s.active_runs > 0 {
         s.cut_off.extend(entries.iter().map(|(key, entry)| (*key, Arc::clone(&entry.activity))));
       }
-      (dropped_pending, lanes, waiting_fn, fn_refs, fn_parents, (nc_watching, fn_watching), entries)
+      (dropped_pending, lanes, fn_refs, fn_parents, (nc_watching, fn_watching), entries)
     });
     let mut unsent = Vec::with_capacity(lanes.len());
     for lane in &mut lanes {
@@ -6256,7 +6242,6 @@ impl SharedTables {
     }
     let (undelivered, tasks) = self.close_queued_tasks();
     drop(pending);
-    drop(waiting_fn);
     drop(fn_refs);
     drop(fn_parents);
     let (nc_watching, fn_watching) = watches;
@@ -6632,11 +6617,7 @@ impl SharedTables {
 
   /// Returns whether `target` can still be watched for its end.
   pub(super) fn is_live(&self, target: &ActorRef) -> bool {
-    self.inner.with(|s| {
-      s.has_live_actor(target.key())
-        || s.has_function_ref(target)
-        || s.ref_parents.iter().any(|entry| &entry.parent == target && entry.is_terminating())
-    })
+    self.inner.with(|s| s.has_live_actor(target.key()) || s.function_refs.contains(target))
   }
 
   /// Returns the handle of the live actor at `path`.
@@ -7007,22 +6988,18 @@ impl SharedTables {
     }
   }
 
-  /// Decides for `failure` on the spot, for a parent that has no mailbox
-  /// of its own to run the decision in (a guardian, a function
-  /// reference).
+  /// Decides for `failure` on the spot, for a guardian, which has no mailbox
+  /// of its own to run the decision in.
   ///
   /// Applies the directive as a parent's run does. When logging is enabled,
   /// a local `Resume`, `Restart`, or `Stop` also publishes the failure.
   /// A guardian that selects `Escalate` takes no local action and passes
-  /// the original failure to its supervisor. Under a function reference
-  /// the created child is resumed with the cause of its
-  /// failure while a child whose start failed is left as it is. A decider
-  /// panic here has no parent run to fail in: the panic is published, and
-  /// a child with an instance is resumed with the cause of its failure,
-  /// while a child whose start failed is left as it is.
+  /// the original failure to its supervisor. A decider panic here has no
+  /// parent run to fail in: the panic is published, and a child with an
+  /// instance is resumed with the cause of its failure, while a child whose
+  /// start failed is left as it is.
   fn inline_decide(&self, cell: &mut ActorCell, failure: Failure, parent: ActorRef) {
-    let parent_is_fn = self.inner.with(|s| s.function_refs.contains(&parent));
-    let inputs = self.decision_inputs(&parent, &failure, parent_is_fn);
+    let inputs = self.decision_inputs(&parent, &failure, false);
     match self.choose_decision(&failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {
         let domain_directive = directive.to_domain();
@@ -7048,8 +7025,6 @@ impl SharedTables {
               || Self::same_watch_target(&parent, &self.root_guardian)
             {
               self.guardian_failed_with_failure(&parent, &failure);
-            } else if cell.is_created() {
-              self.send_all(SupervisionSends::resume_failed(&failure.child, RestartCause::of(&failure)));
             }
             return;
           },

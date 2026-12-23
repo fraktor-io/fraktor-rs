@@ -3317,6 +3317,7 @@ mod stage4a {
   use std::format;
   use std::panic as std_panic;
   use std::string::String;
+  use std::string::ToString;
   use std::sync::atomic::AtomicUsize;
   use std::sync::atomic::Ordering;
   use std::sync::Mutex;
@@ -4971,50 +4972,74 @@ mod stage4a {
     assert!(!system.is_actor_terminated(&unborn));
   }
 
-  // ----- a function reference as a parent
+  // ----- a parent without a cell
 
+  /// Only an actor has children in Pekko (`dungeon/Children.scala:59-66`), and
+  /// only an actor has function references (`dungeon/Children.scala:81-95`).
   #[test]
-  fn watching_a_function_reference_that_waits_for_its_child_gives_one_notice() {
-    let mut system = with_catcher("Stage4aFunctionRefWatch");
-    let notices = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&notices);
-    let watcher = system.function_ref("watcher", move |_: Option<&ActorRef>, message: Message| {
-      if message.downcast_ref::<Terminated>().is_some() {
-        counted.fetch_add(1, Ordering::SeqCst);
+  fn nothing_is_started_below_a_function_reference() {
+    #[cfg(feature = "test-support")]
+    use crate::kernel::actor::test_support::ActorHandle;
+
+    let mut system = with_catcher("Stage4aFunctionRefParent");
+    let owner = system.actor_of(Props::empty());
+    system.run_until_idle();
+    let of_an_actor = system.executor_for_test().add_function_ref(&owner, |_, _| {}).as_actor_ref();
+    let below_system = system.function_ref("function", |_: Option<&ActorRef>, _: Message| {});
+    let weak = system.downgrade();
+    let (log, name, strategy) = (new_log(), Some("kid"), SupervisorStrategy::default_strategy);
+    let kid = || Node::new("kid", &log).props();
+    for parent in [of_an_actor, below_system, system.dead_letters()] {
+      let refusal = format!("{} is not an actor, so it cannot have children", parent.path());
+      let refused = weak.try_spawn_child(&parent, kid(), name, strategy());
+      assert_eq!(refused.unwrap_err().to_string(), refusal);
+      let panicked = std_panic::AssertUnwindSafe(|| weak.spawn_child(&parent, kid(), name, strategy()));
+      let payload = std_panic::catch_unwind(panicked).unwrap_err();
+      assert_eq!(payload.downcast_ref::<String>(), Some(&refusal));
+      #[cfg(feature = "test-support")]
+      {
+        let refused = weak.try_spawn_test_actor(Some(&parent), kid(), name, ActorHandle::new());
+        assert_eq!(refused.unwrap_err().to_string(), refusal);
       }
-    });
-    let parent = system.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
-    system.downgrade().spawn_child(&parent, Props::empty(), Some("kid"), SupervisorStrategy::default_strategy());
+      assert!(weak.try_add_function_ref(&parent, "", |_, _| {}).is_none(), "{} owns no reference", parent.path());
+    }
     system.run_until_idle();
-    system.watch(&watcher, &parent);
-
-    // The function reference waits for its child: a watch now is the same
-    // watch, and the end of the last child tells it once.
-    system.stop(&parent);
-    system.watch(&watcher, &parent);
-    system.run_until_idle();
-
-    assert_eq!(notices.load(Ordering::SeqCst), 1);
-    assert!(system.is_actor_terminated(&parent));
+    assert_eq!(entries(&log), [""; 0], "no child has started");
   }
 
   #[test]
-  fn a_child_of_a_function_reference_frees_its_name_when_it_ends() {
-    let mut system = with_catcher("Stage4aFunctionRefChildName");
-    let parent = system.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
-    let start = |system: &ActorSystem| {
-      system.downgrade().spawn_child(&parent, Props::empty(), Some("kid"), SupervisorStrategy::default_strategy())
-    };
-    let first = start(&system);
+  fn a_function_reference_that_has_ended_is_refused_like_an_actor_that_has() {
+    let mut system = with_catcher("Stage4aEndedParent");
+    let actor = system.actor_of(Props::empty());
+    let function = system.function_ref("function", |_: Option<&ActorRef>, _: Message| {});
     system.run_until_idle();
+    for parent in [actor, function] {
+      system.stop(&parent);
+      system.run_until_idle();
+      let refused =
+        system.downgrade().try_spawn_child(&parent, Props::empty(), None, SupervisorStrategy::default_strategy());
+      assert_eq!(refused.unwrap_err().to_string(), "cannot create children while terminating or terminated");
+    }
+  }
+
+  #[test]
+  fn a_child_of_the_system_guardian_frees_its_name_when_it_ends() {
+    let mut system = with_catcher("Stage4aSystemGuardianChildName");
+    let guardian = system.executor_for_test().system_guardian.clone();
+    let start = |system: &ActorSystem| {
+      let strategy = SupervisorStrategy::default_strategy();
+      system.downgrade().try_spawn_child(&guardian, Props::empty(), Some("kid"), strategy)
+    };
+    let first = start(&system).unwrap();
+    system.run_until_idle();
+    assert!(start(&system).is_err(), "the name is taken");
     system.stop(&first);
     system.run_until_idle();
     assert!(system.is_actor_terminated(&first));
-    assert_eq!(system.executor_for_test().children_of(&parent), []);
 
-    let second = start(&system);
+    let second = start(&system).unwrap();
     assert_ne!(first, second);
-    assert_eq!(system.executor_for_test().children_of(&parent), [second]);
+    assert!(system.executor_for_test().children_of(&guardian).contains(&second));
   }
 
   #[test]
