@@ -6,14 +6,19 @@ use std::{
   fs::{self, OpenOptions},
   io::Write,
   path::{Path, PathBuf},
-  process::{Command, Stdio},
-  time::{SystemTime, UNIX_EPOCH},
+  process::{Command, Output, Stdio},
+  time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use mq_concurrency_domain::{
-  can_advance_scale_up, evaluate_with_schedule, Action, Decision, PolicyConfig, MIN_CONCURRENCY_FLOOR,
+  can_advance_scale_up, evaluate_cycle, evaluate_with_schedule, Action, Cycle, Decision, PolicyConfig, RunnerCount,
+  MIN_CONCURRENCY_FLOOR,
 };
 use serde_json::{json, Map, Value};
+
+mod recount;
+
+use recount::{count_again, LiveRecounts, RecordedRecounts, RecountSource};
 
 #[cfg(test)]
 #[path = "mq_concurrency_test.rs"]
@@ -26,7 +31,7 @@ const DEFAULT_EVENT_NAME: &str = "schedule";
 const MAX_RUNNERS_PER_PAGE: u64 = 100;
 const MAX_RUNNER_PAGES: usize = 20;
 const STREAK_VAR_NAME: &str = "MQ_CONCURRENCY_UP_STREAK";
-const SHADOW_READ_ONLY_NOTE: &str = "Shadow mode is strictly read-only (no actions_variables: write permission) and does not persist MQ_CONCURRENCY_UP_STREAK across runs; consecutive scale-up observations are not accumulated until act mode is enabled.";
+const SHADOW_READ_ONLY_NOTE: &str = "Shadow mode is strictly read-only (no actions_variables: write permission) and does not persist MQ_CONCURRENCY_UP_STREAK across runs; consecutive scale-up observations are not accumulated until act mode is enabled. It also previews from the first count of the runners: act mode counts again for 180 seconds before a scale_down.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -66,6 +71,7 @@ struct CliOptions {
   up_streak: String,
   streak_age_secs: Option<u32>,
   runners_file: Option<PathBuf>,
+  recounts_file: Option<PathBuf>,
   ruleset_file: Option<PathBuf>,
   out_ruleset_file: Option<PathBuf>,
   out_streak_file: Option<PathBuf>,
@@ -93,6 +99,7 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
   let mut up_streak = env::var(STREAK_VAR_NAME).unwrap_or_default();
   let mut streak_age_secs: Option<u32> = None;
   let mut runners_file = None;
+  let mut recounts_file = None;
   let mut ruleset_file = None;
   let mut out_ruleset_file = None;
   let mut out_streak_file = None;
@@ -122,6 +129,7 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
         streak_age_secs = Some(parsed);
       },
       | "--runners-file" => runners_file = Some(PathBuf::from(val)),
+      | "--recounts-file" => recounts_file = Some(PathBuf::from(val)),
       | "--ruleset-file" => ruleset_file = Some(PathBuf::from(val)),
       | "--out-ruleset-file" => out_ruleset_file = Some(PathBuf::from(val)),
       | "--out-streak-file" => out_streak_file = Some(PathBuf::from(val)),
@@ -141,6 +149,9 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
   if event_name.is_empty() {
     return Err("event name must not be empty".into());
   }
+  if recounts_file.is_some() && runners_file.is_none() {
+    return Err("--recounts-file requires --runners-file".into());
+  }
   Ok(CliOptions {
     mode: Mode::parse(&mode_raw)?,
     event_name,
@@ -155,6 +166,7 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
     up_streak,
     streak_age_secs,
     runners_file,
+    recounts_file,
     ruleset_file,
     out_ruleset_file,
     out_streak_file,
@@ -165,7 +177,7 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
 ///
 /// Strictly returns `true` only for exact `"schedule"` ticks; event-driven triggers
 /// (`workflow_run`, `workflow_dispatch`, etc.) return `false` so bursts cannot accelerate scale-up
-/// while still permitting immediate safety scale-down (#2118).
+/// while still permitting a confirmed scale-down (#2118, #2494).
 pub(crate) fn is_scheduled_event(event_name: &str) -> bool {
   event_name.trim() == DEFAULT_EVENT_NAME
 }
@@ -424,11 +436,20 @@ fn verify_ruleset_snapshot_unchanged(inspected: &Value, latest: &Value) -> Resul
   Ok(())
 }
 
-fn gh_api_get(endpoint: &str) -> Result<Value, GhApiError> {
-  let output = Command::new("gh")
-    .args(["api", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28", endpoint])
-    .output()
-    .map_err(|e| GhApiError::Other(format!("failed to launch gh: {e}")))?;
+fn gh_get_command(endpoint: &str) -> Command {
+  let mut command = Command::new("gh");
+  command.args([
+    "api",
+    "-H",
+    "Accept: application/vnd.github+json",
+    "-H",
+    "X-GitHub-Api-Version: 2022-11-28",
+    endpoint,
+  ]);
+  command
+}
+
+fn parse_gh_get(endpoint: &str, output: &Output) -> Result<Value, GhApiError> {
   if !output.status.success() {
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     if stderr.contains("HTTP 404") || stderr.contains("Not Found") {
@@ -441,6 +462,12 @@ fn gh_api_get(endpoint: &str) -> Result<Value, GhApiError> {
   }
   serde_json::from_slice(&output.stdout)
     .map_err(|e| GhApiError::Other(format!("invalid JSON from GET {endpoint}: {e}")))
+}
+
+fn gh_api_get(endpoint: &str) -> Result<Value, GhApiError> {
+  let output =
+    gh_get_command(endpoint).output().map_err(|e| GhApiError::Other(format!("failed to launch gh: {e}")))?;
+  parse_gh_get(endpoint, &output)
 }
 
 fn gh_api_write(method: &str, endpoint: &str, body: &Value) -> Result<(), GhApiError> {
@@ -539,6 +566,12 @@ fn write_step_summary(report: &Value, cfg: PolicyConfig) -> Result<(), String> {
   writeln!(file, "| Mode | `{}` |", report["mode"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
   writeln!(file, "| Event | `{}` |", report["event_name"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
   writeln!(file, "| Online `fraktor-mq` runners | `{}` |", report["online_mq_runners"]).map_err(|e| e.to_string())?;
+  writeln!(
+    file,
+    "| First count / recounts / seconds | `{} / {} / {}` |",
+    report["first_online_mq_runners"], report["recounts"], report["recount_secs"]
+  )
+  .map_err(|e| e.to_string())?;
   writeln!(
     file,
     "| Policy (`slots`, `min`, `max`, `up_threshold`) | `({}, {}, {}, {})` |",
@@ -660,7 +693,7 @@ where
       // leave a stale qualifying streak if the process terminates after PUT, and always persist
       // `0` on ScaleUp (even when `scale_up_threshold == 1` leaves `up_streak` at `0`) so
       // `MQ_CONCURRENCY_UP_STREAK`'s `updated_at` advances for subsequent cooldown checks. On
-      // ScaleDown, still apply the urgent safety reduction if streak persistence fails
+      // ScaleDown, still apply the confirmed reduction if streak persistence fails
       // transiently, then surface the streak error.
       let mut updated_streak = false;
       let mut streak_err: Option<String> = None;
@@ -750,6 +783,10 @@ where
   Ok(json!({ "total_count": total_count, "runners": collected }))
 }
 
+fn runners_endpoint(repo: &str, page: usize) -> String {
+  format!("repos/{repo}/actions/runners?per_page={MAX_RUNNERS_PER_PAGE}&page={page}")
+}
+
 fn load_inputs(opts: &CliOptions) -> Result<Option<(Value, Value)>, String> {
   let offline = opts.runners_file.is_some() || opts.ruleset_file.is_some();
   if !offline && env::var("GH_TOKEN").ok().is_none_or(|t| t.trim().is_empty()) {
@@ -763,8 +800,7 @@ fn load_inputs(opts: &CliOptions) -> Result<Option<(Value, Value)>, String> {
     | Some(path) => read_json_file(path)?,
     | None => {
       let result = fetch_all_runners_with(|page| {
-        let endpoint = format!("repos/{}/actions/runners?per_page={MAX_RUNNERS_PER_PAGE}&page={page}", opts.repo);
-        gh_api_get(&endpoint)
+        gh_api_get(&runners_endpoint(&opts.repo, page))
       });
       match result {
         | Ok(v) => v,
@@ -877,6 +913,7 @@ fn resolve_streak_state(opts: &CliOptions, fallback_streak: u32) -> Result<(u32,
 
 fn run_with_report_and_io<FStreak, FAct>(
   args: &[String],
+  recount_source: Option<&mut dyn RecountSource>,
   resolve_streak: FStreak,
   apply_act: FAct,
 ) -> Result<Option<Value>, String>
@@ -899,7 +936,16 @@ where
   let Some((runners, ruleset)) = load_inputs(&opts)? else {
     return Ok(None);
   };
-  let online = count_online_runners(&runners, &opts.runner_label)?;
+  let first_online = count_online_runners(&runners, &opts.runner_label)?;
+  let mut default_source: Box<dyn RecountSource + '_> = if opts.runners_file.is_some() {
+    Box::new(RecordedRecounts::load(&opts)?)
+  } else {
+    Box::new(LiveRecounts { opts: &opts, first_count_ended: Instant::now() })
+  };
+  let source: &mut dyn RecountSource = match recount_source {
+    | Some(source) => source,
+    | None => default_source.as_mut(),
+  };
   let info = inspect_ruleset(&ruleset)?;
   let is_scheduled = is_scheduled_event(&opts.event_name);
   let (prev_streak, streak_age_secs, streak_read_err) = match resolve_streak(&opts, fallback_streak) {
@@ -908,12 +954,44 @@ where
   };
   let eval_streak = prev_streak.unwrap_or(0);
   let allow_scale_up = can_advance_scale_up(is_scheduled, streak_age_secs, cooldown_secs);
-  let decision =
-    evaluate_with_schedule(cfg, online, info.current, eval_streak, is_scheduled, streak_age_secs, cooldown_secs)
-      .ok_or("mq-concurrency domain refused evaluation due to invalid invariants")?;
+  let mut count = RunnerCount::First { online: first_online };
+  let mut recounts = 0u32;
+  let decision = loop {
+    // Shadow mode writes nothing, so a count that is too low for a moment does no harm there. It
+    // previews from the first count and does not hold the GitHub-hosted runner any longer.
+    let cycle = match opts.mode {
+      | Mode::Shadow => evaluate_with_schedule(
+        cfg,
+        first_online,
+        info.current,
+        eval_streak,
+        is_scheduled,
+        streak_age_secs,
+        cooldown_secs,
+      )
+      .map(Cycle::Decided),
+      | Mode::Act => {
+        evaluate_cycle(cfg, count, info.current, eval_streak, is_scheduled, streak_age_secs, cooldown_secs)
+      },
+    };
+    match cycle.ok_or("mq-concurrency domain refused evaluation due to invalid invariants")? {
+      | Cycle::Decided(decision) => break decision,
+      | Cycle::Recount => {
+        recounts += 1;
+        count = count_again(count, source).map_err(|e| {
+          format!("recount {recounts} failed, so the concurrency stays at {}: {e}", info.current)
+        })?;
+        eprintln!("recount {recounts}: {count:?}");
+      },
+    }
+  };
+  let recount_secs = match count {
+    | RunnerCount::First { .. } => 0,
+    | RunnerCount::Recounted { elapsed_secs, .. } => elapsed_secs,
+  };
 
   // Keep scale-up / steady-state fail-closed when the Variables API read fails, while allowing a
-  // validated urgent ScaleDown to proceed before surfacing the variable error.
+  // confirmed ScaleDown to proceed before surfacing the variable error.
   if !matches!(decision.action, Action::ScaleDown { .. }) {
     if let Some(read_err) = streak_read_err {
       return Err(read_err);
@@ -948,8 +1026,11 @@ where
     "scheduled": is_scheduled,
     "streak_age_secs": streak_age_secs,
     "scale_up_cooldown_secs": cooldown_secs,
-    "can_advance_scale_up": allow_scale_up,
-    "online_mq_runners": online,
+    "can_advance_scale_up": allow_scale_up && recounts == 0,
+    "online_mq_runners": count.peak_online(),
+    "first_online_mq_runners": first_online,
+    "recounts": recounts,
+    "recount_secs": recount_secs,
     "current": info.current,
     "desired": decision.desired,
     "action": action_name(decision.action),
@@ -967,7 +1048,7 @@ where
 }
 
 fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
-  run_with_report_and_io(args, resolve_streak_state, apply_act_mutations)
+  run_with_report_and_io(args, None, resolve_streak_state, apply_act_mutations)
 }
 
 pub(crate) fn execute(args: &[String]) -> Result<(), String> {
