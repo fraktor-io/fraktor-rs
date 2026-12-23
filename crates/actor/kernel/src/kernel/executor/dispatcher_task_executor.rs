@@ -39,10 +39,10 @@ mod tests;
 /// `Error(t, getClass.getName, getClass, t.getMessage)` to the event stream
 /// through `DispatchFailureReporting`.
 ///
-/// A default dispatcher that is driven by hand has no threads. The work then
-/// runs on the executor that the boundary makes for the system's execution
-/// context when the system's own scheduler has a thread, which must not run it,
-/// and in place otherwise.
+/// A default dispatcher that is driven by hand has no threads. Work that the
+/// scheduler's own thread takes out then goes to the executor that the boundary
+/// makes for the system's execution context, so that the thread stays free.
+/// Any other thread, such as one that drives the system, runs it in place.
 ///
 /// The event names [`DEFAULT_DISPATCHER_ID`] as its source and goes to the
 /// system's event stream and to an installed sink, the path the system's own

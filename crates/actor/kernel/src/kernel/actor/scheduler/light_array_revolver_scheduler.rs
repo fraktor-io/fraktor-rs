@@ -29,7 +29,7 @@ use spin::Once;
 
 use super::scheduled_tasks::ScheduledTasks;
 use super::scheduler_log_event::{failure_event, Failure};
-use super::wheel::WheelDue;
+use super::wheel::{TickContext, TickDriver, WheelDue};
 use super::wheel_state::WheelState;
 use super::{
   round_up, AtomicCancellable, Cancellable, NotCancellable, RepeatControl, ScheduleError, Scheduler, SchedulerLogEvent,
@@ -146,18 +146,12 @@ struct DriverTick<'a> {
 
 impl Drop for DriverTick<'_> {
   fn drop(&mut self) {
+    self.inner.tick_context.leave();
     self.inner.in_tick.store(false, Ordering::SeqCst);
     if let Some(done) = self.inner.tick_done.get() {
       done.notify();
     }
   }
-}
-
-#[derive(Clone, Copy)]
-enum TickDriver {
-  Manual,
-  Background,
-  PlatformClock,
 }
 
 struct SchedulerInner {
@@ -174,6 +168,8 @@ struct SchedulerInner {
   /// handshake of `close`: the driver sets it and then reads `stopped`, and
   /// `close` sets `stopped` and then reads it, so one of them sees the other.
   in_tick: AtomicBool,
+  /// The thread of the background driver while it is in a tick.
+  tick_context: TickContext,
   shutdown_timeout: Duration,
   stopped: AtomicBool,
   queue: LockCell<ScheduledTasks>,
@@ -205,6 +201,7 @@ impl SchedulerInner {
       driver: Once::new(),
       tick_done: Once::new(),
       in_tick: AtomicBool::new(false),
+      tick_context: TickContext::new(),
       shutdown_timeout: settings.shutdown_timeout(),
       stopped: AtomicBool::new(false),
       queue: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::queue", ScheduledTasks::new()),
@@ -535,6 +532,7 @@ impl SchedulerInner {
     if self.stopped.load(Ordering::SeqCst) {
       return TickOutcome::Stopped;
     }
+    self.tick_context.enter();
     self.next_tick(driver)
   }
 
@@ -805,6 +803,11 @@ impl LightArrayRevolverScheduler {
       | Some(TickDriver::PlatformClock) => self.inner.clock_generation.load(Ordering::Acquire) == 0,
       | Some(TickDriver::Manual) | None => false,
     }
+  }
+
+  /// Returns whether the caller is the background driver in one of its ticks.
+  pub(crate) fn is_ticking_here(&self) -> bool {
+    self.inner.tick_context.is_here()
   }
 
   /// Installs the system's failure catcher on a wheel created by the scheduler factory.

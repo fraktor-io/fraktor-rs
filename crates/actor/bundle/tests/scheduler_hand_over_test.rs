@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
@@ -254,6 +254,48 @@ fn the_schedulers_thread_does_not_put_a_message_in_a_mailbox() {
     assert_eq!(wait(&reported), Report::Got(if by_timeout { "timeout" } else { "late" }));
     assert_ne!(wait(&sent_on), timer_thread, "by a receive timeout: {by_timeout}, on {dispatcher}");
   }
+}
+
+/// A drive runs the actors that the tasks it takes out send to (#938). The
+/// scheduler's own thread is held in a task here before the send is booked, so
+/// only a drive can take the send out.
+#[test]
+fn a_drive_by_hand_runs_a_task_it_takes_out_and_delivers_what_that_sends() {
+  let mut settings = DispatchSettings::new();
+  settings.set_mailbox_kind(MAILBOX, MailboxKind::Unbounded);
+  let mut system = system_on(POOL, "SchedulerHandOverDrive", settings, Dispatchers::with_defaults());
+  let (props, _release, reported) = holder(ReceiveTimeoutSetting::Undefined);
+  let actor = system.actor_of(props);
+  system.run_until_idle();
+  let ((hold, held), (release, released)) = (channel(), channel::<()>());
+  let released = Mutex::new(released);
+  on_the_schedulers_thread(&system, Duration::from_millis(10), move || {
+    hold.send(()).unwrap_or(());
+    let _ended = released.lock().expect("lock the channel").recv_timeout(dilated(LIMIT * 2));
+  });
+  wait(&held);
+  let (runs, ran) = channel();
+  let sender = system.dead_letters();
+  let task = Arc::new(FnSchedulerTask::new(move || {
+    actor.tell(Late, sender.clone());
+    runs.send(thread::current().id()).unwrap_or(());
+  }));
+  let booked = system.scheduler().schedule_once(DELAY, task, system.default_task_executor());
+  drop(booked.expect("the scheduler runs"));
+
+  let end = Instant::now() + dilated(LIMIT);
+  let mut ran_on = None;
+  let mut delivered = None;
+  while ran_on.is_none() && Instant::now() < end {
+    thread::sleep(dilated(Duration::from_millis(5)));
+    system.run_until_idle();
+    delivered = reported.try_recv().ok();
+    ran_on = ran.try_recv().ok();
+  }
+
+  drop(release);
+  assert_eq!(ran_on, Some(thread::current().id()));
+  assert_eq!(delivered, Some(Report::Got("late")));
 }
 
 /// The task that makes room in the mailbox is due after the message, so it

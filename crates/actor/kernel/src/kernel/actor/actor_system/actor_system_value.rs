@@ -400,11 +400,12 @@ impl ActorSystem {
 
   /// Returns the default task executor used for scheduled tasks on this system.
   ///
-  /// It is the default dispatcher when that has threads. Otherwise the tasks of
-  /// the system's own scheduler run on threads that the boundary provides, as
-  /// those of the [execution context] do. They run on the thread that runs the
-  /// scheduler when the boundary provides none, when the scheduler is driven by
-  /// hand, and when the user supplied it.
+  /// It is the default dispatcher when that has threads. Otherwise a task that
+  /// the thread of the system's own scheduler takes out runs on threads that the
+  /// boundary provides, as a task of the [execution context] does. A task runs
+  /// in place when somebody drives the system and so takes it out, when the user
+  /// supplied the scheduler, and when the boundary provides no threads or the
+  /// platform cannot tell them apart.
   ///
   /// [execution context]: Self::execution_context
   pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {

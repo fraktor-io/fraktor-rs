@@ -16,6 +16,10 @@
 
 //! What the timer wheel of [`LightArrayRevolverScheduler`](super::LightArrayRevolverScheduler) files its tasks by.
 
+mod tick_context;
+mod tick_driver;
 mod wheel_due;
 
+pub(crate) use tick_context::TickContext;
+pub(crate) use tick_driver::TickDriver;
 pub(crate) use wheel_due::WheelDue;

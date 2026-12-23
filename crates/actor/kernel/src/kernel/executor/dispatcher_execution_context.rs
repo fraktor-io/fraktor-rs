@@ -223,11 +223,13 @@ impl DispatcherExecutionContext {
     self.pool_backed.load(Ordering::Acquire) || self.manual.upgrade().is_some_and(installed)
   }
 
-  /// Returns whether the work of the scheduler goes to this dispatcher: it has
-  /// threads, or the boundary makes some and the wheel has a thread of its own
-  /// to keep free. Work that somebody drives by hand stays with the driver.
+  /// Returns whether work that the caller has for this dispatcher leaves the
+  /// caller's thread: the dispatcher has threads, or the caller is the
+  /// scheduler's own thread and the boundary makes others. A drive by hand
+  /// runs the work it takes out itself, so it also delivers what that sends
+  /// (#938).
   pub(super) fn takes_scheduled_work(&self) -> bool {
-    self.has_default_pool() || (self.boundary_factory.is_some() && self.scheduler.drives_itself())
+    self.has_default_pool() || (self.boundary_factory.is_some() && self.scheduler.is_ticking_here())
   }
 
   /// Records that the system installed a default dispatcher pool executor, so
