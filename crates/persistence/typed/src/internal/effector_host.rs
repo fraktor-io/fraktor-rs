@@ -127,7 +127,9 @@ where
   /// Runs `body`, which can call user code. The aggregate fails when its state would miss stored
   /// events afterwards.
   ///
-  /// Two cases would lose them. A supervisor inside the aggregate would restart it with the state of
+  /// It also fails when the recovery made no first behavior, because nothing could handle a command then.
+  ///
+  /// Two cases would lose stored events. A supervisor inside the aggregate would restart it with the state of
   /// the last recovery, so none restarts while `body` runs (#2533). And when the callback of a write
   /// fails, the behavior in place does not know the events, so a supervisor around this host must not
   /// resume it.
@@ -153,7 +155,7 @@ where
       return self.fail(ctx, EffectorError::RestartInside(cause).into());
     }
     match outcome {
-      | Err(error) if self.cell.has_unapplied() => self.fail(ctx, error),
+      | Err(error) if self.cell.has_unapplied() || self.cell.current().is_none() => self.fail(ctx, error),
       | outcome => outcome,
     }
   }
@@ -295,15 +297,19 @@ where
   ///
   /// A `PoisonPill` stops the aggregate after everything that it still has to handle, and its handler
   /// does not see it (`Running.scala:287-294, 882-886`).
+  ///
+  /// Commands can still wait after a write, when one of them failed and a supervisor around this host
+  /// resumed. Neither a `PoisonPill` nor another signal goes on with them, only the next command does
+  /// (`Running.scala:287-294`). A signal handler that unstashes, which Pekko's cannot, starts them too.
   fn on_signal(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
     match (signal, self.cell.current()) {
       | (Signal::PreRestart | Signal::PostStop, _) => self.end(ctx, signal),
       | (Signal::PoisonPill, _) if self.cell.has_failed() => Ok(Behaviors::stopped()),
-      | (Signal::PoisonPill, Some(current)) if self.cell.has_unfinished() => {
+      | (Signal::PoisonPill, Some(_)) if self.cell.has_unfinished() => {
         if !self.cell.awaits_stop() {
           self.cell.stop_after_waiting(Input::Stop(Behaviors::stopped()));
         }
-        self.advance(ctx, current)
+        Ok(Behaviors::same())
       },
       | (Signal::PoisonPill, _) => self.admit(ctx, Input::Stop(Behaviors::stopped())),
       | (Signal::Supervisor(owned), Some(current)) => {
@@ -314,6 +320,12 @@ where
       },
       | (signal, Some(current)) => {
         let next = self.react(ctx, current, signal.clone())?;
+        let requests = ctx.effector_scope().map(EffectorScope::take_unstashes).unwrap_or_default();
+        if next.is_alive() && requests.is_empty() {
+          self.cell.set_current(next);
+          return Ok(Behaviors::same());
+        }
+        self.cell.add_unstashes(requests);
         self.advance(ctx, next)
       },
       | (signal, None) => {
@@ -331,8 +343,6 @@ where
     ctx.unwatch(self.effector.store());
     ctx.stop(self.effector.store());
     self.cell.fail();
-    drop(self.cell.take_waiting());
-    drop(self.cell.take_unstashes());
     match self.cell.current() {
       | Some(current) => EffectorScope::with_current(ctx, &current, |ctx| current.interpret_signal(ctx, signal))
         .map(|_| Behaviors::same()),

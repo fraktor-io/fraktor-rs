@@ -173,8 +173,13 @@ impl<E, M: 'static> EffectorCell<E, M> {
 
   /// Returns whether a write, an unstash or a waiting command has to end before the aggregate stops.
   pub(crate) fn has_unfinished(&self) -> bool {
-    let state = self.state.lock();
-    matches!(state.phase, EffectorPhase::Persisting { .. }) || !state.waiting.is_empty() || !state.unstashes.is_empty()
+    let (is_busy, unstashes) = {
+      let state = self.state.lock();
+      let is_persisting = matches!(state.phase, EffectorPhase::Persisting { .. });
+      (is_persisting || state.waiting.iter().any(Input::is_command), state.unstashes.clone())
+    };
+    // An unstash stays here after its last message, so ask each for one more.
+    is_busy || unstashes.into_iter().any(|mut unstash| unstash.begin_turn())
   }
 
   /// Takes every waiting input of an aggregate that ends.
@@ -220,7 +225,8 @@ impl<E, M: 'static> EffectorCell<E, M> {
     state.continuation.take()
   }
 
-  /// Ends the effector: later commands are discarded and the continuation never runs.
+  /// Ends the effector: later commands are discarded, the continuation never runs, and what waits is
+  /// dropped without a report (`EventSourcedBehaviorImpl.scala:237-242`).
   pub(crate) fn fail(&self) {
     let unused = {
       let mut state = self.state.lock();
@@ -228,6 +234,8 @@ impl<E, M: 'static> EffectorCell<E, M> {
       state.continuation.take()
     };
     drop(unused);
+    drop(self.take_waiting());
+    drop(self.take_unstashes());
   }
 
   /// Returns whether the journal stored events whose callback made no behavior.

@@ -89,6 +89,8 @@ pub(crate) enum Kind {
   /// Go to the stash, and come back as an `UnstashAll` or an `UnstashOne`.
   StashUnstash,
   StashUnstashOne,
+  /// Goes to the stash, and comes back as a `FailResume`.
+  StashFail,
   UnstashAll,
   UnstashOne,
   UnstashTwo,
@@ -210,6 +212,7 @@ fn handle(
     | Kind::StashAgain => Some(Kind::StashAgain),
     | Kind::StashUnstash => Some(Kind::UnstashAll),
     | Kind::StashUnstashOne => Some(Kind::UnstashOne),
+    | Kind::StashFail => Some(Kind::FailResume),
     | _ => None,
   };
   let what = match kind {
@@ -230,9 +233,12 @@ fn handle(
     tools.stash.stash(Command::new(kind, id));
   }
   match kind {
-    | Kind::StashRead | Kind::StashPersist | Kind::StashAgain | Kind::StashUnstash | Kind::StashUnstashOne => {
-      Ok(Behaviors::same())
-    },
+    | Kind::StashRead
+    | Kind::StashPersist
+    | Kind::StashAgain
+    | Kind::StashUnstash
+    | Kind::StashUnstashOne
+    | Kind::StashFail => Ok(Behaviors::same()),
     | Kind::UnstashAll => unstash(ctx, tools, tools.stash.size(), "unstashed"),
     | Kind::UnstashTwo => unstash(ctx, tools, 2, "unstashed"),
     | Kind::UnstashOne => unstash(ctx, tools, 1, "unstashed inside"),
