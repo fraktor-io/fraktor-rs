@@ -17,7 +17,8 @@
 use std::{error::Error, fmt};
 
 use fraktor_persistence_domain::effector::EffectorPhase;
-use fraktor_persistence_kernel::lifecycle::{PendingRestart, PersistenceCommand, PersistenceOutcome, PersistentActor};
+use fraktor_persistence_domain::journal_failure::PendingRestart;
+use fraktor_persistence_kernel::lifecycle::{PersistenceCommand, PersistenceOutcome, PersistentActor};
 
 /// Reason why a bundle could not recover an actor or persist its events.
 ///

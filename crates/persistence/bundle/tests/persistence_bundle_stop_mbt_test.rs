@@ -37,7 +37,9 @@ use fraktor_persistence_domain::{
   effector::EffectorPhase,
   journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
-use fraktor_persistence_kernel::lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor};
+use fraktor_persistence_kernel::lifecycle::{
+  PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
+};
 use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},

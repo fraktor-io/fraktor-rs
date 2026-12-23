@@ -67,9 +67,7 @@ use tokio::{
   time::timeout,
 };
 
-#[path = "quint_replays/mbt_support_test.rs"]
 mod mbt_support_test;
-#[path = "quint_replays/persistence_bundle_stop_mbt_test.rs"]
 mod persistence_bundle_stop_mbt_test;
 
 const SPEC: &str = "specs/tokio_persistence_bundle_cancel.qnt";

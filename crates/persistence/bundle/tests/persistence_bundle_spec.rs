@@ -627,8 +627,7 @@ async fn tokio_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
   shutdown.trigger();
   let shutdown_driver = TokioDriver::new().with_shutdown(shutdown);
   let mut sd_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
-  let sd_err =
-    TokioPersistenceBundle::recover_actor(&shutdown_driver, &reg, &cfg, &mut sd_actor).await.unwrap_err();
+  let sd_err = TokioPersistenceBundle::recover_actor(&shutdown_driver, &reg, &cfg, &mut sd_actor).await.unwrap_err();
   assert_recovery_stops(sd_err, TokioDriverError::Shutdown);
   assert_eq!(sd_actor.phase(), EffectorPhase::Stopped);
   assert_eq!(sd_actor.session_id(), 2);
