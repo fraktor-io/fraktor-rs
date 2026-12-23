@@ -11,8 +11,13 @@ current_behavior: >-
   system message for each of them, and the router registers the watch in its own
   run. If a routee ends before that message is sent, the router's Terminated has
   existenceConfirmed = false, where it is true in Pekko. The router removes the
-  routee in both cases and does not read the field. No counted case observes this
-  difference.
+  routee in both cases and does not read the field. If the start of a top-level pool
+  is refused after it has made routees, as when its resizer panics, the queue of the
+  unstarted router still holds these messages, and dropping the router answers each of
+  them from the dead letters. A suppressed Terminated dead letter with
+  existenceConfirmed = false then appears for each routee, which Pekko does not publish,
+  because its cell has watched before the start. No counted case observes these
+  differences.
 issue: '#2439'
 resolution_plan: >-
   Make and watch the first routees before the router starts, as

@@ -193,8 +193,8 @@ impl World {
 }
 
 /// Pekko answers a `Watch` that waits behind `Terminate` from the dead
-/// letters, which do not confirm that the actor existed (`Mailbox.scala:331-345`,
-/// `ActorRef.scala:665-671`).
+/// letters, which do not confirm that the actor existed (`Mailbox.scala:318-341`,
+/// `Mailboxes.scala:62-63`, `ActorRef.scala:717-724`).
 #[test]
 fn a_watch_behind_a_stop_does_not_confirm_that_the_actor_existed() {
   let mut world = World::new("WatchBehindStop");

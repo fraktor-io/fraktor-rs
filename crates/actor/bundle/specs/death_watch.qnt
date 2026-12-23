@@ -52,7 +52,7 @@
 // | injectExternalDWN    | DeathWatchSpec.scala:256-265 (sendSystemMessage(DWN))        | ActorRef::send_death_watch_notification (#1309, #1792)  |
 // | askWatch(s, t)       | ActorRefProvider.scala:624-625 (sendSystemMessage of a       | Executor::watch / unwatch -> SystemMessage::Watch /     |
 // | askUnwatch(s, t)     | Watch to its watcher, for the guardians)                     | Unwatch to the watcher (#2410)                          |
-// | deliverAsked(s)      | dungeon/DeathWatch.scala:192-193, 209-210 (the second        | Executor::handle_system -> add_watcher / rem_watcher    |
+// | deliverAsked(s)      | dungeon/DeathWatch.scala:192-193, 210-211 (the second        | Executor::handle_system -> add_watcher / rem_watcher    |
 // |                      | branches of addWatcher and remWatcher)                       | -> cell_watch / cell_unwatch                            |
 // | askStop(t)           | dungeon/Dispatch.scala:168-170 (stop)                        | Executor::stop -> SystemMessage::Terminate              |
 // | deliverStop(t)       | dispatch/Mailbox.scala:303-347 (processAllSystemMessages;    | Mailbox::take_system_batch; the messages behind the     |
@@ -499,7 +499,7 @@ module death_watch_model {
   }
 
   // Action 15 (#2410): the second branches of addWatcher and remWatcher
-  // (DeathWatch.scala:192-193, 209-210). The watcher runs watch or unwatch in
+  // (DeathWatch.scala:192-193, 210-211). The watcher runs watch or unwatch in
   // its own turn, also while it waits for its children to stop. Watching t
   // already, or not watching it, changes nothing.
   action deliverAsked(s: str): bool = all {
@@ -3538,7 +3538,7 @@ module death_watch {
 }
 
 // The traces that outside_watch_mbt_test.rs replays on the executor (#2410).
-// Pekko runs a mailbox to its end on one thread (Mailbox.scala:226-240), so here
+// Pekko runs a mailbox to its end on one thread (Mailbox.scala:262-272), so here
 // one actor is in its run at a time, and the outside asks between the runs. A
 // message to a closed mailbox is answered by its sender (Mailboxes.scala:54-66),
 // so it is answered before anything else. Left out are the restart of "p" and a new
@@ -3555,7 +3555,7 @@ module death_watch_outside_replay {
   }
 
   // "p" ends in the turn in which it hears of the end of its last child
-  // (FaultHandling.scala:200-211).
+  // (FaultHandling.scala:327-351).
   def canFinish(a: str): bool = and {
     m::phase.get(a) == m::PhaseStopping,
     a != "p" or not(m::childHeld),
