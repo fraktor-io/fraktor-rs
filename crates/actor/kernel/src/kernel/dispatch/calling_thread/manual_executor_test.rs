@@ -38,7 +38,22 @@ impl<C: MailboxCell> ManualExecutor<C> {
       | ManualTask::Run(run) => Some((run.mailbox_address(), run.number_for_replay()?)),
       | _ => None,
     };
-    self.tasks.with(|tasks| tasks.as_ref().map(|queue| queue.tasks.iter().map(entry).collect()))
+    self.tasks.with(|tasks| tasks.as_ref().map(|queue| queue.tasks.iter().map(|task| entry(task)).collect()))
+  }
+
+  /// Returns whether no task waits.
+  pub(crate) fn is_empty(&self) -> bool {
+    self.tasks.with(|tasks| tasks.as_ref().is_none_or(|queue| queue.tasks.is_empty()))
+  }
+
+  /// Takes the first runnable task, when it is a run that takes no turn of
+  /// the user guardian.
+  pub(crate) fn pop_run(this: &Arc<Self>) -> Option<MailboxRun<C>> {
+    let (task, turn) = Self::pop(this)?;
+    match (task.into_parts(), turn) {
+      | ((_, ManualTask::Run(run)), None) => Some(run),
+      | _ => None,
+    }
   }
 
   /// Returns how many tasks wait, for a replay that follows a drive step by

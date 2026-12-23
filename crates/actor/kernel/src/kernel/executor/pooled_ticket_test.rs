@@ -201,7 +201,7 @@ fn a_supervise_and_a_message_for_the_system_guardian_run_one_at_a_time() {
   run(delivery);
 
   let supervise = ManualExecutor::pop_for(&executor.manual, slot).expect("the `Supervise` can run");
-  assert!(matches!(supervise.0, ManualTask::SystemGuardianSupervise(_)));
+  assert!(matches!(&*supervise.0, ManualTask::SystemGuardianSupervise(_)));
   guardian.tell("second", guardian.no_sender());
   assert!(nothing_runs(), "the message waits for the `Supervise`");
   run(supervise);

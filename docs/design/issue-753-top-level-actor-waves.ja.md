@@ -55,6 +55,8 @@ mailbox のアドレスは、キューにある run がその `Arc` を持って
 
 閉じた mailbox の run をキューに残す直し方（原典の `Mailbox.run` の形）は取らなかった。`manual.is_empty()`（`settle_after_run` と `Executor::with_permit` の、予約した終了の判定）と、run の予約（`ReservationTracker`）を返す時期が変わるからである。これは状態遷移の変更にあたり、先に Quint の仕様が要る。索引を足す形なら、キューの中身も、取り出す順も、予約を返す時期も、前と同じになる。
 
+> そのあと [#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480) で、`manual.is_empty()` の代わりに、生きている仕事の数で決めるようにした。run は、mailbox が手に入れたときから終わるまで数に入る。
+
 ### `/user` の子の表（`executor_value.rs` の `ParentEntry`）
 
 > そのあと [#102](./issue-102-spawn-stop-cost.ja.md#段階-2子の表を-1-つにしアクターの表の項目を箱に入れる) で、`ChildTable` を `cell/child_table.rs` に移し、3 つの表を名前の表 1 つに替えた。引く、入れる、消すのは、今も 1 件あたり O(log n) である。

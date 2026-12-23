@@ -14,13 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Tracks active mailbox run reservations and publishes terminal completion
-//! once the last reservation drops.
+//! Counts the live work of a system, and publishes its completion once the
+//! last of it is gone.
 
 use portable_atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_system::termination::{TerminationFuture, TerminationOutcome};
-use crate::kernel::sync::{LockCell, SpinLockFactory};
+use crate::kernel::sync::LockCell;
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
@@ -30,9 +30,18 @@ mod tests;
 const FATAL_ARMED: usize = 1 << (usize::BITS - 1);
 const COUNT_MASK: usize = !FATAL_ARMED;
 
-/// Tracks live [`MailboxRun`](super::MailboxRun) instances across a system
-/// without adding per-reservation strong references or executor strong
-/// references.
+/// Counts the live work of a system without adding per-reservation strong
+/// references or executor strong references.
+///
+/// One reservation is one piece of work that is not done yet, wherever it is:
+/// each [`MailboxRun`](super::MailboxRun) from the scheduled bit it won until
+/// it is dropped, and each other task of the system's list from its place in
+/// the list until its frame is left
+/// ([`WorkShare`](crate::kernel::dispatch::calling_thread::WorkShare)). So one
+/// read of [`live`](Self::live) tells whether anything is left to run. Pekko
+/// counts no runs: its threads and the garbage collector keep a run that is
+/// still going (`Dispatcher.scala:146-171`). Here the end of the system has to
+/// know.
 ///
 /// The low bits of `state` count active reservations; the high bit
 /// (`FATAL_ARMED`) is set irreversibly once terminal teardown has closed all
@@ -44,11 +53,9 @@ pub(crate) struct ReservationTracker {
 }
 
 impl ReservationTracker {
-  pub(crate) fn new() -> Self {
-    Self {
-      state: AtomicUsize::new(0),
-      pending: LockCell::new(SpinLockFactory.new_lock(), "ReservationTracker::pending", None),
-    }
+  /// Counts the work of a system whose locks come from `locks`.
+  pub(crate) fn new(locks: &dyn LockFactory) -> Self {
+    Self { state: AtomicUsize::new(0), pending: LockCell::new(locks.new_lock(), "ReservationTracker::pending", None) }
   }
 
   /// Acquires one reservation slot while terminal publication has not been
@@ -71,12 +78,23 @@ impl ReservationTracker {
   /// Releases one reservation slot. When this drops the last active
   /// reservation after teardown was armed, publishes completion outside every
   /// lock.
+  ///
+  /// Whoever has done its work releases first and then asks whether an end needs
+  /// a settle (`SettleAttention::needs_settle`). Whoever asks for the end raises
+  /// it first and then reads [`live`](Self::live). All four accesses are
+  /// `SeqCst`, so one of the two sees the other and moves the end on.
   pub(crate) fn release(&self) {
-    let prev = self.state.fetch_sub(1, Ordering::AcqRel);
+    let prev = self.state.fetch_sub(1, Ordering::SeqCst);
     debug_assert!(prev & COUNT_MASK > 0, "mailbox reservation count underflowed");
     if prev == (FATAL_ARMED | 1) {
       self.publish_pending();
     }
+  }
+
+  /// Returns how many pieces of work are live. Whoever finds none finds what
+  /// each of them did as well, such as an envelope it posted at the boundary.
+  pub(crate) fn live(&self) -> usize {
+    self.state.load(Ordering::SeqCst) & COUNT_MASK
   }
 
   /// Arms terminal completion publication. Publishes immediately (outside

@@ -32,7 +32,7 @@
 //! - `finish(t)`: the second half, `SharedTables::run_ticket_task`.
 //! - `takeForEnd`, `runForEnd`: the two halves of the drive of a caller that
 //!   finishes the end itself (`SharedTables::run_end_until_idle`),
-//!   `SharedTables::take_task` and `SharedTables::run_task`.
+//!   `ManualExecutor::pop_any` and `SharedTables::run_task`.
 //! - `closeRoutes`: the section of `SharedTables::finish_if_ready` that closes
 //!   the routes, which needs that no run is active.
 //! - `closeList`: `SharedTables::finish_termination`, which follows it.
@@ -48,7 +48,6 @@
 //! threads, is checked by `crates/actor/bundle/tests/pooled_boundary_delivery_test.rs`.
 
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
-use core::mem;
 
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
@@ -60,9 +59,7 @@ use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask, ReadyTask};
 use crate::kernel::event::{EventClass, EventStream};
-use crate::kernel::executor::executor_value::{
-  ActorCell, ActorRef, DrivenTasks, Executor, InRunGuard, Message, TakenTask,
-};
+use crate::kernel::executor::executor_value::{ActorCell, ActorRef, Executor, InRunGuard, Message};
 use crate::kernel::executor::{FunctionBoundary, ShardBoundary};
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
@@ -94,14 +91,6 @@ struct Number(i64);
 /// What the event stream said of each envelope.
 type Outcomes = Arc<Mutex<BTreeMap<i64, Vec<&'static str>>>>;
 
-/// What the caller that finishes the end has taken, and the context of the run
-/// it entered with it. The run stays active in the executor meanwhile.
-struct TakenForEnd {
-  number: i64,
-  ready: ReadyTask<ActorCell>,
-  run_of: Option<usize>,
-}
-
 struct PooledBoundaryDeliveryDriver {
   executor: Arc<Executor>,
   boundary: Arc<ChannelBoundary>,
@@ -109,7 +98,7 @@ struct PooledBoundaryDeliveryDriver {
   outcomes: Outcomes,
   sent: BTreeMap<i64, &'static str>,
   holding: BTreeMap<i64, (i64, ReadyTask<ActorCell>)>,
-  for_end: Option<TakenForEnd>,
+  for_end: Option<(i64, ReadyTask<ActorCell>)>,
   last_action: &'static str,
 }
 
@@ -166,7 +155,7 @@ impl Default for PooledBoundaryDeliveryDriver {
 
 /// Returns the number of the envelope that `ready` delivers.
 fn number_of(ready: &ReadyTask<ActorCell>) -> Result<i64> {
-  let number = match &ready.0 {
+  let number = match &*ready.0 {
     | ManualTask::Envelope(envelope) => envelope.message().downcast_ref::<Number>().map(|number| number.0),
     | _ => None,
   };
@@ -231,22 +220,15 @@ impl PooledBoundaryDeliveryDriver {
   /// Finding nothing that can run leaves `for_end` empty, so a caller that
   /// ignored the turns, in the model or in the executor, shows in the state.
   fn take_for_end(&mut self) -> Result<()> {
-    if let Some(TakenTask { task: ready, in_run }) = self.executor.take_task(DrivenTasks::All) {
-      let run_of = in_run.map(|guard| {
-        let context = guard.context;
-        // The run goes on until `run_for_end` leaves it.
-        mem::forget(guard);
-        context
-      });
-      self.for_end = Some(TakenForEnd { number: number_of(&ready)?, ready, run_of });
+    if let Some(ready) = ManualExecutor::pop_any(&self.executor.manual) {
+      self.for_end = Some((number_of(&ready)?, ready));
     }
     Ok(())
   }
 
   fn run_for_end(&mut self) -> Result<()> {
-    let taken = self.for_end.take().ok_or_else(|| io::Error::other("the caller has taken nothing"))?;
-    let in_run = taken.run_of.map(|context| InRunGuard { shared: &self.executor, context, left: false });
-    self.executor.run_task(TakenTask { task: taken.ready, in_run }, None);
+    let (_, ready) = self.for_end.take().ok_or_else(|| io::Error::other("the caller has taken nothing"))?;
+    self.executor.run_task(ready, None);
     Ok(())
   }
 
@@ -262,7 +244,7 @@ impl PooledBoundaryDeliveryDriver {
     let place = match outcomes.as_slice() {
       | [outcome] => *outcome,
       | [] if self.holding.values().any(|(held, _)| *held == number) => "delivering",
-      | [] if self.for_end.as_ref().is_some_and(|taken| taken.number == number) => "taken",
+      | [] if self.for_end.as_ref().is_some_and(|(taken, _)| *taken == number) => "taken",
       | [] if self.sent[&number] != "submitted" => self.sent[&number],
       | [] if self.boundary.has_pending() => "boundary",
       | [] if self.executor.manual.is_empty() => "lost",
@@ -334,7 +316,7 @@ impl State<PooledBoundaryDeliveryDriver> for PooledBoundaryDeliveryState {
       tickets: if closed { 0 } else { count(driver.pool.held()) },
       parked: if closed { 0 } else { count(parked) },
       holding: (1..=2).map(|thread| (thread, driver.holding.get(&thread).map_or(0, |(number, _)| *number))).collect(),
-      for_end: driver.for_end.as_ref().map_or(0, |taken| taken.number),
+      for_end: driver.for_end.as_ref().map_or(0, |(number, _)| *number),
       closed,
       last_action: String::from(driver.last_action),
     })

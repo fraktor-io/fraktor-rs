@@ -546,21 +546,20 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Between the two steps the work may be handled by the run that is still
   /// going, so the run returned may find nothing to do. Pekko has the same
   /// empty run, and the user never sees it.
+  ///
+  /// The run takes its reservation of the system's live work once it has won
+  /// the bit. A caller that loses the bit leaves that count alone: the end of
+  /// the system decides by it, and a count raised for a moment only could make
+  /// a stage of the end wait with no run left that settles it later.
   pub(crate) fn try_schedule(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
-    if !mailbox.can_be_scheduled() {
+    if !mailbox.can_be_scheduled() || !mailbox.status.set_as_scheduled() {
       return None;
     }
-    if let Some(reservations) = &mailbox.reservations {
-      if !reservations.try_acquire() {
-        return None;
-      }
+    if mailbox.reservations.as_ref().is_some_and(|reservations| !reservations.try_acquire()) {
+      mailbox.set_as_idle();
+      return None;
     }
-    if mailbox.status.set_as_scheduled() {
-      Some(MailboxRun::new(Arc::clone(mailbox)))
-    } else {
-      mailbox.release_reservation();
-      None
-    }
+    Some(MailboxRun::new(Arc::clone(mailbox)))
   }
 
   pub(crate) fn reserve(&self) -> bool {

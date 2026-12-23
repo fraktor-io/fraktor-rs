@@ -1,0 +1,24 @@
+category: Temporary
+topic: A count of the live work of a system, by which its end decides
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:322-381,455-494,
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:208-218,262,279-295,
+  actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171,
+  actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:216-238
+current_behavior: >-
+  In Pekko the end reaches each actor as a message. The guardians are actors, and the end goes on when they
+  receive the Terminated of their children, so nobody decides from outside that no work is left. A
+  dispatcher counts its actors and the tasks that it executes, and shuts its executor down when it counts
+  nothing. Nobody counts the runs of the mailboxes, and the garbage collector frees what a run used.
+  In fraktor the guardians have no mailbox of their own, and a decision outside every run moves the end
+  on. It has to know that no work is left, so each system has one count (ReservationTracker). A run of a
+  mailbox holds a place in it from the moment it wins the scheduled bit until it is dropped, and a task
+  for a guardian from the moment it enters the list until its frame is left. All actors of a system share
+  this word. The count also completes whenTerminated after the last run, because the system lets go of
+  what its runs use then. No user can observe the count itself.
+issue: '#2446'
+resolution_plan: >-
+  Once #2446 has made the guardians actors, the end follows from the stop of each actor as in Pekko, and
+  no decision reads the count any more. The completion after the last run is left then. Rust has no
+  garbage collector, so that part goes when a run owns everything it uses.
+status: open

@@ -85,7 +85,7 @@ use crate::kernel::{
     logging::{Error, LogEvent},
     Actor, ActorContext, Kill, Props, Terminated,
   },
-  dispatch::calling_thread::ManualTask,
+  dispatch::calling_thread::{CountedTask, ManualTask},
   event::EventClass,
   executor::{ActorCell, Executor},
   message::Message,
@@ -622,7 +622,7 @@ struct World {
   post_stop_errors: Arc<Mutex<i64>>,
   pace: Pace,
   // The runs of the model actors' mailboxes, kept aside under `Stepped`.
-  held: Vec<(&'static str, ManualTask<ActorCell>)>,
+  held: Vec<(&'static str, CountedTask<ActorCell>)>,
   // Whose run each run kept aside was, in the order the runs were reserved.
   reserved: Vec<&'static str>,
 }
@@ -739,7 +739,7 @@ impl World {
           }
           return;
         };
-        let owner = match &task {
+        let owner = match &*task {
           | ManualTask::Run(run) => mailboxes.iter().find(|(_, mailbox)| run.is_for(mailbox)).map(|(name, _)| *name),
           | _ => None,
         };
@@ -792,7 +792,7 @@ impl World {
     }
     Executor::lend(self.system.executor_for_test(), |executor| {
       for (_, task) in held {
-        executor.manual.submit(task);
+        executor.manual.submit(task.into_parts().1);
       }
     });
   }
