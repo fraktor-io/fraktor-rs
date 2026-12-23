@@ -1,0 +1,14 @@
+category: 一時的（原典どおりに戻す）
+topic: Whether the thread of a `PinnedDispatcher` follows the settings of its `thread-pool-executor`
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:383-393 and
+  actor/src/main/scala/org/apache/pekko/dispatch/PinnedDispatcher.scala:39-41
+current_behavior: >-
+  With thread-pool-executor as the executor of the dispatcher, Pekko takes keep-alive-time and
+  allow-core-timeout from its section, so an idle pinned thread ends after 60 s unless the section says
+  otherwise. With any other executor, the default one included, Pekko publishes a warning and keeps the
+  thread. fraktor keeps the thread of every PinnedDispatcher and publishes no warning.
+issue: '#2399'
+resolution_plan: >-
+  #2399 hands the settings of the dispatcher to the executor of a PinnedDispatcher.
+status: open

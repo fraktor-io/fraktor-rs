@@ -236,7 +236,7 @@ Atomics, `Arc`, and locks used by the kernel follow 3 rules (decided by owner, 2
 | kernel (existing) | `Clock` | Measures throughput deadline. Reuses the existing port as-is |
 | kernel (new port) | `trait Scheduler: Send + Sync` | One-shot delayed execution (`schedule_once(delay, task) -> Cancellable`). Used for dispatcher shutdown grace period (T9–T11). Upstream is `prerequisites.scheduler.scheduleOnce`. Adaptors implement it with a timer thread (`std`), `tokio::time::sleep`, or `embassy_time::Timer`; testkit can implement it with the existing `ManualScheduler` |
 | kernel `dispatch/wake_signal.rs` | `trait WakeSignal: Send + Sync` (port) | `notify`, `wait(max)`. Signaled when work is enqueued on the manual executor or a message arrives at a test actor. Because it blocks while waiting, it is **for `std` and testkit only**; `tokio` and `embassy` adaptors do not use it. Used from Stage 3 (§3.6) |
-| adaptor `thread_pool_executor.rs` | `ThreadPoolExecutor` | Fixed N threads, `Mutex<VecDeque<Task>>` and `Condvar`. Thread names are `<system-name>-<dispatcher-id>-<number>`. Counts join completion of live threads (T8, §8 `DispatcherShutdownSpec`) |
+| adaptor `thread_pool_executor.rs` | `ThreadPoolExecutor` | Up to N threads, which start with the tasks and end while they are idle ([#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)). One queue, a `Mutex`, and a `Condvar`. Thread names are `<system-name>-<dispatcher-id>-<number>`. Counts join completion of live threads (T8, §8 `DispatcherShutdownSpec`) |
 | adaptor | `ForkJoinConfig::scaled_pool_size(min, factor, max)` | Clamps `ceil(cores * factor)` into `[min, max]` (same formula as `ThreadPoolConfig.scaledPoolSize`, used by `ConsistencySpec`) |
 | adaptor | `PinnedExecutor` | 1 thread. Rejects registration of any actor other than its owner (Pekko `PinnedDispatcher.scala` `register`) |
 | adaptor | `BlockingBoundedQueue` | Bounded queue that waits up to push timeout when full (requires `Condvar`, hence `std`) |
@@ -461,7 +461,7 @@ tasks), the lock factory, the normal message queue, the clock, and delayed sched
 
 | Component | `std` Thread Pool (Stage 5) | `tokio` | `embassy` |
 |:---|:---|:---|:---|
-| `TaskExecutor` | `ThreadPoolExecutor`: N threads on a shared queue and `Condvar` | `TokioTaskExecutor`: `handle.spawn(async move { run.run() })` per reservation, or N resident tasks on a shared queue and `tokio::sync::Notify` to reduce allocations | `EmbassyTaskExecutor`: `static CH: Channel<CriticalSectionRawMutex, Task, N>` with W `#[embassy_executor::task(pool_size = W)]` worker tasks running `loop { CH.receive().await.run() }`. `execute` uses `try_send` and returns `Rejected` when full (clearing the bit and reporting an error per §3.5) |
+| `TaskExecutor` | `ThreadPoolExecutor`: up to N threads on a shared queue and `Condvar` | `TokioTaskExecutor`: `handle.spawn(async move { run.run() })` per reservation, or N resident tasks on a shared queue and `tokio::sync::Notify` to reduce allocations | `EmbassyTaskExecutor`: `static CH: Channel<CriticalSectionRawMutex, Task, N>` with W `#[embassy_executor::task(pool_size = W)]` worker tasks running `loop { CH.receive().await.run() }`. `execute` uses `try_send` and returns `Rejected` when full (clearing the bit and reporting an error per §3.5) |
 | Handling `RunOutcome::Again` | Re-push to back of queue | Same (re-`spawn`) | Same (re-`try_send`) |
 | Pinned | 1 dedicated thread | 1 dedicated resident task (or a `spawn_blocking` thread for blocking actors) | 1 dedicated static task |
 | Blocking actors | Pinned or separate dispatcher | Dedicated `spawn_blocking` dispatcher (same concept as Pekko's blocking dispatcher) | Not supported (blocking actors on embassy use `.await`, outside this design's scope) |
@@ -5510,7 +5510,7 @@ Do not add "maximum concurrently executing mailboxes" (11.14.2). Mark §7.5 S1�
 | port (crate root) | trait `DispatcherExecutor` and `RejectedExecution` | `execute`, `shutdown`. Plays the role of Java's `ExecutorService` and `RejectedExecutionException` |
 | kernel `dispatch` | `MessageDispatcher`'s `register_for_execution` | After `canBeScheduledForExecution` and `setAsScheduled`, calls `execute`. On rejection, retries once; if rejected again, calls `set_as_idle`, publishes `Error` (`"registerForExecution was rejected twice!"`) to the event stream, and returns an error to the caller. §3.5 and I15 |
 | kernel `dispatch` | `Dispatchers` | Add registration from id to dispatcher (executor, throughput, and deadline) to the existing lookup-only table. Row in §3.2 table |
-| adaptor-std | `ThreadPoolExecutor` | Fixed N threads. `Mutex<VecDeque<Task>>` and `Condvar`. Thread names are `<system-name>-<dispatcher-id>-<number>` |
+| adaptor-std | `ThreadPoolExecutor` | Up to N threads, which start with the tasks and end while they are idle ([#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)). One queue, a `Mutex`, and a `Condvar`. Thread names are `<system-name>-<dispatcher-id>-<number>` |
 | adaptor-std | `scaled_pool_size(min, factor, max)` | Same formula as `ThreadPoolConfig.scaledPoolSize` |
 | adaptor-std | Pinned | 1 thread, throughput `u32::MAX`. Refuses registrations from non-owners (`PinnedDispatcher.scala`) |
 

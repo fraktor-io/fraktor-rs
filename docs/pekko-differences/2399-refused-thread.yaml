@@ -1,0 +1,21 @@
+category: 一時的（原典どおりに戻す）
+topic: What follows when the operating system refuses a thread of a `thread-pool-executor`
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:527-537,
+  actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:103-118,146-171,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148,172-179 and
+  actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-898
+current_behavior: >-
+  In Pekko the start of the thread throws an OutOfMemoryError. Dispatcher catches only
+  RejectedExecutionException, so it does not try again, the mailbox stays scheduled and never runs again,
+  and the error leaves tell. A thread outside the system gets it there. On a thread of the system it is
+  fatal: it ends the JVM, or starts the end of the actor system when jvm-exit-on-fatal-error is off. In
+  fraktor the pool hands the task back with the io::Error as its cause, and the kernel does not look at
+  the cause. It tries once more, which takes another thread number, lets the mailbox go idle, and
+  publishes an Error event. tell returns, and the actor system goes on. When the thread after a panic is
+  refused, the panic hook hears of it.
+issue: '#2647'
+resolution_plan: >-
+  #2647 makes a refused thread a fatal failure in the kernel, which ends the actor system as
+  FatalErrorSettings says, or fails the call of a thread outside the system.
+status: open

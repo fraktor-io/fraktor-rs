@@ -1,0 +1,12 @@
+category: 一時的（原典どおりに戻す）
+topic: The cause in the `Error` event of a run or a task that an executor refused twice
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:112-114,163-165
+current_behavior: >-
+  Pekko's Error event carries the RejectedExecutionException of the executor. RejectedExecution can carry
+  a cause, but the kernel does not read it, so the event has the text "registerForExecution was rejected
+  twice!" or "executeTask was rejected twice!" and no cause.
+issue: '#2399'
+resolution_plan: >-
+  #2399 puts the cause of RejectedExecution into the event.
+status: open

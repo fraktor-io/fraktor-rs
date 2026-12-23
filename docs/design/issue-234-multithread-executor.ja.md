@@ -237,7 +237,7 @@ kernel が使う原子操作、Arc、ロックは、次の 3 つの決まりで�
 | kernel（既存） | `Clock` | throughput の期限を測る。今の port をそのまま使う |
 | kernel（新しい port） | trait `Scheduler: Send + Sync` | 一度だけ後で動かす（`schedule_once(delay, task) -> Cancellable`）。dispatcher の停止の猶予（T9〜T11）に使う。原典は `prerequisites.scheduler.scheduleOnce`。adaptor はタイマーのスレッド（std）、`tokio::time::sleep`、`embassy_time::Timer` で、testkit は今の `ManualScheduler` で実装できる |
 | kernel `dispatch/wake_signal.rs` | trait `WakeSignal: Send + Sync`（port） | `notify`、`wait(max)`。手で回す実行器に仕事が積まれたとき、または test actor にメッセージが届いたときに鳴らす。止まって待つ形なので、**std と testkit 用**である。tokio と embassy の adaptor は使わない。段 3 から使う（§3.6） |
-| adaptor `thread_pool_executor.rs` | `ThreadPoolExecutor` | 固定の N 本のスレッド、`Mutex<VecDeque<Task>>` と `Condvar`。スレッドの名前は `<システム名>-<dispatcher id>-<番号>`。生きたスレッドの join の完了を数える（T8、§8 の DispatcherShutdownSpec） |
+| adaptor `thread_pool_executor.rs` | `ThreadPoolExecutor` | N 本までのスレッド。仕事が来ると起こし、暇なら終わらせる（[#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)）。1 本の列と `Mutex` と `Condvar`。スレッドの名前は `<システム名>-<dispatcher id>-<番号>`。生きたスレッドの join の完了を数える（T8、§8 の DispatcherShutdownSpec） |
 | adaptor | `ForkJoinConfig::scaled_pool_size(min, factor, max)` | `ceil(コア数 × factor)` を `[min, max]` に収める（`ThreadPoolConfig.scaledPoolSize` と同じ式。ConsistencySpec が使う） |
 | adaptor | `PinnedExecutor` | スレッド 1 本。持ち主のアクター以外の登録を断る（Pekko `PinnedDispatcher.scala` の `register`） |
 | adaptor | `BlockingBoundedQueue` | 満杯のとき push の待ち時間だけ待つ bounded キュー（`Condvar` が要るので std） |
@@ -456,7 +456,7 @@ kernel と adaptor の境目は、次の 2 つだけである（§3.8 の工夫 
 
 | 部品 | std のスレッドプール（段 5） | tokio | embassy |
 |:---|:---|:---|:---|
-| `TaskExecutor` | `ThreadPoolExecutor`。共有の列と `Condvar` で N 本のスレッドが回す | `TokioTaskExecutor`。予約のたびに `handle.spawn(async move { run.run() })`。割り当てを減らすなら、常駐の N 本のタスクが共有の列と `tokio::sync::Notify` で回す | `EmbassyTaskExecutor`。`static CH: Channel<CriticalSectionRawMutex, Task, N>` を置き、`#[embassy_executor::task(pool_size = W)]` の worker のタスク W 本が `loop { CH.receive().await.run() }` で回す。`execute` は `try_send` で、満杯なら `Rejected` を返す（§3.5 のとおり、bit を下ろしてエラーにする） |
+| `TaskExecutor` | `ThreadPoolExecutor`。共有の列と `Condvar` で N 本までのスレッドが回す | `TokioTaskExecutor`。予約のたびに `handle.spawn(async move { run.run() })`。割り当てを減らすなら、常駐の N 本のタスクが共有の列と `tokio::sync::Notify` で回す | `EmbassyTaskExecutor`。`static CH: Channel<CriticalSectionRawMutex, Task, N>` を置き、`#[embassy_executor::task(pool_size = W)]` の worker のタスク W 本が `loop { CH.receive().await.run() }` で回す。`execute` は `try_send` で、満杯なら `Rejected` を返す（§3.5 のとおり、bit を下ろしてエラーにする） |
 | `RunOutcome::Again` の扱い | 列の後ろへ積み直す | 同じ（`spawn` し直す） | 同じ（`try_send` し直す） |
 | Pinned | 専用のスレッド 1 本 | 専用の常駐のタスク 1 本（止まって待つアクターなら `spawn_blocking` の上のスレッド） | 専用の静的なタスク 1 本 |
 | 止まって待つアクター | Pinned か、別の dispatcher に置く | `spawn_blocking` で回す dispatcher に置く（Pekko の blocking 用の dispatcher と同じ考え） | 置かない（待つときは `.await` を使うアクターにする話で、この設計の範囲の外） |
@@ -6881,7 +6881,7 @@ D1・D4、反論型の 2・5）に合わせて、閉じる文を実装済みの�
 | port（crate の根） | trait `DispatcherExecutor` と `RejectedExecution` | `execute`、`shutdown`。Java の `ExecutorService` と `RejectedExecutionException` の役 |
 | kernel `dispatch` | `MessageDispatcher` の `register_for_execution` | `canBeScheduledForExecution` と `setAsScheduled` のあと `execute`。断られたら 1 回だけ試し直し、それも断られたら `set_as_idle`、event stream に `Error`（`"registerForExecution was rejected twice!"`）、呼び手にエラー。§3.5 と I15 |
 | kernel `dispatch` | `Dispatchers` | 今の引くだけの表に、id から dispatcher（実行器と throughput と期限）への登録を足す。§3.2 の表の行 |
-| adaptor-std | `ThreadPoolExecutor` | 固定の N 本。`Mutex<VecDeque<Task>>` と `Condvar`。スレッドの名前は `<システム名>-<dispatcher id>-<番号>` |
+| adaptor-std | `ThreadPoolExecutor` | N 本まで。仕事が来ると起こし、暇なら終わらせる（[#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)）。1 本の列と `Mutex` と `Condvar`。スレッドの名前は `<システム名>-<dispatcher id>-<番号>` |
 | adaptor-std | `scaled_pool_size(min, factor, max)` | `ThreadPoolConfig.scaledPoolSize` と同じ式 |
 | adaptor-std | Pinned | スレッド 1 本、throughput `u32::MAX`。持ち主以外の登録を断る（`PinnedDispatcher.scala`） |
 
