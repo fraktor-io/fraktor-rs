@@ -5,13 +5,19 @@
 // with the clock reads and the switch as separate steps (#2301).
 //
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/actor:
-// - LightArrayRevolverScheduler.scala:103 (`clock`) and 218 (`start`): the
-//   scheduler reads `System.nanoTime` for its whole life.
+// - LightArrayRevolverScheduler.scala:103 (`clock`) and 218 (`start`): a
+//   subclass may override the clock, as SchedulerSpec.scala:812 does, but
+//   nothing replaces the clock of a running scheduler, and `start` never moves.
 // - LightArrayRevolverScheduler.scala:285-305 (`checkQueue`) and 331-369
 //   (`nextTick`): a task never runs before its delay has passed on that clock.
+//   A timer thread that dies is started again with the same `start` and wheel
+//   (307-329), so a failure moves no reservation either.
+// - FSM.scala:141-150, dungeon/ReceiveTimeout.scala:74-78 and
+//   pattern/AskSupport.scala:728 (each ask of a scatter-gather): all three
+//   reserve with the scheduler and read no clock of their own.
 //
 // What differs from Pekko on purpose:
-// - Pekko has no `set_clock`, so `readInstalled`, `readOwn` and `install` have
+// - Pekko cannot switch a clock while it runs, so `readInstalled`, `readOwn` and `install` have
 //   no counterpart. Here a platform or a test may install a clock, and what a
 //   waiting reservation keeps is the delay that is left. The spec of a switch
 //   is written from the Rust path (`SharedTables::set_clock`).
