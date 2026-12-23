@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 use std::thread;
 use std::thread_local;
 
-pub use plain_portable_atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU64, AtomicU8, Ordering};
+pub use plain_portable_atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, AtomicU8, Ordering};
 
 /// The order that a model leaves out of what it watches.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -94,16 +94,16 @@ pub fn fence(order: Ordering) {
 }
 
 macro_rules! atomic_that_loom_can_see {
-  ($name:ident, $value:ty) => {
+  ($name:ident $(<$target:ident>)?, $value:ty, $($change:ident),+) => {
     #[doc = concat!("`portable_atomic::", stringify!($name), "`, or loom's while a model watches the file it is made in.")]
-    pub struct $name {
+    pub struct $name $(<$target>)? {
       /// The value while nobody watches, and the first value of `seen`.
-      plain: plain_portable_atomic::$name,
+      plain: plain_portable_atomic::$name $(<$target>)?,
       made_in: &'static str,
-      seen: OnceLock<loom::sync::atomic::$name>,
+      seen: OnceLock<loom::sync::atomic::$name $(<$target>)?>,
     }
 
-    impl $name {
+    impl $(<$target>)? $name $(<$target>)? {
       #[doc = concat!("Mirrors `portable_atomic::", stringify!($name), "::new`.")]
       #[track_caller]
       pub const fn new(value: $value) -> Self {
@@ -114,7 +114,7 @@ macro_rules! atomic_that_loom_can_see {
       // loom reports a causality violation when the thread that comes here
       // first is not ordered before the others: a model touches what it
       // watches before it starts its threads.
-      fn seen(&self) -> Option<(&loom::sync::atomic::$name, LeftOut)> {
+      fn seen(&self) -> Option<(&loom::sync::atomic::$name $(<$target>)?, LeftOut)> {
         let watch = watch()?;
         if !watch.files.iter().any(|file| self.made_in.ends_with(file)) {
           return None;
@@ -153,7 +153,7 @@ macro_rules! atomic_that_loom_can_see {
       }
 
       atomic_that_loom_can_see!(@exchange $name, $value: compare_exchange, compare_exchange_weak);
-      atomic_that_loom_can_see!(@change $name, $value: swap, fetch_add, fetch_sub, fetch_or, fetch_and);
+      atomic_that_loom_can_see!(@change $name, $value: $($change),+);
     }
   };
   (@exchange $name:ident, $value:ty: $($exchange:ident),+) => {
@@ -188,5 +188,6 @@ macro_rules! atomic_that_loom_can_see {
   };
 }
 
-atomic_that_loom_can_see!(AtomicU32, u32);
-atomic_that_loom_can_see!(AtomicUsize, usize);
+atomic_that_loom_can_see!(AtomicU32, u32, swap, fetch_add, fetch_sub, fetch_or, fetch_and);
+atomic_that_loom_can_see!(AtomicUsize, usize, swap, fetch_add, fetch_sub, fetch_or, fetch_and);
+atomic_that_loom_can_see!(AtomicPtr<T>, *mut T, swap);
