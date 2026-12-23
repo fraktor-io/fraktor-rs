@@ -21,8 +21,11 @@
 //! looked at outside the `try` of `ActorCell.invoke` (`ActorCell.scala:568-585`),
 //! so an exception there is no failure of the actor. It leaves `Mailbox.run`,
 //! whose `finally` schedules the mailbox again (`Mailbox.scala:262-272`), and
-//! the system logs it (`ActorSystem.scala:875-880`). Only an actor with a
-//! receive timeout looks (`ReceiveTimeout.scala:88-93`).
+//! the system logs it (`ActorSystem.scala:875-880,992-994`). Only an actor with
+//! a receive timeout looks (`ReceiveTimeout.scala:88-93`). An actor that stops
+//! hands what is left to the dead letters, which ask whether it is suppressed
+//! (`Mailbox.scala:354-368`, `ActorRef.scala:705-714`); the stop goes on after
+//! an exception there (`FaultHandling.scala:248-273`).
 
 use core::{any::TypeId, time::Duration};
 use std::{
@@ -35,14 +38,17 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_ref::ActorRef,
     actor_system::{configuration::FatalErrorSettings, ActorSystem},
+    dead_letter::DeadLetter,
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind},
     logging::{EventSink, LogEvent, LogLevel},
     receive_timeout::ReceiveTimeoutSetting,
     setup::ActorSystemSetup,
     supervision::ActorError,
-    Actor, ActorContext, Props,
+    Actor, ActorContext, PoisonPill, Props, Terminated,
   },
+  event::EventClass,
   message::{Message, MessageEnvelope},
 };
 
@@ -84,7 +90,7 @@ impl MessageEnvelope for Timeless {
   }
 }
 
-/// Records its starts and what it handles.
+/// Records its starts and what it handles, and stashes an envelope.
 struct Recorder {
   record: Record,
   timeout: ReceiveTimeoutSetting,
@@ -99,8 +105,34 @@ impl Actor for Recorder {
     Ok(())
   }
 
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Nameless>() {
+      note(&self.record, "stashed");
+      context.stash();
+    } else {
+      note(&self.record, message.downcast_ref::<&'static str>().copied().unwrap_or("envelope"));
+    }
+    Ok(())
+  }
+}
+
+/// Watches `watched` and records what it handles.
+struct Watcher {
+  watched: ActorRef,
+  recorder: Record,
+}
+
+impl Actor for Watcher {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.watch(&self.watched);
+    Ok(())
+  }
+
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    note(&self.record, message.downcast_ref::<&'static str>().copied().unwrap_or("envelope"));
+    match message.downcast_ref::<Terminated>() {
+      | Some(terminated) => note(&self.recorder, &format!("{} stopped", terminated.target().path().name())),
+      | None => note(&self.recorder, message.downcast_ref::<&'static str>().copied().unwrap_or("envelope")),
+    }
     Ok(())
   }
 }
@@ -141,14 +173,19 @@ fn receive_between(timeout: ReceiveTimeoutSetting) -> (Vec<String>, Vec<String>)
   (noted(&record), noted(&errors.0))
 }
 
+/// The error the system logs for a panic with `text` on this thread.
+fn uncaught(text: &str) -> String {
+  let thread_name = thread::current().name().unwrap_or_default().to_owned();
+  format!(
+    "org.apache.pekko.actor.ActorSystemImpl(EnvelopePanicTest): Uncaught error from thread [{thread_name}]: {text}"
+  )
+}
+
 #[test]
 fn an_envelope_that_panics_for_the_receive_timeout_is_lost_and_its_actor_goes_on() {
   let (record, errors) = receive_between(ReceiveTimeoutSetting::Finite(Duration::from_secs(3600)));
   assert_eq!(record, ["started", "before", "after"]);
-  let thread_name = thread::current().name().unwrap_or_default().to_owned();
-  let error =
-    format!("ActorSystem(EnvelopePanicTest): Uncaught error from thread [{thread_name}]: no receive timeout type");
-  assert_eq!(errors, [error]);
+  assert_eq!(errors, [uncaught("no receive timeout type")]);
 }
 
 #[test]
@@ -173,7 +210,7 @@ fn a_control_aware_mailbox_takes_messages_after_an_envelope_panicked_in_it() {
     let actor = system.actor_of(props.with_dispatcher(DISPATCHER));
     system.run_until_idle();
     actor.tell("before", actor.no_sender());
-    // Pekko swallows and logs an exception of a send (`Dispatch.scala:138-150`).
+    // Pekko swallows and logs an exception of a send (`Dispatch.scala:136-148`).
     // Here it can reach the sender (#2568), which this test leaves open.
     let _sent = catch_unwind(AssertUnwindSafe(|| {
       actor.tell(Message::from_envelope(Nameless), actor.no_sender());
@@ -182,4 +219,87 @@ fn a_control_aware_mailbox_takes_messages_after_an_envelope_panicked_in_it() {
     system.run_until_idle();
     assert_eq!(noted(&record), ["started", "before", "after"], "{name}");
   }
+}
+
+/// Records the dead letters that carry a text.
+struct Letters(Record);
+
+impl Actor for Letters {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let letter = message.downcast_ref::<DeadLetter>().expect("a dead letter");
+    note(&self.0, letter.message().downcast_ref::<&'static str>().copied().unwrap_or("envelope"));
+    Ok(())
+  }
+}
+
+// The kernel asks an envelope for its type first when a stopping actor leaves
+// it to the dead letters.
+#[test]
+fn an_envelope_that_panics_in_the_backlog_of_a_stopping_actor_does_not_end_the_system() {
+  for (name, stashed) in [("mailbox", false), ("stash", true)] {
+    let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
+    let mut system = ActorSystem::with_setup("EnvelopePanicTest", Arc::new(ChannelBoundary::new()), setup);
+    let errors = Arc::new(Errors::default());
+    system.set_event_sink(Arc::clone(&errors) as Arc<dyn EventSink>);
+    let (record, letters) = (Record::default(), Record::default());
+    let listener = {
+      let letters = Arc::clone(&letters);
+      system.actor_of(Props::new(move || Letters(Arc::clone(&letters))))
+    };
+    assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+    let recorder = |timeout| {
+      let record = Arc::clone(&record);
+      Props::new(move || Recorder { record: Arc::clone(&record), timeout })
+    };
+    let stopping = system.actor_of_named(recorder(ReceiveTimeoutSetting::Undefined), "stopping").expect("a free name");
+    let watcher = system.actor_of(Props::new({
+      let (record, watched) = (Arc::clone(&record), stopping.clone());
+      move || Watcher { watched: watched.clone(), recorder: record.clone() }
+    }));
+    system.run_until_idle();
+
+    if stashed {
+      stopping.tell(Message::from_envelope(Nameless), stopping.no_sender());
+      stopping.tell(PoisonPill, stopping.no_sender());
+    } else {
+      stopping.tell(PoisonPill, stopping.no_sender());
+      stopping.tell(Message::from_envelope(Nameless), stopping.no_sender());
+    }
+    stopping.tell("left", stopping.no_sender());
+    watcher.tell("after", watcher.no_sender());
+    let unwound = catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).is_err();
+
+    assert!(!unwound, "{name}: the panic left the run of the system");
+    assert!(!system.is_terminated(), "{name}: the system goes on");
+    let mut record = noted(&record);
+    record.retain(|text| text != "started" && text != "stashed");
+    record.sort();
+    assert_eq!(record, ["after", "stopping stopped"], "{name}");
+    assert_eq!(noted(&letters), ["left"], "{name}: the messages behind the envelope still arrive");
+    assert_eq!(noted(&errors.0), [uncaught("no message type")], "{name}");
+  }
+}
+
+// `Mailbox.scala:262-293`: an exception ends the run of the mailbox, which is
+// scheduled again behind the others.
+#[test]
+fn the_run_of_a_mailbox_ends_at_an_envelope_that_panics() {
+  let order = |message: fn() -> Message| {
+    let mut system = ActorSystem::new("EnvelopePanicTest", Arc::new(ChannelBoundary::new()));
+    let record = Record::default();
+    let spawn = |system: &mut ActorSystem| {
+      let record = Arc::clone(&record);
+      let timeout = ReceiveTimeoutSetting::Finite(Duration::from_secs(3600));
+      system.actor_of(Props::new(move || Recorder { record: Arc::clone(&record), timeout }))
+    };
+    let (first, second) = (spawn(&mut system), spawn(&mut system));
+    system.run_until_idle();
+    first.tell(message(), first.no_sender());
+    first.tell("first", first.no_sender());
+    second.tell("second", second.no_sender());
+    system.run_until_idle();
+    noted(&record).split_off(2)
+  };
+  assert_eq!(order(|| Message::new("handled")), ["handled", "first", "second"], "one run takes both messages");
+  assert_eq!(order(|| Message::from_envelope(Timeless)), ["second", "first"]);
 }
