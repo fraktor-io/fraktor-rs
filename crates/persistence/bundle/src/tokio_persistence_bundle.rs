@@ -16,7 +16,7 @@
 
 //! Tokio asynchronous persistence wiring for `fraktor-persistence`.
 
-use std::{collections::VecDeque, time::Duration};
+use std::{collections::VecDeque, mem, time::Duration};
 
 use fraktor_persistence_adaptor_tokio::{
   driver::{TokioDriver, TokioDriverError},
@@ -34,7 +34,7 @@ use fraktor_persistence_port::{
   PersistencePluginRegistry,
 };
 
-use crate::PersistBatchOutcome;
+use crate::{BundleError, PersistBatchOutcome};
 
 /// Entry point wiring `fraktor-persistence-adaptor-tokio` with `fraktor-persistence-kernel`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -80,19 +80,23 @@ impl TokioPersistenceBundle {
   /// Drives `actor` through snapshot loading, high-water-mark inspection, and paged journal
   /// replay asynchronously against `registry` using `driver`.
   ///
-  /// After a failed write, use [`Self::restart_actor`] instead. If awaiting any storage operation is
-  /// interrupted by timeout, shutdown, or future cancellation (drop), notifies `actor` via
-  /// [`PersistentActor::on_timeout`] to invalidate the interrupted recovery attempt.
+  /// After a failed write, use [`Self::restart_actor`] instead. Dropping the future stops the actor,
+  /// as a timeout does. No one receives the result then, so look at [`PersistentActor::phase`].
   ///
   /// # Errors
   ///
-  /// Returns [`TokioDriverError`] if awaiting any storage operation is interrupted.
+  /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends a wait for the storage, with
+  /// the outcomes and commands of `actor`, which has stopped. Returns
+  /// [`BundleError::RestartPending`] or [`BundleError::Stopped`] if `actor` cannot recover any more.
   pub async fn recover_actor<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &TokioDriver,
     registry: &R,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
-  ) -> Result<Vec<PersistenceOutcome<M>>, TokioDriverError> {
+  ) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, TokioDriverError>> {
+    if let Some(refusal) = BundleError::refusal(actor) {
+      return Err(refusal);
+    }
     let (outcomes, initial_cmds) = actor.start();
     let mut ctx = TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into() };
     ctx.run().await?;
@@ -104,15 +108,15 @@ impl TokioPersistenceBundle {
   ///
   /// # Errors
   ///
-  /// Returns [`TokioDriverError`] if a storage operation is interrupted. The inner [`RestartError`]
-  /// says that `actor` cannot restart.
+  /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends a wait for the storage. The
+  /// inner [`RestartError`] says that `actor` cannot restart.
   pub async fn restart_actor<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &TokioDriver,
     registry: &R,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     writer: WriterUuid,
-  ) -> Result<Result<Vec<PersistenceOutcome<M>>, RestartError>, TokioDriverError> {
+  ) -> Result<Result<Vec<PersistenceOutcome<M>>, RestartError>, BundleError<M, TokioDriverError>> {
     let (outcomes, initial_cmds) = match actor.restart(writer) {
       | Ok(started) => started,
       | Err(err) => return Ok(Err(err)),
@@ -122,26 +126,30 @@ impl TokioPersistenceBundle {
     Ok(Ok(ctx.outcomes))
   }
 
-  /// Persists `events` for `actor` asynchronously through `registry` using `driver` and feeds
-  /// the write result back into the lifecycle state machine, returning both emitted outcomes and
-  /// any follow-up commands (such as [`PersistenceCommand::ScheduleBackoff`] or
-  /// [`PersistenceCommand::StopActor`]).
+  /// Persists `events` for `actor` asynchronously through `registry` using `driver`, feeds the write
+  /// result back into the lifecycle state machine, and returns the outcomes and the follow-up
+  /// commands ([`PersistenceCommand::ScheduleBackoff`] or [`PersistenceCommand::StopActor`]).
   ///
-  /// If awaiting the write is interrupted by timeout, shutdown, or future cancellation (drop), its result is
-  /// unknown: the store may have the events, may not have them, or may still finish the write. The method then
-  /// notifies `actor` via [`PersistentActor::on_timeout`] so the interrupted attempt is
-  /// invalidated with uncertain-commit semantics instead of stranding the actor in `Persisting`.
+  /// Dropping the future fails the write, as a timeout does. No one receives the result then, so
+  /// look at [`PersistentActor::pending_restart`] and [`PersistentActor::phase`].
   ///
   /// # Errors
   ///
-  /// Returns [`TokioDriverError`] if awaiting the write is interrupted.
+  /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends the write, with the outcomes
+  /// and commands of `actor`. The result is unknown then: the store may have the events, may not have
+  /// them, or may still finish the write. Returns
+  /// [`BundleError::RestartPending`] or [`BundleError::Stopped`] if `actor` cannot persist any more.
+  /// The inner [`JournalError`] says why `actor` refused `events`.
   pub async fn persist_events<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &TokioDriver,
     registry: &R,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     events: Vec<JournalRecord>,
-  ) -> Result<Result<PersistBatchOutcome<M>, JournalError>, TokioDriverError> {
+  ) -> Result<Result<PersistBatchOutcome<M>, JournalError>, BundleError<M, TokioDriverError>> {
+    if let Some(refusal) = BundleError::refusal(actor) {
+      return Err(refusal);
+    }
     let cmd = match actor.persist(events) {
       | Ok(cmd) => cmd,
       | Err(err) => return Ok(Err(err)),
@@ -151,7 +159,10 @@ impl TokioPersistenceBundle {
     };
     let guard = InFlightCancelGuard::new(actor, session_id, batch_id);
     let write_res = match resolve_journal(registry, config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => driver.drive(journal.write_messages_erased(batches)).await?,
+      | Ok(journal) => match driver.drive(journal.write_messages_erased(batches)).await {
+        | Ok(answer) => answer,
+        | Err(cause) => return Err(guard.interrupt(cause)),
+      },
       | Err(err) => Err(err),
     };
     let actor = guard.disarm();
@@ -190,6 +201,11 @@ impl<'a, M> InFlightCancelGuard<'a, M> {
   fn disarm(mut self) -> &'a mut PersistentActor<M> {
     self.actor.take().expect("in-flight cancel guard already disarmed")
   }
+
+  fn interrupt<E>(self, cause: E) -> BundleError<M, E> {
+    let (session_id, batch_id) = (self.session_id, self.batch_id);
+    BundleError::interrupt(self.disarm(), session_id, batch_id, cause)
+  }
 }
 
 impl<M> Drop for InFlightCancelGuard<'_, M> {
@@ -210,14 +226,16 @@ struct TokioRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized> {
 }
 
 impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
-  async fn run(&mut self) -> Result<(), TokioDriverError> {
+  async fn run(&mut self) -> Result<(), BundleError<M, TokioDriverError>> {
     while let Some(cmd) = self.pending.pop_front() {
-      self.step(cmd).await?;
+      if let Err(error) = self.step(cmd).await {
+        return Err(error.after(mem::take(&mut self.outcomes)));
+      }
     }
     Ok(())
   }
 
-  async fn step(&mut self, cmd: PersistenceCommand) -> Result<(), TokioDriverError> {
+  async fn step(&mut self, cmd: PersistenceCommand) -> Result<(), BundleError<M, TokioDriverError>> {
     match cmd {
       | PersistenceCommand::LoadSnapshot { session_id, batch_id, persistence_id, selection } => {
         self.step_load_snapshot(session_id, batch_id, &persistence_id, selection).await
@@ -255,10 +273,13 @@ impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
     batch_id: u64,
     persistence_id: &str,
     selection: SnapshotSelection,
-  ) -> Result<(), TokioDriverError> {
+  ) -> Result<(), BundleError<M, TokioDriverError>> {
     let guard = InFlightCancelGuard::new(self.actor, session_id, batch_id);
     let loaded = match resolve_snapshot_store(self.registry, self.config.snapshot_plugin_id.as_ref()) {
-      | Ok(store) => self.driver.drive(store.load_snapshot_erased(persistence_id, selection)).await?,
+      | Ok(store) => match self.driver.drive(store.load_snapshot_erased(persistence_id, selection)).await {
+        | Ok(answer) => answer,
+        | Err(cause) => return Err(guard.interrupt(cause)),
+      },
       | Err(err) => Err(err),
     };
     let actor = guard.disarm();
@@ -278,11 +299,14 @@ impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
     batch_id: u64,
     persistence_id: &str,
     from_sequence_nr: u64,
-  ) -> Result<(), TokioDriverError> {
+  ) -> Result<(), BundleError<M, TokioDriverError>> {
     let guard = InFlightCancelGuard::new(self.actor, session_id, batch_id);
     let highest = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
       | Ok(journal) => {
-        self.driver.drive(journal.read_highest_sequence_nr_erased(persistence_id, from_sequence_nr)).await?
+        match self.driver.drive(journal.read_highest_sequence_nr_erased(persistence_id, from_sequence_nr)).await {
+          | Ok(answer) => answer,
+          | Err(cause) => return Err(guard.interrupt(cause)),
+        }
       },
       | Err(err) => Err(err),
     };
@@ -293,11 +317,14 @@ impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
     Ok(())
   }
 
-  async fn step_replay_page(&mut self, read: ReplayRead<'_>) -> Result<(), TokioDriverError> {
+  async fn step_replay_page(&mut self, read: ReplayRead<'_>) -> Result<(), BundleError<M, TokioDriverError>> {
     let (session_id, batch_id) = (read.session_id, read.batch_id);
     let guard = InFlightCancelGuard::new(self.actor, session_id, batch_id);
     let page = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => self.driver.drive(journal.replay_messages_erased(read)).await?,
+      | Ok(journal) => match self.driver.drive(journal.replay_messages_erased(read)).await {
+        | Ok(answer) => answer,
+        | Err(cause) => return Err(guard.interrupt(cause)),
+      },
       | Err(err) => Err(ReplayFailure { prefix: Vec::new(), cause: err }),
     };
     let actor = guard.disarm();

@@ -18,7 +18,9 @@
 //! file plugins and `tokio` async plugins (#946).
 
 use std::{
-  env, fs,
+  env,
+  fmt::Debug,
+  fs,
   future::Future,
   path::{Path, PathBuf},
   pin::Pin,
@@ -31,9 +33,9 @@ use std::{
   time::Duration,
 };
 
-use fraktor_persistence::StdPersistenceBundle;
 #[cfg(feature = "tokio")]
 use fraktor_persistence::TokioPersistenceBundle;
+use fraktor_persistence::{BundleError, StdPersistenceBundle};
 use fraktor_persistence_adaptor_std::{
   driver::{DriverError, DriverShutdown, SyncDriver},
   StdPluginRegistry,
@@ -45,7 +47,7 @@ use fraktor_persistence_adaptor_tokio::{
 };
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
-  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy, PendingRestart},
 };
 use fraktor_persistence_kernel::{
   durable_state::DurableStateOutcome,
@@ -466,7 +468,7 @@ fn std_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
 
   let mut rec_actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   let rec_err = StdPersistenceBundle::recover_actor(&short_driver, &reg, &cfg, &mut rec_actor).unwrap_err();
-  assert_eq!(rec_err, DriverError::TimedOut);
+  assert_recovery_stops(rec_err, DriverError::TimedOut);
   assert_eq!(rec_actor.phase(), EffectorPhase::Stopped);
   assert_eq!(rec_actor.session_id(), 2);
 
@@ -476,9 +478,19 @@ fn std_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
   let shutdown_driver = SyncDriver::new().with_shutdown(shutdown);
   let mut sd_actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   let sd_err = StdPersistenceBundle::recover_actor(&shutdown_driver, &reg, &cfg, &mut sd_actor).unwrap_err();
-  assert_eq!(sd_err, DriverError::Shutdown);
+  assert_recovery_stops(sd_err, DriverError::Shutdown);
   assert_eq!(sd_actor.phase(), EffectorPhase::Stopped);
   assert_eq!(sd_actor.session_id(), 2);
+}
+
+/// The actor failed its recovery for `cause` and the caller has to stop it.
+fn assert_recovery_stops<E: Debug + PartialEq>(error: BundleError<String, E>, cause: E) {
+  let BundleError::Interrupted { cause: actual, outcomes, commands } = error else {
+    panic!("expected an interrupted recovery, got {error:?}");
+  };
+  assert_eq!(actual, cause);
+  assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::RecoveryFailed(JournalError::Unavailable(_))]));
+  assert_eq!(commands, [PersistenceCommand::StopActor]);
 }
 
 fn new_writer() -> WriterUuid {
@@ -545,7 +557,12 @@ fn std_bundle_returns_write_followup_commands_and_recovers_after_timeout_or_back
     vec![event_rec("std-write-faults", b"timeout")],
   )
   .unwrap_err();
-  assert_eq!(write_to, DriverError::TimedOut);
+  let BundleError::Interrupted { cause, outcomes, commands } = write_to else {
+    panic!("expected an interrupted write, got {write_to:?}");
+  };
+  assert_eq!(cause, DriverError::TimedOut);
+  assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }]));
+  assert_eq!(commands, [PersistenceCommand::ScheduleBackoff { attempt: 2, delay: Duration::from_millis(200) }]);
   assert_eq!(actor.phase(), EffectorPhase::Stopping);
   assert_eq!(actor.session_id(), session_before_to + 1);
 
@@ -568,7 +585,8 @@ fn std_bundle_returns_write_followup_commands_and_recovers_after_timeout_or_back
 
   // A genuine stop request (not awaiting backoff) must stay Stopping on recover_actor.
   assert_eq!(actor.request_stop(), Some(PersistenceCommand::StopActor));
-  assert!(StdPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).expect("noop").is_empty());
+  let recovered = StdPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor);
+  assert_eq!(recovered, Err(BundleError::Stopped));
   assert_eq!(actor.phase(), EffectorPhase::Stopping);
   let refused = StdPersistenceBundle::restart_actor(&ok_driver, &reg, &cfg, &mut actor, new_writer());
   assert_eq!(refused.expect("no storage call"), Err(RestartError::NotPending));
@@ -600,7 +618,7 @@ async fn tokio_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
 
   let mut rec_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   let rec_err = TokioPersistenceBundle::recover_actor(&short_driver, &reg, &cfg, &mut rec_actor).await.unwrap_err();
-  assert_eq!(rec_err, TokioDriverError::TimedOut);
+  assert_recovery_stops(rec_err, TokioDriverError::TimedOut);
   assert_eq!(rec_actor.phase(), EffectorPhase::Stopped);
   assert_eq!(rec_actor.session_id(), 2);
 
@@ -609,8 +627,9 @@ async fn tokio_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
   shutdown.trigger();
   let shutdown_driver = TokioDriver::new().with_shutdown(shutdown);
   let mut sd_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
-  let sd_err = TokioPersistenceBundle::recover_actor(&shutdown_driver, &reg, &cfg, &mut sd_actor).await.unwrap_err();
-  assert_eq!(sd_err, TokioDriverError::Shutdown);
+  let sd_err =
+    TokioPersistenceBundle::recover_actor(&shutdown_driver, &reg, &cfg, &mut sd_actor).await.unwrap_err();
+  assert_recovery_stops(sd_err, TokioDriverError::Shutdown);
   assert_eq!(sd_actor.phase(), EffectorPhase::Stopped);
   assert_eq!(sd_actor.session_id(), 2);
 }
@@ -672,7 +691,12 @@ async fn tokio_bundle_returns_write_followup_commands_and_recovers_after_timeout
   )
   .await
   .unwrap_err();
-  assert_eq!(write_to, TokioDriverError::TimedOut);
+  let BundleError::Interrupted { cause, outcomes, commands } = write_to else {
+    panic!("expected an interrupted write, got {write_to:?}");
+  };
+  assert_eq!(cause, TokioDriverError::TimedOut);
+  assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }]));
+  assert_eq!(commands, [PersistenceCommand::ScheduleBackoff { attempt: 2, delay: Duration::from_millis(200) }]);
   assert_eq!(actor.phase(), EffectorPhase::Stopping);
   assert_eq!(actor.session_id(), session_before_to + 1);
 
@@ -782,9 +806,8 @@ async fn tokio_bundle_persist_events_drop_cancellation_preserves_uncertain_commi
     &mut actor,
     vec![event_rec("tokio-cancel-write", b"blocked-while-stopping")],
   )
-  .await
-  .expect("driver");
-  assert!(matches!(rejected, Err(JournalError::Unavailable(_))));
+  .await;
+  assert!(matches!(rejected, Err(BundleError::RestartPending(PendingRestart { attempt: 1, .. }))));
 
   TokioPersistenceBundle::restart_actor(&ok_driver, &reg, &cfg, &mut actor, new_writer())
     .await

@@ -35,7 +35,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_persistence::{StdPersistenceBundle, TokioPersistenceBundle};
+use fraktor_persistence::{BundleError, StdPersistenceBundle, TokioPersistenceBundle};
 use fraktor_persistence_adaptor_tokio::{
   driver::{TokioDriver, TokioDriverError},
   TokioPluginRegistry,
@@ -66,6 +66,11 @@ use tokio::{
   task::yield_now,
   time::timeout,
 };
+
+#[path = "quint_replays/mbt_support_test.rs"]
+mod mbt_support_test;
+#[path = "quint_replays/persistence_bundle_stop_mbt_test.rs"]
+mod persistence_bundle_stop_mbt_test;
 
 const SPEC: &str = "specs/tokio_persistence_bundle_cancel.qnt";
 const SEED: &str = "0x946c";
@@ -258,7 +263,7 @@ async fn recover_or_restart(
   config: &PersistenceConfig,
   actor: &mut PersistentActor<String>,
   writer: Option<WriterUuid>,
-) -> Result<Vec<PersistenceOutcome<String>>, TokioDriverError> {
+) -> Result<Vec<PersistenceOutcome<String>>, BundleError<String, TokioDriverError>> {
   let Some(writer) = writer else {
     return TokioPersistenceBundle::recover_actor(driver, registry, config, actor).await;
   };
@@ -506,8 +511,8 @@ impl TokioBundleCancelMbt {
         &mut self.actor,
         vec![event_rec(b"rejected")],
       ))
-      .expect("driver should not run for rejected persist");
-    assert!(matches!(res, Err(JournalError::Unavailable(_))));
+      .expect_err("an actor that does not run refuses to persist");
+    assert!(matches!(res, BundleError::RestartPending(_) | BundleError::Stopped));
     self.rejected_persists += 1;
   }
 
