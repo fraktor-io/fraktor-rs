@@ -39,6 +39,7 @@ fn rejects_corrupt_or_incomplete_records() {
     RAW.replace("DA:5,0", "DA:3,9"),
     RAW.replace("DA:5,0\n", ""),
     RAW.replace("DA:5,0", "DA:5,2"),
+    RAW.replace("DA:5,0", "DA:5,-2"),
     RAW.replace("DA:3,9", "DA:4,9"),
     RAW.replace("end_of_record", ""),
     format!("{RAW}{RAW}"),
@@ -47,6 +48,27 @@ fn rejects_corrupt_or_incomplete_records() {
       panic::catch_unwind(|| reconcile(&bad, SUMMARY, |_| Ok((VIEW.into(), FUNCTIONS.into())))).is_err(),
       "{bad}"
     );
+  }
+}
+
+#[test]
+fn rejects_each_corruption_of_a_record_that_needs_no_correction() {
+  let plain = "SF:a.rs\nFN:2,run\nFNF:1\nDA:2,3\nDA:4,0\nLF:2\nLH:1\nend_of_record\n";
+  let check = |raw: &str| {
+    reconcile(raw, "SF:a.rs\nLF:2\nLH:1\nend_of_record\n", |_| {
+      Ok(("  2|1|run()\n  4|0|unused()\n".into(), "run:\n2|3|run()\n4|0|unused()\n".into()))
+    })
+  };
+  assert_eq!(check(plain).expect("valid coverage"), plain);
+  for bad in [
+    plain.replace("LF:2", "LF:3"),
+    plain.replace("LH:1", "LH:2"),
+    plain.replace("DA:4,0", "DA:2,4"),
+    plain.replace("DA:4,0", "DA:4,-2"),
+    plain.replace("end_of_record\n", "end_of_r"),
+    plain.repeat(2),
+  ] {
+    assert!(panic::catch_unwind(|| check(&bad)).is_err(), "{bad}");
   }
 }
 
