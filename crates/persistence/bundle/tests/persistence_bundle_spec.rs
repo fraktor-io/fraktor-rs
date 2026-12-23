@@ -45,9 +45,11 @@ use fraktor_persistence_adaptor_tokio::{
   driver::{TokioDriver, TokioDriverError, TokioDriverShutdown},
   supervisor::{TokioPersistenceRequest, TokioPersistenceResponse},
 };
+#[cfg(feature = "tokio")]
+use fraktor_persistence_domain::journal_failure::PendingRestart;
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
-  journal_failure::{JournalFailureBackoff, JournalFailurePolicy, PendingRestart},
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
 use fraktor_persistence_kernel::{
   durable_state::DurableStateOutcome,
