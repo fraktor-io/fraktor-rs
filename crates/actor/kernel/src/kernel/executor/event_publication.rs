@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2018-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The event stream and log sink of [`SharedTables`], and what it publishes to them.
+
+use alloc::{
+  format,
+  string::{self, ToString},
+};
+use core::any::Any;
+
+use super::executor_value::{SharedTables, ACTOR_LOG_CLASS};
+use crate::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, Warning},
+    UnhandledMessage,
+  },
+  dispatch::DispatchFailureReporting,
+  event::EventStream,
+  message::Message,
+  sync::Arc,
+};
+
+mod debug;
+mod scheduler;
+
+impl SharedTables {
+  /// Returns the event stream of the system, if one is set.
+  pub(crate) fn event_stream(&self) -> Option<EventStream> {
+    self.inner.with(|s| s.event_stream.clone())
+  }
+
+  /// Publishes `event` on the event stream of the system, if one is set.
+  pub(crate) fn publish_event<E: Any + Send + Sync>(&self, event: E) {
+    let stream = self.inner.with(|s| s.event_stream.clone());
+    if let Some(stream) = stream {
+      stream.publish(event);
+    }
+  }
+
+  pub(crate) fn set_event_sink(&self, sink: Arc<dyn EventSink>) {
+    #[cfg(feature = "test-support")]
+    self.dead_letters_shared.set_event_sink(sink.clone());
+    // The replaced sink is dropped after the lock is released, so a sink
+    // whose drop reads the system's sink does not spin on this lock.
+    let replaced = self.event_sink.with(|slot| slot.replace(sink));
+    drop(replaced);
+  }
+
+  /// Publishes a warning that names `source` as its source.
+  pub(crate) fn publish_warning(&self, source: &ActorRef, message: &str) {
+    let warning = Warning::new(source.path().to_string(), ACTOR_LOG_CLASS, message);
+    let stream = self.inner.with(|s| s.event_stream.clone());
+    if let Some(stream) = stream {
+      stream.publish(warning.clone());
+    }
+    let sink = self.event_sink.with(|sink| sink.clone());
+    if let Some(sink) = sink {
+      sink.publish(&warning);
+    }
+  }
+
+  /// Publishes an error without a cause that names `source` as its source.
+  pub(crate) fn publish_error(&self, source: &ActorRef, message: &str) {
+    let error = Error::new(source.path().to_string(), ACTOR_LOG_CLASS, message);
+    let stream = self.inner.with(|s| s.event_stream.clone());
+    if let Some(stream) = stream {
+      stream.publish(error.clone());
+    }
+    let sink = self.event_sink.with(|sink| sink.clone());
+    if let Some(sink) = sink {
+      sink.publish(&error);
+    }
+  }
+
+  /// Publishes `error` as the default dispatcher's `reportFailure` does
+  /// (`AbstractDispatcher.scala:220-224`): through
+  /// [`DispatchFailureReporting`] to the event stream, and to an installed
+  /// sink.
+  pub(super) fn report_dispatch_failure(&self, error: Error) {
+    let stream = self.inner.with(|s| s.event_stream.clone());
+    if let Some(stream) = stream {
+      DispatchFailureReporting::report(&stream, error.clone());
+    }
+    let sink = self.event_sink.with(|sink| sink.clone());
+    if let Some(sink) = sink {
+      sink.publish(&error);
+    }
+  }
+
+  /// Publishes a debug event that names `source` as its source, as an actor
+  /// cell does.
+  pub(crate) fn publish_debug(&self, source: &ActorRef, message: &str) {
+    let debug = Debug::new(source.path().to_string(), ACTOR_LOG_CLASS, message)
+      .with_diagnostics(empty_mdc(), self.actor_log_class(source));
+    self.publish_as_cell(debug);
+  }
+
+  /// Returns the class of the actor `source` names, while it has an entry.
+  pub(crate) fn actor_log_class(&self, source: &ActorRef) -> Option<ActorLogClass> {
+    self.inner.with(|s| s.actors.get(&source.key()).map(|entry| entry.log_class))
+  }
+
+  /// Installs the event stream the system publishes its own events to.
+  pub(crate) fn set_event_stream(&self, stream: EventStream) {
+    self.dispatcher_task_executor.set_event_stream(stream.clone());
+    self.dispatcher_execution_context.set_event_stream(stream.clone());
+    let (previous, tick_duration_warning) =
+      self.inner.with(|s| (s.event_stream.replace(stream), s.tick_duration_warning.take()));
+    drop(previous);
+    if let Some(warning) = tick_duration_warning {
+      self.publish_warning(&self.root_guardian, &warning);
+    }
+  }
+
+  pub(crate) fn event_sink(&self) -> Option<Arc<dyn EventSink>> {
+    self.event_sink.with(|sink| sink.clone())
+  }
+
+  /// Publishes one failure `event` to the system's event stream and to an
+  /// installed sink, as Pekko's straight `system.eventStream.publish` does:
+  /// a subscriber's failure unwinds to the caller.
+  pub(super) fn publish_failure_event(&self, event: Error) {
+    let stream = self.inner.with(|s| s.event_stream.clone());
+    if let Some(stream) = stream {
+      stream.publish(event.clone());
+    }
+    let sink = self.event_sink.with(|sink| sink.clone());
+    if let Some(sink) = sink {
+      sink.publish(&event);
+    }
+  }
+
+  /// Publishes the report of a message an actor did not handle.
+  pub(crate) fn publish_unhandled(&self, message: Message, sender: ActorRef, recipient: ActorRef) {
+    let unhandled = UnhandledMessage::new(message.clone(), sender.clone(), recipient.clone());
+    let stream = self.inner.with(|s| s.event_stream.clone());
+    if let Some(stream) = stream {
+      stream.publish(unhandled);
+    }
+    let sink = self.event_sink.with(|sink| sink.clone());
+    if let Some(sink) = sink {
+      let source = recipient.path().to_string();
+      let message_text = match message.downcast_ref::<&'static str>() {
+        | Some(text) => (*text).to_string(),
+        | None => match message.downcast_ref::<string::String>() {
+          | Some(text) => text.clone(),
+          | None => format!("{message:?}"),
+        },
+      };
+      let text = format!("unhandled message from {sender}: {message_text}");
+      sink.publish(&Warning::new(source, ACTOR_LOG_CLASS, &text));
+    }
+  }
+}
