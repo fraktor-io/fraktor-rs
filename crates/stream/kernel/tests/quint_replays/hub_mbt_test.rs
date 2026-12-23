@@ -17,7 +17,7 @@
 //! Real-runtime 1:1 MBT replay for `crates/stream/kernel/specs/hub.qnt`.
 
 use std::{
-  collections::BTreeMap,
+  io::Error,
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{Arc, Weak},
 };
@@ -29,9 +29,16 @@ use fraktor_stream_kernel::kernel::{
     PartitionHubConsumer,
   },
 };
-use serde::Deserialize;
+use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+use crate::mbt_support_test::{action_name, assert_rejects_run_mutants, replay_mbt};
+
+const SPEC: &str = "specs/hub.qnt";
+
+/// The state of the spec that the hubs show. `bLockHeld` and `bInCallback` are left out: the real hub
+/// runs a registration and an `Initialize` callback each inside one call.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct ModelState {
   mp0: usize,
@@ -51,8 +58,6 @@ struct ModelState {
   b_tail: usize,
   b_upstream_done: bool,
   b_closed: usize,
-  b_lock_held: bool,
-  b_in_callback: bool,
   pc0: usize,
   pc1: usize,
   pq0: usize,
@@ -63,14 +68,6 @@ struct ModelState {
   p_outstanding: usize,
 }
 
-#[derive(Deserialize)]
-struct TraceRow {
-  action: String,
-  #[serde(flatten)]
-  st: ModelState,
-}
-
-type TraceMap = BTreeMap<String, Vec<TraceRow>>;
 type Slots<P> = [Option<P>; 2];
 
 // Status codes of hub.qnt: a merge producer or broadcast consumer is 1 while pending,
@@ -134,7 +131,6 @@ impl Harness {
     if self.s.p_closed == 1 && self.partition.is_stopped() {
       out.p_closed = 3;
     }
-    (out.b_lock_held, out.b_in_callback) = (false, false);
     out
   }
 
@@ -262,7 +258,7 @@ impl Harness {
   }
 
   // Each bug action replays the real operation it imitates; an action no hub handles fails.
-  fn step(&mut self, action: &str) -> Result<(), String> {
+  fn apply(&mut self, action: &str) -> Result<(), String> {
     let handled = matches!(action, "init" | "idle")
       || self.merge_step(action)?
       || self.broadcast_step(action)?
@@ -275,59 +271,68 @@ impl Harness {
   }
 }
 
-// The model splits a registration and an Initialize callback into a held and a released step;
-// the real hub runs each inside one call, so the state is compared once the model releases.
-fn replay_run(run: &str, rows: &[TraceRow]) -> Result<(), String> {
-  let mut harness = Harness::new();
-  for (idx, row) in rows.iter().enumerate() {
-    let action = row.action.as_str();
-    harness.step(action)?;
-    let next = rows.get(idx + 1).map(|r| r.action.as_str());
-    if matches!(next, Some("broadcastReleaseLock" | "broadcastExitCallback")) {
-      continue;
-    }
-    let actual = harness.observe();
-    if actual != row.st {
-      return Err(format!("{run} step {idx} ({action}) diverged:\n  expected: {:?}\n  actual:   {actual:?}", row.st));
-    }
+impl Driver for Harness {
+  type State = ModelState;
+
+  fn config() -> Config {
+    Config { state: &[], nondet: &["lastAction"] }
   }
-  Ok(())
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    self.apply(&action_name(step)).map_err(|reason| Error::other(reason).into())
+  }
+}
+
+impl State<Harness> for ModelState {
+  fn from_driver(harness: &Harness) -> QuintResult<Self> {
+    Ok(harness.observe())
+  }
 }
 
 #[test]
-fn replays_hub_positive_traces() {
+fn hubs_refuse_an_invalid_buffer_size() {
   assert!(catch_unwind(|| BroadcastHub::<u32>::new(3)).is_err());
   assert!(catch_unwind(|| PartitionHub::<u32>::new(0, |_, _| None)).is_err());
-  let traces: TraceMap = serde_json::from_str(include_str!("hub_traces.json")).expect("trace JSON");
-  assert_eq!(traces.len(), 12);
-  for (run, rows) in &traces {
-    replay_run(run, rows).unwrap_or_else(|err| panic!("positive trace failed: {err}"));
-  }
 }
 
 #[test]
-fn rejects_hub_defect_traces() {
-  let defects: TraceMap = serde_json::from_str(include_str!("hub_defects_traces.json")).expect("defect JSON");
-  // Each run diverges at its bug action.
-  let expected: [(&str, usize); 11] = [
-    ("bugAdmitAfterProducerSwapWhileDrainingTest", 5),
-    ("bugAdmitWhileDrainingTest", 2),
-    ("bugCloseSkipsPendingRegistrationTest", 3),
-    ("bugDrainCompletesWithBufferedTest", 5),
-    ("bugHeadPassesSlowConsumerTest", 10),
-    ("bugPartitionCloseSkipsConsumerTest", 2),
-    ("bugPartitionFinishDropsBufferedTest", 3),
-    ("bugPartitionIgnoresBackpressureTest", 4),
-    ("bugPublishBeyondBufferTest", 3),
-    ("bugRouteToUnregisteredTest", 3),
-    ("bugStopLeavesQueuedRegisterTest", 2),
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn hub_replays_the_runs() {
+  let runs: [(&str, usize); 12] = [
+    ("mergeHappyPathTest", 8),
+    ("mergeAdmissionAndDrainingTest", 11),
+    ("mergeConsumerCancelTest", 6),
+    ("broadcastSlowestControlsRateTest", 15),
+    ("broadcastCompletionTest", 11),
+    ("broadcastFailureNotifiesPendingTest", 8),
+    ("broadcastUnregisterDuringRegistrationTest", 11),
+    ("partitionRoutingTest", 7),
+    ("partitionUnregisterTest", 8),
+    ("partitionCloseNotifiesConsumersTest", 5),
+    ("partitionUpstreamFinishTest", 7),
+    ("partitionUpstreamFinishWithoutConsumersTest", 2),
   ];
-  assert_eq!(defects.len(), expected.len());
-  for (run, step) in expected {
-    let divergence = replay_run(run, &defects[run]).expect_err("defect trace matched real runtime");
-    let needle = format!("{run} step {step} (");
-    assert!(divergence.contains(&needle), "expected `{needle}` for {run}, got: {divergence}");
-  }
+  replay_mbt(SPEC, &runs, Harness::new);
+}
+
+/// Each run of the spec ends with a bug action. The real hub keeps the rule, so it leaves the run there.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn hub_rejects_each_broken_hub() {
+  let defects: [(&str, &str); 11] = [
+    ("bugAdmitWhileDrainingTest", "step 2 bugAdmitWhileDraining.mp0: expected 1, got 3"),
+    ("bugAdmitAfterProducerSwapWhileDrainingTest", "step 5 bugAdmitWhileDraining.mp0: expected 1, got 3"),
+    ("bugStopLeavesQueuedRegisterTest", "step 2 bugStopLeavesQueuedRegister.mp0: expected 1, got 3"),
+    ("bugDrainCompletesWithBufferedTest", "step 5 bugDrainCompletesWithBuffered.mBuf: expected 1, got 0"),
+    ("bugPublishBeyondBufferTest", "step 3 bugPublishBeyondBuffer.bTail: expected 3, got 2"),
+    ("bugHeadPassesSlowConsumerTest", "step 10 bugHeadPassesSlowConsumer.bHead: expected 1, got 0"),
+    ("bugCloseSkipsPendingRegistrationTest", "step 3 bugCloseSkipsPendingRegistration.bc0: expected 1, got 3"),
+    ("bugPartitionIgnoresBackpressureTest", "step 4 bugPartitionIgnoresBackpressure.pq0: expected 3, got 2"),
+    ("bugRouteToUnregisteredTest", "step 3 bugRouteToUnregistered.pOutstanding: expected 0, got 1"),
+    ("bugPartitionCloseSkipsConsumerTest", "step 2 bugPartitionCloseSkipsConsumer.pc0: expected 1, got 3"),
+    ("bugPartitionFinishDropsBufferedTest", "step 3 bugPartitionFinishDropsBuffered.pq0: expected 0, got 1"),
+  ];
+  assert_rejects_run_mutants(SPEC, &defects, Harness::new);
 }
 
 #[test]

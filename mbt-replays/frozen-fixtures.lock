@@ -771,8 +771,6 @@ mbt-replays/stream-graph-terminal-source-noisy-cancel.json
 mbt-replays/stream-graph-terminal-source-premature.json
 mbt-replays/stream-graph-terminal-source-wrong-error.json
 mbt-replays/stream-graph-terminal-source.json
-mbt-replays/stream-hub-mutants.json
-mbt-replays/stream-hub.json
 mbt-replays/stream-io-byte-cursor-negative.json
 mbt-replays/stream-io-byte-cursor.json
 mbt-replays/stream-io-compression-negative.json
