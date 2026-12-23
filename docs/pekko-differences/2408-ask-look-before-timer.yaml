@@ -1,0 +1,7 @@
+category: 意図した違い（Rust 固有の経路。期限のタイマが遅れたときだけ見える）
+topic: 期限を過ぎ、期限のタイマがまだ走っていない ask を見たときの扱い
+pekko_source: '`actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:717-747`（期限切れにするのは :728 で予約した処理だけで、`Future` を見ても期限は調べない）'
+current_behavior: '期限の予約、返事での取り消し、誰も見ない ask の期限切れは原典と同じである。fraktor では、`AskFuture` を見る操作（`is_completed`・待つ・poll・`pipe_to`）と返信用の宛先への watch も待ち時計を読み、期限を過ぎていればその場で期限切れに決めて予約を消す。タイマのスレッドが遅れても、呼び手は期限より長く待たない。期限を過ぎてからタイマが走る前に来た返事は、見る操作が先に無ければ、原典と同じく採用する（:615-630）。待ち時計の無いホストでは、見ても決まらず、原典と同じくタイマだけが期限切れにする'
+issue: '#2408'
+resolution_plan: 意図した違いとして残す
+status: —

@@ -24,6 +24,7 @@ use core::task::{Poll, Waker};
 use core::time::Duration;
 use std::boxed::Box;
 use std::panic;
+use std::string::String;
 use std::sync::Mutex;
 use std::vec::Vec;
 
@@ -34,6 +35,7 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
+use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{
   advance_manual_clock, armed_decisions, manual_deadline, run_due_decisions, MANUAL_ASK_TIMER,
@@ -95,6 +97,8 @@ impl Started {
     assert_eq!(armed_decisions(), 0, "no reservation is left");
     self.future = None;
     self.replier = None;
+    // A dead letter names the address it was sent to, and so keeps it.
+    self.dead.lock().unwrap().clear();
     assert!(self.slot.upgrade().is_none(), "nothing keeps the ended ask alive");
   }
 }
@@ -110,9 +114,9 @@ fn an_ask_nobody_looks_at_times_out_and_its_late_reply_is_a_dead_letter() {
   ask.reply("late");
 
   assert!(matches!(ask.result(), Err(AskFailure::AskTimedOut(_))), "the deadline came before the reply");
-  let letters = ask.dead.lock().unwrap().clone();
+  let letters: Vec<Message> = ask.dead.lock().unwrap().iter().map(|letter| letter.message().clone()).collect();
   assert_eq!(letters.len(), 1, "the late reply is one dead letter");
-  assert_eq!(letters[0].message().downcast_ref::<&str>(), Some(&"late"));
+  assert_eq!(letters[0].downcast_ref::<&str>(), Some(&"late"));
   ask.assert_released();
 }
 
@@ -252,4 +256,39 @@ fn an_ask_whose_timer_never_runs_is_released_with_its_future() {
   assert!(!future.is_completed());
   drop(future);
   assert!(slot.upgrade().is_none(), "the ask holds no way back to itself");
+}
+
+/// An ask on a host without a wait clock, whose timer the test runs.
+fn ask_without_a_clock(responder: &ActorRef) -> AskHandle {
+  let deadline = AskDeadline::on_clock(None, TIMEOUT, AskTimeoutException::new(String::from("timed out")));
+  responder.start_ask_with("responder", deadline, MANUAL_ASK_TIMER, |replier| responder.tell("question", replier))
+}
+
+#[test]
+fn without_a_wait_clock_only_the_timer_ends_the_ask() {
+  let mut system = system();
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let future = ask_without_a_clock(&responder);
+  assert_eq!(armed_decisions(), 1, "the timer needs no clock of the host");
+  assert!(!future.is_completed(), "a look does not take the missing clock for a deadline that passed");
+
+  advance_manual_clock(TIMEOUT);
+  assert!(!future.is_completed(), "a look cannot tell that the deadline passed");
+  run_due_decisions();
+  assert!(matches!(result_of(&future), Err(AskFailure::AskTimedOut(_))));
+  assert_eq!(armed_decisions(), 0);
+}
+
+#[test]
+fn without_a_wait_clock_a_reply_before_the_timer_completes_the_ask() {
+  let mut system = system();
+  let sender = AskSender::default();
+  let captured = sender.clone();
+  let responder =
+    system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+  let future = ask_without_a_clock(&responder);
+  sender.take().tell("reply", responder);
+
+  assert_eq!(armed_decisions(), 0, "the reply cancels the reservation");
+  assert!(matches!(result_of(&future), Ok(reply) if reply.downcast_ref::<&str>() == Some(&"reply")));
 }

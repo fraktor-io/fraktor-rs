@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Unit tests for the ask protocol's reply slot: what it releases, which
-//! lock a piped recipient may take, the deadline a pipe arms, and the wakers a
+//! lock a piped recipient may take, what a reserved deadline ends, and the wakers a
 //! wait leaves.
 
 mod ask_awaiter_lock_test;
@@ -45,7 +45,6 @@ use crate::kernel::tests::{
   advance_manual_clock, armed_decisions, manual_deadline, run_due_decisions, ChannelBoundary, MANUAL_ASK_TIMER,
 };
 
-/// A timer for tests whose asks schedule no watcher deadline.
 use crate::kernel::routing::AskTimeoutException;
 use std::boxed::Box;
 use std::panic;
@@ -53,10 +52,11 @@ use std::string::String;
 use std::sync;
 use std::task;
 use std::thread_local;
+/// A timer for tests whose asks have no deadline.
 const NO_DEADLINES: AskTimer = AskTimer { schedule_after: no_deadline, now: AskTimer::LINKED.now };
 
 fn no_deadline(_delay: Duration, _decide: TimerDecision) -> TimerCancel {
-  panic!("these tests schedule no watcher deadline")
+  panic!("these tests reserve no deadline")
 }
 
 fn system() -> ActorSystem {
@@ -158,13 +158,12 @@ fn ask_timeout_sends_the_piped_failure_outside_the_reply_slot_lock() {
 }
 
 #[test]
-fn a_pipe_arms_the_deadline_that_fails_its_recipient() {
+fn the_deadline_fails_a_piped_recipient_with_nobody_looking() {
   let mut system = system();
   let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
   let future = ask_held(&responder);
   let (recipient, received) = recorder(&mut system, &future.slot);
   future.pipe_to(recipient);
-  assert_eq!(armed_decisions(), 1, "the pipe arms the ask's deadline");
 
   advance_manual_clock(TIMEOUT);
   run_due_decisions();
@@ -184,7 +183,7 @@ fn the_deadline_of_a_dropped_piped_ask_holds_its_slot_until_it_runs() {
   let (recipient, received) = recorder(&mut system, &future.slot);
   future.pipe_to(recipient);
   drop(future);
-  assert!(weak_slot.upgrade().is_some(), "the armed deadline keeps the slot of the dropped ask");
+  assert!(weak_slot.upgrade().is_some(), "the reserved deadline keeps the slot of the dropped ask");
 
   advance_manual_clock(TIMEOUT);
   run_due_decisions();
@@ -210,10 +209,7 @@ fn a_reply_stops_the_deadline_and_releases_the_slot() {
 
   drop(future);
   drop(replier);
-  assert!(
-    weak_slot.upgrade().is_none(),
-    "nothing holds the slot of the replied ask, though the timer keeps the stopped decision"
-  );
+  assert!(weak_slot.upgrade().is_none(), "nothing holds the slot of the replied ask");
   let received = received.lock().unwrap();
   assert_eq!(received.len(), 1, "only the reply is piped");
   assert_eq!(received[0].0.downcast_ref::<&str>(), Some(&"reply"));
@@ -317,7 +313,7 @@ fn an_ask_pending_at_its_systems_termination_keeps_no_deadline() {
   let future = ask_held(&responder);
   let (recipient, received) = recorder(&mut observer, &future.slot);
   future.pipe_to(recipient);
-  assert_eq!(armed_decisions(), 1, "the pipe arms the ask's deadline");
+  assert_eq!(armed_decisions(), 1, "the ask reserved its deadline");
 
   drop(system.terminate_and_run());
   assert_eq!(armed_decisions(), 0, "the termination stops the ask's deadline");
@@ -330,7 +326,7 @@ fn an_ask_pending_at_its_systems_termination_keeps_no_deadline() {
 
   let reply = Arc::downgrade(future.reply.as_ref().expect("the ask has a reply address"));
   drop(future);
-  assert!(reply.upgrade().is_none(), "the stopped deadline no longer holds the ask");
+  assert!(reply.upgrade().is_none(), "the cancelled deadline no longer holds the ask");
   drop(observer.terminate());
 }
 
@@ -358,9 +354,8 @@ thread_local! {
   static KEPT: core::cell::RefCell<Vec<TimerDecision>> = const { core::cell::RefCell::new(Vec::new()) };
 }
 
-/// A timer whose clock never reaches a deadline and that keeps each decision
-/// for the test to run, so a decision runs while the ask is still before its
-/// deadline.
+/// A timer whose cancel comes too late: it keeps each decision for the test to
+/// run, as a timer that has already taken the decision out does.
 const KEEPING: AskTimer = AskTimer { schedule_after: keep, now: before_any_deadline };
 
 fn keep(_delay: Duration, decide: TimerDecision) -> TimerCancel {
@@ -373,24 +368,25 @@ fn before_any_deadline() -> Duration {
 }
 
 #[test]
-fn a_decision_that_runs_after_the_termination_does_not_arm_the_discarded_deadline_again() {
+fn a_decision_that_runs_after_the_termination_does_not_expire_the_ask() {
   let mut system = system();
   let mut observer = ActorSystem::new("AskProtocolObserver", Arc::new(ChannelBoundary::new()));
   let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
   let cause = AskTimeoutException::new(String::from("timed out"));
-  let future = responder.start_ask_with("responder", AskDeadline::At(TIMEOUT, cause), KEEPING, |replier| {
+  let deadline = AskDeadline::on_clock(Some(Duration::ZERO), TIMEOUT, cause);
+  let future = responder.start_ask_with("responder", deadline, KEEPING, |replier| {
     responder.tell("question", replier);
   });
-  let (recipient, _received) = recorder(&mut observer, &future.slot);
+  let (recipient, received) = recorder(&mut observer, &future.slot);
   future.pipe_to(recipient);
-  let decision = KEPT.with(|kept| kept.borrow_mut().pop()).expect("the pipe arms the deadline");
+  let decision = KEPT.with(|kept| kept.borrow_mut().pop()).expect("the ask reserved its deadline");
 
-  // The termination discards the deadline while the decision, about to run,
-  // still holds the ask: the state the race between them leaves.
-  future.slot.with(|state| state.deadline = AskDeadline::Discarded);
+  drop(system.terminate_and_run());
   assert!(decision().is_none(), "the discarded deadline does not expire");
 
-  assert!(KEPT.with(|kept| kept.borrow().is_empty()), "the decision does not arm the discarded deadline again");
+  observer.run_until_idle();
+  assert!(!future.is_completed(), "the ask stays pending");
+  assert!(received.lock().unwrap().is_empty(), "the piped recipient gets nothing");
   drop(observer.terminate());
 }
 

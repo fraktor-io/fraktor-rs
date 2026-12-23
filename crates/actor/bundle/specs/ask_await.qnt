@@ -6,41 +6,48 @@
 // Each action ends after what it sends has arrived.
 //
 // Pekko's ask returns a Future that completes once: with the first reply (a
-// normal value, Status.Success, or Status.Failure, AskSupport.scala L621-629),
-// or with AskTimeoutException at its deadline, which the scheduler runs with
-// nobody waiting (AskSupport.scala L727-745). A reply after the deadline finds
-// the future completed and goes to dead letters (L626-628). The timeout rides
-// on the scheduler of the asked recipient's system (L379, L725), whose close
-// drops it without running it (LightArrayRevolverScheduler.scala L188-210), so
-// an ask that is pending then never expires, and a later reply still
-// completes it. A callback on the Future (onComplete) runs once, after the
-// result is set, and sees it.
+// normal value, Status.Success, or Status.Failure, AskSupport.scala
+// L621-629), or with AskTimeoutException at its deadline.
+// PromiseActorRef.apply reserves the deadline on the scheduler before the
+// question is built or sent, so it runs with nobody waiting (AskSupport.scala
+// L717-747, scheduleOnce at L728). Whatever completes the future, a reply or
+// the timeout, cancels the reservation (onComplete, L742-745). Dropping the
+// Future cancels nothing. A reply after the timeout ran finds the future
+// completed and goes to dead letters (L626-628). The timeout rides on the
+// scheduler of the asked recipient's system (L379, L725), whose close drops
+// it without running it (LightArrayRevolverScheduler.scala L188-210), so an
+// ask that is pending then never expires, and a later reply still completes
+// it. A callback on the Future (onComplete) runs once, after the result is
+// set, and sees it.
 //
 // The rest is the Rust path, which Pekko has no counterpart of: the future is
 // polled, keeps the waker of its last pending poll, and wakes it once when
 // the ask settles. A poll looks at the ask, so a deadline that passed with
-// nobody looking settles the ask as timed out at that poll. A pending poll
-// arms the deadline, so that it expires with nobody else looking. The waker
-// is woken after the result is recorded and the ask's lock is released: a
-// waker that polls the future again from inside its wake (re-entry) finds it
-// ready. Dropping the future lets go of its waker and leaves the ask and its
-// deadline running. The clock passing the deadline and the timer running its
-// armed decision are two steps: between them a poll settles the ask as timed
-// out, which stops the decision and wakes its own task from inside that poll
-// while dispatching any piped recipient delivery asynchronously on the
-// dispatcher (`PipeToSupport.scala` L31-36, #164) rather than synchronously
-// on the polling thread (`observerDeliveries == 0`), while a reply completes
-// the ask with the reply and stops the decision, matching Pekko's
-// PromiseActorRef.! (AskSupport.scala L615-630) racing against the timeout
-// callback (L728-741) (#140).
+// the timer not yet run settles the ask as timed out at that poll. That is
+// the one deliberate change to when an ask ends: Pekko ends it only from the
+// scheduler, while a look here ends it as soon as the clock says so, so that
+// a late timer does not hold up the caller. A poll never touches the
+// reservation of a pending ask (#2408). The waker is woken after the result
+// is recorded and the ask's lock is released: a waker that polls the future
+// again from inside its wake (re-entry) finds it ready. Dropping the future
+// lets go of its waker and leaves the ask and its deadline running. The clock
+// passing the deadline and the timer running its reserved decision (`armed`)
+// are two steps: between them a poll settles the ask as timed out, which
+// stops the decision and wakes its own task from inside that poll while
+// dispatching any piped recipient delivery asynchronously on the dispatcher
+// (`PipeToSupport.scala` L31-36, #164) rather than synchronously on the
+// polling thread (`observerDeliveries == 0`), while a reply completes the ask
+// with the reply and stops the decision, matching Pekko's PromiseActorRef.!
+// (AskSupport.scala L615-630) racing against the timeout callback (L728-741)
+// (#140).
 //
 // The pending poll always keeps its new waker in place of the old one, which
 // it hands back, without comparing them with will_wake: the copy of the waker
 // is made before the lock is taken, so a comparison would save nothing.
 //
 // A waker is code the ask does not own and may panic in its wake. The ask
-// absorbs the panic (wake_all), so a wake completes in the model; the replay's
-// second waker panics, which pollFromAnotherWakerTest wakes.
+// absorbs the panic (wake_all), so a wake completes in the model; the
+// replay's second waker panics, which pollFromAnotherWakerTest wakes.
 module ask_await {
   type Outcome = Pending | Replied | Failed | TimedOut
   type Action = Start | PollFirst | PollSecond | Reply | Fail | PassDeadline | FireTimer | Terminate | DropFuture
@@ -57,7 +64,8 @@ module ask_await {
     // What the task's last poll returned: Pending when it was pending or no
     // poll has returned yet.
     ready: Outcome,
-    // The ask's deadline decisions armed and not run.
+    // The ask's deadline decisions reserved on the timer, neither run nor
+    // cancelled.
     armed: int,
     first: Probe,
     second: Probe,
@@ -140,10 +148,12 @@ module ask_await {
     (probes({ ...r, armed: 0 }, woken._1, woken._2), woken._1, result)
   }
 
+  // The ask starts: its deadline is reserved before the question is sent
+  // (AskSupport.scala L728), whether or not anyone will look at the ask.
   action init: bool = all {
     s' = {
       ready: Pending,
-      armed: 0,
+      armed: 1,
       first: unregistered,
       second: unregistered,
       dropped: false,
@@ -178,7 +188,7 @@ module ask_await {
 
   // The task polls the future with `waker`. The poll first looks at the ask,
   // which settles it as timed out once its deadline has passed. A pending
-  // ask keeps the waker and arms its deadline.
+  // ask keeps the waker.
   pure def poll(
     r: AwaitState,
     a: Awaiter,
@@ -192,7 +202,7 @@ module ask_await {
     match stepped._2 {
       | Ready(_) => ({ ...probes(looked._1, stepped._1, NoWaker), ready: looked._3 }, stepped._1, looked._3)
       | PendingStep(_) => (
-          { ...probes(looked._1, stepped._1, NoWaker), ready: Pending, armed: if (gone) 0 else 1 },
+          { ...probes(looked._1, stepped._1, NoWaker), ready: Pending },
           stepped._1,
           looked._3,
         )
@@ -231,7 +241,7 @@ module ask_await {
     transition((s, awaiter, outcome), true, discarded, lastWaker, PassDeadline),
   }
 
-  // The timer runs the armed deadline decision, which a settled ask stopped.
+  // The timer runs the reserved deadline decision, which a settled ask cancelled.
   action fireTimer: bool = all {
     clockPassed,
     transition(
@@ -279,13 +289,16 @@ module ask_await {
   // replaces (Lean: pending_poll_keeps_latest, release_hands_back_kept).
   val oneWaker: bool = s.first.registered + s.second.registered <= 1
 
-  // A settled ask keeps no waker and no deadline; a dropped future leaves no
+  // A settled ask keeps no waker; a dropped future leaves no
   // waker kept (Lean: nothing_kept_after_settle, nothing_kept_after_release,
   // ready_keeps_nothing).
-  val nothingKept: bool = all {
-    (outcome != Pending or s.dropped) implies s.first.registered + s.second.registered == 0,
-    outcome != Pending implies s.armed == 0,
-  }
+  val nothingKept: bool =
+    (outcome != Pending or s.dropped) implies s.first.registered + s.second.registered == 0
+
+  // A pending ask has its deadline reserved from its start, looked at or not,
+  // held or dropped, until its recipient's system discards the deadline. A
+  // settled ask leaves no reservation behind (AskSupport.scala L728, L742-745).
+  val reservedWhilePending: bool = s.armed == (if (outcome == Pending and not(discarded)) 1 else 0)
 
   // The ask's result is decided once, and each waker is woken at most once.
   val settlesOnce: bool = all {
@@ -308,17 +321,16 @@ module ask_await {
   // A poll returns the ask's own result, never a wait's limit.
   val readyIsResult: bool = s.ready != Pending implies s.ready == outcome
 
-  // Once the timer has run, an awaited ask whose deadline has passed has
-  // settled, with nobody else looking at it.
-  val awaitedExpires: bool =
-    (lastAction == FireTimer and not(discarded) and lastWaker != NoWaker) implies outcome != Pending
+  // Once the timer has run, an ask whose deadline has passed has settled, even
+  // if nobody ever looked at it.
+  val expiresUnseen: bool = (lastAction == FireTimer and not(discarded)) implies outcome != Pending
 
   // Settling a timed-out ask from poll never delivers pipe_to synchronously on
   // the polling thread (#164).
   val noObserverPipeDelivery: bool = s.observerDeliveries == 0
 
   val invariant: bool =
-    oneWaker and nothingKept and settlesOnce and wakeSeesResult and noLostWakeup and readyIsResult and awaitedExpires and noObserverPipeDelivery
+    oneWaker and nothingKept and reservedWhilePending and settlesOnce and wakeSeesResult and noLostWakeup and readyIsResult and expiresUnseen and noObserverPipeDelivery
 
   // Broken transitions (not connected to `step`) for negative controls.
   action bugSettleKeepsWaker: bool = all {
@@ -329,24 +341,42 @@ module ask_await {
     not(s.dropped),
     outcome == Pending,
     awaiter == Waiting(FirstWaker),
-    transition(({ ...s, ready: Pending, armed: 1 }, awaiter, outcome), clockPassed, discarded, SecondWaker, PollSecond),
+    transition(({ ...s, ready: Pending }, awaiter, outcome), clockPassed, discarded, SecondWaker, PollSecond),
   }
   action bugDropKeepsWaker: bool = all {
     not(s.dropped),
     transition(({ ...s, dropped: true }, awaiter, outcome), clockPassed, discarded, lastWaker, DropFuture),
   }
-  action bugPollLeavesDeadline: bool = {
-    val stepped = pollAwaiter(awaiter, FirstWaker)
+  // The deadline is reserved by the first look and not by the start (#2408).
+  action bugInitReservesNothing: bool = all {
+    s' = {
+      ready: Pending,
+      armed: 0,
+      first: unregistered,
+      second: unregistered,
+      dropped: false,
+      systemTerminated: false,
+      observerDeliveries: 0,
+    },
+    outcome' = Pending,
+    awaiter' = Idle,
+    clockPassed' = false,
+    discarded' = false,
+    completions' = 0,
+    lastWaker' = NoWaker,
+    lastAction' = Start,
+  }
+  // A reply settles the ask and forgets to cancel the reservation.
+  action bugReplyForgetsReservation: bool = {
+    val woken = settleAwaiter(awaiter)
     all {
-      not(s.dropped),
       outcome == Pending,
-      not(clockPassed),
       transition(
-        ({ ...probes(s, stepped._1, NoWaker), ready: Pending }, stepped._1, outcome),
+        (probes(s, woken._1, woken._2), woken._1, Replied),
         clockPassed,
         discarded,
-        FirstWaker,
-        PollFirst,
+        lastWaker,
+        Reply,
       ),
     }
   }
@@ -394,7 +424,7 @@ module ask_await {
   action bugStepSettleKeepsWaker: bool = any { pollFirst, bugSettleKeepsWaker }
   action bugStepPollKeepsOldWaker: bool = any { pollFirst, bugPollKeepsOldWaker, reply }
   action bugStepDropKeepsWaker: bool = any { pollFirst, bugDropKeepsWaker }
-  action bugStepPollLeavesDeadline: bool = any { bugPollLeavesDeadline, passDeadline, fireTimer }
+  action bugStepReplyForgetsReservation: bool = any { pollFirst, bugReplyForgetsReservation }
   action bugStepWakeBeforeResult: bool = any { pollFirst, bugWakeBeforeResult }
   action bugStepExpiryOverwritesReply: bool = any { reply, pollFirst, passDeadline, bugExpiryOverwritesReply }
   action bugStepPollDeliversOnObserver: bool = any { passDeadline, bugPollDeliversOnObserver }
@@ -453,18 +483,37 @@ module ask_await {
     .then(fireTimer).expect(outcome == TimedOut and s.first.wakes == 0 and s.armed == 0 and invariant)
 
   run replyBeforePollTest = init
-    .then(reply).expect(outcome == Replied and invariant)
+    .expect(s.armed == 1 and invariant)
+    .then(reply).expect(outcome == Replied and s.armed == 0 and invariant)
     .then(pollFirst).expect(s.ready == Replied and s.first.registered == 0 and s.armed == 0 and invariant)
 
+  // Nobody looks at the ask until its reply came late: it has timed out, and
+  // the reply changes nothing (#2408).
+  run unseenExpiryTest = init
+    .then(passDeadline).expect(outcome == Pending and s.armed == 1 and invariant)
+    .then(fireTimer).expect(outcome == TimedOut and s.armed == 0 and invariant)
+    .then(reply).expect(outcome == TimedOut and invariant)
+    .then(pollFirst).expect(s.ready == TimedOut and s.first.registered == 0 and invariant)
+
+  // The future is dropped before anyone polls it: the deadline still ends the
+  // ask, and releases its reservation.
+  run dropUnseenThenExpiryTest = init
+    .then(dropFuture).expect(s.dropped and s.armed == 1 and invariant)
+    .then(passDeadline)
+    .then(fireTimer).expect(outcome == TimedOut and s.armed == 0 and invariant)
+
+  // The first look comes after the deadline and before the timer.
   run lateLookTest = init
     .then(passDeadline)
-    .then(fireTimer).expect(outcome == Pending and s.armed == 0 and invariant)
-    .then(pollFirst).expect(outcome == TimedOut and s.ready == TimedOut and s.first.registered == 0 and invariant)
+    .then(pollFirst).expect(outcome == TimedOut and s.ready == TimedOut and s.first.registered == 0 and s.armed == 0 and invariant)
+    .then(fireTimer).expect(outcome == TimedOut and invariant)
     .then(reply).expect(outcome == TimedOut and invariant)
 
+  // The reply comes after the deadline and before the timer, which Pekko lets
+  // win too: `!` does not read the clock (AskSupport.scala L615-630, #140).
   run lateReplyTest = init
     .then(passDeadline)
-    .then(reply).expect(outcome == Replied and invariant)
+    .then(reply).expect(outcome == Replied and s.armed == 0 and invariant)
     .then(pollFirst).expect(s.ready == Replied and invariant)
 
   run terminateWhileWaitingTest = init
@@ -500,10 +549,16 @@ module ask_await {
     .then(pollFirst)
     .then(bugDropKeepsWaker).expect(s.dropped and s.first.registered == 1 and not(invariant))
 
-  run pollLeavesDeadlineViolatesInvariantTest = init
-    .then(bugPollLeavesDeadline).expect(s.armed == 0 and invariant)
+  // Reserved only by a look: the ask nobody looks at outlives its deadline,
+  // and a late reply completes it.
+  run armedOnlyOnLookViolatesInvariantTest = bugInitReservesNothing
+    .expect(not(reservedWhilePending) and not(invariant))
     .then(passDeadline)
-    .then(fireTimer).expect(outcome == Pending and not(invariant))
+    .then(fireTimer).expect(outcome == Pending and not(expiresUnseen))
+    .then(reply).expect(outcome == Replied)
+
+  run replyForgetsReservationViolatesInvariantTest = init
+    .then(bugReplyForgetsReservation).expect(outcome == Replied and s.armed == 1 and not(reservedWhilePending) and not(invariant))
 
   run wakeBeforeResultViolatesInvariantTest = init
     .then(pollFirst)

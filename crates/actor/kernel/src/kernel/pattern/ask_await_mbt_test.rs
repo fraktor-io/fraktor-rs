@@ -19,15 +19,15 @@
 //!
 //! The ask's clock and deadline timer are the manual ones, so
 //! `PassDeadline` moves the clock past the deadline, `FireTimer` runs the
-//! timer's armed decisions, and no step depends on how long the others take.
+//! timer's reserved decisions, and no step depends on how long the others take.
 //! The task polls the future with one of two counting wakers. The copies of a
 //! waker the ask keeps are read from its reference count, and a waker that is
 //! woken polls the future again from inside its wake, which finds it ready
 //! only if the wake comes after the ask recorded its result and released its
 //! lock. A wake from inside the task's own poll cannot poll again, as the task
 //! holds the future, and is only counted. Nothing else looks at the ask: a
-//! look expires it on the looking thread, which would hide whether a poll arms
-//! the deadline.
+//! look expires it on the looking thread, which would hide whether the ask's
+//! start reserved the deadline (#2408).
 //!
 //! The second waker panics after it polls again, as an executor's waker
 //! may: a run that wakes it checks that the panic stops neither the ask nor
@@ -81,7 +81,7 @@ use super::super::AskFuture;
 
 const SPEC: &str = "../../crates/actor/bundle/specs/ask_await.qnt";
 const SEED: &str = "0x2449";
-const RUNS: [&str; 14] = [
+const RUNS: [&str; 16] = [
   "awaitReplyTest",
   "awaitFailTest",
   "awaitExpiryTest",
@@ -91,6 +91,8 @@ const RUNS: [&str; 14] = [
   "dropWhileWaitingTest",
   "dropThenExpiryTest",
   "replyBeforePollTest",
+  "unseenExpiryTest",
+  "dropUnseenThenExpiryTest",
   "lateLookTest",
   "lateReplyTest",
   "terminateWhileWaitingTest",
@@ -444,7 +446,7 @@ fn an_awaited_ask_rejects_each_mutant_of_its_model() {
   let ready: fn(&AwaitState, &AwaitState) -> bool = |model, rust| model.ready != rust.ready;
   let observer: fn(&AwaitState, &AwaitState) -> bool =
     |model, rust| model.observer_deliveries != rust.observer_deliveries;
-  let mutants: [RunMutant<'_, AwaitState>; 10] = [
+  let mutants: [RunMutant<'_, AwaitState>; 11] = [
     // The ask settles without waking the task that waits, which keeps its waker.
     RunMutant {
       name: "settle-keeps-waker",
@@ -472,13 +474,23 @@ fn an_awaited_ask_rejects_each_mutant_of_its_model() {
       at: "DropFuture",
       differs: registered,
     },
-    // A pending poll does not arm the deadline.
+    // #2408: the start of the ask reserves no deadline, which only a look
+    // would.
     RunMutant {
-      name: "poll-leaves-deadline",
-      from: "ready: Pending, armed: if (gone) 0 else 1 }",
-      to: "ready: Pending, armed: r.armed }",
-      run: "awaitReplyTest",
-      at: "PollFirst",
+      name: "start-reserves-nothing",
+      from: "ready: Pending,\n      armed: 1,",
+      to: "ready: Pending,\n      armed: 0,",
+      run: "unseenExpiryTest",
+      at: "Start",
+      differs: armed,
+    },
+    // An ask that settles forgets to cancel its reservation.
+    RunMutant {
+      name: "settle-forgets-reservation",
+      from: "(probes({ ...r, armed: 0 }, woken._1, woken._2), woken._1, result)",
+      to: "(probes(r, woken._1, woken._2), woken._1, result)",
+      run: "replyBeforePollTest",
+      at: "Reply",
       differs: armed,
     },
     // The waker is woken before the result is readable.

@@ -19,8 +19,7 @@
 //!
 //! Both live on the test's thread: the clock reads what the test set, and the
 //! timer keeps each decision until the test runs the ones that are due. A
-//! stopped decision is kept and never runs, as the standard library's
-//! deadline timer keeps it until its time.
+//! cancel drops its decision at once, as the port's `DeadlineTimer` asks.
 
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
@@ -32,14 +31,14 @@ use fraktor_actor_port::{execution_host, DeadlineDecision};
 use crate::kernel::pattern::{AskDeadline, AskTimer};
 use crate::kernel::routing::AskTimeoutException;
 
-/// A decision the timer keeps, the time it is due at, and whether it was
-/// stopped.
 use core::fmt;
 use std::thread_local;
+
+/// The time a decision is due at, and the decision until it runs or is
+/// cancelled.
 struct Held {
   due: Duration,
   decide: Option<DeadlineDecision>,
-  stopped: bool,
 }
 
 thread_local! {
@@ -58,16 +57,20 @@ fn hold(delay: Duration, decide: DeadlineDecision) -> Box<dyn FnOnce() + Send> {
   let due = read().saturating_add(delay);
   let index = HELD.with(|held| {
     let mut held = held.borrow_mut();
-    held.push(Held { due, decide: Some(decide), stopped: false });
+    held.push(Held { due, decide: Some(decide) });
     held.len() - 1
   });
-  Box::new(move || HELD.with(|held| held.borrow_mut()[index].stopped = true))
+  Box::new(move || {
+    // Dropped after the borrow ends: the drop releases the ask it keeps.
+    let cancelled = HELD.with(|held| held.borrow_mut()[index].decide.take());
+    drop(cancelled);
+  })
 }
 
 /// The deadline `timeout` from now on the manual clock, failing with the
 /// exception an ask to `target` of `message_type` expires with.
 pub(crate) fn manual_deadline(timeout: Duration, target: &dyn fmt::Display, message_type: &str) -> AskDeadline {
-  AskDeadline::At(read().saturating_add(timeout), AskTimeoutException::timed_out(target, timeout, message_type, None))
+  AskDeadline::on_clock(Some(read()), timeout, AskTimeoutException::timed_out(target, timeout, message_type, None))
 }
 
 /// Moves the manual clock forward by `by`, without running any decision.
@@ -75,7 +78,7 @@ pub(crate) fn advance_manual_clock(by: Duration) {
   NOW.with(|now| now.set(now.get().saturating_add(by)));
 }
 
-/// Runs the decisions that are due and not stopped, and the deliveries they
+/// Runs the decisions that are due and not cancelled, and the deliveries they
 /// hand back, until none is left; a decision may schedule another.
 pub(crate) fn run_due_decisions() {
   loop {
@@ -84,7 +87,7 @@ pub(crate) fn run_due_decisions() {
       held
         .borrow_mut()
         .iter_mut()
-        .find(|held| !held.stopped && held.due <= now && held.decide.is_some())
+        .find(|held| held.due <= now && held.decide.is_some())
         .and_then(|held| held.decide.take())
     });
     let Some(decide) = due else {
@@ -96,24 +99,16 @@ pub(crate) fn run_due_decisions() {
   }
 }
 
-/// The decisions on this thread that are armed: not stopped and not run.
+/// The decisions on this thread that are reserved: not cancelled and not run.
 pub(crate) fn armed_decisions() -> usize {
-  HELD.with(|held| held.borrow().iter().filter(|held| !held.stopped && held.decide.is_some()).count())
+  HELD.with(|held| held.borrow().iter().filter(|held| held.decide.is_some()).count())
 }
 
-/// Stops every decision this thread's timer holds, so that a test that
+/// Drops every decision this thread's timer holds, so that a test that
 /// replays several runs on one thread starts each run with none armed.
 pub(crate) fn retire_manual_decisions() {
-  let retired: Vec<DeadlineDecision> = HELD.with(|held| {
-    held
-      .borrow_mut()
-      .iter_mut()
-      .filter_map(|held| {
-        held.stopped = true;
-        held.decide.take()
-      })
-      .collect()
-  });
+  let retired: Vec<DeadlineDecision> =
+    HELD.with(|held| held.borrow_mut().iter_mut().filter_map(|held| held.decide.take()).collect());
   drop(retired);
 }
 

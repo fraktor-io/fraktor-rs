@@ -207,7 +207,7 @@ impl ExecutionHost for CustomExecutionHost {
 /// Holds each decision until it is cancelled and never fires it.
 ///
 /// This is the smallest shape that lets `define_execution_host!` accept the host, and it is
-/// enough here only because this example sends no `ask`, the path that arms a deadline. A real
+/// enough here only because this example sends no `ask`, which reserves its deadline when it starts. A real
 /// port must run the decision once its delay elapses unless the returned job cancelled it first.
 /// See `crates/actor/adaptor-std/src/deadline.rs` for an implementation that does.
 impl DeadlineTimer for CustomExecutionHost {
