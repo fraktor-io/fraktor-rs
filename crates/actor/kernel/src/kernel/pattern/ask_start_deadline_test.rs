@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! An ask reserves its deadline when it starts, whether or not anybody looks
+//! at it (#2408), as `PromiseActorRef.apply` calls `scheduleOnce` before the
+//! question is sent (`AskSupport.scala` L728): on the hand-moved clock and
+//! timer, a reply on each side of the deadline, and every end of the ask or
+//! of its system, which leaves no reservation and nothing kept alive.
+
+use core::task::{Poll, Waker};
+use core::time::Duration;
+use std::boxed::Box;
+use std::panic;
+use std::sync::Mutex;
+use std::vec::Vec;
+
+use super::super::{AskDeadline, AskFailure, AskHandle, AskSlot, AskTimer, TimerCancel, TimerDecision};
+use super::{ask_held, is_timed_out_failure, recorder, system, AskSender, TIMEOUT};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::event::EventClass;
+use crate::kernel::message::Message;
+use crate::kernel::sync::{Arc, Weak};
+use crate::kernel::tests::{
+  advance_manual_clock, armed_decisions, manual_deadline, run_due_decisions, MANUAL_ASK_TIMER,
+};
+
+const TICK: Duration = Duration::from_nanos(1);
+
+/// An ask on the manual timer that the test never looks at before it says so,
+/// with what its recipient knows: the address to reply to.
+struct Started {
+  system: ActorSystem,
+  responder: ActorRef,
+  future: Option<AskHandle>,
+  replier: Option<ActorRef>,
+  slot: Weak<AskSlot>,
+  dead: Arc<Mutex<Vec<DeadLetter>>>,
+}
+
+/// The result of an ask that has ended. It is read without a wait, whose limit
+/// is on the host's clock and not on the manual one.
+fn result_of(future: &AskHandle) -> Result<Message, AskFailure> {
+  match future.poll_result(Waker::noop()) {
+    | Poll::Ready(result) => result,
+    | Poll::Pending => panic!("the ask has not ended"),
+  }
+}
+
+impl Started {
+  fn new() -> Self {
+    let mut system = system();
+    let dead = Arc::new(Mutex::new(Vec::new()));
+    let letters = dead.clone();
+    let listener = system.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
+      if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+        letters.lock().unwrap().push(letter.clone());
+      }
+    });
+    assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+    let sender = AskSender::default();
+    let captured = sender.clone();
+    let responder =
+      system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+    let future = ask_held(&responder);
+    let slot = Arc::downgrade(&future.slot);
+    let replier = Some(sender.take());
+    Self { system, responder, future: Some(future), replier, slot, dead }
+  }
+
+  fn reply(&mut self, text: &'static str) {
+    self.replier.as_ref().expect("the recipient kept the address").tell(text, self.responder.clone());
+    self.system.run_until_idle();
+  }
+
+  fn result(&self) -> Result<Message, AskFailure> {
+    result_of(self.future.as_ref().expect("the future is held"))
+  }
+
+  fn assert_released(mut self) {
+    assert_eq!(armed_decisions(), 0, "no reservation is left");
+    self.future = None;
+    self.replier = None;
+    assert!(self.slot.upgrade().is_none(), "nothing keeps the ended ask alive");
+  }
+}
+
+#[test]
+fn an_ask_nobody_looks_at_times_out_and_its_late_reply_is_a_dead_letter() {
+  let mut ask = Started::new();
+  assert_eq!(armed_decisions(), 1, "the start of the ask reserves its deadline");
+
+  advance_manual_clock(TIMEOUT);
+  run_due_decisions();
+  advance_manual_clock(TIMEOUT * 2);
+  ask.reply("late");
+
+  assert!(matches!(ask.result(), Err(AskFailure::AskTimedOut(_))), "the deadline came before the reply");
+  let letters = ask.dead.lock().unwrap().clone();
+  assert_eq!(letters.len(), 1, "the late reply is one dead letter");
+  assert_eq!(letters[0].message().downcast_ref::<&str>(), Some(&"late"));
+  ask.assert_released();
+}
+
+#[test]
+fn a_reply_just_before_the_deadline_completes_the_ask_and_cancels_the_reservation() {
+  let mut ask = Started::new();
+  advance_manual_clock(TIMEOUT - TICK);
+  run_due_decisions();
+  assert_eq!(armed_decisions(), 1, "the deadline has not come");
+  ask.reply("in time");
+  assert_eq!(armed_decisions(), 0, "the reply cancels the reservation");
+  advance_manual_clock(TIMEOUT);
+  run_due_decisions();
+
+  assert!(matches!(ask.result(), Ok(reply) if reply.downcast_ref::<&str>() == Some(&"in time")));
+  assert!(ask.dead.lock().unwrap().is_empty(), "the reply is no dead letter");
+  ask.assert_released();
+}
+
+#[test]
+fn a_reply_past_the_deadline_but_before_the_timer_runs_completes_the_ask() {
+  let mut ask = Started::new();
+  advance_manual_clock(TIMEOUT);
+  ask.reply("before the timer");
+  run_due_decisions();
+
+  assert!(matches!(ask.result(), Ok(reply) if reply.downcast_ref::<&str>() == Some(&"before the timer")));
+  assert!(ask.dead.lock().unwrap().is_empty(), "the reply is no dead letter");
+  ask.assert_released();
+}
+
+#[test]
+fn a_dropped_ask_ends_at_its_deadline() {
+  let mut ask = Started::new();
+  ask.future = None;
+  assert_eq!(armed_decisions(), 1, "dropping the future does not cancel the ask, as in Pekko");
+  assert!(ask.slot.upgrade().is_some(), "the reservation keeps the ask until its deadline");
+
+  advance_manual_clock(TIMEOUT);
+  run_due_decisions();
+  ask.reply("late");
+
+  assert_eq!(ask.dead.lock().unwrap().len(), 1, "the address of the dropped ask closed at the deadline");
+  ask.assert_released();
+}
+
+#[test]
+fn a_reply_to_a_dropped_ask_cancels_the_reservation() {
+  let mut ask = Started::new();
+  ask.future = None;
+  ask.reply("nobody reads it");
+
+  assert!(ask.dead.lock().unwrap().is_empty(), "the reply completed the ask");
+  ask.assert_released();
+}
+
+#[test]
+fn a_stop_of_the_address_cancels_the_reservation() {
+  let mut ask = Started::new();
+  let address = ask.replier.clone().expect("the recipient kept the address");
+  ask.system.stop(&address);
+  drop(address);
+  ask.system.run_until_idle();
+
+  assert!(matches!(ask.result(), Err(AskFailure::Failed(_))), "the stop fails the ask");
+  ask.assert_released();
+}
+
+#[test]
+fn the_end_of_the_asked_system_cancels_the_reservation() {
+  let mut ask = Started::new();
+  drop(ask.system.terminate_and_run());
+  assert_eq!(armed_decisions(), 0, "the termination cancels the reservation");
+  advance_manual_clock(TIMEOUT);
+  run_due_decisions();
+  assert!(!ask.future.as_ref().expect("held").is_completed(), "an ask pending at the termination never expires");
+  ask.assert_released();
+}
+
+#[test]
+fn a_question_that_panics_on_its_way_out_leaves_no_reservation() {
+  let mut system = system();
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let deadline = manual_deadline(TIMEOUT, &responder, "&str");
+  let started = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+    responder.start_ask_with("responder", deadline, MANUAL_ASK_TIMER, |_| panic!("the question panics"))
+  }));
+  assert!(started.is_err(), "the panic reaches the asker");
+  assert_eq!(armed_decisions(), 0, "the ask that sent nothing keeps no reservation");
+}
+
+#[test]
+fn an_ask_without_a_deadline_reserves_nothing() {
+  let mut system = system();
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let future = responder.start_ask_with("responder", AskDeadline::Unspecified, MANUAL_ASK_TIMER, |replier| {
+    responder.tell("question", replier);
+  });
+  let (recipient, _received) = recorder(&mut system, &future.slot);
+  future.pipe_to(recipient);
+  assert!(!future.is_completed());
+  assert_eq!(armed_decisions(), 0);
+}
+
+#[test]
+fn a_look_reserves_no_second_deadline() {
+  let mut system = system();
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let future = ask_held(&responder);
+  let (recipient, received) = recorder(&mut system, &future.slot);
+  future.pipe_to(recipient);
+  assert!(!future.is_completed());
+  assert_eq!(armed_decisions(), 1, "the ask has the one reservation of its start");
+
+  advance_manual_clock(TIMEOUT);
+  run_due_decisions();
+  let received = received.lock().unwrap();
+  assert_eq!(received.len(), 1);
+  assert!(is_timed_out_failure(&received[0].0));
+}
+
+/// A timer whose deadlines never come: it drops each decision at once.
+const NEVER: AskTimer = AskTimer { schedule_after: never, now: MANUAL_ASK_TIMER.now };
+
+fn never(_delay: Duration, decide: TimerDecision) -> TimerCancel {
+  drop(decide);
+  Box::new(|| {})
+}
+
+#[test]
+fn an_ask_whose_timer_never_runs_is_released_with_its_future() {
+  let mut system = system();
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let deadline = manual_deadline(TIMEOUT, &responder, "&str");
+  let future = responder.start_ask_with("responder", deadline, NEVER, |replier| responder.tell("question", replier));
+  let slot = Arc::downgrade(&future.slot);
+  assert!(!future.is_completed());
+  drop(future);
+  assert!(slot.upgrade().is_none(), "the ask holds no way back to itself");
+}

@@ -68,6 +68,7 @@ mod actor_with_bounded_stash_spec;
 mod ask_await_test;
 mod ask_reply_after_end_test;
 mod ask_spec;
+mod ask_start_deadline_test;
 mod ask_type_names;
 mod async_serialize_spec;
 mod auto_receive_debug_test;

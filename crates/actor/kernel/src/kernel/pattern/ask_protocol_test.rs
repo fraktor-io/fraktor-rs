@@ -19,6 +19,7 @@
 //! wait leaves.
 
 mod ask_awaiter_lock_test;
+mod ask_start_deadline_test;
 
 use crate::kernel::tests::dilated;
 use core::task::Poll;
