@@ -22,9 +22,11 @@
 
 use std::{
   collections::BTreeSet,
+  future::poll_fn,
   io,
   panic::panic_any,
   sync::{Arc, Mutex, MutexGuard},
+  task::{Context, Poll, Waker},
   time::Duration,
 };
 
@@ -44,10 +46,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{
-  promise::Promise,
-  walks::{Divergence, Recorder, Walks, SAMPLES, SEED},
-};
+use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
 const SPEC: &str = "../typed/specs/pipe_to_self_panic.qnt";
 const STEPS: usize = 8;
@@ -67,9 +66,41 @@ enum End {
   Panic,
 }
 
+/// Decides the end of a piped future, whose polls wait until it opens.
+#[derive(Clone, Default)]
+struct Gate(Arc<Mutex<(Option<End>, Option<Waker>)>>);
+
+impl Gate {
+  fn lock(&self) -> MutexGuard<'_, (Option<End>, Option<Waker>)> {
+    self.0.lock().expect("no panic holds the gate")
+  }
+
+  fn open(&self, end: End) {
+    let waker = {
+      let mut slot = self.lock();
+      slot.0 = Some(end);
+      slot.1.take()
+    };
+    if let Some(waker) = waker {
+      waker.wake();
+    }
+  }
+
+  fn poll(&self, context: &Context<'_>) -> Poll<End> {
+    let mut slot = self.lock();
+    if let Some(end) = slot.0 {
+      return Poll::Ready(end);
+    }
+    let previous = slot.1.replace(context.waker().clone());
+    drop(slot);
+    drop(previous);
+    Poll::Pending
+  }
+}
+
 #[derive(Clone)]
 enum Command {
-  Pipe(i64, Promise<End>),
+  Pipe(i64, Gate),
   Result(i64),
   Stop,
 }
@@ -90,7 +121,7 @@ impl SharedObserved {
       Behaviors::receive(move |ctx: &mut dyn ActorContext<Command>, command: Command| match command {
         | Command::Pipe(number, gate) => {
           let future = async move {
-            if gate.await == End::Panic {
+            if poll_fn(|context| gate.poll(context)).await == End::Panic {
               panic_any(TestException::new("the future panics"));
             }
             Ok::<i64, ()>(number)
@@ -119,7 +150,7 @@ struct Run {
   observed: SharedObserved,
   piped: i64,
   /// The gates of the pending futures, oldest first.
-  gates: Vec<Promise<End>>,
+  gates: Vec<Gate>,
 }
 
 impl Run {
@@ -146,7 +177,7 @@ impl Run {
     self.time.time_passes(Duration::ZERO);
   }
 
-  fn pipe(&mut self, gate: Promise<End>) {
+  fn pipe(&mut self, gate: Gate) {
     self.piped += 1;
     self.actor.tell(Command::Pipe(self.piped, gate));
     self.settle();
@@ -154,7 +185,7 @@ impl Run {
 
   fn end(&mut self, oldest: bool, end: End) -> Result {
     let gate = if oldest && !self.gates.is_empty() { Some(self.gates.remove(0)) } else { self.gates.pop() };
-    gate.ok_or_else(|| io::Error::other("no future is pending"))?.complete(end);
+    gate.ok_or_else(|| io::Error::other("no future is pending"))?.open(end);
     self.settle();
     Ok(())
   }
@@ -175,13 +206,13 @@ impl Driver for PipePanic {
     let run = self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
     match action {
       | "pipePending" => {
-        let gate = Promise::new();
+        let gate = Gate::default();
         run.gates.push(gate.clone());
         run.pipe(gate);
       },
       | "pipePanicking" => {
-        let gate = Promise::new();
-        gate.complete(End::Panic);
+        let gate = Gate::default();
+        gate.open(End::Panic);
         run.pipe(gate);
       },
       | "completeOldest" => run.end(true, End::Ready)?,
@@ -249,8 +280,9 @@ fn pipe_to_self_panic_rejects_each_mutant() {
     ["panicOldest", "panicNewest"].map(|action| (action.to_owned(), vec!["handled".to_owned(), "starts".to_owned()]));
   let diverged = replay("initLaterPanicFailsTheActor").divergences;
   assert_eq!(diverged, BTreeSet::from(fails), "`initLaterPanicFailsTheActor`");
-  // Only the actor hears of the other future: its result, or its panic.
+  // Only the actor hears of the other future: its result, or its panic. No
+  // walk completes the oldest of two such futures after the stop.
   let gives_up = [("completeOldest", "handled"), ("completeNewest", "handled")];
-  let gives_up = [&gives_up[..], &[("completeOldest", "dead"), ("completeNewest", "dead")], &silent].concat();
+  let gives_up = [&gives_up[..], &[("completeNewest", "dead")], &silent].concat();
   assert_eq!(replay("initPollerGivesUp").divergences, ways(&gives_up), "`initPollerGivesUp`");
 }

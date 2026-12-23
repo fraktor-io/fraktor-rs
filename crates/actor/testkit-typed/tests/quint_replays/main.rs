@@ -19,6 +19,3 @@
 mod pipe_to_self_panic_mbt_test;
 mod restart_stash_mbt_test;
 mod walks;
-
-#[path = "../support/promise.rs"]
-mod promise;
