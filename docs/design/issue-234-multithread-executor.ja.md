@@ -7013,7 +7013,7 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 - 手で回す呼び手（`run_until_idle`、`run_one`、`await_envelope` の「仕事があるか」）は、実行器の無い仕事だけを見る。実行器の仕事を呼び手のスレッドで走らせると、スレッドの名前が変わる。待つ呼び手は `sleep_released` で permit を返して眠る（11.14.7）
 - 終了の途中で回す呼び手（`drive_termination_hooks`、`drive_branch`、`deliver_pending_notices`）は、permit を持ったまま同期で終わらせるので、どの仕事も走らせる（`pop_any`）
 - 系の終了（`close`）で、すべての実行器を shutdown する。積まれた切符は走るが、列は閉じているので何もしない
-- 実行器が切符を断ったら 1 回だけ試し直し、それも断られたら、その mailbox の Run を列から取り出し、取り出せたときだけ scheduled の bit を下ろし、event stream に `Error`（`"registerForExecution was rejected twice!"`、源は `org.apache.pekko.dispatch.Dispatcher`）を出す（I15）。取り出せなかったのは、余った切符がすでに走らせたときで、bit はその run が下ろす
+- 実行器が切符を断ったら 1 回だけ試し直し、それも断られたら、その mailbox の Run を列から取り出し、取り出せたときだけ scheduled の bit を下ろし、event stream に `Error`（`"registerForExecution was rejected twice!"`、源は `org.apache.pekko.dispatch.Dispatcher`）を出す（I15）。取り出せなかったのは、余った切符がすでに走らせたときで、bit はその run が下ろす。mailbox か列がもう閉じていれば、切符が走らせるものは残っていないので、何も出さない（原典は閉じた mailbox を実行器に渡さない。`Mailbox.scala:255-260`、[Issue #2628](https://github.com/fraktor-io/fraktor-rs/issues/2628)）。断られた呼び手は、どの場合も system の終了の世話をする。その切符が、終了を進める最後のきっかけだったかもしれないため（`dispatcher_direct_run.qnt`）
 
 実行器のある系は、permit を待つ gate が要る（11.14.7）。実行器を登録して `DispatcherPrerequisites` を入れない setup は、
 系を作るときに panic で断る（`with_setup` は `Self` を返し、断る口が無い）。
@@ -7033,6 +7033,9 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
   （`/user` の番が走っている間の次の番など）は、その dispatcher の預かりにして、列が変わったとき（番の終わり、run の返却、
   仕事の追加）に渡し直す。`enqueue_user_failure` で積む仕事にも切符を渡す
 - 境界から届いた宛先のある封筒は、宛先の mailbox が実行器を持つなら、その run を実行器へ渡し、呼び手のスレッドで回さない
+- 境界の封筒を列へ移すのは、封筒の順を守るため、呼び手 1 つずつにする。1 回の番は、境界から取り出して列に積むところまで。切符の
+  渡し、待っている呼び手を起こす合図、断りの報告、閉じた列が断った封筒の `Drop` は、番を返してから行う。実行器、合図、
+  購読者、`Drop` は、番を待つスレッドを待つことがあるため（[Issue #2628](https://github.com/fraktor-io/fraktor-rs/issues/2628)、`boundary_turn.qnt`）
 - 容量を指定して作る内部のアクター（既定の dead letter listener）も、既定の dispatcher の実行器で回す
 - `BootstrapSetup` の実行の場所が呼び手のスレッドで仕事を走らせるとき、run が次の run を中から渡すと呼び出しが深くなるので、
   渡しを 1 つの輪で順に行う（原典の `ExecutionContexts.parasitic` の batching に当たる）

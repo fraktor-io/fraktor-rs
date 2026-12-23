@@ -1,0 +1,14 @@
+{
+  "spec": "crates/actor/bundle/specs/boundary_turn.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/boundary_turn_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": ["boundary-turn-mutants"],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::boundary_turn_mbt_test::boundary_turn_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

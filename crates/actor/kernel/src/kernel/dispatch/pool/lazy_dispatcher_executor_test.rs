@@ -466,7 +466,8 @@ fn creation_started_before_the_last_detach_cannot_install_an_executor() {
 #[test]
 fn creation_started_before_termination_cannot_install_an_executor() {
   let rig = Rig::new();
-  let pool = Arc::new(DispatcherPool::with_dispatchers(vec![Arc::clone(&rig.dispatcher)], None, None, Box::new(|| {})));
+  let pool =
+    Arc::new(DispatcherPool::with_dispatchers(vec![Arc::clone(&rig.dispatcher)], None, None, Box::new(|_| {})));
   let _attachment = pool.attach(0).expect("the slot has an inhabitant");
   let pool_weak = Arc::downgrade(&pool);
   *rig.factory.on_create.lock() = Some(Box::new(move || pool_weak.upgrade().unwrap().shutdown()));
