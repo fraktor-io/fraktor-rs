@@ -326,7 +326,7 @@ impl ActorSystem {
     // as Pekko's `systemActorOf` for the listener does not (#256).
     // A logging filter factory that started the unsubscriber leaves the
     // listener's watch behind a debug publication, which this drain sends.
-    system.drain_executor(|executor| executor.run_until_idle());
+    system.run_until_idle();
     let signals = system.setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
     if let Some(threads) = system.platform.thread_factory().filter(|_| signals.is_some() || system.platform.has_clock())
     {

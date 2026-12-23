@@ -31,8 +31,7 @@ impl ActorSystem {
   /// caller that does not use it sees no change.
   pub fn terminate_and_run(&mut self) -> TerminationFuture {
     let end = self.terminate();
-    self.executor.fire_due_tasks();
-    self.drain_end_until_idle();
+    self.executor.fire_due_tasks_around(|| self.drain_end_until_idle());
     while self.is_terminated() && !end.is_completed() && !self.executor.is_in_deferred_completion() {
       hint::spin_loop();
     }

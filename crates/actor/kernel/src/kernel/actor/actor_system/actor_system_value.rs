@@ -531,10 +531,11 @@ impl ActorSystem {
   /// It first runs the work of the system's scheduler whose time has come,
   /// such as the timers of `ActorContext::timers()`, without holding the
   /// system's permit, so the messages that work sends are among those the call
-  /// delivers (#938).
+  /// delivers (#938). It does so again when more work comes due before
+  /// nothing is left. So the call does not end while the handling of a
+  /// repeating timer's message takes longer than the period of the timer.
   pub fn run_until_idle(&mut self) {
-    self.executor.fire_due_tasks();
-    self.drain_executor(|executor| executor.run_until_idle());
+    self.executor.fire_due_tasks_around(|| self.drain_executor(|executor| executor.run_until_idle()));
   }
 
   /// Delivers at most one message of the manually driven dispatcher and

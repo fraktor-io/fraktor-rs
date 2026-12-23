@@ -182,10 +182,10 @@ fn an_actor_that_runs_inside_a_task_lets_no_receive_timeout_go_before_the_next_t
   assert_eq!(*world.ran.lock(), [3, 4, 5, 8]);
 }
 
-/// Nobody may drive the system for long after this drive, so a receive timeout
-/// that comes due while the mailboxes run does not wait for the next one.
+/// Nobody may drive the system for long after this drive, so what comes due
+/// while the mailboxes run does not wait for the next one.
 #[test]
-fn a_receive_timeout_that_comes_due_in_a_drain_runs_in_that_drain() {
+fn a_receive_timeout_and_a_task_that_come_due_in_a_drain_run_in_that_drain() {
   let mut world = World::new(ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK)));
   world.noting(8);
   let clock = world.clock.clone();
@@ -193,7 +193,24 @@ fn a_receive_timeout_that_comes_due_in_a_drain_runs_in_that_drain() {
   note_after(world.system.scheduler().as_ref(), 5, &world.ran);
   working.tell(10_u32, world.system.dead_letters());
   world.system.run_until_idle();
-  assert!(world.ran.lock().contains(&8));
+  assert_eq!(*world.ran.lock(), [5, 8]);
+}
+
+/// A task may drive the system itself. That drive ends although the rest of the
+/// tick around it has not run, and no task is left out.
+#[test]
+fn a_drive_inside_a_task_ends_and_leaves_out_no_task() {
+  let mut world = World::new(ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK)));
+  let (system, scheduler) = (world.system.downgrade(), world.system.scheduler());
+  let drive = Arc::new(FnSchedulerTask::new(move || system.run_until_idle()));
+  scheduler.schedule_once(TICK * 5, drive, Arc::new(InlineTaskExecutor::new())).expect("schedule a task");
+  for tick in [5, 6, 8] {
+    note_after(scheduler.as_ref(), tick, &world.ran);
+  }
+  world.clock.advance(10);
+  world.system.run_until_idle();
+  world.ran.lock().sort_unstable();
+  assert_eq!(*world.ran.lock(), [5, 6, 8]);
 }
 
 /// The actors run on a pool here and nobody drives the system, so its wheel
