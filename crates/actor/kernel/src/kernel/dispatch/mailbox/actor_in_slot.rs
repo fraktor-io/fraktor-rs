@@ -133,15 +133,4 @@ impl Mailbox<ActorCell> {
       })
     })
   }
-
-  /// Records `watcher` as watching the actor in the slot under `key`, and
-  /// returns the watcher it replaced.
-  pub(crate) fn insert_watched_by(&self, key: WatchKey, watcher: &ActorRef) -> Option<Option<ActorRef>> {
-    self.gate.with(|gate| gate.cell_mut().map(|cell| cell.death_watch_mut().insert_watched_by(key, watcher.clone())))
-  }
-
-  /// Removes the watcher recorded under `key` from the actor in the slot.
-  pub(crate) fn remove_watched_by(&self, key: &WatchKey) -> Option<Option<ActorRef>> {
-    self.gate.with(|gate| gate.cell_mut().map(|cell| cell.death_watch_mut().remove_watched_by(key)))
-  }
 }

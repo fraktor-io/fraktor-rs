@@ -245,6 +245,7 @@ mod no_logging_test;
 mod non_user_guardian_escalation_public_spec;
 mod optimal_resizer_stop_exploring_mbt_test;
 mod optimal_size_exploring_resizer_regression_test;
+mod outside_watch_test;
 mod pattern_spec;
 mod patterns_test;
 mod pinned_actor_spec;
