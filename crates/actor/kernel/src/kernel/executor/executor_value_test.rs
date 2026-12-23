@@ -51,6 +51,7 @@ mod child_name_reservation_mbt_test;
 mod constructor_children_mbt_test;
 mod death_watch_mbt_test;
 mod debug_subscriber_failure_mbt_test;
+mod direct_run_mbt_test;
 mod failure_cause_chain_test;
 mod fatal_stop_unwind_mbt_test;
 // The traces send from noSender, which only the blocking waits' build offers.
@@ -70,6 +71,7 @@ mod tick_duration_warning_test;
 mod unnamed_child_names_test;
 mod unsubscriber_delivery_order_mbt_test;
 mod user_guardian_watch_test;
+mod waiting_run_test;
 
 use crate::kernel::actor::actor_path;
 use crate::kernel::actor::actor_system;

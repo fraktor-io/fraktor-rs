@@ -31,6 +31,10 @@ use crate::rejected_execution::RejectedExecution;
 pub trait DispatcherExecutor: Send + Sync {
   /// Runs `task` on one of the executor's threads, some time later.
   ///
+  /// The call must not wait for one of these threads to become free. Its
+  /// caller may be inside the run of an actor, and a system that ends waits
+  /// for that run while it holds the executor's threads.
+  ///
   /// # Errors
   ///
   /// Returns the task inside [`RejectedExecution`] when the executor takes

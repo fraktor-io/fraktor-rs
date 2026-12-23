@@ -413,6 +413,7 @@ impl SharedTables {
     if let Some(names) = s.entryless_child_names.remove(&self_ref.key()) {
       entry.child_names = names;
     }
+    entry.mailbox.enter_table();
     s.actors.insert(self_ref.key(), entry);
     parent.and_then(|parent_ref| s.entry(parent_ref).map(|entry| Arc::clone(&entry.mailbox)))
   }

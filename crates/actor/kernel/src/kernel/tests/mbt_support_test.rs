@@ -58,7 +58,9 @@ fn fresh_random_seed() -> String {
   format!("0x{seed:x}")
 }
 
-fn resolve_seed(default_seed: &str) -> String {
+/// Returns the seed of a replay: the test's own, unless `QUINT_SEED` names
+/// one (see the module's documentation).
+pub(crate) fn resolve_seed(default_seed: &str) -> String {
   match env::var("QUINT_SEED") {
     | Ok(value) if value.eq_ignore_ascii_case("random") => fresh_random_seed(),
     | Ok(value) if !value.is_empty() => value,
