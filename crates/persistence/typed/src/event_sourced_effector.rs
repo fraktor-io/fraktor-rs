@@ -143,10 +143,11 @@ where
   where
     F: FnOnce(&mut dyn ActorContext<M>, Vec<E>) -> Result<Behavior<M>, ActorError> + Send + 'static,
   {
+    let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
     if events.is_empty() {
+      cell.ensure_ready()?;
       return on_persisted(ctx, events);
     }
-    let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
     cell.begin_persist(Box::new(on_persisted))?;
     self.store.tell(StoreMessage::Persist(events));
     Ok(Behaviors::same())

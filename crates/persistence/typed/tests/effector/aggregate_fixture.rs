@@ -61,6 +61,7 @@ pub(crate) enum Kind {
   Batch,
   Empty,
   PersistTwice,
+  PersistThenEmpty,
   Stop,
 }
 
@@ -101,6 +102,13 @@ pub(crate) fn aggregate(
           if kind == Kind::Empty { vec![] } else { vec![Event(id, PhantomData), Event(id + 1, PhantomData)] };
         effector.persist_events(ctx, events, move |_, events| {
           note(&next_log, "fired", events.len() as u64);
+          Ok(Behaviors::same())
+        })
+      },
+      | Kind::PersistThenEmpty => {
+        let _first = effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))?;
+        effector.persist_events(ctx, vec![], move |_, _| {
+          note(&next_log, "fired", id);
           Ok(Behaviors::same())
         })
       },

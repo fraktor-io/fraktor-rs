@@ -157,14 +157,16 @@ fn should_recover_again_when_a_failure_restarts_the_aggregate() {
 
 #[test]
 fn should_fail_a_second_write_while_one_is_in_flight() {
-  let fixture = Fixture::new("SecondWrite");
-  let aggregate = fixture.spawn();
-  fixture.answer(Answer::Accept);
-  fixture.send(&aggregate, Kind::PersistTwice, 1);
-  // The aggregate restarted, so its new store reads the journal.
-  fixture.answer(Answer::Accept);
-  fixture.send(&aggregate, Kind::Read, 2);
-  assert_eq!(fixture.take_log(), ["handled 1", "handled 2"]);
+  for second in [Kind::PersistTwice, Kind::PersistThenEmpty] {
+    let fixture = Fixture::new("SecondWrite");
+    let aggregate = fixture.spawn();
+    fixture.answer(Answer::Accept);
+    fixture.send(&aggregate, second, 1);
+    // The aggregate restarted, so its new store reads the journal.
+    fixture.answer(Answer::Accept);
+    fixture.send(&aggregate, Kind::Read, 2);
+    assert_eq!(fixture.take_log(), ["handled 1", "handled 2"], "{second:?}");
+  }
 }
 
 #[test]

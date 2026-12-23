@@ -25,8 +25,11 @@ use fraktor_persistence_port::journal::JournalError;
 ///
 /// The aggregate fails with this value as its cause, so
 /// `Behaviors::supervise(..).on_failure::<EffectorError>(..)` can restart it, which recovers the
-/// state from the journal again. Pekko raises `JournalFailureException` and `EventRejectedException`
-/// (`Running.scala:849-866`).
+/// state from the journal again.
+///
+/// Mirrors `org.apache.pekko.persistence.typed.EventRejectedException` in `PersistRejected`, and
+/// `org.apache.pekko.persistence.typed.internal.JournalFailureException` in `RecoveryFailed` and
+/// `PersistFailed`. Pekko raises them in `Running.scala:849-866`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EffectorError {
   /// The journal could not replay the events.
@@ -44,7 +47,7 @@ pub enum EffectorError {
   EventConversion(String),
   /// The hidden store actor stopped without an answer.
   StoreTerminated(String),
-  /// Events were persisted during recovery, during another write, or after the aggregate stopped.
+  /// The aggregate asked to persist during recovery, during another write, or after it stopped.
   NotReady,
 }
 

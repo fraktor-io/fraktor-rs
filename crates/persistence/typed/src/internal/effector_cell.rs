@@ -91,6 +91,14 @@ impl<E, M: 'static> EffectorCell<E, M> {
     mem::take(&mut state.waiting)
   }
 
+  pub(crate) fn ensure_ready(&self) -> Result<(), EffectorError> {
+    if self.state.lock().phase == EffectorPhase::Ready {
+      Ok(())
+    } else {
+      Err(EffectorError::NotReady)
+    }
+  }
+
   pub(crate) fn begin_persist(&self, continuation: Continuation<E, M>) -> Result<(), EffectorError> {
     let previous = {
       let mut state = self.state.lock();
