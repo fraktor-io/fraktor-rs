@@ -34,11 +34,15 @@ use fraktor_actor_port::sync::LockFactory;
 #[path = "dispatcher_task_executor_test.rs"]
 mod tests;
 
-/// Runs scheduled work on the threads of the default dispatcher, or inline in
-/// a system that has none, and reports its failures as Pekko's default
+/// Runs scheduled work on the threads of the default dispatcher, and reports its failures as Pekko's default
 /// dispatcher does: `MessageDispatcher.reportFailure` reports
 /// `Error(t, getClass.getName, getClass, t.getMessage)` to the event stream
 /// through `DispatchFailureReporting`.
+///
+/// A default dispatcher that is driven by hand has no threads. The work then
+/// runs on the executor that the boundary makes for the system's execution
+/// context when the system's own scheduler has a thread, which must not run it,
+/// and in place otherwise.
 ///
 /// The event names [`DEFAULT_DISPATCHER_ID`] as its source and goes to the
 /// system's event stream and to an installed sink, the path the system's own
@@ -80,7 +84,7 @@ impl DispatcherTaskExecutor {
 
 impl TaskExecutor for DispatcherTaskExecutor {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    if self.dispatcher.has_default_pool() {
+    if self.dispatcher.takes_scheduled_work() {
       self.dispatcher.execute(task);
     } else {
       task();

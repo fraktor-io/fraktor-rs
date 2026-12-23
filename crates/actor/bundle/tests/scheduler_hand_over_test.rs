@@ -58,6 +58,7 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 const DELAY: Duration = Duration::from_millis(200);
 const LIMIT: Duration = Duration::from_secs(3);
 const MAILBOX: &str = "watched-mailbox";
+const POOL: &str = "pool-dispatcher";
 
 fn dilated(time: Duration) -> Duration {
   TestTimeFactor::from_env().dilated(time)
@@ -77,7 +78,12 @@ fn system(name: &str, settings: DispatchSettings) -> ActorSystem {
 }
 
 fn system_with(name: &str, settings: DispatchSettings, dispatchers: Dispatchers) -> ActorSystem {
-  let dispatchers = dispatchers.with_executor(DEFAULT_DISPATCHER_ID, Arc::new(two_threads()), Throughput::new(5));
+  system_on(DEFAULT_DISPATCHER_ID, name, settings, dispatchers)
+}
+
+/// Creates a system in which the two threads run the actors of `dispatcher`.
+fn system_on(dispatcher: &str, name: &str, settings: DispatchSettings, dispatchers: Dispatchers) -> ActorSystem {
+  let dispatchers = dispatchers.with_executor(dispatcher, Arc::new(two_threads()), Throughput::new(5));
   let setup =
     ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers).with_setup(settings);
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
@@ -219,14 +225,16 @@ fn fill(system: &ActorSystem, actor: &ActorRef, reported: &Receiver<Report>) {
 
 const FINITE: ReceiveTimeoutSetting = ReceiveTimeoutSetting::Finite(DELAY);
 
+/// The default dispatcher of the last case has no threads, so the test drives
+/// its actors, but nobody drives the scheduler.
 #[test]
 fn the_schedulers_thread_does_not_put_a_message_in_a_mailbox() {
-  for by_timeout in [true, false] {
+  for (by_timeout, dispatcher) in [(true, DEFAULT_DISPATCHER_ID), (false, DEFAULT_DISPATCHER_ID), (false, POOL)] {
     let (senders, sent_on) = channel();
     let mut settings = DispatchSettings::new();
     let queues = Arc::new(WatchedQueues(Mutex::new(senders)));
     settings.set_mailbox_kind(MAILBOX, MailboxKind::Custom(queues, MailboxSemantics::Unbounded));
-    let mut system = system("SchedulerHandOverThread", settings);
+    let mut system = system_on(dispatcher, "SchedulerHandOverThread", settings, Dispatchers::with_defaults());
     let (answer, answered) = channel();
     on_the_schedulers_thread(&system, Duration::from_millis(10), move || {
       answer.send(thread::current().id()).unwrap_or(());
@@ -234,13 +242,17 @@ fn the_schedulers_thread_does_not_put_a_message_in_a_mailbox() {
     let timer_thread = wait(&answered);
 
     let (props, _release, reported) = holder(if by_timeout { FINITE } else { ReceiveTimeoutSetting::Undefined });
-    let actor = system.actor_of(props);
+    let actor = system.actor_of(props.with_dispatcher(dispatcher));
+    if dispatcher == POOL {
+      // The parent of the actor starts it on the default dispatcher.
+      system.run_until_idle();
+    }
     if !by_timeout {
       send_later(&system, DELAY, &actor);
     }
 
     assert_eq!(wait(&reported), Report::Got(if by_timeout { "timeout" } else { "late" }));
-    assert_ne!(wait(&sent_on), timer_thread, "by a receive timeout: {by_timeout}");
+    assert_ne!(wait(&sent_on), timer_thread, "by a receive timeout: {by_timeout}, on {dispatcher}");
   }
 }
 
@@ -330,14 +342,14 @@ fn a_dispatcher_that_refuses_a_receive_timeout_does_not_stop_the_scheduler() {
   let mut settings = DispatchSettings::new();
   settings.set_mailbox_kind(MAILBOX, MailboxKind::Unbounded);
   let mut system = system_with("SchedulerHandOverRefused", settings, dispatchers);
-  let (props, release, refused) = holder(FINITE);
+  let (props, release, refused) = holder(ReceiveTimeoutSetting::Finite(dilated(DELAY * 4)));
   let actor = system.actor_of(props.with_dispatcher(CLOSING));
   release.send(()).expect("the actor holds the receiver");
   actor.tell(Hold, system.dead_letters());
   assert_eq!((wait(&refused), wait(&refused)), (Report::Holds, Report::Released(true)));
   closed.store(true, Ordering::SeqCst);
 
-  let (props, _release, reported) = holder(ReceiveTimeoutSetting::Finite(DELAY * 2));
+  let (props, _release, reported) = holder(ReceiveTimeoutSetting::Finite(dilated(DELAY * 6)));
   let _actor = system.actor_of(props);
 
   assert_eq!(wait(&reported), Report::Got("timeout"));

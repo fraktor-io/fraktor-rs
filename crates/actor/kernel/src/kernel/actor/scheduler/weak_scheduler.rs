@@ -37,6 +37,15 @@ impl WeakScheduler {
     Self::Custom(weak)
   }
 
+  /// Returns whether the wheel moves on a thread of its own. Nothing tells it
+  /// of a supplied scheduler, which a test may drive by hand.
+  pub(crate) fn drives_itself(&self) -> bool {
+    match self {
+      | Self::Wheel(wheel) => wheel.upgrade().is_some_and(|scheduler| scheduler.drives_itself()),
+      | Self::Custom(_) => false,
+    }
+  }
+
   pub(crate) fn schedule_once(
     &self,
     delay: Duration,
