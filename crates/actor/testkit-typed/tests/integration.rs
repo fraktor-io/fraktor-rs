@@ -125,6 +125,7 @@ mod terminated_spec;
 mod test_appender_spec;
 mod test_probe_spec;
 mod test_probe_test;
+mod timer_order_test;
 mod timer_spec;
 mod transform_messages_spec;
 mod try_receive_spec;
