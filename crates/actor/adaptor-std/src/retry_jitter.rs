@@ -29,6 +29,19 @@ mod tests;
 /// the seed of the kernel's back-off jitter, which this crate cannot name.
 /// A later call does nothing, and a concurrent one returns after the first
 /// has stored the seed.
+///
+/// Only the `seed` of the first call in the process runs. It runs inside a
+/// [`Once`], while concurrent callers wait, so it must:
+///
+/// - return at once, as a single atomic store does;
+/// - take no lock;
+/// - not call `seed_retry_jitter`, which would enter the same `Once` again and
+///   deadlock or panic.
+///
+/// # Panics
+///
+/// Panics when `seed` panics. The `Once` is then poisoned, and every later
+/// call panics too.
 pub fn seed_retry_jitter(seed: fn(u64)) {
   static SEED_JITTER: Once = Once::new();
   SEED_JITTER.call_once(|| seed(RandomState::new().hash_one(process::id())));

@@ -88,6 +88,10 @@ impl Callsite for RuntimeCallsite {
 impl RuntimeCallsite {
   /// Sends one event with `values`, one for each field of the callsite, to
   /// the current subscriber, when the subscriber wants events of this callsite.
+  ///
+  /// `values` must be as many as the fields the callsite was made with, in the
+  /// same order. `tracing` panics on another number in debug builds and leaves
+  /// the result unspecified in release builds.
   pub fn dispatch(&'static self, values: &[&str]) {
     let metadata: &'static Metadata<'static> =
       self.metadata.get().expect("a runtime callsite is published only after its metadata is set");
