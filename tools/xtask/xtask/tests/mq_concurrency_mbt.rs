@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Real-path `quint-connect` replay of `tools/xtask/specs/mq_concurrency.qnt` (#2104, #2118, #2176).
+//! Real-path `quint-connect` replay of `tools/xtask/specs/mq_concurrency.qnt` (#2104, #2118, #2176,
+//! #2494).
 //!
-//! Each Quint ITF state is replayed through `mq_concurrency_domain::evaluate_with_schedule` and
-//! through the real `xtask mq-concurrency` CLI against realistic GitHub runners and Merge Queue
+//! One Quint state is one count of the runners. Each state is replayed through
+//! `mq_concurrency_domain::evaluate_cycle` (`evaluate_with_schedule` in shadow mode) and through the real `xtask mq-concurrency` CLI against realistic GitHub runners and Merge Queue
 //! ruleset payloads (across scheduled ticks and non-scheduled `workflow_run`/`workflow_dispatch`
-//! events). Negative-control mutants assert the exact diverging step, action, field, and
+//! events). The CLI reads the counts of the cycle so far from a recording. Where the model asks for
+//! another count, the CLI must ask for one too and must write nothing. Negative-control mutants assert the exact diverging step, action, field, and
 //! expected/actual values.
 use std::{
   cell::RefCell,
@@ -15,7 +17,10 @@ use std::{
   sync::OnceLock,
 };
 
-use mq_concurrency_domain::{can_advance_scale_up, evaluate_with_schedule, Action, PolicyConfig};
+use mq_concurrency_domain::{
+  can_advance_scale_up, compute_desired, evaluate_cycle, evaluate_with_schedule, Action, Cycle, PolicyConfig, RunnerCount,
+  RECOUNT_WINDOW_SECS,
+};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -35,6 +40,36 @@ fn spec_path() -> String {
 }
 
 #[derive(Clone, Copy)]
+struct Recount {
+  online:       u32,
+  elapsed_secs: u32,
+  ok:           bool,
+}
+
+const fn at(elapsed_secs: u32, online: u32) -> Recount {
+  Recount { online, elapsed_secs, ok: true }
+}
+
+const fn failed_at(elapsed_secs: u32) -> Recount {
+  Recount { online: 0, elapsed_secs, ok: false }
+}
+
+const FIVE_UNTIL_WINDOW: &[Recount] = &[
+  at(15, 5),
+  at(30, 5),
+  at(45, 5),
+  at(60, 5),
+  at(75, 5),
+  at(90, 5),
+  at(105, 5),
+  at(120, 5),
+  at(135, 5),
+  at(150, 5),
+  at(165, 5),
+  at(180, 5),
+];
+
+#[derive(Clone, Copy)]
 struct CaseInput {
   online_runners:     u32,
   slots_per_entry:    u32,
@@ -47,6 +82,7 @@ struct CaseInput {
   event_name:         &'static str,
   elapsed_secs:       u32,
   cooldown_secs:      u32,
+  recounts:           &'static [Recount],
 }
 
 const fn mk(
@@ -69,26 +105,37 @@ const fn mk(
     event_name,
     elapsed_secs,
     cooldown_secs: 240,
+    recounts: &[],
   }
 }
 
-const CASES: [CaseInput; 16] = [
+const fn recounting(first: CaseInput, recounts: &'static [Recount]) -> CaseInput {
+  CaseInput { recounts, ..first }
+}
+
+const CASES: [CaseInput; 22] = [
   mk(4, 2, 0, "act", "schedule", 0),
   mk(8, 2, 0, "act", "schedule", 0),
   mk(8, 2, 1, "act", "schedule", 0),
   mk(8, 2, 2, "act", "schedule", 0),
   mk(8, 3, 0, "act", "schedule", 0),
-  mk(4, 3, 2, "act", "schedule", 0),
-  mk(0, 4, 1, "act", "schedule", 0),
+  recounting(mk(5, 3, 2, "act", "schedule", 0), FIVE_UNTIL_WINDOW),
+  recounting(mk(0, 4, 1, "act", "schedule", 0), &[at(90, 0), at(180, 0)]),
   mk(2, 4, 0, "shadow", "schedule", 0),
   mk(8, 2, 2, "shadow", "schedule", 0),
   mk(20, 4, 2, "act", "schedule", 0),
   mk(8, 2, 2, "act", "workflow_run", 30),
   mk(8, 2, 0, "act", "workflow_run", 30),
-  mk(2, 3, 2, "act", "workflow_run", 30),
+  recounting(mk(2, 3, 2, "act", "workflow_run", 30), &[at(60, 2), at(120, 2), at(195, 2)]),
   mk(8, 2, 2, "act", "workflow_dispatch", 30),
   mk(3, 2, 0, "act", "workflow_run", 30),
   mk(4, 1, 2, "act", "workflow_run", 240),
+  recounting(mk(5, 3, 0, "act", "workflow_run", 30), &[at(15, 6)]),
+  recounting(mk(5, 3, 0, "act", "workflow_run", 30), &[at(90, 5), at(179, 5), at(194, 6)]),
+  recounting(mk(5, 3, 0, "act", "workflow_run", 30), &[at(179, 5), at(194, 5)]),
+  recounting(mk(3, 4, 0, "act", "schedule", 0), &[at(90, 6), at(180, 4)]),
+  recounting(mk(5, 3, 2, "act", "schedule", 0), &[at(15, 5), at(30, 8)]),
+  recounting(mk(5, 3, 2, "act", "schedule", 0), &[at(15, 5), failed_at(30)]),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -137,15 +184,26 @@ struct VerdictView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct StateView {
-  index:   usize,
-  current: StepInputView,
-  result:  VerdictView,
+  index:       usize,
+  current:     StepInputView,
+  recounts:    usize,
+  peak:        u32,
+  enough_once: bool,
+  waited_secs: u32,
+  result:      VerdictView,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mutant {
-  DelayedScaleDown,
+  LowersOnFirstCount,
+  LowersBeforeWindow,
+  LowersAlthoughRunnersReturned,
+  LastingShortageNotLowered,
+  LowersToLatestCount,
+  RaisesDuringRecount,
+  FailedRecountLowers,
   PrematureScaleUp,
   MutatesUnrelatedFields,
   ShadowMutatesRuleset,
@@ -165,6 +223,10 @@ struct Observation {
 
 struct Replay {
   index:        usize,
+  /// Recounts of the current case that this cycle has taken.
+  taken:        usize,
+  /// Whether the last state asked for another count.
+  recounting:   bool,
   mutant:       Option<Mutant>,
   observations: Rc<RefCell<Vec<Observation>>>,
 }
@@ -292,17 +354,30 @@ struct CliInput<'a> {
   event_name:    &'a str,
   elapsed_secs:  u32,
   cooldown_secs: u32,
+  recounts:      &'a [Recount],
 }
 
-fn observe_cli(input: CliInput<'_>) -> VerdictView {
+/// Runs the CLI. `Err` carries the message of a run that failed because of a recount.
+fn observe_cli(input: CliInput<'_>) -> std::result::Result<VerdictView, String> {
   let dir = tempdir().unwrap();
   let runners_path = dir.path().join("runners.json");
   let ruleset_path = dir.path().join("ruleset.json");
+  let recounts_path = dir.path().join("recounts.json");
   let out_ruleset = dir.path().join("patched_ruleset.json");
   let out_streak = dir.path().join("next_streak.txt");
   let original_ruleset = ruleset_fixture(input.current);
   fs::write(&runners_path, serde_json::to_vec(&runners_fixture(input.online)).unwrap()).unwrap();
   fs::write(&ruleset_path, serde_json::to_vec(&original_ruleset).unwrap()).unwrap();
+
+  let recording: Vec<Value> = input
+    .recounts
+    .iter()
+    .map(|r| match r.ok {
+      | true => json!({ "elapsed_secs": r.elapsed_secs, "runners": runners_fixture(r.online) }),
+      | false => json!({ "elapsed_secs": r.elapsed_secs }),
+    })
+    .collect();
+  fs::write(&recounts_path, serde_json::to_vec(&recording).unwrap()).unwrap();
 
   let output = Command::new(xtask())
     .args([
@@ -327,6 +402,8 @@ fn observe_cli(input: CliInput<'_>) -> VerdictView {
       &input.elapsed_secs.to_string(),
       "--runners-file",
       runners_path.to_str().unwrap(),
+      "--recounts-file",
+      recounts_path.to_str().unwrap(),
       "--ruleset-file",
       ruleset_path.to_str().unwrap(),
       "--out-ruleset-file",
@@ -338,7 +415,13 @@ fn observe_cli(input: CliInput<'_>) -> VerdictView {
     .env_remove("GITHUB_STEP_SUMMARY")
     .output()
     .unwrap();
-  assert_eq!(output.status.code(), Some(0), "mq-concurrency failed: {}", String::from_utf8_lossy(&output.stderr));
+  let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+  if output.status.code() != Some(0) {
+    assert!(!out_ruleset.exists() && !out_streak.exists(), "a failed run must write nothing: {stderr}");
+    let stays = format!("so the concurrency stays at {}: ", input.current);
+    assert!(stderr.contains(&stays), "mq-concurrency failed outside a recount: {stderr}");
+    return Err(stderr);
+  }
   let report: Value = serde_json::from_slice(&output.stdout).expect("JSON report from mq-concurrency");
   assert_eq!(report["event_name"].as_str(), Some(input.event_name), "reported event_name must match input");
   assert_eq!(
@@ -365,27 +448,76 @@ fn observe_cli(input: CliInput<'_>) -> VerdictView {
   } else {
     true
   };
-  VerdictView {
+  Ok(VerdictView {
     desired: report["desired"].as_u64().unwrap() as u32,
     decision,
     target,
     next_up_streak,
     mutates_ruleset: mutates,
     preserves_unrelated,
-  }
+  })
 }
 
-fn apply_mutant(mutant: Mutant, input: CaseInput, verdict: &mut VerdictView) {
+/// Counts of the running cycle at one state.
+struct Counted {
+  counts:      Vec<u32>,
+  waited_secs: u32,
+}
+
+fn apply_mutant(mutant: Mutant, input: CaseInput, counted: &Counted, verdict: &mut VerdictView) {
+  let recounted = counted.waited_secs > 0;
+  let desired_for = |online| {
+    compute_desired(online, input.slots_per_entry, input.min_concurrency, input.max_concurrency).unwrap()
+  };
+  let lower_to = |target: u32, verdict: &mut VerdictView| {
+    verdict.decision = "scale_down".into();
+    verdict.target = target;
+    verdict.next_up_streak = 0;
+    verdict.mutates_ruleset = true;
+  };
   let is_scheduled = input.event_name == "schedule";
   let allow_scale_up = can_advance_scale_up(is_scheduled, input.elapsed_secs, input.cooldown_secs);
   let raw_desired = input.online_runners / input.slots_per_entry;
   match mutant {
-    | Mutant::DelayedScaleDown => {
-      if verdict.desired < input.current {
-        verdict.decision = "hold_for_scale_up".into();
+    | Mutant::LowersOnFirstCount => {
+      if verdict.decision == "recount" && !recounted {
+        lower_to(verdict.desired, verdict);
+      }
+    },
+    | Mutant::LowersBeforeWindow => {
+      if verdict.decision == "recount" && recounted && counted.waited_secs < RECOUNT_WINDOW_SECS {
+        lower_to(verdict.desired, verdict);
+      }
+    },
+    | Mutant::LowersAlthoughRunnersReturned => {
+      if recounted && verdict.decision == "noop" {
+        lower_to(desired_for(counted.counts[0]), verdict);
+      }
+    },
+    | Mutant::LastingShortageNotLowered => {
+      if recounted && verdict.decision == "scale_down" {
+        verdict.decision = "recount".into();
         verdict.target = input.current;
-        verdict.next_up_streak = input.up_streak + 1;
+        verdict.next_up_streak = input.up_streak;
         verdict.mutates_ruleset = false;
+      }
+    },
+    | Mutant::LowersToLatestCount => {
+      if recounted && verdict.decision == "scale_down" {
+        verdict.target = desired_for(*counted.counts.last().unwrap());
+      }
+    },
+    | Mutant::RaisesDuringRecount => {
+      if recounted && verdict.decision == "hold_for_scale_up" {
+        verdict.decision = "scale_up".into();
+        verdict.target = input.current + 1;
+        verdict.next_up_streak = 0;
+        verdict.mutates_ruleset = true;
+      }
+    },
+    | Mutant::FailedRecountLowers => {
+      if verdict.decision == "recount_failed" {
+        lower_to(verdict.desired, verdict);
       }
     },
     | Mutant::PrematureScaleUp => {
@@ -440,7 +572,7 @@ fn apply_mutant(mutant: Mutant, input: CaseInput, verdict: &mut VerdictView) {
       }
     },
     | Mutant::NonScheduledSkipsScaleDown => {
-      if !allow_scale_up && verdict.desired < input.current {
+      if !allow_scale_up && verdict.decision == "scale_down" {
         verdict.decision = "hold_for_scale_up".into();
         verdict.target = input.current;
         verdict.next_up_streak = input.up_streak;
@@ -460,13 +592,23 @@ impl Driver for Replay {
   type State = StateView;
 
   fn step(&mut self, step: &Step) -> Result<()> {
-    let index = match step.action_taken.as_str() {
-      | "init" => 0,
-      | "step" => (self.index + 1) % CASES.len(),
+    match step.action_taken.as_str() {
+      | "replayInit" => (self.index, self.taken) = (0, 0),
+      | "replayStep" if self.recounting => self.taken += 1,
+      | "replayStep" => (self.index, self.taken) = ((self.index + 1) % CASES.len(), 0),
       | other => panic!("unexpected mq_concurrency action `{other}`"),
-    };
-    self.index = index;
+    }
+    let index = self.index;
     let input = CASES[index];
+    let taken = &input.recounts[..self.taken];
+    let read_failed = taken.last().is_some_and(|r| !r.ok);
+    let mut count = RunnerCount::First { online: input.online_runners };
+    let mut counts = vec![input.online_runners];
+    for r in taken.iter().filter(|r| r.ok) {
+      count = count.recounted(r.online, r.elapsed_secs);
+      counts.push(r.online);
+    }
+    let counted = Counted { counts, waited_secs: taken.last().map_or(0, |r| r.elapsed_secs) };
     let cfg = PolicyConfig {
       slots_per_entry:    input.slots_per_entry,
       min_concurrency:    input.min_concurrency,
@@ -474,56 +616,116 @@ impl Driver for Replay {
       scale_up_threshold: input.scale_up_threshold,
     };
     let is_scheduled = input.event_name == "schedule";
-    let domain = evaluate_with_schedule(
-      cfg,
-      input.online_runners,
-      input.current,
-      input.up_streak,
-      is_scheduled,
-      input.elapsed_secs,
-      input.cooldown_secs,
-    )
+    let (current, streak, age, cooldown) =
+      (input.current, input.up_streak, input.elapsed_secs, input.cooldown_secs);
+    let domain = match input.mode {
+      | "act" => evaluate_cycle(cfg, count, current, streak, is_scheduled, age, cooldown),
+      | _ => evaluate_with_schedule(cfg, input.online_runners, current, streak, is_scheduled, age, cooldown)
+        .map(Cycle::Decided),
+    }
     .expect("valid config in mq_concurrency case");
-    let mut verdict = observe_cli(CliInput {
+    let cli = observe_cli(CliInput {
       cfg,
       online: input.online_runners,
-      current: input.current,
-      up_streak: input.up_streak,
+      current,
+      up_streak: streak,
       mode: input.mode,
       event_name: input.event_name,
-      elapsed_secs: input.elapsed_secs,
-      cooldown_secs: input.cooldown_secs,
+      elapsed_secs: age,
+      cooldown_secs: cooldown,
+      recounts: taken,
     });
-    assert_eq!(verdict.desired, domain.desired, "step {index}: CLI desired must match domain");
-    assert_eq!(verdict.decision, action_label(domain.action), "step {index}: CLI decision must match domain");
-    assert_eq!(verdict.target, domain.action.target().unwrap_or(input.current), "step {index}: CLI target must match domain");
-    assert_eq!(verdict.next_up_streak, domain.next_up_streak, "step {index}: CLI next_up_streak must match domain");
-    assert_eq!(
-      verdict.mutates_ruleset,
-      input.mode == "act" && domain.action.mutates_ruleset(),
-      "step {index}: CLI mutates_ruleset must match domain"
-    );
+    self.recounting = false;
+    let mut verdict = match (domain, cli) {
+      | (Cycle::Decided(decision), Ok(verdict)) => {
+        assert_eq!(verdict.desired, decision.desired, "case {index}: CLI desired must match domain");
+        assert_eq!(verdict.decision, action_label(decision.action), "case {index}: CLI decision must match domain");
+        assert_eq!(
+          verdict.target,
+          decision.action.target().unwrap_or(current),
+          "case {index}: CLI target must match domain"
+        );
+        assert_eq!(
+          verdict.next_up_streak, decision.next_up_streak,
+          "case {index}: CLI next_up_streak must match domain"
+        );
+        assert_eq!(
+          verdict.mutates_ruleset,
+          input.mode == "act" && decision.action.mutates_ruleset(),
+          "case {index}: CLI mutates_ruleset must match domain"
+        );
+        verdict
+      },
+      | (Cycle::Recount, Err(stderr)) => {
+        // The recording ends here. The CLI either fails on its last, broken entry or asks for one more.
+        let (decision, message) = if read_failed {
+          ("recount_failed", format!("recount {} failed, so the concurrency stays at {current}: runners payload", taken.len()))
+        } else {
+          (
+            "recount",
+            format!(
+              "recount {} failed, so the concurrency stays at {current}: the recording has no further count",
+              taken.len() + 1
+            ),
+          )
+        };
+        assert!(stderr.contains(&message), "case {index}: expected `{message}` in: {stderr}");
+        self.recounting = !read_failed;
+        VerdictView {
+          desired:             compute_desired(
+            count.peak_online(),
+            cfg.slots_per_entry,
+            cfg.min_concurrency,
+            cfg.max_concurrency,
+          )
+          .unwrap(),
+          decision:            decision.into(),
+          target:              current,
+          next_up_streak:      streak,
+          mutates_ruleset:     false,
+          preserves_unrelated: true,
+        }
+      },
+      | (domain, cli) => panic!("case {index}: domain {domain:?} and CLI {cli:?} disagree"),
+    };
     if let Some(mutant) = self.mutant {
-      apply_mutant(mutant, input, &mut verdict);
+      apply_mutant(mutant, input, &counted, &mut verdict);
     }
-    let state = StateView { index, current: input.into(), result: verdict };
+    let enough = |online: &u32| {
+      let desired = compute_desired(*online, cfg.slots_per_entry, cfg.min_concurrency, cfg.max_concurrency);
+      desired.unwrap() >= current
+    };
+    let state = StateView {
+      index,
+      current: input.into(),
+      recounts: taken.len(),
+      peak: count.peak_online(),
+      enough_once: counted.counts.iter().any(enough),
+      waited_secs: counted.waited_secs,
+      result: verdict,
+    };
     self.observations.borrow_mut().push(Observation { action: step.action_taken.clone(), state });
     Ok(())
   }
 }
 
+/// States of one walk over all cases: one per count.
+fn trace_len() -> usize {
+  CASES.iter().map(|c| 1 + c.recounts.len()).sum()
+}
+
 fn replay(mutant: Option<Mutant>) -> (Result<()>, Rc<RefCell<Vec<Observation>>>) {
-  let driver = Replay { index: 0, mutant, observations: Rc::default() };
+  let driver = Replay { index: 0, taken: 0, recounting: false, mutant, observations: Rc::default() };
   let observations = Rc::clone(&driver.observations);
   let result = run_test(driver, Config {
     test_name:  format!("mq_concurrency {mutant:?}"),
     gen_config: RunConfig {
       spec:        spec_path(),
       main:        None,
-      init:        None,
-      step:        None,
+      init:        Some("replayInit".into()),
+      step:        Some("replayStep".into()),
       max_samples: Some(1),
-      max_steps:   Some(CASES.len() - 1),
+      max_steps:   Some(trace_len() - 1),
       seed:        "0x2176".into(),
     },
   });
@@ -532,10 +734,12 @@ fn replay(mutant: Option<Mutant>) -> (Result<()>, Rc<RefCell<Vec<Observation>>>)
 
 fn assert_mutant_diverges(
   mutant: Mutant,
-  expected_step: usize,
-  expected_action: &str,
+  expected_case: usize,
+  expected_recounts: usize,
   check_verdict: impl FnOnce(&VerdictView),
 ) {
+  let expected_step = CASES[..expected_case].iter().map(|c| 1 + c.recounts.len()).sum::<usize>() + expected_recounts;
+  let expected_action = if expected_step == 0 { "replayInit" } else { "replayStep" };
   let (result, observations) = replay(Some(mutant));
   let err = result.expect_err(&format!("{mutant:?} must diverge at step {expected_step} ({expected_action})"));
   assert!(
@@ -550,7 +754,7 @@ fn assert_mutant_diverges(
   );
   let last = observations.last().unwrap();
   assert_eq!(last.action, expected_action, "{mutant:?} diverging action");
-  assert_eq!(last.state.index, expected_step, "{mutant:?} diverging step index");
+  assert_eq!(last.state.index, expected_case, "{mutant:?} diverging case");
   check_verdict(&last.state.result);
 }
 
@@ -559,84 +763,126 @@ fn replays_mq_concurrency_trace() {
   let (result, observations) = replay(None);
   result.unwrap();
   let observations = observations.borrow();
-  assert_eq!(observations.len(), CASES.len(), "all 16 mq_concurrency cases must be replayed");
+  assert_eq!(observations.len(), trace_len(), "every count of all 22 mq_concurrency cases must be replayed");
   assert_eq!(observations.last().unwrap().state.index, CASES.len() - 1);
 }
 
 #[test]
-fn delayed_scale_down_diverges() {
-  assert_mutant_diverges(Mutant::DelayedScaleDown, 5, "step", |v| {
-    assert_eq!(v.decision, "hold_for_scale_up", "step 5 delayed scale-down must report hold_for_scale_up instead of scale_down");
+fn lowers_on_first_count_diverges() {
+  assert_mutant_diverges(Mutant::LowersOnFirstCount, 5, 0, |v| {
+    assert_eq!(v.decision, "scale_down", "case 5 must report scale_down on the first count instead of recount");
+  });
+}
+
+#[test]
+fn lowers_before_window_diverges() {
+  assert_mutant_diverges(Mutant::LowersBeforeWindow, 5, 1, |v| {
+    assert_eq!(v.decision, "scale_down", "case 5 must report scale_down at 15 seconds instead of recount");
+  });
+}
+
+#[test]
+fn lowers_although_runners_returned_diverges() {
+  assert_mutant_diverges(Mutant::LowersAlthoughRunnersReturned, 16, 1, |v| {
+    assert_eq!(v.decision, "scale_down", "case 16 must report scale_down although six runners are back instead of noop");
+  });
+}
+
+#[test]
+fn lasting_shortage_not_lowered_diverges() {
+  assert_mutant_diverges(Mutant::LastingShortageNotLowered, 5, 12, |v| {
+    assert_eq!(v.decision, "recount", "case 5 must still report recount at 180 seconds instead of scale_down");
+  });
+}
+
+#[test]
+fn lowers_to_latest_count_diverges() {
+  assert_mutant_diverges(Mutant::LowersToLatestCount, 19, 2, |v| {
+    assert_eq!(v.target, 2, "case 19 must report the target for the latest count, 2, instead of 3");
+  });
+}
+
+#[test]
+fn raises_during_recount_diverges() {
+  assert_mutant_diverges(Mutant::RaisesDuringRecount, 20, 2, |v| {
+    assert_eq!(v.decision, "scale_up", "case 20 must report scale_up after a recount instead of hold_for_scale_up");
+  });
+}
+
+#[test]
+fn failed_recount_lowers_diverges() {
+  assert_mutant_diverges(Mutant::FailedRecountLowers, 21, 2, |v| {
+    assert_eq!(v.decision, "scale_down", "case 21 must report scale_down after a failed read instead of recount_failed");
   });
 }
 
 #[test]
 fn premature_scale_up_diverges() {
-  assert_mutant_diverges(Mutant::PrematureScaleUp, 1, "step", |v| {
-    assert_eq!(v.decision, "scale_up", "step 1 premature scale-up must report scale_up instead of hold_for_scale_up");
+  assert_mutant_diverges(Mutant::PrematureScaleUp, 1, 0, |v| {
+    assert_eq!(v.decision, "scale_up", "case 1 premature scale-up must report scale_up instead of hold_for_scale_up");
   });
 }
 
 #[test]
 fn mutates_unrelated_fields_diverges() {
-  assert_mutant_diverges(Mutant::MutatesUnrelatedFields, 3, "step", |v| {
-    assert!(!v.preserves_unrelated, "step 3 unrelated field mutation must set preserves_unrelated=false instead of true");
+  assert_mutant_diverges(Mutant::MutatesUnrelatedFields, 3, 0, |v| {
+    assert!(!v.preserves_unrelated, "case 3 unrelated field mutation must set preserves_unrelated=false instead of true");
   });
 }
 
 #[test]
 fn shadow_mutates_ruleset_diverges() {
-  assert_mutant_diverges(Mutant::ShadowMutatesRuleset, 7, "step", |v| {
-    assert!(v.mutates_ruleset, "step 7 shadow mutation must set mutates_ruleset=true instead of false");
+  assert_mutant_diverges(Mutant::ShadowMutatesRuleset, 7, 0, |v| {
+    assert!(v.mutates_ruleset, "case 7 shadow mutation must set mutates_ruleset=true instead of false");
   });
 }
 
 #[test]
 fn unclamped_desired_diverges() {
-  assert_mutant_diverges(Mutant::UnclampedDesired, 9, "step", |v| {
-    assert_eq!(v.desired, 10, "step 9 unclamped desired must report 10 instead of 4");
+  assert_mutant_diverges(Mutant::UnclampedDesired, 9, 0, |v| {
+    assert_eq!(v.desired, 10, "case 9 unclamped desired must report 10 instead of 4");
   });
 }
 
 #[test]
 fn zero_runners_unclamped_diverges() {
-  assert_mutant_diverges(Mutant::ZeroRunnersUnclamped, 6, "step", |v| {
-    assert_eq!(v.desired, 0, "step 6 zero-runner unclamped desired must report 0 instead of 2");
+  assert_mutant_diverges(Mutant::ZeroRunnersUnclamped, 6, 0, |v| {
+    assert_eq!(v.desired, 0, "case 6 zero-runner unclamped desired must report 0 instead of 2");
   });
 }
 
 #[test]
 fn scale_up_jumps_to_desired_diverges() {
-  assert_mutant_diverges(Mutant::ScaleUpJumpsToDesired, 3, "step", |v| {
-    assert_eq!(v.target, 4, "step 3 scale-up jump must report target=4 instead of 3");
+  assert_mutant_diverges(Mutant::ScaleUpJumpsToDesired, 3, 0, |v| {
+    assert_eq!(v.target, 4, "case 3 scale-up jump must report target=4 instead of 3");
   });
 }
 
 #[test]
 fn steady_increments_streak_diverges() {
-  assert_mutant_diverges(Mutant::SteadyIncrementsStreak, 0, "init", |v| {
-    assert_eq!(v.next_up_streak, 1, "step 0 init steady streak increment must report next_up_streak=1 instead of 0");
+  assert_mutant_diverges(Mutant::SteadyIncrementsStreak, 0, 0, |v| {
+    assert_eq!(v.next_up_streak, 1, "case 0 init steady streak increment must report next_up_streak=1 instead of 0");
   });
 }
 
 #[test]
 fn non_scheduled_scales_up_diverges() {
-  assert_mutant_diverges(Mutant::NonScheduledScalesUp, 10, "step", |v| {
-    assert_eq!(v.decision, "scale_up", "step 10 non-scheduled scale-up must report scale_up instead of hold_for_scale_up");
+  assert_mutant_diverges(Mutant::NonScheduledScalesUp, 10, 0, |v| {
+    assert_eq!(v.decision, "scale_up", "case 10 non-scheduled scale-up must report scale_up instead of hold_for_scale_up");
   });
 }
 
 #[test]
 fn non_scheduled_increments_streak_diverges() {
-  assert_mutant_diverges(Mutant::NonScheduledIncrementsStreak, 10, "step", |v| {
-    assert_eq!(v.next_up_streak, 3, "step 10 non-scheduled streak increment must report next_up_streak=3 instead of 2");
+  assert_mutant_diverges(Mutant::NonScheduledIncrementsStreak, 10, 0, |v| {
+    assert_eq!(v.next_up_streak, 3, "case 10 non-scheduled streak increment must report next_up_streak=3 instead of 2");
   });
 }
 
 #[test]
 fn non_scheduled_skips_scale_down_diverges() {
-  assert_mutant_diverges(Mutant::NonScheduledSkipsScaleDown, 12, "step", |v| {
-    assert_eq!(v.decision, "hold_for_scale_up", "step 12 non-scheduled skipped scale-down must report hold_for_scale_up instead of scale_down");
+  assert_mutant_diverges(Mutant::NonScheduledSkipsScaleDown, 12, 3, |v| {
+    assert_eq!(v.decision, "hold_for_scale_up", "case 12 non-scheduled skipped scale-down must report hold_for_scale_up instead of scale_down");
   });
 }
 
@@ -652,7 +898,9 @@ fn scale_up_threshold_one_writes_streak_for_cooldown_refresh() {
     event_name: "workflow_run",
     elapsed_secs: 240,
     cooldown_secs: 240,
-  });
+    recounts: &[],
+  })
+  .unwrap();
   assert_eq!(obs.decision, "scale_up");
   assert_eq!(obs.target, 3);
   assert_eq!(obs.next_up_streak, 0);
@@ -668,7 +916,9 @@ fn scale_up_threshold_one_writes_streak_for_cooldown_refresh() {
     event_name: "workflow_run",
     elapsed_secs: 5,
     cooldown_secs: 240,
-  });
+    recounts: &[],
+  })
+  .unwrap();
   assert_eq!(held.decision, "hold_for_scale_up");
   assert_eq!(held.target, 3);
   assert_eq!(held.next_up_streak, 0);

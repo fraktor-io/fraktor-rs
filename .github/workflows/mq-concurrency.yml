@@ -3,11 +3,16 @@ run-name: ${{ format('Merge Queue Concurrency ({0}, {1})', vars.MQ_CONCURRENCY_M
 
 # Auto-tunes the `main` Merge Queue ruleset concurrency (`max_entries_to_build` and
 # `max_entries_to_merge`) from online `fraktor-mq` self-hosted runners using asymmetric
-# hysteresis with a hard minimum concurrency floor of 2 (#2104, #2118, #2176):
-# - Fast / immediate scale-down on the first observation when `desired < current` (clamped to
-#   `>= min_concurrency >= 2`, so transient 3-runner blips never throttle MQ down to `1`),
-#   including on default-branch `workflow_run` events from `Merge Line` and `Main Smoke`, and
-#   manual `workflow_dispatch`.
+# hysteresis with a hard minimum concurrency floor of 2 (#2104, #2118, #2176, #2494):
+# - Confirmed scale-down. The runners are ephemeral: each one unregisters after a job and registers
+#   again, so a single count can be one too low (18 measured replacements took up to 85 seconds).
+#   When the first count gives `desired < current`, the same run counts again every 15 seconds. It
+#   keeps the concurrency as soon as one count is enough. It lowers the concurrency only when a
+#   count that started at least 180 seconds after the first one is still too low, to the value for
+#   the highest count of the run and never below `min_concurrency >= 2`. This applies to every
+#   trigger. A run that counted again never raises the concurrency or the streak. A failed count, or
+#   300 seconds without a decision, fails the run and writes nothing. Only such a run takes longer;
+#   the 15-minute timeout covers the build, the 300 seconds and the writes.
 # - Slow / damped scale-up stepping by `+1` after `scale_up_threshold` consecutive observations
 #   when `desired > current`, eligible on `schedule` ticks and on non-scheduled runs once at least
 #   `scale_up_cooldown_secs` (default 240s) have elapsed since the last `MQ_CONCURRENCY_UP_STREAK`
@@ -29,7 +34,8 @@ run-name: ${{ format('Merge Queue Concurrency ({0}, {1})', vars.MQ_CONCURRENCY_M
 # normalization (`""` or `"shadow"` -> `shadow`, `"act"` -> `act`, any other value fails closed):
 # - Shadow mode (default): strictly read-only (`administration: read` + `actions: read`, exiting
 #   cleanly with a notice if not yet granted). Builds and validates the proposed ruleset diff
-#   preview without mutating the ruleset or persisting `MQ_CONCURRENCY_UP_STREAK` across runs.
+#   preview without mutating the ruleset or persisting `MQ_CONCURRENCY_UP_STREAK` across runs. It
+#   previews from the first count and does not count again, because it writes nothing.
 # - Act mode (`MQ_CONCURRENCY_MODE == 'act'`): requests `administration: write` + `actions: read`
 #   + `actions_variables: write` (via `env.INPUT_PERMISSION-ACTIONS-VARIABLES` because
 #   `actions/create-github-app-token` v3.4.0 omits the input from `action.yml` while its runtime

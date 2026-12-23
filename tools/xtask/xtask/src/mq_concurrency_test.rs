@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::cell::RefCell;
+use std::{cell::RefCell, time::Duration};
 
-use super::*;
+use super::{recount::output_within, *};
 use tempfile::tempdir;
 
 fn sample_ruleset(build: u32, merge: u32, enforcement: &str) -> Value {
@@ -63,6 +63,15 @@ fn sample_runners(online_mq: usize, offline_mq: usize, online_pr: usize) -> Valu
     }));
   }
   json!({ "total_count": list.len(), "runners": list })
+}
+
+/// Writes a recording in which every recount up to the end of the window sees `online` runners.
+fn write_lasting_recounts(dir: &Path, online: usize) -> String {
+  let recounts: Vec<Value> =
+    (1..=12).map(|n| json!({ "elapsed_secs": n * 15, "runners": sample_runners(online, 0, 0) })).collect();
+  let path = dir.join("recounts.json");
+  fs::write(&path, serde_json::to_vec(&recounts).unwrap()).unwrap();
+  path.to_str().unwrap().to_owned()
 }
 
 #[test]
@@ -259,7 +268,7 @@ fn shadow_mode_builds_validated_diff_preview_and_reports_read_only_streak() {
 }
 
 #[test]
-fn workflow_dispatch_holds_scale_up_streak_but_allows_immediate_scale_down() {
+fn workflow_dispatch_holds_scale_up_streak_but_allows_a_confirmed_scale_down() {
   let dir = tempdir().unwrap();
   let runners_path = dir.path().join("runners.json");
   let ruleset_path = dir.path().join("ruleset.json");
@@ -283,6 +292,8 @@ fn workflow_dispatch_holds_scale_up_streak_but_allows_immediate_scale_down() {
     out_streak.to_str().unwrap(),
     "--up-streak",
     "2",
+    "--recounts-file",
+    &write_lasting_recounts(dir.path(), 2),
   ]
   .into_iter()
   .map(str::to_owned)
@@ -295,7 +306,7 @@ fn workflow_dispatch_holds_scale_up_streak_but_allows_immediate_scale_down() {
   assert!(!out_ruleset.exists(), "workflow_dispatch must never scale up");
   assert!(!out_streak.exists(), "workflow_dispatch must never advance streak");
 
-  // Emergency scale-down must still execute immediately on workflow_dispatch (clamped to floor 2).
+  // Scale-down must still execute on workflow_dispatch once the window has passed (clamped to floor 2).
   fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 0)).unwrap()).unwrap();
   fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
   let down_report = run_with_report(&up_args).unwrap().expect("scale-down report on workflow_dispatch");
@@ -316,7 +327,7 @@ fn is_scheduled_event_accepts_only_exact_schedule() {
 }
 
 #[test]
-fn workflow_run_burst_holds_scale_up_streak_and_scales_down_immediately() {
+fn workflow_run_burst_holds_scale_up_streak_and_scales_down_after_the_window() {
   let dir = tempdir().unwrap();
   let runners_path = dir.path().join("runners.json");
   let ruleset_path = dir.path().join("ruleset.json");
@@ -362,7 +373,7 @@ fn workflow_run_burst_holds_scale_up_streak_and_scales_down_immediately() {
     }
   }
 
-  // On capacity drop during Merge Queue activity, workflow_run must immediately ScaleDown and reset streak to 0.
+  // On capacity drop during Merge Queue activity, workflow_run must ScaleDown after the window and reset streak to 0.
   fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 0)).unwrap()).unwrap();
   fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
   let down_args: Vec<String> = [
@@ -380,6 +391,8 @@ fn workflow_run_burst_holds_scale_up_streak_and_scales_down_immediately() {
     out_streak.to_str().unwrap(),
     "--up-streak",
     "2",
+    "--recounts-file",
+    &write_lasting_recounts(dir.path(), 2),
   ]
   .into_iter()
   .map(str::to_owned)
@@ -557,7 +570,7 @@ fn act_mode_scale_up_resets_streak_before_put_and_aborts_on_streak_error() {
 }
 
 #[test]
-fn act_mode_scales_down_immediately_and_preserves_unrelated_fields() {
+fn act_mode_scales_down_after_the_window_and_preserves_unrelated_fields() {
   let dir = tempdir().unwrap();
   let runners_path = dir.path().join("runners.json");
   let ruleset_path = dir.path().join("ruleset.json");
@@ -582,6 +595,8 @@ fn act_mode_scales_down_immediately_and_preserves_unrelated_fields() {
     out_streak.to_str().unwrap(),
     "--up-streak",
     "2",
+    "--recounts-file",
+    &write_lasting_recounts(dir.path(), 2),
   ]
   .into_iter()
   .map(str::to_owned)
@@ -773,7 +788,7 @@ fn streak_read_failure_still_applies_validated_scale_down_then_reports_error() {
   let runners_path = dir.path().join("runners.json");
   let ruleset_path = dir.path().join("ruleset.json");
   let original = sample_ruleset(4, 4, "active");
-  // 4 online runners / 2 slots_per_entry = desired 2 < current 4 => urgent ScaleDown.
+  // 4 online runners / 2 slots_per_entry = desired 2 < current 4 => ScaleDown once confirmed.
   fs::write(&runners_path, serde_json::to_vec(&sample_runners(4, 0, 0)).unwrap()).unwrap();
   fs::write(&ruleset_path, serde_json::to_vec(&original).unwrap()).unwrap();
 
@@ -786,6 +801,8 @@ fn streak_read_failure_still_applies_validated_scale_down_then_reports_error() {
     runners_path.to_str().unwrap(),
     "--ruleset-file",
     ruleset_path.to_str().unwrap(),
+    "--recounts-file",
+    &write_lasting_recounts(dir.path(), 4),
   ]
   .into_iter()
   .map(str::to_owned)
@@ -796,6 +813,7 @@ fn streak_read_failure_still_applies_validated_scale_down_then_reports_error() {
   let written_payload = RefCell::new(None::<Value>);
   let err = run_with_report_and_io(
     &args,
+    None,
     |_, _| Err("variables GET 503".into()),
     |_, ruleset, proposed, decision, prev_streak| {
       assert_eq!(prev_streak, None);
@@ -826,6 +844,7 @@ fn streak_read_failure_still_applies_validated_scale_down_then_reports_error() {
   let both_order = RefCell::new(Vec::<String>::new());
   let err = run_with_report_and_io(
     &args,
+    None,
     |_, _| Err("variables GET 503".into()),
     |_, ruleset, proposed, decision, prev_streak| {
       let io = ActIo {
@@ -855,6 +874,7 @@ fn streak_read_failure_still_applies_validated_scale_down_then_reports_error() {
   let concurrent = sample_ruleset(3, 3, "active");
   let err = run_with_report_and_io(
     &args,
+    None,
     |_, _| Err("variables GET 503".into()),
     |_, ruleset, proposed, decision, prev_streak| {
       let io = ActIo {
@@ -907,6 +927,7 @@ fn streak_read_failure_keeps_scale_up_and_noop_fail_closed() {
   let called = RefCell::new(false);
   let err = run_with_report_and_io(
     &up_args,
+    None,
     |_, _| Err("variables GET 503".into()),
     |_, _, _, _, _| {
       *called.borrow_mut() = true;
@@ -921,6 +942,7 @@ fn streak_read_failure_keeps_scale_up_and_noop_fail_closed() {
   fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
   let err = run_with_report_and_io(
     &up_args,
+    None,
     |_, _| Err("variables GET 503".into()),
     |_, _, _, _, _| {
       *called.borrow_mut() = true;
@@ -930,4 +952,212 @@ fn streak_read_failure_keeps_scale_up_and_noop_fail_closed() {
   .unwrap_err();
   assert!(err.contains("variables GET 503"), "unexpected error: {err}");
   assert!(!*called.borrow(), "apply_act must not be invoked on NoOp when streak read fails");
+}
+
+/// Clock and counts of a fake API. `latency` is how long every count takes to answer.
+struct FakeRunners<F: FnMut(u32) -> Result<u32, String>> {
+  now: u32,
+  latency: u32,
+  counts_at: Vec<u32>,
+  limits: Vec<u32>,
+  online_at: F,
+}
+
+impl<F: FnMut(u32) -> Result<u32, String>> FakeRunners<F> {
+  fn new(latency: u32, online_at: F) -> Self {
+    Self { now: 0, latency, counts_at: Vec::new(), limits: Vec::new(), online_at }
+  }
+}
+
+impl<F: FnMut(u32) -> Result<u32, String>> RecountSource for FakeRunners<F> {
+  fn wait(&mut self, secs: u32) {
+    self.now += secs;
+  }
+
+  fn elapsed_secs(&mut self) -> u32 {
+    self.now
+  }
+
+  fn count_online(&mut self, limit_secs: u32) -> Result<u32, String> {
+    self.counts_at.push(self.now);
+    self.limits.push(limit_secs);
+    let online = (self.online_at)(self.now);
+    self.now += self.latency;
+    online
+  }
+}
+
+/// Runs one act cycle over real files. `online_at` answers every recount.
+fn act_cycle<F: FnMut(u32) -> Result<u32, String>>(
+  dir: &Path,
+  first_online: usize,
+  current: u32,
+  source: &mut FakeRunners<F>,
+) -> Result<Value, String> {
+  let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+  fs::write(path("runners.json"), serde_json::to_vec(&sample_runners(first_online, 0, 0)).unwrap()).unwrap();
+  fs::write(path("ruleset.json"), serde_json::to_vec(&sample_ruleset(current, current, "active")).unwrap()).unwrap();
+  let args: Vec<String> = [
+    "--mode".into(),
+    "act".into(),
+    "--event-name".into(),
+    "schedule".into(),
+    "--up-streak".into(),
+    "2".into(),
+    "--runners-file".into(),
+    path("runners.json"),
+    "--ruleset-file".into(),
+    path("ruleset.json"),
+    "--out-ruleset-file".into(),
+    path("out_ruleset.json"),
+    "--out-streak-file".into(),
+    path("out_streak.txt"),
+  ]
+  .into();
+  run_with_report_and_io(&args, Some(source), resolve_streak_state, apply_act_mutations).map(|r| r.expect("act report"))
+}
+
+#[test]
+fn a_lost_machine_lowers_at_the_end_of_the_window() {
+  // One machine of six, then several machines of eight.
+  for (first, current, target) in [(5, 3, 2), (4, 4, 2), (6, 4, 3), (0, 4, 2)] {
+    let dir = tempdir().unwrap();
+    let mut source = FakeRunners::new(0, |_| Ok(first as u32));
+    let report = act_cycle(dir.path(), first, current, &mut source).unwrap();
+    assert_eq!(source.counts_at, (1..=12).map(|n| n * 15).collect::<Vec<u32>>());
+    assert_eq!((&report["action"], &report["target"]), (&json!("scale_down"), &json!(target)), "{first} runners");
+    assert_eq!((&report["recounts"], &report["recount_secs"]), (&json!(12), &json!(180)));
+    assert_eq!(report["can_advance_scale_up"], json!(false));
+    let written: Value = serde_json::from_str(&fs::read_to_string(dir.path().join("out_ruleset.json")).unwrap()).unwrap();
+    verify_unrelated_fields_preserved(&sample_ruleset(current, current, "active"), &written, target).unwrap();
+  }
+}
+
+#[test]
+fn a_returned_runner_ends_the_cycle_without_touching_the_ruleset() {
+  let dir = tempdir().unwrap();
+  let mut source = FakeRunners::new(0, |now| Ok(if now < 60 { 5 } else { 6 }));
+  let report = act_cycle(dir.path(), 5, 3, &mut source).unwrap();
+  assert_eq!(source.counts_at, vec![15, 30, 45, 60]);
+  assert_eq!((&report["action"], &report["target"]), (&json!("noop"), &json!(3)));
+  assert_eq!((&report["first_online_mq_runners"], &report["online_mq_runners"]), (&json!(5), &json!(6)));
+  assert!(!dir.path().join("out_ruleset.json").exists());
+}
+
+#[test]
+fn more_runners_during_a_recount_neither_raise_nor_advance_the_streak() {
+  // `act_cycle` starts from streak 2 on a scheduled run, so a first count of 8 would raise 3 -> 4.
+  let dir = tempdir().unwrap();
+  let mut source = FakeRunners::new(0, |_| Ok(8));
+  let report = act_cycle(dir.path(), 5, 3, &mut source).unwrap();
+  assert_eq!((&report["action"], &report["next_up_streak"]), (&json!("hold_for_scale_up"), &json!(2)));
+  assert!(!dir.path().join("out_ruleset.json").exists());
+  assert!(!dir.path().join("out_streak.txt").exists());
+}
+
+#[test]
+fn different_counts_lower_to_the_value_for_the_highest_one() {
+  let dir = tempdir().unwrap();
+  let mut source = FakeRunners::new(0, |now| Ok(if now == 90 { 6 } else { 4 }));
+  let report = act_cycle(dir.path(), 3, 4, &mut source).unwrap();
+  assert_eq!((&report["action"], &report["target"]), (&json!("scale_down"), &json!(3)));
+}
+
+#[test]
+fn a_failed_recount_fails_the_run_and_writes_nothing() {
+  let dir = tempdir().unwrap();
+  let mut source = FakeRunners::new(0, |now| if now < 30 { Ok(5) } else { Err("runners GET 503".into()) });
+  let err = act_cycle(dir.path(), 5, 3, &mut source).unwrap_err();
+  assert_eq!(err, "recount 2 failed, so the concurrency stays at 3: runners GET 503");
+  assert!(!dir.path().join("out_ruleset.json").exists());
+  assert!(!dir.path().join("out_streak.txt").exists());
+}
+
+#[test]
+fn a_slow_api_neither_shortens_the_window_nor_passes_the_limit() {
+  // Counts start at 15, 90 and 165. The one at 165 answers only at 225, but the window is measured
+  // to the start of a count, so the run counts once more before it lowers.
+  let dir = tempdir().unwrap();
+  let mut source = FakeRunners::new(60, |_| Ok(5));
+  let report = act_cycle(dir.path(), 5, 3, &mut source).unwrap();
+  assert_eq!(source.counts_at, vec![15, 90, 165, 240]);
+  assert_eq!(source.limits, vec![285, 210, 135, 60]);
+  assert_eq!((&report["action"], &report["recount_secs"]), (&json!("scale_down"), &json!(240)));
+
+  // An answer after the limit does not count, and no count starts at or after it.
+  for (latency, counts_at) in [(286, vec![15]), (284, vec![15]), (140, vec![15, 170])] {
+    let dir = tempdir().unwrap();
+    let mut source = FakeRunners::new(latency, |_| Ok(5));
+    let err = act_cycle(dir.path(), 5, 3, &mut source).unwrap_err();
+    assert!(err.contains("the concurrency stays at 3: counting again took longer than 300 seconds"), "{latency}: {err}");
+    assert_eq!(source.counts_at, counts_at, "latency {latency}");
+    assert!(!dir.path().join("out_ruleset.json").exists());
+  }
+}
+
+#[test]
+fn a_ruleset_edited_during_the_recounts_is_not_overwritten() {
+  // Someone sets the concurrency to 4, or edits another field, while the run counts again.
+  let mut other_field = sample_ruleset(3, 3, "active");
+  other_field["rules"][1]["parameters"]["check_response_timeout_minutes"] = json!(45);
+  assert_ne!(other_field, sample_ruleset(3, 3, "active"));
+  for edited in [sample_ruleset(4, 4, "active"), other_field] {
+    let dir = tempdir().unwrap();
+    let ruleset_path = dir.path().join("ruleset.json");
+    let mut source = FakeRunners::new(0, |now| {
+      if now == 90 {
+        fs::write(&ruleset_path, serde_json::to_vec(&edited).unwrap()).unwrap();
+      }
+      Ok(5)
+    });
+    let err = act_cycle(dir.path(), 5, 3, &mut source).unwrap_err();
+    assert_eq!(source.counts_at.len(), 12, "the edit is found after the last recount");
+    assert!(err.contains("ruleset changed concurrently"), "unexpected error: {err}");
+    assert!(!dir.path().join("out_ruleset.json").exists());
+    assert!(!dir.path().join("out_streak.txt").exists());
+  }
+}
+
+#[test]
+fn only_a_shortage_in_act_mode_counts_again() {
+  for (first, current) in [(6, 3), (8, 3), (4, 2), (3, 2)] {
+    let dir = tempdir().unwrap();
+    let mut source = FakeRunners::new(0, |_| Err("must not count again".into()));
+    let report = act_cycle(dir.path(), first, current, &mut source).unwrap();
+    assert_eq!((&report["recounts"], &report["recount_secs"]), (&json!(0), &json!(0)), "{first} at {current}");
+  }
+}
+
+#[test]
+fn recordings_are_validated_and_need_a_runners_file() {
+  let err = parse_args(&["--recounts-file".into(), "recounts.json".into()]).unwrap_err();
+  assert_eq!(err, "--recounts-file requires --runners-file");
+
+  let dir = tempdir().unwrap();
+  let path = dir.path().join("recounts.json");
+  let path = path.to_str().unwrap();
+  let opts = parse_args(&["--runners-file", path, "--recounts-file", path].map(str::to_owned)).unwrap();
+  for (recording, expected) in
+    [(json!({}), "must be a JSON array"), (json!([{ "elapsed_secs": -1 }]), "recounts[0] missing u32 elapsed_secs")]
+  {
+    fs::write(path, serde_json::to_vec(&recording).unwrap()).unwrap();
+    let err = RecordedRecounts::load(&opts).err().expect("invalid recording");
+    assert!(err.contains(expected), "unexpected error: {err}");
+  }
+}
+
+#[test]
+fn output_within_returns_the_answer_and_kills_a_command_that_hangs() {
+  let mut quick = Command::new("sh");
+  // 200 kB does not fit in a pipe, so this also shows that the output is drained.
+  quick.args(["-c", "head -c 200000 /dev/zero; echo oops >&2; exit 3"]);
+  let output = output_within(quick, Duration::from_secs(60)).unwrap();
+  assert_eq!((output.status.code(), output.stdout.len(), output.stderr.as_slice()), (Some(3), 200_000, &b"oops\n"[..]));
+
+  let started = Instant::now();
+  let mut hangs = Command::new("sleep");
+  hangs.arg("60");
+  let err = output_within(hangs, Duration::from_secs(1)).unwrap_err();
+  assert_eq!(err, "no answer within 1 seconds");
+  assert!(started.elapsed() < Duration::from_secs(30), "the hung command was not killed");
 }

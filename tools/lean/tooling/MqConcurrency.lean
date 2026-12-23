@@ -4,7 +4,7 @@ import MqConcurrency.Funs
 open Aeneas Aeneas.Std Result
 namespace mq_concurrency_domain
 
-open action config_error decision policy_config
+open action config_error cycle decision policy_config runner_count
 
 private theorem min_concurrency_floor_val : MIN_CONCURRENCY_FLOOR.val = 2 := by
   simp [MIN_CONCURRENCY_FLOOR]
@@ -115,9 +115,10 @@ theorem can_advance_scale_up_after_cooldown
   have hcmp : elapsed >= cooldown := by scalar_tac
   simp [hcd, hcmp]
 
-/-- Scale-down immediacy: whenever `desired < current`, `decide_hysteresis` emits
-`Action.ScaleDown desired` immediately on the first step and resets `next_up_streak` to `0`. -/
-theorem scale_down_immediate
+/-- A settled count that is too low (`desired < current`) drops straight to `desired` in one step
+and resets `next_up_streak` to `0`, whatever streak is pending. `evaluate_cycle` decides when a
+count is settled (#2494). -/
+theorem scale_down_to_desired
     (current desired up_streak threshold : U32)
     (hthresh : 1 ≤ threshold.val)
     (hdown : desired.val < current.val) :
@@ -326,7 +327,7 @@ theorem scale_up_gate_holds_streak (desired s next prev_streak : U32) :
       { desired, action := .HoldForScaleUp s, next_up_streak := next } prev_streak false =
       ok { desired, action := .HoldForScaleUp prev_streak, next_up_streak := prev_streak } := rfl
 
-/-- Gated runs still allow immediate safety `ScaleDown`. -/
+/-- Gated runs still allow `ScaleDown`. -/
 theorem scale_up_gate_preserves_scale_down (desired target next prev_streak : U32) :
     Decision.apply_scale_up_gate
       { desired, action := .ScaleDown target, next_up_streak := next } prev_streak false =
@@ -377,7 +378,7 @@ theorem evaluate_spec
       scalar_tac
     · have hth1 : 1 ≤ config.scale_up_threshold.val := by scalar_tac
       by_cases hdown : desired.val < current.val
-      · rw [scale_down_immediate current desired up_streak config.scale_up_threshold hth1 hdown, WP.spec_ok]
+      · rw [scale_down_to_desired current desired up_streak config.scale_up_threshold hth1 hdown, WP.spec_ok]
         intro dec hsome
         cases hsome
         refine ⟨hth1, ho.2.1, ho.2.2.2.1, ho.2.2.2.2.1, fun _ => rfl, ?_, ?_⟩
@@ -481,7 +482,7 @@ theorem evaluate_with_schedule_cooled_down_eq
 
 /-- End-to-end rapid-burst safety (#2118, #2176): any non-scheduled `evaluate_with_schedule` run
 before the cooldown elapses (`elapsed < cooldown`) never emits `Action.ScaleUp`, holds `up_streak`
-unchanged without mutating the ruleset whenever `current < desired`, and executes immediate
+unchanged without mutating the ruleset whenever `current < desired`, and emits
 `Action.ScaleDown desired` (with `desired >= 2`, resetting `next_up_streak` to `0`) whenever
 `desired < current`. -/
 theorem evaluate_with_schedule_burst_spec
@@ -581,6 +582,211 @@ theorem non_scheduled_burst_preserves_streak
         dsimp only at hact
         subst hact
         simp only [scale_up_gate_holds_streak, bind_ok]
+
+/-- The highest count of a cycle is never below an earlier one or the new one, and it is one of
+them (#2494). -/
+theorem recounted_keeps_the_highest_count (count : RunnerCount) (online elapsed : U32) :
+    ∃ peak, RunnerCount.recounted count online elapsed = ok (.Recounted peak elapsed) ∧
+      ∃ before, RunnerCount.peak_online count = ok before ∧
+        before.val ≤ peak.val ∧ online.val ≤ peak.val ∧ (peak = before ∨ peak = online) := by
+  obtain ⟨before, hbefore⟩ : ∃ before, RunnerCount.peak_online count = ok before := by
+    cases count <;> exact ⟨_, rfl⟩
+  unfold RunnerCount.recounted
+  rw [hbefore, bind_ok]
+  by_cases hgt : online > before
+  · refine ⟨online, by simp [hgt], before, rfl, by scalar_tac, le_refl _, Or.inr rfl⟩
+  · refine ⟨before, by simp [hgt], before, rfl, le_refl _, by scalar_tac, Or.inl rfl⟩
+
+/-- More runners never mean a lower `desired`. With `recounted_keeps_the_highest_count`, one count
+that is enough makes the highest count of the cycle enough. -/
+theorem compute_desired_mono
+    (online peak slots min_c max_c d : U32)
+    (hle : online.val ≤ peak.val)
+    (hd : compute_desired online slots min_c max_c = ok (some d)) :
+    ∃ dpeak, compute_desired peak slots min_c max_c = ok (some dpeak) ∧ d.val ≤ dpeak.val := by
+  unfold compute_desired at hd ⊢
+  by_cases hs : slots = 0#u32
+  · simp [hs] at hd
+  by_cases hm : min_c < MIN_CONCURRENCY_FLOOR
+  · simp [hs, hm] at hd
+  by_cases ho : min_c > max_c
+  · simp [hs, hm, ho] at hd
+  have hpos : slots.val ≠ 0 := by scalar_tac
+  obtain ⟨raw, hraw, hrawv⟩ := UScalar.div_spec online hpos
+  obtain ⟨rawp, hrawp, hrawpv⟩ := UScalar.div_spec peak hpos
+  have hdiv : raw.val ≤ rawp.val := by
+    rw [hrawv, hrawpv]
+    exact Nat.div_le_div_right hle
+  simp only [hs, hm, ho, hraw, hrawp, bind_ok, ↓reduceIte] at hd ⊢
+  by_cases hlow : rawp < min_c
+  · have hlow' : raw < min_c := by scalar_tac
+    simp only [hlow', ↓reduceIte, ok.injEq, Option.some.injEq] at hd
+    exact ⟨min_c, by simp only [hlow, ↓reduceIte], by rw [hd]⟩
+  · by_cases hhigh : rawp > max_c
+    · refine ⟨max_c, by simp only [hlow, hhigh, ↓reduceIte], ?_⟩
+      split at hd
+      · simp only [ok.injEq, Option.some.injEq] at hd
+        subst hd
+        scalar_tac
+      · split at hd <;> simp only [ok.injEq, Option.some.injEq] at hd <;> subst hd <;> scalar_tac
+    · refine ⟨rawp, by simp only [hlow, hhigh, ↓reduceIte], ?_⟩
+      split at hd
+      · simp only [ok.injEq, Option.some.injEq] at hd
+        subst hd
+        scalar_tac
+      · split at hd <;> simp only [ok.injEq, Option.some.injEq] at hd <;> subst hd <;> scalar_tac
+
+private theorem recount_window_val : RECOUNT_WINDOW_SECS.val = 180 := by
+  simp [RECOUNT_WINDOW_SECS]
+
+/-- `evaluate` on a count whose `desired` is known. -/
+private theorem evaluate_of_desired
+    (config : PolicyConfig) (online current up_streak desired : U32)
+    (hd : compute_desired online config.slots_per_entry config.min_concurrency config.max_concurrency =
+      ok (some desired)) :
+    evaluate config online current up_streak =
+      decide_hysteresis current desired up_streak config.scale_up_threshold := by
+  unfold evaluate
+  rw [hd, bind_ok]
+
+/-- A `ScaleDown` on counts that do not span the window asks for another count. Every other
+decision, and a `ScaleDown` after the window, ends the cycle unchanged (#2494). -/
+theorem confirm_scale_down_cases (desired target streak next : U32) (passed : Bool) :
+    Decision.confirm_scale_down { desired, action := .ScaleDown target, next_up_streak := next } false =
+      ok .Recount ∧
+    Decision.confirm_scale_down { desired, action := .ScaleDown target, next_up_streak := next } true =
+      ok (.Decided { desired, action := .ScaleDown target, next_up_streak := next }) ∧
+    Decision.confirm_scale_down { desired, action := .ScaleUp target, next_up_streak := next } passed =
+      ok (.Decided { desired, action := .ScaleUp target, next_up_streak := next }) ∧
+    Decision.confirm_scale_down { desired, action := .HoldForScaleUp streak, next_up_streak := next } passed =
+      ok (.Decided { desired, action := .HoldForScaleUp streak, next_up_streak := next }) ∧
+    Decision.confirm_scale_down { desired, action := .NoOp, next_up_streak := next } passed =
+      ok (.Decided { desired, action := .NoOp, next_up_streak := next }) :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A first count that is too low never lowers the concurrency. It asks for another count (#2494). -/
+theorem first_low_count_recounts
+    (config : PolicyConfig) (online current up_streak elapsed cooldown desired : U32) (scheduled : Bool)
+    (hthresh : 1 ≤ config.scale_up_threshold.val)
+    (hd : compute_desired online config.slots_per_entry config.min_concurrency config.max_concurrency =
+      ok (some desired))
+    (hdown : desired.val < current.val) :
+    evaluate_cycle config (.First online) current up_streak scheduled elapsed cooldown =
+      ok (some .Recount) := by
+  have hcan : ∃ b, can_advance_scale_up scheduled elapsed cooldown = ok b := by
+    unfold can_advance_scale_up
+    split
+    · exact ⟨_, rfl⟩
+    · split <;> exact ⟨_, rfl⟩
+  obtain ⟨b, hb⟩ := hcan
+  unfold evaluate_cycle evaluate_with_schedule
+  simp only [hb, bind_ok, evaluate_of_desired config online current up_streak desired hd,
+    scale_down_to_desired current desired up_streak config.scale_up_threshold hthresh hdown]
+  cases b
+  · simp only [scale_up_gate_preserves_scale_down, bind_ok, Decision.confirm_scale_down,
+      Bool.false_eq_true, ↓reduceIte]
+  · simp only [scale_up_gate_allowed_identity, bind_ok, Decision.confirm_scale_down,
+      Bool.false_eq_true, ↓reduceIte]
+
+/-- Before the window has passed, a shortage never lowers the concurrency (#2494). -/
+theorem shortage_before_the_window_recounts
+    (config : PolicyConfig) (peak waited current up_streak elapsed cooldown desired : U32) (scheduled : Bool)
+    (hthresh : 1 ≤ config.scale_up_threshold.val)
+    (hd : compute_desired peak config.slots_per_entry config.min_concurrency config.max_concurrency =
+      ok (some desired))
+    (hdown : desired.val < current.val)
+    (hearly : waited.val < 180) :
+    evaluate_cycle config (.Recounted peak waited) current up_streak scheduled elapsed cooldown =
+      ok (some .Recount) := by
+  have hw := recount_window_val
+  have hnot : ¬ (waited >= RECOUNT_WINDOW_SECS) := by scalar_tac
+  unfold evaluate_cycle
+  simp only [evaluate_of_desired config peak current up_streak desired hd,
+    scale_down_to_desired current desired up_streak config.scale_up_threshold hthresh hdown, bind_ok,
+    scale_up_gate_preserves_scale_down, hnot, decide_false, Decision.confirm_scale_down,
+    Bool.false_eq_true, ↓reduceIte]
+
+/-- A shortage that is still there at 180 seconds always lowers the concurrency, straight to the
+value for the highest count, and resets the streak (#2494). -/
+theorem lasting_shortage_lowers
+    (config : PolicyConfig) (peak waited current up_streak elapsed cooldown desired : U32) (scheduled : Bool)
+    (hthresh : 1 ≤ config.scale_up_threshold.val)
+    (hd : compute_desired peak config.slots_per_entry config.min_concurrency config.max_concurrency =
+      ok (some desired))
+    (hdown : desired.val < current.val)
+    (hlate : 180 ≤ waited.val) :
+    evaluate_cycle config (.Recounted peak waited) current up_streak scheduled elapsed cooldown =
+      ok (some (.Decided { desired, action := .ScaleDown desired, next_up_streak := 0#u32 })) := by
+  have hw := recount_window_val
+  have hge : waited >= RECOUNT_WINDOW_SECS := by scalar_tac
+  unfold evaluate_cycle
+  simp only [evaluate_of_desired config peak current up_streak desired hd,
+    scale_down_to_desired current desired up_streak config.scale_up_threshold hthresh hdown, bind_ok,
+    scale_up_gate_preserves_scale_down, hge, decide_true, Decision.confirm_scale_down, ↓reduceIte]
+
+/-- A cycle that counted again and found enough runners ends without a ruleset write, at any time:
+it neither lowers nor raises, and it never advances the streak (#2494). -/
+theorem enough_runners_after_a_recount_keep
+    (config : PolicyConfig) (peak waited current up_streak elapsed cooldown desired : U32) (scheduled : Bool)
+    (hd : compute_desired peak config.slots_per_entry config.min_concurrency config.max_concurrency =
+      ok (some desired))
+    (henough : current.val ≤ desired.val) :
+    evaluate_cycle config (.Recounted peak waited) current up_streak scheduled elapsed cooldown ⦃ r =>
+      ∀ c, r = some c → ∃ dec, c = .Decided dec ∧
+        Action.mutates_ruleset dec.action = ok false ∧ dec.next_up_streak.val ≤ up_streak.val ⦄ := by
+  unfold evaluate_cycle
+  simp only [evaluate_of_desired config peak current up_streak desired hd]
+  step with decide_hysteresis_spec current desired up_streak config.scale_up_threshold as ⟨o, ho⟩
+  cases o with
+  | none =>
+    dsimp only
+    rw [WP.spec_ok]
+    intro _ h
+    cases h
+  | some dec =>
+    rcases dec with ⟨dd, action, next⟩
+    dsimp only at ho ⊢
+    cases action with
+    | ScaleDown target =>
+      have ⟨_, hlt, _⟩ := ho.2.2.2.1 target rfl
+      scalar_tac
+    | ScaleUp target =>
+      simp only [scale_up_gate_holds_scale_up, bind_ok, Decision.confirm_scale_down, WP.spec_ok]
+      intro c hsome
+      cases hsome
+      exact ⟨_, rfl, rfl, le_refl _⟩
+    | HoldForScaleUp s =>
+      simp only [scale_up_gate_holds_streak, bind_ok, Decision.confirm_scale_down, WP.spec_ok]
+      intro c hsome
+      cases hsome
+      exact ⟨_, rfl, rfl, le_refl _⟩
+    | NoOp =>
+      have ⟨_, hnext⟩ := ho.2.2.2.2 rfl
+      simp only [scale_up_gate_preserves_noop, bind_ok, Decision.confirm_scale_down, WP.spec_ok]
+      intro c hsome
+      cases hsome
+      refine ⟨_, rfl, rfl, ?_⟩
+      dsimp only
+      rw [hnext]
+      scalar_tac
+
+/-- A first count that is enough decides exactly as `evaluate_with_schedule` does, so counting
+again changes neither the raise nor the steady state (#2494). -/
+theorem first_count_that_is_enough_decides_as_before
+    (config : PolicyConfig) (online current up_streak elapsed cooldown : U32) (scheduled : Bool)
+    (dec : Decision)
+    (hsched : evaluate_with_schedule config online current up_streak scheduled elapsed cooldown = ok (some dec))
+    (hkeeps : ∀ target, dec.action ≠ .ScaleDown target) :
+    evaluate_cycle config (.First online) current up_streak scheduled elapsed cooldown =
+      ok (some (.Decided dec)) := by
+  unfold evaluate_cycle
+  simp only [hsched, bind_ok]
+  rcases dec with ⟨dd, action, next⟩
+  cases action with
+  | ScaleDown target => exact absurd rfl (hkeeps target)
+  | ScaleUp target => simp only [Decision.confirm_scale_down, bind_ok]
+  | HoldForScaleUp s => simp only [Decision.confirm_scale_down, bind_ok]
+  | NoOp => simp only [Decision.confirm_scale_down, bind_ok]
 
 /-- `PolicyConfig.validate` succeeds iff every bound invariant holds (including `min_concurrency >= 2`). -/
 theorem policy_config_validate_ok_iff (cfg : PolicyConfig) :
