@@ -25,9 +25,10 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
-use super::{FlowStage, SharedCore};
+use super::SourceDemand;
 use crate::kernel::{
   error::StreamError,
+  operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},
   stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
   traversal::NotUsed,
@@ -36,10 +37,13 @@ use crate::kernel::{
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-// The flag tells whether the stage has asked for an element. Without it the source may only report
-// its end, like an inlet that has not been pulled. An empty completion has no element. Dropping the
-// poller releases the inner subscription.
-type Substream<T> = Box<dyn FnMut(&mut Context<'_>, bool) -> Poll<Result<Option<T>, StreamError>> + Send>;
+/// An inner source, pushed as one element to the inlet of a [`FlattenStage`].
+///
+/// Each poll gives one element, and `Ok(None)` ends the source without one. The source may give an
+/// element only for [`SourceDemand::Asked`]; an element without a request fails it. It may end or
+/// fail at any time. Dropping it cancels it.
+pub type FlattenSource<T> =
+  Box<dyn FnMut(&mut Context<'_>, SourceDemand) -> Poll<Result<Option<T>, StreamError>> + Send>;
 
 /// Flattens a bounded number of asynchronous sources into a single outlet.
 pub struct FlattenStage<T> {
@@ -67,11 +71,11 @@ impl<T> FlattenStage<T> {
 
 struct Slot<T> {
   id: u64,
-  source: Substream<T>,
+  source: FlattenSource<T>,
   waker: Waker,
   gate: WakeGate,
-  /// The source owes an element, like an inlet that has been pulled.
-  requested: bool,
+  /// `Asked` while the source owes an element, like an inlet that has been pulled.
+  demand: SourceDemand,
   next: Poll<Result<Option<T>, StreamError>>,
   /// The source ended behind another one of an ordered stage, which looks at it only once
   /// downstream requests (`FlattenConcat.scala:235-243,286-291`).
@@ -82,9 +86,13 @@ impl<T> Slot<T> {
   fn poll(&mut self, waiting: bool) {
     if self.next.is_pending() {
       self.gate.reopen();
-      self.next = (self.source)(&mut Context::from_waker(&self.waker), self.requested);
+      self.next = (self.source)(&mut Context::from_waker(&self.waker), self.demand);
+      if self.demand == SourceDemand::Idle && matches!(self.next, Poll::Ready(Ok(Some(_)))) {
+        // Pekko fails the side that pushes without a pull (`GraphStage.scala:872-893`).
+        self.next = Poll::Ready(Err(StreamError::from_message("the inner source gave an element without a request")));
+      }
       match &self.next {
-        | Poll::Ready(Ok(Some(_))) => self.requested = false,
+        | Poll::Ready(Ok(Some(_))) => self.demand = SourceDemand::Idle,
         | Poll::Ready(_) => self.ended_waiting = waiting,
         | Poll::Pending => {},
       }
@@ -93,8 +101,8 @@ impl<T> Slot<T> {
 
   /// Asks the source for an element unless it owes one, holds one, or has ended.
   fn ask(&mut self) {
-    if self.next.is_pending() && !self.requested {
-      self.requested = true;
+    if self.next.is_pending() && self.demand == SourceDemand::Idle {
+      self.demand = SourceDemand::Asked;
       self.poll(false);
     }
   }
@@ -194,7 +202,7 @@ struct Input<T> {
 
 impl<T: Send + 'static> InHandler for Input<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let source = cx.grab::<Substream<T>>(IN)?;
+    let source = cx.grab::<FlattenSource<T>>(IN)?;
     self.queue.run(|q| {
       if q.slots.len() == q.width.get() {
         return Err(StreamError::from_message("flatten capacity exceeded"));
@@ -202,7 +210,8 @@ impl<T: Send + 'static> InHandler for Input<T> {
       let id = q.next_id;
       q.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("substream id exhausted"))?;
       let (waker, gate) = self.callback.waker(id);
-      let slot = Slot { id, source, waker, gate, requested: false, next: Poll::Pending, ended_waiting: false };
+      let slot =
+        Slot { id, source, waker, gate, demand: SourceDemand::Idle, next: Poll::Pending, ended_waiting: false };
       q.attach(slot, cx.is_available_out(OUT));
       q.drain(cx)
     })

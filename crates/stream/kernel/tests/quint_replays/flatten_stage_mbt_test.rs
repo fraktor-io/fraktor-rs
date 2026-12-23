@@ -34,7 +34,10 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  operators::{FlattenStage, FlowStage},
+  operators::{
+    flatten::{FlattenSource, FlattenStage, SourceDemand},
+    FlowStage,
+  },
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
@@ -54,9 +57,9 @@ const OUT: OutletId = OutletId::new(0);
 const SUBSINK: i64 = 1;
 const PENDING_FUTURE: i64 = 2;
 const ENDED: i64 = 3;
+const FAILED: i64 = 4;
 
 type Item = result::Result<Option<Option<usize>>, StreamError>;
-type Substream = Box<dyn FnMut(&mut Context<'_>, bool) -> Poll<Item> + Send>;
 
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -132,7 +135,8 @@ struct Input {
 
 impl Input {
   /// Gives an element only for a request, and an end at any time.
-  fn answer(&mut self, cx: &mut Context<'_>, requested: bool) -> Poll<Item> {
+  fn answer(&mut self, cx: &mut Context<'_>, demand: SourceDemand) -> Poll<Item> {
+    let requested = demand == SourceDemand::Asked;
     self.waker = Some(cx.waker().clone());
     self.asked += usize::from(requested && !self.requested);
     self.requested = requested;
@@ -200,9 +204,9 @@ impl Probe {
     let lease = Arc::new(());
     let input = Arc::new(Mutex::new(Input { items: items.into_iter().collect(), ..Input::default() }));
     let control = Control { kind, live: Arc::downgrade(&lease), input: input.clone() };
-    let source: Substream = Box::new(move |cx, requested| {
+    let source: FlattenSource<Option<usize>> = Box::new(move |cx, demand| {
       let _lease = &lease;
-      input.lock().unwrap().answer(cx, requested)
+      input.lock().unwrap().answer(cx, demand)
     });
     let accepted = self.graph.with_stage_context(0, |cx| cx.push(OUT, source)).unwrap().is_ok();
     if accepted {
@@ -246,9 +250,8 @@ impl Probe {
     if !fail {
       self.graph.with_stage_context(2, |cx| cx.cancel(IN, None)).unwrap();
     } else if self.graph.port_state(0).out_closed {
-      // The outer source has ended, so only an inner one can fail.
-      let first = active.iter().find(|id| self.sources[**id].kind != ENDED).expect("a running source");
-      let mut input = self.sources[*first].input.lock().unwrap();
+      // The outer source has ended, so only the first inner one can fail the stage.
+      let mut input = self.sources[active[0]].input.lock().unwrap();
       input.items.clear();
       input.items.push_back(Err(StreamError::from_message("inner failed")));
       drop(input);
@@ -288,13 +291,19 @@ impl Probe {
         let pending = before.iter().find(|id| self.sources[**id].kind == PENDING_FUTURE);
         self.wake(*pending.expect("a pending future"), false);
       },
-      | "EmitFromActiveSource" | "BugReentrantDoublePush" | "BugConcatReleasesEndedSourceEarly" => {
-        self.wake(self.emitter(), true)
-      },
+      | "EmitFromActiveSource"
+      | "BugReentrantDoublePush"
+      | "BugConcatReleasesEndedSourceEarly"
+      | "BugConcatForgetsPromotedSource" => self.wake(self.emitter(), true),
       | "EmitAndKeepSource" | "BugConcatReadsAhead" => {
         let id = self.emitter();
         self.sources[id].notify([Ok(Some(Some(id)))]);
         assert_eq!(self.graph.run_async_inputs(8, 100), 1);
+      },
+      | "WaitingSourceFails" | "BugConcatFailsForWaitingSource" => {
+        self.sources[before[1]].notify([Err(StreamError::from_message("inner failed"))]);
+        assert_eq!(self.graph.run_async_inputs(8, 100), 1);
+        self.sources[before[1]].kind = FAILED;
       },
       | "WaitingSourceEnds" => {
         self.wake(before[1], false);
@@ -399,6 +408,7 @@ fn flatten_runs_replay_on_stage() {
     "flattenConcatAsksOnRequestTest",
     "flattenMergeAsksAgainTest",
     "flattenConcatEndedWaitingSourceTest",
+    "flattenConcatFailedWaitingSourceTest",
   ] {
     let (outcome, log) = replay_run(run);
     assert!(agreed_actions(outcome, log).len() > 2, "{run}");
@@ -437,6 +447,7 @@ fn flatten_walks_replay_on_stage() {
     "SelectConcatOrderMode",
     "StopOrFailCancelsAllInflight",
     "WaitingSourceEnds",
+    "WaitingSourceFails",
   ];
   assert_eq!(agreed_actions(outcome, log), expected.map(str::to_owned).into());
 }
@@ -454,6 +465,11 @@ fn flatten_rejects_broken_modes() {
     ("BugConcatReadsAhead", &["requested0"]),
     ("BugConcatAsksWaitingSource", &["requested1"]),
     ("BugConcatReleasesEndedSourceEarly", &["slot0"]),
+    (
+      "BugConcatFailsForWaitingSource",
+      &["downstreamAvailable", "requested0", "slot0", "slot1", "stageFailed", "upstreamClosed"],
+    ),
+    ("BugConcatForgetsPromotedSource", &["requested0"]),
   ] {
     let (outcome, log) = replay_run(&format!("b{}Test", &mutant[1..]));
     assert_every_divergence(mutant, outcome, log, &[Divergence::new(mutant, fields)]);
@@ -550,8 +566,8 @@ fn an_always_ready_source_is_not_read_on_after_the_sink_cancelled() {
     // The source reaches the stage before the cancellation of the sink does.
     let elements = Arc::new(Mutex::new(0));
     let seen = elements.clone();
-    let endless: Substream = Box::new(move |_, requested| {
-      if !requested {
+    let endless: FlattenSource<Option<usize>> = Box::new(move |_, demand| {
+      if demand == SourceDemand::Idle {
         return Poll::Pending;
       }
       let mut elements = seen.lock().unwrap();
@@ -638,5 +654,29 @@ fn an_ordered_stage_sees_the_end_of_a_waiting_source_with_the_next_request() {
         assert!(ended(&p), "fails = {fails}");
       }
     }
+  }
+}
+
+/// A source that gives an element without a request fails, like a stage that pushes without a pull
+/// (`GraphStage.scala:872-893`). Behind another source, that failure waits for the next request.
+#[test]
+fn a_source_that_ignores_the_demand_fails() {
+  for waiting in [false, true] {
+    let mut p = Probe::new(true, 2);
+    p.request();
+    if waiting {
+      assert!(p.attach(SUBSINK));
+    }
+    let eager: FlattenSource<Option<usize>> = Box::new(|_, _| Poll::Ready(Ok(Some(Some(7)))));
+    p.graph.with_stage_context(0, |cx| cx.push(OUT, eager)).unwrap().unwrap();
+    p.graph.execute(100);
+    if waiting {
+      assert!(!p.signals.lock().unwrap().failed);
+      p.wake(0, true);
+      p.request();
+    }
+    let signals = p.signals.lock().unwrap();
+    assert!(signals.failed, "waiting = {waiting}");
+    assert_eq!(signals.values, [Some(if waiting { 0 } else { 7 })], "waiting = {waiting}");
   }
 }

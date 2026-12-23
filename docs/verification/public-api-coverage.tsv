@@ -1262,8 +1262,6 @@ pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::index(&
 pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::is_stopped(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::attributes(&self) -> &StreamAttributes	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::default_attributes(&self) -> &Attributes	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::operators::FlattenStage::concat(parallelism: NonZeroUsize) -> Self	stream-substream-flatten-concat
-pub const fn fraktor_stream_kernel::kernel::operators::FlattenStage::merge(breadth: NonZeroUsize) -> Self	stream-substream-flatten-concat
 pub const fn fraktor_stream_kernel::kernel::operators::OverflowStrategy::kind(self) -> OverflowStrategyKind	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink::new() -> Self	stream-basic-sources-sinks
@@ -1271,6 +1269,8 @@ pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::Mayb
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::limit(&self) -> usize	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::new(limit: usize) -> Self	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::flatten::FlattenStage::concat(parallelism: NonZeroUsize) -> Self	stream-substream-flatten-concat
+pub const fn fraktor_stream_kernel::kernel::operators::flatten::FlattenStage::merge(breadth: NonZeroUsize) -> Self	stream-substream-flatten-concat
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::empty() -> Self	stream-operator-builders-pending
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failed(error: StreamError) -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failing_materialization(error: StreamError) -> Self	stream-operator-builders-pending
@@ -2082,6 +2082,7 @@ pub enum fraktor_stream_kernel::kernel::io::tls::TlsClosing	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::io::tls::TlsInbound	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::operators::flatten::SourceDemand	stream-substream-flatten-concat
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::stream_ref::DownstreamFinish	stream-ref-source-stage
 pub enum fraktor_stream_kernel::kernel::stream_ref::SinkRefState	stream-ref-pairing
@@ -8309,6 +8310,8 @@ pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropBuffer	gap-s
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropHead	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropTail	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::Fail	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::operators::flatten::SourceDemand::Asked	stream-substream-flatten-concat
+pub fraktor_stream_kernel::kernel::operators::flatten::SourceDemand::Idle	stream-substream-flatten-concat
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { delay: Duration, and_then: CancellationStrategyKind }	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
@@ -9013,6 +9016,7 @@ pub mod fraktor_stream_kernel::kernel::materializer	namespace
 pub mod fraktor_stream_kernel::kernel::operators	namespace
 pub mod fraktor_stream_kernel::kernel::operators::basic_sources_sinks	namespace
 pub mod fraktor_stream_kernel::kernel::operators::expand	namespace
+pub mod fraktor_stream_kernel::kernel::operators::flatten	stream-substream-flatten-concat
 pub mod fraktor_stream_kernel::kernel::operators::lazy_future_unfold	stream-lazy-future-unfold
 pub mod fraktor_stream_kernel::kernel::operators::recover	namespace
 pub mod fraktor_stream_kernel::kernel::operators::sink	namespace
@@ -9946,7 +9950,6 @@ pub struct fraktor_stream_kernel::kernel::operators::BatchStage<In, Out>	gap-str
 pub struct fraktor_stream_kernel::kernel::operators::BufferStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::DoOnCancelStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::DoOnFirstStage<T>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::operators::FlattenStage<T>	stream-substream-flatten-concat
 pub struct fraktor_stream_kernel::kernel::operators::LogStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::LogWithMarkerStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::MapErrorStage<T>	gap-stream-runtime
@@ -9961,6 +9964,7 @@ pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverS
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::expand::ExpandStage<In, Out>	stream-rate-buffer-ops
+pub struct fraktor_stream_kernel::kernel::operators::flatten::FlattenStage<T>	stream-substream-flatten-concat
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::AggregateWithBoundaryStage<In, Agg, Out>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink<T, M>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::FutureSource<T>	stream-future-source
@@ -10376,6 +10380,7 @@ pub type fraktor_stream_kernel::kernel::operators::SinkStage::Mat	stream-map-asy
 pub type fraktor_stream_kernel::kernel::operators::SourceStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::In	stream-bidi-identity
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::Out	stream-bidi-identity
+pub type fraktor_stream_kernel::kernel::operators::flatten::FlattenSource<T> = Box<dyn FnMut(&mut Context<'_>, SourceDemand) -> Poll<Result<Option<T>, StreamError>> + Send>	stream-substream-flatten-concat
 pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerInnerSink<T, M> = Box<dyn FnOnce(SubstreamHandle<T>) -> M + Send>	stream-lazy-future-unfold
 pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazyInnerSource<T> = Box<dyn FnMut(&mut Context<'_>) -> Poll<Result<Option<T>, StreamError>> + Send>	stream-lazy-future-unfold
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	gap-stream-runtime

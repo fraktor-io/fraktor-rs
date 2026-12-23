@@ -108,11 +108,14 @@ scenarios:
   SCN-SFC-006:
     quint_runs:
     - flattenConcatEndedWaitingSourceTest
+    - flattenConcatFailedWaitingSourceTest
+    - flattenConcatCannotFailBehindEndedSourceTest
     quint_invariants:
     - endedSourceWaitsOnlyWithoutRequest
     - endedSourceLeavesOnRequest
     quint_actions:
     - waitingSourceEnds
+    - waitingSourceFails
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json, mbt-replays/stream-substream-flatten-concat-walks.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::an_ordered_stage_sees_the_end_of_a_waiting_source_with_the_next_request
@@ -167,6 +170,18 @@ negative_control_runs:
     - EARS-SFC-007
     breaks:
     - endedSourceLeavesOnRequest
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugConcatFailsForWaitingSourceTest:
+    ears_ids:
+    - EARS-SFC-007
+    breaks:
+    - endedSourceLeavesOnRequest
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugConcatForgetsPromotedSourceTest:
+    ears_ids:
+    - EARS-SFC-006
+    breaks:
+    - promotedSourceIsAsked
     mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
