@@ -39,6 +39,8 @@ use crate::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use crate::test_kit::expected_messages::ClassOf;
 use crate::test_kit::set_auto_pilot::SetAutoPilot;
 use crate::test_kit::set_ignore::SetIgnore;
+use crate::test_kit::un_watch::UnWatch;
+use crate::test_kit::watch::Watch;
 use crate::test_kit::AutoPilot;
 use crate::test_kit::ReceiveWhile;
 use crate::test_kit::ReceivedMessage;
@@ -658,10 +660,20 @@ impl TestKitBase {
     self.system.spawn_child(&parent, props, name, strategy)
   }
 
-  /// Watches `target` from the test actor.
+  /// Has the test actor watch `target`.
+  ///
+  /// Mirrors `TestKitBase.watch`, which tells the test actor `Watch`: the
+  /// test actor watches once it has handled the messages sent before, and a
+  /// stopped one leaves the request to dead letters.
   pub(crate) fn watch(&mut self, target: &ActorRef) {
-    let watcher = self.test_actor();
-    self.system.watch(&watcher, target);
+    self.test_actor.tell(Watch::new(target.clone()), self.test_actor.no_sender());
+  }
+
+  /// Has the test actor stop watching `target`.
+  ///
+  /// Mirrors `TestKitBase.unwatch`, which tells the test actor `UnWatch`.
+  pub(crate) fn unwatch(&mut self, target: &ActorRef) {
+    self.test_actor.tell(UnWatch::new(target.clone()), self.test_actor.no_sender());
   }
 }
 
