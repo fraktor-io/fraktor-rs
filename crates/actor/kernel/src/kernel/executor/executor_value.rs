@@ -5382,22 +5382,16 @@ impl SharedTables {
     } else {
       cell.receive(self, message, sender, catcher)
     };
-    self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
-    self.fire_due_timers();
-    match outcome {
-      | HookOutcome::Completed => Next::Continue,
-      | HookOutcome::Failed { message, cause_type, cause, .. } => {
-        cell.set_failed_message(Some(FailedMessage {
-          sender,
-          message: failed_payload,
-          message_type: failed_type,
-          is_child_failure: false,
-        }));
-        // A stop after a reply, which the message asked for before it
-        // failed, wins: its `Terminate` is queued, and no decision applies.
-        if cell.has_deferred_replies() {
-          return Next::Continue;
-        }
+    if let HookOutcome::Failed { message, cause_type, cause, .. } = outcome {
+      cell.set_failed_message(Some(FailedMessage {
+        sender,
+        message: failed_payload,
+        message_type: failed_type,
+        is_child_failure: false,
+      }));
+      // A stop after a reply, which the message asked for before it
+      // failed, wins: its `Terminate` is queued, and no decision applies.
+      if !cell.has_deferred_replies() {
         let (kind, cause_name, message, cause_type, cause_payload) = match death_pact {
           | Some(exception) => (
             FailureKind::DeathPact,
@@ -5421,9 +5415,13 @@ impl SharedTables {
           escalation: false,
         };
         self.handle_invoke_failure(cell, mailbox, failure, &[]);
-        Next::Continue
-      },
+      }
     }
+    // The failure is reported first, as the check stands in the `finally` of
+    // Pekko's `invoke` (`ActorCell.scala:567-585`).
+    self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
+    self.fire_due_timers();
+    Next::Continue
   }
 
   /// Intercepts an internal timer envelope, discarding stale deliveries and
