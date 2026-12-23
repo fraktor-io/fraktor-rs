@@ -20,6 +20,8 @@
 // mailbox replies, T1 unwatch on terminate, and T4 parent-first notification.
 // #890 adds a watch on a cell of another actor system (#449) and the default
 // preRestart, which unwatches each child before it stops it (#400).
+// #2410 adds the watch asked for from outside the watcher's own run: the request
+// is a message to the watcher, and no thread writes the tables of another actor.
 //
 // Correspondence with Apache Pekko v2.0.0 (9fbd2283b1cf701c90a1223bf621942c191db61f)
 // and fraktor-actor (stage 4c-1 target):
@@ -48,6 +50,15 @@
 // | failChild            | FaultHandling.scala:56-62, 668-677 (one-for-one retries)      | SupervisorStrategy::one_for_one -> Recreate or stop    |
 // | recreateChild        | DeathWatchSpec.scala:46-59, 247-254 (NKOTBWatcher)            | Executor::spawn_child with the freed child name         |
 // | injectExternalDWN    | DeathWatchSpec.scala:256-265 (sendSystemMessage(DWN))        | ActorRef::send_death_watch_notification (#1309, #1792)  |
+// | askWatch(s, t)       | ActorRefProvider.scala:624-625 (sendSystemMessage of a       | Executor::watch / unwatch -> SystemMessage::Watch /     |
+// | askUnwatch(s, t)     | Watch to its watcher, for the guardians)                     | Unwatch to the watcher (#2410)                          |
+// | deliverAsked(s)      | dungeon/DeathWatch.scala:192-193, 209-210 (the second        | Executor::handle_system -> add_watcher / rem_watcher    |
+// |                      | branches of addWatcher and remWatcher)                       | -> cell_watch / cell_unwatch                            |
+// | askStop(t)           | dungeon/Dispatch.scala:168-170 (stop)                        | Executor::stop -> SystemMessage::Terminate              |
+// | deliverStop(t)       | dispatch/Mailbox.scala:303-347 (processAllSystemMessages;    | Mailbox::take_system_batch; the messages behind the     |
+// |                      | 318-341: what is left behind a Terminate goes to the dead    | Terminate go through route_closed_system_message        |
+// |                      | letters), 354-368 (cleanUp)                                  |                                                         |
+// | unconfirmed          | ActorRef.scala:665-671, 717-724 (existenceConfirmed = false) | Executor::route_closed_system_message                   |
 // | watching / watchedBy | dungeon/DeathWatch.scala:28-33 (watching, watchedBy,         | ActorCell.death_watch (DeathWatch: watching,            |
 // | / terminatedQueued   | terminatedQueued)                                            | watched_by, terminated_queued)                          |
 // | stoppedWatcherReceivesTerminated (#1922) | DeathWatchSpec.scala:134-142 (notify with one    | Executor::handle_system(DWN) -> Terminated delivery     |
@@ -76,7 +87,27 @@
 //   bounded_stash.qnt and Rust integration tests).
 // - Non-cell FunctionRef / guardian internals (modeled only at the
 //   deadLetters / closed-mailbox boundary).
-module death_watch {
+// - The notice of watchWith: a request from outside carries none
+//   (dispatch/sysmsg/SystemMessage.scala:258), and a watcher that already
+//   watches the target with a message fails (DeathWatch.scala:126-132). The Rust
+//   tests outside_watch_test and user_guardian_watch_test check it (#2410).
+//
+// Deliberate changes to the Pekko steps of a watch from outside (#2410):
+// - Pekko sends such a request only for its guardians, before they get other
+//   messages. fraktor also has ActorSystem::watch, so askWatch and askUnwatch take
+//   any watcher at any moment.
+// - The dead letters answer the messages behind a Terminate after the watchers
+//   were told (Mailbox.scala:318-341), and those that arrive during that last run
+//   before it (cleanUp, Mailbox.scala:354-368). finishStop(t) is one step, so
+//   routeClosed(t) always answers after it. The order shows only to a watcher that
+//   t knew and that unwatched and watched t again during the last run of t: the
+//   first notice it gets does not confirm the existence of t, and here it does.
+// - `step` has no queued request. Handling a request is watch or unwatch at a later
+//   moment, by an open or a stopping watcher, and `step` has both. Queued requests
+//   in `step` nearly double the CPU time of Apalache for five steps, from 34 s to 62 s,
+//   and quint-verify/death_watch.json allows 60 s. The simulator takes them
+//   (stepWithRequests), and the replays do.
+module death_watch_model {
   // Compact integer phase codes (avoids Apalache Variant-in-Map overhead, #1930):
   //   0 = Open, 1 = Stopping, 2 = Closed
   pure val PhaseOpen = 0
@@ -89,6 +120,8 @@ module death_watch {
   // Splitting isolates DWN provenance (finishStop/routeClosed/injectExternalDWN) from
   // Watch/Unwatch traffic so Apalache verifies noticeOnlyAfterStop without scanning Watch/Unwatch.
   //   WatchMsg: (dst=watchee, kind: 0=Watch|1=Unwatch, actor=watcher, seq)
+  //   #2410: also (dst=watcher, kind: 3=Watch|4=Unwatch, actor=watchee, seq) for
+  //   what is asked from outside, and (dst, kind: 5=Terminate, actor=dst, seq).
   //   DwnMsg:   (dst=watcher, actor=watchee, notifiesParent, uid, seq)
   type WatchMsg = (str, int, str, int)
   type DwnMsg = (str, str, bool, int, int)
@@ -137,6 +170,9 @@ module death_watch {
   pure val KindWatch = 0
   pure val KindUnwatch = 1
   pure val KindDWN = 2
+  pure val KindAskedWatch = 3
+  pure val KindAskedUnwatch = 4
+  pure val KindTerminate = 5
 
   pure def sameSystem(a: str, b: str): bool =
     OtherSystem.contains(a) == OtherSystem.contains(b)
@@ -198,6 +234,14 @@ module death_watch {
   // #1922 (EARS-DW-017): (watcher, watchee, uid) triples owed a Terminated after
   // finishStop(watchee) while watcher stays Open and has not unwatched.
   var owedTerminated: Set[(str, str, int)]
+  // #2410: seqs of the notices (a DWN, and the Terminated it leaves in the
+  // normal mailbox) with existenceConfirmed = false, which only a closed
+  // mailbox sends (ActorRef.scala:665-671, 717-724).
+  var unconfirmed: Set[int]
+  // existenceConfirmed of each entry of `delivered` (observed by MBT).
+  var deliveredConfirmed: List[bool]
+  // #2410: an actor began to stop and kept an entry in watching.
+  var stopKeptWatching: bool
 
   pure def zeroLiveMap: str -> int =
     LiveInitCells.mapBy(_ => 0)
@@ -302,15 +346,26 @@ module death_watch {
     missedFinishDwn' = false,
     sentFinishDwn' = Set(),
     owedTerminated' = Set(),
+    unconfirmed' = Set(),
+    deliveredConfirmed' = List(),
+    stopKeptWatching' = false,
+  }
+
+  action keepNotices: bool = all {
+    unconfirmed' = unconfirmed,
+    deliveredConfirmed' = deliveredConfirmed,
+    stopKeptWatching' = stopKeptWatching,
   }
 
   // Action 1: ActorContext::watch / watch_with (DeathWatch.scala:36-66).
   // Optimistically inserts (s, t) into watching before sending Watch(s, t),
   // to t's own cell even when t is in another actor system.
+  // A stopping actor can watch too: from its postStop (FaultHandling.scala:254),
+  // or because it is asked to (deliverAsked, #2410).
   action watch(s: str, t: str): bool = all {
     s.in(LiveInitCells),
     t.in(Actors),
-    phase.get(s) == PhaseOpen,
+    phase.get(s) != PhaseClosed,
     s != t,
     not(watching.contains((s, t))),
     watching' = watching.union(Set((s, t))),
@@ -348,6 +403,7 @@ module death_watch {
     missedFinishDwn' = missedFinishDwn,
     sentFinishDwn' = sentFinishDwn,
     owedTerminated' = owedTerminated,
+    keepNotices,
   }
 
   // Action 2: ActorContext::unwatch (DeathWatch.scala:68-80).
@@ -355,7 +411,7 @@ module death_watch {
   action unwatch(s: str, t: str, u: int): bool = all {
     s.in(LiveInitCells),
     t.in(Actors),
-    phase.get(s) == PhaseOpen,
+    phase.get(s) != PhaseClosed,
     s != t,
     val key = (s, t, u)
     val watchedUid = if (t == "c") watchingChildUid.get(s) else 1
@@ -397,6 +453,108 @@ module death_watch {
       missedFinishDwn' = missedFinishDwn,
       sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated.exclude(Set(key)),
+      keepNotices,
+    }
+  }
+
+  // Action 13 (#2410): a watch or an unwatch asked for from outside the run of
+  // the watcher. The message goes to the watcher, as the provider sends it for
+  // the guardians (ActorRefProvider.scala:624-625), and touches no table.
+  action askWatch(s: str, t: str): bool = sendTo(s, KindAskedWatch, t)
+
+  action askUnwatch(s: str, t: str): bool = sendTo(s, KindAskedUnwatch, t)
+
+  // Action 14 (#2410): ActorCell.stop sends Terminate (dungeon/Dispatch.scala:168-170).
+  // A Watch sent after it waits behind it.
+  action askStop(t: str): bool = all {
+    phase.get(t) != PhaseClosed,
+    sendTo(t, KindTerminate, t),
+  }
+
+  action sendTo(dst: str, kind: int, a: str): bool = all {
+    dst.in(Cells),
+    a.in(Actors),
+    kind == KindTerminate or dst != a,
+    watchSys' = watchSys.union(Set((dst, kind, a, nextSeq))),
+    dwnSys' = dwnSys,
+    nextSeq' = nextSeq + 1,
+    phase' = phase, watching' = watching, watchedBy' = watchedBy,
+    normalMsgs' = normalMsgs, terminatedQueued' = terminatedQueued,
+    termDeliveryBudget' = termDeliveryBudget,
+    deliveredTermSeqs' = deliveredTermSeqs, normal' = normal,
+    childHeld' = childHeld, parentDwnHandled' = parentDwnHandled,
+    delivered' = delivered, deadLetters' = deadLetters,
+    parentRestartUnwatched' = parentRestartUnwatched, childUid' = childUid,
+    childRestarts' = childRestarts, watchingChildUid' = watchingChildUid,
+    badClosedWatch' = badClosedWatch, badDeadWatch' = badDeadWatch,
+    badDeadUnwatch' = badDeadUnwatch, badDeadDwn' = badDeadDwn,
+    parentDeliveredBeforeChildFreed' = parentDeliveredBeforeChildFreed,
+    watcherDwnBeforeParent' = watcherDwnBeforeParent,
+    deliveredWhileLive' = deliveredWhileLive, staleUidDelivered' = staleUidDelivered,
+    spuriousTerminatedQueued' = spuriousTerminatedQueued,
+    unqueuedTerminatedDelivered' = unqueuedTerminatedDelivered,
+    duplicateFinishDwn' = duplicateFinishDwn, missedFinishDwn' = missedFinishDwn,
+    sentFinishDwn' = sentFinishDwn, owedTerminated' = owedTerminated,
+    keepNotices,
+  }
+
+  // Action 15 (#2410): the second branches of addWatcher and remWatcher
+  // (DeathWatch.scala:192-193, 209-210). The watcher runs watch or unwatch in
+  // its own turn, also while it waits for its children to stop. Watching t
+  // already, or not watching it, changes nothing.
+  action deliverAsked(s: str): bool = all {
+    s.in(LiveInitCells),
+    phase.get(s) != PhaseClosed,
+    watchSys != Set(),
+    nondet msg = oneOf(watchSys)
+    val t = msg._3
+    val pair = (s, t)
+    val watches = watching.contains(pair)
+    val starts = msg._2 == KindAskedWatch and not(watches)
+    val ends = msg._2 == KindAskedUnwatch and watches
+    val sent =
+      if (starts) Set(mkWatch(t, s, nextSeq))
+      else if (ends) Set(mkUnwatch(t, s, nextSeq))
+      else Set()
+    val key = (s, t, uidOf(childUid, t))
+    val cancelled = if (msg._2 == KindAskedUnwatch) Set(key) else Set()
+    all {
+      msg._1 == s,
+      Set(KindAskedWatch, KindAskedUnwatch).contains(msg._2),
+      isEarliestSys(watchSys, dwnSys, s, msg._4),
+      // The table holds one incarnation of "c" for each watcher, as for watch.
+      not(watches) or t != "c" or watchingChildUid.get(s) == childUid,
+      watching' =
+        if (starts) watching.union(Set(pair))
+        else if (ends) watching.exclude(Set(pair))
+        else watching,
+      watchSys' = watchSys.exclude(Set(msg)).union(sent),
+      dwnSys' = dwnSys,
+      nextSeq' = if (sent != Set()) nextSeq + 1 else nextSeq,
+      terminatedQueued' = terminatedQueued.exclude(cancelled),
+      termDeliveryBudget' = termDeliveryBudget.exclude(cancelled),
+      owedTerminated' = owedTerminated.exclude(cancelled),
+      parentRestartUnwatched' =
+        if (starts and pair == ("p", "c")) false else parentRestartUnwatched,
+      watchingChildUid' =
+        if (t == "c" and starts) watchingChildUid.set(s, childUid)
+        else if (t == "c" and ends) watchingChildUid.set(s, 0)
+        else watchingChildUid,
+      phase' = phase, watchedBy' = watchedBy, normalMsgs' = normalMsgs,
+      deliveredTermSeqs' = deliveredTermSeqs, normal' = normal,
+      childHeld' = childHeld, parentDwnHandled' = parentDwnHandled,
+      delivered' = delivered, deadLetters' = deadLetters,
+      childUid' = childUid, childRestarts' = childRestarts,
+      badClosedWatch' = badClosedWatch, badDeadWatch' = badDeadWatch,
+      badDeadUnwatch' = badDeadUnwatch, badDeadDwn' = badDeadDwn,
+      parentDeliveredBeforeChildFreed' = parentDeliveredBeforeChildFreed,
+      watcherDwnBeforeParent' = watcherDwnBeforeParent,
+      deliveredWhileLive' = deliveredWhileLive, staleUidDelivered' = staleUidDelivered,
+      spuriousTerminatedQueued' = spuriousTerminatedQueued,
+      unqueuedTerminatedDelivered' = unqueuedTerminatedDelivered,
+      duplicateFinishDwn' = duplicateFinishDwn, missedFinishDwn' = missedFinishDwn,
+      sentFinishDwn' = sentFinishDwn,
+      keepNotices,
     }
   }
 
@@ -451,12 +609,15 @@ module death_watch {
       missedFinishDwn' = missedFinishDwn,
       sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
   // Action 5: watchedActorTerminated + handleChildTerminated
   // (DeathWatch.scala:100-124, FaultHandling.scala:274-301).
-  action deliverDWN(s: str): bool = all {
+  action deliverDWN(s: str): bool = deliverDwnWith(s, true)
+
+  action deliverDwnWith(s: str, records: bool): bool = all {
     s.in(LiveInitCells),
     phase.get(s) != PhaseClosed,
     dwnSys != Set(),
@@ -492,7 +653,7 @@ module death_watch {
       deliveredTermSeqs' = deliveredTermSeqs,
       nextSeq' = if (enqueueTerminated) nextSeq + 1 else nextSeq,
       normal' =
-        if (enqueueTerminated) normal.set(s, normal.get(s) + 1)
+        if (records and enqueueTerminated) normal.set(s, normal.get(s) + 1)
         else normal,
       childHeld' = if (isParentCleanup) false else childHeld,
       parentDwnHandled' = if (isParentCleanup) true else parentDwnHandled,
@@ -522,6 +683,11 @@ module death_watch {
       missedFinishDwn' = missedFinishDwn,
       sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      unconfirmed' =
+        if (records and enqueueTerminated and unconfirmed.contains(d._5)) unconfirmed.union(Set(nextSeq))
+        else unconfirmed,
+      deliveredConfirmed' = deliveredConfirmed,
+      stopKeptWatching' = stopKeptWatching,
     }
   }
 
@@ -533,7 +699,7 @@ module death_watch {
 
   action receiveTerminatedByNameFault(s: str): bool = receiveTerminatedWith(s, true, true)
 
-  action receiveTerminatedWith(s: str, clearByName: bool, recordDelivery: bool): bool = all {
+  action receiveTerminatedWith(s: str, clearByName: bool, records: bool): bool = all {
     s.in(LiveInitCells),
     phase.get(s) == PhaseOpen,
     normalMsgs != Set(),
@@ -553,14 +719,14 @@ module death_watch {
       all {
         normalMsgs' = nextNormalMsgs,
         nextSeq' = nextSeq,
-        normal' = normal.set(s, if (normal.get(s) > 0) normal.get(s) - 1 else 0),
+        normal' = if (records) normal.set(s, if (normal.get(s) > 0) normal.get(s) - 1 else 0) else normal,
         terminatedQueued' =
           if (queued and clearByName) terminatedQueued.filter(m => m._1 != s or m._2 != a)
           else terminatedQueued.exclude(Set(termKey)),
         termDeliveryBudget' = if (queued) termDeliveryBudget.exclude(Set(termKey)) else termDeliveryBudget,
         deliveredTermSeqs' = deliveredTermSeqs,
       },
-      delivered' = if (recordDelivery and queued) delivered.append((s, a, freed, u)) else delivered,
+      delivered' = if (records and queued) delivered.append((s, a, freed, u)) else delivered,
       phase' = phase,
       watching' = watching,
       watchedBy' = watchedBy,
@@ -588,24 +754,55 @@ module death_watch {
       missedFinishDwn' = missedFinishDwn,
       sentFinishDwn' = sentFinishDwn,
       owedTerminated' = if (queued) owedTerminated.exclude(Set(termKey)) else owedTerminated,
+      unconfirmed' = unconfirmed,
+      deliveredConfirmed' =
+        if (records and queued) deliveredConfirmed.append(not(unconfirmed.contains(term._4)))
+        else deliveredConfirmed,
+      stopKeptWatching' = stopKeptWatching,
     }
   }
 
   // Action 7: T1 terminate + unwatchWatchedActors
   // (FaultHandling.scala:180-211, DeathWatch.scala:166-176).
   action beginStop(t: str): bool = all {
-    t.in(LiveInitCells),
     phase.get(t) == PhaseOpen,
+    beginStopWith(t, watchSys, false),
+  }
+
+  // #2410: the turn of the Terminate that askStop sent. "p" sends one to its child
+  // (FaultHandling.scala:188), which beginStop leaves to a beginStop("c") at any
+  // moment. An actor that is stopping already goes through the same steps again.
+  action deliverStop(t: str): bool = all {
+    watchSys != Set(),
+    nondet msg = oneOf(watchSys)
+    all {
+      msg._1 == t,
+      msg._2 == KindTerminate,
+      isEarliestSys(watchSys, dwnSys, t, msg._4),
+      beginStopWith(t, watchSys.exclude(Set(msg)), t == "p" and childHeld),
+    }
+  }
+
+  action beginStopWith(t: str, sys: Set[WatchMsg], stopsChild: bool): bool = all {
+    t.in(LiveInitCells),
+    phase.get(t) != PhaseClosed,
     val unwatchMsgs = watching.filter(p => p._1 == t).map(p => mkUnwatch(p._2, t, nextSeq))
+    val sent =
+      if (stopsChild) unwatchMsgs.union(Set(("c", KindTerminate, "c", nextSeq + 1)))
+      else unwatchMsgs
+    val kept = watching.filter(p => p._1 != t)
     all {
       phase' = phase.set(t, PhaseStopping),
-      watching' = watching.filter(p => p._1 != t),
+      watching' = kept,
       terminatedQueued' = terminatedQueued.filter(m => m._1 != t),
       termDeliveryBudget' = termDeliveryBudget.filter(m => m._1 != t),
       deliveredTermSeqs' = deliveredTermSeqs,
-      watchSys' = watchSys.union(unwatchMsgs),
+      watchSys' = sys.union(sent),
       dwnSys' = dwnSys,
-      nextSeq' = if (unwatchMsgs != Set()) nextSeq + 1 else nextSeq,
+      nextSeq' =
+        if (stopsChild) nextSeq + 2
+        else if (unwatchMsgs != Set()) nextSeq + 1
+        else nextSeq,
       watchedBy' = watchedBy,
       normalMsgs' = normalMsgs,
       normal' = normal,
@@ -631,12 +828,21 @@ module death_watch {
       missedFinishDwn' = missedFinishDwn,
       sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated.filter(p => p._1 != t),
+      unconfirmed' = unconfirmed,
+      deliveredConfirmed' = deliveredConfirmed,
+      stopKeptWatching' = (stopKeptWatching or kept.exists(p => p._1 == t)),
     }
   }
 
   // Action 8: T3 close mailbox + T4 parent-first DWN + tellWatchersWeDied
-  // (FaultHandling.scala:256-272, DeathWatch.scala:134-164).
-  action finishStop(t: str): bool = all {
+  // (FaultHandling.scala:256-272, DeathWatch.scala:134-164), and the second
+  // unwatchWatchedActors (FaultHandling.scala:268), which takes back what t was
+  // asked to watch while it waited for its children (#2410).
+  action finishStop(t: str): bool = finishStopWith(t, true)
+
+  action finishStopKeepAskedWatchFault(t: str): bool = finishStopWith(t, false)
+
+  action finishStopWith(t: str, unwatchesAgain: bool): bool = all {
     t.in(LiveInitCells),
     phase.get(t) == PhaseStopping,
     // Parent waits for its child to finish terminating before closing.
@@ -666,16 +872,18 @@ module death_watch {
             and (not(isChild) or watchingChildUid.get(p._1) == childUid)
         )
         .map(p => (p._1, p._2, u))
+    val toldSeq =
+      if (isChild) nextSeq + 2
+      else if (dwnMsgs != Set()) nextSeq + 1
+      else nextSeq
+    val asked = if (unwatchesAgain) watching.filter(p => p._1 == t) else Set()
     all {
       phase' = phase.set(t, PhaseClosed),
       watchedBy' = watchedBy.filter(p => p._1 != t),
-      watchSys' = watchSys,
+      watchSys' = watchSys.union(asked.map(p => mkUnwatch(p._2, t, toldSeq))),
       dwnSys' = dwnSys.union(dwnMsgs),
-      nextSeq' =
-        if (isChild) nextSeq + 2
-        else if (dwnMsgs != Set()) nextSeq + 1
-        else nextSeq,
-      watching' = watching,
+      nextSeq' = if (asked != Set()) toldSeq + 1 else toldSeq,
+      watching' = if (unwatchesAgain) watching.filter(p => p._1 != t) else watching,
       normalMsgs' = normalMsgs,
       terminatedQueued' = terminatedQueued,
       termDeliveryBudget' = termDeliveryBudget,
@@ -703,62 +911,82 @@ module death_watch {
       missedFinishDwn' = (missedFinishDwn or not(requiredFinishDwn.subseteq(sentBatch))),
       sentFinishDwn' = sentFinishDwn.union(sentBatch),
       owedTerminated' = owedTerminated.union(newlyOwed),
+      keepNotices,
     }
   }
 
   // Action 9: Closed-mailbox and deadLetters system-message routing
   // (ActorRef.scala:643-728, Executor::route_closed_system_message).
-  action routeClosed(t: str): bool = routeClosedWith(t, false)
+  action routeClosed(t: str): bool = routeClosedWith(t, false, true, true)
 
-  action routeDeadLettersWatchAnswerFault: bool = routeClosedWith("d", true)
+  action routeDeadLettersWatchAnswerFault: bool = routeClosedWith("d", true, true, true)
 
-  action routeClosedWith(t: str, answerDeadLetters: bool): bool = all {
+  // The dead letters confirm that the watched actor existed.
+  action routeClosedConfirmsFault(t: str): bool = routeClosedWith(t, false, false, true)
+
+  // The oldest message is a request: a Watch gets an answer, an Unwatch none.
+  action answerClosedRequest(t: str, answerDeadLetters: bool, unconfirms: bool, records: bool): bool = all {
+    watchSys != Set(),
+    nondet msg = oneOf(watchSys)
+    // #2410: a Watch asked of a closed watcher names it as the watcher.
+    val asked = msg._2 == KindAskedWatch
+    val isWatch = msg._2 == KindWatch or asked
+    val watcher = if (asked) t else msg._3
+    val watchee = if (asked) msg._3 else t
+    val isDeadLettersWatch = isWatch and watchee == "d"
+    val shouldAnswer = isWatch and watchee != "d" and watcher != "d"
+    val answers = shouldAnswer or (isDeadLettersWatch and answerDeadLetters)
+    val u = uidOf(childUid, watchee)
+    val addedDwn =
+      if (answers) Set(mkDwn(watcher, watchee, false, u, nextSeq))
+      else Set()
+    val emittedEv = EvNone
+    all {
+      msg._1 == t,
+      isEarliestSys(watchSys, dwnSys, t, msg._4),
+      watchSys' = watchSys.exclude(Set(msg)),
+      dwnSys' = dwnSys.union(addedDwn),
+      nextSeq' = if (answers) nextSeq + 1 else nextSeq,
+      deadLetters' = appendDeadEvent(deadLetters, emittedEv),
+      badClosedWatch' = (badClosedWatch
+        or isMissingClosedWatchDwn(shouldAnswer, watcher, watchee, u, addedDwn)
+        or (answers and not(unconfirms))
+        or (isDeadLettersWatch and addedDwn != Set())),
+      badDeadWatch' = (badDeadWatch or isBadDeadWatch(emittedEv)),
+      badDeadUnwatch' = (badDeadUnwatch or isBadDeadUnwatch(emittedEv)),
+      badDeadDwn' = (badDeadDwn or isBadDeadDwn(emittedEv)),
+      unconfirmed' =
+        if (records and answers and unconfirms) unconfirmed.union(Set(nextSeq))
+        else unconfirmed,
+    }
+  }
+
+  // The oldest message is a notice: it is published as a suppressed dead letter.
+  action suppressClosedNotice(t: str, records: bool): bool = all {
+    dwnSys != Set(),
+    nondet d = oneOf(dwnSys)
+    val emittedEv = EvSuppressedDwn
+    all {
+      d._1 == t,
+      isEarliestSys(watchSys, dwnSys, t, d._5),
+      watchSys' = watchSys,
+      dwnSys' = dwnSys.exclude(Set(d)),
+      nextSeq' = nextSeq,
+      deadLetters' = if (records) appendDeadEvent(deadLetters, emittedEv) else deadLetters,
+      badClosedWatch' = badClosedWatch,
+      badDeadWatch' = (badDeadWatch or isBadDeadWatch(emittedEv)),
+      badDeadUnwatch' = (badDeadUnwatch or isBadDeadUnwatch(emittedEv)),
+      badDeadDwn' = (badDeadDwn or isBadDeadDwn(emittedEv)),
+      unconfirmed' = unconfirmed,
+    }
+  }
+
+  action routeClosedWith(t: str, answerDeadLetters: bool, unconfirms: bool, records: bool): bool = all {
     t.in(Actors),
     phase.get(t) == PhaseClosed,
     any {
-      all {
-        watchSys != Set(),
-        nondet msg = oneOf(watchSys)
-        val isDeadLettersWatch = msg._2 == KindWatch and t == "d"
-        val shouldAnswer = msg._2 == KindWatch and t != "d" and msg._3 != "d"
-        val answers = shouldAnswer or (isDeadLettersWatch and answerDeadLetters)
-        val u = uidOf(childUid, t)
-        val addedDwn =
-          if (answers) Set(mkDwn(msg._3, t, false, u, nextSeq))
-          else Set()
-        val emittedEv = EvNone
-        all {
-          msg._1 == t,
-          isEarliestSys(watchSys, dwnSys, t, msg._4),
-          watchSys' = watchSys.exclude(Set(msg)),
-          dwnSys' = dwnSys.union(addedDwn),
-          nextSeq' = if (answers) nextSeq + 1 else nextSeq,
-          deadLetters' = appendDeadEvent(deadLetters, emittedEv),
-          badClosedWatch' = (badClosedWatch
-            or isMissingClosedWatchDwn(shouldAnswer, msg._3, t, u, addedDwn)
-            or (isDeadLettersWatch and addedDwn != Set())),
-          badDeadWatch' = (badDeadWatch or isBadDeadWatch(emittedEv)),
-          badDeadUnwatch' = (badDeadUnwatch or isBadDeadUnwatch(emittedEv)),
-          badDeadDwn' = (badDeadDwn or isBadDeadDwn(emittedEv)),
-        }
-      },
-      all {
-        dwnSys != Set(),
-        nondet d = oneOf(dwnSys)
-        val emittedEv = EvSuppressedDwn
-        all {
-          d._1 == t,
-          isEarliestSys(watchSys, dwnSys, t, d._5),
-          watchSys' = watchSys,
-          dwnSys' = dwnSys.exclude(Set(d)),
-          nextSeq' = nextSeq,
-          deadLetters' = appendDeadEvent(deadLetters, emittedEv),
-          badClosedWatch' = badClosedWatch,
-          badDeadWatch' = (badDeadWatch or isBadDeadWatch(emittedEv)),
-          badDeadUnwatch' = (badDeadUnwatch or isBadDeadUnwatch(emittedEv)),
-          badDeadDwn' = (badDeadDwn or isBadDeadDwn(emittedEv)),
-        }
-      },
+      answerClosedRequest(t, answerDeadLetters, unconfirms, records),
+      suppressClosedNotice(t, records),
     },
     normalMsgs' = normalMsgs,
     terminatedQueued' = terminatedQueued,
@@ -785,6 +1013,8 @@ module death_watch {
     missedFinishDwn' = missedFinishDwn,
     sentFinishDwn' = sentFinishDwn,
     owedTerminated' = owedTerminated,
+    deliveredConfirmed' = deliveredConfirmed,
+    stopKeptWatching' = stopKeptWatching,
   }
 
   // Action 10: a restart of the parent "p" by its supervisor
@@ -835,6 +1065,7 @@ module death_watch {
       missedFinishDwn' = missedFinishDwn,
       sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated.filter(p => p._1 != "c").exclude(Set(currentChild)),
+      keepNotices,
     }
   }
 
@@ -846,7 +1077,8 @@ module death_watch {
     phase.get("c") == PhaseClosed,
     not(childHeld),
     childUid == 1,
-    watchSys.forall(m => m._1 != "c"),
+    // A request from outside names an ActorRef, and the model has no UID in it.
+    watchSys.forall(m => m._1 != "c" and (m._2 < KindAskedWatch or m._3 != "c")),
     dwnSys.forall(m => m._1 != "c"),
     phase' = phase.set("c", PhaseOpen),
     childUid' = 2,
@@ -881,6 +1113,7 @@ module death_watch {
     missedFinishDwn' = missedFinishDwn,
     sentFinishDwn' = sentFinishDwn.filter(e => e._2 != "c"),
     owedTerminated' = owedTerminated,
+    keepNotices,
   }
 
   // DeathWatchSpec.scala:194-213. The one-for-one retry budget belongs to the
@@ -934,6 +1167,7 @@ module death_watch {
       missedFinishDwn' = missedFinishDwn,
       sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -980,6 +1214,7 @@ module death_watch {
     missedFinishDwn' = missedFinishDwn,
     sentFinishDwn' = sentFinishDwn,
     owedTerminated' = owedTerminated,
+    keepNotices,
   }
 
   // --- Negative-control fault actions (excluded from step for Apalache, #1930) ---
@@ -1015,6 +1250,7 @@ module death_watch {
     duplicateFinishDwn' = duplicateFinishDwn,
     missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
     owedTerminated' = owedTerminated,
+    keepNotices,
   }
 
   action watchForeignClosedFault(s: str, t: str): bool = all {
@@ -1050,6 +1286,7 @@ module death_watch {
     duplicateFinishDwn' = duplicateFinishDwn,
     missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
     owedTerminated' = owedTerminated,
+    keepNotices,
   }
 
   action beginStopKeepWatchingFault(t: str): bool = all {
@@ -1077,6 +1314,8 @@ module death_watch {
     duplicateFinishDwn' = duplicateFinishDwn,
     missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
     owedTerminated' = owedTerminated,
+    unconfirmed' = unconfirmed, deliveredConfirmed' = deliveredConfirmed,
+    stopKeptWatching' = (stopKeptWatching or watching.exists(p => p._1 == t)),
   }
 
   action finishStopWatchersBeforeParentFault(t: str): bool = all {
@@ -1123,6 +1362,7 @@ module death_watch {
       missedFinishDwn' = (missedFinishDwn or not(requiredFinishDwn.subseteq(sentBatch))),
       sentFinishDwn' = sentFinishDwn.union(sentBatch),
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1169,6 +1409,7 @@ module death_watch {
       missedFinishDwn' = (missedFinishDwn or not(requiredFinishDwn.subseteq(sentBatch))),
       sentFinishDwn' = sentFinishDwn.union(sentBatch),
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1216,6 +1457,7 @@ module death_watch {
       missedFinishDwn' = (missedFinishDwn or not(requiredFinishDwn.subseteq(sentBatch))),
       sentFinishDwn' = sentFinishDwn.union(sentBatch),
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1255,6 +1497,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1296,6 +1539,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1340,6 +1584,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1375,6 +1620,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1409,6 +1655,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1450,6 +1697,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1500,6 +1748,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1544,6 +1793,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1588,6 +1838,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1619,6 +1870,7 @@ module death_watch {
         delivered' = nextDelivered,
         unqueuedTerminatedDelivered' = (unqueuedTerminatedDelivered or (didDeliver and (not(inQueued) or not(hasBudget) or alreadyDelivered))),
         owedTerminated' = if (didDeliver) owedTerminated.exclude(Set(termKey)) else owedTerminated,
+        keepNotices,
         phase' = phase, watching' = watching, watchedBy' = watchedBy,
         watchSys' = watchSys, dwnSys' = dwnSys,
         childHeld' = childHeld, parentDwnHandled' = parentDwnHandled,
@@ -1671,6 +1923,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated.filter(p => p._1 != "c"),
+      keepNotices,
     }
   }
 
@@ -1719,6 +1972,7 @@ module death_watch {
       duplicateFinishDwn' = duplicateFinishDwn,
       missedFinishDwn' = missedFinishDwn, sentFinishDwn' = sentFinishDwn,
       owedTerminated' = owedTerminated,
+      keepNotices,
     }
   }
 
@@ -1755,6 +2009,7 @@ module death_watch {
         delivered' = nextDelivered,
         unqueuedTerminatedDelivered' = (unqueuedTerminatedDelivered or (didDeliver and (not(queued) or not(hasBudget) or alreadyDelivered))),
         owedTerminated' = owedTerminated,
+        keepNotices,
         phase' = phase, watching' = watching, watchedBy' = watchedBy,
         watchSys' = watchSys, dwnSys' = dwnSys,
         childHeld' = childHeld, parentDwnHandled' = parentDwnHandled,
@@ -1806,6 +2061,7 @@ module death_watch {
         normal' = normal.set(s, if (normal.get(s) > 0) normal.get(s) - 1 else 0),
         delivered' = nextDelivered,
         owedTerminated' = if (didDeliver) owedTerminated.exclude(Set(termKey)) else owedTerminated,
+        keepNotices,
         phase' = phase, watching' = watching, watchedBy' = watchedBy,
         watchSys' = watchSys, dwnSys' = dwnSys,
         childHeld' = childHeld, parentDwnHandled' = parentDwnHandled,
@@ -1828,6 +2084,44 @@ module death_watch {
     }
   }
 
+  // Before #2410 the outside wrote both tables, ahead of the messages that wait
+  // in the mailbox of the target. It sent the Watch only to a target that had
+  // ended or that was in another actor system.
+  action askWatchWritesTablesFault(s: str, t: str): bool = {
+    val starts = not(watching.contains((s, t)))
+    val writes = phase.get(t) != PhaseClosed and s != "o" and t != "o"
+    val sent: Set[WatchMsg] = if (starts and not(writes)) Set(mkWatch(t, s, nextSeq)) else Set()
+    all {
+      phase.get(s) != PhaseClosed,
+      s != t,
+      watching' = watching.union(Set((s, t))),
+      watchedBy' = if (starts and writes) watchedBy.union(Set((t, s))) else watchedBy,
+      watchingChildUid' = if (t == "c") watchingChildUid.set(s, childUid) else watchingChildUid,
+      watchSys' = watchSys.union(sent),
+      nextSeq' = if (sent != Set()) nextSeq + 1 else nextSeq,
+      dwnSys' = dwnSys, phase' = phase,
+      normalMsgs' = normalMsgs, terminatedQueued' = terminatedQueued,
+      termDeliveryBudget' = termDeliveryBudget,
+      deliveredTermSeqs' = deliveredTermSeqs, normal' = normal,
+      childHeld' = childHeld, parentDwnHandled' = parentDwnHandled,
+      delivered' = delivered, deadLetters' = deadLetters,
+      parentRestartUnwatched' = parentRestartUnwatched, childUid' = childUid,
+      childRestarts' = childRestarts, badClosedWatch' = badClosedWatch,
+      badDeadWatch' = badDeadWatch, badDeadUnwatch' = badDeadUnwatch, badDeadDwn' = badDeadDwn,
+      parentDeliveredBeforeChildFreed' = parentDeliveredBeforeChildFreed,
+      watcherDwnBeforeParent' = watcherDwnBeforeParent,
+      deliveredWhileLive' = deliveredWhileLive, staleUidDelivered' = staleUidDelivered,
+      spuriousTerminatedQueued' = spuriousTerminatedQueued,
+      unqueuedTerminatedDelivered' = unqueuedTerminatedDelivered,
+      duplicateFinishDwn' = duplicateFinishDwn, missedFinishDwn' = missedFinishDwn,
+      sentFinishDwn' = sentFinishDwn, owedTerminated' = owedTerminated,
+      keepNotices,
+    }
+  }
+
+  // The actions of `step` leave the records of what was told as they are: delivered,
+  // deliveredConfirmed, deadLetters, normal and unconfirmed. No invariant reads them,
+  // and the model checker pays for each. The runs and the replays keep them.
   action step = any {
     nondet s = oneOf(StepLiveCells)
     nondet t = oneOf(StepActors)
@@ -1838,9 +2132,7 @@ module death_watch {
     nondet t = oneOf(StepLiveCells)
     deliverWatchRequest(t, Set(KindWatch, KindUnwatch)),
     nondet s = oneOf(StepLiveCells)
-    deliverDWN(s),
-    // Delivery checks use the transition's keys and phases. The log is
-    // needed by the replay runs.
+    deliverDwnWith(s, false),
     nondet s = oneOf(StepLiveCells)
     receiveTerminatedWith(s, false, false),
     nondet t = oneOf(StepLiveCells)
@@ -1848,7 +2140,7 @@ module death_watch {
     nondet t = oneOf(StepLiveCells)
     finishStop(t),
     nondet t = oneOf(StepActors)
-    routeClosed(t),
+    routeClosedWith(t, false, true, false),
     restart("p"),
     // failChild is exercised by the restart runs. A successful retry only
     // updates its retry count, and its exhausted branch is beginStop("c").
@@ -1856,6 +2148,23 @@ module death_watch {
     nondet s = oneOf(StepLiveCells)
     nondet t = oneOf(StepCells)
     injectExternalDWN(s, t),
+  }
+
+  // `step` with the queued requests of the outside, for the simulator (#2410).
+  action stepWithRequests = any {
+    step,
+    nondet s = oneOf(Cells)
+    nondet t = oneOf(Actors)
+    askWatch(s, t),
+    nondet s = oneOf(Cells)
+    nondet t = oneOf(Actors)
+    askUnwatch(s, t),
+    nondet t = oneOf(LiveInitCells)
+    askStop(t),
+    nondet s = oneOf(LiveInitCells)
+    deliverAsked(s),
+    nondet t = oneOf(LiveInitCells)
+    deliverStop(t),
   }
 
   // --- 13 Invariants ---
@@ -1867,7 +2176,8 @@ module death_watch {
   }
 
   // 2. Watch to a closed mailbox (watchee != d && watcher != d) answers with
-  //    system DWN(watchee, false, false), never drops, never bypasses to normal
+  //    system DWN(watchee, false, false), which does not confirm that the watchee
+  //    existed (#2410), never drops, never bypasses to normal
   //    queue, and never becomes a DeadLetter. A Watch sent to deadLetters
   //    produces neither a DWN nor a DeadLetter.
   val closedWatchAnswered = and {
@@ -1907,9 +2217,12 @@ module death_watch {
     parentDwnHandled implies not(childHeld),
   }
 
-  // 8. A stopping or closed actor keeps neither watching nor terminatedQueued entries.
+  // 8. An actor that begins to stop keeps neither watching nor terminatedQueued
+  //    entries, and a closed actor has none. What it watches while it waits for
+  //    its children to stop is taken back by finishStop (#2410).
   val stoppingWatcherUnwatches = and {
-    watching.forall(p => phase.get(p._1) == PhaseOpen),
+    not(stopKeptWatching),
+    watching.forall(p => phase.get(p._1) != PhaseClosed),
     terminatedQueued.forall(m => phase.get(m._1) == PhaseOpen),
   }
 
@@ -1955,7 +2268,10 @@ module death_watch {
         or (terminatedQueued.contains(p) and normalMsgs.exists(m => m._1 == p._1 and m._2 == p._2 and m._3 == p._3))
     )
 
-  val invariant = and {
+  // Every promise but the last, which takes more than half of the time of the model
+  // checker: quint-verify/death_watch.json has these, and death_watch_delivery.qnt has
+  // the last.
+  val allButDelivery = and {
     noSelfWatch,
     closedWatchAnswered,
     closedUnwatchSilent,
@@ -1968,8 +2284,18 @@ module death_watch {
     preRestartUnwatches,
     noStaleUidTerminated,
     allWatchersNotifiedOnStop,
+  }
+
+  val invariant = and {
+    allButDelivery,
     stoppedWatcherReceivesTerminated,
   }
+}
+
+// The runs live apart from the model so that death_watch_delivery.qnt can import the model
+// without its runs.
+module death_watch {
+  import death_watch_model.*
 
   // --- Condition (b): Positive Witnesses ---
 
@@ -3058,6 +3384,143 @@ module death_watch {
         delivered == List(("w", "c", true, 1)),
       })
 
+  // --- #2410: a watch asked for from outside the run of the watcher ---
+
+  // The Watch waits behind the Terminate of "c", so only the dead letters
+  // answer it, and they cannot tell that "c" existed.
+  run askedWatchBehindStopTest =
+    init
+      .then(askStop("c"))
+      .then(askWatch("w", "c"))
+      .expect(invariant and watching == Set())
+      .then(deliverAsked("w"))
+      .expect(invariant and watching == Set(("w", "c")) and watchedBy == Set())
+      .then(deliverStop("c"))
+      .then(finishStop("c"))
+      .expect(invariant and dwnSys.map(m => m._1) == Set("p"))
+      .then(routeClosed("c"))
+      .then(deliverDWN("p"))
+      .then(deliverDWN("w"))
+      .then(receiveTerminated("w"))
+      .expect(and {
+        invariant,
+        delivered == List(("w", "c", true, 1)),
+        deliveredConfirmed == List(false),
+        deadLetters == List(),
+      })
+
+  run closedWatchConfirmsExistenceTest =
+    init
+      .then(askStop("c"))
+      .then(askWatch("w", "c"))
+      .then(deliverAsked("w"))
+      .then(deliverStop("c"))
+      .then(finishStop("c"))
+      .then(routeClosedConfirmsFault("c"))
+      .expect(not(closedWatchAnswered) and not(invariant))
+
+  // The two requests keep their order on the way to "c".
+  run askedWatchBehindUnwatchTest =
+    init
+      .then(watch("w", "c"))
+      .then(deliverWatch("c"))
+      .then(askUnwatch("w", "c"))
+      .then(askWatch("w", "c"))
+      .then(deliverAsked("w"))
+      .expect(invariant and watching == Set())
+      .then(deliverAsked("w"))
+      .then(deliverUnwatch("c"))
+      .then(deliverWatch("c"))
+      .expect(invariant and watchedBy == Set(("c", "w")))
+      .then(beginStop("c"))
+      .then(finishStop("c"))
+      .then(deliverDWN("p"))
+      .then(deliverDWN("w"))
+      .then(receiveTerminated("w"))
+      .expect(and {
+        invariant,
+        delivered == List(("w", "c", true, 1)),
+        deliveredConfirmed == List(true),
+      })
+
+  // Watching "c" twice, or unwatching what is not watched, sends nothing to "c".
+  // An unwatch also cancels the Terminated that waits in the mailbox.
+  run askedAgainTest =
+    init
+      .then(askWatch("w", "c"))
+      .then(askWatch("w", "c"))
+      .then(deliverAsked("w"))
+      .then(deliverAsked("w"))
+      .expect(invariant and watchSys == Set(mkWatch("c", "w", 2)))
+      .then(deliverWatch("c"))
+      .then(beginStop("c"))
+      .then(finishStop("c"))
+      .then(deliverDWN("p"))
+      .then(deliverDWN("w"))
+      .expect(invariant and terminatedQueued == Set(("w", "c", 1)))
+      .then(askUnwatch("w", "c"))
+      .then(deliverAsked("w"))
+      .then(receiveTerminated("w"))
+      .expect(invariant and watchSys == Set() and delivered == List())
+
+  // The dead letters answer a closed watcher, whose own mailbox is closed.
+  run askedOfClosedWatcherTest =
+    init
+      .then(askWatch("x", "w"))
+      .then(routeClosed("x"))
+      .expect(invariant and watching == Set() and dwnSys == Set(mkDwn("x", "w", false, 1, 1)))
+      .then(routeClosed("x"))
+      .then(askUnwatch("x", "w"))
+      .then(routeClosed("x"))
+      .then(askWatch("x", "d"))
+      .then(routeClosed("x"))
+      .expect(and {
+        invariant,
+        watchSys == Set(),
+        dwnSys == Set(),
+        deadLetters == List(EvSuppressedDwn),
+      })
+
+  // "p" watches "w" while it waits for "c", and takes it back when it ends.
+  run askedWatchWhileStoppingTest =
+    init
+      .then(askWatch("p", "w"))
+      .then(beginStop("p"))
+      .then(deliverAsked("p"))
+      .then(deliverWatch("w"))
+      .expect(invariant and watching == Set(("p", "w")) and watchedBy == Set(("w", "p")))
+      .then(beginStop("c"))
+      .then(finishStop("c"))
+      .then(deliverDWN("p"))
+      .then(finishStop("p"))
+      .expect(invariant and watching == Set() and watchSys.map(m => (m._1, m._2, m._3)) == Set(("w", KindUnwatch, "p")))
+      .then(deliverUnwatch("w"))
+      .expect(invariant and watchedBy == Set())
+
+  run finishStopKeepsAskedWatchTest =
+    init
+      .then(beginStop("c"))
+      .then(askWatch("c", "w"))
+      .then(deliverAsked("c"))
+      .then(finishStopKeepAskedWatchFault("c"))
+      .expect(not(stoppingWatcherUnwatches) and not(invariant))
+
+  // The Unwatch that still waits in the mailbox of "c" removes the new entry,
+  // and "w" never hears that "c" ended.
+  run watchWrittenAheadOfUnwatchTest =
+    init
+      .then(watch("w", "c"))
+      .then(deliverWatch("c"))
+      .then(unwatch("w", "c", 1))
+      .then(askWatchWritesTablesFault("w", "c"))
+      .then(deliverUnwatch("c"))
+      .then(beginStop("c"))
+      .then(finishStop("c"))
+      .expect(not(stoppedWatcherReceivesTerminated) and not(invariant))
+
+  run queuedRequestsKeepTheInvariantTest =
+    init.then(20.reps(_ => stepWithRequests.expect(invariant)))
+
   run watchDeadLettersSilentTest =
     init
       .then(watch("w", "d"))
@@ -3072,4 +3535,146 @@ module death_watch {
       .then(deliverDWN("w"))
       .then(receiveTerminated("w"))
       .expect(not(invariant) and delivered == List(("w", "d", false, 1)))
+}
+
+// The traces that outside_watch_mbt_test.rs replays on the executor (#2410).
+// Pekko runs a mailbox to its end on one thread (Mailbox.scala:226-240), so here
+// one actor is in its run at a time, and the outside asks between the runs. A
+// message to a closed mailbox is answered by its sender (Mailboxes.scala:54-66),
+// so it is answered before anything else. Left out are the restart of "p" and a new
+// "c", which the runs of the module above cover.
+module death_watch_outside_replay {
+  import death_watch_model as m
+
+  // The actor whose mailbox ran last, or "" when the outside acted after it.
+  var turn: str
+
+  def hasSystemMail(a: str): bool = or {
+    m::watchSys.exists(x => x._1 == a),
+    m::dwnSys.exists(x => x._1 == a),
+  }
+
+  // "p" ends in the turn in which it hears of the end of its last child
+  // (FaultHandling.scala:200-211).
+  def canFinish(a: str): bool = and {
+    m::phase.get(a) == m::PhaseStopping,
+    a != "p" or not(m::childHeld),
+  }
+
+  // A stopping actor leaves its normal messages (FaultHandling.scala:203).
+  def hasWork(a: str): bool = or {
+    canFinish(a),
+    hasSystemMail(a),
+    m::phase.get(a) == m::PhaseOpen and m::normal.get(a) > 0,
+  }
+
+  val closedWithMail: Set[str] =
+    m::Actors.filter(a => m::phase.get(a) == m::PhaseClosed and hasSystemMail(a))
+
+  val turnGoesOn: bool = turn != "" and m::phase.get(turn) != m::PhaseClosed and hasWork(turn)
+
+  // Every run is at its end, and the outside or the next run may come.
+  val settled: bool = closedWithMail == Set() and not(turnGoesOn)
+
+  def nextIs(a: str, kinds: Set[int]): bool = m::watchSys.exists(x => and {
+    x._1 == a,
+    kinds.contains(x._2),
+    m::isEarliestSys(m::watchSys, m::dwnSys, a, x._4),
+  })
+
+  action init: bool = all {
+    m::init,
+    turn' = "",
+  }
+
+  action answerClosed: bool = all {
+    closedWithMail != Set(),
+    nondet a = oneOf(closedWithMail)
+    m::routeClosed(a),
+    turn' = turn,
+  }
+
+  action handleNext(a: str): bool =
+    if (canFinish(a)) m::finishStop(a)
+    else if (nextIs(a, Set(m::KindWatch, m::KindUnwatch))) m::deliverWatchRequest(a, Set(m::KindWatch, m::KindUnwatch))
+    else if (nextIs(a, Set(m::KindAskedWatch, m::KindAskedUnwatch))) m::deliverAsked(a)
+    else if (nextIs(a, Set(m::KindTerminate))) m::deliverStop(a)
+    else if (hasSystemMail(a)) m::deliverDWN(a)
+    else m::receiveTerminated(a)
+
+  action continueRun: bool = all {
+    closedWithMail == Set(),
+    turnGoesOn,
+    handleNext(turn),
+    turn' = turn,
+  }
+
+  action startRun: bool = all {
+    settled,
+    nondet a = oneOf(m::LiveInitCells)
+    all {
+      m::phase.get(a) != m::PhaseClosed,
+      hasWork(a),
+      handleNext(a),
+      turn' = a,
+    }
+  }
+
+  action askWatch: bool = all {
+    settled,
+    nondet s = oneOf(m::LiveInitCells)
+    nondet t = oneOf(m::Actors)
+    m::askWatch(s, t),
+    turn' = "",
+  }
+
+  action askUnwatch: bool = all {
+    settled,
+    nondet s = oneOf(m::LiveInitCells)
+    nondet t = oneOf(m::Actors)
+    m::askUnwatch(s, t),
+    turn' = "",
+  }
+
+  // Late, and only while three actors are open: a walk of the simulator then has
+  // watches to end, and goes on after them.
+  action askStop: bool = all {
+    settled,
+    m::nextSeq >= 8,
+    m::LiveInitCells.filter(a => m::phase.get(a) == m::PhaseOpen).size() >= 3,
+    nondet t = oneOf(m::LiveInitCells)
+    m::askStop(t),
+    turn' = "",
+  }
+
+  action watchInside: bool = all {
+    settled,
+    nondet s = oneOf(m::LiveInitCells)
+    nondet t = oneOf(m::Actors)
+    m::watch(s, t),
+    turn' = "",
+  }
+
+  action unwatchInside: bool = all {
+    settled,
+    nondet s = oneOf(m::LiveInitCells)
+    nondet t = oneOf(m::Actors)
+    m::unwatch(s, t, 1),
+    turn' = "",
+  }
+
+  // The simulator picks each entry as often as the others, so startRun stands
+  // here three times to come about as often as a request.
+  action step: bool = any {
+    answerClosed,
+    continueRun,
+    startRun,
+    startRun,
+    startRun,
+    askWatch,
+    askUnwatch,
+    askStop,
+    watchInside,
+    unwatchInside,
+  }
 }

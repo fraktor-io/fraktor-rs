@@ -24,7 +24,7 @@
 //! watch.
 
 use std::num::NonZeroUsize;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -38,6 +38,8 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::test_kit_extension::TestKitSettings;
+
+use crate::support::HeldDispatcher;
 
 /// The dispatcher of the watched actor, with one thread.
 const TARGET: &str = "target-dispatcher";
@@ -122,26 +124,6 @@ impl Actor for Parent {
   }
 }
 
-/// Keeps the thread it runs on until the other end of `release` is gone.
-struct Gate {
-  entered: mpsc::Sender<()>,
-  release: Arc<Mutex<mpsc::Receiver<()>>>,
-}
-
-impl Actor for Gate {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    self.entered.send(()).expect("the test waits for the gate");
-    let released = self.release.lock().expect("one gate reads its release").recv();
-    assert!(released.is_err(), "a gate opens when its release is dropped");
-    Ok(())
-  }
-}
-
-/// Keeps the only thread of a dispatcher busy until it is dropped.
-struct Held {
-  _release: mpsc::Sender<()>,
-}
-
 struct World {
   system: ActorSystem,
   target: ActorRef,
@@ -191,18 +173,11 @@ impl World {
     }
   }
 
-  /// Takes the only thread of `dispatcher`, behind every run that was due on
-  /// it, so the actors of those runs are back in their mailboxes.
-  fn hold(&mut self, dispatcher: &str) -> Held {
-    let (entered, held) = mpsc::channel();
-    let (release, released) = mpsc::channel();
-    let released = Arc::new(Mutex::new(released));
-    let gate = self.system.actor_of(
-      Props::new(move || Gate { entered: entered.clone(), release: Arc::clone(&released) }).with_dispatcher(dispatcher),
-    );
-    gate.tell("hold", self.system.dead_letters());
-    held.recv_timeout(self.wait).expect("the gate has the thread");
-    Held { _release: release }
+  /// Takes the only thread of `dispatcher`, behind every run that was due on it.
+  fn hold(&mut self, dispatcher: &str) -> HeldDispatcher {
+    let held = HeldDispatcher::queue(&mut self.system, dispatcher);
+    held.wait(self.wait);
+    held
   }
 
   /// Returns what `watchers` heard of the end of the target, in the order

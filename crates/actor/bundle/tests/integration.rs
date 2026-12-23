@@ -18,12 +18,14 @@
 
 mod support {
   mod circuit_breaker_identified_cases;
+  mod held_dispatcher;
   mod joined_threads_factory;
   mod split_mix64;
   mod stepped_scheduler;
   mod stepped_scheduler_advance;
 
   pub(super) use circuit_breaker_identified_cases::identified_cases;
+  pub(super) use held_dispatcher::HeldDispatcher;
   pub(super) use joined_threads_factory::{JoinedThreadsFactory, THREADS};
   pub(super) use split_mix64::SplitMix64;
   pub(super) use stepped_scheduler::SteppedScheduler;
