@@ -3848,8 +3848,10 @@ pub fn fraktor_actor_port::QueueCondition::enroll(&self) -> ConditionTicket	gap-
 pub fn fraktor_actor_port::QueueCondition::signal(&self)	gap-ports
 pub fn fraktor_actor_port::QueueCondition::signal_all(&self)	gap-ports
 pub fn fraktor_actor_port::QueueConditionFactory::new_condition(&self) -> Box<dyn QueueCondition>	gap-ports
+pub fn fraktor_actor_port::RejectedExecution::cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	data-value
 pub fn fraktor_actor_port::RejectedExecution::into_task(self) -> Box<dyn FnOnce() + Send>	gap-ports
 pub fn fraktor_actor_port::RejectedExecution::new(task: Box<dyn FnOnce() + Send>) -> Self	gap-ports
+pub fn fraktor_actor_port::RejectedExecution::with_cause(self, cause: Box<dyn Error + Send + Sync>) -> Self	data-value
 pub fn fraktor_actor_port::TaskSpawner::detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<Self, T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn<T: Send + 'static>(&self, task: impl Future<Output = T> + Send + 'static) -> Self::Join<T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T>	gap-ports
