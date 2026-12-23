@@ -948,6 +948,16 @@ module persistence_recovery_and_journal {
       .then(startPersist).then(requestStop).then(rejectWrite("unavailable"))
       .expect(invariant and phase == "stopping" and lastSeq == 4)
 
+  run rejectionOfIoFailureTest =
+    init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(0))
+      .then(startPersist).then(rejectWrite("ioFailure"))
+      .expect(invariant and phase == "ready" and lastSeq == 1)
+
+  run emptyAnswerTest =
+    init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(0))
+      .then(startPersist).then(commitWrite(0))
+      .expect(invariant and phase == "ready" and lastSeq == 1)
+
   run journalAnswerSizeTest =
     init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(0))
       .then(startPersist).then(commitWrite(0))

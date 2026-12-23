@@ -469,6 +469,8 @@ fn persistent_actor_replays_all_runs() {
     ("ignoredSnapshotRejectionTest", 9),
     ("rejectionOfAnyCauseTest", 13),
     ("journalAnswerSizeTest", 8),
+    ("rejectionOfIoFailureTest", 6),
+    ("emptyAnswerTest", 6),
     ("samePageFailureTest", 5),
     ("timeoutLateCommitTest", 7),
     ("pendingStopDeferredTest", 5),
@@ -511,12 +513,12 @@ fn persistent_actor_rejects_broken_traces() {
     },
     Mutant {
       name: "BugOtherCauseFailsWrite",
-      run: "rejectionOfAnyCauseTest",
+      run: "rejectionOfIoFailureTest",
       edits: &[(r#"phase == "persisting",
     phase' = if (stopPending) "stopping" else "ready","#, r#"phase == "persisting",
     phase' = if (cause != "rejected") "backoff" else if (stopPending) "stopping" else "ready","#)],
       violates: ("rejectionKeepsAlive", "rejectWrite"),
-      diverges: r#"rejectionOfAnyCauseTest step 5 RejectWrite.phase: expected "backoff", got "ready""#,
+      diverges: r#"rejectionOfIoFailureTest step 5 RejectWrite.phase: expected "backoff", got "ready""#,
     },
     Mutant {
       name: "BugReuseRejectedNumber",
@@ -529,14 +531,14 @@ fn persistent_actor_rejects_broken_traces() {
     },
     Mutant {
       name: "BugEmptyAnswerFailsWrite",
-      run: "journalAnswerSizeTest",
+      run: "emptyAnswerTest",
       edits: &[(r#"val recommends = nextSeq % 2 == 0
     all {
       phase' = if (stopPending) "stopping" else "ready","#, r#"val recommends = nextSeq % 2 == 0
     all {
       phase' = if (decisions == 0) "backoff" else if (stopPending) "stopping" else "ready","#)],
       violates: ("commitKeepsAlive", "commitWrite"),
-      diverges: r#"journalAnswerSizeTest step 5 CommitWrite.phase: expected "backoff", got "ready""#,
+      diverges: r#"emptyAnswerTest step 5 CommitWrite.phase: expected "backoff", got "ready""#,
     },
     Mutant {
       name: "BugWrongAnswerKeepsActor",
