@@ -62,7 +62,8 @@
 //   (general/message-delivery-reliability.md:317-321). So order and outcome are promised for a send
 //   that returned before the stop could begin, and for one called after the watcher heard of it. The
 //   stop can begin once it has been asked for and no handler runs. `overlapping` holds the sends that
-//   were under way at such a moment. Even they have at most one outcome.
+//   were under way at such a moment. Even they have at most one outcome. A user cannot see which of them
+//   Pekko would lose, so the rules make no difference between them.
 // - Pekko looks for system messages and then takes the next user message, as two separate steps
 //   (dispatch/Mailbox.scala:283-290). A stop or a suspension can fall between them, so one more
 //   message may begin. `hold` allows it whenever no handler runs. That is a little weaker than Pekko:
@@ -381,7 +382,8 @@ module mailbox_contract {
 
   val invariant = contractHolds(s, quiet)
 
-  // Broken versions. None is part of `step`; each run below names what catches it.
+  // Broken versions. None is part of `step`; each run below names what catches it. Like users in
+  // `settledStep`, they do not act while a stop is under way.
   // A send that returns only when the receiver is ready to handle messages.
   action holdBack(from: str): bool = {
     val message = nextOf(s, from)
@@ -395,7 +397,7 @@ module mailbox_contract {
 
   action sendBugWaitsForSupervisor = {
     nondet from = Senders.oneOf()
-    all { s.failed, not(s.observed.stopped), holdBack(from) }
+    all { s.failed, not(s.stopAsked), holdBack(from) }
   }
 
   action sendBugToTheStoppedIsSilent = {
@@ -442,7 +444,8 @@ module mailbox_contract {
   action resumeBugStaysAsleep = all { undecided, change({ ...s, failed: false }, waiting) }
 
   action parentResumesBugEndsBothReasons = all {
-    s.parentFailed, change({ ...s, parentFailed: false, allowance: NoLimit }, waiting),
+    s.parentFailed, not(mayStop(s)),
+    change({ ...s, parentFailed: false, allowance: NoLimit }, waiting),
   }
 
   action stopBugDropsWaiting = all { mayStop(s), change(stop(s), List()) }

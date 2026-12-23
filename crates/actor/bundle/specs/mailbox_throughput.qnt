@@ -190,7 +190,11 @@ module mailbox_throughput {
   val invariant = everyExecutor and inTheOrderOfTheRequests
 
   // Broken versions, not part of `step`.
-  action turnBugHasNoLimit = all { canEndTurn, hasMessage(thread.turn), change(begin(s, thread.turn), thread) }
+  // The turn goes on after its last message, while the other actor waits.
+  action turnBugHasNoLimit = all {
+    canEndTurn, thread.left == 0, thread.line != List(), hasMessage(thread.turn),
+    change(begin(s, thread.turn), thread),
+  }
 
   action turnBugForgetsActor = all { canEndTurn, change(s, { ...thread, turn: Nobody, left: 0 }) }
 

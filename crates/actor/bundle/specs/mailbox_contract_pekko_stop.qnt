@@ -53,18 +53,19 @@ module mailbox_contract_pekko_stop {
     }
   }
 
+  // A send that has found a mailbox can always put its message there. Nothing else is asked.
+  def canEnqueue(message: Message): bool = message.in(pekko.toQueue) or message.in(pekko.toDead)
+
   action enqueues(message: Message): bool = {
     val taken = returnSend(accept(s, message), message)
-    any {
-      all {
-        message.in(pekko.toQueue),
+    all {
+      canEnqueue(message),
+      if (message.in(pekko.toQueue)) all {
         s' = taken,
         pekko' = {
           ...pekko, toQueue: pekko.toQueue.exclude(Set(message)), queue: pekko.queue.append(message),
         },
-      },
-      all {
-        message.in(pekko.toDead),
+      } else all {
         s' = toDeadLetters(taken, message),
         pekko' = { ...pekko, toDead: pekko.toDead.exclude(Set(message)) },
       },
@@ -77,9 +78,10 @@ module mailbox_contract_pekko_stop {
   val canSwap = betweenMessages and s.stopAsked
   val canDrain = pekko.phase == Swapped
   val canTell = pekko.phase == Drained
+  // No step of the system is possible: each condition is the one that its step asks for.
   val quiet = and {
     not(canLook), not(canBegin), not(canSwap), not(canDrain), not(canTell),
-    pekko.toQueue.union(pekko.toDead) == Set(),
+    s.observed.sending.forall(message => not(canEnqueue(message))),
   }
 
   action looks = all { canLook, s' = s, pekko' = { ...pekko, looked: true } }
