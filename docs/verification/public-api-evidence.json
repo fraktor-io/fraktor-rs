@@ -2103,7 +2103,7 @@
       "crates/remote/kernel/specs/remote_compression_advertise.qnt#offerHoldsCountedManifests",
       "crates/remote/kernel/specs/remote_compression_advertise.qnt#resendsAreBounded"
     ],
-    "scope": "通常ストリームで受けたクラス名を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
+    "scope": "通常ストリームで受けたクラス名と actor ref を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
   },
   "remote-compression-bucket": {
     "lean": [
@@ -2203,7 +2203,7 @@
       "crates/remote/kernel/specs/remote_compression_wire.qnt#sentTableIsKnown",
       "crates/remote/kernel/specs/remote_compression_wire.qnt#tableInUseIsInstalled"
     ],
-    "scope": "クラス名の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名を取り違えも取り落としもしない。"
+    "scope": "クラス名と actor ref の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名と actor ref を取り違えも取り落としもしない。"
   },
   "remote-connection-close": {
     "pbt": [
@@ -2338,6 +2338,13 @@
       "crates/remote/kernel/tests/envelope_buffer_spec.rs#be_able_to_encode_and_decode_headers_with_mixed_literals_and_payload"
     ],
     "scope": "圧縮タグとリテラルが混在するヘッダを往復し、メタデータの有無に応じてペイロードの開始位置を返す。"
+  },
+  "remote-envelope-paths": {
+    "pbt": [
+      "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_path_too_long_for_the_frame_drops_only_its_message",
+      "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_user_message_carries_the_paths_of_its_sender_and_recipient"
+    ],
+    "scope": "利用者のメッセージを、送信元と宛先のパスとともに封筒で運ぶ。ないパスは空のリテラルとして書き、ないものとして読む。フレームに入らない長さのパスは、そのメッセージだけを捨てる。"
   },
   "remote-envelope-tags": {
     "lean": [

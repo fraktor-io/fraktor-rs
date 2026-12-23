@@ -770,6 +770,8 @@ pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::phase(&se
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::result(&self) -> DecodeResult	remote-envelope-decoder
 pub const fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::header(&self) -> &EnvelopeHeader	stored-value
 pub const fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::payload_offset(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::message(&self) -> &M	remote-envelope-paths
+pub const fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::new(message: M) -> Self	remote-envelope-paths
 pub const fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::new(factory: F) -> Self	remote-failure-detector-runtime
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::intervals(&self) -> &VecDeque<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::history(&self) -> &HeartbeatHistory	stored-value
@@ -2003,7 +2005,7 @@ pub enum fraktor_remote_kernel::kernel::control_junction::OutboundControlAction<
 pub enum fraktor_remote_kernel::kernel::envelope::DecodeResult	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::DecoderPhase	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::EnvelopeError	data-value
-pub enum fraktor_remote_kernel::kernel::envelope::HeaderRef	data-value
+pub enum fraktor_remote_kernel::kernel::envelope::HeaderRef<T = String>	data-value
 pub enum fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError	data-value
 pub enum fraktor_remote_kernel::kernel::flush::FlushItem	remote-flush-and-large-stream
 pub enum fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushShutdownState	remote-flush-and-large-stream
@@ -4907,7 +4909,7 @@ pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incar
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::send_quarantined(&mut self, notice: &Quarantined)	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<M, O, T, C>, mut reply: impl ReplyRoute<O>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<M>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, U, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<U, O, T, C>, mut reply: impl ReplyRoute<O>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<U>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
@@ -4947,12 +4949,18 @@ pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction:
 pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::stop(&mut self) -> Vec<JunctionMessage<M>>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::acquire(&mut self, buffer: Vec<u8>) -> Result<(), Vec<u8>>	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::close(&mut self)	remote-envelope-decoder
-pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::decode(&mut self) -> Result<&InboundEnvelope, EnvelopeError>	remote-envelope-decoder
+pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::decode(&mut self) -> Result<&mut InboundEnvelope, EnvelopeError>	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::finish_delivery(&mut self) -> Option<Vec<u8>>	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::decode(bytes: &[u8]) -> Result<(Self, usize), EnvelopeError>	remote-envelope-literals
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::encode(&self, out: &mut Vec<u8>) -> Result<(), EnvelopeError>	remote-envelope-literals
 pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::buffer(&self) -> &[u8]	stored-value
 pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::payload(&self) -> &[u8]	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::recipient(&self) -> Option<&str>	remote-envelope-paths
+pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::sender(&self) -> Option<&str>	remote-envelope-paths
+pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::recipient(&self) -> Option<&str>	remote-envelope-paths
+pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::sender(&self) -> Option<&str>	remote-envelope-paths
+pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::with_recipient(mut self, recipient: Arc<str>) -> Self	remote-envelope-paths
+pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::with_sender(mut self, sender: Arc<str>) -> Self	remote-envelope-paths
 pub fn fraktor_remote_kernel::kernel::event_log::RollingEventLog::advance_header(&mut self) -> (usize, usize)	remote-rolling-event-log
 pub fn fraktor_remote_kernel::kernel::event_log::RollingEventLog::all_records_committed(&self) -> bool	remote-rolling-event-log
 pub fn fraktor_remote_kernel::kernel::event_log::RollingEventLog::check_committed_records(&self, writer_counts: &[u8]) -> bool	remote-rolling-event-log
@@ -5000,8 +5008,7 @@ pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::new(accepted: 
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::offer(&mut self, chunk: &[u8]) -> Result<ChunkOutcome, FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::poll_frame(&mut self) -> Result<Option<InboundFrame<'_>>, FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::admit_user(&self, origin_uid: u64) -> bool	remote-handshake-runtime
-pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage>	remote-compression-wire
-pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_used_manifests(&mut self) -> Option<CompressionMessage>	remote-compression-advertise
+pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_used(&mut self, kind: TableKind) -> Option<CompressionMessage>	remote-compression-advertise
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::cancel(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::complete_handshake(&mut self) -> Option<HandshakeReply>	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::finish_callback(&mut self)	remote-handshake-runtime
@@ -7968,18 +7975,19 @@ pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::InvalidLiteral	data-
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::InvalidUserPayload	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::NothingToDecode	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::TruncatedSection	data-value
+pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::UnknownActorRef	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::UnknownManifest	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::actor_ref_table_version: u8	data-value
-pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::manifest: HeaderRef	data-value
+pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::manifest: HeaderRef<T>	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::manifest_table_version: u8	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::metadata: Option<Vec<u8>>	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::origin_uid: u64	data-value
-pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::recipient: Option<HeaderRef>	data-value
-pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::sender: Option<HeaderRef>	data-value
+pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::recipient: Option<HeaderRef<T>>	data-value
+pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::sender: Option<HeaderRef<T>>	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::serializer: u32	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::version: u8	data-value
 pub fraktor_remote_kernel::kernel::envelope::HeaderRef::Compressed(u16)	data-value
-pub fraktor_remote_kernel::kernel::envelope::HeaderRef::Literal(String)	data-value
+pub fraktor_remote_kernel::kernel::envelope::HeaderRef::Literal(T)	data-value
 pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveFirstHeartbeatEstimate	data-value
 pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveHeartbeatInterval	data-value
 pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveMinStdDeviation	data-value
@@ -9653,8 +9661,9 @@ pub struct fraktor_remote_kernel::kernel::control::UniqueAddress	data-value
 pub struct fraktor_remote_kernel::kernel::control_junction::InboundControlJunction	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction<M>	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder	remote-envelope-decoder
-pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeHeader	data-value
+pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeHeader<T = String>	data-value
 pub struct fraktor_remote_kernel::kernel::envelope::InboundEnvelope	data-value
+pub struct fraktor_remote_kernel::kernel::envelope::OutboundEnvelope<M>	data-value
 pub struct fraktor_remote_kernel::kernel::event_log::RollingEventLog	remote-rolling-event-log
 pub struct fraktor_remote_kernel::kernel::failure_detector::DeadlineFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
 pub struct fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry<K, F, D>	remote-failure-detector-runtime

@@ -25541,7 +25541,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 全ケースが遠隔 actor の解決（Identify）と EventStream の圧縮表イベントを使うため、RemoteActorRefProvider が入る段 7 で移植する（docs/design/remote-port-plan.md §5・追跡 #451）
   needs:
     testkit: ['test-actor', 'implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'within', 'await-assert', 'receive-n']
     premise_flags: []
@@ -25971,7 +25971,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 唯一のケースが遠隔 actor の選択と EventStream の圧縮表イベントを使うため、RemoteActorRefProvider が入る段 7 で移植する（docs/design/remote-port-plan.md §5・追跡 #451）
   needs:
     testkit: ['test-kit', 'test-actor', 'implicit-sender', 'expect-msg', 'test-probe', 'fish-for-message']
     premise_flags: ['thread-sleep']

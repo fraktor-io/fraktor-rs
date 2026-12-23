@@ -29,7 +29,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   connection::{ConnectionError, ControlConnection, InboundConnection, OutboundConnection, OwnControlLane},
   control::{ControlCodec, ControlPayload, HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
-  envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef},
+  envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
   framing::{ChunkOutcome, FramingError, FramingPhase, TcpFramingDecoder},
   handshake::{
     ArteryAssociation, AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeTransportSettings, OutboundItem,
@@ -112,7 +112,7 @@ type Outbound = ControlConnection<String, Socket, Strings<'static>>;
 
 /// One system: its association with the peer, its outbound socket, and its inbound connection.
 struct System {
-  association: ArteryAssociation<String, Outbound, NoTimers, Epoch>,
+  association: ArteryAssociation<OutboundEnvelope<String>, Outbound, NoTimers, Epoch>,
   socket: Socket,
   inbound: InboundConnection<Strings<'static>>,
   delivered: Vec<String>,
@@ -230,7 +230,7 @@ fn two_systems_complete_the_handshake_over_bytes() {
   assert_eq!(a.association.state().peer_uid(), Some(address_b.uid()));
 
   for (index, message) in ["hello", "", "こんにちは"].into_iter().enumerate() {
-    a.association.offer(message.to_owned()).expect("the lane takes the offer");
+    a.association.offer(OutboundEnvelope::new(message.to_owned())).expect("the lane takes the offer");
     a.association.pull();
     a.association.push_next();
     b.receive(&a.socket.drain());
@@ -271,7 +271,7 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
   );
   let mut a_control = Outbound::new(Socket::default(), Strings("s"), TcpMagic::DEFAULT, address_a.uid());
 
-  b_control.push(OutboundItem::User("x".repeat(expected.len())));
+  b_control.push(OutboundItem::User(OutboundEnvelope::new("x".repeat(expected.len()))));
   assert!(control_b.drain().is_empty());
   assert_eq!(b_control.connection().dropped_messages(), 1);
   a.pull();
@@ -336,7 +336,7 @@ fn an_oversize_handshake_response_keeps_registration_and_the_control_connection(
 
   let next = ControlCodec::frame(99, "s", responder.uid(), b"ok").expect("encodable user message");
   assert!(next.len() - FrameLength::WIDTH <= limit as usize);
-  control.push(OutboundItem::User("ok".into()));
+  control.push(OutboundItem::User(OutboundEnvelope::new("ok".into())));
   assert_eq!(wire.drain(), framed(StreamId::Control, &[&next]));
   assert_eq!(control.connection().dropped_messages(), 1);
 }
@@ -390,7 +390,7 @@ fn association(
   local: &UniqueAddress,
   remote: &UniqueAddress,
   state: AssociationState,
-) -> ArteryAssociation<String, Outbound, NoTimers, Epoch> {
+) -> ArteryAssociation<OutboundEnvelope<String>, Outbound, NoTimers, Epoch> {
   let outbound = Outbound::new(Socket::default(), Strings("s"), TcpMagic::DEFAULT, local.uid());
   ArteryAssociation::new(
     local.clone(),
@@ -506,7 +506,7 @@ fn bytes_of_a_failed_serialization_do_not_reach_the_next_frame() {
   let mut connection =
     OutboundConnection::new(socket.clone(), FailsAfterWriting, TcpMagic::DEFAULT, StreamId::Ordinary, 7);
   for message in ["first", "partial", "second"] {
-    connection.push(OutboundItem::User(message.to_owned()));
+    connection.push(OutboundItem::User(OutboundEnvelope::new(message.to_owned())));
   }
   assert_eq!(connection.dropped_messages(), 1);
   let mut framing = TcpFramingDecoder::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT);
@@ -929,8 +929,8 @@ fn assert_dropped_then_next_sent(broken: &str) {
   let socket = Socket::default();
   let mut connection =
     OutboundConnection::new(socket.clone(), ManifestIsMessage, TcpMagic::DEFAULT, StreamId::Ordinary, 1);
-  connection.push(OutboundItem::User(broken.to_owned()));
-  connection.push(OutboundItem::User("next".to_owned()));
+  connection.push(OutboundItem::User(OutboundEnvelope::new(broken.to_owned())));
+  connection.push(OutboundItem::User(OutboundEnvelope::new("next".to_owned())));
   assert!(!socket.closed.get());
   assert_eq!(connection.dropped_messages(), 1);
   let written = socket.drain();
@@ -960,11 +960,11 @@ fn outbound_uses_the_lanes_frame_limit_without_counting_the_length_prefix() {
     let socket = Socket::default();
     let mut outbound =
       OutboundConnection::with_limits(socket.clone(), Strings("s"), TcpMagic::DEFAULT, stream, 11, limits);
-    outbound.push(OutboundItem::User("x".repeat(max_payload + 1)));
+    outbound.push(OutboundItem::User(OutboundEnvelope::new("x".repeat(max_payload + 1))));
     assert_eq!(outbound.dropped_messages(), 1);
     assert!(socket.drain().is_empty());
 
-    outbound.push(OutboundItem::User("y".repeat(max_payload)));
+    outbound.push(OutboundItem::User(OutboundEnvelope::new("y".repeat(max_payload))));
     let expected = ControlCodec::frame(99, "s", 11, &vec![b'y'; max_payload]).expect("encodable envelope");
     assert_eq!(socket.drain(), framed(stream, &[&expected]));
     assert_eq!(outbound.dropped_messages(), 1);
@@ -977,4 +977,59 @@ fn a_non_ascii_literal_is_dropped_as_an_environment_difference() {
   // the manifest "é". Both runs delivered "next" unchanged. Owner decision 3145 e59548
   // retains the Rust write-side rejection and delivery of the next message on that connection.
   assert_dropped_then_next_sent("é");
+}
+
+/// The envelope that arrives when `envelope` is sent over a connected ordinary stream.
+fn delivered_paths(envelope: OutboundEnvelope<String>) -> (Option<String>, Option<String>) {
+  let address = UniqueAddress::new(Address::with_host_port("pekko", "sysA", "hostA", 1001), 1);
+  let mut b = System::new(
+    UniqueAddress::new(Address::with_host_port("pekko", "sysB", "hostB", 1002), 2),
+    address.address().clone(),
+  );
+  let socket = Socket::default();
+  let mut lane = OutboundConnection::new(socket.clone(), Strings("s"), TcpMagic::DEFAULT, StreamId::Ordinary, 1);
+  lane.push(OutboundItem::HandshakeReq(HandshakeReq::new(address, b.association.local().address().clone())));
+  lane.push(OutboundItem::User(envelope));
+  let mut paths = Vec::new();
+  InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], Strings("s"))
+    .receive(
+      &socket.drain(),
+      &mut b.association,
+      OwnControlLane,
+      |envelope, _| paths.push((envelope.sender().map(str::to_owned), envelope.recipient().map(str::to_owned))),
+      |error| panic!("the frame decodes: {error:?}"),
+    )
+    .expect("well-formed framing");
+  assert_eq!(paths.len(), 1);
+  paths.remove(0)
+}
+
+#[test]
+fn a_user_message_carries_the_paths_of_its_sender_and_recipient() {
+  let (a, b) = ("pekko://sysA@hostA:1001/user/a#1", "pekko://sysB@hostB:1002/user/b#2");
+  for (sender, recipient) in [(Some(a), Some(b)), (None, Some(b)), (Some(a), None), (None, None)] {
+    let mut envelope = OutboundEnvelope::new("m".to_owned());
+    if let Some(path) = sender {
+      envelope = envelope.with_sender(path.into());
+    }
+    if let Some(path) = recipient {
+      envelope = envelope.with_recipient(path.into());
+    }
+    assert_eq!(delivered_paths(envelope), (sender.map(str::to_owned), recipient.map(str::to_owned)));
+  }
+}
+
+#[test]
+fn a_path_too_long_for_the_frame_drops_only_its_message() {
+  let long = "a".repeat(usize::from(u16::MAX) + 1);
+  let message = || OutboundEnvelope::new("m".to_owned());
+  for broken in [message().with_sender(long.as_str().into()), message().with_recipient(long.as_str().into())] {
+    let socket = Socket::default();
+    let mut lane = OutboundConnection::new(socket.clone(), Strings("s"), TcpMagic::DEFAULT, StreamId::Ordinary, 1);
+    lane.push(OutboundItem::User(broken));
+    assert_eq!((lane.dropped_messages(), socket.drain()), (1, Vec::new()));
+    lane.push(OutboundItem::User(message()));
+    assert_eq!(lane.dropped_messages(), 1);
+    assert!(!socket.drain().is_empty());
+  }
 }

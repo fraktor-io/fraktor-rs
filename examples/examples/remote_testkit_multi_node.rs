@@ -25,7 +25,7 @@ use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
-  envelope::EnvelopeError,
+  envelope::{EnvelopeError, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, HandshakeSettings},
 };
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
@@ -116,7 +116,7 @@ type OutboundLane = ControlConnection<String, SharedTransport, TextSerializer>;
 
 struct PeerLink {
   name: &'static str,
-  association: ArteryAssociation<String, OutboundLane, SharedTimer, FakeClock>,
+  association: ArteryAssociation<OutboundEnvelope<String>, OutboundLane, SharedTimer, FakeClock>,
   transport: SharedTransport,
   timer: SharedTimer,
   inbound: InboundConnection<TextSerializer>,
@@ -148,8 +148,8 @@ impl PeerLink {
   fn send_user(&mut self, message: &str) -> io::Result<()> {
     self
       .association
-      .offer(message.to_owned())
-      .map_err(|msg| io::Error::other(format!("{} could not offer {msg}", self.name)))?;
+      .offer(OutboundEnvelope::new(message.to_owned()))
+      .map_err(|_| io::Error::other(format!("{} could not offer {message}", self.name)))?;
     self.association.pull();
     self.association.push_next();
     Ok(())

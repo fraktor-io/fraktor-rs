@@ -30,6 +30,8 @@ pub enum EnvelopeError {
   InvalidLiteral,
   /// A control message names an unknown manifest or lacks a `required` field.
   InvalidControlPayload,
+  /// The peer's compression table cannot resolve the sender or the recipient.
+  UnknownActorRef,
   /// The peer's compression table cannot resolve the class manifest.
   UnknownManifest,
   /// The serializer rejected a user message.

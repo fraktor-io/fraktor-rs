@@ -60,7 +60,7 @@ impl EnvelopeDecoder {
   ///
   /// The [`EnvelopeError`] of a malformed envelope, or [`EnvelopeError::NothingToDecode`]
   /// when no buffer waits.
-  pub fn decode(&mut self) -> Result<&InboundEnvelope, EnvelopeError> {
+  pub fn decode(&mut self) -> Result<&mut InboundEnvelope, EnvelopeError> {
     let Some(buffer) = self.buffer.take().filter(|_| self.phase == DecoderPhase::Decoding) else {
       return Err(EnvelopeError::NothingToDecode);
     };

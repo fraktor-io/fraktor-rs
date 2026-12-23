@@ -19,6 +19,7 @@
 mod association_compression;
 mod compression_message;
 mod compression_table;
+mod counted_compression;
 mod decompression_table;
 mod inbound_compression;
 mod outbound_compression;
