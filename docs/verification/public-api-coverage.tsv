@@ -45,6 +45,7 @@ pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::with_keep
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::with_config(config: ThreadPoolConfig) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_no_sender(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::not_found(&self) -> Option<&ActorNotFound>	classic-actor-selection-ask
@@ -400,12 +401,14 @@ pub const fn fraktor_actor_port::ConditionTicket::new(value: u64) -> Self	gap-po
 pub const fn fraktor_actor_port::ConditionTicket::value(self) -> u64	gap-ports
 pub const fn fraktor_actor_port::executor::ExecutorSettings::empty() -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::has_executor_overrides(&self) -> bool	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_allow_core_timeout(mut self, allow_core_timeout: bool) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_attempt_teamwork(mut self, attempt_teamwork: bool) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_factor(mut self, factor: f64) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_max(mut self, max: usize) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_min(mut self, min: usize) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_executor(mut self, executor: ExecutorKind) -> Self	data-value
-pub const fn fraktor_actor_port::executor::ExecutorSettings::with_fixed_pool_size(mut self, size: usize) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_fixed_pool_size(mut self, size: FixedPoolSize) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_keep_alive_time(mut self, keep_alive_time: Duration) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_parallelism_factor(mut self, factor: f64) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_parallelism_max(mut self, max: usize) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_parallelism_min(mut self, min: usize) -> Self	data-value
@@ -1961,6 +1964,7 @@ pub enum fraktor_actor_kernel_domain::supervision::SupervisionPolicy	supervision
 pub enum fraktor_actor_port::dns::NameserverAddressError	gap-ports
 pub enum fraktor_actor_port::dns::resolv_conf::ResolvConfParseError	data-value
 pub enum fraktor_actor_port::executor::ExecutorKind	data-value
+pub enum fraktor_actor_port::executor::FixedPoolSize	data-value
 pub enum fraktor_actor_port::id::IdGenerationError	gap-ports
 pub enum fraktor_actor_port::id::IdGeneratorPolicy	gap-ports
 pub enum fraktor_actor_port::scheduler::TickOutcome	gap-ports
@@ -3944,7 +3948,8 @@ pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::search(&self) -> &[Stri
 pub fn fraktor_actor_port::dns::resolv_conf::ResolvConfParser::parse_lines<'a, I: IntoIterator<Item = &'a str>>(lines: I) -> Result<ResolvConf, ResolvConfParseError>	resolv-conf-parse-lines
 pub fn fraktor_actor_port::execution_context_id() -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::execution_host() -> &'static dyn ExecutionHost	gap-ports
-pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_threads(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize>	data-value
+pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_core_pool_size(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<usize>	std-thread-pool-factory
+pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_parallelism(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize>	dispatcher-fallback-executor
 pub fn fraktor_actor_port::executor::ExecutorSettings::with_fallback(self, fallback: Self) -> Self	data-value
 pub fn fraktor_actor_port::id::IdGenerator::next_id(&self) -> Result<i16, IdGenerationError>	gap-ports
 pub fn fraktor_actor_port::scheduler::SchedulerTick::close(&self)	gap-ports
@@ -7594,16 +7599,20 @@ pub fraktor_actor_port::dns::resolv_conf::ResolvConfParseError::InvalidNdots	dat
 pub fraktor_actor_port::executor::ExecutorKind::Default	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ForkJoin	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ThreadPool	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::allow_core_timeout: Option<bool>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::attempt_teamwork: Option<bool>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_factor: Option<f64>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_max: Option<usize>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_min: Option<usize>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::executor: Option<ExecutorKind>	data-value
-pub fraktor_actor_port::executor::ExecutorSettings::fixed_pool_size: Option<usize>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::fixed_pool_size: Option<FixedPoolSize>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::keep_alive_time: Option<Duration>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::parallelism_factor: Option<f64>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::parallelism_max: Option<usize>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::parallelism_min: Option<usize>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::throughput: Option<u32>	data-value
+pub fraktor_actor_port::executor::FixedPoolSize::Off	data-value
+pub fraktor_actor_port::executor::FixedPoolSize::Threads(usize)	data-value
 pub fraktor_actor_port::id::IdGenerationError::EntropyUnavailable	gap-ports
 pub fraktor_actor_port::id::IdGeneratorPolicy::EnhancedDoubleHashRandom	gap-ports
 pub fraktor_actor_port::id::IdGeneratorPolicy::SecureRandom	gap-ports

@@ -25,7 +25,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::{DefaultDispatcherPolicy, DispatcherRef};
 use fraktor_actor_port::{
-  executor::{ExecutorKind, ExecutorSettings},
+  executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
   DispatcherExecutorFactory,
 };
 
@@ -197,8 +197,8 @@ impl Dispatchers {
     self
   }
 
-  /// Sets executor kind, parallelism parameters, and `throughput` for the
-  /// config-only dispatcher `id` (`Dispatchers.scala:218-232`).
+  /// Sets the executor kind, the settings of the executor, and `throughput` for
+  /// the config-only dispatcher `id` (`Dispatchers.scala:218-232`).
   ///
   /// When `id` has no explicit executor registered via
   /// [`with_executor`](Self::with_executor), the inherited fallback pool
@@ -238,7 +238,8 @@ impl Dispatchers {
           .with_parallelism_max(64),
       ),
       | DispatcherRef::BlockingIo => {
-        Some(ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(16))
+        let threads = FixedPoolSize::Threads(16);
+        Some(ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(threads))
       },
       | _ => None,
     }

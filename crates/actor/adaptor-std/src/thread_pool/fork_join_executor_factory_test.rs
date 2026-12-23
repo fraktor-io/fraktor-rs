@@ -22,7 +22,7 @@ use std::thread;
 use std::time::Duration;
 
 use fraktor_actor_port::{
-  executor::{ExecutorKind, ExecutorSettings},
+  executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
   DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
 
@@ -144,7 +144,8 @@ fn settings_choose_the_executor_and_its_size() {
   {
     assert!(runs_its_own_submissions_first(factory().create_with_settings("Factory-fj", &settings)), "{settings:?}");
   }
-  let pool = ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(1);
+  let one = FixedPoolSize::Threads(1);
+  let pool = ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(one);
   assert!(!runs_its_own_submissions_first(factory().create_with_settings("Factory-tp", &pool)));
 }
 
@@ -154,4 +155,18 @@ fn create_with_settings_scales_and_inherits_the_threads() {
   assert_eq!(observe_concurrent_worker_names(&*factory().create_with_settings("Factory-fj", &three), 3).len(), 3);
   let inherited = factory().create_with_settings("Factory-default", &ExecutorSettings::empty());
   assert_eq!(observe_concurrent_worker_names(&*inherited, 2).len(), 2);
+}
+
+#[test]
+fn the_keys_of_a_thread_pool_leave_a_fork_join_executor_as_it_is() {
+  for size in [0, 1] {
+    let settings = ExecutorSettings::empty()
+      .with_fixed_pool_size(FixedPoolSize::Threads(size))
+      .with_keep_alive_time(Duration::ZERO)
+      .with_allow_core_timeout(true);
+
+    let executor = factory().create_with_settings("Factory-default", &settings);
+
+    assert_eq!(observe_concurrent_worker_names(&*executor, 2).len(), 2, "a fixed-pool-size of {size}");
+  }
 }

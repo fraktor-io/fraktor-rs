@@ -16,6 +16,7 @@
 
 //! The size of a thread pool scaled by the number of processors.
 
+use std::num;
 use std::thread;
 
 #[cfg(test)]
@@ -29,7 +30,6 @@ mod tests;
 /// which the `fork-join-executor`'s `parallelism-min`, `parallelism-factor`
 /// and `parallelism-max` go through. The number of processors is
 /// [`thread::available_parallelism`], or 1 when it cannot be read.
-use std::num;
 pub fn scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize {
   let processors = available_processors();
   scaled(processors, floor, multiplier, ceiling)

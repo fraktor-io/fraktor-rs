@@ -90,7 +90,7 @@ impl DispatcherExecutorFactory for TrackingFactory {
   }
 
   fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
-    let threads = settings.resolve_threads(scaled_pool_size).unwrap_or(self.inner.threads()).get();
+    let threads = settings.resolve_parallelism(scaled_pool_size).unwrap_or(self.inner.threads()).get();
     self.created.lock().unwrap().push(CreatedPool { name: name.to_string(), threads });
     self.inner.create_with_settings(name, settings)
   }

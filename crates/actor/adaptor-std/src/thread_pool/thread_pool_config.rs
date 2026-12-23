@@ -18,6 +18,10 @@
 
 use std::time::Duration;
 
+use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
+
+use super::config::scaled_pool_size;
+
 #[cfg(test)]
 #[path = "thread_pool_config_test.rs"]
 mod tests;
@@ -64,6 +68,40 @@ impl ThreadPoolConfig {
   #[must_use]
   pub const fn with_allow_core_timeout(mut self, allow_core_timeout: bool) -> Self {
     self.allow_core_timeout = allow_core_timeout;
+    self
+  }
+
+  /// Sets how many threads the pool keeps for its tasks.
+  pub(super) const fn with_core(mut self, core: usize) -> Self {
+    self.core = core;
+    self
+  }
+
+  /// The pool that the `settings` of a dispatcher ask for. What they leave out is
+  /// as in this configuration. So is everything when they name another executor,
+  /// because Pekko then reads the section of that one
+  /// (`AbstractDispatcher.scala:410-448`).
+  ///
+  /// Mirrors `ThreadPoolExecutorConfigurator` (`AbstractDispatcher.scala:558-594`),
+  /// which reads `keep-alive-time` in whole milliseconds.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `fixed-pool-size` is 0, which the pool behind Pekko's dispatchers
+  /// refuses too when it is made.
+  pub(super) fn with_settings(mut self, settings: &ExecutorSettings) -> Self {
+    if matches!(settings.executor, Some(ExecutorKind::Default | ExecutorKind::ForkJoin)) {
+      return self;
+    }
+    if let Some(core) = settings.resolve_core_pool_size(scaled_pool_size) {
+      let fixed = settings.fixed_pool_size;
+      assert!(fixed != Some(FixedPoolSize::Threads(0)), "a thread pool cannot have a fixed-pool-size of 0");
+      self.core = core;
+    }
+    if let Some(time) = settings.keep_alive_time {
+      self.keep_alive_time = Duration::new(time.as_secs(), time.subsec_millis() * 1_000_000);
+    }
+    self.allow_core_timeout = settings.allow_core_timeout.unwrap_or(self.allow_core_timeout);
     self
   }
 

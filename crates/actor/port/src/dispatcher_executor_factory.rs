@@ -33,12 +33,17 @@ pub trait DispatcherExecutorFactory: Send + Sync {
   /// Returns a new executor whose threads are named after `name`.
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor>;
 
-  /// Returns a new executor named after `name`, applying any executor kind
-  /// and parallelism overrides in `settings` ahead of this factory's defaults
+  /// Returns a new executor named after `name`, applying the executor kind and
+  /// the settings of the executor in `settings` ahead of this factory's defaults
   /// (`Dispatchers.scala:218-232`).
   ///
+  /// A factory panics when it cannot make an executor with `settings`. The
+  /// dispatcher asks for its executor when it is first used, so a mistake in the
+  /// settings of a dispatcher that nobody uses does no harm, as in Pekko
+  /// (`Dispatcher.scala:52-54`).
+  ///
   /// The default implementation delegates to [`create`](Self::create), so
-  /// factories that ignore sizing overrides continue to work unchanged.
+  /// factories that take no settings continue to work unchanged.
   fn create_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
     self.create(name)
   }
