@@ -111,6 +111,16 @@ use crate::{
 /// }
 /// ```
 ///
+/// # A stash of the aggregate
+///
+/// The aggregate can keep commands in a [`StashBuffer`](fraktor_actor_typed::stash::StashBuffer) of
+/// its own. Inside the effector, an unstash returns before the behavior handles a message. The next
+/// message leaves the stash when the one before has been handled or its events are stored, as in
+/// Pekko's `Effect.unstashAll` (`StashManagement.scala:77-105`, `Running.scala:831-833`). It then
+/// reaches the behavior that is in place, before the commands that arrived during a write. An
+/// unstash takes as many messages as it asked for, so a message that is stashed again waits for the
+/// next unstash. The messages count against the capacity of the stash until they leave it.
+///
 /// # Interceptors inside the aggregate
 ///
 /// `on_recovered` can return a behavior inside interceptors, such as `Behaviors::supervise`. They
@@ -133,13 +143,15 @@ use crate::{
 ///
 /// Commands that still wait when the aggregate stops are discarded without a report, as in Pekko
 /// (`EventSourcedBehaviorImpl.scala:237-242`). Only when a handler or a callback returns `stopped`
-/// does the oldest of them go to dead letters. A restart discards them too, as in Pekko when a
+/// does the oldest of them go to dead letters, or the next message of an unstash that has not ended.
+/// The same goes for the messages in a stash of the aggregate. A restart discards them too, as in Pekko when a
 /// supervisor around the whole behavior restarts it. Pekko keeps them when its own
 /// `onPersistFailure` strategy restarts the actor, which has no counterpart here yet.
 ///
 /// A failed recovery, a failed or rejected write, and a crash of the child fail the aggregate with
 /// [`EffectorError`]. Supervise the aggregate with a restart to recover it; a resume cannot, and the
-/// aggregate then discards every later command.
+/// aggregate then discards every later command. That actor and its child stay alive until something
+/// stops them.
 pub struct EventSourcedEffector<S, E, M: 'static> {
   cell: Weak<EffectorCell<E, M>>,
   store: ActorRef<StoreMessage<E>>,

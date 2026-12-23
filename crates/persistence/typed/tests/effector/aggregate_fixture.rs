@@ -33,6 +33,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
   eventstream::{DeadLetter, Dropped, EventStream, UnhandledMessage},
+  stash::StashBuffer,
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
@@ -44,16 +45,20 @@ use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use serde::{Deserialize, Serialize};
 
 /// Makes a value neither `Clone` nor `Sync`.
-type MoveOnly = PhantomData<Cell<()>>;
+pub(crate) type MoveOnly = PhantomData<Cell<()>>;
 
 pub(crate) struct Event(pub(crate) u64, pub(crate) MoveOnly);
 
 pub(crate) struct State(pub(crate) Vec<u64>, pub(crate) MoveOnly);
 
+/// A command that is not `Sync`. It is `Clone` only because a [`StashBuffer`] asks for that.
+#[derive(Clone)]
 pub(crate) struct Command {
   pub(crate) kind: Kind,
   pub(crate) id: u64,
-  only_move: MoveOnly,
+  /// Whether it comes from the stash of the aggregate.
+  unstashed: bool,
+  not_sync: MoveOnly,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,11 +80,17 @@ pub(crate) enum Kind {
   Panic,
   Stop,
   Crash,
+  /// Go to the stash of the aggregate, and come back as a `Read` or a `Persist`.
+  StashRead,
+  StashPersist,
+  /// Goes to the stash again whenever it is handled.
+  StashAgain,
+  UnstashAll,
 }
 
 impl Command {
   pub(crate) const fn new(kind: Kind, id: u64) -> Self {
-    Self { kind, id, only_move: PhantomData }
+    Self { kind, id, unstashed: false, not_sync: PhantomData }
   }
 }
 
@@ -126,11 +137,12 @@ pub(crate) struct Tools {
   log: Log,
   watched: Watched,
   handled: &'static str,
+  stash: StashBuffer<Command>,
 }
 
 impl Tools {
-  pub(crate) const fn new(effector: EventSourcedEffector<State, Event, Command>, log: Log, watched: Watched) -> Self {
-    Self { effector, log, watched, handled: "handled" }
+  pub(crate) fn new(effector: EventSourcedEffector<State, Event, Command>, log: Log, watched: Watched) -> Self {
+    Self { effector, log, watched, handled: "handled", stash: StashBuffer::new(8) }
   }
 
   fn react(&self, state: &[u64], signal: &Signal) -> Result<Behavior<Command>, ActorError> {
@@ -172,13 +184,30 @@ fn handle(
   ctx: &mut dyn ActorContext<Command>,
   state: &[u64],
   tools: &Tools,
-  Command { kind, id, .. }: Command,
+  Command { kind, id, unstashed, .. }: Command,
 ) -> Result<Behavior<Command>, ActorError> {
-  note(&tools.log, tools.handled, id);
+  let stashed_as = match kind {
+    | Kind::StashRead => Some(Kind::Read),
+    | Kind::StashPersist => Some(Kind::Persist),
+    | Kind::StashAgain => Some(Kind::StashAgain),
+    | _ => None,
+  };
+  let what = match kind {
+    | _ if stashed_as.is_some() => "stashed",
+    | Kind::UnstashAll => "opened",
+    | _ if unstashed => "unstashed",
+    | _ => tools.handled,
+  };
+  note(&tools.log, what, id);
   *tools.log.held.lock().expect("held") = state.to_vec();
   let (effector, next) = (&tools.effector, tools.clone());
   let new_state = State(state.iter().copied().chain([id]).collect(), PhantomData);
+  if let Some(kind) = stashed_as {
+    tools.stash.stash(Command { unstashed: true, ..Command::new(kind, id) });
+  }
   match kind {
+    | Kind::StashRead | Kind::StashPersist | Kind::StashAgain => Ok(Behaviors::same()),
+    | Kind::UnstashAll => tools.stash.try_unstash_all(ctx, Behaviors::same()),
     | Kind::Read => Ok(Behaviors::same()),
     | Kind::Stop => Ok(Behaviors::stopped()),
     | Kind::Crash => Err(EffectorError::EventConversion("a failing handler".into()).into()),
@@ -460,6 +489,10 @@ pub(crate) type Lost = Arc<Mutex<Vec<&'static str>>>;
 /// Records from now on whether each lost command of the aggregate was dropped, a dead letter, or
 /// unhandled.
 pub(crate) fn lost_commands(kit: &ActorTestKit) -> Lost {
+  lost_messages::<Command>(kit)
+}
+
+pub(crate) fn lost_messages<M: 'static>(kit: &ActorTestKit) -> Lost {
   let lost = Lost::default();
   let (drops, dead, refused) = (lost.clone(), lost.clone(), lost.clone());
   let on_dropped = kit.spawn(Behaviors::receive_message(move |_: Dropped| {
@@ -467,13 +500,13 @@ pub(crate) fn lost_commands(kit: &ActorTestKit) -> Lost {
     Behaviors::same()
   }));
   let on_dead_letter = kit.spawn(Behaviors::receive_message(move |letter: DeadLetter| {
-    if letter.with_message(|_: &Command| ()).is_some() {
+    if letter.with_message(|_: &M| ()).is_some() {
       dead.lock().expect("lost").push("dead letter");
     }
     Behaviors::same()
   }));
   let on_unhandled = kit.spawn(Behaviors::receive_message(move |message: UnhandledMessage| {
-    if message.with_message(|_: &Command| ()).is_some() {
+    if message.with_message(|_: &M| ()).is_some() {
       refused.lock().expect("lost").push("unhandled");
     }
     Behaviors::same()

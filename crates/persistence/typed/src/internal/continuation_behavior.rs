@@ -27,10 +27,7 @@ use fraktor_actor_typed::{
 };
 use spin::Mutex;
 
-use crate::{
-  internal::{failure_text, innermost},
-  EffectorError,
-};
+use crate::{internal::failure_text, EffectorError};
 
 /// The callback of a write with its events.
 pub(crate) type StoredContinuation<M> =
@@ -60,9 +57,9 @@ impl<M: Send + 'static> ContinuationBehavior<M> {
   ///
   /// # Errors
   ///
-  /// Returns [`EffectorError::CallbackFailed`] when a supervisor resumes after the callback failed
-  /// and `current` stays. It does not know the stored events, whereas Pekko applies them to the state
-  /// before it runs a side effect (`Running.scala:797-833, 1009-1041`).
+  /// Returns [`EffectorError::CallbackFailed`] when a supervisor resumes after the callback failed.
+  /// `current` does not know the stored events, whereas Pekko applies them to the state before it runs
+  /// a side effect (`Running.scala:797-833, 1009-1041`).
   pub(crate) fn run(
     ctx: &mut dyn ActorContext<M>,
     current: &Behavior<M>,
@@ -78,18 +75,11 @@ impl<M: Send + 'static> ContinuationBehavior<M> {
     };
     match (kept_back, failure) {
       | (Some(continuation), _) => Self::run_kept_back(ctx, next, continuation),
-      | (None, Some(failure)) if next.is_alive() && Self::stays(&next, current, &due) => {
+      | (None, Some(failure)) if next.is_alive() => {
         Err(EffectorError::CallbackFailed(failure_text(ctx, &failure)).into())
       },
       | (None, _) => Ok(next),
     }
-  }
-
-  /// Returns whether `next` still runs the behavior of `current`. A failed unstash in the callback
-  /// leaves another one, which the callback made after the write (`StashBufferImpl.scala:211`).
-  fn stays(next: &Behavior<M>, current: &Behavior<M>, due: &Behavior<M>) -> bool {
-    let next = innermost(next);
-    next.is_instance(&innermost(current)) || next.is_instance(&innermost(due))
   }
 
   /// Runs a callback that an interceptor kept back. The events are stored, so the callback still has

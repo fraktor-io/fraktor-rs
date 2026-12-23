@@ -57,26 +57,8 @@ impl<M: Send + 'static> ExtensibleBehavior<M> for SignalGuard<M> {
 
   fn receive_signal(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
     let next = self.inner.interpret_signal(ctx, signal)?;
-    let keeps = next.is_same() || next.is_unhandled() || !next.is_alive() || contains_whole_actor(ctx, &next);
+    let keeps = next.is_same() || next.is_unhandled() || !next.is_alive();
     self.changed.fetch_or(!keeps, Ordering::Relaxed);
     Ok(next)
   }
-}
-
-/// Returns whether `behavior` contains the behavior of the whole actor, and with it the effector's
-/// host.
-///
-/// A stash that unstashes to `same` returns such a behavior (`StashBufferImpl.scala:233-241`).
-pub(crate) fn contains_whole_actor<M: 'static>(ctx: &dyn ActorContext<M>, behavior: &Behavior<M>) -> bool {
-  innermost(behavior).is_instance(&innermost(&ctx.current_behavior()))
-}
-
-/// Returns the behavior inside the interceptors of `behavior`.
-pub(crate) fn innermost<M: 'static>(behavior: &Behavior<M>) -> Behavior<M> {
-  let mut found = behavior.clone();
-  behavior.map_innermost(&mut |inner| {
-    found = inner.clone();
-    inner
-  });
-  found
 }

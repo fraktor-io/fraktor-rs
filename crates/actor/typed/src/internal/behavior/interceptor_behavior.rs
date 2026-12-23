@@ -225,6 +225,10 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     Some(Behavior::intercepted(Arc::new(self.replace_nested(*nested))))
   }
 
+  fn map_nested(&self, depth: usize, map: &mut dyn FnMut(Box<dyn Any>) -> Box<dyn Any>) -> Behavior<O> {
+    Behavior::intercepted(Arc::new(self.replace_nested(self.nested.map_nested(depth, map))))
+  }
+
   fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(formatter, "Interceptor({:?})", self.nested)
   }

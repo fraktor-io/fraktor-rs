@@ -36,6 +36,6 @@ pub(crate) use failure_text::failure_text;
 pub(crate) use input::Input;
 pub(crate) use journal_call::JournalCall;
 pub(crate) use journal_call_guard::JournalCallGuard;
-pub(crate) use signal_guard::{contains_whole_actor, innermost, SignalGuard};
+pub(crate) use signal_guard::SignalGuard;
 pub(crate) use store_message::StoreMessage;
 pub(crate) use store_reply::{StoreAnswer, StoreReply};

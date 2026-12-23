@@ -37,7 +37,7 @@ use crate::{
     AnyBehaviorInterceptor, BackoffSupervisorStrategy, Behavior, BehaviorInterceptor, Behaviors, PartialReceive,
     PreStartTarget, ReceiveTarget, RestartSupervisorStrategy, Signal, SignalTarget,
   },
-  context::{ActorContext, EffectorRestartGate},
+  context::{ActorContext, EffectorScope},
   internal::supervision::{FailureMatcher, StashedInput, SupervisorDecision, SupervisorSignal},
   logging::LogLevel,
   stash::UnstashException,
@@ -272,7 +272,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
   fn unless_refused(ctx: &mut dyn ActorContext<T>, decision: SupervisorDecision) -> SupervisorDecision {
     match decision {
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare
-        if !ctx.effector_restart_gate().is_none_or(EffectorRestartGate::admits) =>
+        if !ctx.effector_scope().is_none_or(EffectorScope::admits_restart) =>
       {
         SupervisorDecision::Propagate
       },

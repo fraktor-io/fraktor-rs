@@ -1965,7 +1965,6 @@ pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
 pub enum fraktor_actor_port::sync::AcquireRefusal	raw-lock-take-release
 pub enum fraktor_actor_typed::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
-pub enum fraktor_actor_typed::context::EffectorRestartGate	persistence-typed-effector
 pub enum fraktor_actor_typed::context::PipedFailure<E>	typed-pipe-to-self
 pub enum fraktor_actor_typed::eventstream::AllDeadLetters	data-value
 pub enum fraktor_actor_typed::internal::supervision::SupervisorSignal	gap-typed-runtime
@@ -4036,7 +4035,6 @@ pub fn fraktor_actor_typed::behavior::Behavior::interpret_signal(&self, ctx: &mu
 pub fn fraktor_actor_typed::behavior::Behavior::interpret_supervisor_signal(&self, ctx: &mut dyn ActorContext<T>, signal: SupervisorSignal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behavior::is_alive(&self) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behavior::is_deferred(&self) -> bool	gap-typed-runtime
-pub fn fraktor_actor_typed::behavior::Behavior::is_instance(&self, other: &Behavior<T>) -> bool	persistence-typed-effector
 pub fn fraktor_actor_typed::behavior::Behavior::is_same(&self) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behavior::is_unhandled(&self) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behavior::map_innermost(&self, map: &mut dyn FnMut(Behavior<T>) -> Behavior<T>) -> Behavior<T>	persistence-typed-effector
@@ -4122,7 +4120,7 @@ pub fn fraktor_actor_typed::context::ActorContext::children(&self) -> Vec<ActorR
 pub fn fraktor_actor_typed::context::ActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::current_behavior(&self) -> Behavior<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T>	typed-context-delegate
-pub fn fraktor_actor_typed::context::ActorContext::effector_restart_gate(&mut self) -> Option<&mut EffectorRestartGate>	persistence-typed-effector
+pub fn fraktor_actor_typed::context::ActorContext::effector_scope(&mut self) -> Option<&mut EffectorScope>	persistence-typed-effector
 pub fn fraktor_actor_typed::context::ActorContext::forget_behavior_on_failure(&mut self)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::keep_behavior_on_failure(&mut self, _behavior: &Behavior<T>) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	gap-typed-runtime
@@ -4177,6 +4175,9 @@ pub fn fraktor_actor_typed::context::AskRequest::target(&self) -> &ActorRef<Infa
 pub fn fraktor_actor_typed::context::ChildBehavior::downcast<U: 'static>(&self) -> Option<Behavior<U>>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ChildBehavior::new<U: Send + 'static>(behavior: Behavior<U>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ChildBehavior::start(&self, context: &mut dyn ErasedActorContext) -> Result<Box<dyn Any + Send>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed::context::EffectorScope::has_refused_restart(&self) -> bool	persistence-typed-effector
+pub fn fraktor_actor_typed::context::EffectorScope::running() -> Self	persistence-typed-effector
+pub fn fraktor_actor_typed::context::EffectorScope::take_unstashes(&mut self) -> Vec<EffectorUnstash>	persistence-typed-effector
 pub fn fraktor_actor_typed::context::PipeHandle::is_held(&self) -> bool	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipeHandle::release(&self)	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipeToSelfRequest::map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U>	typed-pipe-to-self
@@ -4247,7 +4248,7 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::child
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::children(&self) -> Vec<ActorRef<Infallible>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-context-stack
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::effector_restart_gate(&mut self) -> Option<&mut EffectorRestartGate>	persistence-typed-effector
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::effector_scope(&mut self) -> Option<&mut EffectorScope>	persistence-typed-effector
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::forget_behavior_on_failure(&mut self)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	erased-context-access
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-failure
@@ -4442,6 +4443,10 @@ pub fn fraktor_actor_typed::spawn_protocol::SpawnCommand::props(&self) -> &Props
 pub fn fraktor_actor_typed::spawn_protocol::SpawnCommand::spawn<T: Send + 'static>(behavior: Behavior<T>, name: impl Into<String>, props: impl Into<Props>, reply_to: ActorRef<ActorRef<T>>) -> Self	spawn-protocol
 pub fn fraktor_actor_typed::spawn_protocol::SpawnProtocol::behavior() -> Behavior<SpawnCommand>	spawn-protocol
 pub fn fraktor_actor_typed::spawn_protocol::SpawnProtocol::spawn<T: Send + 'static>(behavior: Behavior<T>, name: impl Into<String>, props: impl Into<Props>, reply_to: ActorRef<ActorRef<T>>) -> SpawnCommand	spawn-protocol
+pub fn fraktor_actor_typed::stash::EffectorUnstash::absorb(&mut self, later: Self) -> Option<Self>	persistence-typed-effector
+pub fn fraktor_actor_typed::stash::EffectorUnstash::begin_turn(&mut self) -> bool	persistence-typed-effector
+pub fn fraktor_actor_typed::stash::EffectorUnstash::discard_next<M: 'static>(&self, ctx: &mut dyn ActorContext<M>)	persistence-typed-effector
+pub fn fraktor_actor_typed::stash::EffectorUnstash::handle_next<M: Send + 'static>(&self, ctx: &mut dyn ActorContext<M>, current: &Behavior<M>) -> Result<Behavior<M>, ActorError>	persistence-typed-effector
 pub fn fraktor_actor_typed::stash::StashBuffer::capacity(&self) -> usize	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashBuffer::clear(&self)	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashBuffer::contains(&self, message: &T) -> bool where T: PartialEq	gap-typed-runtime
@@ -4455,10 +4460,10 @@ pub fn fraktor_actor_typed::stash::StashBuffer::non_empty(&self) -> bool	gap-typ
 pub fn fraktor_actor_typed::stash::StashBuffer::size(&self) -> usize	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashBuffer::stash(&self, message: T) -> &Self	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashBuffer::try_stash(&self, message: T) -> Result<(), StashOverflowException>	stash-buffer-overflow
-pub fn fraktor_actor_typed::stash::StashBuffer::try_unstash(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>, number_of_messages: usize, wrap: impl Fn(T) -> T) -> Result<Behavior<T>, ActorError> where T: Clone	gap-typed-runtime
-pub fn fraktor_actor_typed::stash::StashBuffer::try_unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Result<Behavior<T>, ActorError> where T: Clone	gap-typed-runtime
-pub fn fraktor_actor_typed::stash::StashBuffer::unstash(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>, number_of_messages: usize, wrap: impl Fn(T) -> T) -> Behavior<T> where T: Clone	stash-buffer-fifo
-pub fn fraktor_actor_typed::stash::StashBuffer::unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Behavior<T> where T: Clone	stash-buffer-fifo
+pub fn fraktor_actor_typed::stash::StashBuffer::try_unstash(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>, number_of_messages: usize, wrap: impl Fn(T) -> T) -> Result<Behavior<T>, ActorError> where T: Clone + Send	stash-buffer-fifo
+pub fn fraktor_actor_typed::stash::StashBuffer::try_unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Result<Behavior<T>, ActorError> where T: Clone + Send	stash-buffer-fifo
+pub fn fraktor_actor_typed::stash::StashBuffer::unstash(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>, number_of_messages: usize, wrap: impl Fn(T) -> T) -> Behavior<T> where T: Clone + Send	stash-buffer-fifo
+pub fn fraktor_actor_typed::stash::StashBuffer::unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Behavior<T> where T: Clone + Send	stash-buffer-fifo
 pub fn fraktor_actor_typed::stash::StashOverflowException::message(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashOverflowException::new<M>(capacity: usize) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::UnstashException::cause(&self) -> &ActorError	stash-unstash-failure
@@ -7603,9 +7608,6 @@ pub fraktor_actor_typed::behavior::Signal::PostStop	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::PreRestart	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::Supervisor(SupervisorSignal)	typed-supervision
 pub fraktor_actor_typed::behavior::Signal::Terminated(Terminated)	gap-typed-runtime
-pub fraktor_actor_typed::context::EffectorRestartGate::Closed	persistence-typed-effector
-pub fraktor_actor_typed::context::EffectorRestartGate::Open	persistence-typed-effector
-pub fraktor_actor_typed::context::EffectorRestartGate::Refused	persistence-typed-effector
 pub fraktor_actor_typed::context::PipedFailure::Failed(E)	typed-pipe-to-self
 pub fraktor_actor_typed::context::PipedFailure::Panicked(ActorError)	typed-pipe-to-self
 pub fraktor_actor_typed::delivery::Delivery::confirm_to: ActorRef<Confirmed>	typed-delivery
@@ -9630,6 +9632,7 @@ pub struct fraktor_actor_typed::behavior::poison_pill::PoisonPill	data-value
 pub struct fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor<M: Send + 'static>	typed-transform-messages
 pub struct fraktor_actor_typed::context::AskRequest<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::context::ChildBehavior	gap-typed-runtime
+pub struct fraktor_actor_typed::context::EffectorScope	persistence-typed-effector
 pub struct fraktor_actor_typed::context::PipeHandle	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::PipeToSelfRequest<T: 'static>	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::PipedRun	typed-pipe-to-self
@@ -9677,6 +9680,7 @@ pub struct fraktor_actor_typed::routing::PoolRouter<T: 'static>	typed-pool-route
 pub struct fraktor_actor_typed::routing::Routers	typed-pool-router
 pub struct fraktor_actor_typed::spawn_protocol::SpawnCommand	spawn-protocol
 pub struct fraktor_actor_typed::spawn_protocol::SpawnProtocol	spawn-protocol
+pub struct fraktor_actor_typed::stash::EffectorUnstash	persistence-typed-effector
 pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::UnstashException	stash-unstash-failure

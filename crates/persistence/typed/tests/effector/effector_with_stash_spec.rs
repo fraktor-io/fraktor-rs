@@ -20,6 +20,7 @@ use std::marker::PhantomData;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
+  adapter::typed::TypedActorRefOps,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
   stash::StashBuffer,
@@ -27,7 +28,9 @@ use fraktor_actor_typed::{
 use fraktor_persistence_typed::EventSourcedEffector;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
-use crate::aggregate_fixture::{config, note, run_until_idle, Answer, Event, HeldJournal, Log, State};
+use crate::aggregate_fixture::{
+  config, lost_messages, note, run_until_idle, Answer, Event, HeldJournal, Log, Restartable, State,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Order {
@@ -37,9 +40,22 @@ enum Order {
   Panic,
   /// Hands the stash to the next behavior.
   Open,
+  /// Opens the stash, but only for the oldest order.
+  OpenOne,
+  /// Waits in the stash again whenever it is handled.
+  Again,
+  /// Stops the aggregate.
+  Close,
   /// Hands the stash to `same`, once the aggregate no longer stashes.
   OpenToSame,
+  /// Keeps a `FailRestart` in the stash, and hands the stash to `same`.
+  OpenFailureToSame,
+  /// Fails with [`Restartable`].
+  FailRestart,
   Persist,
+  /// These two wait in the stash until it opens. `Add` persists, and `Read` notes the state.
+  Add,
+  Read,
 }
 
 #[derive(Clone)]
@@ -56,7 +72,7 @@ fn shop(state: Shop) -> Behavior<Order> {
   Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Order>, order: Order| {
     let open = Shop { stashing: false, ..state.clone() };
     match order {
-      | Order::Count | Order::Fail | Order::Panic if state.stashing => {
+      | Order::Count | Order::Fail | Order::Panic | Order::Add | Order::Read | Order::Close if state.stashing => {
         state.stash.stash(order);
         Ok(Behaviors::same())
       },
@@ -64,13 +80,37 @@ fn shop(state: Shop) -> Behavior<Order> {
         note(&state.log, "counted", state.counted + 1);
         Ok(shop(Shop { counted: state.counted + 1, ..open }))
       },
+      | Order::Read => {
+        note(&state.log, "read", state.counted);
+        note(&state.log, "still stashed", state.stash.size() as u64);
+        Ok(Behaviors::same())
+      },
+      | Order::Add => {
+        let after = Shop { counted: state.counted + 1, ..open };
+        state.effector.persist_event(ctx, Event(1, PhantomData), move |_, _| {
+          note(&after.log, "added", after.counted);
+          Ok(shop(after))
+        })
+      },
       | Order::Fail => Err(ActorError::message("a failing handler")),
       | Order::Panic => panic!("a panicking handler"),
       | Order::Open => state.stash.try_unstash_all(ctx, shop(open)),
+      | Order::OpenOne => state.stash.try_unstash(ctx, shop(open), 1, |order| order),
+      | Order::Again => {
+        note(&state.log, "stashed again", state.counted);
+        state.stash.stash(order);
+        Ok(Behaviors::same())
+      },
+      | Order::Close => Ok(Behaviors::stopped()),
       | Order::OpenToSame => {
         state.stash.stash(Order::Count).stash(Order::Count);
         state.stash.try_unstash_all(ctx, Behaviors::same())
       },
+      | Order::OpenFailureToSame => {
+        state.stash.stash(Order::FailRestart);
+        state.stash.try_unstash_all(ctx, Behaviors::same())
+      },
+      | Order::FailRestart => Err(ActorError::custom(Restartable)),
       | Order::Persist => {
         let after = state.clone();
         state.effector.persist_event(ctx, Event(1, PhantomData), move |_, _| {
@@ -82,15 +122,30 @@ fn shop(state: Shop) -> Behavior<Order> {
   })
 }
 
+/// An aggregate that starts with the number of its events, and a shut stash.
+fn recovering(journal: &HeldJournal, log: &Log) -> Behavior<Order> {
+  let log = log.clone();
+  EventSourcedEffector::behavior(config(journal), move |_, state: State, effector| {
+    let (counted, stash, log) = (state.0.len() as u64, StashBuffer::new(8), log.clone());
+    Ok(shop(Shop { counted, stashing: true, effector, stash, log }))
+  })
+}
+
+fn entries(log: &Log) -> Vec<String> {
+  let entries = log.entries.lock().expect("log");
+  entries.iter().map(|entry| format!("{} {}", entry.what, entry.id)).collect()
+}
+
 /// Sends `orders` to an aggregate that a failure resumes, and accepts each write.
 fn observe(name: &str, orders: &[Order]) -> Vec<String> {
+  observe_writes(name, orders, 0)
+}
+
+/// Works as [`observe`], and accepts `more` writes at the end.
+fn observe_writes(name: &str, orders: &[Order], more: usize) -> Vec<String> {
   let (kit, journal, log) = (ActorTestKit::new(name), HeldJournal::default(), Log::default());
-  let shop_log = log.clone();
-  let recovering = EventSourcedEffector::behavior(config(&journal), move |_, _, effector| {
-    let (stash, log) = (StashBuffer::new(8), shop_log.clone());
-    Ok(shop(Shop { counted: 0, stashing: true, effector, stash, log }))
-  });
-  let aggregate = kit.spawn(Behaviors::supervise(recovering).on_failure_any(SupervisorStrategy::resume()));
+  let resumed = Behaviors::supervise(recovering(&journal, &log)).on_failure_any(SupervisorStrategy::resume());
+  let aggregate = kit.spawn(resumed);
   run_until_idle(&kit);
   journal.answer(Answer::Accept);
   run_until_idle(&kit);
@@ -102,8 +157,11 @@ fn observe(name: &str, orders: &[Order]) -> Vec<String> {
       run_until_idle(&kit);
     }
   }
-  let log = log.entries.lock().expect("log");
-  log.iter().map(|entry| format!("{} {}", entry.what, entry.id)).collect()
+  for _ in 0..more {
+    journal.answer(Answer::Accept);
+    run_until_idle(&kit);
+  }
+  entries(&log)
 }
 
 #[test]
@@ -124,3 +182,132 @@ fn should_still_persist_after_unstashing_to_same() {
   let observed = observe("UnstashToSame", &[Order::Open, Order::OpenToSame, Order::Persist]);
   assert_eq!(observed, ["counted 1", "counted 2", "fired 2"]);
 }
+
+/// Pekko takes the next command from the stash when the write of the one before has ended
+/// (`StashManagement.scala:77-105`, `Running.scala:831-833`). Until then it counts against the
+/// capacity.
+#[test]
+fn should_wait_for_the_write_of_an_unstashed_command_before_the_next_one() {
+  let orders = [Order::Add, Order::Read, Order::Add, Order::Read, Order::Open];
+  let observed = observe_writes("UnstashWhilePersisting", &orders, 2);
+  let expected = ["added 1", "read 1", "still stashed 2", "added 2", "read 2", "still stashed 0"];
+  assert_eq!(observed, expected);
+}
+
+/// The user's stash comes before the commands that arrived during a write
+/// (`StashManagement.scala:77-90`).
+#[test]
+fn should_handle_the_unstashed_commands_before_those_that_arrived_during_the_write() {
+  let orders = [Order::Add, Order::Add, Order::Open, Order::Count, Order::Read];
+  let observed = observe_writes("UnstashBeforeWaiting", &orders, 2);
+  assert_eq!(observed, ["added 1", "added 2", "counted 3", "read 3", "still stashed 0"]);
+}
+
+/// `unstashAll` takes as many commands as the stash holds then (`StashManagement.scala:93-97, 162-163`).
+#[test]
+fn should_leave_a_command_that_is_stashed_again_to_the_next_unstash() {
+  let orders = [Order::Again, Order::Count, Order::Open, Order::Again, Order::OpenOne];
+  let observed = observe("StashedAgain", &orders);
+  assert_eq!(observed, ["stashed again 0", "stashed again 0", "counted 1", "stashed again 1", "stashed again 1"]);
+}
+
+/// A handler's failure leaves the other commands in the stash, and the next command goes on with
+/// them (`Running.scala:303-344`).
+#[test]
+fn should_go_on_with_the_unstash_after_a_failure_and_a_resume() {
+  let orders = [Order::Count, Order::Fail, Order::Count, Order::Read, Order::Open, Order::Persist];
+  let observed = observe("ResumeInsideUnstash", &orders);
+  assert_eq!(observed, ["counted 1", "fired 1", "counted 2", "read 2", "still stashed 0"]);
+}
+
+/// The commands after a failed write are cleared with the aggregate, and after a stop the next one
+/// goes to dead letters (`EventSourcedBehaviorImpl.scala:237-242`, `StashManagement.scala:77-90`).
+#[test]
+fn should_report_one_command_of_the_unstash_after_a_stop_and_none_after_a_failed_write() {
+  for (oldest, answer, dead_letters) in
+    [(Order::Close, None, &["dead letter"][..]), (Order::Add, Some(Answer::Fail), &[])]
+  {
+    let (kit, journal, log) = (ActorTestKit::new("UnstashEnds"), HeldJournal::default(), Log::default());
+    let lost = lost_messages::<Order>(&kit);
+    let aggregate = kit.spawn(recovering(&journal, &log));
+    run_until_idle(&kit);
+    journal.answer(Answer::Accept);
+    run_until_idle(&kit);
+    for order in [oldest, Order::Read, Order::Read, Order::Open] {
+      aggregate.tell(order);
+    }
+    run_until_idle(&kit);
+    if let Some(answer) = answer {
+      journal.answer(answer);
+      run_until_idle(&kit);
+    }
+    let classic = aggregate.to_classic().expect("a classic reference");
+    assert!(kit.system().classic().is_actor_terminated(&classic), "{oldest:?}");
+    assert!(entries(&log).is_empty(), "{oldest:?}");
+    assert_eq!(*lost.lock().expect("lost"), dead_letters, "{oldest:?}");
+  }
+}
+
+/// A supervisor around a persistent actor decides by the type of the handler's failure, also when the
+/// command came from the stash (`Supervision.scala:78-79`, `StashBufferImpl.scala:210-212`).
+#[test]
+fn should_let_a_supervisor_around_the_effector_restart_after_an_unstashed_command_failed() {
+  let (kit, journal, log) = (ActorTestKit::new("RestartFromUnstash"), HeldJournal::default(), Log::default());
+  let restarted =
+    Behaviors::supervise(recovering(&journal, &log)).on_failure::<Restartable>(SupervisorStrategy::restart());
+  let aggregate = kit.spawn(restarted);
+  run_until_idle(&kit);
+  journal.answer(Answer::Accept);
+  for order in [Order::Persist, Order::OpenFailureToSame, Order::Persist] {
+    aggregate.tell(order);
+    run_until_idle(&kit);
+    // Ends a write or the recovery after the restart.
+    journal.answer(Answer::Accept);
+    run_until_idle(&kit);
+  }
+  assert_eq!(entries(&log), ["fired 0", "fired 1"]);
+}
+
+/// `Behaviors::monitor` shows what an interceptor sees. The interceptors around the code that unstashes
+/// have seen the message before, also when one of them changes the message type.
+#[test]
+fn should_show_an_unstashed_message_only_to_the_interceptors_of_the_behavior_that_handles_it() {
+  let (kit, journal, log) = (ActorTestKit::new("UnstashInterceptors"), HeldJournal::default(), Log::default());
+  let monitor = |what: &'static str| {
+    let log = log.clone();
+    kit.spawn(Behaviors::receive_message(move |number: u64| {
+      note(&log, what, number);
+      Behaviors::same()
+    }))
+  };
+  let (outside, inside, handled) = (monitor("outside"), monitor("inside"), log.clone());
+  let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, _| {
+    let stash = StashBuffer::new(8);
+    let (inside, handled) = (inside.clone(), handled.clone());
+    let stashing = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<u64>, number: u64| {
+      if number > 0 {
+        stash.stash(number);
+        return Ok(Behaviors::same());
+      }
+      let handled = handled.clone();
+      let handling = Behaviors::receive_message(move |number: u64| {
+        note(&handled, "handled", number);
+        Behaviors::same()
+      });
+      stash.try_unstash(ctx, Behaviors::monitor(inside.clone(), handling), 2, |number| number + 10)
+    });
+    Ok(Behaviors::monitor(outside.clone(), stashing).transform_messages(|Number(number)| Some(number)))
+  }));
+  run_until_idle(&kit);
+  journal.answer(Answer::Accept);
+  for number in [1, 2, 0] {
+    aggregate.tell(Number(number));
+  }
+  run_until_idle(&kit);
+  let log = log.entries.lock().expect("log");
+  let seen = |by: &str| log.iter().filter(|entry| entry.what == by).map(|entry| entry.id).collect::<Vec<_>>();
+  assert_eq!((seen("outside"), seen("inside"), seen("handled")), (vec![1, 2, 0], vec![11, 12], vec![11, 12]));
+}
+
+#[derive(Clone)]
+struct Number(u64);

@@ -23,15 +23,14 @@ use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Mess
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
-  context::{ActorContext, EffectorRestartGate},
+  context::{ActorContext, EffectorScope},
 };
 use fraktor_persistence_domain::effector::CommandDecision;
 use spin::Mutex;
 
 use crate::{
   internal::{
-    contains_whole_actor, failure_text, ContinuationBehavior, EffectorCell, Input, SignalGuard, StoreAnswer,
-    StoreReply, StoredContinuation,
+    failure_text, ContinuationBehavior, EffectorCell, Input, SignalGuard, StoreAnswer, StoreReply, StoredContinuation,
   },
   EffectorError, EventSourcedEffector,
 };
@@ -113,19 +112,6 @@ where
     next.canonicalize(&current, ctx)
   }
 
-  /// Makes `next` the aggregate's behavior, and returns the one that is in place then.
-  ///
-  /// A stash that unstashes to `same` returns the behavior of the whole actor, which contains this
-  /// host (`StashBufferImpl.scala:233-241`). The aggregate's behavior is then already in place.
-  fn install(&self, ctx: &mut dyn ActorContext<M>, next: Behavior<M>) -> Option<Behavior<M>> {
-    if contains_whole_actor(ctx, &next) {
-      self.cell.keep_current();
-      return self.cell.current();
-    }
-    self.cell.set_current(next.clone());
-    Some(next)
-  }
-
   /// Runs `body`, which can call user code. The aggregate fails when its state would miss stored
   /// events afterwards.
   ///
@@ -133,17 +119,21 @@ where
   /// the last recovery, so none restarts while `body` runs (#2533). And when the callback of a write
   /// fails, the behavior in place does not know the events, so a supervisor around this host must not
   /// resume it.
+  ///
+  /// A stash that unstashes while `body` runs leaves its messages to [`Self::advance`].
   fn run(
     &self,
     ctx: &mut dyn ActorContext<M>,
     body: impl FnOnce(&mut dyn ActorContext<M>) -> Result<Behavior<M>, ActorError>,
   ) -> Result<Behavior<M>, ActorError> {
-    let outer = ctx.effector_restart_gate().map(|gate| mem::replace(gate, EffectorRestartGate::Closed));
-    let outcome = self.run_in_place(ctx, body);
-    // `run_in_place` returns also after a panic, so the gate cannot stay closed for the supervisors
+    let outer = ctx.effector_scope().map(|scope| mem::replace(scope, EffectorScope::running()));
+    let outcome = Self::catch(ctx, body);
+    // `catch` returns also after a panic, so the scope cannot go on for the supervisors and stashes
     // around this host.
-    let gate = ctx.effector_restart_gate().zip(outer).map(|(gate, outer)| mem::replace(gate, outer));
-    if gate == Some(EffectorRestartGate::Refused) {
+    let scope = ctx.effector_scope().zip(outer).map(|(scope, outer)| mem::replace(scope, outer));
+    let mut scope = scope.unwrap_or_default();
+    self.cell.add_unstashes(scope.take_unstashes());
+    if scope.has_refused_restart() {
       let cause = match outcome {
         | Err(error) => failure_text(ctx, &error),
         | Ok(_) => "another supervisor handled the failure".to_string(),
@@ -156,21 +146,11 @@ where
     }
   }
 
-  /// Runs `body`, and keeps this host in place when it fails.
-  ///
-  /// A failed unstash leaves the behavior that it had reached with the actor, which would install
-  /// it instead of this host (`StashBufferImpl.scala:211`, `Supervision.scala:178`,
-  /// `ActorAdapter.scala:156-166`). It becomes the aggregate's behavior here. When a stash around
-  /// this host already keeps a behavior, that one contains this host.
-  fn run_in_place(
-    &self,
+  /// Runs `body`, and returns its panic as an error.
+  fn catch(
     ctx: &mut dyn ActorContext<M>,
     body: impl FnOnce(&mut dyn ActorContext<M>) -> Result<Behavior<M>, ActorError>,
   ) -> Result<Behavior<M>, ActorError> {
-    let is_outermost = ctx.keep_behavior_on_failure(&Behaviors::empty());
-    if is_outermost {
-      ctx.forget_behavior_on_failure();
-    }
     let mut body = Some(body);
     let mut outcome = Ok(Behaviors::same());
     let caught = execution_host().catch(&mut || {
@@ -178,27 +158,33 @@ where
         outcome = body(ctx);
       }
     });
-    let outcome = caught.map_err(ActorError::from_panic_payload).and(outcome);
-    if is_outermost && outcome.is_err() {
-      if let Some(reached) = ctx.take_behavior_on_failure() {
-        self.install(ctx, reached);
-      }
-    }
-    outcome
+    caught.map_err(ActorError::from_panic_payload).and(outcome)
   }
 
-  /// Installs `next`, and lets it handle the waiting inputs until one of them starts a write.
+  /// Installs `next`, and lets it handle its unstashes and then the waiting inputs, until one of them
+  /// starts a write.
+  ///
+  /// So a message leaves a stash when the one before has been handled or its events are stored, and
+  /// before the commands that arrived during a write (`StashManagement.scala:77-90`,
+  /// `Running.scala:303-344, 831-833`).
   fn advance(&self, ctx: &mut dyn ActorContext<M>, next: Behavior<M>) -> Result<Behavior<M>, ActorError> {
     let mut next = next.start(ctx)?;
-    while next.is_alive() {
-      let current = self.install(ctx, next);
-      let Some((current, input)) = current.and_then(|current| Some((current, self.cell.next_ready()?))) else {
-        return Ok(Behaviors::same());
-      };
-      next = if let Input::Signal(signal) = input {
-        self.react(ctx, current, signal)?
+    loop {
+      let requests = ctx.effector_scope().map(EffectorScope::take_unstashes);
+      self.cell.add_unstashes(requests.unwrap_or_default());
+      if !next.is_alive() {
+        break;
+      }
+      let current = next;
+      self.cell.set_current(current.clone());
+      next = if let Some(unstash) = self.cell.next_unstash() {
+        unstash.handle_next(ctx, &current)?.canonicalize(&current, ctx)?.start(ctx)?
       } else {
-        Self::interpret(ctx, current, input)?.start(ctx)?
+        match self.cell.next_ready() {
+          | Some(Input::Signal(signal)) => self.react(ctx, current, signal)?,
+          | Some(input) => Self::interpret(ctx, current, input)?.start(ctx)?,
+          | None => return Ok(Behaviors::same()),
+        }
       };
     }
     if next.failed_cause().is_none() {
@@ -223,7 +209,7 @@ where
     if is_poison_pill || next.is_alive() || next.failed_cause().is_some() || !self.cell.has_unfinished() {
       return Ok(next);
     }
-    self.cell.stop_after_waiting(next);
+    self.cell.stop_after_waiting(Input::Stop(next));
     Ok(current)
   }
 
@@ -256,10 +242,14 @@ where
 
   /// Pekko unstashes one command after each handled one. The behavior that stopped cannot take it,
   /// so it becomes a dead letter (`StashManagement.scala:77-90`, `StashBufferImpl.scala:232-248`),
-  /// and the other commands are cleared (`EventSourcedBehaviorImpl.scala:237-242`).
+  /// and the other commands are cleared (`EventSourcedBehaviorImpl.scala:237-242`). A command that the
+  /// aggregate unstashes comes before one that arrived during a write.
   fn report_oldest_waiting(&self, ctx: &mut dyn ActorContext<M>) {
     let waiting = self.cell.take_waiting();
-    if let Some(oldest) = waiting.into_iter().find(Input::is_command) {
+    let unstash = self.cell.take_unstashes().into_iter().find_map(|mut due| due.begin_turn().then_some(due));
+    if let Some(unstash) = unstash {
+      unstash.discard_next(ctx);
+    } else if let Some(oldest) = waiting.into_iter().find(Input::is_command) {
       Self::discard(ctx, oldest);
     }
   }
@@ -283,10 +273,15 @@ where
   }
 
   /// The behavior handles a signal at once, also during a write (`Running.scala:882-890`). Before the
-  /// recovery ends there is no behavior, so a signal waits.
+  /// recovery ends there is no behavior, so a signal waits. A `PoisonPill` comes after everything that
+  /// the aggregate still has to handle (`Running.scala:288-290, 883-886`).
   fn on_signal(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
     match (signal, self.cell.current()) {
       | (Signal::PreRestart | Signal::PostStop, _) => self.end(ctx, signal),
+      | (Signal::PoisonPill, Some(current)) if self.cell.has_unfinished() && !self.cell.awaits_stop() => {
+        self.cell.stop_after_waiting(Input::Signal(Signal::PoisonPill));
+        self.advance(ctx, current)
+      },
       | (Signal::PoisonPill, _) => self.admit(ctx, Input::Signal(Signal::PoisonPill)),
       | (Signal::Supervisor(owned), Some(current)) => {
         let next = current.interpret_supervisor_signal(ctx, *owned)?.canonicalize(&current, ctx)?;
@@ -310,6 +305,7 @@ where
     ctx.unwatch(self.effector.store());
     ctx.stop(self.effector.store());
     drop(self.cell.take_waiting());
+    drop(self.cell.take_unstashes());
     match self.cell.current() {
       | Some(current) => current.interpret_signal(ctx, signal).map(|_| Behaviors::same()),
       | None => Ok(Behaviors::same()),

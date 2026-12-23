@@ -41,9 +41,7 @@ use crate::{
   actor_system::ActorSystemView,
   actor_system::RestartStashCapacity,
   behavior::{Behavior, PartialReceive, Signal},
-  context::{
-    AskRequest, ChildBehavior, EffectorRestartGate, PipeToSelfRequest, PipedFailure, ScheduleOncePayload,
-  },
+  context::{AskRequest, ChildBehavior, EffectorScope, PipeToSelfRequest, PipedFailure, ScheduleOncePayload},
   internal::{
     context::{erased::ErasedActorContext, TypedScheduleOncePayload},
     supervision::SupervisorSignal,
@@ -315,14 +313,14 @@ pub trait ActorContext<T: 'static> {
     RestartStashCapacity::default().get()
   }
 
-  /// Returns the gate that every supervisor of this actor passes before it restarts.
+  /// Returns the scope that says whether this actor runs inside an effector.
   ///
-  /// Only for `EventSourcedEffector` of `fraktor-persistence-typed`, and removed with #2533. It lives
-  /// on the context because a supervisor can be anywhere inside the behavior, also behind an
-  /// interceptor that changes the message type. A supervisor asks for it only when it has decided to
-  /// restart, so a message costs an ordinary actor nothing.
+  /// Only for `EventSourcedEffector` of `fraktor-persistence-typed`. It lives on the context because a
+  /// supervisor and a stash can be anywhere inside the behavior, also behind an interceptor that
+  /// changes the message type. Only a supervisor that has decided to restart and a stash that unstashes
+  /// ask for it, so a message costs an ordinary actor nothing.
   #[doc(hidden)]
-  fn effector_restart_gate(&mut self) -> Option<&mut EffectorRestartGate> {
+  fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
     None
   }
 

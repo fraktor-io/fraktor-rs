@@ -52,7 +52,7 @@ use crate::{
   actor_system::{ActorSystemView, RestartStashCapacity},
   behavior::Behavior,
   context::{
-    ActorContext, AskRequest, ChildBehavior, EffectorRestartGate, ErasedMessageAdapter, PipeHandle, PipeToSelfRequest,
+    ActorContext, AskRequest, ChildBehavior, EffectorScope, ErasedMessageAdapter, PipeHandle, PipeToSelfRequest,
     PipedRun, ScheduleOncePayload,
   },
   internal::{
@@ -584,8 +584,8 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     self.on_failure.take()
   }
 
-  fn effector_restart_gate(&mut self) -> Option<&mut EffectorRestartGate> {
-    Some(&mut self.state.restart_gate)
+  fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
+    Some(&mut self.state.effector_scope)
   }
 
   fn cancel_all_timers(&mut self) {
@@ -992,8 +992,8 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     ActorContext::restart_stash_capacity(self)
   }
 
-  fn effector_restart_gate(&mut self) -> Option<&mut EffectorRestartGate> {
-    ActorContext::effector_restart_gate(self)
+  fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
+    ActorContext::effector_scope(self)
   }
 }
 

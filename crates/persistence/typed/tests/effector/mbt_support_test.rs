@@ -250,7 +250,7 @@ impl SpecCopy {
   fn violation(&self, invariant: &str) -> Option<Vec<Value>> {
     let itf = self.dir.join(format!("{invariant}.itf.json"));
     let output = Command::new(if cfg!(windows) { "quint.cmd" } else { "quint" })
-      .args(["run", "--mbt", "--max-steps=20", "--max-samples=10000"])
+      .args(["run", "--mbt", "--max-steps=20", "--max-samples=200000"])
       .arg(format!("--seed={SEED}"))
       .arg(format!("--invariant={invariant}"))
       .arg(format!("--out-itf={}", itf.display()))

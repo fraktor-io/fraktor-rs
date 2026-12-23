@@ -558,8 +558,8 @@ impl<T: 'static> Behavior<T> {
   /// an interceptor that changes the type counts as innermost.
   ///
   /// Not for applications. It is visible only because `fraktor-persistence-typed` runs the callback
-  /// of a write inside the interceptors of an aggregate, and watches what the aggregate's own signal
-  /// handler returns.
+  /// of a write inside the interceptors of an aggregate, so that they stay and a supervisor among them
+  /// handles its failure. It also watches what the aggregate's own signal handler returns.
   #[doc(hidden)]
   pub fn map_innermost(&self, map: &mut dyn FnMut(Behavior<T>) -> Behavior<T>) -> Behavior<T> {
     if let Kind::Intercepted(intercepted) = &self.kind {
@@ -570,13 +570,18 @@ impl<T: 'static> Behavior<T> {
     map(self.clone())
   }
 
+  /// Returns this behavior with the one below `depth` interceptors replaced by what `map` returns for
+  /// it, or the innermost one when there are fewer. `map` gets and returns a boxed behavior of the
+  /// message type at that depth.
+  pub(crate) fn map_nested(&self, depth: usize, map: &mut dyn FnMut(Box<dyn Any>) -> Box<dyn Any>) -> Behavior<T> {
+    match &self.kind {
+      | Kind::Intercepted(intercepted) if depth > 0 => intercepted.map_nested(depth - 1, map),
+      | _ => *map(Box::new(self.clone())).downcast().expect("a behavior of the same message type"),
+    }
+  }
+
   /// Returns whether `other` is this very behavior, as Pekko's `eq` does.
-  ///
-  /// Not for applications. It is visible only because `fraktor-persistence-typed` keeps an
-  /// aggregate's behavior inside its own. A stash that unstashes to `same` returns the behavior of
-  /// the whole actor, and that must not become the aggregate's behavior, which it contains.
-  #[doc(hidden)]
-  pub fn is_instance(&self, other: &Behavior<T>) -> bool {
+  pub(crate) fn is_instance(&self, other: &Behavior<T>) -> bool {
     match (&self.kind, &other.kind) {
       | (Kind::Extensible(left), Kind::Extensible(right)) => Arc::ptr_eq(left, right),
       | (Kind::Receive(left), Kind::Receive(right)) => Arc::ptr_eq(left, right),

@@ -28,7 +28,7 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal, SupervisorStrategy},
-  context::{ActorContext, EffectorRestartGate},
+  context::{ActorContext, EffectorScope},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
 
@@ -36,7 +36,7 @@ type Log = Arc<Mutex<Vec<String>>>;
 
 struct Fail;
 
-/// Keeps the gate closed while `inner` handles a message, as an effector does.
+/// Runs the scope while `inner` handles a message, as an effector does.
 struct Gated {
   inner: Behavior<Fail>,
   closed: Arc<AtomicBool>,
@@ -54,11 +54,11 @@ impl ExtensibleBehavior<Fail> for Gated {
     if !self.closed.load(Ordering::SeqCst) {
       return ctx.try_delegate(self.inner.clone(), message).map(|inner| self.around(inner));
     }
-    *ctx.effector_restart_gate().expect("a gate") = EffectorRestartGate::Closed;
+    *ctx.effector_scope().expect("a scope") = EffectorScope::running();
     let outcome = ctx.try_delegate(self.inner.clone(), message);
-    let gate = mem::take(ctx.effector_restart_gate().expect("a gate"));
+    let refused = mem::take(ctx.effector_scope().expect("a scope")).has_refused_restart();
     let failure = outcome.map_or_else(|error| error.to_string(), |_| "none".to_string());
-    self.log.lock().expect("log").push(format!("{gate:?}: {failure}"));
+    self.log.lock().expect("log").push(format!("{refused}: {failure}"));
     Ok(Behaviors::same())
   }
 
@@ -130,7 +130,7 @@ fn should_return_the_failure_and_do_nothing_else_when_a_restart_is_refused() {
       run_until_idle(&kit);
       time.time_passes(BACKOFF * 10);
       run_until_idle(&kit);
-      assert_eq!(taken(), ["Refused: a failure"]);
+      assert_eq!(taken(), ["true: a failure"]);
     }
 
     closed.store(false, Ordering::SeqCst);

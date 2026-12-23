@@ -35,9 +35,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
-  context::{
-    AskRequest, ChildBehavior, EffectorRestartGate, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload,
-  },
+  context::{AskRequest, ChildBehavior, EffectorScope, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
   internal::{supervision::SupervisorSignal, timer::TimerSchedulerImpl},
   logging::ActorLogger,
   props::Props,
@@ -279,8 +277,8 @@ pub trait ErasedActorContext {
     1000
   }
 
-  /// Returns the gate that every supervisor of this actor passes before it restarts.
-  fn effector_restart_gate(&mut self) -> Option<&mut EffectorRestartGate> {
+  /// Returns the scope that says whether this actor runs inside an effector.
+  fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
     None
   }
 }

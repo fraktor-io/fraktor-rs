@@ -16,10 +16,13 @@
 
 //! Buffers that keep messages aside for a behavior to handle later.
 
+mod effector_unstash;
 mod stash_buffer;
 mod stash_overflow_exception;
 mod unstash_exception;
 
+#[doc(hidden)]
+pub use effector_unstash::EffectorUnstash;
 pub use stash_buffer::StashBuffer;
 pub use stash_overflow_exception::StashOverflowException;
 pub use unstash_exception::UnstashException;

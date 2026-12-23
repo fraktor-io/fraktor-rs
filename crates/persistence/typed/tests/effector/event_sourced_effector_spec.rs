@@ -20,6 +20,7 @@
 use std::{
   env,
   io::{self, Write},
+  marker::PhantomData,
   process::Command as Process,
   sync::Arc,
 };
@@ -27,9 +28,11 @@ use std::{
 use fraktor_actor_typed::behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy};
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed::{EffectorError, EventSourcedEffector};
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::aggregate_fixture::{
-  aggregate, config, lost_commands, recovering, run_until_idle, Answer, Fixture, Kind, Tools,
+  aggregate, config, lost_commands, note, recovering, run_until_idle, Answer, Fixture, HeldJournal, Kind, Log,
+  MoveOnly, Tools,
 };
 
 #[test]
@@ -224,4 +227,24 @@ fn should_release_the_aggregate_when_it_stops() {
   fixture.send(&aggregate, Kind::Stop, 2);
   drop(aggregate);
   assert_eq!(Arc::strong_count(&fixture.log), 1);
+}
+
+/// The effector moves messages and never copies them.
+#[test]
+fn should_accept_messages_that_are_neither_clone_nor_sync() {
+  struct OnlyMoves(MoveOnly);
+  let (kit, journal, log) = (ActorTestKit::new("OnlyMoves"), HeldJournal::default(), Log::default());
+  let handled = log.clone();
+  let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, _| {
+    let handled = handled.clone();
+    Ok(Behaviors::receive_message(move |OnlyMoves(_)| {
+      note(&handled, "handled", 1);
+      Behaviors::same()
+    }))
+  }));
+  aggregate.tell(OnlyMoves(PhantomData));
+  run_until_idle(&kit);
+  journal.answer(Answer::Accept);
+  run_until_idle(&kit);
+  assert_eq!(log.entries.lock().expect("log").len(), 1);
 }

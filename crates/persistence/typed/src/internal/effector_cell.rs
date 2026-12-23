@@ -23,6 +23,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   behavior::{Behavior, Signal},
   context::ActorContext,
+  stash::EffectorUnstash,
 };
 use fraktor_persistence_domain::effector::{CommandDecision, EffectorEvent, EffectorPhase};
 use spin::Mutex;
@@ -37,6 +38,8 @@ struct CellState<E, M: 'static> {
   /// Signals that arrived before the aggregate had a behavior.
   signals: VecDeque<Signal>,
   waiting: VecDeque<Input<M>>,
+  /// What the aggregate unstashes. It comes before the waiting inputs (`StashManagement.scala:77-90`).
+  unstashes: Vec<EffectorUnstash>,
   stashed: u64,
   continuation: Option<Continuation<E, M>>,
   /// Whether the journal stored events that no installed behavior knows yet.
@@ -59,6 +62,7 @@ impl<E, M: 'static> EffectorCell<E, M> {
       current: None,
       signals: VecDeque::new(),
       waiting: VecDeque::new(),
+      unstashes: Vec::new(),
       stashed: 0,
       continuation: None,
       unapplied: false,
@@ -109,15 +113,54 @@ impl<E, M: 'static> EffectorCell<E, M> {
     self.state.lock().waiting.iter().any(Input::requests_stop)
   }
 
-  /// Stops the aggregate with `stopped` after the write and the commands that wait now.
-  pub(crate) fn stop_after_waiting(&self, stopped: Behavior<M>) {
-    self.state.lock().waiting.push_back(Input::Stop(stopped));
+  /// Stops the aggregate with `request` after the write and the commands that wait now.
+  pub(crate) fn stop_after_waiting(&self, request: Input<M>) {
+    self.state.lock().waiting.push_back(request);
   }
 
-  /// Returns whether a write or a waiting command has to end before the aggregate stops.
+  /// Keeps the unstashes that the aggregate just asked for. They come before the older ones, as a
+  /// nested unstash does.
+  pub(crate) fn add_unstashes(&self, requests: Vec<EffectorUnstash>) {
+    if requests.is_empty() {
+      return;
+    }
+    let mut unstashes = self.take_unstashes();
+    let mut next = 0;
+    for request in requests {
+      if let Some(request) = unstashes.iter_mut().try_fold(request, |request, earlier| earlier.absorb(request)) {
+        unstashes.insert(next, request);
+        next += 1;
+      }
+    }
+    self.state.lock().unstashes = unstashes;
+  }
+
+  /// Takes the unstash whose next message the aggregate may handle now.
+  pub(crate) fn next_unstash(&self) -> Option<EffectorUnstash> {
+    loop {
+      let mut unstash = {
+        let mut state = self.state.lock();
+        if state.phase != EffectorPhase::Ready || !state.signals.is_empty() || state.unstashes.is_empty() {
+          return None;
+        }
+        state.unstashes.remove(0)
+      };
+      if unstash.begin_turn() {
+        self.state.lock().unstashes.insert(0, unstash.clone());
+        return Some(unstash);
+      }
+    }
+  }
+
+  /// Takes every unstash of an aggregate that ends.
+  pub(crate) fn take_unstashes(&self) -> Vec<EffectorUnstash> {
+    mem::take(&mut self.state.lock().unstashes)
+  }
+
+  /// Returns whether a write, an unstash or a waiting command has to end before the aggregate stops.
   pub(crate) fn has_unfinished(&self) -> bool {
     let state = self.state.lock();
-    matches!(state.phase, EffectorPhase::Persisting { .. }) || !state.waiting.is_empty()
+    matches!(state.phase, EffectorPhase::Persisting { .. }) || !state.waiting.is_empty() || !state.unstashes.is_empty()
   }
 
   /// Takes every waiting input of an aggregate that ends.
@@ -168,11 +211,6 @@ impl<E, M: 'static> EffectorCell<E, M> {
       state.continuation.take()
     };
     drop(unused);
-  }
-
-  /// Accepts the behavior in place as the one that follows the stored events.
-  pub(crate) fn keep_current(&self) {
-    self.state.lock().unapplied = false;
   }
 
   /// Returns whether the journal stored events whose callback made no behavior.

@@ -1,7 +1,7 @@
 category: Temporary
 topic: Waiting commands when a journal failure restarts an `EventSourcedEffector` aggregate
 pekko_source: '`persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/EventSourcedBehaviorImpl.scala:145-146,253`'
-current_behavior: Pekko v2.0.0 keeps the waiting commands when the strategy of `onPersistFailure` restarts the actor. In fraktor, `EventSourcedEffector` has no such strategy yet. A supervisor around the aggregate restarts it and discards the waiting commands, as a supervisor around the whole `EventSourcedBehavior` does in Pekko.
+current_behavior: Pekko v2.0.0 keeps the waiting commands when the strategy of `onPersistFailure` restarts the actor. In fraktor, `EventSourcedEffector` has no such strategy yet. A supervisor around the aggregate restarts it and discards the waiting commands and the unfinished unstash of the aggregate, as a supervisor around the whole `EventSourcedBehavior` does in Pekko.
 issue: '#947'
-resolution_plan: Add `BackoffConfig`, keep the waiting commands over its restarts, and delete this entry.
+resolution_plan: Add `BackoffConfig`, keep both over its restarts, and delete this entry.
 status: open

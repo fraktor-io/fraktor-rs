@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What an effector and the code of its aggregate tell each other while that code runs.
+
+use alloc::{boxed::Box, vec::Vec};
+use core::mem;
+
+use crate::stash::EffectorUnstash;
+
+/// Tells supervisors and stashes that they run inside an effector.
+///
+/// Only for `EventSourcedEffector` of `fraktor-persistence-typed`. The scope of every other actor
+/// never runs. While it runs:
+///
+/// - No supervisor restarts, because the aggregate would go on with an old state. This part goes away
+///   with #2533.
+/// - A stash hands its unstash to the effector instead of handling the messages. The effector
+///   handles them one by one, each after the write of the one before, as Pekko does
+///   (`StashManagement.scala:77-105`).
+#[doc(hidden)]
+#[derive(Default)]
+pub struct EffectorScope {
+  running: Option<Box<Running>>,
+}
+
+#[derive(Default)]
+struct Running {
+  refused_restart: bool,
+  unstashes: Vec<EffectorUnstash>,
+}
+
+impl EffectorScope {
+  /// Returns the scope of an effector that runs the code of its aggregate.
+  pub fn running() -> Self {
+    Self { running: Some(Box::default()) }
+  }
+
+  /// Returns whether a supervisor tried to restart.
+  pub fn has_refused_restart(&self) -> bool {
+    self.running.as_ref().is_some_and(|running| running.refused_restart)
+  }
+
+  /// Takes the unstashes that the code of the aggregate asked for, oldest first.
+  pub fn take_unstashes(&mut self) -> Vec<EffectorUnstash> {
+    self.running.as_mut().map(|running| mem::take(&mut running.unstashes)).unwrap_or_default()
+  }
+
+  /// Returns whether a supervisor that decided to restart may do so, and records a refusal.
+  pub(crate) fn admits_restart(&mut self) -> bool {
+    match &mut self.running {
+      | Some(running) => {
+        running.refused_restart = true;
+        false
+      },
+      | None => true,
+    }
+  }
+
+  /// Returns whether an unstash waits for the effector.
+  pub(crate) const fn defers_unstash(&self) -> bool {
+    self.running.is_some()
+  }
+
+  /// Hands `unstash` to the effector.
+  pub(crate) fn defer_unstash(&mut self, unstash: EffectorUnstash) {
+    if let Some(running) = &mut self.running {
+      running.unstashes.push(unstash);
+    }
+  }
+}
