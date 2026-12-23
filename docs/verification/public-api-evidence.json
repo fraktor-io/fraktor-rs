@@ -999,9 +999,9 @@
   },
   "edge-waiting-connections": {
     "lean": [
-      "tools/lean/product/EdgeSession/Proofs.lean#profile_surplus_connections_spec"
+      "tools/lean/product/EdgeSession/Proofs.lean#profile_admits_connection_spec"
     ],
-    "scope": "A gateway makes room for a new waiting connection exactly when every place of the profile is taken."
+    "scope": "A gateway lets another connection wait exactly while the profile has a free place."
   },
   "edge-wire-codec": {
     "pbt": [

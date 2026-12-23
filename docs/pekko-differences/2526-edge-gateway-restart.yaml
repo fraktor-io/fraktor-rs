@@ -1,0 +1,13 @@
+category: 一時的（原典どおりに戻す）
+topic: Connection of an edge device when the gateway actor restarts
+pekko_source: 'actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:60-67, actor/src/main/scala/org/apache/pekko/actor/Actor.scala:627-633'
+current_behavior: >-
+  In Pekko, a connection is an actor of its own and survives the restart of its handler.
+  The actor of TokioEdgeGateway owns the session of its device. When it restarts, it resets the
+  connection and sends the messages that wait to dead letters. The listener survives, so the device
+  can connect again.
+issue: '#2526'
+resolution_plan: >-
+  Let the session and its connection survive the restart, replay the restart as an action of
+  edge_gateway_session.qnt, and remove this entry.
+status: open

@@ -7,11 +7,11 @@
   "replay": "edge-gateway-session",
   "evidence": {
     "operation": "Drive EdgeGatewaySession over an in-memory link with a bounded send queue through every action of the spec: connect, connectAgain, oldLinkEnds, openWithoutHandshake, tellSome, tellOnAFailedLink, pingSome, deviceTell, grantSome, repeatFrame, breakOversized, breakUnexpected, writeOne, writeAll, linkDies, closeLink, and stop.",
-    "observation": "The state, credits, queue length, connection, and the received, delivered, dropped, and dead-lettered messages agree with 400 random walks of the spec, and each of the nineteen spec mutants diverges only at the actions and fields listed for it.",
+    "observation": "The state, credits, queue length, connection, and the received, delivered, dropped, and dead-lettered messages agree with 400 random walks of the spec, and each of the twenty-two spec mutants diverges only at the actions and fields listed for it.",
     "pending": {
-      "reach": "The local edge_gateway_session_matches_quint_spec replay asserts that the walks take all seventeen actions. The run of the quint job (shard 2) is pending.",
+      "reach": "The local edge_gateway_session_matches_quint_spec replay asserts that the walks take all eighteen actions. The run of the quint job (shard 2) is pending.",
       "quint": "Local quint runs report a violation of each of the six invariants for at least one mutant, and quint verify reports no violation within 4 steps. A CI verification job is pending.",
-      "rust": "The local edge_gateway_session_rejects_each_mutant replay checks every divergence of all nineteen mutants against its list. The run of the quint job (shard 2) is pending.",
+      "rust": "The local edge_gateway_session_rejects_each_mutant replay checks every divergence of all twenty-two mutants against its list. The run of the quint job (shard 2) is pending.",
       "before_fix": "The behavior is newly introduced under #2068; there is no prior implementation to run."
     }
   }
