@@ -16,6 +16,8 @@
 
 //! The random numbers the kernel draws where it has no source of entropy.
 
+use core::fmt;
+
 use portable_atomic::{AtomicUsize, Ordering};
 
 #[cfg(test)]
@@ -33,7 +35,6 @@ const INCREMENT: u64 = 0x9E37_79B9_7F4A_7C15;
 /// compare-and-set has 32 bits, and an interrupt that preempts the owner of
 /// that lock never gets it (#2535). There the sequence starts over after 2^32
 /// draws.
-#[derive(Debug)]
 pub(crate) struct DrawCount(AtomicUsize);
 
 impl DrawCount {
@@ -55,6 +56,13 @@ impl DrawCount {
   /// Starts the sequence over.
   pub(crate) fn restart(&self) {
     self.0.store(0, Ordering::Relaxed);
+  }
+}
+
+// Not derived: the loom tests build this with an atomic that has no `Debug`.
+impl fmt::Debug for DrawCount {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.debug_tuple("DrawCount").field(&self.0.load(Ordering::Relaxed)).finish()
   }
 }
 
