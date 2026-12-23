@@ -580,6 +580,7 @@ pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::timeout(&se
 pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::with_timeout(mut self, timeout: Duration) -> Self	persistence-adaptor-tokio-driver
 pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::driver(&self) -> &TokioDriver	persistence-adaptor-tokio-supervisor
 pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::session_id(&self) -> u64	persistence-adaptor-tokio-supervisor
+pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::with_write_response_global_order(mut self, enabled: bool) -> Self	persistence-adaptor-tokio-supervisor
 pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
 pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision

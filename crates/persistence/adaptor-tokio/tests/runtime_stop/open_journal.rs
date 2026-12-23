@@ -35,13 +35,16 @@ use tokio::sync::watch;
 struct OpenJournal(watch::Receiver<bool>);
 
 /// A supervisor over an open journal, which answers every write after the sender has sent `true`.
+///
+/// The replies have no order, so each one shows the end of its own call. `supervised_overlap` covers ordered replies.
 pub(crate) fn open_supervisor() -> (watch::Sender<bool>, TokioTaskSupervisor<TokioPluginRegistry>) {
   let (answer, answers) = watch::channel(false);
   let id = PersistencePluginId::new("open.journal").expect("plugin id");
   let mut registry = TokioPluginRegistry::new();
   registry.register_journal(id.clone(), OpenJournal(answers));
   registry.set_default_journal(id);
-  (answer, TokioTaskSupervisor::new(registry, TokioDriver::new()))
+  let supervisor = TokioTaskSupervisor::new(registry, TokioDriver::new()).with_write_response_global_order(false);
+  (answer, supervisor)
 }
 
 pub(crate) fn write() -> TokioPersistenceRequest {

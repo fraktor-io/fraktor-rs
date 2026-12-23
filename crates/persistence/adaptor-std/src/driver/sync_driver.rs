@@ -90,6 +90,9 @@ impl SyncDriver {
 
   /// Pins and polls `operation` to completion using this driver's timeout and shutdown settings.
   ///
+  /// The driver drops `operation` when it stops waiting. A write that ends this way has an unknown result: the
+  /// store may have it, may not have it, or may still finish it.
+  ///
   /// # Errors
   ///
   /// Returns [`DriverError::Shutdown`] or [`DriverError::TimedOut`] if interrupted.
@@ -98,6 +101,8 @@ impl SyncDriver {
   }
 
   /// Pins and polls `operation` to completion with an explicit `timeout` override.
+  ///
+  /// See [`Self::drive`] for the result of a write that ends at the timeout.
   ///
   /// # Errors
   ///

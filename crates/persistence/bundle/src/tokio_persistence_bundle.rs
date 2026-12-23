@@ -107,7 +107,8 @@ impl TokioPersistenceBundle {
   /// any follow-up commands (such as [`PersistenceCommand::ScheduleBackoff`] or
   /// [`PersistenceCommand::StopActor`]).
   ///
-  /// If awaiting the write is interrupted by timeout, shutdown, or future cancellation (drop),
+  /// If awaiting the write is interrupted by timeout, shutdown, or future cancellation (drop), its result is
+  /// unknown: the store may have the events, may not have them, or may still finish the write. The method then
   /// notifies `actor` via [`PersistentActor::on_timeout`] so the interrupted attempt is
   /// invalidated with uncertain-commit semantics instead of stranding the actor in `Persisting`.
   ///

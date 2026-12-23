@@ -1715,6 +1715,7 @@
   "persistence-adaptor-tokio-supervisor": {
     "mbt": [
       "persistence-supervised-runtime-stop",
+      "persistence-supervised-overlap",
       "persistence-tokio-driver"
     ],
     "pbt": [
@@ -1723,6 +1724,7 @@
     ],
     "quint": [
       "crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt#invariant",
+      "crates/persistence/adaptor-tokio/specs/persistence_supervised_overlap.qnt#invariant",
       "crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt#invariant"
     ],
     "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart/runtime-stop tests."

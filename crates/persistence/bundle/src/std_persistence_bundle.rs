@@ -108,7 +108,8 @@ impl StdPersistenceBundle {
   /// back into the lifecycle state machine, returning both emitted outcomes and any follow-up
   /// commands (such as [`PersistenceCommand::ScheduleBackoff`] or [`PersistenceCommand::StopActor`]).
   ///
-  /// If awaiting the write is interrupted by timeout or shutdown, notifies `actor` via
+  /// If awaiting the write is interrupted by timeout or shutdown, its result is unknown: the store may have the
+  /// events, may not have them, or may still finish the write. The method then notifies `actor` via
   /// [`PersistentActor::on_timeout`] before returning [`DriverError`].
   ///
   /// # Errors

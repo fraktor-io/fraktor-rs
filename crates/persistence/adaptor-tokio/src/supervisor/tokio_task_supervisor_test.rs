@@ -17,7 +17,7 @@
 //! Unit regression tests for `TokioTaskSupervisor` zero-timeout priority and reply correlation.
 
 use std::{
-  future::{pending, ready, Ready},
+  future::{ready, Ready},
   time::Duration,
 };
 
@@ -25,16 +25,17 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
   PersistencePluginId,
 };
-use tokio::{spawn, sync::watch, task::yield_now};
+use tokio::{
+  sync::{oneshot, watch},
+  time::Instant,
+};
 
 use crate::{
   driver::{TokioDriver, TokioDriverError, TokioDriverShutdown},
   TokioPluginRegistry,
 };
 
-use super::{
-  await_supervised, map_join_result, TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskSupervisor,
-};
+use super::{await_supervised, PluginAnswer, TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskSupervisor};
 
 struct ReadyJournal;
 
@@ -65,34 +66,44 @@ impl JournalPort for ReadyJournal {
   }
 }
 
+/// A call that the plugin has received, with the sender of its response.
+fn started_call() -> (oneshot::Sender<Result<TokioPersistenceResponse, TokioDriverError>>, PluginAnswer) {
+  let (start, started) = oneshot::channel();
+  start.send(Instant::now()).expect("the receiver is open");
+  let (respond, response) = oneshot::channel();
+  (respond, PluginAnswer { started, response })
+}
+
 #[tokio::test]
-async fn await_supervised_completes_ready_worker_even_with_zero_timeout() {
-  let worker = spawn(async { TokioPersistenceResponse::ReadHighestSequenceNr(Ok(42)) });
-  while !worker.is_finished() {
-    yield_now().await;
-  }
+async fn await_supervised_completes_answered_call_even_with_zero_timeout() {
+  let (respond, answer) = started_call();
+  respond.send(Ok(TokioPersistenceResponse::ReadHighestSequenceNr(Ok(42)))).expect("the receiver is open");
   let shutdown = TokioDriverShutdown::new();
   let (_cancel_tx, mut cancel_rx) = watch::channel(false);
 
-  let outcome = await_supervised(worker, &shutdown, &mut cancel_rx, Some(Duration::ZERO)).await;
+  let outcome = await_supervised(answer, &shutdown, &mut cancel_rx, Some(Duration::ZERO)).await;
   assert_eq!(outcome, Ok(TokioPersistenceResponse::ReadHighestSequenceNr(Ok(42))));
 }
 
 #[tokio::test]
-async fn await_supervised_times_out_pending_worker_with_zero_timeout() {
-  let worker = spawn(pending::<TokioPersistenceResponse>());
+async fn await_supervised_times_out_open_call_with_zero_timeout() {
+  let (_respond, answer) = started_call();
   let shutdown = TokioDriverShutdown::new();
   let (_cancel_tx, mut cancel_rx) = watch::channel(false);
 
-  let outcome = await_supervised(worker, &shutdown, &mut cancel_rx, Some(Duration::ZERO)).await;
+  let outcome = await_supervised(answer, &shutdown, &mut cancel_rx, Some(Duration::ZERO)).await;
   assert_eq!(outcome, Err(TokioDriverError::TimedOut));
 }
 
 #[tokio::test]
-async fn a_worker_that_the_runtime_dropped_reports_the_stopped_runtime() {
-  let worker = spawn(pending::<TokioPersistenceResponse>());
-  worker.abort();
-  assert_eq!(map_join_result(worker.await), Err(TokioDriverError::RuntimeStopped));
+async fn a_call_that_the_runtime_dropped_reports_the_stopped_runtime() {
+  let (respond, answer) = started_call();
+  drop(respond);
+  let shutdown = TokioDriverShutdown::new();
+  let (_cancel_tx, mut cancel_rx) = watch::channel(false);
+
+  let outcome = await_supervised(answer, &shutdown, &mut cancel_rx, None).await;
+  assert_eq!(outcome, Err(TokioDriverError::RuntimeStopped));
 }
 
 #[tokio::test]

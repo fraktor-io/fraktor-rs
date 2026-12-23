@@ -32,6 +32,9 @@
 //   caller at once. In Pekko they go on. #2586 moves the calls to a runtime that fraktor owns.
 // - A caller can cancel a call. Pekko has no such request.
 //
+// The replies have no order here, as with write-response-global-order = off (reference.conf:160-173).
+// persistence_supervised_overlap.qnt covers a runtime that stops while the replies to writes keep their order.
+//
 // Not covered: stores that block every thread of the runtime forever. The runtime then cannot drop its tasks, so no
 // reply is sent.
 module persistence_supervised_runtime_stop {
