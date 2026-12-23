@@ -11,8 +11,8 @@ use super::{syn_scan::reviewed_stubs, Check};
 const STUB_DIR: &str = "tools/xtask/xtask/check-pr-stubs";
 /// SHA-256 of each reviewed stand-in for a tool `scripts/check_pr.sh` calls. They are pure POSIX
 /// shell, to avoid spawning the xtask binary ~100 times per dry run (#2134). Each call goes to its
-/// own per-PID file so background jobs in check_pr.sh never interleave, and SIGPIPE is ignored so
-/// pipelines like `rustup ... | grep -qx` under `set -o pipefail` cannot fail.
+/// own per-PID file so background jobs in check_pr.sh never interleave, and a stand-in does not fail
+/// when its reader stops early.
 const STUBS: &[(&str, &str)] = &[
   ("arm-linux-gnueabi-gcc", "375dd747dabd066583f5d9dbb5ca5d8c8afdffaca3587e2a672c8548106ff440"),
   ("cargo", "920de0d3f1b687a8f8afcca299bd4519e094f1f75b23bd7252f3c582ccba3170"),

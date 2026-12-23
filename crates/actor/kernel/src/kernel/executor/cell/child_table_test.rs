@@ -77,6 +77,7 @@ fn a_child_is_found_by_its_handle_and_not_by_its_name_alone() {
   assert_eq!(children(&table), slice::from_ref(&later), "a handle that is not in the table takes nothing out");
 
   assert!(table.contains(&later));
+  assert!(!table.is_empty());
   assert!(table.remove(&later).is_some());
   assert!(table.is_empty());
   assert!(table.remove(&later).is_none());

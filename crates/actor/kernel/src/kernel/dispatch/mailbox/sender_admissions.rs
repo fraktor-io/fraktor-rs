@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The senders of normal messages that put their envelope on the queue of
-//! one mailbox without its gate (#2325).
+//! one mailbox without its gate (#2325), where that queue would still take an
+//! envelope after its drain (#95).
 
 use core::hint;
 
@@ -31,7 +32,9 @@ const SEALED: usize = 1;
 const ONE_SENDER: usize = 2;
 
 /// Admits the senders that put a normal message on a mailbox's queue
-/// without taking its gate, as `specs/mailbox_send_admission.qnt` writes.
+/// without taking its gate, as `specs/mailbox_send_admission.qnt` writes. A
+/// queue that closes on its drain turns late senders away by itself, and its
+/// mailbox admits nobody.
 ///
 /// One word holds both the seal and the count of admitted senders. A sender
 /// is admitted by one compare-and-set that adds itself to the count only

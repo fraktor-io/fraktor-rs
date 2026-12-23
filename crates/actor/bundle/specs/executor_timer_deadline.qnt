@@ -10,6 +10,34 @@
 // clock switch lowers it to the rebased deadline, and a look sets it to the
 // earliest deadline left; a cancel leaves it lower than any deadline. The
 // floor here covers the short timer, the one the executor's index holds.
+//
+// Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/actor:
+// - rounded, wheelDeadline: LightArrayRevolverScheduler.scala:181-186
+//   (`scheduleOnce` rounds the delay up) and 285-305 (`checkQueue` rounds the
+//   time since `start` up and adds the ticks).
+// - fitsOnWheel: LightArrayRevolverScheduler.scala:248-253 (`checkMaxDelay`).
+// - the receive timeout of the pair: dungeon/ReceiveTimeout.scala:74-78, a
+//   `scheduleOnce` like any other, so both of the pair share one deadline.
+// - armShort, poll: FSM.scala:141-150 (`FixedRateMode`) and
+//   LightArrayRevolverScheduler.scala:143-170 (the next delay is the interval
+//   less the drift, at least 1 ns).
+//
+// What differs from Pekko on purpose:
+// - `floor` has no counterpart in Pekko, where every timer is a task on the
+//   wheel. The executor here holds the deadlines in an index of its own, so
+//   that a system without threads can fire them, and the floor spares it a
+//   look at the index.
+// - `replaceClock` and `switchClockDuringTick` have no counterpart: Pekko's
+//   clock is `System.nanoTime` for the life of the scheduler. Here a platform
+//   or a test may install a clock, and pending deadlines keep the delay left.
+// - `phase` starts at the first look or reservation, not when the scheduler is
+//   built (LightArrayRevolverScheduler.scala:218), because the clock may be
+//   installed after that.
+// - A repeat whose remaining delay is shorter than a tick waits for a reading
+//   at or past that delay. Pekko's `checkQueue` runs it at the next look at the
+//   queue, whatever the reading (line 289). An executor driven by hand at one
+//   reading would otherwise deliver without end. Recorded in
+//   docs/pekko-differences/36-fsm-short-fixed-rate.yaml.
 module executor_timer_deadline {
   pure val DefaultTick = 10
   pure val MaxTicks = 2147483647
@@ -259,6 +287,23 @@ module executor_timer_deadline {
     { nondet at = Set(0, 1, 100).oneOf(); switchClockDuringTick(at) },
     poll,
     cancel,
+  }
+
+  // The walks of the replay that the general step seldom reaches: the longest
+  // delay of a tick that is not the default one, and a clock switch while the
+  // pair is pending.
+  action initSlowTick = initWithTick(20)
+
+  action limitStep = any {
+    { nondet delay = Set(MaxTicks * 20, (MaxTicks + 1) * 20).oneOf(); reservePair(delay) },
+    poll,
+  }
+
+  action switchStep = any {
+    { nondet delay = Set(1, 10, 11).oneOf(); reservePair(delay) },
+    { nondet by = Set(1, 3, 9).oneOf(); advance(by) },
+    { nondet at = Set(0, 1, 100).oneOf(); switchClockDuringTick(at) },
+    poll,
   }
 
   val sameDelayOnSameWheel = match s.pair {

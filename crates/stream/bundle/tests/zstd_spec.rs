@@ -521,9 +521,12 @@ macro_rules! zstd_extra_cases {
           .unwrap();
       let compressed = compressor.compress_and_finish(&input).unwrap();
       let settings = ZstdDecompressionSettings::new().with_dictionary(ZstdDictionary::from_bytes(&dict_bytes));
+      let decompress = Compression::zstd_decompress_with_settings(&settings);
+      // Changing the array after the operator is created does not affect it.
       dict_bytes.fill(0);
+      // Every materialization loads the dictionary into its own context.
       for _ in 1..=2 {
-        let decoded = super::run_flow(vec![compressed.clone()], Compression::zstd_decompress_with_settings(&settings));
+        let decoded = super::run_flow(vec![compressed.clone()], decompress.clone());
         assert_eq!(decoded.unwrap(), input);
       }
     }

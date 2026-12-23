@@ -1,3 +1,0 @@
-{
-"wakeBeforeWaitTest":[{"action":"init","phase":"pollable","polls":0,"waits":0,"notified":false,"terminalCount":0},{"action":"pending","phase":"pending","polls":1,"waits":0,"notified":false,"terminalCount":0},{"action":"wake","phase":"pending","polls":1,"waits":0,"notified":true,"terminalCount":1},{"action":"wake","phase":"pending","polls":1,"waits":0,"notified":true,"terminalCount":2},{"action":"wait","phase":"waiting","polls":1,"waits":1,"notified":true,"terminalCount":2},{"action":"resume","phase":"pollable","polls":1,"waits":1,"notified":false,"terminalCount":2},{"action":"ready","phase":"ready","polls":2,"waits":1,"notified":false,"terminalCount":3},{"action":"wake","phase":"ready","polls":2,"waits":1,"notified":true,"terminalCount":4}]
-}

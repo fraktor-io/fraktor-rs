@@ -5,7 +5,7 @@
 
 use std::{
   fs,
-  os::unix::fs::{symlink, PermissionsExt},
+  os::unix::fs::{symlink, MetadataExt, PermissionsExt},
   path::{Path, PathBuf},
   process::{Command, Output},
 };
@@ -37,6 +37,13 @@ struct MockRepo {
   lock:  PathBuf,
   log:   PathBuf,
   xtask: PathBuf,
+}
+
+/// A sealed store is read-only, so the directory could not be removed.
+impl Drop for MockRepo {
+  fn drop(&mut self) {
+    let _ignored = lean_layer1::set_tree_writable(&self.root, true);
+  }
 }
 
 impl MockRepo {
@@ -186,6 +193,7 @@ fn check_fails_closed_when_layer1_store_is_missing_or_tampered() {
 
   // Now seed and tamper with the sealed store -> must reject with digest-mismatch.
   let (_, _, sealed_dir) = repo.seed_mock_store("'demo.ok_thm' does not depend on any axioms");
+  lean_layer1::set_tree_writable(&sealed_dir, true).unwrap();
   fs::write(sealed_dir.join("packages/mathlib/.lake/build/lib/lean/Mathlib.olean"), "tampered").unwrap();
   let tampered_out = repo.build(&["check", "Demo"]);
   assert_eq!(tampered_out.status.code(), Some(1));
@@ -245,6 +253,113 @@ fn seed_layer1_dry_run_and_idempotent_already_seeded() {
   let idempotent = repo.build(&["seed-layer1"]);
   assert_eq!(idempotent.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&idempotent.stderr));
   assert!(String::from_utf8_lossy(&idempotent.stdout).contains("already seeded"));
+}
+
+fn git(dir: &Path, args: &[&str]) -> Output {
+  let identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"];
+  // `git commit` starts maintenance in the background, whose lock file comes and goes in the tree.
+  let quiet = ["-c", "maintenance.auto=false"];
+  Command::new("git").args(identity).args(quiet).args(args).current_dir(dir).output().unwrap()
+}
+
+/// A staging tree whose `mathlib` package is a git repository with an index that is out of date, as
+/// it is after a copy.
+fn staging_with_git_package(repo: &MockRepo) -> PathBuf {
+  let staging = repo.root.join("staging-git");
+  write_file(&staging.join("aeneas/backends/lean/Aeneas.lean"), "");
+  write_file(&staging.join("toolchain/bin/lake"), "#!/bin/sh\n");
+  let package = staging.join("packages/mathlib");
+  write_file(&package.join("Mathlib.lean"), "import Mathlib.Init\n");
+  for args in [&["init", "-q"][..], &["add", "."], &["commit", "-qm", "init"]] {
+    assert!(git(&package, args).status.success(), "git {args:?}");
+  }
+  let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+  fs::File::options().write(true).open(package.join("Mathlib.lean")).unwrap().set_modified(old).unwrap();
+  staging
+}
+
+/// Lake runs `git diff` in every package. In a linked checkout that reached the store (#2295).
+#[test]
+fn a_sealed_store_survives_the_git_diff_that_lake_runs() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let staging = staging_with_git_package(&repo);
+  let (key, digest) = lean_layer1::seal(&repo.root, &repo.store, &staging).unwrap();
+  let sealed = repo.store.join(&key);
+  let package = sealed.join("packages/mathlib");
+  for path in [&sealed, &package, &package.join(".git/index"), &sealed.join("DIGEST")] {
+    assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o222, 0, "{} is writable", path.display());
+  }
+  // git reads the change time of a file. When it is newer than the index, `git diff` writes the
+  // index back wherever it may, as root can.
+  let source = fs::metadata(package.join("Mathlib.lean")).unwrap();
+  let index = fs::metadata(package.join(".git/index")).unwrap();
+  let (changed, refreshed) = ((source.ctime(), source.ctime_nsec()), (index.mtime(), index.mtime_nsec()));
+  assert!(changed <= refreshed, "the seal made its own index old: {changed:?} > {refreshed:?}");
+  lean_layer1::set_tree_writable(&package.join(".git"), true).unwrap();
+  assert!(git(&package, &["diff", "--exit-code", "HEAD"]).status.success());
+  assert_eq!(lean_layer1::tree_digest(&sealed, &key).unwrap(), digest, "git diff changed the sealed tree");
+
+  fs::write(package.join(".git/index"), "changed").unwrap();
+  let probe = lean_layer1::probe_store(&repo.root, &repo.store);
+  assert_eq!(probe.decision, lean_layer1::Decision::DigestMismatch, "the digest covers the index");
+}
+
+fn find(dir: &Path, tests: &[&str]) -> usize {
+  let out = Command::new("find").arg(dir).args(tests).output().unwrap();
+  assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+  String::from_utf8(out.stdout).unwrap().lines().count()
+}
+
+fn writable_entries(dir: &Path) -> usize {
+  find(dir, &["!", "-type", "l", "-perm", "-200"])
+}
+
+/// The host-side writer cleans up as an ordinary user, so a failed seal must leave a tree that can
+/// be deleted. Deleting needs write permission on the directories only.
+#[test]
+fn a_seal_that_fails_before_the_rename_leaves_a_removable_staging_tree() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let staging = staging_with_git_package(&repo);
+  let writable_dirs = || find(&staging, &["-type", "d", "-perm", "-200"]);
+  let before = writable_dirs();
+  lean_layer1::seal(&repo.root, &repo.root.join("no-such-store"), &staging).unwrap_err();
+  assert!(staging.join("DIGEST").is_file() && staging.join("KEY").is_file(), "the seal stops at the rename");
+  assert_eq!(writable_dirs(), before, "every directory stays writable");
+  fs::remove_dir_all(&staging).unwrap();
+}
+
+#[test]
+fn a_verified_store_that_is_still_writable_becomes_read_only() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let staging = staging_with_git_package(&repo);
+  let (key, digest) = lean_layer1::seal(&repo.root, &repo.store, &staging).unwrap();
+  let sealed = repo.store.join(&key);
+  assert_eq!(writable_entries(&sealed), 0);
+
+  // A seal that stopped after the rename leaves the whole tree writable, or its root and a part.
+  for part in [sealed.clone(), sealed.join("packages")] {
+    lean_layer1::set_tree_writable(&part, true).unwrap();
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(lean_layer1::probe_store(&repo.root, &repo.store).decision, lean_layer1::Decision::Use);
+    assert_eq!(writable_entries(&sealed), 0, "after {}", part.display());
+    assert_eq!(lean_layer1::tree_digest(&sealed, &key).unwrap(), digest, "only permissions change");
+  }
+
+  lean_layer1::set_tree_writable(&sealed, true).unwrap();
+  fs::write(sealed.join("packages/mathlib/Mathlib.lean"), "changed").unwrap();
+  let writable = writable_entries(&sealed);
+  assert_eq!(lean_layer1::probe_store(&repo.root, &repo.store).decision, lean_layer1::Decision::DigestMismatch);
+  assert_eq!(writable_entries(&sealed), writable, "a rejected store stays removable");
+}
+
+#[test]
+fn seal_rejects_a_package_with_local_changes() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let staging = staging_with_git_package(&repo);
+  fs::write(staging.join("packages/mathlib/Mathlib.lean"), "changed\n").unwrap();
+  let error = lean_layer1::seal(&repo.root, &repo.store, &staging).unwrap_err().to_string();
+  assert!(error.contains("packages/mathlib differs from its commit: Mathlib.lean"), "{error}");
+  assert_eq!(fs::read_dir(&repo.store).unwrap().count(), 0, "nothing is sealed");
 }
 
 #[test]

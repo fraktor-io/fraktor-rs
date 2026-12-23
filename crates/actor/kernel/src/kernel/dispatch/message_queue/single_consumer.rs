@@ -16,52 +16,84 @@
 
 //! FIFO for the two single-consumer mailbox types.
 
-use super::MessageQueue;
+use super::{MessageQueue, UnboundedQueue};
 use crate::kernel::{
   actor::dispatch_settings::CapacityLimit, dispatch::message_queue::ClassifiedEnvelope, message::Envelope,
   sync::LockCell,
 };
 use alloc::{collections::VecDeque, vec::Vec};
-use core::mem;
+use core::{mem, num::NonZeroUsize};
 use fraktor_actor_port::sync::LockFactory;
 
 /// FIFO without deque insertion or waits for room.
-pub(crate) struct SingleConsumerQueue {
-  capacity: CapacityLimit,
-  messages: LockCell<VecDeque<Envelope>>,
+pub(crate) enum SingleConsumerQueue {
+  /// The default queue without its deque insertion.
+  Unlimited(UnboundedQueue),
+  /// A sender compares the length with the bound and adds its envelope in one
+  /// step, inside the lock.
+  Limited { bound: NonZeroUsize, messages: LockCell<VecDeque<Envelope>> },
 }
 
 impl SingleConsumerQueue {
   pub(crate) fn new(capacity: CapacityLimit, locks: &dyn LockFactory) -> Self {
-    Self { capacity, messages: LockCell::new(locks.new_lock(), "SingleConsumerQueue", VecDeque::new()) }
+    match capacity {
+      | CapacityLimit::Unlimited => Self::Unlimited(UnboundedQueue::new(locks)),
+      | CapacityLimit::Limited(bound) => {
+        Self::Limited { bound, messages: LockCell::new(locks.new_lock(), "SingleConsumerQueue", VecDeque::new()) }
+      },
+    }
   }
 }
 
 impl MessageQueue for SingleConsumerQueue {
   fn enqueue_classified(&self, message: ClassifiedEnvelope) -> Result<(), Envelope> {
-    let envelope = message.into_envelope();
-    self.messages.with(|messages| {
-      if !self.capacity.allows(messages.len()) {
-        return Err(envelope);
-      }
-      messages.push_back(envelope);
-      Ok(())
-    })
+    match self {
+      | Self::Unlimited(queue) => queue.enqueue_classified(message),
+      | Self::Limited { bound, messages } => {
+        let envelope = message.into_envelope();
+        messages.with(|messages| {
+          if messages.len() >= bound.get() {
+            return Err(envelope);
+          }
+          messages.push_back(envelope);
+          Ok(())
+        })
+      },
+    }
   }
 
   fn dequeue(&self) -> Option<Envelope> {
-    self.messages.with(VecDeque::pop_front)
+    match self {
+      | Self::Unlimited(queue) => queue.dequeue(),
+      | Self::Limited { messages, .. } => messages.with(VecDeque::pop_front),
+    }
   }
 
   fn has_messages(&self) -> bool {
-    self.messages.with(|messages| !messages.is_empty())
+    match self {
+      | Self::Unlimited(queue) => queue.has_messages(),
+      | Self::Limited { messages, .. } => messages.with(|messages| !messages.is_empty()),
+    }
   }
 
   fn number_of_messages(&self) -> usize {
-    self.messages.with(|messages| messages.len())
+    match self {
+      | Self::Unlimited(queue) => queue.number_of_messages(),
+      | Self::Limited { messages, .. } => messages.with(|messages| messages.len()),
+    }
   }
 
   fn drain(&self) -> Vec<Envelope> {
-    Vec::from(self.messages.with(mem::take))
+    match self {
+      | Self::Unlimited(queue) => queue.drain(),
+      | Self::Limited { messages, .. } => Vec::from(messages.with(mem::take)),
+    }
+  }
+
+  fn closes_on_drain(&self) -> bool {
+    match self {
+      | Self::Unlimited(queue) => queue.closes_on_drain(),
+      | Self::Limited { .. } => false,
+    }
   }
 }

@@ -1,18 +1,16 @@
 {
   "spec": "crates/actor/bundle/specs/executor_timer_deadline.qnt",
-  "source": "crates/actor/bundle/tests/executor_timer_deadline_mbt_test.rs",
+  "source": "crates/actor/testkit/src/executor_timer_deadline_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
-  "mode": "fixture",
-  "package": "fraktor-actor",
-  "target": "executor_timer_deadline_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "generator": "scripts/executor_timer_deadline_traces.py",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
   "role": "positive",
   "negative_controls": [
     "executor-timer-deadline-mutants"
   ],
-  "test": "executor_timer_deadline_replays_the_spec_traces",
-  "fixture": "crates/actor/bundle/tests/executor_timer_deadline_traces.json"
+  "test": "manual_scheduler::tests::executor_timer_deadline_mbt_test::executor_timer_deadline_matches_quint_spec"
 }
