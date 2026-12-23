@@ -16,10 +16,7 @@
 
 //! The value a failure raised, as a supervisor sees it.
 
-use alloc::{
-  string::{String, ToString},
-  vec::Vec,
-};
+use alloc::{string::String, vec::Vec};
 use core::any::{Any, TypeId};
 use core::fmt;
 
@@ -111,7 +108,7 @@ impl FailureCause {
   /// Builds a [`FailureCause`] directly from an [`ActorError`] without
   /// allocating or locking its shared cause value.
   pub fn from_actor_error(error: ActorError) -> Self {
-    let message = Some(error.to_string());
+    let message = error.text();
     let cause_type = Some(error.cause_type());
     let value = Some(ErrorCause::from_actor_error(error));
     Self::from_chain(vec![CauseLink::thrown_with_type(FailureKind::MessageHandling, message, cause_type, value)])

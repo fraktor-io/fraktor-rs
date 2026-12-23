@@ -3,8 +3,11 @@
 //!
 //! Policy:
 //! - Compute `desired = clamp(online_mq_runners / slots_per_entry, min_concurrency, max_concurrency)`.
-//! - Scale down immediately (`desired < current`): drop straight to `desired` on the first
-//!   observation and reset `up_streak` to `0`.
+//! - Scale down (`desired < current`) only when the runners stay too few for
+//!   `RECOUNT_WINDOW_SECS` (#2494): count them again every `RECOUNT_INTERVAL_SECS` within the same
+//!   cycle and end as soon as one count is enough. After the window, drop straight to the value for
+//!   the highest count and reset `up_streak` to `0`. A cycle that counted again never raises the
+//!   concurrency or the streak.
 //! - Hold steady (`desired == current`): idempotent `NoOp` (no ruleset mutation) and reset
 //!   `up_streak` to `0`.
 //! - Scale up slowly (`desired > current`): increment `up_streak` saturating; once
@@ -15,21 +18,25 @@
 
 mod action;
 mod config_error;
+mod cycle;
 mod decision;
 mod policy_config;
+mod runner_count;
 #[cfg(test)]
 #[path = "lib_test.rs"]
 mod tests;
 
 pub use action::Action;
 pub use config_error::ConfigError;
+pub use cycle::Cycle;
 pub use decision::Decision;
 pub use policy_config::PolicyConfig;
+pub use runner_count::RunnerCount;
 
 /// Default runner slots required per concurrent merge queue entry.
 pub const DEFAULT_SLOTS_PER_ENTRY: u32 = 2;
-/// Hard minimum merge queue concurrency floor (#2176): transient runner blips must never throttle
-/// the Merge Queue down to `1` or `0`.
+/// Hard minimum merge queue concurrency floor (#2176): a loss of runners must never throttle the
+/// Merge Queue down to `1` or `0`.
 pub const MIN_CONCURRENCY_FLOOR: u32 = 2;
 /// Default minimum merge queue concurrency (`>= MIN_CONCURRENCY_FLOOR`).
 pub const DEFAULT_MIN_CONCURRENCY: u32 = MIN_CONCURRENCY_FLOOR;
@@ -41,6 +48,14 @@ pub const DEFAULT_SCALE_UP_THRESHOLD: u32 = 3;
 pub const DEFAULT_UP_STREAK: u32 = 0;
 /// Default minimum elapsed seconds between non-scheduled scale-up streak advances (4 minutes).
 pub const DEFAULT_SCALE_UP_COOLDOWN_SECS: u32 = 240;
+/// Seconds between two counts of the runners while they are too few (#2494).
+pub const RECOUNT_INTERVAL_SECS: u32 = 15;
+/// Seconds for which the runners must stay too few before the concurrency drops (#2494). The
+/// longest of 18 measured runner replacements took 85 seconds.
+pub const RECOUNT_WINDOW_SECS: u32 = 180;
+/// Seconds after which recounting gives up without a decision, a read that never returns included
+/// (#2494). The 15-minute timeout of the job also has to cover the build and the writes.
+pub const RECOUNT_LIMIT_SECS: u32 = 300;
 
 /// Computes `clamp(online_mq_runners / slots_per_entry, min_concurrency, max_concurrency)`.
 ///
@@ -92,7 +107,8 @@ pub const fn can_advance_scale_up(
 /// Runs one step of the asymmetric hysteresis state machine.
 ///
 /// Fails closed (`None`) when `scale_up_threshold == 0`.
-/// - `desired < current`: immediate `ScaleDown { target: desired }` and `next_up_streak = 0`.
+/// - `desired < current`: `ScaleDown { target: desired }` in one step and `next_up_streak = 0`.
+///   `evaluate_cycle` decides when the count behind `desired` is good enough for that.
 /// - `desired == current`: idempotent `NoOp` and `next_up_streak = 0`.
 /// - `desired > current`: `candidate = up_streak.saturating_add(1)`. If
 ///   `candidate >= scale_up_threshold`, emits `ScaleUp { target: current + 1 }` (smooth `+1` step
@@ -136,8 +152,11 @@ pub fn evaluate(config: PolicyConfig, online_mq_runners: u32, current: u32, up_s
 /// at least `cooldown_secs` old (`cooldown_secs >= 1 && elapsed_since_last_update_secs >=
 /// cooldown_secs`) may advance `up_streak` and emit `Action::ScaleUp`. Rapid non-scheduled bursts
 /// (`elapsed_since_last_update_secs < cooldown_secs`) hold `up_streak` unchanged when
-/// `desired > current`, while still executing immediate `Action::ScaleDown` when
-/// `desired < current` (resetting `up_streak` to `0`) and idempotent `Action::NoOp` when steady.
+/// `desired > current`, while still emitting `Action::ScaleDown` when `desired < current`
+/// (resetting `up_streak` to `0`) and idempotent `Action::NoOp` when steady.
+///
+/// This decides from one count. A run that writes must use [`evaluate_cycle`], which confirms a
+/// `ScaleDown` first.
 pub fn evaluate_with_schedule(
   config: PolicyConfig,
   online_mq_runners: u32,
@@ -151,5 +170,48 @@ pub fn evaluate_with_schedule(
   match evaluate(config, online_mq_runners, current, up_streak) {
     | Some(base_decision) => Some(base_decision.apply_scale_up_gate(up_streak, allow_scale_up)),
     | None => None,
+  }
+}
+
+/// Decides from every count of one control cycle, or asks for another count (#2494).
+///
+/// - A first count that does not lower the concurrency decides exactly as
+///   [`evaluate_with_schedule`].
+/// - A count that is too low for `current` asks for a recount, until a count that started at least
+///   `RECOUNT_WINDOW_SECS` after the first one is still too low. Only then does it emit
+///   `Action::ScaleDown`, to the value for the highest count of the cycle.
+/// - A cycle that counted again and then found enough runners keeps the concurrency. It never emits
+///   `Action::ScaleUp` and never advances `up_streak`, whatever `is_scheduled` and the cooldown say.
+pub fn evaluate_cycle(
+  config: PolicyConfig,
+  count: RunnerCount,
+  current: u32,
+  up_streak: u32,
+  is_scheduled: bool,
+  elapsed_since_last_update_secs: u32,
+  cooldown_secs: u32,
+) -> Option<Cycle> {
+  match count {
+    | RunnerCount::First { online } => {
+      match evaluate_with_schedule(
+        config,
+        online,
+        current,
+        up_streak,
+        is_scheduled,
+        elapsed_since_last_update_secs,
+        cooldown_secs,
+      ) {
+        | Some(base_decision) => Some(base_decision.confirm_scale_down(false)),
+        | None => None,
+      }
+    },
+    | RunnerCount::Recounted { peak_online, elapsed_secs } => match evaluate(config, peak_online, current, up_streak) {
+      | Some(base_decision) => {
+        let kept_or_lowered = base_decision.apply_scale_up_gate(up_streak, false);
+        Some(kept_or_lowered.confirm_scale_down(elapsed_secs >= RECOUNT_WINDOW_SECS))
+      },
+      | None => None,
+    },
   }
 }

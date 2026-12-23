@@ -54,6 +54,7 @@ use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
+  envelope::OutboundEnvelope,
   failure_detector::{
     phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},
     FailureDetectorRegistry,
@@ -129,7 +130,7 @@ impl RemoteClockPort for ManualClock {
 }
 
 type Outbound = ControlConnection<String, StdTcpConnection, PlainSerializer>;
-type Assoc = ArteryAssociation<String, Outbound, StdRemoteTimer, StdRemoteClock>;
+type Assoc = ArteryAssociation<OutboundEnvelope<String>, Outbound, StdRemoteTimer, StdRemoteClock>;
 
 struct PeerIdentity<'a> {
   local_uri: &'a str,
@@ -251,7 +252,7 @@ impl LifecycleNode {
   }
 
   fn send_text(&mut self, msg: String) -> io::Result<()> {
-    self.association.offer(msg).map_err(|_| io::Error::other("outbound lane busy"))?;
+    self.association.offer(OutboundEnvelope::new(msg)).map_err(|_| io::Error::other("outbound lane busy"))?;
     self.association.pull();
     self.association.push_next();
     Ok(())

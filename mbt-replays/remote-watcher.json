@@ -4,15 +4,13 @@
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "positive",
-  "mode": "fixture",
-  "fixture": "crates/remote/kernel/tests/remote_watcher_traces.json",
-  "generator": "scripts/quint_run_fixtures.py",
+  "mode": "quint-connect",
   "negative_controls": [
     "remote-watcher-mutants"
   ],
   "package": "fraktor-remote-kernel",
   "target": "remote_watcher_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "test": "remote_watcher_runs_replay"
+  "test": "remote_watcher_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
 }

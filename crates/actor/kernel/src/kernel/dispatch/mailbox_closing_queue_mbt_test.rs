@@ -18,9 +18,11 @@
 //! against a real mailbox with the default queue via `quint-connect` (#95).
 //!
 //! A send is the real `Mailbox::enqueue`. A close is one call of the real
-//! `Mailbox::close` on a thread of its own, which stops inside the gate where
-//! it is about to drain the queue, until the trace drains. A send that took
-//! the gate, or a close that waited for a sender, would never return.
+//! `Mailbox::close` on a thread of its own, which stops where it is about to
+//! drain the queue, until the trace drains. The queue then sends a system
+//! message to its own mailbox (#2528). A close that held the gate around the
+//! drain, or that waited for a sender, would never return, and neither would a
+//! send that took the gate.
 //!
 //! An attached actor's mailbox has the real `UnstartedQueue`, and its guardian
 //! builds the queue with the real `Mailbox::build_unstarted_queue`.
@@ -31,31 +33,28 @@
 //!
 //! After each step the driver compares whether the queue is built, the phase
 //! of each sender, of the close and of the run, where each message is and in
-//! which order, the scheduled bit, the runs handed out, and whether a sender
-//! asked the queue for room with the model.
+//! which order, the scheduled bit, the runs handed out, whether a sender asked
+//! the queue for room, and what the mailbox answered its queue with the model.
 
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::result;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::env;
-use std::io;
-use std::sync::mpsc;
-use std::sync::Mutex;
-use std::thread::{self, JoinHandle};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
+use super::queue_stops_test::{mismatch, Answer, At, CallingQueue, Stopping};
 use super::{Keeper, Mailbox};
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
-use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue, UnstartedQueue};
+use crate::kernel::dispatch::message_queue::{MessageQueue, UnboundedQueue, UnstartedQueue};
 use crate::kernel::dispatch::{RunLimits, Throughput};
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
@@ -109,13 +108,16 @@ struct ClosingState {
   queue: Vec<String>,
   handled: Vec<String>,
   drained: Vec<String>,
+  refused: BTreeSet<String>,
   built: bool,
+  settled: bool,
   closer: Closer,
   closed: bool,
   scheduled: bool,
   pending_runs: i64,
   runner: Runner,
   waits_for_room: bool,
+  answer: Answer,
 }
 
 impl<'de> Deserialize<'de> for ClosingState {
@@ -132,11 +134,13 @@ impl<'de> Deserialize<'de> for ClosingState {
       s1: SpecSender,
       s2: SpecSender,
       built: bool,
+      settled: bool,
       closer: i64,
       scheduled: bool,
       pending_runs: i64,
       runner: i64,
       waits_for_room: bool,
+      answer: i64,
     }
     let spec = Spec::deserialize(deserializer)?;
     let senders = [("s1", spec.s1), ("s2", spec.s2)];
@@ -169,57 +173,17 @@ impl<'de> Deserialize<'de> for ClosingState {
       queue: in_places(QUEUED),
       handled: in_places(HANDLED),
       drained: in_places(DRAINED),
+      refused: senders.iter().filter(|(_, sender)| sender.stage == REFUSED).map(|(name, _)| name.to_string()).collect(),
       built: spec.built,
+      settled: spec.settled,
       closer,
       closed: closer != Closer::Open,
       scheduled: spec.scheduled,
       pending_runs: spec.pending_runs,
       runner,
       waits_for_room: spec.waits_for_room,
+      answer: Answer::of_the_model(spec.answer),
     })
-  }
-}
-
-/// The default queue, whose drain tells the driver that the close is there
-/// and goes on when the driver lets it, or is gone. It notes a sender that asks
-/// it for room.
-struct HeldDrain {
-  queue: UnboundedQueue,
-  reached: Mutex<mpsc::Sender<()>>,
-  go_on: Mutex<mpsc::Receiver<()>>,
-  asked_for_room: Arc<AtomicBool>,
-}
-
-impl MessageQueue for HeldDrain {
-  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
-    self.queue.enqueue_classified(envelope)
-  }
-
-  fn wait_for_room(&self, spent: &mut Duration) -> bool {
-    self.asked_for_room.store(true, Ordering::Relaxed);
-    self.queue.wait_for_room(spent)
-  }
-
-  fn dequeue(&self) -> Option<Envelope> {
-    self.queue.dequeue()
-  }
-
-  fn has_messages(&self) -> bool {
-    self.queue.has_messages()
-  }
-
-  fn number_of_messages(&self) -> usize {
-    self.queue.number_of_messages()
-  }
-
-  fn drain(&self) -> Vec<Envelope> {
-    self.reached.lock().unwrap().send(()).ok();
-    self.go_on.lock().unwrap().recv().ok();
-    self.queue.drain()
-  }
-
-  fn closes_on_drain(&self) -> bool {
-    self.queue.closes_on_drain()
   }
 }
 
@@ -232,10 +196,7 @@ struct Reached {
   rescheduled: AtomicUsize,
   taken_while_closing: AtomicUsize,
   drained_under_the_run: AtomicUsize,
-}
-
-fn mismatch(what: String) -> io::Error {
-  io::Error::other(what)
+  handed_back: AtomicUsize,
 }
 
 fn name_of(envelope: &Envelope) -> String {
@@ -245,16 +206,15 @@ fn name_of(envelope: &Envelope) -> String {
 struct ClosingDriver {
   reached: Arc<Reached>,
   mailbox: Arc<Mailbox<Keeper>>,
+  calling: Arc<CallingQueue>,
   sender: ActorRef,
-  at_the_drain: mpsc::Receiver<()>,
-  let_it_drain: mpsc::Sender<()>,
-  asked_for_room: Arc<AtomicBool>,
-  closing: Option<JoinHandle<Vec<String>>>,
+  closing: Option<Stopping<Vec<Envelope>>>,
   phase: BTreeMap<String, Sender>,
   // The messages on the real queue, in the order the real queue took them.
   queue: Vec<String>,
   handled: Vec<String>,
   drained: Vec<String>,
+  refused: BTreeSet<String>,
   built_late: bool,
   closer: Closer,
   pending_runs: i64,
@@ -270,38 +230,32 @@ impl Default for ClosingDriver {
 impl ClosingDriver {
   fn new(attached: bool) -> Self {
     let root = RootActorPath::new(Address::new("fraktor", "mailbox-closing-queue-mbt"));
-    let (reached, at_the_drain) = mpsc::channel();
-    let (let_it_drain, go_on) = mpsc::channel();
-    let asked_for_room = Arc::new(AtomicBool::new(false));
-    let queue: Arc<dyn MessageQueue> = Arc::new(HeldDrain {
-      queue: UnboundedQueue::new(&SpinLockFactory),
-      reached: Mutex::new(reached),
-      go_on: Mutex::new(go_on),
-      asked_for_room: Arc::clone(&asked_for_room),
+    let default_queue = || Arc::from(Box::new(UnboundedQueue::new(&SpinLockFactory)) as Box<dyn MessageQueue>);
+    let unstarted = attached.then(|| Arc::new(UnstartedQueue::new(Box::new(default_queue))));
+    let queue = match &unstarted {
+      | Some(unstarted) => Arc::from(Box::new(Arc::clone(unstarted)) as Box<dyn MessageQueue>),
+      | None => default_queue(),
+    };
+    let calling = Arc::new(CallingQueue::new(queue));
+    let limits = RunLimits::new(Throughput::new(5));
+    let refused = Mailbox::<Keeper>::recording_refused_route();
+    let mailbox = Mailbox::for_actor(Arc::clone(&calling) as _, limits, &SpinLockFactory, Weak::new(), refused);
+    let mailbox = Arc::new(match unstarted {
+      | Some(unstarted) => mailbox.with_unstarted_queue(unstarted).with_deferred_start(true),
+      | None => mailbox,
     });
-    let mailbox = |queue| {
-      let limits = RunLimits::new(Throughput::new(5));
-      let refused = Mailbox::<Keeper>::recording_refused_route();
-      Mailbox::for_actor(queue, limits, &SpinLockFactory, Weak::new(), refused)
-    };
-    let mailbox = if attached {
-      let unstarted = Arc::new(UnstartedQueue::new(Box::new(move || Arc::clone(&queue))));
-      mailbox(Arc::new(Arc::clone(&unstarted))).with_unstarted_queue(unstarted).with_deferred_start(true)
-    } else {
-      mailbox(queue)
-    };
+    calling.way_back.lead_to(&mailbox);
     Self {
       reached: Arc::default(),
-      mailbox: Arc::new(mailbox),
+      mailbox,
+      calling,
       sender: next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary)),
-      at_the_drain,
-      let_it_drain,
-      asked_for_room,
       closing: None,
       phase: SENDERS.iter().map(|name| (name.to_string(), Sender::Idle)).collect(),
       queue: Vec::new(),
       handled: Vec::new(),
       drained: Vec::new(),
+      refused: BTreeSet::new(),
       built_late: false,
       closer: Closer::Open,
       pending_runs: 0,
@@ -312,13 +266,19 @@ impl ClosingDriver {
   /// The guardian's turn: builds the queue, starts the actor and reserves the
   /// mailbox for what was kept.
   fn build(&mut self) -> Result {
-    self.built_late = self.closer == Closer::Closed;
-    if self.built_late {
-      self.let_it_drain.send(())?;
-    }
-    let thrown = self.mailbox.build_unstarted_queue(|refused| panic!("{} came back", name_of(&refused)));
+    self.built_late = self.closer != Closer::Open;
+    let mut handed_back = Vec::new();
+    let thrown = self.mailbox.build_unstarted_queue(|refused| handed_back.push(name_of(&refused)));
     if thrown.is_some() {
       return Err(mismatch("the build threw".into()).into());
+    }
+    self.reached.handed_back.fetch_add(handed_back.len(), Ordering::Relaxed);
+    self.queue.retain(|name| !handed_back.contains(name));
+    for name in handed_back {
+      if self.phase[&name] == Sender::Done {
+        self.phase.insert(name.clone(), Sender::Refused);
+      }
+      self.refused.insert(name);
     }
     self.mailbox.started.store(true, Ordering::Release);
     self.reserve();
@@ -338,6 +298,7 @@ impl ClosingDriver {
       | Err(refused) if name_of(&refused) == name => {
         self.reached.refused.fetch_add(1, Ordering::Relaxed);
         self.reached.refused_by_a_late_queue.fetch_add(usize::from(self.built_late), Ordering::Relaxed);
+        self.refused.insert(name.clone());
         Sender::Refused
       },
       | Err(refused) => return Err(mismatch(format!("{name} got the message of {} back", name_of(&refused))).into()),
@@ -366,31 +327,27 @@ impl ClosingDriver {
     self.handled.push(name_of(&envelope));
   }
 
+  /// Starts the close, and returns once it is about to drain.
   fn close(&mut self) -> Result {
     let mailbox = Arc::clone(&self.mailbox);
-    let close = move || mailbox.close().messages.iter().map(name_of).collect();
-    if !self.mailbox.is_pointed() {
-      self.closed_with(close());
-      return Ok(());
+    let closing = Stopping::start(&[At::Drain], move || mailbox.close().messages);
+    if closing.next_stop()? != Some(At::Drain) {
+      return Err(mismatch("the close drained nothing".into()).into());
     }
-    self.closing = Some(thread::spawn(close));
-    self.at_the_drain.recv_timeout(dilated(Duration::from_secs(5)))?;
+    self.closing = Some(closing);
     self.closer = Closer::Closing;
     Ok(())
   }
 
   fn drain(&mut self) -> Result {
-    self.let_it_drain.send(())?;
     let closing = self.closing.take().ok_or_else(|| mismatch("no close is on its way".into()))?;
-    let drained = closing.join().map_err(|_| mismatch("the close panicked".into()))?;
-    self.closed_with(drained);
-    Ok(())
-  }
-
-  fn closed_with(&mut self, drained: Vec<String>) {
-    self.queue.retain(|name| !drained.contains(name));
-    self.drained = drained;
+    if let Some(at) = closing.goes_on()? {
+      return Err(mismatch(format!("the close stops once more, at {at:?}")).into());
+    }
+    self.drained = closing.ends()?.iter().map(name_of).collect();
+    self.queue.retain(|name| !self.drained.contains(name));
     self.closer = Closer::Closed;
+    Ok(())
   }
 }
 
@@ -405,13 +362,16 @@ impl State<ClosingDriver> for ClosingState {
       queue: driver.queue.clone(),
       handled: driver.handled.clone(),
       drained: driver.drained.clone(),
+      refused: driver.refused.clone(),
       built: driver.mailbox.is_pointed(),
+      settled: driver.mailbox.sends_without_gate(),
       closer: driver.closer,
       closed: driver.mailbox.is_closed(),
       scheduled: driver.mailbox.status.is_scheduled(),
       pending_runs: driver.pending_runs,
       runner: driver.runner,
-      waits_for_room: driver.asked_for_room.load(Ordering::Relaxed),
+      waits_for_room: driver.calling.asked_for_room.load(Ordering::Relaxed),
+      answer: driver.calling.way_back.answer(),
     })
   }
 }
@@ -433,7 +393,9 @@ impl Driver for ClosingDriver {
       | "Send" => self.send(pick_value(step, "s")?)?,
       | "Reserve" => {
         self.reserve();
-        self.phase.insert(pick_value(step, "s")?, Sender::Done);
+        let name = pick_value(step, "s")?;
+        let phase = if self.refused.contains(&name) { Sender::Refused } else { Sender::Done };
+        self.phase.insert(name, phase);
       },
       | "StartRun" => {
         self.pending_runs -= 1;
@@ -473,6 +435,7 @@ fn mailbox_closing_queue_mbt() {
       "aDrainLeavesTheRunNothingTest",
       "theBuiltQueueTakesWhatWasKeptTest",
       "aQueueBuiltAfterTheCloseTakesNothingTest",
+      "aQueueBuiltDuringTheCloseHandsBackWhatWasKeptTest",
     ] {
       let driver = ClosingDriver { reached: Arc::clone(&in_the_runs), ..ClosingDriver::default() };
       run_test(driver, named_mbt_config(SPEC, run, SEED)).unwrap_or_else(|err| panic!("{run}: {err:#}"));
@@ -489,6 +452,8 @@ fn mailbox_closing_queue_mbt() {
       assert!(reached.refused.load(Ordering::Relaxed) > 0, "no trace sent after the drain");
       let late = reached.refused_by_a_late_queue.load(Ordering::Relaxed);
       assert!(late > 0, "no trace sent to a queue built after the close");
+      let handed_back = reached.handed_back.load(Ordering::Relaxed);
+      assert!(handed_back > 0, "no guardian built a queue between the steps of a close with a message kept");
       assert!(reached.rescheduled.load(Ordering::Relaxed) > 0, "no trace reserved again at the end of a run");
     }
   });
@@ -530,9 +495,9 @@ fn mailbox_closing_queue_mbt_rejects_each_mutant() {
       ),
       (
         mutant("buildOpenTest", "pure val replayMode = BuildOpen", |model, rust| {
-          (model.built, model.closer) == (true, Closer::Closed) && model.queue.len() == 1 && rust.queue.is_empty()
+          rust.closed && (model.settled, rust.settled) == (true, false)
         }),
-        "Send",
+        "Build",
       ),
       (
         mutant("takeFromAClosedMailboxTest", "pure val replayMode = TakeFromAClosedMailbox", |model, rust| {
@@ -545,6 +510,12 @@ fn mailbox_closing_queue_mbt_rejects_each_mutant() {
           rust.closed && (model.waits_for_room, rust.waits_for_room) == (true, false)
         }),
         "Send",
+      ),
+      (
+        mutant("drainInsideTheGateTest", "pure val replayMode = DrainInsideTheGate", |model, rust| {
+          (model.answer, rust.answer) == (Answer::Never, Answer::TurnedAway)
+        }),
+        "Drain",
       ),
     ];
     assert_all_rejected(controls.iter().map(|(control, at)| {

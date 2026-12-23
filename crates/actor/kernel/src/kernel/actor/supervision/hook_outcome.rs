@@ -16,12 +16,15 @@
 
 //! Unified outcome and runner for fallible actor hooks across `std` and `no_std`.
 
-use alloc::string::{String, ToString};
+use alloc::{boxed::Box, string::String};
 
 use fraktor_actor_kernel_domain::supervision::HookOutcomeResolution;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 
-use crate::kernel::actor::supervision::{ActorError, ErrorCause};
+use crate::kernel::{
+  actor::supervision::{ActorError, ErrorCause},
+  execution_host::resume_panic,
+};
 
 #[cfg(test)]
 #[path = "hook_outcome_test.rs"]
@@ -60,7 +63,7 @@ impl HookOutcome {
   /// `type_name`, and `Display` text through [`ErrorCause::Shared`].
   pub(crate) fn from_actor_error(error: ActorError, has_death_pact: bool) -> Self {
     let resolution = HookOutcomeResolution::resolve(false, true, has_death_pact);
-    let message = Some(error.to_string());
+    let message = error.text();
     let cause_type = error.cause_type();
     let cause = Some(ErrorCause::from_actor_error(error));
     Self::Failed { resolution, message, cause_type, cause }
@@ -83,6 +86,11 @@ impl HookOutcome {
 /// converges both `Err(ActorError)` (in `std` and `no_std`) and caught panics
 /// (in `std`) into [`HookOutcome`].
 ///
+/// A typed actor returns a panic that it caught and did not handle as an
+/// error, as after an unstash. It goes on under `catcher` as the panic it was,
+/// which describes it as any other: Pekko throws the same exception again
+/// (`ActorAdapter.scala:158-159`, `Supervision.scala:148-151`).
+///
 /// `has_death_pact` indicates whether the delivery left a `Terminated` message
 /// unhandled (`DeathPactException`), which overrides either failure cause per
 /// [`HookOutcomeResolution::resolve`].
@@ -96,7 +104,10 @@ pub(crate) fn run_actor_hook(
   let caught = match catcher {
     | Some(catcher) => catcher.run(&mut || {
       if let Some(run) = body.take() {
-        hook_result = Some(run());
+        match run() {
+          | Err(error) if error.is_undescribed_panic() => resume_panic(Box::new(error)),
+          | result => hook_result = Some(result),
+        }
       }
     }),
     | None => {

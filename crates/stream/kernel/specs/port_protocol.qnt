@@ -9,7 +9,7 @@
 //
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58,646-728,870-935
-//   - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:735-752,790-852,872-893
+//   - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:142-145,735-752,768-852,872-893
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-129
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala:662-715,753-774
 //
@@ -23,6 +23,7 @@ module port_protocol {
   // action for a run.
   type Action =
     | Init
+    | SelectDelayedCancel
     | PullIn
     | PullInChased
     | DeliverPull
@@ -36,6 +37,10 @@ module port_protocol {
     | CompleteOut
     | FailOut
     | CancelIn
+    | DeferCancelIn
+    | IgnorePush
+    | FireDeferredCancel
+    | EndDeferredStage
     | DeliverCancel
     | DeliverCompleteOrFail
     | DropStaleClosedEvent
@@ -53,6 +58,8 @@ module port_protocol {
     | BugCancelDropsElementOfEndedUpstream
     | BugCancelKeepsElementOfOpenUpstream
     | BugPullNotCounted
+    | BugDeferredCancelDropsElement
+    | BugDeferredCancelRunsOnPush
 
   var lastAction: Action
   var inReady: bool
@@ -80,6 +87,15 @@ module port_protocol {
   var closedBeforePendingPush: bool
   var endedElementLost: bool
 
+  // CancellationStrategy.AfterDelay on the downstream stage, and a cancellation that waits for its timer.
+  var delaysCancel: bool
+  var cancelDeferred: bool
+  // The downstream stage ended because its upstream ended during the delay.
+  var stageStopped: bool
+  // Pushes delivered during the delay, which run no handler.
+  var pushesIgnored: int
+  var ignoredElementLost: bool
+
   action init: bool = all {
     inReady' = true,
     pulling' = false,
@@ -102,6 +118,11 @@ module port_protocol {
     pushAfterCancel' = false,
     closedBeforePendingPush' = false,
     endedElementLost' = false,
+    delaysCancel' = false,
+    cancelDeferred' = false,
+    stageStopped' = false,
+    pushesIgnored' = 0,
+    ignoredElementLost' = false,
     lastAction' = Init,
   }
 
@@ -132,6 +153,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = PullIn,
   }
 
@@ -164,6 +190,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = PullInChased,
   }
 
@@ -194,6 +225,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = DeliverPull,
   }
 
@@ -224,6 +260,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = DeliverChasedPull,
   }
 
@@ -255,6 +296,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = PushOut,
   }
 
@@ -287,6 +333,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = PushOutChased,
   }
 
@@ -317,11 +368,17 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = PushOutIgnored,
   }
 
   // GraphStage.scala:799-826 — downstream takes the delivered element, also from an ended upstream.
   action grabIn: bool = all {
+    not(stageStopped),
     held,
     inReady,
     inReady' = inReady,
@@ -345,12 +402,86 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = GrabIn,
+  }
+
+  // The downstream stage has CancellationStrategy.AfterDelay (Attributes.scala:459-567).
+  action selectDelayedCancel: bool = all {
+    lastAction == Init,
+    inReady' = inReady,
+    pulling' = pulling,
+    pushing' = pushing,
+    outReady' = outReady,
+    inClosed' = inClosed,
+    outClosed' = outClosed,
+    inFailed' = inFailed,
+    queued' = queued,
+    held' = held,
+    chasedPush' = chasedPush,
+    chasedPull' = chasedPull,
+    pullsDelivered' = pullsDelivered,
+    pushesSent' = pushesSent,
+    pushesDelivered' = pushesDelivered,
+    completeDelivered' = completeDelivered,
+    failDelivered' = failDelivered,
+    cancelDelivered' = cancelDelivered,
+    pushWithoutPull' = pushWithoutPull,
+    pushAfterCancel' = pushAfterCancel,
+    closedBeforePendingPush' = closedBeforePendingPush,
+    endedElementLost' = endedElementLost,
+    delaysCancel' = true,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
+    lastAction' = SelectDelayedCancel,
+  }
+
+  // GraphStage.scala:775-788 — AfterDelay installs EagerTerminateInput and schedules the real
+  // cancellation. The port itself does not change.
+  action deferCancelIn: bool = all {
+    delaysCancel,
+    not(cancelDeferred),
+    not(inClosed),
+    not(stageStopped),
+    inReady' = inReady,
+    pulling' = pulling,
+    pushing' = pushing,
+    outReady' = outReady,
+    inClosed' = inClosed,
+    outClosed' = outClosed,
+    inFailed' = inFailed,
+    queued' = queued,
+    held' = held,
+    chasedPush' = chasedPush,
+    chasedPull' = chasedPull,
+    pullsDelivered' = pullsDelivered,
+    pushesSent' = pushesSent,
+    pushesDelivered' = pushesDelivered,
+    completeDelivered' = completeDelivered,
+    failDelivered' = failDelivered,
+    cancelDelivered' = cancelDelivered,
+    pushWithoutPull' = pushWithoutPull,
+    pushAfterCancel' = pushAfterCancel,
+    closedBeforePendingPush' = closedBeforePendingPush,
+    endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = true,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
+    lastAction' = DeferCancelIn,
   }
 
   // GraphInterpreter.scala:655-656,688-692,709-717 — deliver PUSH to downstream inHandler.
   // If outClosed is already set (push followed by complete/fail), re-enqueue for the closing signal.
   action deliverPush: bool = all {
+    not(cancelDeferred),
     queued,
     pushing,
     not(inClosed),
@@ -375,7 +506,48 @@ module port_protocol {
     pushAfterCancel' = (pushAfterCancel or inClosed),
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = DeliverPush,
+  }
+
+  // GraphStage.scala:142-145 — onPush of EagerTerminateInput does nothing, so the element stays in
+  // the slot, where isAvailable and grab (:799-852) find it.
+  action ignorePush: bool = all {
+    cancelDeferred,
+    queued,
+    pushing,
+    not(inClosed),
+    inReady' = true,
+    pulling' = pulling,
+    pushing' = false,
+    outReady' = outReady,
+    inClosed' = inClosed,
+    outClosed' = outClosed,
+    inFailed' = inFailed,
+    queued' = outClosed,
+    held' = true,
+    chasedPush' = chasedPush,
+    chasedPull' = chasedPull,
+    pullsDelivered' = pullsDelivered,
+    pushesSent' = pushesSent,
+    pushesDelivered' = pushesDelivered,
+    completeDelivered' = completeDelivered,
+    failDelivered' = failDelivered,
+    cancelDelivered' = cancelDelivered,
+    pushWithoutPull' = pushWithoutPull,
+    pushAfterCancel' = (pushAfterCancel or inClosed),
+    closedBeforePendingPush' = closedBeforePendingPush,
+    endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored + 1,
+    ignoredElementLost' = ignoredElementLost,
+    lastAction' = IgnorePush,
   }
 
   // GraphInterpreter.scala:541-551,709-717 — deliver chased PUSH directly without queue.
@@ -397,7 +569,7 @@ module port_protocol {
     chasedPull' = chasedPull,
     pullsDelivered' = pullsDelivered,
     pushesSent' = pushesSent,
-    pushesDelivered' = pushesDelivered + 1,
+    pushesDelivered' = if (cancelDeferred) pushesDelivered else pushesDelivered + 1,
     completeDelivered' = completeDelivered,
     failDelivered' = failDelivered,
     cancelDelivered' = cancelDelivered,
@@ -405,6 +577,11 @@ module port_protocol {
     pushAfterCancel' = (pushAfterCancel or inClosed),
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = if (cancelDeferred) pushesIgnored + 1 else pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = DeliverChasedPush,
   }
 
@@ -434,6 +611,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = CompleteOut,
   }
 
@@ -463,6 +645,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = FailOut,
   }
 
@@ -472,6 +659,7 @@ module port_protocol {
   // GraphInterpreter.scala:920-935 — downstream cancels inlet; aborts chasedPull and re-enqueues.
   // An element of an ended upstream stays available (GraphStage.scala:832-852).
   action cancelIn: bool = all {
+    not(delaysCancel),
     not(inClosed),
     inReady' = inReady,
     pulling' = pulling,
@@ -496,7 +684,47 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = (endedElementLost or (held and outClosed and cancelDiscardsElement(outClosed))),
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = CancelIn,
+  }
+
+  // GraphStage.scala:779-784 — the timer runs the same cancellation as a stage without a delay.
+  action fireDeferredCancel: bool = all {
+    cancelDeferred,
+    not(inClosed),
+    inReady' = inReady,
+    pulling' = pulling,
+    pushing' = pushing,
+    outReady' = outReady,
+    inClosed' = true,
+    outClosed' = outClosed,
+    inFailed' = inFailed,
+    queued' = if (not(outClosed) and chasedPull) true
+      else if (not(outClosed) and not(pulling) and not(pushing)) true
+      else queued,
+    held' = (held and not(cancelDiscardsElement(outClosed))),
+    chasedPush' = chasedPush,
+    chasedPull' = false,
+    pullsDelivered' = pullsDelivered,
+    pushesSent' = pushesSent,
+    pushesDelivered' = pushesDelivered,
+    completeDelivered' = completeDelivered,
+    failDelivered' = failDelivered,
+    cancelDelivered' = cancelDelivered,
+    pushWithoutPull' = pushWithoutPull,
+    pushAfterCancel' = pushAfterCancel,
+    closedBeforePendingPush' = closedBeforePendingPush,
+    endedElementLost' = (endedElementLost or (held and outClosed and cancelDiscardsElement(outClosed))),
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = false,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
+    lastAction' = FireDeferredCancel,
   }
 
   // GraphInterpreter.scala:663-673 — deliver CANCEL to upstream outHandler.
@@ -525,11 +753,17 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = DeliverCancel,
   }
 
   // GraphInterpreter.scala:674-687 — deliver COMPLETE or FAIL once no push is pending.
   action deliverCompleteOrFail: bool = all {
+    not(cancelDeferred),
     queued,
     outClosed,
     not(inClosed),
@@ -555,7 +789,48 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = DeliverCompleteOrFail,
+  }
+
+  // GraphStage.scala:142-145 — EagerTerminateInput ends the stage with its upstream.
+  action endDeferredStage: bool = all {
+    cancelDeferred,
+    queued,
+    outClosed,
+    not(inClosed),
+    not(pushing),
+    inReady' = inReady,
+    pulling' = pulling,
+    pushing' = pushing,
+    outReady' = outReady,
+    inClosed' = true,
+    outClosed' = outClosed,
+    inFailed' = inFailed,
+    queued' = false,
+    held' = held,
+    chasedPush' = false,
+    chasedPull' = false,
+    pullsDelivered' = pullsDelivered,
+    pushesSent' = pushesSent,
+    pushesDelivered' = pushesDelivered,
+    completeDelivered' = completeDelivered,
+    failDelivered' = failDelivered,
+    cancelDelivered' = cancelDelivered,
+    pushWithoutPull' = pushWithoutPull,
+    pushAfterCancel' = pushAfterCancel,
+    closedBeforePendingPush' = closedBeforePendingPush,
+    endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = false,
+    stageStopped' = true,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
+    lastAction' = EndDeferredStage,
   }
 
   // GraphInterpreter.scala:648-695 — when both ends are already closed, processEvent
@@ -585,6 +860,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = DropStaleClosedEvent,
   }
 
@@ -615,6 +895,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = Idle,
   }
 
@@ -632,6 +917,11 @@ module port_protocol {
     completeOut,
     failOut,
     cancelIn,
+    selectDelayedCancel,
+    deferCancelIn,
+    ignorePush,
+    fireDeferredCancel,
+    endDeferredStage,
     deliverCancel,
     deliverCompleteOrFail,
     dropStaleClosedEvent,
@@ -650,6 +940,11 @@ module port_protocol {
     completeOut,
     failOut,
     cancelIn,
+    selectDelayedCancel,
+    deferCancelIn,
+    ignorePush,
+    fireDeferredCancel,
+    endDeferredStage,
     deliverCancel,
     deliverCompleteOrFail,
     dropStaleClosedEvent,
@@ -672,7 +967,7 @@ module port_protocol {
   val noPushDeliveredAfterCancel: bool = not(pushAfterCancel)
 
   val pendingPushDeliveredBeforeClose: bool =
-    not(closedBeforePendingPush) and ((completeDelivered + failDelivered > 0) implies pushesDelivered == pushesSent)
+    not(closedBeforePendingPush) and ((completeDelivered + failDelivered > 0) implies pushesDelivered + pushesIgnored == pushesSent)
 
   val terminalSignalAtMostOnce: bool =
     completeDelivered + failDelivered <= 1
@@ -693,6 +988,12 @@ module port_protocol {
 
   val cancelDiscardsElementOfOpenUpstream: bool = (held and inClosed) implies outClosed
 
+  // GraphStage.scala:142-145,775-788 — an element that arrives during the delay stays on the inlet.
+  val deferredCancelKeepsElement: bool = not(ignoredElementLost)
+
+  // GraphStage.scala:779-784 — only the timer or the end of the upstream closes the inlet.
+  val deferredCancelLeavesInletOpen: bool = cancelDeferred implies (delaysCancel and not(inClosed))
+
   val invariant = and {
     atMostOneActivePhase,
     noPushWithoutPull,
@@ -705,9 +1006,81 @@ module port_protocol {
     chaseMutuallyExclusiveWithQueue,
     cancelKeepsElementOfEndedUpstream,
     cancelDiscardsElementOfOpenUpstream,
+    deferredCancelKeepsElement,
+    deferredCancelLeavesInletOpen,
   }
 
   // --- Negative-control defect actions (not in step) ---
+
+  // The interpreter drops the element that arrives during the delay.
+  action bugDeferredCancelDropsElement: bool = all {
+    cancelDeferred,
+    queued,
+    pushing,
+    not(inClosed),
+    inReady' = true,
+    pulling' = pulling,
+    pushing' = false,
+    outReady' = outReady,
+    inClosed' = inClosed,
+    outClosed' = outClosed,
+    inFailed' = inFailed,
+    queued' = outClosed,
+    held' = false,
+    chasedPush' = chasedPush,
+    chasedPull' = chasedPull,
+    pullsDelivered' = pullsDelivered,
+    pushesSent' = pushesSent,
+    pushesDelivered' = pushesDelivered,
+    completeDelivered' = completeDelivered,
+    failDelivered' = failDelivered,
+    cancelDelivered' = cancelDelivered,
+    pushWithoutPull' = pushWithoutPull,
+    pushAfterCancel' = (pushAfterCancel or inClosed),
+    closedBeforePendingPush' = closedBeforePendingPush,
+    endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored + 1,
+    ignoredElementLost' = true,
+    lastAction' = BugDeferredCancelDropsElement,
+  }
+
+  // The stage still sees the push that it asked to stop.
+  action bugDeferredCancelRunsOnPush: bool = all {
+    cancelDeferred,
+    queued,
+    pushing,
+    not(inClosed),
+    inReady' = true,
+    pulling' = pulling,
+    pushing' = false,
+    outReady' = outReady,
+    inClosed' = inClosed,
+    outClosed' = outClosed,
+    inFailed' = inFailed,
+    queued' = outClosed,
+    held' = true,
+    chasedPush' = chasedPush,
+    chasedPull' = chasedPull,
+    pullsDelivered' = pullsDelivered,
+    pushesSent' = pushesSent,
+    pushesDelivered' = pushesDelivered + 1,
+    completeDelivered' = completeDelivered,
+    failDelivered' = failDelivered,
+    cancelDelivered' = cancelDelivered,
+    pushWithoutPull' = pushWithoutPull,
+    pushAfterCancel' = (pushAfterCancel or cancelDeferred),
+    closedBeforePendingPush' = closedBeforePendingPush,
+    endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
+    lastAction' = BugDeferredCancelRunsOnPush,
+  }
 
   action bugPushWithoutPull: bool = all {
     not(outReady),
@@ -734,6 +1107,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugPushWithoutPull,
   }
 
@@ -762,6 +1140,11 @@ module port_protocol {
     pushAfterCancel' = (pushAfterCancel or inClosed),
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugDeliverPushAfterCancel,
   }
 
@@ -791,6 +1174,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = true,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugDeliverCloseBeforePendingPush,
   }
 
@@ -817,6 +1205,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugDoubleComplete,
   }
 
@@ -844,6 +1237,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugDoublePull,
   }
 
@@ -872,6 +1270,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugPullSkipsDelivery,
   }
 
@@ -898,6 +1301,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugFailWithoutOutClosed,
   }
 
@@ -925,6 +1333,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugLoseCloseOnChasedPush,
   }
 
@@ -952,6 +1365,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugLoseCancelOnChasedPull,
   }
 
@@ -981,6 +1399,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugIgnoredPushKeepsDemand,
   }
 
@@ -1010,6 +1433,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = true,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugCancelDropsElementOfEndedUpstream,
   }
 
@@ -1040,6 +1468,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugCancelKeepsElementOfOpenUpstream,
   }
 
@@ -1070,6 +1503,11 @@ module port_protocol {
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
     endedElementLost' = endedElementLost,
+    delaysCancel' = delaysCancel,
+    cancelDeferred' = cancelDeferred,
+    stageStopped' = stageStopped,
+    pushesIgnored' = pushesIgnored,
+    ignoredElementLost' = ignoredElementLost,
     lastAction' = BugPullNotCounted,
   }
 
@@ -1193,7 +1631,61 @@ module port_protocol {
       .then(grabIn)
       .expect(invariant and not(held) and completeDelivered == 0 and cancelDelivered == 0)
 
+  // GraphStage.scala:142-145,775-788, confirmed with the published pekko-stream artifact; no
+  // upstream case looks at the inlet during the delay.
+  run deferredCancelKeepsArrivingElementTest =
+    init
+      .then(selectDelayedCancel)
+      .then(pullIn)
+      .then(deliverPull)
+      .then(deferCancelIn)
+      .then(pushOut)
+      .then(ignorePush)
+      .expect(invariant and held and pushesDelivered == 0 and not(inClosed))
+      .then(grabIn)
+      .then(pullIn)
+      .then(deliverPull)
+      .then(pushOut)
+      .then(ignorePush)
+      .expect(invariant and held)
+      .then(fireDeferredCancel)
+      .expect(invariant and not(held) and inClosed)
+      .then(deliverCancel)
+      .expect(invariant and cancelDelivered == 1)
+
+  run deferredStageEndsWithUpstreamTest =
+    init
+      .then(selectDelayedCancel)
+      .then(pullIn)
+      .then(deliverPull)
+      .then(deferCancelIn)
+      .then(pushOut)
+      .then(completeOut)
+      .then(ignorePush)
+      .then(endDeferredStage)
+      .expect(invariant and stageStopped and held and completeDelivered == 0 and cancelDelivered == 0)
+
   // --- Negative-control runs ---
+
+  run bugDeferredCancelDropsElementTest =
+    init
+      .then(selectDelayedCancel)
+      .then(pullIn)
+      .then(deliverPull)
+      .then(deferCancelIn)
+      .then(pushOut)
+      .then(bugDeferredCancelDropsElement)
+      .expect(not(deferredCancelKeepsElement) and not(invariant))
+
+  run bugDeferredCancelRunsOnPushTest =
+    init
+      .then(selectDelayedCancel)
+      .then(pullIn)
+      .then(deliverPull)
+      .then(deferCancelIn)
+      .then(pushOut)
+      .then(bugDeferredCancelRunsOnPush)
+      .expect(not(noPushDeliveredAfterCancel) and not(invariant))
 
   run bugPullNotCountedTest =
     init

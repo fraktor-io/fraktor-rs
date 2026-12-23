@@ -488,6 +488,9 @@
     "actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala": {
       "lines": 325
     },
+    "actor/src/main/scala/org/apache/pekko/actor/Stash.scala": {
+      "lines": 284
+    },
     "actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala": {
       "lines": 360
     },

@@ -39,7 +39,7 @@ use tokio::{
 
 use crate::driver::{TokioDriver, TokioDriverError, TokioDriverShutdown};
 
-use super::{TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskReply};
+use super::{pending_reply::PendingReply, TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskReply};
 
 #[cfg(test)]
 #[path = "tokio_task_supervisor_test.rs"]
@@ -51,9 +51,7 @@ struct SupervisedTaskContext<R> {
   shutdown: TokioDriverShutdown,
   cancel_rx: watch::Receiver<bool>,
   timeout: Option<Duration>,
-  session_id: u64,
-  request_id: u64,
-  reply_tx: mpsc::UnboundedSender<TokioTaskReply>,
+  reply: PendingReply,
 }
 
 /// Supervises spawned `Send + 'static` Tokio tasks that own the plugin registry handle,
@@ -62,6 +60,9 @@ struct SupervisedTaskContext<R> {
 /// Each spawned task resolves and awaits borrowed plugin operations inside its own task frame.
 /// Supervision guarantees exactly one terminal [`TokioTaskReply`] across completion, cancellation,
 /// panic, timeout, and shutdown, while [`Self::restart`] fences stale replies from older sessions.
+///
+/// This also holds when the Tokio runtime of a task stops. The request then ends with
+/// [`TokioDriverError::RuntimeStopped`], and the result of a write is unknown.
 pub struct TokioTaskSupervisor<R: PersistencePluginRegistry> {
   registry: Arc<Mutex<R>>,
   driver: TokioDriver,
@@ -222,9 +223,7 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
       shutdown: self.driver.shutdown_handle().clone(),
       cancel_rx,
       timeout,
-      session_id,
-      request_id,
-      reply_tx: self.reply_tx.clone(),
+      reply: PendingReply::new(session_id, request_id, self.reply_tx.clone()),
     };
     drop(spawn(supervise_task(ctx)));
     (session_id, request_id)
@@ -240,7 +239,7 @@ async fn supervise_task<R: PersistencePluginRegistry>(mut ctx: SupervisedTaskCon
     let worker = spawn(execute_request(ctx.registry, ctx.request));
     await_supervised(worker, &ctx.shutdown, &mut ctx.cancel_rx, ctx.timeout).await
   };
-  drop(ctx.reply_tx.send(TokioTaskReply { session_id: ctx.session_id, request_id: ctx.request_id, outcome }));
+  ctx.reply.send(outcome);
 }
 
 async fn await_supervised(
@@ -290,7 +289,8 @@ fn map_join_result(
   match joined {
     | Ok(response) => Ok(response),
     | Err(err) if err.is_panic() => Err(TokioDriverError::Panicked),
-    | Err(_) => Err(TokioDriverError::Cancelled),
+    // Nothing aborts a task that is still awaited, except a runtime that stops.
+    | Err(_) => Err(TokioDriverError::RuntimeStopped),
   }
 }
 

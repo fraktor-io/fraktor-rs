@@ -29,6 +29,8 @@ pub enum TokioDriverError {
   Cancelled,
   /// The spawned persistence task panicked while resolving or awaiting the plugin future.
   Panicked,
+  /// The Tokio runtime stopped before the operation completed. The result of a write is unknown.
+  RuntimeStopped,
 }
 
 impl fmt::Display for TokioDriverError {
@@ -38,6 +40,7 @@ impl fmt::Display for TokioDriverError {
       | Self::Shutdown => f.write_str("Tokio persistence driver interrupted by shutdown"),
       | Self::Cancelled => f.write_str("Tokio persistence task was cancelled"),
       | Self::Panicked => f.write_str("Tokio persistence task panicked"),
+      | Self::RuntimeStopped => f.write_str("Tokio runtime stopped, the result of the persistence task is unknown"),
     }
   }
 }

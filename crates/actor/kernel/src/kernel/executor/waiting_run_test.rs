@@ -14,7 +14,7 @@
 //! its mailbox while the system runs, and in the list of the system once the
 //! end has been asked for.
 
-use super::pooled_ticket_test::{pooled_executor, Counter, CountingLocks, Handling, HeldPool};
+use super::pooled_ticket_test::{pooled_executor, Counter, Handling, HeldPool};
 use super::*;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor};
@@ -24,7 +24,7 @@ use crate::kernel::dispatch::pool::DispatcherPool;
 use crate::kernel::dispatch::{RunLimits, Throughput};
 use crate::kernel::executor::settle_attention::SettleAttention;
 use crate::kernel::sync::SpinLockFactory;
-use crate::kernel::tests::StdLockFactory;
+use crate::kernel::tests::{SectionLocks, StdLockFactory};
 use core::iter;
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 use std::sync::Barrier;
@@ -98,17 +98,17 @@ fn send(actor: &ActorRef) {
 /// to an actor on an executor passes it by, on the way in and on the way out.
 #[test]
 fn a_message_takes_no_section_of_the_list_every_actor_shares() {
-  let locks = Arc::new(CountingLocks::default());
+  let locks = Arc::new(SectionLocks::default());
   let bench = Bench::with_locks("NoList", Arc::clone(&locks) as Arc<dyn LockFactory>);
   let actor = bench.idle_actor();
-  let list = locks.count_of(|| assert!(bench.executor.manual.is_empty()));
+  let list = locks.taken_by(|| assert!(bench.executor.manual.is_empty()));
 
-  let before = list.load(Ordering::SeqCst);
+  let before = list.count();
   send(&actor);
   assert!(bench.pool.run_next(), "the message hands the pool a ticket");
 
   assert_eq!(bench.received(), 1, "the ticket delivers the message");
-  assert_eq!(list.load(Ordering::SeqCst) - before, 0, "sections of the shared list");
+  assert_eq!(list.count() - before, 0, "sections of the shared list");
 }
 
 /// A guardian that stops reserves the end, and the end starts once the work

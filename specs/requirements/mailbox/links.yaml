@@ -329,7 +329,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-724
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:665-697
   SCN-MBX-028:
-    quint_runs: [mailbox_send_admission::drainWaitsForAnAdmittedSenderTest, mailbox_send_admission::drainTakesTheMessageOfAnAdmittedSenderTest, mailbox_send_admission::aSenderAfterTheCloseIsRefusedUncountedTest, mailbox_send_admission::aClosedMailboxHandsTheRunNothingTest]
+    quint_runs: [mailbox_send_admission::drainWaitsForAnAdmittedSenderTest, mailbox_send_admission::drainTakesTheMessageOfAnAdmittedSenderTest, mailbox_send_admission::aSenderAfterTheCloseIsRefusedUncountedTest, mailbox_send_admission::theDrainTakesWhatTheActorPutFirstTest, mailbox_send_admission::aClosedMailboxHandsTheRunNothingTest]
     quint_invariants: [mailbox_send_admission::announcedCounted, mailbox_send_admission::noAdmissionAfterSeal, mailbox_send_admission::drainWaitsForRetirement, mailbox_send_admission::nothingQueuedAfterDrain, mailbox_send_admission::noMessageLost, mailbox_send_admission::refusedOnlyWhenClosed]
     quint_actions: [mailbox_send_admission::announce, mailbox_send_admission::push, mailbox_send_admission::retire, mailbox_send_admission::reserve, mailbox_send_admission::seal, mailbox_send_admission::drain, mailbox_send_admission::startRun, mailbox_send_admission::takeMessage]
     mbt_replays: [mbt-replays/mailbox-send-admission.json]
@@ -491,9 +491,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-131
       - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
   SCN-MBX-042:
-    quint_runs: [mailbox_closing_queue::aQueueBuiltAfterTheCloseTakesNothingTest]
+    quint_runs: [mailbox_closing_queue::aQueueBuiltAfterTheCloseTakesNothingTest, mailbox_closing_queue::aQueueBuiltDuringTheCloseHandsBackWhatWasKeptTest]
     quint_invariants: [mailbox_closing_queue::nothingQueuedAfterTheDrain, mailbox_closing_queue::refusedOnlyAfterTheDrain]
-    quint_actions: [mailbox_closing_queue::send, mailbox_closing_queue::close, mailbox_closing_queue::build]
+    quint_actions: [mailbox_closing_queue::send, mailbox_closing_queue::close, mailbox_closing_queue::drain, mailbox_closing_queue::build]
     mbt_replays: [mbt-replays/mailbox-closing-queue.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/mailbox_closing_queue_mbt_test.rs::mailbox_closing_queue_mbt
@@ -512,9 +512,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-276
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
   SCN-MBX-044:
-    quint_runs: [unstarted_queue::aSendDuringTheMoveWaitsBehindItTest, unstarted_queue::aCloseDuringTheMoveTakesWhatWaitsTest, unstarted_queue::aSendAfterACloseDuringTheMoveIsRefusedTest, unstarted_queue::aCloseBeforeTheMoveLeavesNothingTest]
-    quint_invariants: [unstarted_queue::firstInFirstOut, unstarted_queue::nothingLeftBehind, unstarted_queue::refusedOnlyOnceClosed, unstarted_queue::theQueueClosesWithTheMailbox]
-    quint_actions: [unstarted_queue::send, unstarted_queue::beginMove, unstarted_queue::offer, unstarted_queue::endMove, unstarted_queue::close, unstarted_queue::takeFirst]
+    quint_runs: [unstarted_queue::aSendDuringTheMoveWaitsBehindItTest, unstarted_queue::aCloseDuringTheMoveTakesWhatWaitsTest, unstarted_queue::aMoveThatEndsDuringTheCloseTest, unstarted_queue::aSendAfterACloseDuringTheMoveIsRefusedTest, unstarted_queue::aCloseWaitsForAnAdmittedMessageTest, unstarted_queue::theDrainPassesNoAdmittedMessageTest, unstarted_queue::aCloseBeforeTheMoveLeavesNothingTest, unstarted_queue::aMoveThatBeginsDuringTheCloseTest]
+    quint_invariants: [unstarted_queue::firstInFirstOut, unstarted_queue::nothingLeftBehind, unstarted_queue::refusedOnlyOnceClosed]
+    quint_actions: [unstarted_queue::send, unstarted_queue::beginMove, unstarted_queue::admit, unstarted_queue::putOnTheQueue, unstarted_queue::endMove, unstarted_queue::close, unstarted_queue::drain, unstarted_queue::takeFirst]
     mbt_replays: [mbt-replays/unstarted-queue.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/unstarted_queue_mbt_test.rs::unstarted_queue_mbt
@@ -524,6 +524,27 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-290
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370
   SCN-MBX-045:
+    quint_runs: [mailbox_send_admission::aQueueCallsBackWhileTheCloseWaitsTest, mailbox_send_admission::theActorPutsItsMessageFirstTest, mailbox_closing_queue::aSendDuringTheCloseIsDrainedTest, unstarted_queue::aCloseWaitsForAnAdmittedMessageTest]
+    quint_invariants: [mailbox_send_admission::theQueueGetsAnAnswer, mailbox_closing_queue::theDrainGetsAnAnswer, unstarted_queue::theQueueGetsAnAnswer]
+    quint_actions: [mailbox_send_admission::announce, mailbox_send_admission::push, mailbox_send_admission::retire, mailbox_send_admission::seal, mailbox_send_admission::drain, mailbox_closing_queue::close, mailbox_closing_queue::drain, unstarted_queue::admit, unstarted_queue::putOnTheQueue, unstarted_queue::close, unstarted_queue::drain]
+    mbt_replays: [mbt-replays/mailbox-send-admission.json, mbt-replays/mailbox-closing-queue.json, mbt-replays/unstarted-queue.json]
+    rust_tests:
+      - crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox_closing_queue_mbt_test.rs::mailbox_closing_queue_mbt
+      - crates/actor/kernel/src/kernel/dispatch/unstarted_queue_mbt_test.rs::unstarted_queue_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox_test.rs::a_queue_may_call_its_mailbox_while_a_close_waits_for_it
+      - crates/actor/bundle/tests/custom_queue_own_actor_test.rs::drain_may_stop_its_actor
+      - crates/actor/bundle/tests/custom_queue_own_actor_test.rs::drain_may_watch_its_actor
+      - crates/actor/bundle/tests/custom_queue_own_actor_test.rs::enqueue_first_may_stop_its_actor
+      - crates/actor/bundle/tests/custom_queue_own_actor_test.rs::enqueue_of_a_kept_message_may_watch_its_actor
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:100-110
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370
+      - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:94-98
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:270-277
+      - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
+      - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-303
+  SCN-MBX-046:
     quint_runs: [mailbox_contract::handledInTheOrderOfTheSendsTest]
     quint_invariants: [mailbox_contract::invariant]
     quint_actions: [mailbox_contract::messageBegins, mailbox_contract::sendMessage, mailbox_contract::handlerReturns]
@@ -536,7 +557,7 @@ scenarios:
       - docs/src/main/paradox/general/actors.md:129-139
       - docs/src/main/paradox/general/message-delivery-reliability.md:108-131
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:412-420
-  SCN-MBX-046:
+  SCN-MBX-047:
     quint_runs: [mailbox_contract::sendReturnsInEveryStateTest]
     quint_invariants: [mailbox_contract::invariant]
     quint_actions: [mailbox_contract::sendMessage]
@@ -550,7 +571,7 @@ scenarios:
       - docs/src/main/paradox/actors.md:652-655
       - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:80-84
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-73
-  SCN-MBX-047:
+  SCN-MBX-048:
     quint_runs: [mailbox_contract::suspendedUntilResumedTest, mailbox_contract::restartKeepsTheMailboxTest, mailbox_contract::bothReasonsHaveToEndTest]
     quint_invariants: [mailbox_contract::invariant]
     quint_actions: [mailbox_contract::handlerFails, mailbox_contract::supervisorResumes, mailbox_contract::supervisorRestarts, mailbox_contract::parentFails, mailbox_contract::parentResumes]
@@ -564,7 +585,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:120-153
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-234
       - actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:328-332
-  SCN-MBX-048:
+  SCN-MBX-049:
     quint_runs: [mailbox_contract::supervisorStopTest, mailbox_contract::stopWhileHandlingTest, mailbox_contract::actorStopsItselfTest, mailbox_contract::stopAtRestMayLetOneMoreBeginTest, mailbox_contract::stopAtRestMayTakeEffectAtOnceTest]
     quint_invariants: [mailbox_contract::invariant]
     quint_actions: [mailbox_contract::supervisorStops, mailbox_contract::actorStopsItself, mailbox_contract::parentStopsActor, mailbox_contract::actorStops]
@@ -577,7 +598,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:279-285
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:283-292
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:259-266
-  SCN-MBX-049:
+  SCN-MBX-050:
     quint_runs: [mailbox_throughput::otherActorGetsItsTurnTest, mailbox_throughput::aloneActorGoesOnTest, mailbox_throughput::turnMayEndEarlyTest]
     quint_invariants: [mailbox_throughput::neverPassedOverMoreThanATurn, mailbox_throughput::nobodyIsForgotten]
     quint_actions: [mailbox_throughput::sendMessage, mailbox_throughput::handlerReturns, mailbox_throughput::turnBegins, mailbox_throughput::messageBegins, mailbox_throughput::turnEnds]
@@ -586,7 +607,7 @@ scenarios:
       - crates/actor/bundle/tests/mailbox_contract/shared_thread.rs::two_actors_on_one_pool_thread_take_turns
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-294
-  SCN-MBX-050:
+  SCN-MBX-051:
     quint_runs: [mailbox_ownership::backlogOfOneLeavesTheOtherTest, mailbox_ownership::suspensionOfOneLeavesTheOtherTest, mailbox_ownership::stopOfOneLeavesTheOtherTest]
     quint_invariants: [mailbox_ownership::ownMessagesOnly, mailbox_ownership::asIfAlone]
     quint_actions: [mailbox_ownership::messageBegins, mailbox_ownership::sendMessage, mailbox_ownership::handlerReturns, mailbox_ownership::handlerFails, mailbox_ownership::supervisorResumes, mailbox_ownership::handlerStopsActor]
@@ -599,7 +620,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:123-125
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:681-682
-  SCN-MBX-051:
+  SCN-MBX-052:
     quint_runs: [mailbox_ownership::teamMemberTakesTheMessageOfABusyOneTest, mailbox_ownership::teamMemberTakesTheMessageOfASuspendedOneTest, mailbox_ownership::teamMemberTakesTheMessageOfAStoppedOneTest]
     quint_invariants: [mailbox_ownership::teamKeepsEveryMessage]
     quint_actions: [mailbox_ownership::messageBegins, mailbox_ownership::sendMessage, mailbox_ownership::handlerFails, mailbox_ownership::handlerStopsActor]
@@ -754,6 +775,21 @@ negative_control_runs:
     breaks: [mailbox_send_admission::oneRunAtATime]
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  mailbox_send_admission::waitInsideTheGateTest:
+    ears_ids: [EARS-MBX-011]
+    breaks: [mailbox_send_admission::theQueueGetsAnAnswer]
+    mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  mailbox_send_admission::putFirstInsideTheGateTest:
+    ears_ids: [EARS-MBX-011]
+    breaks: [mailbox_send_admission::theQueueGetsAnAnswer]
+    mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  mailbox_closing_queue::drainInsideTheGateTest:
+    ears_ids: [EARS-MBX-011]
+    breaks: [mailbox_closing_queue::theDrainGetsAnAnswer]
+    mbt_replays: [mbt-replays/mailbox-closing-queue-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_closing_queue_mbt_test.rs::mailbox_closing_queue_mbt_rejects_each_mutant]
   mailbox_closing_queue::acceptAfterTheDrainTest:
     ears_ids: [EARS-MBX-011]
     breaks: [mailbox_closing_queue::nothingQueuedAfterTheDrain]
@@ -799,9 +835,14 @@ negative_control_runs:
     breaks: [unstarted_queue::nothingLeftBehind]
     mbt_replays: [mbt-replays/unstarted-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/unstarted_queue_mbt_test.rs::unstarted_queue_mbt_rejects_each_mutant]
-  unstarted_queue::takeOverOpenTest:
+  unstarted_queue::settleOnceClosedTest:
     ears_ids: [EARS-MBX-011]
-    breaks: [unstarted_queue::theQueueClosesWithTheMailbox, unstarted_queue::nothingLeftBehind]
+    breaks: [unstarted_queue::nothingLeftBehind]
+    mbt_replays: [mbt-replays/unstarted-queue-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/unstarted_queue_mbt_test.rs::unstarted_queue_mbt_rejects_each_mutant]
+  unstarted_queue::putInsideTheGateTest:
+    ears_ids: [EARS-MBX-011]
+    breaks: [unstarted_queue::theQueueGetsAnAnswer]
     mbt_replays: [mbt-replays/unstarted-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/unstarted_queue_mbt_test.rs::unstarted_queue_mbt_rejects_each_mutant]
   unbounded_queue::ignoreAChangedFrontTest:

@@ -37,7 +37,7 @@ use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::{ControlCodec, UniqueAddress},
-  envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef},
+  envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteSerializerPort, RemoteTransportPort};
@@ -155,7 +155,7 @@ struct RecordedEnvelope {
 type OutboundLane = ControlConnection<DomainMessage, SharedTransport, DomainSerializerRegistry>;
 
 struct EnvelopeNode {
-  association: ArteryAssociation<DomainMessage, OutboundLane, FakeTimer, FakeClock>,
+  association: ArteryAssociation<OutboundEnvelope<DomainMessage>, OutboundLane, FakeTimer, FakeClock>,
   transport: SharedTransport,
   inbound: InboundConnection<DomainSerializerRegistry>,
   received: Vec<RecordedEnvelope>,
@@ -185,7 +185,10 @@ impl EnvelopeNode {
   }
 
   fn send(&mut self, message: DomainMessage) -> io::Result<()> {
-    self.association.offer(message).map_err(|_| io::Error::other("outbound lane already holds an offered message"))?;
+    self
+      .association
+      .offer(OutboundEnvelope::new(message))
+      .map_err(|_| io::Error::other("outbound lane already holds an offered message"))?;
     self.association.pull();
     self.association.push_next();
     Ok(())

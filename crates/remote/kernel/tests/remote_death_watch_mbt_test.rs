@@ -154,7 +154,7 @@ fn replay(trace: &[Step]) -> Result<(), Divergence> {
         let target = if row.action == "watchB" { &peers.b } else { &peers.a };
         let watcher = if row.action == "shareA" { &peers.two } else { &peers.one };
         effects = dw.watch(target.clone(), watcher.clone());
-        assert_eq!(raw.watch_remote(target.clone(), watcher.clone()).1, effects, "step {step} watch effects");
+        assert_eq!(raw.watch_remote(target.clone(), watcher.clone()), effects, "step {step} watch effects");
       },
       | "tick" | "monitored" => {
         effects = dw.heartbeat_tick();
@@ -176,7 +176,6 @@ fn replay(trace: &[Step]) -> Result<(), Divergence> {
         }
         events = dw.reap_unreachable();
         effects = raw.reap_unreachable();
-        assert_eq!(raw.finish_address_terminated_publication(), Vec::new(), "step {step} deferred commands");
       },
       | "identifyA" => dw.send_identify(&peers.a, "absentA"),
       | "identifyB" => dw.send_identify(&peers.b, "absentB"),
@@ -207,7 +206,6 @@ fn replay(trace: &[Step]) -> Result<(), Divergence> {
     compare!("fired", row.fired, fired);
     compare!("effects", row.effects.iter().map(|s| peers.effect(s)).collect::<Vec<_>>(), effects);
     compare!("events", row.events.iter().map(|s| peers.event(s)).collect::<Vec<_>>(), events);
-    compare!("publishing", false, watcher.is_publishing_address_terminated());
   }
   Ok(())
 }

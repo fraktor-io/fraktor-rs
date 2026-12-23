@@ -23,7 +23,7 @@
 //! context to the stream's logging guard itself and runs the steps of
 //! `set_log_level` from this module, which sits inside `event_stream`:
 //!
-//! - `setEnter(c, lvl)`: `logging_guard.try_enter(c)`, then `logging_setup()` and
+//! - `setEnter(c, lvl)`: `logging_guard.try_enter_as(c)`, then `logging_setup()` and
 //!   `level_changes(..)`. A refusal fails the replay: the model only enters when the guard is free
 //!   or `c` holds it.
 //! - `setApply(c)`: `change_logger_subscriptions` for the next change of the innermost call of `c`.
@@ -63,12 +63,9 @@ use crate::kernel::{
     logging::{Debug, Error, Info, InitializeLogger, LogLevel, LoggerInitialized, Warning},
     UnhandledMessage,
   },
-  event::{
-    reentrant_guard::{Entered, ReentrantGuard},
-    EventClass,
-  },
+  event::EventClass,
   message::Message,
-  sync::Arc,
+  sync::{Arc, Entered, ReentrantCell},
   tests::{assert_all_rejected, pick_i64, rejected_as_named_with_start, run_mbt, ChannelBoundary},
 };
 
@@ -114,7 +111,7 @@ struct World {
   _system: ActorSystem,
   stream: EventStream,
   /// The stream's logging guard, kept for as long as the replay holds entries.
-  guard: &'static ReentrantGuard,
+  guard: &'static ReentrantCell<()>,
   logged: mpsc::Receiver<i64>,
   debugs: mpsc::Receiver<()>,
   recipient: ActorRef,
@@ -154,7 +151,7 @@ impl World {
     let recipient = system.function_ref("unhandledRecipient", |_: Option<&ActorRef>, _: Message| {});
     stream.subscribe(Some(observer), EventClass::of::<Debug>());
     stream.start_default_loggers(&[logger], start).expect("the loggers start");
-    let guard: &'static ReentrantGuard = Box::leak(Box::new(stream.logging_guard.clone()));
+    let guard: &'static ReentrantCell<()> = Box::leak(Box::new(stream.logging_guard.clone()));
     Self { _system: system, stream, guard, logged, debugs, recipient }
   }
 
@@ -180,7 +177,7 @@ impl World {
 /// One `set_log_level` call in progress: its entry into the guard and the
 /// changes it has left to make.
 struct Call {
-  _entered: Entered<'static>,
+  _entered: Entered<'static, ()>,
   target: LogLevel,
   loggers: Vec<ActorRef>,
   changes: VecDeque<(LogLevel, bool)>,
@@ -213,7 +210,7 @@ impl EventStreamLoggingDriver {
     let target = level_of(lvl)?;
     let context = context_of(c)?;
     let world = self.world()?;
-    let Some(entered) = world.guard.try_enter(Some(context)) else {
+    let Some(entered) = world.guard.try_enter_as(Some(context)) else {
       return Ok(false);
     };
     let (previous, loggers) = world.stream.logging_setup();

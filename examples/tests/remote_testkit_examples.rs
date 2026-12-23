@@ -11,7 +11,7 @@ use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
-  envelope::EnvelopeError,
+  envelope::{EnvelopeError, OutboundEnvelope},
   event_log::RollingEventLog,
   failure_detector::{
     phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},
@@ -243,12 +243,12 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
     in_a.receive(&chunk, &mut assoc_a, OwnControlLane, |_, _| {}, |_| {}).expect("hs rsp");
   }
 
-  assoc_a.offer("reject".to_owned()).expect("offer rejected");
+  assoc_a.offer(OutboundEnvelope::new("reject".to_owned())).expect("offer rejected");
   assoc_a.pull();
   assoc_a.push_next();
   assert_eq!(assoc_a.outlet().connection().dropped_messages(), 1);
 
-  assoc_a.offer("payload-v1".to_owned()).expect("offer payload");
+  assoc_a.offer(OutboundEnvelope::new("payload-v1".to_owned())).expect("offer payload");
   assoc_a.pull();
   assoc_a.push_next();
 

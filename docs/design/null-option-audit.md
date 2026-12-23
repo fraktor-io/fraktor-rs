@@ -91,7 +91,7 @@ DS41F の下調べ（`null-option-survey.tsv`、105 行）は内部の番兵が�
 | `StatusReply.fromTry`・`fromTryKeepException`（`pattern/StatusReply.scala:121`、140） | `StatusReply::from_result`・`from_result_keep_error` | `Result` で受けるのは原則内。空の文字列の扱いは N14。 |
 | `DnsSettings.asInetSocketAddress`（`io/dns/DnsSettings.scala:200`） | `DnsSettings::parse_nameserver_address -> Result<SocketAddr, NameserverAddressError>` | 原則内 |
 | `PipeToSupport.pipeTo`（`pattern/PipeToSupport.scala:31`） | `pattern::pipe_to(future: impl Future<Output = Result<T, E>>, …)` | 失敗の写しは原則内。送り手は N5。 |
-| typed の `ActorContext.pipeToSelf`（`actor/typed/scaladsl/ActorContext.scala:338`、`javadsl/ActorContext.scala:343`） | `ActorContext::pipe_to_self(future: impl Future<Output = Result<V, E>>, map_result: impl FnOnce(Result<V, E>) -> T)`（#2468） | 原則内（`Try[Value]` と Java の `(value, throwable)` を `Result<V, E>` で受ける）。変換の関数は `T` を返すので、原典の null の結果を警告して捨てる経路（`ActorAdapter.scala:214-218`）は型で起きない。 |
+| typed の `ActorContext.pipeToSelf`（`actor/typed/scaladsl/ActorContext.scala:338`、`javadsl/ActorContext.scala:343`） | `ActorContext::pipe_to_self(future: impl Future<Output = Result<V, E>>, map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T)`（#2468） | 原則内（`Try[Value]` と Java の `(value, throwable)` を `Result<V, PipedFailure<E>>` で受ける。`PipedFailure` は future が返した `E` と future の panic を分けて持つ）。変換の関数は `T` を返すので、原典の null の結果を警告して捨てる経路（`ActorAdapter.scala:214-218`）は型で起きない。 |
 
 `CircuitBreaker`、`gracefulStop`、`DynamicAccess`、`Serialization`・`AsyncSerializer`、typed の `AskPattern`、`CompletionStages` は fraktor に公開の対応が無い（移植していない）。移すときにこの写し方に従う。原典の公開の戻り値に `Either` は無い（`EventFilter` の中の `Either[String, Regex]` は引数の組み立てで、fraktor は `EventFilterText` の enum）。
 

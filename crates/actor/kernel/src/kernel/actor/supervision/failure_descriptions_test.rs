@@ -37,7 +37,7 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{ChannelBoundary, UnwindCatcher};
 
-use crate::kernel::actor::supervision::{ActorError, DescribingCatcher};
+use crate::kernel::actor::supervision::{ActorError, DescribingCatcher, FailureCause};
 use core::error;
 use std::panic;
 #[derive(Debug)]
@@ -212,6 +212,8 @@ fn the_system_describes_the_panic_payload_of_a_caught_failure() {
   let system = ActorSystem::with_setup("describe-listed", Arc::new(ChannelBoundary::new()), listing_boom());
   let caught = ActorError::from_panic_payload(Box::new(Boom("boom")));
   assert_eq!(std::format!("{caught}"), "<panic>", "a caught payload has no text until the system describes it");
+  let cause = FailureCause::from(caught.clone());
+  assert_eq!((cause.message(), cause.cause_type()), (None, Some(core::any::type_name::<Box<dyn Any + Send>>())));
   let described = system.downgrade().describe_failure(&caught).expect("a listed payload is described");
   assert_eq!(std::format!("{described}"), "boom");
   assert_eq!(described.cause_type(), core::any::type_name::<Boom>());

@@ -17,8 +17,6 @@
 //! One association with its outbound control lane (`Handshake.scala:81-335`,
 //! `Association.scala:289-328`).
 
-use alloc::{string::String, vec::Vec};
-
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::handshake::{
   CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition,
@@ -27,9 +25,8 @@ use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
 use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem};
 use crate::kernel::{
-  compression::{AssociationCompression, CompressionMessage},
+  compression::{AssociationCompression, CompressionMessage, TableKind},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
-  serialization::CompressionLimits,
 };
 
 /// The sans-IO association between the local system and one remote address.
@@ -330,30 +327,16 @@ where
     self.compression.as_mut()
   }
 
-  /// Offers the peer a table of `manifests`, which it may use for the messages it sends here
-  /// (`runNextTableAdvertisement`, `InboundCompressions.scala:523-575`). The caller sends the returned
-  /// message on the control stream. `None` without a live peer or while another table is offered.
-  ///
-  /// The peer refuses a table above [`CompressionLimits::DEFAULT_MAX_ENTRIES`], so only the first
-  /// ones enter it and the others are sent uncompressed. Pekko collects no more than that
-  /// (`TopHeavyHitters(settings.Manifests.Max)`, `InboundCompressions.scala:137`).
+  /// The timer [`TimerKey::AdvertisementResend`] fired for `kind`, which the owner of the streams
+  /// schedules every `advertisement-interval` of that kind (`Codecs.scala:407-418`). Returns the
+  /// table to send on the control stream: the one on offer again, up to three times, or a new one of
+  /// what the messages of the peer carried most. An idle peer, and a lane that does not run, get no
+  /// new table (`InboundCompressions.scala:523-575`).
   #[must_use]
-  pub fn advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage> {
-    let (compression, local) = self.live_compression()?;
-    let manifests: Vec<String> = manifests.into_iter().take(CompressionLimits::DEFAULT_MAX_ENTRIES).collect();
-    compression.advertise_manifests(manifests, local)
-  }
-
-  /// The timer [`TimerKey::AdvertisementResend`] fired, which the owner of the streams schedules
-  /// every `manifests.advertisement-interval` (`Codecs.scala:407-418`). Returns the table to send on
-  /// the control stream: the one on offer again, up to three times, or a new one of the manifests
-  /// that the peer used most. An idle peer, and a lane that does not run, get no new table
-  /// (`InboundCompressions.scala:523-575`).
-  #[must_use]
-  pub fn advertise_used_manifests(&mut self) -> Option<CompressionMessage> {
+  pub fn advertise_used(&mut self, kind: TableKind) -> Option<CompressionMessage> {
     let lane_running = self.phase.is_running();
     let (compression, local) = self.live_compression()?;
-    compression.next_manifest_advertisement(local, lane_running)
+    compression.next_advertisement(kind, local, lane_running)
   }
 
   /// The tables shared with a peer that is known and not quarantined, and the local address.

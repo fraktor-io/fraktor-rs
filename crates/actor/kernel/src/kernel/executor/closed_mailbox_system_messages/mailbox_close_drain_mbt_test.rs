@@ -60,8 +60,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use serde::Deserialize;
 
 use super::{
-  catching_executor, closed_cause, closed_recreate, with_dead_letter_bus, HeldMailbox, RecoveryEventSink,
-  RecoveryObservations, Sink,
+  catching_executor, closed_cause, closed_recreate, run_popped_task, with_dead_letter_bus, HeldMailbox,
+  RecoveryEventSink, RecoveryObservations, Sink,
 };
 use crate::kernel::{
   actor::actor_ref::ActorRef,
@@ -243,7 +243,7 @@ fn model_id(event: &AnyDeadLetter) -> String {
 fn run_next(executor: &Executor) {
   let task = ManualExecutor::pop(&executor.manual).expect("a run is scheduled");
   assert!(matches!(task.0, ManualTask::Run(_)), "a run is scheduled");
-  executor.run_task(task, None);
+  run_popped_task(executor, task);
 }
 
 fn replay(setup: &Setup) -> Outcome {
