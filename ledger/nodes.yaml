@@ -8241,6 +8241,9 @@ nodes:
     - test: zero_timeout_fails_at_once_but_still_sends_the_request_with_a_dead_letters_reply_to
       kind: auxiliary
       reason: "Added in #427. Pins AskPattern.askClassic (AskPattern.scala:152-158, 170-183): a zero timeout fails the ask at once yet still sends the request with the dead-letters reply-to. Not an upstream AskSpec case."
+    - test: an_ask_nobody_looks_at_times_out_before_its_late_reply
+      kind: auxiliary
+      reason: "Regression test for #2408. Pins the reservation that PromiseActorRef.apply makes when the ask starts (AskSupport.scala:728): an ask that nobody looks at fails at its timeout, and its late reply is a dead letter. Not an upstream AskSpec case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/BehaviorBuilderTest.java
