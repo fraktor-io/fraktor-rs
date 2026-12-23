@@ -76,17 +76,17 @@ pub(super) enum SpawnOrigin {
 }
 
 /// An actor about to be created: its path, its recipe after the deployment for
-/// that path, and the mailbox the verification of the recipe chose.
+/// that path, and the mailbox the verification of the recipe chose for it.
 pub(super) struct Draft {
   pub(super) path: ActorPath,
   pub(super) props: Props,
-  pub(super) mailbox: Option<MailboxPlan>,
+  pub(super) mailbox: MailboxPlan,
 }
 
 /// What one look at the tables says about a recipe for a path.
 enum Verdict {
   /// Nothing overrides the recipe, and its configuration was verified.
-  Unchanged(Result<Option<MailboxPlan>, ConfigurationException>),
+  Unchanged(Result<MailboxPlan, ConfigurationException>),
   /// The recipe takes this deployment, or the dispatcher of its parent, first.
   Overridden(Option<Box<Deploy>>, Option<String>),
 }
@@ -377,7 +377,6 @@ impl SharedTables {
     require_unique_name: bool,
   ) -> Result<ActorRef, ActorCreationError> {
     let Draft { path, props, mailbox: plan } = draft;
-    let plan = plan.unwrap_or_else(|| self.plan_mailbox_of(&props));
     let (capacities, mailbox) = match self.build_spawn_mailbox(plan, origin) {
       | Ok(built) => built,
       | Err(payload) => return Err(Self::refuse_queue(Self::queue_problem(&path, &props), payload).into()),

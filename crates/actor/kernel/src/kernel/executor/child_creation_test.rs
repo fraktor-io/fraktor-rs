@@ -14,15 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a parent refuses when it creates a child, whether the child is named
-//! or not (`Children.makeChild` checks both the same way), and when a child
-//! that was created does not start.
+//! What a creation is refused for and in which order (`Children.makeChild`
+//! checks a named child and an unnamed one the same way), which mailbox an
+//! actor gets when its recipe has a router, and when an actor that was created
+//! does not start.
 
 use super::pooled_ticket_test::Counter;
 use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
+use crate::kernel::actor::dispatch_settings::{MailboxDefinition, MailboxRequirement};
 use crate::kernel::actor::supervision::{RestartLimit, RestartWindow};
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::executor::noop_boundary::NoOpBoundary;
+use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
+use core::error::Error;
 use fraktor_actor_kernel_domain::actor::Address;
 use std::panic::catch_unwind;
 
@@ -95,6 +101,85 @@ fn a_parent_that_ends_refuses_every_child() {
       assert_eq!(refusal.as_deref(), Some(TERMINATED_MESSAGE), "{parent_name}, {child_name} child");
     }
   }
+}
+
+/// Returns the recipe of a pool with one routee, whose head runs on `head`.
+fn pool(routee: Props, head: &str) -> Props {
+  routee.with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(head))
+}
+
+/// An executor whose dispatchers `head` and `routees` give their actors other
+/// queues and other limits.
+fn executor_with_two_mailboxes() -> Executor {
+  let executor = executor_on(Arc::new(ChannelBoundary::new()));
+  executor.inner.with(|s| {
+    s.dispatch_settings
+      .define_dispatcher("head", MailboxDefinition::bounded(3, 5))
+      .set_dispatcher_mailbox_kind("head", MailboxKind::Bounded)
+      .define_dispatcher("routees", MailboxDefinition::bounded(7, 9))
+      .set_dispatcher_mailbox_kind("routees", MailboxKind::BoundedControlAware);
+  });
+  executor
+}
+
+/// The provider asks about the dispatcher of the routees, then about the one of
+/// the head, and looks for the mailboxes last (`ActorRefProvider.scala:733-752`).
+#[test]
+fn a_router_is_refused_for_its_routees_then_its_head_then_its_mailbox() {
+  let executor = executor_with_two_mailboxes();
+  for (routees, head, reason) in [
+    (
+      "undefined",
+      "undefined",
+      "Dispatcher [undefined] not configured for routees of pekko://ChildCreation/user/router",
+    ),
+    ("routees", "undefined", "Dispatcher [routees] not configured for router of pekko://ChildCreation/user/router"),
+    ("routees", "head", "Mailbox Type [undefined] not configured"),
+  ] {
+    let recipe = pool(Props::empty().with_dispatcher(routees).with_mailbox("undefined"), head);
+    let Err(ActorCreationError::Configuration(refused)) = executor.try_spawn_user(recipe, Some("router")) else {
+      panic!("a wrong recipe was accepted");
+    };
+    let found = refused.source().map_or_else(|| refused.to_string(), ToString::to_string);
+    assert_eq!(found, reason);
+  }
+}
+
+struct NeedsControlAwareQueue;
+
+impl Actor for NeedsControlAwareQueue {
+  fn mailbox_requirement() -> Option<MailboxRequirement> {
+    Some(MailboxRequirement::ControlAware)
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// The recipe of a head names `RouterActor` as its class, which requires no
+/// queue (`ActorRefProvider.scala:739-747`).
+#[test]
+fn the_head_of_a_router_need_not_have_the_queue_its_routees_require() {
+  let executor = executor_with_two_mailboxes();
+  let router = pool(Props::new(|| NeedsControlAwareQueue).with_dispatcher("routees"), "head");
+
+  let head = executor.try_spawn_user(router, None).unwrap();
+
+  assert_eq!(executor.capacities_of(&head), (CapacityLimit::from_count(3), CapacityLimit::from_count(5)));
+}
+
+/// `TestActorRef` looks for the mailbox of its recipe and starts a plain actor,
+/// whatever router the recipe has (`TestActorRef.scala:57-72`).
+#[cfg(feature = "test-support")]
+#[test]
+fn a_test_actor_gets_the_mailbox_of_a_routee_from_the_recipe_of_a_router() {
+  let executor = executor_with_two_mailboxes();
+  let router = pool(Props::empty().with_dispatcher("routees"), "head");
+
+  let actor = executor.try_spawn_test_actor(None, router, None, ActorHandle::new()).unwrap();
+
+  assert_eq!(executor.capacities_of(&actor), (CapacityLimit::from_count(7), CapacityLimit::from_count(9)));
 }
 
 #[test]

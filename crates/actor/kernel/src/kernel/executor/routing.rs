@@ -32,7 +32,6 @@ use alloc::{
 };
 
 use fraktor_actor_kernel_domain::routing::effective_pool_size_change;
-use fraktor_actor_port::PanicPayload;
 
 use super::{
   child_names::ChildNames,
@@ -482,9 +481,9 @@ impl SharedTables {
       None
     };
     if let Some((head_dispatcher, router, paths)) = head {
-      let Draft { path, props, .. } = draft;
+      let Draft { path, props, mailbox: plan } = draft;
       let head_dispatcher = head_dispatcher.as_str();
-      let (capacities, mailbox) = match self.build_head_mailbox(head_dispatcher, &props, origin) {
+      let (capacities, mailbox) = match self.build_spawn_mailbox(plan, origin) {
         | Ok(built) => built,
         | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
       };
@@ -519,7 +518,7 @@ impl SharedTables {
       let kind = if parent.is_some() { ActorRefKind::Child } else { ActorRefKind::TopLevel };
       return self.try_spawn_at(draft, parent, strategy, origin, kind, require_unique_name);
     };
-    let Draft { path, props, .. } = draft;
+    let Draft { path, props, mailbox: plan } = draft;
     let head_dispatcher = router_config.router_dispatcher.as_deref().unwrap_or(DEFAULT_DISPATCHER_ID);
     let routee_props = if matches!(router_config.pool, PoolKind::Balancing) {
       let dispatcher_id = self.ensure_balancing_pool_dispatcher(&path);
@@ -529,7 +528,7 @@ impl SharedTables {
     };
     let routee_strategy = router_config.routee_supervisor_strategy();
     let logic = routing_logic_for_pool(&router_config.pool, router_config.hash_mapping());
-    let (capacities, mailbox) = match self.build_head_mailbox(head_dispatcher, &props, origin) {
+    let (capacities, mailbox) = match self.build_spawn_mailbox(plan, origin) {
       | Ok(built) => built,
       | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
     };
@@ -620,17 +619,6 @@ impl SharedTables {
     Ok(head_ref)
   }
 
-  /// Builds the mailbox of a router head created through `origin`: the one its
-  /// recipe names, on the dispatcher of the head.
-  fn build_head_mailbox(
-    &self,
-    dispatcher: &str,
-    props: &Props,
-    origin: SpawnOrigin,
-  ) -> Result<BuiltMailbox, PanicPayload> {
-    self.build_spawn_mailbox(self.plan_mailbox(Some(dispatcher), props.mailbox(), None), origin)
-  }
-
   /// Dynamically registers `BalancingPool-<deployPath>` when not already
   /// present, reading `pekko.actor.deployment.<deployPath>.pool-dispatcher`
   /// (exact path) if configured or falling back to an empty config that
@@ -674,7 +662,6 @@ impl SharedTables {
       self
         .verify_configuration(&deployed, &path)
         .and_then(|plan| {
-          let plan = plan.unwrap_or_else(|| self.plan_mailbox_of(&deployed));
           self
             .build_mailbox(plan, false, false)
             .map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &deployed), payload))
