@@ -22,6 +22,7 @@ use fraktor_actor_typed_domain::DeliveryWindow;
 
 use super::{
   ConsumerCommand, ConsumerController, MessageWithConfirmation, ProducerCommand, ProducerController, RequestNext,
+  SequencedMessage,
 };
 use crate::{
   actor_ref::ActorRef,
@@ -31,6 +32,7 @@ use crate::{
 #[derive(Clone)]
 pub(super) struct Producer<T> {
   id: String,
+  self_ref: ActorRef<ProducerController<T>>,
   producer: Option<ActorRef<RequestNext<T>>>,
   consumer: Option<ActorRef<ConsumerController<T>>>,
   send_to: ActorRef<T>,
@@ -43,9 +45,15 @@ pub(super) struct Producer<T> {
 }
 
 impl<T: Clone + Send + Sync + 'static> Producer<T> {
-  pub(super) const fn new(id: String, send_to: ActorRef<T>, ask_to: ActorRef<MessageWithConfirmation<T>>) -> Self {
+  pub(super) const fn new(
+    id: String,
+    self_ref: ActorRef<ProducerController<T>>,
+    send_to: ActorRef<T>,
+    ask_to: ActorRef<MessageWithConfirmation<T>>,
+  ) -> Self {
     Self {
       id,
+      self_ref,
       producer: None,
       consumer: None,
       send_to,
@@ -67,9 +75,6 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           state.request_next();
         },
         | ProducerCommand::Register(consumer) => {
-          if state.consumer.as_ref() == Some(&consumer) {
-            return Behaviors::same();
-          }
           let replacing = state.consumer.is_some();
           state.consumer = Some(consumer);
           if replacing {
@@ -120,13 +125,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
         self.replies.push_back((seq_nr, reply_to));
       }
       self.unconfirmed.push_back((seq_nr, message.clone(), ack));
-      consumer.tell(ConsumerController(ConsumerCommand::Sequenced {
-        producer_id: self.id.clone(),
-        seq_nr,
-        message,
-        first: seq_nr == self.first_seq_nr,
-        ack,
-      }));
+      consumer.tell(self.sequenced(seq_nr, message, ack));
       self.request_next();
     }
   }
@@ -136,14 +135,19 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       return;
     };
     for (seq_nr, message, ack) in &self.unconfirmed {
-      consumer.tell(ConsumerController(ConsumerCommand::Sequenced {
-        producer_id: self.id.clone(),
-        seq_nr: *seq_nr,
-        message: message.clone(),
-        first: *seq_nr == self.first_seq_nr,
-        ack: *ack,
-      }));
+      consumer.tell(self.sequenced(*seq_nr, message.clone(), *ack));
     }
+  }
+
+  fn sequenced(&self, seq_nr: u64, message: T, ack: bool) -> ConsumerController<T> {
+    ConsumerController(ConsumerCommand::Sequenced(SequencedMessage {
+      producer_id: self.id.clone(),
+      seq_nr,
+      message,
+      first: seq_nr == self.first_seq_nr,
+      ack,
+      producer_controller: self.self_ref.clone(),
+    }))
   }
 
   fn on_confirmed(&mut self) {

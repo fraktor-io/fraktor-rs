@@ -10,15 +10,15 @@ use std::{
 
 use workflow_verify::xtask_cli;
 
-const PERSISTENCE_SOURCE: &str =
-  include_str!("../../../crates/persistence/kernel/tests/persistence_port_future_mbt_test.rs");
+/// A fixture replay and its registrations, kept as samples of a mode that new replays do not use.
+const PERSISTENCE_SOURCE: &str = include_str!("replay_fidelity/fixture_replay.rs.txt");
 const QUINT_SHARDS_SOURCE: &str = include_str!("../../../tools/quint-shards-domain/tests/quint_shards_replay_test.rs");
 
 const REGISTRATIONS: &[(&str, &str)] = &[
-  ("mbt-replays/persistence-port-future.json", include_str!("../../../mbt-replays/persistence-port-future.json")),
+  ("mbt-replays/persistence-port-future.json", include_str!("replay_fidelity/fixture_replay.json")),
   (
     "mbt-replays/persistence-port-future-mutants.json",
-    include_str!("../../../mbt-replays/persistence-port-future-mutants.json"),
+    include_str!("replay_fidelity/fixture_replay_mutants.json"),
   ),
   ("mbt-replays/quint-shards.json", include_str!("../../../mbt-replays/quint-shards.json")),
   (

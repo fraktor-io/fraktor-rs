@@ -1,20 +1,18 @@
 {
   "spec": "crates/persistence/adaptor-std/specs/persistence_std_driver.qnt",
-  "source": "crates/persistence/adaptor-std/tests/persistence_std_driver_mbt_test.rs",
+  "source": "crates/persistence/adaptor-std/tests/quint_replays/persistence_std_driver_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-adaptor-std",
   "role": "positive",
-  "mode": "fixture",
-  "fixture": "crates/persistence/adaptor-std/tests/persistence_std_driver_traces.json",
+  "mode": "quint-connect",
   "negative_controls": [
     "persistence-std-driver-mutants"
   ],
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-persistence-adaptor-std",
-  "target": "persistence_std_driver_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "test": "std_driver_and_file_journal_replay_all_runs",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence std driver MBT",
+  "test": "persistence_std_driver_mbt_test::std_driver_and_file_journal_replay_all_runs",
   "fidelity": {
     "operations": [
       "drive",
@@ -22,7 +20,7 @@
       "drive_journal_replay"
     ],
     "comparators": [
-      "replay"
+      "compare"
     ]
   }
 }

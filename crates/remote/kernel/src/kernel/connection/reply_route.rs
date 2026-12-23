@@ -16,7 +16,10 @@
 
 //! Where an inbound connection sends the replies to handshake requests (`InboundContext.sendControl`).
 
-use crate::kernel::handshake::{ControlSender, HandshakeReply};
+use crate::kernel::{
+  compression::CompressionMessage,
+  handshake::{ControlSender, HandshakeReply},
+};
 
 /// The control stream a reply goes out on, for an association whose lane outlet is `O`
 /// (`Handshake.scala:278-285`). [`super::OwnControlLane`] writes to the association's own outlet
@@ -31,10 +34,17 @@ use crate::kernel::handshake::{ControlSender, HandshakeReply};
 pub trait ReplyRoute<O> {
   /// Sends `reply` on the control stream; `outlet` is the association's lane outlet.
   fn send(&mut self, outlet: &mut O, reply: HandshakeReply);
+
+  /// Sends the acknowledgement of a compression table on the control stream.
+  fn send_compression(&mut self, outlet: &mut O, message: &CompressionMessage);
 }
 
 impl<O, C: ControlSender> ReplyRoute<O> for &mut C {
   fn send(&mut self, _outlet: &mut O, reply: HandshakeReply) {
     self.send_control(reply);
+  }
+
+  fn send_compression(&mut self, _outlet: &mut O, message: &CompressionMessage) {
+    ControlSender::send_compression(*self, message);
   }
 }

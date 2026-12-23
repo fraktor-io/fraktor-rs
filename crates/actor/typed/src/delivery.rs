@@ -20,8 +20,10 @@
 //! message's sequence number once the consumer confirms it.
 //!
 //! A registered consumer that stops can be replaced; the producer resends the
-//! messages the consumer has not confirmed yet. Recovery after transport loss
-//! and durable queues are outside this protocol.
+//! messages the consumer has not confirmed yet. A producer controller can be
+//! replaced too: the consumer controller switches when the first message of the
+//! new one arrives. Recovery after transport loss and durable queues are outside
+//! this protocol.
 
 use alloc::string::String;
 
@@ -36,6 +38,7 @@ mod producer;
 mod producer_command;
 mod producer_controller;
 mod request_next;
+mod sequenced_message;
 
 pub use confirmed::Confirmed;
 use consumer::Consumer;
@@ -46,6 +49,7 @@ use producer::Producer;
 use producer_command::ProducerCommand;
 pub use producer_controller::ProducerController;
 pub use request_next::RequestNext;
+use sequenced_message::SequencedMessage;
 
 /// A single message awaiting confirmation. Send exactly one [`Confirmed`]
 /// to [`Self::confirm_to`] before processing the next delivery.

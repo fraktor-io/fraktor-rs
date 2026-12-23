@@ -17,9 +17,14 @@
 //! The control stream that replies go out on (`InboundContext.sendControl`).
 
 use super::HandshakeReply;
+use crate::kernel::compression::CompressionMessage;
 
 /// Sends control messages on the control stream of the association's peer.
 pub trait ControlSender {
   /// Sends `reply` on the control stream (`ArteryTransport.scala:750-752`, `Association.scala:333-340`).
   fn send_control(&mut self, reply: HandshakeReply);
+
+  /// Sends a compression-table advertisement or its acknowledgement on the control stream
+  /// (`ArteryTransport.scala:536,567`, `InboundCompressions.scala:260,300`).
+  fn send_compression(&mut self, message: &CompressionMessage);
 }

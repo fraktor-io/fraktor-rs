@@ -33,6 +33,7 @@ use std::{
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  compression::CompressionMessage,
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::{
     ArteryAssociation, AssociationState, ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply,
@@ -78,6 +79,10 @@ impl ControlSender for Outlet {
     let mut recorded = self.0.borrow_mut();
     recorded.replies += 1;
     recorded.reply = peer(response.from());
+  }
+
+  fn send_compression(&mut self, message: &CompressionMessage) {
+    panic!("a handshake test shares no table: {message:?}");
   }
 }
 

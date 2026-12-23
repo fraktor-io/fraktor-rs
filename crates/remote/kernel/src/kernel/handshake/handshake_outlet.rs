@@ -17,9 +17,16 @@
 //! Where the outbound lane of an association sends its output.
 
 use super::OutboundItem;
+use crate::kernel::compression::AssociationCompression;
 
 /// The downstream of the outbound lane.
 pub trait HandshakeOutlet<M> {
   /// Pushes one element downstream; the lane pushes only after a pull.
   fn push(&mut self, item: OutboundItem<M>);
+
+  /// Pushes a user message for a peer that shares `tables`. Only the ordinary stream compresses
+  /// (`Association.scala:859,924`), so other outlets push the message as it is.
+  fn push_user(&mut self, message: M, _tables: &AssociationCompression) {
+    self.push(OutboundItem::User(message));
+  }
 }
