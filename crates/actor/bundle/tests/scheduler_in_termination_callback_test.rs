@@ -240,9 +240,7 @@ fn a_scheduler_of_the_user_closes_once_after_the_callbacks_and_its_failure_does_
   let mut system = ActorSystem::with_setup("customScheduler", Arc::new(ChannelBoundary::new()), setup);
   let (closes, seen) = (Arc::clone(&scheduler), Arc::new(AtomicUsize::new(usize::MAX)));
   let in_callback = Arc::clone(&seen);
-  system
-    .register_on_termination(move || in_callback.store(closes.0.load(Ordering::SeqCst), Ordering::SeqCst))
-    .unwrap();
+  system.register_on_termination(move || in_callback.store(closes.0.load(Ordering::SeqCst), Ordering::SeqCst)).unwrap();
   end(&mut system);
   assert_eq!(seen.load(Ordering::SeqCst), 0, "the scheduler is open while the callback runs");
   assert_eq!(scheduler.0.load(Ordering::SeqCst), 1, "the scheduler closes once");

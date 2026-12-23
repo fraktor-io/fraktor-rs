@@ -104,6 +104,11 @@ mod unsubscriber_turn_order_mbt_test;
 #[cfg(all(test, feature = "blocking-api"))]
 mod terminated_system_operations_mbt_test;
 
+/// The replay of `scheduler_close_order.qnt` (#2554). It reads whether the
+/// wheel is open through the private `scheduler` field.
+#[cfg(test)]
+mod scheduler_close_order_mbt_test;
+
 /// A logging filter factory that starts the unsubscriber during the system's
 /// start (#1219). It reads the executor through the private `executor` field.
 #[cfg(test)]

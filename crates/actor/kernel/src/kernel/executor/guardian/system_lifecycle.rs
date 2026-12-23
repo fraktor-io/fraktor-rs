@@ -105,6 +105,7 @@ pub(in super::super) struct SystemLifecycle {
   // Set before the system first asks its boundary to close, so the
   // boundary's `close` is tried once and an unwind out of it is not fatal.
   boundary_close_attempted: bool,
+  scheduler_stopped: bool,
   // Announces outside the executor's lock what a settle can act on.
   attention: Arc<SettleAttention>,
 }
@@ -136,6 +137,7 @@ impl SystemLifecycle {
       end: None,
       finish_ready: false,
       boundary_close_attempted: false,
+      scheduler_stopped: false,
       attention,
     }
   }
@@ -396,6 +398,12 @@ impl SystemLifecycle {
   /// Returns whether the system has tried to close its boundary.
   pub(in super::super) const fn boundary_close_attempted(&self) -> bool {
     self.boundary_close_attempted
+  }
+
+  /// Records that the scheduler stops, and returns whether this call is the
+  /// one that stops it.
+  pub(in super::super) const fn claim_scheduler_stop(&mut self) -> bool {
+    !mem::replace(&mut self.scheduler_stopped, true)
   }
 
   /// Returns how far the ordinary end has gone, or `None` before it starts.
