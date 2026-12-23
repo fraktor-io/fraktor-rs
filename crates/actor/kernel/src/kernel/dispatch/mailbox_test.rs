@@ -27,7 +27,6 @@ use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
-use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::RunOutcome;
@@ -610,9 +609,7 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   assert!(burst_capacity >= BURST_SIZE - 1);
 
   let mut seen = (0, 0);
-  let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&executor) else {
-    panic!("the burst should be scheduled")
-  };
+  let run = ManualExecutor::pop_run(&executor).expect("the burst should be scheduled");
   let Err(error) = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| run.run(&mut seen, None))) else {
     panic!("the penultimate message should unwind");
   };
@@ -623,9 +620,7 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   assert!(mailbox.status_has_system_flag());
   assert_eq!(mailbox.gate.with(|gate| (gate.system.len(), gate.system.rest.capacity())), (1, burst_capacity));
 
-  let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&executor) else {
-    panic!("the tail should be rescheduled")
-  };
+  let run = ManualExecutor::pop_run(&executor).expect("the tail should be rescheduled");
   assert!(executor.is_empty(), "only one run should be rescheduled");
   assert!(matches!(run.run(&mut seen, None).outcome, RunOutcome::Idle));
   assert_eq!(seen, (BURST_SIZE, 1));
@@ -839,9 +834,7 @@ mod routed_startup_mbt_test {
     }
 
     fn drain_head(&mut self) {
-      let (ManualTask::Run(run), _) = ManualExecutor::pop(&self.dispatcher).expect("the head is scheduled") else {
-        panic!("expected a head run");
-      };
+      let run = ManualExecutor::pop_run(&self.dispatcher).expect("the head is scheduled");
       assert!(matches!(run.run(&mut (), None).outcome, RunOutcome::Idle));
       let delivered = self.head.with_cell_mut(|cell| mem::take(&mut cell.handled)).expect("head cell");
       self.delivered.extend(delivered);

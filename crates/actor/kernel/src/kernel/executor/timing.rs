@@ -33,6 +33,7 @@ mod router_deadline_booking_mbt_test;
 mod router_deadline_task;
 #[cfg(feature = "blocking-api")]
 mod system_bound_deadline;
+mod wheel_drive;
 
 pub(super) use clock_generation::ClockGeneration;
 pub(crate) use fsm_timers::{FsmClockSource, FsmTimerRequest};

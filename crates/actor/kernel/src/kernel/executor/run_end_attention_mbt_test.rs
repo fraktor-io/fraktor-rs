@@ -385,18 +385,20 @@ fn run_end_attention_matches_quint_spec() {
   );
 }
 
-/// `run_task` leaves its frame before it reads the attention: the replay
-/// calls the two halves in this order, which no stop in the real code can
-/// show between them.
+/// `run_task` leaves its frame, and gives its place in the live work back,
+/// before it reads the attention: the replay calls the two halves in this
+/// order, which no stop in the real code can show between them.
 #[test]
 fn run_task_leaves_its_frame_before_it_settles() {
   let source = include_str!("executor_value.rs");
   let start = source.find("pub(super) fn run_task(").expect("run_task");
   let body = &source[start..start + source[start..].find("\n  }\n").expect("the end of run_task")];
-  let leave = body.find("in_run.finish()").expect("run_task leaves its frame");
+  let leave = body.find("in_run.leave()").expect("run_task leaves its frame");
+  let share = body.rfind("drop(share)").expect("run_task gives its place in the live work back");
   let fatal = body.find("self.finish_requested_fatal_shutdown()").expect("run_task settles a fatal shutdown");
   let settle = body.find("self.settle_termination()").expect("run_task settles the end");
-  assert!(leave < fatal && fatal < settle, "run_task must leave its frame before it reads the attention");
+  assert!(leave < share && share < fatal, "run_task must leave its frame before its work stops counting");
+  assert!(fatal < settle, "run_task must leave its frame before it reads the attention");
 }
 
 type Mutant = TraceMutant<'static, RunEndAttentionState>;

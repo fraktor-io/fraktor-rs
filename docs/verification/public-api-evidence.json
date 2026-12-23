@@ -1751,11 +1751,17 @@
     "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart/runtime-stop tests."
   },
   "persistence-bundle": {
+    "mbt": [
+      "persistence-bundle-stop"
+    ],
     "pbt": [
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#std_persistence_bundle_wires_file_plugins_actor_recovery_and_durable_state",
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_end"
     ],
-    "scope": "Verify StdPersistenceBundle and TokioPersistenceBundle end-to-end wiring of fraktor-persistence-kernel with std file plugins and tokio async plugins."
+    "quint": [
+      "crates/persistence/bundle/specs/persistence_bundle_stop.qnt#invariant"
+    ],
+    "scope": "Verify StdPersistenceBundle and TokioPersistenceBundle end-to-end wiring of fraktor-persistence-kernel with std file plugins and tokio async plugins, and what both return when an actor stops."
   },
   "persistence-delivery-window": {
     "lean": [

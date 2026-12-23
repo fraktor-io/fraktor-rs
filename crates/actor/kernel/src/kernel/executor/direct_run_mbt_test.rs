@@ -44,13 +44,11 @@
 //!
 //! | fault | what checks the real code |
 //! |---|---|
-//! | `casBeforeFrame` | `a_ticket_takes_its_run_inside_its_run_frame` |
 //! | `storesOutsideTable` | `the_run_of_an_actor_outside_the_table_waits_in_the_list` |
 //! | `closedLeavesNoBox` | `a_sender_whose_run_is_gone_still_hands_its_ticket_over` |
 //! | `refusalByMailbox` | `a_refused_sender_takes_back_its_own_run_and_no_newer_one` |
 //! | `gatherIgnoresClose` | `a_move_hands_back_the_run_of_a_closed_mailbox` |
 //! | `gatherSplit` | `ManualExecutor::gather` takes and lists a run in one section of the list |
-//! | `decideDuringMove` | `Executor::gather_runs` needs the state that only the section of the decision has |
 //!
 //! `waiting_run_test.rs` lets a sender race with a close, with the end, and
 //! with an executor that refuses.
@@ -158,7 +156,8 @@ struct Seen {
   /// its name, and how many others.
   boxes: BTreeSet<Named>,
   tickets: i64,
-  /// The reservations the completion of the end waits for.
+  /// The reservations of the live work, the guardians' included. The
+  /// completion of the end waits for them.
   shares: i64,
   /// The active run frames.
   frames: i64,
@@ -620,7 +619,7 @@ impl Replay {
       list,
       boxes: self.boxes.keys().cloned().collect(),
       tickets: count(self.tickets.len()),
-      shares: count(executor.reservations.active_count()),
+      shares: count(executor.reservations.live()),
       frames: count(frames),
       ending: executor.settle_attention.is_end_raised(),
       gathered,
@@ -765,6 +764,8 @@ fn direct_run_matches_quint_spec() {
     "closedLateTest",
     "closedBoxTest",
     "movedRunTest",
+    "wonRunTest",
+    "guardianWorkTest",
     "lostBoxTest",
     "secondMessageTest",
     "parkedTicketTest",
@@ -789,6 +790,10 @@ fn waiting(state: &Observed) -> i64 {
   state.0.as_ref().map_or(0, |seen| seen.mailboxes["a"].waiting)
 }
 
+fn shares(state: &Observed) -> Option<i64> {
+  state.0.as_ref().map(|seen| seen.shares)
+}
+
 fn list(state: &Observed) -> Option<&[Named]> {
   state.0.as_ref()?.list.as_deref()
 }
@@ -801,7 +806,7 @@ type Differs = fn(&Observed, &Observed) -> bool;
 
 /// The schedules on which a broken protocol and the real code part: the run of
 /// the broken model, the step at which they do, and how the two states differ.
-const CONTROLS: [(&str, &str, Differs); 15] = [
+const CONTROLS: [(&str, &str, Differs); 17] = [
   ("refusedStaysScheduledTest", "RefuseAgain", |model, real| {
     let bit = |state: &Observed| state.0.as_ref().and_then(|seen| seen.mailboxes["a"].scheduled);
     bit(model) == Some(true) && bit(real) == Some(false)
@@ -811,10 +816,9 @@ const CONTROLS: [(&str, &str, Differs); 15] = [
   ("closedLeavesTheEndTest", "RefuseAgain", |model, real| model.0.is_some() && real.0.is_none()),
   ("noRecheckTest", "Submit", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsNumberTest", "Close", |model, real| waiting(model) == 1 && waiting(real) == 0),
-  ("closeKeepsShareTest", "Close", |model, real| {
-    let shares = |state: &Observed| state.0.as_ref().map(|seen| seen.shares);
-    shares(model) == Some(1) && shares(real) == Some(0)
-  }),
+  ("closeKeepsShareTest", "Close", |model, real| shares(model) == Some(1) && shares(real) == Some(0)),
+  ("guardianUncountedTest", "SendGuardian", |model, real| shares(model) == Some(0) && shares(real) == Some(1)),
+  ("decidesByListTest", "Settle", |model, real| model.0.is_none() && shares(real) == Some(1)),
   ("loserLeavesTest", "RunBox", |model, real| {
     place(model, 11) == Some(&Place::Idle) && place(real, 11) == Some(&Place::InReceive("a".into()))
   }),

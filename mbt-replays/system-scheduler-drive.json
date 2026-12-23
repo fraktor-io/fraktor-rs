@@ -6,7 +6,8 @@
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [
-    "system-scheduler-drive-mutants"
+    "system-scheduler-drive-mutants",
+    "system-scheduler-drive-wait-mutants"
   ],
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",

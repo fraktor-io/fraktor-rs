@@ -538,29 +538,37 @@ impl<C: MailboxCell> Mailbox<C> {
     })
   }
 
-  /// Reserves the mailbox for a run, in two steps: reads whether a run would
-  /// have work, then sets the scheduled bit with one `fetch_or`. Returns the
-  /// run when this call turned the bit on in an open mailbox; the caller hands
-  /// it to the pool. Pekko's `registerForExecution` up to `execute`.
+  /// Reserves the mailbox for a run: reads whether a run would have work, takes
+  /// the run's place in the count of the system's live work, and sets the
+  /// scheduled bit with one `fetch_or`. Returns the run when this call turned
+  /// the bit on in an open mailbox; the caller hands it to the pool. Pekko's
+  /// `registerForExecution` up to `execute`.
   ///
-  /// Between the two steps the work may be handled by the run that is still
+  /// Before the bit is set, the work may be handled by the run that is still
   /// going, so the run returned may find nothing to do. Pekko has the same
   /// empty run, and the user never sees it.
+  ///
+  /// The place comes before the bit, so whoever loses the bit to a run finds
+  /// that run in the count. A run that ends and a sender both leave messages to
+  /// the run that has the bit, and the end of the system asks the count whether
+  /// any work is left. A caller that loses the bit gives its place back. A drive
+  /// of the end may have found the place meanwhile and have left the end to this
+  /// caller, which hands it on.
   pub(crate) fn try_schedule(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
     if !mailbox.can_be_scheduled() {
       return None;
     }
-    if let Some(reservations) = &mailbox.reservations {
-      if !reservations.try_acquire() {
-        return None;
-      }
+    if mailbox.reservations.as_ref().is_some_and(|reservations| !reservations.try_acquire()) {
+      return None;
     }
     if mailbox.status.set_as_scheduled() {
-      Some(MailboxRun::new(Arc::clone(mailbox)))
-    } else {
-      mailbox.release_reservation();
-      None
+      return Some(MailboxRun::new(Arc::clone(mailbox)));
     }
+    mailbox.release_reservation();
+    if let Some(executor) = mailbox.executor() {
+      executor.hand_end_on();
+    }
+    None
   }
 
   pub(crate) fn reserve(&self) -> bool {

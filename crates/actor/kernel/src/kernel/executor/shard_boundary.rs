@@ -205,6 +205,9 @@ pub trait ShardBoundary: Send + Sync {
   fn poll_within(&self, max: Duration) -> Option<Envelope>;
 
   /// Returns whether an envelope is already waiting on this boundary.
+  ///
+  /// The end of a system asks this in a turn of its own, as [`poll`](Self::poll)
+  /// describes it. So this must not wait for such a thread either.
   fn has_pending(&self) -> bool;
 
   /// Returns the signal that wakes a caller waiting for work for the system

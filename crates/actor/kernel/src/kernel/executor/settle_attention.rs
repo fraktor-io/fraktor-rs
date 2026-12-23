@@ -69,7 +69,11 @@ impl SettleAttention {
   }
 
   /// Returns whether a settle can find anything to do.
+  ///
+  /// A run asks this after it has given back its place in the count of live
+  /// work. When it reads that no end is asked for, the end finds the lower count
+  /// (`ReservationTracker::release`).
   pub(super) fn needs_settle(&self) -> bool {
-    self.end.load(Ordering::Acquire) || self.callbacks.load(Ordering::Acquire)
+    self.is_end_raised() || self.callbacks.load(Ordering::Acquire)
   }
 }

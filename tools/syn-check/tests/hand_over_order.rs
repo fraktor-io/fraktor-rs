@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What `hand-over-order` rejects on the two sides of the lock-free hand-over.
+//! What `hand-over-order` rejects on the two sides of the lock-free hand-overs.
 use std::{
   env, fs,
   path::{Path, PathBuf},
@@ -13,10 +13,12 @@ const ROOT: &str = "crates/actor/kernel/src/lib.rs";
 const WAITING: &str = "crates/actor/kernel/src/kernel/dispatch/mailbox/waiting_run.rs";
 const STATUS: &str = "crates/actor/kernel/src/kernel/dispatch/mailbox/status.rs";
 const ATTENTION: &str = "crates/actor/kernel/src/kernel/executor/settle_attention.rs";
+const TRACKER: &str = "crates/actor/kernel/src/kernel/dispatch/mailbox/reservation_tracker.rs";
 
 const WAITING_OK: &str = "fn take(w: &AtomicU64) { w.fetch_and(1, Ordering::SeqCst); }\n";
 const STATUS_OK: &str = "impl Status {\n  fn load(&self) -> u32 { self.0.load(Ordering::Acquire) }\n  fn is_closed_seq_cst(&self) -> bool { self.0.load(Ordering::SeqCst) == 1 }\n  fn become_closed(&self) -> bool { self.0.fetch_or(1, Ordering::SeqCst) == 0 }\n}\n";
 const ATTENTION_OK: &str = "impl Attention {\n  fn raise_end(&self) { self.0.store(true, Ordering::SeqCst); }\n  fn is_end_raised(&self) -> bool { self.0.load(Ordering::SeqCst) }\n}\n";
+const TRACKER_OK: &str = "impl Tracker {\n  fn try_acquire(&self) { self.0.fetch_add(1, Ordering::AcqRel); }\n  fn release(&self) { self.0.fetch_sub(1, Ordering::SeqCst); }\n  fn live(&self) -> usize { self.0.load(Ordering::SeqCst) }\n}\n";
 
 /// The findings in a checkout that holds `files`, as `(file, line, message)`.
 fn findings(files: &[(&str, &str)]) -> Vec<(String, usize, String)> {
@@ -36,13 +38,11 @@ fn findings(files: &[(&str, &str)]) -> Vec<(String, usize, String)> {
   report.violations.iter().map(|v| (name(&v.path), v.position.line, v.message.clone())).collect()
 }
 
-/// The findings when `path` holds `source` and the rest of the hand-over is as it should be.
+/// The findings when `path` holds `source` and the rest of the hand-overs is as it should be.
 fn with(path: &str, source: &str) -> Vec<(String, usize, String)> {
-  let files: Vec<(&str, &str)> = [(ROOT, ""), (WAITING, WAITING_OK), (STATUS, STATUS_OK), (ATTENTION, ATTENTION_OK)]
-    .into_iter()
-    .map(|(at, kept)| (at, if at == path { source } else { kept }))
-    .collect();
-  findings(&files)
+  let files =
+    [(ROOT, ""), (WAITING, WAITING_OK), (STATUS, STATUS_OK), (ATTENTION, ATTENTION_OK), (TRACKER, TRACKER_OK)];
+  findings(&files.map(|(at, kept)| (at, if at == path { source } else { kept })))
 }
 
 fn found(file: &str, line: usize, message: &str) -> (String, usize, String) {
@@ -76,6 +76,18 @@ fn a_weaker_close_is_rejected_and_other_functions_are_not() {
 }
 
 #[test]
+fn a_weaker_count_of_the_live_work_is_rejected_and_other_functions_are_not() {
+  let source = TRACKER_OK.replace("Ordering::SeqCst", "Ordering::Acquire");
+  assert_eq!(
+    with(TRACKER, &source),
+    [
+      found("reservation_tracker.rs", 3, "`release` uses `Acquire`; the hand-over needs `SeqCst`"),
+      found("reservation_tracker.rs", 4, "`live` uses `Acquire`; the hand-over needs `SeqCst`"),
+    ]
+  );
+}
+
+#[test]
 fn a_function_that_delegates_its_access_is_rejected() {
   let source = ATTENTION_OK.replace("self.0.load(Ordering::SeqCst)", "self.needs_settle()");
   assert_eq!(
@@ -95,7 +107,7 @@ fn a_renamed_function_is_rejected() {
 
 #[test]
 fn a_moved_file_is_rejected_at_the_crate_root() {
-  let files = [(ROOT, ""), (STATUS, STATUS_OK), (ATTENTION, ATTENTION_OK)];
+  let files = [(ROOT, ""), (STATUS, STATUS_OK), (ATTENTION, ATTENTION_OK), (TRACKER, TRACKER_OK)];
   let message = format!("`{WAITING}` is gone, so nothing checks the hand-over there");
   assert_eq!(findings(&files), [found("lib.rs", 1, &message)]);
 }

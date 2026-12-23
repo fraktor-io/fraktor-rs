@@ -25,6 +25,11 @@
 // A thread whose ticket is refused also looks after the end of the system.
 // That step is in `dispatcher_direct_run.qnt` (`callsAndSettles`).
 //
+// A stage of the end takes the turn too, while it looks for work
+// (`SharedTables::end_has_no_work`). It asks the boundary whether an envelope
+// waits and takes none, so for the readers it is like a `poll` that finds
+// nothing.
+//
 // The executor of the pool, the subscribers and the `Drop` of a message are
 // code of the user. It may take any time and wait for anything, also for the
 // thread that waits for the turn. A logger waits for the standard output, for
