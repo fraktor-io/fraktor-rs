@@ -436,11 +436,16 @@ impl Harness {
   }
 }
 
-/// Checks that the next dead letter of `kit` is the request of an ask whose
-/// reply goes to dead letters.
+/// Checks that `kit` gets the request of an ask as a dead letter whose reply
+/// goes to dead letters. The late replies of earlier steps come before it.
 fn assert_request_is_dead(letters: &TestProbe<DeadLetter>, kit: &ActorTestKit, action: &str) {
-  let reply_to = letters.receive_message().with_message(|request: &AskReq| request.reply_to.clone());
-  assert_eq!(reply_to, Some(kit.system().dead_letters::<u32>()), "`{action}` sends its request");
+  let reply_to = loop {
+    let letter = letters.receive_message();
+    if let Some(reply_to) = letter.with_message(|request: &AskReq| request.reply_to.clone()) {
+      break reply_to;
+    }
+  };
+  assert_eq!(reply_to, kit.system().dead_letters::<u32>(), "`{action}` sends its request");
 }
 
 fn replay(rows: &[Row]) -> Result<(), Diverged> {

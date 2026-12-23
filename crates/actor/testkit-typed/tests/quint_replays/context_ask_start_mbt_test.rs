@@ -17,15 +17,17 @@
 //! Replays `context_ask_start.qnt` on an asker and a recipient in a running
 //! system.
 //!
-//! The replay drives the system on its own thread. The clock is manual: an ask
-//! times out only in `timePasses`.
+//! The replay drives the system on its own thread. An ask expires on the
+//! deadline timer of the execution host, which runs in real time also in a
+//! system with a manual clock, so `timePasses` waits for the timeout.
 
 use std::{
   collections::BTreeSet,
   io,
   result::Result as StdResult,
   sync::{Arc, Mutex, MutexGuard},
-  time::Duration,
+  thread,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_kernel::kernel::{
@@ -46,11 +48,17 @@ use quint_connect::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
+use crate::walks::{Divergence, Recorder, Walks, SEED};
 
 const SPEC: &str = "../typed/specs/context_ask_start.qnt";
 const STEPS: usize = 7;
+/// Fewer walks than the replays without real waits, and still every action and
+/// every way in which a broken rule shows.
+const SAMPLES: usize = 100;
+/// Long enough for the steps between an ask and its reply.
 const TIMEOUT: Duration = Duration::from_millis(100);
+/// The limit of the wait for a timeout.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Fields of the spec's state that the asker, the recipient, and the system
 /// show.
@@ -149,6 +157,10 @@ struct Run {
   asker: ActorRef<ToAsker>,
   recipient: ActorRef<ToRecipient>,
   record: SharedRecord,
+  timeout: Duration,
+  patience: Duration,
+  /// When the ask that waits for its outcome expires.
+  expires: Option<Instant>,
 }
 
 impl Run {
@@ -159,15 +171,46 @@ impl Run {
     record.listen(&kit);
     let recipient = kit.spawn(record.recipient(kit.system().dead_letters()));
     let asker = kit.spawn(record.asker(recipient.clone()));
-    let run = Self { _kit: kit, time, asker, recipient, record };
-    run.settle(Duration::ZERO);
+    let settings = kit.test_kit_settings();
+    let (timeout, patience) = (settings.dilated(TIMEOUT), settings.dilated(PATIENCE));
+    let run = Self { _kit: kit, time, asker, recipient, record, timeout, patience, expires: None };
+    run.settle();
     run
   }
 
-  /// Moves the clock by `amount` and runs the system until nothing is left.
-  fn settle(&self, amount: Duration) {
-    self.time.time_passes(amount);
+  /// Runs the system until nothing is left.
+  fn settle(&self) {
     self.time.time_passes(Duration::ZERO);
+  }
+
+  fn outcomes(&self) -> usize {
+    self.record.lock().observed.outcomes.len()
+  }
+
+  /// Runs the system until the asker gets the outcome of the ask that waits.
+  fn await_timeout(&mut self) -> Result {
+    let (before, limit) = (self.outcomes(), Instant::now() + self.patience);
+    let expires = self.expires.take().ok_or_else(|| io::Error::other("no ask waits"))?;
+    thread::sleep(expires.saturating_duration_since(Instant::now()));
+    while self.outcomes() == before {
+      if Instant::now() > limit {
+        return Err(io::Error::other("the ask did not time out").into());
+      }
+      thread::yield_now();
+      self.settle();
+    }
+    Ok(())
+  }
+
+  /// Fails when the machine paused for so long that an ask expired before the
+  /// walk said so, which is no divergence of the ask.
+  fn check_pace(&self) -> Result {
+    match self.expires {
+      | Some(expires) if Instant::now() >= expires => {
+        Err(io::Error::other("the steps took longer than the timeout of the ask").into())
+      },
+      | _ => Ok(()),
+    }
   }
 }
 
@@ -183,20 +226,29 @@ impl Driver for ContextAsk {
       self.0 = Some(Run::start());
       return Ok(());
     }
-    let run = self.0.as_ref().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
+    let run = self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
     match action {
-      | "ask" => run.asker.tell(ToAsker::Ask(TIMEOUT)),
+      | "ask" => {
+        let expires = Instant::now() + run.timeout;
+        let before = run.outcomes();
+        run.asker.tell(ToAsker::Ask(run.timeout));
+        run.settle();
+        run.expires = (run.outcomes() == before).then_some(expires);
+      },
       | "askWithoutTimeout" => run.asker.tell(ToAsker::Ask(Duration::ZERO)),
       | "stopRecipient" => run.recipient.tell(ToRecipient::Stop),
       | "reply" => {
         let reply_to = run.record.lock().reply_to.clone();
         reply_to.ok_or_else(|| io::Error::other("the recipient got no question"))?.tell(42);
+        run.settle();
+        run.check_pace()?;
+        run.expires = None;
       },
-      | "timePasses" => run.settle(TIMEOUT),
+      | "timePasses" => run.await_timeout()?,
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
-    run.settle(Duration::ZERO);
-    Ok(())
+    run.settle();
+    run.check_pace()
   }
 }
 
