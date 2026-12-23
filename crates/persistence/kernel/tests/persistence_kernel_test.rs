@@ -761,74 +761,141 @@ fn snapshot_saved_after_session_bump_still_emits_retention_deletes() {
   assert!(!actor.snapshot_recommended());
 }
 
-#[test]
-fn overlapping_snapshot_save_preserves_newer_recommendation_until_covered() {
+fn retaining_actor(delete_events: bool) -> PersistentActor<String> {
   let mut config = PersistenceConfig::new("p1".into(), "w1".into());
   config.recovery = Recovery::None;
-  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
-  let mut actor: PersistentActor<String> = PersistentActor::new(config);
-  let (_, start_cmds) = actor.start();
-  let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = start_cmds.as_slice() else {
-    panic!("expected ReadHighestSequenceNr");
-  };
-  let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
+  config.retention = RetentionCriteria::snapshot_every(2, 1, delete_events).unwrap();
+  let mut actor = PersistentActor::new(config);
+  actor.start();
+  actor.on_highest_sequence_nr(1, Ok(0));
+  actor
+}
 
-  let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
-  else {
+/// Persists `events` events in one write.
+fn persist_events(actor: &mut PersistentActor<String>, events: usize) {
+  let records = (0..events).map(|_| rec("p1", 0, "w1", false)).collect();
+  let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(records) else {
     panic!("expected WriteBatch");
   };
-  let _ = actor.on_write_result(s1, b1, Ok(vec![Ok(())]));
-  assert!(actor.snapshot_recommended());
+  actor.on_write_result(session_id, batch_id, Ok(vec![Ok(())]));
+}
 
-  let PersistenceCommand::WriteBatch { session_id: s2, batch_id: b2, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
-  else {
-    panic!("expected WriteBatch");
+/// Bounds of the deletions after a snapshot at `sequence_nr` was saved.
+fn deletions_after_save(actor: &mut PersistentActor<String>, sequence_nr: u64) -> Vec<(&'static str, u64)> {
+  let (outcomes, commands) = actor.on_snapshot_saved(actor.session_id(), sequence_nr, Ok(()), false);
+  assert_eq!(outcomes, [PersistenceOutcome::SnapshotSaved { sequence_nr }]);
+  let bound = |command| match command {
+    | PersistenceCommand::DeleteMessages { to_sequence_nr, .. } => ("events", to_sequence_nr),
+    | PersistenceCommand::DeleteSnapshots { selection, .. } => ("snapshots", selection.max_sequence_nr),
+    | other => panic!("not a deletion: {other:?}"),
   };
-  let _ = actor.on_write_result(s2, b2, Ok(vec![Ok(())]));
-  assert_eq!(actor.last_sequence_nr(), 4);
-  assert!(actor.snapshot_recommended());
-
-  let (old_outcomes, old_cmds) = actor.on_snapshot_saved(s1, 2, Ok(()), true);
-  assert_eq!(old_outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
-  assert!(old_cmds.iter().any(|c| matches!(c, PersistenceCommand::DeleteMessages { to_sequence_nr: 2, .. })));
-  assert!(actor.snapshot_recommended());
-
-  let (new_outcomes, new_cmds) = actor.on_snapshot_saved(s2, 4, Ok(()), true);
-  assert_eq!(new_outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 4 }]);
-  assert!(new_cmds.iter().any(|c| matches!(c, PersistenceCommand::DeleteMessages { to_sequence_nr: 4, .. })));
-  assert!(!actor.snapshot_recommended());
+  commands.into_iter().map(bound).collect()
 }
 
 #[test]
-fn snapshot_save_failure_preserves_recommendation_and_emits_no_deletes() {
-  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
-  config.recovery = Recovery::None;
-  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
-  let mut actor: PersistentActor<String> = PersistentActor::new(config);
-  let (_, start_cmds) = actor.start();
-  let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = start_cmds.as_slice() else {
-    panic!("expected ReadHighestSequenceNr");
-  };
-  let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
+fn retention_skips_a_period_that_ends_before_the_last_deletions_did() {
+  let mut actor = retaining_actor(true);
+  let session = actor.session_id();
+  persist_events(&mut actor, 4);
+  assert_eq!(deletions_after_save(&mut actor, 4), [("events", 2)]);
+  persist_events(&mut actor, 2);
+  assert!(!actor.snapshot_recommended(), "the events are not deleted yet");
+  assert!(actor.on_messages_deleted(session, 2, &Ok(()), false).is_some());
+  persist_events(&mut actor, 2);
+  assert!(!actor.snapshot_recommended(), "the snapshots are not deleted yet");
+  actor.on_snapshots_deleted(0);
+  actor.on_snapshots_deleted(session + 1);
+  persist_events(&mut actor, 2);
+  assert!(!actor.snapshot_recommended(), "no known session answered");
+  actor.on_snapshots_deleted(session);
+  assert!(!actor.snapshot_recommended(), "the skipped periods ask for nothing");
 
-  let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
+  persist_events(&mut actor, 2);
+  assert!(actor.snapshot_recommended());
+  assert_eq!(deletions_after_save(&mut actor, 12), [("events", 10)]);
+  let failed = Err(JournalError::IoFailure("disk full".into()));
+  assert_eq!(actor.on_messages_deleted(session, 10, &failed, false), None);
+  persist_events(&mut actor, 2);
+  assert!(actor.snapshot_recommended(), "a failed deletion ends retention");
+}
+
+#[test]
+fn retention_without_deletion_of_events_waits_for_the_snapshots() {
+  let mut actor = retaining_actor(false);
+  persist_events(&mut actor, 4);
+  assert_eq!(deletions_after_save(&mut actor, 4), [("snapshots", 2)]);
+  persist_events(&mut actor, 2);
+  assert!(!actor.snapshot_recommended());
+  actor.on_snapshots_deleted(actor.session_id());
+  persist_events(&mut actor, 2);
+  assert!(actor.snapshot_recommended());
+}
+
+#[test]
+fn a_restart_ends_retention() {
+  let mut actor = retaining_actor(true);
+  persist_events(&mut actor, 4);
+  assert_eq!(deletions_after_save(&mut actor, 4), [("events", 2)]);
+  let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(vec![rec("p1", 0, "w1", false)])
   else {
     panic!("expected WriteBatch");
   };
-  let _ = actor.on_write_result(s1, b1, Ok(vec![Ok(())]));
+  actor.on_timeout(session_id, batch_id);
+  actor.on_backoff_elapsed();
+  actor.on_highest_sequence_nr(actor.session_id(), Ok(4));
+  persist_events(&mut actor, 2);
   assert!(actor.snapshot_recommended());
+}
 
-  let (fail_outcomes, fail_cmds) =
-    actor.on_snapshot_saved(s1, 2, Err(SnapshotError::IoFailure("disk full".into())), true);
-  assert!(matches!(fail_outcomes.as_slice(), [PersistenceOutcome::SnapshotSaveFailed(_)]));
-  assert!(fail_cmds.is_empty());
+/// The answer to a deletion from before a restart comes while the next snapshot is saved.
+#[test]
+fn a_late_answer_during_a_save_does_not_skip_the_next_period() {
+  let mut actor = retaining_actor(true);
+  let before_restart = actor.session_id();
+  persist_events(&mut actor, 4);
+  assert_eq!(deletions_after_save(&mut actor, 4), [("events", 2)]);
+  let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(vec![rec("p1", 0, "w1", false)])
+  else {
+    panic!("expected WriteBatch");
+  };
+  actor.on_timeout(session_id, batch_id);
+  actor.on_backoff_elapsed();
+  actor.on_highest_sequence_nr(actor.session_id(), Ok(4));
+
+  persist_events(&mut actor, 2);
+  let failed = Err(JournalError::IoFailure("disk full".into()));
+  assert_eq!(actor.on_messages_deleted(before_restart, 2, &failed, false), None);
+  assert!(actor.snapshot_recommended(), "the snapshot at 6 is still due");
+  assert_eq!(deletions_after_save(&mut actor, 6), [("events", 4)]);
+  persist_events(&mut actor, 2);
   assert!(actor.snapshot_recommended());
+}
 
-  let (ok_outcomes, _) = actor.on_snapshot_saved(s1, 2, Ok(()), true);
-  assert_eq!(ok_outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
+#[test]
+fn failed_snapshot_save_ends_retention_until_the_next_period() {
+  let mut actor = retaining_actor(true);
+  persist_events(&mut actor, 4);
+  let failed = Err(SnapshotError::IoFailure("disk full".into()));
+  let (outcomes, commands) = actor.on_snapshot_saved(actor.session_id(), 4, failed, false);
+  assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::SnapshotSaveFailed(_)]));
+  assert_eq!(commands, []);
+  assert!(!actor.snapshot_recommended());
+
+  persist_events(&mut actor, 1);
+  assert_eq!(deletions_after_save(&mut actor, 5), [], "the application chose the snapshot at 5");
+  persist_events(&mut actor, 1);
+  assert_eq!(deletions_after_save(&mut actor, 6), [("events", 4)]);
+}
+
+#[test]
+fn snapshot_older_than_the_due_one_deletes_nothing() {
+  let mut actor = retaining_actor(true);
+  // One write ends the periods at 2 and 4, so that the snapshot is due after its last event.
+  persist_events(&mut actor, 5);
+  assert_eq!(deletions_after_save(&mut actor, 4), []);
+  assert!(actor.snapshot_recommended());
+  persist_events(&mut actor, 2);
+  assert_eq!(deletions_after_save(&mut actor, 7), [("events", 5)], "a later snapshot answers");
   assert!(!actor.snapshot_recommended());
 }
 
