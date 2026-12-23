@@ -1618,6 +1618,7 @@ pub const fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::time_stamp(&
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::with_time_stamp(mut self, time_stamp: i64) -> Self	gap-testkit-state
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingTestKit::check_excess(&self) -> bool	gap-testkit-state
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingTestKit::occurrences(&self) -> usize	gap-testkit-state
+pub const fraktor_actor_adaptor_std::tracing_callsites::FALLBACK_FIELDS: [& str; 3]	data-value
 pub const fraktor_actor_kernel::kernel::actor::CLUSTER_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::LOCAL_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::REMOTE_PROVIDER_FQCN: &str	gap-actor-executor
@@ -2220,12 +2221,16 @@ pub fn fraktor_actor_adaptor_std::dns::SystemHostDnsConfiguration::new() -> Resu
 pub fn fraktor_actor_adaptor_std::id::RandomIdGenerator::new(policy: IdGeneratorPolicy) -> Result<Self, UnsupportedIdGeneratorPolicyError>	gap-host-sync
 pub fn fraktor_actor_adaptor_std::id::RandomIdGenerator::policy(&self) -> IdGeneratorPolicy	gap-host-sync
 pub fn fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError::policy(&self) -> IdGeneratorPolicy	gap-host-sync
+pub fn fraktor_actor_adaptor_std::seed_retry_jitter(seed: fn (u64))	std-retry-jitter-seed
 pub fn fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks::shared() -> Arc<dyn ShutdownHooks>	coordinated-shutdown-hooks
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-fork-join-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::default_dispatcher() -> Self	std-scaled-dispatcher-factories
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::internal_dispatcher() -> Self	std-scaled-dispatcher-factories
 pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-thread-pool-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	std-scaled-pool-size
+pub fn fraktor_actor_adaptor_std::tracing_callsites::RuntimeCallsite::dispatch(&'static self, values: &[& str])	std-runtime-callsites
+pub fn fraktor_actor_adaptor_std::tracing_callsites::callsite(level: Level, target: &str, fields: &[& str]) -> Option<&'static RuntimeCallsite>	std-runtime-callsites
+pub fn fraktor_actor_adaptor_std::tracing_callsites::fallback(level: Level) -> &'static RuntimeCallsite	std-runtime-callsites
 pub fn fraktor_actor_adaptor_std::user_name() -> Option<String>	gap-host-sync
 pub fn fraktor_actor_adaptor_tokio::TokioChannel::new() -> Self	tokio-channel
 pub fn fraktor_actor_adaptor_tokio::TokioChannel::signal(&self) -> Arc<TokioSignal>	tokio-channel
@@ -8772,6 +8777,7 @@ pub mod fraktor_actor_adaptor_std::dns	namespace
 pub mod fraktor_actor_adaptor_std::id	namespace
 pub mod fraktor_actor_adaptor_std::shutdown_hooks	namespace
 pub mod fraktor_actor_adaptor_std::thread_pool	namespace
+pub mod fraktor_actor_adaptor_std::tracing_callsites	namespace
 pub mod fraktor_actor_kernel::kernel	namespace
 pub mod fraktor_actor_kernel::kernel::actor	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_path	namespace
@@ -9116,6 +9122,7 @@ pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor	std-fork-joi
 pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory	std-fork-join-factory
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor	std-thread-pool-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory	std-thread-pool-factory
+pub struct fraktor_actor_adaptor_std::tracing_callsites::RuntimeCallsite	std-runtime-callsites
 pub struct fraktor_actor_adaptor_tokio::TokioChannel<E>	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioClock	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioSignal	gap-host-sync
