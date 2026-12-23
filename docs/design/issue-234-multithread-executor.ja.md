@@ -1594,7 +1594,8 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
   予約の 1 か所だけにする。生成のときの複製（表と `ActorRef` へ）は 1 件ごとではないので、送受信の区間の外で起きる
 - Rust（1 件あたりの数）：`scripts/condition_one_coverage.py` が、`-C instrument-coverage` で組んだ kernel の試験
   （`kernel/tests/ownership.rs`）を、N=1000 と N=2000 で流し、複製の箇所の実行回数の差を 1000 で割る。準備と後始末は両方で
-  同じ回数なので、差から消える。数えるのは (a) `ActorRef` の `Clone` での path の複製、(b) `Endpoint` の `Clone`
+  同じ回数なので、差から消える。数えるのは (a) `ActorRef` の `Clone` での path の複製
+  （`ActorPath` は共有ポインター 1 つなので、`Arc` の複製 1 回分）、(b) `Endpoint` の `Clone`
   （`Mailbox`、`Boundary` の系統、`Routed` を分ける）、(c) 予約の `MailboxRun` の複製、(d) 戻りの辺の `upgrade`
   （`Mailbox::executor` の 1 か所）である。ロックの取得（`LockCell::with`）の回数は報告だけで、判定には使わない。CI の
   `condition-one-coverage` のジョブで流し、期待する数は上の表である。呼び出しの中で作って捨てる複製も数に入る

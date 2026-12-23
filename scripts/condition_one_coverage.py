@@ -57,9 +57,7 @@ class Site:
 
 
 SITES = [
-    Site(
-        "paths", KERNEL / "actor/actor_ref/actor_ref_impl.rs", "impl Clone for ActorRef", "path: Arc::clone(&self.path)"
-    ),
+    Site("paths", KERNEL / "actor/actor_ref/actor_ref_impl.rs", "impl Clone for ActorRef", "path: self.path.clone()"),
     Site(
         "mailbox_endpoints",
         KERNEL / "actor/actor_ref/endpoint.rs",

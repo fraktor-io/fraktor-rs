@@ -101,6 +101,13 @@ fn the_parent_of_a_child_is_the_path_it_was_built_from() {
   assert_eq!((above, name), (&parent, "b"));
 }
 
+/// `scripts/condition_one_coverage.py` counts a copy of the path in a handle as
+/// one `Arc` clone, which is right as long as a path is one shared pointer.
+#[test]
+fn a_path_is_one_shared_pointer() {
+  assert_eq!(size_of::<ActorPath>(), size_of::<Arc<()>>());
+}
+
 #[test]
 fn the_root_is_its_own_parent_and_has_one_empty_element() {
   let root = root();
