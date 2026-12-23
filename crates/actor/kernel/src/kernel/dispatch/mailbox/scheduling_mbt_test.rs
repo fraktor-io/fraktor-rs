@@ -301,8 +301,8 @@ impl Pool {
     let pool = DispatcherPool::new(
       vec![Arc::clone(&executor) as Arc<dyn DispatcherExecutor>],
       None,
-      boxed::Box::new(move || {
-        counted.fetch_add(1, Ordering::Relaxed);
+      boxed::Box::new(move |report| {
+        counted.fetch_add(i64::from(report), Ordering::Relaxed);
       }),
     );
     let taken = Arc::new(AtomicI64::new(0));

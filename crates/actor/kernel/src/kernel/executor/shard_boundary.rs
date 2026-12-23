@@ -195,6 +195,10 @@ pub trait ShardBoundary: Send + Sync {
   fn post(&self, envelope: Envelope);
 
   /// Takes one envelope if one is already waiting.
+  ///
+  /// The threads that drive a system take turns with it, and each waits until
+  /// the call before its own has returned. So it must not wait for a thread
+  /// that may drive the same system (#2628).
   fn poll(&self) -> Option<Envelope>;
 
   /// Waits at most `max` for one envelope.

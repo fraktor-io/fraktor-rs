@@ -96,7 +96,11 @@ pub mod typed_timer_buncher;
 #[cfg(feature = "std")]
 use std::io::{self, Write};
 
-/// Runs an example entry point against locked standard output without using `println!`.
+/// Runs an example entry point against standard output without using `println!`.
+///
+/// Each write locks the output for itself. The example does not keep the lock,
+/// because the threads of its actor system may log to the same output, and the
+/// end of the system waits for them.
 ///
 /// # Errors
 ///
@@ -106,7 +110,7 @@ pub fn run_example<F>(entry: F) -> io::Result<()>
 where
   F: FnOnce(&mut dyn Write) -> io::Result<()>,
 {
-  let mut stdout = io::stdout().lock();
+  let mut stdout = io::stdout();
   entry(&mut stdout)?;
   stdout.flush()
 }

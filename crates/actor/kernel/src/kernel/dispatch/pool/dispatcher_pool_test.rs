@@ -33,12 +33,12 @@ use std::panic;
 use std::thread;
 impl DispatcherPool {
   /// A pool of `executors` made once, whose slot `default_slot` runs the
-  /// work that belongs to no mailbox, reporting through `rejected` a task an
-  /// executor refused twice.
+  /// work that belongs to no mailbox. `rejected` hears of every task an
+  /// executor refused twice, and whether that is reported.
   pub(crate) fn new(
     executors: Vec<Arc<dyn DispatcherExecutor>>,
     default_slot: Option<usize>,
-    rejected: Box<dyn Fn() + Send + Sync>,
+    rejected: Box<dyn Fn(bool) + Send + Sync>,
   ) -> Self {
     let slots = executors.into_iter().map(PoolSlot::Fixed).collect();
     Self::from_slots(slots, default_slot, rejected)
@@ -73,7 +73,7 @@ impl DispatcherExecutor for Counting {
 
 fn pool() -> DispatcherPool {
   let default: Arc<dyn DispatcherExecutor> = Arc::new(Counting::default());
-  DispatcherPool::new(vec![default], Some(0), Box::new(|| {}))
+  DispatcherPool::new(vec![default], Some(0), Box::new(|_| {}))
 }
 
 #[test]

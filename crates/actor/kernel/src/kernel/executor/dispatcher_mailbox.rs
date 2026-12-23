@@ -479,9 +479,13 @@ impl SharedTables {
           if bootstrap_context { prior_default_factory.clone() } else { Some(Arc::clone(&registration.factory)) };
         (Arc::clone(&registration.factory), registration.throughput, pinned_factory)
       });
-    let rejected = Box::new(move || {
+    let rejected = Box::new(move |report: bool| {
       if let Some(gate) = gate.upgrade() {
-        Executor::lend(&gate, |executor| executor.publish_rejected_registration());
+        Executor::lend(&gate, |executor| {
+          if report {
+            executor.publish_rejected_registration();
+          }
+        });
       }
     });
     let pool = DispatcherPool::with_dispatchers(executors, default_slot, pinned_default, rejected);

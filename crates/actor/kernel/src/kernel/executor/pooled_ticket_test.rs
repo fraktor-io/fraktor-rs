@@ -35,6 +35,8 @@ type Tasks = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
 /// What a [`HeldPool`] does with a ticket it does not keep.
 pub(super) enum Handling {
   Refuse,
+  /// Calls the test back and refuses the ticket.
+  RefuseAfter(Box<dyn FnOnce() + Send>),
   RunAtOnce,
   /// Drops the ticket and calls the test back.
   Call(Box<dyn FnOnce() + Send>),
@@ -77,6 +79,10 @@ impl DispatcherExecutor for HeldPool {
     match handling {
       | None => self.tasks.lock().unwrap().push_back(task),
       | Some(Handling::Refuse) => return Err(RejectedExecution::new(task)),
+      | Some(Handling::RefuseAfter(call)) => {
+        call();
+        return Err(RejectedExecution::new(task));
+      },
       | Some(Handling::RunAtOnce) => task(),
       | Some(Handling::Call(call)) => call(),
     }
@@ -127,9 +133,9 @@ pub(super) fn pooled_executor(
 
 /// An executor whose default dispatcher runs on the pools `factory` makes and
 /// handles `throughput` messages in one run.
-pub(super) fn executor_on(
+pub(super) fn executor_on<B: ShardBoundary + 'static>(
   name: &str,
-  boundary: &Arc<ChannelBoundary>,
+  boundary: &Arc<B>,
   factory: Arc<dyn DispatcherExecutorFactory>,
   throughput: Throughput,
   locks: Arc<dyn LockFactory>,
@@ -138,9 +144,9 @@ pub(super) fn executor_on(
   executor_with(name, boundary, dispatchers, locks)
 }
 
-pub(super) fn executor_with(
+pub(super) fn executor_with<B: ShardBoundary + 'static>(
   name: &str,
-  boundary: &Arc<ChannelBoundary>,
+  boundary: &Arc<B>,
   dispatchers: Dispatchers,
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {

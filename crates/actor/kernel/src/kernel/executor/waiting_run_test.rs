@@ -238,6 +238,26 @@ fn a_run_the_pool_refuses_twice_is_taken_back_from_its_mailbox() {
   assert_eq!(bench.received(), 2);
 }
 
+/// The pool refuses the last run that the end of the system waits for, and the
+/// mailbox of that run has closed meanwhile. Nobody has to come by any more, so
+/// the refused sender looks after the end, although it reports no refusal.
+#[test]
+fn a_sender_the_pool_refuses_looks_after_the_end() {
+  let bench = Bench::new("RefusedLast");
+  let actor = bench.idle_actor();
+  let (executor, mailbox) = (Arc::clone(&bench.executor), bench.executor.mailbox_of(&actor).expect("the actor lives"));
+  let closes = Box::new(move || {
+    drop(mailbox.close());
+    drop(executor.manual.take_runs_of(&mailbox));
+    executor.reserve_termination();
+  });
+  bench.pool.next.lock().unwrap().extend([Handling::Refuse, Handling::RefuseAfter(closes)]);
+
+  send(&actor);
+
+  assert!(bench.end_has_begun(), "nothing is left that the end waits for");
+}
+
 /// The pool refuses the work of the user guardian twice, and the slot keeps
 /// the ticket it is owed. From then on the system only sends messages, whose
 /// runs pass the list by. A message whose ticket the pool takes hands the kept
@@ -346,9 +366,14 @@ struct HandOver {
 
 impl HandOver {
   fn new(accepts: bool) -> Self {
+    Self::on(Arc::new(Answering(accepts)), Box::new(|_| {}))
+  }
+
+  /// The runs go to `executor`, and `rejected` hears of its refusals.
+  fn on(executor: Arc<dyn DispatcherExecutor>, rejected: Box<dyn Fn(bool) + Send + Sync>) -> Self {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory).with_attention(Arc::clone(&attention)));
-    let pool = DispatcherPool::new(vec![Arc::new(Answering(accepts))], None, Box::new(|| {}));
+    let pool = DispatcherPool::new(vec![executor], None, rejected);
     manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
     let reservations = Arc::new(ReservationTracker::new());
     let mailbox = Mailbox::for_actor(
@@ -402,6 +427,47 @@ impl HandOver {
   fn parked(&self) -> usize {
     self.manual.pool().expect("the pool is installed").parked_counts().iter().map(|(_, kept)| kept).sum()
   }
+}
+
+/// An executor that runs what the test gives it, once, and refuses every
+/// ticket.
+#[derive(Default)]
+struct RefusesAfter(Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+impl DispatcherExecutor for RefusesAfter {
+  fn execute(&self, ticket: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    let first = self.0.lock().unwrap().take();
+    if let Some(first) = first {
+      first();
+    }
+    Err(RejectedExecution::new(ticket))
+  }
+
+  fn shutdown(&self) {}
+}
+
+/// The mailbox, or the whole system, may close while the executor thinks about
+/// a ticket. Nothing is left to run then, so the refusal is not reported, and
+/// the sender does not learn of it either: it would report its receiver. The
+/// end of a system closes a mailbox, which gives its executor up, before it
+/// closes the list.
+#[test]
+fn a_refusal_is_reported_unless_the_mailbox_or_the_system_has_closed() {
+  let refused_after = |close: fn(&HandOver)| {
+    let (executor, reports) = (Arc::new(RefusesAfter::default()), Arc::new(Mutex::new(Vec::new())));
+    let heard = Arc::clone(&reports);
+    let record = Box::new(move |report| heard.lock().unwrap().push(report));
+    let system = Arc::new(HandOver::on(Arc::clone(&executor) as Arc<dyn DispatcherExecutor>, record));
+    let closing = Arc::clone(&system);
+    *executor.0.lock().unwrap() = Some(Box::new(move || close(&closing)));
+    let dispatched = system.manual.submit(ManualTask::Run(system.reserve()));
+    let reports = reports.lock().unwrap();
+    (reports.clone(), dispatched)
+  };
+
+  assert_eq!(refused_after(|_| ()), (vec![true], false), "both are open");
+  assert_eq!(refused_after(HandOver::close), (vec![false], true), "the mailbox has closed");
+  assert_eq!(refused_after(|system| drop(system.manual.close())), (vec![false], true), "the system has closed");
 }
 
 const RACES: usize = if cfg!(miri) { 1 } else { 2_000 };
