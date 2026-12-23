@@ -18,6 +18,9 @@
 // forwarder, EventStream subscriptions and ActorEventBus.
 
 use core::time::Duration;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterLogLimit;
@@ -326,6 +329,122 @@ fn actor_event_bus_watch_removal_and_termination_debug_keep_class_zero() {
   expect_zero_class_logs(
     &mut spec,
     &[&format!("actor {path} has terminated, unsubscribing it from bus"), &unregistered],
+  );
+  spec.terminate();
+}
+
+fn bus_debug(message: &str) -> (String, i32, String) {
+  (String::from("bus"), 0, String::from(message))
+}
+
+// ActorClassificationUnsubscriber.scala:44-50: Register logs the watch first,
+// and `context.watch` then reports an actor that has stopped before.
+#[test]
+fn actor_event_bus_debug_tells_the_watch_and_then_the_end_of_a_subscriber_that_had_stopped() {
+  let mut spec = FraktorSpec::new("ActorBusStoppedSubscriberDebug");
+  let stream = spec.system().event_stream();
+  stream.subscribe(Some(spec.test_actor()), EventClass::of::<Debug>());
+  let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  let target = spec.system_mut().actor_of(Props::new(|| IgnoringActor));
+  let path = target.path();
+  target.tell(PoisonPill, spec.test_actor());
+  assert!(take_queued_debug_events(&mut spec).is_empty());
+
+  assert!(bus.subscribe(target, spec.system().dead_letters()));
+  assert_eq!(
+    take_queued_debug_events(&mut spec),
+    [
+      bus_debug(&format!("registered watch for {path} in bus")),
+      bus_debug(&format!("actor {path} has terminated, unsubscribing it from bus")),
+      bus_debug(&format!("unregistered watch of {path} in bus")),
+    ],
+  );
+  spec.terminate();
+}
+
+// ActorClassificationUnsubscriber.scala:44-50: Register logs the watch before
+// `context.watch`, so an end that comes meanwhile is told after it.
+#[test]
+fn actor_event_bus_debug_tells_an_end_after_the_watch_that_a_listener_hears_of_first() {
+  let mut spec = FraktorSpec::new("ActorBusEndDuringRegisterDebug");
+  let stream = spec.system().event_stream();
+  let target = spec.system_mut().function_ref("target", |_, _| {});
+  let path = target.path();
+  let registered = format!("registered watch for {path} in bus");
+  let system = spec.system().downgrade();
+  let ends_the_target = spec.system_mut().function_ref("endsTheTarget", {
+    let (target, registered) = (target.clone(), registered.clone());
+    move |_, message: Message| {
+      if message.downcast_ref::<Debug>().and_then(LogEvent::message) == Some(registered.as_str()) {
+        system.stop(&target);
+      }
+    }
+  });
+  stream.subscribe(Some(ends_the_target), EventClass::of::<Debug>());
+  stream.subscribe(Some(spec.test_actor()), EventClass::of::<Debug>());
+  let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+
+  assert!(bus.subscribe(target.clone(), spec.system().dead_letters()));
+  assert_eq!(
+    take_queued_debug_events(&mut spec),
+    [
+      bus_debug(&registered),
+      bus_debug(&format!("actor {path} has terminated, unsubscribing it from bus")),
+      bus_debug(&format!("unregistered watch of {path} in bus")),
+    ],
+  );
+  assert!(!bus.unsubscribe(&target, &spec.system().dead_letters()));
+  spec.terminate();
+}
+
+// A listener that fails at the line of a registration makes Register fail before
+// `context.watch`, and a restart keeps the watches (ActorCell.scala:737-740).
+#[test]
+fn actor_event_bus_debug_listener_that_panics_at_a_registration_ends_no_watch() {
+  let mut spec = FraktorSpec::new("ActorBusPanickingListenerDebug");
+  let stream = spec.system().event_stream();
+  let fails = Arc::new(AtomicBool::new(false));
+  let listener = spec.system_mut().function_ref("fails", {
+    let fails = Arc::clone(&fails);
+    move |_, _| assert!(!fails.load(Ordering::SeqCst), "the listener fails")
+  });
+  stream.subscribe(Some(listener), EventClass::of::<Debug>());
+  let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  let (first, second) = (spec.system().dead_letters(), spec.test_actor());
+  let target = spec.system_mut().function_ref("target", |_, _| {});
+  assert!(bus.subscribe(target.clone(), first.clone()));
+
+  fails.store(true, Ordering::SeqCst);
+  let answer = catch_unwind(AssertUnwindSafe(|| bus.subscribe(target.clone(), second.clone())));
+  fails.store(false, Ordering::SeqCst);
+  assert!(answer.is_err(), "the panic of the listener reaches the caller");
+
+  spec.system_mut().stop(&target);
+  let left = [&first, &second].map(|classifier| bus.unsubscribe(&target, classifier));
+  assert_eq!(left, [false, false], "the end removes both subscriptions");
+  spec.terminate();
+}
+
+// EventBus.scala:343-357: the end of a subscriber dissociates it from each of
+// its classifiers, and each of them sends an Unregister.
+#[test]
+fn actor_event_bus_debug_tells_the_end_of_a_subscriber_once_and_each_unregister() {
+  let mut spec = FraktorSpec::new("ActorBusTwoClassifiersDebug");
+  let stream = spec.system().event_stream();
+  stream.subscribe(Some(spec.test_actor()), EventClass::of::<Debug>());
+  let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  let target = spec.system_mut().actor_of(Props::new(|| IgnoringActor));
+  let path = target.path();
+  let registered = bus_debug(&format!("registered watch for {path} in bus"));
+  let unregistered = bus_debug(&format!("unregistered watch of {path} in bus"));
+  assert!(bus.subscribe(target.clone(), spec.system().dead_letters()));
+  assert!(bus.subscribe(target.clone(), spec.test_actor()));
+  assert_eq!(take_queued_debug_events(&mut spec), [registered.clone(), registered]);
+
+  target.tell(PoisonPill, spec.test_actor());
+  assert_eq!(
+    take_queued_debug_events(&mut spec),
+    [bus_debug(&format!("actor {path} has terminated, unsubscribing it from bus")), unregistered.clone(), unregistered,],
   );
   spec.terminate();
 }

@@ -43,6 +43,7 @@ mod actor_context_children_test;
 mod actor_creation_configuration_test;
 mod actor_creation_test;
 mod actor_error_lifecycle_supervision_test;
+mod actor_event_bus_termination_race_test;
 mod actor_event_bus_unwatch_timing_test;
 mod actor_life_cycle_spec;
 mod actor_log_publish_subscriber_failure_test;
