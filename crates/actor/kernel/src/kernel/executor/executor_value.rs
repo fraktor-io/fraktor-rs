@@ -3540,7 +3540,7 @@ impl SharedTables {
     for message in drain.system {
       self.route_drained_system_message(message, child.clone());
     }
-    self.publish_envelopes_to_dead_letters(drain.messages, child);
+    self.leave_to_dead_letters(drain.messages, child);
     self.run_termination_callbacks(child);
     self.check_guardian_branch_progress();
   }
@@ -4268,6 +4268,27 @@ impl SharedTables {
     }
   }
 
+  /// Publishes what the stopped `recipient` leaves, as
+  /// [`publish_envelopes_to_dead_letters`](Self::publish_envelopes_to_dead_letters)
+  /// does, and goes on after a panic.
+  ///
+  /// The dead letters ask an envelope for its type, and a user's may panic.
+  /// Pekko's type test cannot throw (`ActorRef.scala:681-692`), so the letters
+  /// behind it always arrive, and the stop always tells the parent and the
+  /// watchers (`FaultHandling.scala:247-273`). Here only the envelope that
+  /// panicked is lost, and the system logs it. Without a failure catcher the
+  /// panic unwinds.
+  fn leave_to_dead_letters(&self, envelopes: impl IntoIterator<Item = Envelope>, recipient: &ActorRef) {
+    let Some(catcher) = self.failure_catcher() else {
+      return self.publish_envelopes_to_dead_letters(envelopes, recipient);
+    };
+    for envelope in envelopes {
+      let mut envelope = Some(envelope);
+      let outcome = catcher.run(&mut || self.publish_envelopes_to_dead_letters(envelope.take(), recipient));
+      self.report_uncaught_error(outcome, catcher);
+    }
+  }
+
   /// Applies `mailbox_capacity` to a returning stash against `queued_backlog`.
   fn split_stash_overflow(
     capacities: (CapacityLimit, CapacityLimit),
@@ -4296,7 +4317,7 @@ impl SharedTables {
     let backlog = mailbox.number_of_messages();
     let stash = cell.take_stash();
     let (overflow, remaining) = Self::split_stash_overflow(cell.capacities(), stash, backlog);
-    self.publish_envelopes_to_dead_letters(overflow, &target);
+    self.leave_to_dead_letters(overflow, &target);
     let drain = mailbox.close();
     let runs = self.manual.take_runs_of(&mailbox);
     drop(runs);
@@ -4304,16 +4325,13 @@ impl SharedTables {
     for message in drain.system {
       self.route_drained_system_message(message, target.clone());
     }
-    self.publish_envelopes_to_dead_letters(remaining, &target);
+    self.leave_to_dead_letters(remaining, &target);
     if mailbox.is_logger_queue() {
       let log_level = self.inner.with(|s| s.event_stream.clone()).and_then(|stream| stream.log_level());
       let sink = self.event_sink();
       LoggerQueue::flush_envelopes(drain.messages, log_level, sink.as_deref());
     } else {
-      for envelope in drain.messages {
-        let (message, sender) = envelope.into_message();
-        self.publish_dead_letter(message, sender, &target);
-      }
+      self.leave_to_dead_letters(drain.messages, &target);
     }
   }
 
@@ -5318,7 +5336,8 @@ impl SharedTables {
       return self.invoke_poison_pill(cell, mailbox);
     }
     let Ok(payload_type) = self.receive_timeout_type(cell, &message) else {
-      return Next::Continue;
+      // The exception ends the run of Pekko's mailbox (`Mailbox.scala:262-293`).
+      return Next::Yield;
     };
     let timeout_begun = self.receive_timeout_begin(cell, payload_type);
     let catcher = self.failure_catcher();

@@ -23,15 +23,14 @@
 //! Receive-timeout indexing, scheduling, cancellation, and firing for
 //! [`SharedTables`].
 
-use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::{any::TypeId, time::Duration};
 
-use fraktor_actor_port::{execution_host, supervision::RunOutcome};
+use fraktor_actor_port::supervision::RunOutcome;
 
 use super::clock_generation::ClockGeneration;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
-use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::receive_timeout::ReceiveTimeout;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutState;
@@ -41,9 +40,7 @@ use crate::kernel::actor::scheduler::Scheduler;
 use crate::kernel::actor::scheduler::SchedulerTask;
 use crate::kernel::actor::timer::NotInfluenceReceiveTimeoutTimerMsg;
 use crate::kernel::actor::Identify;
-use crate::kernel::executor::executor_value::{
-  ActorKey, ExecutorState, SharedTables, ACTOR_LOG_CLASS, ILLEGAL_ARGUMENT_CAUSE,
-};
+use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables, ILLEGAL_ARGUMENT_CAUSE};
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -142,14 +139,14 @@ impl SharedTables {
   /// Asks `message` for the type that says whether it influences the receive
   /// timeout, when `cell`'s actor has set one. No other actor needs the
   /// answer: one that sets its first timeout while it handles `message` has
-  /// changed it, which starts the timeout whatever the message is.
+  /// changed it, which starts the timeout whatever the message is. Pekko asks
+  /// then too, to the same end (`ReceiveTimeout.scala:50-54`).
   ///
   /// A user's envelope may panic. Pekko asks outside the `try` of
   /// `ActorCell.invoke` (`ActorCell.scala:568-585`), so an exception there
   /// loses the message and does not fail the actor. It leaves `Mailbox.run`,
   /// whose `finally` schedules the mailbox again (`Mailbox.scala:262-272`), and
-  /// the uncaught exception handler logs it with the name of the thread
-  /// (`ActorSystem.scala:875-880`), which is empty on a host without one.
+  /// is logged as [`report_uncaught_error`](Self::report_uncaught_error) does.
   /// Without a failure catcher the panic unwinds as any actor's does.
   ///
   /// # Errors
@@ -169,13 +166,8 @@ impl SharedTables {
     let mut asked = None;
     match catcher.run(&mut || asked = Some(message.receive_timeout_type_id())) {
       | RunOutcome::Completed => Ok(asked),
-      | RunOutcome::Failed { message, cause_type, payload } => {
-        let text =
-          format!("Uncaught error from thread [{}]", execution_host().current_thread_name().unwrap_or_default());
-        let source = format!("ActorSystem({})", self.root.root().address().system());
-        let error =
-          Error::with_cause_and_message(String::from(cause_type), message, source, ACTOR_LOG_CLASS, Some(&text));
-        self.report_caught_failure(error, payload, catcher);
+      | failure => {
+        self.report_uncaught_error(failure, catcher);
         Err(())
       },
     }
