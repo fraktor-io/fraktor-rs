@@ -346,6 +346,33 @@ fn rejects_a_required_heavy_job_moved_back_to_hosted() {
   );
 }
 
+// The route before #2616: a merge group waited for the proofs behind the pull request runners.
+#[test]
+fn rejects_merge_group_lean_proofs_routed_to_the_lean_pool() {
+  let lean_pool_in_a_merge_group = |run: Run, job: Job| match (run.event, job) {
+    | (Event::MergeGroup, Job::LeanProofs) => Runner::LeanPool,
+    | _ => route(run, job),
+  };
+  let (result, views) = replay(lean_pool_in_a_merge_group);
+  let error = result.expect_err("the model must reject the Lean pool in a merge group");
+  let last = views.last().unwrap();
+  assert_eq!(
+    (last.index, last.current.event.as_str(), last.current.job.as_str(), last.runner.as_str()),
+    (80, "merge_group", "lean-proofs", "fraktor-lean"),
+    "first divergence: {error:#}"
+  );
+  let queue_rule = "github.event_name == 'merge_group'\n        \
+                    && fromJSON('[\"self-hosted\", \"linux\", \"fraktor-mq\"]')\n        || ";
+  assert_eq!(
+    reject("lean-verify.yml", "verify", |runs_on| runs_on.replacen(queue_rule, "", 1)),
+    (
+      Some(1),
+      "lean-verify.yml: job verify runs-on is not the lean-proofs route of the workflow routing table (#1319)"
+        .to_owned()
+    ),
+  );
+}
+
 #[test]
 fn rejects_an_entry_job_moved_to_the_pool() {
   assert_eq!(
@@ -426,10 +453,11 @@ fn routes_keep_forks_drafts_and_light_jobs_hosted_and_send_ready_heavy_jobs_to_t
 }
 
 #[test]
-fn lean_proofs_take_the_lean_pool_except_for_forks_and_drafts() {
+fn lean_proofs_take_the_lean_pool_except_for_merge_groups_forks_and_drafts() {
   for run in runs() {
     let expected = match (run.event, run.origin, run.draft) {
       | (Event::PullRequest, Origin::Fork, _) | (Event::PullRequest, _, Draft::Draft) => Runner::Ubuntu2404,
+      | (Event::MergeGroup, ..) => Runner::QueuePool,
       | _ => Runner::LeanPool,
     };
     assert_eq!(route(run, Job::LeanProofs), expected, "{run:?}");

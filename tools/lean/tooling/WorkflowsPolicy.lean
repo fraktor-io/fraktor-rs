@@ -246,6 +246,20 @@ theorem trusted_hourly_dispatch_routes_like_the_schedule (d : routing.Draft) (o 
       routing.route ⟨routing.Event.Schedule, d, o, p, w, s, routing.Hourly.Absent⟩ j := by
   cases d <;> cases o <;> cases p <;> cases w <;> cases s <;> cases j <;> rfl
 
+/-- Whether a runner is the merge queue pool. -/
+def onQueuePool : routing.Runner → Bool
+  | routing.Runner.QueuePool => true
+  | _ => false
+
+/-- A job of a merge group that takes a self-hosted pool takes the merge queue pool, for any job, so a
+merge group never waits behind the pull request runners (#2616). -/
+theorem merge_group_pool_jobs_take_the_queue_pool (d : routing.Draft) (o : routing.Origin)
+    (p : routing.Phase) (w : routing.DispatchRunner) (s : routing.Os) (h : routing.Hourly)
+    (j : routing.Job) :
+    ∃ x, routing.route ⟨routing.Event.MergeGroup, d, o, p, w, s, h⟩ j = ok x ∧
+      onPool x = onQueuePool x := by
+  cases s <;> cases j <;> exact ⟨_, rfl, rfl⟩
+
 /-- The first hourly heavy run is always due (#1349). -/
 theorem heavy_first_run_due : heavy.heavy_run_due none = ok true := by rfl
 

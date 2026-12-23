@@ -142,7 +142,9 @@ jobs:
     # code never runs on self-hosted Spark runners.
     # Rendered by `xtask workflow-route render lean-proofs` from the routing table (#1319).
     runs-on: >-
-      ${{ github.event_name != 'pull_request'
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name != 'pull_request'
         && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
