@@ -268,8 +268,10 @@ bounded のキューが満杯で、push の待ち時間だけ待つとき（`Blo
 閉じた区間は dyn 越しに走るので、closure が捕まえた値と返す値は、取るたびにメモリを通る。そこで `RawLock` に
 `try_acquire` と `release` も置いた（#2379）。ロックがこの 2 つを書いていれば、`LockCell::with` は空いているロックを
 `try_acquire` で取り、closure を呼んだ側の関数の中でそのまま走らせ、巻き戻るときも含めてガードから放す。塞がっている
-ロックは、今までどおり `lock` で待つ。2 つとも既定の実装は何も取らないので、`critical_section::with` の上のロックのように
-閉じた区間しか走らせないものは、既定のままにする。割り込みを止めるロックがこの 2 つを書くときに守ることは、`RawLock` の
+ロックは、今までどおり `lock` で待つ。2 つとも既定の実装がある。既定の `try_acquire` は何も取らず、既定の `release` は、放す
+ものが無いので panic する。`critical_section::with` の上のロックのように閉じた区間しか走らせないものは、既定のままにする。
+その場合、kernel は何も取らない `try_acquire` を呼んだあと、空いているロックも `lock` で取る。1 回の費用は、この 2 つを置く
+前より少し増える（macOS arm64 で 98 命令が 124 命令）。割り込みを止めるロックがこの 2 つを書くときに守ることは、`RawLock` の
 説明に書いた。kernel の側の手順は `crates/actor/bundle/specs/lock_take_release.qnt` で仕様にした。
 
 **ロックの中で利用者のコードを走らせない（§4.1 の I16）**：`LockCell::with` の closure は、受け取った `&mut T` のほかに

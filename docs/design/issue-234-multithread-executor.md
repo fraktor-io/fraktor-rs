@@ -266,9 +266,12 @@ cannot leave the inner value half-updated.
 A closed section goes through `dyn`, so everything a closure captures and returns passes through memory on every acquisition.
 `RawLock` therefore also has `try_acquire` and `release` (#2379). When a lock writes them, `LockCell::with` takes a free lock with
 `try_acquire`, runs the closure in the caller's frame, and releases from a guard, also on unwind. A held lock is waited for in
-`lock`, as before. Both calls have defaults that take nothing, so a lock that can only run closed sections, such as one on
-`critical_section::with`, keeps them. What a lock that masks interrupts must keep when it writes the two calls is in the
-documentation of `RawLock`. The kernel's side is specified in `crates/actor/bundle/specs/lock_take_release.qnt`.
+`lock`, as before. Both calls have defaults: `try_acquire` takes nothing, and `release` panics, because there is nothing to
+release. A lock that can only run closed sections, such as one on `critical_section::with`, keeps them. The kernel then takes it
+with `lock` also when it is free, after a `try_acquire` that takes nothing. A take of such a lock costs a little more than before
+the two calls existed (124 instead of 98 instructions on macOS arm64). What a lock that masks interrupts must keep when it writes
+the two calls is in the documentation of `RawLock`. The kernel's side is specified in
+`crates/actor/bundle/specs/lock_take_release.qnt`.
 
 **Never run user code while holding a lock (§4.1 I16)**: Closures passed to `LockCell::with` touch nothing except the
 `&mut T` they receive. They never call `receive`, lifecycle hooks such as `pre_start`, function ref handlers, or `tell`.

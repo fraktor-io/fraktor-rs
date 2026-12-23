@@ -41,7 +41,10 @@ mod tests;
 /// The two are optional, and a lock writes both or neither. A lock that can
 /// only run closed sections, such as one on `critical_section::with`, keeps
 /// the defaults: `try_acquire` takes nothing, so `release` is never called,
-/// and every section runs in `lock` or `try_lock`.
+/// and every section runs in `lock` or `try_lock`. The kernel asks
+/// `try_acquire` first and then goes straight to `lock`, also when the lock is
+/// free. It calls `try_lock` only where it does not wait. A take of such a
+/// lock therefore costs more than a take in two calls.
 ///
 /// The kernel keeps these promises to a lock that writes the two:
 ///
