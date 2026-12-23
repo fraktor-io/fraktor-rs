@@ -114,6 +114,7 @@ mod scheduler_spec;
 mod service_key_serialization_spec;
 mod spawn_protocol_doc_spec;
 mod spawn_protocol_spec;
+mod start_failure_signal_test;
 mod stash_buffer_lock_test;
 mod stash_buffer_spec;
 mod stash_doc_spec;
