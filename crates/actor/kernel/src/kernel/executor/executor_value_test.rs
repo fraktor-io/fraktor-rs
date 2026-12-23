@@ -81,6 +81,7 @@ mod reserved_end_waits_mbt_test;
 mod reserved_end_waits_test;
 mod router_mailbox_selection_mbt_test;
 mod run_end_attention_mbt_test;
+mod system_end_waits_mbt_test;
 #[cfg(feature = "blocking-api")]
 mod temporary_reply_mbt_test;
 mod termination_drive_handoff_mbt_test;
@@ -10756,7 +10757,7 @@ mod parallel_isolation_c1_to_c4_tests {
     let ctx_a = guard_a.context;
     let flag_a = Arc::new(AtomicBool::new(false));
     executor.inner.with(|s| {
-      let frame = s.run_frames.iter_mut().rev().find(|(context, _)| *context == ctx_a).expect("frame A exists");
+      let frame = s.run_frames.iter_mut().rev().find(|(context, _)| Some(*context) == ctx_a).expect("frame A exists");
       frame.1 = Some(Arc::clone(&flag_a));
     });
 
@@ -10815,6 +10816,7 @@ mod active_runs_termination_c7_tests {
   use super::*;
   use crate::kernel::actor::setup::ActorSystemSetup;
   use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+  use crate::kernel::tests::CondvarSignal;
   use fraktor_actor_port::{
     DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
   };
@@ -10840,11 +10842,11 @@ mod active_runs_termination_c7_tests {
 
     executor.settle_after_run();
     assert!(executor.inner.with(|s| s.lifecycle.is_terminating()), "the other context still drives the end");
-    assert!(executor.inner.with(|s| s.lifecycle.finish_drive()), "the turned-away settle is owed to the drive");
+    assert!(executor.inner.with(|s| s.lifecycle.finish_drive(false)), "the turned-away settle is owed to the drive");
 
     executor.inner.with(|s| s.lifecycle.begin_terminating(own));
     executor.settle_after_run();
-    assert!(!executor.inner.with(|s| s.lifecycle.finish_drive()), "the drive's own settle owes nothing");
+    assert!(!executor.inner.with(|s| s.lifecycle.finish_drive(false)), "the drive's own settle owes nothing");
 
     // A host that names no context has one context alone driving the
     // system: an unnamed settle during an unnamed drive is a call back from
@@ -10852,10 +10854,10 @@ mod active_runs_termination_c7_tests {
     executor.inner.with(|s| {
       s.lifecycle.begin_terminating(None);
       s.lifecycle.owe_drive(None);
-      assert!(!s.lifecycle.finish_drive(), "a settle of the unnamed driving context owes nothing");
+      assert!(!s.lifecycle.finish_drive(false), "a settle of the unnamed driving context owes nothing");
       s.lifecycle.begin_terminating(None);
       s.lifecycle.owe_drive(Some(1));
-      assert!(s.lifecycle.finish_drive(), "a settle of a named context during an unnamed drive is owed");
+      assert!(s.lifecycle.finish_drive(false), "a settle of a named context during an unnamed drive is owed");
     });
   }
 
@@ -11007,7 +11009,7 @@ mod active_runs_termination_c7_tests {
       s.lifecycle.begin_terminating(own);
       s.lifecycle.owe_callbacks(own.map(|own| own.wrapping_add(1)));
       assert!(!s.lifecycle.finish_callbacks(), "the callbacks' driver leaves the settle to the drive");
-      assert!(s.lifecycle.finish_drive(), "the drive settles once more");
+      assert!(s.lifecycle.finish_drive(false), "the drive settles once more");
     });
   }
 
@@ -11404,57 +11406,207 @@ mod active_runs_termination_c7_tests {
     assert_eq!(executor.inner.with(|s| s.active_runs), 0);
   }
 
-  /// #2486: the drain of `terminate_and_run` re-drives instead of returning
-  /// while another context moves the end of the system on: the system is
-  /// ready to close, another context drives the end, or a run or a task of
-  /// another context closes or settles the end when it returns.
+  /// #2486: the drain of `terminate_and_run` does not return while the end of
+  /// the system can still move on. It closes a system that is ready to close,
+  /// and it waits while another context drives the end or runs an actor, since
+  /// that context moves the end on when it lets go. It never waits inside a
+  /// run of its own.
   #[test]
-  fn the_pool_drain_redrives_while_another_context_moves_the_end_on() {
+  fn the_pool_drain_waits_while_another_context_moves_the_end_on() {
     let executor = new_executor("PoolDrainEndElsewhere");
     let other = executor.effective_context_id().map(|own| own.wrapping_add(1));
-    let observed = executor.pool_drain_epoch();
-    assert_eq!(executor.pool_drain_decision(observed), PoolDrainDecision::Idle, "nothing moves the end");
+    let decision = || executor.pool_drain_decision(executor.pool_drain_epoch());
+    assert_eq!(decision(), PoolDrainDecision::Idle, "nothing moves the end");
 
     executor.inner.with(|s| s.lifecycle.ready_to_finish());
-    assert_eq!(
-      executor.pool_drain_decision(observed),
-      PoolDrainDecision::Redrive,
-      "a system ready to close has not closed yet"
-    );
+    assert_eq!(decision(), PoolDrainDecision::Redrive, "a system ready to close has not closed yet");
     executor.inner.with(|s| s.lifecycle.take_finish_ready());
 
     executor.inner.with(|s| s.lifecycle.begin_terminating(other));
-    assert_eq!(executor.pool_drain_decision(observed), PoolDrainDecision::Redrive, "another context drives the end");
+    assert_eq!(decision(), PoolDrainDecision::WaitForWorkers, "another context drives the end");
     executor.inner.with(|s| s.lifecycle.end_terminating());
 
     executor.inner.with(|s| s.active_runs += 1);
-    assert_eq!(
-      executor.pool_drain_decision(observed),
-      PoolDrainDecision::Redrive,
-      "a run of another context is active"
-    );
+    assert_eq!(decision(), PoolDrainDecision::WaitForWorkers, "a run of another context is active");
+    let own_run = InRunGuard::try_enter(&executor).expect("executor open");
+    assert_eq!(decision(), PoolDrainDecision::Idle, "a caller inside its own run waits for nobody");
+    let _ = own_run.finish();
     executor.inner.with(|s| s.active_runs -= 1);
 
     assert!(executor.reservations.try_acquire());
-    assert_eq!(
-      executor.pool_drain_decision(observed),
-      PoolDrainDecision::Redrive,
-      "another context has a task in hand and no run yet"
-    );
+    assert_eq!(decision(), PoolDrainDecision::WaitForWorkers, "another context has a task in hand and no run yet");
     executor.reservations.release();
 
-    let own_run = InRunGuard::try_enter(&executor).expect("executor open");
-    assert_eq!(
-      executor.pool_drain_decision(observed),
-      PoolDrainDecision::Idle,
-      "the caller's own run is not another context's"
-    );
-    let _ = own_run.finish();
-
+    assert!(Executor::register_on_termination(&executor, || ()).is_ok());
     executor.inner.with(|s| s.lifecycle.ready_to_finish());
     executor.finish_if_ready();
     assert!(executor.is_terminated());
-    assert_eq!(executor.pool_drain_decision(observed), PoolDrainDecision::Idle, "a closed system is idle");
+    assert_eq!(decision(), PoolDrainDecision::Redrive, "the next call runs the callbacks of the closed system");
+    Executor::lend(&executor, |_| ());
+    assert_eq!(decision(), PoolDrainDecision::Idle, "nothing is left of an ended system");
+  }
+
+  /// Asks for the end of the system, which then waits for the answer of a
+  /// termination hook.
+  fn end_that_waits_for_a_hook(executor: &Executor) -> ActorRef {
+    let hook = executor.dead_letters();
+    executor.inner.with(|s| s.termination_hooks.push(hook.clone()));
+    executor.begin_termination();
+    executor.settle_after_run();
+    let decision = executor.pool_drain_decision(executor.pool_drain_epoch());
+    assert_eq!(decision, PoolDrainDecision::Idle, "the end waits for the answer of its hook");
+    hook
+  }
+
+  /// The signal of a caller that waits for the end. It looks from a thread of
+  /// its own while whoever wakes it has not gone on yet.
+  struct LooksWhenWoken {
+    executor: sync::Weak<SharedTables>,
+    decision: Mutex<Option<PoolDrainDecision>>,
+  }
+
+  impl LooksWhenWoken {
+    fn asleep(executor: &Executor) -> Arc<Self> {
+      let caller = Arc::new(Self { executor: Arc::downgrade(&executor.shared), decision: Mutex::new(None) });
+      let signal: Arc<dyn WakeSignal> = caller.clone();
+      executor.reservations().register(&signal);
+      caller
+    }
+
+    fn decision(&self) -> Option<PoolDrainDecision> {
+      *self.decision.lock().unwrap()
+    }
+  }
+
+  impl WakeSignal for LooksWhenWoken {
+    fn notify(&self) {
+      let executor = self.executor.upgrade().unwrap();
+      let look = move || executor.pool_drain_decision(executor.pool_drain_epoch());
+      *self.decision.lock().unwrap() = Some(thread::spawn(look).join().unwrap());
+    }
+
+    fn wait(&self, _max: Duration) -> bool {
+      false
+    }
+  }
+
+  /// #2480: a task gives its place in the count back before its thread goes on
+  /// with the end. A caller that looks in between finds the end due, also when
+  /// the end could only wait for an answer before, and the task was that answer.
+  #[test]
+  fn a_waiting_caller_finds_the_end_due_before_the_last_task_has_settled() {
+    let executor = new_executor("DueBeforeTheSettle");
+    let hook = end_that_waits_for_a_hook(&executor);
+
+    executor.system_guardian.tell(TerminationHookDone, hook);
+    assert!(executor.take_one_from_boundary(), "the answer waits at the boundary");
+    let answer = ManualExecutor::pop_any(&executor.manual).expect("the answer is in the list");
+    let caller = LooksWhenWoken::asleep(&executor);
+    executor.run_task(answer, None);
+    assert_eq!(caller.decision(), Some(PoolDrainDecision::Redrive), "the answer was the last task");
+  }
+
+  /// #2480: a caller that waits for the end also waits while another call runs
+  /// a termination callback. What the callback does may let the end go on: when
+  /// it stops the system guardian, no hook has to answer any more. So the caller
+  /// finds the end due once the callback has returned.
+  #[test]
+  fn a_waiting_caller_finds_the_end_due_after_a_termination_callback() {
+    let executor = new_executor("DueAfterACallback");
+    let reference = executor.function_ref("function", |_, _| {});
+    let shared = Arc::downgrade(&executor.shared);
+    executor.on_termination(move |_| {
+      let executor = shared.upgrade().unwrap();
+      executor.stop(&executor.system_guardian);
+    });
+    end_that_waits_for_a_hook(&executor);
+
+    let caller = LooksWhenWoken::asleep(&executor);
+    executor.stop(&reference);
+    assert_eq!(caller.decision(), Some(PoolDrainDecision::Redrive), "the callback has let the end go on");
+  }
+
+  /// #2480: an envelope goes from the boundary through the hands of whoever
+  /// polls it into the list, where it counts as work. A caller that waits for
+  /// the end looks at these places in this order, so it still finds an
+  /// envelope that another context moves on while it looks.
+  #[test]
+  fn a_waiting_caller_finds_the_envelope_that_another_context_polls() {
+    let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "EnvelopeOnTheMove")));
+    let boundary =
+      Arc::new(HoldAtHooks { channel: ChannelBoundary::new(), hold: Mutex::new(None), executor: Mutex::new(None) });
+    let executor = Executor::new(root, boundary.clone());
+    let shared = executor.shared_arc();
+    *boundary.executor.lock().unwrap() = Some(sync::Arc::downgrade(&shared));
+    end_that_waits_for_a_hook(&executor);
+    let decision = || executor.pool_drain_decision(executor.pool_drain_epoch());
+
+    let target = executor.user_guardian().clone();
+    boundary.post(Envelope::new(target.clone(), Message::new("on the move"), target));
+    let other = sync::Arc::clone(&shared);
+    *boundary.hold.lock().unwrap() = Some(Box::new(move || {
+      thread::spawn(move || assert!(other.take_one_from_boundary(), "the other context polls the envelope"))
+        .join()
+        .unwrap();
+    }));
+
+    assert_eq!(decision(), PoolDrainDecision::WaitForWorkers, "the envelope left the boundary and counts as work");
+    assert!(boundary.hold.lock().unwrap().is_none(), "the other context polled during the look");
+    assert_eq!(decision(), PoolDrainDecision::DrainQueued, "the next look finds it in the list");
+  }
+
+  /// #2480: where the default dispatcher has no executor, only a caller
+  /// delivers to the guardians. One that waits for the end may wait for a run
+  /// that waits for such a message, so the message wakes it.
+  #[test]
+  fn a_message_for_a_guardian_wakes_a_waiting_caller() {
+    let executor = new_executor("MessageForAGuardian");
+    let signal: Arc<dyn WakeSignal> = Arc::new(CondvarSignal::new());
+    let guardian = executor.user_guardian().clone();
+    executor.reservations().register(&signal);
+    assert!(!signal.wait(Duration::ZERO), "nothing has happened yet");
+
+    guardian.tell("message", guardian.no_sender());
+    assert!(signal.wait(Duration::ZERO), "the message wakes the caller");
+  }
+
+  /// #2480: a caller that waits for the end fires the timers of the actors, so
+  /// it sleeps at most until the first one is due. A run of another context
+  /// that sets an earlier one wakes it, also while other work is left.
+  #[test]
+  fn a_timer_that_becomes_the_first_one_wakes_a_waiting_caller() {
+    struct SetsTimeout;
+
+    impl Actor for SetsTimeout {
+      fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+        let timeout = message.downcast_ref::<Duration>().expect("the test sends durations");
+        context.set_receive_timeout(ReceiveTimeoutSetting::Finite(*timeout));
+        Ok(())
+      }
+    }
+
+    let executor = new_executor("FirstTimer");
+    executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::ZERO))));
+    let actors = [(); 3].map(|()| executor.try_spawn_user(Props::new(|| SetsTimeout), None).unwrap());
+    executor.run_until_idle();
+    assert!(executor.reservations().try_acquire(), "another context has a piece of work in hand");
+    let signal: Arc<dyn WakeSignal> = Arc::new(CondvarSignal::new());
+    let next_timer = || executor.time_until_next_timer().map(|left| left.as_secs());
+    let wakes_the_caller = |actor: &ActorRef, seconds: u64, first: Option<u64>| {
+      executor.reservations().forget(&signal);
+      actor.tell(Duration::from_secs(seconds), actor.no_sender());
+      executor.reservations().register(&signal);
+      assert_eq!(next_timer(), first, "the caller sleeps until the first timer is due");
+      Executor::lend(&executor, |executor| assert!(executor.run_one(), "a run waits"));
+      signal.wait(Duration::ZERO)
+    };
+
+    let [one, two, three] = &actors;
+    assert!(wakes_the_caller(one, 20, None), "it sets the only timer");
+    assert!(!wakes_the_caller(two, 30, Some(20)), "it sets a later one");
+    assert!(wakes_the_caller(three, 10, Some(20)), "it sets an earlier one");
+    assert!(!wakes_the_caller(three, 40, Some(10)), "it puts the first one off");
+    assert!(wakes_the_caller(two, 15, Some(20)), "it sets the first one of those that are left");
   }
 
   /// C7 (#1224, #2209): `advance_termination` and `finish_requested_fatal_shutdown`

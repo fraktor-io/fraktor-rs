@@ -94,7 +94,7 @@ Address の段では、オーナー裁定 に従い、値と判定を kernel-dom
 | `executor/calling_thread_lock_decision.rs` | `CallingThreadLockDecision` | CallingThreadLock | 抽出 |
 | `executor/fatal_delivery_state.rs` | `FatalDeliveryState` | FatalDelivery | 抽出 |
 | `executor/permit_acquire_decision.rs` | `PermitAcquireDecision` | PermitAcquire | 手書きの模型（`rust_paths` が空） |
-| `executor/pool_drain_decision.rs` | `PoolDrainDecision` | PoolDrain | 抽出 |
+| `executor/pool_drain_decision.rs`・`pool_drain_input.rs` | `PoolDrainDecision`・`PoolDrainInput` | PoolDrain | 抽出 |
 | `executor/termination_settle_decision.rs`・`termination_settle_input.rs` | `TerminationSettleDecision`・`TerminationSettleInput` | TerminationSettle | 抽出 |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`・`ReceiveTimeoutState`・`ReceiveTimeoutTask` | ReceiveTimeout | 抽出 |
 | `routing/resizer_bounds.rs` | `ResizerBounds` | ResizerBounds | 手書きの模型（`rust_paths` が空） |

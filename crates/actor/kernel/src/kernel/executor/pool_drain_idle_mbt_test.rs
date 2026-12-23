@@ -43,7 +43,8 @@
 use alloc::{boxed::Box, format, string::String};
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::{actor::Address, executor::PoolDrainDecision};
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_kernel_domain::executor::{PoolDrainDecision, PoolDrainInput};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -239,13 +240,17 @@ impl PoolDrainIdleDriver {
   /// model's counters, with the staleness the executor's epoch shows.
   fn check_executor(&self) -> Result<()> {
     let stale = self.executor.pool_drain_epoch() != self.observed;
-    let expected = PoolDrainDecision::decide(
-      self.queue_len == 0,
-      usize::try_from(self.in_flight).expect("non-negative in_flight"),
-      usize::try_from(self.deferred).expect("non-negative deferred"),
-      stale,
-      self.other_moving,
-    );
+    let expected = PoolDrainDecision::decide(PoolDrainInput {
+      work_waits: self.queue_len > 0,
+      inside_own_work: false,
+      live_work: 0,
+      in_flight_workers: usize::try_from(self.in_flight).expect("non-negative in_flight"),
+      deferred_completions: usize::try_from(self.deferred).expect("non-negative deferred"),
+      end_held: self.other_moving,
+      end_left: false,
+      end_due: false,
+      completed_since_drive: stale,
+    });
     let actual = self.executor.pool_drain_decision(self.observed);
     if actual == expected {
       Ok(())
@@ -416,10 +421,8 @@ fn ignore_moving_differs(model: &PoolDrainIdleState, rust: &PoolDrainIdleState) 
     && model.in_flight == 0
     && model.deferred == 0
     && model.other_moving
-    && model.last_decision == "Idle"
-    && rust.last_decision == "Redrive"
-    && model.caller_returned
-    && !rust.caller_returned
+    && model.last_decision != "WaitForWorkers"
+    && rust.last_decision == "WaitForWorkers"
 }
 
 #[test]

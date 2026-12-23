@@ -204,7 +204,7 @@ impl TerminationDriveHandoffDriver {
 
   /// The drive lets go, and settles once more when a settle was owed to it.
   fn let_go(&mut self, thread: i64) -> Result<()> {
-    let owed = self.lifecycle.finish_drive();
+    let owed = self.lifecycle.finish_drive(false);
     self.checked = false;
     if owed {
       self.settle[Self::slot(thread)?] = true;

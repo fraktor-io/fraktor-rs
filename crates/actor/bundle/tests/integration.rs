@@ -328,6 +328,7 @@ mod switch_extra_test;
 mod switch_model_test;
 mod switch_spec;
 mod system_actor_of_test;
+mod system_end_wait_test;
 mod system_reentry_test;
 mod system_start;
 mod system_termination_test;

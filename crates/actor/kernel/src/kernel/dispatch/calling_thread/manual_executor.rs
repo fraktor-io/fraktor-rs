@@ -31,6 +31,8 @@ use crate::kernel::dispatch::calling_thread::CountedTask;
 use crate::kernel::dispatch::calling_thread::Handed;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::Queued;
+use crate::kernel::dispatch::calling_thread::Turn;
+use crate::kernel::dispatch::calling_thread::TurnOf;
 use crate::kernel::dispatch::calling_thread::WorkShare;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
@@ -442,6 +444,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
     if handed == Handed::Taken {
       self.hand_parked_tickets_over();
     }
+    self.wake_sleepers();
     handed != Handed::Refused
   }
 
@@ -611,6 +614,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
     Self::pop_where(this, None)
   }
 
+  /// Returns whether [`pop_any`](Self::pop_any) finds a task now.
+  pub(crate) fn has_any_runnable(&self) -> bool {
+    self.tasks.with(|tasks| tasks.as_ref().is_some_and(ManualQueue::has_runnable))
+  }
+
   /// Takes the first runnable task of the executor `slot` of the pools, for a
   /// ticket of that executor.
   pub(crate) fn pop_for(this: &Arc<Self>, slot: usize) -> Option<ReadyTask<C>> {
@@ -643,7 +651,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       };
       Some((task, turn))
     })?;
-    Some((task, turn.map(|of| Turn { manual: Some(Arc::clone(this)), of })))
+    Some((task, turn.map(|of| Turn::new(this, of))))
   }
 
   /// Returns whether a task a caller can drive by hand is runnable.
@@ -668,10 +676,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
       !was_ready && self.drivable(queue)
     });
     self.hand_parked_tickets_over();
+    self.wake_sleepers();
     ready
   }
 
-  fn finish_turn(&self, of: TurnOf) -> bool {
+  pub(super) fn finish_turn(&self, of: TurnOf) -> bool {
     let ready = self.tasks.with(|tasks| {
       let Some(queue) = tasks else { return false };
       let was_ready = self.drivable(queue);
@@ -684,6 +693,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       !was_ready && self.drivable(queue)
     });
     self.hand_parked_tickets_over();
+    self.wake_sleepers();
     ready
   }
 
@@ -691,7 +701,17 @@ impl<C: MailboxCell> ManualExecutor<C> {
     if let Some(signal) = &self.signal {
       signal.notify();
     }
+    self.wake_sleepers();
     self.hand_parked_tickets_over();
+  }
+
+  /// Wakes the callers that wait for the end of the system. They run every
+  /// task, those of the executors included: an executor whose tickets only the
+  /// thread of such a caller runs leaves its tasks to it.
+  fn wake_sleepers(&self) {
+    if let Some(reservations) = &self.reservations {
+      reservations.wake();
+    }
   }
 
   /// Lets the end of the system go on, after a context has given its place in
@@ -699,16 +719,14 @@ impl<C: MailboxCell> ManualExecutor<C> {
   ///
   /// A drive of the end that finds such a place leaves the end to whoever holds
   /// it. A run goes on with the end where it returns. A sender that has lost the
-  /// bit of a mailbox does not, because it must not run the work of the system.
-  /// It leaves an empty internal task instead: behind that, a thread of the pool
-  /// goes on with the end, or the caller that drives the system by hand.
+  /// bit of a mailbox, or whose run no executor takes, does not, because it must
+  /// not run the work of the system.
   pub(crate) fn hand_end_on(&self) {
-    let nothing_is_live = self.reservations.as_ref().is_some_and(|reservations| reservations.live() == 0);
-    if !nothing_is_live || !self.attention.is_end_raised() {
+    if !self.reservations.as_ref().is_some_and(|reservations| reservations.end_is_left_alone()) {
       return;
     }
-    if let Some(shared) = self.system_tables().filter(|shared| !shared.is_terminated()) {
-      shared.internal_task_executor().execute(Box::new(|| {}));
+    if let Some(shared) = self.system_tables() {
+      shared.hand_end_on();
     }
   }
 
@@ -871,7 +889,10 @@ impl<C: MailboxCell> Drop for RecoverHandOver<'_, C> {
       return;
     }
     match self.named.and_then(|named| self.manual.take_back(named)) {
-      | Some(run) => run.give_up(),
+      | Some(run) => {
+        run.give_up();
+        self.manual.hand_end_on();
+      },
       | None => self.pool.park(self.slot),
     }
   }
@@ -1060,33 +1081,3 @@ impl<C: MailboxCell> ManualQueue<C> {
 
 /// A task taken out of the list, and the turn it has taken, if it runs in one.
 pub(crate) type ReadyTask<C> = (CountedTask<C>, Option<Turn<C>>);
-
-/// Whose turn a running task is.
-#[derive(Clone, Copy)]
-enum TurnOf {
-  /// The `/user` guardian's.
-  User,
-  /// That of another recipient without a mailbox, on a thread of the pool.
-  Recipient((u64, u32)),
-}
-
-/// Keeps a nested drive from taking a second /user turn while this one runs,
-/// and a second thread of the pool from delivering to the same recipient.
-pub(crate) struct Turn<C: MailboxCell> {
-  manual: Option<Arc<ManualExecutor<C>>>,
-  of: TurnOf,
-}
-
-impl<C: MailboxCell> Turn<C> {
-  pub(crate) fn finish(mut self) -> bool {
-    self.manual.take().is_some_and(|manual| manual.finish_turn(self.of))
-  }
-}
-
-impl<C: MailboxCell> Drop for Turn<C> {
-  fn drop(&mut self) {
-    if let Some(manual) = self.manual.take() {
-      manual.finish_turn(self.of);
-    }
-  }
-}

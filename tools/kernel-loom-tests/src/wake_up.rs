@@ -27,6 +27,7 @@ use crate::kernel::dispatch::{
   message_queue::UnboundedQueue,
   RunLimits, SystemMessage, Throughput,
 };
+use crate::kernel::executor::SettleAttention;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, Weak};
 use crate::loom_lock_factory::LoomLockFactory;
@@ -123,7 +124,7 @@ struct System {
 
 impl System {
   fn new() -> Self {
-    let reservations = Arc::new(ReservationTracker::new(&LoomLockFactory));
+    let reservations = Arc::new(ReservationTracker::new(&LoomLockFactory, Arc::new(SettleAttention::new())));
     let mailbox = Arc::new(new_mailbox().with_reservations(Arc::clone(&reservations)));
     assert!(!mailbox.has_messages() && reservations.live() == 0);
     Self { mailbox, reservations }

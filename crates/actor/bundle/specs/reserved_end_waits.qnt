@@ -102,11 +102,10 @@
 // Between the request and the shutdown the model allows less than the code. Only
 // the thread that runs an actor moves there, nothing waits in the list, and
 // nobody sends from outside. In the code
-// - the thread that drives the shutdown asks the actors to stop, and then runs
-//   what waits in the list (`finish_fatal_termination`, `drive_end_while`). It
-//   waits for run frames, not for the count. So it can return while another
-//   thread has a task in hand and no frame yet. That thread then runs the task
-//   and moves the end on (#2612).
+// - the thread that drives the shutdown asks the actors to stop, runs what waits
+//   in the list, and goes (`finish_fatal_termination`). It waits for nobody. So
+//   it can return while another thread has a task in hand or runs one. That
+//   thread then moves the end on (#2612).
 // - another call that finds no run active closes the system at once. What waits
 //   in the list then does not run (`finish_fatal_if_idle`, #2612).
 // - a run can wait for the mailbox that the driving thread still holds.

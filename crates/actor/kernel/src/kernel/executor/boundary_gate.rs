@@ -23,7 +23,7 @@ use portable_atomic::{AtomicBool, Ordering};
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
-use crate::kernel::executor::{ShardBoundary, SharedTables};
+use crate::kernel::executor::{SettleAttention, ShardBoundary, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
 
@@ -47,6 +47,8 @@ pub(crate) struct BoundaryGate {
   wait_drivers: Option<Arc<WaitDrivers>>,
   /// The tables of the system behind the gate, once they exist.
   owner: Option<Arc<spin::Once<Weak<SharedTables>>>>,
+  /// Whether a caller sleeps until the end of the system has moved on.
+  attention: Option<Arc<SettleAttention>>,
   /// The dead letters of the gate's system, which a message sent without a
   /// sender to a handle behind the gate names as its sender.
   dead_letters: Weak<ActorRef>,
@@ -61,6 +63,7 @@ impl BoundaryGate {
       #[cfg(feature = "blocking-api")]
       wait_drivers: None,
       owner: None,
+      attention: None,
       dead_letters: Weak::new(),
     }
   }
@@ -73,6 +76,13 @@ impl BoundaryGate {
   /// The gate, knowing the slot that will hold its system's tables.
   pub(crate) fn with_owner(mut self, owner: Arc<spin::Once<Weak<SharedTables>>>) -> Self {
     self.owner = Some(owner);
+    self
+  }
+
+  /// The gate, knowing where its system announces the callers that wait for
+  /// its end.
+  pub(crate) fn with_attention(mut self, attention: Arc<SettleAttention>) -> Self {
+    self.attention = Some(attention);
     self
   }
 
@@ -139,6 +149,9 @@ impl BoundaryGate {
   /// into the list its pool runs, and the boundary never holds it: a pool
   /// thread polls no boundary while the system runs, so an envelope put there
   /// waited for a caller to drive the system (#2395).
+  ///
+  /// A caller that waits for the end takes what is posted off the boundary, so
+  /// a post wakes it (#2480).
   pub(crate) fn post(&self, boundary: &dyn ShardBoundary, envelope: Envelope) {
     if self.closed.load(Ordering::SeqCst) {
       match self.system_tables() {
@@ -151,8 +164,14 @@ impl BoundaryGate {
       | Some(tables) => tables.deliver_on_pool(envelope),
       | None => Some(envelope),
     };
-    if let Some(envelope) = left {
-      boundary.post(envelope);
+    let Some(envelope) = left else {
+      return;
+    };
+    boundary.post(envelope);
+    if self.attention.as_ref().is_some_and(|attention| attention.has_sleepers_after_a_post()) {
+      if let Some(tables) = self.system_tables() {
+        tables.wake_waiters();
+      }
     }
   }
 }

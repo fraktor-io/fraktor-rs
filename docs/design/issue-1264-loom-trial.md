@@ -17,8 +17,10 @@
 | `tools/kernel-loom-tests/Cargo.toml` | ワークスペースを持つ独立の crate。kernel のソースを `kernel_src`（`tools/kernel-source-tests` と同じ symlink）で自分の lib として組む。`loom = "0.7"`。`cfg(loom)` は `check-cfg` で宣言する |
 | `src/loom_lock_factory.rs` | port の `LockFactory` と `RawLock` を `loom::sync::Mutex` で実装する |
 | `src/bounded_wait.rs` | 本物の `Mailbox` と `BlockingBoundedQueue` を `LoomLockFactory` で組み、筋書きを2つ置く。負の対照の `QueueBeforeA79cb2f`（a79cb2f の前の `wait_for_room`）もここに置く |
-| `tests/bounded_wait_loom.rs` | loom の execution host（`define_execution_host!`）と試験 3 件。host の signal は `loom::sync::{Mutex, Condvar}` を使う |
+| `tests/bounded_wait_loom.rs` | loom の execution host（`define_execution_host!`）と試験 3 件。host の signal は `src/loom_wait_signal.rs` が作る |
 | `src/atomics.rs`（#95） | kernel のソースが `portable_atomic` という名前で見つけるもの。筋書きが選んだファイルの atomic と、すべての fence を loom のものにする。順序の指定を 1 種類だけ抜くこともできる（負の対照） |
+| `src/loom_wait_signal.rs`（#2480） | port の signal を loom の condvar で実装する。以前は `tests/bounded_wait_loom.rs` の中にあった |
+| `src/end_waits.rs`、`tests/end_waits_loom.rs`（#2480） | 系の終わりを眠って待つ呼び手と、それを起こす側のやり取り。終わりを進める側と、仕事を終える側のやり取り。筋書き 6 つと試験 5 件 |
 | `src/default_queue.rs`、`src/wake_up.rs`、`tests/unlocked_send_loom.rs`（#95） | 既定のキューの送信・取り出し・件数・閉じる処理と、送信と実行の終わりの起床のやり取り。筋書き 7 つと試験 9 件 |
 
 実行は次のとおり。`--cfg loom` を付けないと試験は空になる。
@@ -105,7 +107,39 @@ fence を抜いた版が落ちるのは、次の順序である。送信者は�
 - loom のどのスレッドにも順序付けられていない atomic に 2 つのスレッドが触れると、loom はそれも causality violation にする。atomic は最初に触れたときに作るので、筋書きは、スレッドを始める前に、見せる atomic に一度触れておく。
 - loom の実行が終わると、その中で作った atomic は使えない。見せるファイルに `static` の atomic があってはならない。
 - 筋書きの大きさは、スレッド 2〜4 つ、封筒 1〜3 通にした。封筒やスレッドを増やすと、回数が急に増える。
-- loom は、C11 のメモリモデルが許す実行をすべて試すわけではない（loom の説明の「Relaxed Memory Ordering」）。`SeqCst` の読み書きは `AcqRel` として扱い、`SeqCst` の fence はそのまま扱う。
+- loom は、C11 のメモリモデルが許す実行をすべて試すわけではない（loom の説明の「Relaxed Memory Ordering」）。`SeqCst` の読み書きは `AcqRel` として扱い、`SeqCst` の fence はそのまま扱う。#2480 から、試験の crate はこれを補っている（「[#2480：`SeqCst` の読み書きを loom に見せる](#2480seqcst-の読み書きを-loom-に見せる)」）。
+
+## #2480：`SeqCst` の読み書きを loom に見せる
+
+系の終わりを待つ呼び手は、自分の signal を登録してから、待つものが残っているかを見て眠る。起こす側は、変化を起こしてから、眠っている呼び手がいるかを見る。2 つの間に、両方が取るロックは無い。どちらかが相手の書き込みを見ることは、すべての `SeqCst` の読み書きと fence に付く 1 つの順序だけが約束する。終わりを進める側と、進める側が見つけた仕事を終える側も、同じ形で出会う。
+
+### 仕組み
+
+- loom は `SeqCst` の読み書きを `AcqRel` として扱うので、そのままでは、正しい実装でも両方が相手を見ない実行を試して、失敗を報告する。
+- `src/atomics.rs` は、`SeqCst` の書き込みと fence に、loom が動かした順の番号を付ける。次の 2 つの読み取りには、いちばん新しい値を返す。
+  - `SeqCst` の読み取り。その値が `SeqCst` で書かれたか、書いたスレッドの `SeqCst` の fence が後にあるとき。
+  - `SeqCst` の fence の後の、それより弱い読み取り。その値が、fence より前に `SeqCst` で書かれたとき。
+- ほかの読み書きには何も足さない。だから、1 つの指定だけを弱めても、loom は失敗を見つける。`SeqCst` の読み書きの横に fence を足す方法では、これができない。fence は、その後の弱い読み取りにも相手の書き込みを見せて、足りない指定を隠す。
+- 1 つの順序は、loom が読み書きを動かした順である。`Relaxed` の読み取りは、相手が `SeqCst` の書き込みの後に書いた値を見せても、その `SeqCst` の書き込みを見せる約束をしない。この形でだけ起きる失敗は見つからない。
+- `SeqCst` の書き込みの上に弱い書き込みが重なると、`SeqCst` の読み取りが両方より古い値を読む実行も試す。これは起きない失敗を報告することがある。
+- `LeftOut::TotalOrder` は番号を付けず、`SeqCst` の読み書きを `Acquire` と `Release` に弱める。負の対照に使う。
+- 順序が数十万通りを超える筋書きでは、`explore_within` で、動けるスレッドから切り替える回数を 4 回までにする。
+
+### 結果
+
+| 筋書き | スレッド | 今の実装 | loom の実行の回数 |
+|---|---|---|---|
+| `the_last_work_ends`（最後の仕事が終わる） | 2 | 全通り通る | 96 |
+| `a_post_reaches_the_boundary`（境界に封筒が届く） | 2 | 全通り通る | 230 |
+| `a_call_ends_beside_the_last_work`（最後の仕事の横で、別の呼び出しが終わる） | 3 | 切り替え 4 回までの全通りで通る | 18,448 |
+| `the_end_completes_beside_the_last_work`（最後の仕事の横で、終わりが完了する） | 3 | 切り替え 4 回までの全通りで通る | 12,700 |
+| `a_run_ends_beside_a_drive`（番が数の席を返す横で、終わりが始まる） | 2 | 全通り通る | 15 |
+| `a_sender_gives_its_place_back_beside_a_drive`（郵便受けの印を取れなかった送り手が、数の席を返す横で、終わりが始まる） | 2 | 全通り通る | 22 |
+
+負の対照は 2 つある。
+
+- `LeftOut::TotalOrder` は 1 つ目と 3 つ目を「だれも起こさない呼び手」の deadlock で、5 つ目と 6 つ目を「席を返した側が見つけない終わり」で退ける。
+- `LeftOut::Fences` は 1 つ目から 3 つ目を、同じ deadlock で退ける。
 
 ## #1191 と #1229 を対象にしなかった理由
 
