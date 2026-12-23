@@ -204,6 +204,8 @@ impl<T: 'static> StashBuffer<T> {
   ///
   /// Mirrors `StashBuffer.unstashAll`.
   ///
+  /// Inside an effector it returns earlier, as [`Self::unstash`] says.
+  ///
   /// # Panics
   ///
   /// Panics as [`Self::unstash`] does.
@@ -217,6 +219,8 @@ impl<T: 'static> StashBuffer<T> {
   /// Lets `behavior` handle every message the buffer holds now, oldest first,
   /// propagating [`ActorError`] when a message handler fails.
   ///
+  /// Inside an effector it returns earlier, as [`Self::unstash`] says.
+  ///
   /// # Errors
   ///
   /// Returns [`ActorError`] when starting or interpreting `behavior` fails.
@@ -226,7 +230,7 @@ impl<T: 'static> StashBuffer<T> {
   {
     let size = self.size();
     if Self::is_deferred(ctx) {
-      return self.defer_unstash(ctx, behavior, size, size);
+      return self.defer_unstash(ctx, behavior, size, |message| message);
     }
     self.try_unstash(ctx, behavior, size, |message| message)
   }
@@ -248,6 +252,11 @@ impl<T: 'static> StashBuffer<T> {
   /// deferred behavior, such as `setup`, that starts as stopped, the call
   /// returns it and leaves the rest in the buffer, as Pekko's
   /// `interpretOne` does.
+  ///
+  /// Inside the `EventSourcedEffector` of `fraktor-persistence-typed`, the call returns before
+  /// `behavior` handles a message. The effector then hands over the messages one by one, each after
+  /// the write of the one before, and only then passes the message through `wrap`. Until their turn
+  /// the messages stay in the buffer as they were stashed.
   ///
   /// # Panics
   ///
@@ -278,7 +287,7 @@ impl<T: 'static> StashBuffer<T> {
     ctx: &mut dyn ActorContext<T>,
     behavior: Behavior<T>,
     number_of_messages: usize,
-    wrap: impl Fn(T) -> T,
+    wrap: impl Fn(T) -> T + Send + Sync + 'static,
   ) -> Behavior<T>
   where
     T: Clone + Send,
@@ -289,6 +298,8 @@ impl<T: 'static> StashBuffer<T> {
   /// Lets `behavior` handle at most `number_of_messages` messages, oldest
   /// first, each passed through `wrap`, propagating [`ActorError`] when a
   /// behavior fails.
+  ///
+  /// Inside an effector it returns earlier, as [`Self::unstash`] says.
   ///
   /// # Errors
   ///
@@ -301,7 +312,7 @@ impl<T: 'static> StashBuffer<T> {
     ctx: &mut dyn ActorContext<T>,
     behavior: Behavior<T>,
     number_of_messages: usize,
-    wrap: impl Fn(T) -> T,
+    wrap: impl Fn(T) -> T + Send + Sync + 'static,
   ) -> Result<Behavior<T>, ActorError>
   where
     T: Clone + Send,
@@ -310,10 +321,7 @@ impl<T: 'static> StashBuffer<T> {
       return Ok(behavior);
     }
     if Self::is_deferred(ctx) {
-      let size = self.size();
-      let count = number_of_messages.min(size);
-      self.wrap_oldest(count, &wrap);
-      return self.defer_unstash(ctx, behavior, count, size);
+      return self.defer_unstash(ctx, behavior, number_of_messages, wrap);
     }
     let _progress = UnstashProgress::enter(self);
     let count = number_of_messages.min(self.size());
@@ -325,18 +333,19 @@ impl<T: 'static> StashBuffer<T> {
     ctx.effector_scope().is_some_and(|scope| scope.defers_unstash())
   }
 
-  /// Leaves the `count` oldest messages of the `size` in the buffer to the effector, and returns the
-  /// behavior that handles the first one.
+  /// Leaves at most `number_of_messages` messages to the effector, and returns the behavior that
+  /// handles the first one.
   fn defer_unstash(
     &self,
     ctx: &mut dyn ActorContext<T>,
     behavior: Behavior<T>,
-    count: usize,
-    size: usize,
+    number_of_messages: usize,
+    wrap: impl Fn(T) -> T + Send + Sync + 'static,
   ) -> Result<Behavior<T>, ActorError>
   where
     T: Clone + Send,
   {
+    let size = self.size();
     if size == 0 {
       return Ok(behavior);
     }
@@ -344,37 +353,26 @@ impl<T: 'static> StashBuffer<T> {
     assert!(!started.is_unhandled(), "Cannot unstash with unhandled as starting behavior");
     let depth = ctx.as_erased_context().map_or(0, |erased| erased.nesting_depth());
     if let Some(scope) = ctx.effector_scope() {
-      scope.defer_unstash(EffectorUnstash::new(self.clone(), count, size, depth));
+      scope.defer_unstash(EffectorUnstash::new(self.clone(), wrap, number_of_messages.min(size), size, depth));
     }
     Ok(started)
   }
 
-  /// Passes the `count` oldest messages through `wrap` in place, because `wrap` does not outlive the
-  /// call that defers the unstash.
-  fn wrap_oldest(&self, count: usize, wrap: &dyn Fn(T) -> T)
-  where
-    T: Clone,
-  {
-    let keys: Vec<u64> = self.lock().messages.iter().take(count).map(|entry| entry.key).collect();
-    for (position, key) in keys.into_iter().enumerate() {
-      if let Some(mut lent) = self.lend(key, position) {
-        lent.message = lent.message().cloned().map(wrap);
-      }
-    }
-  }
-
-  /// Lets `behavior` handle the oldest message, and returns the behavior that follows, never `same`.
+  /// Lets `behavior` handle the oldest message, passed through `wrap`, and returns the behavior that
+  /// follows, never `same`.
   pub(crate) fn hand_head_to(
     &self,
     ctx: &mut dyn ActorContext<T>,
     behavior: &Behavior<T>,
+    wrap: &dyn Fn(T) -> T,
   ) -> Result<Behavior<T>, ActorError>
   where
     T: Clone,
   {
-    let Some(message) = self.take_head() else {
+    let Some(stashed) = self.take_head() else {
       return Ok(behavior.clone());
     };
+    let message = wrap(stashed);
     let received = behavior.interpret_message(ctx, message.clone())?;
     Ok(Self::settle(ctx, behavior, message, received))
   }

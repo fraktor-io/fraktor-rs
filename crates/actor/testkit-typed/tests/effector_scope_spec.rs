@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a supervisor does when an effector refuses its restart.
+//! What supervisors and stashes do inside an effector.
 
 use std::{
   mem,
@@ -29,6 +29,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal, SupervisorStrategy},
   context::{ActorContext, EffectorScope},
+  stash::StashBuffer,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
 
@@ -140,4 +141,47 @@ fn should_return_the_failure_and_do_nothing_else_when_a_restart_is_refused() {
     run_until_idle(&kit);
     assert_eq!(taken(), ["PreRestart", "child stopped", "started"], "the refused restarts do not count");
   }
+}
+
+/// Stashes each message, and opens the stash for 0.
+fn stashing(stash: &StashBuffer<u32>) -> Behavior<u32> {
+  let stash = stash.clone();
+  Behaviors::try_receive(move |ctx: &mut dyn ActorContext<u32>, number: u32| {
+    if number == 0 {
+      return stash.try_unstash_all(ctx, Behaviors::same());
+    }
+    stash.stash(number);
+    Ok(Behaviors::same())
+  })
+}
+
+#[test]
+fn should_fail_and_keep_the_message_when_its_turn_cannot_reach_the_behavior_that_asked() {
+  let kit = ActorTestKit::new("LostTurn");
+  let (stash, log) = (StashBuffer::new(4), Log::default());
+  let (inside, notes) = (stash.clone(), log.clone());
+  let actor = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
+    // Its `transform_messages` is gone when the turn comes.
+    let asking = stashing(&inside).transform_messages(|text: String| text.parse().ok()).start(ctx).expect("a behavior");
+    let notes = notes.clone();
+    Behaviors::receive(move |ctx: &mut dyn ActorContext<String>, text: String| {
+      *ctx.effector_scope().expect("a scope") = EffectorScope::running();
+      asking.interpret_message(ctx, text).expect("a handled message");
+      let unstashes = mem::take(ctx.effector_scope().expect("a scope")).take_unstashes();
+      for mut unstash in unstashes {
+        assert!(unstash.begin_turn());
+        let failure = unstash.handle_next(ctx, &Behaviors::ignore()).expect_err("a failure").to_string();
+        notes.lock().expect("log").push(failure);
+      }
+      Behaviors::same()
+    })
+  }));
+  for text in ["7", "0"] {
+    actor.tell(text.to_string());
+    run_until_idle(&kit);
+  }
+  let failures = log.lock().expect("log").clone();
+  assert_eq!(failures.len(), 1);
+  assert!(failures[0].contains("did not reach the behavior that asked for it"), "{failures:?}");
+  assert!(stash.contains(&7), "the message stays in the stash");
 }

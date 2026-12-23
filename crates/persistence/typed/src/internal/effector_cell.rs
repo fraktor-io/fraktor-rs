@@ -125,12 +125,9 @@ impl<E, M: 'static> EffectorCell<E, M> {
       return;
     }
     let mut unstashes = self.take_unstashes();
-    let mut next = 0;
-    for request in requests {
-      if let Some(request) = unstashes.iter_mut().try_fold(request, |request, earlier| earlier.absorb(request)) {
-        unstashes.insert(next, request);
-        next += 1;
-      }
+    for (position, request) in requests.into_iter().enumerate() {
+      unstashes.insert(position, request.clone());
+      request.limit(&mut unstashes);
     }
     self.state.lock().unstashes = unstashes;
   }

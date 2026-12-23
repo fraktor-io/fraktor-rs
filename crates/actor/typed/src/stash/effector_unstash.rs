@@ -51,25 +51,27 @@ pub struct EffectorUnstash {
 impl EffectorUnstash {
   pub(crate) fn new<T: Clone + Send + 'static>(
     buffer: StashBuffer<T>,
+    wrap: impl Fn(T) -> T + Send + Sync + 'static,
     count: usize,
     size: usize,
     depth: usize,
   ) -> Self {
-    Self { source: Arc::new(buffer), remaining: count, size, depth }
+    Self { source: Arc::new(Wrapped { buffer, wrap: Arc::new(wrap) }), remaining: count, size, depth }
   }
 
-  /// Adds the messages of `later` when it asks for the same stash, or gives it back.
+  /// Limits those of `unstashes` that ask for the same stash to the messages that it held when the
+  /// aggregate asked for this one. The first ones keep the most.
   ///
-  /// The sum is at most the size of the stash at the later request. So a message that is stashed
-  /// again waits for the next request (`StashManagement.scala:93-97, 162-163`).
-  pub fn absorb(&mut self, later: Self) -> Option<Self> {
-    if !ptr::addr_eq(self.source.address(), later.source.address()) {
-      return Some(later);
+  /// So a message that is stashed again waits for the next request (`StashManagement.scala:93-97,
+  /// 162-163`).
+  pub fn limit(&self, unstashes: &mut [Self]) {
+    let mut left = self.size;
+    for unstash in unstashes {
+      if ptr::addr_eq(self.source.address(), unstash.source.address()) {
+        unstash.remaining = unstash.remaining.min(left);
+        left -= unstash.remaining;
+      }
     }
-    self.remaining = self.remaining.saturating_add(later.remaining).min(later.size);
-    self.size = later.size;
-    self.depth = later.depth;
-    None
   }
 
   /// Counts one message, and returns whether the stash holds it.
@@ -88,7 +90,9 @@ impl EffectorUnstash {
   ///
   /// # Errors
   ///
-  /// Returns the [`ActorError`] that `current` fails with.
+  /// Returns the [`ActorError`] that `current` fails with. Returns another one, and leaves the message
+  /// in the stash, when `current` has no behavior of its type where the aggregate asked, or an
+  /// interceptor does not pass the turn on.
   pub fn handle_next<M: Send + 'static>(
     &self,
     ctx: &mut dyn ActorContext<M>,
@@ -96,7 +100,23 @@ impl EffectorUnstash {
   ) -> Result<Behavior<M>, ActorError> {
     let outside = ctx.as_erased_context().map_or(0, |erased| erased.nesting_depth());
     let inside = self.depth.saturating_sub(outside);
-    current.map_nested(inside, &mut |nested| self.source.lead_to(nested)).interpret_any_message(ctx, Box::new(Turn))
+    let taken = Arc::new(AtomicBool::new(false));
+    let mut is_reachable = false;
+    let due = current.map_nested(inside, &mut |nested| {
+      let led = self.source.lead_to(nested, &taken);
+      is_reachable = led.is_ok();
+      led.unwrap_or_else(|other| other)
+    });
+    if is_reachable {
+      let next = due.interpret_any_message(ctx, Box::new(Turn))?;
+      if taken.load(Ordering::Relaxed) {
+        return Ok(next);
+      }
+    }
+    Err(ActorError::message(
+      "an unstashed message did not reach the behavior that asked for it, and stays in the stash: the interceptors \
+       around that behavior changed, or one of them kept the message back",
+    ))
   }
 
   /// Sends the oldest message to the dead letters.
@@ -113,34 +133,39 @@ trait Source: Send + Sync {
 
   fn is_empty(&self) -> bool;
 
-  /// Puts a [`StashTurn`] around `nested` when it is a behavior of the stash's message type.
-  fn lead_to(&self, nested: Box<dyn Any>) -> Box<dyn Any>;
+  /// Puts a [`StashTurn`] around `nested`, or gives it back when it is not a behavior of the stash's
+  /// message type.
+  fn lead_to(&self, nested: Box<dyn Any>, taken: &Arc<AtomicBool>) -> Result<Box<dyn Any>, Box<dyn Any>>;
 
   fn discard_head(&self, ctx: &mut dyn ErasedActorContext);
 }
 
-impl<T: Clone + Send + 'static> Source for StashBuffer<T> {
+type Wrap<T> = Arc<dyn Fn(T) -> T + Send + Sync>;
+
+/// A stash, and what its messages pass through when they leave it.
+struct Wrapped<T: 'static> {
+  buffer: StashBuffer<T>,
+  wrap: Wrap<T>,
+}
+
+impl<T: Clone + Send + 'static> Source for Wrapped<T> {
   fn address(&self) -> *const () {
-    self.address()
+    self.buffer.address()
   }
 
   fn is_empty(&self) -> bool {
-    self.is_empty()
+    self.buffer.is_empty()
   }
 
-  fn lead_to(&self, nested: Box<dyn Any>) -> Box<dyn Any> {
-    match nested.downcast::<Behavior<T>>() {
-      | Ok(inner) => {
-        let turn = StashTurn { inner: *inner, buffer: self.clone(), taken: AtomicBool::new(false) };
-        Box::new(Behavior::from_extensible(Arc::new(turn)))
-      },
-      | Err(other) => other,
-    }
+  fn lead_to(&self, nested: Box<dyn Any>, taken: &Arc<AtomicBool>) -> Result<Box<dyn Any>, Box<dyn Any>> {
+    let inner = *nested.downcast::<Behavior<T>>()?;
+    let turn = StashTurn { inner, buffer: self.buffer.clone(), wrap: self.wrap.clone(), taken: taken.clone() };
+    Ok(Box::new(Behavior::from_extensible(Arc::new(turn))))
   }
 
   fn discard_head(&self, ctx: &mut dyn ErasedActorContext) {
-    if let Some(message) = self.take_head() {
-      ActorContext::send_to_dead_letters(&mut ErasedContextView::<T>::new(ctx), message);
+    if let Some(stashed) = self.buffer.take_head() {
+      ActorContext::send_to_dead_letters(&mut ErasedContextView::<T>::new(ctx), (self.wrap)(stashed));
     }
   }
 }
@@ -152,7 +177,8 @@ struct Turn;
 struct StashTurn<T: 'static> {
   inner: Behavior<T>,
   buffer: StashBuffer<T>,
-  taken: AtomicBool,
+  wrap: Wrap<T>,
+  taken: Arc<AtomicBool>,
 }
 
 impl<T: Clone + Send + 'static> ExtensibleBehavior<T> for StashTurn<T> {
@@ -166,7 +192,7 @@ impl<T: Clone + Send + 'static> ExtensibleBehavior<T> for StashTurn<T> {
     message: Box<dyn Any + Send>,
   ) -> Result<Behavior<T>, ActorError> {
     if message.is::<Turn>() && !self.taken.swap(true, Ordering::Relaxed) {
-      return self.buffer.hand_head_to(ctx, &self.inner);
+      return self.buffer.hand_head_to(ctx, &self.inner, self.wrap.as_ref());
     }
     self.inner.interpret_any_message(ctx, message)
   }

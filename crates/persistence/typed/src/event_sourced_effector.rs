@@ -119,7 +119,8 @@ use crate::{
 /// Pekko's `Effect.unstashAll` (`StashManagement.scala:77-105`, `Running.scala:831-833`). It then
 /// reaches the behavior that is in place, before the commands that arrived during a write. An
 /// unstash takes as many messages as it asked for, so a message that is stashed again waits for the
-/// next unstash. The messages count against the capacity of the stash until they leave it.
+/// next unstash. The messages count against the capacity of the stash until they leave it,
+/// and pass through the `wrap` of `unstash` only then.
 ///
 /// # Interceptors inside the aggregate
 ///

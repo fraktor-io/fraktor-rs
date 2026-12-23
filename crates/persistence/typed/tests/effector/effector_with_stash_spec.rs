@@ -44,6 +44,8 @@ enum Order {
   OpenOne,
   /// Waits in the stash again whenever it is handled.
   Again,
+  /// Opens the stash, also from the stash.
+  Reopen,
   /// Stops the aggregate.
   Close,
   /// Hands the stash to `same`, once the aggregate no longer stashes.
@@ -72,7 +74,9 @@ fn shop(state: Shop) -> Behavior<Order> {
   Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Order>, order: Order| {
     let open = Shop { stashing: false, ..state.clone() };
     match order {
-      | Order::Count | Order::Fail | Order::Panic | Order::Add | Order::Read | Order::Close if state.stashing => {
+      | Order::Count | Order::Fail | Order::Panic | Order::Add | Order::Read | Order::Reopen | Order::Close
+        if state.stashing =>
+      {
         state.stash.stash(order);
         Ok(Behaviors::same())
       },
@@ -100,6 +104,10 @@ fn shop(state: Shop) -> Behavior<Order> {
         note(&state.log, "stashed again", state.counted);
         state.stash.stash(order);
         Ok(Behaviors::same())
+      },
+      | Order::Reopen => {
+        note(&state.log, "reopened", state.counted);
+        state.stash.try_unstash_all(ctx, Behaviors::same())
       },
       | Order::Close => Ok(Behaviors::stopped()),
       | Order::OpenToSame => {
@@ -211,6 +219,13 @@ fn should_leave_a_command_that_is_stashed_again_to_the_next_unstash() {
   assert_eq!(observed, ["stashed again 0", "stashed again 0", "counted 1", "stashed again 1", "stashed again 1"]);
 }
 
+/// Another `unstashAll` starts the count again and does not add to it (`StashManagement.scala:162-163`).
+#[test]
+fn should_take_a_command_once_when_the_stash_is_opened_again_before_the_end() {
+  let observed = observe("ReopenedStash", &[Order::Reopen, Order::Again, Order::Count, Order::Open]);
+  assert_eq!(observed, ["stashed again 0", "reopened 0", "stashed again 0", "counted 1"]);
+}
+
 /// A handler's failure leaves the other commands in the stash, and the next command goes on with
 /// them (`Running.scala:303-344`).
 #[test]
@@ -307,6 +322,57 @@ fn should_show_an_unstashed_message_only_to_the_interceptors_of_the_behavior_tha
   let log = log.entries.lock().expect("log");
   let seen = |by: &str| log.iter().filter(|entry| entry.what == by).map(|entry| entry.id).collect::<Vec<_>>();
   assert_eq!((seen("outside"), seen("inside"), seen("handled")), (vec![1, 2, 0], vec![11, 12], vec![11, 12]));
+}
+
+/// Keeps numbers in a stash until 0 opens it for `count` of them, each plus 10. The number 11 opens it
+/// again for one number, plus 20.
+fn opening_again(log: Log, count: usize) -> Behavior<u64> {
+  let stash = StashBuffer::new(8);
+  Behaviors::try_receive(move |ctx: &mut dyn ActorContext<u64>, number: u64| match number {
+    | 0 => stash.try_unstash(ctx, Behaviors::same(), count, |number| number + 10),
+    | 1..10 => {
+      stash.stash(number);
+      Ok(Behaviors::same())
+    },
+    | number => {
+      note(&log, "handled", number);
+      let mut left = Vec::new();
+      stash.for_each(|number| left.push(*number));
+      left.into_iter().for_each(|number| note(&log, "left", number));
+      if number == 11 {
+        return stash.try_unstash(ctx, Behaviors::same(), 1, |number| number + 20);
+      }
+      Ok(Behaviors::same())
+    },
+  })
+}
+
+/// Pekko wraps a message when it leaves the stash. The inner unstash takes the next one with its own
+/// `wrap`, and the outer one goes on with the rest (`StashBufferImpl.scala:173-215`). An ordinary actor
+/// does the same here.
+#[test]
+fn should_wrap_a_message_once_when_the_stash_is_opened_again_before_it_left() {
+  let expected = ["handled 11", "left 2", "left 3", "left 4", "handled 22", "left 3", "left 4", "handled 13", "left 4"];
+  for in_effector in [false, true] {
+    let (kit, journal, log) = (ActorTestKit::new("WrapOnce"), HeldJournal::default(), Log::default());
+    let inner = log.clone();
+    let actor = if in_effector {
+      kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, _| Ok(opening_again(inner.clone(), 2))))
+    } else {
+      kit.spawn(opening_again(inner, 2))
+    };
+    run_until_idle(&kit);
+    if in_effector {
+      journal.answer(Answer::Accept);
+      run_until_idle(&kit);
+    }
+    for number in [1, 2, 3, 4, 0] {
+      actor.tell(number);
+      run_until_idle(&kit);
+    }
+    // The outer unstash asked for two messages, and the inner one for one of the rest.
+    assert_eq!(entries(&log), expected, "in an effector: {in_effector}");
+  }
 }
 
 #[derive(Clone)]

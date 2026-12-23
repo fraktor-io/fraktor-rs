@@ -7,6 +7,9 @@
 //   counts the commands in the user's stash. After each handled command or stored write, one of them is
 //   handled, before the commands that arrived during the write. A command that is stashed again waits
 //   for the next `unstashAll`.
+// - `StashBufferImpl.scala:173-215`: an `unstash` of a number of commands passes each through its `wrap`
+//   when it leaves the stash. A handler that unstashes again takes the next commands with its own
+//   `wrap`, and the outer `unstash` goes on with the rest.
 // - `StashManagement.scala:43-90`: a full stash drops the newest command, and waiting commands are
 //   handled in the order of arrival, each before the next one.
 // - `Running.scala:841-866`: a rejected or failed write fails the actor without its side effects.
@@ -42,13 +45,17 @@
 // - `Crash` has no counterpart: a journal call that panics ends the write as a failure.
 //
 // `StashRead` and `StashPersist` go to the aggregate's own stash, and come back as a `Read` or a
-// `Persist`. `StashAgain` goes there whenever it is handled.
+// `Persist`. `StashAgain` goes there whenever it is handled. `StashUnstash` and `StashUnstashOne` come
+// back as an `UnstashAll` and an `UnstashOne`, so they unstash while an outer unstash still has
+// commands to take. Each kind of unstash has a `wrap` that adds its mark to a command.
 //
-// One action is one stimulus, and the aggregate then runs until it is idle. A `Persist` command
-// stores one event. The continuation of a `Chain` command stores a second one, and the continuation of
-// a `PersistFail` command fails.
+// One action is one stimulus, and the aggregate then runs until it is idle. `quint verify` checks
+// `persistence_typed_effector_steps`, where each command that leaves a stash is a step of its own. A
+// `Persist` command stores one event. The continuation of a `Chain` command stores a second one, and
+// the continuation of a `PersistFail` command fails.
 module persistence_typed_effector {
-  type Command = { id: int, kind: str }
+  // `mark` is that of the unstash whose `wrap` the command passed through, or empty.
+  type Command = { id: int, kind: str, mark: str }
   type Entry = { what: str, id: int }
   type Action = Init | Recover | FailRecovery | Send({ kind: str }) | Signal({ kind: str }) | Store | Reject | Fail | Crash
 
@@ -56,9 +63,8 @@ module persistence_typed_effector {
   pure val MAX_COMMANDS = 5
   pure val MAX_SIGNALS = 2
   pure val KINDS = Set("Read", "Persist", "Chain", "Stop", "FailRestart", "FailResume", "PersistFail",
-    "StashRead", "StashPersist", "StashAgain", "UnstashAll")
-  // The most commands that one stimulus can take from both stashes: three `UnstashAll` that waited, and
-  // two `StashAgain` for each of them.
+    "StashRead", "StashPersist", "StashAgain", "StashUnstash", "StashUnstashOne", "UnstashAll", "UnstashTwo")
+  // At least the most commands that one stimulus can take from both stashes, which is 8.
   pure val MAX_TAKES = 9
   // What the handler does with the end of an actor that the aggregate watches.
   pure val REACTIONS = Set("Note", "Stop", "Switch", "Ignore")
@@ -66,8 +72,10 @@ module persistence_typed_effector {
   type Aggregate = {
     phase: str,
     waiting: List[Command],
-    // The stash of the aggregate, and how many of its commands the last `UnstashAll` still takes.
+    // The stash of the aggregate, how many of its commands an `UnstashOne` still takes, and how many an
+    // `UnstashAll` or an `UnstashTwo` takes after it.
     kept: List[Command],
+    inside: int,
     unstashing: int,
     // Meaningful only while persisting.
     writing: Command,
@@ -101,44 +109,80 @@ module persistence_typed_effector {
   var signals: int
   var stopped: bool
 
-  pure def keep(a: Aggregate, c: Command, kind: str): Aggregate =
-    { ...a, phase: "Ready", kept: a.kept.append({ ...c, kind: kind }) }
+  pure def wrapped(c: Command, mark: str): Command =
+    { ...c, mark: if (c.mark == "") mark else "wrapped again" }
 
-  pure def handle(a: Aggregate, c: Command, how: str): Aggregate = {
+  pure val STASHES = Set("StashRead", "StashPersist", "StashAgain", "StashUnstash", "StashUnstashOne")
+  pure val UNSTASHES = Set("UnstashAll", "UnstashTwo", "UnstashOne")
+  pure val WRITES = Set("Persist", "Chain", "PersistFail")
+
+  // What a command of the kind `kind` comes back as after it went to the stash.
+  pure def stashedAs(kind: str): str =
+    if (kind == "StashRead") "Read" else if (kind == "StashPersist") "Persist"
+    else if (kind == "StashUnstash") "UnstashAll" else if (kind == "StashUnstashOne") "UnstashOne"
+    else kind
+
+  pure def atMost(count: int, limit: int): int = if (count < limit) count else limit
+
+  pure def handle(a: Aggregate, c: Command): Aggregate = {
     val what =
-      if (Set("StashRead", "StashPersist", "StashAgain").contains(c.kind)) "stashed"
+      if (STASHES.contains(c.kind)) "stashed"
       else if (c.kind == "UnstashAll") "opened"
-      else how
-    val handled = { ...a, log: a.log.append({ what: what, id: c.id }), held: a.state, writing: c }
-    if (c.kind == "StashRead") keep(handled, c, "Read")
-    else if (c.kind == "StashPersist") keep(handled, c, "Persist")
-    else if (c.kind == "StashAgain") keep(handled, c, "StashAgain")
-    else if (c.kind == "UnstashAll") { ...handled, phase: "Ready", unstashing: a.kept.length() }
-    else if (c.kind == "FailRestart") stopAfterFailure(handled)
-    else if (c.kind == "FailResume") { ...handled, phase: "Ready" }
-    else { ...handled, phase: if (c.kind == "Read") "Ready" else if (c.kind == "Stop") "Stopped" else "Persisting" }
+      else if (UNSTASHES.contains(c.kind)) "opened some"
+      else if (c.mark == "") "handled" else c.mark
+    val inStash = a.kept.length()
+    val handled = {
+      ...a,
+      log: a.log.append({ what: what, id: c.id }),
+      held: a.state,
+      writing: c,
+      kept: if (STASHES.contains(c.kind)) a.kept.append({ ...c, kind: stashedAs(c.kind), mark: "" }) else a.kept,
+      // All unstashes together take at most the commands that the stash holds now.
+      inside: if (c.kind == "UnstashOne") atMost(1, inStash) else a.inside,
+      unstashing:
+        if (c.kind == "UnstashAll") inStash
+        else if (c.kind == "UnstashTwo") atMost(2, inStash)
+        else if (c.kind == "UnstashOne" and inStash > 0) atMost(a.unstashing, inStash - 1)
+        else a.unstashing,
+      phase: if (WRITES.contains(c.kind)) "Persisting" else if (c.kind == "Stop") "Stopped" else "Ready",
+    }
+    if (c.kind == "FailRestart") stopAfterFailure(handled) else handled
   }
+
+  pure def unstashes(a: Aggregate): bool = a.inside + a.unstashing > 0 and a.kept != []
+
+  // Whether the aggregate goes on with a command that it unstashes or that waits.
+  pure def canTake(a: Aggregate): bool = a.phase == "Ready" and (unstashes(a) or a.waiting != [])
 
   // The commands that the aggregate unstashes, and then the waiting ones, are handled in order until one
-  // of them starts a write or stops the aggregate. A request to stop takes effect after the last of them.
-  pure def drain(a: Aggregate): Aggregate = {
-    val drained = range(0, MAX_TAKES).foldl(a, (acc, _) => takeNext(acc))
-    if (drained.phase == "Stopped") reportOne(drained)
-    else if (drained.phase == "Ready" and a.stopAfter > 0) { ...drained, phase: "Stopped" }
-    else drained
-  }
+  // of them starts a write or stops the aggregate.
+  pure def drain(a: Aggregate): Aggregate = finish(range(0, MAX_TAKES).foldl(a, (acc, _) => takeNext(acc)))
 
-  pure def takeNext(a: Aggregate): Aggregate =
-    if (a.phase == "Ready" and a.unstashing > 0)
-      handle({ ...a, kept: a.kept.tail(), unstashing: a.unstashing - 1 }, a.kept.head(), "unstashed")
-    else if (a.phase == "Ready" and a.waiting != []) handle({ ...a, waiting: a.waiting.tail() }, a.waiting.head(), "handled")
+  // A request to stop takes effect after the last of the commands.
+  pure def finish(a: Aggregate): Aggregate =
+    if (a.phase == "Stopped") reportOne(a)
+    else if (a.phase == "Ready" and a.stopAfter > 0) { ...a, phase: "Stopped" }
     else a
+
+  pure def takeNext(a: Aggregate): Aggregate = {
+    val left = {
+      ...a,
+      kept: if (unstashes(a)) a.kept.tail() else a.kept,
+      inside: 0,
+      unstashing: if (unstashes(a) and a.inside == 0) a.unstashing - 1 else a.unstashing,
+      waiting: if (unstashes(a)) a.waiting else a.waiting.tail(),
+    }
+    val due =
+      if (unstashes(a)) wrapped(a.kept.head(), if (a.inside > 0) "unstashed inside" else "unstashed")
+      else a.waiting.head()
+    if (canTake(a)) handle(left, due) else a
+  }
 
   // The command that is next goes to dead letters, and the other waiting ones end without a report. The
   // rest of the aggregate's own stash ends with it.
   pure def reportOne(a: Aggregate): Aggregate =
-    if (a.unstashing > 0) {
-      ...a, kept: a.kept.tail(), unstashing: 0, deadLetters: a.deadLetters + 1,
+    if (unstashes(a)) {
+      ...a, kept: a.kept.tail(), inside: 0, unstashing: 0, deadLetters: a.deadLetters + 1,
       waiting: [], cleared: a.cleared + a.waiting.length(),
     }
     else if (a.waiting != [])
@@ -154,7 +198,7 @@ module persistence_typed_effector {
     val applied = { ...fired, state: a.state.append(a.writing.id) }
     if (a.writing.kind == "PersistFail") stopAfterFailure(fired)
     else if (a.writing.kind == "Chain") { ...applied, writing: { ...a.writing, kind: "Persist" } }
-    else drain({ ...applied, phase: "Ready" })
+    else { ...applied, phase: "Ready" }
   }
 
   pure def stopAfterFailure(a: Aggregate): Aggregate = {
@@ -189,21 +233,24 @@ module persistence_typed_effector {
   action init = all {
     lastAction' = Init,
     become({
-      phase: "Recovering", waiting: [], kept: [], unstashing: 0, writing: { id: 0, kind: "Read" },
+      phase: "Recovering", waiting: [], kept: [], inside: 0, unstashing: 0, writing: { id: 0, kind: "Read", mark: "" },
       log: [], journal: [], state: [], held: [], stopAfter: 0, deadLetters: 0, cleared: 0,
     }),
     sent' = 0, dropped' = 0, late' = 0, unhandled' = 0, signals' = 0,
   }
 
-  action recover = all {
+  // `settle` says how the aggregate goes on after the stimulus.
+  action recoverThen(settle: (Aggregate) => Aggregate): bool = all {
     aggregate.phase == "Recovering",
     lastAction' = Recover,
-    become(drain({ ...aggregate, phase: "Ready" })),
+    become(settle({ ...aggregate, phase: "Ready" })),
     sent' = sent, dropped' = dropped, late' = late, unhandled' = unhandled, signals' = signals,
   }
 
-  action send(kind: str): bool = {
-    val c = { id: sent + 1, kind: kind }
+  action recover = recoverThen(drain)
+
+  action sendThen(kind: str, settle: (Aggregate) => Aggregate): bool = {
+    val c = { id: sent + 1, kind: kind, mark: "" }
     val waits = aggregate.phase == "Recovering" or aggregate.phase == "Persisting"
     val refuses = aggregate.phase == "Persisting" and aggregate.stopAfter > 0
     val fits = aggregate.waiting.length() < STASH_CAPACITY
@@ -211,7 +258,7 @@ module persistence_typed_effector {
       sent < MAX_COMMANDS,
       lastAction' = Send({ kind: kind }),
       become(
-        if (aggregate.phase == "Ready") drain(handle(aggregate, c, "handled"))
+        if (aggregate.phase == "Ready") settle(handle(aggregate, c))
         else if (refuses) aggregate
         else if (waits and fits) { ...aggregate, waiting: aggregate.waiting.append(c) }
         else if (ended(aggregate)) { ...aggregate, deadLetters: aggregate.deadLetters + 1 }
@@ -225,6 +272,8 @@ module persistence_typed_effector {
     }
   }
 
+  action send(kind: str): bool = sendThen(kind, drain)
+
   // An actor that the aggregate watches ends.
   action signal(kind: str): bool = all {
     aggregate.phase == "Ready" or aggregate.phase == "Persisting",
@@ -234,12 +283,14 @@ module persistence_typed_effector {
     sent' = sent, dropped' = dropped, late' = late, unhandled' = unhandled, signals' = signals + 1,
   }
 
-  action store = all {
+  action storeThen(settle: (Aggregate) => Aggregate): bool = all {
     aggregate.phase == "Persisting",
     lastAction' = Store,
-    become(stored(aggregate)),
+    become(settle(stored(aggregate))),
     sent' = sent, dropped' = dropped, late' = late, unhandled' = unhandled, signals' = signals,
   }
+
+  action store = storeThen(drain)
 
   // The write or recovery in flight ends without a result: its continuation never fires.
   action end(phase: str, act: Action): bool = all {
@@ -281,29 +332,42 @@ module persistence_typed_effector {
   pure def ascends(ids: List[int]): bool = ids.indices().forall(i => i == 0 or ids[i - 1] < ids[i])
 
   // Commands are handled in the order they were sent, and those from the stash among themselves.
-  val handledInOrder = ascends(idsOf(log, "handled")) and ascends(idsOf(log, "unstashed"))
+  val handledInOrder = and {
+    ascends(idsOf(log, "handled")),
+    ascends(log.select(e => UNSTASHED.contains(e.what)).foldl([], (ids, e) => ids.append(e.id))),
+  }
 
-  pure val TAKEN = Set("handled", "stashed", "opened", "unstashed")
+  pure val UNSTASHED = Set("unstashed", "unstashed inside")
+  pure val OPENED = Set("opened", "opened some")
+  pure val TAKEN = Set("handled", "stashed").union(OPENED).union(UNSTASHED)
 
   // No command that arrived comes before those that the aggregate unstashes.
   val unstashedComesFirst = {
     val commands = log.select(e => TAKEN.contains(e.what))
     commands.indices().forall(i =>
-      commands[i].what == "unstashed" implies (i > 0 and commands[i - 1].what != "handled"))
+      UNSTASHED.contains(commands[i].what) implies (i > 0 and commands[i - 1].what != "handled"))
   }
 
-  // An `UnstashAll` takes every command that was in the stash.
+  // Every unstash ends, and an `UnstashAll` takes every command that was in the stash.
   val unstashTakesAll = aggregate.phase == "Ready" implies and {
-    aggregate.unstashing == 0,
-    log.indices().forall(i => log.indices().forall(j =>
-      (log[i].what == "stashed" and log[j].what == "opened" and i < j) implies
-        log.indices().exists(k => i < k and log[k].id == log[i].id))),
+    aggregate.inside + aggregate.unstashing == 0,
+    // `due` are the commands that were in the stash at an `UnstashAll` and have not left it since.
+    log.foldl({ kept: Set(), due: Set() }, (ids, e) =>
+      if (e.what == "stashed") { kept: ids.kept.union(Set(e.id)), due: ids.due.exclude(Set(e.id)) }
+      else if (e.what == "opened") { kept: Set(), due: ids.due.union(ids.kept).exclude(Set(e.id)) }
+      else { kept: ids.kept.exclude(Set(e.id)), due: ids.due.exclude(Set(e.id)) }
+    ).due == Set(),
   }
 
-  // An `UnstashAll` takes each command once, also when it is stashed again.
-  val unstashTakesOnce = log.indices().forall(i =>
-    log[i].what == "stashed" implies
-      log.select(e => e == log[i]).length() <= 1 + log.select(e => e.what == "opened").length())
+  // Each command passes once through the `wrap` of the unstash that takes it.
+  val unstashWrapsOnce = idsOf(log, "wrapped again") == []
+
+  // The unstashes never count more commands than the stash holds.
+  val unstashFitsTheStash = aggregate.inside + aggregate.unstashing <= aggregate.kept.length()
+
+  // An unstash takes each command once, also when it is stashed again.
+  val unstashTakesOnce = 1.to(MAX_COMMANDS).forall(id =>
+    idsOf(log, "stashed").select(i => i == id).length() <= 1 + log.select(e => OPENED.contains(e.what)).length())
 
   // A continuation directly follows its command or its own previous continuation, so no command is
   // handled while a write is in flight.
@@ -342,7 +406,7 @@ module persistence_typed_effector {
 
   // Each command is handled, waits in one of the stashes, is reported, or was waiting when the aggregate ended.
   val eachCommandHasOneFate = sent ==
-    log.select(e => Set("handled", "opened", "unstashed").contains(e.what)).length() + aggregate.waiting.length() +
+    log.select(e => TAKEN.contains(e.what) and e.what != "stashed").length() + aggregate.waiting.length() +
       aggregate.kept.length() + dropped + deadLetters + unhandled + aggregate.cleared
 
   // Commands are cleared only by an end, and a failure reports none of them.
@@ -363,6 +427,8 @@ module persistence_typed_effector {
     unstashedComesFirst,
     unstashTakesAll,
     unstashTakesOnce,
+    unstashWrapsOnce,
+    unstashFitsTheStash,
     writesAreNotInterleaved,
     signalsAreHandledAtOnce,
     signalsKeepTheBehavior,
@@ -413,6 +479,19 @@ module persistence_typed_effector {
   run unstashDuringUnstashTest = init.then(recover).then(send("StashPersist")).then(send("StashAgain"))
     .then(send("UnstashAll")).then(send("UnstashAll"))
     .then(store).expect(invariant and idsOf(log, "stashed") == [1, 2, 2, 2] and held == [1])
+
+  // The first command that leaves the stash unstashes again, while two others are still to come.
+  run unstashAgainBeforeTheEndTest = init.then(recover).then(send("StashUnstash")).then(send("StashAgain"))
+    .then(send("StashRead")).then(send("UnstashAll"))
+    .expect(invariant and idsOf(log, "opened") == [4, 1] and idsOf(log, "stashed") == [1, 2, 3, 2])
+    .expect(idsOf(log, "unstashed") == [3])
+
+  // The outer unstash asks for two commands. The first of them unstashes the next one, and the outer
+  // unstash then takes the last one.
+  run unstashInsideUnstashTest = init.then(recover).then(send("StashUnstashOne")).then(send("StashRead"))
+    .then(send("StashRead")).then(send("UnstashTwo"))
+    .expect(invariant and idsOf(log, "opened some") == [4, 1] and aggregate.kept == [])
+    .expect(idsOf(log, "unstashed inside") == [2] and idsOf(log, "unstashed") == [3])
 
   run stopAfterUnstashTest = init.then(recover).then(send("StashPersist")).then(send("StashRead"))
     .then(send("UnstashAll")).then(signal("Stop")).expect(not(stopped))
@@ -482,4 +561,51 @@ module persistence_typed_effector {
 
   run switchBySignalDuringWriteTest = init.then(recover).then(send("Persist")).then(send("Read"))
     .then(signal("Switch")).expect(invariant and stopped and journal == [] and deadLetters == 0)
+}
+
+// The same aggregate, with a step of its own for each command that leaves a stash, and for what
+// follows the last one. The bounded model checker cannot unroll `drain` in the time that a pull request
+// has.
+module persistence_typed_effector_steps {
+  import persistence_typed_effector as whole
+
+  pure def isAtEnd(a: whole::Aggregate): bool = or {
+    a.phase == "Stopped" and (whole::unstashes(a) or a.waiting != []),
+    a.phase == "Ready" and a.stopAfter > 0 and not(whole::canTake(a)),
+  }
+
+  action init = whole::init
+
+  action goOn(a: whole::Aggregate): bool = all {
+    whole::lastAction' = whole::lastAction,
+    whole::become(a),
+    whole::sent' = whole::sent,
+    whole::dropped' = whole::dropped,
+    whole::late' = whole::late,
+    whole::unhandled' = whole::unhandled,
+    whole::signals' = whole::signals,
+  }
+
+  action stimulus = any {
+    whole::recoverThen(a => a),
+    whole::failRecovery,
+    nondet kind = oneOf(whole::KINDS)
+    whole::sendThen(kind, a => a),
+    nondet reaction = oneOf(whole::REACTIONS)
+    whole::signal(reaction),
+    whole::storeThen(a => a),
+    whole::reject,
+    whole::failWrite,
+    whole::crash,
+  }
+
+  val isIdle = not(whole::canTake(whole::aggregate)) and not(isAtEnd(whole::aggregate))
+
+  action step = any {
+    all { whole::canTake(whole::aggregate), goOn(whole::takeNext(whole::aggregate)) },
+    all { isAtEnd(whole::aggregate), goOn(whole::finish(whole::aggregate)) },
+    all { isIdle, stimulus },
+  }
+
+  val invariant = isIdle implies whole::invariant
 }

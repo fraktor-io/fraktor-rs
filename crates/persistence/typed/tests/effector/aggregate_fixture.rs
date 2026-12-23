@@ -56,8 +56,8 @@ pub(crate) struct State(pub(crate) Vec<u64>, pub(crate) MoveOnly);
 pub(crate) struct Command {
   pub(crate) kind: Kind,
   pub(crate) id: u64,
-  /// Whether it comes from the stash of the aggregate.
-  unstashed: bool,
+  /// The marks of the unstashes whose `wrap` it passed through.
+  marks: Vec<&'static str>,
   not_sync: MoveOnly,
 }
 
@@ -85,12 +85,17 @@ pub(crate) enum Kind {
   StashPersist,
   /// Goes to the stash again whenever it is handled.
   StashAgain,
+  /// Go to the stash, and come back as an `UnstashAll` or an `UnstashOne`.
+  StashUnstash,
+  StashUnstashOne,
   UnstashAll,
+  UnstashOne,
+  UnstashTwo,
 }
 
 impl Command {
   pub(crate) const fn new(kind: Kind, id: u64) -> Self {
-    Self { kind, id, unstashed: false, not_sync: PhantomData }
+    Self { kind, id, marks: Vec::new(), not_sync: PhantomData }
   }
 }
 
@@ -180,34 +185,56 @@ pub(crate) fn aggregate(state: State, tools: Tools) -> Behavior<Command> {
   )
 }
 
+fn unstash(
+  ctx: &mut dyn ActorContext<Command>,
+  tools: &Tools,
+  count: usize,
+  mark: &'static str,
+) -> Result<Behavior<Command>, ActorError> {
+  tools.stash.try_unstash(ctx, Behaviors::same(), count, move |mut command| {
+    command.marks.push(mark);
+    command
+  })
+}
+
 fn handle(
   ctx: &mut dyn ActorContext<Command>,
   state: &[u64],
   tools: &Tools,
-  Command { kind, id, unstashed, .. }: Command,
+  Command { kind, id, marks, .. }: Command,
 ) -> Result<Behavior<Command>, ActorError> {
   let stashed_as = match kind {
     | Kind::StashRead => Some(Kind::Read),
     | Kind::StashPersist => Some(Kind::Persist),
     | Kind::StashAgain => Some(Kind::StashAgain),
+    | Kind::StashUnstash => Some(Kind::UnstashAll),
+    | Kind::StashUnstashOne => Some(Kind::UnstashOne),
     | _ => None,
   };
   let what = match kind {
     | _ if stashed_as.is_some() => "stashed",
     | Kind::UnstashAll => "opened",
-    | _ if unstashed => "unstashed",
-    | _ => tools.handled,
+    | Kind::UnstashOne | Kind::UnstashTwo => "opened some",
+    | _ => match marks.as_slice() {
+      | [] => tools.handled,
+      | [mark] => mark,
+      | _ => "wrapped again",
+    },
   };
   note(&tools.log, what, id);
   *tools.log.held.lock().expect("held") = state.to_vec();
   let (effector, next) = (&tools.effector, tools.clone());
   let new_state = State(state.iter().copied().chain([id]).collect(), PhantomData);
   if let Some(kind) = stashed_as {
-    tools.stash.stash(Command { unstashed: true, ..Command::new(kind, id) });
+    tools.stash.stash(Command::new(kind, id));
   }
   match kind {
-    | Kind::StashRead | Kind::StashPersist | Kind::StashAgain => Ok(Behaviors::same()),
-    | Kind::UnstashAll => tools.stash.try_unstash_all(ctx, Behaviors::same()),
+    | Kind::StashRead | Kind::StashPersist | Kind::StashAgain | Kind::StashUnstash | Kind::StashUnstashOne => {
+      Ok(Behaviors::same())
+    },
+    | Kind::UnstashAll => unstash(ctx, tools, tools.stash.size(), "unstashed"),
+    | Kind::UnstashTwo => unstash(ctx, tools, 2, "unstashed"),
+    | Kind::UnstashOne => unstash(ctx, tools, 1, "unstashed inside"),
     | Kind::Read => Ok(Behaviors::same()),
     | Kind::Stop => Ok(Behaviors::stopped()),
     | Kind::Crash => Err(EffectorError::EventConversion("a failing handler".into()).into()),
