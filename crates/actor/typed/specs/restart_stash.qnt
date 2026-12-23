@@ -5,24 +5,26 @@
 // backoff restart, and which behavior a failure among them signals.
 //
 // Apache Pekko v2.0.0, `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal`:
-// - `Supervision.scala:283-296`: a message that arrives during the restart is stashed.
-// - `Supervision.scala:395-420`: `restartCompleted` starts the behavior and hands
+// - `Supervision.scala:282-296`: a message that arrives during the restart is stashed.
+// - `Supervision.scala:396-423`: `restartCompleted` starts the behavior and hands
 //   it the stash with `StashBuffer.unstashAll`.
-// - `StashBufferImpl.scala:211-279`: an unhandled message is published, the
+// - `StashBufferImpl.scala:192-257`: an unhandled message is published, the
 //   messages behind one that stops the actor go to the dead letters, as does the
 //   whole stash of a behavior that starts as stopped, and a failure is wrapped in
 //   an `UnstashException` with the behavior that took the message.
 // - `Supervision.scala:78-79`: a supervisor matches the cause of that exception.
-// - `Supervision.scala:415-419`, `ActorAdapter.scala:156-166`: `PreRestart` or
+// - `Supervision.scala:418-422`, `ActorAdapter.scala:156-166`: `PreRestart` or
 //   `PostStop` goes to the behavior of that exception, the outermost one when an
 //   unstash fails inside another.
 //
+// Difference to remove (#2441):
+// - Pekko wraps a failure once per unstash, and a supervisor unwraps it once.
+//   When a message that the supervisor hands out fails inside an unstash of its
+//   own, a supervisor of a named type no longer sees the type and gives up. Here
+//   it sees the type at any depth, because fraktor carries the failure itself
+//   (`docs/pekko-differences/2441-nested-unstash-failure-type.yaml`).
+//
 // Deliberate differences:
-// - Pekko unwraps one `UnstashException`. When a message that the supervisor
-//   hands out fails inside an unstash of its own, two are nested, and a
-//   supervisor of a named type no longer sees the type and gives up. Here the
-//   supervisor sees the type at any depth, because fraktor carries the failure
-//   itself and no wrapper (`docs/pekko-differences/2415-nested-unstash-failure-type.yaml`).
 // - A restart takes one step here. fraktor and Pekko both hand the stash out in
 //   one turn of the actor, so nothing can come between.
 // - The stash never overflows here: `typed_supervision.qnt` covers `Dropped`.
@@ -206,7 +208,7 @@ module restart_stash {
   val stashOnlyWhileWaiting = waiting or stash.length() == 0
   val invariant = everyMessageAccounted and lostOnlyPastTheSupervisor and stashOnlyWhileWaiting and signalsAsPekko
 
-  // `StashSpec.scala:688-713` "deal with stop", for a restart.
+  // `StashSpec.scala:688-710` "deal with stop", for a restart.
   run stopSendsTheRestToDeadLettersTest =
     init.then(tellFail).then(tellWork).then(tellStop).then(tellWork).then(tellWork).then(restart)
       .expect(handled == [1, 2, 3] and dead == [4, 5] and stopped and invariant)
@@ -215,7 +217,7 @@ module restart_stash {
     init.then(tellFail).then(tellWork).then(tellDecline).then(restartStopped)
       .expect(handled == [1] and dead == [2, 3] and stopped and invariant)
 
-  // `StashSpec.scala:636-673` "deal with unhandled the same way as normal
+  // `StashSpec.scala:636-671` "deal with unhandled the same way as normal
   // unhandled", for a restart.
   run unhandledIsPublishedTest =
     init.then(tellFail).then(tellDecline).then(tellWork).then(restart)

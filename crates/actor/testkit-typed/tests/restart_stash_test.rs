@@ -18,7 +18,7 @@
 //! its restart, and with a failure inside an unstash.
 //!
 //! Pekko's `RestartSupervisor` hands them out with `StashBuffer.unstashAll`
-//! (`Supervision.scala:408-415`), so `StashSpec.scala:636-706` ("deal with
+//! (`Supervision.scala:407-416`), so `StashSpec.scala:636-710` ("deal with
 //! unhandled the same way as normal unhandled", "deal with stop") holds for a
 //! restart too. `SupervisionSpec.scala` has no case for it. The backoff runs
 //! on a manual clock: every input is in the stash before the restart.
@@ -324,7 +324,7 @@ fn signalling(
 
 #[test]
 fn a_stashed_message_that_fails_past_the_supervisor_signals_post_stop_to_the_behavior_that_failed() {
-  // `StashBufferImpl.scala:229` wraps the failure with the behavior that
+  // `StashBufferImpl.scala:211` wraps the failure with the behavior that
   // failed, which `ActorAdapter.scala:156-159` installs before it stops.
   let (kit, time) = manual_kit("restart-stash-post-stop");
   let seen = kit.create_test_probe::<String>();
@@ -343,7 +343,7 @@ fn a_stashed_message_that_fails_past_the_supervisor_signals_post_stop_to_the_beh
 #[test]
 fn a_stashed_message_that_fails_in_its_own_unstash_signals_pre_restart_to_the_behavior_that_took_it() {
   // The outer `UnstashException` carries the behavior the supervisor's own
-  // unstash ran (`Supervision.scala:415-419`).
+  // unstash ran (`Supervision.scala:418-422`).
   let (kit, time) = manual_kit("restart-stash-nested");
   let seen = kit.create_test_probe::<String>();
   let seen_ref = seen.actor_ref().clone();

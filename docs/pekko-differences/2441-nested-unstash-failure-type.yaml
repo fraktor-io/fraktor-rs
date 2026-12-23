@@ -1,0 +1,18 @@
+category: 一時的（原典どおりに戻す）
+topic: 入れ子の unstash の中の失敗を、監督・ログ・親が見るときの型
+pekko_source: >-
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:211,279-295`、
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:78-79,105`、
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:156-166`
+current_behavior: >-
+  Pekko は unstash の中の失敗を、unstash 1 回ごとに `UnstashException` で 1 段包む。監督、監督のログ、adapter の出口は、それぞれ 1 段だけほどく。
+  fraktor の unstash は包みを作らず、失敗を `ActorError` のまま運ぶので、何段目の失敗でも元の型が見える。1 段の失敗では Pekko と同じになる。
+  違いが出るのは、包みが 2 段になる次の 2 つの場面である。
+  （1）unstash で配られたメッセージを処理する振る舞いが、さらに unstash し、その中の振る舞いが `MyError` で失敗したとき。
+  （2）再起動を待つあいだにためたメッセージを監督が配る途中で、振る舞いが自分の unstash を行い、その中の振る舞いが `MyError` で失敗したとき。
+  どちらも、`onFailure[MyError]` の監督は Pekko では内側の `UnstashException` を見て一致せず、actor は止まる。fraktor では一致して再起動する。
+  監督が扱わずに止まるとき、親の `ChildFailed` の cause は Pekko では内側の `UnstashException`、fraktor では `MyError` である。
+  すべての失敗を扱う監督のログの文も、Pekko では内側の `UnstashException` の文、fraktor では `MyError` の文になる。
+issue: '#2441'
+resolution_plan: '#2441 で Pekko に合わせる。unstash ごとに 1 段包み、監督、監督のログ、adapter の出口がそれぞれ 1 段だけほどく。直したらこのファイルを消す'
+status: open

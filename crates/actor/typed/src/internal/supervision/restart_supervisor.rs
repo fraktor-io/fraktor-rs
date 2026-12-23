@@ -393,7 +393,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
   /// first, and returns the behavior that results.
   ///
   /// Mirrors the `stashBuffer.unstashAll` of `restartCompleted`
-  /// (`Supervision.scala:408-415`), in the steps of
+  /// (`Supervision.scala:407-416`), in the steps of
   /// `StashBufferImpl.interpretUnstashedMessages`: the inputs behind one that
   /// stops the actor go to the dead letters, and while a behavior handles an
   /// input the context keeps it, so that a failure signals `PreRestart` or

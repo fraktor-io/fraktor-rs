@@ -55,7 +55,7 @@ impl<T: Send + 'static> StashedInput<T> {
   ///
   /// Mirrors the interpretation of one message in
   /// `StashBufferImpl.interpretUnstashedMessages`
-  /// (`StashBufferImpl.scala:221-238`). A signal left unhandled is not
+  /// (`StashBufferImpl.scala:204-221`). A signal left unhandled is not
   /// recorded, as `ActorAdapter.unhandled` leaves it out
   /// (`ActorAdapter.scala:224-231`).
   pub(crate) fn interpret(
@@ -90,7 +90,7 @@ impl<T: Send + 'static> StashedInput<T> {
   /// letters.
   ///
   /// Mirrors `StashBufferImpl.unstashRestToDeadLetters`
-  /// (`StashBufferImpl.scala:273-279`), which sends signals too.
+  /// (`StashBufferImpl.scala:251-257`), which sends signals too.
   pub(crate) fn send_to_dead_letters(self, ctx: &mut dyn ActorContext<T>) {
     match self {
       | Self::Message(message) => ctx.send_to_dead_letters(message),
