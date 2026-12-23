@@ -68,8 +68,8 @@ use super::{
   spawn::SpawnOrigin,
   timer_floor::TimerFloor,
   timing::{
-    ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
-    ScatterGatherTimeout,
+    ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex,
+    ReceiveTimeoutIndexed, ScatterGatherTimeout,
   },
 };
 use crate::kernel::actor::actor_path::ActorPath;
@@ -147,6 +147,7 @@ use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::ReadyTask;
+use crate::kernel::dispatch::calling_thread::TicketMaker;
 use crate::kernel::dispatch::calling_thread::UserTurn;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::AcquireCell;
@@ -156,6 +157,7 @@ use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
+use crate::kernel::dispatch::mailbox::RunRef;
 use crate::kernel::dispatch::message_queue::LoggerQueue;
 use crate::kernel::dispatch::ActorInitializationException;
 use crate::kernel::dispatch::CauseOrigin;
@@ -769,6 +771,9 @@ pub(super) struct ExecutorState {
   /// run is its last frame. The table keeps its capacity, so a run allocates
   /// nothing in it.
   run_frames: Vec<(usize, Option<Arc<AtomicBool>>)>,
+  /// Whether the end of the system has moved the runs that waited in their
+  /// mailboxes into the list ([`SharedTables::gather_runs`]).
+  runs_gathered: bool,
   /// The registrations of watchers without a cell: their `watching` table.
   pub(super) non_cell_watching: Vec<NonCellWatch>,
   /// The watchers of a watched actor without a cell: its `watched_by` table.
@@ -850,6 +855,7 @@ pub(super) struct ExecutorState {
   pub(super) receive_timeouts: BTreeMap<ActorKey, ReceiveTimeoutState>,
   pub(super) receive_timeout_index: ReceiveTimeoutIndex,
   pub(super) receive_timeout_indexed: ReceiveTimeoutIndexed,
+  pub(super) receive_timeout_booking: ReceiveTimeoutBooking,
   pub(super) receive_timeout_tasks: BTreeMap<ActorKey, (u64, Option<Arc<dyn Cancellable>>)>,
   pub(super) fsm_timers: BTreeMap<(ActorKey, FsmTimerSlot), FsmScheduledTimer>,
   pub(super) fsm_timer_index: BTreeMap<(Duration, u64), (ActorKey, FsmTimerSlot)>,
@@ -1221,6 +1227,8 @@ impl Executor {
     let manual = if user_guardian_provided { manual } else { manual.with_user_guardian(user_guardian.key()) };
     let manual = manual.with_owner(Arc::clone(&owner));
     let manual = manual.with_dead_letters(Arc::downgrade(&dead_letters));
+    let settle_attention = Arc::new(SettleAttention::new());
+    let manual = manual.with_attention(Arc::clone(&settle_attention));
     #[cfg(feature = "blocking-api")]
     let manual = manual.with_wait_drivers(Arc::clone(termination.wait_drivers()));
     let manual = Arc::new(manual);
@@ -1248,12 +1256,12 @@ impl Executor {
       Arc::downgrade(&dispatcher_task_executor),
     );
     let timer_floor = Arc::new(TimerFloor::new());
-    let settle_attention = Arc::new(SettleAttention::new());
     let state = ExecutorState {
       actors: BTreeMap::new(),
       ref_parents: Vec::new(),
       active_runs: 0,
       run_frames: Vec::new(),
+      runs_gathered: false,
       non_cell_watching: Vec::new(),
       non_cell_watched_by: Vec::new(),
       function_refs,
@@ -1302,6 +1310,7 @@ impl Executor {
       receive_timeouts: BTreeMap::new(),
       receive_timeout_index: BTreeMap::new(),
       receive_timeout_indexed: BTreeMap::new(),
+      receive_timeout_booking: ReceiveTimeoutBooking::default(),
       receive_timeout_tasks: BTreeMap::new(),
       fsm_timers: Default::default(),
       fsm_timer_index: BTreeMap::new(),
@@ -2192,24 +2201,38 @@ impl SharedTables {
   }
 
   /// Installs the monotonic clock that a time-windowed strategy reads.
+  ///
+  /// The clocks are read outside the executor's lock, because an installed
+  /// clock is code from outside. Another switch may come in between, and then
+  /// the time read does not belong to the installed clock any more. The switch
+  /// changes nothing in that case and reads the clocks again (#2301).
   pub(crate) fn set_clock(&self, clock: Arc<dyn Clock>) {
-    let previous_now = self.now_opt();
-    let installed_now = clock.monotonic();
-    let retired = self.inner.with(|s| {
-      let old_scheduler_clock =
-        self.scheduler.replace_clock(Arc::clone(&clock), previous_now.unwrap_or(Duration::ZERO), installed_now);
-      s.clock_generation.advance();
-      let generation = s.clock_generation;
-      let (old_clock, _) = self.clock.with(|slot| mem::replace(slot, (Some(clock), generation)));
-      let mut dropped = Vec::new();
-      if let Some(previous_now) = previous_now.filter(|_| self.custom_scheduler.is_none()) {
-        let delta_nanos = (installed_now.as_nanos() as i128).saturating_sub(previous_now.as_nanos() as i128);
-        s.rebase_receive_timeouts(previous_now, installed_now);
-        s.rebase_fsm_timers(previous_now, installed_now, delta_nanos, &mut dropped);
-        s.rebase_scatter_gather_timeouts(previous_now, installed_now);
+    let retired = loop {
+      let (previous, read_generation) = self.clock_sample();
+      let previous_now = self.clock_now(previous.as_deref());
+      let installed_now = clock.monotonic();
+      let switched = self.inner.with(|s| {
+        if s.clock_generation != read_generation {
+          return None;
+        }
+        let old_scheduler_clock =
+          self.scheduler.replace_clock(Arc::clone(&clock), previous_now.unwrap_or(Duration::ZERO), installed_now);
+        s.clock_generation.advance();
+        let installed = (Some(Arc::clone(&clock)), s.clock_generation);
+        let (old_clock, _) = self.clock.with(|slot| mem::replace(slot, installed));
+        let mut dropped = Vec::new();
+        if let Some(previous_now) = previous_now.filter(|_| self.custom_scheduler.is_none()) {
+          let delta_nanos = (installed_now.as_nanos() as i128).saturating_sub(previous_now.as_nanos() as i128);
+          s.rebase_receive_timeouts(previous_now, installed_now);
+          s.rebase_fsm_timers(previous_now, installed_now, delta_nanos, &mut dropped);
+          s.rebase_scatter_gather_timeouts(previous_now, installed_now);
+        }
+        Some((old_clock, old_scheduler_clock, dropped))
+      });
+      if let Some(retired) = switched {
+        break retired;
       }
-      (old_clock, old_scheduler_clock, dropped)
-    });
+    };
     drop(retired);
   }
 
@@ -5730,7 +5753,9 @@ impl SharedTables {
       return false;
     }
     let context = self.effective_context_id();
+    let mut refused = Vec::new();
     let started = self.inner.with(|s| {
+      refused = self.gather_runs(s);
       let manual_empty = self.manual.is_empty();
       let decision = if owe {
         s.settle_decision_from(context, start_now, manual_empty)
@@ -5755,6 +5780,7 @@ impl SharedTables {
       s.lifecycle.begin_terminating(context);
       Some(None)
     });
+    drop(refused);
     let Some(listener) = started else {
       return false;
     };
@@ -5904,14 +5930,37 @@ impl SharedTables {
     }
   }
 
+  /// Moves the runs that wait in their mailboxes into the list, once the end
+  /// of the system has been asked for (#105). A decision of the end reads the
+  /// list to learn whether work is left, so the first one moves the runs
+  /// before it reads, in the section of `inner` it decides in. From the
+  /// request on, a new run goes to the list by itself.
+  ///
+  /// Returns the runs the list refused. The caller drops them outside
+  /// `inner`, because the last one can complete the end.
+  fn gather_runs(&self, state: &mut ExecutorState) -> Vec<MailboxRun<ActorCell>> {
+    if state.runs_gathered || self.manual.pool().is_none() || !self.settle_attention.is_end_raised() {
+      return Vec::new();
+    }
+    state.runs_gathered = true;
+    self.manual.gather(state.actors.values().map(|entry| &entry.mailbox))
+  }
+
   /// Lets no run start and no message in from now on. Taking the state shows
   /// that the caller holds the executor's lock.
   ///
   /// The attention goes up first, so whoever finds the routes closed finds it
-  /// raised (#94), also after a fatal close, which no request announced.
-  fn close_routes(&self, _state: &mut ExecutorState) {
+  /// raised (#94), also after a fatal close, which no request announced. The
+  /// runs that wait in their mailboxes move before the routes close: no
+  /// ticket takes them there afterwards, and a stop that unwinds before it
+  /// has closed every mailbox would leave them behind (#105).
+  ///
+  /// Returns what [`gather_runs`](Self::gather_runs) does.
+  fn close_routes(&self, state: &mut ExecutorState) -> Vec<MailboxRun<ActorCell>> {
     self.settle_attention.raise_end();
+    let refused = self.gather_runs(state);
     self.routes_closed.store(true, Ordering::SeqCst);
+    refused
   }
 
   /// Closes the system once every stage of its end is done, no actor run is
@@ -5924,17 +5973,13 @@ impl SharedTables {
     if !self.settle_attention.needs_settle() {
       return;
     }
-    let ready = self.inner.with(|s| {
-      if s.termination_settle_decision(false, false) == TerminationSettleDecision::FinishSystem
-        && s.lifecycle.take_finish_ready()
-      {
-        self.close_routes(s);
-        true
-      } else {
-        false
-      }
+    let refused = self.inner.with(|s| {
+      let ready = s.termination_settle_decision(false, false) == TerminationSettleDecision::FinishSystem
+        && s.lifecycle.take_finish_ready();
+      ready.then(|| self.close_routes(s))
     });
-    if ready {
+    if let Some(refused) = refused {
+      drop(refused);
       self.finish_termination();
     }
   }
@@ -5942,17 +5987,17 @@ impl SharedTables {
   /// Finishes a fatal shutdown once no actor run is active (`active_runs == 0`),
   /// ensuring only one driver enters `finish_termination`.
   fn finish_fatal_if_idle(&self) {
-    let claim = self.inner.with(|s| {
+    let claimed = self.inner.with(|s| {
       if s.active_runs == 0 && !s.fatal_cleanup_in_progress && self.fatal.load(Ordering::Acquire) {
         s.fatal_cleanup_in_progress = true;
-        self.close_routes(s);
-        true
+        Some(self.close_routes(s))
       } else {
-        false
+        None
       }
     });
-    if claim {
+    if let Some(refused) = claimed {
       let _guard = FatalCleanupGuard { shared: self };
+      drop(refused);
       self.finish_termination();
     }
   }
@@ -6068,7 +6113,8 @@ impl SharedTables {
   fn stop_all(&self) {
     let _teardown_context = self.enter_teardown_context();
     let was_fatal = self.fatal.swap(false, Ordering::AcqRel);
-    self.inner.with(|s| self.close_routes(s));
+    let refused = self.inner.with(|s| self.close_routes(s));
+    drop(refused);
     self.end_reply_deadlines_at_termination();
     self.close_user_guardian_watch();
     let unsubscriber_deaths = self.inner.with(|s| mem::take(&mut s.unsubscriber_deaths));
@@ -7963,10 +8009,24 @@ impl Executor {
     })
   }
 
-  /// Runs one pooled ticket for `slot` directly on the worker thread (#1224).
-  pub(super) fn run_pooled_ticket(executor: &Executor, slot: usize) {
+  /// Makes the tickets for the pools of the system `gate`. A ticket that
+  /// outlives its system does nothing.
+  pub(super) fn ticket_maker(gate: Weak<Self>) -> TicketMaker<ActorCell> {
+    Box::new(move |slot, named| {
+      let gate = gate.clone();
+      Box::new(move || {
+        if let Some(gate) = gate.upgrade() {
+          Self::run_pooled_ticket(&gate, slot, named);
+        }
+      })
+    })
+  }
+
+  /// Runs one pooled ticket for `slot`, which names the run `named` when it
+  /// is for one, directly on the worker thread (#1224).
+  fn run_pooled_ticket(executor: &Executor, slot: usize, named: Option<RunRef<ActorCell>>) {
     let pending = Self::lend(executor, |executor| {
-      executor.run_ticket(slot);
+      executor.run_ticket(slot, named);
       executor.settle_after_run();
       executor.hand_boundary_to_pool();
       executor.take_unsubscriber_debug()
@@ -8115,7 +8175,7 @@ impl<'a> InRunGuard<'a> {
     entered.then(|| Self { shared, context, left: false })
   }
 
-  fn finish(mut self) -> bool {
+  pub(super) fn finish(mut self) -> bool {
     self.leave()
   }
 

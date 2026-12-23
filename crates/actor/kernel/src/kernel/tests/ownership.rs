@@ -21,6 +21,7 @@
 
 extern crate std;
 
+use alloc::{boxed::Box, collections::VecDeque, vec};
 use std::{
   env,
   sync::{
@@ -35,20 +36,25 @@ use crate::kernel::{
   actor::setup::ActorSystemSetup,
   actor::{
     dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+    logging::{LoggerSpec, LoggersSetup},
     Actor, ActorContext, Props,
   },
-  dispatch::mailbox::Mailbox,
+  dispatch::{mailbox::Mailbox, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   executor::ActorCell,
   message::Message,
   sync::{Arc, Weak},
-  tests::ChannelBoundary,
+  tests::{ChannelBoundary, CondvarSignal},
 };
 
 use crate::kernel::actor::supervision::ActorError;
+use core::mem;
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+};
+use std::eprintln;
+
 /// The number of messages a test sends; the coverage run sets it to two
 /// values and reads the difference.
-use core::mem;
-use std::eprintln;
 fn messages() -> usize {
   env::var("FRAKTOR_CONDITION_ONE_MESSAGES").map_or(1000, |count| count.parse().expect("a message count"))
 }
@@ -205,6 +211,109 @@ fn testkit_a_send_that_wins_the_reservation_releases_its_run() {
     assert!(system.run_one());
   }
 
+  assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
+}
+
+type Ticket = Box<dyn FnOnce() + Send>;
+
+/// An executor without threads. It keeps each ticket until the test runs it.
+#[derive(Clone, Default)]
+struct HeldTickets(Arc<Mutex<VecDeque<Ticket>>>);
+
+impl HeldTickets {
+  fn run_next(&self) -> bool {
+    let ticket = self.0.lock().unwrap().pop_front();
+    ticket.map(|ticket| ticket()).is_some()
+  }
+}
+
+impl DispatcherExecutor for HeldTickets {
+  fn execute(&self, ticket: Ticket) -> Result<(), RejectedExecution> {
+    self.0.lock().unwrap().push_back(ticket);
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for HeldTickets {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+}
+
+struct CondvarSignals;
+
+impl WakeSignalFactory for CondvarSignals {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(CondvarSignal::new())
+  }
+}
+
+/// The messages one ticket of [`pooled_system`] may deliver.
+const POOL_THROUGHPUT: u32 = 5;
+
+/// A system whose actors run only when the test runs a ticket of `tickets`.
+fn pooled_system(name: &str, tickets: &HeldTickets) -> ActorSystem {
+  let dispatchers = Dispatchers::with_defaults().with_executor(
+    DEFAULT_DISPATCHER_ID,
+    Arc::new(tickets.clone()),
+    Throughput::new(POOL_THROUGHPUT),
+  );
+  // The default logger answers from an actor, whose ticket nobody would run.
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
+    .with_setup(dispatchers)
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
+  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
+}
+
+// The way of a thread pool: every send finds the actor idle, its run waits in
+// the mailbox, and the executor gets a ticket that names the run.
+#[test]
+fn pooled_a_send_that_wins_the_reservation_releases_its_run_and_its_ticket() {
+  let n = messages();
+  let tickets = HeldTickets::default();
+  let mut system = pooled_system("ConditionOnePooled", &tickets);
+  let target = system.actor_of(Props::new(|| Sink));
+  while tickets.run_next() {}
+  let sender = system.dead_letters();
+  let strong_before = target.mailbox_strong_count();
+
+  for _ in 0..n {
+    target.tell(1_u32, sender.clone());
+    assert!(tickets.run_next(), "the send hands the executor a ticket");
+  }
+
+  assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
+}
+
+// A batch through a thread pool: only the first send wins the reservation, and
+// each run that leaves messages reserves the mailbox again and hands the
+// executor one more ticket.
+#[test]
+fn pooled_a_run_that_leaves_messages_releases_its_next_ticket() {
+  let n = messages();
+  let tickets = HeldTickets::default();
+  let mut system = pooled_system("ConditionOnePooledBatch", &tickets);
+  let target = system.actor_of(Props::new(|| Sink));
+  while tickets.run_next() {}
+  let sender = system.dead_letters();
+  let strong_before = target.mailbox_strong_count();
+
+  for _ in 0..n {
+    target.tell(1_u32, sender.clone());
+  }
+  let mut runs = 0;
+  while tickets.run_next() {
+    runs += 1;
+  }
+
+  assert_eq!(runs, n.div_ceil(POOL_THROUGHPUT as usize), "one ticket for the messages of one run");
   assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
 }
 

@@ -40,10 +40,11 @@
 //!
 //! The status word is the one of that real [`Mailbox`], whose dispatcher runs
 //! on a pool (#256): a reservation that wins its `fetch_or` hands a real
-//! [`MailboxRun`] to a real [`ManualExecutor`], whose pool takes it or, once
-//! the model shuts the pool down, refuses it twice. The refusal goes through
-//! the executor's own path (I15): the run is taken back out, the scheduled
-//! bit comes down, and the refusal is reported.
+//! [`MailboxRun`] to a real [`ManualExecutor`]. The run waits in the mailbox,
+//! and the pool takes the ticket that names it (#105) or, once the model
+//! shuts the pool down, refuses it twice. `take` runs the ticket. The refusal
+//! goes through the executor's own path (I15): the run is taken back out, the
+//! scheduled bit comes down, and the refusal is reported.
 //!
 //! Where the actor is goes through a real [`Mailbox`] (#1281): `take` takes
 //! the actor from its slot, the end of a run hands it back, a close takes it
@@ -79,7 +80,7 @@ use crate::kernel::{
     calling_thread::{ManualExecutor, ManualTask},
     mailbox::{AcquireCell, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
     message_queue::UnboundedQueue,
-    pool::DispatcherPool,
+    pool::{DispatcherPool, Ticket},
     RunLimits, SystemMessage, Throughput,
   },
   executor::NoOpBoundary,
@@ -260,15 +261,17 @@ impl Drop for Probe {
   }
 }
 
-/// The executor of the mailbox's dispatcher: it takes tickets until it is
-/// shut down, and refuses them after (`ExecutorService.shutdown`).
+/// The executor of the mailbox's dispatcher: it keeps the tickets it takes
+/// until it is shut down, and refuses them after (`ExecutorService.shutdown`).
 struct Shutter {
   open: AtomicBool,
+  tickets: spin::Mutex<VecDeque<Ticket>>,
 }
 
 impl DispatcherExecutor for Shutter {
-  fn execute(&self, task: boxed::Box<dyn FnOnce() + Send>) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Ticket) -> result::Result<(), RejectedExecution> {
     if self.open.load(Ordering::Acquire) {
+      self.tickets.lock().push_back(task);
       Ok(())
     } else {
       Err(RejectedExecution::new(task))
@@ -281,28 +284,52 @@ impl DispatcherExecutor for Shutter {
 }
 
 /// The dispatcher of the replayed mailbox: a real list of work on a pool of
-/// one executor, and the refusals it reported.
+/// one executor, the runs its tickets took, and the refusals it reported.
 struct Pool {
   manual: Arc<ManualExecutor<Probe>>,
   executor: Arc<Shutter>,
+  taken: Arc<AtomicI64>,
   rejected: Arc<AtomicI64>,
 }
 
 impl Pool {
   fn new() -> Self {
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
-    let executor = Arc::new(Shutter { open: AtomicBool::new(true) });
+    let executor = Arc::new(Shutter { open: AtomicBool::new(true), tickets: spin::Mutex::new(VecDeque::new()) });
     let rejected = Arc::new(AtomicI64::new(0));
     let counted = Arc::clone(&rejected);
-    manual.install_pool(DispatcherPool::new(
+    let pool = DispatcherPool::new(
       vec![Arc::clone(&executor) as Arc<dyn DispatcherExecutor>],
       None,
-      boxed::Box::new(|_| boxed::Box::new(|| {})),
       boxed::Box::new(move || {
         counted.fetch_add(1, Ordering::Relaxed);
       }),
-    ));
-    Self { manual, executor, rejected }
+    );
+    let taken = Arc::new(AtomicI64::new(0));
+    let takes = Arc::clone(&taken);
+    manual.install_pool(
+      pool,
+      boxed::Box::new(move |_, named| {
+        let takes = Arc::clone(&takes);
+        boxed::Box::new(move || {
+          if named.is_some_and(|named| named.claim().is_ok()) {
+            takes.fetch_add(1, Ordering::Relaxed);
+          }
+        })
+      }),
+    );
+    Self { manual, executor, taken, rejected }
+  }
+
+  /// Runs the ticket the executor took first, and returns whether it took the
+  /// run it names out of its mailbox.
+  fn run_ticket(&self) -> bool {
+    let taken = self.taken.load(Ordering::Relaxed);
+    let ticket = self.executor.tickets.lock().pop_front();
+    if let Some(ticket) = ticket {
+      ticket();
+    }
+    self.taken.load(Ordering::Relaxed) > taken
   }
 }
 
@@ -320,6 +347,7 @@ fn probed_mailbox(pool: &Pool) -> (Arc<Mailbox<Probe>>, Arc<DropLog>) {
     .with_pool_slot(Some(0)),
   );
   mailbox.put_back_cell(boxed::Box::new(probe));
+  mailbox.enter_table();
   *log.mailbox.lock() = Arc::downgrade(&mailbox);
   (mailbox, log)
 }
@@ -550,9 +578,11 @@ impl Driver for SchedulingDriver {
         | Outside::System(kind) => self.system_send(&who("c")?, kind),
         | Outside::Stop => {
           // The end of the system closes the mailbox outside every run and
-          // takes the waiting run out of the pool.
+          // takes the run that waits in it.
           self.close();
-          drop(self.pool.manual.take_runs_of(&self.mailbox));
+          if self.pool.run_ticket() {
+            return Err(io::Error::other("a run waits in the closed mailbox").into());
+          }
           self.submitted = 0;
         },
         | Outside::ShutdownPool => self.pool.executor.shutdown(),
@@ -567,7 +597,9 @@ impl Driver for SchedulingDriver {
         Self::set(&mut self.regs, &who("r")?, "RIdle");
       },
       | "take" => {
-        drop(ManualExecutor::pop_any(&self.pool.manual));
+        if !self.pool.run_ticket() {
+          return Err(io::Error::other("the ticket found no run in the mailbox").into());
+        }
         self.submitted -= 1;
         match self.mailbox.acquire_cell_for_run() {
           | AcquireCell::Acquired(cell) => self.run_cell = Some(cell),

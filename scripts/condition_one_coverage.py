@@ -95,12 +95,30 @@ SITES = [
         "Self::Routed(Arc::clone(routed))",
     ),
     Site("runs", KERNEL / "dispatch/mailbox.rs", "fn try_schedule", "MailboxRun::new(Arc::clone(mailbox))"),
-    Site("upgrades", KERNEL / "dispatch/mailbox.rs", "pub(crate) fn executor(&self)", "self.executor.upgrade()"),
+    Site(
+        "runs",
+        KERNEL / "dispatch/mailbox/run.rs",
+        "pub(crate) fn take_waiting_run",
+        "MailboxRun::numbered(Arc::clone(mailbox), number)",
+    ),
+    Site(
+        "tickets",
+        KERNEL / "dispatch/mailbox/run_ref.rs",
+        "impl<C> Clone for RunRef<C>",
+        "Self { mailbox: Arc::clone(&self.mailbox), number: self.number }",
+    ),
+    Site(
+        "tickets",
+        KERNEL / "dispatch/mailbox/run.rs",
+        "pub(crate) fn name(&mut self)",
+        "RunRef::new(Arc::clone(&self.mailbox), number)",
+    ),
+    Site("upgrades", KERNEL / "dispatch/mailbox/run.rs", "pub(crate) fn executor(&self)", "self.executor.upgrade()"),
     Site("locks", KERNEL / "sync/lock_cell.rs", "pub(crate) fn with<R>", "let mut f = Some(f);"),
 ]
 
-KINDS = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "upgrades", "locks"]
-CLONES = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs"]
+KINDS = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "tickets", "upgrades", "locks"]
+CLONES = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "tickets"]
 
 SECTIONS = REPO / "crates/actor/bundle/tests/condition_one_clones_sections.json"
 
@@ -115,12 +133,34 @@ PATH_OF = {
     PREFIX + "s4_two_actors_that_answer_each_other_release_their_handles": "Wins",
     PREFIX + "refused_a_send_to_a_stopped_actor_releases_its_handles": "Refused",
 }
-# What the spec does not model: the kinds of the clones of S1, and the default
-# listener, which queues the refused message's dead letter as another message.
-# The event stream hands the listener that dead letter from no sender, the
+# What the spec does not model: the kinds of the clones of S1, the ticket of a
+# pool, and the default listener, which queues the refused message's dead
+# letter as another message.
+#
+# Every ticket of a pool is a clone of the mailbox's handle, because the thread
+# that hands it over keeps its own to take a refused run back. A send that wins
+# the reservation therefore makes one clone more than `Wins`. The owner accepted
+# that until #2480 hands the mailbox itself over. In a batch, only a run that
+# leaves messages makes one, for the five messages of its throughput.
+#
+# The event stream hands the listener the dead letter from no sender, the
 # system's dead letters, as Pekko's `EventStream.publish` does (#1810).
 KIND_COUNTS = {
     PREFIX + "s1_queued_messages_hold_only_their_sender": {"paths": 1, "boundary_endpoints": 1},
+    PREFIX + "pooled_a_send_that_wins_the_reservation_releases_its_run_and_its_ticket": {
+        "runs": 1,
+        "tickets": 1,
+        "arc_clones": 4,
+        "upgrades": 1,
+        "atomic_ops": 5,
+    },
+    PREFIX + "pooled_a_run_that_leaves_messages_releases_its_next_ticket": {
+        "runs": 0,
+        "tickets": Fraction(1, 5),
+        "arc_clones": 2 + Fraction(1, 5),
+        "upgrades": 0,
+        "atomic_ops": 2 + Fraction(1, 5),
+    },
     PREFIX + "refused_with_the_default_listener_queues_its_dead_letters": {
         "paths": 4,
         "mailbox_endpoints": 2,
@@ -137,7 +177,7 @@ def section_counts(section: dict[str, int]) -> dict[str, int]:
     return {"arc_clones": clones, "upgrades": upgrades, "atomic_ops": clones + upgrades}
 
 
-def expected_counts(sections: dict, test: str) -> dict[str, int]:
+def expected_counts(sections: dict, test: str) -> dict[str, int | Fraction]:
     path = PATH_OF.get(test)
     spec = section_counts(sections["spec"][path]) if path else {}
     return {**spec, **KIND_COUNTS.get(test, {})}

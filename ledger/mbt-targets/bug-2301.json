@@ -1,0 +1,8 @@
+{
+  "issue": 2301,
+  "behavior": "2 つの時計の切り替えが重なっても、待っている予約の残りの遅延が変わらない。読んだ時刻の時計が、ロックを取るまでに差し替わっていたら、その切り替えは入っている時計を読み直す。だから車輪の予約、受信タイムアウト、FSM のタイマー、scatter-gather の期限は、早く動きも、余分に遅れもしない",
+  "spec": "crates/actor/bundle/specs/clock_switch.qnt",
+  "module": "clock_switch",
+  "run": "overlappingSwitchesKeepTheDelayTest",
+  "replay": "clock-switch"
+}

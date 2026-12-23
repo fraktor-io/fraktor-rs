@@ -53,13 +53,12 @@ dispatcher in a system that registers no executor. Such a system gets the new
 executor for the tasks of its execution context, and for its internal
 dispatcher once it has the prerequisites.
 
-The kernel keeps the runs of mailboxes in one list of its own, in order. It
-gives the executor a ticket for each, and a ticket runs whichever mailbox is
-next in the list. The queues and the cap of this page therefore order tickets
-and tasks. They do not order mailboxes, which stay first in first out whatever
-the executor prefers. A task given to the dispatcher itself, as a future's
-callback is, waits in the executor, and there the cap keeps it from starving
-behind the tickets of busy actors.
+The kernel gives the executor a ticket for each run of a mailbox, and the ticket
+names that mailbox ([#105](issue-105-direct-hand-over.md)). The queues and the
+cap of this page therefore order mailboxes as they order tasks. A worker prefers
+the mailboxes that its own runs woke, and the cap keeps every other mailbox from
+starving behind them. A task given to the dispatcher itself, as a future's
+callback is, waits in the same queues under the same cap.
 
 ## Moving to it
 
@@ -174,7 +173,7 @@ its worker.
 | [Quint model](../../crates/actor/adaptor-std/specs/std_fork_join_executor.qnt) | Two workers. A step is a submission, a claim with the sleep that follows when no task waits, a panic with the claim of the replacement, a wakeup, or the shutdown. No task is lost, claims take the oldest task, no task waits beside a sleeping worker without a signal, and the cap holds. Ten broken models each violate the invariant that names their fault. |
 | Lean proofs in `tools/lean/product/ForkJoinDecision` | The three Rust functions equal the Quint ones for all inputs. `bounded_wait` holds for a Lean model of how one worker counts its claims, not for the queues of the executor. `a_signal_has_a_sleeper_and_a_task`: a submission sends no spare signal. `waiting_work_has_a_worker` and `each_waiting_task_has_a_notification` hold in every state that a Lean model of the counters and the condition variable reaches, for any number of workers. They say that the pool is never all asleep beside work. They do not say that a task runs in the end, because a callback may never return. Both models are written by hand after `fork_join_state.rs` and `fork_join_executor.rs`. |
 | [Replay test](../../crates/actor/adaptor-std/tests/std_fork_join_executor_mbt_test.rs) | A real pool of two threads runs the traces of the model and agrees after each input. The traces of nine broken models disagree at the step that carries the fault. |
-| [`ForkJoinPoolStarvationSpec`](../../crates/actor/bundle/tests/fork_join_pool_starvation_spec.rs) | Two actors keep sending to themselves on a pool of two threads. The names of the threads show that the first message of each ran on a thread of its own, and that no actor or task of the test ran outside the pool. The ported case sends 1,000 pings to a third actor. It does not depend on the cap, because the kernel orders the mailboxes. An added case gives the dispatcher 1,000 tasks. Without the cap, its first task times out. |
+| [`ForkJoinPoolStarvationSpec`](../../crates/actor/bundle/tests/fork_join_pool_starvation_spec.rs) | Two actors keep sending to themselves on a pool of two threads. The names of the threads show that the first message of each ran on a thread of its own, and that no actor or task of the test ran outside the pool. The ported case sends 1,000 pings to a third actor, and an added case gives the dispatcher 1,000 tasks. Both wait in the executor behind the two busy actors, so both depend on the cap. Without it, the first task of the added case times out. |
 
 The replay leaves out the model that sends a spare signal. A spare wakeup finds
 nothing to do, and the executor does not report it.
