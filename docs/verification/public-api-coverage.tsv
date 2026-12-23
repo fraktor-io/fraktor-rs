@@ -10133,7 +10133,7 @@ pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::ControlMessage	
 pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue: Send + Sync	message-queue
 pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueueFactory: Send + Sync	message-queue-factory
 pub trait fraktor_actor_kernel::kernel::executor::ShardBoundary: Send + Sync	gap-actor-executor
-pub trait fraktor_actor_kernel::kernel::message::MessageEnvelope	data-value
+pub trait fraktor_actor_kernel::kernel::message::MessageEnvelope: Any + Send + Sync	data-value
 pub trait fraktor_actor_kernel::kernel::routing::CustomRoutee: Send + Sync	gap-actor-routing
 pub trait fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer: Resizer	optimal-resizer-runtime
 pub trait fraktor_actor_kernel::kernel::routing::Resizer: Any + Send + Sync	gap-actor-routing
