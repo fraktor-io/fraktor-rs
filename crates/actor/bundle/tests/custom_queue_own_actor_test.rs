@@ -72,7 +72,7 @@ struct Plan {
   start: Mutex<()>,
   system: OnceLock<WeakActorSystem>,
   own: OnceLock<ActorRef>,
-  watcher: OnceLock<ActorRef>,
+  bystander: OnceLock<ActorRef>,
   armed: Mutex<Option<(At, Send)>>,
 }
 
@@ -91,7 +91,8 @@ impl Plan {
     };
     match send {
       | Send::Stop => system.stop(own),
-      | Send::Watch => system.watch(self.watcher.get().unwrap(), own),
+      // The watcher gets the message, so the actor of the queue is the one that watches (#2410).
+      | Send::Watch => system.watch(own, self.bystander.get().unwrap()),
     }
   }
 }
@@ -210,8 +211,8 @@ impl Stage {
     let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
     let setup = setup.with_setup(dispatchers);
     let mut system = ActorSystem::with_setup("CustomQueue", Arc::new(ChannelBoundary::new()), setup);
-    let watcher = system.actor_of(Props::new(|| Bystander));
-    plan.watcher.set(watcher).ok().unwrap();
+    let bystander = system.actor_of(Props::new(|| Bystander));
+    plan.bystander.set(bystander).ok().unwrap();
     plan.system.set(system.downgrade()).ok().unwrap();
     let (events, seen) = mpsc::channel();
     Self { system, plan, events: Arc::new(Mutex::new(events)), seen }

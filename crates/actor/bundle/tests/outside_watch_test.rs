@@ -19,8 +19,9 @@
 //!
 //! Pekko's `watch` sends `Watch` to the watched actor, which takes it behind
 //! what its system queue already holds (`dungeon/DeathWatch.scala:36-46`,
-//! `:183-190`). Each test holds the only thread of the watched actor, so its
-//! queue is known when the thread of the test asks for the watch.
+//! `:183-190`). The first three tests hold the only thread of the watched
+//! actor, so its queue is known when the thread of the test asks for the
+//! watch.
 
 use std::num::NonZeroUsize;
 use std::sync::{mpsc, Arc, Mutex};
@@ -32,7 +33,7 @@ use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
@@ -47,14 +48,20 @@ const WATCHERS: &str = "watcher-dispatcher";
 enum Report {
   Done,
   Notice { watcher: &'static str, existence_confirmed: bool },
+  Restarted { cause: String },
+  Gone,
 }
 
 /// What the test asks a watcher to do in its own run.
 enum Command {
   Watch(ActorRef),
+  WatchWithGone(ActorRef),
   Unwatch(ActorRef),
   Answer,
 }
+
+/// The message a watcher gets in place of `Terminated`.
+const GONE: &str = "gone";
 
 struct Watcher {
   name: &'static str,
@@ -65,15 +72,24 @@ impl Actor for Watcher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     let report = if let Some(terminated) = message.downcast_ref::<Terminated>() {
       Report::Notice { watcher: self.name, existence_confirmed: terminated.existence_confirmed() }
+    } else if message == GONE {
+      Report::Gone
     } else {
       match message.downcast_ref::<Command>().expect("a watcher takes commands") {
         | Command::Watch(target) => drop(context.watch(target)),
+        | Command::WatchWithGone(target) => drop(context.watch_with(target, GONE)),
         | Command::Unwatch(target) => drop(context.unwatch(target)),
         | Command::Answer => {},
       }
       Report::Done
     };
     self.reports.send(report).expect("the test reads the reports");
+    Ok(())
+  }
+
+  fn post_restart(&mut self, _context: &mut ActorContext<'_>, reason: &FailureCause) -> Result<(), ActorError> {
+    let cause = reason.message().unwrap_or_default().to_string();
+    self.reports.send(Report::Restarted { cause }).expect("the test reads the reports");
     Ok(())
   }
 }
@@ -169,6 +185,8 @@ impl World {
       match self.reports.recv_timeout(self.wait).expect("the watcher carries out the command") {
         | Report::Done => return,
         | Report::Notice { watcher, existence_confirmed } => self.notices.push((watcher, existence_confirmed)),
+        | Report::Restarted { cause } => panic!("a watcher failed: {cause}"),
+        | Report::Gone => panic!("a watcher got its own message"),
       }
     }
   }
@@ -257,4 +275,25 @@ fn a_watcher_from_before_the_stop_hears_of_it_first() {
   drop(held);
 
   assert_eq!(world.notices(&[&early, &late]), [("early", true), ("late", false)]);
+}
+
+/// What `checkWatchingSame` throws fails the actor that handles the `Watch`
+/// (`dungeon/DeathWatch.scala:126-132`, `ActorCell.scala:542-543`), not the
+/// thread that asks for the watch, and the watch from before stays.
+#[test]
+fn a_watch_over_the_watchers_own_message_fails_the_watcher() {
+  let mut world = World::new("WatchOverMessage");
+  let watcher = world.watcher("w");
+  let target = world.target.clone();
+  world.ask(&watcher, Command::WatchWithGone(target.clone()));
+
+  world.system.watch(&watcher, &target);
+
+  let Report::Restarted { cause } = world.reports.recv_timeout(world.wait).expect("the watcher restarts") else {
+    panic!("the watcher took the watch");
+  };
+  assert!(cause.contains("termination message was not overwritten from [Some(gone)] to [None]"), "{cause}");
+  world.system.stop(&target);
+  let told = world.reports.recv_timeout(world.wait).expect("the watcher is told of the end");
+  assert!(matches!(told, Report::Gone));
 }

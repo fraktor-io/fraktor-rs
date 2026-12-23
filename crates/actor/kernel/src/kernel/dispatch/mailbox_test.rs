@@ -988,7 +988,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Reads the actor in its slot, or returns `None` when it is out or closed.
   /// `read` runs inside the gate's lock.
   pub(crate) fn with_cell<R>(&self, read: impl FnOnce(&C) -> R) -> Option<R> {
-    self.gate.with(|gate| gate.cell().map(read))
+    self.gate.with(|gate| gate.cell_mut().map(|cell| read(cell)))
   }
 
   /// Changes the actor in its slot, or returns `None` when it is out or

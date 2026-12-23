@@ -399,11 +399,6 @@ impl ActorCell {
     self.local = local;
   }
 
-  /// Returns the DeathWatch state of this cell.
-  pub(crate) fn death_watch(&self) -> &DeathWatch {
-    &self.local.death_watch
-  }
-
   /// Returns the DeathWatch state of this cell to change.
   pub(crate) fn death_watch_mut(&mut self) -> &mut DeathWatch {
     &mut self.local.death_watch

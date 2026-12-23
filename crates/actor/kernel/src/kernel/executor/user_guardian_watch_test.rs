@@ -234,3 +234,17 @@ fn user_guardian_watch_with_another_value_of_the_same_type_panics() {
   executor.watch_with(&user, &target, String::from("first"));
   executor.watch_with(&user, &target, String::from("second"));
 }
+
+// What `checkWatchingSame` throws fails the actor that handles the `Watch`
+// (DeathWatch.scala:126-132, ActorCell.scala:542-543), here the guardian
+// (#2410).
+#[test]
+fn an_outside_watch_over_a_message_of_the_user_guardian_fails_the_guardian() {
+  let executor = death_watch_executor();
+  let user = executor.user_guardian().clone();
+  let target = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
+  executor.run_until_idle();
+  executor.watch_with(&user, &target, String::from("first"));
+  executor.watch(&user, &target);
+  assert!(executor.guardian_is_down(&user));
+}

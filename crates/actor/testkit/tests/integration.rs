@@ -40,6 +40,7 @@ mod test_actor_ref_child_stop_order_test;
 mod test_actor_ref_lock_free_test;
 mod test_actor_ref_property_test;
 mod test_actor_ref_spec;
+mod test_actor_ref_watch_test;
 mod test_actors_spec;
 mod test_event_listener_spec;
 mod test_fsm_ref_held_decision_test;
