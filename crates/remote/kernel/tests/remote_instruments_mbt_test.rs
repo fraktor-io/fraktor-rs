@@ -102,8 +102,12 @@ impl RemoteInstrument<u32> for Recorder {
   }
 
   fn read_metadata(&mut self, _: &InstrumentedMessage<'_, u32>, metadata: &[u8]) -> Result<(), InstrumentError> {
-    assert_eq!(metadata, [self.id, self.id], "an instrument reads its own metadata");
-    self.record(format!("read {}", self.id))
+    // The replay cuts an entry after its first byte. Anything but the whole entry is spelled out.
+    if metadata == [self.id, self.id] {
+      self.record(format!("read {}", self.id))
+    } else {
+      self.record(format!("read {} {metadata:?}", self.id))
+    }
   }
 
   fn message_received(
@@ -140,28 +144,62 @@ fn text_log(log: &Calls) -> impl FnMut(InstrumentDiagnostic<'_>) + Send + 'stati
 const MESSAGE: InstrumentedMessage<'static, u32> =
   InstrumentedMessage { recipient: Some("pekko://b/user/b"), message: &7, sender: None };
 
-fn read(ids: &[u8], section: &[u8]) -> (Vec<String>, Vec<String>) {
+/// What the instruments `ids` read and log for a section of `length` bytes at the start of `received`.
+fn read(ids: &[u8], received: &[u8], length: usize) -> (Vec<String>, Vec<String>) {
   let (calls, log) = (Calls::default(), Calls::default());
   let recorders = recorders(&ids.iter().copied().collect(), &BTreeSet::new(), &calls);
-  instruments(recorders, text_log(&log)).deserialize(&MESSAGE, section);
+  instruments(recorders, text_log(&log)).deserialize(&MESSAGE, MetadataEntries::new(received, length));
   (take(&calls), take(&log))
 }
 
+const MALFORMED: &str = "Skipping further deserialization of remaining RemoteInstruments due to a malformed entry";
+
+fn no_data(id: u8) -> String {
+  format!("Skipping local RemoteInstrument {id} that has no matching data in the message")
+}
+
+// `RemoteInstrument.scala:291-341`: the buffer refuses a position behind its end, after the call.
 #[test]
-fn a_malformed_entry_ends_the_section() {
-  let malformed = "Skipping further deserialization of remaining RemoteInstruments due to a malformed entry";
+fn an_entry_that_the_frame_cuts_is_read_as_far_as_it_was_received() {
   let first = [2, 0, 0, 4, 1, 1];
-  for rest in [
-    [2, 0, 0].as_slice(),         // no whole word
-    &[2, 0, 0, 8, 2],             // the data runs past the section
-    &[2, 0, 0, 0x80, 2, 2],       // the top bit of the word
-    &[0xFF, 0xFF, 0xFF, 0x7F, 2], // the longest entry
+  let section = |rest: &[u8]| [first.as_slice(), rest].concat();
+  let malformed = || vec![MALFORMED.to_owned()];
+  for (ids, rest, calls, log) in [
+    ([1, 2, 3], [2, 0, 0, 8, 2].as_slice(), vec!["read 1", "read 2 [2]"], malformed()),
+    ([1, 2, 3], &[2, 0, 0, 8], vec!["read 1", "read 2 []"], malformed()),
+    ([1, 2, 31], &[0xFF, 0xFF, 0xFF, 0x7F, 9], vec!["read 1", "read 31 [9]"], vec![no_data(2), MALFORMED.to_owned()]),
+    // Nobody reads the entry, and nobody is left to read the ones behind it.
+    ([1, 2, 3], &[0xFF, 0xFF, 0xFF, 0x7F, 9], vec!["read 1"], vec![no_data(2), no_data(3)]),
+    // The word itself is cut.
+    ([1, 2, 3], &[2, 0, 0], vec!["read 1"], malformed()),
   ] {
-    let section = [first.as_slice(), rest].concat();
-    assert_eq!(read(&[1, 2], &section), (vec!["read 1".to_owned()], vec![malformed.to_owned()]), "{rest:?}");
-    assert_eq!(MetadataEntries::new(&section).count(), 1);
+    let section = section(rest);
+    let calls: Vec<String> = calls.into_iter().map(str::to_owned).collect();
+    assert_eq!(read(&ids, &section, section.len()), (calls, log), "{rest:?}");
+    assert_eq!(read(&[], &section, section.len()), (Vec::new(), malformed()), "{rest:?}");
+    assert_eq!(MetadataEntries::new(&section, section.len()).count(), 1);
   }
-  assert_eq!(read(&[1, 2], &[]), (Vec::new(), Vec::new()));
+  assert_eq!(read(&[1, 2], &[], 0), (Vec::new(), Vec::new()));
+}
+
+// The buffer goes on behind the section, so nothing fails there.
+#[test]
+fn an_entry_that_only_runs_past_the_section_is_the_last_one_read() {
+  let received = [2, 0, 0, 4, 1, 1, 2, 0, 0, 8, 2, 2, 2, 0, 0, 12, 3, 3];
+  for length in 7..=12 {
+    assert_eq!(read(&[1, 2, 3], &received, length), (vec!["read 1".to_owned(), "read 2".to_owned()], Vec::new()));
+    let unread = "Skipping serialized data in message for RemoteInstrument(s) [1, 2] that has no local match";
+    assert_eq!(read(&[], &received, length), (Vec::new(), vec![unread.to_owned()]), "length: {length}");
+  }
+}
+
+// `getKey` keeps the top bit, so the key is above every identifier.
+#[test]
+fn an_entry_with_the_top_bit_in_its_word_is_read_by_nobody() {
+  let received = [2, 0, 0, 4, 1, 1, 2, 0, 0, 0x88, 2, 2];
+  let skipped = vec![no_data(2), no_data(31)];
+  assert_eq!(read(&[1, 2, 31], &received, received.len()), (vec!["read 1".to_owned()], skipped));
+  assert_eq!(read(&[], &received, received.len()), (Vec::new(), vec![MALFORMED.to_owned()]));
 }
 
 #[test]
@@ -278,14 +316,14 @@ impl InstrumentsDriver {
     .serialize(&MESSAGE, ROOM);
     assert_eq!(*failed.lock().expect("no panic"), broken | large);
     self.section = section.unwrap_or_default();
-    let entries = MetadataEntries::new(&self.section).map(|(id, _)| id.value()).collect();
+    let entries = MetadataEntries::new(&self.section, self.section.len()).map(|(id, _)| id.value()).collect();
     self.observed = Observed { entries, ..Observed::default() };
   }
 
-  fn receive(&mut self, readers: &BTreeSet<u8>, broken: &BTreeSet<u8>, intact: usize) {
+  fn receive(&mut self, readers: &BTreeSet<u8>, broken: &BTreeSet<u8>, intact: usize, frame_goes_on: bool) {
     // Every entry has a word and two bytes of data; the cut leaves one of them.
-    let end = self.section.len().min(intact * 6 + 5);
-    let section = if intact < self.observed.entries.len() { &self.section[..end] } else { &self.section };
+    let length = if intact < self.observed.entries.len() { intact * 6 + 5 } else { self.section.len() };
+    let received = if frame_goes_on { &self.section } else { &self.section[..length] };
     let calls = Calls::default();
     let observed = Observed { entries: self.observed.entries.clone(), ..Observed::default() };
     let observed = Arc::new(Mutex::new(observed));
@@ -303,8 +341,15 @@ impl InstrumentsDriver {
         | other => panic!("a reader does not log {other}"),
       }
     })
-    .deserialize(&MESSAGE, section);
-    let id = |call: &String| call.strip_prefix("read ").expect("a read").parse().expect("an identifier");
+    .deserialize(&MESSAGE, MetadataEntries::new(received, length));
+    let cut_entry = self.observed.entries.get(intact).copied().filter(|_| !frame_goes_on);
+    let id = |call: &String| {
+      let mut words = call.split(' ').skip(1);
+      let id = words.next().expect("an identifier").parse().expect("a number");
+      let cut = cut_entry == Some(id);
+      assert_eq!(words.next().map(str::to_owned), cut.then(|| format!("[{id}]")), "what {id} reads");
+      id
+    };
     self.observed = observed.lock().expect("no panic").clone();
     self.observed.read = take(&calls).iter().map(id).collect();
   }
@@ -360,6 +405,7 @@ impl Driver for InstrumentsDriver {
           &BTreeSet::deserialize(readers)?,
           &BTreeSet::deserialize(broken)?,
           usize::deserialize(pick("intact"))?,
+          bool::deserialize(pick("frameGoesOn"))?,
         );
       },
       | "receivePlain" => assert!(self.section.is_empty(), "a message without metadata has no section"),
@@ -410,7 +456,8 @@ fn remote_instruments_rejects_each_mutant() {
     ("initLargeEntryDropsAll", "send", &["entries"]),
     ("initStopsAtUnknownEntry", "receive", served),
     ("initStopsAtFailedRead", "receive", served),
-    ("initReadsCutEntry", "receive", &["failed", "malformed", "noData", "noLocalMatch", "read", "unread"]),
+    ("initSkipsCutEntry", "receive", &["failed", "malformed", "noData", "noLocalMatch", "read", "unread"]),
+    ("initReadsOnAfterCutEntry", "receive", &["failed", "noData", "noLocalMatch", "read", "unread"]),
   ] {
     let (outcome, log) = replay(mutant);
     assert!(outcome.is_err(), "`{mutant}` agrees with the implementation");

@@ -63,7 +63,8 @@ pub trait RemoteInstrument<M>: Send {
     time: Duration,
   ) -> Result<(), InstrumentError>;
 
-  /// Reads the metadata that this instrument wrote on the other side.
+  /// Reads the metadata that this instrument wrote on the other side. It is incomplete when the frame
+  /// ends inside it.
   ///
   /// # Errors
   ///

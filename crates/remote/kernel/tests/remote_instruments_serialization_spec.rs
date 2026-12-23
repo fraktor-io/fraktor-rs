@@ -24,7 +24,7 @@ use std::{
 };
 
 use fraktor_remote_kernel::kernel::instrument::{
-  InstrumentDiagnostic, InstrumentError, InstrumentedMessage, RemoteInstrument, RemoteInstruments,
+  InstrumentDiagnostic, InstrumentError, InstrumentedMessage, MetadataEntries, RemoteInstrument, RemoteInstruments,
 };
 use fraktor_remote_kernel_domain::instrument_metadata::InstrumentId;
 
@@ -121,7 +121,7 @@ fn serialize_deserialize(from: &[TestInstrument], to: &[TestInstrument], message
   };
   let section = remote_instruments(from, text_log()).serialize(&message, ROOM);
   let section = section.expect("an instrument wrote metadata");
-  remote_instruments(to, text_log()).deserialize(&message, &section);
+  remote_instruments(to, text_log()).deserialize(&message, MetadataEntries::new(&section, section.len()));
   take(&log)
 }
 

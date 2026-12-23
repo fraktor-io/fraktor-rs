@@ -114,39 +114,52 @@ impl<M> RemoteInstruments<M> {
     Ok(())
   }
 
-  /// Hands each entry of the metadata `section` to the instrument that wrote it. Entries without a
+  /// Hands each entry of the metadata section to the instrument that wrote it. Entries without a
   /// local instrument and instruments without an entry are skipped.
-  pub fn deserialize(&mut self, message: &InstrumentedMessage<'_, M>, section: &[u8]) {
-    let mut entries = MetadataEntries::new(section);
+  ///
+  /// An instrument is also called for an entry that runs past the section or the frame, with the bytes
+  /// that were received. The entries behind it are skipped (`RemoteInstrument.scala:291-341`).
+  pub fn deserialize(&mut self, message: &InstrumentedMessage<'_, M>, mut entries: MetadataEntries<'_>) {
     if self.instruments.is_empty() {
-      (self.log)(InstrumentDiagnostic::NoLocalInstruments(entries));
-      return;
-    }
-    let mut next = 0;
-    while next < self.instruments.len() && !entries.is_finished() {
-      let Some((id, metadata)) = entries.next() else {
-        (self.log)(InstrumentDiagnostic::Malformed);
-        return;
+      let mut rest = entries.clone();
+      rest.by_ref().for_each(drop);
+      let skipped = if rest.is_finished() {
+        InstrumentDiagnostic::NoLocalInstruments(entries)
+      } else {
+        InstrumentDiagnostic::Malformed
       };
-      while let Some(local) = self.instruments.get(next) {
-        if EntryMatch::decide(local.identifier(), id) != EntryMatch::SkipLocal {
+      (self.log)(skipped);
+    } else if self.read_entries(message, &mut entries).is_none() {
+      (self.log)(InstrumentDiagnostic::Malformed);
+    }
+  }
+
+  /// One pass over the entries and the instruments; `None` when an entry runs past the frame.
+  fn read_entries(&mut self, message: &InstrumentedMessage<'_, M>, entries: &mut MetadataEntries<'_>) -> Option<()> {
+    for local in &mut self.instruments {
+      let id = local.identifier();
+      loop {
+        if entries.is_finished() {
+          return Some(());
+        }
+        // The key of a word without an entry is above every identifier.
+        let entry = MetadataEntry::from_word(entries.word()?);
+        let Some(entry) = entry.filter(|entry| EntryMatch::decide(id, entry.id()) != EntryMatch::SkipLocal) else {
+          (self.log)(InstrumentDiagnostic::NoData(id));
+          break;
+        };
+        if EntryMatch::decide(id, entry.id()) == EntryMatch::Read {
+          if let Err(error) = local.read_metadata(message, entries.data(entry)) {
+            (self.log)(InstrumentDiagnostic::ReadFailed(id, error));
+          }
+          entries.advance(entry)?;
           break;
         }
-        (self.log)(InstrumentDiagnostic::NoData(local.identifier()));
-        next += 1;
-      }
-      let Some(local) = self.instruments.get_mut(next) else {
-        return;
-      };
-      if EntryMatch::decide(local.identifier(), id) == EntryMatch::Read {
-        if let Err(error) = local.read_metadata(message, metadata) {
-          (self.log)(InstrumentDiagnostic::ReadFailed(id, error));
-        }
-        next += 1;
-      } else {
-        (self.log)(InstrumentDiagnostic::NoLocalMatch(id));
+        (self.log)(InstrumentDiagnostic::NoLocalMatch(entry.id()));
+        entries.advance(entry)?;
       }
     }
+    Some(())
   }
 
   /// Tells every instrument that `message` goes onto the wire with `size` bytes.

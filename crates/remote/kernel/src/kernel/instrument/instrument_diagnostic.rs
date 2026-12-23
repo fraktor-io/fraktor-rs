@@ -40,7 +40,7 @@ pub enum InstrumentDiagnostic<'a> {
   NoLocalMatch(InstrumentId),
   /// There is no local instrument at all.
   NoLocalInstruments(MetadataEntries<'a>),
-  /// The rest of the metadata holds no entry.
+  /// An entry runs past the frame; the entries behind it are lost.
   Malformed,
 }
 

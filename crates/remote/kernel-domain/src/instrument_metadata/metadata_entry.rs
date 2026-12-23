@@ -58,8 +58,8 @@ impl MetadataEntry {
     self.id.value() as u32 * Self::LENGTH_LIMIT + self.length
   }
 
-  /// The entry of a word (`getKey`, `getLength`). The top bit belongs to no identifier; Pekko reads
-  /// it as a negative length and gives up on the rest, so there is no such entry.
+  /// The entry of a word (`getKey`, `getLength`). The top bit belongs to no identifier: the key is
+  /// then above all of them, and no instrument reads the entry.
   #[must_use]
   pub const fn from_word(word: u32) -> Option<Self> {
     match InstrumentId::new((word / Self::LENGTH_LIMIT) as u8) {

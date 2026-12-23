@@ -813,7 +813,7 @@ pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::retired
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::touch(&mut self, now_nanos: u64)	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::with_peer(uid: u64) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::is_finished(&self) -> bool	remote-instruments
-pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::new(section: &'a [u8]) -> Self	remote-instruments
+pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::new(received: &'a [u8], length: usize) -> Self	remote-instruments
 pub const fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::is_empty(&self) -> bool	remote-instrument-hooks
 pub const fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::times_serialization(&self) -> bool	remote-instrument-hooks
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::max_frame_size(self) -> usize	remote-flush-and-large-stream
@@ -5055,7 +5055,7 @@ pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::message_sent
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::read_metadata(&mut self, message: &InstrumentedMessage<'_, M>, metadata: &[u8]) -> Result<(), InstrumentError>	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::serialization_timing_enabled(&self) -> bool	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::write_metadata(&mut self, message: &InstrumentedMessage<'_, M>, write: &mut dyn FnMut(&[u8])) -> Result<(), InstrumentError>	remote-instruments
-pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::deserialize(&mut self, message: &InstrumentedMessage<'_, M>, section: &[u8])	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::deserialize(&mut self, message: &InstrumentedMessage<'_, M>, mut entries: MetadataEntries<'_>)	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::new(mut instruments: Vec<Box<dyn RemoteInstrument<M>>>, log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static) -> Self	remote-instruments
