@@ -17,6 +17,10 @@ struct Queues {
   sending: VecDeque<EdgeFrame>,
   arrived: VecDeque<EdgeFrame>,
   dead: bool,
+  /// Whether the device has ended its sending side.
+  ended: bool,
+  /// Frames that the link still hands over in this turn of the host, if limited.
+  turn: Option<usize>,
   failed: bool,
 }
 
@@ -65,6 +69,17 @@ impl SlotTransport {
     self.queues.borrow_mut().failed = true;
   }
 
+  /// Lets the turn of the host end after `frames` more frames, as a link does that gives way to other
+  /// work.
+  pub(crate) fn end_turn_after(&self, frames: usize) {
+    self.queues.borrow_mut().turn = Some(frames);
+  }
+
+  /// Ends the sending side of the device. The transport still takes the frames in the send queue.
+  pub(crate) fn end_side(&self) {
+    self.queues.borrow_mut().ended = true;
+  }
+
   /// Ends the transport. Frames that it has not taken are lost.
   pub(crate) fn die(self) {
     let mut queues = self.queues.borrow_mut();
@@ -81,7 +96,7 @@ impl EdgeLinkPort for SlotLink {
     }
     let is_message = |frame: &EdgeFrame| frame.kind() == EdgeFrameKind::Data;
     let taken = queues.sending.iter().filter(|queued| is_message(queued) == is_message(frame)).count();
-    if queues.dead || taken >= SLOTS {
+    if queues.dead || queues.ended || taken >= SLOTS {
       return Err(EdgeLinkError::Backpressure);
     }
     queues.sending.push_back(frame.clone());
@@ -90,13 +105,20 @@ impl EdgeLinkPort for SlotLink {
 
   fn try_recv_frame(&mut self) -> Result<Option<EdgeFrame>, EdgeLinkError> {
     let mut queues = self.0.borrow_mut();
+    if queues.turn == Some(0) {
+      return Ok(None);
+    }
+    queues.turn = queues.turn.map(|frames| frames - 1);
     match queues.arrived.pop_front() {
-      | None if queues.dead => Err(EdgeLinkError::Closed),
+      | None if queues.dead || queues.ended => Err(EdgeLinkError::Closed),
       | arrived => Ok(arrived),
     }
   }
 
   fn close(&mut self) {
-    self.0.borrow_mut().dead = true;
+    let mut queues = self.0.borrow_mut();
+    queues.dead = true;
+    queues.turn = None;
+    queues.sending.clear();
   }
 }

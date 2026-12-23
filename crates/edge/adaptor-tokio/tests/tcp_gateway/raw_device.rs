@@ -79,6 +79,12 @@ impl RawDevice {
     frames
   }
 
+  /// Waits until the gateway aborts the connection.
+  pub(crate) async fn expect_reset(&mut self) {
+    let end = within_deadline("the end of the connection", self.stream.read(&mut [0])).await;
+    assert_eq!(end.map_err(|error| error.kind()), Err(ErrorKind::ConnectionReset));
+  }
+
   /// Ends the connection from this side. Frames may still arrive.
   pub(crate) async fn leave(&mut self) {
     self.stream.shutdown().await.expect("close the sending side");

@@ -16,6 +16,9 @@ use crate::gateway_actor::GatewayActor;
 /// it greets the gateway with a valid handshake, so a device that has lost its connection can come
 /// back before the loss is noticed. Messages that the old connection had yet to write are then lost.
 ///
+/// A device that ends only its sending side still gets the messages that its connection has taken,
+/// until it comes back over another one. Later messages wait for that one.
+///
 /// While the device is away, the actor queues messages as the offline policy says. Messages that it
 /// cannot send or keep go to dead letters. A message that it has handed to a connection does not, even
 /// if the connection ends before the device gets it.
@@ -25,12 +28,17 @@ use crate::gateway_actor::GatewayActor;
 ///
 /// A connection that only stays silent is kept until the device comes back over another one.
 ///
-/// A new connection has to greet the gateway within the connect timeout of the profile. If more
-/// connections wait than the profile allows, the oldest of them is closed.
+/// A new connection has to greet the gateway within the connect timeout of the profile. If as many
+/// connections wait as the profile allows, another one is closed. A device that comes back in that
+/// time has to try again, for up to the connect timeout.
 ///
 /// The gateway does not authenticate the device. Use it only on a closed network.
 ///
-/// Stopping the actor closes the listener and the connection. A restart keeps the listener.
+/// Stopping the actor closes the listener, resets the connection, and sends the messages that wait to
+/// dead letters. A restart does the same, but keeps the listener, so the device can connect again.
+///
+/// The actor needs a mailbox without a bound. A connection wakes the actor once and then waits for
+/// it, so it would stall if a full mailbox refused that message.
 #[derive(Clone)]
 pub struct TokioEdgeGateway {
   /// Empty once the actor has stopped, even while copies of its recipe live on.

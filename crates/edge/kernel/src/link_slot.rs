@@ -5,33 +5,37 @@
 use fraktor_edge_port::{frame::EdgeFrame, EdgeLinkError, EdgeLinkPort};
 
 /// Current link of the device. An empty slot behaves as a closed link.
+///
+/// At most one connection writes at a time, so the slot also holds the link that is still finishing.
 #[derive(Debug)]
 pub(crate) struct LinkSlot<L> {
   pub(crate) link: Option<L>,
-  /// Whether the link is about to be given up. It then takes no more frames, but still hands over
-  /// those that have arrived.
-  retiring: bool,
+  /// Link of a device that has ended its sending side. The transport still writes what the link has
+  /// accepted.
+  finishing: Option<L>,
 }
 
-impl<L> LinkSlot<L> {
+impl<L: EdgeLinkPort> LinkSlot<L> {
   pub(crate) const fn empty() -> Self {
-    Self { link: None, retiring: false }
+    Self { link: None, finishing: None }
   }
 
+  /// Uses `link` from now on, and ends the writes of an earlier one.
   pub(crate) fn fill(&mut self, link: L) {
-    *self = Self { link: Some(link), retiring: false };
+    if let Some(mut finishing) = self.finishing.take() {
+      finishing.close();
+    }
+    self.link = Some(link);
   }
 
-  pub(crate) const fn retire(&mut self) {
-    self.retiring = true;
+  /// Gives up the current link, but lets it write what it has accepted.
+  pub(crate) fn finish(&mut self) {
+    self.finishing = self.link.take();
   }
 }
 
 impl<L: EdgeLinkPort> EdgeLinkPort for LinkSlot<L> {
   fn send_frame(&mut self, frame: &EdgeFrame) -> Result<(), EdgeLinkError> {
-    if self.retiring {
-      return Err(EdgeLinkError::Backpressure);
-    }
     self.link.as_mut().map_or(Err(EdgeLinkError::Closed), |link| link.send_frame(frame))
   }
 

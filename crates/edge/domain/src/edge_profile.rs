@@ -80,13 +80,11 @@ impl EdgeProfile {
     self.max_waiting_connections
   }
 
-  /// Returns how many of the `waiting` connections a gateway closes, oldest first, before it lets
-  /// another one wait.
-  ///
-  /// The one that has waited longest is the least likely to greet.
+  /// Tells whether a gateway keeps another connection while `waiting` connections have not been
+  /// offered to its session. Otherwise it closes the new one.
   #[must_use]
-  pub const fn surplus_connections(&self, waiting: u16) -> u16 {
-    waiting.saturating_sub(self.max_waiting_connections.saturating_sub(1))
+  pub const fn admits_connection(&self, waiting: u16) -> bool {
+    waiting < self.max_waiting_connections
   }
 
   /// Returns how long a connection attempt may take, from its start to the accepted handshake.

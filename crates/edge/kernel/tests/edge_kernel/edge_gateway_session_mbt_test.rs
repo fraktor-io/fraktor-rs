@@ -48,6 +48,8 @@ struct SessionDriver {
   transport: Option<SlotTransport>,
   /// Transport of the link that the current one has replaced.
   old: Option<SlotTransport>,
+  /// Transport that still writes, although the device has ended its sending side.
+  finishing: Option<SlotTransport>,
   replaced: i64,
   told: u32,
   received: i64,
@@ -68,6 +70,7 @@ impl SessionDriver {
       session: EdgeGatewaySession::new(EdgeProfile::constrained(), policy),
       transport: None,
       old: None,
+      finishing: None,
       replaced: 0,
       told: 0,
       received: 0,
@@ -86,6 +89,9 @@ impl SessionDriver {
     if transport.is_closed() {
       return;
     }
+    if let Some(finishing) = self.finishing.take() {
+      self.replaced += i64::from(finishing.is_closed());
+    }
     if let Some(old) = self.transport.replace(transport) {
       self.replaced += i64::from(old.is_closed());
       self.old = Some(old);
@@ -96,6 +102,12 @@ impl SessionDriver {
     let [high, low] = integer_pick(step, "credit")?.to_be_bytes();
     self.open(EdgeFrameKind::Handshake, &[0, 8, high, low]);
     Ok(())
+  }
+
+  /// Returns the transport that writes frames.
+  fn writer(&mut self) -> Result<&mut SlotTransport> {
+    let writer = self.transport.as_mut().or(self.finishing.as_mut());
+    Ok(writer.ok_or_else(|| io::Error::other("no transport writes"))?)
   }
 
   fn transport(&mut self) -> Result<&mut SlotTransport> {
@@ -123,7 +135,7 @@ impl SessionDriver {
   /// Takes frames as a transport does, and lets the device receive them.
   fn write(&mut self, most: usize) -> Result {
     for _ in 0..most {
-      let Some(frame) = self.transport()?.take() else { break };
+      let Some(frame) = self.writer()?.take() else { break };
       match (frame.kind(), frame.payload()) {
         | (EdgeFrameKind::Data, [_, _, _, _, number @ ..]) => {
           self.received += 1;
@@ -133,7 +145,8 @@ impl SessionDriver {
         | _ => {},
       }
     }
-    if self.transport()?.is_idle() {
+    if self.writer()?.is_idle() {
+      self.finishing = None;
       self.exchange();
     }
     Ok(())
@@ -154,8 +167,11 @@ impl Driver for SessionDriver {
         return Ok(());
       },
       | "connectAgain" => {
-        if let (Some(old), 1) = (&mut self.transport, integer_pick(step, "left")?) {
-          old.send(EdgeFrameKind::Data, &MESSAGE);
+        if let Some(old) = &mut self.transport {
+          old.end_turn_after(1);
+          for _ in 0..integer_pick(step, "left")? {
+            old.send(EdgeFrameKind::Data, &MESSAGE);
+          }
         }
         self.greet(step)?;
         return Ok(());
@@ -183,12 +199,22 @@ impl Driver for SessionDriver {
         }
         return Ok(());
       },
+      | "deviceEndsItsSide" => {
+        if integer_pick(step, "left")? == 1 {
+          self.transport()?.send(EdgeFrameKind::Data, &MESSAGE);
+        }
+        self.transport()?.end_side();
+        self.finishing = self.transport.take();
+        self.exchange();
+        return Ok(());
+      },
       | "closeLink" => {
         self.exchange();
         return Ok(());
       },
       | "stop" => {
         self.dead_lettered += self.session.stop().len();
+        self.finishing = None;
         self.transport = None;
         return Ok(());
       },
@@ -260,6 +286,7 @@ fn edge_gateway_session_matches_quint_spec() {
     "closeLink",
     "connect",
     "connectAgain",
+    "deviceEndsItsSide",
     "deviceTell",
     "grantSome",
     "init",
@@ -287,7 +314,7 @@ fn edge_gateway_session_rejects_each_mutant() {
   // Both lose as many messages, but not the same ones. The next numbers to arrive show it.
   const OTHER_MESSAGES: [Way; 2] = [("writeAll", &["lastReceived"]), ("writeOne", &["lastReceived"])];
 
-  let expected: [(&str, &[Way]); 19] = [
+  let expected: [(&str, &[Way]); 22] = [
     // Control frames take the slots of the model, so it sends fewer of the messages that have credit.
     (
       "initSharesSlots",
@@ -339,6 +366,7 @@ fn edge_gateway_session_rejects_each_mutant() {
         ("breakOversized", &["queued"]),
         ("breakUnexpected", &["queued"]),
         ("closeLink", &["queued"]),
+        ("deviceEndsItsSide", &["queued"]),
         ("tellOnAFailedLink", &["queued"]),
         // The same, when the queue of the session was full.
         ("tellOnAFailedLink", &["dropped", "queued"]),
@@ -350,7 +378,16 @@ fn edge_gateway_session_rejects_each_mutant() {
       ],
     ),
     // Only the session handles the message that arrived before the end.
-    ("initLosesUnreadFrames", &[("closeLink", &["delivered"]), ("connectAgain", &["delivered"])]),
+    (
+      "initLosesUnreadFrames",
+      &[("closeLink", &["delivered"]), ("connectAgain", &["delivered"]), ("deviceEndsItsSide", &["delivered"])],
+    ),
+    // The model leaves messages behind that arrived beyond the turn of the host.
+    ("initLeavesFramesBeyondTheTurn", &[("connectAgain", &["delivered"])]),
+    // The model loses the frames that a finishing link still writes.
+    ("initCutsOffTheRest", &[("connect", &["replaced"])]),
+    // The model lets the finishing link go on beside the new one.
+    ("initFinishesBesideTheNewLink", &[("connectAgain", &["replaced"])]),
     // The model sends its messages in another order.
     ("initPutsTheNewestFirst", &OTHER_MESSAGES),
     // Only the model keeps its credit.
@@ -360,6 +397,7 @@ fn edge_gateway_session_rejects_each_mutant() {
         ("breakOversized", &["credits"]),
         ("breakUnexpected", &["credits"]),
         ("closeLink", &["credits"]),
+        ("deviceEndsItsSide", &["credits"]),
         ("tellOnAFailedLink", &["credits"]),
         ("stop", &["credits"]),
       ],

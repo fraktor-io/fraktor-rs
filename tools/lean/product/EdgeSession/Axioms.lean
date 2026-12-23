@@ -7,7 +7,7 @@ import EdgeSession
 #print axioms EdgeSession.Proofs.credit_budget_admissible_grant_spec
 #print axioms EdgeSession.Proofs.credit_budget_reconnect_window_spec
 #print axioms EdgeSession.Proofs.profile_empty_budget_bounded
-#print axioms EdgeSession.Proofs.profile_surplus_connections_spec
+#print axioms EdgeSession.Proofs.profile_admits_connection_spec
 #print axioms EdgeSession.Proofs.session_transition_refines
 #print axioms EdgeSession.Proofs.session_transition_total
 #print axioms EdgeSession.Proofs.session_all_states_reachable

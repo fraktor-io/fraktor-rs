@@ -15,11 +15,16 @@
 //   replaces the earlier one, because both belong to the same device.
 // - `TcpConnection.scala:102-106,241` closes a connection that nobody registers for in time
 //   (`register-timeout`, `actor/src/main/resources/reference.conf:1024-1026`). Here a connection has
-//   to greet in time, and the number of those that wait is bounded: the oldest one makes room.
-// - `TcpConnection.scala:126-151,326-330` finishes accepted writes after the peer has closed its
-//   side, and takes no new ones. The Tokio host does the same, but only for the connect timeout.
+//   to greet in time.
+// - `SelectionHandler.scala:367-386` and `TcpListener.scala:113-118` close a new connection once the
+//   limit (`max-channels`) is reached. The Tokio host does so for the connections that wait to greet.
+// - `TcpConnection.scala:125-148,326-330` finishes accepted writes after the peer has closed its
+//   side, takes no new ones, and has no time limit. So does this session, until another connection
+//   takes the place.
 // - `TcpConnection.scala:350-353` ends the connection at once after an I/O error, and drops what was
 //   still to be written. So do an error and a replacement here.
+// - `TcpConnection.scala:60-67,404-413` resets the connection when its handler stops. So does the
+//   Tokio host. A restart of the handler keeps the connection in Pekko, but not here yet (#2526).
 // - `Tcp.scala:74-77` offers TCP keep-alive as an option. No check of a silent connection exists here
 //   yet either.
 //
@@ -64,11 +69,14 @@
 //   the `Pong` frames from the others.
 //
 //   `oldOpen` tells that a replaced connection has not ended yet.
+//   `link` is "none", "open", "dead" (the host has not been told yet), or "finishing" (the device has
+//   ended its sending side, and frames wait to be written).
 //
 // What happens when a device comes back while its earlier connection is still open:
-// - Messages that had arrived over the earlier connection are delivered. Frames that had arrived in
-//   part are not.
+// - Messages in the receive queue of the earlier connection are delivered, however many they are.
+//   Bytes that the transport has not split into frames and queued yet are lost.
 // - Frames that the earlier connection had yet to write are lost, as at the end of any connection.
+// - A connection that is still finishing its writes ends as well, so only one connection writes.
 // - Messages that wait are sent over the new connection only, which starts with all its slots free.
 // - The end of the earlier connection, however late, changes nothing.
 //
@@ -85,6 +93,9 @@
 //                             once the queue is empty
 // - `linkDies`             -> the transport ends, but the host has not been told yet
 // - `closeLink`            -> `exchange`, once the host has been told
+// - `deviceEndsItsSide`    -> the link hands over what had arrived and reports `Closed`, but its
+//                             transport still writes what the link has accepted. Without such
+//                             frames, this is `linkDies` and `closeLink`
 // - `stop`                 -> `stop`
 //
 // Model bounds and exclusions:
@@ -92,9 +103,7 @@
 // - The link has separate slots for messages and for control frames, and refuses a frame with
 //   `Backpressure` when they are taken or when the transport has ended.
 // - Sockets, tasks, and the mailbox of a host are out of the model, and so are the connections that
-//   wait to greet. `EdgeProfile::surplus_connections` bounds those, which is proved in Lean.
-// - A transport that ends stops writing at once. If the device has ended only its sending side, the
-//   Tokio host still writes the frames in its send queue. A unit test covers that.
+//   wait to greet. `EdgeProfile::admits_connection` bounds those, which is proved in Lean.
 // - Handshakes and offline tells in detail are in `edge_gateway_proxy.qnt`.
 module edge_gateway_session {
   pure val CAPACITY = 8
@@ -343,6 +352,9 @@ module edge_gateway_session {
   action initEndsWithTheOldLink = initAs("endsWithTheOldLink")
   action initEndsForAStranger = initAs("endsForAStranger")
   action initAddsUpCredits = initAs("addsUpCredits")
+  action initLeavesFramesBeyondTheTurn = initAs("leavesFramesBeyondTheTurn")
+  action initCutsOffTheRest = initAs("cutsOffTheRest")
+  action initFinishesBesideTheNewLink = initAs("finishesBesideTheNewLink")
 
   pure def accept(g: Gateway, credit: int, rule: str): Gateway =
     settle(sendControls({ ...g, active: true, credits: credit, window: CAPACITY }, 1, false), rule)
@@ -364,14 +376,16 @@ module edge_gateway_session {
     val old = if (mutant == "sendsOverTheOldLink") flush(gateway, true, mutant) else gateway
     val offered = if (mutant == "addsUpCredits") min(gateway.credits + credit, CAPACITY) else credit
     val waits = link == "open" and mutant == "waitsForTheOldLink"
-    val delivers = if (mutant == "losesUnreadFrames") 0 else min(arrived, gateway.window)
+    val handled = if (mutant == "leavesFramesBeyondTheTurn") min(arrived, 1) else arrived
+    val delivers = if (mutant == "losesUnreadFrames") 0 else min(handled, gateway.window)
+    val replaces = link == "open" or (link == "finishing" and mutant != "finishesBesideTheNewLink")
     all {
       link != "none",
       if (waits) become(gateway, link) else become(accept(end(old, mutant), offered, mutant), "open"),
       delivered' = if (waits) delivered else delivered + delivers,
       unread' = if (waits) unread else 0,
       oldOpen' = if (waits) oldOpen else link == "open",
-      replaced' = if (waits or link == "dead") replaced else replaced + 1,
+      replaced' = if (replaces and not(waits)) replaced + 1 else replaced,
       told' = told,
       deadLettered' = deadLettered,
       keepDevice,
@@ -380,8 +394,8 @@ module edge_gateway_session {
 
   action connectAgain = {
     nondet credit = Set(0, CAPACITY).oneOf()
-    nondet left = Set(0, 1).oneOf()
-    connectAgainWith(credit, if (link == "dead") unread else left)
+    nondet left = Set(0, 1, 8).oneOf()
+    connectAgainWith(credit, if (link == "dead") unread else if (link == "open") left else 0)
   }
 
   // The current connection, if any, goes on.
@@ -515,29 +529,30 @@ module edge_gateway_session {
   // The device sends a frame above the size limit.
   action breakOversized = breakProtocol
 
+  // A finishing link has no session any more, so nothing follows the last frame.
+  action wrote(written: Gateway): bool = {
+    val rest = written
+    if (link == "open") become(afterWrite(rest), "open")
+    else become(rest, if (framesIn(rest) > 0) "finishing" else "none")
+  }
+
   // The transport takes the oldest frame.
   action writeOne = {
     val control = gateway.controls > 0 and gateway.ahead.get(1) == 0
     all {
-      link == "open",
+      Set("open", "finishing").contains(link),
       framesIn(gateway) > 0,
-      if (control) become(
-        afterWrite({
-          ...gateway,
-          controls: gateway.controls - 1,
-          ahead: SLOTS.mapBy(slot => at(gateway.ahead, slot + 1)),
-          isPong: SLOTS.mapBy(slot => slot < 16 and gateway.isPong.get(min(slot + 1, 16))),
-        }),
-        "open"
-      ) else become(
-        afterWrite({
-          ...gateway,
-          sending: gateway.sending - 1,
-          line: SLOTS.mapBy(slot => at(gateway.line, slot + 1)),
-          ahead: SLOTS.mapBy(slot => gateway.ahead.get(slot) - 1),
-        }),
-        "open"
-      ),
+      if (control) wrote({
+        ...gateway,
+        controls: gateway.controls - 1,
+        ahead: SLOTS.mapBy(slot => at(gateway.ahead, slot + 1)),
+        isPong: SLOTS.mapBy(slot => slot < 16 and gateway.isPong.get(min(slot + 1, 16))),
+      }) else wrote({
+        ...gateway,
+        sending: gateway.sending - 1,
+        line: SLOTS.mapBy(slot => at(gateway.line, slot + 1)),
+        ahead: SLOTS.mapBy(slot => gateway.ahead.get(slot) - 1),
+      }),
       received' = if (control) received else received + 1,
       lastReceived' = if (control) lastReceived else gateway.line.get(1),
       pongs' = if (control and gateway.isPong.get(1)) pongs + 1 else pongs,
@@ -547,13 +562,43 @@ module edge_gateway_session {
 
   // The transport takes all frames.
   action writeAll = all {
-    link == "open",
+    Set("open", "finishing").contains(link),
     framesIn(gateway) > 0,
-    become(afterWrite({ ...loseFrames(gateway), lost: gateway.lost }), "open"),
+    wrote({ ...loseFrames(gateway), lost: gateway.lost }),
     received' = received + gateway.sending,
     lastReceived' = if (gateway.sending > 0) at(gateway.line, gateway.sending) else lastReceived,
     pongs' = pongs + SLOTS.filter(slot => slot <= gateway.controls and gateway.isPong.get(slot)).size(),
     keepRest,
+  }
+
+  // The device ends its sending side, and may have sent a message before. The frames that the link
+  // has accepted are still written, until another connection takes its place.
+  action endSide(left: int): bool = {
+    val ended = end(gateway, mutant)
+    all {
+      link == "open",
+      gateway.active,
+      // Without such frames, this is `linkDies` and `closeLink`.
+      framesIn(gateway) > 0,
+      if (mutant != "cutsOffTheRest") become({
+        ...ended,
+        line: gateway.line,
+        sending: gateway.sending,
+        controls: gateway.controls,
+        lost: gateway.lost,
+      }, "finishing") else become(ended, "none"),
+      delivered' = delivered + (if (mutant == "losesUnreadFrames") 0 else min(left, gateway.window)),
+      unread' = unread,
+      told' = told,
+      deadLettered' = deadLettered,
+      keepOld,
+      keepDevice,
+    }
+  }
+
+  action deviceEndsItsSide = {
+    nondet left = Set(0, 1).oneOf()
+    endSide(left)
   }
 
   // The frames still to be sent are lost at once. A message from the device may still be unread.
@@ -609,6 +654,7 @@ module edge_gateway_session {
     writeOne,
     writeAll,
     linkDies,
+    deviceEndsItsSide,
     closeLink,
     stop,
   }
@@ -732,6 +778,28 @@ module edge_gateway_session {
     .expect(connected and state == "active")
     .then(writeAll)
     .expect(received == 1 and lastReceived == 9 and gateway.lost == 8)
+
+  run deviceThatEndsItsSideGetsTheRestTest = initWith("dropNewest", "none")
+    .then(connectWith(8))
+    .then(tell(8))
+    .then(endSide(1))
+    .expect(not(connected) and delivered == 1 and gateway.sending == 8)
+    .then(tell(1))
+    .expect(queued == 1)
+    .then(writeAll)
+    .expect(received == 8 and link == "none" and queued == 1)
+
+  run anotherConnectionEndsTheRestTest = initWith("dropNewest", "none")
+    .then(connectWith(8))
+    .then(tell(8))
+    .then(endSide(0))
+    .then(writeOne)
+    .then(writeOne)
+    .then(tell(1))
+    .then(connectAgainWith(8, 0))
+    .expect(connected and replaced == 1 and gateway.lost == 7)
+    .then(writeAll)
+    .expect(received == 2 and lastReceived == 9)
 
   run aStrangerDoesNotEndTheLinkTest = initWith("dropNewest", "none")
     .then(connectWith(8))

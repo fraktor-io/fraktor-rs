@@ -176,17 +176,15 @@ def edge_profile.EdgeProfile.impl.max_waiting_connections
   (self : edge_profile.EdgeProfile) : Result Std.U16 := do
   ok self.max_waiting_connections
 
-/-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::surplus_connections]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 88:2-90:3
+/-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::admits_connection]:
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 86:2-88:3
     Visibility: public -/
-def edge_profile.EdgeProfile.surplus_connections
-  (self : edge_profile.EdgeProfile) (waiting : Std.U16) : Result Std.U16 := do
-  let i ←
-    lift (core.num.U16.saturating_sub self.max_waiting_connections 1#u16)
-  ok (core.num.U16.saturating_sub waiting i)
+def edge_profile.EdgeProfile.admits_connection
+  (self : edge_profile.EdgeProfile) (waiting : Std.U16) : Result Bool := do
+  ok (waiting < self.max_waiting_connections)
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::connect_timeout_millis]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 94:2-96:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 92:2-94:3
     Visibility: public -/
 def edge_profile.EdgeProfile.impl.connect_timeout_millis
   (self : edge_profile.EdgeProfile) : Result Std.U32 := do
@@ -204,7 +202,7 @@ def edge_reconnect_backoff.EdgeReconnectBackoff.new
   else ok { min_millis, max_millis, delay_millis := min_millis }
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::reconnect_backoff]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 100:2-102:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 98:2-100:3
     Visibility: public -/
 def edge_profile.EdgeProfile.reconnect_backoff
   (self : edge_profile.EdgeProfile) :
@@ -214,7 +212,7 @@ def edge_profile.EdgeProfile.reconnect_backoff
     self.max_backoff_millis
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::empty_credit_budget]:
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 106:2-108:3
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 104:2-106:3
     Visibility: public -/
 def edge_profile.EdgeProfile.empty_credit_budget
   (self : edge_profile.EdgeProfile) :

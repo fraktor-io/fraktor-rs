@@ -63,7 +63,7 @@ impl GatewayActor {
     }
   }
 
-  /// Ends the connections, and reports the messages that were never sent.
+  /// Resets the connections, and reports the messages that were never sent.
   fn end(&mut self, context: &ActorContext<'_>) {
     drop(mem::take(&mut self.server));
     for message in self.session.stop() {

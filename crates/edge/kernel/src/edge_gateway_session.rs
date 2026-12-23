@@ -26,7 +26,9 @@ use crate::{
 /// A link whose connection has ended should refuse frames with [`EdgeLinkError::Backpressure`],
 /// hand over the frames that arrived before the end, and only then report
 /// [`EdgeLinkError::Closed`]. The session then delivers those frames and keeps new messages for the
-/// next connection. An earlier link that ends late cannot affect the current one, because only the
+/// next connection. It holds on to the link without closing it, because a device that has ended only
+/// its sending side still gets the frames that the link has accepted. The next connection, or
+/// [`Self::stop`], ends that. An earlier link that ends late cannot affect the current one, because only the
 /// link itself reports its end.
 #[derive(Debug)]
 pub struct EdgeGatewaySession<L> {
@@ -74,8 +76,8 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
   /// the current connection as it is.
   ///
   /// A device that has lost its connection may come back before the host has noticed the loss, so the
-  /// new link takes the place of the current one. Messages that had arrived over the current link are
-  /// returned. Frames that it had yet to write are lost, as at the end of any connection. Messages
+  /// new link takes the place of the current one, which is closed. The messages that the current link
+  /// still hands over are returned. Frames that an earlier link had yet to write are lost. Messages
   /// that wait are sent over the new link only.
   #[must_use = "the returned messages are lost unless the host delivers them"]
   pub fn open(&mut self, mut link: L) -> Vec<EdgeMessage> {
@@ -83,7 +85,9 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
       link.close();
       return Vec::new();
     };
-    self.link.retire();
+    if let Some(current) = self.link_mut() {
+      current.close();
+    }
     let delivered = self.exchange();
     self.end();
     self.link.fill(link);
@@ -108,7 +112,10 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
       }
     };
     let delivered = self.proxy.drain_delivered();
-    if polled.and_then(|()| self.grant_credits()).is_err_and(ends_connection) {
+    if polled == Err(EdgeLinkError::Closed) {
+      self.link.finish();
+      self.disconnect();
+    } else if polled.and_then(|()| self.grant_credits()).is_err_and(ends_connection) {
       self.end();
     }
     delivered
@@ -133,9 +140,12 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
   }
 
   /// Gives the link up for good, and returns the messages that were never sent.
+  ///
+  /// The link is dropped without being closed, so the transport aborts the connection.
   #[must_use = "the returned messages are lost unless the host sends them to dead letters"]
   pub fn stop(&mut self) -> Vec<EdgeMessage> {
-    self.end();
+    self.link = LinkSlot::empty();
+    self.disconnect();
     self.proxy.drain_queued()
   }
 
@@ -146,9 +156,13 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
     Ok(())
   }
 
-  /// The proxy refuses the report when no session was active, and then there is nothing to end.
   fn end(&mut self) {
     self.link.close();
+    self.disconnect();
+  }
+
+  /// The proxy refuses the report when no session was active, and then there is nothing to end.
+  fn disconnect(&mut self) {
     self.proxy.on_peer_disconnected().unwrap_or_default();
   }
 }

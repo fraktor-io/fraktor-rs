@@ -14,17 +14,17 @@ async fn connections_wait_for_their_first_frame_side_by_side() {
   current.greet(8).await;
 
   let mut silent = Vec::new();
-  for _ in 0..=EdgeProfile::constrained().max_waiting_connections() {
+  for _ in 0..EdgeProfile::constrained().max_waiting_connections() {
     silent.push(RawDevice::new(host.raw_connection().await));
   }
-  assert_eq!(silent.remove(0).read_to_end().await, [], "the one that has waited longest makes room");
+  let mut surplus = RawDevice::new(host.raw_connection().await);
+  assert_eq!(surplus.read_to_end().await, [], "no place is free");
   current.settle().await;
 
-  let mut back = RawDevice::new(host.raw_connection().await);
-  back.greet(8).await;
+  silent.remove(1).greet(8).await;
   assert_eq!(current.read_to_end().await, [], "the device has come back");
 
-  silent.remove(1).greet(8).await;
+  RawDevice::new(host.raw_connection().await).greet(8).await;
   host.shutdown().await;
 }
 
@@ -50,6 +50,21 @@ async fn half_a_greeting_leaves_the_current_connection_alone() {
   broken.send(EdgeFrameKind::Handshake, &[0, 8]).await;
   assert_eq!(broken.read_to_end().await, []);
   assert_eq!(current.settle().await, []);
+  host.shutdown().await;
+}
+
+#[tokio::test]
+async fn stopping_the_gateway_resets_the_connection() {
+  let host = Host::start("reset-connection", EdgeOfflinePolicy::DropNewest).await;
+  let mut device = RawDevice::new(host.raw_connection().await);
+  device.greet(8).await;
+  let mut waiting = RawDevice::new(host.raw_connection().await);
+  // The gateway accepts in order, so it has accepted the waiting connection once this one is served.
+  device = RawDevice::new(host.raw_connection().await);
+  device.greet(8).await;
+  host.stop_gateway().await;
+  device.expect_reset().await;
+  waiting.expect_reset().await;
   host.shutdown().await;
 }
 

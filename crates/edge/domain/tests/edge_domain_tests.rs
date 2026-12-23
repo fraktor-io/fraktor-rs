@@ -113,10 +113,10 @@ fn edge_profiles_expose_constrained_and_standard_defaults() {
 }
 
 #[test]
-fn waiting_connections_make_room_only_when_every_place_is_taken() {
+fn a_connection_may_wait_only_while_a_place_is_free() {
   let profile = EdgeProfile::constrained();
-  for (waiting, surplus) in [(0, 0), (3, 0), (4, 1), (5, 2)] {
-    assert_eq!(profile.surplus_connections(waiting), surplus, "{waiting} waiting");
+  for (waiting, admitted) in [(0, true), (3, true), (4, false), (5, false)] {
+    assert_eq!(profile.admits_connection(waiting), admitted, "{waiting} waiting");
   }
 }
 
