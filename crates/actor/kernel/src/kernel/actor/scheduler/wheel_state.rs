@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 
 use super::{Cancellable, TaskHolder};
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::actor::WheelSlot;
+use fraktor_actor_kernel_domain::actor::{idle_ticks, WheelSlot};
 
 #[cfg(test)]
 #[path = "wheel_state_test.rs"]
@@ -153,14 +153,52 @@ impl WheelState {
   /// each of those steps only counts a tick. A wheel that holds a task is
   /// left alone, so its tasks still run bucket by bucket.
   pub(crate) fn skip_empty_ticks(&mut self, now_nanos: i64) {
-    if self.has_tasks() {
-      return;
+    if !self.has_tasks() {
+      let behind = self.ticks_behind(now_nanos);
+      self.count_ticks(behind);
     }
+  }
+
+  /// Counts the ticks up to `now_nanos` in which no task is due
+  /// ([`idle_ticks`]) in one step, and leaves the wheel as stepping through
+  /// each of them would. Returns the cancelled tasks that this takes out of
+  /// the wheel, to drop outside the lock.
+  ///
+  /// Pekko's thread looks at the wheel in every tick, so it has no use for
+  /// this. The clock of a system that is driven by hand may pass hours
+  /// between two drives. The step looks at every task that waits, as one turn
+  /// of the wheel does, so it does nothing when the wheel is less than a turn
+  /// behind.
+  pub(crate) fn skip_idle_ticks(&mut self, now_nanos: i64) -> Vec<Arc<TaskHolder>> {
+    let mut cancelled = Vec::new();
     let behind = self.ticks_behind(now_nanos);
-    if behind > 0 {
-      self.total_tick = self.total_tick.wrapping_add(behind as i64);
-      self.tick = self.tick.wrapping_add(behind as i32);
+    let turn = self.wheel.len() as u64;
+    if self.has_tasks() && behind < turn {
+      return cancelled;
     }
+    let waiting = self.wheel.iter().flatten().filter(|holder| !holder.is_cancelled());
+    let idle = idle_ticks(behind, turn, waiting.map(|holder| holder.ticks() as u64).min());
+    if idle >= turn {
+      for bucket in &mut self.wheel {
+        bucket.retain(|holder| {
+          let waits = !holder.is_cancelled();
+          if waits {
+            holder.set_ticks(holder.ticks() - idle as i32);
+          } else {
+            cancelled.push(Arc::clone(holder));
+          }
+          waits
+        });
+      }
+      self.held -= cancelled.len();
+    }
+    self.count_ticks(idle);
+    cancelled
+  }
+
+  fn count_ticks(&mut self, ticks: u64) {
+    self.total_tick = self.total_tick.wrapping_add(ticks as i64);
+    self.tick = self.tick.wrapping_add(ticks as i32);
   }
 
   /// Returns how many ticks `next_tick` would advance before it sleeps at

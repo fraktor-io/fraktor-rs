@@ -1,6 +1,6 @@
 import CatchUpTickBudget.Funs
 
-/-! Proofs of `CatchUpTurn::plan` and `CatchUpTickBudget::{new, turn}`
+/-! Proofs of `CatchUpTickBudget::{new, turn}`
 (`crates/actor/kernel-domain/src/actor/`, #1710), extracted by Aeneas into
 `CatchUpTickBudget.Funs`, against the Spec translated from
 `crates/actor/bundle/specs/scheduler_catch_up.qnt`:
@@ -8,16 +8,17 @@ import CatchUpTickBudget.Funs
 | `scheduler_catch_up.qnt` | theorem |
 |---|---|
 | `turnTicks`, `turnMore` with a budget | `turn_refines` |
-| `withinBudget` (a budgeted turn steps at most the budget) | `plan_within_budget` |
-| `turnTicks`, `turnMore` with `budget` 0 (no budget: every tick, nothing left) | `plan_none_steps_every_tick` |
-| `turnMore` (more remains only for a budget the ticks behind exceed) | `plan_more_remains_iff` |
+| `withinBudget` (a budgeted turn steps at most the budget) | `turn_within_budget` |
 | a budget of 0 is no budget | `new_is_some_iff_positive` |
 | repeated turns reach the clock (`budgetStopsAndTheNextTurnGoesOnTest`) | `run_reaches_the_clock` |
 
+A turn without a budget has no plan: `fire_due_tasks` steps every tick behind (`turnTicks` and
+`turnMore` with `budget` 0).
+
 Informal argument: `turn` branches once on `behind > max_ticks`, so each branch is the Spec's
-branch read through `val`, and `plan` either calls `turn` or answers every tick behind. The
-bounds follow from the two branches. `run_reaches_the_clock` inducts on the number of turns: a
-turn that leaves ticks behind steps the whole budget, and the remaining turns cover the rest.
+branch read through `val`. The bound follows from the two branches. `run_reaches_the_clock`
+inducts on the number of turns: a turn that leaves ticks behind steps the whole budget, and the
+remaining turns cover the rest.
 -/
 
 namespace CatchUpTickBudget.Spec
@@ -67,10 +68,10 @@ theorem turn_refines (budget : actor.catch_up_tick_budget.CatchUpTickBudget) (be
     simp [hgt, h, WP.spec_ok]
 
 /-- A budgeted turn never steps more than the budget. -/
-theorem plan_within_budget (budget : actor.catch_up_tick_budget.CatchUpTickBudget) (behind : Std.U64) :
-    actor.catch_up_turn.CatchUpTurn.plan (some budget) behind ⦃ t =>
+theorem turn_within_budget (budget : actor.catch_up_tick_budget.CatchUpTickBudget)
+    (behind : Std.U64) :
+    actor.catch_up_tick_budget.CatchUpTickBudget.turn budget behind ⦃ t =>
       t.ticks.val ≤ budget.max_ticks.val ⦄ := by
-  simp only [actor.catch_up_turn.CatchUpTurn.plan]
   apply WP.spec_mono (turn_refines budget behind)
   intro t ht
   rw [ht.1]
@@ -78,27 +79,6 @@ theorem plan_within_budget (budget : actor.catch_up_tick_budget.CatchUpTickBudge
   split
   · exact Nat.le_refl _
   · exact Nat.le_of_not_lt (by assumption)
-
-/-- Without a budget a turn steps every tick behind and leaves nothing for a later turn. -/
-theorem plan_none_steps_every_tick (behind : Std.U64) :
-    actor.catch_up_turn.CatchUpTurn.plan none behind ⦃ t =>
-      t.ticks = behind ∧ t.more_remains = false ⦄ := by
-  simp [actor.catch_up_turn.CatchUpTurn.plan, actor.catch_up_turn.CatchUpTurn.new, WP.spec_ok]
-
-/-- More remains exactly when a budget is set and the ticks behind exceed it. -/
-theorem plan_more_remains_iff (budget : Option actor.catch_up_tick_budget.CatchUpTickBudget)
-    (behind : Std.U64) :
-    actor.catch_up_turn.CatchUpTurn.plan budget behind ⦃ t =>
-      t.more_remains = true ↔ ∃ b, budget = some b ∧ b.max_ticks.val < behind.val ⦄ := by
-  cases budget with
-  | none =>
-    simp [actor.catch_up_turn.CatchUpTurn.plan, actor.catch_up_turn.CatchUpTurn.new, WP.spec_ok]
-  | some b =>
-    simp only [actor.catch_up_turn.CatchUpTurn.plan]
-    apply WP.spec_mono (turn_refines b behind)
-    intro t ht
-    rw [ht.2]
-    simp [turnMore]
 
 /-- Turns on a clock that does not move reach it: from at most `(n + 1) * budget` ticks behind,
 `n + 1` turns step every tick. -/
