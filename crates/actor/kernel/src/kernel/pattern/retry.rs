@@ -20,13 +20,21 @@ use core::future::{ready, Future};
 use core::num::NonZeroUsize;
 use core::time::Duration;
 
-use portable_atomic::{AtomicU64, Ordering};
+use portable_atomic::{AtomicU32, Ordering};
+
+use crate::kernel::draw_count::DrawCount;
 
 #[cfg(test)]
 #[path = "retry_test.rs"]
 mod tests;
 
-static DELAY_RNG_STATE: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+const INITIAL_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// The seed of the jitter in two halves. A context that draws while another
+/// one seeds may read half of each seed, which is a seed as good as either.
+static SEED_HIGH: AtomicU32 = AtomicU32::new((INITIAL_SEED >> 32) as u32);
+static SEED_LOW: AtomicU32 = AtomicU32::new(INITIAL_SEED as u32);
+static DRAWN: DrawCount = DrawCount::new();
 
 /// Seeds the random source that [`calculate_delay`] draws its jitter from.
 ///
@@ -37,17 +45,15 @@ static DELAY_RNG_STATE: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
 /// library boundary seeds it once per process. The same seed gives the same
 /// sequence of delays, and a `random_factor` of `0.0` never reads the source.
 pub fn seed_calculate_delay(seed: u64) {
-  DELAY_RNG_STATE.store(seed, Ordering::Relaxed);
+  SEED_HIGH.store((seed >> 32) as u32, Ordering::Relaxed);
+  SEED_LOW.store(seed as u32, Ordering::Relaxed);
+  DRAWN.restart();
 }
 
 fn next_unit_f64() -> f64 {
-  let prev = DELAY_RNG_STATE.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
-  let mut z = prev.wrapping_add(0x9E37_79B9_7F4A_7C15);
-  z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-  z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-  z ^= z >> 31;
+  let seed = (u64::from(SEED_HIGH.load(Ordering::Relaxed)) << 32) | u64::from(SEED_LOW.load(Ordering::Relaxed));
   // 53 random bits in [0.0, 1.0)
-  ((z >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
+  ((DRAWN.next_u64(seed) >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
 }
 
 fn duration_from_nanos_u128(nanos: u128) -> Option<Duration> {

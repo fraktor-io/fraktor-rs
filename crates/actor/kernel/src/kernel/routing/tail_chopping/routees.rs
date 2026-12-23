@@ -20,22 +20,21 @@ use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::routing::{TailChoppingSchedule, TailChoppingStep};
-use portable_atomic::{AtomicU64, Ordering};
 
 use super::{TailChoppingReply, TailChoppingRequest};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::Status;
+use crate::kernel::draw_count::{draw, DrawCount};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{AskTimeoutException, CustomRoutee, Routee};
 use crate::kernel::sync::{Arc, Weak};
 
-const SPLITMIX_INCREMENT: u64 = 0x9E37_79B9_7F4A_7C15;
 const INITIAL_SHUFFLE_SEED: u64 = 0x517C_C1B7_2722_0A95;
 
-static SHUFFLE_SEED: AtomicU64 = AtomicU64::new(INITIAL_SHUFFLE_SEED);
+static SHUFFLED: DrawCount = DrawCount::new();
 
 /// The routees selected for one tail-chopping delivery.
 ///
@@ -62,14 +61,9 @@ impl TailChoppingRoutees {
 
   fn shuffled_routees(&self) -> Vec<Routee> {
     let mut routees = self.routees.clone();
-    let mut seed = SHUFFLE_SEED.fetch_add(SPLITMIX_INCREMENT, Ordering::Relaxed);
+    let mut seed = SHUFFLED.next_state(INITIAL_SHUFFLE_SEED);
     for idx in (1..routees.len()).rev() {
-      seed = seed.wrapping_add(SPLITMIX_INCREMENT);
-      let mut z = seed;
-      z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-      z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-      z ^= z >> 31;
-      let swap_with = (z as usize) % (idx + 1);
+      let swap_with = (draw(&mut seed) as usize) % (idx + 1);
       routees.swap(idx, swap_with);
     }
     routees
