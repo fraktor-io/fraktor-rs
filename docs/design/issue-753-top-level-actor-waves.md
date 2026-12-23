@@ -55,7 +55,7 @@ While a queued run holds an `Arc` to the mailbox, its address cannot collide wit
 
 We did not adopt upstream's `Mailbox.run` approach of leaving closed mailbox runs in the queue, because that changes `manual.is_empty()` (used by `settle_after_run` and `Executor::with_permit` for reserved termination) and when `ReservationTracker` releases run reservations. That would change state transitions and require a Quint spec first. Adding an index keeps queue contents, dequeue order, and reservation release timing identical.
 
-> [#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480) has since put the count of the live work in the place of `manual.is_empty()`. A run counts from the moment its mailbox wins it until it has ended.
+> [#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480) has since put the count of the live work in the place of `manual.is_empty()`. A run counts from just before its mailbox wins it until it has ended.
 
 ### `/user` child table (`ParentEntry` in `executor_value.rs`)
 

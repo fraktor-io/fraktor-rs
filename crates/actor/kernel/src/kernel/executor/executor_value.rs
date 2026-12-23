@@ -5938,7 +5938,7 @@ impl SharedTables {
   /// The boundary's envelopes are work too: a registration a stopping actor
   /// sends must reach its receiver before the stage moves on. A run can put an
   /// envelope there, and a drive takes it from there into the list, where it
-  /// counts. So the look at the boundary comes last, and nobody else takes an
+  /// counts. So the look at the boundary comes last, and no other drive takes an
   /// envelope while the places are read. A run gives its place in the count back
   /// inside its frame, so the count is read before the frames.
   fn end_has_no_work(&self) -> bool {

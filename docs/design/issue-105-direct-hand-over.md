@@ -52,8 +52,8 @@ the mailbox and the number. It does not own the run.
 - **A close** sets the closed flag, takes the number, and then takes the entries
   of the mailbox out of the list.
 - **The end of the system** decides by the count of the live work. A run holds its
-  place in the count from the moment it is won until it is dropped, and a task for
-  a guardian from the moment it enters the list until it is done, so no move hides
+  place in the count from just before it is won until it is dropped, and a task for
+  a guardian from just before it enters the list until it is done, so no move hides
   one ([#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480)). The first
   decision after the end was asked for moves every waiting run into the list, in
   the same section of the lock, so that a caller that finishes the end finds the
