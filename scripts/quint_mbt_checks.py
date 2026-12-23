@@ -115,6 +115,11 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     ),
     (
         2,
+        "Deadline queue MBT",
+        ("cargo", "test", "-p", "fraktor-actor-adaptor-std", "--lib", "_mbt_test::", "--", "--ignored"),
+    ),
+    (
+        2,
         "Persistence Tokio driver MBT",
         (
             "cargo",
