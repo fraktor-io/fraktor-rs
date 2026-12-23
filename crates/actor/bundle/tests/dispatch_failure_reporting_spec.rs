@@ -44,7 +44,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LoggersSetup};
+use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{
   ActorError, Directive, FailureCause, GuardianSupervisorStrategy, SupervisorStrategy,
@@ -325,12 +325,13 @@ fn pool(threads: usize) -> ThreadPoolExecutorFactory {
   ThreadPoolExecutorFactory::new(NonZeroUsize::new(threads).expect("a pool has threads"))
 }
 
-/// A system on `dispatchers` that starts no logger actor, whose own dispatch
-/// would be rejected too. What the event stream publishes is printed once.
+/// A system on `dispatchers` whose only logger is the standard output one.
+/// It prints what the event stream publishes on the spot. The default logger
+/// is an actor, whose own dispatch would be rejected and reported too.
 fn pooled_system(dispatchers: Dispatchers, failed: Directive) -> ActorSystem {
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
-    .with_setup(LoggersSetup::defaults().with_loggers(Vec::new()))
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
     .with_setup(GuardianSupervisorStrategy::new(move || {
       SupervisorStrategy::one_for_one(10).with_decider(move |_, _| failed)
     }))
