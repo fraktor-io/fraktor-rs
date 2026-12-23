@@ -87,11 +87,13 @@ mod tests;
 /// The behaviour of the status and of scheduling is the fixed mailbox of
 /// `specs/mailbox_scheduling.qnt`.
 ///
-/// **The gate.** The mailbox, not its queue, knows whether it is closed, and
-/// its gate also guards the queue of system messages. A mailbox of a
-/// balancing team shares its queue with the team: a sender puts the message
-/// on the shared queue without looking at the gate, and closing leaves the
-/// shared queue to the rest of the team (Pekko's
+/// **The gate.** The status says whether the mailbox is closed, and the gate
+/// guards the close and the queue of system messages. A queue that
+/// [closes on its drain](MessageQueue::closes_on_drain), as the default one
+/// does, knows of the close too, because only a close drains it. No other
+/// queue does. A mailbox of a balancing team shares its queue with the team:
+/// a sender puts the message on the shared queue without looking at the gate,
+/// and closing leaves the shared queue to the rest of the team (Pekko's
 /// `BalancingDispatcher.scala:75-89` and `:106-109`).
 ///
 /// **Scheduling.** [`try_schedule`](Self::try_schedule) reads whether a run
@@ -108,10 +110,11 @@ mod tests;
 ///
 /// **The way back.** A mailbox of an actor knows the dispatcher that runs it
 /// only through a `Weak`, the one edge out of the mailbox.
-// The gate keeps a closed mailbox from accepting new messages while allowing a
-// shared queue to outlive one mailbox.
-// It is a choice inside what Pekko allows, not a promise to users, so it is
-// written here and not in the rustdoc (docs/decisions/pekko-semantics-first.md).
+// A closed mailbox accepts no new message, but a shared queue may outlive it.
+// Pekko promises less: a message that meets the close can vanish
+// (docs/pekko-differences/2412-late-send-to-closing-mailbox.yaml). So this is
+// no promise to users, and it is written here and not in the rustdoc
+// (docs/guides/porting-rules.md).
 // A normal send to a mailbox with a settled queue of its own takes no gate,
 // as Pekko's `Mailbox.enqueue` takes no lock (#2325). A queue that closes on
 // its drain, as the default one does, takes the message or hands it back by

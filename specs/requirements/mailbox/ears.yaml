@@ -247,8 +247,11 @@ requirements:
   - id: EARS-MBX-030
     parent: SRS-MBX-010
     pattern: ubiquitous
-    text: 既定の無界メールボックス（UnboundedMailbox）のキューは、常に、送信の途中で止まった送信者のためにほかの送信者も取り出しも待たせず、届いたメッセージを届いた順に 1 度ずつ渡し、メッセージを持つかどうかを正しく答えなければならない。
+    text: 既定の無界メールボックス（UnboundedMailbox）のキューは、常に、送信の途中で止まった送信者のためにほかの送信者も取り出しも待たせず（同じキューを使う typed の既定も待たせない点は、取り出す側がその送信者を待つ Pekko の typed の既定と違う）、届いたメッセージを届いた順に 1 度ずつ渡し、メッセージを持つかどうかを正しく答えなければならない。
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:677-690
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:691-704
+      - actor/src/main/java/org/apache/pekko/dispatch/AbstractNodeQueue.java:20-26
+      - actor/src/main/java/org/apache/pekko/dispatch/AbstractNodeQueue.java:167-188

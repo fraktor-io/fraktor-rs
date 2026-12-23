@@ -479,6 +479,9 @@
       ],
       "lines": 916
     },
+    "actor/src/main/java/org/apache/pekko/dispatch/AbstractNodeQueue.java": {
+      "lines": 243
+    },
     "actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala": {
       "lines": 1111
     },
@@ -487,6 +490,9 @@
     },
     "actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala": {
       "lines": 360
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala": {
+      "lines": 626
     },
     "actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala": {
       "lines": 195
