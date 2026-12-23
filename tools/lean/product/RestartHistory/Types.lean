@@ -285,6 +285,18 @@ inductive dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute where
 | PublishPlainDeadLetter :
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
 
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 24:0-24:26
+    Visibility: public -/
+@[reducible]
+def dispatch.mailbox.run_number.RunNumber := Std.U64
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 35:0-35:31
+    Visibility: public -/
+@[reducible]
+def dispatch.mailbox.waiting_run_word.WaitingRunWord := Std.U64
+
 /-- [fraktor_actor_kernel_domain::dispatch::observer_lifecycle::ObserverLifecycle]
     Source: 'crates/actor/kernel-domain/src/dispatch/observer_lifecycle.rs', lines 31:0-44:1
     Visibility: public -/

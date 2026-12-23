@@ -29,11 +29,13 @@ mod processing_guard;
 mod reservation_tracker;
 mod run;
 mod run_outcome;
+mod run_ref;
 mod run_report;
 mod sender_admissions;
 mod status;
 mod system_batch_guard;
 mod system_queue;
+mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
 use core::{mem, time::Duration};
@@ -43,7 +45,7 @@ use portable_atomic::{fence, AtomicBool, Ordering};
 use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
-    calling_thread::{ManualExecutor, ManualTask},
+    calling_thread::ManualExecutor,
     message_queue::{ClassifiedEnvelope, MessageQueue, UnstartedQueue},
     pool::PoolAttachment,
     RunLimits, SystemMessage, Throughput,
@@ -66,11 +68,13 @@ use processing_guard::ProcessingGuard;
 pub(crate) use reservation_tracker::ReservationTracker;
 pub(crate) use run::MailboxRun;
 pub(crate) use run_outcome::RunOutcome;
+pub(crate) use run_ref::RunRef;
 pub(crate) use run_report::RunReport;
 pub(crate) use sender_admissions::SenderAdmissions;
 pub(crate) use status::MailboxStatus;
 use system_batch_guard::SystemBatchGuard;
 pub(crate) use system_queue::SystemQueue;
+use waiting_run::WaitingRun;
 
 #[cfg(test)]
 #[path = "mailbox_test.rs"]
@@ -96,6 +100,12 @@ mod tests;
 /// Every path reserves this way: a sender, a sender of a system message, and
 /// the end of a run.
 ///
+/// **The waiting run.** A run of a mailbox with an executor waits in the
+/// mailbox itself, and its ticket names it (#105). Whoever takes it there
+/// owns it. The end of the system looks for these runs in its actor table, so
+/// a mailbox outside the table keeps none, and once the end has been asked
+/// for every run waits in the list of the system.
+///
 /// **The way back.** A mailbox of an actor knows the dispatcher that runs it
 /// only through a `Weak`, the one edge out of the mailbox.
 // The gate keeps a closed mailbox from accepting new messages while allowing a
@@ -114,6 +124,8 @@ mod tests;
 // (invariant I16).
 pub(crate) struct Mailbox<C> {
   status: MailboxStatus,
+  /// The run that waits for a thread of the mailbox's executor (#105).
+  waiting: WaitingRun,
   processing: AtomicBool,
   started: AtomicBool,
   pub(crate) ctd_lock: super::calling_thread::CallingThreadLock,
@@ -189,6 +201,7 @@ impl<C: MailboxCell> Mailbox<C> {
     };
     Self {
       status: MailboxStatus::new(),
+      waiting: WaitingRun::new(),
       processing: AtomicBool::new(false),
       started: AtomicBool::new(true),
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
@@ -402,41 +415,6 @@ impl<C: MailboxCell> Mailbox<C> {
       Self::schedule(mailbox);
     }
     result
-  }
-
-  /// Reserves the mailbox and, when this call wins, hands the run to the
-  /// dispatcher. Returns `false` when the dispatcher's executor refused the
-  /// ticket of this call twice ([`hand_over`](Self::hand_over)).
-  pub(crate) fn schedule(mailbox: &Arc<Self>) -> bool {
-    Self::try_schedule(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
-  }
-
-  /// Hands `task` to the dispatcher of this mailbox. Without one (the system
-  /// is gone), the task is dropped here, outside every lock.
-  ///
-  /// Returns `false` when the dispatcher's executor refused the ticket of this
-  /// call twice. A ticket names no task, so the task itself may still run on
-  /// another one. A caller that sends for an actor cell then reports the
-  /// receiver ([`SharedTables::report_rejected_send`]), as Pekko catches the
-  /// rejection in `actor/dungeon/Dispatch.scala:136-179`.
-  ///
-  /// The run reserved at the end of another one has no sender, and
-  /// [`ManualExecutor::submit_queued`] logs its rejection as uncaught.
-  ///
-  /// The start of an actor does not report it. Pekko does not catch it there
-  /// (`actor/dungeon/Dispatch.scala:130-134`), so it fails the caller of
-  /// `context.actorOf`, or the guardian after `system.actorOf`. That is not
-  /// done here yet (#2483).
-  ///
-  /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
-  pub(crate) fn hand_over(&self, task: ManualTask<C>) -> bool {
-    self.executor().is_none_or(|executor| executor.submit(task))
-  }
-
-  /// Returns the dispatcher of this mailbox, while its system is alive. The
-  /// only place that follows the way back.
-  pub(crate) fn executor(&self) -> Option<Arc<ManualExecutor<C>>> {
-    self.executor.upgrade()
   }
 
   /// Puts a normal message on the queue. When a bounded queue is full and
@@ -776,6 +754,11 @@ impl<C: MailboxCell> Mailbox<C> {
     match held {
       | None => CloseDrain::empty(),
       | Some((messages, system, cell)) => {
+        // The run goes after the closed bit is up, so a sender that leaves
+        // one later finds the mailbox closed and takes it back.
+        if self.waiting.take_any().is_some() {
+          self.release_reservation();
+        }
         // Senders waiting for room in the drained queue are woken outside
         // the gate, and each finds the mailbox closed.
         if !shares_queue {

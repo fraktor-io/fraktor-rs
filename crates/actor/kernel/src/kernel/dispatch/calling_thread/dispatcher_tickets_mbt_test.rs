@@ -59,7 +59,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 /// The actor of a replayed mailbox; the replay never runs it.
 use alloc::vec;
 use core::mem;
-struct Probe;
+pub(super) struct Probe;
 
 impl MailboxCell for Probe {
   type Env<'a> = ();
@@ -125,8 +125,8 @@ fn a_panicking_lazy_factory_restores_the_mailbox_reservation() {
     WeakScheduler::wheel(Weak::new()),
   );
   let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
-  let ticket = Box::new(|_slot: usize| -> Task { Box::new(|| {}) });
-  manual.install_pool(DispatcherPool::with_dispatchers(vec![dispatcher], Some(0), None, ticket, Box::new(|| {})));
+  let pool = DispatcherPool::with_dispatchers(vec![dispatcher], Some(0), None, Box::new(|| {}));
+  manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
   let mailbox = mailbox(&manual);
   let submit = || {
     assert!(mailbox.status_for_replay().set_as_scheduled(), "the mailbox can reserve a new run");
@@ -224,7 +224,7 @@ struct Bench {
   differences: spin::Mutex<Vec<String>>,
 }
 
-fn mailbox(manual: &Arc<ManualExecutor<Probe>>) -> Arc<Mailbox<Probe>> {
+pub(super) fn mailbox(manual: &Arc<ManualExecutor<Probe>>) -> Arc<Mailbox<Probe>> {
   Arc::new(
     Mailbox::for_actor(
       Arc::new(UnboundedQueue::new(&SpinLockFactory)),
@@ -245,27 +245,29 @@ impl Bench {
     let taken: Arc<spin::Mutex<Option<ReadyTask<Probe>>>> = Arc::new(spin::Mutex::new(None));
     let weak: Weak<ManualExecutor<Probe>> = Arc::downgrade(&manual);
     let into = Arc::clone(&taken);
-    let ticket = Box::new(move |slot: usize| -> Task {
-      let weak = weak.clone();
-      let into = Arc::clone(&into);
-      Box::new(move || {
-        if let Some(manual) = weak.upgrade() {
-          match ManualExecutor::pop_for(&manual, slot) {
-            | Some(task) => *into.lock() = Some(task),
-            | None => manual.park_ticket(slot),
-          }
-        }
-      })
-    });
     let counted = Arc::clone(&reported);
-    manual.install_pool(DispatcherPool::new(
+    let pool = DispatcherPool::new(
       vec![Arc::clone(&keeper) as Arc<dyn DispatcherExecutor>],
       Some(0),
-      ticket,
       Box::new(move || {
         counted.fetch_add(1, Ordering::Relaxed);
       }),
-    ));
+    );
+    manual.install_pool(
+      pool,
+      Box::new(move |slot, _| {
+        let weak = weak.clone();
+        let into = Arc::clone(&into);
+        Box::new(move || {
+          if let Some(manual) = weak.upgrade() {
+            match ManualExecutor::pop_for(&manual, slot) {
+              | Some(task) => *into.lock() = Some(task),
+              | None => manual.park_ticket(slot),
+            }
+          }
+        })
+      }),
+    );
     let (a, b) = (mailbox(&manual), mailbox(&manual));
     Arc::new(Self {
       manual,
@@ -473,12 +475,9 @@ fn a_refusing_slot_does_not_hold_back_the_tickets_of_another() {
   let manual: Arc<ManualExecutor<Probe>> = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
   let shut = Arc::new(Keeper::default());
   let other = Arc::new(Keeper::default());
-  manual.install_pool(DispatcherPool::new(
-    vec![Arc::clone(&shut) as Arc<dyn DispatcherExecutor>, Arc::clone(&other) as Arc<dyn DispatcherExecutor>],
-    None,
-    Box::new(|_slot: usize| -> Task { Box::new(|| {}) }),
-    Box::new(|| {}),
-  ));
+  let executors: Vec<Arc<dyn DispatcherExecutor>> = vec![Arc::clone(&shut) as _, Arc::clone(&other) as _];
+  let pool = DispatcherPool::new(executors, None, Box::new(|| {}));
+  manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
   // The termination keeps the refused runs in the list, so each slot keeps
   // the ticket it is owed.
   manual.drive_by_hand();
