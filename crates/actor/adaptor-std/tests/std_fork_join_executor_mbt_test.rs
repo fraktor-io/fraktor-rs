@@ -17,7 +17,9 @@
 //! 1:1 `quint-connect` model-based tests that replay
 //! `specs/std_fork_join_executor.qnt` against a real two-thread
 //! `ForkJoinExecutor`, with negative controls that name the first divergence
-//! of each broken model (#118).
+//! of every walk of each broken model (#118). `quint-connect` 0.1.2 reads the
+//! walks in the order of the file system, so the walk that comes first differs
+//! between machines.
 //!
 //! Every callback the pool runs is held until the replay tells it to submit a
 //! task, return, or panic. After each input the replay waits until no task
@@ -360,7 +362,33 @@ struct Divergence {
 struct Watch {
   step: usize,
   action: String,
-  first: Option<Divergence>,
+  /// Whether the current walk has diverged, so that the rest of it says nothing
+  /// more.
+  diverged: bool,
+  /// The first divergence of each walk that has one.
+  found: Vec<Divergence>,
+}
+
+impl Watch {
+  /// Notes the step that comes next. Returns whether to replay it.
+  fn enter(&mut self, action: &str) -> bool {
+    if action.starts_with("hold") {
+      (self.step, self.diverged) = (0, false);
+    } else {
+      self.step += 1;
+    }
+    action.clone_into(&mut self.action);
+    !self.diverged
+  }
+
+  fn compare(&mut self, model: &Observed, real: &Observed) {
+    if self.diverged || model == real {
+      return;
+    }
+    self.diverged = true;
+    let (step, action) = (self.step, self.action.clone());
+    self.found.push(Divergence { step, action, model: model.clone(), real: real.clone() });
+  }
 }
 
 #[derive(Debug)]
@@ -376,15 +404,12 @@ impl<'de> Deserialize<'de> for Watched {
 }
 
 impl PartialEq for Watched {
+  /// Notes a divergence and lets the replay go on with the next walk.
   fn eq(&self, other: &Self) -> bool {
     let (model, real) = if self.watch.is_none() { (self, other) } else { (other, self) };
-    if let Some(watch) = real.watch.as_ref().filter(|_| model.state != real.state) {
-      let mut watch = watch.borrow_mut();
-      let (step, action) = (watch.step, watch.action.clone());
-      let (model, real) = (model.state.clone(), real.state.clone());
-      watch.first.get_or_insert(Divergence { step, action, model, real });
-    }
-    model.state == real.state
+    let Some(watch) = &real.watch else { return model.state == real.state };
+    watch.borrow_mut().compare(&model.state, &real.state);
+    true
   }
 }
 
@@ -403,12 +428,10 @@ impl Driver for ForkJoinDriver {
   type State = Watched;
 
   fn step(&mut self, step: &Step) -> Result {
-    {
-      let mut watch = self.watch.borrow_mut();
-      watch.step = if step.action_taken.starts_with("hold") { 0 } else { watch.step + 1 };
-      watch.action.clone_from(&step.action_taken);
+    if self.watch.borrow_mut().enter(&step.action_taken) {
+      self.replay.apply(step)?;
     }
-    self.replay.apply(step)
+    Ok(())
   }
 
   fn config() -> DriverConfig {
@@ -416,9 +439,9 @@ impl Driver for ForkJoinDriver {
   }
 }
 
-/// Replays the traces of the model from `init` with `step`. Returns the first
-/// divergence, if there is one.
-fn replay(name: &str, init: &str, step: &str) -> Option<Divergence> {
+/// Replays every walk of the model from `init` with `step`. Returns the first
+/// divergence of each walk that has one.
+fn replay(name: &str, init: &str, step: &str) -> Vec<Divergence> {
   let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
   let watch = Rc::new(RefCell::new(Watch::default()));
   let driver = ForkJoinDriver { replay: Replay::new(), watch: Rc::clone(&watch) };
@@ -434,22 +457,16 @@ fn replay(name: &str, init: &str, step: &str) -> Option<Divergence> {
       seed,
     },
   };
-  let outcome = run_test(driver, config);
-  let first = watch.borrow().first.clone();
-  match (outcome, first) {
-    | (Ok(()), None) => None,
-    | (Err(_), Some(divergence)) => Some(divergence),
-    | (outcome, first) => panic!("{name} ended with {outcome:?} and the divergence {first:?}"),
-  }
+  run_test(driver, config).unwrap_or_else(|error| panic!("{name} stopped the replay: {error:#}"));
+  watch.take().found
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_fork_join_executor_matches_quint_spec() {
   for step in ["replayStep", "replayBusyStep", "replayPanicStep"] {
-    if let Some(divergence) = replay(step, "start", step) {
-      panic!("the executor left the model of {step} at step {}: {divergence:#?}", divergence.step);
-    }
+    let found = replay(step, "start", step);
+    assert!(found.is_empty(), "the executor left the model of {step}: {found:#?}");
   }
 }
 
@@ -459,16 +476,18 @@ fn runs_a_younger_task(model: &Observed, real: &Observed) -> bool {
     && model.running.iter().zip(&real.running).any(|((_, model), (_, real))| model > real)
 }
 
-/// The model leaves one more task waiting, beside a worker that could run it.
+/// The model leaves one more task waiting, and one worker fewer runs.
 fn strands_a_task(model: &Observed, real: &Observed) -> bool {
   model.waiting == real.waiting + 1 && model.running.len() + 1 == real.running.len()
 }
 
-/// The model never uses the panicked worker 1 again: a task it left waits, or
-/// the other worker runs what the replacement runs in the pool.
-fn misses_the_replacement(model: &Observed, real: &Observed) -> bool {
-  let moved = model.waiting == real.waiting && model.running.values().eq(real.running.values());
-  !model.running.contains_key(&1) && real.running.contains_key(&1) && (strands_a_task(model, real) || moved)
+/// The same tasks run and wait, but the replay gives one of them the number 1,
+/// which no worker has any more in the model.
+fn differs_in_the_worker_number(model: &Observed, real: &Observed) -> bool {
+  model.waiting == real.waiting
+    && model.running.values().eq(real.running.values())
+    && !model.running.contains_key(&1)
+    && real.running.contains_key(&1)
 }
 
 fn loses_waiting_tasks(model: &Observed, real: &Observed) -> bool {
@@ -479,46 +498,133 @@ fn takes_a_late_task(model: &Observed, real: &Observed) -> bool {
   model.rejected < real.rejected
 }
 
+/// A way in which a walk of a broken model may first leave the executor.
+struct Way {
+  actions: &'static [&'static str],
+  differs: fn(&Observed, &Observed) -> bool,
+  /// Why the broken model leaves the executor in this way.
+  why: &'static str,
+}
+
+impl Way {
+  fn shows(&self, divergence: &Divergence) -> bool {
+    self.actions.contains(&divergence.action.as_str()) && (self.differs)(&divergence.model, &divergence.real)
+  }
+}
+
 struct Mutant {
   init: &'static str,
   step: &'static str,
-  /// The actions that may show the divergence first.
-  actions: &'static [&'static str],
-  differs: fn(&Observed, &Observed) -> bool,
+  ways: &'static [Way],
+}
+
+impl Mutant {
+  /// Checks that some walk diverges, and that each one does so in a listed way.
+  fn judge(&self, found: &[Divergence]) -> result::Result<(), String> {
+    let init = self.init;
+    if found.is_empty() {
+      return Err(format!("the executor matched every walk of {init}"));
+    }
+    let Some(divergence) = found.iter().find(|divergence| !self.ways.iter().any(|way| way.shows(divergence))) else {
+      return Ok(());
+    };
+    let whys: Vec<_> = self.ways.iter().map(|way| way.why).collect();
+    Err(format!("{init} left the executor in a way that is not listed: {divergence:#?}\nListed: {whys:#?}"))
+  }
 }
 
 const CLAIMS: &[&str] = &["repeat1", "repeat2", "finish1", "finish2", "panic1", "panic2"];
 const SUBMISSIONS: &[&str] = &["replaySubmit", "replayBurst", "fork1", "fork2", "repeat1", "repeat2"];
 
 const MUTANTS: &[Mutant] = &[
-  Mutant { init: "startLifo", step: "replayStep", actions: CLAIMS, differs: runs_a_younger_task },
-  Mutant { init: "startMissLocalWake", step: "replayStep", actions: &["fork1", "fork2"], differs: strands_a_task },
-  Mutant { init: "startOneSignal", step: "replayStep", actions: &["replayBurst"], differs: strands_a_task },
+  Mutant {
+    init: "startLifo",
+    step: "replayStep",
+    ways: &[Way {
+      actions: CLAIMS,
+      differs: runs_a_younger_task,
+      why: "The worker claims the newest task of its own queue.",
+    }],
+  },
+  Mutant {
+    init: "startMissLocalWake",
+    step: "replayStep",
+    ways: &[Way {
+      actions: &["fork1", "fork2"],
+      differs: strands_a_task,
+      why: "The other worker sleeps on beside the task a callback submitted.",
+    }],
+  },
+  Mutant {
+    init: "startOneSignal",
+    step: "replayStep",
+    ways: &[Way {
+      actions: &["replayBurst"],
+      differs: strands_a_task,
+      why: "The second task of a burst wakes nobody.",
+    }],
+  },
   Mutant {
     init: "startIgnoreCap",
     step: "replayBusyStep",
-    actions: &["repeat1", "finish1"],
-    differs: runs_a_younger_task,
+    ways: &[Way {
+      actions: &["repeat1"],
+      differs: runs_a_younger_task,
+      why: "The worker claims its own new task a fourth time while older foreign work waits.",
+    }],
   },
   Mutant {
     init: "startIgnorePeers",
     step: "replayBusyStep",
-    actions: &["repeat1", "finish1"],
-    differs: runs_a_younger_task,
+    ways: &[Way {
+      actions: &["repeat1", "finish1"],
+      differs: runs_a_younger_task,
+      why: "The worker passes over an older task behind its busy peer.",
+    }],
   },
   Mutant {
     init: "startDiscard",
     step: "replayStep",
-    actions: &["replayClose", "replayDrop"],
-    differs: loses_waiting_tasks,
+    ways: &[Way {
+      actions: &["replayClose", "replayDrop"],
+      differs: loses_waiting_tasks,
+      why: "The tasks that waited outside are gone.",
+    }],
   },
-  Mutant { init: "startAcceptLate", step: "replayStep", actions: SUBMISSIONS, differs: takes_a_late_task },
-  Mutant { init: "startLeaveEarly", step: "replayStep", actions: CLAIMS, differs: strands_a_task },
+  Mutant {
+    init: "startAcceptLate",
+    step: "replayStep",
+    ways: &[Way {
+      actions: SUBMISSIONS,
+      differs: takes_a_late_task,
+      why: "The closed model takes what the pool refuses.",
+    }],
+  },
+  Mutant {
+    init: "startLeaveEarly",
+    step: "replayStep",
+    ways: &[Way {
+      actions: CLAIMS,
+      differs: strands_a_task,
+      why: "The worker ends while a task waits, which the pool still runs.",
+    }],
+  },
   Mutant {
     init: "startAbandon",
     step: "replayPanicStep",
-    actions: &["panic1", "replaySubmit", "fork1"],
-    differs: misses_the_replacement,
+    ways: &[
+      Way {
+        actions: &["panic1", "replaySubmit"],
+        differs: strands_a_task,
+        why: "A task waits for the panicked worker that nobody replaced.",
+      },
+      Way {
+        actions: &["replaySubmit"],
+        differs: differs_in_the_worker_number,
+        why: "Only the number differs: worker 1 is gone in the model, and the replay gives the task the lowest free number, \
+              whichever thread runs it.",
+      },
+    ],
   },
 ];
 
@@ -526,13 +632,85 @@ const MUTANTS: &[Mutant] = &[
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_fork_join_executor_rejects_each_mutant() {
   for mutant in MUTANTS {
-    let divergence =
-      replay(mutant.init, mutant.init, mutant.step).unwrap_or_else(|| panic!("the executor matched {}", mutant.init));
-    assert!(
-      mutant.actions.contains(&divergence.action.as_str()) && (mutant.differs)(&divergence.model, &divergence.real),
-      "{} left the executor in an unexpected way at step {}: {divergence:#?}",
-      mutant.init,
-      divergence.step,
-    );
+    let found = replay(mutant.init, mutant.init, mutant.step);
+    assert_eq!(mutant.judge(&found), Ok(()));
   }
+}
+
+fn observed(running: &[(i64, i64)], waiting: i64) -> Observed {
+  Observed { running: running.iter().copied().collect(), waiting, ..Observed::default() }
+}
+
+/// The divergences of a watched replay in which the model and the pool are in
+/// the given states after each action.
+fn watched(steps: &[(&str, Observed, Observed)]) -> Vec<Divergence> {
+  let mut watch = Watch::default();
+  for (action, model, real) in steps {
+    watch.enter(action);
+    watch.compare(model, real);
+  }
+  watch.found
+}
+
+/// The control of a model in which a burst signals one worker.
+fn one_signal() -> &'static Mutant {
+  MUTANTS.iter().find(|mutant| mutant.init == "startOneSignal").expect("the control is registered")
+}
+
+fn stranding_walk() -> [(&'static str, Observed, Observed); 2] {
+  let idle = || observed(&[], 0);
+  [("hold0", idle(), idle()), ("replayBurst", observed(&[(1, 1)], 1), observed(&[(1, 1), (2, 2)], 0))]
+}
+
+#[test]
+fn a_walk_counts_only_its_first_divergence_and_the_next_walk_counts_again() {
+  let [start, burst] = stranding_walk();
+  let later = ("finish1", observed(&[], 5), observed(&[], 0));
+
+  let found = watched(&[start.clone(), burst.clone(), later, start, burst]);
+
+  let places: Vec<_> = found.iter().map(|divergence| (divergence.step, divergence.action.as_str())).collect();
+  assert_eq!(places, [(1, "replayBurst"), (1, "replayBurst")]);
+  assert_eq!(one_signal().judge(&found), Ok(()));
+}
+
+#[test]
+fn an_unlisted_divergence_after_a_listed_one_is_reported() {
+  let [start, burst] = stranding_walk();
+  let lost = ("replayClose", observed(&[(1, 1)], 0), observed(&[(1, 1)], 1));
+
+  let report = one_signal().judge(&watched(&[start.clone(), burst, start, lost])).unwrap_err();
+
+  assert!(report.starts_with("startOneSignal left the executor in a way that is not listed"), "{report}");
+  assert!(report.contains("action: \"replayClose\""), "{report}");
+}
+
+#[test]
+fn a_listed_action_with_another_difference_is_reported() {
+  let [start, _] = stranding_walk();
+  let younger = ("replayBurst", observed(&[(1, 2)], 1), observed(&[(1, 1)], 1));
+
+  let report = one_signal().judge(&watched(&[start, younger])).unwrap_err();
+
+  assert!(report.contains("action: \"replayBurst\""), "{report}");
+}
+
+#[test]
+fn a_listed_difference_after_another_action_is_reported() {
+  let [start, (_, model, real)] = stranding_walk();
+
+  let report = one_signal().judge(&watched(&[start, ("replaySubmit", model, real)])).unwrap_err();
+
+  assert!(report.starts_with("startOneSignal left the executor in a way that is not listed"), "{report}");
+  assert!(report.contains("action: \"replaySubmit\""), "{report}");
+}
+
+#[test]
+fn a_broken_model_that_never_diverges_is_reported() {
+  let [start, _] = stranding_walk();
+
+  assert_eq!(
+    one_signal().judge(&watched(&[start])),
+    Err("the executor matched every walk of startOneSignal".to_owned())
+  );
 }
