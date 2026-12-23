@@ -1,0 +1,14 @@
+category: 環境の違い（JVM の `Throwable.getCause` に当たる道が無い）
+topic: unstash の失敗を包む型 `UnstashException` の公開
+pekko_source: >-
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:279,294-295`
+current_behavior: >-
+  Pekko の `UnstashException` は `private[pekko]` で、利用者は名指しできない。それでも利用者は、`Throwable.getCause` でその下の失敗に届く。
+  fraktor は `fraktor_actor_typed::stash::UnstashException` を公開し、`cause()` で下の `ActorError` を返す。
+  `ActorError` には `getCause` に当たるメソッドが無い。`Error::source()` は下の失敗が `Error` のときだけ答えるので、panic の値には届かない。
+  型を公開しないと、`try_unstash` の `Err` を受けた利用者と、2 段の失敗で内側の包みを `ChildFailed` に見た親は、元の失敗を取り出せない。
+  包みを足す場所とほどく場所、段の数は Pekko と同じである。
+issue: '#2441'
+resolution_plan: >-
+  今は直さない（環境の違い）。`ActorError` が、panic の値も含めて下の失敗を返せるようになれば、公開する理由が消える。そのときは型を crate の中だけのものに戻し、このファイルを消す
+status: —
