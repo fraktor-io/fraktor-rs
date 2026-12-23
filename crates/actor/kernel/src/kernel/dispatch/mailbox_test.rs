@@ -56,6 +56,10 @@ mod mailbox_closing_queue_mbt_test;
 // for it, and the replay of specs/mailbox_send_admission.qnt (#2325).
 mod mailbox_send_admission_mbt_test;
 
+// The threads that these replays stop inside a call of the queue, and the queue
+// that calls its own mailbox back from there (#2528).
+mod queue_stops_test;
+
 // The move of what an attached actor's mailbox kept to the queue its guardian
 // built, and the replay of specs/unstarted_queue.qnt (#95).
 mod unstarted_queue_mbt_test;
@@ -460,6 +464,45 @@ fn close_passes_a_sender_on_its_way_to_a_queue_that_closes_on_its_drain() {
   assert_eq!(mailbox.number_of_messages(), 0, "an envelope reached the queue after its drain");
 }
 
+// The queue of a sender, or of an actor that puts stashed messages first, sends
+// a system message to its own mailbox while a close on another thread waits for
+// that call. The mailbox answers, the close goes on, and its drain, which
+// calls the mailbox back too, holds the envelope (#2528).
+#[test]
+fn a_queue_may_call_its_mailbox_while_a_close_waits_for_it() {
+  use queue_stops_test::{Answer, At, CallingQueue, Stopping};
+
+  for puts_first in [false, true] {
+    let queue = Arc::new(CallingQueue::new(Arc::new(BoundedQueue::new(2, &SpinLockFactory))));
+    let mailbox = Arc::new(mailbox(Arc::clone(&queue) as _, false));
+    queue.way_back.lead_to(&mailbox);
+    let sending = {
+      let mailbox = Arc::clone(&mailbox);
+      Stopping::start(&[At::Put], move || {
+        if puts_first {
+          mailbox.enqueue_first(vec![envelope(1)]).is_ok()
+        } else {
+          mailbox.enqueue(envelope(1)).is_ok()
+        }
+      })
+    };
+    assert_eq!(sending.next_stop().expect("the sender stops"), Some(At::Put));
+    let closing = {
+      let mailbox = Arc::clone(&mailbox);
+      Stopping::start(&[At::Drain], move || mailbox.close().messages)
+    };
+    while !mailbox.admissions.is_sealed() {
+      thread::yield_now();
+    }
+
+    assert_eq!(sending.goes_on().expect("the mailbox answers the queue of the sender"), None);
+    assert_eq!(queue.way_back.answer(), Answer::TurnedAway);
+    assert!(sending.ends().expect("the sender"), "the queue takes the admitted envelope");
+    let drained = closing.ends_from(At::Drain).expect("the mailbox answers the queue that it drains");
+    assert_eq!(drained.iter().map(number).collect::<Vec<_>>(), [1]);
+  }
+}
+
 // A mailbox may close before its guardian builds its queue. Nobody drains that
 // queue afterwards, so it must take nothing (#95).
 #[test]
@@ -790,7 +833,7 @@ mod routed_startup_mbt_test {
         self.buffering.store(false, Ordering::Release);
         Ok(Some(envelope))
       } else {
-        Mailbox::send_for_routing(&self.head, &self.buffering, envelope)
+        Mailbox::send_for_routing(&self.head, &self.buffering, envelope).map(|(to_route, _)| to_route)
       };
       self.record(outcome)
     }
@@ -807,9 +850,9 @@ mod routed_startup_mbt_test {
     fn finish_send(&mut self) -> Result<()> {
       let envelope = self.pending.take().expect("a sender has reached the buffering path");
       let outcome = if self.mode == Mode::StaleBufferChoice {
-        Mailbox::send(&self.head, envelope).map(|()| None)
+        Mailbox::send(&self.head, envelope).map(|_| None)
       } else {
-        Mailbox::send_after_routing_check(&self.head, &self.buffering, envelope)
+        Mailbox::send_after_routing_check(&self.head, &self.buffering, envelope).map(|(to_route, _)| to_route)
       };
       self.record(outcome)
     }

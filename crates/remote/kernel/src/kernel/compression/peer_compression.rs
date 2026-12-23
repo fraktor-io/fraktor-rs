@@ -85,10 +85,6 @@ impl<T: Clone + PartialEq> PeerCompression<T> {
     }
   }
 
-  pub(super) fn clear(&mut self) {
-    *self = Self::new(self.peer_uid);
-  }
-
   pub(super) fn clear_outbound(&mut self) {
     self.outbound = OutboundCompression::new(self.peer_uid);
   }

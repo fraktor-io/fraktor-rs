@@ -351,7 +351,8 @@ module dispatcher_direct_run {
     else { ...u, list: t.list.append({ m: m, n: shown, own: n }), listNo: if (t.mode == "mixedNumbers") shown else t.listNo }
   }
   // A decision takes the system for idle when it sees no run frame and an empty list. Two things are not seen on purpose: a
-  // submitter that is still at work, and a caller that has taken an entry and not entered its frame yet (#2322).
+  // submitter that is still at work, and a caller that has taken an entry and not entered its frame yet. The code does both
+  // steps of that caller in one section (#2322), which `reserved_end_waits.qnt` covers. Here they stay apart.
   pure def decided(t: State): State = {
     val hidden = among(t, Set("claimed")) != Set() or MAILBOXES.exists(m => t.waiting.get(m) != 0 and not(aboutToTakeBack(t, m)))
     { ...t, missed: t.missed or (t.frame == Set() and t.list == List() and hidden) }

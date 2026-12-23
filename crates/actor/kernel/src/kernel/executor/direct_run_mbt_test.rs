@@ -640,11 +640,15 @@ impl Replay {
       | "Send" => self.send(c, mailbox()?),
       | "SendGuardian" => {
         let work = ManualTask::Envelope(self.system.message());
-        self.call_system(c, None, move |system| system.manual.submit(work))
+        self.call_system(c, None, move |system| {
+          system.manual.submit(work);
+        })
       },
       | "Submit" => {
         let (index, run) = self.reserved.remove(&c).ok_or_else(|| missing("such run"))?;
-        self.call_system(c, Some(index), move |system| system.manual.submit(ManualTask::Run(run)))
+        self.call_system(c, Some(index), move |system| {
+          system.manual.submit(ManualTask::Run(run));
+        })
       },
       | "Accept" => self.answer(c, Answer::Take),
       | "Refuse" => self.answer(c, Answer::Refuse),

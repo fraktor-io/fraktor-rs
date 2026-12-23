@@ -152,7 +152,7 @@ impl DeadLettersShared {
   /// merely carries the same text as a control message is an ordinary
   /// message of its own type and is still reported.
   pub(crate) fn is_suppressed(&self, message: &Message) -> bool {
-    let id = message.payload_type_id();
+    let id = message.marker_type_id();
     self.suppression.with(|suppression| suppression.contains(&id))
   }
 

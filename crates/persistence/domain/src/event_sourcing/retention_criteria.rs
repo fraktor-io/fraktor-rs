@@ -15,9 +15,9 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Snapshot and event retention of event-sourced behaviors
-//! (`RetentionCriteriaImpl.scala:26-45`, `Running.scala:920-935`).
+//! (`RetentionCriteriaImpl.scala:26-45`, `Running.scala:920-943, 1048-1066`).
 
-/// Decides when to save snapshots and which events to delete afterwards.
+/// Decides when to save snapshots and which events and older snapshots to delete afterwards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetentionCriteria {
   /// Saves no snapshot automatically and deletes nothing.
@@ -91,6 +91,47 @@ impl RetentionCriteria {
         }
       },
       | _ => None,
+    }
+  }
+
+  /// Returns the inclusive upper bound of snapshots to delete as soon as the snapshot at
+  /// `snapshot_sequence_nr` was saved, or `None` when no snapshot is deleted then
+  /// (`Running.scala:936-943`).
+  ///
+  /// When events are deleted too, the snapshots wait for that deletion: see
+  /// [`Self::snapshots_to_delete_after_events`].
+  #[must_use]
+  pub const fn snapshots_to_delete_after_save(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64> {
+    match self {
+      | Self::SnapshotEvery { delete_events_on_snapshot: false, .. } => {
+        let upper = self.delete_upper_sequence_nr(snapshot_sequence_nr);
+        if only_one_snapshot || upper == 0 {
+          None
+        } else {
+          Some(upper)
+        }
+      },
+      | _ => None,
+    }
+  }
+
+  /// Returns the inclusive upper bound of snapshots to delete once the events up to
+  /// `events_deleted_to` were deleted, or `None` when no snapshot is deleted then
+  /// (`Running.scala:1048-1066`).
+  ///
+  /// The snapshot at `events_deleted_to` stays: the remaining events can be replayed only on top of
+  /// it.
+  #[must_use]
+  pub const fn snapshots_to_delete_after_events(self, events_deleted_to: u64, only_one_snapshot: bool) -> Option<u64> {
+    match self {
+      | Self::Disabled => None,
+      | Self::SnapshotEvery { .. } => {
+        if only_one_snapshot || events_deleted_to <= 1 {
+          None
+        } else {
+          Some(events_deleted_to - 1)
+        }
+      },
     }
   }
 }

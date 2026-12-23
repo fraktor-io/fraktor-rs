@@ -25,23 +25,31 @@ use super::{DeliveryError, DeliverySnapshot, RedeliveryTick, UnconfirmedDelivery
 struct PendingDelivery<D, M> {
   destination: D,
   message: M,
-  sent_at: u64,
-  attempts: u64,
+  /// Time of the last send, or `None` if this sender has not sent the message yet.
+  sent_at: Option<u64>,
+  /// How often this sender has sent the message.
+  sent_times: u64,
 }
 
 /// Tracks unconfirmed deliveries, enforces max-unconfirmed caps, schedules redeliveries,
 /// and preserves continuity across snapshot/restore restarts.
+///
+/// A new value is in the recovery phase, like a Pekko actor before the end of its replay: the
+/// replayed events call [`Self::deliver`] and [`Self::confirm_delivery`] as usual, but `deliver`
+/// sends nothing. The caller ends the phase with [`Self::complete_recovery`]. The phase does not
+/// begin again: for each new recovery, as after a restart, create a new value.
 pub struct AtLeastOnceDelivery<D, M> {
   window: DeliveryWindow,
   policy: RedeliveryPolicy,
+  recovering: bool,
   unconfirmed: BTreeMap<u64, PendingDelivery<D, M>>,
 }
 
 impl<D, M> AtLeastOnceDelivery<D, M> {
-  /// Creates an empty delivery table enforcing `max_unconfirmed` and `policy`.
+  /// Creates an empty delivery table in the recovery phase, enforcing `max_unconfirmed` and `policy`.
   #[must_use]
   pub fn new(max_unconfirmed: u64, policy: RedeliveryPolicy) -> Self {
-    Self { window: DeliveryWindow::new(max_unconfirmed), policy, unconfirmed: BTreeMap::new() }
+    Self { window: DeliveryWindow::new(max_unconfirmed), policy, recovering: true, unconfirmed: BTreeMap::new() }
   }
 
   /// Returns the latest issued delivery identifier, or `0` before any delivery.
@@ -82,6 +90,10 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
 
   /// Issues a new delivery to `destination` at timestamp `now`.
   ///
+  /// Returns the delivery that the caller must send. During recovery the delivery is only recorded
+  /// and the result is `None`: a later event may confirm it, and otherwise
+  /// [`Self::complete_recovery`] or a later tick sends it (`AtLeastOnceDelivery.scala:271-288`).
+  ///
   /// # Errors
   ///
   /// Returns [`DeliveryError::MaxUnconfirmedExceeded`] when `number_of_unconfirmed` has reached
@@ -91,7 +103,7 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     destination: D,
     build_message: impl FnOnce(u64) -> M,
     now: u64,
-  ) -> Result<UnconfirmedDelivery<D, M>, DeliveryError>
+  ) -> Result<Option<UnconfirmedDelivery<D, M>>, DeliveryError>
   where
     D: Clone,
     M: Clone,
@@ -105,11 +117,12 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     let delivery_id = next_window.last_delivery_id();
     let message = build_message(delivery_id);
     self.window = next_window;
+    let (sent_at, sent_times) = if self.recovering { (None, 0) } else { (Some(now), 1) };
     self.unconfirmed.insert(
       delivery_id,
-      PendingDelivery { destination: destination.clone(), message: message.clone(), sent_at: now, attempts: 0 },
+      PendingDelivery { destination: destination.clone(), message: message.clone(), sent_at, sent_times },
     );
-    Ok(UnconfirmedDelivery { delivery_id, destination, message })
+    Ok((!self.recovering).then_some(UnconfirmedDelivery { delivery_id, destination, message }))
   }
 
   /// Confirms `delivery_id` idempotently.
@@ -126,46 +139,55 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     true
   }
 
+  /// Ends the recovery phase at timestamp `now` and returns the first recorded deliveries to send,
+  /// up to `burst_limit`; later ticks send the rest (`AtLeastOnceDelivery.scala:395-401`).
+  ///
+  /// Call it after the last replayed event and before the actor handles the end of its recovery, so
+  /// that a delivery made there is sent (`Eventsourced.scala:788-806`). Do not call it when the
+  /// recovery failed.
+  pub fn complete_recovery(&mut self, now: u64) -> RedeliveryTick<D, M>
+  where
+    D: Clone,
+    M: Clone,
+  {
+    self.recovering = false;
+    self.on_redeliver_tick(now)
+  }
+
   /// Advances one redelivery timer tick at timestamp `now`.
   ///
-  /// Selects overdue unconfirmed deliveries ordered by oldest `sent_at` (breaking ties by
-  /// ascending `delivery_id`) up to `burst_limit`, updates their `sent_at` to `now`, and emits
-  /// each delivery in `warnings` once when its redelivery attempt matches `warn_after_attempts`.
+  /// Selects overdue unconfirmed deliveries by ascending `delivery_id`, up to `burst_limit`, and
+  /// records them as sent at `now`. A delivery is also in `warnings` when it had already been sent
+  /// `warn_after_attempts` times (`AtLeastOnceDelivery.scala:323-347`).
+  ///
+  /// A tick during recovery also sends: the deliveries recorded so far are due
+  /// (`AtLeastOnceDelivery.scala:406-413`). Stop the timer before a recovery to avoid this.
   pub fn on_redeliver_tick(&mut self, now: u64) -> RedeliveryTick<D, M>
   where
     D: Clone,
     M: Clone,
   {
-    if !self.policy.within_burst(0) {
-      return RedeliveryTick { redeliveries: Vec::new(), warnings: Vec::new() };
-    }
-    let mut overdue: Vec<(u64, u64)> = self
-      .unconfirmed
-      .iter()
-      .filter_map(|(&delivery_id, entry)| {
-        self.policy.is_overdue(entry.sent_at, now).then_some((entry.sent_at, delivery_id))
-      })
-      .collect();
-    overdue.sort_unstable();
-
+    let policy = self.policy;
     let mut redeliveries = Vec::new();
     let mut warnings = Vec::new();
     let mut redelivered = 0_u64;
-    for (_, delivery_id) in overdue {
-      if !self.policy.within_burst(redelivered) {
+    for (&delivery_id, entry) in &mut self.unconfirmed {
+      if !policy.within_burst(redelivered) {
         break;
       }
-      if let Some(entry) = self.unconfirmed.get_mut(&delivery_id) {
-        entry.sent_at = now;
-        entry.attempts = entry.attempts.saturating_add(1);
-        let item =
-          UnconfirmedDelivery { delivery_id, destination: entry.destination.clone(), message: entry.message.clone() };
-        if self.policy.warns_at(entry.attempts) {
-          warnings.push(item.clone());
-        }
-        redeliveries.push(item);
-        redelivered = redelivered.saturating_add(1);
+      if !policy.is_overdue(entry.sent_at, now) {
+        continue;
       }
+      let sent_before = entry.sent_times;
+      entry.sent_at = Some(now);
+      entry.sent_times = sent_before.saturating_add(1);
+      let item =
+        UnconfirmedDelivery { delivery_id, destination: entry.destination.clone(), message: entry.message.clone() };
+      if policy.warns_at(sent_before) {
+        warnings.push(item.clone());
+      }
+      redeliveries.push(item);
+      redelivered = redelivered.saturating_add(1);
     }
     RedeliveryTick { redeliveries, warnings }
   }
@@ -189,14 +211,18 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     DeliverySnapshot { current_delivery_id: self.window.last_delivery_id(), unconfirmed_deliveries }
   }
 
-  /// Restores delivery state from `snapshot` at timestamp `now`, preserving monotonic delivery IDs
-  /// and unconfirmed tracking across restarts.
+  /// Restores delivery state from `snapshot`, preserving monotonic delivery IDs and unconfirmed
+  /// tracking across restarts.
+  ///
+  /// The restored deliveries are due at once. The snapshot may hold more of them than the configured
+  /// maximum; [`Self::deliver`] then refuses until enough are confirmed
+  /// (`AtLeastOnceDelivery.scala:371-377`).
   ///
   /// # Errors
   ///
   /// Returns [`DeliveryError::InvalidSnapshot`] if any entry has `delivery_id == 0`, exceeds
-  /// `current_delivery_id`, duplicates another entry, or violates the configured unconfirmed cap.
-  pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>, now: u64) -> Result<(), DeliveryError> {
+  /// `current_delivery_id`, or duplicates another entry.
+  pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>) -> Result<(), DeliveryError> {
     let count = u64::try_from(snapshot.unconfirmed_deliveries.len()).map_err(|_| DeliveryError::InvalidSnapshot)?;
     let Some(restored_window) =
       DeliveryWindow::restore(snapshot.current_delivery_id, count, self.window.max_unconfirmed())
@@ -213,7 +239,7 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
       }
       restored_table.insert(
         entry.delivery_id,
-        PendingDelivery { destination: entry.destination, message: entry.message, sent_at: now, attempts: 0 },
+        PendingDelivery { destination: entry.destination, message: entry.message, sent_at: None, sent_times: 0 },
       );
     }
     self.window = restored_window;

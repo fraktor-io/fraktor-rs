@@ -879,6 +879,12 @@ fn root_workspace_members_under_tools_are_skipped_while_standalone_workspaces_st
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, quint_job_structural)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
+const READINESS_SPLIT: &str = "pr-readiness.yml: every run without a reviewed group of its own must share the fixed group pr-readiness with one waiting run, or runs pile up (#2510)";
+const READINESS_REPLACED: &str = "pr-readiness.yml: a run that no other run stands in for must keep its own group, or a run in pr-readiness replaces it while it waits (#2510)";
+const READINESS_CANCELS: &str =
+  "pr-readiness.yml: cancel-in-progress must be false, or steady events cancel every run before it publishes (#2510)";
+const READINESS_SILENT: &str = "pr-readiness.yml: no job or step may have an unreviewed if or a continue-on-error, or a run that reads nothing replaces a waiting run that would have read (#2510)";
+const READINESS_LONG: &str = "pr-readiness.yml: every job must keep its reviewed timeout-minutes (trusted-build 10, reconcile 10, merge-group 10), because a hung job holds the queue of every pull request (#2510)";
 const CI_SUCCESS_CONTRACT: &str =
   "ci-success.yml: the reviewed CI Success trigger, trusted-build, App token or publish contract changed (#1269)";
 const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
@@ -1588,7 +1594,7 @@ fn workflow_and_local_drift_are_rejected() {
       ".github/workflows/pr-readiness.yml",
       "format('pr-readiness-run-{0}', github.run_id)",
       "'pr-readiness'",
-      "pr-readiness.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS (#1217)",
+      READINESS_REPLACED,
     ),
     (
       ".github/workflows/lib-bump-version.yml",
@@ -1631,7 +1637,7 @@ fn workflow_and_local_drift_are_rejected() {
       ".github/workflows/pr-readiness.yml",
       "  merge-group:\n    if: ${{ github.event_name == 'merge_group' }}\n",
       "  merge-group:\n    if: ${{ github.event_name == 'pull_request' }}\n",
-      PR_READINESS_CONTRACT,
+      READINESS_SILENT,
     ),
     (
       ".github/workflows/pr-readiness.yml",
@@ -1645,6 +1651,91 @@ fn workflow_and_local_drift_are_rejected() {
       "      - run: echo \"$DIGEST  $BINARY\" | sha256sum --check --strict -\n        env:\n          DIGEST: ${{ needs.trusted-build.outputs.digest }}\n      - run: chmod +x \"./$BINARY\"\n      - run: '\"./$BINARY\" merge-group'",
       "      - run: chmod +x \"./$BINARY\"\n      - run: '\"./$BINARY\" merge-group'",
       PR_READINESS_CONTRACT,
+    ),
+    // PR Readiness keeps one shared queue beside the push and merge_group groups (#2510).
+    (
+      ".github/workflows/pr-readiness.yml",
+      "      || 'pr-readiness' }}",
+      "      || format('pr-readiness-run-{0}', github.run_id) }}",
+      READINESS_SPLIT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "      || 'pr-readiness' }}",
+      "      || github.event_name == 'schedule' && 'pr-readiness-schedule' || 'pr-readiness' }}",
+      READINESS_SPLIT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "      || 'pr-readiness' }}\n",
+      "      || 'pr-readiness' }}\n  queue: max\n",
+      READINESS_SPLIT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  reconcile:\n",
+      "  reconcile:\n    concurrency: pr-readiness-writer\n",
+      READINESS_SPLIT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha)\n      || ",
+      "${{ ",
+      READINESS_REPLACED,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "github.event_name == 'merge_group' && format('pr-readiness-run-{0}', github.run_id)\n      || ",
+      "",
+      READINESS_REPLACED,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  cancel-in-progress: false\n",
+      "  cancel-in-progress: ${{ github.event_name == 'schedule' }}\n",
+      READINESS_CANCELS,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  trusted-build:\n",
+      "  trusted-build:\n    if: github.event.workflow_run.conclusion != 'skipped'\n",
+      READINESS_SILENT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  reconcile:\n    if: ${{ github.event_name != 'merge_group' }}\n",
+      "  reconcile:\n    if: ${{ github.event_name == 'push' }}\n",
+      READINESS_SILENT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  reconcile:\n",
+      "  reconcile:\n    continue-on-error: true\n",
+      READINESS_SILENT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "      - run: '\"./$BINARY\" reconcile'\n",
+      "      - run: '\"./$BINARY\" reconcile'\n        if: github.event.workflow_run.conclusion == 'success'\n",
+      READINESS_SILENT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "      - run: '\"./$BINARY\" reconcile'\n",
+      "      - run: '\"./$BINARY\" reconcile'\n        continue-on-error: true\n",
+      READINESS_SILENT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    permissions:\n      contents: read\n    steps:\n",
+      "    runs-on: ubuntu-latest\n    timeout-minutes: 60\n    permissions:\n      contents: read\n    steps:\n",
+      READINESS_LONG,
+    ),
+    (
+      ".github/workflows/merge-line.yml",
+      "  group: merge-line\n",
+      "  group: PR-Readiness\n",
+      "merge-line.yml: the concurrency group pr-readiness belongs to pr-readiness.yml, whose waiting run it would replace (#2510)",
     ),
     // CI Success and PR readiness follow PR Review Signal by its workflow name, so renaming the signal fails.
     (
@@ -1694,7 +1785,7 @@ fn workflow_and_local_drift_are_rejected() {
       ".github/workflows/pr-readiness.yml",
       "  cancel-in-progress: false",
       "  cancel-in-progress: true",
-      "pr-readiness.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)",
+      READINESS_CANCELS,
     ),
     (lean, "timeout-minutes: 45", "timeout-minutes: 20", "lean-verify.yml: Lean proofs timeout-minutes must be 45"),
     (

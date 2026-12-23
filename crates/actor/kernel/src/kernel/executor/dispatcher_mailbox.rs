@@ -40,7 +40,7 @@ use fraktor_actor_port::{
 
 use super::{
   actor_cell::ActorCell,
-  executor_value::{Executor, ExecutorState, SharedTables, ACTOR_LOG_CLASS, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
+  executor_value::{Executor, ExecutorState, SharedTables, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
   spawn::SpawnOrigin,
 };
 use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
@@ -55,7 +55,6 @@ use crate::kernel::{
       DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
     },
     error::ConfigurationException,
-    logging::Error,
     supervision::ErrorCause,
     Props,
   },
@@ -496,11 +495,7 @@ impl SharedTables {
       });
     let rejected = Box::new(move || {
       if let Some(gate) = gate.upgrade() {
-        Executor::lend(&gate, |executor| {
-          if let Some(pool) = executor.manual.pool() {
-            pool.publish_once(executor.effective_context_id(), || executor.publish_rejected_registration());
-          }
-        });
+        Executor::lend(&gate, |executor| executor.publish_rejected_registration());
       }
     });
     let pool = DispatcherPool::with_dispatchers(executors, default_slot, pinned_default, rejected);
@@ -527,25 +522,6 @@ impl SharedTables {
         self.manual.park_ticket(slot);
         in_run.finish();
       },
-    }
-  }
-
-  /// Publishes that an executor refused a mailbox twice, as Pekko's
-  /// `Dispatcher.registerForExecution` publishes
-  /// `Error(e, getClass.getName, getClass, "registerForExecution was rejected twice!")`.
-  fn publish_rejected_registration(&self) {
-    let error = Error::new(
-      String::from("org.apache.pekko.dispatch.Dispatcher"),
-      ACTOR_LOG_CLASS,
-      "registerForExecution was rejected twice!",
-    );
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
     }
   }
 
@@ -949,7 +925,11 @@ impl SharedTables {
   ) -> Arc<dyn MessageQueue> {
     let control_pred = || {
       let table = Arc::clone(control);
-      move |m: &Message| table.with(|t| t.contains(&m.payload_type_id()))
+      move |m: &Message| {
+        // An envelope of the user's may use the system while it answers.
+        let marker = m.marker_type_id();
+        table.with(|t| t.contains(&marker))
+      }
     };
     match kind {
       | MailboxKind::SingleConsumerOnlyUnboundedMailbox => {

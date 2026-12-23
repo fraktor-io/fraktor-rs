@@ -77,7 +77,7 @@ impl DataAccess {
   fn start(&self, context: &mut dyn ActorContext<Command>) -> Behavior<Command> {
     context.pipe_to_self(self.db.load(&self.id), |result| match result {
       | Ok(value) => Command::InitialState(value),
-      | Err(cause) => Command::DbError(cause),
+      | Err(cause) => Command::DbError(cause.to_string()),
     });
 
     let this = self.clone();
@@ -101,7 +101,7 @@ impl DataAccess {
       | Command::Save { value, reply_to } => {
         context.pipe_to_self(this.db.save(&this.id, &value), |result| match result {
           | Ok(_) => Command::SaveSuccess,
-          | Err(cause) => Command::DbError(cause),
+          | Err(cause) => Command::DbError(cause.to_string()),
         });
         PartialReceive::Handled(this.saving(value, reply_to))
       },

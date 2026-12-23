@@ -363,7 +363,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/timer/entry.rs:24` | `TimerEntry` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/timer/mode.rs:23` | `TimerMode` | VO（判定なし） | kernel 残置 | — | — | — | 時間の列挙で判定を持たない。使う判定はランタイムのタイマ（`timer_scheduler_impl.rs`）に埋まる。判定を切り出す Wave で一緒に移す |
 | `crates/actor/kernel/src/kernel/actor/timer/msg_header.rs:25` | `TimerMsgHeader` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`timer::owner_id` |
-| `crates/actor/kernel/src/kernel/actor/timer/owner_id.rs:27` | `TimerOwnerId` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
+| `crates/actor/kernel/src/kernel/actor/timer/owner_id.rs:28` | `TimerOwnerId` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc） |
 | `crates/actor/kernel/src/kernel/actor/timer/scheduler.rs:29` | `TimerScheduler` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/timer/scheduler_impl.rs:38` | `NotInfluenceCheck`、`TimerSchedulerImpl` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/fsm/transition.rs:25` | `Transition` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |

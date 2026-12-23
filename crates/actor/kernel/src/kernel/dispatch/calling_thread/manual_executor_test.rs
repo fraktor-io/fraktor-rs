@@ -41,6 +41,12 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.tasks.with(|tasks| tasks.as_ref().map(|queue| queue.tasks.iter().map(entry).collect()))
   }
 
+  /// Returns how many tasks wait, for a replay that follows a drive step by
+  /// step (`executor/reserved_end_waits_mbt_test.rs`).
+  pub(crate) fn waiting_tasks(&self) -> usize {
+    self.tasks.with(|tasks| tasks.as_ref().map_or(0, |queue| queue.tasks.len()))
+  }
+
   /// The second look of a sender, for a test that puts a step of another
   /// thread before it.
   pub(crate) fn look_again_for_replay(&self, named: RunRef<C>) -> Result<RunRef<C>, MailboxRun<C>> {

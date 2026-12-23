@@ -21,7 +21,7 @@
 //! A handle to an actor system that does not keep it alive.
 
 use alloc::string::String;
-use core::any::Any;
+use core::any::{self, Any};
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -30,6 +30,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
   ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownId,
 };
 use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionException};
+use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
@@ -154,6 +155,17 @@ impl WeakActorSystem {
   /// failures it logs itself.
   pub fn describe_failure(&self, error: &ActorError) -> Option<ActorError> {
     self.executor.upgrade()?.describe_failure(error)
+  }
+
+  /// Registers the payload type `T` for dead letter suppression, as
+  /// [`ActorSystem::register_dead_letter_suppression`](crate::kernel::actor::actor_system::ActorSystem::register_dead_letter_suppression)
+  /// does, from a handle an actor holds.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone.
+  pub fn register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self) {
+    Executor::lend(&self.upgrade(), |executor| executor.register_dead_letter_suppression(any::TypeId::of::<T>()));
   }
 
   fn upgrade(&self) -> Arc<Executor> {

@@ -1,0 +1,14 @@
+category: 一時的（原典どおりに戻す）
+topic: When the threads of a `thread-pool-executor` start and end
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:527-537 and
+  actor/src/main/resources/reference.conf:537,581
+current_behavior: >-
+  Pekko makes the pool without a thread. A task starts one while fewer threads than the core size run,
+  and a thread that stays idle for keep-alive-time (60 s) ends, a core thread too while
+  allow-core-timeout is on. fraktor starts every thread with the pool and keeps them until the pool is
+  shut down.
+issue: '#2399'
+resolution_plan: >-
+  The pull request that lets ThreadPoolExecutor grow and shrink deletes this entry.
+status: open

@@ -8,17 +8,22 @@ without it. The repository as it is passes."""
 
 from __future__ import annotations
 
+import functools
 import os
 import shutil
 import sys
 import tempfile
 import textwrap
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_execution_host_definers as check
+import execution_host_source
 from execution_host_source import SourceFile, definitions_in_package
 
 LINKS_LINE = 'links = "fraktor_actor_execution_host"'
@@ -37,6 +42,20 @@ COPIED_PACKAGES = (
 )
 
 
+def parsed_once_per_content(parse: Callable[[str, bool], SourceFile] = SourceFile) -> mock._patch:
+    """Reuses the definitions of a file whose text was parsed before.
+
+    The key is the whole text and whether the file's place makes it test code. The check still reads
+    every file and decides its place each time, so only the parsing of equal text is saved."""
+
+    @functools.cache
+    def remembered(text: str, test: bool) -> SimpleNamespace:
+        # The tokens are dropped: those of the whole repository would fill the memory.
+        return SimpleNamespace(definitions=tuple(parse(text, test).definitions))
+
+    return mock.patch.object(execution_host_source, "SourceFile", remembered)
+
+
 class CopiedRepository(unittest.TestCase):
     """A shared copy of the root manifest and the real packages the negative controls mutate."""
 
@@ -45,6 +64,7 @@ class CopiedRepository(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        cls.enterClassContext(parsed_once_per_content())
         cls._directory = tempfile.TemporaryDirectory()
         cls._root = Path(cls._directory.name)
 
@@ -283,6 +303,55 @@ class CopiedRepository(unittest.TestCase):
             (hidden / "src/lib.rs").write_text("", encoding="utf-8")
             with self.assertRaisesRegex(check.WorkspaceCratesError, "crates/stream/kernel/Cargo.toml"):
                 check.violations(two)
+
+
+class ParsedOncePerContent(unittest.TestCase):
+    """The reuse that the class above runs under never answers for other content or another place."""
+
+    HOST = "define_execution_host!(H);\n"
+    SAME_LENGTH = "define_execution_h0st!(H);\n"
+
+    def setUp(self) -> None:
+        self.parsed: list[tuple[str, bool]] = []
+
+        def parse(text: str, test: bool) -> SourceFile:
+            self.parsed.append((text, test))
+            return SourceFile(text, test)
+
+        self.enterContext(parsed_once_per_content(parse))
+        self.package = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def write(self, relative: str, text: str) -> Path:
+        path = self.package / relative
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_equal_content_is_parsed_once(self):
+        self.write("src/a.rs", self.HOST)
+        self.write("src/b.rs", self.HOST)
+        for _ in range(2):
+            self.assertEqual(definitions_in_package(self.package), (["src/a.rs:1", "src/b.rs:1"], []))
+        self.assertEqual(self.parsed, [(self.HOST, False)])
+
+    def test_changed_content_is_parsed_again(self):
+        path = self.write("src/lib.rs", self.HOST)
+        before = path.stat()
+        self.assertEqual(definitions_in_package(self.package), (["src/lib.rs:1"], []))
+        # The same path, size and modification time: only the content tells the two apart.
+        self.write("src/lib.rs", self.SAME_LENGTH)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(path.stat().st_size, before.st_size)
+        self.assertEqual(definitions_in_package(self.package), ([], []))
+        self.write("src/lib.rs", "\n" + self.HOST)
+        self.assertEqual(definitions_in_package(self.package), (["src/lib.rs:2"], []))
+        self.assertEqual([text for text, _ in self.parsed], [self.HOST, self.SAME_LENGTH, "\n" + self.HOST])
+
+    def test_equal_content_in_another_place_is_judged_by_its_place(self):
+        self.write("src/lib.rs", self.HOST)
+        self.assertEqual(definitions_in_package(self.package), (["src/lib.rs:1"], []))
+        self.write("tests/own.rs", self.HOST)
+        self.assertEqual(definitions_in_package(self.package), (["src/lib.rs:1"], ["tests/own.rs:1"]))
 
 
 class Sources(unittest.TestCase):

@@ -62,7 +62,7 @@ fn next(data_access: Arc<dyn CustomerDataAccess>, operations_in_progress: usize)
             reply_to,
           }),
           | Err(reason) => Command::WrappedUpdateResult(WrappedUpdateResultPayload {
-            result: UpdateResult::UpdateFailure { id, reason },
+            result: UpdateResult::UpdateFailure { id, reason: reason.to_string() },
             reply_to,
           }),
         });

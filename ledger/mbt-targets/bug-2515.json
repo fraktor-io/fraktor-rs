@@ -1,0 +1,18 @@
+{
+  "issue": 2515,
+  "behavior": "The stash capacity of a persistent actor is 4096 by default, and it cannot be zero.",
+  "spec": "crates/persistence/kernel/specs/persistence_stash_capacity.qnt",
+  "module": "persistence_stash_capacity",
+  "run": "zeroIsRefusedTest",
+  "replay": "persistence-stash-capacity",
+  "evidence": {
+    "operation": "Choose the stash capacity 0, then 1, and pass two commands to a PersistentActor before its recovery completes. In defaultCapacityTest, keep the default capacity and pass 4097 commands.",
+    "observation": "The capacity 0 gives no configuration. With the capacity 1, one command waits and the next one is returned. With the default, 4096 commands wait and the last one is returned.",
+    "pending": {
+      "reach": "The CI job for stash_capacity_replays_all_runs is known once the pull request is open.",
+      "quint": "The CI job for the invariants defaultIsThatOfPekko and zeroIsRefused is known once the pull request is open.",
+      "rust": "The CI job for stash_capacity_rejects_broken_traces is known once the pull request is open. BugOldDefault is the default before #2433, and BugZeroAccepted the behavior before #2515.",
+      "before_fix": "With the capacity 0, the first command of a recovering actor was returned as StashOverflow."
+    }
+  }
+}

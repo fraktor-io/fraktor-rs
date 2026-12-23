@@ -21,3 +21,10 @@ Feature: Scheduling in the standard fork-join executor
     When the callback panics before or during shutdown
     Then a replacement claims the continuation
     And shutdown rejects new submissions and runs all accepted tasks
+
+  @SCN-FJE-004 @EARS-FJE-006 @status:reverse-draft
+  Scenario: The pool tells whether it has a thread to spare
+    Given a pool whose workers all have a task or are on their way to one
+    Then the pool says that it is at full throttle
+    When a worker finds no more work or ends after shutdown
+    Then the pool says that it is not at full throttle

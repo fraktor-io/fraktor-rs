@@ -197,7 +197,7 @@ kernel が使う原子操作、Arc、ロックは、次の 3 つの決まりで�
 | 番号 | 決まり | 中身 |
 |:---|:---|:---|
 | C1 | 原子操作は `portable-atomic` 越しにする | API は core と同じで、その型の幅に対応する原子操作がある target では core の命令になる。段 0 の thumbv7em では、64 ビットの更新に使うスピンロックに割り込みから再入すると止まる問題があった（§3.7、[Issue #263](https://github.com/fraktor-io/fraktor-rs/issues/263)）。64 ビットの原子操作がない target では、ActorRef の ID（`NEXT_ID`）、無名の子の名前（`NEXT_SPAWN`）、`DoubleLinkedList` の ID（`NEXT_LIST`）を critical section 内で採番する。排他実装は実行環境が提供する（単一コアでの割り込みマスクと復元は §3.7）。64 ビットの原子操作がある target では、この 3 用途も `portable-atomic` を使う。`MailboxStatus` は `portable-atomic` を使う。CAS の無い target では critical-section で代わりに行い、その実装は adaptor（embassy や HAL）が渡す。各ファイルが `portable_atomic` を直接 import し、`kernel::sync` からは再公開しない（段 0 のあとの直し。§11.9）。switch の `AtomicBool` は段 0 では core のままにし、CAS の無い target 向けの置き換えは段 0b（[Issue #243](https://github.com/fraktor-io/fraktor-rs/issues/243)）で行う |
-| C2 | ロックは kernel が持つ port 越しにする | 閉じた区間を渡す形にする（下の「ロックの port」）。embassy-sync のロック（`CriticalSectionRawMutex`、`ThreadModeRawMutex`）と同じ形で、std の `Mutex`、`parking_lot`、`spin` でも作れる。ただし embassy-sync のロックは同じスレッドからの再入を許すので、それで作るときは再入を断る印を足す（§11.10 の `RawLock`）。システム全体の表も、この port を使う（再レビュー L6 の「spin のまま」は取りやめた） |
+| C2 | ロックは kernel が持つ port 越しにする | 閉じた区間を渡す形にする。取ることと放すことを別々にできるロックのために、書いても書かなくてもよい呼び出しを 2 つ足した（下の「ロックの port」、#2379）。embassy-sync のロック（`CriticalSectionRawMutex`、`ThreadModeRawMutex`）と同じ形で、std の `Mutex`、`parking_lot`、`spin` でも作れる。ただし embassy-sync のロックは同じスレッドからの再入を許すので、それで作るときは再入を断る印を足す（§11.10 の `RawLock`）。システム全体の表も、この port を使う（再レビュー L6 の「spin のまま」は取りやめた） |
 | C3 | Arc は kernel の中の別名 `kernel::sync::Arc` を使う | `cfg(target_has_atomic = "ptr")` なら `alloc::sync::Arc`、無ければ `portable_atomic_util::Arc`。target の cfg で選ぶので、kernel に `feature = "std"` を置かない決まり（syn-check の `cfg-std-forbid`）には触れない。所有権モデルの決定文書の「Arc」は、この別名を含む。CAS の無い target（thumbv6m、RP2040）も対象に入れる。ただし、その target で build できるようにするのは段 0b（#243）で、`Arc<dyn …>` の作り方と、`self: Arc<Self>` を使う公開 API の変更を含む |
 
 | 置き場所 | 型（名前は案） | 中身 |
@@ -264,6 +264,17 @@ bounded のキューが満杯で、push の待ち時間だけ待つとき（`Blo
 `RawLock` の実装は、closure が panic で巻き戻っても、ロックを外す（再レビュー 3 の L4）。std の `Mutex` を使う実装は、毒
 （poison）を無視して中身を取り出す。今の `ChannelBoundary` の `unwrap_or_else(|poisoned| poisoned.into_inner())` と同じ扱いで
 ある。closure の中では値を移すだけ（上の `Drop` の決まり）なので、巻き戻りで中身が半端になることは無い。
+
+閉じた区間は dyn 越しに走るので、closure が捕まえた値と返す値は、取るたびにメモリを通る。そこで `RawLock` に
+`try_acquire` と `release` も置いた（#2379）。ロックがこの 2 つを書いていれば、`LockCell::with` は空いているロックを
+`try_acquire` で取り、closure を呼んだ側の関数の中でそのまま走らせ、巻き戻るときも含めてガードから放す。塞がっている
+ロックは、今までどおり `lock` で待つ。2 つとも既定の実装がある。既定の `try_acquire` は何も取らず、既定の `release` は、放す
+ものが無いので panic する。`critical_section::with` の上のロックのように閉じた区間しか走らせないものは、既定のままにする。
+`lock` は呼んだ側を眠らせることがあるので、kernel は、塞がっていると分かったロックにだけ `lock` を呼ぶ。そのために
+`try_acquire` は、取らなかった理由を返す。`Held`（塞がっている）なら、kernel はすぐに `lock` で待つ。既定の答えである
+`SectionsOnly`（閉じた区間しか走らせない）なら、この 2 つを置く前と同じように、先に `try_lock` で取ってみる。このロックの
+1 回の費用は、`try_acquire` を呼ぶ分だけ、置く前より少し増える。割り込みを止めるロックがこの 2 つを書くときに守ることは、
+`RawLock` の説明に書いた。kernel の側の手順は `crates/actor/bundle/specs/lock_take_release.qnt` で仕様にした。
 
 **ロックの中で利用者のコードを走らせない（§4.1 の I16）**：`LockCell::with` の closure は、受け取った `&mut T` のほかに
 触れない。closure の中で、`receive`、`pre_start` などのライフサイクルのフック、function ref の handler、`tell` を呼ばない。
@@ -7009,7 +7020,10 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 - 容量を指定して作る内部のアクター（既定の dead letter listener）も、既定の dispatcher の実行器で回す
 - `BootstrapSetup` の実行の場所が呼び手のスレッドで仕事を走らせるとき、run が次の run を中から渡すと呼び出しが深くなるので、
   渡しを 1 つの輪で順に行う（原典の `ExecutionContexts.parasitic` の batching に当たる）
-- 断りの報告の中で同じ断りが起きても、報告は 1 回にする（`DispatcherPool::report_rejection` の再入の印）
+- 断りの報告の中で、同じ場所で断りがまた起きたら、event stream ではなく標準出力に出す（`DispatcherPool::publish_once` の再入の印。原典の `DispatchFailureReporting` に当たる、#2398）
+- 断られた切符がアクター宛てのメッセージか system message の送信のものなら、2 つ目の `Error`（`"swallowing exception during message send"`）で受け手のアクターを知らせる（原典の `Dispatch.handleException`、#2398）
+- 断られた切符が、run の終わりに予約した次の run のものなら、2 つ目は `"Uncaught error from thread [<スレッドの名前>]"` の `Error` で、出どころは系のログである。ここには送り手がいないので、原典では断りが `Mailbox.run` の外へ出て（`Mailbox.scala:262-272`）、スレッドの未処理例外の受け手に届く（`ForkJoinExecutorConfigurator.scala:82-96`、`ActorSystem.scala:875-880`）。スレッドの名前が分からない環境では、かっこの中を空にする（#2398）
+- 断られた切符がアクターの開始のものなら、1 つ目だけを出す。原典では、開始した側（`context.actorOf` の呼び手か、`system.actorOf` のあとのガーディアン）も失敗する。これはまだ行わない（#2483）
 - Pinned の実行器は、作るときに 1 本のスレッドにする（`DispatcherExecutorFactory::create_pinned`。原典の `PinnedDispatcher` が
   `corePoolSize` と `maxPoolSize` を 1 にするのに当たる）。mailbox ができる前の失敗と、表に載らずに捨てる routee の mailbox でも、
   その実行器を止める

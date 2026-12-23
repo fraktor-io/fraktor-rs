@@ -337,6 +337,7 @@ dependencies = [
  "quint-connect",
  "serde",
  "serde_json",
+ "tracing-core",
  "windows-sys",
 ]
 
@@ -653,6 +654,7 @@ dependencies = [
  "fraktor-stream-port",
  "portable-atomic",
  "portable-atomic-util",
+ "quint-connect",
  "serde",
  "serde_json",
  "spin",

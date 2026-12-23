@@ -71,6 +71,8 @@ use crate::{
   timer::TimerScheduler,
 };
 
+#[cfg(feature = "blocking-api")]
+use crate::context::PipedFailure;
 #[cfg(not(feature = "blocking-api"))]
 use crate::internal::adapter::ask::{AskSlot, AskTimeoutTask};
 use crate::internal::context::erased::ErasedContextView;
@@ -115,7 +117,14 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
           | Err(err) => Err(TimeoutException::new(err.to_string())),
         }
       },
-      move |result| mapper(result),
+      move |result| {
+        mapper(result.map_err(|failure| match failure {
+          | PipedFailure::Failed(timeout) => timeout,
+          // The future above runs no code of the asker, so its panic is a
+          // defect here, not an answer to the ask.
+          | PipedFailure::Panicked(panic) => execution_host().resume(Box::new(panic)),
+        }))
+      },
     );
     ErasedActorContext::pipe_to_self_erased(self, piped);
 
@@ -596,6 +605,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   }
 
   fn schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable> {
+    self.classic.system().register_dead_letter_suppression::<SupervisorSignal>();
     let self_classic = self.classic.self_ref();
     let no_sender = self.classic.dead_letters();
     let pending = Arc::clone(&self.state.pending_supervisor_signals);

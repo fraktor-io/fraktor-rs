@@ -41,6 +41,11 @@ path = "tests/persistence_bundle_spec.rs"
 required-features = ["std"]
 
 [[test]]
+name = "snapshot_retention_spec"
+path = "tests/snapshot_retention_spec.rs"
+required-features = ["std"]
+
+[[test]]
 name = "tokio_persistence_bundle_cancel_mbt_test"
 path = "tests/tokio_persistence_bundle_cancel_mbt_test.rs"
 required-features = ["tokio"]

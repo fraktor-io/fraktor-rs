@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! When a receiver offers its peer a table of the manifests it used: tests over bytes and the
+//! replay of `specs/remote_compression_advertise.qnt` (#451).
+
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
+
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_kernel::kernel::{
+  compression::{CompressionMessage, CompressionTable, TableKind},
+  connection::{InboundConnection, OwnControlLane},
+  control::{ControlCodec, HandshakeReq, UniqueAddress},
+  handshake::{
+    ArteryAssociation, AssociationState, ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply,
+    HandshakeTransportSettings, OutboundItem,
+  },
+};
+use fraktor_remote_kernel_domain::{
+  compression_table::TableVersion,
+  framing::{FrameLimits, StreamId, TcpMagic},
+};
+use fraktor_remote_port::RemoteSerializerPort;
+use fraktor_remote_testkit::{FakeClock, FakeTimer};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, State, Step,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{to_value, Value};
+
+const LOCAL_UID: u64 = 1;
+const PEER: u64 = 10;
+
+/// Decodes a payload to the manifest it was resolved with.
+struct ManifestEcho;
+
+impl RemoteSerializerPort<String> for ManifestEcho {
+  type Error = ();
+
+  fn identifier(&self, _: &String) -> u32 {
+    99
+  }
+
+  fn manifest<'a>(&'a self, message: &'a String) -> &'a str {
+    message
+  }
+
+  fn serialize(&self, _: &String, _: &mut dyn FnMut(&[u8])) -> result::Result<(), ()> {
+    Ok(())
+  }
+
+  fn deserialize(&self, _: u32, manifest: &str, _: &[u8]) -> Option<String> {
+    Some(manifest.to_owned())
+  }
+}
+
+struct Discard;
+
+impl HandshakeOutlet<String> for Discard {
+  fn push(&mut self, _: OutboundItem<String>) {}
+}
+
+impl ControlSender for Discard {
+  fn send_control(&mut self, _: HandshakeReply) {}
+
+  fn send_compression(&mut self, message: &CompressionMessage) {
+    panic!("the peer offers no table: {message:?}");
+  }
+}
+
+fn peer_address(uid: u64) -> UniqueAddress {
+  UniqueAddress::new(Address::with_host_port("pekko", "peer", "localhost", 2552), uid)
+}
+
+/// A system that receives from one peer.
+struct Receiver {
+  /// UID of the peer that sends.
+  peer: u64,
+  association: ArteryAssociation<String, Discard, FakeTimer, FakeClock>,
+  control: InboundConnection<ManifestEcho>,
+  ordinary: InboundConnection<ManifestEcho>,
+  large: InboundConnection<ManifestEcho>,
+}
+
+impl Receiver {
+  /// Connected on all three streams, before the handshake.
+  fn unassociated() -> Self {
+    let clock = FakeClock::default();
+    let local = Address::with_host_port("pekko", "local", "localhost", 2551);
+    let connection = || InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], ManifestEcho);
+    let mut receiver = Self {
+      peer: PEER,
+      association: ArteryAssociation::new(
+        UniqueAddress::new(local, LOCAL_UID),
+        peer_address(PEER).address().clone(),
+        HandshakeTransportSettings::DEFAULT.lane(StreamId::Ordinary),
+        AssociationState::new(),
+        Discard,
+        FakeTimer::new(clock.clone()),
+        clock,
+      ),
+      control: connection(),
+      ordinary: connection(),
+      large: connection(),
+    };
+    for stream in [StreamId::Control, StreamId::Ordinary, StreamId::Large] {
+      receiver.receive(stream, &TcpMagic::DEFAULT.connection_header(stream));
+    }
+    receiver
+  }
+
+  fn new() -> Self {
+    let mut receiver = Self::unassociated();
+    receiver.handshake(StreamId::Control);
+    receiver
+  }
+
+  fn receive(&mut self, stream: StreamId, bytes: &[u8]) {
+    let connection = match stream {
+      | StreamId::Control => &mut self.control,
+      | StreamId::Ordinary => &mut self.ordinary,
+      | StreamId::Large => &mut self.large,
+    };
+    connection
+      .receive(bytes, &mut self.association, OwnControlLane, |_, _| {}, |error| panic!("the frame decodes: {error:?}"))
+      .expect("well-formed framing");
+  }
+
+  fn handshake(&mut self, stream: StreamId) {
+    let request = HandshakeReq::new(peer_address(self.peer), self.association.local().address().clone());
+    let frame = ControlCodec::encode(&HandshakeMessage::Request(request), self.peer).expect("an encodable request");
+    self.receive(stream, &frame);
+    assert_eq!(self.association.state().peer_uid(), Some(self.peer));
+  }
+
+  /// The peer restarts: another UID at the same address.
+  fn replace_peer(&mut self) {
+    self.peer += 1;
+    self.handshake(StreamId::Control);
+  }
+
+  fn user(&mut self, stream: StreamId, manifest: &str) {
+    let frame = ControlCodec::frame(99, manifest, self.peer, &[]).expect("an encodable frame");
+    self.receive(stream, &frame);
+  }
+
+  fn acknowledge(&mut self) {
+    let from = peer_address(self.peer);
+    let ack = CompressionMessage::Ack { kind: TableKind::Manifest, from, version: self.next_version() };
+    let frame = ControlCodec::encode_compression(&ack, self.peer).expect("an encodable acknowledgement");
+    self.receive(StreamId::Control, &frame);
+  }
+
+  fn next_version(&self) -> TableVersion {
+    self.association.compression().expect("a peer").manifests().inbound().versions().next_version()
+  }
+
+  /// The table that the tick sends.
+  fn tick(&mut self) -> Option<CompressionTable<String>> {
+    match self.association.advertise_used_manifests()? {
+      | CompressionMessage::Advertisement { kind: TableKind::Manifest, from, table } => {
+        assert_eq!((from.uid(), table.origin_uid()), (LOCAL_UID, self.peer));
+        Some(table)
+      },
+      | other => panic!("a tick offers a manifest table, got {other:?}"),
+    }
+  }
+}
+
+fn entries(table: &CompressionTable<String>) -> BTreeSet<String> {
+  table.dictionary().iter().map(|(manifest, _)| manifest.clone()).collect()
+}
+
+#[test]
+fn a_full_table_holds_the_manifests_used_most() {
+  let mut receiver = Receiver::new();
+  for rare in 0..300 {
+    receiver.user(StreamId::Ordinary, &format!("rare-{rare}"));
+  }
+  for _ in 0..10 {
+    receiver.user(StreamId::Ordinary, "frequent");
+  }
+  let table = receiver.tick().expect("a used peer is offered a table");
+  assert_eq!(table.dictionary().len(), 256);
+  assert!(table.compress("frequent").is_some());
+}
+
+// Pekko does not bound the encoded size of a table either: its encoder discards a frame that is too
+// large (`Codecs.scala:185-192`), and the table is given up after three resends
+// (`InboundCompressions.scala:550-573`).
+#[test]
+fn a_table_too_large_for_a_frame_does_not_block_the_next_one() {
+  let mut receiver = Receiver::new();
+  for id in 0..256 {
+    receiver.user(StreamId::Ordinary, &format!("{id:01024}"));
+  }
+  let table = receiver.tick().expect("a used peer is offered a table");
+  let ad =
+    CompressionMessage::Advertisement { kind: TableKind::Manifest, from: peer_address(PEER), table: table.clone() };
+  let frame = ControlCodec::encode_compression(&ad, LOCAL_UID).expect("an encodable table");
+  assert!(frame.len() > FrameLimits::DEFAULT.limit_for(StreamId::Control) as usize, "the connection drops it");
+
+  for _ in 0..3 {
+    assert_eq!(receiver.tick().as_ref(), Some(&table), "the table is resent");
+  }
+  assert_eq!(receiver.tick(), None, "the table is given up");
+  receiver.user(StreamId::Ordinary, "next");
+  let next = receiver.tick().expect("the next table is offered");
+  assert_ne!(next.version(), table.version());
+}
+
+#[test]
+fn only_the_ordinary_stream_is_counted() {
+  let mut receiver = Receiver::new();
+  receiver.user(StreamId::Large, "large");
+  receiver.handshake(StreamId::Control);
+  assert_eq!(receiver.tick(), None, "neither stream decodes with counted tables");
+  receiver.user(StreamId::Ordinary, "ordinary");
+  assert_eq!(entries(&receiver.tick().expect("a table")), BTreeSet::from(["ordinary".to_owned()]));
+}
+
+#[test]
+fn a_handshake_request_on_the_ordinary_stream_is_counted_once_the_peer_is_known() {
+  let mut receiver = Receiver::unassociated();
+  receiver.handshake(StreamId::Ordinary);
+  assert_eq!(receiver.tick(), None, "the peer was not known when the request arrived");
+  receiver.handshake(StreamId::Ordinary);
+  assert_eq!(entries(&receiver.tick().expect("a table")), BTreeSet::from(["d".to_owned()]));
+}
+
+#[test]
+fn a_new_incarnation_of_the_peer_is_offered_only_what_it_sent() {
+  let mut receiver = Receiver::new();
+  receiver.user(StreamId::Ordinary, "a");
+  receiver.replace_peer();
+  assert_eq!(receiver.tick(), None, "the new incarnation sent nothing yet");
+  receiver.user(StreamId::Ordinary, "b");
+  assert_eq!(entries(&receiver.tick().expect("a table")), BTreeSet::from(["b".to_owned()]));
+}
+
+#[test]
+fn a_quarantined_peer_is_offered_nothing() {
+  let mut receiver = Receiver::new();
+  receiver.user(StreamId::Ordinary, "before");
+  assert!(receiver.tick().is_some());
+  receiver.association.quarantine_peer();
+  assert_eq!(receiver.tick(), None);
+  receiver.user(StreamId::Ordinary, "after");
+  assert_eq!(receiver.tick(), None);
+}
+
+/// The variables of the spec that the public API shows.
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Observed {
+  peer: u64,
+  lane_running: bool,
+  active_version: u8,
+  advertising: bool,
+  resends: u8,
+  offered: BTreeSet<String>,
+  sent: u8,
+}
+
+fn differing_fields(left: &Observed, right: &Observed) -> BTreeSet<String> {
+  let fields = |state: &Observed| match to_value(state).expect("plain data") {
+    | Value::Object(fields) => fields,
+    | other => panic!("a state is a record, got {other}"),
+  };
+  let right = fields(right);
+  fields(left).into_iter().filter(|(name, value)| right.get(name) != Some(value)).map(|(name, _)| name).collect()
+}
+
+/// What a test reads after the runner has consumed the driver.
+#[derive(Clone, Debug, Default)]
+struct Log {
+  actions: Rc<RefCell<BTreeSet<String>>>,
+  action: Rc<RefCell<String>>,
+  differing: Rc<RefCell<BTreeSet<String>>>,
+}
+
+struct AdvertiseDriver {
+  receiver: Receiver,
+  sent: Option<CompressionTable<String>>,
+  log: Log,
+}
+
+impl AdvertiseDriver {
+  fn observed(&self) -> Observed {
+    let inbound = self.receiver.association.compression().expect("a peer").manifests().inbound();
+    let versions = inbound.versions();
+    let offered: BTreeSet<String> =
+      inbound.advertised().map(|table| table.entries().iter().cloned().collect()).unwrap_or_default();
+    if let Some(table) = &self.sent {
+      assert_eq!(entries(table), offered, "the peer is sent the table that is on offer");
+    }
+    Observed {
+      peer: self.receiver.association.state().peer_uid().expect("a peer"),
+      lane_running: self.receiver.association.phase().is_running(),
+      active_version: versions.active().value(),
+      advertising: versions.is_advertising(),
+      resends: versions.resends(),
+      offered,
+      sent: self.sent.as_ref().map_or(0, |table| table.version().value()),
+    }
+  }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(from = "Observed")]
+struct ComparedState {
+  observed: Observed,
+  log: Option<Log>,
+}
+
+impl From<Observed> for ComparedState {
+  fn from(observed: Observed) -> Self {
+    Self { observed, log: None }
+  }
+}
+
+impl PartialEq for ComparedState {
+  fn eq(&self, other: &Self) -> bool {
+    let differing = differing_fields(&self.observed, &other.observed);
+    let agrees = differing.is_empty();
+    if let Some(log) = self.log.as_ref().or(other.log.as_ref()) {
+      *log.differing.borrow_mut() = differing;
+    }
+    agrees
+  }
+}
+
+impl State<AdvertiseDriver> for ComparedState {
+  fn from_driver(driver: &AdvertiseDriver) -> Result<Self> {
+    Ok(Self { observed: driver.observed(), log: Some(driver.log.clone()) })
+  }
+}
+
+impl Driver for AdvertiseDriver {
+  type State = ComparedState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    let action = step.action_taken.as_str();
+    self.log.actions.borrow_mut().insert(action.to_owned());
+    action.clone_into(&mut self.log.action.borrow_mut());
+    self.sent = None;
+    match action {
+      | init if init.starts_with("init") => self.receiver = Receiver::new(),
+      | "receiveFrame" => {
+        let manifest = step.nondet_picks.get("frameManifest").expect("the step picks a manifest");
+        self.receiver.user(StreamId::Ordinary, &String::deserialize(manifest.clone())?);
+      },
+      | "receiveAck" => self.receiver.acknowledge(),
+      | "tick" => self.sent = self.receiver.tick(),
+      | "stopLane" => self.receiver.association.cancel(),
+      | "startLane" => self.receiver.association.restart_lane(),
+      | "replacePeer" => self.receiver.replace_peer(),
+      | other => panic!("the driver does not know the action `{other}`"),
+    }
+    Ok(())
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec.
+fn replay(init: &str) -> (Result<()>, Log) {
+  let log = Log::default();
+  let driver = AdvertiseDriver { receiver: Receiver::new(), sent: None, log: log.clone() };
+  let config = Config {
+    test_name: format!("remote_compression_advertise {init}"),
+    gen_config: RunConfig {
+      spec: "specs/remote_compression_advertise.qnt".into(),
+      main: None,
+      init: Some(init.to_owned()),
+      step: None,
+      max_samples: Some(200),
+      max_steps: Some(25),
+      seed: "0x451".to_owned(),
+    },
+  };
+  (run_test(driver, config), log)
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_compression_advertise_matches_quint_spec() {
+  let (outcome, log) = replay("init");
+  if let Err(error) = outcome {
+    panic!("`{}` diverges on {:?}: {error:#}", log.action.borrow(), log.differing.borrow());
+  }
+  let expected = ["init", "receiveAck", "receiveFrame", "replacePeer", "startLane", "stopLane", "tick"];
+  assert_eq!(*log.actions.borrow(), expected.map(str::to_owned).into());
+}
+
+/// Every walk below breaks one rule of the tick. The replay must stop there, and only on the fields
+/// that the rule governs.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_compression_advertise_rejects_each_mutant() {
+  let offer = ["advertising", "offered", "sent"].as_slice();
+  for (mutant, governed) in [
+    ("initOffersToIdlePeer", offer),
+    ("initResendsForever", &["activeVersion", "advertising", "offered", "resends", "sent"]),
+    ("initRefreshesTableOnResend", &["offered"]),
+    ("initCountsEmptyManifest", &["offered"]),
+    ("initOffersWithoutLane", offer),
+    ("initKeepsCountsOfEarlierPeer", offer),
+  ] {
+    let (outcome, log) = replay(mutant);
+    assert!(outcome.is_err(), "`{mutant}` agrees with the implementation");
+    let differing = log.differing.borrow();
+    assert_eq!(*log.action.borrow(), "tick", "`{mutant}` diverges on {differing:?}");
+    assert!(!differing.is_empty(), "`{mutant}` failed without a differing state");
+    assert!(differing.iter().all(|field| governed.contains(&field.as_str())), "`{mutant}` diverges on {differing:?}");
+  }
+}

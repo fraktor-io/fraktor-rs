@@ -32,7 +32,11 @@
 //! through `wakeOne`, without a place to stop, so a row in which a thread is
 //! `Marking`, `PreSleep`, `WakeArmed` or `Woken` is not compared; the rows
 //! after it are. The product code has no place to stop them, and gets none
-//! for the tests (#958). The rows of each run:
+//! for the tests (#958). Each run is replayed twice: the threads run every
+//! section in `lock`, and then they take a free lock with `try_acquire` and
+//! let it go with `release`, as the kernel does (#2379). The model has one step
+//! for a take and one for a release, whichever way in was used, so both
+//! replays compare the same rows. The rows of each run:
 //!
 //! | run | compared | run on to the next compared row | cannot happen on the real lock |
 //! |---|---|---|---|
@@ -123,6 +127,26 @@ enum Event {
 
 type Command = Box<dyn FnOnce() + Send>;
 
+/// How a thread of the replay runs a section.
+#[derive(Clone, Copy, Debug)]
+enum WayIn {
+  ClosedSection,
+  TwoCalls,
+}
+
+const EACH_WAY_IN: [WayIn; 2] = [WayIn::ClosedSection, WayIn::TwoCalls];
+
+impl WayIn {
+  fn run(self, lock: &StdRawLock, section: &mut dyn FnMut()) {
+    if matches!(self, Self::ClosedSection) || lock.try_acquire().is_err() {
+      return lock.lock(section);
+    }
+    section();
+    // SAFETY: `try_acquire` took the lock on this thread for this call.
+    unsafe { lock.release() };
+  }
+}
+
 /// A thread that runs the commands it is sent, in order.
 struct Worker {
   commands: Option<Sender<Command>>,
@@ -180,6 +204,7 @@ impl Gate {
 }
 
 struct Replay {
+  way_in: WayIn,
   lock: Arc<StdRawLock>,
   gate: Gate,
   workers: Vec<Worker>,
@@ -193,10 +218,11 @@ struct Replay {
 }
 
 impl Replay {
-  fn new() -> Self {
+  fn new(way_in: WayIn) -> Self {
     let lock = Arc::new(StdRawLock::new());
     let (events_tx, events) = channel();
     Self {
+      way_in,
       gate: Gate::start(Arc::clone(&lock)),
       lock,
       workers: THREADS.iter().map(|_| Worker::start()).collect(),
@@ -247,11 +273,12 @@ impl Replay {
     }
     let (leave_tx, leave) = channel::<()>();
     self.leave.insert(t, leave_tx);
+    let way_in = self.way_in;
     let lock = Arc::clone(&self.lock);
     let events = self.events_tx.clone();
     self.status.insert(t, Status::InLock);
     self.workers[t - 1].send(Box::new(move || {
-      lock.lock(&mut || {
+      way_in.run(&lock, &mut || {
         events.send(Event::Entered(t)).unwrap_or(());
         leave.recv().unwrap_or(());
       });
@@ -395,10 +422,10 @@ fn load_traces() -> BTreeMap<String, Vec<Row>> {
 }
 
 /// Replays `name`, comparing each row in which no thread is passing through.
-fn replay(name: &str) -> Result<Vec<usize>, Diverged> {
+fn replay(name: &str, way_in: WayIn) -> Result<Vec<usize>, Diverged> {
   let traces = load_traces();
   let rows = traces.get(name).unwrap_or_else(|| panic!("missing trace {name}"));
-  let mut replay = Replay::new();
+  let mut replay = Replay::new(way_in);
   let mut compared = Vec::new();
   for (index, row) in rows.iter().enumerate() {
     replay.step(&row.action);
@@ -417,13 +444,16 @@ fn replay(name: &str) -> Result<Vec<usize>, Diverged> {
 // (`quint-verify/std_raw_lock.json`).
 #[test]
 fn std_raw_lock_replays_positive_runs() {
-  for (run, compared) in [
-    ("sleeperTakesTheLockOnReleaseTest", vec![0, 1, 2, 5, 6, 10]),
-    ("uncontendedReleaseWakesNoOneTest", vec![0, 1, 2, 3]),
-  ] {
-    let rows = replay(run)
-      .unwrap_or_else(|error| panic!("{run} diverged at step {} ({}): {:?}", error.step, error.action, error.fields));
-    assert_eq!(rows, compared, "{run} compares these rows on the real lock");
+  for way_in in EACH_WAY_IN {
+    for (run, compared) in [
+      ("sleeperTakesTheLockOnReleaseTest", vec![0, 1, 2, 5, 6, 10]),
+      ("uncontendedReleaseWakesNoOneTest", vec![0, 1, 2, 3]),
+    ] {
+      let rows = replay(run, way_in).unwrap_or_else(|error| {
+        panic!("{run} by {way_in:?} diverged at step {} ({}): {:?}", error.step, error.action, error.fields)
+      });
+      assert_eq!(rows, compared, "{run} by {way_in:?} compares these rows on the real lock");
+    }
   }
 }
 
@@ -432,18 +462,20 @@ fn std_raw_lock_rejects_negative_control_runs() {
   // Each broken run must leave the real lock at the first row the replay
   // compares after the mistake, on the field that shows it, with the model's
   // value and the real one.
-  for (run, step, action, field, model, real) in [
-    ("releaseSkipsWakeViolatesInvariantTest", 6, "leave(1)", "pc(1)", "Idle", "Waking"),
-    ("markWithoutSleepersViolatesInvariantTest", 8, "sleep(2)", "pc(2)", "Asleep", "InSection"),
-  ] {
-    let error = replay(run).expect_err(&format!("broken run {run} must diverge from the real lock"));
-    assert_eq!(
-      (error.step, error.action.as_str()),
-      (step, action),
-      "unexpected divergence for {run}: {:?}",
-      error.fields
-    );
-    let expected = (String::from(field), String::from(model), String::from(real));
-    assert!(error.fields.contains(&expected), "{run} must differ on {expected:?}, got {:?}", error.fields);
+  for way_in in EACH_WAY_IN {
+    for (run, step, action, field, model, real) in [
+      ("releaseSkipsWakeViolatesInvariantTest", 6, "leave(1)", "pc(1)", "Idle", "Waking"),
+      ("markWithoutSleepersViolatesInvariantTest", 8, "sleep(2)", "pc(2)", "Asleep", "InSection"),
+    ] {
+      let error = replay(run, way_in).expect_err(&format!("broken run {run} must diverge from the real lock"));
+      assert_eq!(
+        (error.step, error.action.as_str()),
+        (step, action),
+        "unexpected divergence for {run} by {way_in:?}: {:?}",
+        error.fields
+      );
+      let expected = (String::from(field), String::from(model), String::from(real));
+      assert!(error.fields.contains(&expected), "{run} must differ on {expected:?}, got {:?}", error.fields);
+    }
   }
 }

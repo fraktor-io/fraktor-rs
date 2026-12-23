@@ -29,12 +29,13 @@ mod tests;
 /// A task with its place in the order of all submissions.
 type Ticket = (u64, Task);
 
-/// What one worker owns: the tasks its callbacks submitted, and how many of
-/// them it claimed in a row.
+/// What one worker owns: the tasks its callbacks submitted, how many of them
+/// it claimed in a row, and whether its first thread has come for a task.
 #[derive(Default)]
 struct Slot {
   local: VecDeque<Ticket>,
   streak: usize,
+  arrived: bool,
 }
 
 /// The state of a [`ForkJoinExecutor`](super::ForkJoinExecutor). Each method
@@ -50,6 +51,9 @@ pub(super) struct ForkJoinState {
   pending_local: usize,
   asleep: usize,
   signalled: usize,
+  /// The workers whose first thread has not come for a task yet, and those
+  /// whose thread has ended after the shutdown.
+  absent: usize,
   shutdown: bool,
 }
 
@@ -63,6 +67,7 @@ impl ForkJoinState {
       pending_local: 0,
       asleep: 0,
       signalled: 0,
+      absent: workers,
       shutdown: false,
     }
   }
@@ -79,6 +84,27 @@ impl ForkJoinState {
   /// wait.
   pub(super) const fn needs_workers(&self) -> bool {
     !self.shutdown || self.pending > 0
+  }
+
+  /// Whether every worker has a task or is on its way to one.
+  pub(super) const fn is_at_full_throttle(&self) -> bool {
+    self.asleep + self.absent == 0
+  }
+
+  /// Counts the worker `slot`, whose thread comes for a task, as present. The
+  /// thread that replaces a panicked one takes over a present worker.
+  pub(super) fn arrive(&mut self, slot: usize) {
+    if !self.slots[slot].arrived {
+      self.slots[slot].arrived = true;
+      self.absent -= 1;
+    }
+  }
+
+  /// Counts the worker `slot`, whose thread ends after the shutdown, as absent
+  /// until another thread arrives for it.
+  pub(super) fn leave(&mut self, slot: usize) {
+    self.slots[slot].arrived = false;
+    self.absent += 1;
   }
 
   /// Queues `task`, submitted by a callback of the worker `origin` or from

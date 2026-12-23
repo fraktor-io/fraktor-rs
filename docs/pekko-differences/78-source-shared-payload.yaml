@@ -1,0 +1,21 @@
+category: 環境の違い（型を指定せずに共有値を読む API）
+topic: 通常・背圧付きの actorRef Source が受け取った共有の型外値
+pekko_source: '`stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:110-127,164-177` と `stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:73-92`'
+current_behavior: >-
+  Pekko は元のオブジェクトを共有したまま下流に渡す。通常・背圧付き Source で、
+  読み出し時も送信者と共有している型外値を型指定なしで読む下流は、
+  `StageContext::grab_with` のコールバック内で元の値を借りて読む。
+  複製不能な値と `String` のように複製可能な値の両方に適用する。
+  読み出すまでに送信者が共有を手放した場合を含め、単独所有の型外値は
+  `grab_any` から元の型の所有値を取得できる。
+  どちらも下流の需要と配送順に従い、背圧付き Source は配送ごとに ack を1件送る。
+  両 Source の需要あり・需要待ちを実経路で照合する。
+  代替試験 `actor_ref_source_payload_interop_test.rs` は共有された複製不能な値と
+  `String` を元の型で借りて読み、過剰送信の失敗と整数 map の型不一致も確かめる。
+  `actor_ref_source_owned_payload_test.rs` は、最初から単独所有の値と共有解除後の値を
+  従来の `grab_any` で元の型の所有値として回収する。
+issue: '#78'
+resolution_plan: >-
+  オーナー承認 のオーナー承認は、型を指定しない下流が共有中の複製不能な型外値を読む場合に適用する。
+  追加のオーナー承認 のオーナー承認は、同じ条件で複製可能な型外値を読む場合にも適用する。
+status: —

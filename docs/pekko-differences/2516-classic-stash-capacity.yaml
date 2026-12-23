@@ -1,0 +1,7 @@
+category: Temporary (to follow Pekko)
+topic: Default stash capacity of a classic persistent actor in `PersistentActor` of `fraktor-persistence-kernel`
+pekko_source: '`Eventsourced.scala:118,222-235`; `Stash.scala:148-186`; `reference.conf:696-700` of `actor`; `reference.conf:20-23` of `persistence`'
+current_behavior: In Pekko v2.0.0, the stash of a classic persistent actor is unbounded by default (`-1`), and a capacity of zero or less also means unbounded. When a bounded one is full, the default strategy throws, which fails the actor. In fraktor, `PersistentActor` serves classic and typed persistence with the defaults of typed persistence, a limit of 4096 commands. It returns a command that does not fit to the host and goes on.
+issue: '#2516'
+resolution_plan: Let the capacity be unbounded, read zero or less as unbounded for classic persistence, and use that and a failing overflow as the defaults for classic persistence (#2516).
+status: open

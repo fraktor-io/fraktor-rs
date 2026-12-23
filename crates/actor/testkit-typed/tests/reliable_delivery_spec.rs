@@ -21,6 +21,7 @@
 mod reliable_delivery_ask_mbt_test;
 mod reliable_delivery_consumer_test;
 mod reliable_delivery_producer_change_mbt_test;
+mod reliable_delivery_producer_test;
 
 use std::{
   cell::RefCell,
@@ -107,11 +108,13 @@ fn allows_replacement_of_destination() {
 
   let second_end = kit.create_test_probe::<Vec<u64>>();
   let second_controller = kit.spawn(ConsumerController::with_window(20));
-  let second_destination = kit.spawn(collecting_destination(second_end.actor_ref().clone(), 42));
+  let second_destination = kit.spawn(collecting_destination(second_end.actor_ref().clone(), 43));
   second_controller.tell(ConsumerController::start(second_destination));
   second_controller.tell(ConsumerController::register_to_producer_controller(producer.clone()));
 
-  assert_eq!(second_end.receive_message(), vec![41, 42]);
+  // The first controller acknowledged 42 when it stopped (ConsumerControllerImpl.scala L737-741).
+  requests.receive_message().send_next_to.tell(43);
+  assert_eq!(second_end.receive_message(), vec![43]);
   second_end.expect_terminated(&second_controller);
 
   kit.stop(&producer);
@@ -825,6 +828,19 @@ impl Session {
         None
       }
     });
+    self.replace();
+  }
+
+  /// The consumer stops and acknowledges its last confirmation before it is replaced.
+  fn stop(&mut self) {
+    self.kit.stop(&self.consumer);
+    self.stale = None;
+    self.delivery = None;
+    self.advertised = self.advertised.max(self.confirmed);
+    self.replace();
+  }
+
+  fn replace(&mut self) {
     let resend = self.sent > self.advertised;
     self.confirmed = self.advertised;
     if resend {
@@ -891,6 +907,7 @@ impl Driver for Replay {
       | "send" => self.session.as_mut().expect("init before send").send(),
       | "confirm" => self.session.as_mut().expect("init before confirm").confirm(),
       | "restart" => self.session.as_mut().expect("init before restart").restart(),
+      | "stop" => self.session.as_mut().expect("init before stop").stop(),
       | "start" => self.session.as_mut().expect("init before start").start(),
       | "replaced" => self.session.as_mut().expect("init before replaced").replaced(),
       | action => return Err(io::Error::other(format!("unknown delivery action {action}")).into()),
@@ -952,8 +969,8 @@ fn delivery_matches_quint() {
     .expect("idle restarts and late requests follow the trace");
   run_mbt("typed_delivery", SPEC, "replacementStep", "0x5d2", 20, Replay::default())
     .expect("sequences past the current window follow the trace");
-  run_mbt("typed_delivery", SPEC, "step", "0x2f", 20, Replay::default())
-    .expect("a consumer that starts again follows the trace");
+  run_mbt("typed_delivery", SPEC, "step", "0x191", 20, Replay::default())
+    .expect("consumers that start again or stop follow the trace");
 }
 
 fn assert_mutant_diverges(step: &str, from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {
@@ -983,7 +1000,7 @@ fn rejects_skipped_delivery() {
 fn rejects_missing_restart_delivery() {
   assert_mutant_diverges(
     "replacementStep",
-    "if (resend) advertised + 1 else 0",
+    "if (resend) reported + 1 else 0",
     "if (resend) delivered else 0",
     "0x4b6",
     7,
@@ -1038,8 +1055,23 @@ fn rejects_delivery_lost_when_the_consumer_starts_again() {
     "step",
     "delivered' = delivered,\n    sent'",
     "delivered' = 0,\n    sent'",
-    "0x3",
+    "0x5",
     2,
     Divergence { action: "start".into(), model: 0, actual: 1, same_demand: true },
+  );
+}
+
+// ConsumerControllerImpl.scala L737-741: a consumer that stops acknowledges its last
+// confirmation, so its replacement does not receive a confirmed message again.
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_stop_without_the_last_confirmation() {
+  assert_mutant_diverges(
+    "step",
+    "replace(max(advertised, confirmed), 0, 0)",
+    "replace(advertised, 0, 0)",
+    "0x13",
+    14,
+    Divergence { action: "stop".into(), model: 3, actual: 0, same_demand: true },
   );
 }

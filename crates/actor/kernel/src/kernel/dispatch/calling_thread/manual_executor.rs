@@ -234,7 +234,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// `CallingThreadDispatcher.scala:144-160`, `:232-246`, `:310-336`, #1831,
   /// #2224); a send from inside the actor's own run never gets here, because
   /// that run holds the mailbox's scheduled bit.
-  pub(crate) fn submit(&self, task: ManualTask<C>) {
+  ///
+  /// Returns `false` when the executor refused the ticket of this call twice,
+  /// where Pekko's `registerForExecution` throws to the sender
+  /// (`Dispatcher.scala:146-171`).
+  pub(crate) fn submit(&self, task: ManualTask<C>) -> bool {
     let task = match (task, self.calling_thread.get()) {
       // A direct receive (`TestActorRef.receive`) has the cell out on this
       // thread; its run is queued, and the direct receive schedules the
@@ -242,20 +246,30 @@ impl<C: MailboxCell> ManualExecutor<C> {
       | (ManualTask::Run(run), Some(runner)) if run.mailbox().runs_on_calling_thread() && run.mailbox().has_cell() => {
         match runner.run(run) {
           | Some(run) => ManualTask::Run(run),
-          | None => return,
+          | None => return true,
         }
       },
       | (task, _) => task,
     };
-    self.enqueue(task, false);
+    self.enqueue(task, false)
   }
 
   /// Puts `task` at the end of the list as [`submit`](Self::submit) does,
-  /// but never runs a calling-thread mailbox on this thread. A run reserved
-  /// while another one unwinds, or one held back while a test actor started,
-  /// goes here: running it at once would run inside the failure it follows.
+  /// but never runs a calling-thread mailbox on this thread. A run reserved at
+  /// the end of another one, also of one that unwinds, goes here: running it
+  /// at once would run inside the failure it follows.
+  ///
+  /// No sender waits for such a run. In Pekko a rejection leaves
+  /// `Mailbox.run` (`Mailbox.scala:262-272`) and reaches the uncaught
+  /// exception handler of the thread
+  /// ([`SharedTables::report_uncaught_rejection`]).
   pub(crate) fn submit_queued(&self, task: ManualTask<C>) {
-    self.enqueue(task, false);
+    if self.enqueue(task, false) {
+      return;
+    }
+    if let Some(shared) = self.system_tables() {
+      shared.report_uncaught_rejection();
+    }
   }
 
   /// Puts `task` at the front of the list, ahead of the work that
@@ -265,7 +279,8 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.enqueue(task, true);
   }
 
-  fn enqueue(&self, task: ManualTask<C>, first: bool) {
+  /// Returns `false` when the executor of `task` refused its ticket twice.
+  fn enqueue(&self, task: ManualTask<C>, first: bool) -> bool {
     let slot = self.slot_of(&task);
     let (task, named) = match (task, slot) {
       | (ManualTask::Run(run), Some(slot)) => match self.keep_in_mailbox(run) {
@@ -289,13 +304,15 @@ impl<C: MailboxCell> ManualExecutor<C> {
     match refused {
       | Ok(became_ready) => {
         if let Some(slot) = slot {
-          self.dispatch(slot, named.as_ref());
-        } else if became_ready {
+          return self.dispatch(slot, named.as_ref());
+        }
+        if became_ready {
           self.notify();
         }
       },
       | Err(task) => drop(task),
     }
+    true
   }
 
   /// Leaves `run` in its mailbox and returns its name for the ticket, or
@@ -328,11 +345,14 @@ impl<C: MailboxCell> ManualExecutor<C> {
 
   /// Hands the executor of `slot` a ticket for a task that waits from now on,
   /// the run `named` if it has a name, and the parked tickets again, as the
-  /// list may have changed.
-  fn dispatch(&self, slot: usize, named: Option<&RunRef<C>>) {
-    if self.hand_over(slot, named) {
+  /// list may have changed. Returns whether the executor took the ticket of
+  /// the task that waits from now on.
+  fn dispatch(&self, slot: usize, named: Option<&RunRef<C>>) -> bool {
+    let accepted = self.hand_over(slot, named);
+    if accepted {
       self.hand_parked_tickets_over();
     }
+    accepted
   }
 
   /// Hands the executor of `slot` one ticket, as [`dispatch`](Self::dispatch)

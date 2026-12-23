@@ -100,7 +100,7 @@ crates/config/domain/src/
 | `EscapeDecoding` | 引用した文字列の JSON のエスケープを、`\\uXXXX` とサロゲートの対も含めて復号する | `ConfigLiteral` | 対になっていないサロゲートを拒む。対は 1 つのスカラー値にまとまる。 |
 | `KeywordPrefix`, `UnquotedRule` | `true`、`false`、`null` をトークンの先頭でだけ認め、引用なしの文字列を使えない文字か `//` で止める（`HOCON.md` の "Unquoted strings"） | `ConfigLiteral` | `truefoo` は `true` と `foo` になる。`footrue` は 1 つの文字列のまま。`//` は必ず引用なしの文字列を終える。 |
 | `FieldSeparator`, `BoolWord`, `QuoteDecision` | 改行を暗黙のカンマとし、`{` を暗黙の区切りとする判定、真偽の語 `true`、`yes`、`on`、`false`、`no`、`off`、出力のときにキーや文字列を引用すべきかの判定 | `ConfigLiteral` | 判定は全域である。引用せずに出力した文字列は、読み直すと同じ 1 つのトークンになる。 |
-| `ConcatKind`, `ConcatDecision` | 値の連結の結果の種類：文字列は間の空白を保って結ぶ、リストはつなげる、オブジェクトはマージする、それ以外の組み合わせは誤り（`HOCON.md` の "Value concatenation"） | `ConfigConcat` | 種類の混ざった連結は拒む。空白が残るのは文字列の間だけである。 |
+| `ConcatKind`, `ConcatDecision` | 値の連結の結果の種類：文字列は間の空白を保って結ぶ、リストはつなげる、オブジェクトはマージする、番号のキーを持つオブジェクトはリストの隣ではリストとして扱う、それ以外の組み合わせは誤り（`HOCON.md` の "Value concatenation"） | `ConfigConcat` | 種類の混ざった連結は拒む。空白が残るのは文字列の間だけである。 |
 | `IndexKey` | オブジェクトのキーが 0 以上の整数の添字かを判定し、そうしたキーを数の順に並べる。数で添字づけたオブジェクトをリストとして読むために使う | `ConfigConcat` | 当てはまるのは 0 以上の整数だけ。順は文字の順ではなく数の順である。 |
 | `NestingBudget` | 構文解析の入れ子の深さ、文書のバイト数、トークン数に上限を設ける。`enter`、`leave`、`consume` は、再帰する代わりに上限で `Err` を返す | `ConfigPath` | 深さは上限を超えない。`enter` のあと `leave` すると元に戻る。消費は単調に増える。 |
 | `DurationUnit` | `ns`、`nano`、`nanos`、`nanosecond`、`nanoseconds` と、`us`、`ms`、`s`、`m`、`h`、`d` の系列を、`HOCON.md` の "Duration format" が挙げるとおり大文字小文字を区別して引く。単位の無い数はミリ秒とする | `ConfigUnits` | 文書にある綴りの上で単射で、大文字を含むほかの綴りはすべて拒む。 |
@@ -209,7 +209,7 @@ pub struct Config { root: ConfigObject }   // the query surface
 | `entries`, `root` | 葉のパスの反復 | `entrySet`, `root` |
 | `render` | `RenderOptions` に従う `String` | `root().render(...)` |
 
-キーがすべて 0 以上の整数のオブジェクトは、リストを求められたときリストに変わる（`HOCON.md` の "Conversion of numerically-indexed objects to arrays"）。`CONFIG_FORCE_items_0=a` はこれに頼る。
+0 以上の整数のキーを 1 つ以上持つオブジェクトは、リストを求められたときと、連結でリストと隣り合ったときに、リストに変わる。ほかのキーは無視し、番号の抜けは詰める（`HOCON.md` の "Conversion of numerically-indexed objects to arrays"）。`CONFIG_FORCE_items_0=a` はこれに頼る。
 
 ### 5.5 誤りの形
 

@@ -56,7 +56,7 @@ pub(crate) struct TimerSchedulerImpl {
 }
 
 impl TimerSchedulerImpl {
-  /// Creates a new timer scheduler with a fresh monotonic [`TimerOwnerId`].
+  /// Creates a new timer scheduler with a fresh [`TimerOwnerId`].
   ///
   /// `task_executor` is the owning actor's dispatcher executor (Pekko
   /// `ctx.dispatcher`).
@@ -68,7 +68,7 @@ impl TimerSchedulerImpl {
     not_influence_check: NotInfluenceCheck,
   ) -> Self {
     Self {
-      owner: TimerOwnerId::next(),
+      owner: TimerOwnerId::new(),
       self_ref,
       dead_letters,
       scheduler,
@@ -114,7 +114,7 @@ impl TimerSchedulerImpl {
     self.cancel(key);
     self.timer_gen += 1;
     let generation = self.timer_gen;
-    let header = TimerMsgHeader { key: String::from(key), generation, owner: self.owner };
+    let header = TimerMsgHeader { key: String::from(key), generation, owner: self.owner.clone() };
     let timer_msg = if (self.not_influence_check)(&message) {
       Message::new(NotInfluenceReceiveTimeoutTimerMsg(header))
     } else {

@@ -92,6 +92,11 @@ pub(crate) fn random_u64() -> u64 {
   execution_host().random_u64()
 }
 
+/// Names the thread of the caller, when the host can name it.
+pub(crate) fn current_thread_name() -> Option<String> {
+  execution_host().current_thread_name()
+}
+
 /// Writes `line` to the standard output of the host, when it has one.
 pub(crate) fn write_standard_out(line: &str) {
   execution_host().write_standard_out(line);

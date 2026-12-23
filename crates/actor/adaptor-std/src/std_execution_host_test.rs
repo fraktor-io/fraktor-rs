@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Unit tests for the standard host's time zone offsets, wait clock, wait signals and deadline timer.
+//! Unit tests for the standard host's contexts, time zone offsets, wait clock, wait signals and deadline timer.
 
 use crate::tests::dilated;
 use core::time::Duration;
@@ -30,6 +30,21 @@ use std::{
   sync::mpsc::{self, RecvTimeoutError},
   thread,
 };
+
+// A thread gets its context at the first question (#2379) and keeps it, and no
+// other thread has the same one.
+#[test]
+fn each_thread_keeps_a_context_of_its_own() {
+  let ask_twice = || [StdExecutionHost.context_id(), StdExecutionHost.context_id()];
+
+  let here = ask_twice();
+  let there = thread::spawn(ask_twice).join().expect("the other thread");
+
+  assert!(here[0].is_some());
+  assert_eq!(here[0], here[1]);
+  assert_eq!(there[0], there[1]);
+  assert_ne!(here[0], there[0]);
+}
 
 #[test]
 fn the_wait_clock_runs_forward_in_real_time() {

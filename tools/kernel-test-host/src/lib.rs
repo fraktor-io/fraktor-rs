@@ -107,43 +107,34 @@ impl ExecutionHost for KernelTestHost {
   }
 }
 
-/// A deadline that neither ran nor was stopped yet.
-const PENDING: u8 = 0;
-/// A deadline that a stop reached before it ran.
-const CANCELLED: u8 = 1;
-/// A deadline whose decision ran.
-const RAN: u8 = 2;
-
-/// One scheduled decision: its state, which moves once from pending, and the
-/// signal that wakes its thread when a stop moves it.
-#[derive(Default)]
+/// One scheduled decision, until its time or a stop takes it, and the signal
+/// that wakes its thread when a stop does.
 struct Deadline {
-  state: Mutex<u8>,
+  decide: Mutex<Option<DeadlineDecision>>,
   changed: Condvar,
 }
 
 impl Deadline {
   /// Waits on the deadline's own thread until `at` or a stop. At `at`, takes
-  /// the deadline from pending and runs `decide` here; the delivery it hands
+  /// the decision and runs it here; the delivery it hands
   /// back runs on a thread of its own, so a delivery that blocks delays no
   /// other deadline.
-  fn run_at(&self, at: Instant, decide: DeadlineDecision) {
-    let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    loop {
-      if *state != PENDING {
-        return;
-      }
+  fn run_at(&self, at: Instant) {
+    let mut waiting = self.decide.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let decide = loop {
       let now = Instant::now();
-      if now >= at {
-        break;
+      if waiting.is_none() || now >= at {
+        break waiting.take();
       }
-      state = match self.changed.wait_timeout(state, at - now) {
+      waiting = match self.changed.wait_timeout(waiting, at - now) {
         | Ok((guard, _)) => guard,
         | Err(poisoned) => poisoned.into_inner().0,
       };
-    }
-    *state = RAN;
-    drop(state);
+    };
+    drop(waiting);
+    let Some(decide) = decide else {
+      return;
+    };
     if let Ok(Some(delivery)) = panic::catch_unwind(AssertUnwindSafe(decide)) {
       thread::Builder::new()
         .name(String::from("kernel-test-deadline-delivery"))
@@ -152,28 +143,29 @@ impl Deadline {
     }
   }
 
-  /// Stops the deadline if it has not run: the same one move from pending
-  /// that running takes, so exactly one of the two happens.
+  /// Stops the deadline if it has not run, and drops its decision: whoever
+  /// takes the decision out first, the stop or its time, is the only one.
   fn cancel(&self) {
-    let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if *state == PENDING {
-      *state = CANCELLED;
+    let stopped = self.decide.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+    if stopped.is_some() {
       self.changed.notify_all();
     }
+    drop(stopped);
   }
 }
 
 impl DeadlineTimer for KernelTestHost {
   fn schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob {
-    let deadline = Arc::new(Deadline::default());
     // A delay too long for `Instant` never comes.
-    if let Some(at) = Instant::now().checked_add(delay) {
-      let waiting = Arc::clone(&deadline);
-      thread::Builder::new()
-        .name(String::from("kernel-test-deadline"))
-        .spawn(move || waiting.run_at(at, decide))
-        .expect("start a deadline");
-    }
+    let Some(at) = Instant::now().checked_add(delay) else {
+      return Box::new(|| {});
+    };
+    let deadline = Arc::new(Deadline { decide: Mutex::new(Some(decide)), changed: Condvar::new() });
+    let waiting = Arc::clone(&deadline);
+    thread::Builder::new()
+      .name(String::from("kernel-test-deadline"))
+      .spawn(move || waiting.run_at(at))
+      .expect("start a deadline");
     Box::new(move || deadline.cancel())
   }
 }

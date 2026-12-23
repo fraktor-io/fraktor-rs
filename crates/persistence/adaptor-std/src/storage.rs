@@ -20,7 +20,9 @@ mod atomic_io;
 mod file_durable_state_store;
 mod file_journal;
 mod local_snapshot_store;
+mod snapshot_load_failure;
 
 pub use file_durable_state_store::FileDurableStateStore;
 pub use file_journal::FileJournal;
 pub use local_snapshot_store::LocalSnapshotStore;
+pub use snapshot_load_failure::SnapshotLoadFailure;

@@ -20,6 +20,7 @@
 
 use std::{
   future::{ready, Ready},
+  num::NonZeroU64,
   sync::Arc,
   task::Waker,
 };
@@ -325,10 +326,10 @@ fn write_coordinator_serializes_per_id_and_preserves_order_across_ids() {
   let res = coord.complete(Ok(vec![Err(JournalError::Rejected("bad".into())), Ok(())]));
   assert_eq!(res[0].0, "a");
   assert_eq!(res[0].1, 1);
-  assert!(res[0].2.as_ref().unwrap_err().is_rejected());
+  assert_eq!(res[0].2, Ok(vec![Err(JournalError::Rejected("bad".into()))]));
   assert_eq!(res[1].0, "b");
   assert_eq!(res[1].1, 3);
-  assert!(res[1].2.is_ok());
+  assert_eq!(res[1].2, Ok(vec![Ok(())]));
 
   let wave2 = coord.take_ready_batches(10);
   assert_eq!(wave2.len(), 1);
@@ -367,7 +368,7 @@ fn stash_unstash_retention_and_event_adapter_work_end_to_end() {
   let mut config = PersistenceConfig::new("p1".into(), "w1".into());
   config.recovery = Recovery::None;
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
-  config.stash_capacity = 1;
+  config.stash_capacity = NonZeroU64::MIN;
   let mut actor: PersistentActor<String> = PersistentActor::new(config);
   assert_eq!(actor.on_command("c1".into()), PersistenceOutcome::CommandStashed);
   assert_eq!(actor.on_command("c2".into()), PersistenceOutcome::StashOverflow("c2".into()));
@@ -603,6 +604,83 @@ fn write_backoff_elapsed_restarts_and_increments_attempts_until_exhausted() {
 }
 
 #[test]
+fn an_error_of_a_single_batch_rejects_it_and_uses_its_numbers() {
+  let mut actor: PersistentActor<String> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w1".into()));
+  drop(actor.start());
+  drop(actor.on_snapshot_loaded(1, Ok(None)));
+  drop(actor.on_highest_sequence_nr(1, Ok(0)));
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+  let causes = [
+    JournalError::Rejected("refused".into()),
+    JournalError::Serialization("unknown type".into()),
+    JournalError::IoFailure("event too large".into()),
+    JournalError::Unavailable("tag index down".into()),
+    JournalError::InvalidSequence { expected_min: 1, actual: 0 },
+  ];
+  for (reason, first) in causes.into_iter().zip([1, 3, 5, 7, 9]) {
+    let persisted = actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap();
+    let PersistenceCommand::WriteBatch { session_id, batch_id, .. } = persisted else {
+      panic!("expected WriteBatch, got {persisted:?}");
+    };
+    let (outcomes, commands) = actor.on_write_result(session_id, batch_id, Ok(vec![Err(reason.clone())]));
+    assert_eq!(outcomes, vec![PersistenceOutcome::PersistRejected { sequence_nr: first, reason }]);
+    assert!(commands.is_empty());
+    assert_eq!((actor.phase(), actor.last_sequence_nr()), (EffectorPhase::Ready, first + 1));
+  }
+}
+
+#[test]
+fn write_coordinator_keeps_a_failure_of_the_call_apart_from_a_rejection() {
+  let down = JournalError::Unavailable("down".into());
+  let stored = Ok(vec![Ok(())]);
+  let cases = [(Ok(Vec::new()), Some(stored)), (Err(down.clone()), Some(Err(down))), (Ok(vec![Ok(()); 3]), None)];
+  for (answer, expected) in cases {
+    let mut coord = WriteCoordinator::new();
+    for (batch_id, id) in [(1, "a"), (2, "b")] {
+      coord.enqueue(batch_id, JournalWriteBatch::new(id.into(), vec![rec(id, 1, "w", false)]).unwrap());
+    }
+    assert_eq!(coord.take_ready_batches(10).len(), 2);
+    for (_, _, result) in coord.complete(answer) {
+      match &expected {
+        | Some(expected) => assert_eq!(&result, expected),
+        | None => assert!(matches!(result, Err(JournalError::Unavailable(_))), "{result:?}"),
+      }
+    }
+  }
+}
+
+/// Starts an actor on an empty journal, writes one event, and answers the write.
+fn answer_one_write(decisions: Vec<Result<(), JournalError>>) -> (Vec<PersistenceOutcome<String>>, EffectorPhase, u64) {
+  let mut actor: PersistentActor<String> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w1".into()));
+  drop(actor.start());
+  drop(actor.on_snapshot_loaded(1, Ok(None)));
+  drop(actor.on_highest_sequence_nr(1, Ok(0)));
+  let command = actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap();
+  let PersistenceCommand::WriteBatch { session_id, batch_id, .. } = command else {
+    panic!("expected WriteBatch, got {command:?}");
+  };
+  let (outcomes, _) = actor.on_write_result(session_id, batch_id, Ok(decisions));
+  (outcomes, actor.phase(), actor.last_sequence_nr())
+}
+
+#[test]
+fn an_empty_answer_of_the_journal_stores_the_events() {
+  let (outcomes, phase, last) = answer_one_write(Vec::new());
+  assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::Persisted { sequence_nr: 1, .. }]), "{outcomes:?}");
+  assert_eq!((phase, last), (EffectorPhase::Ready, 1));
+}
+
+#[test]
+fn a_wrong_number_of_decisions_fails_the_write() {
+  let (outcomes, phase, _) = answer_one_write(vec![Ok(()), Ok(())]);
+  assert!(
+    matches!(outcomes.as_slice(), [PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }]),
+    "{outcomes:?}"
+  );
+  assert_ne!(phase, EffectorPhase::Ready);
+}
+
+#[test]
 fn late_recovery_step_timeout_does_not_fail_later_recovery_step() {
   let mut actor: PersistentActor<String> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w1".into()));
   let (_, start_cmds) = actor.start();
@@ -809,6 +887,34 @@ fn snapshot_save_clears_recommendation_after_non_triggering_event_and_ignores_st
 }
 
 #[test]
+fn deleted_events_delete_the_snapshots_below_them() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let session = actor.session_id();
+  actor.start();
+  // Pekko ignores a result that arrives during recovery.
+  assert_eq!(actor.on_messages_deleted(session, 4, &Ok(()), false), None);
+  actor.on_highest_sequence_nr(session, Ok(0));
+
+  let Some(PersistenceCommand::DeleteSnapshots { session_id, persistence_id, selection }) =
+    actor.on_messages_deleted(session, 4, &Ok(()), false)
+  else {
+    panic!("expected DeleteSnapshots");
+  };
+  assert_eq!((session_id, persistence_id.as_str()), (session, "p1"));
+  assert_eq!((selection.min_sequence_nr, selection.max_sequence_nr), (0, 3));
+
+  let failed = Err(JournalError::IoFailure("disk full".into()));
+  assert_eq!(actor.on_messages_deleted(session, 4, &failed, false), None);
+  assert_eq!(actor.on_messages_deleted(0, 4, &Ok(()), false), None);
+  assert_eq!(actor.on_messages_deleted(session + 1, 4, &Ok(()), false), None);
+  assert_eq!(actor.on_messages_deleted(session, 4, &Ok(()), true), None);
+  assert_eq!(actor.on_messages_deleted(session, 1, &Ok(()), false), None);
+}
+
+#[test]
 fn zero_replay_page_size_clamps_and_completes_recovery() {
   let mut config = PersistenceConfig::new("p1".into(), "w1".into());
   config.replay_page_size = 0;
@@ -879,7 +985,7 @@ fn recovery_none_reads_highest_sequence_nr_including_after_backoff() {
 fn write_failure_backoff_preserves_stashed_commands_in_fifo_order() {
   let mut config = PersistenceConfig::new("p1".into(), "w1".into());
   config.recovery = Recovery::None;
-  config.stash_capacity = 3;
+  config.stash_capacity = NonZeroU64::new(3).unwrap();
   let mut actor: PersistentActor<String> = PersistentActor::new(config);
   let (_, start_cmds) = actor.start();
   let [PersistenceCommand::ReadHighestSequenceNr { session_id: s1, .. }] = start_cmds.as_slice() else {
