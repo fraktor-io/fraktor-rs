@@ -142,6 +142,12 @@ impl Driver for SessionDriver {
         return Ok(());
       },
       | "tellSome" => return (0..integer_pick(step, "n")?).try_for_each(|_| self.tell()),
+      | "tellOnAFailedLink" => {
+        self.transport()?.fail();
+        self.tell()?;
+        self.transport.take_if(|_| !self.session.is_connected());
+        return Ok(());
+      },
       | "writeOne" => return self.write(1),
       | "writeAll" => return self.write(usize::MAX),
       | "linkDies" => {
@@ -236,6 +242,7 @@ fn edge_gateway_session_matches_quint_spec() {
     "pingSome",
     "repeatFrame",
     "stop",
+    "tellOnAFailedLink",
     "tellSome",
     "writeAll",
     "writeOne",
@@ -253,7 +260,7 @@ fn edge_gateway_session_rejects_each_mutant() {
   // Both lose as many messages, but not the same ones. The next numbers to arrive show it.
   const OTHER_MESSAGES: [Way; 2] = [("writeAll", &["lastReceived"]), ("writeOne", &["lastReceived"])];
 
-  let expected: [(&str, &[Way]); 13] = [
+  let expected: [(&str, &[Way]); 14] = [
     // Control frames take the slots of the model, so it sends fewer of the messages that have credit.
     (
       "initSharesSlots",
@@ -275,7 +282,7 @@ fn edge_gateway_session_rejects_each_mutant() {
     ("initDropsWithoutSlot", &[("tellSome", &["dropped", "queued"]), OTHER_MESSAGES[0], OTHER_MESSAGES[1]]),
     ("initDropsWithoutCredit", &[("tellSome", &["dropped", "queued"]), OTHER_MESSAGES[0], OTHER_MESSAGES[1]]),
     // The model queues the messages that the session drops.
-    ("initQueuesPastCapacity", &[("tellSome", &["dropped", "queued"])]),
+    ("initQueuesPastCapacity", &[("tellSome", &["dropped", "queued"]), ("tellOnAFailedLink", &["dropped", "queued"])]),
     // The model ends the connection for a pong without a slot. It loses the credit too, if any is left.
     (
       "initEndsOnAFullQueue",
@@ -304,6 +311,9 @@ fn edge_gateway_session_rejects_each_mutant() {
         ("breakOversized", &["queued"]),
         ("breakUnexpected", &["queued"]),
         ("closeLink", &["queued"]),
+        ("tellOnAFailedLink", &["queued"]),
+        // The same, when the queue of the session was full.
+        ("tellOnAFailedLink", &["dropped", "queued"]),
         ("stop", &["deadLettered"]),
       ],
     ),
@@ -318,11 +328,20 @@ fn edge_gateway_session_rejects_each_mutant() {
         ("breakOversized", &["credits"]),
         ("breakUnexpected", &["credits"]),
         ("closeLink", &["credits"]),
+        ("tellOnAFailedLink", &["credits"]),
         ("stop", &["credits"]),
       ],
     ),
     // The send queue has run empty, and only the session sends the messages that wait.
     ("initForgetsToWakeUp", &[("writeAll", &["credits", "queued"]), ("writeOne", &["credits", "queued"])]),
+    // Only the session ends the connection and keeps the message, unless its queue is full.
+    (
+      "initKeepsAFailedLink",
+      &[
+        ("tellOnAFailedLink", &["connected", "credits", "dropped", "queued", "state"]),
+        ("tellOnAFailedLink", &["connected", "credits", "state"]),
+      ],
+    ),
   ];
   for (mutant, ways) in expected {
     let (outcome, log) = replay(mutant);

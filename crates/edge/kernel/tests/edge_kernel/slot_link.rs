@@ -17,6 +17,7 @@ struct Queues {
   sending: VecDeque<EdgeFrame>,
   arrived: VecDeque<EdgeFrame>,
   dead: bool,
+  failed: bool,
 }
 
 /// Link that the session holds.
@@ -54,6 +55,11 @@ impl SlotTransport {
     self.queues.borrow().sending.is_empty()
   }
 
+  /// Makes the link answer each frame of the session with an error.
+  pub(crate) fn fail(&self) {
+    self.queues.borrow_mut().failed = true;
+  }
+
   /// Ends the transport. Frames that it has not taken are lost.
   pub(crate) fn die(self) {
     let mut queues = self.queues.borrow_mut();
@@ -65,6 +71,9 @@ impl SlotTransport {
 impl EdgeLinkPort for SlotLink {
   fn send_frame(&mut self, frame: &EdgeFrame) -> Result<(), EdgeLinkError> {
     let mut queues = self.0.borrow_mut();
+    if queues.failed {
+      return Err(EdgeLinkError::IoFailure);
+    }
     let is_message = |frame: &EdgeFrame| frame.kind() == EdgeFrameKind::Data;
     let taken = queues.sending.iter().filter(|queued| is_message(queued) == is_message(frame)).count();
     if queues.dead || taken >= SLOTS {

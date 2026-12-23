@@ -94,10 +94,19 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
   /// Sends `message`, or keeps it until it can be sent. See [`EdgeGatewayProxy::tell`] for a full
   /// queue.
   ///
+  /// A link that fails here ends its connection, and the message waits for the next one.
+  ///
   /// # Errors
-  /// Returns the errors of [`EdgeGatewayProxy::tell`]. The message is then neither sent nor queued.
+  /// Returns [`EdgeLinkError::FrameTooLarge`] if the message does not fit a frame. It is then neither
+  /// sent nor queued.
   pub fn tell(&mut self, message: &EdgeMessage) -> Result<EdgeTellOutcome, EdgeLinkError> {
-    self.proxy.tell(message, &mut self.link)
+    match self.proxy.tell(message, &mut self.link) {
+      | Err(EdgeLinkError::Closed | EdgeLinkError::IoFailure) => {
+        self.end();
+        self.proxy.tell(message, &mut self.link)
+      },
+      | told => told,
+    }
   }
 
   /// Gives the link up after its connection has ended, and returns the messages that arrived before.

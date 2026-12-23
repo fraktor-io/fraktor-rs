@@ -28,6 +28,7 @@
 // - `connect`              -> `open` with a link whose first frame is a `Handshake`, then `exchange`
 // - `openWithoutHandshake` -> `open` with a link whose first frame is a `Data` frame, then `exchange`
 // - `tellSome`             -> `n` calls of `tell`
+// - `tellOnAFailedLink`    -> `tell` while the link answers a frame with `IoFailure`
 // - `pingSome`, `deviceTell`, `grantSome`, `repeatFrame`, `breakUnexpected`, `breakOversized` ->
 //                             frames from the device, then `exchange`
 // - `writeOne`, `writeAll` -> the transport takes frames, and wakes the host for an `exchange`
@@ -98,13 +99,18 @@ module edge_gateway_session {
     else MESSAGE_SLOTS - g.sending
 
   // Waiting messages take credit and slots, oldest first.
-  pure def flush(g: Gateway, open: bool, rule: str): Gateway = {
+  //
+  // Apalache copies the argument of a `def` to each place that uses it. A helper that takes the
+  // result of another one therefore names it with a `val` first, or the check never ends.
+  pure def flush(before: Gateway, open: bool, rule: str): Gateway = {
+    val g = before
     val count = if (open) min(g.held, min(g.credits, freeForMessages(g, rule))) else 0
     { ...g, credits: g.credits - count, sending: g.sending + count, held: g.held - count }
   }
 
   // Control frames beyond the free slots are lost.
-  pure def sendControls(g: Gateway, n: int, pong: bool): Gateway = {
+  pure def sendControls(before: Gateway, n: int, pong: bool): Gateway = {
+    val g = before
     val count = min(n, CONTROL_SLOTS - g.controls)
     pure def isNew(slot: int): bool = slot > g.controls and slot <= g.controls + count
     {
@@ -116,17 +122,20 @@ module edge_gateway_session {
   }
 
   // The device gets its receive window back when a control frame fits.
-  pure def restoreWindow(g: Gateway): Gateway =
+  pure def restoreWindow(before: Gateway): Gateway = {
+    val g = before
     if (g.active and g.window < CAPACITY and g.controls < CONTROL_SLOTS)
       { ...sendControls(g, 1, false), window: CAPACITY }
     else g
+  }
 
   // End of each `exchange`.
   pure def settle(g: Gateway, rule: str): Gateway = restoreWindow(flush(g, true, rule))
 
   // The messages after `told` take credit and slots, if no older one waits. The queue keeps the
   // rest, or drops what it has no room for.
-  pure def tellAll(g: Gateway, told: int, n: int, open: bool, oldestGoes: bool, rule: str): Gateway = {
+  pure def tellAll(before: Gateway, told: int, n: int, open: bool, oldestGoes: bool, rule: str): Gateway = {
+    val g = before
     val sent = if (open and g.held == 0) min(n, min(g.credits, freeForMessages(g, rule))) else 0
     val capacity = if (rule == "queuesPastCapacity") 2 * OFFLINE_CAPACITY else OFFLINE_CAPACITY
     val refuses = g.active and rule == (if (g.credits > sent) "dropsWithoutSlot" else "dropsWithoutCredit")
@@ -157,12 +166,15 @@ module edge_gateway_session {
   }
 
   // The queue outlives the connection. Frames that the transport has not taken do not.
-  pure def end(g: Gateway, rule: str): Gateway = {
-    ...loseFrames(g),
-    active: false,
-    credits: if (rule == "keepsCreditsOnClose") g.credits else 0,
-    window: 0,
-    held: if (rule == "forgetsTheQueue") 0 else g.held,
+  pure def end(before: Gateway, rule: str): Gateway = {
+    val g = before
+    {
+      ...loseFrames(g),
+      active: false,
+      credits: if (rule == "keepsCreditsOnClose") g.credits else 0,
+      window: 0,
+      held: if (rule == "forgetsTheQueue") 0 else g.held,
+    }
   }
 
   pure def loseFrames(g: Gateway): Gateway = {
@@ -174,21 +186,26 @@ module edge_gateway_session {
   }
 
   // The transport wakes the host once the send queue is empty.
-  def afterWrite(rest: Gateway): Gateway =
+  def afterWrite(written: Gateway): Gateway = {
+    val rest = written
     if (framesIn(rest) > 0) rest
     else if (mutant == "forgetsToWakeUp") restoreWindow(rest)
     else settle(rest, mutant)
+  }
 
-  action become(after: Gateway, nextLink: str): bool = all {
-    gateway' = after,
-    link' = nextLink,
-    connected' = (nextLink == "open"),
-    credits' = after.credits,
-    queued' = after.held,
-    dropped' = after.dropped,
-    state' = if (after.active) "active" else if (gateway.active) "reconnecting" else state,
-    mutant' = mutant,
-    policy' = policy,
+  action become(result: Gateway, nextLink: str): bool = {
+    val after = result
+    all {
+      gateway' = after,
+      link' = nextLink,
+      connected' = (nextLink == "open"),
+      credits' = after.credits,
+      queued' = after.held,
+      dropped' = after.dropped,
+      state' = if (after.active) "active" else if (gateway.active) "reconnecting" else state,
+      mutant' = mutant,
+      policy' = policy,
+    }
   }
 
   action keepDevice = all {
@@ -257,6 +274,7 @@ module edge_gateway_session {
   action initPutsTheNewestFirst = initAs("putsTheNewestFirst")
   action initKeepsCreditsOnClose = initAs("keepsCreditsOnClose")
   action initForgetsToWakeUp = initAs("forgetsToWakeUp")
+  action initKeepsAFailedLink = initAs("keepsAFailedLink")
 
   action connectWith(credit: int): bool = all {
     link == "none",
@@ -298,6 +316,20 @@ module edge_gateway_session {
   action tellSome = {
     nondet n = Set(1, 8).oneOf()
     tell(n)
+  }
+
+  // The link fails when the session tries to send. The message waits for the next connection.
+  action tellOnAFailedLink = all {
+    link == "open",
+    gateway.active,
+    gateway.credits > 0,
+    if (mutant == "keepsAFailedLink") become({ ...gateway, dropped: gateway.dropped + 1 }, "open")
+    else become(tellAll(end(gateway, mutant), told, 1, false, policy == "dropOldest", mutant), "none"),
+    told' = told + 1,
+    unread' = unread,
+    delivered' = delivered,
+    deadLettered' = deadLettered,
+    keepDevice,
   }
 
   // A pong without a slot is lost, and the connection goes on.
@@ -451,6 +483,7 @@ module edge_gateway_session {
     connect,
     openWithoutHandshake,
     tellSome,
+    tellOnAFailedLink,
     pingSome,
     deviceTell,
     grantSome,
@@ -525,6 +558,14 @@ module edge_gateway_session {
     .then(writeOne)
     .then(breakUnexpected)
     .expect(queued == 7 and gateway.lost == 8 and received == 1)
+
+  run failedLinkKeepsTheMessageTest = initWith("dropNewest", "none")
+    .then(connectWith(8))
+    .then(tellOnAFailedLink)
+    .expect(queued == 1 and dropped == 0 and state == "reconnecting" and not(connected))
+    .then(connectWith(8))
+    .then(writeAll)
+    .expect(lastReceived == 1)
 
   run deadLinkKeepsMessagesTest = initWith("dropNewest", "none")
     .then(connectWith(8))
