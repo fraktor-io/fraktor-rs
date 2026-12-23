@@ -19,6 +19,14 @@
 // synchronous worker, the host latches notifications and decides when a
 // deadline or shutdown interrupts a wait.
 // No storage, thread scheduler or assumption about Drop running is needed.
+//
+// Pekko v2.0.0 source: none. In Pekko the plugin returns a Scala Future, for example
+// persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncRecovery.scala:57-58, and
+// no thread waits for it.
+//
+// Deliberate differences: every state variable (`phase`, `polls`, `waits`, `notified`,
+// `terminalCount`) is new. A Rust future runs only while it is polled, so a synchronous host has
+// to poll it, sleep until a wake, and end the wait at a deadline or shutdown.
 module persistence_port_future {
   // The last action with its arguments, so that a replay can repeat it.
   type Action = Init | Pending | Wait | Wake | Resume | Ready | Interrupt({ reason: str })
