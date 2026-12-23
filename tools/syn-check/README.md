@@ -71,6 +71,7 @@ JSON の出力は次の形である。
 | `tell-self-sender` | なし（#1845） | `tell`・`send_message` の送り手に宛先自身（同じ式、`.clone()`・`&` つき、同じ関数で束ねた別名）を渡すこと。直し方は `recipient.no_sender()` か原典の送り手。宛先が dead letters のときと、試験、ベンチ、example のファイルは対象外 | 変わらない | [notes/tell-self-sender.md](notes/tell-self-sender.md) |
 | `package-cohesion` | なし（#920） | ディレクトリの直下に 21 個以上の末端モジュールを置くことと、同じディレクトリで同じファイル名の接頭辞（いずれかの `_` より前の部分。`coordinated_shutdown_x` は `coordinated` と `coordinated_shutdown` の両方に数える）を持つ末端モジュールを 6 個以上置くこと。`foo_*` が 1 つでもあれば、頭の `foo.rs` も（末端モジュールでも、`foo/` を持つモジュールのルートでも）`foo_` の組に数える。上限を超えたまま残す行は `tools/syn-check/cohesion.lock` に固定する。試験と、クレートのルート（パッケージの `src/lib.rs`・`src/main.rs`・`build.rs`）と、同名のディレクトリを持つモジュールのルートと `mod.rs` は数えない | 変わらない | 下の「package-cohesion と cohesion.lock」 |
 | `no-compat-shim` | なし（#1078） | `#[deprecated]`、移した型と同じ名前で生成引数の無い `pub type A = <path>::A;`、glob の `pub use`。全ファイルが対象 | 変わらない | [notes/no-compat-shim.md](notes/no-compat-shim.md) |
+| `hand-over-order` | なし（#105） | 待っている実行をロック無しで受け渡す両側（`waiting_run.rs` の全体、`status.rs` の `is_closed_seq_cst` と `become_closed`、`settle_attention.rs` の `raise_end` と `is_end_raised`）で、`SeqCst` より弱い順序を使うこと。対象のファイルか関数が無くなったことも違反にする | 変わらない | [notes/hand-over-order.md](notes/hand-over-order.md) |
 
 `lock-callback` は #1287 から既定で有効で、違反は既定の `syn checker` の段で落ちる。経緯は [notes/lock-callback.md](notes/lock-callback.md) にある。
 

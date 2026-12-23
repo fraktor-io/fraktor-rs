@@ -102,6 +102,7 @@ fn mixed_kinds_are_rejected_with_the_path_of_the_value() {
   assert_eq!(mixed("k = [1] word"), ("k".into(), "list", "string"));
   assert_eq!(mixed("k = { p = 1 } word"), ("k".into(), "object", "string"));
   assert_eq!(mixed("k = [1] { p = 1 }"), ("k".into(), "list", "object"));
+  assert_eq!(mixed("k = { p = 1 } [1]"), ("k".into(), "object", "list"));
   assert_eq!(mixed(r#"a.b { "c.d" = [x [1]] }"#), (r#"a.b."c.d""#.into(), "string", "list"));
 }
 

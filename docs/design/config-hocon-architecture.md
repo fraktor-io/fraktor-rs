@@ -100,7 +100,7 @@ The largest directory holds 7 leaves (`literal/`), and no prefix repeats more th
 | `EscapeDecoding` | Decodes the JSON escapes of a quoted string, including `\\uXXXX` and surrogate pairs | `ConfigLiteral` | A lone surrogate is rejected. A pair combines to one scalar value. |
 | `KeywordPrefix`, `UnquotedRule` | Recognizes `true`, `false`, and `null` only at the start of a token, and stops unquoted text at a forbidden character or `//` (`HOCON.md` "Unquoted strings") | `ConfigLiteral` | `truefoo` is `true` then `foo`. `footrue` stays one string. `//` always ends unquoted text. |
 | `FieldSeparator`, `BoolWord`, `QuoteDecision` | Newline as an implied comma and `{` as an implied separator; the boolean words `true`, `yes`, `on`, `false`, `no`, `off`; whether a key or string must be quoted when rendered | `ConfigLiteral` | The decisions are total. A string rendered without quotes scans back as the same single token. |
-| `ConcatKind`, `ConcatDecision` | The result kind of value concatenation: strings join with the whitespace between them kept, lists append, objects merge, any other mix is an error (`HOCON.md` "Value concatenation") | `ConfigConcat` | Mixed kinds are rejected. Whitespace survives only between strings. |
+| `ConcatKind`, `ConcatDecision` | The result kind of value concatenation: strings join with the whitespace between them kept, lists append, objects merge, an object with index keys counts as a list next to a list, any other mix is an error (`HOCON.md` "Value concatenation") | `ConfigConcat` | Mixed kinds are rejected. Whitespace survives only between strings. |
 | `IndexKey` | Decides whether an object key is a non-negative integer index and orders such keys numerically, for numerically indexed objects read as lists | `ConfigConcat` | Only non-negative integers qualify. Order is numeric, not lexical. |
 | `NestingBudget` | Bounds parser nesting depth, document bytes, and token count. `enter`, `leave`, and `consume` return `Err` at the bound instead of recursing | `ConfigPath` | Depth never exceeds the maximum. `enter` then `leave` restores the state. Consumption is monotone. |
 | `DurationUnit` | Case-sensitive lookup of `ns`, `nano`, `nanos`, `nanosecond`, `nanoseconds`, and the `us`, `ms`, `s`, `m`, `h`, `d` families exactly as `HOCON.md` "Duration format" lists them. Bare numbers default to milliseconds | `ConfigUnits` | Lookup is injective on the documented spellings and rejects all others, including uppercase. |
@@ -209,7 +209,7 @@ Getters take a path expression and return `Result<_, ConfigError>`.
 | `entries`, `root` | iteration over leaf paths | `entrySet`, `root` |
 | `render` | `String` with `RenderOptions` | `root().render(...)` |
 
-An object whose keys are all non-negative integers converts to a list when a list is requested (`HOCON.md` "Conversion of numerically-indexed objects to arrays"). `CONFIG_FORCE_items_0=a` depends on this.
+An object with at least one non-negative integer key converts to a list when a list is requested, or when it stands next to a list in a concatenation. Other keys are ignored, and gaps between the numbers are closed (`HOCON.md` "Conversion of numerically-indexed objects to arrays"). `CONFIG_FORCE_items_0=a` depends on this.
 
 ### 5.5 Error model
 

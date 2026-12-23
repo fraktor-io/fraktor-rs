@@ -6,3 +6,5 @@ import ConfigConcat
 #print axioms fraktor_config_domain.concat_objects_merges
 #print axioms fraktor_config_domain.concat_mixed_rejected
 #print axioms fraktor_config_domain.whitespace_kept_between_strings_only
+#print axioms fraktor_config_domain.index_key_non_negative_only
+#print axioms fraktor_config_domain.index_order_numeric

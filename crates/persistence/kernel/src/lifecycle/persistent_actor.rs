@@ -29,7 +29,7 @@ use fraktor_persistence_port::{
 
 use crate::replay::{ReplayFilter, ReplayPager};
 
-use super::{PersistenceCommand, PersistenceConfig, PersistenceOutcome};
+use super::{write_decisions::decisions_per_batch, PersistenceCommand, PersistenceConfig, PersistenceOutcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RecoveryStage {
@@ -107,6 +107,16 @@ impl<M> PersistentActor<M> {
   #[must_use]
   pub const fn journal_highest_sequence_nr(&self) -> u64 {
     self.journal_highest
+  }
+
+  /// Returns the number of invalid replayed records found in the latest recovery.
+  ///
+  /// Report a non-zero count to the operator: records are missing from the recovered state in
+  /// [`ReplayFilterMode::RepairByDiscardOld`](crate::replay::ReplayFilterMode::RepairByDiscardOld),
+  /// and are applied out of order in [`ReplayFilterMode::Warn`](crate::replay::ReplayFilterMode::Warn).
+  #[must_use]
+  pub const fn replay_warnings(&self) -> u64 {
+    self.filter.warnings()
   }
 
   /// Returns the active session identifier used to reject stale replies.
@@ -352,7 +362,10 @@ impl<M> PersistentActor<M> {
       return (Vec::new(), Vec::new());
     };
     match result {
-      | Ok(decisions) => self.handle_write_decisions(in_flight, decisions),
+      | Ok(decisions) => match decisions_per_batch(decisions, 1) {
+        | Ok(decisions) => self.handle_write_decision(in_flight, decisions.into_iter().collect()),
+        | Err(cause) => self.handle_uncertain_write_failure(cause),
+      },
       | Err(cause) => self.handle_uncertain_write_failure(cause),
     }
   }
@@ -554,13 +567,13 @@ impl<M> PersistentActor<M> {
     (vec![PersistenceOutcome::RecoveryFailed(err)], vec![PersistenceCommand::StopActor])
   }
 
-  fn handle_write_decisions(
+  fn handle_write_decision(
     &mut self,
     in_flight: InFlightWrite,
-    decisions: Vec<Result<(), JournalError>>,
+    decision: Result<(), JournalError>,
   ) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>) {
-    match decisions.into_iter().next() {
-      | Some(Ok(())) => {
+    match decision {
+      | Ok(()) => {
         self.write_retries = 0;
         let mut outcomes = Vec::with_capacity(in_flight.records.len());
         for record in in_flight.records {
@@ -574,13 +587,15 @@ impl<M> PersistentActor<M> {
         let cmds = self.complete_persist_phase();
         (outcomes, cmds)
       },
-      | Some(Err(reason)) if reason.is_rejected() => {
+      | Err(reason) => {
         let seq = in_flight.records.first().map_or(0, |r| r.sequence_nr);
+        // The next write must not reuse a rejected number (`Eventsourced.scala:357-360, 893-900`).
+        if let Some(last) = in_flight.records.last() {
+          self.last_sequence_nr = SequenceNr::new(last.sequence_nr);
+        }
         let cmds = self.complete_persist_phase();
         (vec![PersistenceOutcome::PersistRejected { sequence_nr: seq, reason }], cmds)
       },
-      | Some(Err(cause)) => self.handle_uncertain_write_failure(cause),
-      | None => self.handle_uncertain_write_failure(JournalError::Unavailable("missing journal write decision".into())),
     }
   }
 

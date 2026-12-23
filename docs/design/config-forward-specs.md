@@ -95,7 +95,7 @@ Each table lists the SRS families. The EARS column gives representative statemen
 | SRS-CDOC-010 | Typed scalar getters | When an application requests a path of another type, the config shall convert between strings, numbers, and booleans as `HOCON.md` specifies, and otherwise return a wrong-type error. | 4 | `#automatic-type-conversions`, `ConfigTest.test01Getting`, `test01Conversions` |
 | SRS-CDOC-011 | Integer ranges | If a number is outside the range of the requested integer type, then the config shall return a bad-value error. | 2 | `ConfigTest.integerRangeChecks` |
 | SRS-CDOC-012 | Missing and null | If a path is absent, then the config shall return a missing error, and if it is `null`, then the config shall return a null error. | 2 | `ConfigTest.test01Exceptions`, `PublicApiTest.hasPathOrNullWorks` |
-| SRS-CDOC-013 | Lists | When an application requests a list from an object with only non-negative integer keys, the config shall return the values ordered by key. | 3 | `#conversion-of-numerically-indexed-objects-to-arrays` |
+| SRS-CDOC-013 | Lists | When an application requests a list from an object with non-negative integer keys, the config shall return the values of those keys in numeric order and ignore other keys. | 3 | `#conversion-of-numerically-indexed-objects-to-arrays`, `PropertiesTest.makeListWithNumericKeys*` |
 | SRS-CDOC-014 | Sub-configs and entries | The config shall return sub-trees as configs and shall enumerate leaf paths with quoting where needed. | 2 | `ConfigTest.test01EntrySet`, `PublicApiTest.splitAndJoinPath` |
 | SRS-CDOC-015 | Rendering | When a config is rendered as JSON, the renderer shall produce valid JSON that parses back to an equal tree. | 3 | `ConfigTest.renderRoundTrip`, `ConfigValueTest.render*` |
 

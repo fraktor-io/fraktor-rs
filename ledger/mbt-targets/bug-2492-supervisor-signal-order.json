@@ -9,10 +9,10 @@
     "operation": "Send messages to a supervised actor, let messages wait while its timers end, and stop it during a backoff.",
     "observation": "The handled, dropped and dead messages, the suppressed signals, the starts and the stop agree with 400 random walks of the spec.",
     "pending": {
-      "reach": "@@",
+      "reach": "The positive replay asserts that the walks take every action, and it passed in a local run. A CI record is pending.",
       "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",
       "rust": "The run of the quint job is pending.",
-      "before_fix": "@@"
+      "before_fix": "A local run of the new tests at 0336613bf, which has them but not the fix, failed in all four. There is no CI record."
     }
   }
 }

@@ -474,9 +474,11 @@
       "tools/lean/product/ConfigConcat/Proofs.lean#concat_lists_is_list",
       "tools/lean/product/ConfigConcat/Proofs.lean#concat_objects_merges",
       "tools/lean/product/ConfigConcat/Proofs.lean#concat_mixed_rejected",
-      "tools/lean/product/ConfigConcat/Proofs.lean#whitespace_kept_between_strings_only"
+      "tools/lean/product/ConfigConcat/Proofs.lean#whitespace_kept_between_strings_only",
+      "tools/lean/product/ConfigConcat/Proofs.lean#index_key_non_negative_only",
+      "tools/lean/product/ConfigConcat/Proofs.lean#index_order_numeric"
     ],
-    "scope": "HOCON 1.0 value concatenation kinds and decisions (#1009)."
+    "scope": "HOCON 1.0 value concatenation kinds and decisions, and list index keys (#1009)."
   },
   "config-kernel-json": {
     "lean": [
@@ -507,9 +509,11 @@
       "crates/config/kernel/tests/config_concat_test.rs#any_split_of_a_list_appends_back_to_the_whole_list",
       "crates/config/kernel/tests/config_concat_test.rs#any_objects_merge_to_the_last_value_of_each_leaf",
       "crates/config/kernel/tests/config_concat_test.rs#any_two_values_concatenate_only_when_their_kinds_match",
+      "crates/config/kernel/tests/config_list_test.rs#any_list_getter_agrees_with_its_single_value_getter",
+      "crates/config/kernel/tests/config_list_test.rs#any_index_keys_read_back_in_numeric_order",
       "crates/config/kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path reads with automatic conversions reusing ConfigPath, ConfigLiteral, and ConfigConcat (#1006, #1007, #1008, #1009)."
+    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path and list reads with automatic conversions reusing ConfigPath, ConfigLiteral, and ConfigConcat (#1006, #1007, #1008, #1009)."
   },
   "config-literal-domain": {
     "lean": [
@@ -1836,6 +1840,21 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#redelivery_policy_spec"
     ],
     "scope": "Select overdue deliveries for redelivery up to the burst limit and warn at the configured attempt, in the persistence domain value object and Lean 4."
+  },
+  "persistence-replay-filter": {
+    "mbt": [
+      "persistence-replay-filter"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_replay_filter.qnt#invariant"
+    ],
+    "scope": "ReplayFilter handles replaced writers and sequence numbers that go back as Pekko does in the repair, warn, and fail modes, keeps every event of a correct history, and reports every event it drops."
+  },
+  "persistence-replay-warnings": {
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#recovery_discards_every_sequence_number_that_goes_back_and_counts_it"
+    ],
+    "scope": "After a recovery that repaired one replayed page, PersistentActor::replay_warnings returns the number of records that the replay filter discarded."
   },
   "persistence-retention": {
     "lean": [
@@ -5194,6 +5213,26 @@
       "tools/lean/product/UtcTimeOfDay/Proofs.lean#from_epoch_millis_neg_bounds"
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
+  },
+  "waiting-run": {
+    "lean": [
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_start_valid",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_steps_keep_valid",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_enter_table_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_draw_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_leave_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_taken_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_waiting_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_claim_takes_exactly_its_run",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_old_number_claims_nothing"
+    ],
+    "mbt": [
+      "dispatcher-direct-run"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/dispatcher_direct_run.qnt#invariant"
+    ],
+    "scope": "The word that holds the waiting run of a mailbox (#105): which run waits, whether the actor is in the table, and the number of the last run. Lean proves each query and each step against the abstract word, that a new number is never one drawn before, and that a claim takes exactly the run it names while an old number takes nothing. The dispatcher-direct-run MBT replays dispatcher_direct_run.qnt on a real system and compares the waiting number of each mailbox after every step."
   },
   "wasm-browser-host-adapter": {
     "mbt": [

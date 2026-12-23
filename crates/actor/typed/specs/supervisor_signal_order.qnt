@@ -34,18 +34,23 @@
 // Check size: every action is reachable from `init` in two steps, and the
 // broken rules show after four and five; see `quint-verify/supervisor_signal_order.json`.
 module supervisor_signal_order {
-  type Input = { kind: str, id: int, count: int, order: int }
+  type Input = { fails: bool, id: int, order: int }
 
   type Actor = {
     restarts: int,
     restarting: bool,
-    stash: List[Input],
-    timers: List[Input],
+    // The stash holds a message, `stashed`.
+    full: bool,
+    stashed: Input,
+    // The count that the timer of a `ResetRestartCount` carries, or `UNSET`.
+    reset: int,
+    // The timer of a `ScheduledRestart` is set.
+    restart: bool,
     starts: int,
     stopped: bool,
-    handled: List[int],
-    dropped: List[int],
-    dead: List[int],
+    handled: Set[int],
+    dropped: Set[int],
+    dead: Set[int],
     lost: int,
     suppressed: int,
     signals: int,
@@ -54,7 +59,8 @@ module supervisor_signal_order {
     overtaken: bool,
   }
 
-  pure val STASH_CAPACITY = 1
+  pure val UNSET = -1
+  pure val NOTHING: Input = { fails: false, id: 0, order: 0 }
   pure val MAX_RESTARTS = 2
 
   /// A rule that is broken on purpose, or "none".
@@ -66,68 +72,80 @@ module supervisor_signal_order {
   /// How many inputs have entered the mailbox.
   var entered: int
 
-  pure def setTimer(a: Actor, kind: str): Actor =
-    { ...a, timers: a.timers.append({ kind: kind, id: 0, count: a.restarts, order: 0 }), set: a.set + 1 }
-
   pure def failed(rule: str, a: Actor): Actor =
     if (a.restarts >= MAX_RESTARTS) { ...a, stopped: true }
     else {
-      val kept = if (rule == "cancelsReset") a.timers.select(t => t.kind != "reset") else a.timers
-      setTimer({ ...a, timers: kept, restarts: a.restarts + 1, restarting: true }, "restart")
+      ...a,
+      reset: if (rule == "cancelsReset") UNSET else a.reset,
+      restarts: a.restarts + 1,
+      restarting: true,
+      restart: true,
+      set: a.set + 1,
     }
 
   pure def handle(rule: str, a: Actor, input: Input): Actor = {
-    val seen = { ...a, handled: a.handled.append(input.id) }
-    if (input.kind == "fail") failed(rule, seen) else seen
+    val seen = { ...a, handled: a.handled.union(Set(input.id)) }
+    if (input.fails) failed(rule, seen) else seen
   }
 
   // The reset is set before the behavior starts and takes the stash.
   pure def restart(rule: str, a: Actor): Actor = {
-    val started = { ...setTimer(a, "reset"), restarting: false, stash: List(), starts: a.starts + 1 }
-    if (a.stash == List()) started else handle(rule, started, a.stash[0])
+    val started =
+      { ...a, reset: a.restarts, set: a.set + 1, restarting: false, full: false, stashed: NOTHING, starts: a.starts + 1 }
+    if (a.full) handle(rule, started, a.stashed) else started
   }
-
-  pure def takeSignal(rule: str, a: Actor, input: Input): Actor =
-    if (a.stopped) { ...a, suppressed: a.suppressed + 1 }
-    else {
-      val taken = { ...a, signals: a.signals + 1 }
-      if (input.kind == "restart") restart(rule, taken)
-      else if (input.count == a.restarts) { ...taken, restarts: 0 }
-      else taken
-    }
 
   pure def takeMessage(rule: str, a: Actor, input: Input): Actor =
-    if (a.stopped) { ...a, dead: a.dead.append(input.id) }
+    if (a.stopped) { ...a, dead: a.dead.union(Set(input.id)) }
     else if (not(a.restarting)) handle(rule, a, input)
-    else if (a.stash.length() < STASH_CAPACITY) { ...a, stash: a.stash.append(input) }
-    else { ...a, dropped: a.dropped.append(input.id) }
+    else if (not(a.full)) { ...a, full: true, stashed: input }
+    else { ...a, dropped: a.dropped.union(Set(input.id)) }
 
-  pure def isSignal(input: Input): bool = input.kind == "restart" or input.kind == "reset"
+  /// Notes that the actor takes the input that came as number `order`.
+  pure def note(a: Actor, order: int): Actor =
+    { ...a, last: order, overtaken: a.overtaken or order < a.last }
 
-  pure def take(rule: str, a: Actor, input: Input): Actor = {
-    val after = if (isSignal(input)) takeSignal(rule, a, input) else takeMessage(rule, a, input)
-    { ...after, last: input.order, overtaken: a.overtaken or input.order < a.last }
+  // The actor takes the messages that wait.
+  pure def takeMessages(rule: str, a: Actor, inputs: List[Input]): Actor =
+    inputs.foldl(a, (state, input) => takeMessage(rule, note(state, input.order), input))
+
+  pure def takeReset(a: Actor, count: int, order: int): Actor = {
+    val noted = note(a, order)
+    if (a.stopped) { ...noted, suppressed: a.suppressed + 1 }
+    else { ...noted, signals: a.signals + 1, restarts: if (count == a.restarts) 0 else a.restarts }
   }
 
-  // The actor takes every input that waits.
-  pure def takeAll(rule: str, a: Actor, inputs: List[Input]): Actor = {
-    val ordered =
-      if (rule == "signalsFirst") inputs.select(isSignal).concat(inputs.select(i => not(isSignal(i)))) else inputs
-    ordered.foldl(a, (state, input) => take(rule, state, input))
+  pure def takeRestart(rule: str, a: Actor, order: int): Actor = {
+    val noted = note(a, order)
+    if (a.stopped) { ...noted, suppressed: a.suppressed + 1 }
+    else restart(rule, { ...noted, signals: a.signals + 1 })
   }
+
+  // The actor takes the signals of the timers that `was` had set. A reset is
+  // always set before the restart that ends in the same tick: no failure sets a
+  // restart while another one is due.
+  pure def takeSignals(rule: str, a: Actor, was: Actor, order: int): Actor = {
+    val resets = was.reset != UNSET
+    val afterReset = if (resets) takeReset(a, was.reset, order + 1) else a
+    if (was.restart) takeRestart(rule, afterReset, order + (if (resets) 2 else 1)) else afterReset
+  }
+
+  pure def timersSet(a: Actor): int = (if (a.reset != UNSET) 1 else 0) + (if (a.restart) 1 else 0)
 
   action start(rule: str): bool = all {
     broken' = rule,
     actor' = {
       restarts: 0,
       restarting: false,
-      stash: List(),
-      timers: List(),
+      full: false,
+      stashed: NOTHING,
+      reset: UNSET,
+      restart: false,
       starts: 1,
       stopped: false,
-      handled: List(),
-      dropped: List(),
-      dead: List(),
+      handled: Set(),
+      dropped: Set(),
+      dead: Set(),
       lost: 0,
       suppressed: 0,
       signals: 0,
@@ -148,12 +166,10 @@ module supervisor_signal_order {
   // A failure cancels the `ResetRestartCount` that was set before it.
   action initCancelsReset = start("cancelsReset")
 
-  pure def message(kind: str, id: int, order: int): Input = { kind: kind, id: id, count: 0, order: order }
-
   // Sends a message and lets the actor take all that waits.
-  action tell(kind: str): bool = all {
+  action tell(fails: bool): bool = all {
     broken' = broken,
-    actor' = takeAll(broken, actor, mailbox.append(message(kind, sent + 1, entered + 1))),
+    actor' = takeMessages(broken, actor, mailbox.append({ fails: fails, id: sent + 1, order: entered + 1 })),
     mailbox' = List(),
     sent' = sent + 1,
     entered' = entered + 1,
@@ -162,32 +178,33 @@ module supervisor_signal_order {
   // Sends a message that waits until the next action that runs the actor. The
   // sender itself hands a message for a stopped actor to the dead letters
   // (`Mailboxes.scala:54-55`).
-  action queue(kind: str): bool = {
-    val input = message(kind, sent + 1, entered + 1)
+  action queue(fails: bool): bool = {
+    val input = { fails: fails, id: sent + 1, order: entered + 1 }
     all {
       broken' = broken,
-      actor' = if (actor.stopped) take(broken, actor, input) else actor,
+      actor' = if (actor.stopped) takeMessages(broken, actor, [input]) else actor,
       mailbox' = if (actor.stopped) mailbox else mailbox.append(input),
       sent' = sent + 1,
       entered' = entered + 1,
     }
   }
 
-  action tellWork = tell("work")
-  action tellFail = tell("fail")
-  action queueWork = queue("work")
-  action queueFail = queue("fail")
+  action tellWork = tell(false)
+  action tellFail = tell(true)
+  action queueWork = queue(false)
+  action queueFail = queue(true)
 
   // Every timer ends behind the messages that wait, and the actor runs.
   action tick = {
-    val ended = actor.timers.indices().fold(List(), (signals, i) =>
-      signals.append({ ...actor.timers[i], order: entered + signals.length() + 1 }))
+    val idle = { ...actor, reset: UNSET, restart: false }
+    val early = if (broken == "signalsFirst") takeSignals(broken, idle, actor, entered) else idle
+    val ran = takeMessages(broken, early, mailbox)
     all {
       broken' = broken,
-      actor' = takeAll(broken, { ...actor, timers: List() }, mailbox.concat(ended)),
+      actor' = if (broken == "signalsFirst") ran else takeSignals(broken, ran, actor, entered),
       mailbox' = List(),
       sent' = sent,
-      entered' = entered + ended.length(),
+      entered' = entered + timersSet(actor),
     }
   }
 
@@ -195,7 +212,14 @@ module supervisor_signal_order {
     not(actor.stopped),
     mailbox == List(),
     broken' = broken,
-    actor' = { ...actor, stopped: true, restarting: false, stash: List(), lost: actor.stash.length() },
+    actor' = {
+      ...actor,
+      stopped: true,
+      restarting: false,
+      full: false,
+      stashed: NOTHING,
+      lost: if (actor.full) 1 else 0,
+    },
     mailbox' = mailbox,
     sent' = sent,
     entered' = entered,
@@ -207,23 +231,23 @@ module supervisor_signal_order {
   val inOrder = not(actor.overtaken)
 
   // Every timer that was set sends its signal, to the actor or to the dead letters.
-  val noSignalIsCancelled = actor.set == actor.signals + actor.suppressed + actor.timers.length()
+  val noSignalIsCancelled = actor.set == actor.signals + actor.suppressed + timersSet(actor)
 
   val everyMessageIsAccountedFor =
-    sent == mailbox.length() + actor.stash.length() + actor.handled.length() + actor.dropped.length()
-      + actor.dead.length() + actor.lost
+    sent == mailbox.length() + (if (actor.full) 1 else 0) + actor.handled.size() + actor.dropped.size()
+      + actor.dead.size() + actor.lost
 
   val limited = and {
     actor.restarts <= MAX_RESTARTS,
-    actor.stash.length() <= STASH_CAPACITY,
-    actor.stash.length() > 0 implies actor.restarting,
+    actor.full implies actor.restarting,
+    actor.restart implies (actor.restarting or actor.stopped),
   }
 
   val invariant = inOrder and noSignalIsCancelled and everyMessageIsAccountedFor and limited
 
   run aFullStashDropsTheMessageAheadOfTheRestartTest =
     init.then(tellFail).then(tellWork).then(queueWork).then(tick)
-      .expect(actor.dropped == List(3) and actor.handled == List(1, 2) and actor.starts == 2 and invariant)
+      .expect(actor.dropped == Set(3) and actor.handled == Set(1, 2) and actor.starts == 2 and invariant)
 
   run aFailureAheadOfTheResetCountsWithTheOldCountTest =
     init.then(tellFail).then(tick).then(tellFail).then(tick).then(queueFail).then(tick)
@@ -238,11 +262,11 @@ module supervisor_signal_order {
       .expect(actor.suppressed == 2 and invariant)
 
   run aStoppedActorQueuesNothingTest =
-    init.then(stop).then(queueWork).expect(actor.dead == List(1) and mailbox == List() and invariant)
+    init.then(stop).then(queueWork).expect(actor.dead == Set(1) and mailbox == List() and invariant)
 
   run signalsFirstBreaksTheOrderTest =
     initSignalsFirst.then(tellFail).then(tellWork).then(queueWork).then(tick)
-      .expect(actor.dropped == List() and not(inOrder))
+      .expect(actor.dropped == Set() and not(inOrder))
 
   run cancelsResetLosesASignalTest =
     initCancelsReset.then(tellFail).then(tick).then(tellFail).then(stop).then(tick)

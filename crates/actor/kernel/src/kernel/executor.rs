@@ -54,4 +54,5 @@ pub(crate) use function_boundary::FunctionBoundary;
 pub(crate) use live_actors::ActorTree;
 pub(crate) use noop_boundary::NoOpBoundary;
 pub(crate) use scatter_gather_timeout_key::ScatterGatherTimeoutKey;
+pub(crate) use settle_attention::SettleAttention;
 pub use shard_boundary::ShardBoundary;

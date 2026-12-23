@@ -21,6 +21,7 @@ mod persistence_config;
 mod persistence_outcome;
 mod persistent_actor;
 mod write_coordinator;
+mod write_decisions;
 
 pub use persistence_command::PersistenceCommand;
 pub use persistence_config::PersistenceConfig;

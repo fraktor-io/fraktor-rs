@@ -103,7 +103,7 @@ fn remediation_rejects_empty_and_whitespace() {
 fn every_registered_rule_has_non_empty_actionable_help() {
   let ids = syn_check::rule_ids();
   let helps = syn_check::rule_helps();
-  assert_eq!(ids.len(), 18);
+  assert_eq!(ids.len(), 19);
   assert!(ids.contains(&("function-complexity", true)));
   assert!(ids.contains(&("type-file-name", true)));
   assert_eq!(helps.len(), ids.len());
@@ -219,7 +219,12 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   for i in 0..3 {
     write_file(&root.join(format!("crates/cohesion-stale/src/leaf_{i}.rs")), "");
   }
-  // 17. suppression
+  // 17. hand-over-order
+  write_file(
+    &root.join("crates/actor/kernel/src/kernel/dispatch/mailbox/waiting_run.rs"),
+    "use portable_atomic::{AtomicU64, Ordering};\nfn is_waiting(word: &AtomicU64) -> bool { word.load(Ordering::Acquire) != 0 }\n",
+  );
+  // 18. suppression
   write_file(
     &root.join("crates/demo/src/suppressed.rs"),
     "// syn-check: allow(type-per-file) -- forbidden\npub struct Suppressed;\n",
