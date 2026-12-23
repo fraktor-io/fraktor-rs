@@ -13,9 +13,9 @@
 // - The target alone decides, with its own table. A function reference handles
 //   both messages at once, in the section of that table (966-1026). An actor
 //   handles them in its run, in the order they were sent
-//   (`dungeon/DeathWatch.scala:183-213`, `dispatch/Mailbox.scala:262-272`).
+//   (`dungeon/DeathWatch.scala:183-216`, `dispatch/Mailbox.scala:262-272`).
 // - The end of the target takes that table and tells everybody in it
-//   (`ActorRef.scala:899-927`, `dungeon/DeathWatch.scala:127-159`). Whatever is
+//   (`ActorRef.scala:899-927`, `dungeon/DeathWatch.scala:134-164`). Whatever is
 //   still in the queue of an actor then goes to the mailbox of the dead letters
 //   (`dispatch/Mailbox.scala:354-368`), as does whatever is sent later. That
 //   mailbox answers a `Watch` and drops an `Unwatch` (`ActorRef.scala:717-724`,
@@ -29,13 +29,17 @@
 // one table (`function_watching`), and the table of a target that is a function
 // reference in another (`non_cell_watched_by`).
 //
+// The owner of the reference makes one call after the other. The model leaves out
+// an actor that waits for its children before it ends. Until then such an actor
+// handles `Watch` and `Unwatch` as before.
+//
 // Two differences that are to go, and that the model leaves out (#2508,
 // `docs/pekko-differences/2508-function-ref-children.yaml`):
 //
 // - The kernel refuses a watch of a reference that has stopped. Pekko sends the
 //   `Watch`, and the notice goes to the dead letters (958-964, 1038-1046).
 // - `ActorSystem::watch` can make a reference watch a target from outside. Pekko
-//   only logs a warning (978-984).
+//   only logs a warning (979-984).
 module function_ref_watch {
   // What the owner of the reference does.
   type Call = Watch | Unwatch | Stop
