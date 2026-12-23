@@ -50,8 +50,8 @@ use crate::{
   actor_system::ActorSystemView,
   behavior::Behavior,
   context::{
-    ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeHandle, PipeToSelfRequest, PipedFailure,
-    PipedRun, ScheduleOncePayload,
+    ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeHandle, PipeToSelfRequest, PipedRun,
+    ScheduleOncePayload,
   },
   internal::{
     adapter::{
@@ -71,6 +71,8 @@ use crate::{
   timer::TimerScheduler,
 };
 
+#[cfg(feature = "blocking-api")]
+use crate::context::PipedFailure;
 #[cfg(not(feature = "blocking-api"))]
 use crate::internal::adapter::ask::{AskSlot, AskTimeoutTask};
 use crate::internal::context::erased::ErasedContextView;
