@@ -34,8 +34,7 @@ use crate::loom_lock_factory::LoomLockFactory;
 use crate::numbered_envelope::{number, numbered};
 
 /// The files whose atomics loom sees in these models.
-pub const WATCHED: &[&str] =
-  &["message_queue/unbounded_queue.rs", "mailbox/status.rs", "mailbox/reservation_tracker.rs"];
+pub const WATCHED: &[&str] = &["sync/atomic_list.rs", "mailbox/status.rs", "mailbox/reservation_tracker.rs"];
 
 /// A run handles the first message while a sender sends the second. Whoever
 /// wins the scheduled bit runs the mailbox, as its dispatcher would. Both

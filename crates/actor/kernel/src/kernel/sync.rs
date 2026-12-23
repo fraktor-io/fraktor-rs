@@ -28,6 +28,7 @@
 //! closed section (`LockCell::with`). [`SpinLockFactory`] is the kernel's
 //! default for a system that one thread drives.
 
+pub(crate) mod atomic_list;
 #[cfg(not(target_has_atomic = "64"))]
 mod critical_u64;
 mod lend_cell;
