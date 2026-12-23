@@ -2,7 +2,8 @@
   "depends_on": ["RestartHistory"],
   "rust_paths": [
     "crates/actor/kernel-domain/src/event/notification_sequence.rs",
-    "crates/actor/kernel/src/kernel/event/actor_event_bus.rs"
+    "crates/actor/kernel/src/kernel/event/actor_event_bus.rs",
+    "crates/actor/kernel/src/kernel/event/actor_event_bus_mappings.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

@@ -1,0 +1,19 @@
+category: Temporary
+topic: '`ActorEventBus::subscribe` to a classifier that is among its own subscribers'
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/event/EventBus.scala:319-320
+  (if (monitors.contains(monitored)) false in associate)
+current_behavior: >-
+  While a classifier is subscribed to itself, Pekko answers false to each
+  further subscribe to it and adds nothing. Those that subscribed before stay,
+  and others can subscribe again once the classifier has removed its own
+  subscription. fraktor only looks whether the new subscriber is there already
+  (Mappings::associate in actor_event_bus_mappings.rs). So it answers true, adds
+  the subscription, and sends the events to that actor too. subscribe in
+  crates/actor/bundle/specs/actor_event_bus_order.qnt says the same as fraktor.
+issue: '#2523'
+resolution_plan: >-
+  Let associate answer None when the classifier is among its own subscribers.
+  Add the rule, an invariant and a broken version to actor_event_bus_order.qnt,
+  and compare the answers of subscribe in the replay.
+status: open

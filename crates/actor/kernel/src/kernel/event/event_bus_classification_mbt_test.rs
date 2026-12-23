@@ -157,8 +157,9 @@ impl Managed {
   }
 
   fn lifecycle(&self) -> Lifecycle {
+    let mappings = self.bus.mappings.get();
     Lifecycle {
-      watched: self.bus.shared.with(|state| selected(&self.subscribers, |actor| state.watched.contains(actor))),
+      watched: selected(&self.subscribers, |actor| mappings.watches(actor)),
       stopped_subscribers: selected(&self.subscribers, |actor| self.system.is_actor_terminated(actor)),
       stopped_classifiers: selected(&self.classifiers, |actor| self.system.is_actor_terminated(actor)),
     }

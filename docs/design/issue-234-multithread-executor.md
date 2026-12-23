@@ -109,7 +109,7 @@ processed by the thread running the target actor. Supporting multiple threads re
 |:---|:---|
 | `ActorSystem.executor`, `WeakActorSystem.executor` | `Arc<spin::Mutex<Executor>>` and `sync::Weak`. `spin` is already a dependency |
 | `EventStream.setup` | `Arc<spin::Mutex<StreamSetup>>` |
-| `ActorEventBus.subscriptions` (`ActorEventBus` in `kernel/event/actor_event_bus.rs`, touched from termination callbacks) | Split into the subscription table and the set of watched subscribers. The bus owns the subscription table without a lock, and shares only the set, the pending-removal list, and a flag via `Arc<spin::Mutex<…>>` (§2.4) |
+| `ActorEventBus.subscriptions` (`ActorEventBus` in `kernel/event/actor_event_bus.rs`, touched from termination callbacks) | Split into the subscription table and the set of watched subscribers. The bus owns the subscription table without a lock, and shares only the set, the pending-removal list, and a flag via `Arc<spin::Mutex<…>>` (§2.4). #2454 replaced this shape |
 | The 4 internal places above | `Actor: Send`, `+ Send` on frame and FSM functions, `S: Send, D: Send` on `Fsm<S, D>`, `+ Send` on termination callbacks |
 | Unit tests `actor_system_value_test.rs` (3 places) and `actor_event_bus_test.rs` (2 places) | Change `borrow` to `lock` |
 
@@ -135,7 +135,7 @@ path. In ownership-model terms, these changes sit on the "thread boundary" side.
 | `ActorSystem.executor` (field in `actor_system_value.rs` and `ActorSystem::with_setup`) | `Rc<RefCell<Executor>>` | `Arc<spin::Mutex<Executor>>` | 1 per system | Only on creation and drop. `ActorSystem` methods do not change the refcount (1 CAS for `try_lock`) |
 | `WeakActorSystem.executor` (field in `weak_actor_system.rs`) | `rc::Weak` | `sync::Weak` | 1 per `downgrade`. Current callers: `ActorSystem::with_setup` (for event stream), `ActorSystem::downgrade`, `attach_wait_driver` in `adaptor/ask_driver.rs`, testkit `TestKit::with_settings`, `TestProbe::with_settings_and_name`, `TestLatch::ready` | 1 atomic increment/decrement pair on `upgrade` per method call. Only 2 paths run per message: when testkit drives the system via `WeakActorSystem::run_one`, and ask waiting registered via `attach_wait_driver` (`AskFuture::try_await_result` → `drive_until` → `step_system` → `WeakActorSystem::run_one`, a public adaptor API whose only current caller is testkit `FraktorSpec::new`). Production execution loops hold a strong reference so they do not hit this path (re-review 2 (b)). §7.5 S3 exercises the same function and measures its speed there |
 | `EventStream.setup` (field in `event_stream.rs` and `EventStream::new`) | `Rc<RefCell<StreamSetup>>` | `Arc<spin::Mutex<StreamSetup>>` | 1 per system; +1 per `EventStream` clone | On clone and when reading/writing setup (subscribe, starting logger and unsubscriber). Not touched on the `publish` path |
-| `ActorEventBus.subscriptions` (field in `actor_event_bus.rs` and `ActorEventBus::new`) | `Rc<RefCell<Subscriptions>>` and `rc::Weak` | The bus owns the subscription table without a lock. The watched subscriber set, pending-removal list, and an `AtomicBool` flag are shared with termination callbacks via `Arc<spin::Mutex<…>>` (the flag sits outside the Mutex) and `sync::Weak` | 1 per bus; 1 `Weak` inside the termination callback | On subscribe, unsubscribe, and termination notification. `publish` performs a single `Acquire` load of the flag, with no lock and no refcount change (paragraph below) |
+| `ActorEventBus.subscriptions` (field in `actor_event_bus.rs` and `ActorEventBus::new`) | `Rc<RefCell<Subscriptions>>` and `rc::Weak` | The bus owns the subscription table without a lock. The watched subscriber set, pending-removal list, and an `AtomicBool` flag are shared with termination callbacks via `Arc<spin::Mutex<…>>` (the flag sits outside the Mutex) and `sync::Weak` | 1 per bus; 1 `Weak` inside the termination callback | On subscribe, unsubscribe, and termination notification. `publish` performs a single `Acquire` load of the flag, with no lock and no refcount change (paragraph below). #2454 replaced this shape |
 
 **Reshaping `ActorEventBus` (re-review 2 (a))**: Currently `ActorEventBus::publish` borrows the subscription table on every
 event via `self.subscriptions.borrow().subscribers_of(&classifier)`. Wrapping it directly in `Arc<spin::Mutex<_>>` would take
@@ -153,6 +153,24 @@ inside the termination callback at the same point as today, "unsubscribe subscri
 `tests/event_bus_spec.rs` (which waits for the debug event before using the bus) also continues to pass. Deferring both
 cleanup and the debug event until the next operation, as originally suggested in review, would break that test, so sharing
 only the watched set was chosen instead.
+
+**How the bus shares its subscriptions now (#2454)**: The Stage 1 shape took its lock with `try_lock` and panicked when it was
+held (D5). That rule was for the stages in which one thread drives the system. Since Stage 5 a subscriber stops on a pool thread,
+so the termination callback can meet a thread that uses the bus. One of the two then panicked. Either a call of the bus failed, or
+the subscriber that had stopped stayed in the table. The bus now works as Pekko's `ManagedActorClassification` does
+(`event/EventBus.scala:277-383`, v2.0.0). The subscriptions are one immutable `Mappings` behind one pointer. The bus and the
+callback each compute the next state from the one they saw, and put it in its place. Whoever finds that the other was first starts
+again from the new state. A lock guards only the pointer, and a thread that finds it held waits. `subscribe` swaps twice: it adds
+the subscription, logs it, and then watches the subscriber, as Pekko's unsubscriber does
+(`event/ActorClassificationUnsubscriber.scala:44-50`). A subscriber that is watched already keeps its watch, and the second swap
+is left out (`actor/dungeon/DeathWatch.scala:36-49`). So the end of a subscriber that was not watched before is logged after its
+registration. `unsubscribe` removes the subscription, logs that, and then ends the watch in a swap of its own
+(`event/ActorClassificationUnsubscriber.scala:55-61`). When a subscriber stops, its watch ends and the end is logged. Then it
+leaves the table step by step: one swap takes it out as a classifier, and one more takes out each of its subscriptions, as in
+Pekko (`event/EventBus.scala:332-364`). `publish` still costs a single `Acquire` load: it compares the address of the state that
+the bus saw last with that of the current one, and takes the lock only when a subscriber has stopped since. In return `subscribe`,
+`unsubscribe`, and a termination copy the parts of the table that they change.
+`crates/actor/bundle/specs/actor_event_bus_swap.qnt` models the steps of the two threads.
 
 This change also introduces `Arc` more broadly into the system and touches the ownership model decision. Stage 1
 implementation therefore waited together with D2 (owner correction, 2026-11-26). In the decision document revision following
