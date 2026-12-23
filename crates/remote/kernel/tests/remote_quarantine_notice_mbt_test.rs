@@ -21,6 +21,7 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  compression::CompressionMessage,
   connection::{InboundConnection, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::EnvelopeError,
@@ -74,6 +75,8 @@ impl HandshakeOutlet<()> for Discard {
 
 impl ControlSender for Discard {
   fn send_control(&mut self, _: HandshakeReply) {}
+
+  fn send_compression(&mut self, _: &CompressionMessage) {}
 }
 
 fn address(system: &str, port: u16) -> Address {
