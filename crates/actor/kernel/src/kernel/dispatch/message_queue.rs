@@ -153,6 +153,12 @@ pub trait MessageQueue: Send + Sync {
   ///
   /// A mailbox with a queue of its own calls this when it closes and sends
   /// what it gets to dead letters (Pekko's `cleanUp`).
+  ///
+  /// The drain may also close the queue for good, as that of the default
+  /// queue does, and the queue then hands back every envelope that comes
+  /// later. Ask [`closes_on_drain`](Self::closes_on_drain) before you empty
+  /// a queue that is to be used again, or give the queue of a stopped actor
+  /// to another one.
   fn drain(&self) -> Vec<Envelope>;
 
   /// Returns whether [`drain`](Self::drain) also closes the queue for good:
@@ -164,6 +170,12 @@ pub trait MessageQueue: Send + Sync {
   /// their envelopes after the drain, which is the default. A queue that
   /// returns `true` turns them away by itself, so the mailbox neither counts
   /// its senders nor waits for them.
+  ///
+  /// The mailbox cannot check the answer. If a queue returns `true` and
+  /// still takes an envelope after its drain, the envelope is lost: nobody
+  /// reads the queue of a closed mailbox, so it reaches neither the actor
+  /// nor dead letters. A queue that wraps another one and forwards `drain`
+  /// forwards this too.
   fn closes_on_drain(&self) -> bool {
     false
   }

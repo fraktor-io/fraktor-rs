@@ -562,12 +562,16 @@ impl<C: MailboxCell> Mailbox<C> {
   // Reads what the queues hold, not the flag: the flag may stay up after its
   // message has been handled, and reading it would reserve runs with nothing
   // to do. The system queue is read only when the normal queue gives no work.
-  // The status is read once, and a queue is read only when the status leaves
-  // it a say: never for a closed mailbox, and only the system queue for a
-  // suspended one.
+  // A queue is read only when the status leaves it a say: never for a closed
+  // mailbox, and only the system queue for a suspended one.
   // A set scheduled bit settles the reservation as the `fetch_or` would, as
-  // Pekko's `setAsScheduled` reads before its CAS (#2325). The fence puts a
-  // sender's enqueue-then-read and a run's clear-then-read in one order.
+  // Pekko's `setAsScheduled` reads before its CAS (#2325).
+  //
+  // The fence puts a sender's enqueue-then-read and a run's clear-then-read in
+  // one order. Nothing else does: a send to the default queue takes no lock.
+  // Without the fence each side may miss what the other has just written, and
+  // the message stays on a queue that nobody runs. The model `wake_up` of
+  // tools/kernel-loom-tests fails then.
   fn can_be_scheduled(&self) -> bool {
     fence(Ordering::SeqCst);
     self.is_started()

@@ -94,6 +94,13 @@ impl UnboundedQueue {
       mem::take(outgoing)
     })
   }
+
+  // The second step of a look, for whoever found no envelope on `incoming`.
+  // Both are read under `outgoing`'s lock, so a consumer cannot move the last
+  // envelope between the two reads.
+  fn holds_envelope(&self) -> bool {
+    self.outgoing.with(|outgoing| !outgoing.is_empty() || self.incoming.holds_envelope())
+  }
 }
 
 impl MessageQueue for UnboundedQueue {
@@ -106,11 +113,9 @@ impl MessageQueue for UnboundedQueue {
   }
 
   // A sender that has just put its envelope on `incoming` finds it there and
-  // takes no lock. Both are read again under `outgoing`'s lock, so a consumer
-  // cannot move the last envelope between the two reads.
+  // takes no lock.
   fn has_messages(&self) -> bool {
-    self.incoming.holds_envelope()
-      || self.outgoing.with(|outgoing| !outgoing.is_empty() || self.incoming.holds_envelope())
+    self.incoming.holds_envelope() || self.holds_envelope()
   }
 
   // Counts by moving, so that a later count does not walk the same envelopes.

@@ -18,8 +18,10 @@
 //! the real default queue via `quint-connect` (#95).
 //!
 //! A sender takes the two steps of a real push, `link` and `publish`, on the
-//! queue's own list, and stops between them for as long as the trace says. A
-//! dequeue, a count and a drain are the queue's own.
+//! queue's own list, and stops between them for as long as the trace says. So
+//! does whoever looks at whether the queue holds an envelope, between the look
+//! at the list and the one under the consumer's lock. A dequeue, a count and a
+//! drain are the queue's own.
 //!
 //! The replay repeats addresses where the trace does. It keeps a node that
 //! the consumer has finished with, and writes the next envelope that gets the
@@ -29,7 +31,8 @@
 //!
 //! After each step the driver compares the front and the front each sender on
 //! its way is linked to, the phase of each sender, the consumer's buffer, what
-//! was handed out and drained, and whether the queue says it holds a message.
+//! was handed out and drained, what the look has found, and whether the queue
+//! says it holds a message to whoever asks at once.
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -81,6 +84,14 @@ enum Phase {
   Refused,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+  NobodyLooks,
+  FoundNoNode,
+  SaidYes,
+  SaidNo,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct QueueState {
   front: i64,
@@ -90,6 +101,7 @@ struct QueueState {
   outgoing: Vec<i64>,
   handed_out: Vec<i64>,
   drained: Vec<i64>,
+  look: Look,
   has_messages: bool,
 }
 
@@ -102,13 +114,14 @@ impl<'de> Deserialize<'de> for QueueState {
       place: i64,
     }
     #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
     struct Spec {
       front: i64,
       e1: Envelope,
       e2: Envelope,
       e3: Envelope,
-      has_messages: bool,
+      published: i64,
+      gone: i64,
+      look: i64,
     }
     let spec = Spec::deserialize(deserializer)?;
     let envelopes = [(1, spec.e1), (2, spec.e2), (3, spec.e3)];
@@ -130,7 +143,14 @@ impl<'de> Deserialize<'de> for QueueState {
       outgoing: in_places(BUFFERED),
       handed_out: in_places(HANDED_OUT),
       drained: in_places(DRAINED),
-      has_messages: spec.has_messages,
+      look: match spec.look {
+        | 0 => Look::NobodyLooks,
+        | 1 => Look::FoundNoNode,
+        | 2 => Look::SaidYes,
+        | 3 => Look::SaidNo,
+        | other => panic!("unexpected look {other}"),
+      },
+      has_messages: spec.published > spec.gone,
     })
   }
 }
@@ -144,6 +164,8 @@ struct Reached {
   /// sender had seen at that address.
   reused: AtomicUsize,
   refused: AtomicUsize,
+  /// A look that found an envelope only in its second step.
+  found_at_last: AtomicUsize,
 }
 
 fn mismatch(what: String) -> io::Error {
@@ -170,6 +192,7 @@ struct QueueDriver {
   seen: BTreeMap<i64, (i64, Option<i64>)>,
   handed_out: Vec<i64>,
   drained: Vec<i64>,
+  look: Look,
 }
 
 impl Default for QueueDriver {
@@ -185,6 +208,7 @@ impl Default for QueueDriver {
       seen: BTreeMap::new(),
       handed_out: Vec::new(),
       drained: Vec::new(),
+      look: Look::NobodyLooks,
     }
   }
 }
@@ -273,6 +297,15 @@ impl QueueDriver {
     sender
   }
 
+  fn look_again(&mut self) {
+    self.look = if self.queue.holds_envelope() {
+      self.reached.found_at_last.fetch_add(1, Ordering::Relaxed);
+      Look::SaidYes
+    } else {
+      Look::SaidNo
+    };
+  }
+
   fn outgoing(&self) -> Vec<i64> {
     self.queue.outgoing.with(|outgoing| outgoing.iter().map(|node| i64::from(id(&node.envelope))).collect())
   }
@@ -287,6 +320,7 @@ impl State<QueueDriver> for QueueState {
       outgoing: driver.outgoing(),
       handed_out: driver.handed_out.clone(),
       drained: driver.drained.clone(),
+      look: driver.look,
       has_messages: driver.queue.has_messages(),
     })
   }
@@ -324,6 +358,10 @@ impl Driver for QueueDriver {
           self.drained.push(sender);
         }
       },
+      | "Glance" => {
+        self.look = if self.queue.incoming.holds_envelope() { Look::SaidYes } else { Look::FoundNoNode };
+      },
+      | "LookAgain" => self.look_again(),
       | other => return Err(mismatch(format!("unexpected action `{other}` of the unbounded queue")).into()),
     }
     Ok(())
@@ -339,6 +377,7 @@ fn unbounded_queue_mbt() {
     "aStoppedSenderIsRefusedAfterTheDrainTest",
     "aReusedAddressLeadsToTheNewNodeTest",
     "theDrainTakesTheBufferAndTheListTest",
+    "aLookFindsWhatMovesMeanwhileTest",
   ] {
     let driver = QueueDriver { reached: Arc::clone(&in_the_runs), ..QueueDriver::default() };
     run_test(driver, named_mbt_config(SPEC, run, SEED)).unwrap_or_else(|err| panic!("{run}: {err:#}"));
@@ -352,6 +391,7 @@ fn unbounded_queue_mbt() {
   if env::var("QUINT_SEED").is_err() {
     assert!(reached.relinked.load(Ordering::Relaxed) > 0, "no trace changed the front under a sender");
     assert!(reached.refused.load(Ordering::Relaxed) > 0, "no trace drained the queue under a sender");
+    assert!(reached.found_at_last.load(Ordering::Relaxed) > 0, "no trace moved an envelope under a look");
   }
 }
 
@@ -396,9 +436,15 @@ fn unbounded_queue_mbt_rejects_each_mutant() {
     ),
     (
       mutant("lookAtTheListOnlyTest", "pure val replayMode = LookAtTheListOnly", |model, rust| {
-        (model.has_messages, rust.has_messages) == (false, true) && !rust.outgoing.is_empty()
+        (model.look, rust.look) == (Look::SaidNo, Look::SaidYes) && !rust.outgoing.is_empty()
       }),
-      "Count",
+      "LookAgain",
+    ),
+    (
+      mutant("lookAtTheBufferFirstTest", "pure val replayMode = LookAtTheBufferFirst", |model, rust| {
+        model.look != rust.look && *model == QueueState { look: model.look, ..rust.clone() }
+      }),
+      "Glance",
     ),
   ];
   assert_all_rejected(controls.iter().map(|(control, at)| {

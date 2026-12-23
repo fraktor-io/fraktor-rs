@@ -55,6 +55,10 @@ mod mailbox_closing_queue_mbt_test;
 // for it, and the replay of specs/mailbox_send_admission.qnt (#2325).
 mod mailbox_send_admission_mbt_test;
 
+// The move of what an attached actor's mailbox kept to the queue its guardian
+// built, and the replay of specs/unstarted_queue.qnt (#95).
+mod unstarted_queue_mbt_test;
+
 // A cell that keeps the numbers of the messages it handled.
 use crate::kernel::dispatch::message_queue::BoundedQueue;
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;

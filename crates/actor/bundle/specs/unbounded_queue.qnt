@@ -22,6 +22,12 @@
 // envelope, and the next node may get its address, also while a sender still
 // holds the address as the front it saw.
 //
+// Whoever may have to schedule the mailbox looks at whether the queue holds an
+// envelope: a sender after its push, and a run at its end. A look reads the
+// front (glance). When no node is there, it reads the buffer and the front once
+// more under the consumer's lock (lookAgain). Whoever has that lock moves no
+// envelope meanwhile, so the second step sees the two at one moment.
+//
 // Every sender sends one envelope, named after it.
 module unbounded_queue {
   // Integers and one record per envelope, because Apalache is slow on tagged
@@ -62,6 +68,14 @@ module unbounded_queue {
 
   pure val SENDERS = 1.to(3)
 
+  // A look at whether the queue holds an envelope.
+  type Look = int
+  pure val NobodyLooks: Look = 0
+  // The front was no node, and the second step comes next.
+  pure val FoundNoNode: Look = 1
+  pure val SaidYes: Look = 2
+  pure val SaidNo: Look = 3
+
   type Mode = int
   pure val Normal: Mode = 0
   pure val IgnoreAChangedFront: Mode = 1
@@ -70,6 +84,7 @@ module unbounded_queue {
   pure val LeaveOpen: Mode = 4
   pure val ReopenOnTake: Mode = 5
   pure val LookAtTheListOnly: Mode = 6
+  pure val LookAtTheBufferFirst: Mode = 7
   pure val replayMode = Normal
 
   type Action =
@@ -79,6 +94,8 @@ module unbounded_queue {
     | Dequeue
     | Count
     | Drain
+    | Glance
+    | LookAgain
 
   var lastAction: Action
   var front: int
@@ -91,8 +108,9 @@ module unbounded_queue {
   var published: int
   var moved: int
   var gone: int
-  // What the queue answers to whoever asks whether it holds a message.
-  var hasMessages: bool
+  var look: Look
+  // Whether the queue was empty at some moment since the look began (ghost).
+  var sawEmpty: bool
   // Whether a drain has run (ghost).
   var wasDrained: bool
 
@@ -118,17 +136,19 @@ module unbounded_queue {
     published' = 0,
     moved' = 0,
     gone' = 0,
-    hasMessages' = false,
+    look' = NobodyLooks,
+    sawEmpty' = false,
     wasDrained' = false,
   }
 
-  // The front and the consumer's counts after a step, and what the queue
-  // answers then.
-  action settle(nextFront: int, nextMoved: int, nextGone: int, mode: Mode): bool = all {
+  // The front and the counts after a step of a sender or of the consumer.
+  action settle(nextFront: int, nextPublished: int, nextMoved: int, nextGone: int): bool = all {
     front' = nextFront,
+    published' = nextPublished,
     moved' = nextMoved,
     gone' = nextGone,
-    hasMessages' = (isNode(nextFront) or (mode != LookAtTheListOnly and nextMoved > nextGone)),
+    look' = look,
+    sawEmpty' = (sawEmpty or nextPublished == nextGone),
   }
 
   // ---- a sender ------------------------------------------------------------
@@ -142,8 +162,7 @@ module unbounded_queue {
       e1' = if (s == 1) linked else e1,
       e2' = if (s == 2) linked else e2,
       e3' = if (s == 3) linked else e3,
-      published' = published,
-      settle(front, moved, gone, Normal),
+      settle(front, published, moved, gone),
       wasDrained' = wasDrained,
     }
   }
@@ -167,8 +186,7 @@ module unbounded_queue {
       e1' = if (s == 1) mine else reached(e1, behind),
       e2' = if (s == 2) mine else reached(e2, behind),
       e3' = if (s == 3) mine else reached(e3, behind),
-      published' = if (succeeds) published + 1 else published,
-      settle(if (succeeds) e.node else front, moved, gone, mode),
+      settle(if (succeeds) e.node else front, if (succeeds) published + 1 else published, moved, gone),
       wasDrained' = wasDrained,
     }
   }
@@ -194,8 +212,7 @@ module unbounded_queue {
       e1' = taken(if (refills) buffered(e1, mode) else e1),
       e2' = taken(if (refills) buffered(e2, mode) else e2),
       e3' = taken(if (refills) buffered(e3, mode) else e3),
-      published' = published,
-      settle(if (refills) afterMove(mode) else front, if (refills) published else moved, gone + 1, mode),
+      settle(if (refills) afterMove(mode) else front, published, if (refills) published else moved, gone + 1),
       wasDrained' = wasDrained,
     }
   }
@@ -205,8 +222,7 @@ module unbounded_queue {
     e1' = buffered(e1, mode),
     e2' = buffered(e2, mode),
     e3' = buffered(e3, mode),
-    published' = published,
-    settle(afterMove(mode), published, gone, mode),
+    settle(afterMove(mode), published, published, gone),
     wasDrained' = wasDrained,
   }
 
@@ -222,9 +238,40 @@ module unbounded_queue {
       e1' = drained(e1, mode),
       e2' = drained(e2, mode),
       e3' = drained(e3, mode),
-      published' = published,
-      settle(if (mode == LeaveOpen) NoNode else Closed, left, left, mode),
+      settle(if (mode == LeaveOpen) NoNode else Closed, published, left, left),
       wasDrained' = true,
+    }
+  }
+
+  // ---- a look --------------------------------------------------------------
+
+  action looks(step: Action, answer: Look, empty: bool): bool = all {
+    lastAction' = step,
+    look' = answer,
+    sawEmpty' = empty,
+    front' = front,
+    e1' = e1,
+    e2' = e2,
+    e3' = e3,
+    published' = published,
+    moved' = moved,
+    gone' = gone,
+    wasDrained' = wasDrained,
+  }
+
+  action glance(mode: Mode): bool = {
+    val found = if (mode == LookAtTheBufferFirst) moved > gone else isNode(front)
+    all {
+      look != FoundNoNode,
+      looks(Glance, if (found) SaidYes else FoundNoNode, published == gone),
+    }
+  }
+
+  action lookAgain(mode: Mode): bool = {
+    val found = isNode(front) or (not(Set(LookAtTheListOnly, LookAtTheBufferFirst).contains(mode)) and moved > gone)
+    all {
+      look == FoundNoNode,
+      looks(LookAgain, if (found) SaidYes else SaidNo, sawEmpty),
     }
   }
 
@@ -237,7 +284,8 @@ module unbounded_queue {
     {
       nondet s = SENDERS.oneOf()
       nondet a = ADDRESSES.oneOf()
-      if (envelope(s).stage != Unsent) publish(s, replayMode)
+      val stage = envelope(s).stage
+      if (stage != Unsent) publish(s, replayMode)
       else all {
         linksNext(s, a),
         link(s, a),
@@ -246,6 +294,7 @@ module unbounded_queue {
     dequeue(replayMode),
     count(replayMode),
     drain(replayMode),
+    if (look == FoundNoNode) lookAgain(replayMode) else glance(replayMode),
   }
 
   // ---- invariants ----------------------------------------------------------
@@ -271,9 +320,10 @@ module unbounded_queue {
     (e1.stage == Refused or e2.stage == Refused or e3.stage == Refused) implies wasDrained,
   }
 
-  // The queue says that it holds a message exactly when it does, so nobody
-  // leaves its mailbox unscheduled over a message.
-  val noHiddenMessage = hasMessages iff published > gone
+  // A look says no only when the queue was empty at some moment of it. So a
+  // sender that looks after its push, or a run at its end, leaves the mailbox
+  // unscheduled only when somebody else has taken the message.
+  val noHiddenMessage = look == SaidNo implies sawEmpty
 
   val invariant = all {
     theFrontLeadsToAll,
@@ -323,6 +373,15 @@ module unbounded_queue {
       .then(drain(Normal))
       .expect(isAt(2, Drained, 2) and isAt(3, Drained, 3) and front == Closed and invariant)
 
+  // The front was no node when the look began. Then an envelope came and moved
+  // to the buffer, where the second step finds it.
+  run aLookFindsWhatMovesMeanwhileTest =
+    init.then(glance(Normal)).expect(look == FoundNoNode and sawEmpty)
+      .then(link(1, 1)).then(publish(1, Normal)).then(count(Normal)).then(lookAgain(Normal))
+      .expect(look == SaidYes and isAt(1, Buffered, 1) and invariant)
+      .then(dequeue(Normal)).then(glance(Normal)).then(lookAgain(Normal))
+      .expect(look == SaidNo and invariant)
+
   run ignoreAChangedFrontTest =
     init.then(link(1, 1)).then(link(2, 2)).then(publish(2, Normal)).expect(invariant)
       .then(publish(1, IgnoreAChangedFront))
@@ -349,7 +408,13 @@ module unbounded_queue {
       .expect(not(closedForGood) and front == NoNode)
 
   run lookAtTheListOnlyTest =
-    init.then(link(1, 1)).then(publish(1, Normal)).expect(invariant)
-      .then(count(LookAtTheListOnly))
-      .expect(not(noHiddenMessage) and isAt(1, Buffered, 1) and not(hasMessages))
+    init.then(link(1, 1)).then(publish(1, Normal)).then(count(Normal)).then(glance(LookAtTheListOnly))
+      .expect(invariant).then(lookAgain(LookAtTheListOnly))
+      .expect(not(noHiddenMessage) and isAt(1, Buffered, 1))
+
+  // The envelope moves from the front to the buffer behind the look.
+  run lookAtTheBufferFirstTest =
+    init.then(link(1, 1)).then(publish(1, Normal)).then(glance(LookAtTheBufferFirst)).then(count(Normal))
+      .expect(invariant).then(lookAgain(LookAtTheBufferFirst))
+      .expect(not(noHiddenMessage) and isAt(1, Buffered, 1))
 }

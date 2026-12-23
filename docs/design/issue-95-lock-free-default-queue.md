@@ -11,7 +11,7 @@ An earlier stage of the issue took the mailbox's gate off the path of a normal s
 - the lock of the queue, taken once per message;
 - the count of admitted senders, written twice per message. A closing mailbox waits until this count is zero before it drains the queue.
 
-The table counts operations per message for classic actors on the std executor. "Before" is main without this change and without the one of section 7. An atomic update is a read-modify-write operation or an attempt at a compare-and-set. The counts come from instrumented builds. They do not depend on the load of the machine, except the second and the third row with four senders.
+The table counts operations per message for classic actors on the std executor. "Before" is main without this change and without the one of section 7. The table in section 10 starts from a main that already has the change of section 7, so the allocations differ there. An atomic update is a read-modify-write operation or an attempt at a compare-and-set. The counts come from instrumented builds. They do not depend on the load of the machine, except the second and the third row with four senders.
 
 | Per message | Four senders: before | after | One sender: before | after |
 |:---|---:|---:|---:|---:|
@@ -68,6 +68,10 @@ An envelope that reaches the queue before the drain is in what the drain returns
 
 A send between the closed status and the drain is accepted and then drained. Pekko behaves in the same way, because `enqueue` does not look at the status. The user sees the same dead letter in both cases.
 
+A run looks at the status and then takes an envelope. If the status closes between the two steps, the run still takes that one envelope and hands it to the actor. Pekko's run does the same (`Mailbox.scala:283-284`), and so did the queue before this change.
+
+The mailbox cannot check what a queue answers. A queue that says `true` and still takes an envelope after its drain loses that envelope, because nobody reads the queue of a closed mailbox. The documentation of `MessageQueue::drain` and `MessageQueue::closes_on_drain` says so.
+
 Three mailboxes need more than this rule:
 
 - **A balancing team.** The team shares one queue, and a member that closes does not drain it. So the queue stays open for the other members.
@@ -87,7 +91,7 @@ Three mailboxes need more than this rule:
 ## 6. Memory order and addresses
 
 - A sender publishes its node with a releasing compare-and-set, and the consumer takes the list with an acquiring exchange. Every write to the front is a read-modify-write operation. So the exchange also synchronizes with the senders of the earlier nodes, whose addresses it never reads from the front itself.
-- After a send, the sender asks whether the mailbox needs a run. After a run, the runner lowers the scheduled bit and asks the same question. `can_be_scheduled` starts with a sequentially consistent fence, so at least one of the two sees what the other wrote. This fence was there before, for the read of the scheduled bit. The queue's lock no longer adds an order of its own.
+- After a send, the sender asks whether the mailbox needs a run. After a run, the runner lowers the scheduled bit and asks the same question. `can_be_scheduled` starts with a sequentially consistent fence, so at least one of the two sees what the other wrote. This fence was there before, for the read of the scheduled bit. The queue's lock used to order the two as well. Now the fence is all that does, so it must stay. Without it, loom finds a message on the queue of a mailbox that nobody runs (section 9).
 - The front and the links are addresses (`usize`) with exposed provenance. A sender compares an address that it has seen with the front. The node at that address may be another one by then. A pointer that was made for the freed node must not be used to reach the new node, so the consumer makes its pointer from the address.
 - The code uses `portable_atomic` and `alloc` only. It needs a compare-and-set on `usize`, as the rest of the kernel does, and it compiles on targets where `portable_atomic` provides that operation.
 
@@ -105,7 +109,7 @@ The times in this table and in section 7 come from alternating runs on a machine
 | Remove the lock and keep the count | No gain. The senders meet at the count |
 | A linked queue whose sender first swaps the tail and then links its node | A sender that stops between the two steps hides every later envelope from the consumer. The consumer would have to wait for it |
 | An array or a list of segments | More unsafe code and more memory per actor. The front is not the bottleneck once the lock and the count are gone |
-| The link inside the allocation of the message | More unsafe code and no clear gain over section 7 |
+| The envelope inside the allocation of its message | More unsafe code, in `Message` as well. A later change can do it by itself and save the allocation of the node |
 | Move the taken envelopes into a `VecDeque<Envelope>` and free the nodes at once | The copy made the receiver 8 to 18% slower with four senders |
 | Padding around the front or the processing flag | No gain beyond the variation between runs, and more memory per actor |
 | Close every queue on its drain and delete the count | The other queues check a bound or a priority inside their lock, so they gain nothing now. A follow-up can do it and delete `SenderAdmissions` |
@@ -114,12 +118,20 @@ The times in this table and in section 7 come from alternating runs on a machine
 
 | What | Where |
 |:---|:---|
-| Model of the queue: order, no hidden message, closed for good, with a stopped sender and reused addresses. Six negative controls | `crates/actor/bundle/specs/unbounded_queue.qnt` |
-| Model of the mailbox around it: sends during a close, the drain, the reservation at the end of a run, a queue built late. Five negative controls | `crates/actor/bundle/specs/mailbox_closing_queue.qnt` |
-| Replays of both models on the real queue and the real mailbox | `unbounded_queue_mbt_test.rs`, `mailbox_closing_queue_mbt_test.rs` |
+| Model of the queue, with a stopped sender and reused addresses: the order, no envelope lost, closed for good. A look at whether the queue holds an envelope takes two steps, as in the code, and says no only if the queue was empty at some moment of it. Seven negative controls | `crates/actor/bundle/specs/unbounded_queue.qnt` |
+| Model of the mailbox around it: sends during a close, the drain, a run that looks at the status and then takes a message, the reservation at the end of a run, a queue built late. Seven negative controls | `crates/actor/bundle/specs/mailbox_closing_queue.qnt` |
+| Model of the move to a queue that the guardian has just built, with sends and a close between its steps. Three negative controls | `crates/actor/bundle/specs/unstarted_queue.qnt` |
+| Replays of the three models on the real queue and the real mailbox | `unbounded_queue_mbt_test.rs`, `mailbox_closing_queue_mbt_test.rs`, `unstarted_queue_mbt_test.rs` |
 | Replays of the count, now on a bounded queue | `mailbox_send_admission_mbt_test.rs` |
+| The memory orders. loom runs the real queue and the real mailbox through every order of a send against a take, a count, a close and the end of a run, with the older values that a load may return. It finds a failure when the fence, every `Acquire` or every `Release` is left out | `tools/kernel-loom-tests` (`default_queue.rs`, `wake_up.rs`), in the job `check` of CI |
 | A send takes no lock. A stopped sender holds up nobody. Racing senders, a consumer and a drain lose nothing | `message_queue_test.rs`, `unbounded_queue_test.rs`, `mailbox_test.rs` |
-| The two unsafe blocks | Miri, with permissive provenance and many seeds |
+| The two unsafe blocks | Miri, once by hand for this change, with permissive provenance and 16 seeds |
+
+These checks have limits:
+
+- In the models, every thread sees the latest value. So they say nothing about memory orders. loom covers these, for the few threads and messages of each of its models.
+- loom does not know every execution that the language allows. Its documentation lists what it leaves out.
+- CI does not run Miri, so a later change to the unsafe blocks needs another run by hand. Miri also warns that it can miss a wrong pointer when the code makes pointers from addresses, as this queue does.
 
 The change moves no decision into or out of a `*-domain` crate, so there is no Lean target for it.
 
@@ -153,7 +165,8 @@ Section 1 counts what a sender does. This table counts what the whole process do
 - Locks include the kernel's, the standard library's and those of `parking_lot`, which Actix and Ractor use through Tokio.
 - With four senders, the number of repeated attempts at a compare-and-set changes with the run. So the atomic updates of a sender differ a little from those in section 1.
 - With this change, a sender makes fewer atomic updates than a sender in Actix or Ractor. The receiver makes about 22 per message, against 1 in Actix and 7 in Ractor. The rest of the difference in these counts is there, and this change does not touch it.
+- Fewer atomic updates do not mean a cheaper send. The counts leave out the work inside the allocator. The sender's thread allocates the node and the receiver's thread frees it, which costs many allocators more than a free on the same thread.
 - The node is one more allocation per message. The change of section 7 had saved one, so a message has as many as before both changes. The node holds the envelope, which used to be in a slot of a buffer that the queue uses again, so a message now allocates 179 bytes instead of 91.
-- With one sender, a message takes 7% more instructions than before, because of the node. It takes 6% fewer than before both changes.
+- With one sender, a message takes 7% more instructions than before, because of the node. It takes 6% fewer than before both changes. For typed actors on the std executor, a message from one sender takes 4.5% more (3,626 before, 3,788 after), and a ping-pong round trip takes 3.5% more (14,262 before, 14,757 after).
 
-The comparison of run times needs a machine that does nothing else, and it has not been run yet.
+The run times were compared in [seven alternating rounds](https://github.com/fraktor-io/fraktor-rs/issues/101#issuecomment-7971186331), on a machine that also did other work. In 15 of 16 comparisons, the gap to main was smaller than the spread of the rounds. So this change claims no speedup.

@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! loom over every order of a send that takes no lock against the consumer
+//! of the queue, its close, and the end of a run (#95), and over the orders
+//! that the kernel's source would allow without one of its memory orders. Run
+//! with
+//! `RUSTFLAGS="--cfg loom" cargo test --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --nocapture`.
+
+#![cfg(loom)]
+
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, WakeSignal};
+use kernel_loom_tests::atomics::{LeftOut, Watching};
+use kernel_loom_tests::{default_queue, wake_up};
+
+/// The host of the models. Nothing in them waits on a signal or reads the
+/// clock, and the host names no context.
+struct LoomHost;
+
+impl ExecutionHost for LoomHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    panic::catch_unwind(AssertUnwindSafe(body))
+  }
+
+  fn resume(&self, payload: PanicPayload) -> ! {
+    panic::resume_unwind(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    None
+  }
+
+  fn random_u64(&self) -> u64 {
+    0x5eed
+  }
+
+  fn wait_time(&self) -> Option<Duration> {
+    Some(Duration::ZERO)
+  }
+
+  fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>> {
+    None
+  }
+}
+
+define_execution_host!(LoomHost);
+
+/// Runs `model` under loom with the atomics of `files` in its sight and
+/// without the orders that `left_out` names, prints how many interleavings it
+/// tried and how long that took, and returns the message of the failure it
+/// found, if any.
+fn explore(name: &str, files: &'static [&'static str], left_out: LeftOut, model: fn()) -> Option<String> {
+  let started = Instant::now();
+  let iterations = Arc::new(AtomicUsize::new(0));
+  let counted = Arc::clone(&iterations);
+  let watching = Watching::new(files, left_out);
+  let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+    loom::model(move || {
+      counted.fetch_add(1, Ordering::Relaxed);
+      model();
+    });
+  }));
+  drop(watching);
+  println!("{name} without {left_out:?}: {} interleavings, {:?}", iterations.load(Ordering::Relaxed), started.elapsed());
+  outcome.err().map(|payload| {
+    payload
+      .downcast_ref::<String>()
+      .cloned()
+      .or_else(|| payload.downcast_ref::<&str>().map(|message| (*message).to_owned()))
+      .unwrap_or_default()
+  })
+}
+
+#[test]
+fn every_envelope_of_two_senders_ends_once() {
+  let failure = explore(
+    "two_senders_meet_a_consumer_and_a_close",
+    default_queue::WATCHED,
+    LeftOut::Nothing,
+    default_queue::two_senders_meet_a_consumer_and_a_close,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn the_envelopes_of_one_sender_keep_their_order() {
+  let failure = explore(
+    "one_sender_meets_a_consumer_and_a_close",
+    default_queue::WATCHED,
+    LeftOut::Nothing,
+    default_queue::one_sender_meets_a_consumer_and_a_close,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn a_queue_that_is_counted_does_not_look_empty_to_a_sender() {
+  let failure = explore(
+    "a_sender_looks_while_another_thread_counts",
+    default_queue::WATCHED,
+    LeftOut::Nothing,
+    default_queue::a_sender_looks_while_another_thread_counts,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn loom_finds_the_envelope_read_before_it_is_written_without_acquire_or_release() {
+  for left_out in [LeftOut::Release, LeftOut::Acquire] {
+    let failure = explore(
+      "two_senders_meet_a_consumer_and_a_close",
+      default_queue::WATCHED,
+      left_out,
+      default_queue::two_senders_meet_a_consumer_and_a_close,
+    );
+
+    let message = failure.expect("loom finds a take that is not ordered after the push");
+    assert!(message.contains("Causality violation"), "without {left_out:?}: {message}");
+  }
+}
+
+#[test]
+fn no_message_is_stranded_when_it_comes_while_a_run_ends() {
+  let failure = explore(
+    "a_message_comes_while_a_run_ends",
+    wake_up::WATCHED,
+    LeftOut::Nothing,
+    wake_up::a_message_comes_while_a_run_ends,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn loom_finds_the_message_stranded_without_the_fence() {
+  let failure = explore(
+    "a_message_comes_while_a_run_ends",
+    wake_up::WATCHED,
+    LeftOut::Fences,
+    wake_up::a_message_comes_while_a_run_ends,
+  );
+
+  let message = failure.expect("loom finds the order in which neither side sees the other");
+  assert!(message.contains("nobody runs the mailbox, and its queue still holds [2]"), "{message}");
+}
+
+#[test]
+fn a_message_that_meets_the_close_of_its_mailbox_ends_once() {
+  let failure = explore(
+    "a_message_comes_while_the_mailbox_closes",
+    wake_up::WATCHED,
+    LeftOut::Nothing,
+    wake_up::a_message_comes_while_the_mailbox_closes,
+  );
+
+  assert_eq!(failure, None);
+}

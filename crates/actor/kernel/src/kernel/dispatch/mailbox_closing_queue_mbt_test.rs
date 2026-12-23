@@ -25,13 +25,14 @@
 //! An attached actor's mailbox has the real `UnstartedQueue`, and its guardian
 //! builds the queue with the real `Mailbox::build_unstarted_queue`.
 //!
-//! A reservation is the real `Mailbox::reserve`, a run takes from the real
-//! queue only when the real status lets it, and the end of a run lowers the
-//! real scheduled bit and reserves again, as `MailboxRun::run` does.
+//! A reservation is the real `Mailbox::reserve`. A run asks the real status
+//! before each message and then takes from the real queue, and the end of a run
+//! lowers the real scheduled bit and reserves again, as `MailboxRun::run` does.
 //!
 //! After each step the driver compares whether the queue is built, the phase
 //! of each sender, of the close and of the run, where each message is and in
-//! which order, the scheduled bit, and the runs handed out with the model.
+//! which order, the scheduled bit, the runs handed out, and whether a sender
+//! asked the queue for room with the model.
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -39,7 +40,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::result;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::env;
 use std::io;
@@ -98,6 +99,7 @@ enum Closer {
 enum Runner {
   Waiting,
   Running,
+  Taking,
   Rescheduling,
 }
 
@@ -113,6 +115,7 @@ struct ClosingState {
   scheduled: bool,
   pending_runs: i64,
   runner: Runner,
+  waits_for_room: bool,
 }
 
 impl<'de> Deserialize<'de> for ClosingState {
@@ -133,6 +136,7 @@ impl<'de> Deserialize<'de> for ClosingState {
       scheduled: bool,
       pending_runs: i64,
       runner: i64,
+      waits_for_room: bool,
     }
     let spec = Spec::deserialize(deserializer)?;
     let senders = [("s1", spec.s1), ("s2", spec.s2)];
@@ -156,7 +160,8 @@ impl<'de> Deserialize<'de> for ClosingState {
     let runner = match spec.runner {
       | 0 => Runner::Waiting,
       | 1 => Runner::Running,
-      | 2 => Runner::Rescheduling,
+      | 2 => Runner::Taking,
+      | 3 => Runner::Rescheduling,
       | other => panic!("unexpected runner phase {other}"),
     };
     Ok(Self {
@@ -170,21 +175,29 @@ impl<'de> Deserialize<'de> for ClosingState {
       scheduled: spec.scheduled,
       pending_runs: spec.pending_runs,
       runner,
+      waits_for_room: spec.waits_for_room,
     })
   }
 }
 
 /// The default queue, whose drain tells the driver that the close is there
-/// and goes on when the driver lets it, or is gone.
+/// and goes on when the driver lets it, or is gone. It notes a sender that asks
+/// it for room.
 struct HeldDrain {
   queue: UnboundedQueue,
   reached: Mutex<mpsc::Sender<()>>,
   go_on: Mutex<mpsc::Receiver<()>>,
+  asked_for_room: Arc<AtomicBool>,
 }
 
 impl MessageQueue for HeldDrain {
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
     self.queue.enqueue_classified(envelope)
+  }
+
+  fn wait_for_room(&self, spent: &mut Duration) -> bool {
+    self.asked_for_room.store(true, Ordering::Relaxed);
+    self.queue.wait_for_room(spent)
   }
 
   fn dequeue(&self) -> Option<Envelope> {
@@ -217,6 +230,8 @@ struct Reached {
   refused: AtomicUsize,
   refused_by_a_late_queue: AtomicUsize,
   rescheduled: AtomicUsize,
+  taken_while_closing: AtomicUsize,
+  drained_under_the_run: AtomicUsize,
 }
 
 fn mismatch(what: String) -> io::Error {
@@ -233,6 +248,7 @@ struct ClosingDriver {
   sender: ActorRef,
   at_the_drain: mpsc::Receiver<()>,
   let_it_drain: mpsc::Sender<()>,
+  asked_for_room: Arc<AtomicBool>,
   closing: Option<JoinHandle<Vec<String>>>,
   phase: BTreeMap<String, Sender>,
   // The messages on the real queue, in the order the real queue took them.
@@ -256,10 +272,12 @@ impl ClosingDriver {
     let root = RootActorPath::new(Address::new("fraktor", "mailbox-closing-queue-mbt"));
     let (reached, at_the_drain) = mpsc::channel();
     let (let_it_drain, go_on) = mpsc::channel();
+    let asked_for_room = Arc::new(AtomicBool::new(false));
     let queue: Arc<dyn MessageQueue> = Arc::new(HeldDrain {
       queue: UnboundedQueue::new(&SpinLockFactory),
       reached: Mutex::new(reached),
       go_on: Mutex::new(go_on),
+      asked_for_room: Arc::clone(&asked_for_room),
     });
     let mailbox = |queue| {
       let limits = RunLimits::new(Throughput::new(5));
@@ -278,6 +296,7 @@ impl ClosingDriver {
       sender: next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary)),
       at_the_drain,
       let_it_drain,
+      asked_for_room,
       closing: None,
       phase: SENDERS.iter().map(|name| (name.to_string(), Sender::Idle)).collect(),
       queue: Vec::new(),
@@ -334,14 +353,17 @@ impl ClosingDriver {
     handed_out
   }
 
-  fn take_message(&mut self) -> Result {
-    if !self.mailbox.status.should_process_message() {
-      return Err(mismatch("the model takes a message the status refuses".into()).into());
+  fn take_message(&mut self) {
+    self.runner = Runner::Running;
+    let Some(envelope) = self.mailbox.queue.dequeue() else {
+      self.reached.drained_under_the_run.fetch_add(self.drained.len(), Ordering::Relaxed);
+      return;
+    };
+    if self.closer == Closer::Closing {
+      self.reached.taken_while_closing.fetch_add(1, Ordering::Relaxed);
     }
-    let envelope = self.mailbox.queue.dequeue().ok_or_else(|| mismatch("the real queue is empty".into()))?;
     self.queue.retain(|name| *name != name_of(&envelope));
     self.handled.push(name_of(&envelope));
-    Ok(())
   }
 
   fn close(&mut self) -> Result {
@@ -389,6 +411,7 @@ impl State<ClosingDriver> for ClosingState {
       scheduled: driver.mailbox.status.is_scheduled(),
       pending_runs: driver.pending_runs,
       runner: driver.runner,
+      waits_for_room: driver.asked_for_room.load(Ordering::Relaxed),
     })
   }
 }
@@ -416,7 +439,9 @@ impl Driver for ClosingDriver {
         self.pending_runs -= 1;
         self.runner = Runner::Running;
       },
-      | "TakeMessage" => self.take_message()?,
+      | "LookAtTheStatus" if self.mailbox.status.should_process_message() => self.runner = Runner::Taking,
+      | "LookAtTheStatus" => {},
+      | "TakeMessage" => self.take_message(),
       | "EndRun" => {
         self.mailbox.set_as_idle();
         self.runner = Runner::Rescheduling;
@@ -439,16 +464,23 @@ impl Driver for ClosingDriver {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn mailbox_closing_queue_mbt() {
   finishes_within(dilated(DEADLINE), "the replay of mailbox_closing_queue", || {
+    let in_the_runs = Arc::<Reached>::default();
     for run in [
       "aSendDuringTheCloseIsDrainedTest",
       "aSendAfterTheDrainIsRefusedTest",
       "theEndOfARunReservesForTheRestTest",
+      "aRunTakesOneMessageOnceTheStatusHasClosedTest",
+      "aDrainLeavesTheRunNothingTest",
       "theBuiltQueueTakesWhatWasKeptTest",
       "aQueueBuiltAfterTheCloseTakesNothingTest",
     ] {
-      run_test(ClosingDriver::default(), named_mbt_config(SPEC, run, SEED))
-        .unwrap_or_else(|err| panic!("{run}: {err:#}"));
+      let driver = ClosingDriver { reached: Arc::clone(&in_the_runs), ..ClosingDriver::default() };
+      run_test(driver, named_mbt_config(SPEC, run, SEED)).unwrap_or_else(|err| panic!("{run}: {err:#}"));
     }
+    let taken = in_the_runs.taken_while_closing.load(Ordering::Relaxed);
+    assert!(taken > 0, "no run took a message once the status had closed");
+    let drained = in_the_runs.drained_under_the_run.load(Ordering::Relaxed);
+    assert!(drained > 0, "no close drained the queue between a run's look and its take");
     let driver = ClosingDriver::default();
     let reached = Arc::clone(&driver.reached);
     run_mbt("mailbox_closing_queue_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
@@ -499,6 +531,18 @@ fn mailbox_closing_queue_mbt_rejects_each_mutant() {
       (
         mutant("buildOpenTest", "pure val replayMode = BuildOpen", |model, rust| {
           (model.built, model.closer) == (true, Closer::Closed) && model.queue.len() == 1 && rust.queue.is_empty()
+        }),
+        "Send",
+      ),
+      (
+        mutant("takeFromAClosedMailboxTest", "pure val replayMode = TakeFromAClosedMailbox", |model, rust| {
+          rust.closed && (model.runner, rust.runner) == (Runner::Taking, Runner::Running)
+        }),
+        "LookAtTheStatus",
+      ),
+      (
+        mutant("waitForRoomOnceRefusedTest", "pure val replayMode = WaitForRoomOnceRefused", |model, rust| {
+          rust.closed && (model.waits_for_room, rust.waits_for_room) == (true, false)
         }),
         "Send",
       ),
