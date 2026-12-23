@@ -375,7 +375,7 @@ impl JournalPort for HeldJournal {
   type ReplayFuture<'a> = Ready<ReplayResult>;
   type WriteFuture<'a> = HeldFuture<WriteResult>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let rows = Arc::clone(&self.rows);
     self.hold(move |answer| match answer {
       | Answer::Accept => {
@@ -397,7 +397,7 @@ impl JournalPort for HeldJournal {
     ready(Ok(rows.skip(read.raw_offset as usize).take(read.max as usize).collect()))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
   }
 

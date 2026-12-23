@@ -180,12 +180,12 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
   ) -> Result<(), EffectorError> {
     for command in commands {
       let busy = || EffectorError::StoreTerminated("a journal call is still in flight".to_string());
-      let mut plugins = state.plugins.take().ok_or_else(busy)?;
+      let plugins = state.plugins.take().ok_or_else(busy)?;
       let journal_id = self.config.persistence.journal_plugin_id.clone();
       match command {
         | PersistenceCommand::ReadHighestSequenceNr { session_id, persistence_id, from_sequence_nr, .. } => {
           let call = async move {
-            let result = match resolve_journal(&mut *plugins, journal_id.as_ref()) {
+            let result = match resolve_journal(&*plugins, journal_id.as_ref()) {
               | Ok(journal) => journal.read_highest_sequence_nr_erased(&persistence_id, from_sequence_nr).await,
               | Err(error) => Err(error),
             };
@@ -206,7 +206,7 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
             let persistence_id = &*persistence_id;
             let read =
               ReplayRead { persistence_id, session_id, batch_id, from_sequence_nr, to_sequence_nr, raw_offset, max };
-            let result = match resolve_journal(&mut *plugins, journal_id.as_ref()) {
+            let result = match resolve_journal(&*plugins, journal_id.as_ref()) {
               | Ok(journal) => journal.replay_messages_erased(read).await,
               | Err(cause) => Err(ReplayFailure { prefix: Vec::new(), cause }),
             };
@@ -216,7 +216,7 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
         },
         | PersistenceCommand::WriteBatch { session_id, batch_id, batches } => {
           let call = async move {
-            let result = match resolve_journal(&mut *plugins, journal_id.as_ref()) {
+            let result = match resolve_journal(&*plugins, journal_id.as_ref()) {
               | Ok(journal) => journal.write_messages_erased(batches).await,
               | Err(error) => Err(error),
             };
