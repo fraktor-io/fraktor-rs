@@ -3,7 +3,7 @@
 // sources and the deliberate differences. Those of the stash are `StashManagement.scala:77-105, 142-163`,
 // `Running.scala:831-833, 1034-1036`, and `StashBufferImpl.scala:173-215`.
 module persistence_typed_effector_stash {
-  import persistence_typed_effector.* from "./persistence_typed_effector"
+  import persistence_typed_effector_model.* from "./persistence_typed_effector"
 
   // The write of an unstashed command ends before the next one leaves the stash.
   run unstashWaitsForWriteTest = init.then(recover).then(send("StashPersist")).then(send("StashRead"))

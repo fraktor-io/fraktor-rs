@@ -3,7 +3,7 @@
 // sources and the deliberate differences. Those of the signals are `Running.scala:757-762, 882-890`,
 // `EventSourcedBehavior.scala:149`, and `Behavior.scala:280-290`.
 module persistence_typed_effector_signals {
-  import persistence_typed_effector.* from "./persistence_typed_effector"
+  import persistence_typed_effector_model.* from "./persistence_typed_effector"
 
   // The write fails after the aggregate handled the signal.
   run signalDuringWriteTest = init.then(recover).then(signal("Note")).then(send("Persist"))

@@ -60,7 +60,7 @@
 //
 // A `Persist` command stores one event. The continuation of a `Chain` command stores a second one, and
 // the continuation of a `PersistFail` command fails.
-module persistence_typed_effector {
+module persistence_typed_effector_model {
   // `mark` is that of the unstash whose `wrap` the command passed through, or empty.
   type Command = { id: int, kind: str, mark: str }
   type Entry = { what: str, id: int }
@@ -506,8 +506,12 @@ module persistence_typed_effector {
 
   pure def idsOf(entries: List[Entry], what: str): List[int] =
     entries.select(e => e.what == what).foldl([], (ids, e) => ids.append(e.id))
+}
 
-  // --- Runs ---
+// The runs of the model. They are not in the module that the other specifications import, because
+// `quint test` also takes the runs that a module imports with `.*`.
+module persistence_typed_effector {
+  import persistence_typed_effector_model.*
 
   run waitDuringRecoveryTest = init.then(send("Persist")).then(send("Read"))
     .expect(log == [] and aggregate.waiting.length() == 2)
@@ -568,7 +572,7 @@ module persistence_typed_effector {
 // follows the last one. The bounded model checker cannot unroll `drain` in the time that a pull request
 // has.
 module persistence_typed_effector_steps {
-  import persistence_typed_effector as whole
+  import persistence_typed_effector_model as whole
 
   // What the rules have read of the log. A step starts with an empty log and adds at most one entry.
   var seen: whole::Seen
@@ -695,7 +699,7 @@ module persistence_typed_effector_steps {
 // five commands are sent, so it has none left after it dropped one. `persistence_typed_effector_stash_steps`
 // has the stash.
 module persistence_typed_effector_writes {
-  import persistence_typed_effector as whole
+  import persistence_typed_effector_model as whole
   import persistence_typed_effector_steps.*
 
   pure val STIMULI = Set("Send", "Store", "Recover", "Fail")
