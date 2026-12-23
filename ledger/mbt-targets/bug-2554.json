@@ -9,9 +9,9 @@
     "operation": "Register two termination callbacks, terminate the system, book a one-shot task and a TaskRunOnClose task inside the first callback, let the clock pass, then let one callback return and the other panic",
     "observation": "Both bookings are accepted while a callback runs, a due task fires there, and the close after the last callback runs only the TaskRunOnClose task. Before the fix the scheduler is already closed when the first callback starts",
     "pending": {
-      "quint": "The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "quint": "Locally, quint verify --max-steps=8 found no violation of `invariant`. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
       "rust": "The negative controls (scheduler-close-order-mutants, scheduler-close-tasks-mutants) name the action and the field on which each broken version differs. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
-      "before_fix": "The positive replay the_scheduler_closes_where_the_model_closes_it was run locally before the fix. There is no CI record of it",
+      "before_fix": "The positive replay the_scheduler_closes_where_the_model_closes_it failed locally before the fix at `terminate`: the model has `open: true` and the system `open: false` while the first callback runs. There is no CI record of it",
       "reach": "The CI job URL of the positive replay is filled in after the merge (docs/design/qnt-gap-check.md)"
     }
   }
