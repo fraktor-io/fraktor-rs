@@ -106,7 +106,7 @@ struct Harness {
 impl Harness {
   fn new() -> Self {
     Self {
-      merge: MergeHub::new(2),
+      merge: MergeHub::new(3, 2),
       producers: [None, None],
       broadcast: BroadcastHub::new(2),
       b_consumers: [None, None],
@@ -142,8 +142,18 @@ impl Harness {
       | "mergeProcessRegister" => {
         self.merge.process_registration().then_some(()).ok_or("no queued registration")?;
       },
-      | "mergeProducerPush" => first_where(&self.producers, active)?.push(7).unwrap_or_default(),
-      | "mergeConsumerPull" | "mergeDrainComplete" | "bugDrainCompletesWithBuffered" => match self.merge.pull() {
+      | "mergeProducerPush0" | "bugPushWithoutDemand" => {
+        slot(&self.producers, 0)?.push(7).unwrap_or_default();
+      },
+      | "mergeProducerPush1" => slot(&self.producers, 1)?.push(7).unwrap_or_default(),
+      | "mergeProducerPushRefused0" => {
+        slot(&self.producers, 0)?.push(7).err().ok_or("a producer without demand pushed")?;
+      },
+      | "mergeConsumerPull"
+      | "mergeDrainComplete"
+      | "bugDrainCompletesWithBuffered"
+      | "bugDemandAfterEveryRead"
+      | "bugDemandToOtherProducer" => match self.merge.pull() {
         | HubPoll::Element(_) => self.s.m_delivered += 1,
         | HubPoll::Completed => self.s.m_completed = true,
         | HubPoll::Empty | HubPoll::Failed(_) => {},
@@ -291,6 +301,7 @@ impl State<Harness> for ModelState {
 
 #[test]
 fn hubs_refuse_an_invalid_buffer_size() {
+  assert!(catch_unwind(|| MergeHub::<u32>::new(0, 0)).is_err());
   assert!(catch_unwind(|| BroadcastHub::<u32>::new(3)).is_err());
   assert!(catch_unwind(|| PartitionHub::<u32>::new(0, |_, _| None)).is_err());
 }
@@ -298,8 +309,10 @@ fn hubs_refuse_an_invalid_buffer_size() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn hub_replays_the_runs() {
-  let runs: [(&str, usize); 12] = [
+  let runs: [(&str, usize); 14] = [
     ("mergeHappyPathTest", 8),
+    ("mergeRespectsProducerBufferTest", 18),
+    ("mergeProducersHaveOwnBuffersTest", 16),
     ("mergeAdmissionAndDrainingTest", 11),
     ("mergeConsumerCancelTest", 6),
     ("broadcastSlowestControlsRateTest", 15),
@@ -315,11 +328,15 @@ fn hub_replays_the_runs() {
   replay_mbt(SPEC, &runs, Harness::new);
 }
 
-/// Each run of the spec ends with a bug action. The real hub keeps the rule, so it leaves the run there.
+/// Each run of the spec takes a bug action. The real hub keeps the rule, so it leaves the run at that
+/// action or at a later one.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn hub_rejects_each_broken_hub() {
-  let defects: [(&str, &str); 11] = [
+  let defects: [(&str, &str); 14] = [
+    ("bugPushWithoutDemandTest", "step 6 bugPushWithoutDemand.mBuf: expected 4, got 3"),
+    ("bugDemandAfterEveryReadTest", "step 7 mergeProducerPush0.mBuf: expected 3, got 2"),
+    ("bugDemandToOtherProducerTest", "step 13 mergeProducerPush1.mBuf: expected 5, got 4"),
     ("bugAdmitWhileDrainingTest", "step 2 bugAdmitWhileDraining.mp0: expected 1, got 3"),
     ("bugAdmitAfterProducerSwapWhileDrainingTest", "step 5 bugAdmitWhileDraining.mp0: expected 1, got 3"),
     ("bugStopLeavesQueuedRegisterTest", "step 2 bugStopLeavesQueuedRegister.mp0: expected 1, got 3"),

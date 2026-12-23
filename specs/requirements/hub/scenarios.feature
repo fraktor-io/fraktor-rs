@@ -21,6 +21,12 @@
     もし 消費者が取り消す
     ならば どちらの生産者も取り消され、バッファの要素は捨てられる
 
+  @SCN-SHB-011 @EARS-SHB-012 @status:reverse-draft
+  シナリオ: MergeHub の生産者は自分のバッファが満ちると止まり、半分が読まれてから再開する
+    前提 MergeHub に登録済みの生産者がいて、生産者ごとのバッファが3要素である
+    もし 生産者が3要素を送り、消費者が1要素ずつ読む
+    ならば 生産者は2要素が読まれるまで次を送れず、読まれると2要素を送れる
+
   @SCN-SHB-004 @EARS-SHB-004 @EARS-SHB-005 @EARS-SHB-007 @status:reverse-draft
   シナリオ: BroadcastHub で最も遅い消費者が速さを決める
     前提 BroadcastHub に2つの消費者が登録され Initialize を受けている

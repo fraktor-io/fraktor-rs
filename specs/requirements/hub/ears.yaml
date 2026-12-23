@@ -27,6 +27,14 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-251
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:257-261
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:285-297
+- id: EARS-SHB-012
+  parent: SRS-SHB-001
+  pattern: ubiquitous
+  text: MergeHub は、常に各生産者の読まれていない要素を perProducerBufferSize 個までに保ち、その生産者の要素が半分（端数切り上げ）読まれるたびに同じ数の要求を返さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:201-217
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
 - id: EARS-SHB-004
   parent: SRS-SHB-002
   pattern: ubiquitous
