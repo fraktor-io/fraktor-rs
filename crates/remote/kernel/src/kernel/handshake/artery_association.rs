@@ -337,11 +337,11 @@ where
   /// ones enter it and the others are sent uncompressed. Pekko collects no more than that
   /// (`TopHeavyHitters(settings.Manifests.Max)`, `InboundCompressions.scala:137`).
   #[must_use]
-  pub fn advertise_manifests(&mut self, mut manifests: Vec<String>) -> Option<CompressionMessage> {
+  pub fn advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage> {
     let peer = self.state.peer_uid()?;
     let from = self.local.clone();
     let tables = self.admitted_compression(peer)?.manifests_mut();
-    manifests.truncate(CompressionLimits::DEFAULT_MAX_ENTRIES);
+    let manifests: Vec<String> = manifests.into_iter().take(CompressionLimits::DEFAULT_MAX_ENTRIES).collect();
     let dictionary = (0..).zip(&manifests).map(|(id, manifest)| (manifest.clone(), id)).collect();
     let version = tables.inbound_mut().advertise(manifests)?;
     let table = CompressionTable::new(peer, version, dictionary);
