@@ -1,0 +1,14 @@
+{
+  "spec": "tools/xtask/specs/merge_line_ejection.qnt",
+  "source": "tools/xtask/xtask/tests/merge_line/ejection.rs",
+  "layer": "runtime",
+  "target_crate": "xtask",
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "merge_line_mbt",
+  "test": "ejection::list_position_blocks_a_head_committed_before_the_removal",
+  "job": "check",
+  "step": "Workflow replays"
+}

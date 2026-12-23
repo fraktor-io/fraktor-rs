@@ -77,7 +77,7 @@ pub(crate) struct Pull {
   pub(crate) auto_merge: bool,
   pub(crate) armed_at: String,
   pub(crate) in_queue: bool,
-  pub(crate) ejected_at: String,
+  pub(crate) ejection: Option<String>,
   pub(crate) ejected_label: bool,
   pub(crate) conflict_noted: bool,
   pub(crate) review: ReviewGate,
@@ -97,7 +97,7 @@ impl Pull {
       auto_merge: self.auto_merge,
       in_queue: self.in_queue,
       any_in_queue,
-      ejected_head: !self.ejected_at.is_empty(),
+      ejected_head: self.ejection.is_some(),
       ejected_label: self.ejected_label,
       conflict_noted: self.conflict_noted,
       review_waiting: !self.review.wait.is_empty(),
@@ -205,10 +205,8 @@ pub(crate) fn owner_must_act_reason(p: &Pull) -> Option<String> {
 }
 
 pub(crate) fn ejected_reason(p: &Pull, stage: Stage) -> Option<String> {
-  if stage == Stage::Parallel && !p.ejected_at.is_empty() {
-    return Some(format!("the merge queue removed this head with a failure at {}; waits for a new push", p.ejected_at));
-  }
-  None
+  let ejection = p.ejection.as_ref().filter(|_| stage == Stage::Parallel)?;
+  Some(format!("{ejection}; waits for a new push"))
 }
 
 fn skip_reason(p: &Pull, stage: Stage) -> Option<String> {
@@ -223,7 +221,7 @@ pub(crate) fn base_candidates(pulls: &[Pull], queued_outside: &[u64], stage: Sta
   }
   order
     .into_iter()
-    .filter(|p| is_green(stage, p.checks, p.unresolved, p.mergeable, p.hold, !p.ejected_at.is_empty(), p.in_queue))
+    .filter(|p| is_green(stage, p.checks, p.unresolved, p.mergeable, p.hold, p.ejection.is_some(), p.in_queue))
     .map(|p| p.number)
     .collect()
 }
@@ -259,7 +257,7 @@ pub(crate) fn decide(pulls: &[Pull], queued_outside: &[u64], stage: Stage) -> De
     }
   }
   for p in &order {
-    let skipped = is_skipped(stage, p.checks, p.unresolved, p.mergeable, p.hold, !p.ejected_at.is_empty());
+    let skipped = is_skipped(stage, p.checks, p.unresolved, p.mergeable, p.hold, p.ejection.is_some());
     if !skipped && p.checks != CheckRollup::Success {
       waits.push(format!("#{} skipped: required checks are {}", p.number, checks_str(p.checks)));
     }
@@ -267,7 +265,7 @@ pub(crate) fn decide(pulls: &[Pull], queued_outside: &[u64], stage: Stage) -> De
 
   let green: Vec<&Pull> = order
     .iter()
-    .filter(|p| is_green(stage, p.checks, p.unresolved, p.mergeable, p.hold, !p.ejected_at.is_empty(), p.in_queue))
+    .filter(|p| is_green(stage, p.checks, p.unresolved, p.mergeable, p.hold, p.ejection.is_some(), p.in_queue))
     .collect();
 
   let mut ready: Vec<&Pull> = Vec::new();

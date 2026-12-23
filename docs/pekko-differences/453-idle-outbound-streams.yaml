@@ -1,0 +1,21 @@
+category: Temporary
+topic: Stopping idle outbound streams and removing unused quarantined associations
+pekko_source: >-
+  remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:229-233,318-320,580-588,624-648,659-679,687-747,1210-1238,
+  remote/src/main/resources/reference.conf:1012,1025,1029,1040
+current_behavior: >-
+  Pekko stops an outbound stream that is idle for stop-idle-outbound-after and
+  starts it again on the next send, quarantines a peer after
+  quarantine-idle-outbound-after, stops the streams of a quarantined peer, and
+  removes an association that stays unused after quarantine. It also removes the
+  inbound compression tables of a peer that is quarantined or that restarts on
+  the same address. In fraktor, only OutboundIdleAssociation makes these
+  decisions together, and no production code constructs it. AssociationRegistry
+  and ArteryAssociation never stop an idle stream or remove an association.
+  OutboundIdleShutdownSpec runs against OutboundIdleAssociation, so its cases
+  are not counted as ported.
+issue: '#453'
+resolution_plan: >-
+  Decide idle stop, removal and the end of the compression tables in the one
+  outbound path of #453, and run the spec through it.
+status: open

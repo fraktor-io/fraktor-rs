@@ -290,6 +290,17 @@ pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::without_system_flag(self) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::draw(self) -> Self	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::enter_table(self) -> Self	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::from_raw(word: u64) -> Self	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::is_in_table(self) -> bool	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::is_waiting(self) -> bool	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::leave(self) -> Option<Self>	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::new() -> Self	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::number(self) -> RunNumber	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::raw(self) -> u64	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::taken(self) -> Self	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::waiting(number: RunNumber) -> Self	waiting-run
 pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::cause_name_matches(has_filter_cause: bool, filter_is_no_cause: bool, is_instance: bool) -> bool	dead-letter-warning-subscription
 pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::is_fast_throw(message_missing: bool, cause_message_missing: bool, is_no_stack_trace: bool) -> bool	dead-letter-warning-subscription
 pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::matches_event(level_matches: bool, is_error_filter: bool, cause_matches: bool, fast_throw: bool, source_and_text_match: bool) -> bool	dead-letter-warning-subscription
@@ -619,10 +630,11 @@ pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator:
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::journal_highest_sequence_nr(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::last_sequence_nr(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::phase(&self) -> EffectorPhase	persistence-recovery-and-journal
+pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::replay_warnings(&self) -> u64	persistence-replay-warnings
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::session_id(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::snapshot_recommended(&self) -> bool	persistence-recovery-and-journal
-pub const fn fraktor_persistence_kernel::replay::ReplayFilter::is_failed(&self) -> bool	persistence-recovery-and-journal
-pub const fn fraktor_persistence_kernel::replay::ReplayFilter::warnings(&self) -> u64	persistence-recovery-and-journal
+pub const fn fraktor_persistence_kernel::replay::ReplayFilter::is_failed(&self) -> bool	persistence-replay-filter
+pub const fn fraktor_persistence_kernel::replay::ReplayFilter::warnings(&self) -> u64	persistence-replay-filter
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::ack_batch(&mut self, session_id: u64, batch_id: u64) -> bool	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::is_awaiting_ack(&self) -> bool	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::is_closed(&self) -> bool	persistence-recovery-and-journal
@@ -1685,6 +1697,9 @@ pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::HAS
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SCHEDULED: u32	mailbox-routing
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SHOULD_NOT_PROCESS: u32	mailbox-routing
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SUSPEND_UNIT: u32	mailbox-routing
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u64	waiting-run
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::NUMBER_UNIT: u64	waiting-run
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::WAITING: u64	waiting-run
 pub const fraktor_actor_kernel_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
 pub const fraktor_actor_typed::actor_system::Settings::DEFAULT_RESTART_STASH_CAPACITY: usize	gap-typed-runtime
 pub const fraktor_actor_typed::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
@@ -1929,6 +1944,8 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
+pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::literal::BoolWord	config-literal-domain
 pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
 pub enum fraktor_config_domain::literal::FieldSeparator	config-literal-domain
@@ -4397,6 +4414,8 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
+pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
 pub fn fraktor_config_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
 pub fn fraktor_config_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain
 pub fn fraktor_config_domain::literal::EscapeDecoding::combine_surrogate_pair(high: u16, low: u16) -> Option<u32>	config-literal-domain
@@ -4646,9 +4665,9 @@ pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::enqueue(&mut sel
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::is_in_flight(&self, persistence_id: &str) -> bool	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::new() -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::take_ready_batches(&mut self, max_batches: usize) -> Vec<JournalWriteBatch>	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::replay::ReplayFilter::flush(&mut self) -> Vec<JournalRecord>	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::replay::ReplayFilter::new(mode: ReplayFilterMode, window_size: usize, max_old_writers: usize) -> Self	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::replay::ReplayFilter::push(&mut self, record: JournalRecord) -> Result<Vec<JournalRecord>, JournalError>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::replay::ReplayFilter::flush(&mut self) -> Vec<JournalRecord>	persistence-replay-filter
+pub fn fraktor_persistence_kernel::replay::ReplayFilter::new(mode: ReplayFilterMode, window_size: usize, max_old_writers: usize) -> Self	persistence-replay-filter
+pub fn fraktor_persistence_kernel::replay::ReplayFilter::push(&mut self, record: JournalRecord) -> Result<Vec<JournalRecord>, JournalError>	persistence-replay-filter
 pub fn fraktor_persistence_kernel::replay::ReplayPager::accept_page(&mut self, session_id: u64, batch_id: u64, result: ReplayResult) -> Option<Result<Vec<JournalRecord>, ReplayFailure>>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::replay::ReplayPager::new(persistence_id: String, session_id: u64, batch_id: u64, from_sequence_nr: u64, to_sequence_nr: u64, max_rows: u64, page_size: u64) -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::replay::ReplayPager::next_read(&self) -> Option<ReplayRead<'_>>	persistence-recovery-and-journal
@@ -7542,6 +7561,13 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_config_domain::concat::ConcatDecision::AppendLists	config-concat-domain
+pub fraktor_config_domain::concat::ConcatDecision::JoinStrings	config-concat-domain
+pub fraktor_config_domain::concat::ConcatDecision::MergeObjects	config-concat-domain
+pub fraktor_config_domain::concat::ConcatDecision::Reject	config-concat-domain
+pub fraktor_config_domain::concat::ConcatKind::List	config-concat-domain
+pub fraktor_config_domain::concat::ConcatKind::Object	config-concat-domain
+pub fraktor_config_domain::concat::ConcatKind::Simple	config-concat-domain
 pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
 pub fraktor_config_domain::literal::BoolWord::None	config-literal-domain
 pub fraktor_config_domain::literal::BoolWord::True	config-literal-domain
@@ -8847,6 +8873,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_config_domain::concat	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_kernel::value	namespace
@@ -9363,6 +9390,8 @@ pub struct fraktor_actor_kernel_domain::actor::WheelSlot	scheduler-clock-read
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
+pub struct fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber	waiting-run
+pub struct fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord	waiting-run
 pub struct fraktor_actor_kernel_domain::event::EventFilterDecision	dead-letter-warning-subscription
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::executor::TerminationSettleInput	gap-actor-domain
@@ -9527,7 +9556,7 @@ pub struct fraktor_persistence_kernel::durable_state::DurableStateCoordinator	pe
 pub struct fraktor_persistence_kernel::lifecycle::PersistenceConfig	data-value
 pub struct fraktor_persistence_kernel::lifecycle::PersistentActor<M>	persistence-recovery-and-journal
 pub struct fraktor_persistence_kernel::lifecycle::WriteCoordinator	persistence-recovery-and-journal
-pub struct fraktor_persistence_kernel::replay::ReplayFilter	persistence-recovery-and-journal
+pub struct fraktor_persistence_kernel::replay::ReplayFilter	persistence-replay-filter
 pub struct fraktor_persistence_kernel::replay::ReplayPager	persistence-recovery-and-journal
 pub struct fraktor_persistence_port::PersistencePluginId	data-value
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value

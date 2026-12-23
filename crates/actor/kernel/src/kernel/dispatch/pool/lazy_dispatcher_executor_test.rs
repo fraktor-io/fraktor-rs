@@ -35,7 +35,7 @@ use crate::kernel::actor::scheduler::{
   WeakScheduler,
 };
 use crate::kernel::dispatch::{
-  pool::{DispatcherPool, PoolAttachment, Ticket},
+  pool::{DispatcherPool, PoolAttachment},
   DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use crate::kernel::sync::{Arc, Weak};
@@ -463,19 +463,13 @@ fn creation_started_before_the_last_detach_cannot_install_an_executor() {
 #[test]
 fn creation_started_before_termination_cannot_install_an_executor() {
   let rig = Rig::new();
-  let pool = Arc::new(DispatcherPool::with_dispatchers(
-    vec![Arc::clone(&rig.dispatcher)],
-    None,
-    None,
-    Box::new(|_slot| -> Ticket { Box::new(|| {}) }),
-    Box::new(|| {}),
-  ));
+  let pool = Arc::new(DispatcherPool::with_dispatchers(vec![Arc::clone(&rig.dispatcher)], None, None, Box::new(|| {})));
   let _attachment = pool.attach(0).expect("the slot has an inhabitant");
   let pool_weak = Arc::downgrade(&pool);
   *rig.factory.on_create.lock() = Some(Box::new(move || pool_weak.upgrade().unwrap().shutdown()));
 
-  assert!(!pool.dispatch(0), "the ticket raced with pool shutdown");
-  assert!(!pool.dispatch(0), "mailbox admission stays closed");
+  assert!(!pool.dispatch(0, Box::new(|| {})), "the ticket raced with pool shutdown");
+  assert!(!pool.dispatch(0, Box::new(|| {})), "mailbox admission stays closed");
   assert_eq!(rig.factory.shutdowns(), 1);
   assert!(rig.dispatcher.current_executor().is_none());
 }

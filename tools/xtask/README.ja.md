@@ -93,7 +93,8 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `public-api-coverage-domain`: 除外・プロファイル形状検証、一覧と台帳の判定分類、MBT バッチ重複排除計画、バッチ対個別参照の判定集約、ベースラインスナップショット検証、全体ゲート判定を持つ外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/tooling/PublicApiCoverage.lean` が Aeneas 抽出結果の上で不変条件を証明し、`xtask/tests/public_api_coverage.rs` が CLI の互換試験を行い、`xtask/tests/public_api_coverage_mbt.rs` が `specs/public_api_coverage.qnt`（および負の対照ミュータント）を CLI 経由で再生します。
 ## 高速ゲート並列ランナー
 
-- `xtask fast-gates-run`: 標準入力からタブ区切りの `<gate>\t<label>\t<arg1>[\t<arg2>...]` タスクマニフェストを読み取り、`FAST_GATES_JOBS`（1 以上の正整数。不正値は終了コード 2 でフェイルクローズ）または既定の `min(8, available_parallelism)` で並列度を決定し、LPT 重みの降順かつ Cargo ビルド系タスクの厳密な排他制御付きで実行します（#2155）。各タスクの `[PASS]` / `[FAIL]` 要約（失敗時は捕捉した標準出力・標準エラー全文を含む）を出力し、失敗があれば非ゼロで終了します。`scripts/check_fast_gates.sh` がキューに積んだ高速ゲートタスクの実行に呼び出します。
+- `xtask light-check [--plan] --skipped FILE [--root DIR]`: `scripts/check_pr.sh` の既定の実行です（#2363）。変更したパスを読み、変更したパッケージごとの整形・clippy・選んだ試験を、軽いゲートと構造検査に並べて流します。省いた検査は、それを流す CI のジョブを付けて 1 行ずつ FILE に書き足します。`--plan` はコマンドを出すだけで流しません。検査が落ちると 1、変更を読めないと 2 で終わります。判定は `xtask-domain::light_check` にあり、`tests/light_check_mbt.rs` が `specs/light_check.qnt` の全ての場合を再生します。
+- `xtask fast-gates-run [--light]`: `--light`（GitHub Actions では拒みます）は、変更が名指ししない Python の試験と遅いタスクを省き、`FAST_GATES_SKIPPED_REPORT` に書き出します。標準入力からタブ区切りの `<gate>\t<label>\t<arg1>[\t<arg2>...]` タスクマニフェストを読み取り、`FAST_GATES_JOBS`（1 以上の正整数。不正値は終了コード 2 でフェイルクローズ）または既定の `min(8, available_parallelism)` で並列度を決定し、LPT 重みの降順かつ Cargo ビルド系タスクの厳密な排他制御付きで実行します（#2155）。各タスクの `[PASS]` / `[FAIL]` 要約（失敗時は捕捉した標準出力・標準エラー全文を含む）を出力し、失敗があれば非ゼロで終了します。`scripts/check_fast_gates.sh` がキューに積んだ高速ゲートタスクの実行に呼び出します。
 
 ## MBT 再生ポリシー
 

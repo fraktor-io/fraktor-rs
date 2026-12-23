@@ -21,6 +21,8 @@ use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
 
+use fraktor_actor_port::supervision::RunOutcome;
+
 /// An event the scheduler logs, from its driver or from `close`, as Pekko's
 /// `LightArrayRevolverScheduler` writes it to its `LoggingAdapter` or its
 /// `close` throws it.
@@ -40,4 +42,25 @@ pub(crate) enum SchedulerLogEvent {
   /// Pekko's `Await.result(stop(), getShutdownTimeout)` throws
   /// (`LightArrayRevolverScheduler.scala:199`).
   CloseTimedOut { timeout: Duration },
+}
+
+/// Which failure a failed run reports.
+#[derive(Clone, Copy)]
+pub(super) enum Failure {
+  /// A task failed.
+  Task,
+  /// The driver failed outside a task.
+  Driver,
+}
+
+/// The event that reports `outcome` as `failure`, or `None` when it did not
+/// fail.
+pub(super) fn failure_event(outcome: RunOutcome, failure: Failure) -> Option<SchedulerLogEvent> {
+  let RunOutcome::Failed { message, cause_type, payload } = outcome else {
+    return None;
+  };
+  Some(match failure {
+    | Failure::Task => SchedulerLogEvent::TaskFailed { message, cause_type, payload },
+    | Failure::Driver => SchedulerLogEvent::DriverFailed { message, cause_type, payload },
+  })
 }
