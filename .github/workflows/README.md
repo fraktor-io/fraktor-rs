@@ -207,6 +207,19 @@ At `ready_for_review` and on later `synchronize` events, CI runs the selected he
 
 The merge line counts only required checks that started after the PR most recently became Ready (#646). A rerun of a Draft event still carries `draft: true` (#648). Main PR CI, Lean Verify and Quint Verify check the live Draft state before accepting such a rerun.
 
+### 7. Documentation deployment
+
+`docs-deploy.yml` publishes only to an existing Cloudflare Pages project. It never creates the project, because a new one would lack the custom domain while the run reports success (#2241).
+
+- **Which commit is online?** Open <https://docs.fraktor.io/deployed-commit.txt>. A cached copy can answer for a short time after a deployment.
+- **Rerunning an old run.** Start a new run on `main` instead, because a rerun can publish the old commit. The built site is kept for one day. Within that day, a rerun of `Deploy to Cloudflare Pages` alone also replaces a newer site with the old one. After that day, "Rerun failed jobs" fails at the download only when the failed job is `Deploy to Cloudflare Pages`. When `Build and verify the site` failed, it builds the old commit again and publishes it, like "Rerun all jobs".
+- **The project is gone, renamed or in another account.** The deployment fails, and Quint Net opens an issue. The repository owner then recreates the project. **This procedure has not been tried.**
+  1. Create the Cloudflare Pages project `fraktor-docs` for direct upload, with `main` as its production branch. It must be a Pages project, not a Worker. The command is `wrangler pages project create fraktor-docs --production-branch=main`.
+  2. Check the repository variable `CLOUDFLARE_ACCOUNT_ID`, and the secret `CLOUDFLARE_API_TOKEN` in the environment `docs-production`. Both must belong to the account of the project.
+  3. Start a new `Docs deploy` run on `main`, and check that it succeeds. With a wrong production branch, it fails with `went to preview, not production`.
+  4. Connect the custom domain `docs.fraktor.io` to the project.
+  5. Check that <https://docs.fraktor.io/deployed-commit.txt> shows the commit of that run.
+
 ## Related references
 
 - [`.github/` directory overview](../index.md)

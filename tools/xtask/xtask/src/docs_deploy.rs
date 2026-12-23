@@ -4,7 +4,7 @@
 
 use std::{
   env, fs, io,
-  path::{Path, PathBuf},
+  path::{absolute, Path},
   process::{Command, Stdio},
 };
 
@@ -15,20 +15,12 @@ const PROJECT: &str = "fraktor-docs";
 const PRODUCTION_BRANCH: &str = "main";
 const TOKEN: &str = "CLOUDFLARE_API_TOKEN";
 const ACCOUNT: &str = "CLOUDFLARE_ACCOUNT_ID";
+/// Without a top-level `404.html`, Pages answers a missing path with `/` and status 200.
+const REQUIRED_PAGES: [&str; 4] = ["index.html", "ja/index.html", "api/index.html", "404.html"];
+/// Names the published commit at `https://docs.fraktor.io/deployed-commit.txt` (#2241).
+const COMMIT_FILE: &str = "deployed-commit.txt";
 const USAGE: &str =
   "usage: docs-deploy api-index <rustdoc dir> | docs-deploy publish <site dir> <wrangler> <commit sha>";
-
-#[derive(Debug, PartialEq, Eq)]
-enum ProjectState {
-  Exists,
-  Missing,
-}
-
-#[derive(Deserialize)]
-struct ListedProject {
-  #[serde(rename = "Project Name")]
-  name: String,
-}
 
 #[derive(Deserialize)]
 struct OutputEntry {
@@ -50,15 +42,6 @@ fn require_credentials(token: Option<&str>, account: Option<&str>) -> Result<(),
   } else {
     Err(format!("docs-deploy: missing {}", missing.join(" and ")))
   }
-}
-
-/// Reads the output of `wrangler pages project list --json`.
-///
-/// Only a well-formed list without the project means that the project is missing.
-fn project_state(listing: &str) -> Result<ProjectState, String> {
-  let projects: Vec<ListedProject> = serde_json::from_str(listing)
-    .map_err(|err| format!("docs-deploy: cannot tell whether {PROJECT} exists, unreadable project list: {err}"))?;
-  Ok(if projects.iter().any(|project| project.name == PROJECT) { ProjectState::Exists } else { ProjectState::Missing })
 }
 
 /// Reads the entries that Wrangler wrote for one deployment and returns the URL of the production
@@ -126,76 +109,48 @@ fn api_index(doc: &Path) -> Result<(), String> {
   Ok(())
 }
 
-struct Wrangler {
-  program: PathBuf,
-  output:  PathBuf,
+/// Uploads `site` in an empty working directory outside the checkout, because Wrangler searches its
+/// working directory and every parent for a configuration. Returns what Wrangler reported.
+fn upload(site: &str, program: &Path, commit: &str) -> Result<String, String> {
+  let failed = |err: io::Error| format!("docs-deploy: {err}");
+  let scratch = tempdir().map_err(failed)?;
+  let empty = scratch.path().join("empty");
+  fs::create_dir(&empty).map_err(failed)?;
+  let report = scratch.path().join("wrangler.ndjson");
+  let status = Command::new(program)
+    .args(["pages", "deploy", site])
+    .args([format!("--project-name={PROJECT}"), format!("--branch={PRODUCTION_BRANCH}")])
+    .args([format!("--commit-hash={commit}"), format!("--commit-message=Deploy {commit}")])
+    .arg("--commit-dirty=false")
+    .current_dir(&empty)
+    .env("WRANGLER_OUTPUT_FILE_PATH", &report)
+    .env("WRANGLER_SEND_METRICS", "false")
+    .stdin(Stdio::null())
+    .status()
+    .map_err(|err| format!("docs-deploy: cannot start {}: {err}", program.display()))?;
+  if !status.success() {
+    return Err(format!("docs-deploy: wrangler pages deploy failed: {status}"));
+  }
+  fs::read_to_string(&report).map_err(|err| format!("docs-deploy: Wrangler wrote no deployment result: {err}"))
 }
 
-impl Wrangler {
-  fn command(&self, args: &[&str]) -> Command {
-    let mut command = Command::new(&self.program);
-    command
-      .args(args)
-      .env("WRANGLER_OUTPUT_FILE_PATH", &self.output)
-      .env("WRANGLER_SEND_METRICS", "false")
-      .stdin(Stdio::null())
-      .stderr(Stdio::inherit());
-    command
-  }
-
-  fn run(&self, args: &[&str]) -> Result<(), String> {
-    let status = self.command(args).status().map_err(|err| self.not_started(&err))?;
-    if status.success() {
-      Ok(())
-    } else {
-      Err(format!("docs-deploy: wrangler {} failed: {status}", args.join(" ")))
-    }
-  }
-
-  fn list_projects(&self) -> Result<String, String> {
-    let output =
-      self.command(&["pages", "project", "list", "--json"]).output().map_err(|err| self.not_started(&err))?;
-    if !output.status.success() {
-      return Err(format!(
-        "docs-deploy: cannot tell whether {PROJECT} exists, wrangler pages project list failed: {}",
-        output.status
-      ));
-    }
-    String::from_utf8(output.stdout).map_err(|err| format!("docs-deploy: unreadable project list: {err}"))
-  }
-
-  fn not_started(&self, err: &io::Error) -> String {
-    format!("docs-deploy: cannot start {}: {err}", self.program.display())
-  }
-}
-
+/// The Pages project must exist. Creating a missing one would lack the custom domain and still
+/// report success (#2241).
 fn publish(site: &Path, program: &Path, commit: &str) -> Result<(), String> {
   require_credentials(env::var(TOKEN).ok().as_deref(), env::var(ACCOUNT).ok().as_deref())?;
-  for page in ["index.html", "ja/index.html", "api/index.html"] {
+  for page in REQUIRED_PAGES {
     if !site.join(page).is_file() {
       return Err(format!("docs-deploy: {} has no {page}", site.display()));
     }
   }
-  let scratch = tempdir().map_err(|err| format!("docs-deploy: {err}"))?;
-  let wrangler = Wrangler { program: program.to_path_buf(), output: scratch.path().join("wrangler.ndjson") };
-  if project_state(&wrangler.list_projects()?)? == ProjectState::Missing {
-    println!("docs-deploy: creating the Pages project {PROJECT}");
-    wrangler.run(&["pages", "project", "create", PROJECT, &format!("--production-branch={PRODUCTION_BRANCH}")])?;
-  }
+  // Wrangler runs in another directory. `absolute` keeps the symbolic link in `node_modules/.bin`.
+  let full = |path: &Path| absolute(path).map_err(|err| format!("docs-deploy: {}: {err}", path.display()));
+  let (site, program) = (full(site)?, full(program)?);
+  let marker = site.join(COMMIT_FILE);
+  fs::write(&marker, format!("{commit}\n")).map_err(|err| format!("docs-deploy: {}: {err}", marker.display()))?;
   let site = site.to_str().ok_or("docs-deploy: the site path is not UTF-8")?;
-  wrangler.run(&[
-    "pages",
-    "deploy",
-    site,
-    &format!("--project-name={PROJECT}"),
-    &format!("--branch={PRODUCTION_BRANCH}"),
-    &format!("--commit-hash={commit}"),
-    &format!("--commit-message=Deploy {commit}"),
-    "--commit-dirty=false",
-  ])?;
-  let entries = fs::read_to_string(&wrangler.output)
-    .map_err(|err| format!("docs-deploy: Wrangler wrote no deployment result: {err}"))?;
-  println!("docs-deploy: published {commit} to production at {}", production_url(&entries)?);
+  let url = production_url(&upload(site, &program, commit)?)?;
+  println!("docs-deploy: published {commit} to production at {url}");
   Ok(())
 }
 
