@@ -1,0 +1,24 @@
+category: Temporary
+topic: Flush and shutdown of remoting when an actor system terminates
+pekko_source: >-
+  remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:643-711,
+  remote/src/main/scala/org/apache/pekko/remote/artery/FlushOnShutdown.scala:43-100,
+  remote/src/main/resources/reference.conf:1045,1050
+current_behavior: >-
+  When a Pekko system terminates, its transport tells each peer with
+  ActorSystemTerminating, waits up to shutdown-flush-timeout for the
+  acknowledgements, stops the streams, and closes the transport after
+  shutdown-streams-timeout at the latest. In fraktor, no transport belongs to an
+  actor system, so its termination does none of this. The caller closes the
+  connections. FlushOnShutdownCoordinator and ArteryTransportShutdown hold the
+  steps, but no production code constructs them. FlushOnShutdownSpec and
+  ArteryTransportShutdownSpec run against them, so their cases are not counted
+  as ported. See "Component or system" in
+  docs/guides/testing-and-verification.md. Pekko runs
+  ArteryTransportShutdownSpec on the transport of one started system and waits
+  for its scheduler, while the port calls the timeout by hand.
+issue: '#453'
+resolution_plan: >-
+  Let the provider of #453 own the transport and shut it down when the system
+  terminates, and run both specs through it.
+status: open

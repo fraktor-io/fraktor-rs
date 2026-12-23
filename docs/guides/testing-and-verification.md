@@ -40,6 +40,11 @@ To test callbacks in isolation, construct a standalone scheduler via `ManualSche
   - **Case count (per case)**: Only cases observing a behavioral divergence from upstream and cases still marked `#[ignore]` are excluded from the ported case count.
   - **Node `green` status (per node)**: Any node with even one diverging case, one remaining `#[ignore]` case, or a temporary divergence in the feature itself must not be marked `green`.
   - Source: Owner (2026-12-06, #1609, `docs/pekko-differences/README.md`).
+- **Component or system**:
+  - Count a case that Pekko runs on the component alone when the port runs it on the component alone too.
+  - Count a case that Pekko runs through an actor system, a real transport or the real scheduler only when the port goes through that part too. It does not when the test does the part's work by hand, for example carries a handshake message from one side to the other or calls a timer's callback. A virtual clock behind the scheduler of the running system is allowed.
+  - This applies to new and changed ports, and to existing ports when someone finds such a case.
+  - Source: follows from the owner's decision to keep Pekko's execution model and semantics (2026-12-23).
 - **`kind: fixture` criteria**:
   - Nodes with 0 cases in upstream v2.0.0 that exist purely as shared test bases (base classes, traits, helpers inherited by other tests) may be excluded from the denominator as `kind: fixture` (does not apply to TCKs, files containing test definitions, `CompileOnly`, docs, or Java APIs).
   - Because this changes the pass-rate denominator, obtain human approval before marking any node `kind: fixture` ([docs/decisions/ledger-schema-draft.md](../decisions/ledger-schema-draft.md)), verifying each node individually and documenting the evidence in the PR.
