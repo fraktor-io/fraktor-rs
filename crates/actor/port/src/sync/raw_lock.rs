@@ -16,6 +16,10 @@
 
 //! The port for one lock that the kernel takes.
 
+#[cfg(test)]
+#[path = "raw_lock_test.rs"]
+mod tests;
+
 /// A lock that runs one closed section at a time.
 ///
 /// The kernel guards a value with a lock it does not choose: the adaptor's
@@ -24,6 +28,52 @@
 /// a lock built on a critical section, and a system that one thread drives can
 /// spin. The lock is called through `dyn`,
 /// so its type never reaches the kernel's public types.
+///
+/// # Taking and releasing in two calls
+///
+/// Every lock runs closed sections, with [`lock`](Self::lock) and
+/// [`try_lock`](Self::try_lock). A section goes through a `dyn` call, so what
+/// it captures and returns goes through memory each time. A lock that can be
+/// taken in one call and released in another may offer that too, with
+/// [`try_acquire`](Self::try_acquire) and [`release`](Self::release): the
+/// kernel then runs its own code between the two calls (#2379).
+///
+/// The two are optional, and a lock writes both or neither. A lock that can
+/// only run closed sections, such as one on `critical_section::with`, keeps
+/// the defaults: `try_acquire` takes nothing, so `release` is never called,
+/// and every section runs in `lock` or `try_lock`.
+///
+/// The kernel keeps these promises to a lock that writes the two:
+///
+/// - it calls `release` once for each `try_acquire` that returned `true`, in
+///   the execution context that took the lock, also when the code in between
+///   unwinds;
+/// - a context that has taken several locks releases them in the reverse
+///   order;
+/// - between the two calls it runs what it would run in a section, and
+///   nothing else.
+///
+/// # A lock that masks interrupts
+///
+/// A lock may keep an interrupt out by masking interrupts while a section
+/// runs. `lock` and `try_lock` put the old state back when the section
+/// returns. Between `try_acquire` and `release` no call of the lock is on the
+/// stack, so a lock that writes the two keeps this itself:
+///
+/// - **Only the taker releases.** `try_acquire` masks interrupts, takes the
+///   lock, and only then stores the state it found, in the lock. `release`
+///   reads that state, frees the lock, and restores the state last. No one
+///   else touches the stored state while the lock is held.
+/// - **A `false` leaves nothing behind.** When the lock is not free,
+///   `try_acquire` restores the state it found before it returns, and does
+///   not touch the state that the holder stored.
+/// - **Nothing repairs a forgotten release.** The lock stays held and
+///   interrupts stay masked until `release` runs. The kernel releases from a
+///   guard for this reason.
+/// - **A section that unwinds releases as one that returns does.** The guard
+///   calls `release` while the panic unwinds, so `release` must not rely on
+///   the section having finished. On a target that aborts on a panic nothing
+///   is released, as in a closed section.
 ///
 /// # Safety
 ///
@@ -44,6 +94,19 @@
 ///   next one, also on another thread;
 /// - release the lock when `section` unwinds.
 ///
+/// An implementation that writes [`try_acquire`](Self::try_acquire) and
+/// [`release`](Self::release) must also:
+///
+/// - return `true` from `try_acquire` only when that call took the lock, and
+///   change nothing when it returns `false`;
+/// - keep the lock held from then until `release`, as if a section ran: no
+///   section of `lock` or `try_lock` runs and no other `try_acquire` returns
+///   `true`, on any thread, in any interrupt, or in the context that holds
+///   the lock. Nothing but `release` ends it;
+/// - make every write of one holder visible to the next one, whichever way
+///   each of them took the lock: `try_acquire` takes it with an acquire, and
+///   `release` lets it go with a release.
+///
 /// The same-thread rule is where a lock differs from
 /// `critical_section::with` and from embassy-sync's `CriticalSectionRawMutex`
 /// and `ThreadModeRawMutex`: those let the same thread enter again, which is
@@ -52,9 +115,10 @@
 /// check, such as a flag per lock that a nested `lock` finds set and panics
 /// on, before it runs `section`.
 ///
-/// Besides what safety needs, the kernel expects one more thing: a lock
+/// Besides what safety needs, the kernel expects two more things. A lock
 /// ignores any poisoning an unwind leaves behind, so that the next section
-/// still runs.
+/// still runs. And `release` does not panic, because it also runs while a
+/// panic unwinds, where a second panic ends the process.
 pub unsafe trait RawLock: Send + Sync {
   /// Runs `section` while holding the lock.
   fn lock(&self, section: &mut dyn FnMut());
@@ -68,4 +132,30 @@ pub unsafe trait RawLock: Send + Sync {
   /// waited, but never runs `section` while another section of the lock
   /// runs.
   fn try_lock(&self, section: &mut dyn FnMut()) -> bool;
+
+  /// Takes the lock when it is free now and returns `true`: the lock is then
+  /// held until [`release`](Self::release). Returns `false` at once when it
+  /// did not take the lock.
+  ///
+  /// The default takes nothing and returns `false`, for a lock that can only
+  /// run closed sections. A lock that writes this method writes `release`
+  /// too; see
+  /// [Taking and releasing in two calls](Self#taking-and-releasing-in-two-calls).
+  #[must_use = "a lock that was taken stays held until `release`"]
+  fn try_acquire(&self) -> bool {
+    false
+  }
+
+  /// Lets go of the lock that [`try_acquire`](Self::try_acquire) took.
+  ///
+  /// The default panics, because a lock that keeps it takes nothing in
+  /// `try_acquire` and so has nothing to release.
+  ///
+  /// # Safety
+  ///
+  /// A call of `try_acquire` on this lock returned `true` in the execution
+  /// context of the caller, and the lock has not been released since.
+  unsafe fn release(&self) {
+    panic!("a `RawLock` that takes the lock in `try_acquire` must also write `release`")
+  }
 }
