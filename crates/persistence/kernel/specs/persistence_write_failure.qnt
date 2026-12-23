@@ -59,7 +59,8 @@ module persistence_write_failure {
     // The events that the running actor has applied.
     state: List[Row],
   }
-  type Journal = { rows: List[Row], unfinished: List[Row], from: int, events: int }
+  // `late` holds the rows that were stored after an actor with a newer writer had recovered.
+  type Journal = { rows: List[Row], unfinished: List[Row], late: Set[Row], from: int, events: int }
   type Commands = {
     next: int,
     stash: List[int],
@@ -178,7 +179,7 @@ module persistence_write_failure {
       policy: "none", maxRestarts: 0, phase: "none", stopRequested: false,
       writer: 0, lastSeq: 0, restarts: 0, delay: 0, writing: noRow, state: [],
     },
-    journal' = { rows: [], unfinished: [], from: 0, events: 0 },
+    journal' = { rows: [], unfinished: [], late: Set(), from: 0, events: 0 },
     commands' = { next: 1, stash: [], handled: [], unhandled: [], discarded: [], handledWhile: "ready" },
     phase' = "none",
     attempt' = 0,
@@ -239,9 +240,13 @@ module persistence_write_failure {
 
   action finishLateWrite = all {
     journal.unfinished.length() > 0,
+    val stored = journal.unfinished.head()
     become(
       FinishLateWrite, actor,
-      { ...journal, rows: journal.rows.append(journal.unfinished.head()), unfinished: journal.unfinished.tail() },
+      {
+        ...journal, rows: journal.rows.append(stored), unfinished: journal.unfinished.tail(),
+        late: if (stored.writer < actor.writer) journal.late.union(Set(stored)) else journal.late,
+      },
       commands, "late"
     ),
   }
@@ -372,17 +377,20 @@ module persistence_write_failure {
       i < j implies rows[i].writer != rows[j].writer or rows[i].seq != rows[j].seq))
   }
 
-  // A record behind one of a newer writer is late. Replay recognizes it only after an earlier
-  // record of the same writer.
+  // A late record can remove events in two ways. It follows a record of a newer writer, or a record
+  // with the same or a higher number, which the newer actor may have recovered without writing
+  // anything yet. Replay recognizes it only after an earlier record of the same writer
+  // (ReplayFilter.scala:109-152).
   val lateRecordsAreRecognizable = {
     val rows = replayable(journal)
-    rows.indices().forall(i =>
-      rows.indices().exists(j => j < i and rows[j].writer > rows[i].writer)
-        implies rows.indices().exists(j => j < i and rows[j].writer == rows[i].writer))
+    rows.indices().forall(i => and {
+      journal.late.contains(rows[i]),
+      rows.indices().exists(j => j < i and (rows[j].writer > rows[i].writer or rows[j].seq >= rows[i].seq)),
+    } implies rows.indices().exists(j => j < i and rows[j].writer == rows[i].writer))
   }
 
   // Under that precondition a recovery applies every event that the running actor has applied,
-  // and one event for each number. The runs below show the four cases without it.
+  // and one event for each number. The runs below show the five cases without it.
   val recoveryKeepsAppliedEvents = lateRecordsAreRecognizable implies {
     val applied = survivors(replayable(journal))
     and {
@@ -576,8 +584,8 @@ module persistence_write_failure {
     .then(takeUnhandled)
     .expect(invariant and phase == "stopping" and commands.unhandled == [1])
 
-  // Four histories in which replay takes a late record for a newer writer and drops events that
-  // were confirmed. Pekko does the same. Only the journal can prevent them.
+  // Five histories in which replay takes a late record for a newer writer and drops events that
+  // were confirmed or recovered. Pekko does the same. Only the journal can prevent them.
 
   run lateFirstEventTest = init
     .then(start("restart", 0))
@@ -637,4 +645,23 @@ module persistence_write_failure {
     .then(finishLateWrite)
     .then(recover)
     .expect(invariant and not(lateRecordsAreRecognizable) and recovered == [row(1, 1, 1), row(2, 2, 3)])
+
+  // The third actor has recovered the late event of the first, and has written nothing yet.
+  run lateAfterRecoveredLateWriteTest = init
+    .then(start("restart", 0))
+    .then(persist)
+    .then(failWrite("late"))
+    .then(restart)
+    .then(finishLateWrite)
+    .then(persist)
+    .then(failWrite("late"))
+    .then(restart)
+    .then(finishLateWrite)
+    .then(recover)
+    .expect(and {
+      invariant,
+      not(lateRecordsAreRecognizable),
+      actor.state == [row(1, 1, 1)],
+      recovered == [row(1, 2, 2)],
+    })
 }

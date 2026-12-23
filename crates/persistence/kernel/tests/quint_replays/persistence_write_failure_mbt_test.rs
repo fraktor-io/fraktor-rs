@@ -392,6 +392,7 @@ fn persistent_actor_follows_every_write_failure() {
     ("lateAfterSnapshotTest", 12),
     ("lateAfterDeletionTest", 12),
     ("lateFirstWriteOfRestartedActorTest", 16),
+    ("lateAfterRecoveredLateWriteTest", 11),
   ];
   replay_mbt(SPEC, &runs, Host::default);
 }

@@ -451,8 +451,8 @@ impl<M> PersistentActor<M> {
   /// The journal may still store the failed write after this recovery. Replay discards that record
   /// only if it sees an earlier record of the same writer. If it sees none, because the journal was
   /// empty, a snapshot or a deletion covers them, or the failed write was the first one of its
-  /// writer, replay takes the late record for a newer writer and discards the records of this
-  /// one from that number on. Pekko behaves in the same way. A journal prevents this by following
+  /// writer, replay takes the late record for a newer writer and discards the records stored before
+  /// it from that number on. Pekko behaves in the same way. A journal prevents this by following
   /// the recommendation of `JournalPort::read_highest_sequence_nr`.
   ///
   /// # Errors
