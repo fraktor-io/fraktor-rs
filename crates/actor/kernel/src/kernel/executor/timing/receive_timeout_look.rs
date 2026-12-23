@@ -36,6 +36,10 @@ use crate::kernel::actor::scheduler::{
 use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables};
 use crate::kernel::sync::{Arc, Weak};
 
+#[cfg(test)]
+#[path = "receive_timeout_look_test.rs"]
+mod tests;
+
 /// A look noted under the executor's lock, to be booked outside it.
 pub(super) struct LookRequest {
   due: WheelDue,
