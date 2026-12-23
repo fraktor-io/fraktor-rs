@@ -405,11 +405,13 @@ fn passing_task_forwards_structured_warnings_without_ordinary_chatter() {
 }
 
 #[test]
-fn a_task_that_starts_cargo_runs_alone_where_cargo_run_copies_the_binary() {
+fn a_task_that_starts_xtask_runs_alone_where_cargo_run_replaces_the_binary() {
   for program in ["cargo", "makers"] {
     assert_eq!(task_resource("xtask veil check", program, true), Some("cargo"));
     assert_eq!(task_resource("xtask veil check", program, false), None);
   }
+  assert_eq!(task_resource("scripts/check_mbt_gate.py", "uv", true), Some("cargo"));
+  assert_eq!(task_resource("scripts/check_mbt_gate.py", "uv", false), None);
   assert_eq!(task_resource("scripts/check_ignored_tests.py", "uv", true), None);
 }
 
