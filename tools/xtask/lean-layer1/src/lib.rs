@@ -31,7 +31,7 @@ const PINS: [&str; 3] = ["AENEAS_RELEASE_TAG", "AENEAS_SHA256", "AENEAS_LEAN_BUI
 /// Files the writer adds to a sealed tree; the digest covers everything else.
 const SEAL_FILES: [&str; 2] = ["KEY", "DIGEST"];
 
-/// Result of a read-only probe of `<store>/<key>` for a repository checkout.
+/// Result of `probe_store` for a repository checkout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreProbe {
   pub key:       Option<String>,
