@@ -593,11 +593,11 @@ module actor_event_bus_swap {
 
   action isCalled(call: str, pair: (int, int)): bool = calls(call, pair, anAddress)
 
-  action stops(s: int): bool = ends(s).then(tells(s))
+  run stops(s: int): bool = ends(s).then(tells(s))
 
   // The callback reads the table, ends the watch, logs that, takes one pair out,
   // logs that, and is done.
-  action leavesItsClassifier(s: int): bool = stops(s).then(5.reps(_ => goes(Callback)))
+  run leavesItsClassifier(s: int): bool = stops(s).then(5.reps(_ => goes(Callback)))
 
   // A subscriber stops while the bus adds another one. The bus loses the race,
   // reads the new state and adds its subscriber to that one.
@@ -659,7 +659,7 @@ module actor_event_bus_swap {
 
   // Subscriber 1 has a subscription, and the registration of its second one is
   // being logged.
-  action registersAgain: bool =
+  run registersAgain: bool =
     startsWith(Set((2, 1)), Set()).then(isCalled(Subscribe, (3, 1))).then(goes(Bus))
 
   // The watch stays, and the bus starts no second one.
@@ -880,7 +880,7 @@ module actor_event_bus_swap {
       .expect(not(callsTakeEffect) and not(invariant))
 
   // The callback has seen the table before the bus adds a subscriber.
-  action theCallbackIsBehind: bool =
+  run theCallbackIsBehind: bool =
     startsWith(Set((3, 1)), Set())
       .then(stops(1))
       .then(goes(Callback))
@@ -948,7 +948,7 @@ module actor_event_bus_swap {
       .expect(not(registrationsAreLoggedFirst) and not(invariant))
 
   // The bus is about to begin the watch of the subscriber.
-  action isAboutToWatch(gone: Set[int]): bool =
+  run isAboutToWatch(gone: Set[int]): bool =
     startsWith(Set(), gone).then(isCalled(Subscribe, (3, 1))).then(2.reps(_ => goes(Bus))).then(enters(Bus))
 
   // A subscriber whose end was told before it subscribed stays for ever.
