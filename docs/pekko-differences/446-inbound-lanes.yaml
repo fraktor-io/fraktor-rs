@@ -1,0 +1,18 @@
+category: Temporary
+topic: Parallel lanes for inbound messages
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:407-469'
+current_behavior: >-
+  Pekko shares one inbound stream per stream kind between all connections. The
+  ordinary stream decodes headers in one stage and spreads the envelopes by
+  recipient and origin UID (`ArteryTransport.scala:484-497`) over `inbound-lanes`
+  (4 by default) parallel lanes, each with its own
+  deserializer, handshake check and quarantine check. InboundConnection reads
+  every frame of its connection on the caller, in the same order of steps but
+  one frame at a time, so a slow serializer delays the frames behind it.
+issue: '#446'
+resolution_plan: >-
+  Give each lane its own deserializer and instruments, partition the decoded
+  envelopes by recipient and origin UID, copy `HandshakeReq` and `Flush` to every
+  lane (`Codecs.scala:719-857`), and run the lanes in parallel when the host drives the
+  inbound streams.
+status: open

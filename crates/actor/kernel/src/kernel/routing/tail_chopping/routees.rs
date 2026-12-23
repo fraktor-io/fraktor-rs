@@ -24,9 +24,10 @@ use fraktor_actor_kernel_domain::routing::{TailChoppingSchedule, TailChoppingSte
 use super::{TailChoppingReply, TailChoppingRequest};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::error::IllegalStateException;
-use crate::kernel::actor::scheduler::ScheduleError;
+use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
 use crate::kernel::actor::Status;
 use crate::kernel::draw_count::{draw, DrawCount};
+use crate::kernel::execution_host::{catch_unwind, resume_panic};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{AskTimeoutException, CustomRoutee, Routee};
@@ -44,11 +45,20 @@ pub(crate) struct TailChoppingRoutees {
   routees: Vec<Routee>,
   within: Duration,
   interval: Duration,
+  context: Option<Arc<dyn TaskExecutor>>,
 }
 
 impl TailChoppingRoutees {
-  pub(crate) fn new(routees: Vec<Routee>, within: Duration, interval: Duration) -> Self {
-    Self { routees, within, interval }
+  /// `context` asks the routees and runs the deadlines of the deliveries, as
+  /// the execution context of the original does; `None` stands for the default
+  /// one.
+  pub(crate) fn new(
+    routees: Vec<Routee>,
+    within: Duration,
+    interval: Duration,
+    context: Option<Arc<dyn TaskExecutor>>,
+  ) -> Self {
+    Self { routees, within, interval, context }
   }
 
   fn system(&self) -> Option<Arc<SharedTables>> {
@@ -69,20 +79,29 @@ impl TailChoppingRoutees {
     routees
   }
 
+  /// Refuses an interval that the scheduler would not take, before anyone is
+  /// asked (`LightArrayRevolverScheduler.scala:127-132`).
+  fn check_interval(&self, system: Option<&Arc<SharedTables>>) -> Result<(), ScheduleError> {
+    let interval_nanos = u64::try_from(self.interval.as_nanos()).unwrap_or(u64::MAX);
+    if !TailChoppingSchedule::is_positive_duration(interval_nanos) {
+      return Err(ScheduleError::InvalidPeriod(String::from("delay must be > 0")));
+    }
+    system.map_or(Ok(()), |system| system.check_router_delay(self.interval))
+  }
+
   fn deliver(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
+    let system = dead_letters.dead_letters_owner().and_then(Weak::upgrade);
+    if let Err(cause) = self.check_interval(system.as_ref()) {
+      sender.tell(Status::failure(cause), dead_letters.clone());
+      return;
+    }
     let within_nanos = u64::try_from(self.within.as_nanos()).unwrap_or(u64::MAX);
     if !TailChoppingSchedule::is_positive_duration(within_nanos) {
       let cause = AskTimeoutException::new(format!("Ask timed out on [{sender}] after [0 ms]"));
       sender.tell(Status::failure(cause), dead_letters.clone());
       return;
     }
-    let interval_nanos = u64::try_from(self.interval.as_nanos()).unwrap_or(u64::MAX);
-    if !TailChoppingSchedule::is_positive_duration(interval_nanos) {
-      let cause = ScheduleError::InvalidPeriod(String::from("delay must be > 0"));
-      sender.tell(Status::failure(cause), dead_letters.clone());
-      return;
-    }
-    let Some(system) = dead_letters.dead_letters_owner().and_then(Weak::upgrade) else {
+    let Some(system) = system else {
       let cause = IllegalStateException::new(String::from("Tail-chopping requires the actor system's dead letters"));
       sender.tell(Status::failure(cause), dead_letters.clone());
       return;
@@ -97,7 +116,14 @@ impl TailChoppingRoutees {
       let cause = AskTimeoutException::new(format!("Ask timed out on [{sender_label}] after [{within_millis} ms]"));
       expire_request.complete(Message::new(Status::failure(cause)));
     });
-    let within_key = match system.arm_scatter_gather_timeout(self.within, expire) {
+    let context = self.context.clone().unwrap_or_else(|| {
+      if system.runs_on_threads() {
+        system.execution_context()
+      } else {
+        system.default_task_executor()
+      }
+    });
+    let within_key = match system.arm_router_deadline(self.within, Some(&context), expire) {
       | Ok(key) => key,
       | Err(error) => {
         let message = error
@@ -107,47 +133,59 @@ impl TailChoppingRoutees {
       },
     };
     request.set_within_key(within_key);
-    Self::send_next_and_schedule(&system, &request, &shuffled, &message, self.interval);
+    let interval = self.interval;
+    let rounds = Rounds { system: Arc::downgrade(&system), request, shuffled, message, interval, context };
+    rounds.start(&system);
+  }
+}
+
+/// The questions of one delivery, each an interval after the one before.
+#[derive(Clone)]
+struct Rounds {
+  system: Weak<SharedTables>,
+  request: Arc<TailChoppingRequest>,
+  shuffled: Arc<Vec<Routee>>,
+  message: Message,
+  interval: Duration,
+  context: Arc<dyn TaskExecutor>,
+}
+
+impl Rounds {
+  /// Runs the first round. It has no delay, so the original hands it to the
+  /// router's dispatcher at once, and a refusal goes to the caller of `send`
+  /// (`LightArrayRevolverScheduler.scala:223-227`). A system driven by hand has
+  /// no thread to hand it to.
+  fn start(self, system: &SharedTables) {
+    if !system.runs_on_threads() {
+      self.run();
+      return;
+    }
+    let (request, context) = (Arc::clone(&self.request), Arc::clone(&self.context));
+    if let Err(refusal) = catch_unwind(|| context.execute(Box::new(move || self.run()))) {
+      request.abandon();
+      resume_panic(refusal);
+    }
   }
 
-  fn send_next_and_schedule(
-    system: &Arc<SharedTables>,
-    request: &Arc<TailChoppingRequest>,
-    shuffled: &Arc<Vec<Routee>>,
-    message: &Message,
-    interval: Duration,
-  ) {
-    let (step, arm_next, generation) = request.next_step();
+  /// Asks the next routee and books the round after it.
+  fn run(self) {
+    let Some(system) = self.system.upgrade() else {
+      return;
+    };
+    let (step, arm_next, generation) = self.request.next_step();
     let TailChoppingStep::SendTo(index) = step else {
       return;
     };
-    if let Some(routee) = shuffled.get(index) {
-      Self::ask_routee(system, request, routee, message);
+    if let Some(routee @ (Routee::ActorRef(_) | Routee::ActorSelection(_))) = self.shuffled.get(index) {
+      let reply = TailChoppingReply::start(&system, &self.request);
+      routee.send(self.message.clone(), reply);
     }
     if !arm_next {
       return;
     }
-    let weak_system = Arc::downgrade(system);
-    let weak_request = Arc::downgrade(request);
-    let next_shuffled = Arc::clone(shuffled);
-    let next_message = message.clone();
-    let tick = Box::new(move || {
-      if let (Some(system), Some(request)) = (weak_system.upgrade(), weak_request.upgrade()) {
-        Self::send_next_and_schedule(&system, &request, &next_shuffled, &next_message, interval);
-      }
-    });
-    if let Ok(interval_key) = system.arm_scatter_gather_timeout(interval, tick) {
-      request.set_interval_key(generation, interval_key);
-    }
-  }
-
-  fn ask_routee(system: &Arc<SharedTables>, request: &Arc<TailChoppingRequest>, routee: &Routee, message: &Message) {
-    match routee {
-      | Routee::ActorRef(_) | Routee::ActorSelection(_) => {
-        let reply = TailChoppingReply::start(system, request);
-        routee.send(message.clone(), reply);
-      },
-      | Routee::Several(_) | Routee::Custom(_) | Routee::NoRoutee => {},
+    let (request, next) = (Arc::clone(&self.request), self.clone());
+    if let Ok(key) = system.arm_router_deadline(self.interval, Some(&self.context), Box::new(move || next.run())) {
+      request.set_interval_key(generation, key);
     }
   }
 }

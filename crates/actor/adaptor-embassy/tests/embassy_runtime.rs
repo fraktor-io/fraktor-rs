@@ -13,6 +13,7 @@ use std::{
   error::Error as StdError,
   fmt,
   future::Future,
+  panic::{catch_unwind, AssertUnwindSafe},
   pin::Pin,
   sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -36,6 +37,8 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::{ActorSystem, DriveControl},
     dispatch_settings::PushTimeout,
+    scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
+    setup::{ActorSystemSetup, SchedulerSetup},
     supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
@@ -761,4 +764,71 @@ fn actor_error_supervision_recovers_under_panic_abort_contract() {
   assert_eq!(pre_restarts.load(Ordering::Acquire), 1);
   assert_eq!(post_restarts.load(Ordering::Acquire), 1);
   assert_eq!(*observed_counts.lock().expect("counts"), vec![1, 2, 0]);
+}
+
+/// A scheduler of the user that runs nothing and panics when it closes.
+struct FailsToClose;
+
+impl Scheduler for FailsToClose {
+  fn schedule_once(
+    &self,
+    _: Duration,
+    _: Arc<dyn SchedulerTask>,
+    _: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    Err(ScheduleError::SchedulerShutDown("runs nothing".into()))
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    _: Duration,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_once(delay, task, executor)
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    _: Duration,
+    interval: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_once(interval, task, executor)
+  }
+
+  fn close(&self) {
+    panic!("the scheduler fails to close");
+  }
+
+  fn max_frequency(&self) -> f64 {
+    1.0
+  }
+}
+
+// This host cannot catch, so the panic reaches whoever drives the system. The
+// end completes all the same (#2554).
+#[test]
+fn the_end_completes_when_the_scheduler_of_the_user_panics_in_its_close() {
+  let _guard = HookGuard::acquire();
+  for with_callback in [false, true] {
+    let host = Arc::new(FakeEmbassyHost::default());
+    let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
+    let boundary = Arc::new(EmbassyBoundary::new(host, signal));
+    let setup = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|| Arc::new(FailsToClose)));
+    let mut system = ActorSystem::with_setup("embassy-close-panics", boundary, setup);
+    if with_callback {
+      system.register_on_termination(|| {}).unwrap();
+    }
+    let end = system.when_terminated();
+    let payload = catch_unwind(AssertUnwindSafe(|| {
+      drop(system.terminate());
+      system.run_until_idle();
+    }))
+    .expect_err("nothing catches the panic of the close");
+    assert_eq!(payload.downcast_ref::<&str>(), Some(&"the scheduler fails to close"));
+    assert!(end.is_completed(), "with a callback: {with_callback}");
+  }
 }

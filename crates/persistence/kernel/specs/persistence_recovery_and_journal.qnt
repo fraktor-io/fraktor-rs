@@ -38,9 +38,9 @@
 //   waits for its result. The classic actor has no such rule.
 //
 // Differences from Pekko:
-// - `timeoutWrite`, `miscountWrite`, and `backoffElapsed`: the actor recovers after a delay and tries
-//   the write again. Pekko calls `onPersistFailure` and stops (`Eventsourced.scala:901-908`). This is
-//   not kept: #2400 makes the stop the default.
+// - `timeoutWrite`, `miscountWrite`, and `backoffElapsed`: the actor waits and recovers again, because
+//   the replay selects `JournalFailurePolicy::RestartWithBackoff`. The default stops the actor as in
+//   Pekko (`Eventsourced.scala:901-908`); `persistence_write_failure.qnt` models it.
 // - The time limit of a write is an event of the actor here. In Pekko the circuit breaker of the
 //   journal ends the call (`journal/AsyncWriteJournal.scala:46-51, 84-100`). #2420 covers the limits.
 // - The session number stands for the instance id of Pekko (`Eventsourced.scala:91`), because an

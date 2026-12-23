@@ -17,7 +17,6 @@
 use super::pooled_ticket_test::{pooled_executor, Counter, Handling, HeldPool};
 use super::*;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::pool::DispatcherPool;
@@ -186,12 +185,28 @@ fn a_ticket_that_comes_after_the_close_finds_no_run() {
   assert_eq!(bench.received(), 0, "the closed system runs nothing");
 }
 
-/// Panics when it is dropped, once and not while the thread unwinds already.
-struct PanicsOnDrop;
+/// The boundary of a function reference that fails to close. A stop closes the
+/// function references after it has taken the actors out of their table and
+/// before it closes their mailboxes.
+struct FailsToClose;
 
-impl Drop for PanicsOnDrop {
-  fn drop(&mut self) {
-    assert!(thread::panicking(), "the drop of the task fails (expected)");
+impl ShardBoundary for FailsToClose {
+  fn post(&self, _: Envelope) {}
+
+  fn poll(&self) -> Option<Envelope> {
+    None
+  }
+
+  fn poll_within(&self, _: Duration) -> Option<Envelope> {
+    None
+  }
+
+  fn has_pending(&self) -> bool {
+    false
+  }
+
+  fn close(&self) {
+    panic!("the reference fails to close (expected)");
   }
 }
 
@@ -203,17 +218,14 @@ impl Drop for PanicsOnDrop {
 fn a_close_that_unwinds_before_the_mailboxes_close_leaves_no_run_behind() {
   let bench = Bench::new("UnwoundClose");
   let actor = bench.idle_actor();
-  let held = PanicsOnDrop;
-  let task = FnSchedulerTask::new(move || {
-    let _held = &held;
-  });
-  let scheduler = &bench.executor.scheduler;
-  scheduler.schedule_once(Duration::from_secs(3600), Arc::new(task), Arc::new(InlineTaskExecutor)).unwrap();
+  let path = bench.executor.system_guardian.path().with_child("failsToClose");
+  let reference = next_actor_ref(path, Arc::new(FailsToClose));
+  bench.executor.inner.with(|s| s.function_refs.push(reference));
   send(&actor);
 
   bench.executor.mark_fatal();
   let unwound = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| bench.executor.finish_fatal_if_idle()));
-  assert!(unwound.is_err(), "the close unwinds while it closes the scheduler");
+  assert!(unwound.is_err(), "the close unwinds before it closes the mailboxes");
   bench.lose_tickets();
   Executor::lend(&bench.executor, |_| ());
 

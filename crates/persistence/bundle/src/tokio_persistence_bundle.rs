@@ -23,14 +23,13 @@ use fraktor_persistence_adaptor_tokio::{
   supervisor::{TokioPersistenceRequest, TokioTaskReply, TokioTaskSupervisor},
   TokioPluginRegistry,
 };
-use fraktor_persistence_domain::effector::EffectorPhase;
 use fraktor_persistence_kernel::{
   durable_state::DurableStateCoordinator,
-  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
+  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor, RestartError},
   resolve_journal, resolve_snapshot_store,
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalRecord, ReplayFailure, ReplayRead},
+  journal::{JournalError, JournalRecord, ReplayFailure, ReplayRead, WriterUuid},
   snapshot::SnapshotSelection,
   PersistencePluginRegistry,
 };
@@ -66,10 +65,10 @@ impl TokioPersistenceBundle {
     TokioTaskSupervisor::new(registry, driver)
   }
 
-  /// Creates a sans-IO [`PersistentActor`] configured with `config`.
+  /// Creates a sans-IO [`PersistentActor`] configured with `config`. Pass a new `writer` each time.
   #[must_use]
-  pub fn persistent_actor<M>(config: PersistenceConfig) -> PersistentActor<M> {
-    PersistentActor::new(config)
+  pub fn persistent_actor<M>(config: PersistenceConfig, writer: WriterUuid) -> PersistentActor<M> {
+    PersistentActor::new(config, writer)
   }
 
   /// Creates a sans-IO [`DurableStateCoordinator`] for `persistence_id`.
@@ -81,10 +80,9 @@ impl TokioPersistenceBundle {
   /// Drives `actor` through snapshot loading, high-water-mark inspection, and paged journal
   /// replay asynchronously against `registry` using `driver`.
   ///
-  /// When `actor` is in [`EffectorPhase::Stopping`] awaiting a scheduled write-failure backoff,
-  /// resumes recovery via [`PersistentActor::on_backoff_elapsed`]. If awaiting any storage
-  /// operation is interrupted by timeout, shutdown, or future cancellation (drop), notifies
-  /// `actor` via [`PersistentActor::on_timeout`] to invalidate the interrupted recovery attempt.
+  /// After a failed write, use [`Self::restart_actor`] instead. If awaiting any storage operation is
+  /// interrupted by timeout, shutdown, or future cancellation (drop), notifies `actor` via
+  /// [`PersistentActor::on_timeout`] to invalidate the interrupted recovery attempt.
   ///
   /// # Errors
   ///
@@ -95,11 +93,33 @@ impl TokioPersistenceBundle {
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
   ) -> Result<Vec<PersistenceOutcome<M>>, TokioDriverError> {
-    let (outcomes, initial_cmds) =
-      if actor.phase() == EffectorPhase::Stopping { actor.on_backoff_elapsed() } else { actor.start() };
+    let (outcomes, initial_cmds) = actor.start();
     let mut ctx = TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into() };
     ctx.run().await?;
     Ok(ctx.outcomes)
+  }
+
+  /// Restarts `actor` as `writer` through [`PersistentActor::restart`] and drives its recovery like
+  /// [`Self::recover_actor`]. Call it after the delay of [`PersistentActor::pending_restart`].
+  ///
+  /// # Errors
+  ///
+  /// Returns [`TokioDriverError`] if a storage operation is interrupted. The inner [`RestartError`]
+  /// says that `actor` cannot restart.
+  pub async fn restart_actor<M, R: PersistencePluginRegistry + ?Sized>(
+    driver: &TokioDriver,
+    registry: &R,
+    config: &PersistenceConfig,
+    actor: &mut PersistentActor<M>,
+    writer: WriterUuid,
+  ) -> Result<Result<Vec<PersistenceOutcome<M>>, RestartError>, TokioDriverError> {
+    let (outcomes, initial_cmds) = match actor.restart(writer) {
+      | Ok(started) => started,
+      | Err(err) => return Ok(Err(err)),
+    };
+    let mut ctx = TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into() };
+    ctx.run().await?;
+    Ok(Ok(ctx.outcomes))
   }
 
   /// Persists `events` for `actor` asynchronously through `registry` using `driver` and feeds

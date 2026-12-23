@@ -38,11 +38,14 @@ impl<T> MergeHubProducer<T> {
     self.state.with(|state| state.status(self.id))
   }
 
-  /// Buffers `element`; hands it back unless the producer is active on a running hub.
+  /// Buffers `element`; hands it back unless the producer is active and has room in its buffer.
+  ///
+  /// A full buffer takes elements again after the hub has read half of its size, rounded up.
   ///
   /// # Errors
   ///
-  /// Returns the element when the registration is still pending or the producer was closed.
+  /// Returns the element when the registration is still pending, the buffer of this producer is full,
+  /// or the producer was closed.
   pub fn push(&self, element: T) -> Result<(), T> {
     self.state.with(|state| state.push(self.id, element))
   }

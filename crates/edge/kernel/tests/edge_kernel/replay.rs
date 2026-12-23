@@ -2,7 +2,19 @@
 
 //! Records what a `quint-connect` driver replays and where it first diverges from the spec.
 
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
+use std::{
+  cell::RefCell,
+  collections::BTreeSet,
+  num::NonZero,
+  panic,
+  rc::Rc,
+  result,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Mutex,
+  },
+  thread,
+};
 
 use quint_connect::{Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -11,6 +23,8 @@ use serde_json::Value;
 pub(crate) const SEED: &str = "0x2065";
 pub(crate) const SAMPLES: usize = 400;
 pub(crate) const STEPS: usize = 30;
+/// Most mutants that are replayed at the same time.
+const MUTANTS_AT_ONCE: usize = 4;
 
 /// Named place where a mutant of the spec stops agreeing with the implementation.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -144,6 +158,27 @@ pub(crate) fn assert_every_divergence(mutant: &str, outcome: Result<()>, log: Sh
   assert!(unexpected.is_empty(), "`{mutant}` diverges at {unexpected:?}, but only {allowed:?} show its broken rule");
 }
 
+/// Runs `check` on each of `mutants`, a few at a time, and fails as one of them did.
+///
+/// Every replay has its own `quint` process and driver, so they cannot influence each other.
+pub(crate) fn for_each_mutant<M: Sync>(mutants: &[M], check: impl Fn(&M) + Sync) {
+  let workers = thread::available_parallelism().map_or(1, NonZero::get).min(MUTANTS_AT_ONCE);
+  let next = AtomicUsize::new(0);
+  let work = || {
+    while let Some(mutant) = mutants.get(next.fetch_add(1, Ordering::Relaxed)) {
+      check(mutant);
+    }
+  };
+  thread::scope(|scope| {
+    let workers: Vec<_> = (0..workers).map(|_| scope.spawn(work)).collect();
+    for worker in workers {
+      if let Err(failure) = worker.join() {
+        panic::resume_unwind(failure);
+      }
+    }
+  });
+}
+
 /// Log of two walks that diverge in different ways.
 fn log_of_two_divergences() -> (SharedLog, [Divergence; 2]) {
   let found = || [Divergence::new("take", &["size"]), Divergence::new("take", &["taken"])];
@@ -175,4 +210,23 @@ fn a_mutant_that_never_diverges_is_reported() {
 fn a_divergence_of_the_correct_spec_is_reported() {
   let (log, _) = log_of_two_divergences();
   agreed_actions(Ok(()), log);
+}
+
+#[test]
+fn every_mutant_is_checked_once() {
+  let checked = Mutex::new(Vec::new());
+  for_each_mutant(&[1, 2, 3, 4, 5, 6], |mutant| checked.lock().expect("no check fails").push(*mutant));
+  let mut checked = checked.into_inner().expect("no check fails");
+  checked.sort_unstable();
+  assert_eq!(checked, [1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+#[should_panic(expected = "`second` agrees with the implementation")]
+fn a_mutant_that_fails_among_others_is_reported() {
+  for_each_mutant(&["first", "second", "third"], |mutant| {
+    let (log, allowed) = log_of_two_divergences();
+    let log = if *mutant == "second" { SharedLog::default() } else { log };
+    assert_every_divergence(mutant, Ok(()), log, &allowed);
+  });
 }

@@ -50,7 +50,8 @@ pub(crate) struct StageAsync {
   supervisor: Option<StreamSupervisor>,
   owned_refs: Vec<(StreamSupervisor, FunctionRef)>,
   owned_actors: Vec<ActorRef>,
-  substreams: Vec<Box<dyn SubstreamPort>>,
+  /// The open substream ports, each with the callback that its source or sink invokes.
+  substreams: Vec<(Box<dyn SubstreamPort>, Box<dyn AsyncCallbackLifecycle>)>,
   closed: bool,
 }
 
@@ -73,6 +74,15 @@ impl StageAsync {
   /// stage started starts at once (`GraphStage.scala:1435-1437`); one created after it stopped is
   /// stopped.
   pub(crate) fn callback<T: Send + 'static>(&mut self, handler: CallbackHandler<T>) -> AsyncCallback<T> {
+    let (callback, owned) = self.create_callback(handler);
+    self.callbacks.push(owned);
+    callback
+  }
+
+  fn create_callback<T: Send + 'static>(
+    &self,
+    handler: CallbackHandler<T>,
+  ) -> (AsyncCallback<T>, Box<dyn AsyncCallbackLifecycle>) {
     let shared = Arc::new(CallbackShared::new(handler));
     let callback = AsyncCallback::new(&shared);
     if self.closed {
@@ -80,15 +90,15 @@ impl StageAsync {
     } else if let Some(binding) = &self.binding {
       shared.start(binding);
     }
-    self.callbacks.push(Box::new(shared));
-    callback
+    (callback, Box::new(shared))
   }
 
   /// Starts every callback of the started stage (`beforePreStart`, `GraphStage.scala:1647-1650`).
   /// Pekko prepends each new callback to `callbacksWaitingForInterpreter` (`:1436`), so the
   /// latest one starts, and hands its early events to the interpreter, first.
   pub(crate) fn bind(&mut self, binding: AsyncBinding, supervisor: Option<StreamSupervisor>) {
-    for callback in self.callbacks.iter().rev() {
+    let of_substreams = self.substreams.iter().map(|(_, callback)| callback);
+    for callback in self.callbacks.iter().chain(of_substreams).rev() {
       callback.start(&binding);
     }
     self.binding = Some(binding);
@@ -103,7 +113,9 @@ impl StageAsync {
       return;
     }
     self.closed = true;
-    let leftovers: Vec<StopLeftovers> = self.callbacks.iter().map(|callback| callback.close()).collect();
+    let of_substreams = self.substreams.iter().map(|(_, callback)| callback);
+    let leftovers: Vec<StopLeftovers> =
+      self.callbacks.iter().chain(of_substreams).map(|callback| callback.close()).collect();
     let released = mem::take(&mut self.callbacks);
     StopLeftovers::release(leftovers, || {
       for (supervisor, function_ref) in mem::take(&mut self.owned_refs) {
@@ -118,25 +130,49 @@ impl StageAsync {
     self.clean_up_substreams(None);
   }
 
-  /// Keeps a substream port the stage created until it closes (`created`, `GraphStage.scala:1557`);
-  /// a port created after the stage stopped closes at once.
-  pub(crate) fn own_substream(&mut self, port: Box<dyn SubstreamPort>) {
-    self.substreams.retain(|owned| !owned.is_closed());
+  /// Creates a substream port with `port` from the callback that runs `handler`, and keeps both
+  /// until the port closes (`created`, `GraphStage.scala:1557`); a port created after the stage
+  /// stopped closes at once.
+  pub(crate) fn substream<T, P>(&mut self, handler: CallbackHandler<T>, port: impl FnOnce(AsyncCallback<T>) -> P) -> P
+  where
+    T: Send + 'static,
+    P: SubstreamPort + Clone + 'static,
+  {
+    self.release_closed_substreams();
+    let (callback, owned) = self.create_callback(handler);
+    let port = port(callback);
     if self.closed {
       port.close_with_stage(None);
     } else {
-      self.substreams.push(port);
+      self.substreams.push((Box::new(port.clone()), owned));
     }
+    port
+  }
+
+  /// Releases the closed substream ports and what their handlers hold (`completedOrFailed`,
+  /// `GraphStage.scala:1560-1570`), so that a stage which opens substreams again and again does
+  /// not keep all of them. Pekko leaves the callback to the garbage collector.
+  pub(crate) fn release_closed_substreams(&mut self) {
+    let (closed, open) = mem::take(&mut self.substreams).into_iter().partition(|(port, _)| port.is_closed());
+    self.substreams = open;
+    Self::release_substreams(closed);
+  }
+
+  fn release_substreams(ports: Vec<(Box<dyn SubstreamPort>, Box<dyn AsyncCallbackLifecycle>)>) {
+    let leftovers = ports.iter().map(|(_, callback)| callback.close()).collect();
+    StopLeftovers::release(leftovers, || drop(ports));
   }
 
   /// Closes every open substream port, failing it with `failure` if any
   /// (`cleanUpSubstreams`, `GraphStage.scala:977-999,1666`).
   pub(crate) fn clean_up_substreams(&mut self, failure: Option<&StreamError>) {
-    for port in mem::take(&mut self.substreams) {
+    let ports = mem::take(&mut self.substreams);
+    for (port, _) in &ports {
       if !port.is_closed() {
         port.close_with_stage(failure);
       }
     }
+    Self::release_substreams(ports);
   }
 
   /// Keeps a function reference the stage registered itself, removed when the stage stops

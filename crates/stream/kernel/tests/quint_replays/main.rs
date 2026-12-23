@@ -27,3 +27,7 @@ mod mbt_support_test;
 mod port_protocol_mbt_test;
 mod replay;
 mod stage_error_log_mbt_test;
+mod substream_consumer;
+mod substream_edges_test;
+mod substream_groupby_split_mbt_test;
+mod substream_probe;

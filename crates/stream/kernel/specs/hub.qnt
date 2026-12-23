@@ -4,6 +4,7 @@
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
 // Sources:
+//   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:201-225  (MergeHub demand per producer)
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:227-362  (MergeHub consumer logic)
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430  (MergeHub producer sink)
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:576-871  (BroadcastHub sink logic)
@@ -17,8 +18,6 @@
 // Not Pekko yet, and a bug in the hubs as well:
 //   - A PartitionHub gives every waiting element to the first consumer, never chooses an unknown consumer and
 //     starts without a minimum number of consumers (:1212-1236, :1332-1359, :1403-1420). See #2470.
-//   - The demand of a MergeHub producer is missing (:201-217, :377-430). BOUND only keeps the model finite.
-//     See #2471.
 //   - No producer, consumer or hub goes away without cleanup, although postStop covers that (:346-362,
 //     :401-404, :813-852, :965-973, :1446-1475, :1552-1555). See #2473.
 //   - A BroadcastHub stays open when upstream has finished and no consumer is left (:621, :676-688,
@@ -46,6 +45,8 @@
 //       guards the registration list.
 module hub {
   pure val MERGE_MAX_TOTAL = 2
+  pure val MERGE_PER_PRODUCER = 3
+  pure val MERGE_DELIVERED_BOUND = 4
   pure val BROADCAST_BUF = 2
   pure val PARTITION_BUF = 2
   pure val BOUND = 3
@@ -65,6 +66,13 @@ module hub {
   var mp0: int
   var mp1: int
   var mBuf: int
+  // The producer of each buffered element, oldest first.
+  var mQueue: List[int]
+  // Elements the producer may still push, and reads left until the hub signals more demand.
+  var mDemand0: int
+  var mDemand1: int
+  var mUntil0: int
+  var mUntil1: int
   var mDelivered: int
   var mDraining: bool
   var mStopped: bool
@@ -96,6 +104,10 @@ module hub {
   pure def mergeBufferFull(maxTotalBufferSize: int, buffered: int): bool =
     maxTotalBufferSize > 0 and buffered >= maxTotalBufferSize
 
+  // Hub.scala:201 — half of the per-producer buffer, rounded up.
+  pure def mergeDemandThreshold(perProducerBufferSize: int): int =
+    (perProducerBufferSize / 2) + (perProducerBufferSize % 2)
+
   // Hub.scala:1296 — PartitionHub demand threshold.
   pure def partitionDemandThreshold(bufferSize: int): int = (bufferSize / 2) + (bufferSize % 2)
 
@@ -104,7 +116,9 @@ module hub {
 
   action init: bool = all {
     lastAction' = Began({ name: "init" }),
-    mp0' = 0, mp1' = 0, mBuf' = 0, mDelivered' = 0,
+    mp0' = 0, mp1' = 0, mBuf' = 0, mDelivered' = 0, mQueue' = [],
+    mDemand0' = MERGE_PER_PRODUCER, mDemand1' = MERGE_PER_PRODUCER,
+    mUntil0' = mergeDemandThreshold(MERGE_PER_PRODUCER), mUntil1' = mergeDemandThreshold(MERGE_PER_PRODUCER),
     mDraining' = false, mStopped' = false, mCompleted' = false,
     mAtDrain0' = false, mAtDrain1' = false,
     bc0' = 0, bc1' = 0, bo0' = 0, bo1' = 0, bHead' = 0, bTail' = 0,
@@ -113,7 +127,12 @@ module hub {
     pOutstanding' = 0,
   }
 
+  action keepDemand: bool = all {
+    mDemand0' = mDemand0, mDemand1' = mDemand1, mUntil0' = mUntil0, mUntil1' = mUntil1,
+  }
+
   action keepMerge: bool = all {
+    keepDemand, mQueue' = mQueue,
     mp0' = mp0, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
@@ -145,7 +164,7 @@ module hub {
     mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    keepBroadcast, keepPartition,
+    mQueue' = mQueue, keepDemand, keepBroadcast, keepPartition,
   }
 
   action mergeProducerStart1: bool = all {
@@ -155,7 +174,7 @@ module hub {
     mBuf' = mBuf, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    keepBroadcast, keepPartition,
+    mQueue' = mQueue, keepDemand, keepBroadcast, keepPartition,
   }
 
   // Hub.scala:282-284 — the consumer processes a queued Register.
@@ -167,27 +186,56 @@ module hub {
     mBuf' = mBuf, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    keepBroadcast, keepPartition,
+    mQueue' = mQueue, keepDemand, keepBroadcast, keepPartition,
   }
 
-  // Hub.scala:406-408, :306-310 — an admitted producer keeps enqueueing even
-  // when the total buffer is full (its per-producer demand bounds it).
-  action mergeProducerPush: bool = all {
-    lastAction' = Taken({ name: "mergeProducerPush" }),
-    not(mStopped), mp0 == 2 or mp1 == 2, mBuf < BOUND,
-    mp0' = mp0, mp1' = mp1, mBuf' = mBuf + 1, mDelivered' = mDelivered,
+  pure def demandAfterRead(demand: int, until: int): int =
+    if (until == 1) demand + mergeDemandThreshold(MERGE_PER_PRODUCER) else demand
+  pure def untilAfterRead(until: int): int =
+    if (until == 1) mergeDemandThreshold(MERGE_PER_PRODUCER) else until - 1
+
+  action mergePushed(id: int): bool = all {
+    mp0' = mp0, mp1' = mp1, mBuf' = mBuf + 1, mDelivered' = mDelivered, mQueue' = mQueue.append(id),
     mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1, mUntil0' = mUntil0, mUntil1' = mUntil1,
     keepBroadcast, keepPartition,
   }
 
-  // Hub.scala:263, :277-280 — onPull polls one element.
+  // Hub.scala:406-414, :306-310 — an admitted producer keeps enqueueing even
+  // when the total buffer is full; each element uses one of its own demand.
+  action mergeProducerPush0: bool = all {
+    lastAction' = Taken({ name: "mergeProducerPush0" }),
+    not(mStopped), mp0 == 2, mDemand0 > 0,
+    mDemand0' = mDemand0 - 1, mDemand1' = mDemand1,
+    mergePushed(0),
+  }
+
+  action mergeProducerPush1: bool = all {
+    lastAction' = Taken({ name: "mergeProducerPush1" }),
+    not(mStopped), mp1 == 2, mDemand1 > 0,
+    mDemand0' = mDemand0, mDemand1' = mDemand1 - 1,
+    mergePushed(1),
+  }
+
+  // Hub.scala:408, :425-428 — without demand the producer does not pull, so its element stays upstream.
+  action mergeProducerPushRefused0: bool = all {
+    lastAction' = Taken({ name: "mergeProducerPushRefused0" }),
+    not(mStopped), mp0 == 2, mDemand0 == 0,
+    keepMerge, keepBroadcast, keepPartition,
+  }
+
+  // Hub.scala:211-217, :263, :277-280 — onPull polls one element. Every DemandThreshold
+  // elements of one producer give that producer DemandThreshold more demand.
   action mergeConsumerPull: bool = all {
     lastAction' = Taken({ name: "mergeConsumerPull" }),
-    not(mStopped), mBuf > 0, mDelivered < BOUND,
-    mp0' = mp0, mp1' = mp1, mBuf' = mBuf - 1, mDelivered' = mDelivered + 1,
+    not(mStopped), mBuf > 0, mDelivered < MERGE_DELIVERED_BOUND,
+    mp0' = mp0, mp1' = mp1, mBuf' = mBuf - 1, mDelivered' = mDelivered + 1, mQueue' = mQueue.tail(),
     mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    mDemand0' = if (mQueue.head() == 0) demandAfterRead(mDemand0, mUntil0) else mDemand0,
+    mDemand1' = if (mQueue.head() == 1) demandAfterRead(mDemand1, mUntil1) else mDemand1,
+    mUntil0' = if (mQueue.head() == 0) untilAfterRead(mUntil0) else mUntil0,
+    mUntil1' = if (mQueue.head() == 1) untilAfterRead(mUntil1) else mUntil1,
     keepBroadcast, keepPartition,
   }
 
@@ -200,7 +248,7 @@ module hub {
     mBuf' = mBuf, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    keepBroadcast, keepPartition,
+    mQueue' = mQueue, keepDemand, keepBroadcast, keepPartition,
   }
 
   // Hub.scala:184-190, :244-251 — drainAndComplete; the producers live at this
@@ -211,7 +259,7 @@ module hub {
     mp0' = mp0, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
     mDraining' = true, mStopped' = mStopped, mCompleted' = mCompleted,
     mAtDrain0' = mergeLiveProducer(mp0), mAtDrain1' = mergeLiveProducer(mp1),
-    keepBroadcast, keepPartition,
+    mQueue' = mQueue, keepDemand, keepBroadcast, keepPartition,
   }
 
   // Hub.scala:257-261 — complete once no producer is registered and the queue is empty.
@@ -222,7 +270,7 @@ module hub {
     mp0' = mp0, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = true, mCompleted' = true,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    keepBroadcast, keepPartition,
+    mQueue' = mQueue, keepDemand, keepBroadcast, keepPartition,
   }
 
   // Hub.scala:346-362 — postStop sends Cancel to queued Register events and
@@ -233,7 +281,7 @@ module hub {
     mp0' = cancelIfLive(mp0), mp1' = cancelIfLive(mp1), mBuf' = 0, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = true, mCompleted' = mCompleted,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    keepBroadcast, keepPartition,
+    mQueue' = [], keepDemand, keepBroadcast, keepPartition,
   }
 
   // ===== BroadcastHub =====
@@ -558,7 +606,9 @@ module hub {
     mergeProducerStart0,
     mergeProducerStart1,
     mergeProcessRegister,
-    mergeProducerPush,
+    mergeProducerPush0,
+    mergeProducerPush1,
+    mergeProducerPushRefused0,
     mergeConsumerPull,
     mergeProducerFinish,
     mergeStartDraining,
@@ -601,6 +651,20 @@ module hub {
   val mergeStopCancelsProducers =
     mStopped implies (mp0 != 1 and mp0 != 2 and mp1 != 1 and mp1 != 2)
   val mergeDrainCompletesWhenEmpty = mCompleted implies (mDraining and mBuf == 0)
+  pure def queuedFrom(queue: List[int], id: int): int =
+    queue.foldl(0, (n, from) => if (from == id) n + 1 else n)
+  val mergeQueueCounted = mBuf == length(mQueue)
+  val mergeProducerBufferBounded = and {
+    queuedFrom(mQueue, 0) <= MERGE_PER_PRODUCER,
+    queuedFrom(mQueue, 1) <= MERGE_PER_PRODUCER,
+  }
+  // Hub.scala:211-217 — demand, buffered elements and reads not yet signalled always make up the buffer.
+  pure def demandAccounted(demand: int, queued: int, until: int): bool =
+    demand + queued + mergeDemandThreshold(MERGE_PER_PRODUCER) - until == MERGE_PER_PRODUCER
+  val mergeDemandAccounted = and {
+    mp0 == 2 implies demandAccounted(mDemand0, queuedFrom(mQueue, 0), mUntil0),
+    mp1 == 2 implies demandAccounted(mDemand1, queuedFrom(mQueue, 1), mUntil1),
+  }
   val broadcastBufferBounded = bHead <= bTail and bTail - bHead <= BROADCAST_BUF
   val broadcastNoGap = and {
     bc0 == 2 implies (bHead <= bo0 and bo0 <= bTail),
@@ -620,6 +684,9 @@ module hub {
     mergeNoAdmissionWhileDraining,
     mergeStopCancelsProducers,
     mergeDrainCompletesWhenEmpty,
+    mergeQueueCounted,
+    mergeProducerBufferBounded,
+    mergeDemandAccounted,
     broadcastBufferBounded,
     broadcastNoGap,
     broadcastClosedNotifiesConsumers,
@@ -638,7 +705,7 @@ module hub {
     mp0' = 1, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    keepBroadcast, keepPartition,
+    mQueue' = mQueue, keepDemand, keepBroadcast, keepPartition,
   }
 
   // postStop closes active producers but leaves a queued Register waiting.
@@ -648,7 +715,7 @@ module hub {
     mp0' = mp0, mp1' = cancelIfLive(mp1), mBuf' = 0, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = true, mCompleted' = mCompleted,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    keepBroadcast, keepPartition,
+    mQueue' = [], keepDemand, keepBroadcast, keepPartition,
   }
 
   // Draining completes while elements are still buffered.
@@ -658,6 +725,37 @@ module hub {
     mp0' = cancelIfLive(mp0), mp1' = cancelIfLive(mp1), mBuf' = mBuf, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = true, mCompleted' = true,
     mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    mQueue' = mQueue, keepDemand, keepBroadcast, keepPartition,
+  }
+
+  // A producer pushes although it has no demand left.
+  action bugPushWithoutDemand: bool = all {
+    lastAction' = Taken({ name: "bugPushWithoutDemand" }),
+    not(mStopped), mp0 == 2, mDemand0 == 0,
+    mDemand0' = mDemand0, mDemand1' = mDemand1,
+    mergePushed(0),
+  }
+
+  // Every read signals DemandThreshold, not only every DemandThreshold-th one.
+  action bugDemandAfterEveryRead: bool = all {
+    lastAction' = Taken({ name: "bugDemandAfterEveryRead" }),
+    not(mStopped), mBuf > 0, mQueue.head() == 0, mUntil0 > 1,
+    mp0' = mp0, mp1' = mp1, mBuf' = mBuf - 1, mDelivered' = mDelivered + 1, mQueue' = mQueue.tail(),
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    mDemand0' = mDemand0 + mergeDemandThreshold(MERGE_PER_PRODUCER), mDemand1' = mDemand1, mUntil0' = mUntil0, mUntil1' = mUntil1,
+    keepBroadcast, keepPartition,
+  }
+
+  // The demand of a read element goes to the other producer.
+  action bugDemandToOtherProducer: bool = all {
+    lastAction' = Taken({ name: "bugDemandToOtherProducer" }),
+    not(mStopped), mBuf > 0, mQueue.head() == 0, mp1 == 2,
+    mp0' = mp0, mp1' = mp1, mBuf' = mBuf - 1, mDelivered' = mDelivered + 1, mQueue' = mQueue.tail(),
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    mDemand0' = mDemand0, mDemand1' = demandAfterRead(mDemand1, mUntil1),
+    mUntil0' = mUntil0, mUntil1' = untilAfterRead(mUntil1),
     keepBroadcast, keepPartition,
   }
 
@@ -746,17 +844,50 @@ module hub {
       .then(mergeProducerStart1)
       .then(mergeProcessRegister)
       .then(mergeProcessRegister)
-      .then(mergeProducerPush)
+      .then(mergeProducerPush0)
       .then(mergeConsumerPull)
       .then(mergeProducerFinish)
       .expect(and { invariant, mp0 == 4, mp1 == 2, mDelivered == 1 })
+
+  // HubSpec.scala:102-153 — a producer waits until half of its buffer, rounded up, has been read.
+  run mergeRespectsProducerBufferTest =
+    init
+      .then(mergeProducerStart0)
+      .then(mergeProcessRegister)
+      .then(3.reps(_ => mergeProducerPush0))
+      .then(mergeProducerPushRefused0)
+      .then(mergeConsumerPull)
+      .then(mergeProducerPushRefused0)
+      .then(mergeConsumerPull)
+      .then(2.reps(_ => mergeProducerPush0))
+      .then(mergeProducerPushRefused0)
+      .then(mergeConsumerPull)
+      .then(mergeProducerPushRefused0)
+      .then(mergeConsumerPull)
+      .then(2.reps(_ => mergeProducerPush0))
+      .expect(and { invariant, mBuf == 3, mDelivered == 4, mDemand0 == 0,
+                    mergeDemandThreshold(1) == 1, mergeDemandThreshold(3) == 2, mergeDemandThreshold(4) == 2 })
+
+  // A full producer does not hold back another one, and the total buffer only stops new producers.
+  run mergeProducersHaveOwnBuffersTest =
+    init
+      .then(mergeProducerStart0)
+      .then(mergeProducerStart1)
+      .then(mergeProcessRegister)
+      .then(mergeProcessRegister)
+      .then(3.reps(_ => mergeProducerPush0))
+      .then(mergeProducerPushRefused0)
+      .then(3.reps(_ => mergeProducerPush1))
+      .then(2.reps(_ => mergeConsumerPull))
+      .then(2.reps(_ => mergeProducerPush0))
+      .expect(and { invariant, mBuf == 6, mDemand0 == 0, mDemand1 == 0, mUntil1 == 2 })
 
   run mergeAdmissionAndDrainingTest =
     init
       .then(mergeProducerStart0)
       .then(mergeProcessRegister)
-      .then(mergeProducerPush)
-      .then(mergeProducerPush)
+      .then(mergeProducerPush0)
+      .then(mergeProducerPush0)
       .then(mergeProducerStart1)
       .then(mergeStartDraining)
       .then(mergeConsumerPull)
@@ -771,7 +902,7 @@ module hub {
       .then(mergeProducerStart0)
       .then(mergeProcessRegister)
       .then(mergeProducerStart1)
-      .then(mergeProducerPush)
+      .then(mergeProducerPush0)
       .then(mergeConsumerCancel)
       .expect(and { invariant, mp0 == 3, mp1 == 3, mBuf == 0 })
 
@@ -908,6 +1039,35 @@ module hub {
       .then(bugPartitionCloseSkipsConsumer)
       .expect(not(partitionClosedNotifiesConsumers) and not(invariant))
 
+  run bugPushWithoutDemandTest =
+    init
+      .then(mergeProducerStart0)
+      .then(mergeProcessRegister)
+      .then(3.reps(_ => mergeProducerPush0))
+      .then(bugPushWithoutDemand)
+      .expect(not(mergeProducerBufferBounded) and not(invariant))
+
+  run bugDemandAfterEveryReadTest =
+    init
+      .then(mergeProducerStart0)
+      .then(mergeProcessRegister)
+      .then(3.reps(_ => mergeProducerPush0))
+      .then(bugDemandAfterEveryRead)
+      .expect(not(mergeDemandAccounted) and not(invariant))
+      .then(mergeProducerPush0)
+
+  run bugDemandToOtherProducerTest =
+    init
+      .then(mergeProducerStart0)
+      .then(mergeProducerStart1)
+      .then(mergeProcessRegister)
+      .then(mergeProcessRegister)
+      .then(3.reps(_ => mergeProducerPush0))
+      .then(2.reps(_ => bugDemandToOtherProducer))
+      .expect(not(mergeDemandAccounted) and not(invariant))
+      .then(3.reps(_ => mergeProducerPush1))
+      .then(mergeProducerPush1)
+
   run bugStopLeavesQueuedRegisterTest =
     init
       .then(mergeProducerStart0)
@@ -918,7 +1078,7 @@ module hub {
     init
       .then(mergeProducerStart0)
       .then(mergeProcessRegister)
-      .then(mergeProducerPush)
+      .then(mergeProducerPush0)
       .then(mergeStartDraining)
       .then(bugDrainCompletesWithBuffered)
       .expect(not(mergeDrainCompletesWhenEmpty) and not(invariant))

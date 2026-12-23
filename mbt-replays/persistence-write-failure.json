@@ -1,0 +1,37 @@
+{
+  "spec": "crates/persistence/kernel/specs/persistence_write_failure.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_write_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-write-failure-mutants"
+  ],
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "persistence_write_failure_mbt_test::persistent_actor_follows_every_write_failure",
+  "fidelity": {
+    "operations": [
+      "start",
+      "on_snapshot_loaded",
+      "accept_snapshot",
+      "on_highest_sequence_nr",
+      "on_replay_page",
+      "ack_replay_batch",
+      "persist",
+      "on_write_result",
+      "on_timeout",
+      "restart",
+      "request_stop",
+      "on_command",
+      "pop_stashed",
+      "take_unhandled"
+    ],
+    "comparators": [
+      "compare"
+    ]
+  }
+}

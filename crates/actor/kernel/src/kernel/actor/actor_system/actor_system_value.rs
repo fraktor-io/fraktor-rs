@@ -647,6 +647,12 @@ impl ActorSystem {
   /// registration has closed - after the system has terminated, or from
   /// inside a callback - is refused instead of being dropped silently.
   ///
+  /// The scheduler of the system closes after the last callback has returned
+  /// and before [`when_terminated`](Self::when_terminated) completes, as
+  /// Pekko's `stopScheduler()` runs last (`ActorSystem.scala:1093`). So a
+  /// callback may still schedule work. What waits when the scheduler closes
+  /// does not run, unless its task asks to run on close.
+  ///
   /// # Errors
   ///
   /// Returns [`RejectedExecutionException`] when the system has already

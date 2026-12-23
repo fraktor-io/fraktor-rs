@@ -26,6 +26,7 @@ mod handshake_reply;
 mod handshake_settings;
 mod handshake_transport_settings;
 mod outbound_item;
+mod refused_origin;
 
 pub use artery_association::ArteryAssociation;
 pub use association_state::AssociationState;
@@ -36,3 +37,4 @@ pub use handshake_reply::HandshakeReply;
 pub use handshake_settings::HandshakeSettings;
 pub use handshake_transport_settings::HandshakeTransportSettings;
 pub use outbound_item::OutboundItem;
+pub use refused_origin::RefusedOrigin;

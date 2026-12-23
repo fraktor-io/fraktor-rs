@@ -22,7 +22,7 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, CompressionTable, InboundCompression, TableKind},
-  connection::{InboundConnection, OwnControlLane},
+  connection::{InboundConnection, InboundEvent, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::{EnvelopeError, EnvelopeHeader, HeaderRef},
   handshake::{
@@ -144,16 +144,26 @@ impl Receiver {
       | StreamId::Large => &mut self.large,
     };
     connection
-      .receive(bytes, &mut self.association, OwnControlLane, |_, _| {}, |error| dropped = Some(error))
+      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { .. } => {},
+        | InboundEvent::Refused { .. } => {},
+        | InboundEvent::Dropped(error) => dropped = Some(error),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("well-formed framing");
     dropped
   }
 
   fn handshake(&mut self, stream: StreamId) {
-    let request = HandshakeReq::new(peer_address(self.peer), self.association.local().address().clone());
-    let frame = ControlCodec::encode(&HandshakeMessage::Request(request), self.peer).expect("an encodable request");
+    self.handshake_of(self.peer, stream);
+  }
+
+  fn handshake_of(&mut self, uid: u64, stream: StreamId) {
+    let from = peer_address(uid);
+    let request = HandshakeReq::new(from, self.association.local().address().clone());
+    let frame = ControlCodec::encode(&HandshakeMessage::Request(request), uid).expect("an encodable request");
     self.receive(stream, &frame);
-    assert_eq!(self.association.state().peer_uid(), Some(self.peer));
+    assert_eq!(self.association.state().peer_uid(), Some(uid));
   }
 
   /// The peer restarts: another UID at the same address.
@@ -192,8 +202,13 @@ impl Receiver {
 
   /// A message from the actor at `sender` to the one at `recipient`.
   fn between(&mut self, stream: StreamId, sender: Option<&str>, recipient: Option<&str>) {
+    self.between_from(self.peer, stream, sender, recipient);
+  }
+
+  /// The same from a system with the UID `origin_uid`.
+  fn between_from(&mut self, origin_uid: u64, stream: StreamId, sender: Option<&str>, recipient: Option<&str>) {
     let reference = |path: &str| HeaderRef::Literal(path.to_owned());
-    let header = Self::header(self.peer, sender.map(reference), recipient.map(reference));
+    let header = Self::header(origin_uid, sender.map(reference), recipient.map(reference));
     self.receive(stream, &Self::frame(&header));
   }
 
@@ -346,6 +361,47 @@ fn a_repeated_handshake_keeps_the_counts() {
   receiver.user(StreamId::Ordinary, "a");
   receiver.handshake(StreamId::Control);
   assert_eq!(entries(&receiver.tick().expect("a table")), BTreeSet::from(["a".to_owned()]));
+}
+
+/// A frame is decoded before its origin is checked, but only the current peer may fill the tables that
+/// are offered to it.
+#[test]
+fn only_the_frames_of_the_current_peer_are_counted() {
+  let before_handshake = || {
+    let mut receiver = Receiver::unassociated();
+    receiver.between_from(PEER, StreamId::Ordinary, Some("pekko://x/user/a"), Some("pekko://x/user/b"));
+    receiver.handshake(StreamId::Control);
+    receiver
+  };
+  let other_uid = || {
+    let mut receiver = Receiver::new();
+    receiver.between_from(99, StreamId::Ordinary, Some("pekko://x/user/a"), Some("pekko://x/user/b"));
+    receiver
+  };
+  let earlier_incarnation = || {
+    let mut receiver = Receiver::unassociated();
+    receiver.handshake_of(PEER - 1, StreamId::Control);
+    receiver.handshake(StreamId::Control);
+    receiver.between_from(PEER - 1, StreamId::Ordinary, Some("pekko://x/user/a"), Some("pekko://x/user/b"));
+    receiver
+  };
+  let cases: [(&str, &dyn Fn() -> Receiver); 3] = [
+    ("before the handshake", &before_handshake),
+    ("another UID", &other_uid),
+    ("the UID of an earlier incarnation", &earlier_incarnation),
+  ];
+  for (origin, receiver) in cases {
+    let mut receiver = receiver();
+    for kind in [TableKind::ActorRef, TableKind::Manifest] {
+      assert_eq!(receiver.tick_of(kind), None, "{origin}: {kind:?}");
+    }
+    let (from, to) = ("pekko://peer/user/c", "pekko://local/user/d");
+    receiver.between(StreamId::Ordinary, Some(from), Some(to));
+    for (kind, expected) in [(TableKind::ActorRef, [from, to].as_slice()), (TableKind::Manifest, &["m"])] {
+      let table = receiver.tick_of(kind).expect("the current peer is offered a table");
+      assert_eq!(entries(&table), expected.iter().map(|&entry| entry.to_owned()).collect(), "{origin}: {kind:?}");
+    }
+  }
 }
 
 #[test]

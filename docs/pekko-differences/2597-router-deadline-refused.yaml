@@ -1,0 +1,12 @@
+category: 一時的（原典どおりに戻す）
+topic: スケジューラが断ったルーターの期限を、send の失敗ではなく問い手への失敗として知らせる
+pekko_source: 'actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:127-132・223-253（断ると例外を投げる）、routing/TailChopping.scala:91・104、pattern/AskSupport.scala:728'
+current_behavior: >-
+  遠すぎる within や interval、0 の interval、止まったスケジューラでは、Pekko の send は例外を投げる。例外は
+  ルーターへ送った側に届き、問い手には何も届かない。fraktor の send・route・tell は値を返さないので、
+  ScatterGatherReply::start と TailChoppingRoutees::deliver が問い手へ Status.Failure を送る。
+  どのルーティーにも問わない点は同じである（試験は router_deadline_pool_test.rs の too_far_away の 3 本）。
+issue: '#2597'
+resolution_plan: >-
+  断りを send の呼び手へどう返すか（panic か値か）を #2597 で決め、問い手への失敗をやめて、この記録を消す。
+status: open

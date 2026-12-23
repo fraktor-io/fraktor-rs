@@ -16,10 +16,10 @@
 
 //! One drive turn of a scheduler catching up with its clock (#1710).
 
-use super::CatchUpTickBudget;
-
 /// What one drive turn of the scheduler does while it catches up with its
-/// clock, as [`CatchUpTurn::plan`] plans it.
+/// clock: how many ticks it steps, and whether ticks remain for a later turn.
+///
+/// [`CatchUpTickBudget::turn`](super::CatchUpTickBudget::turn) plans it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CatchUpTurn {
   ticks: u64,
@@ -29,18 +29,6 @@ pub struct CatchUpTurn {
 impl CatchUpTurn {
   pub(crate) const fn new(ticks: u64, more_remains: bool) -> Self {
     Self { ticks, more_remains }
-  }
-
-  /// Plans one turn of a scheduler whose wheel is `behind` ticks behind its
-  /// clock. Without a budget the turn steps every tick behind and leaves
-  /// nothing for a later turn, as Pekko's `LightArrayRevolverScheduler`
-  /// does; with one, [`CatchUpTickBudget::turn`] plans it.
-  #[must_use]
-  pub const fn plan(budget: Option<CatchUpTickBudget>, behind: u64) -> Self {
-    match budget {
-      | Some(budget) => budget.turn(behind),
-      | None => Self::new(behind, false),
-    }
   }
 
   /// Returns how many wheel ticks the turn steps.

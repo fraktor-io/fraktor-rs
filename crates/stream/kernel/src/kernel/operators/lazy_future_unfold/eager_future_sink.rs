@@ -153,7 +153,7 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
   }
 
   /// The inner sink's demand and cancellation (`subOutlet` handler). A timeout before the first
-  /// pull cancels, as it does for the substreams of `GroupByStage` and `SplitStage`.
+  /// pull cancels, as it does for the substreams of `SplitStage`.
   fn on_control(&self, cx: &mut StageContext<'_>, control: SubstreamControl) {
     let Some(mut outlet) = self.take_outlet() else {
       return;

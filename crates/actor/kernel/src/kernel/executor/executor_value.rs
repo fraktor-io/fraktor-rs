@@ -757,7 +757,9 @@ impl PendingUnsubscriberDebug {
   }
 }
 
-pub(super) type CustomScatterGatherTimeoutEntry = (Option<ScatterGatherTimeout>, Option<Arc<dyn Cancellable>>);
+/// The expiry of a router deadline that has a task on the scheduler, and that
+/// task once it is booked.
+pub(super) type ScheduledRouterDeadline = (Option<ScatterGatherTimeout>, Option<Arc<dyn Cancellable>>);
 
 /// Mutable system-wide tables guarded by [`SharedTables`]'s rank-2 lock.
 ///
@@ -877,7 +879,9 @@ pub(super) struct ExecutorState {
   pub(super) fsm_state_extra_slots: BTreeMap<ActorKey, Vec<FsmTimerSlot>>,
   pub(super) scatter_gather_timeouts: BTreeMap<(Duration, ScatterGatherTimeoutKey), ScatterGatherTimeout>,
   pub(super) scatter_gather_timeout_deadlines: BTreeMap<ScatterGatherTimeoutKey, Duration>,
-  pub(super) custom_scatter_gather_timeouts: BTreeMap<ScatterGatherTimeoutKey, CustomScatterGatherTimeoutEntry>,
+  /// The deadlines that have a task of their own on the scheduler. Whoever takes
+  /// one out of here ends it.
+  pub(super) scheduled_router_deadlines: BTreeMap<ScatterGatherTimeoutKey, ScheduledRouterDeadline>,
   /// Lowered by every timer put in `receive_timeout_index`,
   /// `fsm_timer_index`, or `scatter_gather_timeouts`.
   pub(super) timer_floor: Arc<TimerFloor>,
@@ -1350,7 +1354,7 @@ impl Executor {
       fsm_state_extra_slots: BTreeMap::new(),
       scatter_gather_timeouts: BTreeMap::new(),
       scatter_gather_timeout_deadlines: BTreeMap::new(),
-      custom_scatter_gather_timeouts: BTreeMap::new(),
+      scheduled_router_deadlines: BTreeMap::new(),
       timer_floor: Arc::clone(&timer_floor),
       discarded_scatter_gather_timeouts: BTreeSet::new(),
       #[cfg(feature = "blocking-api")]
@@ -2387,12 +2391,6 @@ impl SharedTables {
   /// (`ActorSystem.scala:1351`, `AbstractDispatcher.scala:220-224`). The
   /// report runs under `catcher`, so a subscriber that panics does not cut the
   /// remaining callbacks short either.
-  ///
-  /// The report publishes a clone, and this frame keeps the event that owns
-  /// the caught payload until the publication has returned or unwound. An
-  /// unwinding subscriber then never drops the last owner, so a payload whose
-  /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
-  /// afterwards under `catcher` as well.
   fn report_termination_callback_failure(
     &self,
     message: Option<String>,
@@ -2400,13 +2398,24 @@ impl SharedTables {
     payload: FailurePayload,
     catcher: &dyn FailureCatcher,
   ) {
-    let mut error = Error::with_cause_and_message(
+    let error = Error::with_cause_and_message(
       String::from(cause_type),
       message.clone(),
       String::from(DISPATCHER_LOG_SOURCE),
       ACTOR_LOG_CLASS,
       message.as_deref(),
     );
+    self.report_caught_failure(error, payload, catcher);
+  }
+
+  /// Reports `error`, whose cause is the caught `payload`, under `catcher`.
+  ///
+  /// The report publishes a clone, and this frame keeps the event that owns
+  /// the caught payload until the publication has returned or unwound. An
+  /// unwinding subscriber then never drops the last owner, so a payload whose
+  /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
+  /// afterwards under `catcher` as well.
+  pub(super) fn report_caught_failure(&self, mut error: Error, payload: FailurePayload, catcher: &dyn FailureCatcher) {
     if let Some(payload) = payload {
       error = error.with_captured_cause(ErrorCause::from_payload(payload));
     }
@@ -3610,7 +3619,7 @@ impl SharedTables {
     for message in drain.system {
       self.route_drained_system_message(message, child.clone());
     }
-    self.publish_envelopes_to_dead_letters(drain.messages, child);
+    self.leave_to_dead_letters(drain.messages, child);
     self.run_termination_callbacks(child);
     self.check_guardian_branch_progress();
   }
@@ -4335,6 +4344,27 @@ impl SharedTables {
     }
   }
 
+  /// Publishes what the stopped `recipient` leaves, as
+  /// [`publish_envelopes_to_dead_letters`](Self::publish_envelopes_to_dead_letters)
+  /// does, and goes on after a panic.
+  ///
+  /// The dead letters ask an envelope for its type, and a user's may panic.
+  /// Pekko's type test cannot throw (`ActorRef.scala:681-692`), so the letters
+  /// behind it always arrive, and the stop always tells the parent and the
+  /// watchers (`FaultHandling.scala:247-273`). Here only the envelope that
+  /// panicked is lost, and the system logs it. Without a failure catcher the
+  /// panic unwinds.
+  fn leave_to_dead_letters(&self, envelopes: impl IntoIterator<Item = Envelope>, recipient: &ActorRef) {
+    let Some(catcher) = self.failure_catcher() else {
+      return self.publish_envelopes_to_dead_letters(envelopes, recipient);
+    };
+    for envelope in envelopes {
+      let mut envelope = Some(envelope);
+      let outcome = catcher.run(&mut || self.publish_envelopes_to_dead_letters(envelope.take(), recipient));
+      self.report_uncaught_error(outcome, catcher);
+    }
+  }
+
   /// Applies `mailbox_capacity` to a returning stash against `queued_backlog`.
   fn split_stash_overflow(
     capacities: (CapacityLimit, CapacityLimit),
@@ -4363,7 +4393,7 @@ impl SharedTables {
     let backlog = mailbox.number_of_messages();
     let stash = cell.take_stash();
     let (overflow, remaining) = Self::split_stash_overflow(cell.capacities(), stash, backlog);
-    self.publish_envelopes_to_dead_letters(overflow, &target);
+    self.leave_to_dead_letters(overflow, &target);
     let drain = mailbox.close();
     let runs = self.manual.take_runs_of(&mailbox);
     drop(runs);
@@ -4371,16 +4401,13 @@ impl SharedTables {
     for message in drain.system {
       self.route_drained_system_message(message, target.clone());
     }
-    self.publish_envelopes_to_dead_letters(remaining, &target);
+    self.leave_to_dead_letters(remaining, &target);
     if mailbox.is_logger_queue() {
       let log_level = self.inner.with(|s| s.event_stream.clone()).and_then(|stream| stream.log_level());
       let sink = self.event_sink();
       LoggerQueue::flush_envelopes(drain.messages, log_level, sink.as_deref());
     } else {
-      for envelope in drain.messages {
-        let (message, sender) = envelope.into_message();
-        self.publish_dead_letter(message, sender, &target);
-      }
+      self.leave_to_dead_letters(drain.messages, &target);
     }
   }
 
@@ -5455,8 +5482,11 @@ impl SharedTables {
     if message.is::<PoisonPill>() {
       return self.invoke_poison_pill(cell, mailbox);
     }
-    let payload_type = message.receive_timeout_type_id();
-    let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
+    let Ok((message, payload_type)) = self.receive_timeout_type(cell, message) else {
+      // The exception ends the run of Pekko's mailbox (`Mailbox.scala:262-293`).
+      return Next::Yield;
+    };
+    let timeout_begun = self.receive_timeout_begin(cell, payload_type);
     let catcher = self.failure_catcher();
     let failed_type = message.payload_type_name();
     let (outcome, sender, death_pact, failed_payload) = if let Some(identify) = message.downcast_ref::<Identify>() {
@@ -5504,7 +5534,7 @@ impl SharedTables {
     }
     // The failure is reported first, as the check stands in the `finally` of
     // Pekko's `invoke` (`ActorCell.scala:567-585`).
-    self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
+    self.receive_timeout_end(cell, payload_type, timeout_begun);
     self.fire_due_timers();
     Next::Continue
   }
@@ -5522,9 +5552,10 @@ impl SharedTables {
       return Some((message, sender));
     };
     let Some(unwrapped) = cell.intercept_timer_msg(&header) else {
-      let payload_type = message.receive_timeout_type_id();
-      let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
-      self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
+      let (message, payload_type) = self.receive_timeout_type(cell, message).ok()?;
+      drop(message);
+      let timeout_begun = self.receive_timeout_begin(cell, payload_type);
+      self.receive_timeout_end(cell, payload_type, timeout_begun);
       self.fire_due_timers();
       return None;
     };
@@ -6225,10 +6256,6 @@ impl SharedTables {
     for lane in &mut lanes {
       unsent.push(lane.recipients.with(|recipients| mem::replace(recipients, vec::Vec::new().into_iter())));
     }
-    if let Some(scheduler) = &self.custom_scheduler {
-      scheduler.close();
-    }
-    self.scheduler.close();
     for reference in fn_refs.iter().filter(|reference| *reference != self.dead_letters.as_ref()) {
       if let Some(boundary) = reference.boundary() {
         boundary.close();
@@ -6239,10 +6266,6 @@ impl SharedTables {
       held.push(entry.mailbox.close());
     }
     let (undelivered, tasks) = self.close_queued_tasks();
-    if let Some(pool) = self.manual.pool() {
-      pool.shutdown();
-    }
-    self.dispatcher_execution_context.shutdown();
     drop(pending);
     drop(waiting_fn);
     drop(fn_refs);
@@ -6257,7 +6280,7 @@ impl SharedTables {
     self.tree.clear();
     self.queued_notices.store(0, Ordering::Relaxed);
     self.manual.clear_pending_dwms();
-    let (dropped_rest, receive_timeout_tasks, mut fsm_timers, custom_scatter_gather_timeouts) = self.inner.with(|s| {
+    let (dropped_rest, receive_timeout_tasks, mut fsm_timers, scheduled_router_deadlines) = self.inner.with(|s| {
       let ref_parents = mem::take(&mut s.ref_parents);
       s.active_runs = 0;
       let nc_watched_by = mem::take(&mut s.non_cell_watched_by);
@@ -6269,14 +6292,14 @@ impl SharedTables {
       s.fsm_timer_index.clear();
       #[cfg(feature = "test-support")]
       s.fsm_state_extra_slots.clear();
-      let custom_scatter_gather_timeouts = mem::take(&mut s.custom_scatter_gather_timeouts);
+      let scheduled_router_deadlines = mem::take(&mut s.scheduled_router_deadlines);
       s.running.clear();
       let callbacks = (mem::take(&mut s.termination_callbacks), mem::take(&mut s.termination_callback_queue));
       (
         (ref_parents, nc_watched_by, receive_timeouts, callbacks),
         receive_timeout_tasks,
         fsm_timers,
-        custom_scatter_gather_timeouts,
+        scheduled_router_deadlines,
       )
     });
     for (_, handle) in receive_timeout_tasks.into_values() {
@@ -6289,7 +6312,7 @@ impl SharedTables {
         handle.cancel();
       }
     }
-    for (expire, handle) in custom_scatter_gather_timeouts.into_values() {
+    for (expire, handle) in scheduled_router_deadlines.into_values() {
       if let Some(handle) = handle {
         handle.cancel();
       }
@@ -6392,11 +6415,58 @@ impl SharedTables {
     }
   }
 
-  /// Arms completion of the system's termination future, publishing once the
-  /// last active mailbox reservation drops.
+  /// Closes the scheduler, once, after the last termination callback and
+  /// before the end completes, and then shuts the dispatchers' executors down.
+  ///
+  /// Pekko registers `stopScheduler()` as the first termination callback, so
+  /// it runs last (`ActorSystem.scala:1093`, `:1335-1363`), and its
+  /// dispatchers live until the scheduler runs or refuses their shutdown
+  /// action (`AbstractDispatcher.scala:245-259`, `:287-305`). It is a step of
+  /// its own here because a fatal end drops the callbacks.
+  fn stop_scheduler(&self) {
+    if !self.inner.with(|s| s.lifecycle.claim_scheduler_stop()) {
+      return;
+    }
+    if let Some(scheduler) = &self.custom_scheduler {
+      self.report_unwind(|| scheduler.close());
+    }
+    self.report_unwind(|| self.scheduler.close());
+    self.report_unwind(|| {
+      if let Some(pool) = self.manual.pool() {
+        pool.shutdown();
+      }
+    });
+    self.report_unwind(|| self.dispatcher_execution_context.shutdown());
+  }
+
+  /// Runs `step`, and reports a panic as the default dispatcher reports a
+  /// termination callback that throws (`ActorSystem.scala:1354`). It never
+  /// unwinds, so the end may run it while its caller's thread unwinds.
+  fn report_unwind(&self, step: impl FnOnce()) {
+    let Err(payload) = catch_unwind(step) else {
+      return;
+    };
+    execution_host::ignore_unwind(|| {
+      let (cause_type, message) = execution_host::describe_panic_payload(payload.as_ref());
+      let error = Error::with_cause_and_message(
+        String::from(cause_type),
+        message.clone(),
+        String::from(DISPATCHER_LOG_SOURCE),
+        ACTOR_LOG_CLASS,
+        message.as_deref(),
+      );
+      self.report_dispatch_failure(error.with_captured_cause(ErrorCause::from_payload(payload)));
+    });
+  }
+
+  /// Stops the scheduler and arms completion of the system's termination
+  /// future, publishing once the last active mailbox reservation drops.
   fn complete_termination(&self) {
     let outcome = self.termination_outcome();
-    self.reservations.arm_completion(self.termination.clone(), outcome);
+    drop(FinishOnDrop {
+      shared: self,
+      pending: Some((Arc::clone(&self.reservations), self.termination.clone(), outcome)),
+    });
   }
 
   fn termination_outcome(&self) -> TerminationOutcome {
@@ -8028,7 +8098,7 @@ impl Executor {
     let has_deferred = pending_completion.is_some() || !callbacks.is_empty();
     let deferred_completion =
       has_deferred.then(|| (executor.enter_deferred_completion(), executor.enter_teardown_context()));
-    let finish_on_drop = FinishOnDrop { pending: pending_completion };
+    let finish_on_drop = FinishOnDrop { shared: executor, pending: pending_completion };
     let run_callbacks = || executor.run_system_termination_callbacks(callbacks);
     let result = match result {
       | Ok(value) => {
@@ -8367,15 +8437,31 @@ impl Drop for FatalOnUnwind<'_> {
   }
 }
 
-// Completes the system's termination future on both normal return and unwind
-// from `register_on_termination` callbacks.
-struct FinishOnDrop {
-  pending: Option<(Arc<ReservationTracker>, TerminationFuture, TerminationOutcome)>,
+type PendingCompletion = (Arc<ReservationTracker>, TerminationFuture, TerminationOutcome);
+
+// Stops the scheduler and completes the system's termination future on both
+// normal return and unwind from `register_on_termination` callbacks.
+struct FinishOnDrop<'a> {
+  shared: &'a SharedTables,
+  pending: Option<PendingCompletion>,
 }
 
-impl Drop for FinishOnDrop {
+impl Drop for FinishOnDrop<'_> {
   fn drop(&mut self) {
-    if let Some((reservations, termination, outcome)) = self.pending.take() {
+    let completion = CompleteOnDrop(self.pending.take());
+    if completion.0.is_some() {
+      self.shared.stop_scheduler();
+    }
+  }
+}
+
+// Completes the end also when the scheduler of a user panics while it closes
+// on a host that cannot catch the panic.
+struct CompleteOnDrop(Option<PendingCompletion>);
+
+impl Drop for CompleteOnDrop {
+  fn drop(&mut self) {
+    if let Some((reservations, termination, outcome)) = self.0.take() {
       reservations.arm_completion(termination, outcome);
     }
   }
