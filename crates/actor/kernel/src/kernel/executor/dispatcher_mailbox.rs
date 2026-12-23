@@ -65,7 +65,7 @@ use crate::kernel::{
       BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, LoggerQueue, MessageQueue,
       UnboundedQueue, UnstartedQueue,
     },
-    pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor, Ticket},
+    pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor},
     DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
     DEFAULT_DISPATCHER_ID,
   },
@@ -406,16 +406,7 @@ impl SharedTables {
       if pool.has_default_executor() {
         self.dispatcher_execution_context.mark_pool_backed();
       }
-      let gate = self.self_handle.clone();
-      let ticket = move |slot: usize, named: Option<RunRef<ActorCell>>| -> Ticket {
-        let gate = gate.clone();
-        Box::new(move || {
-          if let Some(gate) = gate.upgrade() {
-            Executor::run_pooled_ticket(&gate, slot, named);
-          }
-        })
-      };
-      self.manual.install_pool(pool, Box::new(ticket));
+      self.manual.install_pool(pool, Executor::ticket_maker(self.self_handle.clone()));
     }
   }
 
@@ -529,11 +520,8 @@ impl SharedTables {
       return;
     };
     self.fire_due_timers();
-    let task = match named.map(RunRef::claim) {
-      | Some(Ok(run)) => Some((ManualTask::Run(run), None)),
-      | Some(Err(_)) | None => ManualExecutor::pop_for(&self.manual, slot),
-    };
-    match task {
+    let claimed = named.and_then(|run| run.claim().ok()).map(|run| (ManualTask::Run(run), None));
+    match claimed.or_else(|| ManualExecutor::pop_for(&self.manual, slot)) {
       | Some(task) => self.run_ticket_task(in_run, task),
       | None => {
         self.manual.park_ticket(slot);

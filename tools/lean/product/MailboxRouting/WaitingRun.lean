@@ -64,11 +64,6 @@ theorem and_not_one_eq (x : Nat) (h : x < 2 ^ 64) : x &&& (2 ^ 64 - 2) = 2 * (x 
   have hmod : ¬ (x &&& (2 ^ 64 - 2)) % 2 = 1 := by simp [Nat.and_mod_two_eq_one]
   scalar_tac
 
-theorem or_one_eq (x : Nat) (h : x % 2 = 0) : x ||| 1 = x + 1 := by
-  have := or_one_div x
-  have := or_one_mod x
-  scalar_tac
-
 /-! ## Queries -/
 
 /- Informal: bit 0 tells whether a run waits. -/

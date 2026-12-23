@@ -364,10 +364,10 @@ impl HandOver {
     Self { manual, attention, reservations, mailbox: Arc::new(mailbox) }
   }
 
-  /// Hands over a run the sender has reserved.
-  fn send(&self) {
+  /// Wins a run, as a message to an idle mailbox does.
+  fn reserve(&self) -> MailboxRun<NeverRun> {
     assert!(self.reservations.try_acquire() && self.mailbox.status_for_replay().set_as_scheduled());
-    self.manual.submit(ManualTask::Run(MailboxRun::new(Arc::clone(&self.mailbox))));
+    MailboxRun::new(Arc::clone(&self.mailbox))
   }
 
   /// Closes the mailbox as a stop does.
@@ -382,13 +382,13 @@ impl HandOver {
     drop(self.manual.gather(iter::once(&self.mailbox)));
   }
 
-  /// Lets a sender and `other` start at once.
-  fn race(&self, other: impl Fn(&Self) + Sync) {
-    let start = Barrier::new(2);
+  /// Lets a sender hand over the run it has won while `other` goes on.
+  fn race(&self, other: impl Fn(&Self)) {
+    let (run, start) = (self.reserve(), &Barrier::new(2));
     thread::scope(|scope| {
-      scope.spawn(|| {
+      scope.spawn(move || {
         start.wait();
-        self.send();
+        self.manual.submit(ManualTask::Run(run));
       });
       start.wait();
       other(self);
@@ -429,6 +429,23 @@ fn the_end_finds_the_run_of_a_sender_that_did_not_see_it() {
     assert!(!system.mailbox.has_waiting_run(), "no run waits where the end does not look");
     assert_eq!((system.listed(), system.reservations.active_count()), (1, 1));
   }
+}
+
+/// The end begins after the first look of a sender, and moves the waiting runs
+/// before the sender leaves its own. The runs are moved only once, so the
+/// sender takes its run back for the list, where the end looks. The race above
+/// seldom goes this way.
+#[test]
+fn a_sender_that_missed_the_end_takes_its_run_back() {
+  let system = HandOver::new(true);
+  let run = system.reserve();
+  system.end();
+  let Ok(named) = run.leave_in_mailbox() else {
+    panic!("the actor is in the table");
+  };
+
+  assert!(system.manual.look_again_for_replay(named).is_err(), "the run goes to the list");
+  assert!(!system.mailbox.has_waiting_run());
 }
 
 /// The executor refuses the sender while the end moves the run. Either the

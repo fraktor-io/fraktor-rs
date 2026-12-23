@@ -76,7 +76,7 @@ use core::{
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
 use portable_atomic::Ordering;
 use quint_connect::{
-  runner::{run_test, Config, RunConfig, TestConfig},
+  runner::{run_test, Config as TestRunner, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
 };
 use serde::Deserialize;
@@ -281,7 +281,7 @@ enum Answer {
 struct Seat {
   stops: Sender<Stop>,
   answers: Receiver<Answer>,
-  /// The address of the ticket the executor has just refused.
+  /// The address of the ticket the executor has just refused once.
   refused: Cell<usize>,
 }
 
@@ -315,8 +315,10 @@ impl DispatcherExecutor for AskingExecutor {
     let ticket = ptr::from_ref(&*task).cast::<()>() as usize;
     let answer = SEAT.with_borrow(|seat| {
       let Some(seat) = seat else { return Some(Answer::Take) };
-      let answer = seat.stop(Stop::Execute { again: seat.refused.take() == ticket });
-      if matches!(answer, Some(Answer::Refuse)) {
+      let again = seat.refused.take() == ticket;
+      let answer = seat.stop(Stop::Execute { again });
+      // Nobody asks a third time, and the next ticket may get the same address.
+      if matches!(answer, Some(Answer::Refuse)) && !again {
         seat.refused.set(ticket);
       }
       answer
@@ -702,8 +704,8 @@ impl State<Replay> for Observed {
   }
 }
 
-fn directed(run: &str) -> Config<TestConfig> {
-  Config {
+fn directed(run: &str) -> TestRunner<TestConfig> {
+  TestRunner {
     test_name: run.into(),
     gen_config: TestConfig {
       spec: SPEC.into(),
@@ -715,8 +717,8 @@ fn directed(run: &str) -> Config<TestConfig> {
   }
 }
 
-fn random(step: &str, max_samples: usize, max_steps: usize) -> Config<RunConfig> {
-  Config {
+fn random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunConfig> {
+  TestRunner {
     test_name: step.into(),
     gen_config: RunConfig {
       spec: SPEC.into(),

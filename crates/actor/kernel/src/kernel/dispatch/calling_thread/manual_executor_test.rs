@@ -40,6 +40,12 @@ impl<C: MailboxCell> ManualExecutor<C> {
     };
     self.tasks.with(|tasks| tasks.as_ref().map(|queue| queue.tasks.iter().map(entry).collect()))
   }
+
+  /// The second look of a sender, for a test that puts a step of another
+  /// thread before it.
+  pub(crate) fn look_again_for_replay(&self, named: RunRef<C>) -> Result<RunRef<C>, MailboxRun<C>> {
+    self.look_again(named)
+  }
 }
 
 /// An executor that takes every ticket and runs none.

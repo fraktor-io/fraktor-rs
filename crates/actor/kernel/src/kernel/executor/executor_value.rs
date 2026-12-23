@@ -148,6 +148,7 @@ use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::ReadyTask;
+use crate::kernel::dispatch::calling_thread::TicketMaker;
 use crate::kernel::dispatch::calling_thread::UserTurn;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::AcquireCell;
@@ -8006,9 +8007,22 @@ impl Executor {
     })
   }
 
+  /// Makes the tickets for the pools of the system `gate`. A ticket that
+  /// outlives its system does nothing.
+  pub(super) fn ticket_maker(gate: Weak<Self>) -> TicketMaker<ActorCell> {
+    Box::new(move |slot, named| {
+      let gate = gate.clone();
+      Box::new(move || {
+        if let Some(gate) = gate.upgrade() {
+          Self::run_pooled_ticket(&gate, slot, named);
+        }
+      })
+    })
+  }
+
   /// Runs one pooled ticket for `slot`, which names the run `named` when it
   /// is for one, directly on the worker thread (#1224).
-  pub(super) fn run_pooled_ticket(executor: &Executor, slot: usize, named: Option<RunRef<ActorCell>>) {
+  fn run_pooled_ticket(executor: &Executor, slot: usize, named: Option<RunRef<ActorCell>>) {
     let pending = Self::lend(executor, |executor| {
       executor.run_ticket(slot, named);
       executor.settle_after_run();

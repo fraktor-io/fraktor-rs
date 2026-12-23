@@ -22,6 +22,7 @@ use core::ptr;
 
 use fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber;
 
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::AcquireCell;
 use crate::kernel::dispatch::mailbox::Mailbox;
@@ -173,6 +174,48 @@ impl<C: MailboxCell> MailboxRun<C> {
       RunOutcome::Idle
     };
     RunReport { outcome, delivered }
+  }
+}
+
+// How a mailbox hands its runs to the dispatcher, and what the system asks of
+// a run that waits in it.
+impl<C: MailboxCell> Mailbox<C> {
+  /// Reserves the mailbox and, when this call wins, hands the run to the
+  /// dispatcher.
+  pub(crate) fn schedule(mailbox: &Arc<Self>) {
+    if let Some(run) = Self::try_schedule(mailbox) {
+      mailbox.hand_over(ManualTask::Run(run));
+    }
+  }
+
+  /// Hands `task` to the dispatcher of this mailbox. Without one (the system
+  /// is gone), the task is dropped here, outside every lock.
+  pub(crate) fn hand_over(&self, task: ManualTask<C>) {
+    if let Some(executor) = self.executor() {
+      executor.submit(task);
+    }
+  }
+
+  /// Returns the dispatcher of this mailbox, while its system is alive. The
+  /// only place that follows the way back.
+  pub(crate) fn executor(&self) -> Option<Arc<ManualExecutor<C>>> {
+    self.executor.upgrade()
+  }
+
+  /// Lets the run of this mailbox wait in it from now on, as its actor comes
+  /// into the table of the system.
+  pub(crate) fn enter_table(&self) {
+    self.waiting.enter_table();
+  }
+
+  /// Returns whether a run waits in the mailbox.
+  pub(crate) fn has_waiting_run(&self) -> bool {
+    self.waiting.is_waiting()
+  }
+
+  /// Takes the run that waits in `mailbox`, for the end of the system.
+  pub(crate) fn take_waiting_run(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
+    mailbox.waiting.take_any().map(|number| MailboxRun::numbered(Arc::clone(mailbox), number))
   }
 }
 

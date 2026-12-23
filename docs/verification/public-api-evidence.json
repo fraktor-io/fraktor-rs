@@ -5159,6 +5159,26 @@
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
   },
+  "waiting-run": {
+    "lean": [
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_start_valid",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_steps_keep_valid",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_enter_table_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_draw_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_leave_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_taken_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_waiting_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_claim_takes_exactly_its_run",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_old_number_claims_nothing"
+    ],
+    "mbt": [
+      "dispatcher-direct-run"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/dispatcher_direct_run.qnt#invariant"
+    ],
+    "scope": "The word that holds the waiting run of a mailbox (#105): which run waits, whether the actor is in the table, and the number of the last run. Lean proves each query and each step against the abstract word, that a new number is never one drawn before, and that a claim takes exactly the run it names while an old number takes nothing. The dispatcher-direct-run MBT replays dispatcher_direct_run.qnt on a real system and compares the waiting number of each mailbox after every step."
+  },
   "wasm-browser-host-adapter": {
     "mbt": [
       "wasm-browser-host-signal",

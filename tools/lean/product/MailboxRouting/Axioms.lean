@@ -25,6 +25,12 @@ import MailboxRouting.WaitingRun
 #print axioms MailboxRouting.Proofs.status_open_unsuspended_can_be_scheduled
 #print axioms MailboxRouting.Proofs.status_closed_refuses_suspend
 #print axioms MailboxRouting.Proofs.status_closed_refuses_resume
+#print axioms MailboxRouting.Proofs.or_one_div
+#print axioms MailboxRouting.Proofs.or_one_mod
+#print axioms MailboxRouting.Proofs.or_two_div
+#print axioms MailboxRouting.Proofs.or_two_mod
+#print axioms MailboxRouting.Proofs.and_two_eq
+#print axioms MailboxRouting.Proofs.and_not_one_eq
 #print axioms MailboxRouting.Proofs.waiting_run_is_waiting_refines
 #print axioms MailboxRouting.Proofs.waiting_run_is_in_table_refines
 #print axioms MailboxRouting.Proofs.waiting_run_number_refines

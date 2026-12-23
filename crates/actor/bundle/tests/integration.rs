@@ -152,6 +152,7 @@ mod event_bus_spec;
 mod event_debug_log_class_spec;
 mod event_stream_lower_restart_spec;
 mod event_stream_spec;
+mod executor_order_test;
 mod explicit_ask_spec;
 mod extension_spec;
 mod external_child_spawn_regression_test;
