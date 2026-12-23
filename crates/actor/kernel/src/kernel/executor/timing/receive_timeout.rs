@@ -449,23 +449,24 @@ impl SharedTables {
     }
   }
 
+  /// Sends the `ReceiveTimeout` of a task that the supplied scheduler runs.
+  ///
+  /// The task sends whatever has become of the actor and its timeout since the
+  /// scheduler handed it over, because a cancel that comes later is too late
+  /// (`LightArrayRevolverScheduler.scala:403-424`).
   fn fire_scheduled_receive_timeout(&self, key: ActorKey, token: u64, timeout: Duration, target: &ActorRef) {
-    let (send, old_handle) = self.inner.with(|s| {
+    let fired = self.inner.with(|s| {
       if !s.receive_timeout_tasks.get(&key).is_some_and(|entry| entry.0 == token) {
-        return (false, None);
+        return None;
       }
-      let old = s.receive_timeout_tasks.remove(&key);
-      let alive = s.actors.contains_key(&key);
       if let Some(state) = s.receive_timeouts.get_mut(&key) {
         state.mark_fired();
       }
-      (alive, old)
+      s.receive_timeout_tasks.remove(&key)
     });
-    drop(old_handle);
-    if send {
-      let sender = self.dead_letters();
-      target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
-    }
+    drop(fired);
+    let sender = self.dead_letters();
+    target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
   }
 
   /// Fires the earliest receive timeout when its deadline has come by `now`, read

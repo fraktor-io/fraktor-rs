@@ -313,6 +313,7 @@ mod supervisor_logging_enabled_test;
 mod supervisor_misc_spec;
 mod supervisor_spec;
 mod supervisor_tree_spec;
+mod supplied_scheduler_test;
 mod switch_extra_test;
 mod switch_model_test;
 mod switch_spec;
