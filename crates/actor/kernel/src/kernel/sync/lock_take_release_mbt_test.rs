@@ -43,6 +43,7 @@ use alloc::{
 };
 use core::cell::RefCell;
 use core::mem::ManuallyDrop;
+use core::panic::Location;
 use core::time::Duration;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
@@ -54,7 +55,7 @@ use fraktor_actor_port::sync::{LockFactory, RawLock};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-use super::super::{LockCell, LockStorage, Taker};
+use super::super::{LockCell, LockStorage};
 use super::panic_text;
 use crate::kernel::{
   sync::{Arc, OwnerRecord, SpinLockFactory},
@@ -564,7 +565,7 @@ fn lock_take_release_mbt_rejects_each_mutant() {
 /// The cell, except that it lets the lock go on the line after the code: an
 /// unwind passes that line.
 fn with_release_after_the_code(cell: &LockCell<()>, code: &dyn Fn()) {
-  let Some(acquired) = cell.lock.try_acquire(Taker::here()) else {
+  let Some(acquired) = cell.lock.try_acquire(OwnerRecord::caller(), Location::caller()) else {
     return real_with(cell, code);
   };
   let acquired = ManuallyDrop::new(acquired);
@@ -594,7 +595,7 @@ fn with_record_cleared_last(cell: &LockCell<()>, code: &dyn Fn()) {
 
 /// The cell, except that it does not record who took the lock.
 fn with_no_record(cell: &LockCell<()>, code: &dyn Fn()) {
-  let Some(_acquired) = cell.lock.try_acquire(Taker::here()) else {
+  let Some(_acquired) = cell.lock.try_acquire(OwnerRecord::caller(), Location::caller()) else {
     return real_with(cell, code);
   };
   cell.lock.owner.clear();
