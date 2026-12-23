@@ -19,8 +19,37 @@
 //            the raw lock is still held
 //
 // How a thread sleeps for a held lock and is woken is in `std_raw_lock.qnt`,
-// and how sections nest is in `lock_owner.qnt`. Pekko has no counterpart. It
-// takes JVM monitors, which let their holder in again and need no record.
+// and how sections nest is in `lock_owner.qnt`.
+//
+// Pekko v2.0.0, in actor/src/main/scala/org/apache/pekko/:
+//   actor/RepointableActorRef.scala:319-323, `UnstartedCell.locked`: take the
+//     lock, run the body, let go in `finally`. `with` keeps this order, and
+//     lets go on every way out as `finally` does.
+//   actor/ActorRef.scala:903-926, `FunctionRef.sendTerminated`: the section
+//     (:903-918) hands out what it found, and the calls to other actors come
+//     after it. The kernel uses the sections of a cell the same way.
+//
+// Changed on purpose, with the reason:
+//   - The holder is not let in again. `ReentrantLock`
+//     (actor/RepointableActorRef.scala:214) and `synchronized` let it in, and
+//     `replaceWith` (:224-250) counts on that: what it sends on may queue more
+//     on the same cell. A section of a cell has the only `&mut` to the value,
+//     so no second one may run inside it: `with` panics and names both places,
+//     and `try_with` refuses (#1294). Code that has to enter again takes
+//     `ReentrantMonitor` instead (`lock_owner.qnt`). No code of a user runs
+//     inside a section (`LockCell`), so a user does not meet the panic.
+//   - The state has a `record` of the holder. A JVM lock knows its holder. A
+//     lock of the port does not, so the cell keeps the record next to it. In
+//     `taken` and `cleared` the lock is held and the record names no one.
+//   - The state has the way in (`offers`, `way`). A `ReentrantLock` is always
+//     taken in one call and let go in another. A lock of the port may only be
+//     able to run closed sections, as one that masks interrupts meanwhile
+//     (#1286).
+//   - `try_with` has no original. Pekko takes no lock where the kernel calls
+//     it: the context of a logger is a field (event/Logging.scala:1644), and
+//     `ManagedActorClassification` swaps its mappings and tries again
+//     (event/EventBus.scala:309-330). `try_with` gives up at once instead.
+//     What its callers do then is outside this model.
 //
 // Rust-specific transitions:
 //   (1) in-flight: a context holds the raw lock while the record does not
