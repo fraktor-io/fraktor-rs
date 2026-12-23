@@ -35,8 +35,9 @@ struct PendingDelivery<D, M> {
 /// and preserves continuity across snapshot/restore restarts.
 ///
 /// A new value is in the recovery phase, like a Pekko actor before the end of its replay: the
-/// replayed events call [`Self::deliver`] and [`Self::confirm_delivery`] as usual, but nothing is
-/// sent. The caller ends the phase with [`Self::complete_recovery`].
+/// replayed events call [`Self::deliver`] and [`Self::confirm_delivery`] as usual, but `deliver`
+/// sends nothing. The caller ends the phase with [`Self::complete_recovery`]. The phase does not
+/// begin again: for each new recovery, as after a restart, create a new value.
 pub struct AtLeastOnceDelivery<D, M> {
   window: DeliveryWindow,
   policy: RedeliveryPolicy,
@@ -153,47 +154,40 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     self.on_redeliver_tick(now)
   }
 
-  /// Advances one redelivery timer tick at timestamp `now`. During recovery it returns nothing.
+  /// Advances one redelivery timer tick at timestamp `now`.
   ///
-  /// Selects overdue unconfirmed deliveries ordered by oldest send, never sent first (breaking ties
-  /// by ascending `delivery_id`), up to `burst_limit`, and records them as sent at `now`. A delivery
-  /// is also in `warnings` when it had already been sent `warn_after_attempts` times.
+  /// Selects overdue unconfirmed deliveries by ascending `delivery_id`, up to `burst_limit`, and
+  /// records them as sent at `now`. A delivery is also in `warnings` when it had already been sent
+  /// `warn_after_attempts` times (`AtLeastOnceDelivery.scala:323-347`).
+  ///
+  /// A tick during recovery also sends: the deliveries recorded so far are due
+  /// (`AtLeastOnceDelivery.scala:406-413`). Stop the timer before a recovery to avoid this.
   pub fn on_redeliver_tick(&mut self, now: u64) -> RedeliveryTick<D, M>
   where
     D: Clone,
     M: Clone,
   {
-    if self.recovering || !self.policy.within_burst(0) {
-      return RedeliveryTick { redeliveries: Vec::new(), warnings: Vec::new() };
-    }
-    let mut overdue: Vec<(Option<u64>, u64)> = self
-      .unconfirmed
-      .iter()
-      .filter_map(|(&delivery_id, entry)| {
-        self.policy.is_overdue(entry.sent_at, now).then_some((entry.sent_at, delivery_id))
-      })
-      .collect();
-    overdue.sort_unstable();
-
+    let policy = self.policy;
     let mut redeliveries = Vec::new();
     let mut warnings = Vec::new();
     let mut redelivered = 0_u64;
-    for (_, delivery_id) in overdue {
-      if !self.policy.within_burst(redelivered) {
+    for (&delivery_id, entry) in &mut self.unconfirmed {
+      if !policy.within_burst(redelivered) {
         break;
       }
-      if let Some(entry) = self.unconfirmed.get_mut(&delivery_id) {
-        let sent_before = entry.sent_times;
-        entry.sent_at = Some(now);
-        entry.sent_times = sent_before.saturating_add(1);
-        let item =
-          UnconfirmedDelivery { delivery_id, destination: entry.destination.clone(), message: entry.message.clone() };
-        if self.policy.warns_at(sent_before) {
-          warnings.push(item.clone());
-        }
-        redeliveries.push(item);
-        redelivered = redelivered.saturating_add(1);
+      if !policy.is_overdue(entry.sent_at, now) {
+        continue;
       }
+      let sent_before = entry.sent_times;
+      entry.sent_at = Some(now);
+      entry.sent_times = sent_before.saturating_add(1);
+      let item =
+        UnconfirmedDelivery { delivery_id, destination: entry.destination.clone(), message: entry.message.clone() };
+      if policy.warns_at(sent_before) {
+        warnings.push(item.clone());
+      }
+      redeliveries.push(item);
+      redelivered = redelivered.saturating_add(1);
     }
     RedeliveryTick { redeliveries, warnings }
   }

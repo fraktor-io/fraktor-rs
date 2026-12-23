@@ -51,9 +51,32 @@ fn the_end_of_the_recovery_sends_unconfirmed_deliveries_up_to_the_burst_limit() 
   for _ in 0..6 {
     assert_eq!(sender.deliver("a".into(), |id| format!("m-{id}"), 0), Ok(None));
   }
-  assert_eq!(ids(&sender.on_redeliver_tick(100).redeliveries), [], "a tick during recovery");
   assert_eq!(ids(&sender.complete_recovery(0).redeliveries), [1, 2, 3, 4, 5]);
   assert_eq!(ids(&sender.on_redeliver_tick(1).redeliveries), [6]);
+}
+
+#[test]
+fn a_tick_during_the_recovery_sends_what_is_recorded_so_far() {
+  let mut sender = sender(5);
+  for _ in 0..2 {
+    assert_eq!(sender.deliver("a".into(), |id| format!("m-{id}"), 0), Ok(None));
+  }
+  assert_eq!(ids(&sender.on_redeliver_tick(0).redeliveries), [1, 2]);
+  assert!(sender.confirm_delivery(1));
+  assert_eq!(sender.deliver("a".into(), |id| format!("m-{id}"), 0), Ok(None));
+  assert_eq!(ids(&sender.complete_recovery(0).redeliveries), [3]);
+  assert_eq!(ids(&sender.on_redeliver_tick(10).redeliveries), [2, 3]);
+}
+
+#[test]
+fn overdue_deliveries_are_sent_by_id() {
+  let mut sender: Sender = AtLeastOnceDelivery::new(5, RedeliveryPolicy::new(10, 1, 5));
+  sender.complete_recovery(0);
+  for id in 1..=2 {
+    assert_eq!(sender.deliver("a".into(), |id| format!("m-{id}"), 0).unwrap().expect("sent").delivery_id, id);
+  }
+  let sent: Vec<_> = [10, 20, 21].map(|now| ids(&sender.on_redeliver_tick(now).redeliveries)).to_vec();
+  assert_eq!(sent, [[1], [1], [2]]);
 }
 
 #[test]

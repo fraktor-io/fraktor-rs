@@ -674,6 +674,10 @@ fn step_delivery_action(driver: &mut Driver, step: &Step) {
       driver.del_snap = Some(driver.delivery.get_delivery_snapshot());
       driver.del_last_outcome = "snapshotSaved".into();
     },
+    | "RestartDelivery" => {
+      driver.delivery = AtLeastOnceDelivery::new(driver.delivery.max_unconfirmed(), driver.delivery.policy());
+      driver.del_last_outcome = "restarted".into();
+    },
     | "RestoreDeliverySnapshot" => {
       let snap = driver.del_snap.clone().expect("snapshot must be saved before restore");
       let mut restarted = AtLeastOnceDelivery::new(pick(step, "max"), driver.delivery.policy());
@@ -722,6 +726,7 @@ fn apply_action(driver: &mut Driver, step: &Step) {
     | "ConfirmMsg"
     | "RedeliverTick"
     | "CompleteRecovery"
+    | "RestartDelivery"
     | "SaveDeliverySnapshot"
     | "RestoreDeliverySnapshot" => {
       step_delivery_action(driver, step);
@@ -752,7 +757,7 @@ impl State<Driver> for Observation {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_replays_all_runs() {
-  let runs: [(&str, usize); 13] = [
+  let runs: [(&str, usize); 16] = [
     ("directLifecycleAndDeleteTest", 9),
     ("registryConflictAndTombstoneTest", 8),
     ("staleUncheckedDeleteReconcilesTest", 7),
@@ -761,10 +766,13 @@ fn state_and_delivery_replays_all_runs() {
     ("lateWriteCallbackPreservesNewerStateTest", 9),
     ("staleGetFencingTest", 17),
     ("deliveryCapConfirmRedeliverTest", 11),
-    ("deliveryFairRedeliveryNoStarvationTest", 8),
+    ("deliveryLowestIdFirstTest", 9),
     ("deliverySnapshotRestoreTest", 11),
     ("deliveryConfirmedInReplayTest", 5),
-    ("deliveryRecoverySendsUnconfirmedTest", 10),
+    ("deliveryRecoverySendsUnconfirmedTest", 9),
+    ("deliveryTickDuringRecoveryTest", 6),
+    ("deliverySentInRecoveryNotRepeatedTest", 4),
+    ("deliveryRestartWithoutSnapshotTest", 6),
     ("deliveryLoweredCapTest", 13),
   ];
   replay_mbt(SPEC, &runs, new_driver);
@@ -773,7 +781,7 @@ fn state_and_delivery_replays_all_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_rejects_broken_traces() {
-  let mutants: [Mutant<'_>; 13] = [
+  let mutants: [Mutant<'_>; 14] = [
     Mutant {
       name: "BugLateResultApplied",
       run: "timeoutSettlementAndLateReplyTest",
@@ -873,17 +881,33 @@ fn state_and_delivery_rejects_broken_traces() {
       diverges: "deliveryCapConfirmRedeliverTest step 4 DeliverMsg.delDeliveredId: expected 3, got 0",
     },
     Mutant {
-      name: "BugLowerIdStarvesOverdue",
-      run: "deliveryFairRedeliveryStepTest",
-      edits: &[("if (s1 < s0) 1 else 0", "0")],
-      violates: ("noOverdueStarvation", "redeliverTick"),
-      diverges: "deliveryFairRedeliveryStepTest step 5 RedeliverTick.delRedeliveredIds: expected [1], got [2]",
+      name: "BugLongestWaitingFirst",
+      run: "deliveryLowestIdFirstStepTest",
+      edits: &[(
+        "      if (o0) 0
+",
+        "      if (o1 and (not(o0) or delSentAt1 < delSentAt0)) 1
+      else if (o0) 0
+",
+      )],
+      violates: ("lowestOverdueIdFirst", "redeliverTick"),
+      diverges: "deliveryLowestIdFirstStepTest step 5 RedeliverTick.delRedeliveredIds: expected [2], got [1]",
+    },
+    Mutant {
+      name: "BugTickIgnoredDuringRecovery",
+      run: "deliverySentInRecoveryNotRepeatedTest",
+      edits: &[
+        ("val has0 = delUnconfirmedCount >= 1", "val has0 = not(delRecovering) and delUnconfirmedCount >= 1"),
+        ("val has1 = delUnconfirmedCount >= 2", "val has1 = not(delRecovering) and delUnconfirmedCount >= 2"),
+      ],
+      violates: ("tickSendsOverdue", "redeliverTick"),
+      diverges: r#"deliverySentInRecoveryNotRepeatedTest step 2 RedeliverTick.delLastOutcome: expected "tickIdle", got "redelivered""#,
     },
     Mutant {
       name: "BugSendsDuringRecovery",
       run: "deliveryConfirmedInReplayTest",
       edits: &[("val sends = not(delRecovering)", "val sends = true")],
-      violates: ("noSendDuringRecovery", "deliverMsg"),
+      violates: ("deliverOnlyRecordsDuringRecovery", "deliverMsg"),
       diverges: "deliveryConfirmedInReplayTest step 1 DeliverMsg.delDeliveredId: expected 1, got 0",
     },
     Mutant {
@@ -891,7 +915,7 @@ fn state_and_delivery_rejects_broken_traces() {
       run: "deliveryRecoverySendsUnconfirmedTest",
       edits: &[("val sentAt = if (sends) delNow else DEL_NEVER_SENT", "val sentAt = delNow")],
       violates: ("recoveryEndSendsAtOnce", "completeRecovery"),
-      diverges: r#"deliveryRecoverySendsUnconfirmedTest step 5 CompleteRecovery.delLastOutcome: expected "recoveryIdle", got "recoverySent""#,
+      diverges: r#"deliveryRecoverySendsUnconfirmedTest step 4 CompleteRecovery.delLastOutcome: expected "recoveryIdle", got "recoverySent""#,
     },
     Mutant {
       name: "BugRestoreIgnoresLoweredCap",
@@ -1458,35 +1482,24 @@ fn at_least_once_delivery_validates_snapshots_and_preserves_continuity() {
 }
 
 #[test]
-fn at_least_once_delivery_redelivers_oldest_overdue_without_starvation() {
-  // interval=5, burst=1, warn_after_attempts=2: ticks spaced >= interval apart must not starve ID 2.
+fn at_least_once_delivery_redelivers_overdue_by_id() {
+  let ids = |sent: &[UnconfirmedDelivery<String, String>]| sent.iter().map(|d| d.delivery_id).collect::<Vec<_>>();
+  // interval=5, burst=1, warn_after_attempts=2: ID 2 waits while ID 1 is overdue at each tick.
   let mut sender: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(4, RedeliveryPolicy::new(5, 1, 2));
   sender.complete_recovery(0);
   assert_eq!(sender.deliver("dest-1".into(), |id| format!("m-{id}"), 0).unwrap().expect("sent").delivery_id, 1);
   assert_eq!(sender.deliver("dest-2".into(), |id| format!("m-{id}"), 0).unwrap().expect("sent").delivery_id, 2);
+  // Warnings fire only once per delivery, when it has been sent warn_after_attempts times.
+  for (now, redelivered, warned) in [(5, 1, false), (10, 1, true), (15, 1, false), (16, 2, false)] {
+    let tick = sender.on_redeliver_tick(now);
+    assert_eq!(ids(&tick.redeliveries), [redelivered], "at {now}");
+    assert_eq!(ids(&tick.warnings), if warned { vec![redelivered] } else { vec![] }, "at {now}");
+  }
+  assert!(sender.confirm_delivery(1));
+  let tick_21 = sender.on_redeliver_tick(21);
+  assert_eq!((ids(&tick_21.redeliveries), ids(&tick_21.warnings)), (vec![2], vec![2]));
 
-  let tick_5 = sender.on_redeliver_tick(5);
-  assert_eq!(tick_5.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![1]);
-  assert!(tick_5.warnings.is_empty());
-
-  let tick_10 = sender.on_redeliver_tick(10);
-  assert_eq!(tick_10.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![2]);
-  assert!(tick_10.warnings.is_empty());
-
-  let tick_15 = sender.on_redeliver_tick(15);
-  assert_eq!(tick_15.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![1]);
-  assert_eq!(tick_15.warnings.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![1]);
-
-  let tick_20 = sender.on_redeliver_tick(20);
-  assert_eq!(tick_20.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![2]);
-  assert_eq!(tick_20.warnings.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![2]);
-
-  // Warnings fire only once per delivery when attempts reach warn_after_attempts.
-  let tick_25 = sender.on_redeliver_tick(25);
-  assert_eq!(tick_25.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![1]);
-  assert!(tick_25.warnings.is_empty());
-
-  // Multi-entry burst (burst=2 over 3 overdue deliveries) also rotates oldest sent_at first.
+  // Multi-entry burst (burst=2 over 3 overdue deliveries).
   let mut burst_sender: AtLeastOnceDelivery<String, String> =
     AtLeastOnceDelivery::new(4, RedeliveryPolicy::new(5, 2, 3));
   burst_sender.complete_recovery(0);
@@ -1496,22 +1509,9 @@ fn at_least_once_delivery_redelivers_oldest_overdue_without_starvation() {
       idx
     );
   }
-  assert_eq!(
-    burst_sender.on_redeliver_tick(5).redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(),
-    vec![1, 2]
-  );
-  assert_eq!(
-    burst_sender.on_redeliver_tick(10).redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(),
-    vec![3, 1]
-  );
-  assert_eq!(
-    burst_sender.on_redeliver_tick(15).redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(),
-    vec![2, 1]
-  );
-  assert_eq!(
-    burst_sender.on_redeliver_tick(20).redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(),
-    vec![3, 1]
-  );
+  for (now, redelivered) in [(5, vec![1, 2]), (10, vec![1, 2]), (11, vec![3]), (15, vec![1, 2]), (16, vec![3])] {
+    assert_eq!(ids(&burst_sender.on_redeliver_tick(now).redeliveries), redelivered, "at {now}");
+  }
 
   // Zero burst limit emits nothing.
   let mut zero_burst: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, RedeliveryPolicy::new(5, 0, 1));

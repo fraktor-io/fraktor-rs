@@ -32,11 +32,8 @@
 // persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:
 // deliver 271-288, confirm 309-316, redelivery 323-341, send 343-347, snapshot
 // 361-377, end of recovery 395-401, which Eventsourced.scala:788-806 runs before the
-// actor handles RecoveryCompleted. Deliberate differences:
-// - A tick picks the delivery that has waited longest, not the lowest id, so that
-//   later ids do not starve (docs/pekko-differences/2427-redelivery-order.yaml).
-// - A tick during recovery sends nothing. Pekko stops the timer at a restart, but
-//   a tick already in the mailbox would still redeliver.
+// actor handles RecoveryCompleted, and a tick during recovery 406-413, which is handled
+// before the stash. Deliberate difference:
 // - A delivery that was only recorded has the time DEL_NEVER_SENT, not the time one
 //   interval before the call, so that a clock near zero cannot make it wait.
 module persistence_state_and_delivery {
@@ -62,6 +59,7 @@ module persistence_state_and_delivery {
     | ConfirmMsg({ id: int })
     | RedeliverTick({ delta: int })
     | CompleteRecovery
+    | RestartDelivery
     | SaveDeliverySnapshot
     | RestoreDeliverySnapshot({ max: int })
 
@@ -128,7 +126,8 @@ module persistence_state_and_delivery {
   var delSnapCount: int
   var delSnapId0: int
   var delSnapId1: int
-  var delStarvedOlder: bool
+  // A tick sent a delivery although one with a lower id was overdue.
+  var delSkippedLower: bool
   var delLastOutcome: str
 
   pure val DEL_MAX_UNCONFIRMED = 2
@@ -165,7 +164,7 @@ module persistence_state_and_delivery {
     delSnapCount' = delSnapCount,
     delSnapId0' = delSnapId0,
     delSnapId1' = delSnapId1,
-    delStarvedOlder' = delStarvedOlder,
+    delSkippedLower' = delSkippedLower,
     delLastOutcome' = delLastOutcome,
   }
 
@@ -296,7 +295,7 @@ module persistence_state_and_delivery {
     delSnapCount' = 0,
     delSnapId0' = 0,
     delSnapId1' = 0,
-    delStarvedOlder' = false,
+    delSkippedLower' = false,
     delLastOutcome' = "init",
   }
 
@@ -845,7 +844,7 @@ module persistence_state_and_delivery {
       delSnapCount' = delSnapCount,
       delSnapId0' = delSnapId0,
       delSnapId1' = delSnapId1,
-      delStarvedOlder' = delStarvedOlder,
+      delSkippedLower' = delSkippedLower,
       delLastId' = if (atCap) delLastId else nextId,
       delUnconfirmedCount' = if (atCap) delUnconfirmedCount else delUnconfirmedCount + 1,
       delId0' = if (atCap) delId0 else if (delUnconfirmedCount == 0) nextId else delId0,
@@ -884,7 +883,7 @@ module persistence_state_and_delivery {
       delSnapCount' = delSnapCount,
       delSnapId0' = delSnapId0,
       delSnapId1' = delSnapId1,
-      delStarvedOlder' = delStarvedOlder,
+      delSkippedLower' = delSkippedLower,
       delUnconfirmedCount' = if (confirmed) delUnconfirmedCount - 1 else delUnconfirmedCount,
       delId0' = if (shift1) delId1 else if (match0) 0 else delId0,
       delId1' = if (confirmed) 0 else delId1,
@@ -901,29 +900,23 @@ module persistence_state_and_delivery {
     },
   }
 
-  // Moves the time to nextNow and, if sends is true, sends at most DEL_BURST overdue entry,
-  // selecting the least-recently-sent overdue delivery (breaking ties by lowest id).
+  // Moves the time to nextNow and sends at most DEL_BURST overdue entry, the one with the lowest id.
   // A delivery warns when it has already been sent DEL_WARN_AT times.
-  action redeliver(nextNow: int, sends: bool, sent: str, idle: str): bool = all {
+  action redeliver(nextNow: int, sent: str, idle: str): bool = all {
     keepState,
-    val has0 = sends and delUnconfirmedCount >= 1
-    val has1 = sends and delUnconfirmedCount >= 2
-    val s0 = delSentAt0
-    val s1 = delSentAt1
-    val o0 = has0 and (s0 + DEL_INTERVAL <= nextNow)
-    val o1 = has1 and (s1 + DEL_INTERVAL <= nextNow)
+    val has0 = delUnconfirmedCount >= 1
+    val has1 = delUnconfirmedCount >= 2
+    val o0 = has0 and (delSentAt0 + DEL_INTERVAL <= nextNow)
+    val o1 = has1 and (delSentAt1 + DEL_INTERVAL <= nextNow)
     val pickedSlot =
-      if (o0 and o1)
-        if (s1 < s0) 1 else 0
-      else if (o0) 0
+      if (o0) 0
       else if (o1) 1
       else -1
     val picked =
       if (pickedSlot == 0) delId0
       else if (pickedSlot == 1) delId1
       else 0
-    val skippedOlder =
-      o0 and o1 and ((pickedSlot == 0 and s1 < s0) or (pickedSlot == 1 and s0 < s1))
+    val skippedLower = o0 and pickedSlot == 1
     val pick0 = pickedSlot == 0
     val pick1 = pickedSlot == 1
     val sentBefore = if (pick0) delAtt0 else delAtt1
@@ -942,7 +935,7 @@ module persistence_state_and_delivery {
       delSnapCount' = delSnapCount,
       delSnapId0' = delSnapId0,
       delSnapId1' = delSnapId1,
-      delStarvedOlder' = (delStarvedOlder or skippedOlder),
+      delSkippedLower' = (delSkippedLower or skippedLower),
       delSentAt0' = if (pick0) nextNow else delSentAt0,
       delSentAt1' = if (pick1) nextNow else delSentAt1,
       delAtt0' = if (pick0) delAtt0 + 1 else delAtt0,
@@ -956,7 +949,7 @@ module persistence_state_and_delivery {
   action redeliverTick(delta: int): bool = all {
     lastAction' = RedeliverTick({ delta: delta }),
     delRecovering' = delRecovering,
-    redeliver(delNow + delta, not(delRecovering), "redelivered", "tickIdle"),
+    redeliver(delNow + delta, "redelivered", "tickIdle"),
   }
 
   // The replay has ended: sends the first unconfirmed deliveries without waiting for a tick.
@@ -964,7 +957,7 @@ module persistence_state_and_delivery {
     lastAction' = CompleteRecovery,
     delRecovering,
     delRecovering' = false,
-    redeliver(delNow, true, "recoverySent", "recoveryIdle"),
+    redeliver(delNow, "recoverySent", "recoveryIdle"),
   }
 
   action saveDeliverySnapshot = all {
@@ -991,7 +984,7 @@ module persistence_state_and_delivery {
     delSnapCount' = delUnconfirmedCount,
     delSnapId0' = delId0,
     delSnapId1' = delId1,
-    delStarvedOlder' = delStarvedOlder,
+    delSkippedLower' = delSkippedLower,
     delLastOutcome' = "snapshotSaved",
   }
 
@@ -1021,8 +1014,37 @@ module persistence_state_and_delivery {
     delSnapCount' = delSnapCount,
     delSnapId0' = delSnapId0,
     delSnapId1' = delSnapId1,
-    delStarvedOlder' = delStarvedOlder,
+    delSkippedLower' = delSkippedLower,
     delLastOutcome' = "snapshotRestored",
+  }
+
+  // Starts again without a snapshot: the replay issues the same ids again.
+  action restartDelivery = all {
+    lastAction' = RestartDelivery,
+    keepState,
+    delRecovering' = true,
+    delMax' = delMax,
+    delDeliveredId' = 0,
+    delOverCap' = delOverCap,
+    delLastId' = 0,
+    delUnconfirmedIds' = [],
+    delUnconfirmedCount' = 0,
+    delId0' = 0,
+    delId1' = 0,
+    delSentAt0' = 0,
+    delSentAt1' = 0,
+    delAtt0' = 0,
+    delAtt1' = 0,
+    delNow' = delNow,
+    delRedeliveredIds' = [],
+    delWarnedIds' = [],
+    delHasSnap' = delHasSnap,
+    delSnapLastId' = delSnapLastId,
+    delSnapCount' = delSnapCount,
+    delSnapId0' = delSnapId0,
+    delSnapId1' = delSnapId1,
+    delSkippedLower' = delSkippedLower,
+    delLastOutcome' = "restarted",
   }
 
   action step = any {
@@ -1044,6 +1066,7 @@ module persistence_state_and_delivery {
     { nondet id = Set(1, 2).oneOf(); confirmMsg(id) },
     { nondet delta = Set(1, 5).oneOf(); redeliverTick(delta) },
     completeRecovery,
+    restartDelivery,
     saveDeliverySnapshot,
     { nondet max = Set(1, 2).oneOf(); restoreDeliverySnapshot(max) },
   }
@@ -1068,9 +1091,16 @@ module persistence_state_and_delivery {
     and (delMax == DEL_MAX_UNCONFIRMED implies delUnconfirmedCount <= delMax)
     and delUnconfirmedCount <= delLastId
     and delUnconfirmedCount == delUnconfirmedIds.length()
-  val noOverdueStarvation = not(delStarvedOlder)
-  val noSendDuringRecovery = delRecovering implies (delDeliveredId == 0 and delRedeliveredIds == [])
-  val recoveryEndSendsAtOnce = (delLastOutcome == "recoveryIdle") implies (delUnconfirmedCount == 0)
+  val lowestOverdueIdFirst = not(delSkippedLower)
+  val deliverOnlyRecordsDuringRecovery = delRecovering implies delDeliveredId == 0
+  val tickSendsOverdue =
+    (delLastOutcome == "tickIdle") implies
+      (not(delUnconfirmedCount >= 1 and delSentAt0 + DEL_INTERVAL <= delNow)
+        and not(delUnconfirmedCount >= 2 and delSentAt1 + DEL_INTERVAL <= delNow))
+  // Nothing waits for a first send when the end of the recovery sends nothing.
+  val recoveryEndSendsAtOnce =
+    (delLastOutcome == "recoveryIdle") implies
+      ((delUnconfirmedCount >= 1 implies delAtt0 > 0) and (delUnconfirmedCount >= 2 implies delAtt1 > 0))
   val invariant =
     lateResultNeverMutates
     and staleGetNeverAccepted
@@ -1082,8 +1112,9 @@ module persistence_state_and_delivery {
     and missingIsZeroAndTombstoneRetainsRev
     and committedRevMatchesStore
     and deliveryWindowInvariant
-    and noOverdueStarvation
-    and noSendDuringRecovery
+    and lowestOverdueIdFirst
+    and deliverOnlyRecordsDuringRecovery
+    and tickSendsOverdue
     and recoveryEndSendsAtOnce
 
   // --- Deterministic test runs that the Rust MBT replays ---
@@ -1224,22 +1255,24 @@ module persistence_state_and_delivery {
       .then(confirmMsg(1)).expect(invariant and delLastOutcome == "confirmIgnored" and delUnconfirmedCount == 1)
       .then(deliverMsg).expect(invariant and delLastId == 3 and delUnconfirmedCount == 2)
 
-  run deliveryFairRedeliveryStepTest =
+  run deliveryLowestIdFirstStepTest =
     init
       .then(completeRecovery)
       .then(deliverMsg)
       .then(deliverMsg)
       .then(redeliverTick(5))
-      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [2] and delWarnedIds == [])
+      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [1] and delWarnedIds == [1])
 
-  run deliveryFairRedeliveryNoStarvationTest =
+  // With a burst limit of 1, the delivery 2 waits as long as 1 is overdue at each tick.
+  run deliveryLowestIdFirstTest =
     init
       .then(completeRecovery)
-      .then(deliverMsg).expect(invariant and delLastId == 1 and delUnconfirmedCount == 1)
-      .then(deliverMsg).expect(invariant and delLastId == 2 and delUnconfirmedCount == 2)
+      .then(deliverMsg)
+      .then(deliverMsg)
       .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [1] and delWarnedIds == [])
-      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [2] and delWarnedIds == [])
       .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [1] and delWarnedIds == [1])
+      .then(redeliverTick(1)).expect(invariant and delRedeliveredIds == [2] and delWarnedIds == [])
+      .then(confirmMsg(1))
       .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [2] and delWarnedIds == [2])
 
   run deliverySnapshotRestoreTest =
@@ -1270,12 +1303,34 @@ module persistence_state_and_delivery {
       .then(deliverMsg)
       .then(deliverMsg)
       .then(deliverMsg).expect(invariant and delLastOutcome == "capExceeded" and delUnconfirmedCount == 2)
-      .then(redeliverTick(1)).expect(invariant and delLastOutcome == "tickIdle")
       .then(completeRecovery).expect(invariant and delLastOutcome == "recoverySent" and delRedeliveredIds == [1])
       .then(redeliverTick(1)).expect(invariant and delRedeliveredIds == [2])
       .then(confirmMsg(2))
       .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [1] and delWarnedIds == [])
       .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [1] and delWarnedIds == [1])
+
+  // A tick during recovery sends what is recorded so far, although a later event may confirm it.
+  run deliveryTickDuringRecoveryTest =
+    init
+      .then(deliverMsg)
+      .then(redeliverTick(1)).expect(invariant and delRecovering and delRedeliveredIds == [1])
+      .then(deliverMsg).expect(invariant and delLastOutcome == "recorded")
+      .then(completeRecovery).expect(invariant and delRedeliveredIds == [2])
+      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [1])
+
+  run deliverySentInRecoveryNotRepeatedTest =
+    init
+      .then(deliverMsg)
+      .then(redeliverTick(1)).expect(invariant and delRedeliveredIds == [1])
+      .then(completeRecovery).expect(invariant and delLastOutcome == "recoveryIdle" and delUnconfirmedCount == 1)
+
+  run deliveryRestartWithoutSnapshotTest =
+    init
+      .then(completeRecovery)
+      .then(deliverMsg).expect(invariant and delDeliveredId == 1)
+      .then(restartDelivery).expect(invariant and delLastId == 0 and delUnconfirmedCount == 0)
+      .then(deliverMsg).expect(invariant and delLastOutcome == "recorded" and delLastId == 1)
+      .then(completeRecovery).expect(invariant and delRedeliveredIds == [1])
 
   // A snapshot above a lowered cap is restored, and deliver waits for enough confirmations.
   run deliveryLoweredCapTest =
