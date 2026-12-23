@@ -26,6 +26,7 @@ use super::{
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal},
+  context::ActorContext,
 };
 
 #[derive(Clone)]
@@ -39,7 +40,7 @@ pub(super) struct Consumer<T> {
   destination: Option<ActorRef<Delivery<T>>>,
   window: DeliveryWindow,
   received: u64,
-  in_flight: Option<(u64, bool)>,
+  in_flight: Option<Arc<SequencedMessage<T>>>,
   /// Messages that arrived before `Start` or while a delivery is in flight.
   stash: VecDeque<Arc<SequencedMessage<T>>>,
 }
@@ -65,11 +66,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       move |ctx, command: ConsumerController<T>| {
         let mut state = self.clone();
         match command.0 {
-          | ConsumerCommand::Start(destination) if state.destination.is_none() => {
-            ctx.watch(&destination);
-            state.destination = Some(destination);
-            state.deliver();
-          },
+          | ConsumerCommand::Start(destination) => state.start(ctx, destination),
           | ConsumerCommand::Register(producer) if state.producer.as_ref() != Some(&producer) => {
             producer.tell(ProducerController(ProducerCommand::Register(ctx.self_ref())));
             state.registering = Some(producer);
@@ -101,6 +98,31 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     }
   }
 
+  /// A consumer that starts again does not know the delivery in flight any more, so it
+  /// receives that one again.
+  fn start(&mut self, ctx: &mut dyn ActorContext<ConsumerController<T>>, destination: ActorRef<Delivery<T>>) {
+    if let Some(in_flight) = &self.in_flight {
+      destination.tell(self.delivery(in_flight));
+    }
+    if self.destination.as_ref() != Some(&destination) {
+      if let Some(previous) = &self.destination {
+        ctx.unwatch(previous);
+      }
+      ctx.watch(&destination);
+      self.destination = Some(destination);
+    }
+    self.deliver();
+  }
+
+  fn delivery(&self, sequenced: &SequencedMessage<T>) -> Delivery<T> {
+    Delivery {
+      producer_id: sequenced.producer_id.clone(),
+      seq_nr: sequenced.seq_nr,
+      message: sequenced.message.clone(),
+      confirm_to: self.confirm_to.clone(),
+    }
+  }
+
   /// Takes stashed messages until one is in flight.
   fn deliver(&mut self) {
     while self.in_flight.is_none() {
@@ -112,9 +134,8 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       };
       if self.accept(&sequenced) {
         self.received = sequenced.seq_nr;
-        self.in_flight = Some((sequenced.seq_nr, sequenced.ack));
-        let SequencedMessage { producer_id, seq_nr, message, .. } = Arc::unwrap_or_clone(sequenced);
-        destination.tell(Delivery { producer_id, seq_nr, message, confirm_to: self.confirm_to.clone() });
+        destination.tell(self.delivery(&sequenced));
+        self.in_flight = Some(sequenced);
       }
     }
   }
@@ -142,13 +163,13 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   }
 
   fn confirm(&mut self) {
-    if let Some((seq, ack)) = self.in_flight.take() {
-      let window = self.window.confirm(seq, self.size);
+    if let Some(sequenced) = self.in_flight.take() {
+      let window = self.window.confirm(sequenced.seq_nr, self.size);
       if window != self.window {
         self.window = window;
         self.advertise();
-      } else if ack {
-        self.acknowledge(seq);
+      } else if sequenced.ack {
+        self.acknowledge(sequenced.seq_nr);
       }
       self.deliver();
     }
