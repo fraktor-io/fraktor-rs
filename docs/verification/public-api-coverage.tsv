@@ -960,7 +960,6 @@ pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMess
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::is_idle(&self) -> bool	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::new(peer: u64, capacity: u64, reply_capacity: usize, give_up_age: u32) -> Self	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::peer(&self) -> u64	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::peer_quarantined(&self) -> bool	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::phase(&self) -> DeliveryPhase	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::quarantine_on_stop(&self) -> bool	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::unacknowledged(&self) -> &VecDeque<SystemMessageEnvelope<T>>	remote-system-message-runtime
@@ -5136,6 +5135,7 @@ pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDel
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::idle_transport(&mut self) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::new_incarnation(&mut self, next_peer: u64) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::offer(&mut self, payload: T) -> OfferOutcome<T> where T: Clone	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::peer_quarantined(&self) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::request_clear(&mut self, uid: u64) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::resend(&mut self) -> Option<SystemMessageEnvelope<T>>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::resend_tick(&mut self) -> bool where T: Clone	remote-system-message-runtime

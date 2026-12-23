@@ -12,7 +12,8 @@
 // - SystemMessageDelivery.scala:295-316 -> `offer` (the deadline), `clearQueues`
 // - SystemMessageDelivery.scala:351-412 -> `receive`
 // - Association.scala:554-606           -> `requestClear`
-// - ArteryTransport.scala:203-209       -> `newIncarnation` (the number grows by one)
+// - ArteryTransport.scala:203-221       -> `newIncarnation` (the number grows by one, and quarantined
+//                                          UIDs stay quarantined), `quarantinePeer`
 // `loseCopy` and `reentrantResend` are events of the environment and have no counterpart in the code.
 //
 // Deliberate differences from Pekko:
@@ -20,6 +21,10 @@
 //   twice. `clearNotices` holds each number once, and the caller handles it when it chooses.
 // - Pekko runs a reply in an asynchronous callback of the stage. `beginReply` and `completeReply` are its
 //   start and end, so that the model can show that nothing is resent in between.
+// - Only system messages take this way. The other control messages, which wait behind a running resend
+//   in Pekko (274-291), are not here (docs/pekko-differences/453-control-message-order.yaml).
+// - `untrustedReply` compares the UID only. Pekko compares the address while the UID is not known yet;
+//   here the UID of the peer is known from the start.
 // - The waiting replies are bounded here (`replyCapacity`); the callbacks of Pekko's stage are not.
 // - Time is counted in ticks (`ackAge`), not nanoseconds.
 // - `decision`, `reception`, `deadLetters`, `lastClear`, and the retry head in `callback` exist only to
@@ -45,7 +50,7 @@ module remote_system_message {
   type Delivery = {
     // `peer` is a UID, which says nothing about order. `peerIncarnation` counts the peers of the
     // association, and `incarnation` is the last count the stage noticed.
-    peer: int, peerIncarnation: int, peerQuarantined: bool, incarnation: int, phase: Phase,
+    peer: int, peerIncarnation: int, peerQuarantined: bool, quarantined: Set[int], incarnation: int, phase: Phase,
     highest: int, acked: int, pending: Set[int], retryHead: int,
     idle: bool, ackAge: int, deadLetters: int, quarantineOnStop: bool, decision: Decision,
     waitingReplies: List[AdmittedReply], callback: Callback, clearNotices: Set[int],
@@ -63,7 +68,7 @@ module remote_system_message {
   pure val giveUpAge = 2
 
   pure def fresh(peer: int): Delivery = {
-    peer: peer, peerIncarnation: 1, peerQuarantined: false, incarnation: 1, phase: Open,
+    peer: peer, peerIncarnation: 1, peerQuarantined: false, quarantined: Set(), incarnation: 1, phase: Open,
     highest: 0, acked: 0, pending: Set(), retryHead: 0, idle: false,
     ackAge: 0, deadLetters: 0, quarantineOnStop: false, decision: NoDecision,
     waitingReplies: List(), callback: NoCallback, clearNotices: Set(),
@@ -108,7 +113,8 @@ module remote_system_message {
   }
 
   pure def quarantinePeer(d: Delivery): Delivery =
-    if (d.peerQuarantined) d else { ...queueClear(d, d.peerIncarnation), peerQuarantined: true }
+    if (d.peerQuarantined) d
+    else { ...queueClear(d, d.peerIncarnation), peerQuarantined: true, quarantined: d.quarantined.union(Set(d.peer)) }
 
   // onPush consumes an envelope already admitted to the association's control queue.
   action offerWith(enforceCapacity: bool, retainOnSend: bool, checkDeadline: bool): bool = {
@@ -306,7 +312,7 @@ module remote_system_message {
   }
 
   pure def uidOf(incarnation: int, d: Delivery): int =
-    if (incarnation == d.peerIncarnation) d.peer else 3 - d.peer
+    if ((d.peerIncarnation - incarnation) % 2 == 0) d.peer else 3 - d.peer
 
   // SystemMessageDelivery.scala:278-283 compares it with the stage's last observed incarnation.
   action clearDeliveryWith(incarnation: int, compareUids: bool): bool = {
@@ -324,21 +330,25 @@ module remote_system_message {
 
   action clearDelivery(incarnation: int): bool = clearDeliveryWith(incarnation, false)
 
-  // The stage notices the new association on send or resend. Queued replies stay on the stage.
-  action newIncarnation = all {
-    delivery.phase != Stopped and delivery.peerIncarnation == 1,
+  // The stage notices the new association on send or resend. Queued replies stay on the stage. A late
+  // handshake can bring an earlier UID back.
+  action newIncarnationWith(keepQuarantined: bool): bool = all {
+    delivery.phase != Stopped and delivery.peerIncarnation < 3,
     delivery' = {
-      ...delivery, peer: 3 - delivery.peer, peerIncarnation: 2, peerQuarantined: false, idle: false,
+      ...delivery, peer: 3 - delivery.peer, peerIncarnation: delivery.peerIncarnation + 1, idle: false,
+      peerQuarantined: keepQuarantined and delivery.quarantined.contains(3 - delivery.peer),
       reception: NoReception, firstSender: 0, otherSender: 0, decision: NoDecision,
     },
     wire' = Set(), lastClear' = lastClear,
   }
 
+  action newIncarnation = newIncarnationWith(true)
+
   action step = {
     nondet uid = Set(1, 2).oneOf()
     nondet seq = sequenceNumbers.oneOf()
     nondet kind = Set(Ack, Nack).oneOf()
-    nondet incarnation = Set(0, 1, 2).oneOf()
+    nondet incarnation = Set(0, 1, 2, 3).oneOf()
     any {
       offer, loseCopy(seq), receive(uid, seq), acceptReply,
       untrustedReply({ kind: kind, uid: uid, seq: seq }), beginReply, completeReply,
@@ -421,7 +431,7 @@ module remote_system_message {
   action skipOfferDeadline = offerWith(true, true, false)
   action skipRetryDeadline = resendTickWith(false)
   action clearByUid = {
-    nondet notice = Set(0, 1, 2).oneOf()
+    nondet notice = Set(0, 1, 2, 3).oneOf()
     clearDeliveryWith(notice, true)
   }
 
@@ -433,6 +443,8 @@ module remote_system_message {
   action mutantFutureReplyStep = any { step, futureReply }
   action mutantSkipAckThreeStep = any { step, skipAckThree }
   action mutantResendInAckStep = any { step, resendInAck }
+  action forgetQuarantine = all { delivery.quarantined.contains(3 - delivery.peer), newIncarnationWith(false) }
+  action mutantForgetQuarantineStep = any { step, forgetQuarantine }
   action mutantDropTakenStep = any { step, dropTaken }
   action mutantKeepOnStopStep = any { step, keepOnStop }
   action mutantSkipOfferDeadlineStep = any { step, skipOfferDeadline }
@@ -511,6 +523,12 @@ module remote_system_message {
       .expect(delivery.pending == Set() and delivery.highest == 0 and delivery.retryHead == 0)
       .then(receive(1, 1)).expect(delivery.firstSender == 1)
       .then(offer).then(receive(1, 1)).expect(delivery.firstSender == 1 and delivery.pending == Set(1))
+
+  // A quarantined UID that comes back is still quarantined, so no second notice is sent for it.
+  run quarantineOutlivesTheIncarnationTest =
+    start.then(requestClear(1)).then(newIncarnation).expect(not(delivery.peerQuarantined))
+      .then(newIncarnation).expect(delivery.peer == 1 and delivery.peerIncarnation == 3 and delivery.peerQuarantined)
+      .then(requestClear(1)).fail()
 
   run noOpAckLeavesStageDrainingTest =
     start.then(offer).then(receive(1, 1)).then(acceptReply)

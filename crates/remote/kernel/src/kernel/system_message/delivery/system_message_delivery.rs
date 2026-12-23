@@ -40,7 +40,7 @@ use crate::kernel::system_message::{SystemMessageEnvelope, SystemMessageReply};
 pub struct SystemMessageDelivery<T> {
   peer: u64,
   peer_incarnation: u32,
-  peer_quarantined: bool,
+  quarantined: BTreeSet<u64>,
   incarnation: u32,
   phase: DeliveryPhase,
   window: DeliveryWindow,
@@ -66,7 +66,7 @@ impl<T> SystemMessageDelivery<T> {
     Self {
       peer,
       peer_incarnation: AssociationIncarnation::INITIAL_INCARNATION,
-      peer_quarantined: false,
+      quarantined: BTreeSet::new(),
       incarnation: AssociationIncarnation::INITIAL_INCARNATION,
       phase: DeliveryPhase::Open,
       window: DeliveryWindow::new(capacity),
@@ -91,10 +91,12 @@ impl<T> SystemMessageDelivery<T> {
     self.peer
   }
 
-  /// Whether the current peer UID has been marked quarantined by this stage or association.
+  /// Whether the current peer UID has been marked quarantined by this stage or association. A UID
+  /// stays quarantined when the peer has another one in between (`AssociationState.newIncarnation`,
+  /// `ArteryTransport.scala:203-209`).
   #[must_use]
-  pub const fn peer_quarantined(&self) -> bool {
-    self.peer_quarantined
+  pub fn peer_quarantined(&self) -> bool {
+    self.quarantined.contains(&self.peer)
   }
 
   /// Number of the peer incarnation this stage observed last. The first one is
@@ -371,7 +373,7 @@ impl<T> SystemMessageDelivery<T> {
   /// Returns `false` when stopped, when the current peer is quarantined already, or when the same
   /// notice still waits.
   pub fn request_clear(&mut self, uid: u64) -> bool {
-    if self.phase.is_stopped() || (uid == self.peer && self.peer_quarantined) {
+    if self.phase.is_stopped() || (uid == self.peer && self.peer_quarantined()) {
       return false;
     }
     if uid == self.peer {
@@ -403,7 +405,6 @@ impl<T> SystemMessageDelivery<T> {
     }
     self.peer = next_peer;
     self.peer_incarnation = self.peer_incarnation.saturating_add(1);
-    self.peer_quarantined = false;
     self.idle = false;
     self.decision = DeliveryDecision::None;
     true
@@ -441,9 +442,8 @@ impl<T> SystemMessageDelivery<T> {
   }
 
   fn quarantine_peer(&mut self) {
-    if !self.peer_quarantined {
+    if self.quarantined.insert(self.peer) {
       self.clear_notices.insert(self.peer_incarnation);
-      self.peer_quarantined = true;
     }
   }
 }

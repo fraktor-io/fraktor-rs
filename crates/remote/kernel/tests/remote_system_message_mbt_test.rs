@@ -156,7 +156,7 @@ impl Replayed for Harness {
       | "requestClear" => assert!(self.delivery.request_clear(picks.get("uid"))),
       | "clearDelivery" => assert!(self.delivery.clear_delivery(picks.get("incarnation"))),
       | "clearByUid" => assert!(self.delivery.clear_delivery(picks.get("notice"))),
-      | "newIncarnation" => {
+      | "newIncarnation" | "forgetQuarantine" => {
         assert!(self.delivery.new_incarnation(3 - self.delivery.peer()));
         self.acker.reset();
         self.wire.clear();
@@ -304,6 +304,7 @@ fn remote_system_message_rejects_each_mutant() {
     ("mutantFutureReplyStep", "futureReply", &ended),
     ("mutantSkipAckThreeStep", "skipAckThree", &replied),
     ("mutantResendInAckStep", "resendInAck", &[&cleared[..], &["wire"]].concat()),
+    ("mutantForgetQuarantineStep", "forgetQuarantine", &["delivery.peerQuarantined"]),
     ("mutantDropTakenStep", "dropTaken", &["wire"]),
     ("mutantKeepOnStopStep", "keepOnStop", &ended),
     ("mutantSkipOfferDeadlineStep", "skipOfferDeadline", &ended),
@@ -323,6 +324,17 @@ fn stopped_stage_does_not_reopen_on_new_incarnation() {
   assert!(delivery.quarantine_on_stop());
   assert!(!delivery.new_incarnation(2));
   assert_eq!(delivery.phase(), DeliveryPhase::Stopped);
+}
+
+#[test]
+fn a_quarantined_uid_that_comes_back_is_still_quarantined() {
+  let mut delivery = SystemMessageDelivery::<u64>::new(100, 2, 2, 2);
+  assert!(delivery.request_clear(100));
+  assert!(delivery.new_incarnation(500));
+  assert!(!delivery.peer_quarantined());
+  assert!(delivery.new_incarnation(100));
+  assert!(delivery.peer_quarantined());
+  assert!(!delivery.request_clear(100), "the UID is quarantined already");
 }
 
 #[test]

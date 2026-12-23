@@ -21,6 +21,8 @@
 //   `finishPublication` is the end of that call, and the caller sends the waiting commands again.
 // - `reap` looks at one node. Pekko goes through all of them on each tick.
 // - `watched` counts pairs of a watcher and its watchee. Pekko holds the pairs in two maps.
+// - Pekko ignores watches and unwatches unless a cluster or a setting enables them (221-237, 249-265).
+//   Here they always count (docs/pekko-differences/453-remote-watch-setting.yaml).
 // - A stopped watcher refuses commands (`rejectStopped`). A stopped actor gets none.
 // - `mutant`, `emitted`, `heartbeats`, `decision`, `quarantines`, `removedLast`, `firstWatchOf`,
 //   and `forgot` exist only to observe the walk. Pekko has no such state.
