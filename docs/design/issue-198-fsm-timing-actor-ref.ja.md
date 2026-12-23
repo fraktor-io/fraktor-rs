@@ -872,7 +872,7 @@ python3 scripts/quint_fsm_timing_mutants.py --full --samples 5000   # (a) の表
     2. 代わりに「停止のあと、`Executor` の FSM 期限索引にそのアクターの行が残らない」を確かめるテストを書く（`system.stop(&target)` → `run_until_idle()` → 索引が空。`Executor` の索引を読む口は `pub(crate)` なので、`crates/actor/bundle/src/kernel/executor/` の単体テストに置く）。
     3. `#181` 設計 line 219 の約束（`TestFsmRef::is_timer_active` が内側から張ったタイマも見える）が、`FsmHandle` の同期で保たれることを確かめるテストを足す。
 - **別件として上げるもの（この issue では直さない）**：
-  - `publish_unhandled` の文面（`executor_value.rs:3389`、`"unhandled message from {path}: {message:?}"`）が、原典 `TestEventListener.scala:583`（`s"unhandled message from $sender: $msg"`。`$sender` は `Actor[path]`、文字列は引用符なし）と違う。
+  - `SharedTables::publish_unhandled` の文面（`"unhandled message from {path}: {message:?}"`）が、原典 `TestEventListener.scala:583`（`s"unhandled message from $sender: $msg"`。`$sender` は `Actor[path]`、文字列は引用符なし）と違う。
   - `EventSinkRegistry::publish` は、1 つの事象を当たったフィルタのすべてに数える。原典は新しいフィルタから順に見て、最初の 1 本にだけ数える（§3.5）。→ #382 で原典どおりに戻した（PR #583、`e6ae767`）。
   - 正規表現の `pattern`（`regex` を testkit に足すかの判断が要る。§3.5）。
   - 存在しない状態への遷移で、原典はエラーログ `"Next state X does not exist"` を出すが、port は出していない（§3.1(a)）。→ #426 で出すようにした（PR #656、`a19f3c1`）。

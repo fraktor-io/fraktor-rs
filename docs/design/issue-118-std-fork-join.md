@@ -190,6 +190,13 @@ short check then covers the claims around the cap. The runs
 `busyWorkersYieldToExternalTest` and `busyWorkerServesBlockedPeerQueueTest`
 reach such states from the start.
 
+After a panic the executor checks under the lock whether a worker is still
+needed, releases the lock, and starts the replacement, which then claims. The
+model has one step for all of this. Other steps can come in between, but they
+see the same counts before and after: the worker counts as running until the
+replacement claims. A shutdown in between leaves the replacement to run what
+waits, and a unit test covers that.
+
 The Quint model leaves out a failure to start a replacement thread, more than
 two workers, the condition variable, and the time an operating system takes to
 wake a thread. It also has no step for a worker that answers a left-over signal

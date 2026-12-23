@@ -436,6 +436,7 @@ pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::stop() -> Self	g
 pub const fn fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor::new() -> Self	data-value
 pub const fn fraktor_actor_typed::delivery::ConsumerController::register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ConsumerController::start(consumer: ActorRef<Delivery<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed::delivery::ProducerController::register_consumer(consumer: ActorRef<ConsumerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ProducerController::start(producer: ActorRef<RequestNext<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
 pub const fn fraktor_actor_typed::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
@@ -465,6 +466,7 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber:
 pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_domain::DeliveryArrival::decide(received: u64, seq: u64, first: bool, associated: bool, registering: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::acknowledge(self, seq: u64) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::apply_request(self, request: Self) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
@@ -1919,6 +1921,7 @@ pub enum fraktor_actor_typed::props::MailboxSelector	gap-typed-runtime
 pub enum fraktor_actor_typed::props::PropsEntry	data-value
 pub enum fraktor_actor_typed::props::PropsEntryKind	data-value
 pub enum fraktor_actor_typed::timer::TimerMode	gap-typed-runtime
+pub enum fraktor_actor_typed_domain::DeliveryArrival	typed-delivery
 pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
@@ -3303,6 +3306,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::ControlAwareQueue:
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::LoggerQueue::clean_up(&self, log_level: Option<LogLevel>, sink: Option<&dyn EventSink>)	logger-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::LoggerQueue::new(locks: &dyn LockFactory) -> Self	logger-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::classify(&self, envelope: Envelope) -> ClassifiedEnvelope	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::closes_on_drain(&self) -> bool	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::dequeue(&self) -> Option<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::drain(&self) -> Vec<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	message-queue
@@ -7486,6 +7490,9 @@ pub fraktor_actor_typed::timer::TimerMode::FixedDelayModeWithInitialDelay(Durati
 pub fraktor_actor_typed::timer::TimerMode::FixedRateMode	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::FixedRateModeWithInitialDelay(Duration)	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::SingleMode	gap-typed-runtime
+pub fraktor_actor_typed_domain::DeliveryArrival::Associate	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryArrival::Discard	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryArrival::Next	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::confirmed: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::first: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::through: u64	typed-delivery

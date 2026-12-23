@@ -11,16 +11,18 @@
   "role": "negative",
   "test": "reliable_delivery_ask_mbt_test::rejects_resend_without_ack_flag",
   "target_files": [
+    "crates/actor/typed-domain/src/delivery_arrival.rs",
     "crates/actor/typed-domain/src/delivery_window.rs",
+    "crates/actor/typed/src/delivery.rs",
     "crates/actor/typed/src/delivery/confirmed.rs",
+    "crates/actor/typed/src/delivery/consumer.rs",
     "crates/actor/typed/src/delivery/consumer_command.rs",
     "crates/actor/typed/src/delivery/consumer_controller.rs",
-    "crates/actor/typed/src/delivery/consumer.rs",
-    "crates/actor/typed/src/delivery.rs",
     "crates/actor/typed/src/delivery/message_with_confirmation.rs",
+    "crates/actor/typed/src/delivery/producer.rs",
     "crates/actor/typed/src/delivery/producer_command.rs",
     "crates/actor/typed/src/delivery/producer_controller.rs",
-    "crates/actor/typed/src/delivery/producer.rs",
-    "crates/actor/typed/src/delivery/request_next.rs"
+    "crates/actor/typed/src/delivery/request_next.rs",
+    "crates/actor/typed/src/delivery/sequenced_message.rs"
   ]
 }

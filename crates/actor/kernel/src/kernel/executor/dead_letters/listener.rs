@@ -167,8 +167,7 @@ impl SharedTables {
           execution_host::resume_panic(payload)
         },
       };
-    let self_ref =
-      ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), Arc::new(path), Arc::clone(&mailbox));
+    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox));
     let listener =
       self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props, capacities);
     let previous = self.inner.with(|s| s.dead_letter_listener.replace(listener.clone()));

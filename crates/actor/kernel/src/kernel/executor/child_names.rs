@@ -24,6 +24,9 @@ mod tests;
 /// `Helpers.base64chars`).
 const BASE64_CHARS: &[u8; 64] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+~";
 
+/// The digits of the longest name: six bits each, for the 64 bits of a number.
+const MAX_DIGITS: usize = 11;
+
 /// The numbers one parent draws the names of its unnamed children and
 /// function references from.
 ///
@@ -52,19 +55,19 @@ impl ChildNames {
   /// Returns the name for the next function reference, `$$a`, `$$b`, and so
   /// on, from the same numbers as the children (`Children.scala:82`).
   pub(super) fn next_function_ref(&mut self) -> String {
-    Self::encode(String::from("$$"), self.take())
+    Self::encode("$$", self.take())
   }
 
   /// Returns the name of the child with `number`.
   pub(super) fn child_name(number: u64) -> String {
-    Self::encode(String::from("$"), number)
+    Self::encode("$", number)
   }
 
   /// Returns the name `TestActorRef` gives an actor from its own counter,
   /// `"$" + Helpers.base64(number)` (`TestActorRef.scala:161-165`).
   #[cfg(feature = "test-support")]
   pub(super) fn test_actor_name(number: u64) -> String {
-    Self::encode(String::from("$$"), number)
+    Self::encode("$$", number)
   }
 
   fn take(&mut self) -> u64 {
@@ -73,7 +76,9 @@ impl ChildNames {
     number
   }
 
-  fn encode(mut name: String, number: u64) -> String {
+  fn encode(prefix: &str, number: u64) -> String {
+    let mut name = String::with_capacity(prefix.len() + MAX_DIGITS);
+    name.push_str(prefix);
     let mut rest = number;
     loop {
       name.push(char::from(BASE64_CHARS[(rest & 63) as usize]));

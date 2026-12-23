@@ -444,7 +444,7 @@ impl SharedTables {
   /// problem that refuses it.
   fn try_spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ConfigurationException> {
     self.assert_can_spawn_under(head);
-    let path = head.path().with_child(&self.next_child_name(head));
+    let path = self.next_child_path(head);
     let props = self.resolve_deployed_props(props, &path, Some(head));
     self.verify_configuration(&props, &path)?;
     match self.spawn_child_at(head, props, path, SupervisorStrategy::default_strategy(), SpawnOrigin::Inherited) {
@@ -492,8 +492,7 @@ impl SharedTables {
         move || RouterHeadActor { routed: Some(Arc::clone(&routed)), mode: RouterHeadMode::Group }
       });
       let head_props = Self::head_failing_with_queue(head_props, &mailbox);
-      let head_ref =
-        ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&routed));
+      let head_ref = ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&routed));
       let head_ref = self.install_actor(
         head_ref,
         Arc::clone(&mailbox),
@@ -560,8 +559,7 @@ impl SharedTables {
       }
     });
     let head_props = Self::head_failing_with_queue(head_props, &mailbox);
-    let head_ref =
-      ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&routed));
+    let head_ref = ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&routed));
     let head_key = head_ref.key();
     // The head's entry takes these numbers when it is registered, so a
     // routee it adds later goes on after the first ones, including those an
@@ -656,7 +654,7 @@ impl SharedTables {
     count: usize,
   ) -> Result<Vec<PreparedRoutee>, ConfigurationException> {
     let routees = (0_u64..).take(count).map(|number| {
-      let path = head_path.with_child(&ChildNames::child_name(number));
+      let path = head_path.child(ChildNames::child_name(number));
       let deployed =
         self.resolve_deployed_props_with_parent_dispatcher(routee_props.clone(), &path, Some(head_dispatcher));
       self
@@ -719,7 +717,7 @@ impl SharedTables {
     let mut initial_routees = Vec::with_capacity(pool.routees.len());
     for PreparedRoutee { path, props, mailbox: (capacities, mailbox) } in pool.routees {
       let routee_ref =
-        ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&mailbox));
+        ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox));
       let result = self.install_actor(
         routee_ref,
         mailbox,

@@ -33,12 +33,13 @@ use std::{
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   compression::{
     zstd::ZstdCompressionSettings, Compressor, CompressorStage, DeflateCompressor, GzipCompressor, InflateDecoderStep,
     BEST_COMPRESSION,
   },
   io::ByteStringParserStage,
-  operators::FlowStage,
+  operators::{recover::RecoverSource, FlowStage},
   traversal::NotUsed,
 };
 use fraktor_stream_port::{DeflateCodecFactoryPort, DeflateFlush, IoErrorKind};
@@ -93,10 +94,14 @@ fn dependency_closure(root: &str) -> BTreeSet<String> {
   seen
 }
 
-fn round_trip(encoder: Arc<dyn FlowStage<Mat = NotUsed>>, decoder: Arc<dyn FlowStage<Mat = NotUsed>>) -> String {
-  let input = vec![ByteString::from_string("hello")];
-  let chunks = LinearStreamProbe::<ByteString, ByteString>::from_elements(input, vec![encoder, decoder]).run_to_seq();
-  chunks.unwrap().iter().fold(ByteString::empty(), |all, chunk| all.concat(chunk)).decode_string()
+fn round_trip(
+  source: &RecoverSource<ByteString>,
+  encoder: Arc<dyn FlowStage<Mat = NotUsed>>,
+  decoder: Arc<dyn FlowStage<Mat = NotUsed>>,
+) -> String {
+  let (mut probe, _) =
+    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(source, vec![encoder, decoder], &Attributes::none());
+  probe.run_to_seq().unwrap().iter().fold(ByteString::empty(), |all, chunk| all.concat(chunk)).decode_string()
 }
 
 fn gzip_flow() -> Arc<dyn FlowStage<Mat = NotUsed>> {
@@ -132,9 +137,10 @@ fn compression_support_gzip_and_deflate_without_zstd_jni_on_the_classpath() {
   assert!(closure.contains("miniz_oxide"), "the closure is read from Cargo.lock: {closure:?}");
   assert!(!closure.iter().any(|name| name.starts_with("zstd")), "zstd is reachable: {closure:?}");
 
-  let gzip = round_trip(gzip_flow(), inflate_flow(64 * 1024, true));
-  let deflate = round_trip(deflate_flow(), inflate_flow(64 * 1024, false));
-  let java_deflate = round_trip(deflate_flow(), inflate_flow(1024, false));
+  let data = RecoverSource::single(ByteString::from_string("hello"));
+  let gzip = round_trip(&data, gzip_flow(), inflate_flow(64 * 1024, true));
+  let deflate = round_trip(&data, deflate_flow(), inflate_flow(64 * 1024, false));
+  let java_deflate = round_trip(&data, deflate_flow(), inflate_flow(1024, false));
   let zstd_level = ZstdCompressionSettings::new().level();
   assert_eq!(
     format!("gzip:{gzip} deflate:{deflate} javadsl:{java_deflate} zstd-level:{zstd_level}"),

@@ -161,7 +161,7 @@ fn address_owning(
     TemporaryReply::route_system_message(reply.as_deref(), message, recipient);
   });
   let root = fixture.address.path().root().clone();
-  let path = Arc::new(ActorPath::from_root(root).with_child("temp").with_child("owner"));
+  let path = ActorPath::from_root(root).with_child("temp").with_child("owner");
   ActorRef::for_temporary_reply(next_actor_id(), path, boundary, route)
 }
 

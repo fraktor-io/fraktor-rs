@@ -70,7 +70,7 @@ impl ShardBoundary for QueueBoundary {
 
 fn subscriber(boundary: Arc<dyn ShardBoundary>, path: &str) -> ActorRef {
   let path = ActorPath::from_string(path).expect("the subscriber path parses");
-  ActorRef::new(0, 0, Arc::new(path), boundary)
+  ActorRef::new(0, 0, path, boundary)
 }
 
 // The forwarder must keep reaching its subscribers only while the subscription

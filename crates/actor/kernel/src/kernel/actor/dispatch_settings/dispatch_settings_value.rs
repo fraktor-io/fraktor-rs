@@ -421,7 +421,8 @@ impl DispatchSettings {
     fallback_exists: impl Fn(&str) -> bool,
   ) -> Result<Option<(&'a str, Option<MailboxDefinition>)>, DispatchResolutionError> {
     let mut current = name;
-    let mut visited: vec::Vec<&str> = vec![name];
+    // The names reached through an alias. Most names are none.
+    let mut followed: vec::Vec<&str> = vec::Vec::new();
     loop {
       if let Some(definition) = self.dispatchers.get(current) {
         return Ok(Some((current, Some(*definition))));
@@ -435,13 +436,13 @@ impl DispatchSettings {
         }
         return Err(DispatchResolutionError::AliasTargetUnknown { name: String::from(current) });
       };
-      if visited.len() > MAX_ALIAS_DEPTH {
+      if followed.len() >= MAX_ALIAS_DEPTH {
         return Err(DispatchResolutionError::AliasTooDeep { name: String::from(name) });
       }
-      if visited.contains(&target.as_str()) {
+      if target == name || followed.contains(&target.as_str()) {
         return Err(DispatchResolutionError::AliasCycle { name: String::from(name) });
       }
-      visited.push(target.as_str());
+      followed.push(target.as_str());
       current = target.as_str();
     }
   }

@@ -87,3 +87,11 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:755-846
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala:1-100
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala:1-107
+  - id: SRS-MBX-010
+    parent: SRS-MBX-000
+    title: 既定の無界メールボックスの待たない送信と到着順の取り出し
+    description: 既定の無界メールボックス（UnboundedMailbox）は、送信者も取り出す側も待たせずにメッセージを受け取り、届いた順に 1 度ずつ取り出させること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:677-690

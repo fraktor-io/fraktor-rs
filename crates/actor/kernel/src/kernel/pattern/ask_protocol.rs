@@ -925,7 +925,7 @@ impl ActorRef {
     };
     let name = format!("{prefix}${}", NEXT_REPLIER.fetch_add(1, Ordering::Relaxed));
     let root = self.path().root().clone();
-    let path = Arc::new(ActorPath::from_root(root).with_child("temp").with_child(&name));
+    let path = ActorPath::from_root(root).with_child("temp").with_child(&name);
     // Once the ask has ended its address is closed, and a message to it goes
     // to dead letters naming the address, as a message to a stopped
     // `PromiseActorRef` does (L616-618).

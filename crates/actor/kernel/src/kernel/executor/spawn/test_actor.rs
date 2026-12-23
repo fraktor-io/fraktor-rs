@@ -84,8 +84,7 @@ impl SharedTables {
         return Err(Self::refuse_queue(problem, payload).into());
       },
     };
-    let self_ref =
-      ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&mailbox));
+    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox));
     self.install_actor_inner(
       self_ref,
       mailbox,

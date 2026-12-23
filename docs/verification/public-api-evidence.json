@@ -1459,10 +1459,11 @@
     "mbt": [
       "bounded-push-wait",
       "control-aware-mailbox",
+      "mailbox-closing-queue",
       "mailbox-send-admission",
       "priority-mailbox"
     ],
-    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
+    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close. closes_on_drain decides whether a send goes straight to the queue or is admitted first and awaited by the close."
   },
   "message-queue-enqueue-first": {
     "mbt": [
@@ -4708,17 +4709,22 @@
       "tools/lean/product/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
       "tools/lean/product/TypedDelivery/Proofs.lean#request_advances_confirmation",
       "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_confirms_highest",
-      "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand"
+      "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_associates_iff",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_is_next_iff",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_discards_otherwise"
     ],
     "mbt": [
       "typed-delivery",
-      "typed-delivery-ask"
+      "typed-delivery-ask",
+      "typed-delivery-producer-change"
     ],
     "quint": [
       "crates/actor/typed/specs/typed_delivery.qnt#invariant",
-      "crates/actor/typed/specs/typed_delivery_ask.qnt#invariant"
+      "crates/actor/typed/specs/typed_delivery_ask.qnt#invariant",
+      "crates/actor/typed/specs/typed_delivery_producer_change.qnt#invariant"
     ],
-    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, and ask through askNextTo so the producer replies with each sequence the consumer confirms."
+    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, replace the producer controller from either side so the consumer switches on the first message of the new one, and ask through askNextTo so the producer replies with each sequence the consumer confirms."
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",
@@ -5141,9 +5147,10 @@
   },
   "unbounded-queue": {
     "mbt": [
-      "mailbox-send-admission"
+      "mailbox-closing-queue",
+      "unbounded-queue"
     ],
-    "scope": "UnboundedQueue stores normal envelopes in FIFO order and supports gate-free admitted sends paired with sealed close draining."
+    "scope": "UnboundedQueue hands out envelopes once each in the order senders put them on it. Senders take no lock, a sender that stops on its way holds up neither another sender nor the consumer, and the drain takes what is left and closes the queue for good."
   },
   "utc-from-epoch": {
     "lean": [

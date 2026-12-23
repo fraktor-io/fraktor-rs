@@ -35,7 +35,15 @@ use std::thread;
 
 use super::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
+use crate::kernel::sync::Arc;
 use fraktor_actor_kernel_domain::actor::Address;
+
+impl ActorPath {
+  /// Returns how many paths share this path's node.
+  pub(crate) fn strong_count(&self) -> usize {
+    Arc::strong_count(&self.node)
+  }
+}
 
 fn root() -> ActorPath {
   ActorPath::from_root(RootActorPath::new(Address::new("pekko", "mysys")))
@@ -91,6 +99,13 @@ fn the_parent_of_a_child_is_the_path_it_was_built_from() {
   assert_eq!(child.root(), parent.root());
   let (above, name) = child.parent_and_name().expect("a child has a parent");
   assert_eq!((above, name), (&parent, "b"));
+}
+
+/// `scripts/condition_one_coverage.py` counts a copy of the path in a handle as
+/// one `Arc` clone, which is right as long as a path is one shared pointer.
+#[test]
+fn a_path_is_one_shared_pointer() {
+  assert_eq!(size_of::<ActorPath>(), size_of::<Arc<()>>());
 }
 
 #[test]
