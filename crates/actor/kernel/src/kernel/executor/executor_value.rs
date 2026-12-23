@@ -1276,9 +1276,12 @@ impl Executor {
       Arc::downgrade(&dispatcher_task_executor),
     );
     let timer_floor = Arc::new(TimerFloor::new());
+    // Pekko creates `/system` with its strategy (`ActorRefProvider.scala:539`,
+    // `:598`), so no child that starts below it decides that (#2606).
+    let system_parent = ParentEntry::new(system_guardian.clone(), SupervisorStrategy::default_strategy());
     let state = ExecutorState {
       actors: BTreeMap::new(),
-      ref_parents: Vec::new(),
+      ref_parents: vec![system_parent],
       active_runs: 0,
       run_frames: Vec::new(),
       runs_gathered: false,
