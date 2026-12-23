@@ -8,7 +8,8 @@ quint:
   model_internal:
   - init
   - step
-  - idle
+  - goesTo
+  - configure
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -24,18 +25,18 @@ scenarios:
     quint_invariants:
     - budgetNeverExceeded
     - firstPushKeptAliveBeforeComplete
-    - heldElemOwnerIsActive
+    - heldElemOwnerIsOpen
     - noReentrantDoublePull
     quint_actions:
     - openSubstream
     - resumeSkipOnError
     - holdNextElementBackpressure
-    - substreamCancelOrTimeout
+    - substreamCancel
     - onUpstreamFinish
     - substreamPullDeliversPending
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464-566
   SCN-SGS-002:
@@ -47,11 +48,11 @@ scenarios:
     quint_actions:
     - enableRecreationMode
     - openSubstream
-    - substreamCancelOrTimeout
+    - substreamCancel
     - onMasterDownstreamCancel
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:466-566
   SCN-SGS-003:
@@ -62,10 +63,10 @@ scenarios:
     quint_actions:
     - configureSplitEagerCancel
     - openSubstream
-    - substreamCancelOrTimeout
+    - substreamCancel
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:623-728
   SCN-SGS-004:
@@ -76,10 +77,9 @@ scenarios:
     - abortDrainsAllSubstreams
     quint_actions:
     - openSubstream
-    - rejectOverMaxSubstreamsStop
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:484-494
   SCN-SGS-005:
@@ -92,7 +92,7 @@ scenarios:
     - onUpstreamFailureAbort
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:462-463
   SCN-SGS-006:
@@ -110,33 +110,89 @@ scenarios:
     - onUpstreamFinish
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:642-675
+  SCN-SGS-007:
+    quint_runs:
+    - timeoutOfAnUnusedSubstreamTest
+    - timersAreIndependentTest
+    - waitingSubstreamHasNoTimerTest
+    - doublePullTest
+    quint_invariants:
+    - onlyAnUnusedHandleHasATimer
+    - heldElemOwnerIsOpen
+    quint_actions:
+    - openSubstream
+    - openSubstreamWithoutDemand
+    - downstreamTakesWaiting
+    - holdNextElementBackpressure
+    - substreamPullDeliversPending
+    - subscriptionTimeout
+    - longWait
+    mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
+    - crates/stream/kernel/tests/group_by_subscription_timeout_test.rs::a_dropped_handle_does_not_stall_the_other_substreams
+    - crates/stream/kernel/tests/group_by_subscription_timeout_test.rs::a_handle_that_is_kept_unused_does_not_stall_the_other_substreams
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:445-450
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:500-520
+  SCN-SGS-008:
+    quint_runs:
+    - finishWaitsForTheFirstElementTest
+    - timeoutCompletesAFinishedStreamTest
+    - timeoutCancelsAnAbandonedStageTest
+    - finishedStreamClosesEachSubstreamTest
+    - droppedHandleFreesTheStageTest
+    quint_invariants:
+    - onlyAnUnusedHandleHasATimer
+    - firstPushKeptAliveBeforeComplete
+    quint_actions:
+    - openSubstream
+    - substreamHandleDropped
+    - subscriptionTimeout
+    - onUpstreamFinish
+    - onMasterDownstreamCancel
+    mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/substream_groupby_split_mbt_test.rs::substream_groupby_split_replays_all_runs
+    - crates/stream/kernel/tests/group_by_subscription_timeout_test.rs::an_unused_substream_does_not_keep_a_completed_stream_open
+    - crates/stream/kernel/tests/group_by_subscription_timeout_test.rs::a_handle_that_is_dropped_after_its_first_pull_does_not_stall_the_other_substreams
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464-520
 negative_control_runs:
-  bugExceedMaxSubstreamsTest:
+  doublePullTest:
+    ears_ids:
+    - EARS-SGS-005
+    - EARS-SGS-004
+    breaks:
+    - onlyAnUnusedHandleHasATimer
+    - noReentrantDoublePull
+    mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
+  droppedHandleFreesTheStageTest:
+    ears_ids:
+    - EARS-SGS-005
+    breaks:
+    - heldElemOwnerIsOpen
+    mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
+  groupByOverMaxFailsTest:
     ears_ids:
     - EARS-SGS-001
     breaks:
     - budgetNeverExceeded
     mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
-  bugCompleteDroppingFirstPushTest:
+  finishWaitsForTheFirstElementTest:
     ears_ids:
     - EARS-SGS-002
     breaks:
     - firstPushKeptAliveBeforeComplete
     mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
-  bugAbortLeaksActiveSubstreamTest:
+  upstreamFailureAbortsSubstreamsTest:
     ears_ids:
     - EARS-SGS-003
     breaks:
     - abortDrainsAllSubstreams
-    mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
-  bugReentrantDoublePullTest:
-    ears_ids:
-    - EARS-SGS-004
-    breaks:
-    - noReentrantDoublePull
     mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala

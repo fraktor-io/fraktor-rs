@@ -17,17 +17,23 @@
 //! Consumer-side handle for a substream emitted by a fan-out substream stage.
 use super::{substream_outlet::EventChannel, SubstreamControl, SubstreamEvent};
 use crate::kernel::{error::StreamError, stage::callback::AsyncCallback};
+use portable_atomic::{AtomicBool, Ordering};
 
 /// Consumer handle for a substream emitted by [`GroupByStage`](super::GroupByStage) or
 /// [`SplitStage`](super::SplitStage).
+///
+/// Dropping a handle that was pulled cancels its substream, as a consumer that goes away does. A
+/// handle that is dropped without a pull was never subscribed: its substream ends by the
+/// subscription timeout of the parent stage.
 pub struct SubstreamHandle<T> {
   id: u64,
   channel: EventChannel<T>,
   control: AsyncCallback<SubstreamControl>,
+  pulled: AtomicBool,
 }
 impl<T: Send + 'static> SubstreamHandle<T> {
   pub(super) const fn new(id: u64, channel: EventChannel<T>, control: AsyncCallback<SubstreamControl>) -> Self {
-    Self { id, channel, control }
+    Self { id, channel, control, pulled: AtomicBool::new(false) }
   }
   /// Returns the substream identifier assigned by the parent stage.
   #[must_use]
@@ -36,6 +42,7 @@ impl<T: Send + 'static> SubstreamHandle<T> {
   }
   /// Requests the next element from the parent stage for this substream.
   pub fn pull(&self) {
+    self.pulled.store(true, Ordering::Relaxed);
     self.control.invoke(SubstreamControl::Pull(self.id));
   }
   /// Cancels this substream with an optional failure `cause`.
@@ -55,5 +62,13 @@ impl<T: Send + 'static> SubstreamHandle<T> {
   #[must_use]
   pub fn is_closed(&self) -> bool {
     self.channel.with(|(_, closed)| *closed)
+  }
+}
+impl<T> Drop for SubstreamHandle<T> {
+  fn drop(&mut self) {
+    // The parent ignores the cancellation of a substream it has closed.
+    if *self.pulled.get_mut() {
+      self.control.invoke(SubstreamControl::Cancel(self.id, None));
+    }
   }
 }

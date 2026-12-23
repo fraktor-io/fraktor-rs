@@ -35,3 +35,11 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:544-566
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:706-728
+- id: EARS-SGS-005
+  parent: SRS-SGS-001
+  pattern: event_driven
+  text: 下流へ渡したサブストリームが購読タイムアウトまでに一度も pull されないとき、GroupBy はそのサブストリームを失敗で閉じ、保持要素を捨て、残りのサブストリームの処理を続けなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:445-450
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:500-520
