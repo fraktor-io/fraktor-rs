@@ -463,7 +463,7 @@ impl State<Driver> for Observation {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistent_actor_replays_all_runs() {
-  let runs: [(&str, usize); 10] = [
+  let runs = [
     ("snapshotFourReplayTest", 11),
     ("snapshotEmptyJournalTest", 6),
     ("ignoredSnapshotRejectionTest", 9),
