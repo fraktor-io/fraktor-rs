@@ -143,7 +143,7 @@ impl Bench {
   }
 
   fn run_of(&self, mailbox: &Mailbox<Worker>) -> Option<MailboxRun<Worker>> {
-    match self.executor.take_runs_of(mailbox).pop()? {
+    match self.executor.take_runs_of(mailbox).pop()?.into_task() {
       | ManualTask::Run(run) => Some(run),
       | _ => panic!("a task that is no run"),
     }

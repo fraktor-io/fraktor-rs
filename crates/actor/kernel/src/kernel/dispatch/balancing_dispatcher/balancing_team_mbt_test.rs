@@ -346,7 +346,7 @@ impl TeamDriver {
     let mut woken = Vec::new();
     for (number, member) in &mut self.members {
       for task in self.executor.take_runs_of(&member.mailbox) {
-        let ManualTask::Run(run) = task else { panic!("a task that is no run") };
+        let ManualTask::Run(run) = task.into_task() else { panic!("a task that is no run") };
         member.runs.push(run);
         woken.push(*number);
       }
