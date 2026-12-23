@@ -592,6 +592,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   }
 
   fn schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable> {
+    self.classic.system().register_dead_letter_suppression::<SupervisorSignal>();
     let self_classic = self.classic.self_ref();
     let no_sender = self.classic.dead_letters();
     let pending = Arc::clone(&self.state.pending_supervisor_signals);

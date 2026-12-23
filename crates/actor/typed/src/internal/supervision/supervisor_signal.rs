@@ -16,8 +16,12 @@
 
 //! Internal supervision signals delivered outside the public `Signal` enum.
 
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression;
+
 /// Internal timer signals used by `RestartSupervisor` to drive backoff restarts
 /// and restart-count resets without polluting [`Signal`](crate::behavior::Signal).
+///
+/// They have `DeadLetterSuppression`, as in Pekko (`Supervision.scala:202-207`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SupervisorSignal {
   /// Signals that the scheduled backoff delay has elapsed for `owner_id`.
@@ -34,3 +38,5 @@ pub enum SupervisorSignal {
     owner_id: u64,
   },
 }
+
+impl DeadLetterSuppression for SupervisorSignal {}

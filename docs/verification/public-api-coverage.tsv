@@ -2489,6 +2489,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_in
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::on_termination<F>(&self, callback: F) where F: Fn(&ActorRef) + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_failed_directly(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self)	dead-letter-routing
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_then<E: ExtensionId, S: Send + 'static>(&self, id: &E, state: S, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>, on_complete: impl FnOnce(S, ExtensionOutcome<E>) + Send + 'static) -> Option<(S, ExtensionOutcome<E>)>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_with<E: ExtensionId>(&self, id: &E, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionException> where F: FnOnce() + Send + 'static	gap-actor-executor
@@ -3411,6 +3412,7 @@ pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::value(&self) -> Dur
 pub fn fraktor_actor_kernel::kernel::message::Message::consistent_hash_key(&self) -> Option<ConsistentHashKey>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::display_text(&self) -> String	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::downcast_ref<T: Any>(&self) -> Option<&T>	gap-data-types
+pub fn fraktor_actor_kernel::kernel::message::Message::from_envelope<M: MessageEnvelope>(envelope: M) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::message::Message::from_hashable<M: Any + ConsistentHashable>(payload: M) -> Self	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::inspect_payload<R>(&self, inspect: impl FnOnce(&dyn Any) -> R) -> R	message-shared-payload
 pub fn fraktor_actor_kernel::kernel::message::Message::is<T: Any>(&self) -> bool	gap-data-types
@@ -3419,7 +3421,8 @@ pub fn fraktor_actor_kernel::kernel::message::Message::payload_type_name(&self) 
 pub fn fraktor_actor_kernel::kernel::message::Message::try_into_erased_payload(self) -> Result<Box<dyn Any + Send>, Self>	message-owned-payload
 pub fn fraktor_actor_kernel::kernel::message::Message::try_into_inner<T: Any>(self) -> Result<T, Self>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::with_display<M: Any + Send + Sync + fmt::Display>(payload: M) -> Self	gap-data-types
-pub fn fraktor_actor_kernel::kernel::message::Message::with_unwrapped_type<M: Any + Send + Sync, T: 'static>(payload: M) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::message_type_id(&self) -> TypeId	data-value
+pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::receive_timeout_type_id(&self) -> TypeId	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::await_result(&self, max: Duration) -> Message	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::is_completed(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::pipe_to(&self, recipient: ActorRef)	gap-actor-time
@@ -10130,6 +10133,7 @@ pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::ControlMessage	
 pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue: Send + Sync	message-queue
 pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueueFactory: Send + Sync	message-queue-factory
 pub trait fraktor_actor_kernel::kernel::executor::ShardBoundary: Send + Sync	gap-actor-executor
+pub trait fraktor_actor_kernel::kernel::message::MessageEnvelope	data-value
 pub trait fraktor_actor_kernel::kernel::routing::CustomRoutee: Send + Sync	gap-actor-routing
 pub trait fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer: Resizer	optimal-resizer-runtime
 pub trait fraktor_actor_kernel::kernel::routing::Resizer: Any + Send + Sync	gap-actor-routing
@@ -10252,6 +10256,7 @@ pub type fraktor_actor_kernel::kernel::actor::extension::ExtensionId::Ext	gap-ac
 pub type fraktor_actor_kernel::kernel::actor::logging::Mdc = BTreeMap<String, MdcValue>	gap-actor-event
 pub type fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataCloner<D> = Arc<dyn Fn(&D) -> Arc<dyn Any + Send + Sync> + Send + Sync>	data-value
 pub type fraktor_actor_kernel::kernel::collections::index::ConcurrentMultiMap<K, V> = Index<K, V>	gap-collections
+pub type fraktor_actor_kernel::kernel::message::MessageEnvelope::Message	data-value
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	target-portable-arc-alias
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = sync::Arc<T>	target-portable-arc-alias
 pub type fraktor_actor_port::DeadLetterJob = Box<dyn FnOnce() + Send + 'static>	gap-ports

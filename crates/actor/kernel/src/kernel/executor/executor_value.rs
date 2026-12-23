@@ -5352,7 +5352,7 @@ impl SharedTables {
     if message.is::<PoisonPill>() {
       return self.invoke_poison_pill(cell, mailbox);
     }
-    let payload_type = message.payload_type_id();
+    let payload_type = message.receive_timeout_type_id();
     let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
     let catcher = self.failure_catcher();
     let failed_type = message.payload_type_name();
@@ -5421,7 +5421,7 @@ impl SharedTables {
       return Some((message, sender));
     };
     let Some(unwrapped) = cell.intercept_timer_msg(&header) else {
-      let payload_type = message.payload_type_id();
+      let payload_type = message.receive_timeout_type_id();
       let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
       self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
       self.fire_due_timers();
@@ -5453,7 +5453,7 @@ impl SharedTables {
   #[cfg(feature = "test-support")]
   fn invoke_actor_control(&self, cell: &mut ActorCell, message: &Message, control: &ActorControl) -> Next {
     let key = cell.key();
-    let payload_type = message.payload_type_id();
+    let payload_type = message.receive_timeout_type_id();
     let timeout_check = control.check_receive_timeout.then(|| self.receive_timeout_begin(cell, Some(payload_type)));
     if let Some(handle) = cell.handle().cloned() {
       let snapshot = self.caught_probe_snapshot(cell);

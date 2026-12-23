@@ -108,7 +108,8 @@ impl SharedTables {
   /// Returns whether `message` does not influence the receive timeout.
   #[cfg(feature = "test-support")]
   pub(crate) fn is_not_influence_receive_timeout(&self, message: &Message) -> bool {
-    Self::is_not_influence_kind(message) || self.not_influence_receive_timeout.contains(message.payload_type_id())
+    Self::is_not_influence_kind(message)
+      || self.not_influence_receive_timeout.contains(message.receive_timeout_type_id())
   }
 
   /// Returns whether a message whose payload is of `payload_type` influences
@@ -129,7 +130,7 @@ impl SharedTables {
   pub(crate) fn not_influence_check(&self) -> Arc<dyn Fn(&Message) -> bool + Send + Sync> {
     let registry = Arc::clone(&self.not_influence_receive_timeout);
     Arc::from(Box::new(move |message: &Message| {
-      Self::is_not_influence_kind(message) || registry.contains(message.payload_type_id())
+      Self::is_not_influence_kind(message) || registry.contains(message.receive_timeout_type_id())
     }) as Box<dyn Fn(&Message) -> bool + Send + Sync>)
   }
 
