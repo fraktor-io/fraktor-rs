@@ -8,7 +8,7 @@ import MqConcurrency
 #print axioms mq_concurrency_domain.can_advance_scale_up_zero_cooldown
 #print axioms mq_concurrency_domain.can_advance_scale_up_before_cooldown
 #print axioms mq_concurrency_domain.can_advance_scale_up_after_cooldown
-#print axioms mq_concurrency_domain.scale_down_immediate
+#print axioms mq_concurrency_domain.scale_down_to_desired
 #print axioms mq_concurrency_domain.steady_noop
 #print axioms mq_concurrency_domain.scale_up_damped
 #print axioms mq_concurrency_domain.scale_up_fires
@@ -28,5 +28,13 @@ import MqConcurrency
 #print axioms mq_concurrency_domain.evaluate_with_schedule_cooled_down_eq
 #print axioms mq_concurrency_domain.evaluate_with_schedule_burst_spec
 #print axioms mq_concurrency_domain.non_scheduled_burst_preserves_streak
+#print axioms mq_concurrency_domain.recounted_keeps_the_highest_count
+#print axioms mq_concurrency_domain.compute_desired_mono
+#print axioms mq_concurrency_domain.confirm_scale_down_cases
+#print axioms mq_concurrency_domain.first_low_count_recounts
+#print axioms mq_concurrency_domain.shortage_before_the_window_recounts
+#print axioms mq_concurrency_domain.lasting_shortage_lowers
+#print axioms mq_concurrency_domain.enough_runners_after_a_recount_keep
+#print axioms mq_concurrency_domain.first_count_that_is_enough_decides_as_before
 #print axioms mq_concurrency_domain.policy_config_validate_ok_iff
 #print axioms mq_concurrency_domain.policy_config_new_eq_validate

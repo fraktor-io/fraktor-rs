@@ -50,6 +50,14 @@ structure decision.Decision where
   action : action.Action
   next_up_streak : Std.U32
 
+/-- [mq_concurrency_domain::cycle::Cycle]
+    Source: 'mq-concurrency-domain/src/cycle.rs', lines 8:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cycle.Cycle where
+| Recount : cycle.Cycle
+| Decided : decision.Decision → cycle.Cycle
+
 /-- [mq_concurrency_domain::policy_config::PolicyConfig]
     Source: 'mq-concurrency-domain/src/policy_config.rs', lines 11:0-20:1
     Visibility: public -/
@@ -58,5 +66,13 @@ structure policy_config.PolicyConfig where
   min_concurrency : Std.U32
   max_concurrency : Std.U32
   scale_up_threshold : Std.U32
+
+/-- [mq_concurrency_domain::runner_count::RunnerCount]
+    Source: 'mq-concurrency-domain/src/runner_count.rs', lines 10:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive runner_count.RunnerCount where
+| First : Std.U32 → runner_count.RunnerCount
+| Recounted : Std.U32 → Std.U32 → runner_count.RunnerCount
 
 end mq_concurrency_domain

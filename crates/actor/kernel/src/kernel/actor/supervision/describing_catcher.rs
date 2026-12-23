@@ -17,7 +17,7 @@
 //! A failure catcher that names the values its inner catcher cannot.
 
 use alloc::boxed::Box;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use core::any::Any;
 use core::mem::ManuallyDrop;
 
@@ -58,13 +58,14 @@ impl DescribingCatcher {
   }
 
   /// Describes `payload`, or the failure it carries when it is a raised
-  /// [`ActorError`], as when a hook returns it.
+  /// [`ActorError`], as when a hook returns it. A caught panic of a type that
+  /// is not listed stays undescribed.
   fn describe_failure(&self, payload: &(dyn Any + Send)) -> Option<(&'static str, String)> {
     let Some(error) = payload.downcast_ref::<ActorError>() else {
       return self.descriptions.describe(payload);
     };
     let error = error.described_by(&self.descriptions).unwrap_or_else(|| error.clone());
-    Some((error.cause_type(), error.to_string()))
+    error.text().map(|text| (error.cause_type(), text))
   }
 
   /// Drops the value a panicking description threw under the inner catcher,

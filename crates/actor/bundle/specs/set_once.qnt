@@ -5,14 +5,11 @@
 // (#2535): `SetOnce` (crates/actor/kernel/src/kernel/sync/set_once.rs).
 //
 // Pekko v2.0.0 has no such type. The nearest it has is an `AtomicReference`
-// that one compare-and-set fills, in
-// actor/src/main/scala/org/apache/pekko/actor/:
-// - `CoordinatedShutdown.scala`: `runStarted` starts as `None` (:533), the
-//   first `run` puts its reason there (:716), and `shutdownReason` reads it
-//   (:682).
-// - `LightArrayRevolverScheduler.scala`: the first `stop` puts its promise
-//   into `stopped` (:258), and one that comes second goes on without it.
-// The slot keeps their rule: the first caller wins, and nobody waits.
+// that one compare-and-set fills for good: `runStarted` in
+// actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala. It
+// starts as `None` (:533), the first `run` puts its reason there (:716), and
+// `shutdownReason` reads it (:682). The slot keeps its rule: the first caller
+// wins, and nobody waits.
 //
 // Changed on purpose: a put that comes second hands its value back, and the
 // slot drops the value it keeps when it goes itself. The JVM's garbage

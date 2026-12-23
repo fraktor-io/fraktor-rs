@@ -58,11 +58,11 @@ use crate::kernel::{
     supervision::ErrorCause,
     Terminated,
   },
-  event::{event_stream_bus::EventStreamBusWeak, reentrant_guard::ReentrantGuard, EventClass, EventStreamBus},
+  event::{event_stream_bus::EventStreamBusWeak, EventClass, EventStreamBus},
   execution_host,
   executor::{BoundaryGate, ShardBoundary},
   message::{Envelope, Message},
-  sync::{Arc, LockCell, SpinLockFactory},
+  sync::{Arc, LockCell, ReentrantCell, SpinLockFactory},
 };
 
 #[cfg(test)]
@@ -136,7 +136,7 @@ pub struct EventStream {
   boundary: Option<Arc<dyn ShardBoundary>>,
   gate: Option<BoundaryGate>,
   setup: Arc<LockCell<StreamSetup>>,
-  logging_guard: Arc<ReentrantGuard>,
+  logging_guard: Arc<ReentrantCell<()>>,
 }
 
 impl EventStream {
@@ -162,7 +162,8 @@ impl EventStream {
     let bus = EventStreamBus::new();
     bus.set_debug(debug);
     let setup = Arc::new(LockCell::new(SpinLockFactory.new_lock(), "EventStream::setup", StreamSetup::new()));
-    let logging_guard = Arc::new(ReentrantGuard::new());
+    let guard_lock = gate.as_ref().and_then(BoundaryGate::new_lock).unwrap_or_else(|| SpinLockFactory.new_lock());
+    let logging_guard = Arc::new(ReentrantCell::new(guard_lock, "the logging guard of the event stream", ()));
     let stream = Self { system, bus, debug, boundary, gate, setup, logging_guard };
     // The four log levels are subclasses of the `dyn LogEvent` channel, as
     // Pekko's `Logging` class hierarchy declares. Registering them here gives
@@ -527,7 +528,7 @@ impl EventStream {
   fn finish_start_default_loggers(&self, loggers: &[ActorRef], level: LogLevel, keeps_stdout: bool) {
     let stdout = StandardOutLogger::actor_ref();
     let (reconciled_added, reconciled_removed, debug_notes, replaced) = {
-      let _entered = self.logging_guard.enter(self.context());
+      let _entered = self.logging_guard.enter_as(self.context());
       let (added, mut removed, mut notes) = self.reconcile_loggers(loggers, level);
       let loggers_vec = loggers.to_vec();
       let replaced = self.setup.with(|setup| {
@@ -805,7 +806,7 @@ impl EventStream {
         self.subscribe(Some(stdout.clone()), candidate.event_class());
       }
     }
-    let _entered = self.logging_guard.enter(self.context());
+    let _entered = self.logging_guard.enter_as(self.context());
     self.setup.with(|setup| {
       setup.stdout_log_level = level;
       setup.loggers.push(stdout);
@@ -854,13 +855,14 @@ impl EventStream {
   /// listened to and the new setting drops is unsubscribed. `Error < Warning <
   /// Info < Debug`, so a higher setting also accepts the less severe levels.
   ///
-  /// The whole change runs under the logging guard, as Pekko's runs under
-  /// `guard`: calls from other contexts wait for it, so the saved level
-  /// always names the subscriptions the last finished call made. A call
-  /// from further in on the same call stack, such as a function reference
-  /// that a subscription's debug event reaches, enters the guard again.
+  /// The whole change runs under the logging guard, as Pekko's runs under `guard`: calls
+  /// from other contexts wait for it, so the saved level always names the subscriptions the
+  /// last finished call made. A call from further in on the same call stack, such as a
+  /// function reference that a subscription's debug event reaches, enters the guard again if
+  /// the host or the boundary names its context. Without a name it waits for itself and never
+  /// returns. A call that must wait panics instead if its host cannot block it.
   pub fn set_log_level(&self, level: LogLevel) {
-    let _entered = self.logging_guard.enter(self.context());
+    let _entered = self.logging_guard.enter_as(self.context());
     let (previous, loggers) = self.logging_setup();
     for (candidate, subscribe) in level_changes(previous, level) {
       self.change_logger_subscriptions(&loggers, candidate, subscribe);

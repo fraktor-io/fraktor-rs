@@ -33,7 +33,10 @@ use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
 use crate::kernel::{
-  actor::supervision::{run_actor_hook, ActorError, FailureKind, HookOutcome},
+  actor::supervision::{
+    describing_catcher::DescribingCatcher, run_actor_hook, ActorError, FailureDescriptions, FailureKind, HookOutcome,
+  },
+  sync::Arc,
   tests::{assert_rejects_mutants, pick_bool, pick_value, run_mbt, TraceMutant, UnwindCatcher},
 };
 
@@ -66,6 +69,18 @@ impl fmt::Display for DomainErrorB {
 }
 
 impl Error for DomainErrorB {}
+
+/// A panic payload that the system lists with its text.
+struct ListedPanic;
+
+impl fmt::Display for ListedPanic {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("listed")
+  }
+}
+
+/// A panic payload that no system lists.
+struct UnlistedPanic;
 
 struct PanicOverErrorCatcher;
 
@@ -142,6 +157,15 @@ fn make_domain_error(tag: &str) -> Result<(ActorError, &'static str)> {
   }
 }
 
+/// The error in which a typed actor returns a panic that it caught.
+fn make_returned_panic(tag: &str) -> Result<(ActorError, &'static str)> {
+  match tag {
+    | "listedPanic" => Ok((ActorError::from_panic_payload(Box::new(ListedPanic)), "listedPanic")),
+    | "unlistedPanic" => Ok((ActorError::from_panic_payload(Box::new(UnlistedPanic)), "unlistedPanic")),
+    | other => Err(io::Error::other(format!("unexpected panic tag `{other}`")).into()),
+  }
+}
+
 impl ActorErrorSupervisionDriver {
   fn record_outcome(&mut self, outcome: HookOutcome) {
     match outcome {
@@ -161,6 +185,10 @@ impl ActorErrorSupervisionDriver {
             "domainA"
           } else if fc.is::<DomainErrorB>() {
             "domainB"
+          } else if fc.is::<ListedPanic>() {
+            "listedPanic"
+          } else if fc.is::<UnlistedPanic>() {
+            "unlistedPanic"
           } else if fc.is::<&'static str>() {
             "panic"
           } else {
@@ -250,6 +278,19 @@ impl Driver for ActorErrorSupervisionDriver {
         self.panic_failure_count += 1;
         self.record_outcome(outcome);
       },
+      | "failByReturnedPanicStep" => {
+        let tag: String = pick_value(step, "tag")?;
+        let dp = pick_bool(step, "dp")?;
+        let (err, label) = make_returned_panic(&tag)?;
+        let inner = Arc::from(Box::new(UnwindCatcher) as Box<dyn FailureCatcher>);
+        let describing = DescribingCatcher::wrap(inner, FailureDescriptions::empty().with::<ListedPanic>());
+        let outcome = run_actor_hook(self.has_catcher.then_some(describing.as_ref()), dp, || Err(err));
+        self.last_action = "failByReturnedPanic";
+        self.last_raised_tag = label;
+        self.last_death_pact = dp;
+        self.panic_failure_count += 1;
+        self.record_outcome(outcome);
+      },
       | action => {
         return Err(io::Error::other(format!("unexpected action `{action}`")).into());
       },
@@ -290,6 +331,20 @@ fn actor_error_loses_type_id_differs(model: &ActorErrorSupervisionState, rust: &
     && rust.last_cause_type == model.last_raised_tag
 }
 
+fn returned_panic_stays_an_error_differs(
+  model: &ActorErrorSupervisionState,
+  rust: &ActorErrorSupervisionState,
+) -> bool {
+  let loses_the_text =
+    model.last_raised_tag == "listedPanic" && !model.last_message_present && rust.last_message_present;
+  let is_no_panic = model.last_resolution == "actorError" && rust.last_resolution == "panic";
+  model.last_action == "failByReturnedPanic"
+    && model.has_catcher
+    && model.last_cause_type == rust.last_cause_type
+    && model.supervision_entries == rust.supervision_entries
+    && (loses_the_text || is_no_panic)
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn actor_error_supervision_rejects_each_mutant() {
@@ -310,6 +365,12 @@ fn actor_error_supervision_rejects_each_mutant() {
         from: "initWith(\"fixed\")",
         to: "initWith(\"actorErrorLosesTypeId\")",
         differs: actor_error_loses_type_id_differs,
+      },
+      Mutant {
+        name: "returned-panic-stays-an-error",
+        from: "initWith(\"fixed\")",
+        to: "initWith(\"returnedPanicStaysAnError\")",
+        differs: returned_panic_stays_an_error_differs,
       },
     ],
     ActorErrorSupervisionDriver::default,

@@ -44,6 +44,7 @@ use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
+  envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteSerializerPort};
@@ -90,7 +91,7 @@ impl FrameSinkPort for ChannelFrameSink {
 }
 
 type OutboundLane = ControlConnection<String, StdTcpConnection, TextSerializer>;
-type NodeAssociation = ArteryAssociation<String, OutboundLane, StdRemoteTimer, StdRemoteClock>;
+type NodeAssociation = ArteryAssociation<OutboundEnvelope<String>, OutboundLane, StdRemoteTimer, StdRemoteClock>;
 
 struct BoundNode {
   system: ActorSystem,
@@ -203,7 +204,7 @@ impl RemoteNode {
   }
 
   fn send_text(&mut self, text: String) -> io::Result<()> {
-    self.association.offer(text).map_err(|_| io::Error::other("outbound lane busy"))?;
+    self.association.offer(OutboundEnvelope::new(text)).map_err(|_| io::Error::other("outbound lane busy"))?;
     self.association.pull();
     self.association.push_next();
     Ok(())

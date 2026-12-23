@@ -18,7 +18,7 @@
 
 use alloc::string::String;
 
-use super::{ConsumerController, Producer, ProducerCommand, RequestNext};
+use super::{ConsumerController, ProducerCommand, ProducerConnection, RequestNext};
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
@@ -36,7 +36,7 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
     Behaviors::setup(move |ctx| {
       let send_to = ctx.message_adapter(|message| Self(ProducerCommand::Send(message)));
       let ask_to = ctx.message_adapter(|message| Self(ProducerCommand::SendWithConfirmation(message)));
-      Producer::new(id.clone(), ctx.self_ref(), send_to, ask_to).behavior()
+      ProducerConnection { id: id.clone(), self_ref: ctx.self_ref(), send_to, ask_to }.behavior(None, None)
     })
   }
 

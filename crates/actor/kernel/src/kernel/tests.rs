@@ -18,6 +18,7 @@ mod deadline;
 mod manual_ask_timer;
 mod mbt_support_test;
 mod ownership;
+mod section_locks;
 mod sender_thread_trampoline;
 mod std_lock_factory;
 mod unwind_catcher;
@@ -36,6 +37,7 @@ pub(crate) use mbt_support_test::{
   pick_value, rejected_as_named, rejected_as_named_with_start, replay_mbt, resolve_seed, run_mbt, run_mbt_with_step,
   ModelEntry, RunMutant, TraceMutant,
 };
+pub(crate) use section_locks::{SectionLocks, Sections, Steps};
 pub(crate) use sender_thread_trampoline::SenderThreadTrampoline;
 pub(crate) use std_lock_factory::StdLockFactory;
 pub(crate) use unwind_catcher::UnwindCatcher;

@@ -26,12 +26,11 @@ use alloc::string::ToString;
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::{AtomicU64, Ordering};
 
-use super::{super::executor_value::SharedTables, validate_actor_name, SpawnOrigin};
+use super::{super::executor_value::SharedTables, validate_actor_name, Draft, SpawnOrigin};
 #[cfg(not(target_has_atomic = "64"))]
 use crate::kernel::id_allocator::IdAllocator;
 use crate::kernel::{
   actor::{
-    actor_path::ActorPath,
     actor_ref::{ActorRef, ActorRefKind},
     error::{ActorCreationError, IllegalStateException, InvalidActorNameException},
     supervision::SupervisorStrategy,
@@ -68,15 +67,16 @@ impl SharedTables {
   #[allow(clippy::too_many_arguments)]
   fn try_spawn_test_at(
     &self,
-    props: Props,
-    path: ActorPath,
+    draft: Draft,
     parent: Option<ActorRef>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
     require_unique_name: bool,
     handle: ActorHandle,
   ) -> Result<ActorRef, ActorCreationError> {
-    let built = self.build_spawn_mailbox(props.dispatcher(), props.mailbox(), props.mailbox_requirement(), origin);
+    let Draft { path, props, mailbox: plan } = draft;
+    let plan = plan.unwrap_or_else(|| self.plan_mailbox_of(&props));
+    let built = self.build_spawn_mailbox(plan, origin);
     let (capacities, mailbox) = match built {
       | Ok(built) => built,
       | Err(payload) => {
@@ -157,12 +157,11 @@ impl SharedTables {
       if name.is_some() && self.tree.has_child_name(&self.user_guardian().path(), &label) {
         return Err(InvalidActorNameException::name_taken(&label).into());
       }
-      self.verify_configuration(&props, &path)?;
+      let mailbox = self.verify_configuration(&props, &path)?;
       handle.set_dispatcher_kind(dispatcher_kind);
       handle.set_dead_letters(self.dead_letters());
       return self.try_spawn_test_at(
-        props,
-        path,
+        Draft { path, props, mailbox },
         None,
         SupervisorStrategy::default_strategy(),
         SpawnOrigin::Explicit,
@@ -227,7 +226,7 @@ impl SharedTables {
       | Some(name) => parent.path().with_child(name),
       | None => parent.path().with_child("$generated"),
     };
-    self.verify_configuration(&props, &path)?;
+    let mailbox = self.verify_configuration(&props, &path)?;
     handle.set_dispatcher_kind(dispatcher_kind);
     handle.set_dead_letters(self.dead_letters());
     let label = match name {
@@ -235,6 +234,6 @@ impl SharedTables {
       | None => ChildNames::test_actor_name(next_test_actor_number()),
     };
     let path = parent.path().with_child(&label);
-    self.try_spawn_test_at(props, path, Some(parent), strategy, origin, name.is_some(), handle)
+    self.try_spawn_test_at(Draft { path, props, mailbox }, Some(parent), strategy, origin, name.is_some(), handle)
   }
 }

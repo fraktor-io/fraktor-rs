@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Output decision of one Merge Queue concurrency control cycle.
 
-use crate::Action;
+use crate::{Action, Cycle};
 
 /// Output of one control cycle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,8 +15,8 @@ pub struct Decision {
 }
 
 impl Decision {
-  /// Gates scale-up progress on `allow_scale_up`, while preserving immediate safety `ScaleDown`
-  /// and steady-state `NoOp` (#2118, #2176).
+  /// Gates scale-up progress on `allow_scale_up`, while preserving `ScaleDown` and
+  /// steady-state `NoOp` (#2118, #2176).
   ///
   /// When `allow_scale_up` is `false` (for example during a rapid non-scheduled burst before the
   /// scale-up cooldown has elapsed), `ScaleUp` and `HoldForScaleUp` hold `prev_streak` unchanged
@@ -32,6 +32,15 @@ impl Decision {
         next_up_streak: prev_streak,
       },
       | Action::ScaleDown { .. } | Action::NoOp => self,
+    }
+  }
+
+  /// Ends the cycle with this decision, except that a `ScaleDown` on counts that do not yet span
+  /// the window asks for another count (#2494).
+  pub const fn confirm_scale_down(self, window_passed: bool) -> Cycle {
+    match self.action {
+      | Action::ScaleDown { .. } if !window_passed => Cycle::Recount,
+      | _ => Cycle::Decided(self),
     }
   }
 }

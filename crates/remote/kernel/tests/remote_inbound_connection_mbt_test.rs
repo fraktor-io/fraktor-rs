@@ -29,7 +29,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   connection::{ControlConnection, InboundConnection, OutboundConnection},
   control::{ControlCodec, HandshakeReq, ProtoWriter, UniqueAddress},
-  envelope::{EnvelopeError, EnvelopeHeader, HeaderRef},
+  envelope::{EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, HandshakeMessage, HandshakeTransportSettings},
 };
 use fraktor_remote_kernel_domain::{
@@ -140,7 +140,8 @@ fn bad_control_frame(peer: &UniqueAddress, local: &UniqueAddress) -> Vec<u8> {
 struct Harness {
   peer: UniqueAddress,
   local: UniqueAddress,
-  association: ArteryAssociation<String, OutboundConnection<String, Wire, TextSerializer>, NoTimers, Epoch>,
+  association:
+    ArteryAssociation<OutboundEnvelope<String>, OutboundConnection<String, Wire, TextSerializer>, NoTimers, Epoch>,
   control_outbound: ControlConnection<String, Wire, TextSerializer>,
   control_wire: Wire,
   ordinary_wire: Wire,
@@ -386,7 +387,7 @@ struct DeliveryState {
 
 impl Harness {
   fn compressed_frame(&self, version: u8, index: u16) -> Vec<u8> {
-    let header = EnvelopeHeader {
+    let header: EnvelopeHeader = EnvelopeHeader {
       version: FixedHeader::HIGHEST_VERSION,
       actor_ref_table_version: 0,
       manifest_table_version: version,

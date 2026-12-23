@@ -29,6 +29,7 @@ use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort
 
 use super::{ConnectionError, ReplyRoute};
 use crate::kernel::{
+  compression::AssociationCompression,
   control::ControlCodec,
   envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, InboundEnvelope},
   framing::{ChunkOutcome, TcpFramingDecoder},
@@ -76,10 +77,10 @@ impl<S> InboundConnection<S> {
   }
 
   /// Reads frames and replies to handshakes through `reply`. For each admitted user frame,
-  /// resolves its manifest in the association's table for the peer and passes the original envelope
-  /// and decoded message to `deliver` once. Literal manifests bypass the table.
+  /// resolves its sender, recipient, and manifest in the association's tables for the peer and passes
+  /// the envelope and decoded message to `deliver` once. Literal manifests bypass the table.
   ///
-  /// An unknown manifest or a rejected payload goes to `dropped`, then reading continues
+  /// An unknown actor ref or manifest or a rejected payload goes to `dropped`, then reading continues
   /// with the next frame (`Codecs.scala:462-489,671-711`). A compression table the peer advertises on
   /// the control stream is installed and acknowledged through `reply`. Other Artery control messages
   /// are reserved for the control pipeline (`ArteryTcpTransport.scala:358-360`).
@@ -87,17 +88,17 @@ impl<S> InboundConnection<S> {
   /// # Errors
   ///
   /// The [`ConnectionError`] of the framing stage, which tears the connection down.
-  pub fn receive<M, O, T, C>(
+  pub fn receive<M, U, O, T, C>(
     &mut self,
     bytes: &[u8],
-    association: &mut ArteryAssociation<M, O, T, C>,
+    association: &mut ArteryAssociation<U, O, T, C>,
     mut reply: impl ReplyRoute<O>,
     mut deliver: impl FnMut(&InboundEnvelope, M),
     mut dropped: impl FnMut(EnvelopeError),
   ) -> Result<(), ConnectionError>
   where
     S: RemoteSerializerPort<M>,
-    O: HandshakeOutlet<M>,
+    O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
@@ -126,17 +127,17 @@ impl<S> InboundConnection<S> {
     self.framing.end_of_input().map_err(ConnectionError::Framing)
   }
 
-  fn dispatch<M, O, T, C>(
+  fn dispatch<M, U, O, T, C>(
     &mut self,
     buffer: Vec<u8>,
     stream: StreamId,
-    association: &mut ArteryAssociation<M, O, T, C>,
+    association: &mut ArteryAssociation<U, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
     deliver: &mut impl FnMut(&InboundEnvelope, M),
   ) -> Result<(), EnvelopeError>
   where
     S: RemoteSerializerPort<M>,
-    O: HandshakeOutlet<M>,
+    O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
@@ -164,16 +165,16 @@ impl<S> InboundConnection<S> {
     handled
   }
 
-  fn handle<M, O, T, C>(
-    envelope: &InboundEnvelope,
+  fn handle<U, O, T, C>(
+    envelope: &mut InboundEnvelope,
     stream: StreamId,
-    association: &mut ArteryAssociation<M, O, T, C>,
+    association: &mut ArteryAssociation<U, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
     on_quarantined: impl FnOnce(ThisActorSystemQuarantinedEvent),
     deliver: impl FnOnce(&InboundEnvelope, &str) -> Result<(), EnvelopeError>,
   ) -> Result<(), EnvelopeError>
   where
-    O: HandshakeOutlet<M>,
+    O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
@@ -216,16 +217,40 @@ impl<S> InboundConnection<S> {
         }
         if user {
           if let Some(compression) = association.admitted_compression(header.origin_uid) {
-            let manifest = envelope.resolve_manifest(compression.manifests_mut().inbound_mut())?;
-            // Only the ordinary stream decodes with tables that count (`ArteryTcpTransport.scala:398-429`).
-            if stream == StreamId::Ordinary {
-              compression.hit_manifest(&manifest);
-            }
-            deliver(envelope, &manifest)?;
+            return Self::handle_user(envelope, stream, compression, deliver);
           }
         }
       },
     }
     Ok(())
+  }
+
+  /// Resolves the ids of a user message, counts what it carries, and delivers it.
+  fn handle_user(
+    envelope: &mut InboundEnvelope,
+    stream: StreamId,
+    compression: &mut AssociationCompression,
+    deliver: impl FnOnce(&InboundEnvelope, &str) -> Result<(), EnvelopeError>,
+  ) -> Result<(), EnvelopeError> {
+    // The control and large streams decode with `NoInboundCompressions`: they neither resolve ids nor
+    // count hits (`InboundCompressions.scala:615-633`).
+    let mut compression = (stream == StreamId::Ordinary).then_some(compression);
+    if let Some(tables) = &mut compression {
+      tables.look_up(envelope.header());
+    }
+    // Both tables are read before the message is dropped, as each may switch on its first use.
+    let actor_refs =
+      envelope.resolve_actor_refs(compression.as_deref_mut().map(|tables| tables.actor_refs_mut().inbound_mut()));
+    let manifest =
+      envelope.resolve_manifest(compression.as_deref_mut().map(|tables| tables.manifests_mut().inbound_mut()));
+    actor_refs?;
+    let manifest = manifest?;
+    if let Some(compression) = compression {
+      for path in [envelope.sender(), envelope.recipient()].into_iter().flatten() {
+        compression.hit_actor_ref(path);
+      }
+      compression.hit_manifest(&manifest);
+    }
+    deliver(envelope, &manifest)
   }
 }

@@ -15,6 +15,7 @@ use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
+  envelope::OutboundEnvelope,
   failure_detector::{
     phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},
     FailureDetectorRegistry,
@@ -83,7 +84,7 @@ impl FrameSinkPort for TestSink {
 }
 
 type TestAssoc = ArteryAssociation<
-  String,
+  OutboundEnvelope<String>,
   ControlConnection<String, StdTcpConnection, TextSerializer>,
   StdRemoteTimer,
   StdRemoteClock,
@@ -160,7 +161,7 @@ impl TcpPeer {
   }
 
   fn send(&mut self, text: &str) {
-    self.assoc.offer(text.to_owned()).expect("offer");
+    self.assoc.offer(OutboundEnvelope::new(text.to_owned())).expect("offer");
     self.assoc.pull();
     self.assoc.push_next();
   }

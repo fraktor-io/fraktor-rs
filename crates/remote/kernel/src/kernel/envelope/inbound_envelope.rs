@@ -43,17 +43,57 @@ impl InboundEnvelope {
     &self.header
   }
 
-  /// The class manifest, read from the peer's table when the frame carries its id.
+  /// The path of the sender; `None` when the message has none. A delivered envelope holds the path
+  /// even when the frame carried its id.
+  #[must_use]
+  pub fn sender(&self) -> Option<&str> {
+    Self::path(self.header.sender.as_ref())
+  }
+
+  /// The path of the recipient, as [`Self::sender`].
+  #[must_use]
+  pub fn recipient(&self) -> Option<&str> {
+    Self::path(self.header.recipient.as_ref())
+  }
+
+  fn path(reference: Option<&HeaderRef>) -> Option<&str> {
+    match reference {
+      | Some(HeaderRef::Literal(path)) => Some(path),
+      | _ => None,
+    }
+  }
+
+  /// Replaces the ids of the recipient and the sender by their paths in the peer's table. A message
+  /// with an id that the table cannot resolve, or that comes on a stream without tables, is dropped
+  /// (`Codecs.scala:462-471`).
+  pub(crate) fn resolve_actor_refs(
+    &mut self,
+    mut refs: Option<&mut InboundCompression<String>>,
+  ) -> Result<(), EnvelopeError> {
+    let version = TableVersion::from_wire(self.header.actor_ref_table_version);
+    for reference in [&mut self.header.recipient, &mut self.header.sender].into_iter().flatten() {
+      if let HeaderRef::Compressed(index) = reference {
+        let path =
+          refs.as_deref_mut().and_then(|refs| refs.decompress(self.header.origin_uid, version, *index).ok().flatten());
+        *reference = HeaderRef::Literal(path.ok_or(EnvelopeError::UnknownActorRef)?);
+      }
+    }
+    Ok(())
+  }
+
+  /// The class manifest, read from the peer's table when the frame carries its id. An id on
+  /// a stream without tables is unknown.
   pub(crate) fn resolve_manifest(
     &self,
-    manifests: &mut InboundCompression<String>,
+    manifests: Option<&mut InboundCompression<String>>,
   ) -> Result<Cow<'_, str>, EnvelopeError> {
     match &self.header.manifest {
       | HeaderRef::Literal(text) => Ok(Cow::Borrowed(text)),
       | HeaderRef::Compressed(index) => {
         let version = TableVersion::from_wire(self.header.manifest_table_version);
-        let resolved = manifests.decompress(self.header.origin_uid, version, *index);
-        resolved.ok().flatten().map(Cow::Owned).ok_or(EnvelopeError::UnknownManifest)
+        let resolved =
+          manifests.and_then(|manifests| manifests.decompress(self.header.origin_uid, version, *index).ok().flatten());
+        resolved.map(Cow::Owned).ok_or(EnvelopeError::UnknownManifest)
       },
     }
   }

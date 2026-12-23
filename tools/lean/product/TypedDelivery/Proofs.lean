@@ -1,14 +1,17 @@
 import TypedDelivery.Generated
 
-/-! Demand and confirmation boundaries of the extracted DeliveryWindow.
+/-! Demand and confirmation boundaries of the extracted DeliveryWindow and DeliveryDemand.
 Translated from `crates/actor/typed/specs/typed_delivery.qnt`
 (actions `send`, `confirm`, `restart` and `replaced`; invariant `invariant`).
 The four-slot examples follow the Quint model and the twenty-slot
 examples cover the window used by ReliableDeliverySpec. A replacement
-consumer opens its window at the first unconfirmed sequence, and the
-producer keeps the highest requested limit from any consumer. An Ack
-(`confirm` in `crates/actor/typed/specs/typed_delivery_ask.qnt`)
-raises the confirmation and never changes the demand.
+consumer opens its window at the first unconfirmed sequence.
+
+`DeliveryDemand` is the producer side. `send` answers an open request,
+`request` is `renews` in the same model and keeps the highest limit from
+any consumer, and `acknowledge` is the Ack of `confirm` in
+`crates/actor/typed/specs/typed_delivery_ask.qnt`, which raises the
+confirmation and never changes the demand.
 
 `DeliveryArrival.decide` is the choice of `arrive` in
 `crates/actor/typed/specs/typed_delivery_producer_change.qnt` for one message
@@ -16,7 +19,7 @@ while no delivery is in flight. -/
 namespace TypedDelivery.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery_window
-open fraktor_actor_typed_domain.delivery_arrival
+open fraktor_actor_typed_domain.delivery_arrival fraktor_actor_typed_domain.delivery_demand
 
 private theorem cast_u64_2 : UScalar.cast .U64 2#u32 = 2#u64 := by
   apply UScalar.eq_of_val_eq
@@ -33,10 +36,6 @@ private theorem cast_u64_10 : UScalar.cast .U64 10#u32 = 10#u64 := by
 private theorem cast_u64_20 : UScalar.cast .U64 20#u32 = 20#u64 := by
   apply UScalar.eq_of_val_eq
   simp [UScalar.cast_val_eq]
-
-private theorem add_zero_one : (0#u64 + 1#u64 : Result U64) = ok 1#u64 := by
-  have hLtNum : Add.add 0 1 < 18446744073709551616 := by decide
-  simp [HAdd.hAdd, UScalar.add, UScalar.tryMk, UScalar.tryMkOpt, hLtNum]
 
 private theorem div_u32_4_2 : (4#u32 / 2#u32 : Result U32) = ok 2#u32 := by
   obtain ⟨q, hq, hval⟩ := UScalar.div_spec (x := 4#u32) (y := 2#u32) (by decide)
@@ -131,17 +130,6 @@ private theorem sat_add_60_10 : core.num.U64.saturating_add 60#u64 10#u64 = 70#u
   rw [hm]
   norm_num
 
-theorem exhausted_has_no_demand (w : DeliveryWindow) (sent : U64)
-    (h : ¬ sent < w.through) :
-    w.next sent = ok none := by
-  simp [DeliveryWindow.next, h]
-
-theorem initial_request :
-    DeliveryWindow.next ⟨0#u64, 1#u64, 1#u64⟩ 0#u64 = ok (some 1#u64) := by
-  unfold DeliveryWindow.next
-  have hlt : (0#u64 : U64) < 1#u64 := by decide
-  simp [hlt, add_zero_one, bind_ok]
-
 theorem first_delivery_opens_window :
     DeliveryWindow.open 4#u32 = ok ⟨0#u64, 4#u64, 1#u64⟩ := by
   unfold DeliveryWindow.open
@@ -187,43 +175,12 @@ theorem restarted_half_window_renews_demand :
   unfold DeliveryWindow.confirm
   simp [lift, bind_ok, div_u32_20_2, cast_u64_10, cast_u64_20, sub_u64_60_50, sub_u64_20_10, sat_add_60_10]
 
-theorem request_keeps_latest_confirmation :
-    DeliveryWindow.apply_request ⟨40#u64, 60#u64, 1#u64⟩ ⟨0#u64, 60#u64, 41#u64⟩ =
-      ok ⟨40#u64, 60#u64, 41#u64⟩ := by
-  unfold DeliveryWindow.apply_request
-  simp
-
-theorem request_advances_confirmation :
-    DeliveryWindow.apply_request ⟨40#u64, 60#u64, 1#u64⟩ ⟨41#u64, 60#u64, 41#u64⟩ =
-      ok ⟨41#u64, 60#u64, 41#u64⟩ := by
-  unfold DeliveryWindow.apply_request
-  simp
-
-theorem late_request_raises_limit :
-    DeliveryWindow.apply_request ⟨1#u64, 5#u64, 2#u64⟩ ⟨2#u64, 6#u64, 1#u64⟩ =
-      ok ⟨2#u64, 6#u64, 1#u64⟩ := by
-  unfold DeliveryWindow.apply_request
-  simp
-
-theorem lower_request_keeps_limit :
-    DeliveryWindow.apply_request ⟨2#u64, 6#u64, 1#u64⟩ ⟨1#u64, 5#u64, 2#u64⟩ =
-      ok ⟨2#u64, 6#u64, 2#u64⟩ := by
-  unfold DeliveryWindow.apply_request
-  simp
-
-theorem acknowledgement_confirms_highest (w : DeliveryWindow) (seq : U64) :
-    ∃ w', w.acknowledge seq = ok w' ∧ w'.confirmed.val = max w.confirmed.val seq.val := by
-  unfold DeliveryWindow.acknowledge
-  by_cases h : w.confirmed < seq
-  · have hv : w.confirmed.val ≤ seq.val := by scalar_tac
-    simp [h, Nat.max_eq_right hv]
-  · have hv : seq.val ≤ w.confirmed.val := by scalar_tac
-    simp [h, Nat.max_eq_left hv]
-
-theorem acknowledgement_keeps_demand (w : DeliveryWindow) (seq : U64) :
-    ∃ w', w.acknowledge seq = ok w' ∧ w'.through = w.through ∧ w'.first = w.first := by
-  unfold DeliveryWindow.acknowledge
-  by_cases h : w.confirmed < seq <;> simp [h]
+private theorem add_of_le (x y : U64) (h : x.val + y.val ≤ U64.max) :
+    ∃ s, (x + y : Result U64) = ok s ∧ s.val = x.val + y.val := by
+  have hs := U64.add_spec (x := x) (y := y) h
+  cases hr : (x + y : Result U64) with
+  | ret s => exact ⟨s, rfl, by simpa [hr] using hs⟩
+  | _ => simp [hr] at hs
 
 private theorem sub_of_lt (received seq : U64) (h : received.val < seq.val) :
     ∃ d, (seq - received : Result U64) = ok d ∧ d.val = seq.val - received.val := by
@@ -234,6 +191,72 @@ private theorem sub_of_lt (received seq : U64) (h : received.val < seq.val) :
     simp only [hnot, ↓reduceIte]
   · have hb : seq.val < 2 ^ UScalarTy.U64.numBits := seq.bv.isLt
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)
+
+theorem unrequested_message_is_refused (d : DeliveryDemand)
+    (h : d.requested = false) : d.send = ok none := by
+  unfold DeliveryDemand.send
+  simp [h]
+
+theorem exhausted_has_no_demand (d : DeliveryDemand) (h : ¬ d.sent < d.through) :
+    d.send = ok none := by
+  unfold DeliveryDemand.send
+  simp [h]
+
+/-- One message answers the open request, and the next request is open while the limit is
+not reached. -/
+theorem send_asks_again_below_the_limit (d : DeliveryDemand)
+    (hr : d.requested = true) (hs : d.sent.val < d.through.val) :
+    ∃ d', d.send = ok (some d') ∧ d'.sent.val = d.sent.val + 1 ∧ d'.through = d.through ∧
+      d'.confirmed = d.confirmed ∧ (d'.requested = true ↔ d.sent.val + 1 < d.through.val) := by
+  have hb : d.sent.val + 1 ≤ U64.max := by scalar_tac
+  obtain ⟨n, hn, hv⟩ := add_of_le d.sent 1#u64 hb
+  have hlt : d.sent < d.through := hs
+  unfold DeliveryDemand.send
+  refine ⟨{ d with sent := n, requested := decide (n < d.through) }, ?_, ?_, rfl, rfl, ?_⟩
+  · simp [hr, hlt, hn]
+  · simpa using hv
+  · have : (n < d.through) ↔ n.val < d.through.val := Iff.rfl
+    simp [this, hv]
+
+theorem acknowledgement_confirms_highest (d : DeliveryDemand) (seq : U64) :
+    ∃ d', d.acknowledge seq = ok d' ∧ d'.confirmed.val = max d.confirmed.val seq.val := by
+  unfold DeliveryDemand.acknowledge
+  by_cases h : d.confirmed < seq
+  · have hv : d.confirmed.val ≤ seq.val := by scalar_tac
+    simp [h, Nat.max_eq_right hv]
+  · have hv : seq.val ≤ d.confirmed.val := by scalar_tac
+    simp [h, Nat.max_eq_left hv]
+
+theorem acknowledgement_keeps_demand (d : DeliveryDemand) (seq : U64) :
+    ∃ d', d.acknowledge seq = ok d' ∧ d'.sent = d.sent ∧ d'.through = d.through ∧
+      d'.requested = d.requested := by
+  unfold DeliveryDemand.acknowledge
+  by_cases h : d.confirmed < seq <;> simp [h]
+
+/-- A request keeps the highest limit and the highest confirmation, and never closes an open
+request. It opens one when the limit rises and leaves room for more than the next message. -/
+theorem request_opens_iff_room_for_two (d : DeliveryDemand) (seq through : U64) :
+    ∃ d', d.request seq through = ok d' ∧ d'.sent = d.sent ∧
+      d'.through.val = max d.through.val through.val ∧
+      d'.confirmed.val = max d.confirmed.val seq.val ∧
+      (d'.requested = true ↔ d.requested = true ∨
+        (d.through.val < through.val ∧ d.sent.val + 1 < through.val)) := by
+  obtain ⟨a, ha, hc⟩ := acknowledgement_confirms_highest d seq
+  obtain ⟨a', ha', hs, ht, hr⟩ := acknowledgement_keeps_demand d seq
+  obtain rfl : a = a' := by simpa [ha] using ha'
+  unfold DeliveryDemand.request
+  by_cases hup : d.through.val < through.val
+  · have hmax : max d.through.val through.val = through.val := by scalar_tac
+    cases hq : d.requested
+    · by_cases hl : d.sent.val < through.val
+      · obtain ⟨n, hn, hv⟩ := sub_of_lt d.sent through hl
+        simp [ha, hup, hl, hn, hs, hc, hmax]
+        scalar_tac
+      · simp [ha, hup, hl, hs, hc, hmax]
+        scalar_tac
+    · simp [ha, hup, hs, hc, hmax]
+  · have hmax : max d.through.val through.val = d.through.val := by scalar_tac
+    simp [ha, hup, hs, ht, hr, hc, hmax]
 
 /-- The consumer switches producers on a first message of another producer, and only then. -/
 theorem arrival_associates_iff (received seq : U64) (first associated registering : Bool) :
