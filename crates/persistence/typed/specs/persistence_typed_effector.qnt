@@ -7,6 +7,14 @@
 //   handled in the order of arrival, each before the next one.
 // - `Running.scala:841-866`: a rejected or failed write fails the actor without its side effects.
 //
+// Deliberate differences from Pekko:
+// - Pekko has no effector. There, one `EventSourcedBehavior` handles commands and owns the journal
+//   calls. Here the aggregate is an ordinary typed actor, and a hidden child actor owns the journal
+//   calls, so a continuation runs in the aggregate after the store actor's reply.
+// - `Crash` has no counterpart: a journal call that panics ends the write as a failure.
+// - Commands that wait when the aggregate stops go to dead letters. Pekko clears them without a
+//   report (`EventSourcedBehaviorImpl.scala:237-242`).
+//
 // One action is one stimulus, and the aggregate then runs until it is idle. A `Persist` command
 // stores one event. The continuation of a `Chain` command stores a second one.
 module persistence_typed_effector {

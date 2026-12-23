@@ -1,0 +1,7 @@
+category: Intended difference (no command is lost without a report)
+topic: Commands waiting in an `EventSourcedEffector` aggregate when it stops
+pekko_source: '`EventSourcedBehaviorImpl.scala:237-242`'
+current_behavior: Pekko v2.0.0 clears the stash of an `EventSourcedBehavior` when it stops and does not report the commands in it. In fraktor, the aggregate of an `EventSourcedEffector` keeps waiting commands in its typed stash, and they go to dead letters when the aggregate stops after a failed recovery or write.
+issue: '#947'
+resolution_plan: Keep. Dead letters show the operator which commands were not handled.
+status: —
