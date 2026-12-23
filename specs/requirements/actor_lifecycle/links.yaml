@@ -115,6 +115,12 @@ quint:
     model_internal:
     - init
     - step
+  - spec: crates/actor/bundle/specs/actor_liveness.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -826,7 +832,98 @@ scenarios:
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-351
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:298-301
+  SCN-LC-028:
+    quint_runs:
+    - actor_liveness::anActorLivesBetweenTwoMessagesTest
+    - actor_liveness::anActorLivesUntilItsMailboxClosesTest
+    - actor_liveness::aRequestToStopGoesFirstTest
+    - actor_liveness::aFrameOutlivesTheEndOfTheSystemTest
+    - actor_liveness::anActorThatIsCutOffBetweenTwoMessagesHasEndedTest
+    quint_invariants:
+    - actor_liveness::anOpenMailboxMeansLive
+    - actor_liveness::codeRunsInALiveActor
+    - actor_liveness::whoIsToldFindsItEnded
+    - actor_liveness::anEndIsFinal
+    quint_actions:
+    - actor_liveness::sends
+    - actor_liveness::asksToStop
+    - actor_liveness::startsRun
+    - actor_liveness::takes
+    - actor_liveness::findsNothing
+    - actor_liveness::receiveReturns
+    - actor_liveness::postStopReturns
+    - actor_liveness::closes
+    - actor_liveness::leaves
+    - actor_liveness::cutsOff
+    mbt_replays:
+    - mbt-replays/actor-liveness.json
+    rust_tests:
+    - crates/actor/kernel/src/kernel/executor/actor_liveness_mbt_test.rs::actor_liveness_mbt
+    - crates/actor/bundle/tests/running_actor_is_live_test.rs::a_system_says_that_an_actor_lives_between_two_messages
+    - crates/actor/bundle/tests/running_actor_is_live_test.rs::another_actor_sees_that_an_actor_lives_between_two_messages
+    - crates/actor/bundle/tests/running_actor_is_live_test.rs::a_path_leads_to_an_actor_between_two_messages
+    - crates/actor/bundle/tests/running_actor_is_live_test.rs::an_event_bus_keeps_a_subscriber_between_two_messages
+    - crates/actor/bundle/tests/running_actor_is_live_test.rs::a_function_reference_hears_the_end_of_an_actor_and_nothing_before
+    - crates/actor/bundle/tests/running_actor_is_live_test.rs::the_coordinated_shutdown_waits_for_an_actor_between_two_messages
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+    - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-292
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
 negative_control_runs:
+  actor_liveness::bugALiveActorIsCalledEndedTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness::anOpenMailboxMeansLive
+    mbt_replays:
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+  actor_liveness::bugAnEndIsTakenBackTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness::anEndIsFinal
+    mbt_replays:
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+  actor_liveness::bugAFrameRunsInAnEndedActorTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness::codeRunsInALiveActor
+    mbt_replays:
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  actor_liveness::bugAWatcherFindsItAliveTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness::whoIsToldFindsItEnded
+    mbt_replays:
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  actor_liveness::bugTheWatchersAreToldFirstTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness::whoIsToldFindsItEnded
+    mbt_replays:
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  actor_liveness::bugTheMailboxClosesBeforePostStopTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness::codeRunsInALiveActor
+    mbt_replays:
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
   # The stop_frees_name mutant (scripts/quint_fixtures/child_name_reservation.py) loses the child before its termination.
   child_name_reservation::reservedNameTest:
     ears_ids:
