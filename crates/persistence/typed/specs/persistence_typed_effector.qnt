@@ -690,13 +690,22 @@ module persistence_typed_effector_steps {
   }
 }
 
-// The commands that do not touch the stash of the aggregate, without signals.
-// `persistence_typed_effector_signals_steps` has the signals, and `persistence_typed_effector_stash_steps`
+// The commands that do not touch the stash of the aggregate. Signals come only after a command was
+// dropped: `persistence_typed_effector_signals_steps` has the others, but starts recovered, and at most
+// five commands are sent, so it has none left after it dropped one. `persistence_typed_effector_stash_steps`
 // has the stash.
 module persistence_typed_effector_writes {
+  import persistence_typed_effector as whole
   import persistence_typed_effector_steps.*
 
+  pure val STIMULI = Set("Send", "Store", "Recover", "Fail")
+
   action init = initEmpty
-  action step = stepWithoutStash(Set("Send", "Store", "Recover", "Fail"))
+  action step = stepWithoutStash(if (whole::dropped > 0) STIMULI.union(Set("Signal")) else STIMULI)
   val invariant = rules and stashStaysEmpty
+
+  // These two must be violated in the 8 steps of the full run. They show that the check reaches a command
+  // that arrives after a dropped command and a signal, during a write and after the end.
+  val neverRefusesAfterDrop = not(whole::dropped > 0 and whole::signals > 0 and whole::unhandled > 0)
+  val neverLateAfterDrop = not(whole::dropped > 0 and whole::signals > 0 and whole::late > 0)
 }

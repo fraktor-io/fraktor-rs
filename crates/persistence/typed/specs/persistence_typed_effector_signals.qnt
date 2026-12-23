@@ -34,7 +34,8 @@ module persistence_typed_effector_signals {
 
 // What `quint verify` checks. The aggregate starts recovered, because it gets no signal before that. The
 // commands that waited for the recovery are missing. Sent after it, they lead to the same states of the
-// aggregate. No command touches its stash.
+// aggregate, unless one was dropped. `persistence_typed_effector_writes` has the signals after that. No
+// command touches the stash of the aggregate.
 module persistence_typed_effector_signals_steps {
   import persistence_typed_effector_steps.* from "./persistence_typed_effector"
 
