@@ -404,7 +404,7 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for MapAsyncUnorderedSta
       .get::<SupervisionStrategyAttribute>()
       .map_or_else(|| self.decider.clone(), |attr| attr.decider().clone());
     let (mut logic, status) = self.build_stage_logic_with_decider(in_conn, out_conn, decider);
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     Ok((logic, status))
   }
 }

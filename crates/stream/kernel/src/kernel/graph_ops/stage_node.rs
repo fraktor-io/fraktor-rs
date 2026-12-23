@@ -17,6 +17,7 @@
 //! One stage blueprint added to a [`GraphDsl`](super::GraphDsl), waiting for materialization.
 
 use alloc::{boxed::Box, vec, vec::Vec};
+use core::any::type_name;
 
 use fraktor_stream_kernel_domain::graph_ops::PortSlot;
 
@@ -47,7 +48,8 @@ impl StageNode {
     let inlets = vec![PortSlot::new(); stage.inlet_count()];
     let outlets = vec![PortSlot::new(); stage.outlet_count()];
     let factory_fn: BoxedNodeFactory = Box::new(move |ins, outs, cx| {
-      let (logic, mat) = stage.create_logic_and_materialized_value(ins, outs, cx)?;
+      let (mut logic, mat) = stage.create_logic_and_materialized_value(ins, outs, cx)?;
+      logic.complete_with(type_name::<G>(), cx.inherited());
       Ok((logic, Box::new(mat) as AnyMat))
     });
     let factory: NodeFactory = Arc::from(factory_fn);
@@ -115,8 +117,6 @@ impl StageNode {
     let defaults = env.defaults().map_or_else(Attributes::none, Clone::clone);
     let effective = defaults.and(inherited).and(&self.attributes);
     let cx = CreateContext::new(&effective, env);
-    let (mut logic, mat) = (self.factory)(in_connections, out_connections, &cx)?;
-    logic.take_error_log_level(&effective);
-    Ok((logic, mat))
+    (self.factory)(in_connections, out_connections, &cx)
   }
 }

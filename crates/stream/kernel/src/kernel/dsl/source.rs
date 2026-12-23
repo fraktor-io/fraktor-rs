@@ -18,7 +18,7 @@
 //! `SourceSpec.scala:56-64`).
 
 use alloc::{boxed::Box, collections::VecDeque, string::String, vec, vec::Vec};
-use core::{fmt, mem, time::Duration};
+use core::{any::type_name, fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::WeakActorSystem,
@@ -714,7 +714,7 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
           return;
         },
       };
-    mid_stage.take_error_log_level(&self.attrs);
+    mid_stage.complete_with(type_name::<S>(), &self.attrs);
     let mut down_stage = StageLogic::new(vec![1], vec![]);
     down_stage.set_label("sink-bridge");
     down_stage
@@ -724,7 +724,7 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
     );
     if let Some(supervisor) = self.env.supervisor() {
-      interpreter = interpreter.with_error_log_of(supervisor);
+      interpreter = interpreter.with_error_log_of(supervisor, supervisor.actor_ref().path());
     }
     let shared = Arc::new(LockCell::new(StageBridgeState { pending: VecDeque::new(), idle: None }));
     let weak = Arc::downgrade(&shared);

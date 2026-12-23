@@ -171,7 +171,7 @@ impl<T: Send + 'static> FlowStage for BufferStage<T> {
       .map_or(MaxFixedBufferSizeAttribute::DEFAULT_SIZE, MaxFixedBufferSizeAttribute::size);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("buffer");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     match BufferFactory::create::<T>(self.size, max_fixed) {
       | Ok(buffer) => {
         let core = SharedCore::new(BufferCore { buffer, size: self.size, strategy: self.strategy }, "buffer");

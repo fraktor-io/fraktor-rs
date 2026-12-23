@@ -16,7 +16,7 @@
 
 //! Type-erased stage logic owned by `GraphInterpreter` (`GraphStageLogic`).
 
-use alloc::{boxed::Box, collections::VecDeque, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, logging::LogLevel, FunctionRef};
@@ -28,7 +28,7 @@ use super::{
   AsyncBinding, CancellationStrategy, InHandler, OutHandler, StageContext,
 };
 use crate::kernel::{
-  attributes::{Attributes, LogLevelsAttribute},
+  attributes::{Attributes, LogLevelsAttribute, NameAttribute},
   error::StreamError,
   shape::InletId,
   stage_actor::{StageActor, StageActorReceive, StreamSupervisor},
@@ -53,8 +53,8 @@ pub(crate) type StagePartsMut<'a> = (
 
 /// Holds handlers, connection indices, deferred emit queues, and lifecycle state for one stage.
 pub struct StageLogic {
-  label: String,
-  error_log_level: Option<LogLevel>,
+  label: Option<String>,
+  attributes: Option<Attributes>,
   in_connections: Vec<usize>,
   out_connections: Vec<usize>,
   in_handlers: Vec<Option<Box<dyn InHandler>>>,
@@ -88,8 +88,8 @@ impl StageLogic {
     let emit_heads = (0..out_connections.len()).map(|_| None).collect();
     let emit_iters = (0..out_connections.len()).map(|_| VecDeque::new()).collect();
     Self {
-      label: String::from("stage"),
-      error_log_level: None,
+      label: None,
+      attributes: None,
       in_connections,
       out_connections,
       in_handlers,
@@ -168,29 +168,52 @@ impl StageLogic {
     self.async_parts.bind(binding, supervisor);
   }
 
-  /// Sets a diagnostic label for snapshots (`GraphInterpreter.scala:948`).
+  /// Sets a diagnostic label for snapshots and logs (`GraphInterpreter.scala:948`).
   pub fn set_label(&mut self, label: impl Into<String>) {
-    self.label = label.into();
+    self.label = Some(label.into());
   }
 
-  /// Takes the level at which an error of this stage is logged from the `LogLevels` attribute of
-  /// `effective`. A level that was already taken stays: the innermost wrapper of a stage creates it
-  /// first and has the most specific attributes.
-  pub(crate) fn take_error_log_level(&mut self, effective: &Attributes) {
-    self.error_log_level =
-      self.error_log_level.or_else(|| effective.get::<LogLevelsAttribute>().map(LogLevelsAttribute::on_failure));
+  /// Sets the effective attributes of this stage: the inherited ones and the stage's own
+  /// (`GraphStageLogic.attributes`). The [`CancellationStrategy`], the level at which an error of
+  /// the stage is logged and the name in that log come from them.
+  ///
+  /// A stage with attributes of its own calls this. For any other stage the materializer sets the
+  /// attributes that the stage inherits.
+  pub fn set_attributes(&mut self, effective: &Attributes) {
+    self.cancellation_strategy = effective.effective_cancellation_strategy();
+    self.attributes = Some(effective.clone());
+  }
+
+  /// Fills in what a stage of type `stage_type` left unset when it was created with `inherited`.
+  /// The innermost wrapper of a stage comes first and has the most specific attributes.
+  pub(crate) fn complete_with(&mut self, stage_type: &str, inherited: &Attributes) {
+    if self.attributes.is_none() {
+      self.set_attributes(inherited);
+    }
+    if self.label.is_none() {
+      self.set_label(stage_type);
+    }
   }
 
   /// The level at which an error of this stage is logged; without a `LogLevels` attribute it is
   /// `Error`, the default of `pekko.stream.materializer.stage-errors-default-log-level`.
   pub(crate) fn error_log_level(&self) -> LogLevel {
-    self.error_log_level.unwrap_or(LogLevel::Error)
+    let levels = self.attributes.as_ref().and_then(Attributes::get::<LogLevelsAttribute>);
+    levels.map_or(LogLevel::Error, LogLevelsAttribute::on_failure)
   }
 
-  /// Returns the diagnostic label of this stage.
+  /// The stage in a log: the label, which stands for the class name, and the most specific name of
+  /// the attributes (`GraphStageLogic.toString`, `GraphStage.scala:1870-1880`).
+  pub(crate) fn log_name(&self) -> String {
+    let label = self.label();
+    let name = self.attributes.as_ref().and_then(Attributes::get::<NameAttribute>);
+    name.map_or_else(|| String::from(label), |name| format!("{label}-{}", name.name()))
+  }
+
+  /// Returns the diagnostic label of this stage: the one it set, or else the name of its type.
   #[must_use]
   pub fn label(&self) -> &str {
-    &self.label
+    self.label.as_deref().unwrap_or("stage")
   }
 
   /// Sets the [`SupervisionDecider`] for this stage.
@@ -204,13 +227,8 @@ impl StageLogic {
     &self.supervision_decider
   }
 
-  /// Sets the [`CancellationStrategy`] applied when this stage cancels or is cancelled
+  /// Returns the [`CancellationStrategy`] applied when this stage cancels or is cancelled
   /// (`Attributes.CancellationStrategy`).
-  pub fn set_cancellation_strategy(&mut self, strategy: CancellationStrategy) {
-    self.cancellation_strategy = strategy;
-  }
-
-  /// Returns the stage's [`CancellationStrategy`].
   #[must_use]
   pub const fn cancellation_strategy(&self) -> CancellationStrategy {
     self.cancellation_strategy

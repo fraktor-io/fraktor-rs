@@ -320,7 +320,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
           },
           | _ => {},
         }
-        source.set_cancellation_strategy(attributes.effective_cancellation_strategy());
+        source.set_attributes(attributes);
         source.set_out_handler(
           0,
           Box::new(UpstreamOutHandler { script, log: upstream_log.clone(), cancelled: upstream_cancelled.clone() }),
@@ -345,7 +345,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
       | None => {
         let mut probe = StageLogic::new(vec![last_conn], vec![]);
         probe.set_label("downstream");
-        probe.set_cancellation_strategy(attributes.effective_cancellation_strategy());
+        probe.set_attributes(attributes);
         probe.set_in_handler(0, Box::new(DownstreamInHandler { signals: signals.clone(), demand: demand.clone() }));
         stages.push(probe);
         Some(last_stage)

@@ -237,7 +237,7 @@ impl<T: Send + 'static> FlowStage for ByteStringParserStage<T> {
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("ByteStringParser");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     logic.set_in_handler(0, Box::new(ParsingInHandler { state: state.clone() }));
     logic.set_out_handler(0, Box::new(ParsingOutHandler { state: state.clone() }));
     logic.set_post_stop_fallible(move || state.run(|state| StreamError::catching(|| state.current.on_stop())));

@@ -30,7 +30,7 @@ mod support {
   pub(super) use test_system::TestSystem;
 }
 
-use std::{error::Error, fmt, sync::Arc};
+use std::{any::type_name, error::Error, fmt, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel};
 use fraktor_stream_kernel::kernel::{
@@ -38,11 +38,13 @@ use fraktor_stream_kernel::kernel::{
   boundary::{Subscriber, Subscription},
   dsl::{Sink, Source},
   error::StreamError,
-  graph_ops::{GraphDsl, GraphStage},
+  graph_ops::{GraphDsl, GraphStage, TypedFlow},
+  interpreter::GraphInterpreter,
   materializer::StreamMaterializer,
-  operators::{FlowStage, TypedFlowStage},
-  shape::{Inlet, InletId, Outlet, OutletId},
+  operators::{DoOnFirstStage, FlowStage, TypedFlowStage},
+  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
   traversal::NotUsed,
 };
 use support::{CapturedLog, LogProbe, TestSystem};
@@ -155,16 +157,32 @@ impl GraphStage for PullingSink {
   }
 }
 
+/// `source` under `attributes`, `flow` when given, and a sink that pulls once.
+fn graph_of<F>(source: FailingSource, attributes: Attributes, flow: Option<F>) -> GraphInterpreter
+where
+  F: GraphStage<Shape = FlowShape<i32, i32>>,
+{
+  let mut dsl = GraphDsl::new();
+  let mut outlet = dsl.add_with_attributes(source, attributes);
+  let sink = dsl.add(PullingSink);
+  if let Some(flow) = flow {
+    let flow = dsl.add(flow);
+    dsl.connect(outlet, flow.inlet()).expect("wire");
+    outlet = flow.outlet();
+  }
+  dsl.connect(outlet, sink).expect("wire");
+  dsl.build_closed().expect("graph").materialize(&MaterializationEnv::empty()).expect("stages").0
+}
+
 /// Runs `source` in an actor system under `attributes` and returns what was logged, waiting for
 /// `expected` logs.
 fn logs_of(name: &str, attributes: Attributes, source: FailingSource, expected: usize) -> Vec<CapturedLog> {
+  run(name, graph_of(source, attributes, None::<TypedFlow<FailingFlow>>), expected)
+}
+
+fn run(name: &str, interpreter: GraphInterpreter, expected: usize) -> Vec<CapturedLog> {
   let (mut system, supervisor): (ActorSystem, _) = TestSystem::start(name);
   let probe = LogProbe::attach(&mut system);
-  let mut dsl = GraphDsl::new();
-  let source = dsl.add_with_attributes(source, attributes);
-  let sink = dsl.add(PullingSink);
-  dsl.connect(source, sink).expect("wire");
-  let (interpreter, _) = dsl.build_closed().expect("graph").materialize(&MaterializationEnv::empty()).expect("stages");
   let mut interpreter = interpreter.with_supervisor(supervisor);
   interpreter.init();
   interpreter.execute(100);
@@ -228,13 +246,95 @@ fn a_failure_in_pre_start_is_logged_as_an_error() {
 
 #[test]
 fn the_on_failure_level_of_the_stage_applies() {
-  for level in [LogLevel::Warning, LogLevel::Info, LogLevel::Debug] {
+  for (level, cause) in [(LogLevel::Warning, Some("boom")), (LogLevel::Info, None), (LogLevel::Debug, None)] {
     let name = format!("StageErrorLog-{level:?}");
     let logs = logs_of(&name, on_failure(level), FailingSource::on_pull(boom), 1);
-    assert_eq!(summary(&logs), [(level, "Error in stage [failing]: boom", None)]);
+    assert_eq!(summary(&logs), [(level, "Error in stage [failing]: boom", cause)]);
   }
   let logs = logs_of("StageErrorLog-Off", on_failure(LogLevel::Off), FailingSource::on_pull(boom), 0);
   assert_eq!(summary(&logs), []);
+}
+
+/// Pushes one element when pulled.
+const ONE_ELEMENT: FailingSource =
+  FailingSource::on_pull(|cx| cx.push(OutletId::new(0), 1).map_err(StreamError::from_protocol));
+
+/// `doOnFirst` whose decider throws, with `attributes` of its own.
+fn failing_do_on_first(attributes: &Attributes) -> TypedFlow<FirstElement> {
+  let throwing = Attributes::supervision_strategy(SupervisionDecider::new(|_| panic!("boom")));
+  TypedFlow::new(FirstElement(DoOnFirstStage::new(|_| panic!("ignored")).with_attributes(throwing.and(attributes))))
+}
+
+/// `activeStage.attributes` (`GraphInterpreter.scala:457-460`) includes what the stage itself has.
+#[test]
+fn the_on_failure_level_that_the_stage_itself_has_applies() {
+  let logs = |name: &str, level, expected| {
+    run(name, graph_of(ONE_ELEMENT, Attributes::none(), Some(failing_do_on_first(&on_failure(level)))), expected)
+  };
+  let warning = logs("StageErrorLog-Own", LogLevel::Warning, 1);
+  assert_eq!(summary(&warning), [(LogLevel::Warning, "Error in stage [doOnFirst]: boom", Some("boom"))]);
+  assert_eq!(summary(&logs("StageErrorLog-OwnOff", LogLevel::Off, 0)), []);
+}
+
+/// The attributes of the stage are more specific than those around it.
+#[test]
+fn the_on_failure_level_of_the_stage_itself_wins_over_the_one_around_it() {
+  let flow = failing_do_on_first(&on_failure(LogLevel::Info)).with_attributes(on_failure(LogLevel::Off));
+  let logs = run("StageErrorLog-Inner", graph_of(ONE_ELEMENT, Attributes::none(), Some(flow)), 1);
+  assert_eq!(summary(&logs), [(LogLevel::Info, "Error in stage [doOnFirst]: boom", None)]);
+}
+
+/// `GraphStageLogic.toString` (`GraphStage.scala:1870-1880`) appends the name of the attributes.
+#[test]
+fn a_log_names_the_stage_and_its_name_attribute() {
+  let named = Attributes::name("mine");
+  let logs = logs_of("StageErrorLog-Name", named.clone(), FailingSource::on_pull(boom), 1);
+  assert_eq!(summary(&logs), [(LogLevel::Error, "Error in stage [failing-mine]: boom", Some("boom"))]);
+  let logs =
+    run("StageErrorLog-OwnName", graph_of(ONE_ELEMENT, Attributes::none(), Some(failing_do_on_first(&named))), 1);
+  assert_eq!(summary(&logs), [(LogLevel::Error, "Error in stage [doOnFirst-mine]: boom", Some("boom"))]);
+}
+
+/// Without a label the type of the stage stands for `getClass.getName`.
+#[test]
+fn a_log_names_the_type_of_a_stage_without_a_label() {
+  let flow = TypedFlow::new(UnlabelledFlow).with_attributes(Attributes::name("mine"));
+  let logs = run("StageErrorLog-Type", graph_of(FailingSource::QUIET, Attributes::none(), Some(flow)), 1);
+  let message = format!("Error in stage [{}-mine]: boom", type_name::<UnlabelledFlow>());
+  assert_eq!(summary(&logs), [(LogLevel::Error, message.as_str(), Some("boom"))]);
+}
+
+/// `Logging(mat.system.eventStream, self)` (`ActorGraphInterpreter.scala:691`): `self` is the actor
+/// that runs the island, also for an error of `preStart`.
+#[test]
+fn the_source_of_a_log_is_the_actor_that_runs_the_stage() {
+  for failing in [FailingSource::on_pull(boom), FailingSource { pre_start: boom, ..FailingSource::QUIET }] {
+    let (mut system, supervisor) = TestSystem::start("StageErrorLog-Source");
+    let probe = LogProbe::attach(&mut system);
+    let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    let interpreter = graph_of(failing, Attributes::none(), None::<TypedFlow<FailingFlow>>);
+    let island = materializer.materialize_interpreter(interpreter, None).expect("hosted");
+    let logs = probe.wait_for(1);
+    let [log] = logs.as_slice() else { panic!("one log, got {logs:?}") };
+    assert_eq!(log.source, island.path().to_string());
+  }
+}
+
+/// `finish` finalizes every stage that still runs (`GraphInterpreter.scala:381-392`).
+#[test]
+fn a_failure_in_post_stop_of_an_aborted_stage_is_logged() {
+  let (mut system, supervisor) = TestSystem::start("StageErrorLog-Abort");
+  let probe = LogProbe::attach(&mut system);
+  let waiting =
+    FailingSource { post_stop: || Err(StreamError::from_message("late")), ..FailingSource::on_pull(|_| Ok(())) };
+  let interpreter = graph_of(waiting, on_failure(LogLevel::Off), None::<TypedFlow<FailingFlow>>);
+  let mut interpreter = interpreter.with_supervisor(supervisor);
+  interpreter.init();
+  interpreter.execute(100);
+  assert_eq!(summary(&probe.wait_for(0)), []);
+  interpreter.try_abort(StreamError::from_message("aborted"));
+  let expected = [(LogLevel::Error, "Error during postStop in [failing]: late", Some("late"))];
+  assert_eq!(summary(&probe.wait_for(1)), expected);
 }
 
 /// A stage that calls `failStage` itself reports nothing: only an uncaught error is logged.
@@ -271,6 +371,39 @@ fn an_error_that_cannot_be_formatted_still_fails_the_stage() {
 #[derive(Clone)]
 struct FailingFlow;
 
+/// `doOnFirst` with its element type.
+#[derive(Clone)]
+struct FirstElement(DoOnFirstStage<i32>);
+
+impl TypedFlowStage for FirstElement {
+  type In = i32;
+  type Out = i32;
+}
+
+impl FlowStage for FirstElement {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    self.0.create_logic_and_materialized_value(in_conn, out_conn, cx)
+  }
+}
+
+/// Fails like [`FailingFlow`] but has no label.
+#[derive(Clone)]
+struct UnlabelledFlow;
+
+fn failing_logic(in_conn: usize, out_conn: usize) -> StageLogic {
+  let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+  logic.set_in_handler(0, Box::new(NeverPushed));
+  logic.set_out_handler(0, Box::new(FailingOut(boom)));
+  logic
+}
+
 struct NeverPushed;
 
 impl InHandler for NeverPushed {
@@ -293,11 +426,27 @@ impl FlowStage for FailingFlow {
     out_conn: usize,
     _cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, NotUsed), StreamError> {
-    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    let mut logic = failing_logic(in_conn, out_conn);
     logic.set_label("failing");
-    logic.set_in_handler(0, Box::new(NeverPushed));
-    logic.set_out_handler(0, Box::new(FailingOut(boom)));
     Ok((logic, NotUsed))
+  }
+}
+
+impl TypedFlowStage for UnlabelledFlow {
+  type In = i32;
+  type Out = i32;
+}
+
+impl FlowStage for UnlabelledFlow {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    Ok((failing_logic(in_conn, out_conn), NotUsed))
   }
 }
 

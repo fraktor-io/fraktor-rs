@@ -216,7 +216,7 @@ impl SourceStage for FileSourceStage {
     );
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     logic.set_label("fileSource");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     let opener = self.opener.clone();
     let path = self.path.clone();
     let start = state.clone();

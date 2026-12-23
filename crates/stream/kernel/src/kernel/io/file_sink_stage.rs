@@ -150,7 +150,7 @@ impl SinkStage for FileSinkStage {
       SharedCore::new(FileSinkState { channel: None, bytes_written: 0, io_result: io_result.clone() }, "FileSink");
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label("fileSink");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     let opener = self.opener.clone();
     let path = self.path.clone();
     let options = self.options;

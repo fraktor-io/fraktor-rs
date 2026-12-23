@@ -17,6 +17,7 @@
 //! The logs of what goes wrong in a stage (`GraphInterpreter.scala:369`, `:454-471` and `:866`).
 
 use alloc::string::ToString;
+use core::fmt::Display;
 
 use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 
@@ -49,12 +50,11 @@ impl StageMoment {
 pub(super) struct StageErrorLog(Option<LogPublisher>);
 
 impl StageErrorLog {
-  pub(super) fn of(supervisor: &StreamSupervisor) -> Self {
-    let source = supervisor.actor_ref().path().to_string();
-    Self(Some(LogPublisher::new(supervisor.event_stream(), &source, LogClass::new(0))))
+  pub(super) fn of(supervisor: &StreamSupervisor, source: impl Display) -> Self {
+    Self(Some(LogPublisher::new(supervisor.event_stream(), &source.to_string(), LogClass::new(0))))
   }
 
-  /// Logs `error` of the stage named `stage` at `level`; only an error-level event carries a cause.
+  /// Logs `error` of the stage named `stage` at `level`; an error and a warning carry `error` as their cause.
   ///
   /// `Display` of a user's error may panic. The panic ends this log only, so the stage still fails.
   pub(super) fn report(&self, moment: StageMoment, stage: &str, level: LogLevel, error: &StreamError) {
@@ -62,10 +62,10 @@ impl StageErrorLog {
     drop(StreamError::catching(|| {
       let message = error.to_string();
       let args = [stage, message.as_str()];
-      if level == LogLevel::Error {
-        log.error(Arc::new(error.clone()), moment.template(), &args);
-      } else {
-        log.log(level, moment.template(), &args);
+      match level {
+        | LogLevel::Error => log.error(Arc::new(error.clone()), moment.template(), &args),
+        | LogLevel::Warning => log.warning_with_cause(error.clone(), moment.template(), &args),
+        | _ => log.log(level, moment.template(), &args),
       }
     }));
   }

@@ -33,6 +33,7 @@ use std::{
 };
 
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   error::StreamError,
   interpreter::Connection,
   shape::{InletId, OutletId},
@@ -94,7 +95,7 @@ fn setup(strategy: CancellationStrategy) -> GraphInterpreterSpecKit {
   let mut out1 = GraphInterpreterSpecKit::downstream_probe::<i32>("out1", 1, events.clone());
   let mut out2 = GraphInterpreterSpecKit::downstream_probe::<i32>("out2", 2, events.clone());
   for stage in [&mut upstream, &mut fan_out, &mut out1, &mut out2] {
-    stage.set_cancellation_strategy(strategy);
+    stage.set_attributes(&Attributes::cancellation_strategy(strategy));
   }
   let connections = vec![
     Connection::new(Some((0, 0)), Some((1, 0))),

@@ -184,7 +184,7 @@ impl<T: Send + 'static> SinkStage for QueueSinkStage<T> {
     );
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());
     logic.set_label(LABEL);
-    logic.set_cancellation_strategy(inherited.effective_cancellation_strategy());
+    logic.set_attributes(inherited);
     logic.set_pre_start(|stage_cx| {
       stage_cx.set_keep_going(true);
       stage_cx.pull(IN).map_err(StreamError::from_protocol)

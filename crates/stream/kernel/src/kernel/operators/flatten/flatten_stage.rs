@@ -248,7 +248,7 @@ impl<T: Send + 'static> FlowStage for FlattenStage<T> {
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label(label);
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let wake = queue.clone();
     let callback = logic.async_callback(move |cx, id: u64| {
       wake.run(|q| {

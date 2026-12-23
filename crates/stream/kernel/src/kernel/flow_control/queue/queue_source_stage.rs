@@ -219,7 +219,7 @@ impl<T: Send + 'static> SourceStage for QueueSourceStage<T> {
     );
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     logic.set_label("queueSource");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let cb_state = state.clone();
     let callback = logic.async_callback(move |stage_cx, input: QueueInput<T>| {
       cb_state.run(|inner| match input {

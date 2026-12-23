@@ -403,7 +403,7 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for BatchStage<In, Out> 
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("batch");
     logic.set_supervision_decider(decider);
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
     logic.set_in_handler(0, Box::new(BatchInHandler { core: core.clone() }));
     logic.set_out_handler(0, Box::new(BatchOutHandler { core }));

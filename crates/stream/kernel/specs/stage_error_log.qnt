@@ -18,19 +18,20 @@
 // Which failures of a stage the interpreter logs, and at which level.
 //
 // Pekko v2.0.0: `impl/fusing/GraphInterpreter.scala:358-376` (`init`), `:454-485`
-// (`reportStageError`), `:584-607` (`runAsyncInput`) and `:860-868` (`finalizeStage`); the tests
+// (`reportStageError`), `:381-392` (`finish`), `:584-607` (`runAsyncInput`) and `:860-868` (`finalizeStage`); the tests
 // `ActorGraphInterpreterSpec.scala:225-247` and `GraphInterpreterFailureModesSpec.scala:112-123`.
 //
 // Deliberate differences from Pekko:
 // - A thrown exception is an `Err` that a handler returns or a panic. Both are "throws" here.
-// - Only an event of the error level carries the cause. Pekko's warning carries it too, but no
-//   warning of the actor system's log does here. The text of the message is the same.
+// Temporary difference (#2577): the level of a stage without the attribute is always "Error" here.
+// Pekko reads it from `stage-errors-default-log-level`, whose default is the same.
 module stage_error_log {
   // `LogLevels.onFailure` of the stage; "unset" is a stage without the attribute.
   pure val LEVELS = Set("unset", "Error", "Warning", "Info", "Debug", "Off")
 
   // The last action with its arguments, so that a replay can repeat it.
   type Action = Init({ level: str, stopThrows: bool }) | Start({ how: str }) | Pull({ how: str }) | Callback({ how: str })
+    | Abort
 
   var lastAction: Action
   var level: str
@@ -93,7 +94,14 @@ module stage_error_log {
     if (how == "throws") stop(0, 0, List()) else live(0, 0),
   }
 
+  // The island ends while the stage still runs: `finish` finalizes it.
+  action abort: bool = all {
+    phase == "running", keep, lastAction' = Abort,
+    stop(0, 0, List()),
+  }
+
   action step = any {
+    abort,
     { nondet how = oneOf(Set("returns", "throws")) start(how) },
     { nondet how = oneOf(Set("throws", "completesThenThrows", "failsStage", "completes")) pull(how) },
     { nondet how = oneOf(Set("returns", "throws")) callback(how) },
@@ -123,5 +131,7 @@ module stage_error_log {
   run startErrorTest = begin("Off", false).then(start("throws")).expect(logs == [{ level: "Error", moment: "preStart" }])
   run failStageTest = begin("unset", false).then(start("returns")).then(pull("failsStage")).expect(logs == List())
   run callbackTest = begin("unset", false).then(start("returns")).then(callback("throws")).expect(logs == List())
+  run abortTest = begin("Off", true).then(start("returns")).then(abort)
+    .expect(logs == [{ level: "Error", moment: "postStop" }])
   run quietTest = begin("unset", false).then(start("returns")).then(pull("completes")).expect(logs == List())
 }

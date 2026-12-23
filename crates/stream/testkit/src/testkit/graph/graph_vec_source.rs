@@ -81,7 +81,7 @@ impl<T: Clone + Send + Sync + 'static> GraphStage for GraphVecSource<T> {
     let empty = self.elements.is_empty();
     let mut logic = StageLogic::new(Vec::new(), out_connections);
     logic.set_label("VecSource");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     if empty {
       logic.set_pre_start(|cx| {
         cx.complete(OutletId::new(0));

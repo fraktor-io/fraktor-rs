@@ -243,7 +243,7 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefBackpressureSink<T> {
     let inherited = cx.inherited();
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label(LABEL);
-    logic.set_cancellation_strategy(inherited.effective_cancellation_strategy());
+    logic.set_attributes(inherited);
     let max = inherited.get::<InputBufferAttribute>().map_or(DEFAULT_MAX_BUFFER, InputBufferAttribute::max);
     let message_adapter = self.message_adapter.clone();
     let on_init_message = self.on_init_message.clone();

@@ -222,6 +222,10 @@ impl Run {
     self.interpreter.execute(EVENT_LIMIT);
   }
 
+  fn abort(&mut self) {
+    self.interpreter.try_abort(StreamError::from_message("aborted"));
+  }
+
   fn observe(&self) -> Observation {
     let moment = |message: &str| {
       let known = [
@@ -233,7 +237,8 @@ impl Run {
     };
     let logs = self.probe.wait_for(0);
     for log in &logs {
-      assert_eq!(log.has_cause, log.level == LogLevel::Error, "{log:?}");
+      let carries_cause = matches!(log.level, LogLevel::Error | LogLevel::Warning);
+      assert_eq!(log.has_cause, carries_cause, "{log:?}");
     }
     Observation {
       logs: logs.iter().map(|log| Entry { level: format!("{:?}", log.level), moment: moment(&log.message) }).collect(),
@@ -265,6 +270,7 @@ impl Driver for Logs {
       | "Start" => self.run().start(pick(step, "how")),
       | "Pull" => self.run().pull(pick(step, "how")),
       | "Callback" => self.run().callback(&pick::<String>(step, "how")),
+      | "Abort" => self.run().abort(),
       | other => panic!("unknown action {other}"),
     }
     // Delivers the logs to the probe.
@@ -292,6 +298,7 @@ fn stage_error_log_replays_all_runs() {
     ("startErrorTest", 2),
     ("failStageTest", 3),
     ("callbackTest", 3),
+    ("abortTest", 3),
     ("quietTest", 3),
   ];
   replay_mbt(SPEC, &runs, Logs::default);
@@ -314,7 +321,7 @@ fn stage_error_log_rejects_broken_traces() {
       name: "BugStopErrorIsSilent",
       run: "offTest",
       edits: &[("if (throwing) [", "if (false) [")],
-      violates: ("stopErrorIsLogged", "start"),
+      violates: ("stopErrorIsLogged", "pull"),
       diverges: r#"offTest step 2 Pull.logs: expected [], got [{"level":"Error","moment":"postStop"}]"#,
     },
     Mutant {

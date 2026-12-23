@@ -122,7 +122,7 @@ impl<I: Send + 'static, O: Send + 'static> GraphStage for BidiPassThrough<I, O> 
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("BidiPassThrough");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(0, Box::new(Channel::<I>::new(0, self.termination)));
     logic.set_in_handler(1, Box::new(Channel::<O>::new(1, self.termination)));
     logic.set_out_handler(0, Box::new(Channel::<I>::new(0, self.termination)));

@@ -22,7 +22,7 @@
 mod tests;
 
 use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
-use core::{mem, time::Duration};
+use core::{fmt::Display, mem, time::Duration};
 
 use fraktor_actor_port::execution_host;
 use fraktor_stream_kernel_domain::{
@@ -122,16 +122,16 @@ impl GraphInterpreter {
     if let Some(id) = id {
       self.supervisor_abort = Some((supervisor.clone(), id));
     }
-    self.error_log = StageErrorLog::of(&supervisor);
+    self.error_log = StageErrorLog::of(&supervisor, supervisor.actor_ref().path());
     self.supervisor = Some(supervisor);
     self
   }
 
-  /// Logs the errors of the stages to the actor system of `supervisor`, for an interpreter that
-  /// the supervisor neither hosts nor aborts.
+  /// Logs the errors of the stages to the actor system of `supervisor` with `source`, the path of
+  /// the actor that runs this interpreter, as their source (`ActorGraphInterpreter.scala:691`).
   #[must_use]
-  pub(crate) fn with_error_log_of(mut self, supervisor: &StreamSupervisor) -> Self {
-    self.error_log = StageErrorLog::of(supervisor);
+  pub(crate) fn with_error_log_of(mut self, supervisor: &StreamSupervisor, source: impl Display) -> Self {
+    self.error_log = StageErrorLog::of(supervisor, source);
     self
   }
 
@@ -240,7 +240,7 @@ impl GraphInterpreter {
       if let Some(hook) = self.stages[stage_id].take_pre_start() {
         let outcome = self.run_stage_action(stage_id, |cx| hook(cx));
         if let Err(error) = outcome {
-          self.error_log.report(StageMoment::Starting, self.stages[stage_id].label(), LogLevel::Error, &error);
+          self.error_log.report(StageMoment::Starting, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
           self.fail_active_stage(stage_id, error);
         }
       }
@@ -401,7 +401,7 @@ impl GraphInterpreter {
     self.deferred_stage_drains.clear();
     for stage_id in 0..self.stages.len() {
       if let Err(error) = self.stages[stage_id].force_finalize() {
-        self.error_log.report(StageMoment::Stopping, self.stages[stage_id].label(), LogLevel::Error, &error);
+        self.error_log.report(StageMoment::Stopping, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
       }
     }
     // Every stage stopped: the queued inputs are dropped at once, outside the queue's lock.
@@ -802,7 +802,7 @@ impl GraphInterpreter {
   /// (`reportStageError`, `GraphInterpreter.scala:454-485`).
   fn report_stage_error(&mut self, stage_id: usize, error: StreamError) {
     let stage = &self.stages[stage_id];
-    self.error_log.report(StageMoment::Running, stage.label(), stage.error_log_level(), &error);
+    self.error_log.report(StageMoment::Running, &stage.log_name(), stage.error_log_level(), &error);
     self.fail_active_stage(stage_id, error);
   }
 
@@ -810,7 +810,7 @@ impl GraphInterpreter {
   /// `GraphInterpreter.scala:860-868`).
   fn finalize_stage(&mut self, stage_id: usize) {
     if let Err(error) = self.stages[stage_id].finalize() {
-      self.error_log.report(StageMoment::Stopping, self.stages[stage_id].label(), LogLevel::Error, &error);
+      self.error_log.report(StageMoment::Stopping, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
     }
   }
 

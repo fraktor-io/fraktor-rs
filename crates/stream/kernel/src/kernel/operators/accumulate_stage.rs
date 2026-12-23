@@ -195,7 +195,7 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for AccumulateStage<In, 
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     let decider = cx.inherited().supervision_decider();
     logic.set_supervision_decider(decider.clone());
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     (self.install)(&mut logic, decider);
     Ok((logic, NotUsed))
   }
