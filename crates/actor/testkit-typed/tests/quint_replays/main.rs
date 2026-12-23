@@ -18,4 +18,5 @@
 
 mod pipe_to_self_panic_mbt_test;
 mod restart_stash_mbt_test;
+mod supervisor_signal_order_mbt_test;
 mod walks;
