@@ -4591,7 +4591,7 @@ impl SharedTables {
   /// Drops a caught failure's `payload` under `catcher`. A `Drop` that
   /// panics yields a new value, which is dropped the same way up to three
   /// times; the last one is let go without running its `Drop`.
-  fn drop_caught(payload: Box<dyn Any + Send>, catcher: &dyn FailureCatcher) {
+  pub(super) fn drop_caught(payload: Box<dyn Any + Send>, catcher: &dyn FailureCatcher) {
     let mut later = payload;
     for _ in 0..3 {
       let mut slot = Some(later);
