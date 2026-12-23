@@ -74,6 +74,7 @@ use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
 use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
 use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException;
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
+use fraktor_actor_kernel::kernel::actor::supervision::Directive;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 #[cfg(feature = "test-support")]
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
@@ -965,6 +966,70 @@ fn stop_system_guardian_and_root_guardian_end_the_system_without_error() {
   assert!(root_world.system.is_terminated(), "the system did not end after ActorSystem.stop(/)");
   assert_eq!(root_world.log(), ["a:post_stop"]);
   assert_eq!(root_world.errors(), Vec::<ErrorEvent>::new(), "stopping / publishes no error");
+}
+
+/// Has an actor of `outside`, which does not end with `system`, write down each dead
+/// letter of `system`.
+fn record_dead_letters(system: &ActorSystem, outside: &mut ActorSystem) -> Log {
+  let letters = Log::default();
+  let recorded = Arc::clone(&letters);
+  let listener = outside.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      recorded.lock().unwrap().push(letter.message().display_text());
+    }
+  });
+  system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+  letters
+}
+
+/// Passes the failure of its child `leaf` on.
+struct Escalating;
+
+impl Actor for Escalating {
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::one_for_one(1).with_decider(|_, _| Directive::Escalate)
+  }
+
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.actor_of(member("leaf", None, &Log::default()), "leaf").expect("the leaf is started");
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+// Pekko suspends a guardian that stops (`dungeon/FaultHandling.scala:200-203`), and
+// a suspended guardian keeps a failure aside (`ActorCell.scala:501-519`) until its end
+// discards it (`dungeon/FaultHandling.scala:274`, `ActorCell.scala:741-742`). So nobody
+// decides about a failure that comes after the stop, and neither an event nor a dead
+// letter tells of it.
+#[test]
+fn a_failure_that_comes_after_the_stop_of_the_guardian_is_not_reported() {
+  for guardian in ["user", "system"] {
+    let mut world = World::new();
+    let mut outside = ActorSystem::new("Outside", Arc::new(ChannelBoundary::new()));
+    let letters = record_dead_letters(&world.system, &mut outside);
+    world.system.dead_letters().tell("control", world.system.dead_letters());
+    let service = Props::new(|| Escalating);
+    if guardian == "system" {
+      world.system.system_actor_of(service, "service").unwrap();
+    } else {
+      world.system.actor_of_named(service, "service").unwrap();
+    }
+    world.system.run_until_idle();
+
+    let leaf = world.system.resolve_actor_ref(&World::path(&[guardian, "service", "leaf"]));
+    leaf.tell("die", world.system.dead_letters());
+    assert!(world.system.run_one(), "the leaf fails, and its parent has not heard of it");
+    world.system.stop(&world.system.resolve_actor_ref(&World::path(&[guardian])));
+    world.system.run_until_idle();
+
+    assert!(world.system.is_terminated(), "the system did not end: /{guardian}");
+    assert_eq!(world.errors(), Vec::<ErrorEvent>::new(), "/{guardian}");
+    assert_eq!(*letters.lock().unwrap(), ["control"], "/{guardian}");
+  }
 }
 
 /// What ends a system.

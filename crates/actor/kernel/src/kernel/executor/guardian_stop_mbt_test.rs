@@ -24,6 +24,8 @@
 //! - `register` is `SharedTables::function_ref`. A call into the system first goes on
 //!   with an end that has begun, as the pool does. The replay leaves that out, and the
 //!   other tests have it.
+//! - `failActor` sends the actor a message on which it fails, and runs its pool. When
+//!   `/system` decides about the failure, it restarts the actor.
 //! - `endActor` runs the pool of the actor, and `wait` both pools.
 //!
 //! What is compared is read from the tables of the system and from its lifecycle.
@@ -92,13 +94,31 @@ enum Child {
   Gone,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "tag")]
+enum Failure {
+  NotYet,
+  Decided,
+  KeptAside,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 struct ModelState {
   takes: bool,
   function: Function,
   actor: Child,
+  failure: Failure,
   told: bool,
   down: bool,
+}
+
+/// Fails on every message.
+struct Fragile;
+
+impl Actor for Fragile {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    panic!("the actor fails")
+  }
 }
 
 /// A system with or without an actor below `/system`, and with nothing below `/user`.
@@ -109,6 +129,9 @@ struct Scene {
   actor: Option<ActorRef>,
   /// Runs only `actor`.
   actor_pool: HeldPool,
+  /// How many instances of the actor there have been.
+  instances: Arc<AtomicUsize>,
+  has_failed: bool,
   /// The function that somebody has registered, or `None` if it was refused.
   function: Option<Option<ActorRef>>,
 }
@@ -120,10 +143,16 @@ impl Scene {
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
       .with_executor("actor", Arc::new(actor_pool.clone()), Throughput::new(5));
     let locks: Arc<dyn LockFactory> = Arc::new(SectionLocks::default());
+    let instances = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&instances);
+    let props = Props::new(move || {
+      count.fetch_add(1, Ordering::SeqCst);
+      Fragile
+    })
+    .with_dispatcher("actor");
     let system = executor_with("Home", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
-    let start = || system.try_spawn_system_actor(Props::empty().with_dispatcher("actor"), "actor").unwrap();
-    let actor = has_actor.then(start);
-    let scene = Self { system, pool, actor, actor_pool, function: None };
+    let actor = has_actor.then(|| system.try_spawn_system_actor(props, "actor").unwrap());
+    let scene = Self { system, pool, actor, actor_pool, instances, has_failed: false, function: None };
     scene.run_all();
     scene
   }
@@ -148,6 +177,28 @@ impl Scene {
   fn run_actor(&self) -> impl FnOnce() + Send + 'static {
     let pool = self.actor_pool.clone();
     move || while pool.run_next() {}
+  }
+
+  /// Lets the actor fail. It does not come to that when it has been asked to stop.
+  fn fail_actor(&mut self) {
+    let actor = self.actor.as_ref().expect("the scene has an actor");
+    actor.tell("fail", actor.no_sender());
+    self.run_actor()();
+    self.has_failed = true;
+  }
+
+  /// Has `/system` restart the actor, and writes down for every decision whether
+  /// `/system` was up.
+  fn decisions(&self) -> Arc<Mutex<Vec<bool>>> {
+    let (system, decisions) = (Arc::downgrade(&self.system), Arc::new(Mutex::new(Vec::new())));
+    let log = Arc::clone(&decisions);
+    let strategy = SupervisorStrategy::one_for_one(1).with_decider(move |_, _| {
+      let is_up = |s: &mut ExecutorState| !s.system_guardian_failure_claimed && !s.lifecycle.is_down(Guardian::System);
+      log.lock().unwrap().push(system.upgrade().unwrap().inner.with(is_up));
+      Directive::Restart
+    });
+    self.system.register_parent_strategy(self.system.system_guardian.clone(), strategy);
+    decisions
   }
 
   /// Registers a function with `register`, and has `watcher` watch it.
@@ -175,6 +226,11 @@ impl Scene {
         },
         | Some(actor) if self.system.is_live(actor) => Child::Asked,
         | _ => Child::Gone,
+      },
+      failure: match (self.has_failed, self.instances.load(Ordering::SeqCst)) {
+        | (false, _) => Failure::NotYet,
+        | (true, 1) => Failure::KeptAside,
+        | (true, _) => Failure::Decided,
       },
       told,
       down: self.system.is_terminated(),
@@ -349,6 +405,31 @@ fn the_system_guardian_ends_after_the_function_that_it_has_taken() {
   }
 }
 
+/// Pekko suspends `/system` as soon as it fails or stops (`dungeon/FaultHandling.scala:200-203`,
+/// `:215-218`), so its strategy hears of no failure after that.
+#[test]
+fn the_system_guardian_decides_only_until_it_fails_or_stops() {
+  for (way, begin) in BEGINS {
+    at_every_place(|place| {
+      let mut scene = Scene::new(true);
+      let decisions = scene.decisions();
+      let (begin, run_pool) = (scene.begin(begin), scene.run_pool());
+      let end = step_by_step(move || {
+        begin();
+        run_pool();
+      });
+      let is_inside = end.run_around(place, || scene.fail_actor());
+      scene.run_all();
+      let when = format!("{way}, the actor fails before section {place}");
+      let decisions = decisions.lock().unwrap();
+      assert!(!decisions.contains(&false), "/system decides after its failure or its stop: {when}");
+      assert!(place > 0 || *decisions == [true], "/system decides before that: {when}");
+      assert!(scene.system.is_terminated(), "the system waits: {when}");
+      is_inside
+    });
+  }
+}
+
 struct Replay {
   scene: Scene,
   begin: Begin,
@@ -398,6 +479,7 @@ impl Driver for Replay {
         while self.thread(&thread).next() && (is_last || !self.sees_a_change()) {}
       },
       | "register" => self.scene.register(|system| system.function_ref("function", |_, _| {}), &self.watcher),
+      | "failActor" => self.scene.fail_actor(),
       | "endActor" => self.scene.run_actor()(),
       | "wait" => self.scene.run_all(),
       | action => return Err(io::Error::other(format!("unexpected action {action}")).into()),
@@ -446,6 +528,15 @@ fn guardian_stop_rejects_each_mutant() {
           differs: |model, rust| model.takes && !rust.takes,
         },
         "goOn",
+      ),
+      (
+        Mutant {
+          name: "decides-while-it-stops",
+          from: "failure' = if (takes) Decided else KeptAside",
+          to: "failure' = Decided",
+          differs: |model, rust| model.failure == Failure::Decided && rust.failure == Failure::KeptAside,
+        },
+        "failActor",
       ),
       (
         Mutant {

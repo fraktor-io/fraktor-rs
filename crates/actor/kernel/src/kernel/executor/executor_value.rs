@@ -6998,7 +6998,19 @@ impl SharedTables {
   /// parent run to fail in: the panic is published, and a child with an
   /// instance is resumed with the cause of its failure, while a child whose
   /// start failed is left as it is.
+  ///
+  /// `/system` decides nothing more once it has failed or stops. In Pekko it
+  /// is suspended then (`dungeon/FaultHandling.scala:200-203`, `:215-218`), so
+  /// it keeps the `Failed` aside (`ActorCell.scala:501-519`). Its end discards
+  /// what it has kept (`dungeon/FaultHandling.scala:274`,
+  /// `ActorCell.scala:741-742`) before `:548-550` sends the rest to the dead
+  /// letters, so no dead letter tells of the failure either.
   fn inline_decide(&self, cell: &mut ActorCell, failure: Failure, parent: ActorRef) {
+    let is_suspended = parent == self.system_guardian
+      && self.inner.with(|s| s.system_guardian_failure_claimed || s.lifecycle.is_down(Guardian::System));
+    if is_suspended {
+      return;
+    }
     let inputs = self.decision_inputs(&parent, &failure, false);
     match self.choose_decision(&failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {

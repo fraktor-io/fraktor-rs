@@ -16,6 +16,9 @@
 // - It tells its end when it has no child left (`dungeon/FaultHandling.scala:247-276`).
 //   The end of `/` completes `whenTerminated` (`ActorRefProvider.scala:455-492`).
 // - Dispatcher threads do all this, whoever has stopped the guardian.
+// - A guardian that stops is suspended (`dungeon/FaultHandling.scala:200-203`), and keeps
+//   the `Failed` of a child aside from then on (`ActorCell.scala:501-519`). Its end
+//   discards it (`dungeon/FaultHandling.scala:274`, `ActorCell.scala:741-742`).
 //
 // Deliberate differences:
 //
@@ -38,11 +41,14 @@ module guardian_stop {
   type Section = Mark | StopActor | StopFunction | Look | HandOn | Finish | Over
   type Function = Absent | Listed | Ended | Refused
   type Child = Running | Asked | Gone
+  // What `/system` has done about the failure of the actor.
+  type Failure = NotYet | Decided | KeptAside
 
   // `/system` takes children.
   var takes: bool
   var function: Function
   var actor: Child
+  var failure: Failure
   // `/system` has told its end.
   var told: bool
   // The system has terminated.
@@ -56,6 +62,7 @@ module guardian_stop {
     takes' = true,
     function' = Absent,
     actor' = if (hasActor) Running else Gone,
+    failure' = NotYet,
     told' = false,
     down' = false,
     task' = false,
@@ -96,6 +103,7 @@ module guardian_stop {
       takes' = (takes and now != Mark),
       function' = if (now == StopFunction) Ended else function,
       actor' = if (now == StopActor) Asked else actor,
+      failure' = failure,
       told' = (told or tells),
       down' = (down or now == Finish),
       task' = if (now == HandOn) true else (task and thread != "pool"),
@@ -114,6 +122,23 @@ module guardian_stop {
     function' = if (takes) Listed else Refused,
     takes' = takes,
     actor' = actor,
+    failure' = failure,
+    told' = told,
+    down' = down,
+    task' = task,
+    places' = places,
+  }
+
+  // The actor fails in its run, before it has been asked to stop. The run of an actor
+  // also goes on with an end that waits for the pool, which the model leaves out.
+  action failActor = all {
+    actor == Running,
+    failure == NotYet,
+    places.keys().exists(thread => places.get(thread) != Over),
+    failure' = if (takes) Decided else KeptAside,
+    takes' = takes,
+    function' = function,
+    actor' = actor,
     told' = told,
     down' = down,
     task' = task,
@@ -131,6 +156,7 @@ module guardian_stop {
       down' = (down or goesOn),
       takes' = takes,
       function' = function,
+      failure' = failure,
       task' = task,
       places' = places,
     }
@@ -145,13 +171,14 @@ module guardian_stop {
     takes' = takes,
     function' = function,
     actor' = actor,
+    failure' = failure,
     told' = told,
     down' = down,
     task' = task,
     places' = places,
   }
 
-  action step = any { goOn, register, endActor, wait }
+  action step = any { goOn, register, failActor, endActor, wait }
 
   // A guardian ends after everything that it has taken.
   val endsLast = told implies isEmpty
@@ -206,6 +233,15 @@ module guardian_stop {
     .expect(function == Ended and told)
     .then(goOnWith("caller"))
     .then(goOnWith("pool"))
+    .expect(down and isQuiet and invariant)
+
+  // The mark comes before the actor is asked to stop.
+  run failureInsideTheStopIsKeptAsideTest = initWith(StopSystem, true)
+    .then(goOnWith("caller"))
+    .then(failActor)
+    .expect(failure == KeptAside and actor == Running)
+    .then(2.reps(_ => goOnWith("caller")))
+    .then(endActor)
     .expect(down and isQuiet and invariant)
 
   // The pool finds out itself that nothing is left.
