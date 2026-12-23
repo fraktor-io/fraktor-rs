@@ -23,7 +23,7 @@
 // Left out: a handler or a system message that panics or fails outside the contract's events
 // (panicInvoke, panicSystem, failSystem), a pool that refuses work (shutdownPool), and a run that ends
 // early (yieldRun). What happens to the actor after it has stopped (wake, dropCell, reenter,
-// dropDone) shows nothing to users.
+// dropDone) shows nothing to users. A second Suspend in a row and a second Terminate are not explored.
 module mailbox_contract_scheduling {
   import mailbox_rules.* from "./mailbox_contract"
   import mailbox_scheduling as inner from "./mailbox_scheduling"

@@ -956,6 +956,15 @@ negative_control_runs:
     breaks: [mailbox_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
+  mailbox_contract::restartBugGivesTwoOutcomesTest:
+    ears_ids: [EARS-MBX-033]
+    breaks: [mailbox_contract::invariant]
+    mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
+  mailbox_contract::sendBugReturnsUnacceptedTest:
+    ears_ids: [EARS-MBX-032]
+    breaks: [mailbox_contract::invariant]
+    mbt_excluded_reason: メールボックスがメッセージを受け入れる時点は外から見えないので、壊した版を実物と比べられない。quint test が破れを見る
   mailbox_contract::restartBugEmptiesMailboxTest:
     ears_ids: [EARS-MBX-033]
     breaks: [mailbox_contract::invariant]

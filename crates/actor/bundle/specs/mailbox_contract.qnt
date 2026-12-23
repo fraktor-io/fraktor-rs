@@ -590,6 +590,16 @@ module mailbox_contract {
       .then(restartBugHandsOverAgain).then(messageBegins)
       .expect(not(senderOrderKept(s)))
 
+  run restartBugGivesTwoOutcomesTest =
+    init.then(sendFrom("a")).then(messageBegins).then(handlerFails)
+      .then(restartBugHandsOverAgain).then(messageBegins)
+      .expect(not(atMostOneOutcome(s)))
+
+  // The replay cannot see when a message is accepted, so this has no action of its own.
+  run sendBugReturnsUnacceptedTest =
+    init.then(callFrom("a")).then(change(returnSend(s, a(0)), waiting))
+      .expect(not(localSendsAreAccepted(s)))
+
   run restartBugEmptiesMailboxTest =
     init.then(sendFrom("a")).then(messageBegins).then(sendFrom("a")).then(handlerFails)
       .then(restartBugEmptiesMailbox)
