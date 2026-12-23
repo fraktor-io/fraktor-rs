@@ -36,10 +36,13 @@
 // Action-to-production mapping:
 // - `receiveFrame`  -> a user frame through `InboundConnection::receive`, ordinary stream
 // - `receiveAck`    -> an acknowledgement through `InboundConnection::receive`, control stream
-// - `tick`          -> `ArteryAssociation::advertise_used_manifests`
+// - `tick`          -> `ArteryAssociation::advertise_used`
 // - `stopLane`      -> `ArteryAssociation::cancel`
 // - `startLane`     -> `ArteryAssociation::restart_lane`
 // - `replacePeer`   -> a `HandshakeReq` with the next UID through `InboundConnection::receive`, control stream
+//
+// The replay walks the model twice, for the class manifests and for the actor refs. The path of a
+// temporary actor stands for the empty manifest there: neither is counted.
 //
 // Model bounds: three incarnations of the peer, three table versions, and fewer manifests than a table holds.
 module remote_compression_advertise {

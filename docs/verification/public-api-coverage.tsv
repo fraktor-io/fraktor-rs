@@ -4954,7 +4954,7 @@ pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction:
 pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::stop(&mut self) -> Vec<JunctionMessage<M>>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::acquire(&mut self, buffer: Vec<u8>) -> Result<(), Vec<u8>>	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::close(&mut self)	remote-envelope-decoder
-pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::decode(&mut self) -> Result<&InboundEnvelope, EnvelopeError>	remote-envelope-decoder
+pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::decode(&mut self) -> Result<&mut InboundEnvelope, EnvelopeError>	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::finish_delivery(&mut self) -> Option<Vec<u8>>	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::decode(bytes: &[u8]) -> Result<(Self, usize), EnvelopeError>	remote-envelope-literals
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::encode(&self, out: &mut Vec<u8>) -> Result<(), EnvelopeError>	remote-envelope-literals
@@ -5013,8 +5013,7 @@ pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::new(accepted: 
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::offer(&mut self, chunk: &[u8]) -> Result<ChunkOutcome, FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::poll_frame(&mut self) -> Result<Option<InboundFrame<'_>>, FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::admit_user(&self, origin_uid: u64) -> bool	remote-handshake-runtime
-pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage>	remote-compression-wire
-pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_used_manifests(&mut self) -> Option<CompressionMessage>	remote-compression-advertise
+pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_used(&mut self, kind: TableKind) -> Option<CompressionMessage>	remote-compression-advertise
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::cancel(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::complete_handshake(&mut self) -> Option<HandshakeReply>	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::finish_callback(&mut self)	remote-handshake-runtime
@@ -7979,6 +7978,7 @@ pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::InvalidLiteral	data-
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::InvalidUserPayload	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::NothingToDecode	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::TruncatedSection	data-value
+pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::UnknownActorRef	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::UnknownManifest	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::actor_ref_table_version: u8	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::manifest: HeaderRef<T>	data-value

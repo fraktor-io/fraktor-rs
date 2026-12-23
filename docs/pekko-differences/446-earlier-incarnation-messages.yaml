@@ -1,0 +1,15 @@
+category: Temporary
+topic: Late messages of a peer that restarted
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:319-335'
+current_behavior: >-
+  After a peer restarted on the same address and completed its handshake,
+  Pekko still knows the earlier UID. It delivers a late message from that UID
+  unless the UID is quarantined or the message needs a compression table that
+  was closed. The kernel accepts the current UID only and drops the message.
+issue: '#446'
+resolution_plan: >-
+  Accept earlier UIDs as Pekko does, for as long and as many as its registry
+  keeps, in a separate pull request after the one that moves deserialization
+  ahead of the handshake check. Messages from quarantined or forgotten UIDs,
+  and those that need a closed table, stay undelivered.
+status: open

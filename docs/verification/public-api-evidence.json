@@ -2098,7 +2098,7 @@
       "crates/remote/kernel/specs/remote_compression_advertise.qnt#offerHoldsCountedManifests",
       "crates/remote/kernel/specs/remote_compression_advertise.qnt#resendsAreBounded"
     ],
-    "scope": "通常ストリームで受けたクラス名を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
+    "scope": "通常ストリームで受けたクラス名と actor ref を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
   },
   "remote-compression-bucket": {
     "lean": [
@@ -2198,7 +2198,7 @@
       "crates/remote/kernel/specs/remote_compression_wire.qnt#sentTableIsKnown",
       "crates/remote/kernel/specs/remote_compression_wire.qnt#tableInUseIsInstalled"
     ],
-    "scope": "クラス名の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名を取り違えも取り落としもしない。"
+    "scope": "クラス名と actor ref の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名と actor ref を取り違えも取り落としもしない。"
   },
   "remote-connection-close": {
     "pbt": [

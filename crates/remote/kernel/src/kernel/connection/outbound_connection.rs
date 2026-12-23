@@ -120,20 +120,21 @@ where
     self.transport.write(&frame);
   }
 
-  /// The frame of `envelope`; its manifest is the id in the peer's table when `tables` holds it
+  /// The frame of `envelope`; its sender, recipient, and manifest are ids where `tables` hold them
   /// (`EnvelopeBufferPool.scala:361-371`).
   fn user_frame(&self, envelope: &OutboundEnvelope<M>, tables: Option<&AssociationCompression>) -> Option<Vec<u8>> {
     let message = envelope.message();
     let limit = self.frame_limit();
     let tables = tables.filter(|_| self.stream == StreamId::Ordinary);
+    let actor_refs = tables.map(|tables| tables.actor_refs().outbound());
     let manifests = tables.map(|tables| tables.manifests().outbound());
     let manifest = Self::reference(manifests, self.serializer.manifest(message), limit)?;
     let mut header = ControlCodec::header(self.serializer.identifier(message), manifest, self.origin_uid);
     if let Some(sender) = envelope.sender() {
-      header.sender = Some(Self::reference(None, sender, limit)?);
+      header.sender = Some(Self::reference(actor_refs, sender, limit)?);
     }
     if let Some(recipient) = envelope.recipient() {
-      header.recipient = Some(Self::reference(None, recipient, limit)?);
+      header.recipient = Some(Self::reference(actor_refs, recipient, limit)?);
     }
     if let Some(tables) = tables {
       header.actor_ref_table_version = tables.actor_refs().outbound().table().version().value();

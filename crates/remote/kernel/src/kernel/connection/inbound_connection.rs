@@ -29,6 +29,7 @@ use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort
 
 use super::{ConnectionError, ReplyRoute};
 use crate::kernel::{
+  compression::AssociationCompression,
   control::ControlCodec,
   envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, InboundEnvelope},
   framing::{ChunkOutcome, TcpFramingDecoder},
@@ -76,10 +77,10 @@ impl<S> InboundConnection<S> {
   }
 
   /// Reads frames and replies to handshakes through `reply`. For each admitted user frame,
-  /// resolves its manifest in the association's table for the peer and passes the original envelope
-  /// and decoded message to `deliver` once. Literal manifests bypass the table.
+  /// resolves its sender, recipient, and manifest in the association's tables for the peer and passes
+  /// the envelope and decoded message to `deliver` once. Literal manifests bypass the table.
   ///
-  /// An unknown manifest or a rejected payload goes to `dropped`, then reading continues
+  /// An unknown actor ref or manifest or a rejected payload goes to `dropped`, then reading continues
   /// with the next frame (`Codecs.scala:462-489,671-711`). A compression table the peer advertises on
   /// the control stream is installed and acknowledged through `reply`. Other Artery control messages
   /// are reserved for the control pipeline (`ArteryTcpTransport.scala:358-360`).
@@ -165,7 +166,7 @@ impl<S> InboundConnection<S> {
   }
 
   fn handle<U, O, T, C>(
-    envelope: &InboundEnvelope,
+    envelope: &mut InboundEnvelope,
     stream: StreamId,
     association: &mut ArteryAssociation<U, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
@@ -216,16 +217,33 @@ impl<S> InboundConnection<S> {
         }
         if user {
           if let Some(compression) = association.admitted_compression(header.origin_uid) {
-            let manifest = envelope.resolve_manifest(compression.manifests_mut().inbound_mut())?;
-            // Only the ordinary stream decodes with tables that count (`ArteryTcpTransport.scala:398-429`).
-            if stream == StreamId::Ordinary {
-              compression.hit_manifest(&manifest);
-            }
-            deliver(envelope, &manifest)?;
+            return Self::handle_user(envelope, stream, compression, deliver);
           }
         }
       },
     }
     Ok(())
+  }
+
+  /// Resolves the ids of a user message, counts what it carries, and delivers it.
+  fn handle_user(
+    envelope: &mut InboundEnvelope,
+    stream: StreamId,
+    compression: &mut AssociationCompression,
+    deliver: impl FnOnce(&InboundEnvelope, &str) -> Result<(), EnvelopeError>,
+  ) -> Result<(), EnvelopeError> {
+    // Both tables are read before the message is dropped, as each may switch on its first use.
+    let actor_refs = envelope.resolve_actor_refs(compression.actor_refs_mut().inbound_mut());
+    let manifest = envelope.resolve_manifest(compression.manifests_mut().inbound_mut());
+    actor_refs?;
+    let manifest = manifest?;
+    // Only the ordinary stream decodes with tables that count (`ArteryTcpTransport.scala:398-429`).
+    if stream == StreamId::Ordinary {
+      for path in [envelope.sender(), envelope.recipient()].into_iter().flatten() {
+        compression.hit_actor_ref(path);
+      }
+      compression.hit_manifest(&manifest);
+    }
+    deliver(envelope, &manifest)
   }
 }
