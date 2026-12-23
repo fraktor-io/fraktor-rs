@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! State that the host behavior shares with the effector handles.
+
+use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
+use core::mem;
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_typed::{behavior::Behavior, context::ActorContext};
+use fraktor_persistence_domain::effector::{CommandDecision, EffectorEvent, EffectorPhase};
+use spin::Mutex;
+
+use crate::{internal::Input, EffectorError};
+
+type Continuation<E, M> = Box<dyn FnOnce(&mut dyn ActorContext<M>, Vec<E>) -> Result<Behavior<M>, ActorError> + Send>;
+
+struct CellState<E, M: 'static> {
+  phase: EffectorPhase,
+  current: Option<Behavior<M>>,
+  waiting: VecDeque<Input<M>>,
+  stashed: u64,
+  continuation: Option<Continuation<E, M>>,
+}
+
+/// Phase, stash, and continuation of one start of the aggregate.
+///
+/// The host behavior owns the cell and handles only refer to it weakly, because a continuation or
+/// the current behavior usually captures a handle. No user code runs under the lock.
+pub(crate) struct EffectorCell<E, M: 'static> {
+  capacity: u64,
+  state: Mutex<CellState<E, M>>,
+}
+
+impl<E, M: 'static> EffectorCell<E, M> {
+  pub(crate) fn new(capacity: u64) -> Self {
+    let state = CellState {
+      phase: EffectorPhase::INITIAL,
+      current: None,
+      waiting: VecDeque::new(),
+      stashed: 0,
+      continuation: None,
+    };
+    Self { capacity, state: Mutex::new(state) }
+  }
+
+  /// Decides on an input that arrives now, and gives it back unless it was stashed.
+  pub(crate) fn admit(&self, input: Input<M>) -> (CommandDecision, Option<Input<M>>) {
+    let mut state = self.state.lock();
+    let is_signal = matches!(input, Input::Signal(_));
+    let decision = match state.phase.on_command(state.stashed, self.capacity) {
+      | CommandDecision::Overflow if is_signal => CommandDecision::Stash,
+      | decision => decision,
+    };
+    if decision != CommandDecision::Stash {
+      return (decision, Some(input));
+    }
+    state.stashed += u64::from(!is_signal);
+    state.waiting.push_back(input);
+    (decision, None)
+  }
+
+  /// Takes the oldest waiting input, when the aggregate may handle one.
+  pub(crate) fn next_ready(&self) -> Option<Input<M>> {
+    let mut state = self.state.lock();
+    if state.phase != EffectorPhase::Ready {
+      return None;
+    }
+    let input = state.waiting.pop_front()?;
+    state.stashed -= u64::from(!matches!(input, Input::Signal(_)));
+    Some(input)
+  }
+
+  /// Takes every waiting input of an aggregate that ends.
+  pub(crate) fn take_waiting(&self) -> VecDeque<Input<M>> {
+    let mut state = self.state.lock();
+    state.stashed = 0;
+    mem::take(&mut state.waiting)
+  }
+
+  pub(crate) fn begin_persist(&self, continuation: Continuation<E, M>) -> Result<(), EffectorError> {
+    let previous = {
+      let mut state = self.state.lock();
+      state.phase = state.phase.on_event(EffectorEvent::PersistStarted).ok_or(EffectorError::NotReady)?;
+      state.continuation.replace(continuation)
+    };
+    drop(previous);
+    Ok(())
+  }
+
+  pub(crate) fn complete_recovery(&self) -> bool {
+    let mut state = self.state.lock();
+    let next = state.phase.on_event(EffectorEvent::RecoveryCompleted);
+    state.phase = next.unwrap_or(state.phase);
+    next.is_some()
+  }
+
+  pub(crate) fn complete_persist(&self) -> Option<Continuation<E, M>> {
+    let mut state = self.state.lock();
+    state.phase = state.phase.on_event(EffectorEvent::PersistCompleted)?;
+    state.continuation.take()
+  }
+
+  /// Ends the effector: later commands are discarded and the continuation never runs.
+  pub(crate) fn fail(&self) {
+    let unused = {
+      let mut state = self.state.lock();
+      state.phase = EffectorPhase::Stopped;
+      state.continuation.take()
+    };
+    drop(unused);
+  }
+
+  pub(crate) fn current(&self) -> Option<Behavior<M>> {
+    self.state.lock().current.clone()
+  }
+
+  pub(crate) fn set_current(&self, behavior: Behavior<M>) {
+    let previous = self.state.lock().current.replace(behavior);
+    drop(previous);
+  }
+}

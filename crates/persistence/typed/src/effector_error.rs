@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Failures that an effector raises in its aggregate.
+
+use alloc::string::String;
+use core::{error::Error, fmt};
+
+use fraktor_persistence_port::journal::JournalError;
+
+/// Why an effector failed the aggregate that uses it.
+///
+/// The aggregate fails with this value as its cause, so
+/// `Behaviors::supervise(..).on_failure::<EffectorError>(..)` can restart it, which recovers the
+/// state from the journal again. Pekko raises `JournalFailureException` and `EventRejectedException`
+/// (`Running.scala:849-866`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EffectorError {
+  /// The journal could not replay the events.
+  RecoveryFailed(JournalError),
+  /// The journal failed during a write, which it may still have stored.
+  PersistFailed(JournalError),
+  /// The journal refused to store the events, and stored none of them.
+  PersistRejected {
+    /// Sequence number of the first refused event.
+    sequence_nr: u64,
+    /// Reason that the journal gave.
+    reason: JournalError,
+  },
+  /// An event could not be converted to or from its journal form.
+  EventConversion(String),
+  /// The hidden store actor stopped without an answer.
+  StoreTerminated(String),
+  /// Events were persisted during recovery, during another write, or after the aggregate stopped.
+  NotReady,
+}
+
+impl fmt::Display for EffectorError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::RecoveryFailed(cause) => write!(f, "event recovery failed: {cause}"),
+      | Self::PersistFailed(cause) => write!(f, "persisting events failed: {cause}"),
+      | Self::PersistRejected { sequence_nr, reason } => {
+        write!(f, "events from sequence number {sequence_nr} were rejected: {reason}")
+      },
+      | Self::EventConversion(reason) => write!(f, "event conversion failed: {reason}"),
+      | Self::StoreTerminated(reason) => write!(f, "event store actor terminated: {reason}"),
+      | Self::NotReady => f.write_str("the effector is not ready to persist"),
+    }
+  }
+}
+
+impl Error for EffectorError {}

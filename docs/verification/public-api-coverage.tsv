@@ -667,6 +667,7 @@ pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::none() -> Se
 pub const fn fraktor_persistence_testkit::tck::TckMode::all() -> [Self; 4]	persistence-testkit
 pub const fn fraktor_persistence_testkit::tck::TckMode::uses_async_await(self) -> bool	persistence-testkit
 pub const fn fraktor_persistence_testkit::tck::TckMode::uses_registry(self) -> bool	persistence-testkit
+pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_stash_capacity(mut self, capacity: u64) -> Self	persistence-typed-effector
 pub const fn fraktor_remote_adaptor_std::TracingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::as_str(self) -> &'static str	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::is_tls(self) -> bool	remote-adaptor-std-tcp
@@ -2028,6 +2029,7 @@ pub enum fraktor_persistence_testkit::fault::DurableStateFault	persistence-testk
 pub enum fraktor_persistence_testkit::fault::JournalFault	persistence-testkit
 pub enum fraktor_persistence_testkit::fault::SnapshotFault	persistence-testkit
 pub enum fraktor_persistence_testkit::tck::TckMode	persistence-testkit
+pub enum fraktor_persistence_typed::EffectorError	persistence-typed-effector
 pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::tcp::TcpTransportError	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_tokio::TokioTransportError	remote-adaptor-tokio-tcp
@@ -4845,6 +4847,16 @@ pub fn fraktor_persistence_testkit::tck::JournalTck::verify_replay_failure_prefi
 pub fn fraktor_persistence_testkit::tck::SnapshotStoreTck::run<S: SnapshotStorePort>(mut factory: impl FnMut() -> S)	persistence-testkit
 pub fn fraktor_persistence_testkit::tck::SnapshotStoreTck::run_mode<S: SnapshotStorePort>(mode: TckMode, mut factory: impl FnMut() -> S)	persistence-testkit
 pub fn fraktor_persistence_testkit::test_time_factor() -> f64	persistence-testkit
+pub fn fraktor_persistence_typed::EventAdapter::adapt_from_journal(&self, payload: &Message, manifest: &str) -> Result<Vec<E>, ActorError>	persistence-typed-effector-config
+pub fn fraktor_persistence_typed::EventAdapter::adapt_to_journal(&self, event: &E) -> Message	persistence-typed-effector-config
+pub fn fraktor_persistence_typed::EventAdapter::manifest(&self, _event: &E) -> String	persistence-typed-effector-config
+pub fn fraktor_persistence_typed::EventSourcedEffector::behavior<F>(config: EventSourcedEffectorConfig<S, E>, on_recovered: F) -> Behavior<M> where F: Fn(&mut dyn ActorContext<M>, S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static	persistence-typed-effector
+pub fn fraktor_persistence_typed::EventSourcedEffector::persist_event<F>(&self, ctx: &mut dyn ActorContext<M>, event: E, on_persisted: F) -> Result<Behavior<M>, ActorError> where F: FnOnce(&mut dyn ActorContext<M>, E) -> Result<Behavior<M>, ActorError> + Send + 'static	persistence-typed-effector
+pub fn fraktor_persistence_typed::EventSourcedEffector::persist_events<F>(&self, ctx: &mut dyn ActorContext<M>, events: Vec<E>, on_persisted: F) -> Result<Behavior<M>, ActorError> where F: FnOnce(&mut dyn ActorContext<M>, Vec<E>) -> Result<Behavior<M>, ActorError> + Send + 'static	persistence-typed-effector
+pub fn fraktor_persistence_typed::EventSourcedEffectorConfig::new<R: PersistencePluginRegistry>(persistence_id: impl Into<String>, initial_state: impl Fn() -> S + Send + Sync + 'static, apply_event: impl Fn(S, &E) -> S + Send + Sync + 'static, adapter: impl EventAdapter<E>, plugins: impl Fn() -> R + Send + Sync + 'static) -> Self	persistence-typed-effector-config
+pub fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_clock(mut self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self	persistence-typed-effector-config
+pub fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_journal_plugin(mut self, plugin_id: PersistencePluginId) -> Self	persistence-typed-effector-config
+pub fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_writer_id(mut self, writer_id: impl Into<String>) -> Self	persistence-typed-effector-config
 pub fn fraktor_remote::StdRemoteBundle::association_registry<M>(local: UniqueAddress, settings: HandshakeSettings, config: &TcpBindConfig) -> AssociationRegistry<M>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<StdTcpListener, TcpTransportError>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TcpBindConfig	remote-bundle
@@ -7992,6 +8004,12 @@ pub fraktor_persistence_testkit::tck::TckMode::DirectAsync	persistence-testkit
 pub fraktor_persistence_testkit::tck::TckMode::DirectSync	persistence-testkit
 pub fraktor_persistence_testkit::tck::TckMode::RegistryAsync	persistence-testkit
 pub fraktor_persistence_testkit::tck::TckMode::RegistrySync	persistence-testkit
+pub fraktor_persistence_typed::EffectorError::EventConversion(String)	persistence-typed-effector
+pub fraktor_persistence_typed::EffectorError::NotReady	persistence-typed-effector
+pub fraktor_persistence_typed::EffectorError::PersistFailed(JournalError)	persistence-typed-effector
+pub fraktor_persistence_typed::EffectorError::PersistRejected { sequence_nr: u64, reason: JournalError }	persistence-typed-effector
+pub fraktor_persistence_typed::EffectorError::RecoveryFailed(JournalError)	persistence-typed-effector
+pub fraktor_persistence_typed::EffectorError::StoreTerminated(String)	persistence-typed-effector
 pub fraktor_remote_adaptor_std::TransportKind::ArteryAeronUdp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTcp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTlsTcp	remote-adaptor-std-tcp
@@ -9743,6 +9761,8 @@ pub struct fraktor_persistence_testkit::memory::PendingPortFuture<'a, T>	persist
 pub struct fraktor_persistence_testkit::tck::DurableStateStoreTck	persistence-testkit
 pub struct fraktor_persistence_testkit::tck::JournalTck	persistence-testkit
 pub struct fraktor_persistence_testkit::tck::SnapshotStoreTck	persistence-testkit
+pub struct fraktor_persistence_typed::EventSourcedEffector<S, E, M: 'static>	persistence-typed-effector
+pub struct fraktor_persistence_typed::EventSourcedEffectorConfig<S, E>	persistence-typed-effector-config
 pub struct fraktor_remote::StdRemoteBundle	remote-bundle
 pub struct fraktor_remote::TokioRemoteBundle	remote-bundle
 pub struct fraktor_remote_adaptor_std::RecordingFlightRecorder	remote-adaptor-std-tcp
@@ -10425,6 +10445,7 @@ pub trait fraktor_persistence_port::registry::ErasedJournal: Send + Sync + 'stat
 pub trait fraktor_persistence_port::registry::ErasedReadJournal: Send + Sync + 'static	persistence-read-journal-port
 pub trait fraktor_persistence_port::registry::ErasedSnapshotStore: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_persistence_port::snapshot::SnapshotStorePort: Send + Sync + 'static	persistence-snapshot-port
+pub trait fraktor_persistence_typed::EventAdapter<E>: Send + Sync + 'static	persistence-typed-effector-config
 pub trait fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
 pub trait fraktor_remote_kernel::kernel::compress::SketchHashable	remote-heavy-hitters
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
