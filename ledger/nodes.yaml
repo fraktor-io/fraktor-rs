@@ -32444,6 +32444,16 @@ nodes:
     - case: 'A Flow with mapAsync must: not log when log level is Off and resume supervision is used'
       file: crates/stream/kernel/src/async_map_test.rs
       test: a_flow_with_map_async_must_not_log_when_log_level_is_off_and_resume_supervision_is_used
+    tests_not_counted:
+    - test: a_flow_with_map_async_must_resume_when_map_async_panics
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A resuming decider drops the element whose function panics. No upstream case.'
+    - test: a_flow_with_map_async_must_resume_after_a_future_panics
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A resuming decider drops the element whose future panics. No upstream case.'
+    - test: a_flow_with_map_async_must_signal_a_panic_once_the_decider_stops
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A stopping decider sees a panic once and the stream fails with it. No upstream case.'
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
@@ -32481,6 +32491,16 @@ nodes:
     - case: 'A Flow with mapAsyncUnordered must: not log when log level is Off and resume supervision is used'
       file: crates/stream/kernel/src/async_map_test.rs
       test: a_flow_with_map_async_unordered_must_not_log_when_log_level_is_off_and_resume_supervision_is_used
+    tests_not_counted:
+    - test: a_flow_with_map_async_unordered_must_resume_when_map_async_unordered_panics
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A resuming decider drops the element whose function panics. No upstream case.'
+    - test: a_flow_with_map_async_unordered_must_resume_after_a_future_panics
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A resuming decider drops the element whose future panics. No upstream case.'
+    - test: a_flow_with_map_async_unordered_must_signal_a_panic_once_the_decider_stops
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A stopping decider sees a panic once and the stream fails with it. No upstream case.'
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapConcatSpec.scala

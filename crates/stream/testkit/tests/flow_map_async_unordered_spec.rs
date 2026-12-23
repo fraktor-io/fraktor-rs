@@ -373,8 +373,8 @@ fn a_flow_with_map_async_unordered_must_resume_when_map_async_unordered_throws()
   probe.expect_complete();
 }
 
-// A panic is Rust's thrown exception: in `f` it is a failure to produce the future, and while the
-// future is polled it is a failed future.
+// Not upstream cases (#2450). A panic is Rust's thrown exception: in `f` it is a failure to produce
+// the future, and while the future is polled it is a failed future.
 
 /// `Future { throw ... }` on the dispatcher: pending first, then panics when it is polled again.
 async fn panics_later(element: i32) -> Result<i32, StreamError> {
@@ -383,7 +383,7 @@ async fn panics_later(element: i32) -> Result<i32, StreamError> {
   Ok(element)
 }
 
-// A Flow with mapAsyncUnordered must: resume when mapAsyncUnordered throws (thrown, not returned)
+/// The function panics instead of returning an error.
 #[test]
 fn a_flow_with_map_async_unordered_must_resume_when_map_async_unordered_panics() {
   let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(
@@ -398,7 +398,7 @@ fn a_flow_with_map_async_unordered_must_resume_when_map_async_unordered_panics()
   probe.expect_complete();
 }
 
-// A Flow with mapAsyncUnordered must: resume after future failure (thrown in the body of the future)
+/// The future panics, at its first poll or later.
 #[test]
 fn a_flow_with_map_async_unordered_must_resume_after_a_future_panics() {
   let mut later = AsyncTimeProbe::<i32, i32>::from_elements(
@@ -422,7 +422,7 @@ fn a_flow_with_map_async_unordered_must_resume_after_a_future_panics() {
   at_once.expect_complete();
 }
 
-// A Flow with mapAsyncUnordered must: signal error from mapAsyncUnordered (thrown, not returned)
+/// The decider sees each panic once.
 #[test]
 fn a_flow_with_map_async_unordered_must_signal_a_panic_once_the_decider_stops() {
   let decided = Arc::new(AtomicUsize::new(0));
