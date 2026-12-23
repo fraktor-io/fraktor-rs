@@ -149,6 +149,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "fraktor-persistence-adaptor-tokio",
             "--test",
             "persistence_tokio_driver_mbt_test",
+            "--test",
+            "runtime_stop",
             "--",
             "--ignored",
         ),
