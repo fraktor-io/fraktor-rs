@@ -37,6 +37,18 @@ pub trait DispatcherExecutor: Send + Sync {
   /// no more tasks, as after [`shutdown`](Self::shutdown).
   fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution>;
 
+  /// Returns whether every thread of the executor is active, so that one more
+  /// task would only wait. The answer can be out of date once it arrives.
+  ///
+  /// Mirrors `LoadMetrics.atFullThrottle` (`AbstractDispatcher.scala:69-71`).
+  /// An executor that makes its threads on demand counts those it has, so it
+  /// answers `true` before it has made one (`AbstractDispatcher.scala:535`).
+  /// An executor that cannot tell answers `false`, as `BalancingDispatcher`
+  /// treats one without `LoadMetrics` (`BalancingDispatcher.scala:116-119`).
+  fn is_at_full_throttle(&self) -> bool {
+    false
+  }
+
   /// Stops taking tasks. The tasks already taken still run.
   ///
   /// Mirrors `ExecutorService.shutdown`.

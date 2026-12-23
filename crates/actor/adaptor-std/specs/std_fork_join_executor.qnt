@@ -9,6 +9,9 @@
 // It specifies neither a wake count, nor a local limit, nor what a panic does
 // to a thread: the wake rule, the cap, `Drop`, and the replacement of a
 // thread after an unwind are Rust-specific paths with no upstream counterpart.
+// `isAtFullThrottle` is `PekkoForkJoinPool.atFullThrottle`
+// (`ForkJoinExecutorConfigurator.scala:72`): as many active threads as the
+// pool has. A worker on its way to a task is active, and an ended one is not.
 //
 // Two workers. Each owns a local queue, which takes what its own callback
 // submits; `outside` takes every other submission. A task's id is its place in
@@ -41,6 +44,8 @@
 //   AcceptLate    : (2) a task is taken after shutdown
 //   LeaveEarly    : (2) a worker ends after shutdown while tasks wait
 //   Abandon       : (1) a panic ends the worker and nobody replaces it
+//   CountEnded    : (2) a worker that has ended counts as active
+//   OneBusyIsFull : the pool says that it is full while a worker is free
 module std_fork_join_executor {
   type Mode =
     | Fixed
@@ -54,6 +59,8 @@ module std_fork_join_executor {
     | AcceptLate
     | LeaveEarly
     | Abandon
+    | CountEnded
+    | OneBusyIsFull
 
   type Phase = Held | Asleep | Signalled | Gone
 
@@ -83,6 +90,8 @@ module std_fork_join_executor {
     acceptedAtClose: int,
     disorder: bool,
     spare: bool,
+    // The answer of `isAtFullThrottle`, which only the replay keeps.
+    full: bool,
   }
 
   pure val WORKERS = Set(1, 2)
@@ -107,6 +116,7 @@ module std_fork_join_executor {
       }),
       outside: List(), next: held + 1, claimed: held, rejected: 0,
       closed: false, dropped: false, acceptedAtClose: 0, disorder: false, spare: false,
+      full: if (mode == OneBusyIsFull) held > 0 else held == 2,
     }
 
   // Two busy workers, `streak` local claims into passing over task 1, which
@@ -124,6 +134,7 @@ module std_fork_join_executor {
       }),
       outside: if (behindPeer) List() else List(1), next: 4, claimed: 2, rejected: 0,
       closed: false, dropped: false, acceptedAtClose: 0, disorder: false, spare: false,
+      full: true,
     }
 
   // Worker 1 ran the task worker 2 was signalled for, and sleeps before worker 2
@@ -137,6 +148,7 @@ module std_fork_join_executor {
       }),
       outside: List(), next: 3, claimed: 2, rejected: 0,
       closed: false, dropped: false, acceptedAtClose: 0, disorder: false, spare: false,
+      full: false,
     }
 
   action initMode(mode: Mode): bool = {
@@ -157,12 +169,19 @@ module std_fork_join_executor {
   action initAcceptLate = initMode(AcceptLate)
   action initLeaveEarly = initMode(LeaveEarly)
   action initAbandon = initMode(Abandon)
+  action initCountEnded = initMode(CountEnded)
+  action initOneBusyIsFull = initMode(OneBusyIsFull)
 
   pure def pendingOf(st: State): int =
     st.outside.length() + st.workers.get(1).local.length() + st.workers.get(2).local.length()
 
   pure def count(st: State, phase: Phase): int =
     WORKERS.filter(w => st.workers.get(w).phase == phase).size()
+
+  pure def isAtFullThrottle(st: State): bool =
+    if (st.mode == OneBusyIsFull) count(st, Held) > 0
+    else if (st.mode == CountEnded) count(st, Asleep) == 0
+    else count(st, Asleep) + count(st, Gone) == 0
 
   // Marks one sleeping worker as signalled when the decision asks for it.
   pure def signal(st: State): State =
@@ -278,8 +297,16 @@ module std_fork_join_executor {
   // A worker ends only after shutdown, and not before the queues are empty.
   val workersStay = count(s, Gone) == 0 or (s.closed and pending == 0)
 
+  // The pool is full exactly while every worker has a task or a signal.
+  val fullWhenNobodyIsFree =
+    isAtFullThrottle(s) == WORKERS.forall(w => {
+      val phase = s.workers.get(w).phase
+      phase == Held or phase == Signalled
+    })
+
   val invariant = and {
     conserved, oldestFirst, workVisible, noSpareSignal, boundedWait, admissionClosed, workersStay,
+    fullWhenNobodyIsFree,
   }
 
   def runs(w: int, t: int): bool = s.workers.get(w).phase == Held and s.workers.get(w).task == t
@@ -349,6 +376,14 @@ module std_fork_join_executor {
       .expect(s.rejected == 2 and pending == 0 and invariant)
       .then(wake(2)).then(finish(1)).expect(count(s, Gone) == 2 and invariant)
 
+  // A signalled worker is active before it answers, and a free one is not.
+  run fullThrottleFollowsTheWorkersTest =
+    initHolding(Fixed, 1).expect(not(isAtFullThrottle(s)) and invariant)
+      .then(submit).expect(count(s, Signalled) == 1 and isAtFullThrottle(s) and invariant)
+      .then(wake(2)).expect(isAtFullThrottle(s) and invariant)
+      .then(finish(1)).expect(not(isAtFullThrottle(s)) and invariant)
+      .then(closePool).then(finish(2)).expect(not(isAtFullThrottle(s)) and invariant)
+
   // Negative controls
 
   run lifoViolatesTest =
@@ -394,6 +429,14 @@ module std_fork_join_executor {
   run abandonViolatesTest =
     initHolding(Abandon, 2).then(panicIn(1))
       .expect(count(s, Gone) == 1 and not(workersStay) and not(invariant))
+
+  run countEndedViolatesTest =
+    initHolding(CountEnded, 1).then(closePool).then(wake(2))
+      .expect(isAtFullThrottle(s) and count(s, Gone) == 1 and not(fullWhenNobodyIsFree) and not(invariant))
+
+  run oneBusyIsFullViolatesTest =
+    initHolding(OneBusyIsFull, 1)
+      .expect(isAtFullThrottle(s) and count(s, Asleep) == 1 and not(fullWhenNobodyIsFree) and not(invariant))
 }
 
 // The replay runs one input and then lets every signalled worker answer: the
@@ -420,10 +463,14 @@ module std_fork_join_executor_replay {
   action startAcceptLate = startMode(AcceptLate)
   action startLeaveEarly = startMode(LeaveEarly)
   action startAbandon = startMode(Abandon)
+  action startCountEnded = startMode(CountEnded)
+  action startOneBusyIsFull = startMode(OneBusyIsFull)
 
   pure def answer(st: State, w: int): State =
     if (st.workers.get(w).phase == Signalled) taken(st, w) else st
-  pure def settle(st: State): State = answer(answer(st, 1), 2)
+  pure def settle(st: State): State =
+    val settled = answer(answer(st, 1), 2)
+    { ...settled, full: isAtFullThrottle(settled) }
 
   // Which of two sleeping threads wakes is the platform's choice. The replay
   // cannot tell them apart unless one of them replaced a panicked thread.
