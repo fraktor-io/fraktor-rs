@@ -109,6 +109,16 @@ impl<M> PersistentActor<M> {
     self.journal_highest
   }
 
+  /// Returns the number of invalid replayed records found in the latest recovery.
+  ///
+  /// Report a non-zero count to the operator: records are missing from the recovered state in
+  /// [`ReplayFilterMode::RepairByDiscardOld`](crate::replay::ReplayFilterMode::RepairByDiscardOld),
+  /// and are applied out of order in [`ReplayFilterMode::Warn`](crate::replay::ReplayFilterMode::Warn).
+  #[must_use]
+  pub const fn replay_warnings(&self) -> u64 {
+    self.filter.warnings()
+  }
+
   /// Returns the active session identifier used to reject stale replies.
   #[must_use]
   pub const fn session_id(&self) -> u64 {
