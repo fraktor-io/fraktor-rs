@@ -225,7 +225,6 @@ pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::max_ticks(&s
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::new(max_ticks: u64) -> Option<Self>	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::turn(&self, behind: u64) -> CatchUpTurn	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::more_remains(&self) -> bool	stored-value
-pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::plan(budget: Option<CatchUpTickBudget>, behind: u64) -> Self	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::ticks(&self) -> u64	stored-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
@@ -241,6 +240,7 @@ pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::bucket(&self) -> usi
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::bucket_of(tick: i32, wheel_mask: usize) -> usize	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::for_task(elapsed_nanos: i64, tick_nanos: i64, delay_ticks: i32, wheel_tick: i32, wheel_mask: usize) -> Self	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::offset(&self) -> i32	stored-value
+pub const fn fraktor_actor_kernel_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::sleep_before_tick(until_tick_nanos: i64, tick_nanos: i64) -> i64	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
