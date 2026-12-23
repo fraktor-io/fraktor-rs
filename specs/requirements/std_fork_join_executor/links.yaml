@@ -40,6 +40,14 @@ scenarios:
     quint_invariants: [conserved, admissionClosed, workersStay]
     mbt_replays: *replay
     rust_tests: *replayed
+  SCN-FJE-004:
+    quint_runs: [fullThrottleFollowsTheWorkersTest]
+    quint_actions: [submit, finish, wake, closePool]
+    quint_invariants: [fullWhenNobodyIsFree]
+    mbt_replays: *replay
+    rust_tests: *replayed
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:72
 negative_control_runs:
   lifoViolatesTest:
     ears_ids: [EARS-FJE-001]
@@ -80,4 +88,12 @@ negative_control_runs:
   abandonViolatesTest:
     ears_ids: [EARS-FJE-005]
     breaks: [workersStay]
+    mbt_replays: *mutants
+  countEndedViolatesTest:
+    ears_ids: [EARS-FJE-006]
+    breaks: [fullWhenNobodyIsFree]
+    mbt_replays: *mutants
+  oneBusyIsFullViolatesTest:
+    ears_ids: [EARS-FJE-006]
+    breaks: [fullWhenNobodyIsFree]
     mbt_replays: *mutants

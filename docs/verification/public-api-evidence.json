@@ -3132,6 +3132,12 @@
     ],
     "scope": "ForkJoinExecutorFactory::new reads back its threads, and create makes a ForkJoinExecutor of that many threads. The std-fork-join-executor MBT makes its two-thread pool this way, and its replayed states tell how many tasks run at once."
   },
+  "std-fork-join-throttle": {
+    "mbt": [
+      "std-fork-join-executor"
+    ],
+    "scope": "DispatcherExecutor::is_at_full_throttle of a ForkJoinExecutor is true exactly while no worker is free, as Pekko's atFullThrottle compares the active threads with the parallelism. The std-fork-join-executor MBT compares the answer of a real pool of two threads with the model after every step, also while tasks end, panic, and after shutdown. Its negative controls reject a pool that counts an ended worker as active and one that is full with one busy worker. The default answer, and the thread pool that still gives it, are not covered (#2399)."
+  },
   "std-out-logger-format": {
     "pbt": [
       "crates/actor/bundle/tests/std_out_logger_property_test.rs#std_out_logger_prints_the_line_of_pekko_for_random_events",
