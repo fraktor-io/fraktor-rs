@@ -318,26 +318,30 @@ impl<C: MailboxCell> Mailbox<C> {
   /// scheduled bit, hands the run to the dispatcher (Pekko's
   /// `dispatcher.dispatch`: `enqueue` then `registerForExecution`).
   ///
+  /// Returns `Ok(false)` when the message is queued but the executor refused
+  /// the ticket of this send twice ([`hand_over`](Self::hand_over)).
+  ///
   /// # Errors
   ///
   /// Hands the envelope back when [`enqueue`](Self::enqueue) does.
-  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<(), Envelope> {
+  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Envelope> {
     mailbox.enqueue(envelope)?;
-    Self::schedule(mailbox);
-    Ok(())
+    Ok(Self::schedule(mailbox))
   }
 
   /// Queues a normal router message during startup, or returns it for direct
-  /// routing once the head has drained its startup work.
+  /// routing once the head has drained its startup work. The flag beside it
+  /// is `false` when the message is queued but the executor refused the ticket
+  /// of this send twice ([`hand_over`](Self::hand_over)).
   pub(crate) fn send_for_routing(
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
     envelope: Envelope,
-  ) -> Result<Option<Envelope>, Envelope> {
+  ) -> Result<(Option<Envelope>, bool), Envelope> {
     if !buffering.load(Ordering::Acquire)
       || mailbox.empty_routing_queue_at(buffering).is_some_and(|enqueues| mailbox.open_routing_at(buffering, enqueues))
     {
-      return if mailbox.is_closed() { Err(envelope) } else { Ok(Some(envelope)) };
+      return if mailbox.is_closed() { Err(envelope) } else { Ok((Some(envelope), true)) };
     }
     Self::send_after_routing_check(mailbox, buffering, envelope)
   }
@@ -346,7 +350,7 @@ impl<C: MailboxCell> Mailbox<C> {
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
     envelope: Envelope,
-  ) -> Result<Option<Envelope>, Envelope> {
+  ) -> Result<(Option<Envelope>, bool), Envelope> {
     let mut envelope = envelope;
     let to_route = loop {
       let pointed_before = mailbox.is_pointed();
@@ -368,24 +372,23 @@ impl<C: MailboxCell> Mailbox<C> {
         | Err(again) => envelope = again,
       }
     };
-    if to_route.is_none() {
-      Self::schedule(mailbox);
-    }
-    Ok(to_route)
+    let dispatched = to_route.is_some() || Self::schedule(mailbox);
+    Ok((to_route, dispatched))
   }
 
   /// Puts a system message on the system queue and, when this send wins the
   /// scheduled bit, hands the run to the dispatcher (Pekko's
   /// `systemDispatch`).
   ///
+  /// Returns `Ok(false)` as [`send`](Self::send) does.
+  ///
   /// # Errors
   ///
   /// Hands the message back when [`system_enqueue`](Self::system_enqueue)
   /// does.
-  pub(crate) fn system_send(mailbox: &Arc<Self>, message: SystemMessage) -> Result<(), SystemMessage> {
+  pub(crate) fn system_send(mailbox: &Arc<Self>, message: SystemMessage) -> Result<bool, SystemMessage> {
     mailbox.system_enqueue(message)?;
-    Self::schedule(mailbox);
-    Ok(())
+    Ok(Self::schedule(mailbox))
   }
 
   /// Puts `envelopes` ahead of every queued message, keeping their order, and
