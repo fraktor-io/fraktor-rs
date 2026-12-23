@@ -15,7 +15,8 @@
 #   bash scripts/check_fast_gates.sh --docs-only
 #   bash scripts/check_fast_gates.sh [--all] --skip-aislop
 #   FAST_GATES_LIGHT=1 bash scripts/check_fast_gates.sh   # no aislop, and only the Python tests the
-#     change names; `xtask light-check` sets it, and GitHub Actions ignores it (#2363)
+#     change names; `xtask light-check` sets it unless CI skips fast-gates for the change, and
+#     GitHub Actions ignores it (#2363)
 #   FAST_GATES_JOBS=1 bash scripts/check_fast_gates.sh --all --skip-aislop
 set -euo pipefail
 unset CDPATH

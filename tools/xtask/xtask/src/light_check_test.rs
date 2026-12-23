@@ -2,7 +2,7 @@
 use super::{
   cargo_steps,
   changes::{Changes, Package, Tests},
-  placements, Step,
+  gate_steps, placements, Step,
 };
 
 fn package(name: &str, workspace: &str, tests: Tests) -> Package {
@@ -63,6 +63,13 @@ fn every_check_left_out_names_its_ci_job() {
 
 #[test]
 fn a_documentation_change_leaves_nothing_to_list() {
-  let (here, left) = placements(&Changes { docs_only: true, ..Changes::default() });
+  let (here, left) = placements(&Changes { docs_only: true, product: true, ..Changes::default() });
   assert!(here.is_empty() && left.is_empty(), "{left:#?}");
+}
+
+#[test]
+fn the_fast_gates_are_light_only_when_ci_runs_them_in_full() {
+  let line = |docs_only| gate_steps(docs_only)[0].command_line();
+  assert_eq!(line(false), "FAST_GATES_LIGHT=\"1\" bash scripts/check_fast_gates.sh");
+  assert_eq!(line(true), "FAST_GATES_LIGHT=\"0\" bash scripts/check_fast_gates.sh");
 }

@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 use tempfile::{tempdir, TempDir};
 
-use super::{Changes, Tests};
+use super::{docs_only, Changes, Tests};
 
 fn write(root: &Path, path: &str, text: &str) {
   let path = root.join(path);
@@ -39,7 +39,7 @@ fn repository() -> TempDir {
 fn read(paths: &[&str]) -> Changes {
   let root = repository();
   let paths: BTreeSet<_> = paths.iter().map(|path| (*path).to_owned()).collect();
-  Changes::read(root.path(), &paths).unwrap()
+  Changes::read(root.path(), &paths, false).unwrap()
 }
 
 fn targets(names: &[&str]) -> Tests {
@@ -74,7 +74,7 @@ fn a_tool_is_checked_in_its_own_workspace() {
   let changes = read(&["tools/t/src/main.rs"]);
   assert_eq!(changes.packages[0].workspace, "tools/t");
   assert_eq!(changes.packages[0].tests, Tests { bins: true, ..Tests::default() });
-  assert!(!changes.product && !changes.docs_only);
+  assert!(!changes.product);
 }
 
 #[test]
@@ -91,7 +91,21 @@ fn the_stream_kernel_is_touched_through_its_dependencies_and_root_manifests() {
 }
 
 #[test]
-fn only_documentation_paths_make_a_documentation_change() {
-  assert!(read(&["README.md"]).docs_only);
-  assert!(!read(&["README.md", "Cargo.lock"]).docs_only);
+fn the_selector_of_ci_decides_what_is_documentation_only() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  for (paths, expected) in [
+    (&["website/scripts/check.py", "tools/doc-semantic-verify/verify.py"][..], true),
+    (&["docs/verification/mbt-fixture-exceptions.md"], true),
+    (&["README.md", "Cargo.lock"], false),
+    (&["scripts/check_pr.sh"], false),
+  ] {
+    let paths = paths.iter().map(|path| (*path).to_owned()).collect();
+    assert_eq!(docs_only(&root, &paths), Ok(expected), "{paths:?}");
+  }
+}
+
+#[test]
+fn a_selector_that_fails_stops_the_run() {
+  let error = docs_only(repository().path(), &["README.md".to_owned()].into()).unwrap_err();
+  assert!(error.starts_with("scripts/select_pr_ci_jobs.py: "), "{error}");
 }

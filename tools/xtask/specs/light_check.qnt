@@ -4,27 +4,33 @@
 module light_check {
   // `kind` is "place" for a check and "reach" for a changed file; the other fields of a kind
   // that does not read them stay at their blank value.
-  type Case = { kind: str, touched: bool, light: bool, inCi: bool, role: str, lib: bool, bins: bool }
+  // `inCi` is whether a job runs the check for a code change. For a documentation-only change CI
+  // starts none of those jobs.
+  type Case = {
+    kind: str, touched: bool, light: bool, inCi: bool, docsOnly: bool, role: str, lib: bool, bins: bool,
+  }
 
   pure val roles = ["test-target", "source", "test-support", "other"]
-  pure val placeCases = 8
+  pure val placeCases = 16
   pure val caseCount = placeCases + 16
 
   pure def caseAt(i: int): Case =
     if (i < placeCases) {
-      kind: "place", touched: i % 2 == 1, light: i / 2 % 2 == 1, inCi: i / 4 == 1,
-      role: "", lib: false, bins: false,
+      kind: "place", touched: i % 2 == 1, light: i / 2 % 2 == 1, inCi: i / 4 % 2 == 1,
+      docsOnly: i / 8 == 1, role: "", lib: false, bins: false,
     } else {
       val f = i - placeCases
       {
-        kind: "reach", touched: false, light: false, inCi: false,
+        kind: "reach", touched: false, light: false, inCi: false, docsOnly: false,
         role: roles[f / 4], lib: f % 2 == 1, bins: f / 2 % 2 == 1,
       }
     }
 
+  pure def ciRuns(c: Case): bool = c.inCi and not(c.docsOnly)
+
   pure def placement(c: Case): str =
     if (not(c.touched)) "unaffected"
-    else if (c.light or not(c.inCi)) "run"
+    else if (c.light or not(ciRuns(c))) "run"
     else "leave-to-ci"
 
   pure def reach(c: Case): str =
@@ -53,10 +59,11 @@ module light_check {
   action first = visit(0)
   action step = visit((index + 1) % caseCount)
 
-  // A skipped check has a CI job, and a check that no CI job runs always runs when touched.
+  // A CI job runs every skipped check for this change, and a check that none runs always runs here
+  // when touched.
   val nothingIsLost = input.kind == "place" implies and {
-    (result == "leave-to-ci") implies input.inCi,
-    (input.touched and not(input.inCi)) implies result == "run",
+    (result == "leave-to-ci") implies ciRuns(input),
+    (input.touched and not(ciRuns(input))) implies result == "run",
   }
   // Only a check the change does not touch goes without a run or an entry in the list.
   val skipsAreListed = input.kind == "place" implies ((result == "unaffected") iff not(input.touched))
@@ -72,6 +79,7 @@ module light_check {
     .then(all { assert(result == "unaffected"), visit(1) })
     .then(all { assert(result == "run"), visit(5) })
     .then(all { assert(result == "leave-to-ci"), visit(7) })
+    .then(all { assert(result == "run"), visit(13) })
     .then(all { assert(result == "run"), visit(0) })
 
   run reachTest = visit(placeCases)

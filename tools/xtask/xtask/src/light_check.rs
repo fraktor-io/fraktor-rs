@@ -23,7 +23,7 @@ use crate::scope_select::changed_paths;
 mod changes;
 mod ci_table;
 
-use changes::{Changes, Package, Tests};
+use changes::{docs_only, Changes, Package, Tests};
 pub(crate) use ci_table::fast_gates_job;
 use ci_table::{HeavyCheck, LocalCheck, HEAVY_CHECKS};
 
@@ -36,21 +36,21 @@ struct Step {
   name: String,
   program: &'static str,
   args: Vec<String>,
-  rustflags: Option<&'static str>,
+  env: Option<(&'static str, &'static str)>,
 }
 
 impl Step {
   fn new(name: impl Into<String>, program: &'static str, args: impl IntoIterator<Item = impl Into<String>>) -> Self {
-    Self { name: name.into(), program, args: args.into_iter().map(Into::into).collect(), rustflags: None }
+    Self { name: name.into(), program, args: args.into_iter().map(Into::into).collect(), env: None }
   }
 
   fn local(name: &str, check: &LocalCheck) -> Self {
-    Self { rustflags: check.rustflags, ..Self::new(name, "cargo", check.args.iter().copied()) }
+    Self { env: check.env, ..Self::new(name, "cargo", check.args.iter().copied()) }
   }
 
   fn command_line(&self) -> String {
-    let flags = self.rustflags.map(|flags| format!("RUSTFLAGS=\"{flags}\" ")).unwrap_or_default();
-    format!("{flags}{} {}", self.program, self.args.join(" "))
+    let env = self.env.map(|(name, value)| format!("{name}=\"{value}\" ")).unwrap_or_default();
+    format!("{env}{} {}", self.program, self.args.join(" "))
   }
 }
 
@@ -119,12 +119,24 @@ fn cargo_steps(changes: &Changes, here: &[&HeavyCheck]) -> Vec<Step> {
   steps
 }
 
+/// The fast gates and the structural checker. The fast gates leave their slow checks to the
+/// fast-gates job, unless CI skips that job.
+fn gate_steps(docs_only: bool) -> [Step; 2] {
+  let light = place(true, false, true, docs_only) == Placement::LeaveToCi;
+  let (name, value) = if light { ("fast gates (light)", "1") } else { ("fast gates", "0") };
+  let fast_gates = Step::new(name, "bash", ["scripts/check_fast_gates.sh"]);
+  [
+    Step { env: Some(("FAST_GATES_LIGHT", value)), ..fast_gates },
+    Step::new("syn checker", "bash", ["scripts/syn_check.sh"]),
+  ]
+}
+
 /// The checks of the table that run here, and the lines that list the others.
 fn placements(changes: &Changes) -> (Vec<&'static HeavyCheck>, Vec<String>) {
   let mut here = vec![];
   let mut left = vec![];
   for check in HEAVY_CHECKS {
-    match place(check.inputs.touched(changes), false, !check.ci.is_empty()) {
+    match place(check.inputs.touched(changes), false, !check.ci.is_empty(), changes.docs_only) {
       | Placement::Run => here.push(check),
       | Placement::LeaveToCi => left.push(format!("{}: {}", check.name, jobs_of(check))),
       | Placement::Unaffected => {},
@@ -160,7 +172,7 @@ fn run_step(root: &Path, step: &Step, envs: &BTreeMap<&str, OsString>) -> Outcom
   let command = Command::new(step.program)
     .args(&step.args)
     .envs(envs)
-    .envs(step.rustflags.map(|flags| ("RUSTFLAGS", flags)))
+    .envs(step.env)
     .current_dir(root)
     .stdin(Stdio::null())
     .stderr(Stdio::piped())
@@ -214,12 +226,9 @@ fn run(args: &[String]) -> Result<bool, String> {
     println!("light check: nothing changed since the merge-base with main");
     return Ok(true);
   }
-  let changes = Changes::read(&root, &paths)?;
+  let changes = Changes::read(&root, &paths, docs_only(&root, &paths)?)?;
   let (here, left) = placements(&changes);
-  let gates = [
-    Step::new("fast gates (light)", "bash", ["scripts/check_fast_gates.sh"]),
-    Step::new("syn checker", "bash", ["scripts/syn_check.sh"]),
-  ];
+  let gates = gate_steps(changes.docs_only);
   let cargo = cargo_steps(&changes, &here);
   let mut report = fs::OpenOptions::new()
     .create(true)
@@ -237,7 +246,6 @@ fn run(args: &[String]) -> Result<bool, String> {
   }
   let envs = BTreeMap::from([
     ("PATH", search_path(&root)),
-    ("FAST_GATES_LIGHT", "1".into()),
     ("FAST_GATES_SKIPPED_REPORT", skipped.into_os_string()),
   ]);
   // The gates build in tools/*/target and the crates in target/, so the lanes share no cargo lock

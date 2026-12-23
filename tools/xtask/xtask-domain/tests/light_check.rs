@@ -3,12 +3,17 @@ use xtask_domain::light_check::{file_role, names_python_test, place, reach, File
 
 #[test]
 fn a_check_no_ci_job_runs_is_never_left_out() {
-  for light in [false, true] {
-    assert_eq!(place(true, light, false), Placement::Run);
-    assert_eq!(place(false, light, true), Placement::Unaffected);
+  for (light, docs_only) in [(false, false), (false, true), (true, false), (true, true)] {
+    assert_eq!(place(true, light, false, docs_only), Placement::Run);
+    assert_eq!(place(false, light, true, docs_only), Placement::Unaffected);
   }
-  assert_eq!(place(true, false, true), Placement::LeaveToCi);
-  assert_eq!(place(true, true, true), Placement::Run);
+  assert_eq!(place(true, false, true, false), Placement::LeaveToCi);
+  assert_eq!(place(true, true, true, false), Placement::Run);
+}
+
+#[test]
+fn a_documentation_only_change_leaves_no_check_to_the_jobs_ci_skips() {
+  assert_eq!(place(true, false, true, true), Placement::Run);
 }
 
 #[test]

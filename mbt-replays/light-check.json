@@ -15,6 +15,7 @@
     "tools/xtask/xtask/src/light_check.rs"
   ],
   "negative_controls": [
+    "light-check-docs-only-left-out",
     "light-check-local-only-left-out",
     "light-check-support-file-dropped"
   ]

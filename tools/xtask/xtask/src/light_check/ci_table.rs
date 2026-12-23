@@ -53,6 +53,7 @@ impl Job {
   }
 }
 
+/// A documentation-only change touches none of them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Inputs {
   /// Every change that is not documentation only.
@@ -65,18 +66,19 @@ pub(super) enum Inputs {
 
 impl Inputs {
   pub(super) fn touched(self, changes: &Changes) -> bool {
-    match self {
-      | Self::Code => !changes.docs_only,
-      | Self::Product => changes.product,
-      | Self::StreamKernel => changes.stream_kernel,
-    }
+    !changes.docs_only
+      && match self {
+        | Self::Code => true,
+        | Self::Product => changes.product,
+        | Self::StreamKernel => changes.stream_kernel,
+      }
   }
 }
 
 /// A cargo command of a check that no CI job runs, as `scripts/check_pr.sh --full` runs it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct LocalCheck {
-  pub(super) rustflags: Option<&'static str>,
+  pub(super) env: Option<(&'static str, &'static str)>,
   pub(super) args: &'static [&'static str],
 }
 
@@ -102,11 +104,11 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
     ci: &[],
     local: &[
       LocalCheck {
-        rustflags: Some("-D warnings"),
+        env: Some(("RUSTFLAGS", "-D warnings")),
         args: &["check", "--locked", "-p", "fraktor-stream-kernel", "--target", "thumbv7em-none-eabihf"],
       },
       LocalCheck {
-        rustflags: None,
+        env: None,
         args: &[
           "check",
           "--locked",

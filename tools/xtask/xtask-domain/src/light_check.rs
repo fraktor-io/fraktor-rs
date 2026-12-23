@@ -11,11 +11,13 @@ pub enum Placement {
   Unaffected,
 }
 
-/// Places a check. A check that no CI job runs is never left out, however long it takes.
-pub fn place(touched: bool, light: bool, in_ci: bool) -> Placement {
+/// Places a check. A check that no CI job runs is never left out, however long it takes. `in_ci`
+/// says whether a job runs it for a code change; for a documentation-only change CI starts none of
+/// those jobs.
+pub fn place(touched: bool, light: bool, in_ci: bool, docs_only: bool) -> Placement {
   if !touched {
     Placement::Unaffected
-  } else if light || !in_ci {
+  } else if light || !in_ci || docs_only {
     Placement::Run
   } else {
     Placement::LeaveToCi

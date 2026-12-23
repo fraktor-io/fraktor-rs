@@ -9,10 +9,7 @@ use std::{
 };
 
 use serde_json::Value;
-use xtask_domain::{
-  light_check::{file_role, reach, Reach},
-  selection::docs_path,
-};
+use xtask_domain::light_check::{file_role, reach, Reach};
 
 const STREAM_KERNEL: &str = "fraktor-stream-kernel";
 
@@ -39,6 +36,7 @@ pub(super) struct Package {
   pub(super) tests: Tests,
 }
 
+  /// CI answers a pull request with this change with its documentation jobs alone.
 #[derive(Debug, Default)]
 pub(super) struct Changes {
   pub(super) docs_only: bool,
@@ -47,6 +45,22 @@ pub(super) struct Changes {
   pub(super) packages: Vec<Package>,
   /// Changed files under `tests/` that no test target owns by path.
   pub(super) unresolved: Vec<String>,
+}
+
+/// Whether CI treats the change as documentation only, as `ci.yml` asks its own selector.
+pub(super) fn docs_only(root: &Path, paths: &BTreeSet<String>) -> Result<bool, String> {
+  let script = "scripts/select_pr_ci_jobs.py";
+  let output = Command::new("python3")
+    .current_dir(root)
+    .args([script, "--event", "pull_request", "--base-ref", "main", "--github-output", "", "--files"])
+    .args(paths)
+    .output()
+    .map_err(|e| format!("{script}: {e}"))?;
+  if !output.status.success() {
+    return Err(format!("{script}: {}", String::from_utf8_lossy(&output.stderr).trim()));
+  }
+  let selection: Value = serde_json::from_slice(&output.stdout).map_err(|e| format!("{script}: {e}"))?;
+  selection["docs-only"].as_bool().ok_or_else(|| format!("{script} reports no docs-only"))
 }
 
 fn metadata(root: &Path, manifest: &str) -> Result<Value, String> {
@@ -145,7 +159,7 @@ fn root_input(path: &str) -> bool {
 }
 
 impl Changes {
-  pub(super) fn read(root: &Path, paths: &BTreeSet<String>) -> Result<Self, String> {
+  pub(super) fn read(root: &Path, paths: &BTreeSet<String>, docs_only: bool) -> Result<Self, String> {
     let root = &root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
     let mut files = paths.clone();
     files.extend(replay_sources(root, paths)?);
@@ -156,7 +170,7 @@ impl Changes {
       }
     }
     let mut changes = Self {
-      docs_only: !paths.is_empty() && paths.iter().all(|path| docs_path(path)),
+      docs_only,
       product: paths.iter().any(|path| root_input(path)),
       ..Self::default()
     };

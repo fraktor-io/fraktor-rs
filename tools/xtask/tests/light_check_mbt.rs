@@ -11,8 +11,8 @@ use quint_connect::{
 use serde::Deserialize;
 use xtask_domain::light_check::{file_role, place, reach, Placement, Reach};
 
-const PLACE_CASES: usize = 8;
-const CASES: usize = 24;
+const PLACE_CASES: usize = 16;
+const CASES: usize = 32;
 /// A role of the spec and a path that has it, among `TESTS`.
 const ROLES: [(&str, &str); 4] = [
   ("test-target", "tests/group/part.rs"),
@@ -26,6 +26,8 @@ const TESTS: [(&str, &str); 2] = [("one", "tests/one.rs"), ("group", "tests/grou
 enum Fault {
   /// A check is left out for its cost although no CI job runs it.
   LocalOnlyLeftOut,
+  /// A check is left to a job that CI does not start for a documentation-only change.
+  DocsOnlyLeftOut,
   /// A changed file under `tests/` that no target owns is dropped instead of reported.
   SupportDropped,
 }
@@ -37,6 +39,7 @@ struct Input {
   touched: bool,
   light: bool,
   in_ci: bool,
+  docs_only: bool,
   role: String,
   lib: bool,
   bins: bool,
@@ -55,7 +58,8 @@ fn case_at(index: usize) -> Input {
       kind: "place".into(),
       touched: index % 2 == 1,
       light: index / 2 % 2 == 1,
-      in_ci: index / 4 == 1,
+      in_ci: index / 4 % 2 == 1,
+      docs_only: index / 8 == 1,
       ..Input::default()
     };
   }
@@ -71,7 +75,8 @@ fn case_at(index: usize) -> Input {
 
 fn placed(input: &Input, fault: Option<Fault>) -> &'static str {
   let in_ci = input.in_ci || fault == Some(Fault::LocalOnlyLeftOut);
-  match place(input.touched, input.light, in_ci) {
+  let docs_only = input.docs_only && fault != Some(Fault::DocsOnlyLeftOut);
+  match place(input.touched, input.light, in_ci, docs_only) {
     | Placement::Run => "run",
     | Placement::LeaveToCi => "leave-to-ci",
     | Placement::Unaffected => "unaffected",
@@ -157,8 +162,15 @@ fn rejects_leaving_out_a_check_no_ci_job_runs() {
 }
 
 #[test]
+fn rejects_leaving_a_check_to_a_job_a_docs_only_change_skips() {
+  let view = first_divergence(Fault::DocsOnlyLeftOut);
+  assert_eq!(view.index, 13, "a touched heavy check of a documentation-only change");
+  assert_eq!(view.result, "leave-to-ci", "step 13 result left out instead of run");
+}
+
+#[test]
 fn rejects_dropping_a_shared_test_file() {
   let view = first_divergence(Fault::SupportDropped);
   assert_eq!(view.index, PLACE_CASES + 8, "a changed file under tests/ that no target owns");
-  assert_eq!(view.result, "nothing", "step 16 result dropped instead of unresolved");
+  assert_eq!(view.result, "nothing", "step 24 result dropped instead of unresolved");
 }

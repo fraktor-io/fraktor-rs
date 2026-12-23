@@ -31,11 +31,12 @@ where
   run_tasks_with(tasks, jobs, exec_fn, &mut out, &mut err)
 }
 
-/// Splits off the tasks a light run leaves to CI, whose fast-gates job runs every one (#2363).
+/// Splits off the tasks a light run leaves to CI, whose fast-gates job runs every one (#2363). CI
+/// skips that job for a documentation-only change, and `xtask light-check` then asks for no light run.
 fn split_light(tasks: Vec<GateTask>, changed: &[String]) -> (Vec<GateTask>, Vec<GateTask>) {
   tasks.into_iter().partition(|task| {
     let named = names_python_test(&task.label, changed.iter().map(String::as_str));
-    place(true, task.is_light() || named, true) == Placement::Run
+    place(true, task.is_light() || named, true, false) == Placement::Run
   })
 }
 
