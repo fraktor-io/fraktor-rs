@@ -343,10 +343,18 @@ impl<'c, 's> Scan<'c, 's> {
     }
   }
 
-  /// Reports, inside a `with` section with no guard of its own, a parameter
-  /// closure that `call` hands to a method that runs it (`cell.map(read)`).
+  /// Reports, inside a `with` section with no guard of its own, a question
+  /// that `call` asks a `MessageEnvelope`, and a parameter closure that `call`
+  /// hands to a method that runs it (`cell.map(read)`).
   fn report_method_in_section(&mut self, call: &ExprMethodCall) {
-    if self.sections == 0 || STORING_METHODS.contains(&call.method.to_string().as_str()) {
+    if self.sections == 0 {
+      return;
+    }
+    if let Some(question) = user_call::envelope_question(call) {
+      self.report_with(call.method.span(), Some(format!("{question}（`with` の区間の中。尋ねるのは区間の外で）")));
+      return;
+    }
+    if STORING_METHODS.contains(&call.method.to_string().as_str()) {
       return;
     }
     for argument in &call.args {

@@ -2391,12 +2391,6 @@ impl SharedTables {
   /// (`ActorSystem.scala:1351`, `AbstractDispatcher.scala:220-224`). The
   /// report runs under `catcher`, so a subscriber that panics does not cut the
   /// remaining callbacks short either.
-  ///
-  /// The report publishes a clone, and this frame keeps the event that owns
-  /// the caught payload until the publication has returned or unwound. An
-  /// unwinding subscriber then never drops the last owner, so a payload whose
-  /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
-  /// afterwards under `catcher` as well.
   fn report_termination_callback_failure(
     &self,
     message: Option<String>,
@@ -2404,13 +2398,24 @@ impl SharedTables {
     payload: FailurePayload,
     catcher: &dyn FailureCatcher,
   ) {
-    let mut error = Error::with_cause_and_message(
+    let error = Error::with_cause_and_message(
       String::from(cause_type),
       message.clone(),
       String::from(DISPATCHER_LOG_SOURCE),
       ACTOR_LOG_CLASS,
       message.as_deref(),
     );
+    self.report_caught_failure(error, payload, catcher);
+  }
+
+  /// Reports `error`, whose cause is the caught `payload`, under `catcher`.
+  ///
+  /// The report publishes a clone, and this frame keeps the event that owns
+  /// the caught payload until the publication has returned or unwound. An
+  /// unwinding subscriber then never drops the last owner, so a payload whose
+  /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
+  /// afterwards under `catcher` as well.
+  pub(super) fn report_caught_failure(&self, mut error: Error, payload: FailurePayload, catcher: &dyn FailureCatcher) {
     if let Some(payload) = payload {
       error = error.with_captured_cause(ErrorCause::from_payload(payload));
     }
@@ -3614,7 +3619,7 @@ impl SharedTables {
     for message in drain.system {
       self.route_drained_system_message(message, child.clone());
     }
-    self.publish_envelopes_to_dead_letters(drain.messages, child);
+    self.leave_to_dead_letters(drain.messages, child);
     self.run_termination_callbacks(child);
     self.check_guardian_branch_progress();
   }
@@ -4339,6 +4344,27 @@ impl SharedTables {
     }
   }
 
+  /// Publishes what the stopped `recipient` leaves, as
+  /// [`publish_envelopes_to_dead_letters`](Self::publish_envelopes_to_dead_letters)
+  /// does, and goes on after a panic.
+  ///
+  /// The dead letters ask an envelope for its type, and a user's may panic.
+  /// Pekko's type test cannot throw (`ActorRef.scala:681-692`), so the letters
+  /// behind it always arrive, and the stop always tells the parent and the
+  /// watchers (`FaultHandling.scala:247-273`). Here only the envelope that
+  /// panicked is lost, and the system logs it. Without a failure catcher the
+  /// panic unwinds.
+  fn leave_to_dead_letters(&self, envelopes: impl IntoIterator<Item = Envelope>, recipient: &ActorRef) {
+    let Some(catcher) = self.failure_catcher() else {
+      return self.publish_envelopes_to_dead_letters(envelopes, recipient);
+    };
+    for envelope in envelopes {
+      let mut envelope = Some(envelope);
+      let outcome = catcher.run(&mut || self.publish_envelopes_to_dead_letters(envelope.take(), recipient));
+      self.report_uncaught_error(outcome, catcher);
+    }
+  }
+
   /// Applies `mailbox_capacity` to a returning stash against `queued_backlog`.
   fn split_stash_overflow(
     capacities: (CapacityLimit, CapacityLimit),
@@ -4367,7 +4393,7 @@ impl SharedTables {
     let backlog = mailbox.number_of_messages();
     let stash = cell.take_stash();
     let (overflow, remaining) = Self::split_stash_overflow(cell.capacities(), stash, backlog);
-    self.publish_envelopes_to_dead_letters(overflow, &target);
+    self.leave_to_dead_letters(overflow, &target);
     let drain = mailbox.close();
     let runs = self.manual.take_runs_of(&mailbox);
     drop(runs);
@@ -4375,16 +4401,13 @@ impl SharedTables {
     for message in drain.system {
       self.route_drained_system_message(message, target.clone());
     }
-    self.publish_envelopes_to_dead_letters(remaining, &target);
+    self.leave_to_dead_letters(remaining, &target);
     if mailbox.is_logger_queue() {
       let log_level = self.inner.with(|s| s.event_stream.clone()).and_then(|stream| stream.log_level());
       let sink = self.event_sink();
       LoggerQueue::flush_envelopes(drain.messages, log_level, sink.as_deref());
     } else {
-      for envelope in drain.messages {
-        let (message, sender) = envelope.into_message();
-        self.publish_dead_letter(message, sender, &target);
-      }
+      self.leave_to_dead_letters(drain.messages, &target);
     }
   }
 
@@ -5459,8 +5482,11 @@ impl SharedTables {
     if message.is::<PoisonPill>() {
       return self.invoke_poison_pill(cell, mailbox);
     }
-    let payload_type = message.receive_timeout_type_id();
-    let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
+    let Ok((message, payload_type)) = self.receive_timeout_type(cell, message) else {
+      // The exception ends the run of Pekko's mailbox (`Mailbox.scala:262-293`).
+      return Next::Yield;
+    };
+    let timeout_begun = self.receive_timeout_begin(cell, payload_type);
     let catcher = self.failure_catcher();
     let failed_type = message.payload_type_name();
     let (outcome, sender, death_pact, failed_payload) = if let Some(identify) = message.downcast_ref::<Identify>() {
@@ -5508,7 +5534,7 @@ impl SharedTables {
     }
     // The failure is reported first, as the check stands in the `finally` of
     // Pekko's `invoke` (`ActorCell.scala:567-585`).
-    self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
+    self.receive_timeout_end(cell, payload_type, timeout_begun);
     self.fire_due_timers();
     Next::Continue
   }
@@ -5526,9 +5552,10 @@ impl SharedTables {
       return Some((message, sender));
     };
     let Some(unwrapped) = cell.intercept_timer_msg(&header) else {
-      let payload_type = message.receive_timeout_type_id();
-      let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
-      self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
+      let (message, payload_type) = self.receive_timeout_type(cell, message).ok()?;
+      drop(message);
+      let timeout_begun = self.receive_timeout_begin(cell, payload_type);
+      self.receive_timeout_end(cell, payload_type, timeout_begun);
       self.fire_due_timers();
       return None;
     };

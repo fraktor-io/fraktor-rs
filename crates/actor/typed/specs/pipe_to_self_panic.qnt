@@ -5,12 +5,14 @@
 //
 // Apache Pekko v2.0.0, `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal`:
 // - `ActorContextImpl.scala:281-283`: the result of the future reaches the actor
-//   that piped it as an `AdaptMessage`.
-//   A body that throws is a failed result, so the function gets a `Failure`.
+//   that piped it as an `AdaptMessage`, a success or a failure.
 // - `adapter/ActorAdapter.scala:108-114,202-222`: the actor runs the function of
 //   that message and handles what it returns. It does not fail.
 //
 // Deliberate differences:
+// - A Rust future that panics is a failed result here. Pekko's code does not say
+//   so: that a body which throws completes a `Future` with a `Failure` is a rule
+//   of `scala.concurrent.Future`, and a panic is taken for such an exception.
 // - A Rust future runs only when it is polled. `pipe_to_self` polls it once on
 //   the stack of the actor; the poller of the system makes every later poll.
 //   `typed_pipe_to_self.qnt` and `pipe_poller.qnt` cover those polls.
