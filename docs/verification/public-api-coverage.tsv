@@ -478,10 +478,10 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscribe
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed_domain::DeliveryArrival::decide(received: u64, seq: u64, first: bool, associated: bool, registering: bool) -> Self	typed-delivery
-pub const fn fraktor_actor_typed_domain::DeliveryWindow::acknowledge(self, seq: u64) -> Self	typed-delivery
-pub const fn fraktor_actor_typed_domain::DeliveryWindow::apply_request(self, request: Self) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::DeliveryDemand::acknowledge(self, confirmed: u64) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::DeliveryDemand::request(self, confirmed: u64, through: u64) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::DeliveryDemand::send(self) -> Option<Self>	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
-pub const fn fraktor_actor_typed_domain::DeliveryWindow::next(self, sent: u64) -> Option<u64>	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open(size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open_at(first: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::behavior::CanonicalStep::of(tag: BehaviorTag) -> Self	typed-canonical-step
@@ -1707,7 +1707,7 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-v
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
-pub const fraktor_actor_typed_domain::DeliveryWindow::INITIAL: Self	typed-delivery
+pub const fraktor_actor_typed_domain::DeliveryDemand::INITIAL: Self	typed-delivery
 pub const fraktor_config_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
 pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
 pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
@@ -7532,6 +7532,10 @@ pub fraktor_actor_typed::timer::TimerMode::SingleMode	gap-typed-runtime
 pub fraktor_actor_typed_domain::DeliveryArrival::Associate	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryArrival::Discard	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryArrival::Next	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryDemand::confirmed: u64	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryDemand::requested: bool	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryDemand::sent: u64	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryDemand::through: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::confirmed: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::first: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::through: u64	typed-delivery
@@ -9507,6 +9511,7 @@ pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerKey	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerScheduler<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_domain::DeliveryDemand	typed-delivery
 pub struct fraktor_actor_typed_domain::DeliveryWindow	typed-delivery
 pub struct fraktor_actor_typed_domain::eventstream::SubclassLinks<K>	typed-event-subclass-links
 pub struct fraktor_actor_typed_domain::eventstream::SubclassRoute<K>	typed-event-subclass-links
