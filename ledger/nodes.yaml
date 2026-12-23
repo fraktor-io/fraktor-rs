@@ -30461,6 +30461,16 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/cancellation_strategy_spec.rs
+    tests_not_counted:
+    - test: after_delay_keeps_an_element_that_arrives_during_the_delay
+      kind: auxiliary
+      reason: "#2640 で追加した、遅延中に届いた要素が inlet に残り grab できることを確かめる（GraphStage.scala:142-145,775-788）回帰試験。原典のケースではない。"
+    - test: after_delay_discards_the_element_when_the_timer_fires
+      kind: auxiliary
+      reason: "#2640 で追加した、遅延のタイマーの発火で、inlet に残った要素が破棄されることを確かめる（GraphInterpreter.scala:920-935）回帰試験。原典のケースではない。"
+    - test: after_delay_releases_the_element_when_the_upstream_ends_during_the_delay
+      kind: auxiliary
+      reason: "#2640 で追加した、遅延中に上流が終わったとき、残った要素が interpreter の終了で解放されることを確かめる（GraphInterpreter.scala:398-409）回帰試験。原典のケースではない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala
   name: stream-tests:ChasingEventsSpec
