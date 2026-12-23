@@ -114,7 +114,7 @@ impl SinkStage for InputStreamSinkStage {
     let shared = Arc::new(LockCell::new(SharedBuffer::new(usize::try_from(max_buffer).unwrap_or(usize::MAX))));
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());
     logic.set_label(LABEL);
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     let start = shared.clone();
     logic.set_pre_start(move |stage_cx| {
       SharedBuffer::notify(&start, |buffer| buffer.offer(StreamToAdapterMessage::Initialized));

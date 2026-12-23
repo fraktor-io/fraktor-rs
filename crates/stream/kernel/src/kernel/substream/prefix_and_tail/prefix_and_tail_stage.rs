@@ -219,7 +219,7 @@ impl<T: Send + 'static> PrefixAndTailStage<T> {
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("prefixAndTail");
-    logic.set_cancellation_strategy(inherited.effective_cancellation_strategy());
+    logic.set_attributes(inherited);
     logic.set_in_handler(IN.index(), Box::new(Handler(shared.clone())));
     logic.set_out_handler(OUT.index(), Box::new(Handler(shared.clone())));
     registry.install(&mut logic, stage_id, Box::new(SubscriptionTimer(shared)));

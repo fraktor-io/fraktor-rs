@@ -176,7 +176,7 @@ impl<T: Clone + Send + 'static> GraphStage for Broadcast<T> {
     }));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Broadcast");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(
       0,
       Box::new(BroadcastInHandler::<T> { output_ports: self.output_ports, state: state.clone(), _marker: PhantomData }),

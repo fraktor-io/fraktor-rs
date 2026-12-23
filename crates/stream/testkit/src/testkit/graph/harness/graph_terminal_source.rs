@@ -94,7 +94,7 @@ impl<T: Send + 'static> GraphStage for GraphTerminalSource<T> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), out_connections);
     logic.set_label("TerminalSource");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     if self.lazy {
       logic.set_out_handler(0, Box::new(TerminalOut { failure: Some(self.failure.clone()) }));
     } else {

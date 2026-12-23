@@ -134,7 +134,7 @@ impl Pipeline {
     let collector = stages.len();
     connections.push(Connection::new(Some((collector - 1, 0)), Some((collector, 0))));
     let mut sink = StageLogic::new(vec![collector - 1], vec![]);
-    sink.set_cancellation_strategy(collector_strategy);
+    sink.set_attributes(&Attributes::cancellation_strategy(collector_strategy));
     sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
     sink.set_in_handler(0, Box::new(Collector { signals: signals.clone() }));
     stages.push(sink);

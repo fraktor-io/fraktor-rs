@@ -90,7 +90,7 @@ impl<T: Send + 'static> SinkStage for HeadSink<T> {
     let stop_result = result.clone();
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());
     logic.set_label("headSink");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_pre_start(|stage_cx| stage_cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
     logic.set_post_stop(move || stop_result.abort("headSink"));
     logic.set_in_handler(0, Box::new(HeadInHandler { result: result.clone() }));

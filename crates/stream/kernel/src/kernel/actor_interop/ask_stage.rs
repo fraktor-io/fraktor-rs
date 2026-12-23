@@ -442,7 +442,7 @@ impl<In: Any + Send + Sync + 'static, Out: Any + Send + Sync + Clone + 'static> 
     let core = Arc::new(AskCore::<Out> { buffer, decider, _out: PhantomData });
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label(LABEL);
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let callback_core = core.clone();
     let callback = logic.async_callback(move |cx, id: u64| callback_core.on_future_wake(cx, id));
     let target = self.target.clone();

@@ -4283,6 +4283,15 @@
     ],
     "scope": "StageActor の再取得と振る舞いの切り替えは同じ参照を保つ。停止済みの相手を watch した場合も Terminated を一度だけ振る舞いに渡す。lazy の最初の tell がドレインを選び、ドレインは保留中のポートイベントを処理してから次の tell を配送する。終了時に FunctionRef を外す。"
   },
+  "stream-stage-error-log": {
+    "mbt": [
+      "stage-error-log"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/stage_error_log.qnt#invariant"
+    ],
+    "scope": "The logs of a stage that fails in preStart, in a port event or in postStop: whether each error is logged, and at the failure level of the LogLevels attribute that StageLogic::set_attributes stored, with the cause that LogPublisher::warning_with_cause carries at Warning. The cancellation strategy that set_attributes derives is outside this scope."
+  },
   "stream-std-blocking-byte-sink": {
     "mbt": [
       "stream-std-blocking-byte-sink"

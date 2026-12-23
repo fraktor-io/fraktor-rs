@@ -126,7 +126,7 @@ impl<A: Clone + Send + Sync + 'static, B: Clone + Send + Sync + 'static> GraphSt
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("ZipAll");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_pre_start(|cx| {
       pull_inlet(cx, IN0)?;
       pull_inlet(cx, IN1)

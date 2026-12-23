@@ -69,6 +69,12 @@ impl CapturedLog {
     entry.marker = ev.marker().cloned();
     entry
   }
+
+  fn caused_by<E: LogEvent>(mut self, ev: &E) -> Self {
+    self.has_cause = ev.cause_name().is_some();
+    self.cause_message = ev.cause_message().map(str::to_string);
+    self
+  }
 }
 
 pub(crate) struct LogProbe {
@@ -90,14 +96,11 @@ impl LogProbe {
         .downcast_ref::<Debug>()
         .map(|ev| CapturedLog::from_event(LogLevel::Debug, ev))
         .or_else(|| message.downcast_ref::<Info>().map(|ev| CapturedLog::from_event(LogLevel::Info, ev)))
-        .or_else(|| message.downcast_ref::<Warning>().map(|ev| CapturedLog::from_event(LogLevel::Warning, ev)))
         .or_else(|| {
-          message.downcast_ref::<Error>().map(|ev| {
-            let mut log = CapturedLog::from_event(LogLevel::Error, ev);
-            log.has_cause = ev.cause().is_some();
-            log.cause_message = ev.cause_message().map(str::to_string);
-            log
-          })
+          message.downcast_ref::<Warning>().map(|ev| CapturedLog::from_event(LogLevel::Warning, ev).caused_by(ev))
+        })
+        .or_else(|| {
+          message.downcast_ref::<Error>().map(|ev| CapturedLog::from_event(LogLevel::Error, ev).caused_by(ev))
         });
       if let Some(entry) = captured {
         sink.lock().expect("log probe records").push(entry);

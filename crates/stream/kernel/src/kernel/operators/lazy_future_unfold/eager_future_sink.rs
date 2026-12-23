@@ -235,7 +235,7 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());
     logic.set_label("EagerFutureSink");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let promise = SinkValue::new();
     let core = Arc::new(EagerCore {
       promise: promise.clone(),

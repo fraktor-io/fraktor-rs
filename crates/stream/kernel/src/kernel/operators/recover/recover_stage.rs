@@ -103,7 +103,7 @@ impl<T: Send + 'static> FlowStage for RecoverStage<T> {
     let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("recover");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     logic.set_in_handler(0, Box::new(RecoverInHandler { pf: self.pf.clone() }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
     Ok((logic, NotUsed))

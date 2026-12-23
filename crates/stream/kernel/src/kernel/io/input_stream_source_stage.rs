@@ -156,7 +156,7 @@ impl SourceStage for InputStreamSourceStage {
     );
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     logic.set_label("inputStreamSource");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     let factory = self.factory.clone();
     let start = state.clone();
     logic.set_pre_start(move |cx| {

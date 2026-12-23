@@ -16,11 +16,10 @@
 
 //! Type-erased stage logic owned by `GraphInterpreter` (`GraphStageLogic`).
 
-use alloc::{boxed::Box, collections::VecDeque, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, FunctionRef};
-use fraktor_actor_port::execution_host;
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, logging::LogLevel, FunctionRef};
 use fraktor_stream_kernel_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
 
 use super::{
@@ -29,6 +28,7 @@ use super::{
   AsyncBinding, CancellationStrategy, InHandler, OutHandler, StageContext,
 };
 use crate::kernel::{
+  attributes::{Attributes, LogLevelsAttribute, NameAttribute},
   error::StreamError,
   shape::InletId,
   stage_actor::{StageActor, StageActorReceive, StreamSupervisor},
@@ -53,7 +53,10 @@ pub(crate) type StagePartsMut<'a> = (
 
 /// Holds handlers, connection indices, deferred emit queues, and lifecycle state for one stage.
 pub struct StageLogic {
-  label: String,
+  label: Option<String>,
+  /// The `onFailure` level of the attributes, or `None` until the attributes are set.
+  on_failure_level: Option<LogLevel>,
+  attribute_name: Option<String>,
   in_connections: Vec<usize>,
   out_connections: Vec<usize>,
   in_handlers: Vec<Option<Box<dyn InHandler>>>,
@@ -87,7 +90,9 @@ impl StageLogic {
     let emit_heads = (0..out_connections.len()).map(|_| None).collect();
     let emit_iters = (0..out_connections.len()).map(|_| VecDeque::new()).collect();
     Self {
-      label: String::from("stage"),
+      label: None,
+      on_failure_level: None,
+      attribute_name: None,
       in_connections,
       out_connections,
       in_handlers,
@@ -166,15 +171,55 @@ impl StageLogic {
     self.async_parts.bind(binding, supervisor);
   }
 
-  /// Sets a diagnostic label for snapshots (`GraphInterpreter.scala:948`).
+  /// Sets a diagnostic label for snapshots and logs (`GraphInterpreter.scala:948`).
   pub fn set_label(&mut self, label: impl Into<String>) {
-    self.label = label.into();
+    self.label = Some(label.into());
   }
 
-  /// Returns the diagnostic label of this stage.
+  /// Sets the effective attributes of this stage: the inherited ones and the stage's own
+  /// (`GraphStageLogic.attributes`). The [`CancellationStrategy`], the level at which an error of
+  /// the stage is logged and the name in that log come from them.
+  ///
+  /// The attributes themselves are not kept, because a supervision decider among them may hold
+  /// resources that must go when the stage stops, before the failure of its `postStop` is logged.
+  ///
+  /// A stage with attributes of its own calls this. For any other stage the materializer sets the
+  /// attributes that the stage inherits.
+  pub fn set_attributes(&mut self, effective: &Attributes) {
+    self.cancellation_strategy = effective.effective_cancellation_strategy();
+    let level = effective.get::<LogLevelsAttribute>().map_or(LogLevel::Error, LogLevelsAttribute::on_failure);
+    self.on_failure_level = Some(level);
+    self.attribute_name = effective.get::<NameAttribute>().map(|name| String::from(name.name()));
+  }
+
+  /// Fills in what a stage of type `stage_type` left unset when it was created with `inherited`.
+  /// The innermost wrapper of a stage comes first and has the most specific attributes.
+  pub(crate) fn complete_with(&mut self, stage_type: &str, inherited: &Attributes) {
+    if self.on_failure_level.is_none() {
+      self.set_attributes(inherited);
+    }
+    if self.label.is_none() {
+      self.set_label(stage_type);
+    }
+  }
+
+  /// The level at which an error of this stage is logged; without a `LogLevels` attribute it is
+  /// `Error`, the default of `pekko.stream.materializer.stage-errors-default-log-level`.
+  pub(crate) fn error_log_level(&self) -> LogLevel {
+    self.on_failure_level.unwrap_or(LogLevel::Error)
+  }
+
+  /// The stage in a log: the label, which stands for the class name, and the most specific name of
+  /// the attributes (`GraphStageLogic.toString`, `GraphStage.scala:1870-1880`).
+  pub(crate) fn log_name(&self) -> String {
+    let label = self.label();
+    self.attribute_name.as_ref().map_or_else(|| String::from(label), |name| format!("{label}-{name}"))
+  }
+
+  /// Returns the diagnostic label of this stage: the one it set, or else the name of its type.
   #[must_use]
   pub fn label(&self) -> &str {
-    &self.label
+    self.label.as_deref().unwrap_or("stage")
   }
 
   /// Sets the [`SupervisionDecider`] for this stage.
@@ -188,13 +233,8 @@ impl StageLogic {
     &self.supervision_decider
   }
 
-  /// Sets the [`CancellationStrategy`] applied when this stage cancels or is cancelled
+  /// Returns the [`CancellationStrategy`] applied when this stage cancels or is cancelled
   /// (`Attributes.CancellationStrategy`).
-  pub fn set_cancellation_strategy(&mut self, strategy: CancellationStrategy) {
-    self.cancellation_strategy = strategy;
-  }
-
-  /// Returns the stage's [`CancellationStrategy`].
   #[must_use]
   pub const fn cancellation_strategy(&self) -> CancellationStrategy {
     self.cancellation_strategy
@@ -383,36 +423,32 @@ impl StageLogic {
     self.pre_start_count += 1;
   }
 
-  pub(crate) fn finalize(&mut self) {
+  /// Runs `postStop` once if every port is closed, and returns its failure.
+  pub(crate) fn finalize(&mut self) -> Result<(), StreamError> {
     if self.started && !self.finalized && self.shutdown.is_completed() {
-      self.run_post_stop_and_release();
+      return self.run_post_stop_and_release();
     }
+    Ok(())
   }
 
-  pub(crate) fn force_finalize(&mut self) {
+  /// Runs `postStop` once whatever the ports are, and returns its failure.
+  pub(crate) fn force_finalize(&mut self) -> Result<(), StreamError> {
     if self.started && !self.finalized {
-      self.run_post_stop_and_release();
-    } else if !self.started {
+      return self.run_post_stop_and_release();
+    }
+    if !self.started {
       self.release_resources();
     }
+    Ok(())
   }
 
-  fn run_post_stop_and_release(&mut self) {
+  fn run_post_stop_and_release(&mut self) -> Result<(), StreamError> {
     self.finalized = true;
     self.post_stop_count += 1;
-    if let Some(hook) = self.on_post_stop.take() {
-      let mut hook = Some(hook);
-      let mut outcome = Ok(());
-      let caught = execution_host().catch(&mut || {
-        if let Some(f) = hook.take() {
-          outcome = f();
-        }
-      });
-      if caught.is_err() || outcome.is_err() {
-        self.post_stop_error_seen = true;
-      }
-    }
+    let outcome = self.on_post_stop.take().map_or(Ok(()), |hook| StreamError::catching(hook).unwrap_or_else(Err));
+    self.post_stop_error_seen = outcome.is_err();
     self.release_resources();
+    outcome
   }
 
   fn release_resources(&mut self) {
