@@ -134,7 +134,7 @@
       "crates/actor/bundle/specs/ask_start.qnt#invariant",
       "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#askRemoteTerminated",
       "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#askRemoteLive",
-      "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#zeroTimeoutStillSends"
+      "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#failedAsksStillSend"
     ],
     "scope": "AskStart checks recipient termination before a zero timeout. A live target with a positive timeout starts a pending ask. At zero timeout classic ask skips delivery and typed context ask sends once with a dead-letter reply address."
   },
@@ -1715,6 +1715,7 @@
   "persistence-adaptor-tokio-supervisor": {
     "mbt": [
       "persistence-supervised-runtime-stop",
+      "persistence-supervised-overlap",
       "persistence-tokio-driver"
     ],
     "pbt": [
@@ -1723,6 +1724,7 @@
     ],
     "quint": [
       "crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt#invariant",
+      "crates/persistence/adaptor-tokio/specs/persistence_supervised_overlap.qnt#invariant",
       "crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt#invariant"
     ],
     "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart/runtime-stop tests."
@@ -2611,6 +2613,37 @@
     ],
     "scope": "Resolve admitted user frames with literal or compressed manifests. Pass the serializer ID, resolved manifest and payload to the port. Deliver each decoded message once and continue after an unknown manifest or rejected payload."
   },
+  "remote-instrument-entry": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#entry_match_decide_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#instrument_id_new_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_data_end_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_from_word_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_round_trip"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/remote_instruments_spec.rs#combine_and_decompose_key_and_length_multiple_times"
+    ],
+    "scope": "識別子 0〜31 と 26 ビットの長さを 1 語に詰めて読み戻す。最上位ビットの立った語と、枠からはみ出す項目は受け付けない。"
+  },
+  "remote-instrument-hooks": {
+    "pbt": [
+      "crates/remote/kernel/tests/remote_instruments_mbt_test.rs#every_instrument_hears_of_a_message_even_after_a_failure",
+      "crates/remote/kernel/tests/remote_instruments_mbt_test.rs#one_timed_instrument_is_enough_to_time_serialization"
+    ],
+    "scope": "送信と受信の知らせは、途中の拡張が失敗しても全部の拡張に届く。1 つでも計時を求めれば直列化を計時する。"
+  },
+  "remote-instruments": {
+    "mbt": [
+      "remote-instruments"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_instruments.qnt#entriesAreSorted",
+      "crates/remote/kernel/specs/remote_instruments.qnt#everyLossIsReported",
+      "crates/remote/kernel/specs/remote_instruments.qnt#metadataReachesItsReader"
+    ],
+    "scope": "計測用の拡張が書いた付加情報を識別子の順に並べ、受信側の同じ識別子の拡張へ渡す。片側にしかないもの、拡張の失敗、枠に入らない付加情報、壊れた項目は記録して飛ばし、メッセージは届ける。"
+  },
   "remote-outbound-size-limit": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#envelope_capacity_conserved",
@@ -2857,6 +2890,13 @@
       "tools/lean/product/RestartHistory/Proofs.lean#request_permission_refines"
     ],
     "scope": "再起動回数と再起動窓の関係を Rust 抽出結果で証明する。"
+  },
+  "restart-stash-capacity-setting": {
+    "pbt": [
+      "crates/actor/testkit-typed/tests/restart_stash_capacity_test.rs#the_settings_of_the_system_name_the_capacity_of_its_setup",
+      "crates/actor/testkit-typed/tests/restart_stash_capacity_test.rs#the_setup_of_the_system_limits_the_restart_stash"
+    ],
+    "scope": "The settings of a running system report the RestartStashCapacity of its setup for 0, 7, 1000 and usize::MAX, and 1000 without one. An actor reads the same setup when it prepares a restart: with capacities 0 to 3 it handles exactly that many of the 4 messages that waited."
   },
   "router-fallback": {
     "lean": [

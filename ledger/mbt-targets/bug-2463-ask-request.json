@@ -1,0 +1,18 @@
+{
+  "issue": 2463,
+  "behavior": "An ask to a recipient that has ended fails at once and still sends its request, whose reply goes to dead letters (Pekko v2.0.0 AskPattern.scala:144-183).",
+  "spec": "crates/actor/typed/specs/context_ask_start.qnt",
+  "module": "context_ask_start",
+  "run": "anEndedRecipientStillGetsTheRequestTest",
+  "replay": "typed-context-ask-start",
+  "evidence": {
+    "operation": "Ask a running or stopped recipient with and without a timeout, and let it reply or let the timeout pass, on the manual clock and in real time.",
+    "observation": "The outcomes, the requests that the recipient got, and the requests among the dead letters agree with 100 random walks of the spec, each of at most 7 steps.",
+    "pending": {
+      "reach": "The positive replay asserts that the walks take every action. Its first run is pending.",
+      "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",
+      "rust": "The negative replay names every divergence of each mutant. The run of the quint job (shard 1) is pending.",
+      "before_fix": "Local runs at 00d128db9, which has the first version of the tests but not the fix. The 4 tests of context_ask_terminated_test failed for the missing request. The first version of actor_context_adapter_real_system_mbt_test failed in 2 tests because it read an earlier dead letter, so it was no evidence. Its corrected version from 94b2100ca, run on the same code, failed in actor_context_adapter_real_system_replays_the_selected_runs and actor_context_adapter_real_system_rejects_delivering_late_completion because the request never arrived. There is no CI record."
+    }
+  }
+}

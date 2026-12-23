@@ -21,8 +21,8 @@ use crate::{
   PortFuture,
 };
 
-/// A store permits concurrent loads. A save or deletion borrows the store exclusively
-/// until the caller finishes or drops the future. Start storage work on the first poll.
+/// Snapshot storage. Calls may overlap, so a store guards its own state.
+/// Start storage work on the first poll.
 /// Dropping a polled operation does not guarantee that the store rolled it back.
 pub trait SnapshotStorePort: Send + Sync + 'static {
   /// Selecting a snapshot.
@@ -47,69 +47,18 @@ pub trait SnapshotStorePort: Send + Sync + 'static {
   fn load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a>;
 
   /// Persists an owned snapshot.
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::snapshot::{SnapshotRecord, SnapshotStorePort};
-  /// fn shared<S: SnapshotStorePort>(store: &S, snapshot: SnapshotRecord) {
-  ///   drop(store.save_snapshot(snapshot));
-  /// }
-  /// ```
-  ///
-  /// ```compile_fail,E0502
-  /// use fraktor_persistence_port::snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort};
-  /// fn overlap<S: SnapshotStorePort>(store: &mut S, snapshot: SnapshotRecord) {
-  ///   let save = store.save_snapshot(snapshot);
-  ///   drop(store.load_snapshot("orders", SnapshotSelection::latest()));
-  ///   drop(save);
-  /// }
-  /// ```
-  fn save_snapshot(&mut self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_>;
+  fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_>;
 
   /// Deletes the snapshot at `sequence_nr` for `persistence_id`. A supplied timestamp
   /// must also match.
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::snapshot::SnapshotStorePort;
-  /// fn shared<S: SnapshotStorePort>(store: &S) {
-  ///   drop(store.delete_snapshot("orders", 1, Some(10)));
-  /// }
-  /// ```
-  ///
-  /// ```compile_fail,E0502
-  /// use fraktor_persistence_port::snapshot::{SnapshotSelection, SnapshotStorePort};
-  /// fn overlap<S: SnapshotStorePort>(store: &mut S) {
-  ///   let deletion = store.delete_snapshot("orders", 1, None);
-  ///   drop(store.load_snapshot("orders", SnapshotSelection::latest()));
-  ///   drop(deletion);
-  /// }
-  /// ```
   fn delete_snapshot<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     sequence_nr: u64,
     timestamp_millis: Option<u64>,
   ) -> Self::DeleteFuture<'a>;
 
   /// Deletes all snapshots for `persistence_id` within the inclusive bounds.
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::snapshot::{SnapshotSelection, SnapshotStorePort};
-  /// fn shared<S: SnapshotStorePort>(store: &S) {
-  ///   drop(store.delete_snapshots("orders", SnapshotSelection::latest()));
-  /// }
-  /// ```
-  ///
-  /// ```compile_fail,E0502
-  /// use fraktor_persistence_port::snapshot::{SnapshotSelection, SnapshotStorePort};
-  /// fn overlap<S: SnapshotStorePort>(store: &mut S) {
-  ///   let deletion = store.delete_snapshots("orders", SnapshotSelection::latest());
-  ///   drop(store.load_snapshot("orders", SnapshotSelection::latest()));
-  ///   drop(deletion);
-  /// }
-  /// ```
-  fn delete_snapshots<'a>(
-    &'a mut self,
-    persistence_id: &'a str,
-    criteria: SnapshotSelection,
-  ) -> Self::DeleteManyFuture<'a>;
+  fn delete_snapshots<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection)
+    -> Self::DeleteManyFuture<'a>;
 }

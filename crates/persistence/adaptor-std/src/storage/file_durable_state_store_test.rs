@@ -139,7 +139,7 @@ fn failed_upsert_dir_sync_blocks_get_and_conflict_until_sync_succeeds() {
 fn failed_delete_dir_sync_blocks_conflict_and_get_until_sync_succeeds() {
   let dir = TempDir::new("delete-dir-sync");
   let drv = driver();
-  let mut store = FileDurableStateStore::open(dir.path()).expect("open durable state store");
+  let store = FileDurableStateStore::open(dir.path()).expect("open durable state store");
   drv.drive(store.upsert_object(record("payments", 1))).expect("driver").expect("upsert rev 1");
   assert!(!store.core.has_pending_dir_sync());
 

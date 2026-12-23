@@ -22,7 +22,7 @@ use std::{
   pin::Pin,
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    Arc,
+    Arc, Mutex,
   },
   task::{Context, Poll, Wake, Waker},
 };
@@ -74,8 +74,8 @@ struct Store {
   fault: Option<usize>,
   offline: bool,
   polls: AtomicUsize,
-  write_polls: usize,
-  deletion: Option<(String, u64)>,
+  write_polls: AtomicUsize,
+  deletion: Mutex<Option<(String, u64)>>,
 }
 
 struct Read<'a> {
@@ -117,7 +117,7 @@ impl Future for Read<'_> {
 }
 
 struct Write<'a> {
-  store: &'a mut Store,
+  store: &'a Store,
   batches: Vec<JournalWriteBatch>,
   started: bool,
 }
@@ -126,7 +126,7 @@ impl Future for Write<'_> {
   type Output = WriteResult;
 
   fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<WriteResult> {
-    self.store.write_polls += 1;
+    self.store.write_polls.fetch_add(1, Ordering::Relaxed);
     if !self.started {
       self.started = true;
       cx.waker().wake_by_ref();
@@ -145,7 +145,7 @@ impl Future for Write<'_> {
 }
 
 struct Delete<'a> {
-  store: &'a mut Store,
+  store: &'a Store,
   id: &'a str,
   to: u64,
 }
@@ -153,8 +153,8 @@ struct Delete<'a> {
 impl Future for Delete<'_> {
   type Output = Result<(), JournalError>;
 
-  fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
-    self.store.deletion = Some((self.id.into(), self.to));
+  fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+    *self.store.deletion.lock().unwrap() = Some((self.id.into(), self.to));
     Poll::Ready(Ok(()))
   }
 }
@@ -165,7 +165,7 @@ impl JournalPort for Store {
   type DeleteFuture<'a> = Delete<'a>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     Write { store: self, batches, started: false }
   }
 
@@ -173,7 +173,7 @@ impl JournalPort for Store {
     Read { store: self, request, started: AtomicBool::new(false), _pin: PhantomPinned }
   }
 
-  fn delete_messages_to<'a>(&'a mut self, id: &'a str, to: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, id: &'a str, to: u64) -> Self::DeleteFuture<'a> {
     Delete { store: self, id, to }
   }
 
@@ -184,13 +184,13 @@ impl JournalPort for Store {
 }
 
 impl PersistencePluginRegistry for Store {
-  fn journal(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
+  fn journal(&self, id: &PersistencePluginId) -> Option<&dyn ErasedJournal> {
     (id.as_str() == "journal").then_some(self)
   }
-  fn snapshot_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
+  fn snapshot_store(&self, _: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore> {
     None
   }
-  fn durable_state_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+  fn durable_state_store(&self, _: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore> {
     None
   }
   fn read_journal(&self, _: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
@@ -233,7 +233,7 @@ impl Route {
     }
   }
 
-  fn read(self, store: &mut Store, step: &Step, id: &str) -> Output {
+  fn read(self, store: &Store, step: &Step, id: &str) -> Output {
     let limit = pick(step, "count");
     let request = ReplayRead {
       persistence_id: id,
@@ -278,13 +278,13 @@ impl Route {
           .into_iter()
           .map(|rows| JournalWriteBatch::new(id.clone(), rows).unwrap())
           .collect();
-        let polls = store.write_polls;
+        let polls = store.write_polls.load(Ordering::Relaxed);
         let result = if self.registry {
           self.run(lookup(store).write_messages_erased(batches))
         } else {
           self.run(store.write_messages(batches))
         };
-        assert_eq!(store.write_polls, polls + 2, "write.polls");
+        assert_eq!(store.write_polls.load(Ordering::Relaxed), polls + 2, "write.polls");
         match result {
           | Ok(results) => {
             out.status = "written".into();
@@ -308,7 +308,7 @@ impl Route {
         } else {
           self.run(store.delete_messages_to(&id, 1)).unwrap();
         }
-        assert_eq!(store.deletion, Some((id, 1)), "delete request");
+        assert_eq!(*store.deletion.lock().unwrap(), Some((id, 1)), "delete request");
         out.status = "deleted".into();
       },
       | "Read" => return self.read(store, step, &id),
@@ -318,7 +318,7 @@ impl Route {
   }
 }
 
-fn lookup(registry: &mut dyn PersistencePluginRegistry) -> &mut dyn ErasedJournal {
+fn lookup(registry: &dyn PersistencePluginRegistry) -> &dyn ErasedJournal {
   registry.journal(&PersistencePluginId::new("journal").unwrap()).unwrap()
 }
 
@@ -346,23 +346,23 @@ fn journal() -> Store {
     fault: None,
     offline: false,
     polls: AtomicUsize::new(0),
-    write_polls: 0,
-    deletion: None,
+    write_polls: AtomicUsize::new(0),
+    deletion: Mutex::new(None),
   }
 }
 
 #[test]
-fn unpolled_registry_mutations_release_the_owner_without_work() {
-  let mut store = journal();
-  drop(lookup(&mut store).write_messages_erased(Vec::new()));
-  assert_eq!(store.write_polls, 0);
-  drop(lookup(&mut store).delete_messages_to_erased("p-1", 1));
-  assert_eq!(store.deletion, None);
+fn unpolled_registry_mutations_do_no_work() {
+  let store = journal();
+  drop(lookup(&store).write_messages_erased(Vec::new()));
+  assert_eq!(store.write_polls.load(Ordering::Relaxed), 0);
+  drop(lookup(&store).delete_messages_to_erased("p-1", 1));
+  assert_eq!(*store.deletion.lock().unwrap(), None);
 }
 
 #[test]
 fn unpolled_registry_read_is_lazy_and_raw_positions_are_repeatable() {
-  let mut store = journal();
+  let store = journal();
   let id = String::from("p-1");
   let read = ReplayRead {
     persistence_id: &id,
@@ -373,9 +373,9 @@ fn unpolled_registry_read_is_lazy_and_raw_positions_are_repeatable() {
     raw_offset: 2,
     max: u64::MAX,
   };
-  drop(lookup(&mut store).replay_messages_erased(read));
+  drop(lookup(&store).replay_messages_erased(read));
   assert_eq!(store.polls.load(Ordering::Relaxed), 0);
-  let plugin: &dyn ErasedJournal = lookup(&mut store);
+  let plugin: &dyn ErasedJournal = lookup(&store);
   for _ in 0..2 {
     let route = Route { registry: true, awaiting: false };
     assert_eq!(route.run(plugin.replay_messages_erased(read)), Ok(vec![record(2, "B", false)]));

@@ -405,13 +405,13 @@ impl JournalPort for StubJournal {
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     ready(Ok(batches.into_iter().map(|_| Ok(())).collect()))
   }
   fn replay_messages<'a>(&'a self, _read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
     ready(Err(ReplayFailure { prefix: Vec::new(), cause: JournalError::Unavailable("stub".into()) }))
   }
-  fn delete_messages_to<'a>(&'a mut self, _pid: &'a str, _to: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, _pid: &'a str, _to: u64) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
   }
   fn read_highest_sequence_nr<'a>(&'a self, _pid: &'a str, _from: u64) -> Self::HighestSeqNrFuture<'a> {
@@ -429,13 +429,13 @@ impl SnapshotStorePort for StubSnapshotStore {
   fn load_snapshot<'a>(&'a self, _pid: &'a str, _criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
     ready(Ok(None))
   }
-  fn save_snapshot(&mut self, _snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+  fn save_snapshot(&self, _snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
     ready(Ok(()))
   }
-  fn delete_snapshot<'a>(&'a mut self, _pid: &'a str, _seq: u64, _ts: Option<u64>) -> Self::DeleteFuture<'a> {
+  fn delete_snapshot<'a>(&'a self, _pid: &'a str, _seq: u64, _ts: Option<u64>) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
   }
-  fn delete_snapshots<'a>(&'a mut self, _pid: &'a str, _criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+  fn delete_snapshots<'a>(&'a self, _pid: &'a str, _criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
     ready(Ok(()))
   }
 }
@@ -448,13 +448,13 @@ struct StubRegistry {
 }
 
 impl PersistencePluginRegistry for StubRegistry {
-  fn journal(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
-    (id == &self.journal_id).then_some(&mut self.journal as &mut dyn ErasedJournal)
+  fn journal(&self, id: &PersistencePluginId) -> Option<&dyn ErasedJournal> {
+    (id == &self.journal_id).then_some(&self.journal as &dyn ErasedJournal)
   }
-  fn snapshot_store(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
-    (id == &self.snapshot_id).then_some(&mut self.snapshot as &mut dyn ErasedSnapshotStore)
+  fn snapshot_store(&self, id: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore> {
+    (id == &self.snapshot_id).then_some(&self.snapshot as &dyn ErasedSnapshotStore)
   }
-  fn durable_state_store(&mut self, _id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+  fn durable_state_store(&self, _id: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore> {
     None
   }
   fn read_journal(&self, _id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
@@ -471,11 +471,11 @@ impl PersistencePluginRegistry for StubRegistry {
 #[test]
 fn gat_dispatch_and_plugin_registry_resolution_work() {
   let w = waker();
-  let mut journal = StubJournal;
+  let journal = StubJournal;
   let store = StubSnapshotStore;
   assert_eq!(dispatch_read_highest(&journal, "p1", 0, w, || Ok::<(), ()>(())).unwrap(), Ok(5));
   let batch = JournalWriteBatch::new("p1".into(), vec![rec("p1", 1, "w", false)]).unwrap();
-  assert_eq!(dispatch_write_messages(&mut journal, vec![batch], w, || Ok::<(), ()>(())).unwrap(), Ok(vec![Ok(())]));
+  assert_eq!(dispatch_write_messages(&journal, vec![batch], w, || Ok::<(), ()>(())).unwrap(), Ok(vec![Ok(())]));
   let read = ReplayRead {
     persistence_id: "p1",
     session_id: 1,
@@ -491,17 +491,17 @@ fn gat_dispatch_and_plugin_registry_resolution_work() {
     Ok(None)
   );
 
-  let mut reg = StubRegistry {
+  let reg = StubRegistry {
     journal_id: PersistencePluginId::new("journal.default").unwrap(),
     snapshot_id: PersistencePluginId::new("snapshot.default").unwrap(),
     journal: StubJournal,
     snapshot: StubSnapshotStore,
   };
-  assert!(resolve_journal(&mut reg, None).is_ok());
-  assert!(resolve_snapshot_store(&mut reg, None).is_ok());
+  assert!(resolve_journal(&reg, None).is_ok());
+  assert!(resolve_snapshot_store(&reg, None).is_ok());
   let missing = PersistencePluginId::new("missing").unwrap();
-  assert!(resolve_journal(&mut reg, Some(&missing)).is_err());
-  assert!(resolve_snapshot_store(&mut reg, Some(&missing)).is_err());
+  assert!(resolve_journal(&reg, Some(&missing)).is_err());
+  assert!(resolve_snapshot_store(&reg, Some(&missing)).is_err());
 }
 
 #[test]
