@@ -43,14 +43,19 @@ use fraktor_persistence_adaptor_tokio::{
   driver::{TokioDriver, TokioDriverError, TokioDriverShutdown},
   supervisor::{TokioPersistenceRequest, TokioPersistenceResponse},
 };
-use fraktor_persistence_domain::effector::EffectorPhase;
+use fraktor_persistence_domain::{
+  effector::EffectorPhase,
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
+};
 use fraktor_persistence_kernel::{
   durable_state::DurableStateOutcome,
-  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome},
+  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, RestartError},
 };
 use fraktor_persistence_port::{
   durable_state::DurableStateRecord,
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{
+    JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult, WriterUuid,
+  },
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId,
 };
@@ -137,12 +142,12 @@ fn std_persistence_bundle_wires_file_plugins_actor_recovery_and_durable_state() 
   assert!(!default_driver.shutdown_handle().is_triggered());
   let driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_secs(5)));
 
-  for (pid, writer) in [("orders-1", "writer-a"), ("orders-2", "writer-b")] {
-    let mut cfg = PersistenceConfig::new(pid.into(), writer.into());
+  for pid in ["orders-1", "orders-2"] {
+    let mut cfg = PersistenceConfig::new(pid.into());
     cfg.replay_page_size = 1;
     let reg =
       StdPersistenceBundle::file_plugin_registry(dir.path(), j_id.clone(), s_id.clone(), d_id.clone()).expect("reg");
-    let mut actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone());
+    let mut actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
 
     let initial = StdPersistenceBundle::recover_actor(&driver, &reg, &cfg, &mut actor).expect("recover");
     assert_eq!(actor.phase(), EffectorPhase::Ready);
@@ -172,7 +177,7 @@ fn std_persistence_bundle_wires_file_plugins_actor_recovery_and_durable_state() 
     drop(reg);
     let reopened =
       StdPersistenceBundle::file_plugin_registry(dir.path(), j_id.clone(), s_id.clone(), d_id.clone()).expect("reopen");
-    let mut restarted = StdPersistenceBundle::persistent_actor::<String>(cfg.clone());
+    let mut restarted = StdPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
     let recovered = StdPersistenceBundle::recover_actor(&driver, &reopened, &cfg, &mut restarted).expect("recover");
     assert_eq!(restarted.phase(), EffectorPhase::Ready);
     assert_eq!(restarted.last_sequence_nr(), 3);
@@ -207,7 +212,7 @@ async fn tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_
   let driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
   let (j_id, s_id, d_id) = (plugin_id("tokio.journal"), plugin_id("tokio.snapshot"), plugin_id("tokio.durable"));
 
-  for (pid, writer) in [("async-1", "w-tokio-1"), ("async-2", "w-tokio-2")] {
+  for pid in ["async-1", "async-2"] {
     // 1. Async Tokio plugin registry wiring with TokioPersistenceBundle + TokioTaskSupervisor.
     let mut reg = TokioPersistenceBundle::plugin_registry();
     reg.register_journal(j_id.clone(), InMemoryJournal::new());
@@ -217,9 +222,9 @@ async fn tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_
     reg.register_durable_state_store(d_id.clone(), InMemoryDurableStateStore::new());
     reg.set_default_durable_state_store(d_id.clone());
 
-    let mut cfg = PersistenceConfig::new(pid.into(), writer.into());
+    let mut cfg = PersistenceConfig::new(pid.into());
     cfg.replay_page_size = 1;
-    let mut actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+    let mut actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
     let init_out = TokioPersistenceBundle::recover_actor(&driver, &reg, &cfg, &mut actor).await.expect("recover");
     assert_eq!(actor.phase(), EffectorPhase::Ready);
     assert!(matches!(init_out.last(), Some(PersistenceOutcome::RecoveryCompleted { last_sequence_nr: 0, .. })));
@@ -236,14 +241,14 @@ async fn tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_
     .expect("persist");
     assert_eq!((persisted.outcomes.len(), persisted.commands.len(), actor.last_sequence_nr()), (2, 0, 2));
 
-    let mut restarted = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+    let mut restarted = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
     let replayed = TokioPersistenceBundle::recover_actor(&driver, &reg, &cfg, &mut restarted).await.expect("recover 2");
     assert_eq!(restarted.last_sequence_nr(), 2);
     assert_eq!(replayed.iter().filter(|o| matches!(o, PersistenceOutcome::RecoveredEvent(_))).count(), 2);
 
     // Supervised Send + 'static dispatch of a kernel PersistenceCommand.
     let mut sup = TokioPersistenceBundle::task_supervisor(reg, driver.clone());
-    let (_, cmds) = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone()).start();
+    let (_, cmds) = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer()).start();
     assert_eq!(cmds.len(), 1);
     let load_reply = TokioPersistenceBundle::dispatch_supervised(&mut sup, &cfg, cmds.into_iter().next().expect("cmd"))
       .await
@@ -258,7 +263,7 @@ async fn tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_
     let dir = TempDir::new("tokio-over-file");
     let file_reg =
       StdPersistenceBundle::file_plugin_registry(dir.path(), j_id.clone(), s_id.clone(), d_id.clone()).expect("files");
-    let mut file_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+    let mut file_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
     TokioPersistenceBundle::recover_actor(&driver, &file_reg, &cfg, &mut file_actor).await.expect("file recover");
     TokioPersistenceBundle::persist_events(&driver, &file_reg, &cfg, &mut file_actor, vec![event_rec(pid, b"disk-1")])
       .await
@@ -267,7 +272,7 @@ async fn tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_
     drop(file_reg);
     let file_reopened =
       StdPersistenceBundle::file_plugin_registry(dir.path(), j_id.clone(), s_id.clone(), d_id.clone()).expect("reopen");
-    let mut file_restarted = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+    let mut file_restarted = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
     let disk_out = TokioPersistenceBundle::recover_actor(&driver, &file_reopened, &cfg, &mut file_restarted)
       .await
       .expect("reopen recover");
@@ -457,9 +462,9 @@ fn std_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
   reg.set_default_snapshot_store(s_id);
 
   let short_driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_millis(15)));
-  let cfg = PersistenceConfig::new("std-rec-faults".into(), "w-std".into());
+  let cfg = PersistenceConfig::new("std-rec-faults".into());
 
-  let mut rec_actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut rec_actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   let rec_err = StdPersistenceBundle::recover_actor(&short_driver, &reg, &cfg, &mut rec_actor).unwrap_err();
   assert_eq!(rec_err, DriverError::TimedOut);
   assert_eq!(rec_actor.phase(), EffectorPhase::Stopped);
@@ -469,11 +474,21 @@ fn std_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
   let shutdown = DriverShutdown::new();
   shutdown.trigger();
   let shutdown_driver = SyncDriver::new().with_shutdown(shutdown);
-  let mut sd_actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut sd_actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   let sd_err = StdPersistenceBundle::recover_actor(&shutdown_driver, &reg, &cfg, &mut sd_actor).unwrap_err();
   assert_eq!(sd_err, DriverError::Shutdown);
   assert_eq!(sd_actor.phase(), EffectorPhase::Stopped);
   assert_eq!(sd_actor.session_id(), 2);
+}
+
+fn new_writer() -> WriterUuid {
+  static WRITERS: AtomicU64 = AtomicU64::new(1);
+  WriterUuid::new(format!("w-{}", WRITERS.fetch_add(1, Ordering::Relaxed))).expect("not empty")
+}
+
+fn restart_with_backoff() -> JournalFailurePolicy {
+  let backoff = JournalFailureBackoff::new(Duration::from_millis(100), Duration::from_secs(30));
+  JournalFailurePolicy::RestartWithBackoff(backoff.expect("valid delays"))
 }
 
 #[test]
@@ -492,8 +507,9 @@ fn std_bundle_returns_write_followup_commands_and_recovers_after_timeout_or_back
 
   let short_driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_millis(15)));
   let ok_driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_secs(5)));
-  let cfg = PersistenceConfig::new("std-write-faults".into(), "w-std".into());
-  let mut actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut cfg = PersistenceConfig::new("std-write-faults".into());
+  cfg.journal_failure_policy = restart_with_backoff();
+  let mut actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   StdPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).expect("recover");
 
   fail_next_write.store(true, Ordering::SeqCst);
@@ -509,11 +525,13 @@ fn std_bundle_returns_write_followup_commands_and_recovers_after_timeout_or_back
   assert!(matches!(failed.outcomes.as_slice(), [PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }]));
   assert_eq!(
     failed.commands,
-    vec![PersistenceCommand::ScheduleBackoff { attempt: 1, delay_millis: cfg.backoff_base_millis }]
+    vec![PersistenceCommand::ScheduleBackoff { attempt: 1, delay: Duration::from_millis(100) }]
   );
   assert_eq!(actor.phase(), EffectorPhase::Stopping);
 
-  let resumed = StdPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).expect("resume");
+  let resumed = StdPersistenceBundle::restart_actor(&ok_driver, &reg, &cfg, &mut actor, new_writer())
+    .expect("resume")
+    .expect("a pending restart");
   assert_eq!(actor.phase(), EffectorPhase::Ready);
   assert!(matches!(resumed.last(), Some(PersistenceOutcome::RecoveryCompleted { .. })));
 
@@ -532,7 +550,9 @@ fn std_bundle_returns_write_followup_commands_and_recovers_after_timeout_or_back
   assert_eq!(actor.session_id(), session_before_to + 1);
 
   stall_writes.store(false, Ordering::SeqCst);
-  StdPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).expect("resume after timeout");
+  StdPersistenceBundle::restart_actor(&ok_driver, &reg, &cfg, &mut actor, new_writer())
+    .expect("resume after timeout")
+    .expect("a pending restart");
   assert_eq!(actor.phase(), EffectorPhase::Ready);
 
   let ok = StdPersistenceBundle::persist_events(
@@ -550,6 +570,8 @@ fn std_bundle_returns_write_followup_commands_and_recovers_after_timeout_or_back
   assert_eq!(actor.request_stop(), Some(PersistenceCommand::StopActor));
   assert!(StdPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).expect("noop").is_empty());
   assert_eq!(actor.phase(), EffectorPhase::Stopping);
+  let refused = StdPersistenceBundle::restart_actor(&ok_driver, &reg, &cfg, &mut actor, new_writer());
+  assert_eq!(refused.expect("no storage call"), Err(RestartError::NotPending));
 }
 
 #[cfg(feature = "tokio")]
@@ -574,9 +596,9 @@ async fn tokio_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
   reg.set_default_snapshot_store(s_id);
 
   let short_driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_millis(15)));
-  let cfg = PersistenceConfig::new("tokio-rec-faults".into(), "w-tokio".into());
+  let cfg = PersistenceConfig::new("tokio-rec-faults".into());
 
-  let mut rec_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut rec_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   let rec_err = TokioPersistenceBundle::recover_actor(&short_driver, &reg, &cfg, &mut rec_actor).await.unwrap_err();
   assert_eq!(rec_err, TokioDriverError::TimedOut);
   assert_eq!(rec_actor.phase(), EffectorPhase::Stopped);
@@ -586,7 +608,7 @@ async fn tokio_bundle_notifies_actor_on_recovery_timeout_and_shutdown() {
   let shutdown = TokioDriverShutdown::new();
   shutdown.trigger();
   let shutdown_driver = TokioDriver::new().with_shutdown(shutdown);
-  let mut sd_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut sd_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   let sd_err = TokioPersistenceBundle::recover_actor(&shutdown_driver, &reg, &cfg, &mut sd_actor).await.unwrap_err();
   assert_eq!(sd_err, TokioDriverError::Shutdown);
   assert_eq!(sd_actor.phase(), EffectorPhase::Stopped);
@@ -610,8 +632,9 @@ async fn tokio_bundle_returns_write_followup_commands_and_recovers_after_timeout
 
   let short_driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_millis(15)));
   let ok_driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
-  let cfg = PersistenceConfig::new("tokio-write-faults".into(), "w-tokio".into());
-  let mut actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut cfg = PersistenceConfig::new("tokio-write-faults".into());
+  cfg.journal_failure_policy = restart_with_backoff();
+  let mut actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).await.expect("recover");
 
   fail_next_write.store(true, Ordering::SeqCst);
@@ -628,11 +651,14 @@ async fn tokio_bundle_returns_write_followup_commands_and_recovers_after_timeout
   assert!(matches!(failed.outcomes.as_slice(), [PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }]));
   assert_eq!(
     failed.commands,
-    vec![PersistenceCommand::ScheduleBackoff { attempt: 1, delay_millis: cfg.backoff_base_millis }]
+    vec![PersistenceCommand::ScheduleBackoff { attempt: 1, delay: Duration::from_millis(100) }]
   );
   assert_eq!(actor.phase(), EffectorPhase::Stopping);
 
-  TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).await.expect("resume");
+  TokioPersistenceBundle::restart_actor(&ok_driver, &reg, &cfg, &mut actor, new_writer())
+    .await
+    .expect("resume")
+    .expect("a pending restart");
   assert_eq!(actor.phase(), EffectorPhase::Ready);
 
   let session_before_to = actor.session_id();
@@ -651,7 +677,10 @@ async fn tokio_bundle_returns_write_followup_commands_and_recovers_after_timeout
   assert_eq!(actor.session_id(), session_before_to + 1);
 
   stall_writes.store(false, Ordering::SeqCst);
-  TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).await.expect("resume after timeout");
+  TokioPersistenceBundle::restart_actor(&ok_driver, &reg, &cfg, &mut actor, new_writer())
+    .await
+    .expect("resume after timeout")
+    .expect("a pending restart");
   assert_eq!(actor.phase(), EffectorPhase::Ready);
 
   let ok = TokioPersistenceBundle::persist_events(
@@ -678,7 +707,7 @@ async fn tokio_bundle_dispatch_supervised_correlates_spawned_request_over_queued
   reg.set_default_snapshot_store(s_id);
 
   let ok_driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
-  let cfg = PersistenceConfig::new("tokio-corr".into(), "w-corr".into());
+  let cfg = PersistenceConfig::new("tokio-corr".into());
   let mut sup = TokioPersistenceBundle::task_supervisor(reg, ok_driver);
 
   let (early_session, early_req) = sup.spawn_request(TokioPersistenceRequest::ReadHighestSequenceNr {
@@ -722,8 +751,9 @@ async fn tokio_bundle_persist_events_drop_cancellation_preserves_uncertain_commi
   reg.set_default_snapshot_store(s_id);
 
   let ok_driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
-  let cfg = PersistenceConfig::new("tokio-cancel-write".into(), "w-cancel".into());
-  let mut actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut cfg = PersistenceConfig::new("tokio-cancel-write".into());
+  cfg.journal_failure_policy = restart_with_backoff();
+  let mut actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).await.expect("initial recover");
   assert_eq!(actor.phase(), EffectorPhase::Ready);
 
@@ -756,7 +786,10 @@ async fn tokio_bundle_persist_events_drop_cancellation_preserves_uncertain_commi
   .expect("driver");
   assert!(matches!(rejected, Err(JournalError::Unavailable(_))));
 
-  TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).await.expect("resume after cancel");
+  TokioPersistenceBundle::restart_actor(&ok_driver, &reg, &cfg, &mut actor, new_writer())
+    .await
+    .expect("resume after cancel")
+    .expect("a pending restart");
   assert_eq!((actor.phase(), actor.last_sequence_nr()), (EffectorPhase::Ready, 0));
 
   // 2. Drop persist_events via outer tokio::time::timeout after storage committed (uncertain commit).
@@ -781,15 +814,16 @@ async fn tokio_bundle_persist_events_drop_cancellation_preserves_uncertain_commi
   let (late_out, late_cmds) = actor.on_write_result(session_before_commit, 1, Ok(vec![Ok(())]));
   assert!(late_out.is_empty() && late_cmds.is_empty());
 
-  let replayed =
-    TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut actor).await.expect("reconcile commit");
+  let replayed = TokioPersistenceBundle::restart_actor(&ok_driver, &reg, &cfg, &mut actor, new_writer())
+    .await
+    .expect("reconcile commit")
+    .expect("a pending restart");
   assert_eq!((actor.phase(), actor.last_sequence_nr()), (EffectorPhase::Ready, 1));
   assert!(replayed.iter().any(|o| matches!(o, PersistenceOutcome::RecoveredEvent(e) if e.sequence_nr == 1)));
 
   // 3. When retries are disabled, dropping persist_events transitions directly to Stopped.
-  let mut no_retry_cfg = PersistenceConfig::new("tokio-cancel-stop".into(), "w-cancel".into());
-  no_retry_cfg.max_write_retries = 0;
-  let mut stop_actor = TokioPersistenceBundle::persistent_actor::<String>(no_retry_cfg.clone());
+  let no_retry_cfg = PersistenceConfig::new("tokio-cancel-stop".into());
+  let mut stop_actor = TokioPersistenceBundle::persistent_actor::<String>(no_retry_cfg.clone(), new_writer());
   TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &no_retry_cfg, &mut stop_actor)
     .await
     .expect("recover no-retry");
@@ -830,10 +864,10 @@ async fn tokio_bundle_recover_actor_drop_cancellation_cleans_up_every_stage() {
   reg.set_default_snapshot_store(s_id);
 
   let ok_driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
-  let cfg = PersistenceConfig::new("tokio-rec-cancel".into(), "w-rec-cancel".into());
+  let cfg = PersistenceConfig::new("tokio-rec-cancel".into());
 
   // Seed one journal event so replay_messages is reached in stage 3.
-  let mut seed_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut seed_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut seed_actor).await.expect("seed recover");
   TokioPersistenceBundle::persist_events(
     &ok_driver,
@@ -848,7 +882,7 @@ async fn tokio_bundle_recover_actor_drop_cancellation_cleans_up_every_stage() {
 
   // Stage 1: drop during load_snapshot.
   stall_snap.store(true, Ordering::SeqCst);
-  let mut snap_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut snap_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   tokio::select! {
     biased;
     res = TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut snap_actor) => {
@@ -862,7 +896,7 @@ async fn tokio_bundle_recover_actor_drop_cancellation_cleans_up_every_stage() {
 
   // Stage 2: drop during read_highest_sequence_nr via outer timeout.
   stall_highest.store(true, Ordering::SeqCst);
-  let mut high_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut high_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   let elapsed = timeout(
     dilated(Duration::from_millis(15)),
     TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut high_actor),
@@ -875,7 +909,7 @@ async fn tokio_bundle_recover_actor_drop_cancellation_cleans_up_every_stage() {
 
   // Stage 3: drop during replay_messages.
   stall_replay.store(true, Ordering::SeqCst);
-  let mut replay_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let mut replay_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
   tokio::select! {
     biased;
     res = TokioPersistenceBundle::recover_actor(&ok_driver, &reg, &cfg, &mut replay_actor) => {

@@ -1289,28 +1289,15 @@ def actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpEq : core.cmp.Eq
     actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
-/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::plan]:
-    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 39:2-44:3
-    Visibility: public -/
-def actor.catch_up_turn.CatchUpTurn.plan
-  (budget : Option actor.catch_up_tick_budget.CatchUpTickBudget)
-  (behind : Std.U64) :
-  Result actor.catch_up_turn.CatchUpTurn
-  := do
-  match budget with
-  | none => actor.catch_up_turn.CatchUpTurn.new behind false
-  | some budget1 =>
-    actor.catch_up_tick_budget.CatchUpTickBudget.turn budget1 behind
-
 /-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::ticks]:
-    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 48:2-50:3
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 36:2-38:3
     Visibility: public -/
 def actor.catch_up_turn.CatchUpTurn.impl.ticks
   (self : actor.catch_up_turn.CatchUpTurn) : Result Std.U64 := do
   ok self.ticks
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::more_remains]:
-    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 55:2-57:3
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 43:2-45:3
     Visibility: public -/
 def actor.catch_up_turn.CatchUpTurn.impl.more_remains
   (self : actor.catch_up_turn.CatchUpTurn) : Result Bool := do
@@ -1555,6 +1542,22 @@ def actor.deploy_setting.DeploySettingString.name
     if b
     then ok actor.deploy_setting.DeploySetting.NotGiven
     else ok self
+
+/-- [fraktor_actor_kernel_domain::actor::idle_ticks::idle_ticks]:
+    Source: 'crates/actor/kernel-domain/src/actor/idle_ticks.rs', lines 39:0-47:1
+    Visibility: public -/
+def actor.idle_ticks.idle_ticks
+  (behind : Std.U64) (turn : Std.U64) (soonest : Option Std.U64) :
+  Result Std.U64
+  := do
+  match soonest with
+  | none => ok behind
+  | some soonest1 =>
+    let idle ← if soonest1 < behind
+                 then ok soonest1
+                 else ok behind
+    let i ← idle % turn
+    idle - i
 
 /-- [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/selection_anchor.rs', lines 27:9-27:14

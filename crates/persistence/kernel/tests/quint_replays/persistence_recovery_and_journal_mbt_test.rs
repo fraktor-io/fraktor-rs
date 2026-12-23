@@ -16,17 +16,18 @@
 
 //! 1:1 real-path MBT replay of `persistence_recovery_and_journal.qnt` against `PersistentActor`.
 
-use std::num::NonZeroU64;
+use std::{num::NonZeroU64, time::Duration};
 
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria},
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
 use fraktor_persistence_kernel::lifecycle::{
   PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalRecord, ReplayFailure},
+  journal::{JournalError, JournalRecord, ReplayFailure, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord},
 };
 use quint_connect::{Config, Driver as QuintDriver, Result as QuintResult, State, Step};
@@ -69,6 +70,7 @@ struct Driver {
   awaiting_ack: bool,
   stop_pending: bool,
   in_backoff: bool,
+  incarnation: u64,
   recovered_events: Vec<String>,
   delivered_commands: Vec<String>,
   stale_accepted: bool,
@@ -94,6 +96,10 @@ fn phase_label(phase: EffectorPhase, in_backoff: bool) -> String {
     | EffectorPhase::Stopping => "stopping".into(),
     | EffectorPhase::Stopped => "stopped".into(),
   }
+}
+
+fn writer(incarnation: u64) -> WriterUuid {
+  WriterUuid::new(format!("live-{incarnation}")).expect("not empty")
 }
 
 fn make_snapshot(seq: u64) -> SnapshotRecord {
@@ -190,12 +196,15 @@ fn record_replay_outcomes(driver: &mut Driver, outcomes: &[PersistenceOutcome<St
 }
 
 fn step_start(driver: &mut Driver, recovery_none: bool) -> String {
-  let mut config = PersistenceConfig::new("p-1".into(), "writer-b".into());
+  let mut config = PersistenceConfig::new("p-1".into());
   config.recovery = if recovery_none { Recovery::None } else { Recovery::Default };
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
   config.replay_page_size = 2;
   config.stash_capacity = NonZeroU64::new(2).unwrap();
-  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let backoff = JournalFailureBackoff::new(Duration::from_millis(1), Duration::from_millis(1)).unwrap();
+  config.journal_failure_policy = JournalFailurePolicy::RestartWithBackoff(backoff);
+  driver.incarnation = 1;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config, writer(1));
   let (outcomes, cmds) = actor.start();
   driver.recovery_none = recovery_none;
   let label = match (cmds.as_slice(), outcomes.as_slice()) {
@@ -342,7 +351,9 @@ fn step_write_phase(driver: &mut Driver, step: &Step, name: &str) -> String {
 }
 
 fn step_backoff_elapsed(driver: &mut Driver) -> String {
-  let (outcomes, cmds) = actor_mut(driver).on_backoff_elapsed();
+  driver.incarnation += 1;
+  let next_writer = writer(driver.incarnation);
+  let (outcomes, cmds) = actor_mut(driver).restart(next_writer).expect("a pending restart");
   let label = match (cmds.as_slice(), outcomes.as_slice()) {
     | ([PersistenceCommand::LoadSnapshot { batch_id, .. }], []) => {
       driver.batch_id = *batch_id;

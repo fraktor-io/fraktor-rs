@@ -1,8 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 //
-// When an association drops the compression tables it shares with its peer
-// (Association.scala:289-330,585-586, Codecs.scala:89,283-290).
+// When an association drops the compression tables it shares with its peer.
+//
+// Pekko v2.0.0 sources (remote/src/main/scala/org/apache/pekko/remote/artery):
+// - Association.scala:289-330         -> `handshake`
+// - Association.scala:554-606         -> `quarantinePeer`, `quarantineStoppedLane`
+// - Codecs.scala:89                   -> `restartLane`
+// - InboundCompressions.scala:422-467 -> `receiveFrame`
+// - InboundCompressions.scala:469-489 -> `receiveAck`
+// - Codecs.scala:283-290              -> `receiveAck`
+// - Codecs.scala:430-487              -> `receiveFrame` (an id without a table drops the message)
+//
+// Deliberate differences from Pekko:
+// - The association holds the tables of its current peer only. Pekko keeps them by origin UID and
+//   closes those of the earlier UID after the handshake of the new one, so an id of that UID resolves
+//   for as long as the table is open. See docs/pekko-differences/446-earlier-incarnations.yaml.
+// - `receiveTable` and `finishInstall` are the two halves of the callback that hands a table to the
+//   encoder stages. The kernel has no stage, and the owner of the lane runs the second half.
+// - A quarantine starts the lane again. The streams of Pekko run on until they were idle for a while.
+//   See docs/pekko-differences/453-quarantine-lane-reset.yaml.
+// - `mutant`, `offered`, `promotedBy` and `outcome` exist only to observe the walk. Pekko has no such
+//   state.
 //
 // Observed by the replay: every variable except `offered`, `retired`, `promotedBy` and `mutant`.
 // `outcome` is what the last received frame led to.
@@ -12,6 +31,7 @@
 // - `receiveFrame`     -> a user frame with a compressed manifest through `InboundConnection::receive`
 // - `quarantinePeer`   -> `ArteryAssociation::quarantine_peer`
 // - `restartLane`      -> `ArteryAssociation::cancel` and `ArteryAssociation::restart_lane`
+// - `quarantineStoppedLane` -> `ArteryAssociation::quarantine_peer` between those two calls
 // - `advertise`        -> `InboundCompression::advertise`
 // - `receiveAck`       -> `PeerCompression::on_advertisement_ack`
 // - `receiveTable`     -> `PeerCompression::on_advertisement`
@@ -63,6 +83,7 @@ module remote_compression_drop {
   action initKeepsInstallOnNewPeer = initWith("keepsInstallOnNewPeer")
   action initKeepsTablesOnQuarantine = initWith("keepsTablesOnQuarantine")
   action initKeepsOutboundOnLaneRestart = initWith("keepsOutboundOnLaneRestart")
+  action initIgnoresQuarantineOfStoppedLane = initWith("ignoresQuarantineOfStoppedLane")
   action initTakesAckOfEarlierPeer = initWith("takesAckOfEarlierPeer")
 
   action keepPeer = all { mutant' = mutant, peer' = peer, retired' = retired, quarantined' = quarantined }
@@ -119,6 +140,12 @@ module remote_compression_drop {
     if (mutant == "keepsOutboundOnLaneRestart") all { keepOutbound, keepInstall }
     else all { setOutbound(0, 0), setInstall(false, 0) },
     outcome' = "none",
+  }
+
+  // The state of the lane does not matter for a quarantine.
+  action quarantineStoppedLane = all {
+    peer != 0,
+    if (mutant == "ignoresQuarantineOfStoppedLane") restartLane else quarantinePeer,
   }
 
   action advertise = all {
@@ -184,7 +211,7 @@ module remote_compression_drop {
       if (early) promoteInbound(uid) else keepInbound,
       keepOutbound,
       keepInstall,
-      outcome' = if (early or known) "delivered" else if (admitted) "unknownManifest" else "refused",
+      outcome' = if (early or known) "delivered" else "unknownManifest",
     }
   }
 
@@ -197,6 +224,7 @@ module remote_compression_drop {
   action step = any {
     receiveHandshake,
     quarantinePeer,
+    quarantineStoppedLane,
     restartLane,
     advertise,
     receiveAck,
@@ -236,7 +264,7 @@ module remote_compression_drop {
     .then(advertise).then(ack(10)).expect(inboundVersion == 0 and advertising)
     .then(offerTable(10)).expect(not(installing))
     .then(frame(20, 1)).expect(outcome == "delivered" and inboundVersion == 1)
-    .then(frame(10, 1)).expect(outcome == "refused")
+    .then(frame(10, 1)).expect(outcome == "unknownManifest")
 
   run repeatedHandshakeKeepsTablesTest = withTables("none")
     .then(handshake(10))
@@ -245,7 +273,11 @@ module remote_compression_drop {
   run quarantineDropsTablesTest = withTables("none")
     .then(quarantinePeer).then(finishInstall).then(ack(10)).then(handshake(10))
     .expect(quarantined and inboundVersion == 0 and outboundVersion == 0)
-    .then(frame(10, 1)).expect(outcome == "refused")
+    .then(frame(10, 1)).expect(outcome == "unknownManifest")
+
+  run quarantineOfStoppedLaneTest = withTables("none")
+    .then(quarantineStoppedLane).expect(quarantined and inboundVersion == 0 and outboundVersion == 0)
+    .then(handshake(10)).expect(quarantined)
 
   run laneRestartKeepsInboundTablesTest = withTables("none")
     .then(restartLane)
@@ -259,6 +291,9 @@ module remote_compression_drop {
 
   run bugKeepsTablesOnQuarantineTest =
     withTables("keepsTablesOnQuarantine").then(quarantinePeer).expect(not(noTablesWithoutLivePeer))
+
+  run bugIgnoresQuarantineOfStoppedLaneTest =
+    withTables("ignoresQuarantineOfStoppedLane").then(quarantineStoppedLane).expect(not(quarantined))
 
   run bugTakesAckOfEarlierPeerTest =
     withTables("takesAckOfEarlierPeer").then(handshake(20)).then(advertise).then(ack(10))

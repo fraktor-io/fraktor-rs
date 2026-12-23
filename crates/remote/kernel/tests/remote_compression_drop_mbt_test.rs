@@ -22,7 +22,7 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   compression::{AssociationCompression, CompressionMessage, CompressionTable, PeerCompression},
-  connection::{InboundConnection, OwnControlLane},
+  connection::{InboundConnection, InboundEvent, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::{EnvelopeError, EnvelopeHeader, HeaderRef},
   handshake::{
@@ -34,6 +34,7 @@ use fraktor_remote_kernel_domain::{
   compression_table::TableVersion,
   envelope_header::FixedHeader,
   framing::{FrameLength, StreamId, TcpMagic},
+  handshake::HandshakePhase,
 };
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
@@ -109,13 +110,12 @@ impl System {
       let mut connection = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], ManifestEcho);
       let mut association = Self::association();
       connection
-        .receive(
-          &TcpMagic::DEFAULT.connection_header(stream),
-          &mut association,
-          OwnControlLane,
-          |_, _| panic!("a connection header holds no message"),
-          |error| panic!("a connection header holds no envelope: {error:?}"),
-        )
+        .receive(&TcpMagic::DEFAULT.connection_header(stream), &mut association, OwnControlLane, |event| match event {
+          | InboundEvent::Delivered { .. } => panic!("a connection header holds no message"),
+          | InboundEvent::Refused { .. } => panic!("no user message to refuse"),
+          | InboundEvent::Dropped(error) => panic!("a connection header holds no envelope: {error:?}"),
+          | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+        })
         .expect("a valid connection header");
       connection
     };
@@ -145,13 +145,12 @@ impl System {
     let frame = ControlCodec::encode(&request, uid).expect("an encodable request");
     self
       .control
-      .receive(
-        &frame,
-        &mut self.association,
-        OwnControlLane,
-        |_, _| panic!("a handshake is not a user message"),
-        |error| panic!("the request decodes: {error:?}"),
-      )
+      .receive(&frame, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { .. } => panic!("a handshake is not a user message"),
+        | InboundEvent::Refused { .. } => panic!("no user message to refuse"),
+        | InboundEvent::Dropped(error) => panic!("the request decodes: {error:?}"),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("well-formed framing");
     assert_eq!(self.association.state().peer_uid(), Some(uid));
   }
@@ -173,18 +172,17 @@ impl System {
     header.encode(&mut envelope).expect("an encodable header");
     let length = u32::try_from(envelope.len()).expect("a short envelope");
     let frame = [FrameLength::encode_header(length).as_slice(), &envelope].concat();
-    let received = RefCell::new(Received::Refused);
+    let received = RefCell::new(None);
     self
       .ordinary
-      .receive(
-        &frame,
-        &mut self.association,
-        OwnControlLane,
-        |_, message| *received.borrow_mut() = Received::Delivered(message),
-        |error| *received.borrow_mut() = Received::Dropped(error),
-      )
+      .receive(&frame, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message, .. } => *received.borrow_mut() = Some(Received::Delivered(message)),
+        | InboundEvent::Refused { .. } => *received.borrow_mut() = Some(Received::Refused),
+        | InboundEvent::Dropped(error) => *received.borrow_mut() = Some(Received::Dropped(error)),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("well-formed framing");
-    received.into_inner()
+    received.into_inner().expect("a user message has an outcome")
   }
 
   fn manifests(&mut self) -> &mut PeerCompression<String> {
@@ -231,6 +229,11 @@ impl System {
     assert_eq!(compression.manifests(), &PeerCompression::new(peer));
     assert_eq!(compression.actor_refs(), &PeerCompression::new(peer));
   }
+
+  fn assert_quarantined(&self) {
+    assert!(self.association.state().retired().contains(&PEER), "the quarantine is recorded");
+    self.assert_empty_tables(PEER);
+  }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -272,7 +275,7 @@ fn messages_in_flight_from_the_earlier_incarnation_change_nothing() {
 
   system.acknowledge(PEER);
   assert!(!system.offer_table(PEER));
-  assert_eq!(system.receive_compressed(PEER, 1), Received::Refused);
+  assert_eq!(system.receive_compressed(PEER, 1), Received::Dropped(EnvelopeError::UnknownManifest));
 
   let inbound = system.manifests().inbound();
   assert!(inbound.versions().is_advertising());
@@ -299,6 +302,25 @@ fn quarantine_drops_the_tables_and_a_handshake_of_the_same_uid_does_not_restore_
   system.assert_empty_tables(PEER);
   system.handshake(PEER);
   system.assert_empty_tables(PEER);
+}
+
+#[test]
+fn a_quarantine_is_recorded_in_every_state_of_the_lane() {
+  let mut stopped = System::with_tables();
+  stopped.association.cancel();
+  stopped.association.quarantine_peer();
+  stopped.assert_quarantined();
+  assert_eq!(stopped.association.phase(), HandshakePhase::Stopped, "a stopped lane is not started");
+
+  let mut completing = System::with_tables();
+  let request = HandshakeReq::new(UniqueAddress::new(address("peer", 2552), PEER), address("local", 2551));
+  assert!(completing.association.receive_handshake(HandshakeMessage::Request(request), true));
+  assert!(completing.association.complete_handshake().is_some(), "a request is answered");
+  assert!(completing.association.in_callback());
+  completing.association.quarantine_peer();
+  completing.assert_quarantined();
+  completing.association.finish_callback();
+  completing.assert_quarantined();
 }
 
 #[test]
@@ -421,6 +443,11 @@ impl Driver for DropDriver {
       | init if init.starts_with("init") => self.system = System::new(),
       | "receiveHandshake" => self.system.handshake(pick(step, "handshakeUid")),
       | "quarantinePeer" => self.system.association.quarantine_peer(),
+      | "quarantineStoppedLane" => {
+        self.system.association.cancel();
+        self.system.association.quarantine_peer();
+        self.system.association.restart_lane();
+      },
       | "restartLane" => {
         self.system.association.cancel();
         self.system.association.restart_lane();
@@ -482,6 +509,7 @@ fn remote_compression_drop_matches_quint_spec() {
     "finishInstall",
     "init",
     "quarantinePeer",
+    "quarantineStoppedLane",
     "receiveAck",
     "receiveFrame",
     "receiveHandshake",
@@ -504,6 +532,7 @@ fn remote_compression_drop_rejects_each_mutant() {
     ("initKeepsOutboundOnNewPeer", "receiveHandshake", outbound.to_vec()),
     ("initKeepsInstallOnNewPeer", "receiveHandshake", install.to_vec()),
     ("initKeepsTablesOnQuarantine", "quarantinePeer", [&inbound[..], &outbound, &install].concat()),
+    ("initIgnoresQuarantineOfStoppedLane", "quarantineStoppedLane", [&["quarantined"][..], &inbound].concat()),
     ("initKeepsOutboundOnLaneRestart", "restartLane", [&outbound[..], &install].concat()),
     ("initTakesAckOfEarlierPeer", "receiveAck", inbound.to_vec()),
   ] {

@@ -16,7 +16,9 @@
 // `pekko/actor/src/main/scala/org/apache/pekko`:
 //   dispatch/Dispatcher.scala:146-171 : `registerForExecution` hands the
 //       mailbox that won the bit to the executor. After a refusal it tries once
-//       more, then it lowers the bit and reports the error.
+//       more, then it lowers the bit and reports the error. A mailbox that has
+//       closed is not handed over (dispatch/Mailbox.scala:255-260), so nobody
+//       reports a refusal for one.
 //   dispatch/Mailbox.scala:216-238, 262-272 : the scheduled bit, and `run`,
 //       which lowers the bit at the end and registers the mailbox again.
 //   dispatch/AbstractDispatcher.scala:279-285 : `unregister` closes the mailbox
@@ -83,6 +85,7 @@
 //   refusedStaysScheduled: a refused sender leaves the bit up
 //   refusedKeepsNumber   : a refused sender leaves its number behind
 //   refusedLeaves        : a refused sender neither takes back nor parks
+//   closedLeavesTheEnd   : a sender refused for a closed mailbox ignores the end
 //   gatherSplit          : numbers leave in one section, enter in the next
 //   gatherIgnoresClose   : the move lists the run of a closed mailbox
 //   decidesByList        : a decision reads the list in place of the count
@@ -619,7 +622,9 @@ module dispatcher_direct_run_replay {
     may(c), s' = t, lastStep' = step, begun' = (settles_ and begins(t)),
   }
   action calls(c: int, t: State, step: Step): bool = becomes(c, through(t, c), step, false)
-  // A ticket settles once it has left its run frame. So does whoever reports that the executor refused twice.
+  // A ticket settles once it has left its run frame. So does whoever the executor refused twice, also when that is not
+  // reported, because the mailbox of the run or the whole system has closed (#2628): the run was perhaps the last work the
+  // end waited for, and nobody else has to come by.
   action callsAndSettles(c: int, t: State, step: Step): bool = {
     val u = settled(through(t, c), c)
     becomes(c, u, step, u.pc.get(c) == "idle")
@@ -650,9 +655,11 @@ module dispatcher_direct_run_replay {
   // The second refusal, or both refusals of a parked ticket.
   action rRefuseAgain(c: int): bool = {
     val p = s.pc.get(c)
+    val t = if (p == "unparks") done({ ...counted(s), passedOver: false }, c) else onward(s, c)
     all {
       Set("refused", "refusedT").contains(p) or (p == "unparks" and mayRefuse),
-      callsAndSettles(c, if (p == "unparks") done({ ...counted(s), passedOver: false }, c) else onward(s, c), RefuseAgain({ c: c })),
+      if (s.mode == "closedLeavesTheEnd" and s.closed.get(s.at.get(c))) calls(c, t, RefuseAgain({ c: c }))
+      else callsAndSettles(c, t, RefuseAgain({ c: c })),
     }
   }
   action rRunBox(w: int, r: Ref): bool = {
@@ -741,6 +748,12 @@ module dispatcher_direct_run_replay {
   run refusedStaysScheduledTest = refusedTwice("refusedStaysScheduled").expect(not(oneRunPerMailbox(s)))
   run refusedKeepsNumberTest = refusedTwice("refusedKeepsNumber").expect(not(numberHasABox(s)) and not(sharesBalanced(s)))
   run refusedLeavesTest = refusedTwice("refusedLeaves").expect(not(quietMeansNothingLeft(s)))
+
+  // The executor thinks about the box of `a`, while `a` closes and the end is asked for. Nothing else is left to do.
+  action refusedLate(mode: str): bool = begin(mode).then(rSend(1, "a")).then(rSubmit(1)).then(rRefuse(1)).then(rClose(2, "a"))
+    .then(rRequestEnd(2)).then(rRefuseAgain(1))
+  run refusedLateTest = refusedLate("none").expect(invariant and begun)
+  run closedLeavesTheEndTest = refusedLate("closedLeavesTheEnd").expect(quiet(s) and s.ending and s.list == List() and not(begun))
 
   action closedLate(mode: str): bool = begin(mode).then(rSend(1, "a")).then(rClose(2, "a")).then(rSubmit(1))
   run closedLateTest = closedLate("none").expect(invariant and s.pc.get(1) == "idle" and s.shares == 0)

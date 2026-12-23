@@ -760,6 +760,7 @@ const STEPS: [&str; 17] = [
 fn direct_run_matches_quint_spec() {
   for run in [
     "refusedTwiceTest",
+    "refusedLateTest",
     "closedLateTest",
     "closedBoxTest",
     "movedRunTest",
@@ -805,13 +806,14 @@ type Differs = fn(&Observed, &Observed) -> bool;
 
 /// The schedules on which a broken protocol and the real code part: the run of
 /// the broken model, the step at which they do, and how the two states differ.
-const CONTROLS: [(&str, &str, Differs); 16] = [
+const CONTROLS: [(&str, &str, Differs); 17] = [
   ("refusedStaysScheduledTest", "RefuseAgain", |model, real| {
     let bit = |state: &Observed| state.0.as_ref().and_then(|seen| seen.mailboxes["a"].scheduled);
     bit(model) == Some(true) && bit(real) == Some(false)
   }),
   ("refusedKeepsNumberTest", "RefuseAgain", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("refusedLeavesTest", "RefuseAgain", |model, real| waiting(model) == 1 && waiting(real) == 0),
+  ("closedLeavesTheEndTest", "RefuseAgain", |model, real| model.0.is_some() && real.0.is_none()),
   ("noRecheckTest", "Submit", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsNumberTest", "Close", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsShareTest", "Close", |model, real| shares(model) == Some(1) && shares(real) == Some(0)),

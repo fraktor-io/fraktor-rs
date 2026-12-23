@@ -33,7 +33,7 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
@@ -261,13 +261,12 @@ impl SelectionPeer {
     let mut out = Vec::new();
     self
       .inbound
-      .receive(
-        &wire,
-        &mut self.assoc,
-        OwnControlLane,
-        |env, m| out.push((env.header().origin_uid, m)),
-        |e| panic!("dropped envelope: {e:?}"),
-      )
+      .receive(&wire, &mut self.assoc, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { envelope: env, message: m } => out.push((env.header().origin_uid, m)),
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(e) => panic!("dropped envelope: {e:?}"),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("inbound receive");
     out
   }

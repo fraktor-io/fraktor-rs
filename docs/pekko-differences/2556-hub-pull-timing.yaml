@@ -1,0 +1,11 @@
+category: 一時的（原典どおりに戻す）
+topic: BroadcastHub and PartitionHub accept an element earlier than Pekko after the buffer was full
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:636-652,749-768,940-961,1383-1430,1480-1486'
+current_behavior: >-
+  Once the buffer is full, Pekko pulls upstream again only when a consumer has read half of the buffer,
+  has nothing to read, registers or leaves. The fraktor hubs accept the next element as soon as one place
+  is free. No element is lost or reordered, and the buffer limit holds.
+issue: '#2556'
+resolution_plan: >-
+  Let the consumers report as in Pekko, and accept an element only when Pekko would have pulled.
+status: open

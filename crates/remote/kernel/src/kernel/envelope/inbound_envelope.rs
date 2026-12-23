@@ -64,8 +64,8 @@ impl InboundEnvelope {
   }
 
   /// Replaces the ids of the recipient and the sender by their paths in the peer's table. A message
-  /// with an id that the table cannot resolve, or that comes on a stream without tables, is dropped
-  /// (`Codecs.scala:462-471`).
+  /// with an id that the table cannot resolve, or whose origin or stream has no table, is
+  /// dropped (`Codecs.scala:462-471`).
   pub(crate) fn resolve_actor_refs(
     &mut self,
     mut refs: Option<&mut InboundCompression<String>>,
@@ -81,8 +81,8 @@ impl InboundEnvelope {
     Ok(())
   }
 
-  /// The class manifest, read from the peer's table when the frame carries its id. An id on
-  /// a stream without tables is unknown.
+  /// The class manifest, read from the peer's table when the frame carries its id. The id of an
+  /// origin or a stream without tables is unknown.
   pub(crate) fn resolve_manifest(
     &self,
     manifests: Option<&mut InboundCompression<String>>,

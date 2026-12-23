@@ -896,7 +896,7 @@
     "quint": [
       "crates/edge/kernel/specs/edge_gateway_session.qnt#invariant"
     ],
-    "scope": "EdgeGatewaySession opening, frame exchange, bounded sending, end of the connection, delivery of the frames that arrived before the end, and return of unsent messages replayed against its spec with negative controls."
+    "scope": "EdgeGatewaySession opening, replacement of the current connection by a new one, frame exchange, bounded sending, end of the connection, delivery of the frames that arrived before the end, and return of unsent messages replayed against its spec with negative controls."
   },
   "edge-message": {
     "mbt": [
@@ -987,6 +987,21 @@
       "crates/edge/kernel/specs/edge_session.qnt#invariant"
     ],
     "scope": "Session transition table and the meaning of the armed deadline in each state."
+  },
+  "edge-tokio-gateway": {
+    "mbt": [
+      "edge-tcp-gateway-session"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_gateway_session.qnt#invariant"
+    ],
+    "scope": "The actor of TokioEdgeGateway carries messages between actors and one edge device over real TCP connections, ends the connection of a device that breaks the protocol, lets a device come back while its earlier connection remains, keeps waiting messages for the next connection, and reports lost and unsent messages as dead letters, replayed against the session spec with negative controls."
+  },
+  "edge-waiting-connections": {
+    "lean": [
+      "tools/lean/product/EdgeSession/Proofs.lean#profile_admits_connection_spec"
+    ],
+    "scope": "A gateway lets another connection wait exactly while the profile has a free place."
   },
   "edge-wire-codec": {
     "pbt": [
@@ -2608,10 +2623,14 @@
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#two_systems_complete_the_handshake_over_bytes"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#singleDelivery",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#deliversOnlyAdmitted",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#handedOverOnce",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#idsNeedAnAdmittedOrigin",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#readsEveryFrame",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#refusesForTheRightReason",
       "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#rejectsUndecodable"
     ],
-    "scope": "Resolve admitted user frames with literal or compressed manifests. Pass the serializer ID, resolved manifest and payload to the port. Deliver each decoded message once and continue after an unknown manifest or rejected payload."
+    "scope": "Resolve user frames with literal or compressed manifests and pass the serializer ID, resolved manifest and payload to the port before the origin is checked, as in Pekko. Hand each decoded message over once: delivered from an admitted origin, and refused with the reason from any other. Continue after an unknown manifest or rejected payload."
   },
   "remote-instrument-entry": {
     "lean": [
@@ -2711,6 +2730,16 @@
       "crates/remote/kernel/specs/remote_quarantine.qnt#removedInstanceParksNoInbound"
     ],
     "scope": "A removed association parks no new inbound envelope; a live association parks one only into an empty slot."
+  },
+  "remote-quarantine-notice": {
+    "mbt": [
+      "remote-quarantine-notice"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_quarantine_notice.qnt#onlyFromThePeer",
+      "crates/remote/kernel/specs/remote_quarantine_notice.qnt#refusesForTheRightReason"
+    ],
+    "scope": "Decode control messages before their origin is checked, hand those of an unknown or quarantined origin to the caller with the reason, and show the others to the observer of the control stream only."
   },
   "remote-quarantine-runtime": {
     "mbt": [
@@ -2942,11 +2971,12 @@
     ],
     "lean": [
       "tools/lean/product/CatchUpTickBudget/Proofs.lean#turn_refines",
-      "tools/lean/product/CatchUpTickBudget/Proofs.lean#plan_within_budget",
-      "tools/lean/product/CatchUpTickBudget/Proofs.lean#plan_none_steps_every_tick",
-      "tools/lean/product/CatchUpTickBudget/Proofs.lean#run_reaches_the_clock"
+      "tools/lean/product/CatchUpTickBudget/Proofs.lean#turn_within_budget",
+      "tools/lean/product/CatchUpTickBudget/Proofs.lean#run_reaches_the_clock",
+      "tools/lean/product/WheelFiling/Proofs.lean#idle_ticks_equal_the_steps",
+      "tools/lean/product/WheelFiling/Proofs.lean#idle_ticks_reach_the_clock_or_a_task"
     ],
-    "scope": "The catch-up tick budget of a drive turn (#1710): a budgeted turn steps at most the budget, the next turn goes on from there, and without a budget, and in run_until_idle, one turn steps every elapsed tick. Replayed on a real LightArrayRevolverScheduler under a manual clock, with negative controls for a step over the budget, dropped catch-up, a dropped tick, a reordered bucket and a default that stops."
+    "scope": "The catch-up tick budget of a drive turn (#1710): a budgeted turn steps at most the budget, the next turn goes on from there, and without a budget, and in run_until_idle, one turn steps every elapsed tick. A turn first passes over the ticks in which no task is due (idle_ticks), and the wheel is then as stepping through them leaves it. Replayed on a real LightArrayRevolverScheduler under a manual clock, with negative controls for a step over the budget, dropped catch-up, a dropped tick, a reordered bucket and a default that stops."
   },
   "scheduler-clock-read": {
     "mbt": [
@@ -4396,7 +4426,7 @@
     "quint": [
       "crates/stream/kernel/specs/substream_groupby_split.qnt#invariant"
     ],
-    "scope": "Key-partitioned GroupBy and predicate-delimited Split (splitWhen / splitAfter) substream fan-out stages, including maxSubstreams accounting, closed-substream recreation, per-substream firstPush and backpressure ownership, eager cancel, supervision, and parent pull re-entry guards."
+    "scope": "Key-partitioned GroupBy and predicate-delimited Split (splitWhen / splitAfter) substream fan-out stages, including maxSubstreams accounting, closed-substream recreation, per-substream firstPush and backpressure ownership, the subscription timers of GroupBy, eager cancel, supervision, and parent pull re-entry guards."
   },
   "stream-substream-lifecycle": {
     "mbt": [
@@ -5442,5 +5472,39 @@
       "crates/actor/bundle/specs/wildcard_index.qnt#invariant"
     ],
     "scope": "WildcardIndex: one run per case of Pekko's WildcardIndexSpec, plus runs for the order of precedence without backtracking, the fallback to the double-wildcard tree, and the port's own rules (a suffix pattern inserted again keeps its subtree, the root emptiness counts suffix children, and the first matching suffix in key order wins). After every step the replay compares what the operation returned (the value find answers, or the element DoubleWildcardAsSuffix names) and is_empty. FindBefore looks into the index each insert was called on, which stays unchanged."
+  },
+  "persistence-write-failure": {
+    "mbt": [
+      "persistence-write-failure"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
+    ],
+    "scope": "After an uncertain write, PersistentActor stops by default or waits for a restart as a new writer. It hands over stashed commands only when it stops. A late record of an earlier writer does not remove confirmed events, as long as replay has seen that writer before."
+  },
+  "persistence-failure-backoff": {
+    "lean": [
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#new_accepts_only_ordered_positive_delays",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_refines",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_within_bounds",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_never_falls",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_is_maximum_once_doubling_passes_it",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_reaches_maximum",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#stop_policy_never_restarts",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#requested_stop_never_restarts",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#restarts_iff_may_restart",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#restart_has_next_attempt_and_delay",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#attempts_stay_within_limit"
+    ],
+    "mbt": [
+      "persistence-write-failure"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
+    ],
+    "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum. The replay compares the attempt and the delay after each step."
   }
 }

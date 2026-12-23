@@ -29,8 +29,6 @@ mod substream_outlet;
 mod too_many_substreams_open_error;
 
 #[cfg(test)]
-mod substream_groupby_split_test;
-#[cfg(test)]
 mod substream_lifecycle_test;
 #[cfg(test)]
 mod substream_prefix_tail_test;

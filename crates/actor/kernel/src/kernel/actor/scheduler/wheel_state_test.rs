@@ -21,8 +21,10 @@ use alloc::vec::Vec;
 use core::iter;
 use core::time::Duration;
 
+use fraktor_testkit_pbt::rng::SplitMix64;
+
 use super::super::wheel::WheelDue;
-use super::super::{InlineTaskExecutor, SchedulerTask, TaskExecutor, TaskHolder};
+use super::super::{Cancellable, InlineTaskExecutor, SchedulerTask, TaskExecutor, TaskHolder};
 use super::WheelState;
 use crate::kernel::sync::Arc;
 
@@ -114,4 +116,87 @@ fn a_due_time_that_has_come_is_given_out_at_once() {
   let mut wheel = WheelState::new(8, 10, Some(0));
   assert_eq!(wheel.ingest_queue([holder_due_at(10), holder_due_at(12), holder_due_at(13)].into_iter(), 12).len(), 2);
   assert!(wheel.has_tasks());
+}
+
+/// Two wheels that take the same tasks. One steps through every tick, as
+/// Pekko's thread does, and the other counts the idle ticks at once.
+struct TwoWheels {
+  stepping: WheelState,
+  skipping: WheelState,
+  tasks: Vec<[Arc<TaskHolder>; 2]>,
+  steps_taken: usize,
+}
+
+impl TwoWheels {
+  const TICK_NANOS: i64 = 10;
+
+  fn new() -> Self {
+    let wheel = || WheelState::new(8, Self::TICK_NANOS, Some(0));
+    Self { stepping: wheel(), skipping: wheel(), tasks: Vec::new(), steps_taken: 0 }
+  }
+
+  fn file(&mut self, ticks: i32, now: i64) {
+    let task = [holder(ticks), holder(ticks)];
+    let [stepping, skipping] = task.clone();
+    assert!(self.stepping.ingest_queue([stepping].into_iter(), now * Self::TICK_NANOS).is_empty());
+    assert!(self.skipping.ingest_queue([skipping].into_iter(), now * Self::TICK_NANOS).is_empty());
+    self.tasks.push(task);
+  }
+
+  /// Brings both wheels up to `now` and returns the tick and the number of
+  /// each task that ran, as each wheel ran them.
+  fn catch_up(&mut self, now: i64) -> [Vec<(i64, usize)>; 2] {
+    let now_nanos = now * Self::TICK_NANOS;
+    let mut stepped = Vec::new();
+    while self.stepping.ticks_behind(now_nanos) > 0 {
+      let tick = self.stepping.total_tick;
+      stepped.extend(self.stepping.advance_bucket().iter().filter_map(|due| Some((tick, self.number(0, due)?))));
+    }
+    let mut skipped = Vec::new();
+    while self.skipping.ticks_behind(now_nanos) > 0 {
+      assert!(self.skipping.skip_idle_ticks(now_nanos).iter().all(|taken| taken.is_cancelled()));
+      for _ in 0..self.skipping.wheel_size().min(self.skipping.ticks_behind(now_nanos) as usize) {
+        let tick = self.skipping.total_tick;
+        skipped.extend(self.skipping.advance_bucket().iter().filter_map(|due| Some((tick, self.number(1, due)?))));
+        self.steps_taken += 1;
+      }
+    }
+    [stepped, skipped]
+  }
+
+  /// The number of the task that a wheel took out, or `None` when the task was
+  /// cancelled.
+  fn number(&self, wheel: usize, due: &Arc<TaskHolder>) -> Option<usize> {
+    let number = self.tasks.iter().position(|task| Arc::ptr_eq(&task[wheel], due)).expect("a task that was filed");
+    (!due.is_cancelled()).then_some(number)
+  }
+}
+
+#[test]
+fn a_wheel_that_counts_idle_ticks_at_once_runs_each_task_at_the_tick_where_stepping_runs_it() {
+  let (mut ran, mut ticks, mut steps) = (0, 0, 0);
+  for seed in 1..=64 {
+    let mut random = SplitMix64::new(seed);
+    let mut wheels = TwoWheels::new();
+    let mut now = 0;
+    for _ in 0..100 {
+      for _ in 0..random.next_u64_below(4) {
+        wheels.file(1 + random.next_u64_below(200) as i32, now);
+      }
+      if random.next_bool() && !wheels.tasks.is_empty() {
+        let number = random.next_u64_below(wheels.tasks.len() as u64) as usize;
+        assert_eq!(wheels.tasks[number][0].cancel(), wheels.tasks[number][1].cancel());
+      }
+      now += random.next_u64_below(100) as i64;
+      let [stepped, skipped] = wheels.catch_up(now);
+      assert_eq!(skipped, stepped, "seed {seed}, up to tick {now}");
+      assert_eq!(wheels.skipping.total_tick, wheels.stepping.total_tick);
+      assert_eq!(wheels.skipping.held, wheels.stepping.held, "seed {seed}, tasks left in the wheel at tick {now}");
+      ran += skipped.len();
+    }
+    ticks += now;
+    steps += wheels.steps_taken;
+  }
+  assert!(ran > 1_000, "only {ran} tasks ran");
+  assert!(steps < ticks as usize, "no tick was passed over in {ticks} ticks");
 }

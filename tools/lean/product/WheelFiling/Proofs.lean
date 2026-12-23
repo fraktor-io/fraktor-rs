@@ -13,6 +13,10 @@ the rules of `crates/actor/bundle/specs/scheduler_clock_read.qnt`:
 | `filedWithinDelay` | `no_extra_turn`, `waits_at_most_the_delay_and_a_tick` |
 | `sleepsAtMostOneTick` | `sleeps_at_most_a_tick` |
 
+`idle_ticks` has no model of its own. Counting ticks at once has to leave the wheel as stepping
+through them does (`WheelState::advance_bucket`), so its theorems compare it with those steps:
+`idle_ticks_equal_the_steps`, `idle_ticks_reach_the_clock_or_a_task`, `idle_ticks_of_an_empty_wheel`.
+
 `W` is the tick the wheel steps next, counted without a wrap; the code holds it as an `i32` that
 wraps around, which is `Int.bmod W (2 ^ 32)`. Times are nanoseconds since the start of the wheel.
 
@@ -30,6 +34,12 @@ namespace WheelFiling.Spec
 /-- The tick a task is due at: its due time, rounded up to a tick. -/
 def dueTick (elapsed tick delay : Int) : Int :=
   (elapsed + delay * tick + tick - 1).tdiv tick
+
+/-- The count of a task after the wheel came to its bucket `n` times. Each time a count of a turn
+or more loses a turn; `none` means that the wheel ran the task at an earlier time or this one. -/
+def countAfter (turn : Nat) : Nat → Nat → Option Nat
+  | 0, count => some count
+  | n + 1, count => if turn ≤ count then countAfter turn n (count - turn) else none
 
 end WheelFiling.Spec
 
@@ -268,5 +278,79 @@ theorem sleeps_at_most_a_tick (until_tick t : Std.I64) (ht : 0 < t.val) :
   split
   · simp only [WP.spec_ok]; scalar_tac
   · split <;> simp only [WP.spec_ok] <;> scalar_tac
+
+/- Informal: a count of `n` turns or more loses a turn at each of the `n` times. -/
+theorem count_after_turns (turn : Nat) :
+    ∀ n count, n * turn ≤ count → countAfter turn n count = some (count - n * turn) := by
+  intro n
+  induction n with
+  | zero => intro count _; simp [countAfter]
+  | succ n ih =>
+    intro count h
+    rw [Nat.succ_mul] at h
+    have h1 : turn ≤ count := Nat.le_trans (Nat.le_add_left turn (n * turn)) h
+    have h2 : n * turn ≤ count - turn := Nat.le_sub_of_add_le h
+    simp only [countAfter, h1, ↓reduceIte]
+    rw [ih _ h2, Nat.sub_sub, Nat.succ_mul, Nat.add_comm turn]
+
+/- Informal: taking the rest of a division by a turn off leaves the whole turns. -/
+theorem idle_ticks_are_whole_turns (behind turn soonest : Std.U64) (ht : 0 < turn.val) :
+    actor.idle_ticks.idle_ticks behind turn (some soonest) ⦃ r =>
+      r.val = min soonest.val behind.val / turn.val * turn.val ⦄ := by
+  have hwhole (n : Nat) : n - n % turn.val = n / turn.val * turn.val := by
+    have h := Nat.div_add_mod n turn.val
+    rw [Nat.mul_comm] at h
+    exact Nat.sub_eq_of_eq_add h.symm
+  unfold actor.idle_ticks.idle_ticks
+  by_cases h : soonest < behind
+  · have hmin : min soonest.val behind.val = soonest.val := by scalar_tac
+    have hle := Nat.mod_le soonest.val turn.val
+    simp only [h, ↓reduceIte, bind_ok, hmin]
+    step as ⟨rest, hrest⟩
+    step as ⟨r, hr⟩
+    rw [← hwhole, ← hrest]
+    scalar_tac
+  · have hmin : min soonest.val behind.val = behind.val := by scalar_tac
+    have hle := Nat.mod_le behind.val turn.val
+    simp only [h, ↓reduceIte, bind_ok, hmin]
+    step as ⟨rest, hrest⟩
+    step as ⟨r, hr⟩
+    rw [← hwhole, ← hrest]
+    scalar_tac
+
+/- Informal: `r` ticks are `n` whole turns, so the wheel comes to each bucket `n` times in them and
+ends at the bucket it started from. No count is below `soonest`, which is at least `n` turns, so
+none of those times runs a task, and each count loses `r`. -/
+theorem idle_ticks_equal_the_steps (behind turn soonest : Std.U64) (ht : 0 < turn.val) :
+    actor.idle_ticks.idle_ticks behind turn (some soonest) ⦃ r =>
+      r.val ≤ behind.val ∧
+      ∃ n, r.val = n * turn.val ∧
+        ∀ count, soonest.val ≤ count → countAfter turn.val n count = some (count - r.val) ⦄ := by
+  apply WP.spec_mono (idle_ticks_are_whole_turns behind turn soonest ht)
+  intro r hr
+  have hle : r.val ≤ min soonest.val behind.val := by
+    rw [hr]; exact Nat.div_mul_le_self _ _
+  refine ⟨Nat.le_trans hle (Nat.min_le_right _ _), _, hr, fun count hcount => ?_⟩
+  have hturns : r.val ≤ count := Nat.le_trans hle (Nat.le_trans (Nat.min_le_left _ _) hcount)
+  rw [hr] at hturns ⊢
+  exact count_after_turns _ _ _ hturns
+
+/- Informal: the rest of a division by a turn is less than a turn. So less than a turn is left to
+the clock, or the task with the lowest count runs before the turn is over. -/
+theorem idle_ticks_reach_the_clock_or_a_task (behind turn soonest : Std.U64) (ht : 0 < turn.val) :
+    actor.idle_ticks.idle_ticks behind turn (some soonest) ⦃ r =>
+      behind.val < r.val + turn.val ∨ soonest.val < r.val + turn.val ⦄ := by
+  apply WP.spec_mono (idle_ticks_are_whole_turns behind turn soonest ht)
+  intro r hr
+  have hlt := Nat.lt_div_mul_add (a := min soonest.val behind.val) ht
+  rw [← hr] at hlt
+  rcases Nat.le_total soonest.val behind.val with h | h
+  · right; rwa [Nat.min_eq_left h] at hlt
+  · left; rwa [Nat.min_eq_right h] at hlt
+
+/- Informal: without a task every step only counts a tick. -/
+theorem idle_ticks_of_an_empty_wheel (behind turn : Std.U64) :
+    actor.idle_ticks.idle_ticks behind turn none ⦃ r => r = behind ⦄ := by
+  simp [actor.idle_ticks.idle_ticks, WP.spec_ok]
 
 end WheelFiling.Proofs

@@ -29,7 +29,7 @@ scenarios:
     - mergeConsumerPull
     - mergeProducerFinish
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-298
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
@@ -49,7 +49,7 @@ scenarios:
     - mergeProducerFinish
     - mergeDrainComplete
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:184-190
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-261
@@ -66,7 +66,7 @@ scenarios:
     - mergeProducerPush
     - mergeConsumerCancel
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
   SCN-SHB-004:
@@ -86,7 +86,7 @@ scenarios:
     - broadcastConsume0
     - broadcastConsume1
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:623-632
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:636-643
@@ -111,7 +111,7 @@ scenarios:
     - broadcastHubStop
     - broadcastUpstreamFail
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:712-723
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:801-852
@@ -132,7 +132,7 @@ scenarios:
     - broadcastConsumerCancel0
     - broadcastConsumerCancel1
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-688
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
@@ -152,7 +152,7 @@ scenarios:
     - partitionPublishDrop
     - partitionConsume
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1339-1359
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
@@ -170,7 +170,7 @@ scenarios:
     - partitionUnregister1
     - partitionConsume
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1429
   SCN-SHB-009:
@@ -185,7 +185,7 @@ scenarios:
     - partitionPublishTo0
     - partitionUpstreamFail
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1475
   SCN-SHB-010:
@@ -203,7 +203,7 @@ scenarios:
     - partitionConsume
     - partitionConsumerCompletes
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/hub_mbt_test.rs::replays_hub_positive_traces]
+    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550

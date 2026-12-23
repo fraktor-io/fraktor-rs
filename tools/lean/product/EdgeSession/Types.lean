@@ -28,13 +28,14 @@ structure edge_credit_budget.EdgeCreditBudget where
   available : Std.U16
 
 /-- [fraktor_edge_domain::edge_profile::EdgeProfile]
-    Source: 'crates/edge/domain/src/edge_profile.rs', lines 9:0-17:1
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 9:0-18:1
     Visibility: public -/
 structure edge_profile.EdgeProfile where
   max_frame_bytes : Std.U16
   initial_credits : Std.U16
   max_outbound_queue : Std.U16
   max_offline_queue : Std.U16
+  max_waiting_connections : Std.U16
   connect_timeout_millis : Std.U32
   min_backoff_millis : Std.U32
   max_backoff_millis : Std.U32

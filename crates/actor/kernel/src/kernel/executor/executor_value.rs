@@ -758,7 +758,9 @@ impl PendingUnsubscriberDebug {
   }
 }
 
-pub(super) type CustomScatterGatherTimeoutEntry = (Option<ScatterGatherTimeout>, Option<Arc<dyn Cancellable>>);
+/// The expiry of a router deadline that has a task on the scheduler, and that
+/// task once it is booked.
+pub(super) type ScheduledRouterDeadline = (Option<ScatterGatherTimeout>, Option<Arc<dyn Cancellable>>);
 
 /// Mutable system-wide tables guarded by [`SharedTables`]'s rank-2 lock.
 ///
@@ -878,7 +880,9 @@ pub(super) struct ExecutorState {
   pub(super) fsm_state_extra_slots: BTreeMap<ActorKey, Vec<FsmTimerSlot>>,
   pub(super) scatter_gather_timeouts: BTreeMap<(Duration, ScatterGatherTimeoutKey), ScatterGatherTimeout>,
   pub(super) scatter_gather_timeout_deadlines: BTreeMap<ScatterGatherTimeoutKey, Duration>,
-  pub(super) custom_scatter_gather_timeouts: BTreeMap<ScatterGatherTimeoutKey, CustomScatterGatherTimeoutEntry>,
+  /// The deadlines that have a task of their own on the scheduler. Whoever takes
+  /// one out of here ends it.
+  pub(super) scheduled_router_deadlines: BTreeMap<ScatterGatherTimeoutKey, ScheduledRouterDeadline>,
   /// Lowered by every timer put in `receive_timeout_index`,
   /// `fsm_timer_index`, or `scatter_gather_timeouts`.
   pub(super) timer_floor: Arc<TimerFloor>,
@@ -1145,10 +1149,10 @@ pub(crate) struct SharedTables {
   pub(super) self_handle: Weak<Executor>,
   extensions: Option<Weak<dyn ExtensionRegistry>>,
   /// Execution context ID currently between `boundary.poll()` and
-  /// `manual.submit()`, serialized so concurrent `run_one`/`await_envelope`
-  /// drivers preserve FIFO boundary delivery order without holding `inner`. A
-  /// stage of the end holds it while it looks for work, so that no envelope is
-  /// between the two then.
+  /// `manual.queue_envelope()`, serialized so concurrent `run_one` drivers
+  /// preserve FIFO boundary delivery order without holding `inner`. A stage of
+  /// the end holds it while it looks for work, so that no envelope is between
+  /// the two then.
   boundary_poll_owner: AtomicUsize,
   termination: TerminationFuture,
   pub(super) reservations: Arc<ReservationTracker>,
@@ -1355,7 +1359,7 @@ impl Executor {
       fsm_state_extra_slots: BTreeMap::new(),
       scatter_gather_timeouts: BTreeMap::new(),
       scatter_gather_timeout_deadlines: BTreeMap::new(),
-      custom_scatter_gather_timeouts: BTreeMap::new(),
+      scheduled_router_deadlines: BTreeMap::new(),
       timer_floor: Arc::clone(&timer_floor),
       discarded_scatter_gather_timeouts: BTreeSet::new(),
       #[cfg(feature = "blocking-api")]
@@ -5177,28 +5181,46 @@ impl SharedTables {
     false
   }
 
+  /// Moves the next envelope from the boundary into the list of work, and
+  /// returns whether there was one.
+  ///
+  /// The callers do this one at a time, so that the envelopes enter the list
+  /// in the order in which they left the boundary. Each waits for its turn
+  /// without a limit, so a turn ends before anything outside the system is
+  /// called. The executor that is offered the ticket, the subscribers that
+  /// hear of its refusal, the signal that wakes a waiting caller and the `Drop`
+  /// of an envelope the closed list refuses may each wait for a thread that
+  /// waits for its turn (#2628).
+  fn take_one_from_boundary(&self) -> bool {
+    let queued = {
+      let _turn = self.await_boundary_turn();
+      self.boundary.poll().map(|envelope| self.manual.queue_envelope(envelope))
+    };
+    let Some(queued) = queued else {
+      return false;
+    };
+    drop(self.manual.follow_up(queued, None));
+    true
+  }
+
+  /// Waits until no other context reads the boundary.
+  fn await_boundary_turn(&self) -> BoundaryPollGuard<'_> {
+    loop {
+      if let Some(turn) = self.try_boundary_turn() {
+        return turn;
+      }
+      hint::spin_loop();
+    }
+  }
+
   /// Lets this context alone take envelopes from the boundary until it drops the
-  /// guard. Returns `None` while another context does.
-  fn try_own_boundary_polls(&self) -> Option<BoundaryPollGuard<'_>> {
+  /// guard. Returns `None` while another context does. A context that already
+  /// has its turn goes on with it, or it would wait for itself.
+  fn try_boundary_turn(&self) -> Option<BoundaryPollGuard<'_>> {
     let owner = self.effective_context_key().saturating_add(1);
     match self.boundary_poll_owner.compare_exchange(0, owner, Ordering::Acquire, Ordering::Relaxed) {
       | Err(current) if current != owner => None,
       | entered => Some(BoundaryPollGuard { owner: &self.boundary_poll_owner, outermost: entered.is_ok() }),
-    }
-  }
-
-  fn take_one_from_boundary(&self) -> bool {
-    let _polls = loop {
-      if let Some(polls) = self.try_own_boundary_polls() {
-        break polls;
-      }
-      hint::spin_loop();
-    };
-    if let Some(envelope) = self.boundary.poll() {
-      self.manual.submit(ManualTask::Envelope(envelope));
-      true
-    } else {
-      false
     }
   }
 
@@ -5922,7 +5944,7 @@ impl SharedTables {
   fn end_has_no_work(&self) -> bool {
     let nothing_runs = || self.reservations.live() == 0 && self.inner.with(|s| s.active_runs == 0);
     while nothing_runs() {
-      if let Some(_polls) = self.try_own_boundary_polls() {
+      if let Some(_turn) = self.try_boundary_turn() {
         return nothing_runs() && !self.boundary.has_pending();
       }
       hint::spin_loop();
@@ -6234,10 +6256,6 @@ impl SharedTables {
     for lane in &mut lanes {
       unsent.push(lane.recipients.with(|recipients| mem::replace(recipients, vec::Vec::new().into_iter())));
     }
-    if let Some(scheduler) = &self.custom_scheduler {
-      scheduler.close();
-    }
-    self.scheduler.close();
     for reference in fn_refs.iter().filter(|reference| *reference != self.dead_letters.as_ref()) {
       if let Some(boundary) = reference.boundary() {
         boundary.close();
@@ -6248,10 +6266,6 @@ impl SharedTables {
       held.push(entry.mailbox.close());
     }
     let (undelivered, tasks) = self.close_queued_tasks();
-    if let Some(pool) = self.manual.pool() {
-      pool.shutdown();
-    }
-    self.dispatcher_execution_context.shutdown();
     drop(pending);
     drop(waiting_fn);
     drop(fn_refs);
@@ -6266,7 +6280,7 @@ impl SharedTables {
     self.tree.clear();
     self.queued_notices.store(0, Ordering::Relaxed);
     self.manual.clear_pending_dwms();
-    let (dropped_rest, receive_timeout_tasks, mut fsm_timers, custom_scatter_gather_timeouts) = self.inner.with(|s| {
+    let (dropped_rest, receive_timeout_tasks, mut fsm_timers, scheduled_router_deadlines) = self.inner.with(|s| {
       let ref_parents = mem::take(&mut s.ref_parents);
       s.active_runs = 0;
       let nc_watched_by = mem::take(&mut s.non_cell_watched_by);
@@ -6278,14 +6292,14 @@ impl SharedTables {
       s.fsm_timer_index.clear();
       #[cfg(feature = "test-support")]
       s.fsm_state_extra_slots.clear();
-      let custom_scatter_gather_timeouts = mem::take(&mut s.custom_scatter_gather_timeouts);
+      let scheduled_router_deadlines = mem::take(&mut s.scheduled_router_deadlines);
       s.running.clear();
       let callbacks = (mem::take(&mut s.termination_callbacks), mem::take(&mut s.termination_callback_queue));
       (
         (ref_parents, nc_watched_by, receive_timeouts, callbacks),
         receive_timeout_tasks,
         fsm_timers,
-        custom_scatter_gather_timeouts,
+        scheduled_router_deadlines,
       )
     });
     for (_, handle) in receive_timeout_tasks.into_values() {
@@ -6298,7 +6312,7 @@ impl SharedTables {
         handle.cancel();
       }
     }
-    for (expire, handle) in custom_scatter_gather_timeouts.into_values() {
+    for (expire, handle) in scheduled_router_deadlines.into_values() {
       if let Some(handle) = handle {
         handle.cancel();
       }
@@ -6401,11 +6415,58 @@ impl SharedTables {
     }
   }
 
-  /// Arms completion of the system's termination future, publishing once the
-  /// last active mailbox reservation drops.
+  /// Closes the scheduler, once, after the last termination callback and
+  /// before the end completes, and then shuts the dispatchers' executors down.
+  ///
+  /// Pekko registers `stopScheduler()` as the first termination callback, so
+  /// it runs last (`ActorSystem.scala:1093`, `:1335-1363`), and its
+  /// dispatchers live until the scheduler runs or refuses their shutdown
+  /// action (`AbstractDispatcher.scala:245-259`, `:287-305`). It is a step of
+  /// its own here because a fatal end drops the callbacks.
+  fn stop_scheduler(&self) {
+    if !self.inner.with(|s| s.lifecycle.claim_scheduler_stop()) {
+      return;
+    }
+    if let Some(scheduler) = &self.custom_scheduler {
+      self.report_unwind(|| scheduler.close());
+    }
+    self.report_unwind(|| self.scheduler.close());
+    self.report_unwind(|| {
+      if let Some(pool) = self.manual.pool() {
+        pool.shutdown();
+      }
+    });
+    self.report_unwind(|| self.dispatcher_execution_context.shutdown());
+  }
+
+  /// Runs `step`, and reports a panic as the default dispatcher reports a
+  /// termination callback that throws (`ActorSystem.scala:1354`). It never
+  /// unwinds, so the end may run it while its caller's thread unwinds.
+  fn report_unwind(&self, step: impl FnOnce()) {
+    let Err(payload) = catch_unwind(step) else {
+      return;
+    };
+    execution_host::ignore_unwind(|| {
+      let (cause_type, message) = execution_host::describe_panic_payload(payload.as_ref());
+      let error = Error::with_cause_and_message(
+        String::from(cause_type),
+        message.clone(),
+        String::from(DISPATCHER_LOG_SOURCE),
+        ACTOR_LOG_CLASS,
+        message.as_deref(),
+      );
+      self.report_dispatch_failure(error.with_captured_cause(ErrorCause::from_payload(payload)));
+    });
+  }
+
+  /// Stops the scheduler and arms completion of the system's termination
+  /// future, publishing once the last active mailbox reservation drops.
   fn complete_termination(&self) {
     let outcome = self.termination_outcome();
-    self.reservations.arm_completion(self.termination.clone(), outcome);
+    drop(FinishOnDrop {
+      shared: self,
+      pending: Some((Arc::clone(&self.reservations), self.termination.clone(), outcome)),
+    });
   }
 
   fn termination_outcome(&self) -> TerminationOutcome {
@@ -8041,7 +8102,7 @@ impl Executor {
     let has_deferred = pending_completion.is_some() || !callbacks.is_empty();
     let deferred_completion =
       has_deferred.then(|| (executor.enter_deferred_completion(), executor.enter_teardown_context()));
-    let finish_on_drop = FinishOnDrop { pending: pending_completion };
+    let finish_on_drop = FinishOnDrop { shared: executor, pending: pending_completion };
     let run_callbacks = || executor.run_system_termination_callbacks(callbacks);
     let result = match result {
       | Ok(value) => {
@@ -8374,15 +8435,31 @@ impl Drop for FatalOnUnwind<'_> {
   }
 }
 
-// Completes the system's termination future on both normal return and unwind
-// from `register_on_termination` callbacks.
-struct FinishOnDrop {
-  pending: Option<(Arc<ReservationTracker>, TerminationFuture, TerminationOutcome)>,
+type PendingCompletion = (Arc<ReservationTracker>, TerminationFuture, TerminationOutcome);
+
+// Stops the scheduler and completes the system's termination future on both
+// normal return and unwind from `register_on_termination` callbacks.
+struct FinishOnDrop<'a> {
+  shared: &'a SharedTables,
+  pending: Option<PendingCompletion>,
 }
 
-impl Drop for FinishOnDrop {
+impl Drop for FinishOnDrop<'_> {
   fn drop(&mut self) {
-    if let Some((reservations, termination, outcome)) = self.pending.take() {
+    let completion = CompleteOnDrop(self.pending.take());
+    if completion.0.is_some() {
+      self.shared.stop_scheduler();
+    }
+  }
+}
+
+// Completes the end also when the scheduler of a user panics while it closes
+// on a host that cannot catch the panic.
+struct CompleteOnDrop(Option<PendingCompletion>);
+
+impl Drop for CompleteOnDrop {
+  fn drop(&mut self) {
+    if let Some((reservations, termination, outcome)) = self.0.take() {
       reservations.arm_completion(termination, outcome);
     }
   }

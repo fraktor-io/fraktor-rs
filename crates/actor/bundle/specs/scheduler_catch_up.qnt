@@ -114,8 +114,8 @@ module scheduler_catch_up {
     hasQueuedSlots(st0, st1, st2) or hasPendingSlots(st0, st1, st2)
 
   pure def behindOf(n: int, w: int): int = if (n + 1 - w > 0) n + 1 - w else 0
-  // `CatchUpTurn::plan`: the ticks a turn steps and whether ticks remain
-  // behind for a later turn.
+  // `CatchUpTickBudget::turn`: the ticks a turn steps and whether ticks remain
+  // behind for a later turn. A turn without a budget steps every tick behind.
   pure def turnTicks(b: int, behind: int): int = if (b == 0 or behind <= b) behind else b
   pure def turnMore(b: int, behind: int): bool = b != 0 and behind > b
   // `is_catching_up`: a budget is set, a task is scheduled and the wheel is
@@ -328,7 +328,9 @@ module scheduler_catch_up {
 
   // One turn under budget `b`. With nothing scheduled the turn does nothing.
   // An empty wheel first moves to the clock in one step
-  // (`skip_idle_ticks`). The turn steps the ticks `turnTicks` plans and,
+  // (`skip_idle_ticks`). That step also passes over whole turns of the wheel in
+  // which no task is due (`idle_ticks`), but no delay here is as long as a
+  // turn. The turn steps the ticks `turnTicks` plans and,
   // unless ticks remain, takes the queue in without stepping another tick
   // (`take_in_queue` with a budget, the step that sleeps without one). The
   // clock does not move during a turn, so both close the same way here.

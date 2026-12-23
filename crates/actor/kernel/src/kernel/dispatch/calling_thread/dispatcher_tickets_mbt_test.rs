@@ -125,7 +125,7 @@ fn a_panicking_lazy_factory_restores_the_mailbox_reservation() {
     WeakScheduler::wheel(Weak::new()),
   );
   let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
-  let pool = DispatcherPool::with_dispatchers(vec![dispatcher], Some(0), None, Box::new(|| {}));
+  let pool = DispatcherPool::with_dispatchers(vec![dispatcher], Some(0), None, Box::new(|_| {}));
   manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
   let mailbox = mailbox(&manual);
   let submit = || {
@@ -249,8 +249,8 @@ impl Bench {
     let pool = DispatcherPool::new(
       vec![Arc::clone(&keeper) as Arc<dyn DispatcherExecutor>],
       Some(0),
-      Box::new(move || {
-        counted.fetch_add(1, Ordering::Relaxed);
+      Box::new(move |report| {
+        counted.fetch_add(i64::from(report), Ordering::Relaxed);
       }),
     );
     manual.install_pool(
@@ -476,7 +476,7 @@ fn a_refusing_slot_does_not_hold_back_the_tickets_of_another() {
   let shut = Arc::new(Keeper::default());
   let other = Arc::new(Keeper::default());
   let executors: Vec<Arc<dyn DispatcherExecutor>> = vec![Arc::clone(&shut) as _, Arc::clone(&other) as _];
-  let pool = DispatcherPool::new(executors, None, Box::new(|| {}));
+  let pool = DispatcherPool::new(executors, None, Box::new(|_| {}));
   manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
   // The termination keeps the refused runs in the list, so each slot keeps
   // the ticket it is owed.
