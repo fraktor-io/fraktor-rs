@@ -35,6 +35,7 @@ use crate::kernel::tests::StdLockFactory;
 use fraktor_actor_port::sync::{LockFactory, RawLock};
 
 mod lock_owner_mbt_test;
+mod lock_take_release_mbt_test;
 
 use core::any::Any;
 use core::mem;
