@@ -5976,11 +5976,11 @@ impl SharedTables {
       return false;
     }
     let context = self.effective_context_id();
-    let mut refused = Vec::new();
+    let mut gathered = None;
     let started = self.inner.with(|s| {
-      refused = self.gather_runs(s);
+      gathered = self.gather_runs(s);
       // The refused runs still count, and go as soon as this section ends.
-      let no_work = self.reservations.live() == refused.len();
+      let no_work = self.reservations.live() == gathered.as_ref().map_or(0, Vec::len);
       let decision = if owe {
         s.settle_decision_from(context, start_now, no_work)
       } else {
@@ -6004,7 +6004,7 @@ impl SharedTables {
       s.lifecycle.begin_terminating(context);
       Some(None)
     });
-    drop(refused);
+    self.leave_gathered(gathered);
     let Some(listener) = started else {
       return false;
     };
@@ -6182,15 +6182,25 @@ impl SharedTables {
   /// section of `inner` it decides in. From the request on, a new run goes to
   /// the list by itself.
   ///
-  /// Returns the runs the list refused. The caller drops them outside
-  /// `inner`, because the last one can complete the end and wake those who
-  /// wait for it.
-  fn gather_runs(&self, state: &mut ExecutorState) -> Vec<MailboxRun<ActorCell>> {
+  /// Returns the runs the list refused, once it has moved the others. The
+  /// caller hands them to [`leave_gathered`](Self::leave_gathered).
+  fn gather_runs(&self, state: &mut ExecutorState) -> Option<Vec<MailboxRun<ActorCell>>> {
     if state.runs_gathered || self.manual.pool().is_none() || !self.settle_attention.is_end_raised() {
-      return Vec::new();
+      return None;
     }
     state.runs_gathered = true;
-    self.manual.gather(state.actors.values().map(|entry| &entry.mailbox))
+    Some(self.manual.gather(state.actors.values().map(|entry| &entry.mailbox)))
+  }
+
+  /// Drops the runs the list refused, and wakes the callers that wait for the
+  /// end: they look for work in the list only, and an executor may leave a run
+  /// to the thread of such a caller. Called outside `inner`, because the last
+  /// run can complete the end and wake those who wait for it.
+  fn leave_gathered(&self, gathered: Option<Vec<MailboxRun<ActorCell>>>) {
+    if let Some(refused) = gathered {
+      drop(refused);
+      self.wake_waiters();
+    }
   }
 
   /// Lets no run start and no message in from now on. Taking the state shows
@@ -6203,11 +6213,11 @@ impl SharedTables {
   /// has closed every mailbox would leave them behind (#105).
   ///
   /// Returns what [`gather_runs`](Self::gather_runs) does.
-  fn close_routes(&self, state: &mut ExecutorState) -> Vec<MailboxRun<ActorCell>> {
+  fn close_routes(&self, state: &mut ExecutorState) -> Option<Vec<MailboxRun<ActorCell>>> {
     self.settle_attention.raise_end();
-    let refused = self.gather_runs(state);
+    let gathered = self.gather_runs(state);
     self.routes_closed.store(true, Ordering::SeqCst);
-    refused
+    gathered
   }
 
   /// Closes the system once every stage of its end is done, no actor run is
@@ -6220,13 +6230,13 @@ impl SharedTables {
     if !self.settle_attention.needs_settle() {
       return;
     }
-    let refused = self.inner.with(|s| {
+    let closed = self.inner.with(|s| {
       let ready = s.termination_settle_decision(false, false) == TerminationSettleDecision::FinishSystem
         && s.lifecycle.take_finish_ready();
       ready.then(|| self.close_routes(s))
     });
-    if let Some(refused) = refused {
-      drop(refused);
+    if let Some(gathered) = closed {
+      self.leave_gathered(gathered);
       self.finish_termination();
     }
   }
@@ -6242,9 +6252,9 @@ impl SharedTables {
         None
       }
     });
-    if let Some(refused) = claimed {
+    if let Some(gathered) = claimed {
       let _guard = FatalCleanupGuard { shared: self };
-      drop(refused);
+      self.leave_gathered(gathered);
       self.finish_termination();
     }
   }
@@ -6344,8 +6354,8 @@ impl SharedTables {
   fn stop_all(&self) {
     let _teardown_context = self.enter_teardown_context();
     let was_fatal = self.fatal.swap(false, Ordering::AcqRel);
-    let refused = self.inner.with(|s| self.close_routes(s));
-    drop(refused);
+    let gathered = self.inner.with(|s| self.close_routes(s));
+    self.leave_gathered(gathered);
     self.end_reply_deadlines_at_termination();
     self.close_user_guardian_watch();
     let unsubscriber_deaths = self.inner.with(|s| mem::take(&mut s.unsubscriber_deaths));

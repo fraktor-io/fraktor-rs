@@ -18,6 +18,9 @@
 // The code of Pekko v2.0.0 that this follows is below
 // `pekko/actor/src/main/scala/org/apache/pekko`:
 //   actor/ActorSystem.scala:1118-1135 : `terminate` starts the end and returns.
+//   actor/ActorSystem.scala:1127-1148, actor/CoordinatedShutdown.scala:238-276 :
+//       by default it starts the coordinated shutdown, whose last phase asks for
+//       the end (`finalTerminate`).
 //   actor/ActorSystem.scala:1137-1141 : `close` starts the end and blocks the
 //       caller until `whenTerminated` completes.
 //   actor/ActorSystem.scala:1335-1364 : `TerminationCallbacks`. The callbacks run
@@ -44,6 +47,7 @@
 //
 // What the steps stand for (`crates/actor/kernel/src/kernel`):
 //   asks                 : `ActorSystem::terminate_and_run`, `ActorSystem::drop`
+//   asksForIt            : `ActorSystem::final_terminate`, from the coordinated shutdown
 //   sends, tries, hands  : `Mailbox::try_schedule`, `ManualExecutor::dispatch`
 //   tells                : `ManualExecutor::wake_sleepers`
 //   handsOn              : `ManualExecutor::hand_end_on`
@@ -51,6 +55,7 @@
 //   returns              : `Executor::run_ticket_task`, `RunGuard`
 //   gives back           : `ReservationTracker::release`
 //   settles, moves, letsGo : `Executor::advance_end_once`
+//   gathers              : `SharedTables::gather_runs`, `SharedTables::leave_gathered`
 //   reads1 to reads3     : `Executor::end_has_no_work`
 //   polls, reaches, lists, findsNothing : `Executor::hand_boundary_to_pool`,
 //       `Executor::take_one_from_boundary`
@@ -91,6 +96,7 @@
 //   lastIsSilent       : who does the last work does not wake the caller
 //   tailIsSilent       : it wakes the caller only where the count reaches zero
 //   listIsSilent       : what enters the list of the pool does not wake the caller
+//   gatherIsSilent     : nor does a run that the end takes out of its mailbox
 //   passesAPoll        : a drive of the end looks while others may poll the boundary
 //   boundaryFirst      : it looks at the boundary before the count
 //   looksThenRegisters : the caller registers after its look and looks no more
@@ -115,14 +121,16 @@ module system_end_waits {
   // to the boundary, else it goes to the list of the pool. `keeps`: the scheduler may keep a run for a while. `stuck`: a
   // notice waits in the mailbox of a suspended actor. So the stage of the actors is over only when no work is left, and a
   // run of another actor leaves an envelope at the boundary meanwhile. `sends`: `X` sends to the actor whenever it finds
-  // the bit of its mailbox free.
-  type Scope = { waits: bool, hook: bool, transport: bool, keeps: bool, stuck: bool, sends: bool }
+  // the bit of its mailbox free. `later`: `W` waits before the end is asked for, as it does while the coordinated shutdown
+  // runs its phases.
+  type Scope = { waits: bool, hook: bool, transport: bool, keeps: bool, stuck: bool, sends: bool, later: bool }
   // What `W` has read in the look it is at. `placed`: its signal was registered before the look.
   type Look = { waits: bool, poller: bool, live: int, complete: bool, left: bool, held: bool, due: bool, placed: bool }
   type State = {
     mode: str, scope: Scope,
-    // The work that waits for the pool, first in, first out, the run the scheduler keeps, and the count of all live work.
-    list: List[str], kept: bool, live: int,
+    // The work that waits for the pool, first in, first out, the run the scheduler keeps, and the count of all live work. A
+    // run waits in its mailbox (`boxed`) until the end is asked for, and the first settle after that moves it into the list.
+    list: List[str], boxed: List[str], kept: bool, live: int,
     // The tickets in the executor. Those of a request only move the end on.
     tickets: int, nudges: int,
     // The actor was told to stop, and it has stopped.
@@ -146,25 +154,27 @@ module system_end_waits {
     late: bool, tooEarly: bool, called: bool, overlooks: bool, passed: bool,
   }
 
-  pure val DRIVE = { waits: true, hook: true, transport: false, keeps: false, stuck: false, sends: false }
+  pure val DRIVE = { waits: true, hook: true, transport: false, keeps: false, stuck: false, sends: false, later: false }
   pure val POST = { ...DRIVE, transport: true }
   pure val KEEP = { ...DRIVE, hook: false, keeps: true }
   pure val STUCK = { ...DRIVE, hook: false, stuck: true }
   pure val SENDS = { ...DRIVE, hook: false, sends: true }
   pure val GOES = { ...STUCK, waits: false, sends: true }
-  pure val SCOPES = Set(DRIVE, POST, KEEP, STUCK, SENDS, GOES)
+  pure val LATER = { ...DRIVE, hook: false, later: true }
+  pure val SCOPES = Set(DRIVE, POST, KEEP, STUCK, SENDS, GOES, LATER)
 
   var s: State
 
   pure val BLANK = {
     waits: false, poller: false, live: 0, complete: false, left: false, held: false, due: false, placed: false,
   }
-  // The actor has a message, and its run waits for the pool.
+  // The actor has a message, and its run waits for the pool. Where `W` asks for the end, the run is in the list from the
+  // start, because `W` moves it there before its first look.
   pure def start(mode: str, scope: Scope): State = {
     val runs = if (scope.stuck) List("run", "other") else List("run")
     {
       mode: mode, scope: scope,
-      list: runs, kept: false, live: length(runs), tickets: length(runs), nudges: 0,
+      list: if (scope.later) List() else runs, boxed: if (scope.later) runs else List(), kept: false, live: length(runs), tickets: length(runs), nudges: 0,
       told: false, stopped: false, answer: "none",
       asked: false, stage: 0, driver: NOBODY, owed: false, due: false, left: false, armed: false, complete: false,
       frame: Set(), registered: false, raised: false,
@@ -179,6 +189,7 @@ module system_end_waits {
   action initStuck = s' = start("none", STUCK)
   action initSends = s' = start("none", SENDS)
   action initGoes = s' = start("none", GOES)
+  action initLater = s' = start("none", LATER)
   action init = {
     nondet scope = oneOf(SCOPES)
     s' = start("none", scope)
@@ -190,7 +201,7 @@ module system_end_waits {
   pure def quiet(t: State): bool = POOL.union(Set(X)).forall(c => t.pc.get(c) == "idle") and not(t.kept)
     and t.tickets + t.nudges == 0
   pure def works(t: State): int =
-    length(t.list) + size(CTX.filter(c => t.has.get(c) != "none")) + (if (t.kept) 1 else 0)
+    length(t.list) + length(t.boxed) + size(CTX.filter(c => t.has.get(c) != "none")) + (if (t.kept) 1 else 0)
   pure def countsEveryPiece(t: State): bool = t.live == works(t)
   // The end waits for the work that is live.
   pure def endWaitsForWork(t: State): bool = t.complete implies (works(t) == 0 and at(t, Set("callback")) == Set())
@@ -198,15 +209,16 @@ module system_end_waits {
   pure def stageWaitsForWork(t: State): bool = not(t.passed)
   // It completes after the termination callbacks.
   pure def endCallsBack(t: State): bool = t.complete implies t.called
-  // `W` returns by itself only when the end is complete, or waits for an answer that was not there when `W` looked.
+  // `W` returns by itself only when the end is complete, or waits for an answer that was not there when `W` looked. While
+  // nobody has asked for the end, that is an answer to the coordinated shutdown.
   pure def staysToTheEnd(t: State): bool = not(t.tooEarly)
   pure def sleeperIsWoken(t: State): bool = (quiet(t) and at(t, Set("asleep")) != Set()) implies t.raised
   // Nor does work wait in the list behind a caller that sleeps, as an executor may leave it to the thread of that caller.
   // A transport raises no signal, and `W` finds its envelope at the next look.
   pure def sleeperSeesTheList(t: State): bool =
-    (t.list != List() and at(t, Set("tells")) == Set() and t.pc.get(W) == "asleep") implies t.raised
+    (t.list != List() and at(t, Set("tells", "gathers")) == Set() and t.pc.get(W) == "asleep") implies t.raised
   // Without `W` the pool takes the end as far as it goes: it is complete, or an answer is missing.
-  pure def endGoesOn(t: State): bool = (quiet(t) and t.pc.get(W) == "left") implies
+  pure def endGoesOn(t: State): bool = (quiet(t) and t.pc.get(W) == "left" and t.asked) implies
     (t.complete or (t.stage == 2 and t.answer != "heard"))
 
   val invariant = and {
@@ -251,14 +263,23 @@ module system_end_waits {
   pure def settled(t: State, c: int): State =
     if (t.fresh.contains(c)) goto({ ...t, fresh: t.fresh.exclude(Set(c)) }, c, "takes") else goto(t, c, "polls")
   pure def settles(t: State, c: int): State = {
-    val turnedAway = { ...t, owed: t.driver != NOBODY or t.owed }
+    val u = { ...t, list: t.list.concat(t.boxed), boxed: List() }
+    val turnedAway = if (t.mode == "forgetsTheDebt") u else { ...u, owed: t.driver != NOBODY or t.owed }
+    val drives = t.frame == Set() and t.driver == NOBODY
+    val v = if (drives) { ...u, driver: c, owed: false, due: false } else turnedAway
     if (t.stage == 4 or not(t.asked)) settled(t, c)
-    else if (t.frame != Set() or t.driver != NOBODY) settled(if (t.mode == "forgetsTheDebt") t else turnedAway, c)
-    else goto({ ...t, driver: c, owed: false, due: false }, c, "moves")
+    else if (t.boxed != List()) goto(v, c, "gathers")
+    else if (drives) goto(v, c, "moves")
+    else settled(v, c)
+  }
+  // `W` looks for work in the list only, so whoever has put a run there wakes it.
+  pure def gathers(t: State, c: int): State = {
+    val u = if (t.mode == "gatherIsSilent") t else listWakes(t)
+    if (t.driver == c) goto(u, c, "moves") else settled(u, c)
   }
   // The bit of the actor's mailbox is up as long as a run of it waits or is going, wherever that run is.
   pure def bitIsUp(t: State): bool =
-    t.kept or t.list.select(x => x == "run") != List() or CTX.exists(c => Set("run", "stop").contains(t.has.get(c)))
+    t.kept or t.list.concat(t.boxed).select(x => x == "run") != List() or CTX.exists(c => Set("run", "stop").contains(t.has.get(c)))
   // One stage. An actor that is told to stop has a run for it, unless its bit is up: then that run stops it.
   pure def moves(t: State, c: int): State = {
     if (t.stage == 0 and (bitIsUp(t) or t.stopped)) { ...t, stage: 1, told: true }
@@ -328,6 +349,7 @@ module system_end_waits {
   // The ticket enters its frame and takes the first piece of work, if there is one.
   pure def takes(t: State, c: int): State =
     if (t.stage == 4) goto(t, c, "closes")
+    else if (t.boxed != List()) begun({ ...t, boxed: t.boxed.tail(), has: t.has.set(c, t.boxed.head()) }, c)
     else if (t.list == List()) goto({ ...t, frame: t.frame.union(Set(c)) }, c, "leavesFrame")
     else begun({ ...t, list: t.list.tail(), has: t.has.set(c, t.list.head()) }, c)
   // The code returns. A run gives its place back inside the frame, a task gives it back after the frame.
@@ -376,7 +398,7 @@ module system_end_waits {
     val decision =
       if (t.mode == "looksAtTheCount") (if (l.waits) "DrainQueued" else if (l.live > 0) "WaitForWorkers" else "Idle")
       else decide(l.waits, l.left, l.live, l.poller or l.held, l.due)
-    val answerIsMissing = t.stage == 2 and t.answer != "heard" and (t.answer == "none" or s1.late)
+    val answerIsMissing = not(t.asked) or (t.stage == 2 and t.answer != "heard" and (t.answer == "none" or s1.late))
     if (decision == "Idle")
       goto({ ...t, registered: false, raised: false, tooEarly: t.tooEarly or not(t.complete or answerIsMissing) },
         W, "left")
@@ -408,6 +430,7 @@ module system_end_waits {
   pure def onward(t: State, c: int): State = {
     val p = t.pc.get(c)
     if (p == "settles") settles(t, c)
+    else if (p == "gathers") gathers(t, c)
     else if (p == "moves") moves(t, c)
     else if (p == "reads1") reads1(t, c)
     else if (p == "reads2") reads2(t, c)
@@ -442,9 +465,13 @@ module system_end_waits {
     not(STOPS.contains(s.pc.get(c))), not(takesTheBoundary(s, c)) or pollers(s) == Set(), s' = onward(s, c),
   }
 
-  // `W` asks for the end, which hands the pool a ticket, and goes on as any call into the system does.
-  pure def begins(t: State): State = goto({ ...t, asked: true, due: true, nudges: t.nudges + 1 }, W, "settles")
+  // Whoever asks for the end hands the pool a ticket. `W` goes on as any call into the system does.
+  pure def requested(t: State): State = { ...t, asked: true, due: true, nudges: t.nudges + 1 }
+  pure def begins(t: State): State = goto(if (t.scope.later) t else requested(t), W, "settles")
   action asks = all { s.pc.get(W) == "idle", s' = begins(s) }
+  // The last phase of the coordinated shutdown asks for the end, on another thread than `W`. That wakes `W` as well, which
+  // is left out here: a look that comes before the run is in the list finds nothing new, and `W` sleeps on.
+  action asksForIt = all { s.scope.later, s.pc.get(W) != "idle", not(s.asked), s' = requested(s) }
   def free(p: int): bool = s.pc.get(p) == "idle" and POOL.forall(q => q >= p or s.pc.get(q) != "idle")
   // A thread of the pool takes a ticket. As every call into the system does, it settles first.
   pure def called(t: State, p: int): State =
@@ -484,7 +511,7 @@ module system_end_waits {
     any { goes(c), returns(c), callbackReturns(c) },
     nondet p = oneOf(POOL)
     any { takesTicket(p), takesNudge(p) },
-    asks, posts, sends, wakes, keeps, handsBack,
+    asks, asksForIt, posts, sends, wakes, keeps, handsBack,
   }
 
   // --- the schedules on which the stage of the actors meets the work that is left, on the fixed protocol first ---
@@ -510,6 +537,13 @@ module system_end_waits {
   run pollIsSeenTest = besideAPoll("none").then(goes(2)).then(goes(1))
     .expect(invariant and s.stage == 1 and s.pc.get(1) == "letsGo")
   run passesAPollTest = besideAPoll("passesAPoll").then(goes(1)).then(goes(1)).expect(not(stageWaitsForWork(s)))
+
+  // --- the end is asked for while `W` waits, and the run of the actor waits in its mailbox ---
+  // Thread 1 moves the run into the list and finds that the stop of the actor waits for it.
+  action besideAGather(mode: str): bool = startWith(mode, LATER).then(asks).then(goesTo(W, "asleep")).then(asksForIt)
+    .then(takesNudge(1)).then(goesTo(1, "idle"))
+  run gatheredRunWakesTest = besideAGather("none").expect(invariant and s.list == List("run") and s.raised)
+  run gatherIsSilentTest = besideAGather("gatherIsSilent").expect(not(sleeperSeesTheList(s)))
 
   // --- the answer comes while `W` looks ---
   // `W` has read the count, and nothing was live. Then thread 1 takes the answer with a ticket it had before. It has done

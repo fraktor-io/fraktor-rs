@@ -39,6 +39,7 @@
 //! | fault | what checks the real code |
 //! |---|---|
 //! | `keptUncounted` | nothing yet, because no scheduler keeps a run |
+//! | `gatherIsSilent` | `a_run_that_the_end_takes_out_of_its_mailbox_wakes_a_waiting_caller` |
 //! | `tablesFirst` | `look_at_end` takes the count it was read with as an argument |
 //! | `countFirst` | `a_waiting_caller_finds_the_envelope_that_another_context_polls` |
 //! | `leavesNoMark` | `a_waiting_caller_finds_the_end_due_before_the_last_task_has_settled` |

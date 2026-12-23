@@ -125,11 +125,17 @@ after that.
 | a timer becomes the first one that is due | `WakeWaiters` |
 | a message for a guardian comes to the boundary | `BoundaryGate::post` |
 | a task comes that the caller can run | `ManualExecutor::dispatch`, `finish_turn`, `return_run`, `notify` |
+| the end takes the runs out of their mailboxes and puts them into the list | `SharedTables::leave_gathered` |
 | an internal task comes or ends, or a termination callback ends | `InternalTaskExecutor::execute`, `leave` |
+
+Before the end is asked for, a run waits in its mailbox, and only its ticket finds it.
+A caller may already wait then, because the coordinated shutdown runs before the end.
+So the first drive of the end wakes it once the runs are in the list.
 
 A signal only says that it is worth to look again. A run that ends while other
 work is live raises none, because the caller would go back to sleep. While nobody
-sleeps, each of these places reads one flag and no lock.
+sleeps, each of these places reads one flag and no lock. A unit test or the replay
+fails when any one of them is silent.
 
 ### The end goes on while the caller sleeps
 
@@ -207,6 +213,7 @@ code of Pekko that it follows and each deliberate change.
 | Step of the model | Code |
 | --- | --- |
 | `asks` | `ActorSystem::terminate_and_run`, the drop of an `ActorSystem` |
+| `asksForIt` | `ActorSystem::final_terminate`, which the coordinated shutdown calls in its last phase |
 | `sends`, `tries`, `hands` | `Mailbox::try_schedule`, `ManualExecutor::dispatch` |
 | `tells` | `ManualExecutor::wake_sleepers`, after a task has come into the list |
 | `handsOn` | `ManualExecutor::hand_end_on` |
@@ -214,6 +221,7 @@ code of Pekko that it follows and each deliberate change.
 | `returns`, `leavesFrame` | `Executor::run_ticket_task`, `RunGuard` |
 | `givenBack` | `ReservationTracker::release` |
 | `settles`, `moves`, `letsGo` | `Executor::advance_end_once` |
+| `gathers` | `SharedTables::gather_runs`, `SharedTables::leave_gathered` |
 | `reads1` to `reads3` | `Executor::end_has_no_work` |
 | `polls`, `reaches`, `lists`, `findsNothing` | `Executor::hand_boundary_to_pool`, `take_one_from_boundary` |
 | `closes`, `ends`, `callbackReturns` | `finish_if_ready`, `take_deferred_end`, `ReservationTracker::arm_completion` |
@@ -224,8 +232,9 @@ code of Pekko that it follows and each deliberate change.
 | `keeps`, `handsBack` | a scheduler that keeps a run for a while. No code does that yet. |
 
 `live` of the model is the count of `ReservationTracker`, `list` the queue of
-`ManualExecutor`, `frame` the `active_runs`, `driver`, `owed`, and `due` the fields
-of `SystemLifecycle`, and `registered` the flag of `SettleAttention`.
+`ManualExecutor`, `boxed` the runs that wait in their mailboxes, `frame` the
+`active_runs`, `driver`, `owed`, and `due` the fields of `SystemLifecycle`, and
+`registered` the flag of `SettleAttention`.
 
 ### What the replay sees of each step
 
@@ -262,7 +271,7 @@ on the real code.
 | `endCallsBack` | the end completes only after the termination callbacks | `armsAtTheClose`\* 16 |
 | `staysToTheEnd` | the caller returns when the end is complete, or when it waits for an answer from outside | `looksAtTheCount`\* 15, `keptUncounted` 18, `countsAfterTheBit` 24, `leavesNoMark` 32, `tablesFirst` 35, `countFirst` 36 |
 | `sleeperIsWoken` | when nothing moves any more, a caller that sleeps has been woken | `looksThenRegisters`\* 38, `lastIsSilent`\* 42, `tailIsSilent`\* 45 |
-| `sleeperSeesTheList` | no task waits in the list behind a caller that sleeps on | `listIsSilent`\* 20 |
+| `sleeperSeesTheList` | no task waits in the list behind a caller that sleeps on | `listIsSilent`\* 20, `gatherIsSilent` 20 |
 | `endGoesOn` | without the caller the pool takes the end as far as it goes | `forgetsTheDebt` 56, `losesInSilence` 74 |
 
 The search for `endGoesOn` starts where a caller of `terminate` does not wait. In
@@ -275,6 +284,7 @@ the real code instead:
 | --- | --- |
 | `passesAPoll` | `a_message_on_its_way_from_the_boundary_into_the_list_is_work` |
 | `boundaryFirst` | `a_message_that_a_run_leaves_at_the_boundary_during_a_look_is_work` |
+| `gatherIsSilent` | `a_run_that_the_end_takes_out_of_its_mailbox_wakes_a_waiting_caller` |
 | `countFirst` | `a_waiting_caller_finds_the_envelope_that_another_context_polls` |
 | `tablesFirst` | the signature of `look_at_end`, which takes the count that was read before |
 | `leavesNoMark` | `a_waiting_caller_finds_the_end_due_before_the_last_task_has_settled` |
@@ -323,7 +333,8 @@ returns only when none of the inputs calls for more.
   second actor, whose run leaves that envelope at the boundary. In two scopes the
   thread outside sends to the first actor whenever it finds the bit free, and in one a
   scheduler keeps a run for a while. Both do so only as long as no more than one ticket
-  lies unused.
+  lies unused. In one scope the caller waits before the end is asked for, and the run
+  waits in its mailbox. The others have the run in the list from the start.
 - CI checks three steps with Apalache on every pull request that touches the model,
   and more in the full run.
 - In the model every message for a guardian goes to the list of the pool, except
