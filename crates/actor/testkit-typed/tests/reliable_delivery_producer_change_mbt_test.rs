@@ -54,7 +54,7 @@ struct Observation {
 #[derive(Debug, Deserialize)]
 struct ModelProducer {
   sent: u64,
-  limit: u64,
+  requested: bool,
   acknowledged: u64,
 }
 
@@ -81,8 +81,7 @@ struct Snapshot {
 
 impl From<Model> for Snapshot {
   fn from(model: Model) -> Self {
-    let request =
-      |producer: &ModelProducer| (producer.sent < producer.limit).then_some((producer.sent + 1, producer.acknowledged));
+    let request = |producer: &ModelProducer| producer.requested.then_some((producer.sent + 1, producer.acknowledged));
     let model = Observation {
       current: request(&model.current),
       other: request(&model.other).filter(|_| model.met),

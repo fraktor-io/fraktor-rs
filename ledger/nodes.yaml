@@ -10171,9 +10171,9 @@ nodes:
     - test: late_request_from_replaced_consumer_keeps_delivery_in_order
       kind: auxiliary
       reason: 'Regression test added under #433: a late Request from a replaced consumer raises demand past the new consumer window (ProducerControllerImpl.scala:463-522), and the new consumer still receives every sequence in order (ConsumerControllerImpl.scala:296-330). Not an upstream case.'
-    - test: window_of_two_grants_no_demand_after_the_first_window_as_in_pekko
+    - test: window_of_two_asks_for_one_message_as_in_pekko
       kind: auxiliary
-      reason: 'Auxiliary test added under #433 that pins the Pekko first-confirmation rule for a window of two (ConsumerControllerImpl.scala:564-584). Not an upstream case.'
+      reason: 'Auxiliary test added under #433 that pins the Pekko first-confirmation rule for a window of two (ConsumerControllerImpl.scala:564-584, ProducerControllerImpl.scala:499-512). Not an upstream case.'
     - test: a_new_registration_outlasts_the_first_message_of_the_previous_producer
       kind: auxiliary
       reason: 'Regression test added under #433: a consumer that registers to a second producer before the first one sent anything still delivers the first message of the first producer and discards its later ones (ConsumerControllerImpl.scala:69-77, 383-417). Not an upstream case.'
@@ -10202,6 +10202,9 @@ nodes:
       kind: auxiliary
       reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#433). Not an upstream case.'
     - test: rejects_stop_without_the_last_confirmation
+      kind: auxiliary
+      reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#433). Not an upstream case.'
+    - test: rejects_request_without_room_for_two
       kind: auxiliary
       reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#433). Not an upstream case.'
   goal: null
@@ -25538,7 +25541,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 全ケースが遠隔 actor の解決（Identify）と EventStream の圧縮表イベントを使うため、RemoteActorRefProvider が入る段 7 で移植する（docs/design/remote-port-plan.md §5・追跡 #451）
   needs:
     testkit: ['test-actor', 'implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'within', 'await-assert', 'receive-n']
     premise_flags: []
@@ -25968,7 +25971,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 唯一のケースが遠隔 actor の選択と EventStream の圧縮表イベントを使うため、RemoteActorRefProvider が入る段 7 で移植する（docs/design/remote-port-plan.md §5・追跡 #451）
   needs:
     testkit: ['test-kit', 'test-actor', 'implicit-sender', 'expect-msg', 'test-probe', 'fish-for-message']
     premise_flags: ['thread-sleep']
@@ -27810,6 +27813,39 @@ nodes:
     - test: not_be_delivered_when_concurrent_idle_stopping
       kind: deferred
       reason: "#453: SystemMessageDeliverySpec.scala:376-401 runs two systems with real actors over the real transport; this test drives SystemMessageDelivery, which no production code constructs."
+    - test: a_clear_for_an_incarnation_the_stage_has_not_seen_keeps_the_messages
+      kind: auxiliary
+      reason: '#441: a clear notice is compared by incarnation number (SystemMessageDelivery.scala:278-283). Not a case of the Pekko spec.'
+    - test: a_clear_for_the_earlier_incarnation_applies_after_the_stage_moved_on
+      kind: auxiliary
+      reason: '#441: a clear notice for an earlier incarnation clears the stage (SystemMessageDelivery.scala:278-283). Not a case of the Pekko spec.'
+    - test: a_resend_that_notices_a_new_incarnation_sends_the_message_it_took
+      kind: auxiliary
+      reason: '#441: tryResend sends the message it took before it noticed the new incarnation (SystemMessageDelivery.scala:215-236). Not a case of the Pekko spec.'
+    - test: a_clear_notice_is_handled_before_the_messages_sent_after_it
+      kind: auxiliary
+      reason: '#441: one control queue keeps the order of messages and clear notices (Association.scala:449-452,588). Not a case of the Pekko spec.'
+    - test: a_full_control_queue_quarantines_the_peer
+      kind: auxiliary
+      reason: '#441: a full control queue quarantines the peer (Association.scala:393-396). Not a case of the Pekko spec.'
+    - test: the_buffer_and_the_control_queue_are_limited_separately
+      kind: auxiliary
+      reason: '#441: the unacknowledged buffer and the control queue have separate limits (SystemMessageDelivery.scala:247-273, Association.scala:393-396). Not a case of the Pekko spec.'
+    - test: every_reply_of_the_peer_is_queued
+      kind: auxiliary
+      reason: '#441: waiting replies have no limit, as with getAsyncCallback (SystemMessageDelivery.scala:163-199). Not a case of the Pekko spec.'
+    - test: signals_between_two_replies_are_handled
+      kind: auxiliary
+      reason: '#441: a reply is applied in one step, so no signal around it is lost (SystemMessageDelivery.scala:179-213). Not a case of the Pekko spec.'
+    - test: a_full_control_queue_before_the_handshake_refuses_only_one_message
+      kind: auxiliary
+      reason: '#441: a full control queue quarantines nobody while the UID is unknown (Association.scala:549-552,607-620). Not a case of the Pekko spec.'
+    - test: a_quarantine_before_the_handshake_is_ignored
+      kind: auxiliary
+      reason: '#441: a quarantine is ignored while the UID is unknown (Association.scala:607-620). Not a case of the Pekko spec.'
+    - test: dead_letters_are_handed_over_once_and_not_kept_over_a_restart
+      kind: auxiliary
+      reason: '#441: each payload goes to the dead letters once (SystemMessageDelivery.scala:268-273,311-315). Not a case of the Pekko spec.'
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/transport/SystemMessageDeliveryStressTest.scala
   name: remote:SystemMessageDeliveryStressTest
@@ -30461,6 +30497,16 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/cancellation_strategy_spec.rs
+    tests_not_counted:
+    - test: after_delay_keeps_an_element_that_arrives_during_the_delay
+      kind: auxiliary
+      reason: "#2640 で追加した、遅延中に届いた要素が inlet に残り grab できることを確かめる（GraphStage.scala:142-145,775-788）回帰試験。原典のケースではない。"
+    - test: after_delay_discards_the_element_when_the_timer_fires
+      kind: auxiliary
+      reason: "#2640 で追加した、遅延のタイマーの発火で、inlet に残った要素が破棄されることを確かめる（GraphInterpreter.scala:920-935）回帰試験。原典のケースではない。"
+    - test: after_delay_releases_the_element_when_the_upstream_ends_during_the_delay
+      kind: auxiliary
+      reason: "#2640 で追加した、遅延中に上流が終わったとき、残った要素が interpreter の終了で解放されることを確かめる（GraphInterpreter.scala:398-409）回帰試験。原典のケースではない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala
   name: stream-tests:ChasingEventsSpec
@@ -32444,6 +32490,16 @@ nodes:
     - case: 'A Flow with mapAsync must: not log when log level is Off and resume supervision is used'
       file: crates/stream/kernel/src/async_map_test.rs
       test: a_flow_with_map_async_must_not_log_when_log_level_is_off_and_resume_supervision_is_used
+    tests_not_counted:
+    - test: a_flow_with_map_async_must_resume_when_map_async_panics
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A resuming decider drops the element whose function panics. No upstream case.'
+    - test: a_flow_with_map_async_must_resume_after_a_future_panics
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A resuming decider drops the element whose future panics. No upstream case.'
+    - test: a_flow_with_map_async_must_signal_a_panic_once_the_decider_stops
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A stopping decider sees a panic once and the stream fails with it. No upstream case.'
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
@@ -32481,6 +32537,16 @@ nodes:
     - case: 'A Flow with mapAsyncUnordered must: not log when log level is Off and resume supervision is used'
       file: crates/stream/kernel/src/async_map_test.rs
       test: a_flow_with_map_async_unordered_must_not_log_when_log_level_is_off_and_resume_supervision_is_used
+    tests_not_counted:
+    - test: a_flow_with_map_async_unordered_must_resume_when_map_async_unordered_panics
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A resuming decider drops the element whose function panics. No upstream case.'
+    - test: a_flow_with_map_async_unordered_must_resume_after_a_future_panics
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A resuming decider drops the element whose future panics. No upstream case.'
+    - test: a_flow_with_map_async_unordered_must_signal_a_panic_once_the_decider_stops
+      kind: auxiliary
+      reason: 'Rust panic regression test (#2450): A stopping decider sees a panic once and the stream fails with it. No upstream case.'
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapConcatSpec.scala

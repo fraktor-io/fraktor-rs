@@ -14,12 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure remote watcher node-tracking, unreachability, recovery, quarantine, and
-//! callback-reentrancy judgments (`RemoteWatcher.scala:60-61,152-288`).
+//! Pure remote watcher node-tracking and unreachability judgments
+//! (`RemoteWatcher.scala:60-61,152-288`).
 
 mod node_reachability;
-mod recovery_decision;
-mod reentrancy_decision;
 mod unreachable_decision;
 mod watched_node_state;
 
@@ -28,7 +26,5 @@ mod watched_node_state;
 mod tests;
 
 pub use node_reachability::NodeReachability;
-pub use recovery_decision::RecoveryDecision;
-pub use reentrancy_decision::ReentrancyDecision;
 pub use unreachable_decision::UnreachableDecision;
 pub use watched_node_state::WatchedNodeState;

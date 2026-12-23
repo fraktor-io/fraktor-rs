@@ -337,6 +337,7 @@ dependencies = [
  "quint-connect",
  "serde",
  "serde_json",
+ "tracing-core",
  "windows-sys",
 ]
 
@@ -500,6 +501,7 @@ dependencies = [
  "fraktor-persistence-testkit",
  "quint-connect",
  "serde",
+ "serde_json",
  "tokio",
 ]
 

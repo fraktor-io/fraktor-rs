@@ -36,7 +36,7 @@
 //     on the same cell. A section of a cell has the only `&mut` to the value,
 //     so no second one may run inside it: `with` panics and names both places,
 //     and `try_with` refuses (#1294). Code that has to enter again takes
-//     `ReentrantMonitor` instead (`lock_owner.qnt`). No code of a user runs
+//     `ReentrantCell` instead (`reentrant_lock.qnt`). No code of a user runs
 //     inside a section (`LockCell`), so a user does not meet the panic.
 //   - The state has a `record` of the holder. A JVM lock knows its holder. A
 //     lock of the port does not, so the cell keeps the record next to it. In

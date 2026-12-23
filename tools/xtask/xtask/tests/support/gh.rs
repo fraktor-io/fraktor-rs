@@ -66,6 +66,10 @@ fn main() {
     args.join(" ").replace('\n', " ")
   )
   .unwrap();
+  // A test holds every request of the kind that `hold` names until it renames another file over it.
+  while fs::read_to_string("hold").is_ok_and(|held| held == kind) {
+    thread::sleep(Duration::from_millis(5));
+  }
   if let Ok(ms) = fs::read_to_string(format!("slow-{kind}{count}")) {
     thread::sleep(Duration::from_millis(ms.trim().parse().unwrap()));
   }

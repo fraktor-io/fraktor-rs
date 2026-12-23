@@ -23,6 +23,7 @@ use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 use super::OutboundConnection;
 use crate::kernel::{
   compression::CompressionMessage,
+  envelope::OutboundEnvelope,
   handshake::{ControlSender, HandshakeOutlet, HandshakeReply, OutboundItem},
   quarantine::Quarantined,
 };
@@ -83,12 +84,12 @@ where
   }
 }
 
-impl<M, T, S> HandshakeOutlet<M> for ControlConnection<M, T, S>
+impl<M, T, S> HandshakeOutlet<OutboundEnvelope<M>> for ControlConnection<M, T, S>
 where
   T: RemoteTransportPort,
   S: RemoteSerializerPort<M>,
 {
-  fn push(&mut self, item: OutboundItem<M>) {
+  fn push(&mut self, item: OutboundItem<OutboundEnvelope<M>>) {
     self.connection.push(item);
   }
 }

@@ -21,6 +21,10 @@ use core::time::Duration;
 use fraktor_actor_port::Clock;
 use portable_atomic::{AtomicU64, Ordering};
 
+#[cfg(test)]
+#[path = "manual_clock_test.rs"]
+mod tests;
+
 /// A monotonic [`Clock`] that moves only when [`advance`](Self::advance) is called.
 ///
 /// Pass it to [`SharedClock::new`](super::SharedClock::new) to drive the timers and token
@@ -43,10 +47,11 @@ impl ManualClock {
   }
 
   /// Moves the clock forward by `by`, saturating at `u64::MAX` nanoseconds.
+  ///
+  /// When several contexts advance the clock at the same time, it moves by the sum of their steps.
   pub fn advance(&self, by: Duration) {
     let step = u64::try_from(by.as_nanos()).unwrap_or(u64::MAX);
-    let previous = self.nanos.load(Ordering::SeqCst);
-    self.nanos.store(previous.saturating_add(step), Ordering::SeqCst);
+    self.nanos.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |previous| Some(previous.saturating_add(step))).ok();
   }
 }
 

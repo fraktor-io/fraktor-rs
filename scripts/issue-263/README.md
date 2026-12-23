@@ -51,6 +51,11 @@ onset and after catching the panic for all three purposes, with and without an
 outer mask. The two baseline revisions lack the
 allocator and have no host behavioral result for these cases.
 
+The model also compiles `kernel/sync/critical_u64.rs`, the 64-bit value of the
+kernel on targets without 64-bit atomics (#2535). It runs the same IRQ order,
+32-bit carry and contention assertions, and checks that the value wraps around
+where `IdAllocator` panics.
+
 ## ARM type check, final link and code generation
 
 ```sh

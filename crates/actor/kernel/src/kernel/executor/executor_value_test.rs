@@ -37,15 +37,18 @@ use crate::kernel::dispatch::{
   mailbox::AcquireCell,
   message_queue::{BoundedQueue, MessageQueue},
 };
+use crate::kernel::executor::spawn::Draft;
 use crate::kernel::executor::timing::FsmTimerRequest;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
 
+mod actor_liveness_mbt_test;
 #[cfg(feature = "test-support")]
 mod bounded_death_watch_mbt_test;
 mod bounded_stash_mbt_test;
 #[cfg(feature = "test-support")]
 mod child_announcement_mbt_test;
+mod child_creation_test;
 #[cfg(feature = "test-support")]
 mod child_name_reservation_mbt_test;
 mod clock_switch_mbt_test;
@@ -56,14 +59,18 @@ mod debug_subscriber_failure_mbt_test;
 mod direct_run_mbt_test;
 mod failure_cause_chain_test;
 mod fatal_stop_unwind_mbt_test;
+mod function_ref_end_mbt_test;
 // The traces send from noSender, which only the blocking waits' build offers.
 #[cfg(feature = "blocking-api")]
 mod function_ref_mbt_test;
 mod lock_release_test;
+mod mailbox_place_test;
 mod non_user_guardian_failure_test;
 mod pool_drain_idle_mbt_test;
 mod pooled_ticket_test;
 mod receive_timeout_mbt_test;
+mod reserved_end_waits_mbt_test;
+mod reserved_end_waits_test;
 mod router_mailbox_selection_mbt_test;
 mod run_end_attention_mbt_test;
 #[cfg(feature = "blocking-api")]
@@ -294,7 +301,7 @@ pub(super) fn observed_drain(executor: &Executor) {
       }
       return;
     };
-    executor.run_task(task, None);
+    run_popped_task(executor, task);
     observe_arrivals(executor);
     assert!(
       executor.inner.with(|s| s.pending_unsubscriber_debug.is_empty()),
@@ -319,10 +326,16 @@ pub(super) fn observed_run_one(system: &mut ActorSystem) -> bool {
   delivered
 }
 
+/// Runs a task the test has taken off the list itself, in a run frame it
+/// enters now.
+pub(super) fn run_popped_task(executor: &Executor, task: ReadyTask<ActorCell>) {
+  executor.run_task(TakenTask { task, in_run: InRunGuard::try_enter(executor) }, None);
+}
+
 /// Runs one task, reading the queues before and after it.
 pub(super) fn observed_run_task(executor: &Executor, task: ReadyTask<ActorCell>) {
   observe_arrivals(executor);
-  executor.run_task(task, None);
+  run_popped_task(executor, task);
   observe_arrivals(executor);
 }
 
@@ -3283,7 +3296,9 @@ mod stage3 {
 // stopped, and the decision for a child's failure waits while its parent is
 // suspended.
 mod stage4a {
-  use super::{arm_observation, observed_run_one, observed_run_task, observed_run_until_idle, take_observation};
+  use super::{
+    arm_observation, observed_run_one, observed_run_task, observed_run_until_idle, run_popped_task, take_observation,
+  };
   use crate::kernel::actor::actor_system::configuration::LoggingSettings;
   use crate::kernel::actor::logging::LogLevel;
   use crate::kernel::actor::logging::LoggersSetup;
@@ -3804,7 +3819,7 @@ mod stage4a {
     let executor = system.executor_for_test();
     let decision = ManualExecutor::pop(&executor.manual).expect("the top-level failure awaits /user");
     assert!(matches!(decision.0, super::ManualTask::UserGuardianFailure { .. }));
-    executor.run_task(decision, None);
+    run_popped_task(executor, decision);
     let after_refusal = executor.inner.with(|state| state.entry(&child).unwrap().restart_history.count());
     system.run_until_idle();
     assert!(system.is_actor_terminated(&child));
@@ -3935,7 +3950,7 @@ mod stage4a {
           }
           reserved[phase].extend(mailboxes.iter().find(|(_, mailbox)| run.is_for(mailbox)).map(|(name, _)| *name));
         }
-        executor.run_task((task, turn), None);
+        run_popped_task(executor, (task, turn));
       }
     });
     reserved
@@ -5223,7 +5238,7 @@ mod stage4a {
       || executor.mailbox_of(&k).is_some_and(|mailbox| mailbox.suspend_count() > 0)
     {
       let task = ManualExecutor::pop(&executor.manual).expect("a run is left before `k` is resumed");
-      executor.run_task(task, None);
+      run_popped_task(&executor, task);
       runs += 1;
       assert!(runs <= 2, "`k` was not resumed in the runs of `x` and `k`");
     }
@@ -5478,7 +5493,7 @@ mod stage4a {
     let Some(task) = ManualExecutor::pop(&executor.manual) else {
       return false;
     };
-    executor.run_task(task, None);
+    run_popped_task(executor, task);
     true
   }
 
@@ -6821,7 +6836,7 @@ mod stage4a {
           if runs_x && !executor.has_entry(&g) {
             Some(task)
           } else {
-            executor.run_task(task, None);
+            run_popped_task(executor, task);
             None
           }
         })
@@ -6867,7 +6882,7 @@ mod stage4a {
           if matches!(&task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox)) {
             Some(task)
           } else {
-            executor.run_task(task, None);
+            run_popped_task(executor, task);
             None
           }
         })
@@ -7062,7 +7077,7 @@ mod stage4a {
     // and the resulting Recreate in `p`'s mailbox.
     for _ in 0..4 {
       let task = ManualExecutor::pop(&executor.manual).expect("the child, parent and guardian turns");
-      executor.run_task(task, None);
+      run_popped_task(&executor, task);
     }
     assert_eq!(entries(&log), ["c1:pre_start 1"], "no further hook has run");
 
@@ -7187,7 +7202,7 @@ mod closed_mailbox_system_messages {
   use std::vec;
   use std::vec::Vec;
 
-  use super::{catching_executor, ActorCell, RecoveryEventSink, RecoveryObservations};
+  use super::{catching_executor, run_popped_task, ActorCell, RecoveryEventSink, RecoveryObservations};
   use crate::kernel::actor::actor_path::ActorPath;
   use crate::kernel::actor::actor_ref::ActorRef;
   use crate::kernel::actor::dead_letter::AllDeadLetters;
@@ -7690,7 +7705,7 @@ mod closed_mailbox_system_messages {
       panic!("parent stop is scheduled")
     };
     assert!(parent_run.is_for(&mailbox));
-    executor.run_task((ManualTask::Run(parent_run), None), None);
+    run_popped_task(&executor, (ManualTask::Run(parent_run), None));
     assert!(!mailbox.is_closed());
     assert_eq!(mailbox.suspend_count(), 2, "the system message after Terminate was invoked");
     assert!(executor.is_terminating(&parent));
@@ -7700,7 +7715,7 @@ mod closed_mailbox_system_messages {
       panic!("child stop is scheduled")
     };
     assert!(child_run.is_for(&child_mailbox));
-    executor.run_task((ManualTask::Run(child_run), None), None);
+    run_popped_task(&executor, (ManualTask::Run(child_run), None));
     assert!(child_mailbox.is_closed());
     assert!(!mailbox.is_closed());
     assert!(mailbox.has_system_messages(), "the last child's notification is queued");
@@ -9020,6 +9035,7 @@ mod actor_creation_configuration {
 }
 
 mod issue_444_stop_closed_child {
+  use super::run_popped_task;
   use crate::kernel::actor::supervision::ActorError;
   use crate::kernel::dispatch::calling_thread::ManualExecutor;
   use std::format;
@@ -9211,7 +9227,7 @@ mod issue_444_stop_closed_child {
           assert!(deferred_q.is_none(), "q should only be scheduled once while deferred");
           deferred_q = Some(task);
         } else {
-          executor.run_task(task, None);
+          run_popped_task(executor, task);
         }
       }
 
@@ -9223,7 +9239,7 @@ mod issue_444_stop_closed_child {
       );
 
       let q_run = deferred_q.expect("q's scheduled run was deferred");
-      executor.run_task(q_run, None);
+      run_popped_task(executor, q_run);
       executor.run_until_idle();
     }
 
@@ -9547,8 +9563,7 @@ mod stage4c2_tests {
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
     let dup_result = executor.try_spawn_at(
-      props,
-      parent.path().with_child("dup"),
+      Draft { path: parent.path().with_child("dup"), props, mailbox: None },
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9575,8 +9590,7 @@ mod stage4c2_tests {
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
     let rejected = executor.try_spawn_at(
-      props,
-      parent.path().with_child("after-stop"),
+      Draft { path: parent.path().with_child("after-stop"), props, mailbox: None },
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9603,8 +9617,7 @@ mod stage4c2_tests {
     assert!(!executor.has_parent_entry(&parent));
 
     let result = executor.try_spawn_at(
-      Props::empty(),
-      parent.path().with_child("orphan"),
+      Draft { path: parent.path().with_child("orphan"), props: Props::empty(), mailbox: None },
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,

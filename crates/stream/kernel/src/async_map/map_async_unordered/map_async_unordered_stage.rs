@@ -23,7 +23,7 @@ use alloc::{
 };
 use core::{
   future::Future,
-  task::{Context, Poll, Waker},
+  task::{Poll, Waker},
 };
 
 use fraktor_stream_kernel_domain::{
@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
 
 use super::MapAsyncUnorderedStatus;
 use crate::{
-  async_map::{FailureLog, StageFuture},
+  async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
   kernel::{
     attributes::SupervisionStrategyAttribute,
@@ -156,7 +156,7 @@ impl<Out: Send + 'static> UnorderedCore<Out> {
       return Ok(());
     };
     gate.reopen();
-    match future.as_mut().poll(&mut Context::from_waker(&waker)) {
+    match poll_user(&mut future, &waker) {
       | Poll::Pending => {
         let mut pending = Some(future);
         self.state.with(|state| {
@@ -193,7 +193,7 @@ impl<In: Send + 'static, Out: Send + 'static> UnorderedIn<In, Out> {
       state.next_id
     });
     let (waker, gate) = self.callback.waker(id);
-    match future.as_mut().poll(&mut Context::from_waker(&waker)) {
+    match poll_user(&mut future, &waker) {
       | Poll::Pending => {
         let mut running = Some(Running { future: Some(future), waker, gate });
         let replaced =
@@ -317,7 +317,7 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncUnorderedStage<In, Out> {
       panic!("parallelism must be at least 1");
     };
     let boxed: BoxedMapAsyncFn<In, Out> =
-      Box::new(move |element| f(element).map(|future| Box::pin(future) as StageFuture<Option<Out>>));
+      Box::new(move |element| call_user(|| f(element)).map(|future| Box::pin(future) as StageFuture<Option<Out>>));
     Self {
       parallelism,
       f: Arc::from(boxed),

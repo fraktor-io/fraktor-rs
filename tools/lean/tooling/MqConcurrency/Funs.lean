@@ -71,13 +71,32 @@ def decision.Decision.apply_scale_up_gate
         }
     | action.Action.NoOp => ok self
 
+/-- [mq_concurrency_domain::decision::{mq_concurrency_domain::decision::Decision}::confirm_scale_down]:
+    Source: 'mq-concurrency-domain/src/decision.rs', lines 40:2-45:3
+    Visibility: public -/
+def decision.Decision.confirm_scale_down
+  (self : decision.Decision) (window_passed : Bool) : Result cycle.Cycle := do
+  match self.action with
+  | action.Action.ScaleDown _ =>
+    if window_passed
+    then ok (cycle.Cycle.Decided self)
+    else ok cycle.Cycle.Recount
+  | action.Action.ScaleUp _ => ok (cycle.Cycle.Decided self)
+  | action.Action.HoldForScaleUp _ => ok (cycle.Cycle.Decided self)
+  | action.Action.NoOp => ok (cycle.Cycle.Decided self)
+
 /-- [mq_concurrency_domain::MIN_CONCURRENCY_FLOOR]
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 33:0-33:41
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 40:0-40:41
     Visibility: public -/
 @[global_simps, irreducible] def MIN_CONCURRENCY_FLOOR : Std.U32 := 2#u32
 
+/-- [mq_concurrency_domain::RECOUNT_WINDOW_SECS]
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 55:0-55:41
+    Visibility: public -/
+@[global_simps, irreducible] def RECOUNT_WINDOW_SECS : Std.U32 := 180#u32
+
 /-- [mq_concurrency_domain::compute_desired]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 51:0-68:1
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 66:0-83:1
     Visibility: public -/
 def compute_desired
   (online_mq_runners : Std.U32) (slots_per_entry : Std.U32)
@@ -102,7 +121,7 @@ def compute_desired
           else ok (some raw)
 
 /-- [mq_concurrency_domain::can_advance_scale_up]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 78:0-90:1
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 93:0-105:1
     Visibility: public -/
 def can_advance_scale_up
   (is_scheduled : Bool) (elapsed_since_last_update_secs : Std.U32)
@@ -117,7 +136,7 @@ def can_advance_scale_up
     else ok (elapsed_since_last_update_secs >= cooldown_secs)
 
 /-- [mq_concurrency_domain::decide_hysteresis]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 101:0-122:1
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 117:0-138:1
     Visibility: public -/
 def decide_hysteresis
   (current : Std.U32) (desired : Std.U32) (up_streak : Std.U32)
@@ -163,7 +182,7 @@ def decide_hysteresis
             })
 
 /-- [mq_concurrency_domain::evaluate]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 126:0-131:1
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 142:0-147:1
     Visibility: public -/
 def evaluate
   (config : policy_config.PolicyConfig) (online_mq_runners : Std.U32)
@@ -179,7 +198,7 @@ def evaluate
     decide_hysteresis current desired up_streak config.scale_up_threshold
 
 /-- [mq_concurrency_domain::evaluate_with_schedule]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 141:0-155:1
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 160:0-174:1
     Visibility: public -/
 def evaluate_with_schedule
   (config : policy_config.PolicyConfig) (online_mq_runners : Std.U32)
@@ -198,6 +217,37 @@ def evaluate_with_schedule
       decision.Decision.apply_scale_up_gate base_decision up_streak
         allow_scale_up
     ok (some d)
+
+/-- [mq_concurrency_domain::evaluate_cycle]:
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 185:0-217:1
+    Visibility: public -/
+def evaluate_cycle
+  (config : policy_config.PolicyConfig) (count : runner_count.RunnerCount)
+  (current : Std.U32) (up_streak : Std.U32) (is_scheduled : Bool)
+  (elapsed_since_last_update_secs : Std.U32) (cooldown_secs : Std.U32) :
+  Result (Option cycle.Cycle)
+  := do
+  match count with
+  | runner_count.RunnerCount.First online =>
+    let o ←
+      evaluate_with_schedule config online current up_streak is_scheduled
+        elapsed_since_last_update_secs cooldown_secs
+    match o with
+    | none => ok none
+    | some base_decision =>
+      let c ← decision.Decision.confirm_scale_down base_decision false
+      ok (some c)
+  | runner_count.RunnerCount.Recounted peak_online elapsed_secs =>
+    let o ← evaluate config peak_online current up_streak
+    match o with
+    | none => ok none
+    | some base_decision =>
+      let kept_or_lowered ←
+        decision.Decision.apply_scale_up_gate base_decision up_streak false
+      let c ←
+        decision.Decision.confirm_scale_down kept_or_lowered (elapsed_secs >=
+          RECOUNT_WINDOW_SECS)
+      ok (some c)
 
 /-- [mq_concurrency_domain::policy_config::{mq_concurrency_domain::policy_config::PolicyConfig}::validate]:
     Source: 'mq-concurrency-domain/src/policy_config.rs', lines 45:2-59:3
@@ -235,5 +285,27 @@ def policy_config.PolicyConfig.new
   := do
   policy_config.PolicyConfig.validate
     { slots_per_entry, min_concurrency, max_concurrency, scale_up_threshold }
+
+/-- [mq_concurrency_domain::runner_count::{mq_concurrency_domain::runner_count::RunnerCount}::peak_online]:
+    Source: 'mq-concurrency-domain/src/runner_count.rs', lines 27:2-32:3
+    Visibility: public -/
+def runner_count.RunnerCount.peak_online
+  (self : runner_count.RunnerCount) : Result Std.U32 := do
+  match self with
+  | runner_count.RunnerCount.First online => ok online
+  | runner_count.RunnerCount.Recounted peak_online _ => ok peak_online
+
+/-- [mq_concurrency_domain::runner_count::{mq_concurrency_domain::runner_count::RunnerCount}::recounted]:
+    Source: 'mq-concurrency-domain/src/runner_count.rs', lines 35:2-38:3
+    Visibility: public -/
+def runner_count.RunnerCount.recounted
+  (self : runner_count.RunnerCount) (online : Std.U32) (elapsed_secs : Std.U32)
+  :
+  Result runner_count.RunnerCount
+  := do
+  let peak ← runner_count.RunnerCount.peak_online self
+  if online > peak
+  then ok (runner_count.RunnerCount.Recounted online elapsed_secs)
+  else ok (runner_count.RunnerCount.Recounted peak elapsed_secs)
 
 end mq_concurrency_domain

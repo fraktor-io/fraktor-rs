@@ -1,0 +1,16 @@
+category: Temporary
+topic: Order of other control messages during a resend
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:274-291'
+current_behavior: >-
+  Every message of the Pekko control stream goes through the
+  `SystemMessageDelivery` stage. A control message that needs no
+  acknowledgement waits behind a running resend, and a `HandshakeReq` passes
+  only when the outlet is free. The kernel `SystemMessageDelivery` takes system
+  messages only, so it does not order the other control messages. No host
+  connects it to a control stream yet.
+issue: '#453'
+resolution_plan: >-
+  Queue the other control messages behind the running resend, and pass or drop
+  `HandshakeReq` as Pekko does, when the remote provider connects the outbound
+  control stream.
+status: open

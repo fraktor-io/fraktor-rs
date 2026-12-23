@@ -18,6 +18,8 @@
 
 mod stash_buffer;
 mod stash_overflow_exception;
+mod unstash_exception;
 
 pub use stash_buffer::StashBuffer;
 pub use stash_overflow_exception::StashOverflowException;
+pub use unstash_exception::UnstashException;

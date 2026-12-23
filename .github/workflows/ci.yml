@@ -251,7 +251,7 @@ jobs:
       # The tracing logger is built only with the bundle's `tracing` feature (#1219).
       - name: cargo test (tracing logger)
         id: Tracing
-        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
       # The bundle's entry points are built only with its `client` and `gateway` features (#2065).
       - name: cargo test (edge client and gateway)
         id: Edge
@@ -448,7 +448,7 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
             clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
           cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
-            clippy --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+            clippy --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
       # The kernel crate is one a user can depend on alone (#950), so each
       # combination of its features that a user can select passes clippy on
       # its own, not only the one the workspace unifies. A warning fails it:

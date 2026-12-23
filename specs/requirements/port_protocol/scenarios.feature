@@ -47,3 +47,10 @@
     もし 下流が cancel を呼ぶ
     ならば 上流が開いていれば要素は捨てられ grab できない
     かつ 上流が既に complete または fail していれば要素は残り grab できる
+
+  @SCN-SPP-008 @EARS-SPP-011 @status:reverse-draft
+  シナリオ: 遅延中のキャンセルでは届いた要素が onPush を呼ばずに残りタイマーで捨てられる
+    前提 下流が AfterDelay で cancel を呼びタイマーを待っている
+    もし 上流が要素を push する
+    ならば 下流の onPush は呼ばれず要素は grab できる
+    かつ タイマーが発火すると残った要素は捨てられ上流へ cancel が 1 回だけ届く

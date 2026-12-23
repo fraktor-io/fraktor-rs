@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/publisher_queue.qnt",
+  "main": "publisher_queue_induction",
+  "invariant": "alwaysSafe",
+  "max_steps": 1,
+  "timeout_sec": 120,
+  "full_max_steps": 1,
+  "full_timeout_sec": 240
+}

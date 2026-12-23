@@ -16,15 +16,18 @@ on:
 
 permissions: {}
 
-# Every run takes a group of its own and is never cancelled. GitHub keeps one pending run per group
-# and ends a replaced one as cancelled, and workflow_run and schedule runs belong to the head commit
-# of main, so a shared group left a red X on main (#1217, #1342). Many workflow_run runs start on
-# the same main commit, so only the run id keeps them apart. A run builds and reconciles in under a
-# minute, so overlapping runs are short.
+# workflow_run and schedule runs share one group (#2510). `reconcile` reads every open pull request,
+# not its trigger, so the run that stays covers the waiting runs it replaces. GitHub shows a replaced
+# run as cancelled on main, which is expected for these two events. A push run and a merge_group run
+# keep a group of their own: a replaced push run would be a red X on its commit (#1217), and no other
+# run is sure to give a merge group head its first status. Keep the active run, and add no `if` or
+# `continue-on-error`: a run that reads nothing would replace a waiting run that would have read.
+# tools/xtask/specs/publisher_queue.qnt has the model.
 concurrency:
   group: >-
     ${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha)
-      || format('pr-readiness-run-{0}', github.run_id) }}
+      || github.event_name == 'merge_group' && format('pr-readiness-run-{0}', github.run_id)
+      || 'pr-readiness' }}
   cancel-in-progress: false
 
 jobs:

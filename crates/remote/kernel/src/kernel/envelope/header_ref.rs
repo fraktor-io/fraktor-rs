@@ -18,12 +18,13 @@
 
 use alloc::string::String;
 
-/// A header reference: a compression-table index or a literal.
+/// A header reference: a compression-table index or a literal. The encoder borrows the literal as
+/// `HeaderRef<&str>`; the decoder owns it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HeaderRef {
+pub enum HeaderRef<T = String> {
   /// An entry of the peer's compression table.
   Compressed(u16),
   /// A literal. The empty sender or recipient literal is read as no reference
   /// (`EnvelopeHeader::sender`); the empty manifest stays a literal.
-  Literal(String),
+  Literal(T),
 }

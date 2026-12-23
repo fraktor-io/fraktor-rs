@@ -30,8 +30,6 @@ pub enum UnreachableDecision {
   },
   /// The node was already marked unreachable; suppress duplicate `AddressTerminated`.
   AlreadyUnreachable,
-  /// The node was already quarantined; suppress duplicate `AddressTerminated`.
-  AlreadyQuarantined,
 }
 
 impl UnreachableDecision {

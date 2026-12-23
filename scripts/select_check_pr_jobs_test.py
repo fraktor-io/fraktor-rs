@@ -101,8 +101,9 @@ class SelectJobsTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(jobs_for([path]), expected)
 
-    def test_the_counter_the_model_compiles_selects_id_allocator(self):
+    def test_the_counters_the_model_compiles_select_id_allocator(self):
         self.assertIn("id-allocator", jobs_for(["crates/actor/kernel/src/kernel/id_allocator.rs"]))
+        self.assertIn("id-allocator", jobs_for(["crates/actor/kernel/src/kernel/sync/critical_u64.rs"]))
         self.assertNotIn("id-allocator", jobs_for(["crates/actor/kernel/src/kernel/event/event_stream_bus.rs"]))
 
     def test_traces_the_kernel_reads_select_the_kernel_jobs(self):

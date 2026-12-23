@@ -35,6 +35,7 @@ use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
+  envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
   queue_distribution::{ActorSelectionQueueDistributor, SelectionEnvelope, SelectionPathElement},
 };
@@ -190,7 +191,7 @@ impl Actor for EchoGreeter {
 type FrameReceiver = mpsc::Receiver<(u8, Vec<u8>)>;
 type ReaderJoin = thread::JoinHandle<Result<usize, TcpTransportError>>;
 type SelectionAssoc = ArteryAssociation<
-  TestWire,
+  OutboundEnvelope<TestWire>,
   ControlConnection<TestWire, StdTcpConnection, TestSelectionSerializer>,
   StdRemoteTimer,
   StdRemoteClock,
@@ -243,7 +244,7 @@ impl SelectionPeer {
   }
 
   fn send(&mut self, msg: TestWire) {
-    self.assoc.offer(msg).expect("offer wire message");
+    self.assoc.offer(OutboundEnvelope::new(msg)).expect("offer wire message");
     self.assoc.pull();
     self.assoc.push_next();
   }

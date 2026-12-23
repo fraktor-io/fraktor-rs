@@ -49,6 +49,7 @@ use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
+  envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
   queue_distribution::{ActorSelectionQueueDistributor, SelectionEnvelope, SelectionPathElement},
 };
@@ -216,7 +217,7 @@ impl FrameSinkPort for FrameForwarder {
 }
 
 type Outbound = ControlConnection<SelectionWire, StdTcpConnection, WireSerializer>;
-type Assoc = ArteryAssociation<SelectionWire, Outbound, StdRemoteTimer, StdRemoteClock>;
+type Assoc = ArteryAssociation<OutboundEnvelope<SelectionWire>, Outbound, StdRemoteTimer, StdRemoteClock>;
 
 struct PeerIdentity<'a> {
   local_uri: &'a str,
@@ -332,7 +333,7 @@ impl NodeEndpoint {
   }
 
   fn send(&mut self, msg: SelectionWire) -> io::Result<()> {
-    self.association.offer(msg).map_err(|_| io::Error::other("outbound lane busy"))?;
+    self.association.offer(OutboundEnvelope::new(msg)).map_err(|_| io::Error::other("outbound lane busy"))?;
     self.association.pull();
     self.association.push_next();
     Ok(())

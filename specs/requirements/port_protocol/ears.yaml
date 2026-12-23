@@ -84,3 +84,11 @@ requirements:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:799-852
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala:685-715
+  - id: EARS-SPP-011
+    parent: SRS-SPP-002
+    pattern: state_driven
+    text: AfterDelay によるキャンセルがタイマー待ちの間、GraphInterpreter は、届いた要素を onPush へ渡さずに取得できるまま残し、入力ポートを開いたままにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:142-145
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:775-852

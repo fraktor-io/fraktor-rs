@@ -29,7 +29,7 @@ use core::mem::take;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::AdvancedSettings,
   connection::OutboundConnection,
-  envelope::{EnvelopeHeader, HeaderRef},
+  envelope::{EnvelopeHeader, HeaderRef, OutboundEnvelope},
   handshake::{HandshakeOutlet, OutboundItem},
 };
 use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
@@ -152,13 +152,13 @@ impl Harness {
       | "push" | "pushWith" => {
         // 28 fixed bytes, three literal length fields and the single-byte manifest.
         let payload = args[0].parse::<usize>().expect("envelope size") - 35;
-        self.connection.push(OutboundItem::User(vec![1; payload]));
+        self.connection.push(OutboundItem::User(OutboundEnvelope::new(vec![1; payload])));
         self.attempts += 1;
       },
       | "beginChunks" => self.chunks.clear(),
       | "appendChunk" | "appendWith" => self.chunks.push(args[0].parse().expect("chunk length")),
       | "finishChunks" => {
-        self.connection.push(OutboundItem::User(take(&mut self.chunks)));
+        self.connection.push(OutboundItem::User(OutboundEnvelope::new(take(&mut self.chunks))));
         self.attempts += 1;
       },
       | other => panic!("unexpected Quint action {other}"),

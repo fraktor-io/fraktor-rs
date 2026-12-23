@@ -1,0 +1,18 @@
+{
+  "issue": 2441,
+  "behavior": "Each unstash wraps a failure once, and a supervisor and the parent look below one layer, so neither sees the type of a failure two unstashes deep (Pekko v2.0.0 StashBufferImpl.scala:211, Supervision.scala:78-79, ActorAdapter.scala:156-166).",
+  "spec": "crates/actor/typed/specs/restart_stash.qnt",
+  "module": "restart_stash",
+  "run": "deepFailureTest",
+  "replay": "typed-restart-stash",
+  "evidence": {
+    "operation": "Fail a supervised actor inside one unstash, inside an unstash that another unstash started, and inside an unstash of a message that a restart hands out.",
+    "observation": "The restarts, the signals, the stop, and the cause that the parent sees agree with 400 random walks of the spec.",
+    "pending": {
+      "reach": "The positive replay asserts that the walks take tellDeep. Its first run is pending.",
+      "quint": "Local quint test runs show that invariant rejects initSeesEveryLayer and initKeepsTheLayer. A CI record is pending.",
+      "rust": "The negative replay names every divergence of each mutant. The run of the quint job (shard 1) is pending.",
+      "before_fix": "A local run at 57c761345, before the fix, failed in a_supervisor_and_the_parent_see_the_inner_layer_of_a_failure_two_unstashes_deep and a_stashed_message_that_fails_in_its_own_unstash_during_a_restart_hides_its_type; the control passed. There is no CI record."
+    }
+  }
+}

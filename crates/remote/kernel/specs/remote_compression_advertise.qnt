@@ -9,6 +9,7 @@
 // Pekko v2.0.0 sources:
 // - InboundCompressions.scala:239-242,295-296,495-504 -> `receiveFrame` (what is counted)
 // - Codecs.scala:488-508                              -> `receiveFrame` (where it is counted)
+// - InboundCompressions.scala:129-130,140-141,145-146,178-179 -> `receiveUnknownId` (a lookup creates the counter)
 // - Codecs.scala:407-418,597-603                      -> `tick` (the timers)
 // - InboundCompressions.scala:523-575                 -> `tick` (offer, resend, give up)
 // - InboundCompressions.scala:469-489                 -> `receiveAck`
@@ -22,8 +23,10 @@
 //   own the streams, so their owner calls `cancel` and `restart_lane`.
 // - The timer belongs to the caller, and one tick serves one association. In Pekko the timer of the
 //   `Decoder` stage serves every known origin UID.
-// - `used` is Pekko's `alive`. It also covers that Pekko creates the counter on the first hit.
-//   A frame whose manifest id is unknown creates none here; Pekko creates one on the lookup already.
+// - `used` is Pekko's `alive`. It also covers that Pekko creates the counter on the first hit or
+//   lookup.
+// - Only the peer whose handshake is complete is counted. In Pekko a lookup before the handshake creates
+//   the counter too. See docs/pekko-differences/451-lookup-before-handshake.yaml.
 // - `seen` is a set. Pekko counts frequencies; which manifests win belongs to
 //   remote_heavy_hitters.qnt and the frequency sketch.
 // - Every frame is counted. Pekko samples above 1000 messages per second. See
@@ -35,11 +38,15 @@
 //
 // Action-to-production mapping:
 // - `receiveFrame`  -> a user frame through `InboundConnection::receive`, ordinary stream
+// - `receiveUnknownId` -> a user frame with an id of no table, dropped by `InboundConnection::receive`
 // - `receiveAck`    -> an acknowledgement through `InboundConnection::receive`, control stream
-// - `tick`          -> `ArteryAssociation::advertise_used_manifests`
+// - `tick`          -> `ArteryAssociation::advertise_used`
 // - `stopLane`      -> `ArteryAssociation::cancel`
 // - `startLane`     -> `ArteryAssociation::restart_lane`
 // - `replacePeer`   -> a `HandshakeReq` with the next UID through `InboundConnection::receive`, control stream
+//
+// The replay walks the model twice, for the class manifests and for the actor refs. The path of a
+// temporary actor stands for the empty manifest there: neither is counted.
 //
 // Model bounds: three incarnations of the peer, three table versions, and fewer manifests than a table holds.
 module remote_compression_advertise {
@@ -90,6 +97,7 @@ module remote_compression_advertise {
   action initCountsEmptyManifest = initWith("countsEmptyManifest")
   action initOffersWithoutLane = initWith("offersWithoutLane")
   action initKeepsCountsOfEarlierPeer = initWith("keepsCountsOfEarlierPeer")
+  action initIgnoresUnknownId = initWith("ignoresUnknownId")
 
   action keepOffer = all { resends' = resends, offered' = offered, idleOffer' = idleOffer }
 
@@ -110,6 +118,20 @@ module remote_compression_advertise {
   action receiveFrame = {
     nondet frameManifest = MANIFESTS.oneOf()
     receive(frameManifest)
+  }
+
+  // The message is dropped and nothing is counted, but the peer is in use from now on.
+  action receiveUnknownId = all {
+    mutant' = mutant,
+    peer' = peer,
+    fromPeer' = fromPeer,
+    seen' = seen,
+    used' = (used or (mutant != "ignoresUnknownId" and activeVersion == 0 and not(advertising))),
+    laneRunning' = laneRunning,
+    activeVersion' = activeVersion,
+    advertising' = advertising,
+    keepOffer,
+    sent' = 0,
   }
 
   action receiveAck = all {
@@ -209,7 +231,7 @@ module remote_compression_advertise {
     sent' = 0,
   }
 
-  action step = any { receiveFrame, receiveAck, tick, tick, stopLane, startLane, replacePeer }
+  action step = any { receiveFrame, receiveUnknownId, receiveAck, tick, tick, stopLane, startLane, replacePeer }
 
   val idlePeerGetsNoTable = not(idleOffer)
   val resendsAreBounded = resends <= MAX_RESENDS
@@ -244,6 +266,13 @@ module remote_compression_advertise {
     .expect(activeVersion == 0 and not(advertising))
     .then(tick).expect(sent == 0)
     .then(receive("b")).then(tick).expect(sent == 1 and offered == Set("b"))
+
+  run unknownIdIsAnsweredWithOneEmptyTableTest = init
+    .then(receiveUnknownId).then(tick).expect(sent == 1 and offered == Set())
+    .then(receiveAck).then(receiveUnknownId).then(tick).expect(sent == 0)
+
+  run bugIgnoresUnknownIdTest =
+    initIgnoresUnknownId.then(receiveUnknownId).then(tick).expect(sent == 0)
 
   run bugKeepsCountsOfEarlierPeerTest = initKeepsCountsOfEarlierPeer
     .then(receive("a")).then(replacePeer).then(tick).expect(not(offerHoldsCountedManifests))

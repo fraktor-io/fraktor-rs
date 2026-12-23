@@ -21,15 +21,20 @@
 use crate::kernel::actor::address::AddressDisplay;
 use crate::kernel::tests::dilated;
 use alloc::{
+  boxed::Box,
   format,
   string::{String, ToString},
   vec,
   vec::Vec,
 };
+use fraktor_actor_port::{
+  sync::{LockFactory, RawLock},
+  WakeSignal, WakeSignalFactory,
+};
 use std::{
   process::Command,
   sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc, Barrier,
   },
   time::Duration,
@@ -54,10 +59,11 @@ use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::UnhandledMessage;
+use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
-use crate::kernel::sync::Arc;
-use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::sync::{Arc, SpinLockFactory};
+use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
 
 mod event_stream_init_mbt_test;
 mod event_stream_logging_mbt_test;
@@ -240,6 +246,56 @@ fn concurrent_set_log_level_leaves_the_loggers_on_the_saved_level() {
     );
     stream.unsubscribe_all(Some(logger.clone()));
   }
+}
+
+/// A factory whose locks count how often they are asked for.
+#[derive(Default)]
+struct CountingLocks {
+  asked: Arc<AtomicUsize>,
+}
+
+struct CountedLock {
+  lock: Box<dyn RawLock>,
+  asked: Arc<AtomicUsize>,
+}
+
+// SAFETY: every section runs in one of the lock inside.
+unsafe impl RawLock for CountedLock {
+  fn lock(&self, section: &mut dyn FnMut()) {
+    self.asked.fetch_add(1, Ordering::Relaxed);
+    self.lock.lock(section);
+  }
+
+  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
+    self.asked.fetch_add(1, Ordering::Relaxed);
+    self.lock.try_lock(section)
+  }
+}
+
+impl LockFactory for CountingLocks {
+  fn new_lock(&self) -> Box<dyn RawLock> {
+    Box::new(CountedLock { lock: SpinLockFactory.new_lock(), asked: Arc::clone(&self.asked) })
+  }
+}
+
+struct CondvarSignals;
+
+impl WakeSignalFactory for CondvarSignals {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(CondvarSignal::new())
+  }
+}
+
+#[test]
+fn the_logging_guard_takes_its_lock_from_the_factory_of_the_system() {
+  let locks = Arc::new(CountingLocks::default());
+  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks.clone());
+  let setup = ActorSystemSetup::empty().with_setup(prerequisites);
+  let system = ActorSystem::with_setup("LoggingGuardLock", Arc::new(ChannelBoundary::new()), setup);
+  let guard = system.event_stream().logging_guard;
+  let before = locks.asked.load(Ordering::Relaxed);
+  assert!(!guard.is_held());
+  assert_eq!(locks.asked.load(Ordering::Relaxed), before + 1, "the guard sits on a lock of the system's factory");
 }
 
 #[test]

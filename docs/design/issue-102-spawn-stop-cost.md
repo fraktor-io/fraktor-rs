@@ -14,7 +14,7 @@ The three largest costs overlap, because the first one counts by owner and the o
 2. **Taking locks: 22.5 % of the samples.** One actor takes a lock 141 times from its creation to its end, 16 of them spin locks that the kernel makes itself.
 3. **Allocating and copying memory: 21.7 % of the samples.** One creation allocates 47 times and asks for 7 KB.
 
-The work lands in stages, one pull request each, the largest gain first. [Stage 1](#stage-1-one-map-per-parent-in-the-actor-tree) keeps a child in one map of the actor tree instead of four maps and two sets. [Stage 2](#stage-2-one-map-in-the-child-table-boxed-actor-entries) does the same for the child table of a parent and boxes the entries of the actor table. [Stage 3](#stage-3-fewer-sections-on-the-central-state) stops asking the shared state for what the actor already knows. [Stage 4](#stage-4-fewer-allocations-in-a-creation) allocates only what a new actor needs. Together they take 37 % of the instructions, 57 % of the allocations and 55 % of the allocated bytes away.
+The work lands in stages, one pull request each, the largest gain first. [Stage 1](#stage-1-one-map-per-parent-in-the-actor-tree) keeps a child in one map of the actor tree instead of four maps and two sets. [Stage 2](#stage-2-one-map-in-the-child-table-boxed-actor-entries) does the same for the child table of a parent and boxes the entries of the actor table. [Stage 3](#stage-3-fewer-sections-on-the-central-state) stops asking the shared state for what the actor already knows. [Stage 4](#stage-4-fewer-allocations-in-a-creation) allocates only what a new actor needs. [Stage 5](#stage-5-choose-the-mailbox-of-an-actor-once) chooses the mailbox of an actor with one look at the shared state. The first four stages take 37 % of the instructions, 57 % of the allocations and 55 % of the allocated bytes away. Stage 5 takes away 6 % of the instructions that are left then.
 
 ## How it was counted
 
@@ -330,3 +330,59 @@ Measured like stage 2, with stage 3 as the version before. These are the medians
 | Lock takes of the whole life | 92 | 87 | −5 % |
 
 A creation now takes the central lock 16 times. Two of the takes that are gone were the handling of `Supervise` in the parent, the third built a route. The whole life takes 12 % fewer instructions with 10 children and 14 % fewer with 10,000. These counts, too, are from before [#2304](https://github.com/fraktor-io/fraktor-rs/pull/2304) and [#2312](https://github.com/fraktor-io/fraktor-rs/pull/2312). With both, a creation takes the central lock 12 times and a stop 15 times, and the whole life takes 58,300 instructions and 23 allocations. This note claims no gain in time, because the machine was busy.
+
+## Stage 5: choose the mailbox of an actor once
+
+### Before
+
+After stage 4 a creation takes the central lock 12 times. Two of these belong to the task of the thread pool that runs the child, and three to the run of the child itself. The other seven have one purpose each:
+
+| Takes | Purpose |
+|--:|:--|
+| 2 | Ask whether the parent stops, and whether the user guardian is down when it is the parent |
+| 1 | Draw the name of an unnamed child |
+| 1 | Look for a deployment for the path, and for the dispatcher of the parent |
+| 1 | Verify that the settings define the dispatcher and the mailbox of the recipe |
+| 1 | Choose the queue and the limits of the mailbox, and the executor that runs it |
+| 1 | Enter the child in the actor table and in the child table of its parent |
+
+Some of this work is done twice. The verification finds the dispatcher and the mailbox and drops both, and the next section finds them again. The two resolve the name of the dispatcher seven times together. The last section looks the parent up three times.
+
+### After
+
+- One section refuses the child of a parent that stops, draws the name, looks for a deployment and verifies the recipe. The verification hands over what it found: the queue, the limits and the executor. The mailbox is built from that.
+- Only a recipe that a deployment or the dispatcher of the parent changes needs a second section, because the changed recipe is the one to verify.
+- The child is entered with one lookup of its parent.
+
+This is the fourth candidate of the table above, once per creation instead of once per recipe. So it does not matter whether the settings can change after the start.
+
+### Why nobody can see a difference
+
+| Behavior | Before and after |
+|:--|:--|
+| A parent that stops, a user guardian that is down and a system that has ended refuse a child | The same questions in the same order and with the same text |
+| An unnamed child gets the next name, and a refused recipe uses that name up | The name is still drawn before the recipe is verified |
+| A deployment overrides the recipe, and `..` takes the dispatcher of the parent | Both are looked up in the section that draws the name, and applied before the verification, as before |
+| A refused recipe names the first problem: the dispatcher, then the mailbox, then the missing router | The verification asks in the same order |
+| Queue, capacity, stash capacity, push timeout and executor of an actor | The same rules choose them, once instead of twice |
+| All actors of a dispatcher that has no executor of its own share one | When two first creations meet, the second finds the executor of the first and removes its own, as before |
+
+No Quint model changes. The stage joins sections that one thread ran one after the other. So every run that is possible now was possible before: it is the run in which no other thread came in between. One step changes its place. For a named child that is created from outside, the mailbox is now chosen before the name is checked. Both steps only read, and a refused name drops the choice.
+
+The models of these rules are replayed against the changed code: `mailbox_selection.qnt`, `router_mailbox_selection.qnt`, `dispatcher_inheritance.qnt`, `dispatcher_fallback_executor.qnt`, `default_pinned_dispatcher.qnt`, `deploy_fallback.qnt`, `child_name_reservation.qnt`, `child_announcement.qnt` and `top_level_attach.qnt`.
+
+### Result
+
+Measured like stage 2, with stage 4 as the version before. Both versions contain #2304 and #2312, so the first column is lower than the last column of stage 4. These are the medians for 1,000 children:
+
+| Per actor | Before | After | Change |
+|:--|--:|--:|--:|
+| Takes of the central lock in one creation | 12 | 7 | −42 % |
+| All lock takes of the whole life | 75 | 70 | −7 % |
+| Instructions of one creation | 26,300 | 22,800 | −13 % |
+| Instructions of one message | 7,920 | 7,920 | 0 % |
+| Instructions of one stop | 23,800 | 23,800 | 0 % |
+| Instructions of the whole life | 58,000 | 54,500 | −6 % |
+| Allocations of the whole life | 23.0 | 23.0 | 0 % |
+
+The creation takes all of the gain. The whole life takes 5 % fewer instructions with 10 children and 5 % fewer with 10,000. This note claims no gain in time, because the machine was busy.

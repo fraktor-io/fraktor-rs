@@ -5,7 +5,8 @@
   "target_crate": "mq-concurrency-domain",
   "target_files": [
     "tools/xtask/mq-concurrency-domain/src/lib.rs",
-    "tools/xtask/xtask/src/mq_concurrency.rs"
+    "tools/xtask/xtask/src/mq_concurrency.rs",
+    "tools/xtask/xtask/src/mq_concurrency/recount.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",
@@ -15,7 +16,15 @@
   "job": "check",
   "step": "Workflow replays",
   "negative_controls": [
-    "mq-concurrency-delayed-scale-down",
+    "mq-concurrency-lowers-on-first-count",
+    "mq-concurrency-lowers-before-window",
+    "mq-concurrency-lowers-although-runners-returned",
+    "mq-concurrency-lasting-shortage-not-lowered",
+    "mq-concurrency-lowers-to-latest-count",
+    "mq-concurrency-raises-during-recount",
+    "mq-concurrency-failed-recount-lowers",
+    "mq-concurrency-waits-past-limit",
+    "mq-concurrency-late-answer-counts",
     "mq-concurrency-premature-scale-up",
     "mq-concurrency-mutates-unrelated-fields",
     "mq-concurrency-shadow-mutates-ruleset",

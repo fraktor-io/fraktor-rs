@@ -12,7 +12,7 @@
 // name, so a second start is refused and one forwarder runs.
 //
 // (c) Correspondence with production code (`crates/actor/kernel/src/kernel/event/event_stream.rs`
-//     and `event/reentrant_guard.rs`):
+//     and `sync/reentrant_cell.rs`):
 //
 //   State variable  | Production state
 // stdout_logger: the standard out logger on a system's event stream, from

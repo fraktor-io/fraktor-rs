@@ -1,0 +1,20 @@
+category: Temporary (to be brought back to upstream)
+topic: A system calls its running guardians and the live actors of another system terminated
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:361,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71,
+  actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:648
+current_behavior: >-
+  In Pekko the reference itself answers whether its actor is terminated, so it
+  does not matter who asks. ActorRef::is_terminated does the same.
+  ActorSystem::is_actor_terminated, WeakActorSystem::is_actor_terminated and
+  ActorContext::is_terminated look for the actor in the tables of the asked
+  system. They answer true for a running guardian, for a live actor of another
+  system and for the reply address of an ask that waits, because none of these
+  has a cell there. ActorEventBus::subscribe uses the same answer and drops a
+  live subscriber of another system. No counted case observes this difference.
+issue: '#2574'
+resolution_plan: >-
+  Let the reference answer when the asked system has no cell for it, as described
+  in #2574.
+status: open

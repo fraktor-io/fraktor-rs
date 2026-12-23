@@ -192,7 +192,7 @@ The schedule for `mixedNumbers` is a directed run of the model.
   the end, and a ticket serves only its own dispatcher.
 - The model treats every access as one step for all threads. The syn-check rule
   keeps the memory order that this needs.
-- `run_until_idle` takes a task out of the list before it enters its run frame. A
-  decision in between sees neither. This is so without this change
-  ([#2322](https://github.com/fraktor-io/fraktor-rs/issues/2322)), and the model
-  leaves it out.
+- `run_until_idle` takes a task out of the list and enters its run frame in one
+  section of the executor's lock, so a decision sees the task in one of the two
+  ([#2322](https://github.com/fraktor-io/fraktor-rs/issues/2322)). The model leaves
+  it out. `crates/actor/bundle/specs/reserved_end_waits.qnt` covers it.

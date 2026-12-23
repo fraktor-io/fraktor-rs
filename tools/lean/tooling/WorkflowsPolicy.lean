@@ -78,6 +78,29 @@ theorem main_push_accepted (c : MainPushConcurrency) (h : main_push_fault c = ok
   repeat' split at h
   all_goals simp_all
 
+/-- `publisher_queue_fault` names the first fault of a status publisher's queue, in this order, and accepts only
+when none is left (#2510). -/
+theorem publisher_queue_fault_order (q : publisher_queue.PublisherQueue) :
+    publisher_queue.publisher_queue_fault q = ok
+      (if !q.one_queue then some .SplitQueue
+       else if !q.keeps_own then some .ReplacesOwnRun
+       else if !q.keeps_active then some .CancelsActive
+       else if !q.never_silent then some .SilentRun
+       else if !q.jobs_limited then some .LongJob
+       else none) := by
+  obtain ⟨o, w, k, u, b⟩ := q
+  cases o <;> cases w <;> cases k <;> cases u <;> cases b <;> rfl
+
+/-- An accepted queue is one shared group beside the reviewed groups. Its active run finishes, its jobs and steps are
+not skipped and hide no failure, and its jobs are limited. -/
+theorem publisher_queue_accepted (q : publisher_queue.PublisherQueue)
+    (h : publisher_queue.publisher_queue_fault q = ok none) :
+    q.one_queue = true ∧ q.keeps_own = true ∧ q.keeps_active = true ∧ q.never_silent = true ∧
+      q.jobs_limited = true := by
+  unfold publisher_queue.publisher_queue_fault at h
+  repeat' split at h
+  all_goals simp_all
+
 /-- `main_cadence_fault` names the first broken part of the split between the hourly heavy checks and the push
 smoke test, and accepts only when none is broken (#1217). -/
 theorem main_cadence_fault_order (c : MainCadence) :
