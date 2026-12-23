@@ -1,0 +1,7 @@
+category: 環境の違い（Rust の future に、失敗の結果へ変える境界が無い）
+topic: '`pipe_to_self` に渡した future が、ポーリングの途中で panic したとき'
+pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:281-283`（`future.onComplete(value => self.unsafeUpcast ! AdaptMessage(value, mapResult))`）'
+current_behavior: '**違う点**：原典の `Future` は、本体が投げた例外を失敗の結果に変えるので、`pipeToSelf` の関数が `Failure(ex)` を受け取り、actor は失敗しない。Rust の future の結果は `Result<V, E>` で、panic の payload から呼び出し側の型 `E` は作れない。このため `map_result` は呼ばず、`pipe_to_self` を呼んだ actor を失敗させる。`pipe_to_self` の中で行う 1 回目のポーリングの panic は、その呼び出しから巻き戻る。2 回目以降の panic は、変換の関数の panic と同じく `MessageAdaptionFailure` として actor に届く。**同じ点**：失敗は必ず呼び出した actor に届き、その監督に従う。ほかの future のポーリングは続く（`pipe_to_self_panic_test.rs`）。失敗を値として受け取りたい場合は、future が `Err(E)` を返す。panic を捕まえられない環境（`panic = "abort"` など）では、これまでどおりプロセスが終わる。'
+issue: '#2459'
+resolution_plan: 環境の違いとして記録（承認待ち）
+status: —

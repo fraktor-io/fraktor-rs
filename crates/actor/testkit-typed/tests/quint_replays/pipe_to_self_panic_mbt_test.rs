@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays `pipe_to_self_panic.qnt` on a supervised actor in a running system.
+//!
+//! The replay drives the system on its own thread and stops only when nothing
+//! is left to run. The gate of each piped future decides whether its next poll
+//! is ready or panics; the poller of the system makes that poll.
+
+use std::{
+  collections::BTreeSet,
+  io,
+  panic::panic_any,
+  sync::{Arc, Mutex, MutexGuard},
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef as ClassicActorRef, dead_letter::DeadLetter},
+  event::EventClass,
+};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors, SupervisorStrategy},
+  context::ActorContext,
+};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, State, Step,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+  promise::Promise,
+  walks::{Divergence, Recorder, Walks, SAMPLES, SEED},
+};
+
+const SPEC: &str = "../typed/specs/pipe_to_self_panic.qnt";
+const STEPS: usize = 8;
+
+/// Fields of the spec's state that the actor and its system show.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+struct Observed {
+  handled: Vec<i64>,
+  starts: i64,
+  dead: i64,
+}
+
+/// What a piped future does at its next poll.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+  Ready,
+  Panic,
+}
+
+#[derive(Clone)]
+enum Command {
+  Pipe(i64, Promise<End>),
+  Result(i64),
+  Stop,
+}
+
+#[derive(Clone, Default)]
+struct SharedObserved(Arc<Mutex<Observed>>);
+
+impl SharedObserved {
+  fn lock(&self) -> MutexGuard<'_, Observed> {
+    self.0.lock().expect("no panic holds the record")
+  }
+
+  fn supervised(&self) -> Behavior<Command> {
+    let observed = self.clone();
+    Behaviors::setup(move |_ctx| {
+      observed.lock().starts += 1;
+      let observed = observed.clone();
+      Behaviors::receive(move |ctx: &mut dyn ActorContext<Command>, command: Command| match command {
+        | Command::Pipe(number, gate) => {
+          let future = async move {
+            if gate.await == End::Panic {
+              panic_any(TestException::new("the future panics"));
+            }
+            Ok::<i64, ()>(number)
+          };
+          ctx.pipe_to_self(future, move |_result| Command::Result(number));
+          Behaviors::same()
+        },
+        | Command::Result(number) => {
+          observed.lock().handled.push(number);
+          Behaviors::same()
+        },
+        | Command::Stop => Behaviors::stopped(),
+      })
+    })
+    .on_failure::<TestException>(SupervisorStrategy::restart())
+  }
+}
+
+struct Run {
+  kit: ActorTestKit,
+  time: ManualTime,
+  actor: ActorRef<Command>,
+  observed: SharedObserved,
+  piped: i64,
+  /// The gates of the pending futures, oldest first.
+  gates: Vec<Promise<End>>,
+}
+
+impl Run {
+  fn start() -> Self {
+    let kit = ActorTestKit::with_setup("PipePanicReplay", ManualTime::config());
+    let time = ManualTime::from_system(kit.system());
+    let observed = SharedObserved::default();
+    let actor = kit.spawn(observed.supervised());
+    let run = Self { kit, time, actor, observed, piped: 0, gates: Vec::new() };
+    run.listen();
+    run.settle();
+    run
+  }
+
+  /// Counts the dead letters on the thread that publishes them.
+  fn listen(&self) {
+    let (system, observed) = (self.kit.system().classic(), self.observed.clone());
+    let count = move |_: Option<&ClassicActorRef>, _| observed.lock().dead += 1;
+    let listener = system.downgrade().function_ref("dead-letters", count);
+    assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()), "the stream subscribes");
+  }
+
+  fn settle(&self) {
+    self.time.time_passes(Duration::ZERO);
+  }
+
+  fn pipe(&mut self, gate: Promise<End>) {
+    self.piped += 1;
+    self.actor.tell(Command::Pipe(self.piped, gate));
+    self.settle();
+  }
+
+  fn end(&mut self, oldest: bool, end: End) -> Result {
+    let gate = if oldest && !self.gates.is_empty() { Some(self.gates.remove(0)) } else { self.gates.pop() };
+    gate.ok_or_else(|| io::Error::other("no future is pending"))?.complete(end);
+    self.settle();
+    Ok(())
+  }
+}
+
+#[derive(Default)]
+struct PipePanic(Option<Run>);
+
+impl Driver for PipePanic {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    let action = step.action_taken.as_str();
+    if action.starts_with("init") {
+      self.0 = Some(Run::start());
+      return Ok(());
+    }
+    let run = self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
+    match action {
+      | "pipePending" => {
+        let gate = Promise::new();
+        run.gates.push(gate.clone());
+        run.pipe(gate);
+      },
+      | "pipePanicking" => {
+        let gate = Promise::new();
+        gate.complete(End::Panic);
+        run.pipe(gate);
+      },
+      | "completeOldest" => run.end(true, End::Ready)?,
+      | "completeNewest" => run.end(false, End::Ready)?,
+      | "panicOldest" => run.end(true, End::Panic)?,
+      | "panicNewest" => run.end(false, End::Panic)?,
+      | "stop" => {
+        run.actor.tell(Command::Stop);
+        run.settle();
+      },
+      | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
+    }
+    Ok(())
+  }
+}
+
+impl State<PipePanic> for Observed {
+  fn from_driver(driver: &PipePanic) -> Result<Self> {
+    let run = driver.0.as_ref().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
+    Ok(run.observed.lock().clone())
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec.
+fn replay(init: &str) -> Walks {
+  let (recorder, walks) = Recorder::over(PipePanic::default());
+  let gen_config = RunConfig {
+    spec: SPEC.to_owned(),
+    main: None,
+    init: Some(init.to_owned()),
+    step: None,
+    max_samples: Some(SAMPLES),
+    max_steps: Some(STEPS),
+    seed: SEED.to_owned(),
+  };
+  let outcome = run_test(recorder, Config { test_name: format!("pipe_to_self_panic {init}"), gen_config });
+  walks.finish(outcome)
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn pipe_to_self_panic_matches_quint_spec() {
+  let walks = replay("init");
+  assert!(walks.divergences.is_empty(), "the actor diverges at {:?}", walks.divergences);
+  let expected =
+    ["completeNewest", "completeOldest", "init", "panicNewest", "panicOldest", "pipePanicking", "pipePending", "stop"];
+  assert_eq!(walks.actions, expected.map(str::to_owned).into(), "the walks take every action");
+}
+
+/// Each broken rule must part from the actor, and only where that rule shows.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn pipe_to_self_panic_rejects_each_mutant() {
+  let ways = |ways: &[(&str, &str)]| -> BTreeSet<Divergence> {
+    ways.iter().map(|(action, field)| ((*action).to_owned(), vec![(*field).to_owned()])).collect()
+  };
+  // Only the actor hears of the panic: it restarts, or has stopped.
+  let silent = [("panicOldest", "starts"), ("panicNewest", "starts"), ("panicOldest", "dead"), ("panicNewest", "dead")];
+  assert_eq!(replay("initSilentLaterPanic").divergences, ways(&silent), "`initSilentLaterPanic`");
+  // Only the actor hears of the other future: its result, or its panic.
+  let gives_up = [("completeOldest", "handled"), ("completeNewest", "handled")];
+  let gives_up = [&gives_up[..], &[("completeOldest", "dead"), ("completeNewest", "dead")], &silent].concat();
+  assert_eq!(replay("initPollerGivesUp").divergences, ways(&gives_up), "`initPollerGivesUp`");
+}

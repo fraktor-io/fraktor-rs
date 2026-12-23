@@ -21,7 +21,7 @@
 //! function of the actor (`ActorContextImpl.scala:281-283`). A Rust future has
 //! no such boundary, so a panic has no result to adapt. The actor that piped
 //! the future fails instead, whichever poll panics
-//! (`docs/pekko-differences/2475-pipe-to-self-future-panic.yaml`).
+//! (`docs/pekko-differences/2459-pipe-to-self-future-panic.yaml`).
 
 use std::sync::{
   atomic::{AtomicUsize, Ordering},
@@ -117,7 +117,7 @@ fn an_actor_can_handle_the_panic_of_its_piped_future_as_a_failed_adaptation() {
     let report = report.clone();
     Behaviors::receive_signal(move |_ctx, signal: &Signal| {
       if let Signal::MessageAdaptionFailure(failure) = signal {
-        report.tell(format!("{:?}", failure.exception().message()));
+        report.tell(failure.exception().to_string());
       }
       Behaviors::same()
     })

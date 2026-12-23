@@ -21,7 +21,7 @@ use core::{future::Future, pin::Pin};
 
 use crate::{
   context::{PipeHandle, PipedRun},
-  internal::context::PipePoller,
+  internal::context::{PipePoller, PipedDelivery},
 };
 
 #[cfg(test)]
@@ -78,6 +78,11 @@ impl<T: 'static> PipeToSelfRequest<T> {
   /// Mirrors `future.onComplete(..)(ExecutionContext.parasitic)`, except
   /// that a wake never polls the future on the waker's stack: `schedule`
   /// must run the run on a later turn.
+  ///
+  /// A future that panics at a later poll does not unwind into the code that
+  /// runs the run: `deliver` gets an adaptation that raises the panic, so the
+  /// actor fails as it does when its function panics. A panic of the poll made
+  /// here unwinds into the caller, which is that actor.
   pub fn pipe(
     self,
     schedule: impl Fn(PipedRun) + Send + Sync + 'static,
@@ -85,7 +90,7 @@ impl<T: 'static> PipeToSelfRequest<T> {
     keep: impl FnOnce(&PipeHandle) -> bool,
   ) -> Option<PipeHandle> {
     let adapted = self.adapted;
-    let poller = PipePoller::new(Box::pin(async move { deliver(adapted.await) }), Box::new(schedule));
+    let poller = PipePoller::new(Box::pin(PipedDelivery::polled_by_the_actor(adapted, deliver)), Box::new(schedule));
     let handle = PipeHandle::new(&poller);
     let kept = keep(&handle);
     poller.run();
@@ -99,7 +104,8 @@ impl<T: 'static> PipeToSelfRequest<T> {
   /// Pipes as [`Self::pipe`] does, except that a kept future is not polled
   /// on the current stack: its first poll is handed to `schedule`. A future
   /// `keep` declines is polled once here, as `pipe` polls it, and its handle
-  /// is returned for the caller to release.
+  /// is returned for the caller to release. The caller may be another actor,
+  /// so `deliver` gets the panic of any poll.
   pub(crate) fn defer(
     self,
     schedule: impl Fn(PipedRun) + Send + Sync + 'static,
@@ -107,7 +113,7 @@ impl<T: 'static> PipeToSelfRequest<T> {
     keep: impl FnOnce(&PipeHandle) -> bool,
   ) -> Option<PipeHandle> {
     let adapted = self.adapted;
-    let poller = PipePoller::new(Box::pin(async move { deliver(adapted.await) }), Box::new(schedule));
+    let poller = PipePoller::new(Box::pin(PipedDelivery::polled_elsewhere(adapted, deliver)), Box::new(schedule));
     let handle = PipeHandle::new(&poller);
     if keep(&handle) {
       poller.hand_over();

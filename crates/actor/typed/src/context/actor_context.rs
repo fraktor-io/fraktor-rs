@@ -681,6 +681,12 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// under its supervision. A result that arrives after the actor stopped
   /// goes to dead letters, and `map_result` does not run.
   ///
+  /// A `future` that panics fails this actor too, whichever poll panics, as
+  /// there is no result for `map_result`: a panic of the poll made here unwinds
+  /// from this call, and one of a later poll reaches the actor as
+  /// `MessageAdaptionFailure`. Other piped futures go on
+  /// (`docs/pekko-differences/2459-pipe-to-self-future-panic.yaml`).
+  ///
   /// The future and `map_result` are kept while the future is pending and
   /// something holds its waker or a poll it handed over, and dropped once its
   /// result is sent, its last waker and poll are dropped, or the system that

@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+extern crate std;
+
 use alloc::{
   boxed::Box,
   string::{String, ToString},
@@ -21,13 +23,14 @@ use alloc::{
   vec::Vec,
 };
 use core::{
-  future::{ready, Future},
+  future::{poll_fn, ready, Future},
   pin::Pin,
   sync::atomic::{AtomicUsize, Ordering},
   task::{Context, Poll, Waker},
 };
 
 use spin::Mutex;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use super::PipeToSelfRequest;
 use crate::context::{PipedAdaptation, PipedRun};
@@ -115,6 +118,34 @@ fn a_kept_pipe_hands_no_handle_back() {
   let (delivered, runs): (Delivered, _) = (Arc::default(), Arc::new(Mutex::new(Vec::new())));
   let request = PipeToSelfRequest::new(ready(Ok::<u32, ()>(7)), |result| result.unwrap_or_default());
   assert!(piped(request, &delivered, &runs, true, false).is_none());
+}
+
+#[test]
+fn a_deferred_pipe_that_panics_at_its_first_poll_hands_the_panic_to_its_actor() {
+  // The code that finishes the system's poller polls a pipe nobody keeps, and
+  // the poller polls a kept one: neither is the actor that piped the future.
+  for keeps in [false, true] {
+    let adapted: Arc<Mutex<Vec<PipedAdaptation<u32>>>> = Arc::default();
+    let runs: Arc<Mutex<Vec<PipedRun>>> = Arc::default();
+    let (delivering, scheduling) = (Arc::clone(&adapted), Arc::clone(&runs));
+    let request =
+      PipeToSelfRequest::new(poll_fn(|_| -> Poll<Result<u32, ()>> { panic!("the future panics") }), |result| {
+        result.unwrap_or_default()
+      });
+
+    let unkept =
+      request.defer(move |run| scheduling.lock().push(run), move |adapt| delivering.lock().push(adapt), |_| keeps);
+    assert_eq!(unkept.is_none(), keeps);
+    let run = runs.lock().pop();
+    assert_eq!(run.is_some(), keeps);
+    if let Some(run) = run {
+      run.run();
+    }
+
+    let adapt = adapted.lock().pop().expect("the panic was not delivered");
+    let raised = catch_unwind(AssertUnwindSafe(adapt)).expect_err("the adaptation did not raise the panic");
+    assert_eq!(raised.downcast_ref::<&str>(), Some(&"the future panics"), "keeps: {keeps}");
+  }
 }
 
 /// Ready at once, counting its polls, and holding `_held` until it is
