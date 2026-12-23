@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What a failure inside an unstash shows to the code that sees it: its text,
+//! its cause, and one layer for each unstash it left.
+//!
+//! Pekko wraps the failure of each unstashed message in an
+//! `UnstashException`, whose `getCause` is the failure
+//! (`StashBufferImpl.scala:204-212, 279-295`). `ActorAdapter.scala:156-166`
+//! throws the cause of one layer again, so the text a parent sees does not
+//! depend on whether the message was stashed.
+
+use std::{error::Error, fmt, panic::panic_any, time::Duration};
+
+use fraktor_actor_kernel::kernel::actor::{
+  setup::ActorSystemSetup,
+  supervision::{ActorError, FailureDescriptions},
+};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy},
+  context::ActorContext,
+  receptionist::{Listing, Receptionist, Registered, ServiceKey},
+  routing::Routers,
+  stash::StashBuffer,
+};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
+};
+
+const LAYER: &str = "] when unstashing in [";
+
+#[derive(Debug)]
+struct MyError(&'static str);
+
+impl fmt::Display for MyError {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.0)
+  }
+}
+
+impl Error for MyError {}
+
+/// A panic payload whose text only the setup of the system knows.
+struct Overheated(u32);
+
+impl fmt::Display for Overheated {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(formatter, "overheated at {}", self.0)
+  }
+}
+
+fn describing_kit(name: &str) -> ActorTestKit {
+  let descriptions = FailureDescriptions::empty().with::<Overheated>();
+  ActorTestKit::with_setup(name, ActorSystemSetup::empty().with_setup(descriptions))
+}
+
+fn overheating() -> Behavior<&'static str> {
+  Behaviors::receive(|_ctx: &mut dyn ActorContext<&'static str>, _message| panic_any(Overheated(90)))
+}
+
+/// How a behavior hands its stash out.
+type Unstash = fn(
+  &StashBuffer<&'static str>,
+  &mut dyn ActorContext<&'static str>,
+  Behavior<&'static str>,
+) -> Result<Behavior<&'static str>, ActorError>;
+
+const UNSTASHES: [(&str, Unstash); 2] = [
+  ("raised", |stash, ctx, behavior| Ok(stash.unstash_all(ctx, behavior))),
+  ("returned", |stash, ctx, behavior| stash.try_unstash_all(ctx, behavior)),
+];
+
+/// Stashes each message and hands it to `inner`.
+fn unstash_into(unstash: Unstash, inner: Behavior<&'static str>) -> Behavior<&'static str> {
+  Behaviors::with_stash(4, move |stash| {
+    let inner = inner.clone();
+    Behaviors::try_receive(move |ctx: &mut dyn ActorContext<&'static str>, message| {
+      stash.stash(message);
+      unstash(&stash, ctx, inner.clone())
+    })
+  })
+}
+
+/// Spawns `child` under a parent that reports whether the cause it sees is an
+/// `Overheated`, and its text, and sends `child` one message.
+fn report_of(kit: &ActorTestKit, child: Behavior<&'static str>) -> String {
+  let seen = kit.create_test_probe::<String>();
+  let report = seen.actor_ref().clone();
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    let actor = ctx.spawn_anonymous(child.clone());
+    ctx.watch(&actor);
+    actor.tell("go");
+    let report = report.clone();
+    Behaviors::receive_signal(move |_ctx, signal| {
+      if let Signal::ChildFailed(failed) = signal {
+        report.tell(format!("{}:{}", failed.cause().is::<Overheated>(), failed.cause().message().unwrap_or("no text")));
+      }
+      Behaviors::same()
+    })
+  }));
+  seen.receive_message()
+}
+
+#[test]
+fn a_described_panic_keeps_its_text_through_an_unstash() {
+  let kit = describing_kit("unstash-description");
+  let direct = report_of(&kit, overheating());
+  assert_eq!(direct, "true:overheated at 90");
+  for (name, unstash) in UNSTASHES {
+    assert_eq!(report_of(&kit, unstash_into(unstash, overheating())), direct, "{name}");
+  }
+}
+
+#[test]
+fn the_inner_layer_of_a_described_panic_shows_its_text() {
+  let kit = describing_kit("nested-unstash-description");
+  for (name, unstash) in UNSTASHES {
+    let report = report_of(&kit, unstash_into(unstash, unstash_into(unstash, overheating())));
+    assert!(report.starts_with("false:[") && report.contains("Overheated: overheated at 90] when"), "{name}: {report}");
+    assert_eq!(report.matches(LAYER).count(), 1, "{name}: {report}");
+  }
+}
+
+#[test]
+fn a_supervisor_that_stops_the_actor_logs_and_leaves_one_layer_of_two() {
+  // `Supervision.scala:105-107` logs the cause of the outer layer, and the
+  // `BehaviorImpl.failed` of `StopSupervisor` (162-171) and of a backoff at
+  // its limit (343-346) loses that layer in `ActorAdapter.scala:168-184`.
+  let backoff = SupervisorStrategy::restart_with_backoff(Duration::from_millis(100), Duration::from_millis(100), 0.0);
+  for (supervisor, strategy) in
+    [("StopSupervisor", SupervisorStrategy::stop()), ("RestartSupervisor", backoff.with_max_restarts(0).into())]
+  {
+    let kit = describing_kit(&format!("nested-unstash-{supervisor}"));
+    let child = unstash_into(UNSTASHES[0].1, unstash_into(UNSTASHES[0].1, overheating())).on_failure_any(strategy);
+    let logged = LoggingTestKit::custom(move |event| {
+      event.message().is_some_and(|text| {
+        text.starts_with(&format!("Supervisor {supervisor} saw failure"))
+          && text.contains("Overheated: overheated at 90] when")
+          && text.matches(LAYER).count() == 1
+      })
+    });
+    let report = logged.expect(kit.system(), || report_of(&kit, child));
+    assert!(report.starts_with("false:["), "{supervisor}: {report}");
+    assert_eq!(report.matches(LAYER).count(), 1, "{supervisor}: {report}");
+  }
+}
+
+#[test]
+fn the_error_of_an_unstash_leads_to_its_cause() {
+  // `getCause` of an `UnstashException` is the failure (`StashBufferImpl.scala:294-295`).
+  let kit = ActorTestKit::new("unstash-source");
+  let seen = kit.create_test_probe::<String>();
+  let report = seen.actor_ref().clone();
+  let actor = kit.spawn(Behaviors::with_stash(4, move |stash| {
+    let report = report.clone();
+    Behaviors::receive(move |ctx: &mut dyn ActorContext<&'static str>, message| {
+      stash.stash(message);
+      let fails = Behaviors::try_receive(|_ctx, message| Err(ActorError::from(MyError(message))));
+      if let Err(error) = stash.try_unstash_all(ctx, fails) {
+        let source = error.as_error().and_then(Error::source).and_then(|source| source.downcast_ref::<MyError>());
+        report.tell(source.map_or_else(|| "no source".to_string(), MyError::to_string));
+      }
+      Behaviors::same()
+    })
+  }));
+  actor.tell("boom");
+  assert_eq!(seen.receive_message(), "boom");
+}
+
+/// Reports the failure of the behavior it intercepts and passes it on.
+struct FailureReporter(ActorRef<String>);
+
+impl BehaviorInterceptor<Listing, Listing> for FailureReporter {
+  fn around_receive(
+    &self,
+    ctx: &mut dyn ActorContext<Listing>,
+    message: Listing,
+    target: &ReceiveTarget<'_, Listing>,
+  ) -> Result<PartialReceive<Listing>, ActorError> {
+    target.apply(ctx, message).inspect_err(|error| self.0.tell(error.to_string()))
+  }
+}
+
+/// Registers a routee for `key`, so that the first listing has one.
+fn register_routee(kit: &ActorTestKit, key: &ServiceKey<Listing>) {
+  let registered: TestProbe<Registered> = kit.create_test_probe();
+  let routee = kit.spawn(Behaviors::ignore());
+  kit.system().receptionist().tell(Receptionist::register_with_reply(key, routee, registered.actor_ref().clone()));
+  let _registered = registered.receive_message();
+}
+
+#[test]
+fn a_group_router_wraps_the_failure_of_a_message_it_stashed() {
+  // `GroupRouterImpl.scala:94` hands the stash out with `unstashAll`. The
+  // router is of the `Listing` protocol, so an interceptor sees the listing.
+  let kit = ActorTestKit::new("group-router-unstash-failure");
+  let key = ServiceKey::<Listing>::new("unstash-failure");
+  register_routee(&kit, &key);
+  let seen = kit.create_test_probe::<String>();
+  let (inside, outside) = (seen.actor_ref().clone(), seen.actor_ref().clone());
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    let (key, inside, outside) = (key.clone(), inside.clone(), outside.clone());
+    let router = ctx.spawn_anonymous(Behaviors::setup(move |ctx: &mut dyn ActorContext<Listing>| {
+      // In the mailbox before the router asks for its first listing.
+      let other = ServiceKey::<String>::new("other");
+      ctx.self_ref().tell(Listing::new(&other, Vec::<ActorRef<String>>::new()));
+      let router = Routers::group(key.clone())
+        .with_consistent_hashing_routing(2, |_message: &Listing| panic_any(TestException::new("no key")));
+      let inside = inside.clone();
+      Behaviors::intercept(move || FailureReporter(inside.clone()), router.into())
+    }));
+    ctx.watch(&router);
+    Behaviors::receive_signal(move |_ctx, signal| {
+      if let Signal::ChildFailed(failed) = signal {
+        let cause = failed.cause();
+        outside.tell(format!("{}:{}", cause.is::<TestException>(), cause.message().unwrap_or("no text")));
+      }
+      Behaviors::same()
+    })
+  }));
+  let inside = seen.receive_message();
+  assert!(inside.contains("TestException: no key] when") && inside.matches(LAYER).count() == 1, "{inside}");
+  assert_eq!(seen.receive_message(), "true:no key");
+}
