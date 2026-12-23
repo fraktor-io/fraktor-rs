@@ -107,6 +107,7 @@ mod consistent_hashing_router_spec;
 mod context_stash_test;
 mod control_aware_dispatcher_spec;
 mod control_aware_mailbox_property_test;
+mod control_message_lock_test;
 mod coordinated_shutdown_spec;
 mod coordinated_shutdown_wiring_test;
 mod cross_system_death_watch_test;
