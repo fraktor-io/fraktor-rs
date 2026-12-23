@@ -31,7 +31,7 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_persistence_port::{
   durable_state::DurableStateRecord,
-  journal::JournalWriteBatch,
+  journal::{JournalWriteBatch, WriterUuid},
   snapshot::{SnapshotError, SnapshotSelection},
 };
 use tokio::time::{timeout, Instant};
@@ -57,8 +57,9 @@ pub(crate) fn registry(store: &SilentStore) -> TokioPluginRegistry {
 pub(crate) async fn run_actor(store: &SilentStore, persistence_id: &str) -> PersistentActor<String> {
   let driver = TokioPersistenceBundle::tokio_driver();
   let mut supervisor = TokioPersistenceBundle::task_supervisor(registry(store), driver);
-  let config = PersistenceConfig::new(persistence_id.into(), "writer".into());
-  let mut actor = TokioPersistenceBundle::persistent_actor::<String>(config.clone());
+  let config = PersistenceConfig::new(persistence_id.into());
+  let writer = WriterUuid::new("writer").expect("a writer");
+  let mut actor = TokioPersistenceBundle::persistent_actor::<String>(config.clone(), writer);
   let mut commands = actor.start().1;
   while let Some(command) = commands.pop() {
     let (session_id, batch_id) = attempt(&command);

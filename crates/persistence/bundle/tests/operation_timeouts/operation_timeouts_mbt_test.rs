@@ -155,7 +155,6 @@ impl Limits {
     let actor = self.runtime.block_on(run_actor(&store, "actor"));
     self.actor = match actor.phase() {
       | EffectorPhase::Ready => "ready",
-      | EffectorPhase::Stopping | EffectorPhase::Stopped if kind == "write" => "writeFailed",
       | EffectorPhase::Stopped => "stopped",
       | other => panic!("the actor is still {other:?}"),
     };
@@ -289,14 +288,14 @@ fn operation_timeouts_reject_broken_traces() {
     Mutant {
       name: "BugFailedWriteContinues",
       run: "actorAfterTimeoutTest",
-      edits: &[("if (kind == \"write\") \"writeFailed\"", "if (kind == \"write\") \"ready\"")],
-      violates: ("failedWriteEnds", "runActor"),
-      diverges: r#"actorAfterTimeoutTest step 4 RunActor.actor: expected "ready", got "writeFailed""#,
+      edits: &[("if (kind == \"write\") \"stopped\"", "if (kind == \"write\") \"ready\"")],
+      violates: ("failedWriteStops", "runActor"),
+      diverges: r#"actorAfterTimeoutTest step 4 RunActor.actor: expected "ready", got "stopped""#,
     },
     Mutant {
       name: "BugFailedSaveStops",
       run: "actorAfterTimeoutTest",
-      edits: &[("\"writeFailed\" else \"ready\"", "\"writeFailed\" else \"stopped\"")],
+      edits: &[("\"stopped\" else \"ready\"", "\"stopped\" else \"stopped\"")],
       violates: ("failedSaveKeepsActor", "runActor"),
       diverges: r#"actorAfterTimeoutTest step 5 RunActor.actor: expected "stopped", got "ready""#,
     },

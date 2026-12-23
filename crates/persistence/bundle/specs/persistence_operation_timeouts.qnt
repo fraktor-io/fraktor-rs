@@ -34,7 +34,6 @@
 // - The direct calls of both bundles have no default limit, because they would drop the work of the store (#2511).
 // - A replay limit covers one page. Pekko starts it again with each interval of 30 s that brought an event.
 // - There is no circuit breaker state: a failed call does not make later calls fail at once.
-// - `writeFailed` only says that the actor accepts no more work. #2400 decides if it stops or restarts.
 module persistence_operation_timeouts {
   type Action =
     | Init
@@ -157,7 +156,7 @@ module persistence_operation_timeouts {
     lastAction' = RunActor({ kind: kind }),
     now' = now + (if (kind == "replay") recoveryLimit(kind) else callLimit(kind)),
     actorKind' = kind,
-    actor' = if (kind.in(RECOVERY)) "stopped" else if (kind == "write") "writeFailed" else "ready",
+    actor' = if (kind.in(RECOVERY)) "stopped" else if (kind == "write") "stopped" else "ready",
     unlimited' = unlimited, journalBlocked' = journalBlocked, calls' = calls, phases' = phases,
   }
 
@@ -196,12 +195,12 @@ module persistence_operation_timeouts {
   )
   val unlimitedNeverTimesOut = unlimited implies calledIds.forall(id => phases.get(id) != "timedOut")
   val failedRecoveryStops = actorKind.in(RECOVERY) implies actor == "stopped"
-  val failedWriteEnds = actorKind == "write" implies actor == "writeFailed"
+  val failedWriteStops = actorKind == "write" implies actor == "stopped"
   val failedSaveKeepsActor = actorKind == "saveSnapshot" implies actor == "ready"
 
   val invariant = and {
     silentCallEnds, fullLimit, unlimitedNeverTimesOut,
-    failedRecoveryStops, failedWriteEnds, failedSaveKeepsActor,
+    failedRecoveryStops, failedWriteStops, failedSaveKeepsActor,
   }
 
   run silentCallsEndTest = init
