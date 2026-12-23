@@ -14,7 +14,8 @@
 //   time. In an ordinary typed actor the outer one keeps its count.
 // - `StashManagement.scala:43-90`: a full stash drops the newest command, and waiting commands are
 //   handled in the order of arrival, each before the next one.
-// - `Running.scala:841-866`: a rejected or failed write fails the actor without its side effects.
+// - `Running.scala:841-866`: a rejected or failed write fails the actor without its side effects. The
+//   journal may have stored the events of a failed write all the same (`PersistentActor.scala:195-198`).
 // - `EventSourcedBehaviorImpl.scala:237-242`: an actor that stops clears the waiting commands without
 //   a report.
 // - `Running.scala:882-890`: the aggregate handles a signal at once, also during a write. An
@@ -65,6 +66,7 @@ module persistence_typed_effector_model {
   type Command = { id: int, kind: str, mark: str }
   type Entry = { what: str, id: int }
   type Action = Init | Recover | FailRecovery | Send({ kind: str }) | Signal({ kind: str }) | Store | Reject | Fail | Crash
+    | FailStored
 
   pure val STASH_CAPACITY = 3
   pure val MAX_COMMANDS = 5
@@ -88,6 +90,8 @@ module persistence_typed_effector_model {
     writing: Command,
     log: List[Entry],
     journal: List[int],
+    // The event that the journal stored although it reported a failure, or 0.
+    unconfirmed: int,
     // The events that the aggregate's behavior knows, and those that it knew at the last command.
     state: List[int],
     held: List[int],
@@ -215,6 +219,10 @@ module persistence_typed_effector_model {
     cleared: a.cleared + a.waiting.length(),
   }
 
+  // The journal stores the event, but the write fails.
+  pure def failStored(a: Aggregate): Aggregate =
+    stopAfterFailure({ ...a, journal: a.journal.append(a.writing.id), unconfirmed: a.writing.id })
+
   pure def react(a: Aggregate, kind: str, lastSent: int): Aggregate =
     if (kind == "Ignore") stopAfterFailure(a)
     else if (kind == "Switch") stopAfterFailure({ ...a, log: a.log.append({ what: "switched", id: 0 }) })
@@ -263,7 +271,7 @@ module persistence_typed_effector_model {
 
   pure val START: Aggregate = {
     phase: "Recovering", waiting: [], kept: [], inside: 0, unstashing: 0, writing: { id: 0, kind: "Read", mark: "" },
-    log: [], journal: [], state: [], held: [], stopAfter: 0, deadLetters: 0, cleared: 0,
+    log: [], journal: [], unconfirmed: 0, state: [], held: [], stopAfter: 0, deadLetters: 0, cleared: 0,
   }
 
   action init = all {
@@ -310,17 +318,18 @@ module persistence_typed_effector_model {
   }
 
   // The write or recovery in flight ends without a result: its continuation never fires.
-  action end(phase: str, act: Action): bool = all {
+  action end(phase: str, act: Action, after: Aggregate): bool = all {
     aggregate.phase == phase,
     lastAction' = act,
-    become(stopAfterFailure(aggregate)),
+    become(after),
     sent' = sent, dropped' = dropped, late' = late, unhandled' = unhandled, signals' = signals,
   }
 
-  action failRecovery = end("Recovering", FailRecovery)
-  action reject = end("Persisting", Reject)
-  action failWrite = end("Persisting", Fail)
-  action crash = end("Persisting", Crash)
+  action failRecovery = end("Recovering", FailRecovery, stopAfterFailure(aggregate))
+  action reject = end("Persisting", Reject, stopAfterFailure(aggregate))
+  action failWrite = end("Persisting", Fail, stopAfterFailure(aggregate))
+  action crash = end("Persisting", Crash, stopAfterFailure(aggregate))
+  action failAfterStoring = end("Persisting", FailStored, failStored(aggregate))
 
   action step = any {
     recover,
@@ -333,6 +342,7 @@ module persistence_typed_effector_model {
     reject,
     failWrite,
     crash,
+    failAfterStoring,
   }
 
   // --- Invariants ---
@@ -420,9 +430,11 @@ module persistence_typed_effector_model {
   pure def logIsRight(s: Seen): bool =
     s.inOrder and s.unstashedFirst and s.takenOnce and s.wrappedOnce and s.notInterleaved
 
-  // A continuation fires once for each stored event, in the same order, and for nothing else.
-  pure def firesFor(s: Seen, stored: List[int]): bool = s.fired == stored
-  val firesOncePerEvent = firesFor(seen, journal)
+  // A continuation fires once for each event that the journal reported as stored, in the same order, and
+  // for nothing else.
+  pure def firesFor(s: Seen, a: Aggregate): bool =
+    a.journal == (if (a.unconfirmed == 0) s.fired else s.fired.append(a.unconfirmed))
+  val firesOncePerEvent = firesFor(seen, aggregate)
 
   // An aggregate that can handle commands knows every stored event.
   val stateHasStoredEvents = aggregate.phase == "Ready" implies aggregate.state == journal
@@ -539,6 +551,10 @@ module persistence_typed_effector {
   run failTest = init.then(recover).then(send("Chain")).then(store)
     .then(failWrite).expect(invariant and stopped and journal == [1])
 
+  // The event is stored, but its continuation never fires.
+  run failAfterStoringTest = init.then(recover).then(send("Persist")).then(send("Read"))
+    .then(failAfterStoring).expect(invariant and stopped and journal == [1] and log.length() == 1)
+
   run crashTest = init.then(recover).then(send("Persist")).then(send("Read"))
     .then(crash).expect(invariant and stopped and deadLetters == 0)
 
@@ -586,11 +602,12 @@ module persistence_typed_effector_steps {
 
   pure def isIdle(a: whole::Aggregate): bool = not(whole::canTake(a)) and not(isAtEnd(a))
 
-  // The invariants do not read `lastAction`, so `Fail` stands for every end without a result.
+  // The invariants do not read `lastAction`, so `Fail` stands for every end without a result that stores
+  // nothing.
   def canReceive(a: whole::Aggregate, stimulus: str): bool = or {
     stimulus == "Send" and whole::sent < whole::MAX_COMMANDS,
     stimulus == "Signal" and (a.phase == "Ready" or a.phase == "Persisting") and whole::signals < whole::MAX_SIGNALS,
-    stimulus == "Store" and a.phase == "Persisting",
+    Set("Store", "FailStored").contains(stimulus) and a.phase == "Persisting",
     stimulus == "Recover" and a.phase == "Recovering",
     stimulus == "Fail" and (a.phase == "Recovering" or a.phase == "Persisting"),
   }
@@ -640,6 +657,7 @@ module persistence_typed_effector_steps {
       else if (stimulus == "Signal") whole::react(before, reaction, whole::sent)
       else if (stimulus == "Store") whole::stored(before)
       else if (stimulus == "Recover") whole::recovered(before)
+      else if (stimulus == "FailStored") whole::failStored(before)
       else whole::stopAfterFailure(before)
     val sends = idle and stimulus == "Send"
     val isNew = after.log != []
@@ -678,7 +696,7 @@ module persistence_typed_effector_steps {
   }
 
   val readsRight = and {
-    whole::firesFor(seen, whole::journal),
+    whole::firesFor(seen, whole::aggregate),
     whole::takesAll(seen, whole::aggregate),
     whole::observes(seen, whole::aggregate, whole::signals),
     whole::keepsBehavior(seen, whole::aggregate),
@@ -702,7 +720,7 @@ module persistence_typed_effector_writes {
   import persistence_typed_effector_model as whole
   import persistence_typed_effector_steps.*
 
-  pure val STIMULI = Set("Send", "Store", "Recover", "Fail")
+  pure val STIMULI = Set("Send", "Store", "Recover", "Fail", "FailStored")
 
   action init = initEmpty
   action step = stepWithoutStash(if (whole::dropped > 0) STIMULI.union(Set("Signal")) else STIMULI)

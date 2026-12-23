@@ -24,3 +24,4 @@ mod effector_with_stash_spec;
 mod event_sourced_effector_spec;
 mod mbt_support_test;
 mod persistence_typed_effector_mbt_test;
+mod persistence_typed_effector_pool_mbt_test;

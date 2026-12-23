@@ -23,8 +23,11 @@ use std::{
   path::{Path, PathBuf},
   process::{self, Command},
   rc::Rc,
+  thread,
+  time::{Duration, Instant},
 };
 
+use fraktor_persistence_testkit::dilated;
 use quint_connect::{
   runner::{run_test, Config as Replay, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
@@ -44,11 +47,20 @@ pub(crate) struct Mutant<'a> {
   pub(crate) diverges: &'a str,
 }
 
+/// A driver whose implementation may need time to reach the model's state.
+pub(crate) trait ReplayDriver: Driver {
+  /// How long to wait, for a system with threads of its own. Its state serializes what is true at that
+  /// moment.
+  const PATIENCE: Option<Duration> = None;
+}
+
 #[derive(Default)]
 struct Progress {
   steps: Cell<usize>,
   action: RefCell<String>,
   divergence: RefCell<Option<String>>,
+  /// How long the implementation may take to reach the model's state.
+  patience: Duration,
 }
 
 struct Observed<D> {
@@ -79,9 +91,16 @@ impl<S: Serialize> PartialEq for ObservedState<S> {
   fn eq(&self, implementation: &Self) -> bool {
     let progress = implementation.progress.as_ref().expect("the implementation's state is on the right");
     let model = serde_json::to_value(&self.state).expect("model state");
-    let actual = serde_json::to_value(&implementation.state).expect("implementation state");
-    let Err(difference) = compare(&model, &actual) else {
-      return true;
+    let deadline = Instant::now() + progress.patience;
+    let difference = loop {
+      let actual = serde_json::to_value(&implementation.state).expect("implementation state");
+      let Err(difference) = compare(&model, &actual) else {
+        return true;
+      };
+      if Instant::now() >= deadline {
+        break difference;
+      }
+      thread::yield_now();
     };
     let step = progress.steps.get() - 1;
     *progress.divergence.borrow_mut() = Some(format!("step {step} {}.{difference}", progress.action.borrow()));
@@ -138,10 +157,10 @@ pub(crate) fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
 /// Replays `run` of `spec` over `driver`; a rejection names the step, action, field and values.
 fn replay<D>(spec: &str, run: &str, driver: D) -> Result<usize, String>
 where
-  D: Driver,
+  D: ReplayDriver,
   D::State: Serialize + DeserializeOwned,
 {
-  let progress = Rc::new(Progress::default());
+  let progress = Rc::new(Progress { patience: D::PATIENCE.map_or(Duration::ZERO, dilated), ..Progress::default() });
   let config = Replay {
     test_name: run.into(),
     gen_config: TestConfig { spec: spec.into(), main: None, test: run.into(), max_samples: Some(1), seed: SEED.into() },
@@ -158,7 +177,7 @@ where
 /// Asserts that the production code follows each run, given with its number of states.
 pub(crate) fn replay_mbt<D>(spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
 where
-  D: Driver,
+  D: ReplayDriver,
   D::State: Serialize + DeserializeOwned,
 {
   assert!(!runs.is_empty(), "no run to replay");
@@ -170,7 +189,7 @@ where
 /// Asserts that each mutant breaks its invariant term and that the production code rejects its run.
 pub(crate) fn assert_rejects_mutants<D>(spec: &str, mutants: &[Mutant<'_>], driver: impl Fn() -> D)
 where
-  D: Driver,
+  D: ReplayDriver,
   D::State: Serialize + DeserializeOwned,
 {
   assert!(!mutants.is_empty(), "no mutant to reject");

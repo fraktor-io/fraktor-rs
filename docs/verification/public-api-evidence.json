@@ -1969,6 +1969,7 @@
   "persistence-typed-effector": {
     "mbt": [
       "persistence-typed-effector",
+      "persistence-typed-effector-pool",
       "persistence-typed-effector-signals",
       "persistence-typed-effector-stash"
     ],
@@ -1985,7 +1986,8 @@
   "persistence-typed-effector-config": {
     "pbt": [
       "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_the_stored_events_in_a_new_aggregate",
-      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_store_what_the_configuration_and_the_adapter_name"
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_store_what_the_configuration_and_the_adapter_name",
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_refuse_a_blank_persistence_id"
     ],
     "scope": "Store events in their journal form with the configured writer, clock, journal plugin, and adapter manifest, and fold what the adapter reads back over the initial state."
   },

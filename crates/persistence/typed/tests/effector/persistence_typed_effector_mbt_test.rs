@@ -27,7 +27,7 @@ use crate::{
     lost_commands, recovering_in, run_until_idle, start_watched, supervised, Answer, Command, Entry, HeldJournal, Kind,
     Log, Lost, Reaction, Watched,
   },
-  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, ReplayDriver},
 };
 
 const SPEC: &str = "specs/persistence_typed_effector.qnt";
@@ -88,26 +88,31 @@ impl Effector {
   }
 
   fn send(&mut self, kind: &str) {
-    let kind = match kind {
-      | "Read" => Kind::Read,
-      | "Persist" => Kind::Persist,
-      | "Chain" => Kind::Chain,
-      | "Stop" => Kind::Stop,
-      | "FailRestart" => Kind::FailRestart,
-      | "FailResume" => Kind::FailResume,
-      | "PersistFail" => Kind::PersistThenFail,
-      | "StashRead" => Kind::StashRead,
-      | "StashPersist" => Kind::StashPersist,
-      | "StashAgain" => Kind::StashAgain,
-      | "StashUnstash" => Kind::StashUnstash,
-      | "StashUnstashOne" => Kind::StashUnstashOne,
-      | "UnstashAll" => Kind::UnstashAll,
-      | "UnstashTwo" => Kind::UnstashTwo,
-      | other => panic!("unknown command {other}"),
-    };
     self.sent += 1;
-    self.aggregate.tell(Command::new(kind, self.sent));
+    self.aggregate.tell(command(kind, self.sent));
   }
+}
+
+/// The command `id` of a kind of the model.
+pub(crate) fn command(kind: &str, id: u64) -> Command {
+  let kind = match kind {
+    | "Read" => Kind::Read,
+    | "Persist" => Kind::Persist,
+    | "Chain" => Kind::Chain,
+    | "Stop" => Kind::Stop,
+    | "FailRestart" => Kind::FailRestart,
+    | "FailResume" => Kind::FailResume,
+    | "PersistFail" => Kind::PersistThenFail,
+    | "StashRead" => Kind::StashRead,
+    | "StashPersist" => Kind::StashPersist,
+    | "StashAgain" => Kind::StashAgain,
+    | "StashUnstash" => Kind::StashUnstash,
+    | "StashUnstashOne" => Kind::StashUnstashOne,
+    | "UnstashAll" => Kind::UnstashAll,
+    | "UnstashTwo" => Kind::UnstashTwo,
+    | other => panic!("unknown command {other}"),
+  };
+  Command::new(kind, id)
 }
 
 impl Driver for Effector {
@@ -125,6 +130,7 @@ impl Driver for Effector {
       | "Recover" | "Store" => self.journal.answer(Answer::Accept),
       | "Reject" => self.journal.answer(Answer::Reject),
       | "FailRecovery" | "Fail" => self.journal.answer(Answer::Fail),
+      | "FailStored" => self.journal.answer(Answer::FailStored),
       | "Crash" => self.journal.answer(Answer::Panic),
       | other => panic!("unknown stimulus {other}"),
     }
@@ -132,6 +138,8 @@ impl Driver for Effector {
     Ok(())
   }
 }
+
+impl ReplayDriver for Effector {}
 
 impl State<Effector> for Observed {
   fn from_driver(driver: &Effector) -> Result<Self> {
@@ -159,6 +167,7 @@ fn effector_replays_all_runs() {
     ("overflowTest", 7),
     ("rejectTest", 6),
     ("failTest", 5),
+    ("failAfterStoringTest", 5),
     ("crashTest", 5),
     ("failRecoveryTest", 3),
     ("stopWhileWaitingTest", 8),
@@ -171,20 +180,25 @@ fn effector_replays_all_runs() {
   replay_mbt(SPEC, &runs, Effector::start);
 }
 
+/// A continuation that fires twice for one stored event.
+pub(crate) fn fire_twice() -> Mutant<'static> {
+  Mutant {
+    name: "BugFireTwice",
+    run: "chainTest",
+    edits: &[(
+      "log: a.log.append({ what: \"fired\", id: a.writing.id }),",
+      "log: a.log.concat([{ what: \"fired\", id: a.writing.id }, { what: \"fired\", id: a.writing.id }]),",
+    )],
+    violates: ("firesOncePerEvent", "store"),
+    diverges: "chainTest step 4 Store.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"},{\"id\":1,\"what\":\"fired\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"}]",
+  }
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn effector_rejects_broken_traces() {
   let mutants = [
-    Mutant {
-      name: "BugFireTwice",
-      run: "chainTest",
-      edits: &[(
-        "log: a.log.append({ what: \"fired\", id: a.writing.id }),",
-        "log: a.log.concat([{ what: \"fired\", id: a.writing.id }, { what: \"fired\", id: a.writing.id }]),",
-      )],
-      violates: ("firesOncePerEvent", "store"),
-      diverges: "chainTest step 4 Store.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"},{\"id\":1,\"what\":\"fired\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"}]",
-    },
+    fire_twice(),
     Mutant {
       name: "BugFireAfterFailure",
       run: "rejectTest",
@@ -194,6 +208,16 @@ fn effector_rejects_broken_traces() {
       )],
       violates: ("firesOncePerEvent", "failRecovery"),
       diverges: "rejectTest step 4 Reject.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"}], got [{\"id\":1,\"what\":\"handled\"}]",
+    },
+    Mutant {
+      name: "BugFireAfterStoringFailure",
+      run: "failAfterStoringTest",
+      edits: &[(
+        "journal: a.journal.append(a.writing.id), unconfirmed: a.writing.id",
+        "journal: a.journal.append(a.writing.id), unconfirmed: a.writing.id,\n      log: a.log.append({ what: \"fired\", id: a.writing.id })",
+      )],
+      violates: ("firesOncePerEvent", "failAfterStoring"),
+      diverges: "failAfterStoringTest step 4 FailStored.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"}], got [{\"id\":1,\"what\":\"handled\"}]",
     },
     Mutant {
       name: "BugHandleDuringWrite",
@@ -266,14 +290,14 @@ fn effector_rejects_broken_traces() {
         "if (c.kind == \"FailRestart\") stopAfterFailure(handled)",
         "if (c.kind == \"FailRestart\") { ...handled, phase: \"Ready\", state: [] }",
       )],
-      violates: ("stateHasStoredEvents", "store"),
+      violates: ("stateHasStoredEvents", "send"),
       diverges: "restartInsideTest step 4 Send.stopped: expected false, got true",
     },
     Mutant {
       name: "BugResumeForgetsState",
       run: "resumeInsideTest",
       edits: &[("stopAfterFailure(handled) else handled", "stopAfterFailure(handled)\n    else if (c.kind == \"FailResume\") { ...handled, state: [] } else handled")],
-      violates: ("stateHasStoredEvents", "send"),
+      violates: ("stateHasStoredEvents", "store"),
       diverges: "resumeInsideTest step 5 Send.held: expected [], got [1]",
     },
     Mutant {
