@@ -4709,17 +4709,22 @@
       "tools/lean/product/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
       "tools/lean/product/TypedDelivery/Proofs.lean#request_advances_confirmation",
       "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_confirms_highest",
-      "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand"
+      "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_associates_iff",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_is_next_iff",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_discards_otherwise"
     ],
     "mbt": [
       "typed-delivery",
-      "typed-delivery-ask"
+      "typed-delivery-ask",
+      "typed-delivery-producer-change"
     ],
     "quint": [
       "crates/actor/typed/specs/typed_delivery.qnt#invariant",
-      "crates/actor/typed/specs/typed_delivery_ask.qnt#invariant"
+      "crates/actor/typed/specs/typed_delivery_ask.qnt#invariant",
+      "crates/actor/typed/specs/typed_delivery_producer_change.qnt#invariant"
     ],
-    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, and ask through askNextTo so the producer replies with each sequence the consumer confirms."
+    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, replace the producer controller from either side so the consumer switches on the first message of the new one, and ask through askNextTo so the producer replies with each sequence the consumer confirms."
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",
