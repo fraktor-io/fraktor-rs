@@ -17,3 +17,6 @@ import TypedDelivery.Proofs
 #print axioms TypedDelivery.Proofs.lower_request_keeps_limit
 #print axioms TypedDelivery.Proofs.acknowledgement_confirms_highest
 #print axioms TypedDelivery.Proofs.acknowledgement_keeps_demand
+#print axioms TypedDelivery.Proofs.arrival_associates_iff
+#print axioms TypedDelivery.Proofs.arrival_is_next_iff
+#print axioms TypedDelivery.Proofs.arrival_discards_otherwise

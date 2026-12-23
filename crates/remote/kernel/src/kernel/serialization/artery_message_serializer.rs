@@ -285,7 +285,7 @@ impl ArteryMessageSerializer {
     self.system.dead_letters()
   }
 
-  fn encode_compression_advertisement<T>(
+  pub(crate) fn encode_compression_advertisement<T>(
     from: &UniqueAddress,
     origin_uid: u64,
     table_version: i8,
@@ -303,7 +303,7 @@ impl ArteryMessageSerializer {
     Ok(writer.finish())
   }
 
-  fn decode_compression_advertisement<T>(
+  pub(crate) fn decode_compression_advertisement<T>(
     bytes: &[u8],
     max_entries: usize,
     key_deserializer: impl Fn(&str) -> T,
@@ -391,14 +391,14 @@ impl ArteryMessageSerializer {
     Ok(())
   }
 
-  fn encode_compression_ack(from: &UniqueAddress, version: i8) -> Result<Vec<u8>, SerializationError> {
+  pub(crate) fn encode_compression_ack(from: &UniqueAddress, version: i8) -> Result<Vec<u8>, SerializationError> {
     let mut writer = ProtoWriter::new();
     writer.bytes::<1>(&from.encode().map_err(Self::map_envelope_encode_error)?);
     writer.varint::<2>(u64::from(i32::from(version) as u32));
     Ok(writer.finish())
   }
 
-  fn decode_compression_ack(bytes: &[u8]) -> Result<(UniqueAddress, i8), SerializationError> {
+  pub(crate) fn decode_compression_ack(bytes: &[u8]) -> Result<(UniqueAddress, i8), SerializationError> {
     let payload = ControlPayload::Message(bytes);
     let from = Self::decode_required_unique_address(&payload, 1)?;
     let raw_version = payload.varint(2).map_err(Self::map_envelope_decode_error)?.ok_or_else(|| {

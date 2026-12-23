@@ -116,6 +116,11 @@ impl UnstartedQueue {
   /// `refused` takes what the real queue had no room for once the move has
   /// ended, so it may send to the actor again.
   ///
+  /// The mailbox may have closed before, on another thread. Its close has
+  /// drained what was kept and nobody will drain the real queue, so the real
+  /// queue is drained before it takes over: one that closes on its drain
+  /// then hands back what is sent to it later.
+  ///
   /// Returns what the factory threw, for the actor's `Create` to raise.
   pub(crate) fn build_and_move(
     &self,
@@ -129,7 +134,10 @@ impl UnstartedQueue {
     let (real, failure) = self.build();
     let mut kept = Vec::new();
     in_gate(&mut || {
-      kept = self.buffer.drain();
+      if self.buffer.is_closed() {
+        kept.extend(real.drain());
+      }
+      kept.extend(self.buffer.drain());
       self.moving.store(true, Ordering::Release);
       self.real.call_once(|| Arc::clone(&real));
     });
@@ -195,6 +203,10 @@ impl MessageQueue for UnstartedQueue {
     let late = self.late.with(mem::take);
     drained.extend(late.into_iter().map(ClassifiedEnvelope::into_envelope));
     drained
+  }
+
+  fn closes_on_drain(&self) -> bool {
+    self.current().closes_on_drain()
   }
 
   fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {

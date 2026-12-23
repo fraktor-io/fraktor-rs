@@ -288,8 +288,6 @@ mbt-replays/event-stream-subchannel-unsubscribe-keeps-target.json
 mbt-replays/event-stream-subchannel-unsubscribe-removes-other-branch.json
 mbt-replays/event-stream-subchannel-unsubscribe-subclass-removes-super.json
 mbt-replays/event-stream-subchannel.json
-mbt-replays/executor-timer-deadline-mutants.json
-mbt-replays/executor-timer-deadline.json
 mbt-replays/explicitly-triggered-scheduler-cancel-marks-only-success.json
 mbt-replays/explicitly-triggered-scheduler-cancel-one-cancels-all.json
 mbt-replays/explicitly-triggered-scheduler-cancelled-task-fires.json
@@ -453,10 +451,6 @@ mbt-replays/optimal-size-exploring-resizer.json
 mbt-replays/parallel-executor-lifecycle-bug-complete-before-callbacks.json
 mbt-replays/parallel-executor-lifecycle-bug-finish-while-active.json
 mbt-replays/parallel-executor-lifecycle.json
-mbt-replays/persistence-port-future-mutants.json
-mbt-replays/persistence-port-future.json
-mbt-replays/persistence-std-driver-mutants.json
-mbt-replays/persistence-std-driver.json
 mbt-replays/pipe-poller-mutants.json
 mbt-replays/pipe-poller.json
 mbt-replays/pipe-to-and-forward-mutants.json

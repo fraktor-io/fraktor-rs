@@ -2,6 +2,10 @@
 // #2325: a sender of a normal message puts it on the queue of a mailbox
 // without the mailbox's gate, and a close drains what the queue holds.
 //
+// This is how a mailbox treats a queue that would still take a message after
+// its drain. The default queue closes on its drain, and mailbox_closing_queue
+// is the model of a send to that one (#95).
+//
 // Pekko v2.0.0's `Mailbox.enqueue` takes no lock
 // (actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106); a
 // closed mailbox turns a message away, and what was queued before the close

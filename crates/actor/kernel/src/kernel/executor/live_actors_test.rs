@@ -18,12 +18,14 @@
 //! their paths, and the `/temp` table, which only an ask (`blocking-api`)
 //! registers into.
 
+use alloc::boxed::Box;
 #[cfg(feature = "blocking-api")]
 use alloc::format;
 #[cfg(feature = "blocking-api")]
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::slice;
+use std::sync::Mutex;
 
 use super::ActorTree;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
@@ -32,6 +34,7 @@ use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::sync::{LockFactory, RawLock};
 
 impl ActorTree {
   /// Returns whether the tree keeps a node for any path.
@@ -138,6 +141,82 @@ fn a_name_is_taken_until_its_cell_is_taken_out() {
   assert_eq!(system.tree.try_insert_cell(second.clone()), Ok(()));
   system.tree.remove_cell(&first);
   assert_eq!(system.children(&system.user), [second], "a cell that is gone takes no other one out");
+}
+
+/// What another thread does once the lock has been taken a number of times.
+type Rival = Arc<Mutex<Option<(usize, Box<dyn FnOnce() + Send>)>>>;
+
+/// Makes locks that let the rival run while nobody holds them.
+struct RivalLocks(Rival);
+
+impl LockFactory for RivalLocks {
+  fn new_lock(&self) -> Box<dyn RawLock> {
+    Box::new(RivalLock { lock: SpinLockFactory.new_lock(), rival: Arc::clone(&self.0) })
+  }
+}
+
+struct RivalLock {
+  lock: Box<dyn RawLock>,
+  rival: Rival,
+}
+
+impl RivalLock {
+  /// Runs the rival when its time has come, before the next section.
+  fn let_the_rival_in(&self) {
+    let mut rival = self.rival.lock().unwrap();
+    let due = match rival.as_mut() {
+      | Some((0, _)) => rival.take(),
+      | Some((sections, _)) => {
+        *sections -= 1;
+        None
+      },
+      | None => None,
+    };
+    drop(rival);
+    if let Some((_, step)) = due {
+      step();
+    }
+  }
+}
+
+// SAFETY: `lock` keeps the contract; the rival runs before the section, while
+// this call does not hold the lock.
+unsafe impl RawLock for RivalLock {
+  fn lock(&self, section: &mut dyn FnMut()) {
+    self.let_the_rival_in();
+    self.lock.lock(section);
+  }
+
+  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
+    self.let_the_rival_in();
+    self.lock.try_lock(section)
+  }
+}
+
+#[test]
+fn a_name_goes_to_one_cell_wherever_another_creation_comes_in_between() {
+  for sections in 0..4 {
+    let rival = Rival::default();
+    let tree = Arc::new(ActorTree::new(&RivalLocks(Arc::clone(&rival))));
+    let parent = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "LiveActors"))).with_child("user");
+    let [mine, theirs] = [(); 2].map(|()| handle_at(parent.with_child("contested")));
+    let their_result = Arc::new(Mutex::new(None));
+    let step = {
+      let (tree, theirs, result) = (Arc::clone(&tree), theirs.clone(), Arc::clone(&their_result));
+      move || *result.lock().unwrap() = Some(tree.try_insert_cell(theirs))
+    };
+    *rival.lock().unwrap() = Some((sections, Box::new(step)));
+
+    let my_result = tree.try_insert_cell(mine.clone());
+    while rival.lock().unwrap().is_some() {
+      tree.has_cell_children(&parent);
+    }
+
+    let their_result = their_result.lock().unwrap().take().expect("the rival ran");
+    let (winner, loser) = if my_result.is_ok() { (mine, their_result) } else { (theirs, my_result) };
+    assert!(loser.is_err(), "both creations got the name after {sections} sections");
+    assert_eq!(tree.children_of(&parent), [winner], "the name went to one cell after {sections} sections");
+  }
 }
 
 #[test]

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/remote/kernel/specs/remote_compression_wire.qnt",
+  "source": "crates/remote/kernel/tests/remote_compression_wire_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-remote-kernel",
+  "target": "remote_compression_wire_mbt_test",
+  "test": "remote_compression_wire_rejects_each_mutant",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}
