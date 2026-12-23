@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/unbounded_queue.qnt",
+  "source": "crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "unbounded-queue-mutants"
+  ],
+  "test": "kernel_crate::kernel::dispatch::message_queue::unbounded_queue::tests::unbounded_queue_mbt_test::unbounded_queue_mbt"
+}

@@ -436,6 +436,7 @@ pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::stop() -> Self	g
 pub const fn fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor::new() -> Self	data-value
 pub const fn fraktor_actor_typed::delivery::ConsumerController::register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ConsumerController::start(consumer: ActorRef<Delivery<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed::delivery::ProducerController::register_consumer(consumer: ActorRef<ConsumerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ProducerController::start(producer: ActorRef<RequestNext<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
 pub const fn fraktor_actor_typed::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
@@ -465,6 +466,7 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber:
 pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_domain::DeliveryArrival::decide(received: u64, seq: u64, first: bool, associated: bool, registering: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::acknowledge(self, seq: u64) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::apply_request(self, request: Self) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
@@ -1919,6 +1921,7 @@ pub enum fraktor_actor_typed::props::MailboxSelector	gap-typed-runtime
 pub enum fraktor_actor_typed::props::PropsEntry	data-value
 pub enum fraktor_actor_typed::props::PropsEntryKind	data-value
 pub enum fraktor_actor_typed::timer::TimerMode	gap-typed-runtime
+pub enum fraktor_actor_typed_domain::DeliveryArrival	typed-delivery
 pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
@@ -1979,6 +1982,8 @@ pub enum fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome<M>	
 pub enum fraktor_remote_kernel::kernel::association::RoutedHandshakeItem<M>	remote-association-state
 pub enum fraktor_remote_kernel::kernel::compress::CountMinSketchError	remote-heavy-hitters
 pub enum fraktor_remote_kernel::kernel::compress::HeavyHittersError	remote-heavy-hitters
+pub enum fraktor_remote_kernel::kernel::compression::CompressionMessage	data-value
+pub enum fraktor_remote_kernel::kernel::compression::TableKind	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
 pub enum fraktor_remote_kernel::kernel::control::ControlPayload<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::control_junction::InboundControlAction<M>	remote-control-junction
@@ -3303,6 +3308,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::ControlAwareQueue:
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::LoggerQueue::clean_up(&self, log_level: Option<LogLevel>, sink: Option<&dyn EventSink>)	logger-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::LoggerQueue::new(locks: &dyn LockFactory) -> Self	logger-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::classify(&self, envelope: Envelope) -> ClassifiedEnvelope	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::closes_on_drain(&self) -> bool	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::dequeue(&self) -> Option<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::drain(&self) -> Vec<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	message-queue
@@ -4846,7 +4852,7 @@ pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::lowest_hitter_weig
 pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::new(max: u32) -> Result<Self, HeavyHittersError>	remote-heavy-hitters
 pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::update(&mut self, item: T, count: i64) -> bool	remote-heavy-hitters
 pub fn fraktor_remote_kernel::kernel::compress::SketchHashable::sketch_hash(&self) -> i32	remote-heavy-hitters
-pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress(&self, entry: &T) -> Option<u32>	remote-compression-runtime
+pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress<Q: ?Sized>(&self, entry: &Q) -> Option<u32> where T: PartialEq<Q>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::dictionary(&self) -> &[(T, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::invert(self) -> DecompressionTable<T>	remote-compression-invert
 pub fn fraktor_remote_kernel::kernel::compression::DecompressionTable::entries(&self) -> &[T]	stored-value
@@ -4859,7 +4865,7 @@ pub fn fraktor_remote_kernel::kernel::compression::InboundCompression::decompres
 pub fn fraktor_remote_kernel::kernel::compression::InboundCompression::old(&self) -> Vec<DecompressionTable<T>>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::InboundCompression::on_resend_tick(&mut self) -> bool	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::begin_install(&mut self, table: CompressionTable<T>, local_uid: u64) -> bool	remote-compression-runtime
-pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::compress(&self, entry: &T) -> (TableVersion, Option<u32>)	remote-compression-runtime
+pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::compress<Q: ?Sized>(&self, entry: &Q) -> (TableVersion, Option<u32>) where T: PartialEq<Q>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::finish_install(&mut self) -> Option<TableVersion>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement(&mut self, from_uid: u64, table: CompressionTable<T>, local_uid: u64) -> bool	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement_ack(&mut self, from_uid: u64, version: TableVersion)	remote-compression-drop
@@ -4871,9 +4877,12 @@ pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, 
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send_compression(&mut self, outlet: &mut O, message: &CompressionMessage)	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode(envelope: &InboundEnvelope) -> Result<Option<HandshakeMessage>, EnvelopeError>	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode_compression(envelope: &InboundEnvelope) -> Result<Option<CompressionMessage>, EnvelopeError>	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode_quarantined(envelope: &InboundEnvelope) -> Result<Option<Quarantined>, EnvelopeError>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::encode(message: &HandshakeMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
+pub fn fraktor_remote_kernel::kernel::control::ControlCodec::encode_compression(message: &CompressionMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError>	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::encode_quarantined(message: &Quarantined, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::frame(serializer: u32, manifest: &str, origin_uid: u64, payload: &[u8]) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::ControlPayload::bytes(&self, number: u32) -> Result<Option<&'a [u8]>, EnvelopeError>	remote-connection-transfer
@@ -4957,6 +4966,7 @@ pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::new(accepted: 
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::offer(&mut self, chunk: &[u8]) -> Result<ChunkOutcome, FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::poll_frame(&mut self) -> Result<Option<InboundFrame<'_>>, FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::admit_user(&self, origin_uid: u64) -> bool	remote-handshake-runtime
+pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage>	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::cancel(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::complete_handshake(&mut self) -> Option<HandshakeReply>	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::finish_callback(&mut self)	remote-handshake-runtime
@@ -4971,8 +4981,10 @@ pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::receive_hand
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::restart_lane(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_known_origin(&self, origin_uid: u64) -> bool	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::retire_peer(&mut self)	remote-handshake-runtime
+pub fn fraktor_remote_kernel::kernel::handshake::ControlSender::send_compression(&mut self, message: &CompressionMessage)	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::handshake::ControlSender::send_control(&mut self, reply: HandshakeReply)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeOutlet::push(&mut self, item: OutboundItem<M>)	remote-handshake-runtime
+pub fn fraktor_remote_kernel::kernel::handshake::HandshakeOutlet::push_user(&mut self, message: M, _tables: &AssociationCompression)	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeReply::into_response(self) -> HandshakeRsp	data-value
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::control_lane(&self) -> HandshakeSettings	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::lane(&self, stream: StreamId) -> HandshakeSettings	remote-handshake-transport-settings
@@ -7486,6 +7498,9 @@ pub fraktor_actor_typed::timer::TimerMode::FixedDelayModeWithInitialDelay(Durati
 pub fraktor_actor_typed::timer::TimerMode::FixedRateMode	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::FixedRateModeWithInitialDelay(Duration)	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::SingleMode	gap-typed-runtime
+pub fraktor_actor_typed_domain::DeliveryArrival::Associate	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryArrival::Discard	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryArrival::Next	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::confirmed: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::first: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::through: u64	typed-delivery
@@ -7871,6 +7886,10 @@ pub fraktor_remote_kernel::kernel::association::RoutedHandshakeItem::User(M)	rem
 pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::InvalidDimensions { depth: u32, width: u32 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::NegativeIncrement { count: i64 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compress::HeavyHittersError::InvalidMax { max: u32 }	remote-heavy-hitters
+pub fraktor_remote_kernel::kernel::compression::CompressionMessage::Ack { kind: TableKind, from: UniqueAddress, version: TableVersion }	data-value
+pub fraktor_remote_kernel::kernel::compression::CompressionMessage::Advertisement { kind: TableKind, from: UniqueAddress, table: CompressionTable<String> }	data-value
+pub fraktor_remote_kernel::kernel::compression::TableKind::ActorRef	data-value
+pub fraktor_remote_kernel::kernel::compression::TableKind::Manifest	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::allocated: usize	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::index: u16	data-value
 pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingError)	data-value

@@ -16,15 +16,13 @@
 
 //! Consumer controller protocol.
 
-use alloc::string::String;
-
-use super::{Delivery, ProducerController};
+use super::{Delivery, ProducerController, SequencedMessage};
 use crate::actor_ref::ActorRef;
 
 #[derive(Clone, Debug)]
 pub(super) enum ConsumerCommand<T> {
   Start(ActorRef<Delivery<T>>),
   Register(ActorRef<ProducerController<T>>),
-  Sequenced { producer_id: String, seq_nr: u64, message: T, first: bool, ack: bool },
+  Sequenced(SequencedMessage<T>),
   Confirm,
 }

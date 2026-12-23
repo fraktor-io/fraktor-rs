@@ -26,6 +26,9 @@ use fraktor_actor_port::sync::{LockFactory, RawLock};
 use spin::Mutex;
 use std::collections::VecDeque;
 use std::string::String;
+use std::sync::Barrier;
+use std::thread;
+use std::time::Duration;
 use std::vec;
 use std::vec::Vec;
 
@@ -33,6 +36,7 @@ use super::MessageQueue;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
 use crate::kernel::dispatch::message_queue::BoundedControlAwareQueue;
 use crate::kernel::dispatch::message_queue::BoundedQueue;
@@ -40,12 +44,15 @@ use crate::kernel::dispatch::message_queue::ControlAwareQueue;
 use crate::kernel::dispatch::message_queue::LoggerQueue;
 use crate::kernel::dispatch::message_queue::MessagePriority;
 use crate::kernel::dispatch::message_queue::PriorityQueue;
+use crate::kernel::dispatch::message_queue::SingleConsumerQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
+use crate::kernel::sync::Weak;
+use crate::kernel::tests::{dilated, finishes_within};
 use fraktor_actor_kernel_domain::actor::Address;
 
 // A message: its number, and a class in 0..3 that is its priority or, for the
@@ -83,17 +90,16 @@ enum Op {
 
 const ALPHABET: [Op; 4] = [Op::Enqueue(0), Op::Enqueue(1), Op::Enqueue(2), Op::Dequeue];
 
-/// Every sequence over the alphabet up to `max` long: enqueues of every class,
-/// with repeats, mixed with dequeues.
-fn sequences(max: usize) -> Vec<Vec<Op>> {
+/// Every sequence over `alphabet` up to `max` long, with repeats.
+fn sequences<O: Copy>(alphabet: &[O], max: usize) -> Vec<Vec<O>> {
   let mut all = vec![Vec::new()];
-  let mut frontier: Vec<Vec<Op>> = vec![Vec::new()];
+  let mut frontier: Vec<Vec<O>> = vec![Vec::new()];
   for _ in 0..max {
     let mut next = Vec::new();
     for sequence in &frontier {
-      for op in ALPHABET {
+      for op in alphabet {
         let mut longer = sequence.clone();
-        longer.push(op);
+        longer.push(*op);
         next.push(longer);
       }
     }
@@ -204,7 +210,7 @@ fn check_queue<Q: MessageQueue, M: Model>(
   new_queue: impl Fn() -> Q,
   new_model: impl Fn() -> M,
 ) {
-  for ops in sequences(max) {
+  for ops in sequences(&ALPHABET, max) {
     let queue = new_queue();
     let mut model = new_model();
     let mut next_id = 0;
@@ -274,65 +280,233 @@ fn unbounded_queue_keeps_the_order_across_a_taken_batch() {
   assert!(queue.dequeue().is_none());
 }
 
-type AfterUnlock = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+// The default queue of a classic actor and that of a typed one.
+fn unlimited_queues(locks: &dyn LockFactory) -> [Arc<dyn MessageQueue>; 2] {
+  [Arc::new(UnboundedQueue::new(locks)), Arc::new(SingleConsumerQueue::new(CapacityLimit::Unlimited, locks))]
+}
 
-struct QueueTestLockFactory(AfterUnlock);
+#[derive(Clone, Copy, Debug)]
+enum UnlimitedOp {
+  Enqueue,
+  EnqueueFirst,
+  Dequeue,
+  Count,
+  Drain,
+}
+
+// A count moves envelopes from the senders' list to the consumer's buffer, so
+// this compares the counts only where a sequence counts.
+#[test]
+fn unlimited_queues_are_first_in_first_out_and_close_on_their_drain() {
+  let alphabet =
+    [UnlimitedOp::Enqueue, UnlimitedOp::EnqueueFirst, UnlimitedOp::Dequeue, UnlimitedOp::Count, UnlimitedOp::Drain];
+  let ids = |envelopes: &[Envelope]| envelopes.iter().map(|envelope| item_of(envelope).id).collect::<Vec<_>>();
+  for (ops, single_consumer) in sequences(&alphabet, 6).iter().flat_map(|ops| [(ops, false), (ops, true)]) {
+    let queue = &unlimited_queues(&SpinLockFactory)[usize::from(single_consumer)];
+    let mut model = VecDeque::new();
+    let mut closed = false;
+    for (index, op) in ops.iter().enumerate() {
+      let context = format!("single_consumer={single_consumer}: {:?}", &ops[..=index]);
+      let id = u32::try_from(index).expect("a short sequence");
+      let put = |id| envelope(Item { id, class: 0 });
+      match op {
+        | UnlimitedOp::Enqueue => {
+          let refused = queue.enqueue(put(id)).err().map(|refused| item_of(&refused).id);
+          assert_eq!(refused, closed.then_some(id), "{context}");
+          model.extend((!closed).then_some(id));
+        },
+        | UnlimitedOp::EnqueueFirst => {
+          let refused = queue.enqueue_first(vec![put(id), put(100 + id)]).err().map(|refused| ids(&refused));
+          let refuses = closed || single_consumer;
+          assert_eq!(refused, refuses.then(|| vec![id, 100 + id]), "{context}");
+          if !refuses {
+            model.push_front(100 + id);
+            model.push_front(id);
+          }
+        },
+        | UnlimitedOp::Dequeue => {
+          assert_eq!(queue.dequeue().map(|envelope| item_of(&envelope).id), model.pop_front(), "{context}");
+        },
+        | UnlimitedOp::Count => assert_eq!(queue.number_of_messages(), model.len(), "{context}"),
+        | UnlimitedOp::Drain => {
+          assert_eq!(ids(&queue.drain()), Vec::from(model.split_off(0)), "{context}");
+          closed = true;
+        },
+      }
+      assert_eq!(queue.has_messages(), !model.is_empty(), "{context}");
+    }
+  }
+}
+
+// What a sender got back starts where the drain found it, and everything it
+// sent before was taken by the consumer or by the drain, in its order (#95).
+#[test]
+fn unlimited_queues_lose_nothing_between_racing_senders_a_consumer_and_a_drain() {
+  const ROUNDS: usize = if cfg!(miri) { 3 } else { 20 };
+  finishes_within(dilated(Duration::from_secs(60)), "the race", || {
+    for round in 0..ROUNDS {
+      for queue in unlimited_queues(&SpinLockFactory) {
+        race_senders_with_a_consumer_and_a_drain(queue.as_ref(), round);
+      }
+    }
+  });
+}
+
+fn race_senders_with_a_consumer_and_a_drain(queue: &dyn MessageQueue, round: usize) {
+  const SENDERS: i32 = 4;
+  const PER_SENDER: u32 = if cfg!(miri) { 12 } else { 500 };
+  let start = &Barrier::new(SENDERS as usize + 2);
+  let send = |class| {
+    move || {
+      start.wait();
+      let refused = |id: &u32| queue.enqueue(envelope(Item { id: *id, class })).is_err();
+      (0..PER_SENDER).filter(refused).collect::<Vec<_>>()
+    }
+  };
+  thread::scope(|scope| {
+    let senders: Vec<_> = (0..SENDERS).map(|class| (class, scope.spawn(send(class)))).collect();
+    let counts = scope.spawn(|| {
+      start.wait();
+      (0..PER_SENDER).map(|_| queue.number_of_messages()).max()
+    });
+    start.wait();
+    let mut taken = Vec::new();
+    while taken.len() < round * PER_SENDER as usize / 20 {
+      taken.extend(queue.dequeue().as_ref().map(item_of));
+    }
+    taken.extend(queue.drain().iter().map(item_of));
+    for (class, sender) in senders {
+      let mut seen: Vec<_> = taken.iter().filter(|item| item.class == class).map(|item| item.id).collect();
+      seen.extend(sender.join().expect("a sender"));
+      assert_eq!(seen, (0..PER_SENDER).collect::<Vec<_>>(), "sender {class} in round {round}");
+    }
+    assert!(counts.join().expect("a count") <= Some(SENDERS as usize * PER_SENDER as usize));
+    assert!(!queue.has_messages() && queue.dequeue().is_none(), "an envelope reached a drained queue");
+  });
+}
+
+type SentOnDrop = Arc<Mutex<Vec<bool>>>;
+
+struct SendsAsItIsDropped(Weak<dyn MessageQueue>, SentOnDrop);
+
+impl Drop for SendsAsItIsDropped {
+  fn drop(&mut self) {
+    let queue = self.0.upgrade().expect("the test owns the queue");
+    self.1.lock().push(queue.enqueue(envelope(Item { id: 0, class: 0 })).is_ok());
+  }
+}
+
+// Whoever takes an envelope drops it outside the queue's lock, so a payload
+// may send to the queue it was on.
+#[test]
+fn a_payload_may_send_to_its_unlimited_queue_as_it_is_dropped() {
+  for queue in unlimited_queues(&SpinLockFactory) {
+    let sent = SentOnDrop::default();
+    for _ in 0..3 {
+      let payload = SendsAsItIsDropped(Arc::downgrade(&queue), Arc::clone(&sent));
+      let sender = envelope(Item { id: 0, class: 0 }).into_parts().2;
+      assert!(queue.enqueue(Envelope::without_recipient(Message::new(payload), sender)).is_ok());
+    }
+    drop(queue.dequeue());
+    assert_eq!(queue.number_of_messages(), 3, "the envelope sent from the drop is queued");
+    drop(queue.drain());
+    assert_eq!(*sent.lock(), [true, false, false], "only the drain closes the queue");
+  }
+}
+
+/// What runs next to the first lock that a queue of the test takes, and where.
+type BesideLock = Arc<Mutex<Option<(Place, Box<dyn FnOnce() + Send>)>>>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+  BeforeLock,
+  AfterUnlock,
+}
+
+struct QueueTestLockFactory(BesideLock);
 
 impl LockFactory for QueueTestLockFactory {
   fn new_lock(&self) -> Box<dyn RawLock> {
-    Box::new(QueueTestLock { inner: SpinLockFactory.new_lock(), after_unlock: Arc::clone(&self.0) })
+    Box::new(QueueTestLock { inner: SpinLockFactory.new_lock(), beside: Arc::clone(&self.0) })
   }
 }
 
 struct QueueTestLock {
   inner: Box<dyn RawLock>,
-  after_unlock: AfterUnlock,
+  beside: BesideLock,
 }
 
 impl QueueTestLock {
-  fn with_hook<T>(&self, section: &mut dyn FnMut(), lock: impl FnOnce(&mut dyn FnMut()) -> T) -> T {
-    let mut hook = None;
-    let result = lock(&mut || {
-      hook = self.after_unlock.lock().take();
-      section();
-    });
-    if let Some(hook) = hook {
+  fn run_beside(&self, here: Place) {
+    let hook = self.beside.lock().take_if(|(place, _)| *place == here);
+    if let Some((_, hook)) = hook {
       hook();
     }
+  }
+
+  fn with_hook<T>(&self, lock: impl FnOnce() -> T) -> T {
+    self.run_beside(Place::BeforeLock);
+    let result = lock();
+    self.run_beside(Place::AfterUnlock);
     result
   }
 }
 
 // SAFETY: The inner RawLock runs each section under its own lock and releases
-// it even on unwind. The hook only runs after that lock has been released.
+// it even on unwind. The hook only runs while this thread does not hold it.
 unsafe impl RawLock for QueueTestLock {
   fn lock(&self, section: &mut dyn FnMut()) {
-    self.with_hook(section, |section| self.inner.lock(section));
+    self.with_hook(|| self.inner.lock(section));
   }
 
   fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    self.with_hook(section, |section| self.inner.try_lock(section))
+    self.with_hook(|| self.inner.try_lock(section))
   }
 }
 
 #[test]
 fn unbounded_queue_never_looks_empty_while_it_holds_an_envelope() {
-  let after_unlock: AfterUnlock = Arc::default();
-  let queue = Arc::new(UnboundedQueue::new(&QueueTestLockFactory(Arc::clone(&after_unlock))));
-  assert!(queue.enqueue(envelope(Item { id: 1, class: 0 })).is_ok());
-  assert!(queue.enqueue(envelope(Item { id: 2, class: 0 })).is_ok());
+  for (taken, place) in [0, 1].into_iter().flat_map(|taken| [(taken, Place::BeforeLock), (taken, Place::AfterUnlock)]) {
+    let beside: BesideLock = Arc::default();
+    let queue = Arc::new(UnboundedQueue::new(&QueueTestLockFactory(Arc::clone(&beside))));
+    for id in 1..=2 {
+      assert!(queue.enqueue(envelope(Item { id, class: 0 })).is_ok());
+    }
+    for _ in 0..taken {
+      assert!(queue.dequeue().is_some());
+    }
 
-  // Dequeue after the observer releases the first lock it acquired. This moves
-  // both envelopes to outgoing and takes the first. Separate reads would see
-  // empty outgoing before the move and empty incoming after it.
-  let observed_queue = Arc::downgrade(&queue);
-  *after_unlock.lock() = Some(Box::new(move || {
-    let queue = observed_queue.upgrade().expect("the observer owns the queue");
-    assert_eq!(queue.dequeue().map(|envelope| item_of(&envelope).id), Some(1));
-  }));
-  let has_messages = queue.has_messages();
-  assert_eq!(queue.dequeue().map(|envelope| item_of(&envelope).id), Some(2));
-  assert!(has_messages, "has_messages said empty while an envelope was queued");
+    // A sender and the consumer come between two steps of the observer, and an
+    // envelope is queued at every moment. An observer that looks at `outgoing`
+    // and then at `incoming` misses envelopes that move the other way between
+    // the two looks (none taken before), and one that looks at `incoming`
+    // first misses the envelope that comes after it (one taken before).
+    let observed_queue = Arc::downgrade(&queue);
+    *beside.lock() = Some((
+      place,
+      Box::new(move || {
+        let queue = observed_queue.upgrade().expect("the observer owns the queue");
+        assert!(queue.enqueue(envelope(Item { id: 3, class: 0 })).is_ok());
+        for _ in taken..2 {
+          assert!(queue.dequeue().is_some());
+        }
+      }),
+    ));
+    assert!(queue.has_messages(), "{taken} taken, {place:?}: has_messages said empty while an envelope was queued");
+    beside.lock().take();
+  }
+}
+
+// A sender that has to wait for a lock waits for whoever holds it (#95).
+#[test]
+fn a_send_to_an_unlimited_queue_takes_no_lock() {
+  let beside: BesideLock = Arc::default();
+  for queue in unlimited_queues(&QueueTestLockFactory(Arc::clone(&beside))) {
+    *beside.lock() = Some((Place::BeforeLock, Box::new(|| ())));
+    assert!(queue.enqueue(envelope(Item { id: 1, class: 0 })).is_ok());
+    assert!(queue.has_messages(), "the sender schedules the mailbox when its queue holds a message");
+    assert!(beside.lock().take().is_some(), "a send took a lock");
+  }
 }
 
 // Capacities 0 to 3, with sequences long enough to go two past each.

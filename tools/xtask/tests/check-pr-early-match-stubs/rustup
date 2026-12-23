@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in rustup for tests/check_pr_early_match.rs (#2308). The output after the targets does not fit in a pipe.
+[ "$MOCK_FAIL" = rustup ] && exit 3
+[ "$*" = 'target list --installed' ] || exit 0
+printf 'thumbv6m-none-eabi\nthumbv7em-none-eabihf\nthumbv8m.main-none-eabihf\nwasm32-unknown-unknown\n'
+exec seq 300000

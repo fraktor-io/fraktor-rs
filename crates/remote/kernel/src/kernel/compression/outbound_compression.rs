@@ -76,7 +76,10 @@ impl<T: PartialEq> OutboundCompression<T> {
 
   /// The table version and the compressed id of `entry`, from one snapshot of the table in use.
   #[must_use]
-  pub fn compress(&self, entry: &T) -> (TableVersion, Option<u32>) {
+  pub fn compress<Q: ?Sized>(&self, entry: &Q) -> (TableVersion, Option<u32>)
+  where
+    T: PartialEq<Q>,
+  {
     (self.table.version(), self.table.compress(entry))
   }
 }

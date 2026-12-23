@@ -19,7 +19,19 @@
 // synchronous worker, the host latches notifications and decides when a
 // deadline or shutdown interrupts a wait.
 // No storage, thread scheduler or assumption about Drop running is needed.
+//
+// Pekko v2.0.0 source: none. In Pekko the plugin returns a Scala Future, for example
+// persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncRecovery.scala:57-58, and
+// no thread waits for it.
+//
+// Deliberate differences: every state variable (`phase`, `polls`, `waits`, `notified`,
+// `terminalCount`) is new. A Rust future runs only while it is polled, so a synchronous host has
+// to poll it, sleep until a wake, and end the wait at a deadline or shutdown.
 module persistence_port_future {
+  // The last action with its arguments, so that a replay can repeat it.
+  type Action = Init | Pending | Wait | Wake | Resume | Ready | Interrupt({ reason: str })
+
+  var lastAction: Action
   var phase: str
   var polls: int
   var waits: int
@@ -27,17 +39,20 @@ module persistence_port_future {
   var terminalCount: int
 
   action init = all {
+    lastAction' = Init,
     phase' = "pollable", polls' = 0, waits' = 0,
     notified' = false, terminalCount' = 0,
   }
 
   action pending = all {
+    lastAction' = Pending,
     phase == "pollable",
     phase' = "pending", polls' = polls + 1, waits' = waits,
     notified' = notified, terminalCount' = terminalCount,
   }
 
   action wait = all {
+    lastAction' = Wait,
     phase == "pending",
     phase' = "waiting", polls' = polls, waits' = waits + 1,
     notified' = notified, terminalCount' = terminalCount,
@@ -45,24 +60,28 @@ module persistence_port_future {
 
   // A wake can race entry to wait, repeat, or arrive after the result.
   action wake = all {
+    lastAction' = Wake,
     phase != "pollable",
     phase' = phase, polls' = polls, waits' = waits,
     notified' = true, terminalCount' = terminalCount,
   }
 
   action resume = all {
+    lastAction' = Resume,
     phase == "waiting" and notified,
     phase' = "pollable", polls' = polls, waits' = waits,
     notified' = false, terminalCount' = terminalCount,
   }
 
   action ready = all {
+    lastAction' = Ready,
     phase == "pollable",
     phase' = "ready", polls' = polls + 1, waits' = waits,
     notified' = notified, terminalCount' = terminalCount + 1,
   }
 
   action interrupt(reason: str): bool = all {
+    lastAction' = Interrupt({ reason: reason }),
     phase == "waiting",
     phase' = reason, polls' = polls, waits' = waits,
     notified' = notified, terminalCount' = terminalCount + 1,

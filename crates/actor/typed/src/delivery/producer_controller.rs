@@ -18,7 +18,7 @@
 
 use alloc::string::String;
 
-use super::{Producer, ProducerCommand, RequestNext};
+use super::{ConsumerController, Producer, ProducerCommand, RequestNext};
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
@@ -36,7 +36,7 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
     Behaviors::setup(move |ctx| {
       let send_to = ctx.message_adapter(|message| Self(ProducerCommand::Send(message)));
       let ask_to = ctx.message_adapter(|message| Self(ProducerCommand::SendWithConfirmation(message)));
-      Producer::new(id.clone(), send_to, ask_to).behavior()
+      Producer::new(id.clone(), ctx.self_ref(), send_to, ask_to).behavior()
     })
   }
 
@@ -44,5 +44,13 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
   #[must_use]
   pub const fn start(producer: ActorRef<RequestNext<T>>) -> Self {
     Self(ProducerCommand::Start(producer))
+  }
+
+  /// Connects a consumer controller from the producer side. A consumer that was
+  /// connected to another producer controller switches to this one when the first
+  /// message arrives.
+  #[must_use]
+  pub const fn register_consumer(consumer: ActorRef<ConsumerController<T>>) -> Self {
+    Self(ProducerCommand::Register(consumer))
   }
 }

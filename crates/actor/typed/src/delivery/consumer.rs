@@ -14,13 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! In-order delivery and flow control for one producer.
+//! In-order delivery and flow control for one producer at a time.
 
 use alloc::{collections::VecDeque, sync::Arc};
 
-use fraktor_actor_typed_domain::DeliveryWindow;
+use fraktor_actor_typed_domain::{DeliveryArrival, DeliveryWindow};
 
-use super::{Confirmed, ConsumerCommand, ConsumerController, Delivery, ProducerCommand, ProducerController};
+use super::{
+  Confirmed, ConsumerCommand, ConsumerController, Delivery, ProducerCommand, ProducerController, SequencedMessage,
+};
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal},
@@ -30,12 +32,16 @@ use crate::{
 pub(super) struct Consumer<T> {
   size: u32,
   confirm_to: ActorRef<Confirmed>,
+  /// The associated producer, whose messages are delivered.
   producer: Option<ActorRef<ProducerController<T>>>,
+  /// The producer this controller registered to and waits for.
+  registering: Option<ActorRef<ProducerController<T>>>,
   destination: Option<ActorRef<Delivery<T>>>,
   window: DeliveryWindow,
   received: u64,
   in_flight: Option<(u64, bool)>,
-  pending: VecDeque<(Arc<Delivery<T>>, bool)>,
+  /// Messages that arrived before `Start` or while a delivery is in flight.
+  stash: VecDeque<Arc<SequencedMessage<T>>>,
 }
 
 impl<T: Clone + Send + Sync + 'static> Consumer<T> {
@@ -44,11 +50,12 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       size,
       confirm_to,
       producer: None,
+      registering: None,
       destination: None,
       window: DeliveryWindow::open(size),
       received: 0,
       in_flight: None,
-      pending: VecDeque::new(),
+      stash: VecDeque::new(),
     }
   }
 
@@ -61,22 +68,15 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
           | ConsumerCommand::Start(destination) if state.destination.is_none() => {
             ctx.watch(&destination);
             state.destination = Some(destination);
-            state.register(ctx.self_ref());
+            state.deliver();
           },
-          | ConsumerCommand::Register(producer) if state.producer.is_none() => {
-            state.producer = Some(producer);
-            state.register(ctx.self_ref());
+          | ConsumerCommand::Register(producer) if state.producer.as_ref() != Some(&producer) => {
+            producer.tell(ProducerController(ProducerCommand::Register(ctx.self_ref())));
+            state.registering = Some(producer);
           },
-          | ConsumerCommand::Sequenced { producer_id, seq_nr, message, first, ack } => {
-            if first {
-              state.restart_at(seq_nr);
-            }
-            if seq_nr == state.received + 1 {
-              state.received = seq_nr;
-              let delivery = Delivery { producer_id, seq_nr, message, confirm_to: state.confirm_to.clone() };
-              state.pending.push_back((Arc::new(delivery), ack));
-              state.deliver();
-            }
+          | ConsumerCommand::Sequenced(sequenced) => {
+            state.stash.push_back(Arc::new(sequenced));
+            state.deliver();
           },
           | ConsumerCommand::Confirm => state.confirm(),
           | _ => return Behaviors::same(),
@@ -95,34 +95,50 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     )
   }
 
-  fn register(&self, controller: ActorRef<ConsumerController<T>>) {
-    if let (Some(producer), Some(_)) = (&self.producer, &self.destination) {
-      producer.tell(ProducerController(ProducerCommand::Register(controller)));
-    }
-  }
-
   fn advertise(&self) {
     if let Some(producer) = &self.producer {
       producer.tell(ProducerController(ProducerCommand::Request(self.window)));
     }
   }
 
-  fn restart_at(&mut self, first_seq_nr: u64) {
-    self.window = DeliveryWindow::open_at(first_seq_nr, self.size);
-    self.received = first_seq_nr.saturating_sub(1);
-    self.in_flight = None;
-    self.pending.clear();
-    self.advertise();
+  /// Takes stashed messages until one is in flight.
+  fn deliver(&mut self) {
+    while self.in_flight.is_none() {
+      let Some(destination) = self.destination.clone() else {
+        return;
+      };
+      let Some(sequenced) = self.stash.pop_front() else {
+        return;
+      };
+      if self.accept(&sequenced) {
+        self.received = sequenced.seq_nr;
+        self.in_flight = Some((sequenced.seq_nr, sequenced.ack));
+        let SequencedMessage { producer_id, seq_nr, message, .. } = Arc::unwrap_or_clone(sequenced);
+        destination.tell(Delivery { producer_id, seq_nr, message, confirm_to: self.confirm_to.clone() });
+      }
+    }
   }
 
-  fn deliver(&mut self) {
-    let (None, Some(destination)) = (self.in_flight, &self.destination) else {
-      return;
-    };
-    if let Some((delivery, ack)) = self.pending.pop_front() {
-      self.in_flight = Some((delivery.seq_nr, ack));
-      destination.tell(Arc::unwrap_or_clone(delivery));
+  fn accept(&mut self, sequenced: &SequencedMessage<T>) -> bool {
+    let associated = self.producer.as_ref() == Some(&sequenced.producer_controller);
+    let registering = self.registering.is_some();
+    match DeliveryArrival::decide(self.received, sequenced.seq_nr, sequenced.first, associated, registering) {
+      | DeliveryArrival::Associate => {
+        self.associate(sequenced);
+        true
+      },
+      | DeliveryArrival::Next => true,
+      | DeliveryArrival::Discard => false,
     }
+  }
+
+  fn associate(&mut self, sequenced: &SequencedMessage<T>) {
+    if self.registering.as_ref() == Some(&sequenced.producer_controller) {
+      self.registering = None;
+    }
+    self.producer = Some(sequenced.producer_controller.clone());
+    self.window = DeliveryWindow::open_at(sequenced.seq_nr, self.size);
+    self.advertise();
   }
 
   fn confirm(&mut self) {
