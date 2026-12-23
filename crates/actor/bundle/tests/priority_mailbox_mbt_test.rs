@@ -26,7 +26,6 @@ use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory;
-use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
@@ -273,8 +272,7 @@ impl Envelopes {
   fn new() -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
     let system = ActorSystem::new("PriorityMailboxMbt", boundary.clone());
-    let path = ActorPath::from_string("fraktor://PriorityMailboxMbt/user/missing").expect("a local path");
-    let recipient = system.resolve_actor_ref(&path);
+    let recipient = system.guardian();
     Self { system, boundary, recipient }
   }
 

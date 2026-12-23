@@ -24,7 +24,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 use crate::kernel::executor::{ShardBoundary, SharedTables};
-use crate::kernel::message::Envelope;
+use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
 
 /// Whether a system still hands envelopes to the shard boundary it was
@@ -113,17 +113,46 @@ impl BoundaryGate {
     self.dead_letters.upgrade().map(|dead_letters| dead_letters.as_ref().clone())
   }
 
+  /// Hands `message`, told to `nobody`, a reference that names no actor, to
+  /// the dead letter rules of the system on the sender's thread, and drops it
+  /// when the system is gone.
+  ///
+  /// The rules publish through the system's trampoline, as for a message to a
+  /// stopped actor. With the kernel's own, a `DeadLetter` that meets a
+  /// publication of another thread is published by that thread, maybe after
+  /// this returns (see [`ActorRef::tell`]).
+  ///
+  /// Pekko's `EmptyLocalActorRef` publishes the `DeadLetter` at the send
+  /// (`ActorRef.scala:650-692`) and does not ask whether the system has
+  /// terminated, so this does not read the gate.
+  pub(crate) fn send_to_nobody(&self, nobody: &ActorRef, message: Message, sender: ActorRef) {
+    if let Some(tables) = self.system_tables() {
+      tables.route_at_empty(message, sender, nobody.clone());
+    }
+  }
+
   /// Posts `envelope` to `boundary` while the system runs. Once the system
   /// has terminated, it routes the envelope through the system's dead letter
   /// rules instead, and drops it when the system's tables are gone.
+  ///
+  /// A system whose default dispatcher has an executor takes the envelope
+  /// into the list its pool runs, and the boundary never holds it: a pool
+  /// thread polls no boundary while the system runs, so an envelope put there
+  /// waited for a caller to drive the system (#2395).
   pub(crate) fn post(&self, boundary: &dyn ShardBoundary, envelope: Envelope) {
     if self.closed.load(Ordering::SeqCst) {
       match self.system_tables() {
-        | Some(tables) => tables.route_after_termination(envelope),
+        | Some(tables) => tables.route_to_dead_letters(envelope),
         | None => drop(envelope),
       }
       return;
     }
-    boundary.post(envelope);
+    let left = match self.system_tables() {
+      | Some(tables) => tables.deliver_on_pool(envelope),
+      | None => Some(envelope),
+    };
+    if let Some(envelope) = left {
+      boundary.post(envelope);
+    }
   }
 }

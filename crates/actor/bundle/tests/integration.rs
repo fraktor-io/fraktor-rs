@@ -244,6 +244,7 @@ mod patterns_test;
 mod pinned_actor_spec;
 mod pipe_to_spec;
 mod poison_pill_spec;
+mod pooled_boundary_delivery_test;
 mod pre_restart_exception_kill_spec;
 mod pre_restart_exception_spec;
 mod pre_restart_message_spec;

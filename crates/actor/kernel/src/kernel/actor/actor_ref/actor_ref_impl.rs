@@ -256,12 +256,13 @@ impl ActorRef {
     self
   }
 
-  /// Returns this handle with its posts to its system's shard boundary
-  /// checked by `gate`, so a send made after the system has terminated is
-  /// dropped instead of being handed to the boundary.
+  /// Returns this handle with `gate` as its way into its system.
   ///
   /// It applies to a handle that posts to a boundary without a system
-  /// route; a system route attached afterwards keeps the gate.
+  /// route. Such a handle names no actor: what it is sent goes to the dead
+  /// letter rules on the sender's thread. A guardian gets its system route
+  /// afterwards and keeps the gate, which then checks each post to the
+  /// system's shard boundary.
   pub(crate) fn with_boundary_gate(mut self, gate: BoundaryGate) -> Self {
     if let Endpoint::Boundary(boundary) = &self.endpoint {
       let boundary = Arc::clone(boundary);
@@ -488,8 +489,8 @@ impl ActorRef {
 
   /// Sends a message to the actor, naming `sender` as the sender.
   ///
-  /// If the actor has stopped, the message goes to dead letters, and a
-  /// dead letter subscriber whose handler runs where it is told (a
+  /// If the actor has stopped, or the path named no actor, the message goes
+  /// to dead letters, and a dead letter subscriber whose handler runs where it is told (a
   /// function reference) runs on this (the sender's) thread. Such a
   /// handler may tell another actor, including a stopped one: a dead
   /// letter that telling raises is delivered without nesting inside the
@@ -540,9 +541,7 @@ impl ActorRef {
         }
       },
       | Endpoint::Boundary(boundary) => boundary.post(Envelope::new(self.clone(), message, sender)),
-      | Endpoint::GatedBoundary(gated) => {
-        gated.gate.post(&*gated.boundary, Envelope::new(self.clone(), message, sender))
-      },
+      | Endpoint::GatedBoundary(gated) => gated.gate.send_to_nobody(self, message, sender),
       | Endpoint::RoutedBoundary(routed) => routed.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::DeadLetters(dead_letters) => dead_letters.boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::Routed(routed) => routed.send_message(self, message, sender),

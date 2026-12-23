@@ -43,7 +43,7 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::backoff::{ResetRestartCount, StartChild};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_kernel_domain::dispatch::mailbox::{
-  ClosedSystemMessageRoute, EnvelopePayloadClass, RejectedEnvelopeRoute,
+  ClosedSystemMessageRoute, EmptyReferenceRoute, EnvelopePayloadClass, RejectedEnvelopeRoute, SelectionCarriage,
 };
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::DeadLetterTrampoline;
@@ -156,6 +156,21 @@ impl DeadLettersShared {
     self.suppression.with(|suppression| suppression.contains(&id))
   }
 
+  /// Returns the class of `message` that the routing rules tell apart.
+  fn payload_class(&self, message: &Message) -> EnvelopePayloadClass {
+    if message.is::<DeadLetter>() {
+      EnvelopePayloadClass::DeadLetter
+    } else if message.is::<SuppressedDeadLetter>() {
+      EnvelopePayloadClass::SuppressedDeadLetter
+    } else if message.is::<Identify>() {
+      EnvelopePayloadClass::Identify
+    } else if self.is_suppressed(message) {
+      EnvelopePayloadClass::Suppressed
+    } else {
+      EnvelopePayloadClass::Plain
+    }
+  }
+
   /// Routes a message whose delivery found no actor.
   ///
   /// Mirrors `LocalActorRef.!` handing the message to the dead letters
@@ -173,18 +188,7 @@ impl DeadLettersShared {
     recipient: ActorRef,
     dead_letters: &ActorRef,
   ) {
-    let payload_class = if message.downcast_ref::<DeadLetter>().is_some() {
-      EnvelopePayloadClass::DeadLetter
-    } else if message.downcast_ref::<SuppressedDeadLetter>().is_some() {
-      EnvelopePayloadClass::SuppressedDeadLetter
-    } else if message.downcast_ref::<Identify>().is_some() {
-      EnvelopePayloadClass::Identify
-    } else if self.is_suppressed(&message) {
-      EnvelopePayloadClass::Suppressed
-    } else {
-      EnvelopePayloadClass::Plain
-    };
-    match RejectedEnvelopeRoute::decide(payload_class) {
+    match RejectedEnvelopeRoute::decide(self.payload_class(&message)) {
       | RejectedEnvelopeRoute::Drop => {},
       | RejectedEnvelopeRoute::WrapInPlainDeadLetter => {
         if let Some(suppressed) = message.downcast_ref::<SuppressedDeadLetter>() {
@@ -280,14 +284,54 @@ impl DeadLettersShared {
   /// `Identify` for an unresolved path is answered with
   /// `ActorIdentity(_, None)` from the dead letters handle instead.
   pub(crate) fn route_unresolved(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
-    if let Some(identify) = message.downcast_ref::<Identify>() {
-      Self::reply_identity(identify, &sender, dead_letters);
-      return;
-    }
-    if self.is_suppressed(&message) {
-      self.publish(SuppressedDeadLetter::from_message(message, sender, empty));
-    } else {
-      self.publish_dead_letter(DeadLetter::from_message(message, sender, empty), dead_letters);
+    let route = EmptyReferenceRoute::decide(false, SelectionCarriage::Selected, self.payload_class(&message));
+    self.take_empty_route(route, message, sender, empty, dead_letters);
+  }
+
+  /// Routes a message told to `empty`, a reference whose path named no actor.
+  ///
+  /// Mirrors `EmptyLocalActorRef.!` (`ActorRef.scala:656-692`): an `Identify`
+  /// is answered, the message of a selection is published, and any other
+  /// message is published once. A `DeadLetter` is not published again, so that
+  /// dead letters do not circulate, but what it carries is still answered or
+  /// published when it is an `Identify`, a selection or a suppressed payload.
+  /// Each event names `empty` as the recipient.
+  pub(crate) fn route_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
+    let dead = message.downcast_ref::<DeadLetter>().map(|dead| (dead.message().clone(), dead.sender().clone()));
+    let in_dead_letter = dead.is_some();
+    let (message, sender) = dead.unwrap_or((message, sender));
+    let selected = message.downcast_ref::<ActorSelectionMessage>().map(|selection| {
+      let carriage =
+        if selection.wildcard_fan_out() { SelectionCarriage::FannedOut } else { SelectionCarriage::Selected };
+      (carriage, selection.message().clone())
+    });
+    let (carriage, message) = selected.unwrap_or((SelectionCarriage::Direct, message));
+    let route = EmptyReferenceRoute::decide(in_dead_letter, carriage, self.payload_class(&message));
+    self.take_empty_route(route, message, sender, empty, dead_letters);
+  }
+
+  /// Does what `route` says with `message` for the reference `empty`.
+  fn take_empty_route(
+    &self,
+    route: EmptyReferenceRoute,
+    message: Message,
+    sender: ActorRef,
+    empty: ActorRef,
+    dead_letters: &ActorRef,
+  ) {
+    match route {
+      | EmptyReferenceRoute::Ignore => {},
+      | EmptyReferenceRoute::ReplyEmptyIdentity => {
+        if let Some(identify) = message.downcast_ref::<Identify>() {
+          Self::reply_identity(identify, &sender, dead_letters);
+        }
+      },
+      | EmptyReferenceRoute::PublishSuppressedDeadLetter => {
+        self.publish(SuppressedDeadLetter::from_message(message, sender, empty));
+      },
+      | EmptyReferenceRoute::PublishPlainDeadLetter => {
+        self.publish_dead_letter(DeadLetter::from_message(message, sender, empty), dead_letters);
+      },
     }
   }
 

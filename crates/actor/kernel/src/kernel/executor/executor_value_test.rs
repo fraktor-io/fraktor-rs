@@ -67,6 +67,7 @@ mod lock_release_test;
 mod mailbox_place_test;
 mod non_user_guardian_failure_test;
 mod pool_drain_idle_mbt_test;
+mod pooled_boundary_delivery_mbt_test;
 mod pooled_ticket_test;
 mod receive_timeout_mbt_test;
 mod reserved_end_waits_mbt_test;
