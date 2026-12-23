@@ -55,6 +55,11 @@ impl SlotTransport {
     self.queues.borrow().sending.is_empty()
   }
 
+  /// Tells whether the session has given the link up.
+  pub(crate) fn is_closed(&self) -> bool {
+    self.queues.borrow().dead
+  }
+
   /// Makes the link answer each frame of the session with an error.
   pub(crate) fn fail(&self) {
     self.queues.borrow_mut().failed = true;
@@ -84,7 +89,11 @@ impl EdgeLinkPort for SlotLink {
   }
 
   fn try_recv_frame(&mut self) -> Result<Option<EdgeFrame>, EdgeLinkError> {
-    Ok(self.0.borrow_mut().arrived.pop_front())
+    let mut queues = self.0.borrow_mut();
+    match queues.arrived.pop_front() {
+      | None if queues.dead => Err(EdgeLinkError::Closed),
+      | arrived => Ok(arrived),
+    }
   }
 
   fn close(&mut self) {

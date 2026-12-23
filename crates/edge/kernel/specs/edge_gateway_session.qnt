@@ -5,8 +5,46 @@
 // queue or the credit runs out, when the device breaks the protocol, and when the connection ends,
 // under `EdgeProfile::constrained`.
 //
-// This protocol is original to fraktor-rs. Apache Pekko v2.0.0 has no edge module, so there is no
-// upstream case to cite.
+// This protocol is original to fraktor-rs. Apache Pekko v2.0.0 has no edge module: a search of its
+// sources and documentation for edge devices, gateways, and IoT finds only a tutorial and the
+// deprecated cluster client. The closest places, and what differs here on purpose:
+//
+// `actor/src/main/scala/org/apache/pekko/io/`
+// - `TcpListener.scala:104-151` accepts connections whatever became of earlier ones, and so does the
+//   host of this session. Pekko leaves the connections to the application. Here a new connection
+//   replaces the earlier one, because both belong to the same device.
+// - `TcpConnection.scala:102-106,241` closes a connection that nobody registers for in time
+//   (`register-timeout`, `actor/src/main/resources/reference.conf:1024-1026`). Here a connection has
+//   to greet in time, and the number of those that wait is bounded: the oldest one makes room.
+// - `TcpConnection.scala:126-151,326-330` finishes accepted writes after the peer has closed its
+//   side, and takes no new ones. The Tokio host does the same, but only for the connect timeout.
+// - `TcpConnection.scala:350-353` ends the connection at once after an I/O error, and drops what was
+//   still to be written. So do an error and a replacement here.
+// - `Tcp.scala:74-77` offers TCP keep-alive as an option. No check of a silent connection exists here
+//   yet either.
+//
+// `actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/`
+// - A consumer grants a window (`ConsumerControllerImpl.scala:379,509-510`,
+//   `ProducerControllerImpl.scala:101`, `flow-control-window` in
+//   `actor-typed/src/main/resources/reference.conf:98-113`). The credits here bound in the same way.
+// - A new consumer replaces the earlier one, and gets the unconfirmed messages again
+//   (`ProducerControllerImpl.scala:696-712`). Here nothing is sent twice, as with
+//   `only-flow-control`, because no message is confirmed. Messages that the earlier connection has
+//   not written are lost, and credit starts anew with each connection.
+//
+// `cluster-tools/src/main/scala/org/apache/pekko/cluster/client/ClusterClient.scala`
+// - `buffer` and `sendBuffered` (530-547) keep messages while no receptionist is known, drop the
+//   oldest one when the buffer is full, and send all of them at once on contact. `held` is such a
+//   queue on the side of the cluster. It can also drop the newest one, waits for credit, and tells
+//   the host which message it has dropped.
+//
+// These parts of the state have no counterpart in those places:
+// - The receive window of the gateway (`window`): a device may send only what the gateway has room
+//   for.
+// - Slots of the send queue (`sending`, `controls`): the host of a slow device must not buffer
+//   without a bound. Pekko allows one pending write for each connection instead
+//   (`TcpConnection.scala:169-182`). Messages and control frames have separate slots, so neither
+//   blocks the other.
 //
 // State-to-production mapping:
 // - `state`        -> `EdgeGatewaySession::state()`
@@ -15,18 +53,30 @@
 // - `queued`       -> `EdgeGatewaySession::queued_messages()`
 // - `received`, `lastReceived`, `pongs` -> `Data` and `Pong` frames that the transport takes from the
 //                     send queue of the link. Messages are numbered from 1
-// - `delivered`    -> messages returned by `EdgeGatewaySession::exchange` and `close`
+// - `delivered`    -> messages returned by `EdgeGatewaySession::exchange` and `open`
+// - `replaced`     -> links that `EdgeGatewaySession::open` has closed in favor of a new one
 // - `dropped`      -> `EdgeTellOutcome::{QueuedAfterEviction, Dropped}` results of `tell`
 // - `deadLettered` -> messages returned by `EdgeGatewaySession::stop`
-// - `link`, `gateway`, `told`, `unread`, `mutant` are bookkeeping of the model.
+// - `link`, `gateway`, `told`, `unread`, `oldOpen`, `mutant` are bookkeeping of the model.
 //   `gateway.line` holds the numbers of the messages that are not yet written, oldest first: the
 //   `sending` ones in the send queue, then the `held` ones that wait. The send queue also holds
 //   `controls` control frames. `ahead` counts the messages before each of them, and `isPong` tells
 //   the `Pong` frames from the others.
 //
+//   `oldOpen` tells that a replaced connection has not ended yet.
+//
+// What happens when a device comes back while its earlier connection is still open:
+// - Messages that had arrived over the earlier connection are delivered. Frames that had arrived in
+//   part are not.
+// - Frames that the earlier connection had yet to write are lost, as at the end of any connection.
+// - Messages that wait are sent over the new connection only, which starts with all its slots free.
+// - The end of the earlier connection, however late, changes nothing.
+//
 // Action-to-production mapping:
-// - `connect`              -> `open` with a link whose first frame is a `Handshake`, then `exchange`
-// - `openWithoutHandshake` -> `open` with a link whose first frame is a `Data` frame, then `exchange`
+// - `connect`              -> `open` with a link whose first frame is a `Handshake`
+// - `connectAgain`         -> the same while the session holds another link
+// - `openWithoutHandshake` -> `open` with a link whose first frame is a `Data` frame
+// - `oldLinkEnds`          -> the transport of a replaced link ends, then `exchange`
 // - `tellSome`             -> `n` calls of `tell`
 // - `tellOnAFailedLink`    -> `tell` while the link answers a frame with `IoFailure`
 // - `pingSome`, `deviceTell`, `grantSome`, `repeatFrame`, `breakUnexpected`, `breakOversized` ->
@@ -34,14 +84,17 @@
 // - `writeOne`, `writeAll` -> the transport takes frames, and wakes the host for an `exchange`
 //                             once the queue is empty
 // - `linkDies`             -> the transport ends, but the host has not been told yet
-// - `closeLink`            -> `close`, once the host has been told
+// - `closeLink`            -> `exchange`, once the host has been told
 // - `stop`                 -> `stop`
 //
 // Model bounds and exclusions:
 // - The device may grant credit for messages it has not received, which fills the message slots.
 // - The link has separate slots for messages and for control frames, and refuses a frame with
 //   `Backpressure` when they are taken or when the transport has ended.
-// - Sockets, tasks, and the mailbox of a host are out of the model.
+// - Sockets, tasks, and the mailbox of a host are out of the model, and so are the connections that
+//   wait to greet. `EdgeProfile::surplus_connections` bounds those, which is proved in Lean.
+// - A transport that ends stops writing at once. If the device has ended only its sending side, the
+//   Tokio host still writes the frames in its send queue. A unit test covers that.
 // - Handshakes and offline tells in detail are in `edge_gateway_proxy.qnt`.
 module edge_gateway_session {
   pure val CAPACITY = 8
@@ -77,6 +130,8 @@ module edge_gateway_session {
   var gateway: Gateway
   var told: int
   var unread: int
+  var oldOpen: bool
+  var replaced: int
   var state: str
   var connected: bool
   var credits: int
@@ -214,7 +269,13 @@ module edge_gateway_session {
     pongs' = pongs,
   }
 
+  action keepOld = all {
+    oldOpen' = oldOpen,
+    replaced' = replaced,
+  }
+
   action keepRest = all {
+    keepOld,
     told' = told,
     unread' = unread,
     delivered' = delivered,
@@ -240,6 +301,8 @@ module edge_gateway_session {
     },
     told' = 0,
     unread' = 0,
+    oldOpen' = false,
+    replaced' = 0,
     state' = "disconnected",
     connected' = false,
     credits' = 0,
@@ -275,16 +338,18 @@ module edge_gateway_session {
   action initKeepsCreditsOnClose = initAs("keepsCreditsOnClose")
   action initForgetsToWakeUp = initAs("forgetsToWakeUp")
   action initKeepsAFailedLink = initAs("keepsAFailedLink")
+  action initWaitsForTheOldLink = initAs("waitsForTheOldLink")
+  action initSendsOverTheOldLink = initAs("sendsOverTheOldLink")
+  action initEndsWithTheOldLink = initAs("endsWithTheOldLink")
+  action initEndsForAStranger = initAs("endsForAStranger")
+  action initAddsUpCredits = initAs("addsUpCredits")
+
+  pure def accept(g: Gateway, credit: int, rule: str): Gateway =
+    settle(sendControls({ ...g, active: true, credits: credit, window: CAPACITY }, 1, false), rule)
 
   action connectWith(credit: int): bool = all {
     link == "none",
-    become(
-      settle(
-        sendControls({ ...gateway, active: true, credits: credit, window: CAPACITY }, 1, false),
-        mutant
-      ),
-      "open"
-    ),
+    become(accept(gateway, credit, mutant), "open"),
     keepDevice,
     keepRest,
   }
@@ -294,11 +359,54 @@ module edge_gateway_session {
     connectWith(credit)
   }
 
+  // The device comes back. `arrived` messages of its earlier connection are not handled yet.
+  action connectAgainWith(credit: int, arrived: int): bool = {
+    val old = if (mutant == "sendsOverTheOldLink") flush(gateway, true, mutant) else gateway
+    val offered = if (mutant == "addsUpCredits") min(gateway.credits + credit, CAPACITY) else credit
+    val waits = link == "open" and mutant == "waitsForTheOldLink"
+    val delivers = if (mutant == "losesUnreadFrames") 0 else min(arrived, gateway.window)
+    all {
+      link != "none",
+      if (waits) become(gateway, link) else become(accept(end(old, mutant), offered, mutant), "open"),
+      delivered' = if (waits) delivered else delivered + delivers,
+      unread' = if (waits) unread else 0,
+      oldOpen' = if (waits) oldOpen else link == "open",
+      replaced' = if (waits or link == "dead") replaced else replaced + 1,
+      told' = told,
+      deadLettered' = deadLettered,
+      keepDevice,
+    }
+  }
+
+  action connectAgain = {
+    nondet credit = Set(0, CAPACITY).oneOf()
+    nondet left = Set(0, 1).oneOf()
+    connectAgainWith(credit, if (link == "dead") unread else left)
+  }
+
+  // The current connection, if any, goes on.
   action openWithoutHandshake = all {
-    link == "none",
-    become(gateway, if (mutant == "survivesABrokenProtocol") "open" else "none"),
+    if (link == "none") become(gateway, if (mutant == "survivesABrokenProtocol") "open" else "none")
+    else if (link == "open" and mutant == "endsForAStranger") become(end(gateway, mutant), "none")
+    else become(gateway, link),
     keepDevice,
     keepRest,
+  }
+
+  // The transport of a replaced link ends later than the new link has opened.
+  action oldLinkEnds = all {
+    oldOpen,
+    link == "open",
+    gateway.active,
+    if (mutant == "endsWithTheOldLink") become(end(gateway, mutant), "none")
+    else become(settle(gateway, mutant), "open"),
+    oldOpen' = false,
+    replaced' = replaced,
+    told' = told,
+    unread' = unread,
+    delivered' = delivered,
+    deadLettered' = deadLettered,
+    keepDevice,
   }
 
   action tell(n: int): bool = all {
@@ -310,6 +418,7 @@ module edge_gateway_session {
     unread' = unread,
     delivered' = delivered,
     deadLettered' = deadLettered,
+    keepOld,
     keepDevice,
   }
 
@@ -329,6 +438,7 @@ module edge_gateway_session {
     unread' = unread,
     delivered' = delivered,
     deadLettered' = deadLettered,
+    keepOld,
     keepDevice,
   }
 
@@ -359,6 +469,7 @@ module edge_gateway_session {
     told' = told,
     unread' = unread,
     deadLettered' = deadLettered,
+    keepOld,
     keepDevice,
   }
 
@@ -456,6 +567,7 @@ module edge_gateway_session {
       told' = told,
       delivered' = delivered,
       deadLettered' = deadLettered,
+      keepOld,
       keepDevice,
     }
   }
@@ -467,6 +579,7 @@ module edge_gateway_session {
     unread' = 0,
     told' = told,
     deadLettered' = deadLettered,
+    keepOld,
     keepDevice,
   }
 
@@ -476,11 +589,14 @@ module edge_gateway_session {
     unread' = 0,
     told' = told,
     delivered' = delivered,
+    keepOld,
     keepDevice,
   }
 
   action step = any {
     connect,
+    connectAgain,
+    oldLinkEnds,
     openWithoutHandshake,
     tellSome,
     tellOnAFailedLink,
@@ -495,6 +611,44 @@ module edge_gateway_session {
     linkDies,
     closeLink,
     stop,
+  }
+
+  // Few enough that the pongs always find a slot.
+  action pingFew = {
+    nondet n = Set(1, 4).oneOf()
+    ping(n)
+  }
+
+  // The host has handled every frame of the earlier connection.
+  action connectOverTheOld = {
+    nondet credit = Set(0, CAPACITY).oneOf()
+    connectAgainWith(credit, 0)
+  }
+
+  // Steps for a replay over real sockets. Nothing can hold their transport back, so it writes every
+  // frame before anything else happens, and no slot is ever missing.
+  action socketStep = any {
+    writeAll,
+    closeLink,
+    all {
+      framesIn(gateway) == 0,
+      link != "dead",
+      any {
+        connect,
+        connectOverTheOld,
+        oldLinkEnds,
+        openWithoutHandshake,
+        tellSome,
+        pingFew,
+        deviceTell,
+        grantSome,
+        repeatFrame,
+        breakUnexpected,
+        breakOversized,
+        linkDies,
+        stop,
+      },
+    },
   }
 
   val everyMessageAccountedOnce =
@@ -566,6 +720,23 @@ module edge_gateway_session {
     .then(connectWith(8))
     .then(writeAll)
     .expect(lastReceived == 1)
+
+  run deviceComesBackBeforeTheOldLinkEndsTest = initWith("dropNewest", "none")
+    .then(connectWith(8))
+    .then(tell(8))
+    .then(tell(1))
+    .expect(queued == 1 and gateway.sending == 8)
+    .then(connectAgainWith(8, 1))
+    .expect(connected and replaced == 1 and delivered == 1 and queued == 0 and credits == 7)
+    .then(oldLinkEnds)
+    .expect(connected and state == "active")
+    .then(writeAll)
+    .expect(received == 1 and lastReceived == 9 and gateway.lost == 8)
+
+  run aStrangerDoesNotEndTheLinkTest = initWith("dropNewest", "none")
+    .then(connectWith(8))
+    .then(openWithoutHandshake)
+    .expect(connected and state == "active" and credits == 8)
 
   run deadLinkKeepsMessagesTest = initWith("dropNewest", "none")
     .then(connectWith(8))

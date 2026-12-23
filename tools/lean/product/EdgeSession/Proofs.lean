@@ -14,6 +14,7 @@ deduplication rules:
 | `creditsBounded` (`EdgeCreditBudget::new`, `full`, `replenish`) | `credit_budget_new_bounded`, `credit_budget_full_bounded`, `credit_budget_replenish_bounded` |
 | `grantSome`, `handshakeAccept` (`EdgeCreditBudget::admissible_grant`, `reconnect_window`) | `credit_budget_admissible_grant_spec`, `credit_budget_reconnect_window_spec` |
 | `inactiveHasNoCredits` (`EdgeProfile::empty_credit_budget`) | `profile_empty_budget_bounded` |
+| no action, the specs leave sockets out (`EdgeProfile::surplus_connections`) | `profile_surplus_connections_spec` |
 | `tellActive` credit guard and debit (`can_send`, `try_consume`) | `credit_budget_can_send_spec`, `credit_budget_try_consume_spec` |
 | `connect`, `openLink`, `handshakeAccept`, `handshakeReject`, `closeLink` | `session_transition_refines`, `session_transition_total`, `session_all_states_reachable`, `session_active_only_from_handshaking` |
 | `deadlineElapsed` | `deadline_event_is_permitted`, `deadline_event_none_iff_settled` |
@@ -166,6 +167,24 @@ theorem profile_empty_budget_bounded (p : EdgeProfile) :
       CreditBudgetInvariant b ∧ b.available.val = 0 ∧ b.capacity = p.initial_credits ⦄ := by
   unfold EdgeProfile.empty_credit_budget EdgeCreditBudget.new CreditBudgetInvariant
   split_ifs <;> simp only [WP.spec_ok] <;> exact ⟨by scalar_tac, by scalar_tac, trivial⟩
+
+/- Informal outline: rewrite both saturating subtractions with `u16_saturating_sub_val`, so
+   `surplus = waiting - (limit - 1)`; the four claims are linear arithmetic over that value. -/
+/-- `EdgeProfile::surplus_connections` never closes more connections than wait, leaves room for one
+more below the limit, and closes none while a place is free. -/
+theorem profile_surplus_connections_spec (p : EdgeProfile) (waiting : U16) :
+    EdgeProfile.surplus_connections p waiting ⦃ surplus =>
+      surplus.val ≤ waiting.val ∧
+      (0 < p.max_waiting_connections.val →
+        waiting.val - surplus.val + 1 ≤ p.max_waiting_connections.val) ∧
+      (waiting.val < p.max_waiting_connections.val → surplus.val = 0) ∧
+      (waiting.val = p.max_waiting_connections.val → 0 < waiting.val → surplus.val = 1) ⦄ := by
+  unfold EdgeProfile.surplus_connections
+  simp only [lift, bind_ok, WP.spec_ok]
+  have h1 := u16_saturating_sub_val p.max_waiting_connections 1#u16
+  have h2 := u16_saturating_sub_val waiting
+    (core.num.U16.saturating_sub p.max_waiting_connections 1#u16)
+  exact ⟨by scalar_tac, fun _ => by scalar_tac, fun _ => by scalar_tac, fun _ _ => by scalar_tac⟩
 
 /- Informal outline: exhaustively check all 5 × 6 constructor pairs `(state, event)` so that
    downstream transition theorems fold `EdgeSessionTransition.next_state` to `nextStateSpec`. -/

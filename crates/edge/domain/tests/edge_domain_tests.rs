@@ -96,6 +96,7 @@ fn edge_profiles_expose_constrained_and_standard_defaults() {
   assert_eq!(constrained.initial_credits(), 8);
   assert_eq!(constrained.max_outbound_queue(), 8);
   assert_eq!(constrained.max_offline_queue(), 8);
+  assert_eq!(constrained.max_waiting_connections(), 4);
   assert_eq!(constrained.connect_timeout_millis(), 10_000);
   assert_eq!(constrained.reconnect_backoff(), EdgeReconnectBackoff::new(500, 30_000));
   assert_eq!(constrained.empty_credit_budget(), EdgeCreditBudget::new(8, 0));
@@ -105,9 +106,18 @@ fn edge_profiles_expose_constrained_and_standard_defaults() {
   assert_eq!(standard.initial_credits(), 64);
   assert_eq!(standard.max_outbound_queue(), 64);
   assert_eq!(standard.max_offline_queue(), 256);
+  assert_eq!(standard.max_waiting_connections(), 16);
   assert_eq!(standard.connect_timeout_millis(), 10_000);
   assert_eq!(standard.reconnect_backoff(), EdgeReconnectBackoff::new(500, 30_000));
   assert_eq!(standard.empty_credit_budget(), EdgeCreditBudget::new(64, 0));
+}
+
+#[test]
+fn waiting_connections_make_room_only_when_every_place_is_taken() {
+  let profile = EdgeProfile::constrained();
+  for (waiting, surplus) in [(0, 0), (3, 0), (4, 1), (5, 2)] {
+    assert_eq!(profile.surplus_connections(waiting), surplus, "{waiting} waiting");
+  }
 }
 
 #[test]

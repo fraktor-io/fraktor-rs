@@ -22,6 +22,7 @@ def suite_coverage(shards: int, unsharded_suites) -> tuple[list[str], list[str]]
     expected = {
         "fraktor-testkit",
         "fraktor-actor-adaptor-embassy",
+        "fraktor-edge-adaptor-tokio",
         "fraktor-edge-kernel",
         "fraktor-persistence-adaptor-std",
         "fraktor-persistence-adaptor-tokio",

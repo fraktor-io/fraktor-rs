@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Edge side that sends any frame, whether the protocol allows it or not.
+
+use std::io::ErrorKind;
+
+use fraktor_edge_domain::EdgeProfile;
+use fraktor_edge_kernel::wire::{EdgeFrameDecoder, EdgeWireCodec};
+use fraktor_edge_port::{
+  frame::{EdgeFrame, EdgeFrameKind},
+  EdgeCodecPort,
+};
+use tokio::{
+  io::{AsyncReadExt, AsyncWriteExt},
+  net::TcpStream,
+};
+
+use crate::test_time::within_deadline;
+
+const PROFILE: EdgeProfile = EdgeProfile::constrained();
+/// Number of the first frame of a connection.
+const FIRST: u32 = 1;
+/// Payload that a `Pong` brings back. No other frame of the gateway has it.
+const MARKER: [u8; 3] = *b"end";
+
+pub(crate) struct RawDevice {
+  stream: TcpStream,
+  decoder: EdgeFrameDecoder,
+  seq: u32,
+}
+
+impl RawDevice {
+  pub(crate) fn new(stream: TcpStream) -> Self {
+    Self { stream, decoder: EdgeFrameDecoder::new(PROFILE), seq: 0 }
+  }
+
+  /// Sends the next frame.
+  pub(crate) async fn send(&mut self, kind: EdgeFrameKind, payload: &[u8]) {
+    self.seq += 1;
+    self.write(self.seq, kind, payload).await;
+  }
+
+  /// Sends a message under the number of the first frame.
+  pub(crate) async fn repeat_a_number(&mut self, payload: &[u8]) {
+    self.write(FIRST, EdgeFrameKind::Data, payload).await;
+  }
+
+  /// Announces a message above the size limit.
+  pub(crate) async fn send_oversized(&mut self) {
+    self.write_bytes(&[4, 0, 0, 0, 0, 0xff, 0xff]).await;
+  }
+
+  /// Greets the gateway, grants it `credit`, and waits for its acknowledgement.
+  pub(crate) async fn greet(&mut self, credit: u8) {
+    self.send(EdgeFrameKind::Handshake, &[0, 8, 0, credit]).await;
+    let answer = self.next().await.map(|frame| frame.kind());
+    assert_eq!(answer, Some(EdgeFrameKind::HandshakeAck), "the gateway accepts the device");
+  }
+
+  /// Waits until the gateway has handled all earlier frames, and returns what it sent before.
+  pub(crate) async fn settle(&mut self) -> Vec<EdgeFrame> {
+    self.send(EdgeFrameKind::Ping, &MARKER).await;
+    let mut before = Vec::new();
+    loop {
+      let frame = self.next().await.expect("the gateway keeps the connection");
+      if frame.payload() == MARKER {
+        return before;
+      }
+      before.push(frame);
+    }
+  }
+
+  /// Returns the frames that arrive until the gateway closes the connection.
+  pub(crate) async fn read_to_end(&mut self) -> Vec<EdgeFrame> {
+    let mut frames = Vec::new();
+    while let Some(frame) = self.next().await {
+      frames.push(frame);
+    }
+    frames
+  }
+
+  /// Ends the connection from this side. Frames may still arrive.
+  pub(crate) async fn leave(&mut self) {
+    self.stream.shutdown().await.expect("close the sending side");
+  }
+
+  async fn next(&mut self) -> Option<EdgeFrame> {
+    loop {
+      if let Some(frame) = self.decoder.next_frame().expect("the gateway sends valid frames") {
+        return Some(frame);
+      }
+      let mut bytes = [0; 1024];
+      match within_deadline("bytes from the gateway", self.stream.read(&mut bytes)).await {
+        | Ok(0) => return None,
+        | Ok(count) => self.decoder.push(&bytes[..count]),
+        // The gateway closed the connection before it had read everything.
+        | Err(error) if error.kind() == ErrorKind::ConnectionReset => return None,
+        | Err(error) => panic!("the connection failed: {error}"),
+      }
+    }
+  }
+
+  async fn write(&mut self, seq: u32, kind: EdgeFrameKind, payload: &[u8]) {
+    let mut bytes = Vec::new();
+    let frame = EdgeFrame::new(seq, kind, payload.to_vec());
+    EdgeWireCodec::new(PROFILE).encode(&frame, &mut bytes).expect("a frame within the limits");
+    self.write_bytes(&bytes).await;
+  }
+
+  async fn write_bytes(&mut self, bytes: &[u8]) {
+    within_deadline("the gateway to read", self.stream.write_all(bytes)).await.expect("write");
+  }
+}
