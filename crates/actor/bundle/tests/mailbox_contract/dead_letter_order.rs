@@ -100,10 +100,10 @@ fn a_watcher_hears_of_the_stop_after_the_letters_when_each_thread_publishes_its_
 
 /// Shows a known defect, not wanted behaviour. A system publishes its dead letters through one queue
 /// for all threads unless the user installs another trampoline, so a letter waits for the thread that
-/// is publishing already, and the watcher hears of the stop first. The fix makes this test fail; then
-/// delete it, and `House::open` no longer has to install a trampoline.
+/// is publishing already, and the watcher hears of the stop first (#2663). The fix makes this test
+/// fail; then delete it, and `House::open` no longer has to install a trampoline.
 #[test]
-fn known_defect_a_watcher_hears_of_the_stop_before_the_letters_by_default() {
+fn known_defect_2663_a_watcher_hears_of_the_stop_before_the_letters_by_default() {
   for pool in [Pool::ForkJoin, Pool::ThreadPool] {
     let house = House::with_default_publication(pool.dispatchers(), DispatchSettings::new(), GENEROUS);
     assert_eq!(stop_while_another_letter_is_published(house), (vec![Shown::Stop], vec![Shown::Letter]));

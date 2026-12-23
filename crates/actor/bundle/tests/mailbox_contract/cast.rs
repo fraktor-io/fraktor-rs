@@ -281,6 +281,11 @@ impl House {
     Some(event)
   }
 
+  /// Returns an event that is there already, or `None` without waiting.
+  pub(crate) fn arrived_event(&self) -> Option<Event> {
+    self.next_event(Instant::now())
+  }
+
   pub(crate) fn deadline(&self) -> Instant {
     Instant::now() + self.limit
   }

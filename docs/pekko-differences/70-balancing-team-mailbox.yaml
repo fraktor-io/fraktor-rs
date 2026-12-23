@@ -1,0 +1,20 @@
+category: Temporary
+topic: The members of a balancing team have a mailbox each
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala:73-124,
+  actor/src/main/scala/org/apache/pekko/routing/Balancing.scala:110-140
+current_behavior: >-
+  In Pekko the members of a BalancingPool run on one BalancingDispatcher and
+  share one message queue, so a free member takes a message that was sent to a
+  busy, suspended or stopped one. The queue outlives a member that stops. In
+  fraktor each member has a mailbox of its own, so the message waits until the
+  member it was sent to is free, while the other member has nothing to do. The
+  test known_defect_70_a_free_member_leaves_the_message_of_a_busy_one shows it
+  (crates/actor/bundle/tests/mailbox_contract/balancing_team.rs). The model
+  crates/actor/bundle/specs/mailbox_ownership.qnt states what Pekko promises.
+  Until this is fixed, only its oneBusyMemberStep is replayed.
+issue: '#70'
+resolution_plan: >-
+  Run the members on one queue as described in #19 and #70. Then replay
+  settledTeamStep, and delete oneBusyMemberStep, the test and this entry.
+status: open

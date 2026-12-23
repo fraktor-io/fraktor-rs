@@ -178,7 +178,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     ),
     (
         3,
-        "ActorSelection ask and resolve_one MBT",
+        "Quint replays of fraktor-actor",
         (
             "cargo",
             "test",

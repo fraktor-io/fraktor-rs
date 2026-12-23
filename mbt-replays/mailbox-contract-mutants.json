@@ -9,5 +9,5 @@
   "target": "mailbox_contract",
   "test": "one_actor::one_actor_differs_from_each_broken_contract",
   "job": "quint",
-  "step": "ActorSelection ask and resolve_one MBT"
+  "step": "Quint replays of fraktor-actor"
 }

@@ -219,6 +219,14 @@ impl Family {
     }
   }
 
+  /// Records what has been shown although the spec expects nothing, such as a message that begins
+  /// before the supervisor has decided.
+  fn record_arrived(&mut self, seen: &mut Seen) {
+    while let Some(event) = self.house.arrived_event() {
+      self.record(seen, event);
+    }
+  }
+
   fn record(&mut self, seen: &mut Seen, event: Event) {
     match event {
       | Event::Began { actor, work, control } => {
@@ -243,6 +251,19 @@ impl Family {
     }
   }
 }
+
+/// What the system does by itself. Before anything else, the replay has seen all that the spec expects.
+const SYSTEM_ACTIONS: [&str; 9] = [
+  "messageBegins",
+  "beginBugSecondHandler",
+  "beginBugNewestFirst",
+  "beginBugOtherSenderFirst",
+  "beginBugIgnoresHold",
+  "actorStops",
+  "stopBugDropsWaiting",
+  "stopBugReversesLetters",
+  "stopBugDuringHandler",
+];
 
 struct OneActor {
   pool: Pool,
@@ -270,6 +291,9 @@ impl Stage for OneActor {
   fn perform(&mut self, action: &str, picks: Picks<'_>) -> Result<()> {
     let family = self.family.as_mut().expect("a walk starts with `init`");
     let seen = &mut self.seen;
+    if !SYSTEM_ACTIONS.contains(&action) {
+      family.record_arrived(seen);
+    }
     let began = |event: &Event| matches!(event, Event::Began { .. });
     let ended = |event: &Event| matches!(event, Event::Ended);
     let stopped = |event: &Event| matches!(event, Event::Stopped { .. });
@@ -279,8 +303,10 @@ impl Stage for OneActor {
       | "beginBugNewestFirst"
       | "beginBugOtherSenderFirst"
       | "beginBugIgnoresHold" => family.watch_until(seen, began),
-      | "actorStops" | "stopBugDropsWaiting" | "stopBugDuringHandler" => family.watch_until(seen, stopped),
-      | "sendMessage" | "sendBugWaitsForHandler" | "sendBugWaitsForSupervisor" => {
+      | "actorStops" | "stopBugDropsWaiting" | "stopBugReversesLetters" | "stopBugDuringHandler" => {
+        family.watch_until(seen, stopped)
+      },
+      | "sendMessage" | "sendBugWaitsForHandler" | "sendBugWaitsForSupervisor" | "sendBugToTheStoppedIsSilent" => {
         family.send(seen, &picks.name("from"));
       },
       | "handlerReturns" => {
@@ -365,7 +391,7 @@ const fn broken(step: &'static str, caught: &'static [Place]) -> Broken {
 }
 
 /// The step relations add one broken action to the correct ones, so a walk can also begin correctly.
-const BROKEN: [Broken; 13] = [
+const BROKEN: [Broken; 15] = [
   broken("any { settledStep, sendBugWaitsForHandler }", &[("sendBugWaitsForHandler", &["sending"])]),
   broken("any { settledStep, sendBugWaitsForSupervisor }", &[("sendBugWaitsForSupervisor", &["sending"])]),
   broken("any { settledStep, beginBugSecondHandler }", &[("beginBugSecondHandler", &["running", "handled"])]),
@@ -387,19 +413,27 @@ const BROKEN: [Broken; 13] = [
     "any { settledStep, restartBugEmptiesMailbox }",
     &[
       ("messageBegins", &["running", "handled"]),
+      ("sendMessage", &["running", "handled"]),
+      ("parentStopsActor", &["running", "handled"]),
       ("actorStops", &["deadLetters"]),
       ("actorStops", &["running", "handled", "stopped"]),
     ],
   ),
   broken(
     "any { settledStep, resumeBugStaysAsleep }",
-    &[("actorStops", &["running", "handled", "deadLetters", "stopped"])],
+    &[
+      ("sendMessage", &["running", "handled"]),
+      ("parentStopsActor", &["running", "handled"]),
+      ("actorStops", &["running", "handled", "deadLetters", "stopped"]),
+    ],
   ),
   broken(
     "any { settledStep, parentResumesBugEndsBothReasons }",
     &[("messageBegins", &["running", "handled"]), ("messageBegins", &["running", "handled", "deadLetters", "stopped"])],
   ),
   broken("any { settledStep, stopBugDropsWaiting }", &[("stopBugDropsWaiting", &["deadLetters"])]),
+  broken("any { settledStep, stopBugReversesLetters }", &[("stopBugReversesLetters", &["deadLetters"])]),
+  broken("any { settledStep, sendBugToTheStoppedIsSilent }", &[("sendBugToTheStoppedIsSilent", &["deadLetters"])]),
   broken(
     "any { settledStep, stopBugDuringHandler }",
     &[("stopBugDuringHandler", &["stopped"]), ("stopBugDuringHandler", &["deadLetters", "stopped"])],

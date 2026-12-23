@@ -9,5 +9,5 @@
   "target": "mailbox_contract",
   "test": "shared_thread::two_actors_on_one_thread_differ_from_each_broken_turn",
   "job": "quint",
-  "step": "ActorSelection ask and resolve_one MBT"
+  "step": "Quint replays of fraktor-actor"
 }

@@ -509,6 +509,9 @@
     "actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala": {
       "lines": 322
     },
+    "actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala": {
+      "lines": 321
+    },
     "actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala": {
       "lines": 299
     },

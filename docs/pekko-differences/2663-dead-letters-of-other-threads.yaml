@@ -1,0 +1,25 @@
+category: Temporary
+topic: Dead letters of all threads are published through one queue by default
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-715,
+  actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:259-266
+current_behavior: >-
+  Pekko publishes a dead letter on the thread that raises it. In fraktor the
+  default SharedTrampoline puts it on one queue for all threads
+  (crates/actor/kernel/src/kernel/actor/shared_trampoline.rs), and a thread
+  that is publishing already publishes it later. This has two effects. A
+  watcher can hear that an actor stopped before the messages it left become
+  dead letters. This was run: see
+  known_defect_2663_a_watcher_hears_of_the_stop_before_the_letters_by_default in
+  crates/actor/bundle/tests/mailbox_contract/dead_letter_order.rs. And when a
+  subscriber panics while it gets a letter, the letters that other threads have
+  put on the queue are dropped. This was read in the code (SharedGuard::drop)
+  and not run. SenderThreadTrampoline publishes as Pekko does, but a user has
+  to install it.
+issue: '#2663'
+resolution_plan: >-
+  Publish on the thread that raises the letter by default. Then delete the
+  test, the trampoline that House::open installs for the replays, and this
+  entry.
+status: open

@@ -628,7 +628,7 @@ class EvidencePolicyTests(unittest.TestCase):
                 "target": "actor_selection_ask_mbt",
                 "test": "ask_one",
                 "job": "quint",
-                "step": "ActorSelection ask and resolve_one MBT",
+                "step": "Quint replays of fraktor-actor",
             },
         }
         self.write(REPLAYS, self.replays)
@@ -703,7 +703,7 @@ class EvidencePolicyTests(unittest.TestCase):
                     f"lists-shard-{shard_num}/actor.json",
                     {
                         "job": "quint",
-                        "step": "ActorSelection ask and resolve_one MBT",
+                        "step": "Quint replays of fraktor-actor",
                         "command": ["cargo", "test", "-p", "fraktor-actor"],
                         "error": None,
                         "binaries": [

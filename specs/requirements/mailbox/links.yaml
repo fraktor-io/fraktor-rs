@@ -547,7 +547,7 @@ scenarios:
   SCN-MBX-046:
     quint_runs: [mailbox_contract::handledInTheOrderOfTheSendsTest]
     quint_invariants: [mailbox_contract::invariant]
-    quint_actions: [mailbox_contract::messageBegins, mailbox_contract::sendMessage, mailbox_contract::handlerReturns]
+    quint_actions: [mailbox_contract::messageBegins, mailbox_contract::sendBegins, mailbox_contract::handlerReturns]
     mbt_replays: [mbt-replays/mailbox-contract.json, mbt-replays/mailbox-contract-thread-pool.json]
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_on_a_fork_join_pool_keeps_the_contract
@@ -558,9 +558,9 @@ scenarios:
       - docs/src/main/paradox/general/message-delivery-reliability.md:108-131
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:412-420
   SCN-MBX-047:
-    quint_runs: [mailbox_contract::sendReturnsInEveryStateTest]
+    quint_runs: [mailbox_contract::sendReturnsInEveryStateTest, mailbox_contract::sendUnderWayReturnsInEveryStateTest]
     quint_invariants: [mailbox_contract::invariant]
-    quint_actions: [mailbox_contract::sendMessage]
+    quint_actions: [mailbox_contract::sendBegins, mailbox_contract::sendReturns]
     mbt_replays: [mbt-replays/mailbox-contract.json, mbt-replays/mailbox-contract-thread-pool.json]
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_on_a_fork_join_pool_keeps_the_contract
@@ -586,7 +586,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-234
       - actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:328-332
   SCN-MBX-049:
-    quint_runs: [mailbox_contract::supervisorStopTest, mailbox_contract::stopWhileHandlingTest, mailbox_contract::actorStopsItselfTest, mailbox_contract::stopAtRestMayLetOneMoreBeginTest, mailbox_contract::stopAtRestMayTakeEffectAtOnceTest]
+    quint_runs: [mailbox_contract::supervisorStopTest, mailbox_contract::stopWhileHandlingTest, mailbox_contract::actorStopsItselfTest, mailbox_contract::stopAtRestMayLetOneMoreBeginTest, mailbox_contract::sendMayOverlapTheStopTest, mailbox_contract::stopAtRestMayTakeEffectAtOnceTest]
     quint_invariants: [mailbox_contract::invariant]
     quint_actions: [mailbox_contract::supervisorStops, mailbox_contract::actorStopsItself, mailbox_contract::parentStopsActor, mailbox_contract::actorStops]
     mbt_replays: [mbt-replays/mailbox-contract.json, mbt-replays/mailbox-contract-thread-pool.json]
@@ -599,8 +599,8 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:283-292
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:259-266
   SCN-MBX-050:
-    quint_runs: [mailbox_throughput::otherActorGetsItsTurnTest, mailbox_throughput::aloneActorGoesOnTest, mailbox_throughput::turnMayEndEarlyTest]
-    quint_invariants: [mailbox_throughput::neverPassedOverMoreThanATurn, mailbox_throughput::nobodyIsForgotten]
+    quint_runs: [mailbox_throughput::otherActorGetsItsTurnTest, mailbox_throughput::aloneActorGoesOnTest, mailbox_throughput::turnMayEndEarlyTest, mailbox_throughput::otherActorMayWaitLongerTest]
+    quint_invariants: [mailbox_throughput::everyExecutor, mailbox_throughput::inTheOrderOfTheRequests]
     quint_actions: [mailbox_throughput::sendMessage, mailbox_throughput::handlerReturns, mailbox_throughput::turnBegins, mailbox_throughput::messageBegins, mailbox_throughput::turnEnds]
     mbt_replays: [mbt-replays/mailbox-throughput-thread-pool.json]
     rust_tests:
@@ -609,7 +609,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-294
   SCN-MBX-051:
     quint_runs: [mailbox_ownership::backlogOfOneLeavesTheOtherTest, mailbox_ownership::suspensionOfOneLeavesTheOtherTest, mailbox_ownership::stopOfOneLeavesTheOtherTest]
-    quint_invariants: [mailbox_ownership::ownMessagesOnly, mailbox_ownership::asIfAlone]
+    quint_invariants: [mailbox_ownership::invariant]
     quint_actions: [mailbox_ownership::messageBegins, mailbox_ownership::sendMessage, mailbox_ownership::handlerReturns, mailbox_ownership::handlerFails, mailbox_ownership::supervisorResumes, mailbox_ownership::handlerStopsActor]
     mbt_replays: [mbt-replays/mailbox-ownership.json, mbt-replays/mailbox-ownership-thread-pool.json]
     rust_tests:
@@ -622,7 +622,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:681-682
   SCN-MBX-052:
     quint_runs: [mailbox_ownership::teamMemberTakesTheMessageOfABusyOneTest, mailbox_ownership::teamMemberTakesTheMessageOfASuspendedOneTest, mailbox_ownership::teamMemberTakesTheMessageOfAStoppedOneTest]
-    quint_invariants: [mailbox_ownership::teamKeepsEveryMessage]
+    quint_invariants: [mailbox_ownership::invariant]
     quint_actions: [mailbox_ownership::messageBegins, mailbox_ownership::sendMessage, mailbox_ownership::handlerFails, mailbox_ownership::handlerStopsActor]
     mbt_replays: [mbt-replays/mailbox-ownership-team.json, mbt-replays/mailbox-ownership-team-thread-pool.json]
     mbt_excluded_reason: 忙しい仲間のメッセージを空いている仲間が取る振る舞いは fraktor にまだ無い（#19・#70）。再生するのは、1 つの仲間だけが忙しい間の部分であり、違いは known_defect_70 の試験が示す
@@ -931,6 +931,11 @@ negative_control_runs:
     breaks: [mailbox_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
+  mailbox_contract::sendBugToTheStoppedIsSilentTest:
+    ears_ids: [EARS-MBX-032]
+    breaks: [mailbox_contract::invariant]
+    mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
   mailbox_contract::beginBugIgnoresFailureTest:
     ears_ids: [EARS-MBX-033]
     breaks: [mailbox_contract::invariant]
@@ -966,7 +971,17 @@ negative_control_runs:
     breaks: [mailbox_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
+  mailbox_contract::beginBugTwoAfterAHoldAtRestTest:
+    ears_ids: [EARS-MBX-034]
+    breaks: [mailbox_contract::invariant]
+    mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
   mailbox_contract::stopBugDropsWaitingTest:
+    ears_ids: [EARS-MBX-034]
+    breaks: [mailbox_contract::invariant]
+    mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
+  mailbox_contract::stopBugReversesLettersTest:
     ears_ids: [EARS-MBX-034]
     breaks: [mailbox_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
@@ -978,32 +993,36 @@ negative_control_runs:
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
   mailbox_throughput::turnBugHasNoLimitTest:
     ears_ids: [EARS-MBX-035]
-    breaks: [mailbox_throughput::neverPassedOverMoreThanATurn]
+    breaks: [mailbox_throughput::everyExecutor, mailbox_throughput::inTheOrderOfTheRequests]
     mbt_replays: [mbt-replays/mailbox-throughput-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/shared_thread.rs::two_actors_on_one_thread_differ_from_each_broken_turn]
   mailbox_throughput::turnBugForgetsActorTest:
     ears_ids: [EARS-MBX-035]
-    breaks: [mailbox_throughput::nobodyIsForgotten]
+    breaks: [mailbox_throughput::everyExecutor]
     mbt_replays: [mbt-replays/mailbox-throughput-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/shared_thread.rs::two_actors_on_one_thread_differ_from_each_broken_turn]
   mailbox_ownership::sharedMailboxTakesAMessageTest:
     ears_ids: [EARS-MBX-036]
-    breaks: [mailbox_ownership::ownMessagesOnly, mailbox_ownership::asIfAlone]
+    breaks: [mailbox_ownership::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs::two_actors_differ_from_actors_that_share_a_mailbox]
   mailbox_ownership::sharedMailboxOverflowsForTheOtherTest:
     ears_ids: [EARS-MBX-036]
-    breaks: [mailbox_ownership::asIfAlone]
+    breaks: [mailbox_ownership::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs::two_actors_differ_from_actors_that_share_a_mailbox]
   mailbox_ownership::sharedMailboxIsEmptiedByTheOtherTest:
     ears_ids: [EARS-MBX-036]
-    breaks: [mailbox_ownership::ownMessagesOnly, mailbox_ownership::asIfAlone]
+    breaks: [mailbox_ownership::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs::two_actors_differ_from_actors_that_share_a_mailbox]
   mailbox_ownership::stopBugEmptiesTheTeamTest:
     ears_ids: [EARS-MBX-037]
-    breaks: [mailbox_ownership::teamKeepsEveryMessage]
+    breaks: [mailbox_ownership::invariant]
+    mbt_excluded_reason: 仲間がメールボックスを分け合う振る舞いは fraktor にまだ無いので（#19・#70）、壊した版を実物と比べられない
+  mailbox_ownership::beginBugLeavesTheMessageTest:
+    ears_ids: [EARS-MBX-037]
+    breaks: [mailbox_ownership::invariant]
     mbt_excluded_reason: 仲間がメールボックスを分け合う振る舞いは fraktor にまだ無いので（#19・#70）、壊した版を実物と比べられない
 source_cases:
   # ActorMailboxSpec.scala (33 cases)

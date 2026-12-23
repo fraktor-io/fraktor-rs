@@ -12,5 +12,5 @@
   "target": "mailbox_contract",
   "test": "balancing_team::a_balancing_team_on_a_thread_pool_agrees_while_one_member_is_busy",
   "job": "quint",
-  "step": "ActorSelection ask and resolve_one MBT"
+  "step": "Quint replays of fraktor-actor"
 }

@@ -855,7 +855,7 @@ class ShardingTests(unittest.TestCase):
                         "target": "actor_selection_ask_mbt",
                         "test": "ask_one",
                         "job": "quint",
-                        "step": "ActorSelection ask and resolve_one MBT",
+                        "step": "Quint replays of fraktor-actor",
                     },
                 }
             }

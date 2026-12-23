@@ -12,5 +12,5 @@
   "target": "mailbox_contract",
   "test": "shared_thread::two_actors_on_one_pool_thread_take_turns",
   "job": "quint",
-  "step": "ActorSelection ask and resolve_one MBT"
+  "step": "Quint replays of fraktor-actor"
 }
