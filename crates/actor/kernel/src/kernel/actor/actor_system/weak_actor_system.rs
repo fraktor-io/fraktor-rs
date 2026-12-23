@@ -627,7 +627,7 @@ impl WeakActorSystem {
     let _caller = self.upgrade();
     Executor::actor_owner(&watcher.as_actor_ref()).map_or_else(
       || target.clone(),
-      |owner| Executor::lend(&owner, |executor| executor.repeatable_function_ref_unwatch(watcher, target)),
+      |owner| Executor::lend(&owner, |executor| executor.function_ref_unwatch(watcher, target)),
     )
   }
 
