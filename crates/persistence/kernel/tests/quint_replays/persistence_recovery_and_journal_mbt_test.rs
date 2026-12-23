@@ -312,7 +312,11 @@ fn step_write_phase(driver: &mut Driver, step: &Step, name: &str) -> String {
       let (outcomes, cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Ok(()); decisions]));
       let failed = matches!(outcomes.first(), Some(PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }));
       driver.in_backoff = matches!(cmds.first(), Some(PersistenceCommand::ScheduleBackoff { .. }));
-      if failed { "writeMiscount".into() } else { "persisted".into() }
+      if failed {
+        "writeMiscount".into()
+      } else {
+        "persisted".into()
+      }
     },
     | "RejectWrite" => {
       let session = actor_mut(driver).session_id();
@@ -406,7 +410,9 @@ fn apply_action(driver: &mut Driver, step: &Step) {
     | "AckReplayBatch" => step_ack_replay_batch(driver),
     | "SamePageFailure" => step_same_page_failure(driver, pick(step, "prefixSeq")),
     | "StashCommand" | "PopStashed" | "RequestStop" => step_command_and_stop(driver, step),
-    | "StartPersist" | "CommitWrite" | "RejectWrite" | "TimeoutWrite" | "MiscountWrite" => step_write_phase(driver, step, name),
+    | "StartPersist" | "CommitWrite" | "RejectWrite" | "TimeoutWrite" | "MiscountWrite" => {
+      step_write_phase(driver, step, name)
+    },
     | "BackoffElapsed" => step_backoff_elapsed(driver),
     | "SnapshotSavedOk" => {
       let seq: u64 = pick(step, "seq");
