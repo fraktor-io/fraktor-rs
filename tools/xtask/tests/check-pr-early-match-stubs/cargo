@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in cargo for tests/check_pr_early_match.rs (#2308). The output after the match does not fit in a pipe.
+case "$*" in
+  'tree --locked -e normal --manifest-path '*) ;;
+  *) exit 0 ;;
+esac
+[ "$MOCK_FAIL" = cargo ] && exit 3
+printf 'fraktor-actor-adaptor-std\n'
+exec seq 300000

@@ -17,7 +17,10 @@
 //! The reply route of an association whose lane is the control stream.
 
 use super::ReplyRoute;
-use crate::kernel::handshake::{ControlSender, HandshakeReply};
+use crate::kernel::{
+  compression::CompressionMessage,
+  handshake::{ControlSender, HandshakeReply},
+};
 
 /// Sends replies on the association's own lane, which must be the control stream: only an outlet
 /// that is a [`ControlSender`] takes them.
@@ -45,5 +48,9 @@ pub struct OwnControlLane;
 impl<O: ControlSender> ReplyRoute<O> for OwnControlLane {
   fn send(&mut self, outlet: &mut O, reply: HandshakeReply) {
     outlet.send_control(reply);
+  }
+
+  fn send_compression(&mut self, outlet: &mut O, message: &CompressionMessage) {
+    outlet.send_compression(message);
   }
 }

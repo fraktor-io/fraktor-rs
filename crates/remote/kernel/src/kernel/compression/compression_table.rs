@@ -63,7 +63,10 @@ impl<T: PartialEq> CompressionTable<T> {
 
   /// The compressed id of `entry`, if the table holds it.
   #[must_use]
-  pub fn compress(&self, entry: &T) -> Option<u32> {
+  pub fn compress<Q: ?Sized>(&self, entry: &Q) -> Option<u32>
+  where
+    T: PartialEq<Q>,
+  {
     self.dictionary.iter().find(|(known, _)| known == entry).map(|(_, id)| *id)
   }
 

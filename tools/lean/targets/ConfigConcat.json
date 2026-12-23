@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "crates/config/domain/src/concat/concat_decision.rs",
+    "crates/config/domain/src/concat/concat_kind.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ConfigConcat.lean",
+    "tools/lean/product/ConfigConcat/*"
+  ],
+  "axioms_file": "product/ConfigConcat/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/config/domain",
+    "start_from": "crate::concat::concat_decision::ConcatDecision::decide,crate::concat::concat_decision::ConcatDecision::keeps_whitespace",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ConfigConcat.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/product/ConfigConcat/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/product/ConfigConcat/Funs.lean"}
+    ]
+  }
+}

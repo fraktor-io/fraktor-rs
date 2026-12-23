@@ -47,9 +47,12 @@ fn tokenize_empty_newlines_strings_and_numbers() {
   );
   assert!(matches!(n[13].kind, TokenKind::Double(v) if (v.get() - 0.5).abs() < f64::EPSILON));
   assert!(matches!(n[17].kind, TokenKind::Double(v) if (v.get() - 100_000.0).abs() < f64::EPSILON));
-  for bad in ["01", "-01", "1.", "1e", "1e+", "123abc"] {
-    assert!(matches!(tokenize_all(bad), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
+  assert!(matches!(tokenize_all("1e+"), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
+  for malformed in ["01", "-01", "1.", "1e", "-"] {
+    assert_eq!(tokenize_all(malformed).expect(malformed)[0].kind, TokenKind::Unquoted(malformed.to_string()));
   }
+  let split = tokenize_all("123abc").expect("number then text");
+  assert_eq!((&split[0].kind, &split[1].kind), (&TokenKind::Int(123), &TokenKind::Unquoted("abc".to_string())));
   assert_eq!(tokenize_all(".5").expect("unquoted dot5")[0].kind, TokenKind::Unquoted(".5".to_string()));
 }
 
@@ -89,14 +92,6 @@ fn tokenizer_enforces_token_and_byte_budgets_before_scanning_full_string() {
   assert_eq!(escape_bytes.pos, 7);
   assert_eq!(escape_bytes.budget.bytes(), 7);
 
-  let huge_num = "9".repeat(100_000);
-  let mut num_bytes = Tokenizer::new(&huge_num, Origin::new("t", 1), NestingBudget::new(32, 10, 10));
-  assert!(matches!(
-    num_bytes.next_token(),
-    Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
-  ));
-  assert_eq!(num_bytes.pos, 0);
-
   let huge_ws = format!("{}{{}}", " ".repeat(100_000));
   let mut ws_bytes = Tokenizer::new(&huge_ws, Origin::new("t", 1), NestingBudget::new(32, 10, 10));
   assert!(matches!(
@@ -112,6 +107,21 @@ fn tokenizer_enforces_token_and_byte_budgets_before_scanning_full_string() {
     Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
   ));
   assert_eq!(comment_bytes.pos, 12);
+}
+
+#[test]
+fn tokenizer_stops_scanning_a_number_when_the_byte_budget_runs_out() {
+  let huge_num = "9".repeat(100_000);
+  let mut num_bytes = Tokenizer::new(&huge_num, Origin::new("t", 1), NestingBudget::new(32, 10, 10));
+  assert!(matches!(
+    num_bytes.next_token(),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
+  ));
+  assert_eq!((num_bytes.pos, num_bytes.budget.bytes()), (10, 10));
+
+  let exact_num = "9".repeat(10);
+  let mut exact_bytes = Tokenizer::new(&exact_num, Origin::new("t", 1), NestingBudget::new(32, 10, 10));
+  assert!(matches!(exact_bytes.next_token(), Ok(Token { kind: TokenKind::Int(9_999_999_999), .. })));
 }
 
 #[test]

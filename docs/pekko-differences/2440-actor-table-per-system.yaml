@@ -1,0 +1,23 @@
+category: Temporary
+topic: Children and supervision records of all actors in one table per system
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:37-46,156-179
+current_behavior: >-
+  In Pekko each ActorCell holds its own ChildrenContainer and replaces it with
+  compare-and-set. No table covers all actors of a system. In fraktor, one table
+  per system behind one lock holds the entry of each actor and, for each parent,
+  its children, its strategy and the children it waits for (ActorEntry,
+  ParentEntry and ExecutorState in executor_value.rs). A second table per system
+  answers children() and path lookups (ActorTree in live_actors.rs). Actors that
+  have nothing to do with each other therefore meet at the same lock when they
+  start and stop. No user code runs inside either lock, and children are listed
+  by name as in Pekko, so only the time an operation takes differs. No counted
+  case observes this difference, because none measures that time and the tables
+  are private to the kernel. This entry does not cover timers or deadlines held
+  per system, nor watches registered from outside an actor (#2410).
+issue: '#2440'
+resolution_plan: >-
+  Keep the children, the strategy and the children a parent waits for in that
+  parent, as described in #2440, after a reviewed design. #102 only makes the
+  table cheaper.
+status: open
