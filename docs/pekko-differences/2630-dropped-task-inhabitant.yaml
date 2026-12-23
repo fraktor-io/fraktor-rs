@@ -1,0 +1,28 @@
+category: Temporary
+topic: The inhabitant of a task that an executor drops without running
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:55-64,208-218`,
+  `actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-55,103-118`,
+  `actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:282`
+current_behavior: >-
+  A dispatcher counts each task of its execution context as an inhabitant, and shuts its executor down
+  some time after the count has reached zero. In Pekko two things take a task off the count: the end of
+  its run, and a hand-over that throws. A task that an executor takes and then discards stays on the
+  count, so the dispatcher keeps its executor. In fraktor the count also goes down when an executor drops
+  a task that it has taken, because `LazyDispatcherExecutor::execute` leaves the counting to the `Drop` of
+  `TaskCleanup`. Rust does not force this. `ThreadPoolExecutor` and `ForkJoinExecutor` run every task they
+  take, so only another executor shows the difference. No counted case observes it, because no executor in
+  those cases drops a task that it has taken. This was read in the code and not run. DispatcherShutdownSpec
+  and ActorModelSpec, which watch a dispatcher shut down, use `JoinedThreadsFactory` and
+  `ThreadPoolExecutor`.
+issue: '#2630'
+resolution_plan: >-
+  Take a task off the count only at the end of its run or when the hand-over fails, as described in #2630.
+  A factory that panics while it makes the executor is such a failure. Pekko makes the executor in the
+  first hand-over, and its `catch` takes every `Throwable`. The test
+  `tasks_dropped_by_a_shutdown_leave_from_inside_the_drop` and `dispatcher_lifecycle.qnt` expect the count
+  to go down in the drop, so they change with the code. `dispatcher_creation.qnt` and
+  `named_execution_context.qnt` name `TaskCleanup::drop`, and #2630 decides whether they change too. The
+  same pull request deletes this entry and the references to it in the head of `runnable.qnt` and in
+  2480-runnable-one-run.yaml.
+status: open
