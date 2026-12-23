@@ -172,7 +172,7 @@ fn only_xtask_checkers_run_as_cargo() {
     src_hygiene,
     "cargo --version",
     install,
-    r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fast-gates-run < "$task_manifest""#,
+    r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fast-gates-run "${runner_args[@]+"${runner_args[@]}"}" < "$task_manifest""#,
   ]);
 }
 

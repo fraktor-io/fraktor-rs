@@ -221,7 +221,7 @@ class CheckPrCargoDenyGateTest(unittest.TestCase):
             (scripts_dir / "check_cargo_deny_licenses.py").write_text("import sys; sys.exit(2)\n", encoding="utf-8")
             env = {"PATH": str(bin_dir), "HOME": str(root), "KACHE_DISABLED": "1", **extra_env}
             return subprocess.run(
-                [str(bin_dir / "bash"), str(scripts_dir / "check_pr.sh")],
+                [str(bin_dir / "bash"), str(scripts_dir / "check_pr.sh"), "--full"],
                 cwd=repo,
                 env=env,
                 capture_output=True,

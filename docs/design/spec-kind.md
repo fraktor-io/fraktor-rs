@@ -66,7 +66,7 @@ How far a spec may differ depends on its kind:
 | Kind | Relation to Pekko |
 |---|---|
 | `interface` | Matches Pekko's public contract closely. Each difference also needs its record in [`docs/pekko-differences/`](../pekko-differences/README.md). |
-| `boundary`, `impl` | May differ in detail, but stays close to Pekko's semantics. Where it differs, the comment says why. A difference that a user can observe needs the same record as for `interface`. |
+| `boundary`, `impl` | May differ in detail, but stays close to Pekko's semantics. Where it differs, the comment says why. A difference needs the same record as for `interface` when a user can observe it or when it is on the list in [Managing `docs/pekko-differences/`](../guides/porting-and-design.md#8-managing-docspekko-differences). |
 
 A spec of a tool, or of a module that Pekko does not have, states only that there is no counterpart. `crates/edge/kernel/specs/edge_frame_stream.qnt` does this.
 

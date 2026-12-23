@@ -131,3 +131,15 @@ fn forwards_replay_policy_warnings_and_gha_annotations_on_pass() {
   assert!(!stdout.contains("\nok\n"), "{stdout}");
   assert!(stderr.contains("warning[legacy-fixture-compat]: a.json\n"), "{stderr}");
 }
+
+#[test]
+fn github_actions_refuses_a_light_run() {
+  let out = xtask_cli()
+    .args(["fast-gates-run", "--light"])
+    .env("GITHUB_ACTIONS", "true")
+    .stdin(Stdio::null())
+    .output()
+    .expect("run xtask fast-gates-run");
+  assert_eq!(out.status.code(), Some(2));
+  assert!(String::from_utf8_lossy(&out.stderr).contains("outside CI only"));
+}

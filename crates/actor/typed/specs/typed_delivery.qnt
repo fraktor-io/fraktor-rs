@@ -1,11 +1,29 @@
 // spec-kind: impl
-// Pekko v2.0.0 ReliableDeliverySpec, ConsumerControllerSpec, ProducerControllerImpl and ConsumerControllerImpl.
-// A four-message window. Only one delivery can be outstanding.
-// A replacement consumer resumes at the first unconfirmed sequence, or at the next
-// sequence when every message was confirmed. The producer keeps the highest requested
-// sequence and the highest confirmation from any consumer (ProducerControllerImpl L463-522),
-// and the consumer accepts the next expected sequence even past its own window
-// (ConsumerControllerImpl L296-330).
+// One producer controller and the consumer controllers that replace each other.
+//
+// Pekko v2.0.0 source, in actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal:
+// - ConsumerControllerImpl.scala L299-322, L373-392 (delivery and the first message), L555-629
+//   (`waitingForConfirmation`), L635-637 and L668-681 (`Start` again).
+// - ProducerControllerImpl.scala L463-519 (`receiveRequest`), L696-711
+//   (`receiveRegisterConsumer`).
+//
+// A replacement consumer resumes at the first unconfirmed sequence, or at the next sequence when
+// every message was confirmed. The producer keeps the highest requested sequence and the highest
+// confirmation from any consumer, and the consumer accepts the next expected sequence even past
+// its own window. A replaced consumer stays alive (`restart`) and may confirm late (`replaced`).
+//
+// Deliberate differences of the model, and why:
+// - No message is lost and no timer runs. The controllers have no recovery
+//   from losses and no timers yet (#433, #2394).
+// - A replacement receives every unconfirmed message at once. Pekko sends the first one and
+//   waits for its confirmation (#2394). The consumer receives the same sequence.
+// - The mailboxes are not in the state. A step runs until the controllers are idle, which is
+//   what the replay observes.
+// - A replaced consumer never stops, so its `Ack` on `PostStop` is not modeled. The controllers do
+//   not send it yet (#433).
+// - `staleSeq` and `staleThrough` have no counterpart in Pekko. They hold the Request that a
+//   replaced consumer sends later, which in Pekko is a message not sent yet.
+// - A four-message window.
 module typed_delivery {
   var sent: int
   var confirmed: int
@@ -89,6 +107,16 @@ module typed_delivery {
     },
   }
 
+  // ConsumerControllerImpl L635-637: a destination that starts again receives the delivery in
+  // flight again. Nothing else changes.
+  action start = all {
+    delivered > 0,
+    delivered' = delivered,
+    sent' = sent, confirmed' = confirmed, advertised' = advertised, limit' = limit, window' = window,
+    requested' = requested, acknowledged' = acknowledged, received' = received, first' = first,
+    fresh' = fresh, staleSeq' = staleSeq, staleThrough' = staleThrough,
+  }
+
   action replaced = all {
     staleSeq > 0,
     val adv = max(advertised, staleSeq)
@@ -128,6 +156,13 @@ module typed_delivery {
   // of restarts and late requests. The invariant checks init and every successor.
   action step = all {
     assert(windowBounds),
+    any { send, confirm, restart, start, replaced },
+  }
+
+  // Without `start`, a late Request that grants demand past the window is common enough for
+  // a replay of 20 steps to reach it.
+  action replacementStep = all {
+    assert(windowBounds),
     any { send, confirm, restart, replaced },
   }
 
@@ -164,4 +199,9 @@ module typed_delivery {
     .then(restart).expect(first == 2 and fresh and delivered == 0 and requested == 2 and staleSeq == 0)
     .then(send).expect(delivered == 2 and limit == 5 and requested == 3 and acknowledged == 1 and not(fresh))
     .then(confirm).expect(advertised == 2 and delivered == 0)
+
+  // The delivery in flight comes again, and the confirmation counts once.
+  run startTest = init.then(send).then(send).then(confirm).expect(delivered == 2)
+    .then(start).expect(delivered == 2 and confirmed == 1 and requested == 3)
+    .then(confirm).expect(delivered == 0 and confirmed == 2)
 }
