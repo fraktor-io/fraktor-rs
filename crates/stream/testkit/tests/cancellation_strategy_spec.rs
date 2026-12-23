@@ -223,3 +223,83 @@ fn after_delay_prevents_further_elements_from_coming_through() {
   assert!(events.contains(&cancel(Some(NO_MORE))), "{events:?}");
   assert!(events.contains(&out2_error(NO_MORE)), "{events:?}");
 }
+
+/// Asks for one element and counts the pushes that reach it.
+struct CountPushes(Arc<AtomicUsize>);
+
+impl InHandler for CountPushes {
+  fn on_push(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+/// A sink that cancelled its inlet under `AfterDelay` before the requested element arrived. The
+/// element is a clone of `element`, so its count tells whether the stream still holds it.
+fn element_arrives_during_the_delay(element: &Arc<i32>) -> (GraphInterpreterSpecKit, Arc<AtomicUsize>) {
+  let events = Arc::new(Mutex::new(Vec::new()));
+  let pushes = Arc::new(AtomicUsize::new(0));
+  let upstream = GraphInterpreterSpecKit::upstream_probe("in", 0, events.clone());
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_in_handler(0, Box::new(CountPushes(pushes.clone())));
+  sink.set_cancellation_strategy(after_delay_fail_stage());
+  sink.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  });
+  let connections = vec![Connection::new(Some((0, 0)), Some((1, 0)))];
+  let mut kit = GraphInterpreterSpecKit::new(vec![upstream, sink], connections, events);
+  kit.step_all();
+  kit.last_events();
+  kit.interpreter_mut().with_stage_context(SINK, |cx| cx.cancel(InletId::new(0), None)).unwrap();
+  kit.push_upstream(IN, element.clone(), LIMIT);
+  (kit, pushes)
+}
+
+const SINK: usize = 1;
+
+fn sink_has_element(kit: &mut GraphInterpreterSpecKit) -> bool {
+  kit.interpreter_mut().with_stage_context(SINK, |cx| cx.is_available_in(InletId::new(0))).unwrap()
+}
+
+/// `EagerTerminateInput` ignores the push and leaves the element in the slot
+/// (`GraphStage.scala:142-145,775-788`). No upstream case looks at the inlet during the delay; the
+/// published `pekko-stream` artifact shows the same values.
+#[test]
+fn after_delay_keeps_an_element_that_arrives_during_the_delay() {
+  let element = Arc::new(7);
+  let (mut kit, pushes) = element_arrives_during_the_delay(&element);
+  assert_eq!(pushes.load(Ordering::SeqCst), 0, "the stage does not see the push");
+  assert!(sink_has_element(&mut kit));
+  let grabbed = kit.interpreter_mut().with_stage_context(SINK, |cx| cx.grab::<Arc<i32>>(InletId::new(0))).unwrap();
+  assert_eq!(grabbed.unwrap(), element);
+  assert!(!sink_has_element(&mut kit));
+}
+
+/// The timer cancels as usual, which discards the element of an open upstream
+/// (`GraphInterpreter.scala:920-935`).
+#[test]
+fn after_delay_discards_the_element_when_the_timer_fires() {
+  let element = Arc::new(7);
+  let (mut kit, _) = element_arrives_during_the_delay(&element);
+  assert_eq!(Arc::strong_count(&element), 2, "the inlet holds the element");
+  elapse_delays(&mut kit);
+  assert_eq!(kit.last_events(), vec![cancel(None)]);
+  assert!(!sink_has_element(&mut kit));
+  assert_eq!(Arc::strong_count(&element), 1);
+}
+
+/// `EagerTerminateInput` ends the stage with its upstream. The element stays on the connection until
+/// the interpreter finishes (`GraphInterpreter.scala:398-409`).
+#[test]
+fn after_delay_releases_the_element_when_the_upstream_ends_during_the_delay() {
+  let element = Arc::new(7);
+  let (mut kit, _) = element_arrives_during_the_delay(&element);
+  assert_eq!(Arc::strong_count(&element), 2, "the inlet holds the element");
+  kit.interpreter_mut().with_stage_context(IN, |cx| cx.complete(OutletId::new(0))).unwrap();
+  kit.step_all();
+  assert!(kit.interpreter().is_completed(), "the end of the upstream ended the sink");
+  assert!(kit.interpreter().pending_cancellation_timers().is_empty());
+  kit.interpreter_mut().finish();
+  assert_eq!(Arc::strong_count(&element), 1);
+}

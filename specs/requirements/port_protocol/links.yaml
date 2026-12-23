@@ -97,6 +97,19 @@ scenarios:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:799-852
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala:685-715
+  SCN-SPP-008:
+    quint_runs: [deferredCancelKeepsArrivingElementTest, deferredStageEndsWithUpstreamTest]
+    quint_invariants: [deferredCancelKeepsElement, deferredCancelLeavesInletOpen]
+    quint_actions: [selectDelayedCancel, deferCancelIn, ignorePush, fireDeferredCancel, endDeferredStage]
+    mbt_replays: [mbt-replays/stream-port-protocol.json, mbt-replays/stream-port-protocol-walks.json]
+    rust_tests:
+      - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_keeps_an_element_that_arrives_during_the_delay
+      - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_discards_the_element_when_the_timer_fires
+      - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_releases_the_element_when_the_upstream_ends_during_the_delay
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:142-145
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:775-852
 
 negative_control_runs:
   bugDoublePullTest:
@@ -150,6 +163,14 @@ negative_control_runs:
   bugCancelKeepsElementOfOpenUpstreamTest:
     ears_ids: [EARS-SPP-010]
     breaks: [cancelDiscardsElementOfOpenUpstream]
+    mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
+  bugDeferredCancelDropsElementTest:
+    ears_ids: [EARS-SPP-011]
+    breaks: [deferredCancelKeepsElement]
+    mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
+  bugDeferredCancelRunsOnPushTest:
+    ears_ids: [EARS-SPP-011]
+    breaks: [noPushDeliveredAfterCancel]
     mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
 
 source_cases:
