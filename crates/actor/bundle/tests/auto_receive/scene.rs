@@ -50,7 +50,7 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -151,8 +151,6 @@ impl Scheduler for NotingScheduler {
   }
 }
 
-type Task = Box<dyn FnOnce() + Send>;
-
 /// Runs a task on the thread that hands it over, and counts those that run.
 #[derive(Clone, Default)]
 struct InlineExecutor(Arc<AtomicUsize>);
@@ -164,9 +162,9 @@ impl InlineExecutor {
 }
 
 impl DispatcherExecutor for InlineExecutor {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.fetch_add(1, Ordering::SeqCst);
-    task();
+    task.run();
     self.0.fetch_sub(1, Ordering::SeqCst);
     Ok(())
   }
@@ -179,8 +177,8 @@ impl DispatcherExecutor for InlineExecutor {
 struct ThreadPerTask;
 
 impl DispatcherExecutor for ThreadPerTask {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
-    thread::spawn(task);
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    thread::spawn(|| task.run());
     Ok(())
   }
 
@@ -190,12 +188,12 @@ impl DispatcherExecutor for ThreadPerTask {
 /// Keeps each task until the test runs it, on a thread of its own. A mailbox
 /// that nobody schedules has no task here, so its messages stay where they are.
 #[derive(Clone, Default)]
-pub(crate) struct HeldTasks(Arc<Mutex<VecDeque<Task>>>);
+pub(crate) struct HeldTasks(Arc<Mutex<VecDeque<Runnable>>>);
 
 impl HeldTasks {
   fn run_one(&self) -> bool {
     let task = self.0.lock().unwrap().pop_front();
-    task.map(|task| thread::spawn(task).join().expect("the task ends")).is_some()
+    task.map(|task| thread::spawn(|| task.run()).join().expect("the task ends")).is_some()
   }
 }
 
@@ -206,7 +204,7 @@ impl fmt::Debug for HeldTasks {
 }
 
 impl DispatcherExecutor for HeldTasks {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.lock().unwrap().push_back(task);
     Ok(())
   }
