@@ -1,0 +1,14 @@
+category: 環境の違い（失敗を包まずに運ぶ）
+topic: 入れ子の unstash の中の失敗を、型を指定した監督が扱う
+pekko_source: >-
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:78-79`、
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:211-279`
+current_behavior: >-
+  Pekko は unstash の中の失敗を `UnstashException` に包み、監督は 1 段だけほどいて型を見る。
+  unstash の中でさらに unstash した振る舞いが失敗すると 2 段に包まれ、`onFailure[MyError]` の監督は `MyError` を見つけられずに止まる。
+  再起動を待つあいだにためたメッセージが、自分の unstash の中で失敗したときも同じになる。
+  fraktor の unstash は包みを作らず、失敗を `ActorError` のまま運ぶ。何段目の失敗でも、監督は元の型を見て再起動する。
+  1 段の失敗では Pekko と同じになる（`crates/actor/testkit-typed/tests/restart_stash_test.rs`、`crates/actor/typed/specs/restart_stash.qnt` の `nested`）。
+issue: '#2415'
+resolution_plan: 環境の違いとして残す案。包みを 2 段だけ見えなくする作りを足すと、監督が型を指定した意味が失われる
+status: —

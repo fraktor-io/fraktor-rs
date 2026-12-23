@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What a supervised actor does with the messages and signals that waited for
+//! its restart, and with a failure inside an unstash.
+//!
+//! Pekko's `RestartSupervisor` hands them out with `StashBuffer.unstashAll`
+//! (`Supervision.scala:408-415`), so `StashSpec.scala:636-706` ("deal with
+//! unhandled the same way as normal unhandled", "deal with stop") holds for a
+//! restart too. `SupervisionSpec.scala` has no case for it. The backoff runs
+//! on a manual clock: every input is in the stash before the restart.
+
+use std::{
+  any::Any,
+  error::Error,
+  fmt,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy},
+  context::ActorContext,
+  stash::StashBuffer,
+};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
+
+const BACKOFF: Duration = Duration::from_millis(100);
+
+#[derive(Debug)]
+struct MyError(&'static str);
+
+impl fmt::Display for MyError {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.0)
+  }
+}
+
+impl Error for MyError {}
+
+#[derive(Debug)]
+struct OtherError;
+
+impl fmt::Display for OtherError {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("other")
+  }
+}
+
+impl Error for OtherError {}
+
+fn manual_kit(name: &str) -> (ActorTestKit, ManualTime) {
+  let kit = ActorTestKit::with_setup(name, ManualTime::config());
+  let time = ManualTime::from_system(kit.system());
+  (kit, time)
+}
+
+fn backoff() -> SupervisorStrategy {
+  SupervisorStrategy::restart_with_backoff(BACKOFF, BACKOFF, 0.0).with_stash_capacity(8).into()
+}
+
+/// Fails on `fail`, answers `stopped` to `stop`, leaves `decline` and `take`
+/// unhandled with and without giving it back, and reports the rest.
+fn worker(seen: ActorRef<String>) -> Behavior<&'static str> {
+  Behaviors::try_receive_partial(
+    move |_ctx: &mut dyn ActorContext<&'static str>, message: &'static str| match message {
+      | "fail" => Err(ActorError::from(MyError("fail"))),
+      | "decline" => Ok(PartialReceive::Unhandled(message)),
+      | "take" => Ok(PartialReceive::Handled(Behaviors::unhandled())),
+      | _ => {
+        seen.tell(message.to_string());
+        Ok(PartialReceive::Handled(if message == "stop" { Behaviors::stopped() } else { Behaviors::same() }))
+      },
+    },
+  )
+}
+
+#[test]
+fn a_restart_sends_the_rest_of_its_stash_to_dead_letters_when_a_stashed_message_stops_the_actor() {
+  let (kit, time) = manual_kit("restart-stash-stop");
+  let seen = kit.create_test_probe::<String>();
+  let dead_letters = kit.create_dead_letter_probe();
+  let actor = kit.spawn(worker(seen.actor_ref().clone()).on_failure::<MyError>(backoff()));
+
+  for message in ["fail", "stop", "second", "third"] {
+    actor.tell(message);
+  }
+  time.time_passes(BACKOFF);
+
+  seen.expect_message("stop".to_string());
+  for expected in ["second", "third"] {
+    let letter = dead_letters.receive_message();
+    assert_eq!(letter.with_message(|message: &&'static str| *message), Some(expected));
+    assert_eq!(&letter.recipient().path(), actor.path());
+  }
+  seen.expect_terminated(&actor);
+  dead_letters.expect_no_message();
+  seen.expect_no_message();
+}
+
+#[test]
+fn a_restart_sends_its_whole_stash_to_dead_letters_when_the_behavior_starts_as_stopped() {
+  let (kit, time) = manual_kit("restart-stash-stopped-start");
+  let seen = kit.create_test_probe::<String>();
+  let dead_letters = kit.create_dead_letter_probe();
+  let starts = AtomicUsize::new(0);
+  let seen_ref = seen.actor_ref().clone();
+  let actor = kit.spawn(
+    Behaviors::setup(move |_ctx| match starts.fetch_add(1, Ordering::SeqCst) {
+      | 0 => worker(seen_ref.clone()),
+      | _ => Behaviors::stopped(),
+    })
+    .on_failure::<MyError>(backoff()),
+  );
+
+  for message in ["fail", "first", "second"] {
+    actor.tell(message);
+  }
+  time.time_passes(BACKOFF);
+
+  for expected in ["first", "second"] {
+    let letter = dead_letters.receive_message();
+    assert_eq!(letter.with_message(|message: &&'static str| *message), Some(expected));
+  }
+  seen.expect_terminated(&actor);
+  dead_letters.expect_no_message();
+}
+
+#[test]
+fn a_restart_publishes_the_stashed_messages_the_behavior_leaves_unhandled() {
+  let (kit, time) = manual_kit("restart-stash-unhandled");
+  let seen = kit.create_test_probe::<String>();
+  let unhandled = kit.create_unhandled_message_probe();
+  let actor = kit.spawn(worker(seen.actor_ref().clone()).on_failure::<MyError>(backoff()));
+
+  for message in ["fail", "decline", "take", "after"] {
+    actor.tell(message);
+  }
+  time.time_passes(BACKOFF);
+
+  // A message given back is in the event. The behavior took the other one by
+  // value, so its event has no payload, as outside a stash.
+  assert_eq!(unhandled.receive_message().with_message(|message: &&'static str| *message), Some("decline"));
+  assert_eq!(unhandled.receive_message().with_message(|message: &&'static str| *message), None);
+  seen.expect_message("after".to_string());
+  unhandled.expect_no_message();
+}
+
+/// Hands each `&'static str` on as `Any`, so the behavior below it also takes
+/// the messages of other types that reach it past a supervisor.
+struct StrToAny;
+
+impl BehaviorInterceptor<&'static str, Box<dyn Any + Send>> for StrToAny {
+  fn around_receive(
+    &self,
+    ctx: &mut dyn ActorContext<&'static str>,
+    message: &'static str,
+    target: &ReceiveTarget<'_, Box<dyn Any + Send>>,
+  ) -> Result<PartialReceive<Box<dyn Any + Send>>, ActorError> {
+    target.apply(ctx, Box::new(message))
+  }
+}
+
+#[test]
+fn a_restart_accounts_for_the_stashed_messages_of_another_type() {
+  let (kit, time) = manual_kit("restart-stash-bypassed");
+  let watcher = kit.create_test_probe::<()>();
+  let unhandled = kit.create_unhandled_message_probe();
+  let dead_letters = kit.create_dead_letter_probe();
+  let inner =
+    Behaviors::try_receive_partial(|_ctx, message: Box<dyn Any + Send>| match message.downcast_ref::<&'static str>() {
+      | Some(&"fail") => Err(ActorError::from(MyError("fail"))),
+      | Some(_) => Ok(PartialReceive::Handled(Behaviors::stopped())),
+      | None => Ok(PartialReceive::Unhandled(message)),
+    });
+  let actor = kit.spawn(Behaviors::intercept(|| StrToAny, inner).on_failure::<MyError>(backoff()));
+
+  actor.tell("fail");
+  actor.unsafe_upcast::<u32>().tell(1);
+  actor.tell("stop");
+  actor.unsafe_upcast::<u32>().tell(2);
+  time.time_passes(BACKOFF);
+
+  // The interceptor took the message by value, so the event has no payload.
+  unhandled.receive_message();
+  assert_eq!(dead_letters.receive_message().with_message(|message: &u32| *message), Some(2));
+  watcher.expect_terminated(&actor);
+}
+
+#[test]
+fn a_restart_sends_a_stashed_signal_to_dead_letters_when_the_actor_stops() {
+  let (kit, time) = manual_kit("restart-stash-signal");
+  let seen = kit.create_test_probe::<String>();
+  let dead_letters = kit.create_dead_letter_probe();
+  let watched = kit.spawn(Behaviors::receive(|_ctx, _message: ()| Behaviors::stopped()));
+  let target = watched.clone();
+  let seen_ref = seen.actor_ref().clone();
+  let actor = kit.spawn(
+    Behaviors::setup(move |ctx| {
+      ctx.watch(&target);
+      worker(seen_ref.clone())
+    })
+    .on_failure::<MyError>(backoff()),
+  );
+
+  actor.tell("fail");
+  actor.tell("stop");
+  watched.tell(());
+  seen.expect_terminated(&watched);
+  time.time_passes(BACKOFF);
+
+  let letter = dead_letters.receive_message();
+  assert_eq!(letter.with_message(|signal: &Signal| signal.terminated().is_some()), Some(true));
+  seen.expect_message("stop".to_string());
+  seen.expect_terminated(&actor);
+}
+
+/// Reports the signals it is sent under its `name`, unstashes `stash` into a
+/// `nested` behavior on `unstash`, and fails with `OtherError` on any other
+/// message.
+fn signalling(
+  name: &'static str,
+  stash: Option<StashBuffer<&'static str>>,
+  seen: ActorRef<String>,
+) -> Behavior<&'static str> {
+  let on_signal = seen.clone();
+  Behaviors::try_receive_with_signal(
+    move |ctx: &mut dyn ActorContext<&'static str>, message: &'static str| match (message, &stash) {
+      | ("unstash", Some(stash)) => {
+        stash.stash("fail-other");
+        Ok(stash.unstash_all(ctx, signalling("nested", None, seen.clone())))
+      },
+      | ("become", _) => Ok(signalling("replaced", stash.clone(), seen.clone())),
+      | ("fail", _) => Err(ActorError::from(MyError("fail"))),
+      | _ => Err(ActorError::from(OtherError)),
+    },
+    move |_ctx, signal: &Signal| {
+      match signal {
+        | Signal::PreRestart => on_signal.tell(format!("{name}:pre-restart")),
+        | Signal::PostStop => on_signal.tell(format!("{name}:post-stop")),
+        | _ => {},
+      }
+      Ok(Behaviors::same())
+    },
+  )
+}
+
+#[test]
+fn a_stashed_message_that_fails_past_the_supervisor_signals_post_stop_to_the_behavior_that_failed() {
+  // `StashBufferImpl.scala:229` wraps the failure with the behavior that
+  // failed, which `ActorAdapter.scala:156-159` installs before it stops.
+  let (kit, time) = manual_kit("restart-stash-post-stop");
+  let seen = kit.create_test_probe::<String>();
+  let actor = kit.spawn(signalling("initial", None, seen.actor_ref().clone()).on_failure::<MyError>(backoff()));
+
+  for message in ["fail", "become", "fail-other"] {
+    actor.tell(message);
+  }
+  seen.expect_message("initial:pre-restart".to_string());
+  time.time_passes(BACKOFF);
+
+  seen.expect_message("replaced:post-stop".to_string());
+  seen.expect_terminated(&actor);
+}
+
+#[test]
+fn a_stashed_message_that_fails_in_its_own_unstash_signals_pre_restart_to_the_behavior_that_took_it() {
+  // The outer `UnstashException` carries the behavior the supervisor's own
+  // unstash ran (`Supervision.scala:415-419`).
+  let (kit, time) = manual_kit("restart-stash-nested");
+  let seen = kit.create_test_probe::<String>();
+  let seen_ref = seen.actor_ref().clone();
+  let actor = kit.spawn(
+    Behaviors::with_stash(4, move |stash| signalling("initial", Some(stash), seen_ref.clone()))
+      .on_failure_any(backoff()),
+  );
+
+  for message in ["fail", "become", "unstash"] {
+    actor.tell(message);
+  }
+  seen.expect_message("initial:pre-restart".to_string());
+  time.time_passes(BACKOFF);
+
+  seen.expect_message("replaced:pre-restart".to_string());
+}
+
+/// How a behavior hands its stash out.
+type Unstash =
+  fn(&StashBuffer<&'static str>, &mut dyn ActorContext<&'static str>, Behavior<&'static str>) -> Behavior<&'static str>;
+
+const UNSTASHES: [(&str, Unstash); 2] = [
+  ("unstash_all", |stash, ctx, behavior| stash.unstash_all(ctx, behavior)),
+  ("unstash", |stash, ctx, behavior| stash.unstash(ctx, behavior, 1, |message| message)),
+];
+
+/// Reports each start, and on `unstash` hands a stashed message to a behavior
+/// that fails with `MyError`.
+fn failing_unstash(unstash: Unstash, seen: ActorRef<String>) -> Behavior<&'static str> {
+  let starts = Arc::new(AtomicUsize::new(0));
+  Behaviors::with_stash(4, move |stash| {
+    let start = starts.fetch_add(1, Ordering::SeqCst) + 1;
+    seen.tell(format!("start-{start}"));
+    Behaviors::receive(move |ctx, message: &'static str| {
+      if message == "unstash" {
+        stash.stash("boom");
+        return unstash(&stash, ctx, Behaviors::try_receive(|_ctx, message| Err(ActorError::from(MyError(message)))));
+      }
+      Behaviors::same()
+    })
+  })
+}
+
+#[test]
+fn a_supervisor_matches_the_type_of_a_failure_inside_an_unstash() {
+  // `Supervision.scala:78-79` matches the cause of the `UnstashException`.
+  for (name, unstash) in UNSTASHES {
+    let kit = ActorTestKit::new(&format!("supervised-{}", name.replace('_', "-")));
+    let seen = kit.create_test_probe::<String>();
+    let actor = kit
+      .spawn(failing_unstash(unstash, seen.actor_ref().clone()).on_failure::<MyError>(SupervisorStrategy::restart()));
+    seen.expect_message("start-1".to_string());
+    actor.tell("unstash");
+    assert_eq!(seen.receive_message(), "start-2", "{name}");
+  }
+}
+
+#[test]
+fn a_parent_sees_the_type_of_a_failure_inside_an_unstash() {
+  // `ActorAdapter.scala:156-159` rethrows the cause of the `UnstashException`.
+  for (name, unstash) in UNSTASHES {
+    let kit = ActorTestKit::new(&format!("unsupervised-{}", name.replace('_', "-")));
+    let seen = kit.create_test_probe::<String>();
+    let report = seen.actor_ref().clone();
+    kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+      let child = ctx.spawn_anonymous(failing_unstash(unstash, report.clone()));
+      ctx.watch(&child);
+      child.tell("unstash");
+      let report = report.clone();
+      Behaviors::receive_signal(move |_ctx, signal| {
+        if let Signal::ChildFailed(failed) = signal {
+          report.tell(format!("{}:{}", failed.cause().is::<MyError>(), failed.cause().message().unwrap_or_default()));
+        }
+        Behaviors::same()
+      })
+    }));
+    seen.expect_message("start-1".to_string());
+    assert_eq!(seen.receive_message(), "true:boom", "{name}");
+  }
+}

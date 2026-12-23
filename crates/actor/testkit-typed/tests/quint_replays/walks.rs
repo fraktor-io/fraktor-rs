@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Replays every random walk of a spec, also after one has diverged.
+//!
+//! `quint-connect` reads the walks in the order of the file system and stops at
+//! the first divergence, so a verdict on that one alone would depend on the
+//! machine.
+
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
+
+use quint_connect::{Driver, Result, State, Step};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+pub(crate) const SAMPLES: usize = 400;
+pub(crate) const SEED: &str = "0x2065";
+
+/// An action, and the fields of the observed state that differ after it.
+pub(crate) type Divergence = (String, Vec<String>);
+
+/// What the walks of one replay did.
+#[derive(Debug, Default)]
+pub(crate) struct Walks {
+  /// The actions taken before any divergence.
+  pub(crate) actions: BTreeSet<String>,
+  /// The first divergence of each walk that has one.
+  pub(crate) divergences: BTreeSet<Divergence>,
+  current: String,
+  diverged: bool,
+}
+
+/// The walks of a replay whose runner has consumed the driver.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SharedWalks(Rc<RefCell<Walks>>);
+
+impl SharedWalks {
+  /// The walks, once the runner has returned `outcome`.
+  pub(crate) fn finish(self, outcome: Result) -> Walks {
+    let walks = self.0.take();
+    if let Err(error) = outcome {
+      panic!("the replay stopped at `{}`: {error:#}", walks.current);
+    }
+    walks
+  }
+}
+
+/// Runs `D` and records the first divergence of each walk.
+pub(crate) struct Recorder<D> {
+  driver: D,
+  walks: SharedWalks,
+}
+
+impl<D> Recorder<D> {
+  pub(crate) fn over(driver: D) -> (Self, SharedWalks) {
+    let walks = SharedWalks::default();
+    (Self { driver, walks: walks.clone() }, walks)
+  }
+}
+
+#[derive(Debug)]
+pub(crate) struct Recorded<S> {
+  state: S,
+  walks: Option<SharedWalks>,
+}
+
+impl<'de, S: Deserialize<'de>> Deserialize<'de> for Recorded<S> {
+  fn deserialize<De: Deserializer<'de>>(deserializer: De) -> result::Result<Self, De::Error> {
+    S::deserialize(deserializer).map(|state| Self { state, walks: None })
+  }
+}
+
+impl<S: PartialEq + Serialize> PartialEq for Recorded<S> {
+  /// Records a difference and reports agreement, so that the runner goes on.
+  fn eq(&self, other: &Self) -> bool {
+    let walks = self.walks.as_ref().or(other.walks.as_ref()).expect("one side is the implementation");
+    let mut walks = walks.0.borrow_mut();
+    if !walks.diverged && self.state != other.state {
+      let divergence = (walks.current.clone(), differing_fields(&self.state, &other.state));
+      walks.divergences.insert(divergence);
+      walks.diverged = true;
+    }
+    true
+  }
+}
+
+impl<D> State<Recorder<D>> for Recorded<D::State>
+where
+  D: Driver,
+  D::State: State<D> + Serialize,
+{
+  fn from_driver(recorder: &Recorder<D>) -> Result<Self> {
+    Ok(Self { state: D::State::from_driver(&recorder.driver)?, walks: Some(recorder.walks.clone()) })
+  }
+}
+
+impl<D> Driver for Recorder<D>
+where
+  D: Driver,
+  D::State: State<D> + Serialize,
+{
+  type State = Recorded<D::State>;
+
+  fn step(&mut self, step: &Step) -> Result {
+    let mut walks = self.walks.0.borrow_mut();
+    // Only the first action of a walk is an `init`.
+    walks.diverged &= !step.action_taken.starts_with("init");
+    if walks.diverged {
+      return Ok(());
+    }
+    walks.actions.insert(step.action_taken.clone());
+    walks.current.clone_from(&step.action_taken);
+    drop(walks);
+    self.driver.step(step)
+  }
+}
+
+fn differing_fields<S: Serialize>(left: &S, right: &S) -> Vec<String> {
+  let fields = |state: &S| match serde_json::to_value(state).expect("an observed state is plain data") {
+    | Value::Object(fields) => fields,
+    | other => panic!("an observed state is a record, got {other}"),
+  };
+  let right = fields(right);
+  fields(left).into_iter().filter(|(name, value)| right.get(name) != Some(value)).map(|(name, _)| name).collect()
+}

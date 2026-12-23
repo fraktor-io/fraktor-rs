@@ -17,13 +17,13 @@
 //! A failure catcher that names the values its inner catcher cannot.
 
 use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use core::any::Any;
 use core::mem::ManuallyDrop;
 
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 
-use crate::kernel::actor::supervision::FailureDescriptions;
+use crate::kernel::actor::supervision::{ActorError, FailureDescriptions};
 use crate::kernel::sync::Arc;
 
 /// Runs work under the boundary's catcher and fills in the text and the type
@@ -50,11 +50,21 @@ impl DescribingCatcher {
   fn describe(&self, payload: &(dyn Any + Send)) -> Option<(&'static str, String)> {
     let mut described = None;
     if let RunOutcome::Failed { payload: Some(thrown), .. } =
-      self.inner.run(&mut || described = self.descriptions.describe(payload))
+      self.inner.run(&mut || described = self.describe_failure(payload))
     {
       self.drop_caught(thrown);
     }
     described
+  }
+
+  /// Describes `payload`, or the failure it carries when it is a raised
+  /// [`ActorError`], as when a hook returns it.
+  fn describe_failure(&self, payload: &(dyn Any + Send)) -> Option<(&'static str, String)> {
+    let Some(error) = payload.downcast_ref::<ActorError>() else {
+      return self.descriptions.describe(payload);
+    };
+    let error = error.described_by(&self.descriptions).unwrap_or_else(|| error.clone());
+    Some((error.cause_type(), error.to_string()))
   }
 
   /// Drops the value a panicking description threw under the inner catcher,
