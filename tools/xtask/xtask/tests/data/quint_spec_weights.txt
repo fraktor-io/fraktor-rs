@@ -177,6 +177,7 @@ crates/actor/bundle/specs/parallel_executor_lifecycle.qnt 36000
 crates/actor/bundle/specs/pipe_to_and_forward.qnt 13000
 crates/actor/bundle/specs/pool_drain_idle.qnt 12000
 crates/actor/bundle/specs/pool_routee_supervision.qnt 9000
+crates/actor/bundle/specs/pooled_boundary_delivery.qnt 12000
 crates/actor/bundle/specs/post_restart_supervision.qnt 21000
 crates/actor/bundle/specs/primitive_serializer_bounds_and_null.qnt 8000
 crates/actor/bundle/specs/priority_mailbox.qnt 12000

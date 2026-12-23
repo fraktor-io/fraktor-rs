@@ -284,7 +284,44 @@ impl DeadLettersShared {
       Self::reply_identity(identify, &sender, dead_letters);
       return;
     }
-    if self.is_suppressed(&message) {
+    self.publish_at_empty(message, sender, empty, dead_letters);
+  }
+
+  /// Routes a message told to `empty`, a reference whose path named no actor.
+  ///
+  /// Mirrors `EmptyLocalActorRef.!` (`ActorRef.scala:656-692`): an `Identify`
+  /// is answered, the message of a selection is published, and any other
+  /// message is published once. A `DeadLetter` is not published again, so that
+  /// dead letters do not circulate, but what it carries is still answered or
+  /// published when it is an `Identify`, a selection or a suppressed payload.
+  /// Each event names `empty` as the recipient.
+  pub(crate) fn route_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
+    let dead = message.downcast_ref::<DeadLetter>().map(|dead| (dead.message().clone(), dead.sender().clone()));
+    let is_dead_letter = dead.is_some();
+    let (message, sender) = dead.unwrap_or((message, sender));
+    if let Some(identify) = message.downcast_ref::<Identify>() {
+      Self::reply_identity(identify, &sender, dead_letters);
+    } else if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
+      match selection.message().downcast_ref::<Identify>() {
+        | Some(_) if selection.wildcard_fan_out() => {},
+        | Some(identify) => Self::reply_identity(identify, &sender, dead_letters),
+        | None => self.publish_at_empty(selection.message().clone(), sender, empty, dead_letters),
+      }
+    } else if !is_dead_letter || self.is_suppressed_at_empty(&message) {
+      self.publish_at_empty(message, sender, empty, dead_letters);
+    }
+  }
+
+  /// Returns whether an empty reference publishes `message` as suppressed.
+  /// Pekko's `SuppressedDeadLetter` is no `DeadLetterSuppression` itself
+  /// (`ActorRef.scala:582-583`), so one that reaches nobody is a plain dead
+  /// letter.
+  fn is_suppressed_at_empty(&self, message: &Message) -> bool {
+    !message.is::<SuppressedDeadLetter>() && self.is_suppressed(message)
+  }
+
+  fn publish_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
+    if self.is_suppressed_at_empty(&message) {
       self.publish(SuppressedDeadLetter::from_message(message, sender, empty));
     } else {
       self.publish_dead_letter(DeadLetter::from_message(message, sender, empty), dead_letters);

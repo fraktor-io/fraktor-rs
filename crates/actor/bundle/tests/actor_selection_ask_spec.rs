@@ -28,7 +28,6 @@ use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use std::thread;
 use std::time::Instant;
 
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
@@ -496,25 +495,21 @@ fn r5_resolve_one_fails_at_once_for_a_missing_path_on_an_undriven_thread_pool_sy
   drop(system.terminate_and_run());
 }
 
-/// Only an `Identify` is answered on the sender's thread (#1748). Any other
-/// message for a path with no actor still goes to the boundary, and becomes a
-/// `DeadLetter` addressed to the empty reference of that path once the system
-/// is driven (`ActorRef.scala:666-672`, `:683-687`).
+/// Any other message for a path with no actor becomes a `DeadLetter`
+/// addressed to the empty reference of that path, at the send
+/// (`ActorRef.scala:666-672`, `:683-687`). It never waits at the boundary for
+/// a drive (#2395).
 #[test]
-fn a_message_other_than_identify_for_a_missing_path_waits_at_the_boundary_until_the_system_is_driven() {
+fn a_message_other_than_identify_for_a_missing_path_is_a_dead_letter_without_a_drive() {
   let boundary = Arc::new(ChannelBoundary::new());
   let mut system = pooled_system("SelectionMissingPathDeadLetterOnPoolSpec", Arc::clone(&boundary));
   let mut probe = TestProbe::new(&mut system);
   assert!(system.event_stream().subscribe(Some(probe.ref_handle()), EventClass::of::<DeadLetter>()));
-  system.run_until_idle();
-  assert!(!boundary.has_pending(), "nothing waits at the boundary before the selection is told");
 
   let missing = root_of(&system).with_child("user").with_child("missing");
   system.actor_selection(&missing).tell("ordinary", probe.ref_handle());
-  thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(100)));
-  assert!(boundary.has_pending(), "the message for a missing path waits at the boundary until a drive");
+  assert!(!boundary.has_pending(), "the message for a missing path does not wait at the boundary");
 
-  system.run_until_idle();
   let letter: DeadLetter = probe.expect_msg_type();
   assert_eq!(letter.message().downcast_ref::<&str>(), Some(&"ordinary"));
   assert_eq!(letter.recipient().path(), missing);

@@ -18,7 +18,6 @@
 //! delivered.
 
 use super::ActorSelection;
-use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -36,9 +35,6 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Identify;
 use crate::kernel::executor::ActorTree;
 use crate::kernel::executor::BoundaryGate;
-use crate::kernel::executor::NoOpBoundary;
-use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
@@ -162,7 +158,6 @@ impl ActorSelectionMessage {
 }
 
 pub(super) struct ActorSelectionInner {
-  boundary: Arc<dyn ShardBoundary>,
   gate: BoundaryGate,
   carrier: ActorRef,
   anchor: ActorRef,
@@ -173,7 +168,6 @@ pub(super) struct ActorSelectionInner {
 
 impl ActorSelection {
   pub(crate) fn new(
-    boundary: Arc<dyn ShardBoundary>,
     gate: BoundaryGate,
     carrier: ActorRef,
     anchor: ActorRef,
@@ -181,7 +175,7 @@ impl ActorSelection {
     actors: Weak<ActorTree>,
   ) -> Self {
     let elements = parse_elements(&path);
-    Self { inner: Arc::new(ActorSelectionInner { boundary, gate, carrier, anchor, path, elements, actors }) }
+    Self { inner: Arc::new(ActorSelectionInner { gate, carrier, anchor, path, elements, actors }) }
   }
 
   /// Constructs a selection relative to `anchor` from a `/`-separated `path`.
@@ -212,7 +206,6 @@ impl ActorSelection {
     match anchor.system_tables() {
       | Some(tables) => tables.anchored_selection(anchor, elements),
       | None => Self::new(
-        Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>),
         BoundaryGate::closed(),
         anchor.clone(),
         anchor.clone(),
@@ -402,8 +395,14 @@ impl ActorSelection {
       | Some(child) if elements.len() == 1 => child.send_message(message, sender),
       | _ if wildcard_fan_out => {},
       | _ => {
-        let container = root.path().with_child(TEMP_CONTAINER);
-        self.post_unresolved(container, elements.to_vec(), message, sender, false);
+        // The container tells the empty reference the message itself and not
+        // the selection (`ActorRef.scala:761-769`).
+        let (anchor_path, elements) = (root.path().with_child(TEMP_CONTAINER), elements.to_vec());
+        let selection = ActorSelectionMessage { anchor_path, elements, message, sender, wildcard_fan_out };
+        if let Some(tables) = self.inner.gate.system_tables() {
+          let empty = tables.empty_ref(selection.unresolved_path());
+          empty.send_message(selection.message, selection.sender);
+        }
       },
     }
   }
@@ -433,14 +432,15 @@ impl ActorSelection {
     target.send_message(Message::new(selection), sender);
   }
 
-  /// Hands a selection that matched no actor to the dead letter rules.
+  /// Hands a selection that matched no actor to the dead letter rules, on
+  /// the sender's thread. Which thread publishes the `DeadLetter` depends on
+  /// the system's trampoline (see [`ActorRef::tell`]).
   ///
-  /// An `Identify` is answered with `ActorIdentity(_, None)` here, on the
-  /// sender's thread, as Pekko's `deliverSelection` tells the empty
-  /// reference, whose `specialHandle` replies at once
-  /// (`ActorSelection.scala:232-235`, `ActorRef.scala:676-681`). Posting it
-  /// to the boundary instead left `resolve_one` waiting for its whole timeout
-  /// on a thread-pool system that nothing drives (#1748).
+  /// Pekko's `deliverSelection` tells the empty reference, which answers an
+  /// `Identify` with `ActorIdentity(_, None)` and publishes a `DeadLetter`
+  /// for anything else, both at once (`ActorSelection.scala:232-235`,
+  /// `ActorRef.scala:650-692`). Posting it to the boundary instead left it
+  /// waiting on a thread-pool system that nothing drives (#1748, #2395).
   fn post_unresolved(
     &self,
     anchor_path: ActorPath,
@@ -454,8 +454,9 @@ impl ActorSelection {
       return;
     }
     let selection = ActorSelectionMessage { anchor_path, elements, message, sender, wildcard_fan_out };
-    let envelope = Envelope::new(self.inner.carrier.clone(), Message::new(selection), self.inner.carrier.clone());
-    self.inner.gate.post(&*self.inner.boundary, envelope);
+    if let Some(tables) = self.inner.gate.system_tables() {
+      tables.deliver_selection(selection);
+    }
   }
 }
 

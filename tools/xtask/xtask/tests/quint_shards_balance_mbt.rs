@@ -162,9 +162,9 @@ fn quint_shards_balance_replay_rejects_the_over_sharded_at_k_eff_mutant() {
 fn real_spec_weights_flag_fsm_timing() {
   let weights = include_str!("data/quint_spec_weights.txt");
   let report = quint_shards(&["--shards", "4", "--workers", "4"], weights);
-  assert_eq!(value(&report, "items"), "338");
+  assert_eq!(value(&report, "items"), "339");
   assert_eq!(value(&report, "w_max_ms"), "515000");
-  assert_eq!(value(&report, "share_ms"), "372125");
+  assert_eq!(value(&report, "share_ms"), "372875");
   assert_eq!(value(&report, "floor_ms"), "515000");
   assert_eq!(value(&report, "k_eff"), "3");
   assert_eq!(value(&report, "over_sharded"), "true");

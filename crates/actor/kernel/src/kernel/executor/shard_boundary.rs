@@ -28,9 +28,11 @@ use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, ThreadFactory, 
 /// The transport that carries the messages that have no mailbox to go to.
 ///
 /// A message to an actor goes onto the actor's mailbox. A boundary carries
-/// the rest: messages to a function reference, a guardian, a path that
-/// resolved to no actor, and a selection that the system resolves when it
-/// delivers it. Pekko has no direct equivalent: it always uses a mailbox and
+/// messages to a function reference, and those to a guardian or to the event
+/// stream's unsubscriber on a system that its caller drives. When the default
+/// dispatcher has an executor, the system hands the latter to that executor
+/// instead. A message for a path or a selection that names no actor never
+/// comes here: it is a dead letter at the send. Pekko has no direct equivalent: it always uses a mailbox and
 /// a dispatcher. The port keeps the kernel free of threading and IO, and the
 /// standard-library implementation lives in the adaptor.
 pub trait ShardBoundary: Send + Sync {

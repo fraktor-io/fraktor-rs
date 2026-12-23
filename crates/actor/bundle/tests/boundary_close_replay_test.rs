@@ -33,7 +33,6 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection;
 use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
@@ -161,7 +160,7 @@ struct World {
   boundary: Arc<CloseFailingBoundary>,
   system: Option<ActorSystem>,
   ended: TerminationFuture,
-  selection: ActorSelection,
+  without_mailbox: ActorRef,
   sender: ActorRef,
   sink: Arc<ErrorSink>,
   callback_runs: Arc<AtomicUsize>,
@@ -181,8 +180,9 @@ impl World {
     let mut system = ActorSystem::new("BoundaryCloseReplay", boundary.clone());
     let sink = Arc::new(ErrorSink::default());
     system.set_event_sink(sink.clone());
-    let nobody = system.dead_letters().path().with_child("nobody");
-    let selection = system.actor_selection(&nobody);
+    // The user guardian of a system driven by hand has no mailbox, so what it
+    // is sent goes through the boundary.
+    let without_mailbox = system.guardian();
     let sender = system.dead_letters();
     // From here on, what the trace sends stays in flight in the boundary
     // until the end tries its close, so the end's own drives leave it.
@@ -193,7 +193,7 @@ impl World {
       boundary,
       system: Some(system),
       ended,
-      selection,
+      without_mailbox,
       sender,
       sink,
       callback_runs: Arc::new(AtomicUsize::new(0)),
@@ -209,7 +209,7 @@ impl World {
   fn send(&mut self, name: &str) {
     let count = Arc::new(AtomicUsize::new(0));
     self.payloads.insert(name.to_string(), Arc::clone(&count));
-    self.selection.tell(Released(count), self.sender.clone());
+    self.without_mailbox.tell(Released(count), self.sender.clone());
   }
 
   fn apply(&mut self, input: &str) {

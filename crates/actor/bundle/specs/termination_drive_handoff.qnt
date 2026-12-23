@@ -15,7 +15,9 @@
 //
 // The stage the model follows is the hooks: the drive asks a hook to run,
 // and the stage is complete once the hook's answer (`TerminationHookDone`)
-// reaches `/system`. The answer goes through the boundary.
+// reaches `/system`. The model sends the answer over the boundary, as a
+// caller's own transport does; the library's own hooks hand it to the pool at
+// once (`deliver_on_pool`, #2395, `pooled_boundary_delivery.qnt`).
 //
 // These hand-offs must not lose the drive:
 // - The request wakes the pool: with a pool, `begin_termination` hands it an
@@ -247,7 +249,7 @@ module termination_drive_handoff {
     lastAction' = "startRun",
     lastDecision' = lastDecision,
   }
-  // The hook's run returns. Its answer waits at the boundary; the pool
+  // The hook's run returns. An answer posted to the boundary waits; the pool
   // thread hands it to the pool before it settles (`hand_boundary_to_pool`,
   // #2337; `dropBoundaryDrain` leaves it at the boundary, which no pool
   // thread polls).
