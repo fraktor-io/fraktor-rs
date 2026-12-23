@@ -1668,9 +1668,10 @@
     "pbt": [
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs",
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix",
-      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors"
+      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors",
+      "crates/persistence/adaptor-std/src/storage/local_snapshot_store_test.rs#load_tries_as_many_snapshots_as_the_store_was_opened_with"
     ],
-    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, and direct/registry operations."
+    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, damaged snapshots, and direct/registry operations."
   },
   "persistence-adaptor-tokio-driver": {
     "mbt": [
@@ -1862,9 +1863,20 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_when_spec",
       "tools/lean/product/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
       "tools/lean/product/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_save_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_events_spec"
     ],
-    "scope": "Decide automatic snapshots and the event deletion bound of snapshot-count retention, never beyond the saved snapshot, in the persistence domain value object and Lean 4."
+    "scope": "Decide automatic snapshots, the event deletion bound of snapshot-count retention, never beyond the saved snapshot, and the snapshot deletion bounds after a save and after an event deletion, in the persistence domain value object and Lean 4."
+  },
+  "persistence-retention-deletions": {
+    "mbt": [
+      "persistence-retention"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_retention.qnt#invariant"
+    ],
+    "scope": "PersistentActor deletes old events after a snapshot was saved, and old snapshots only after that deletion succeeded, so that every remaining event keeps the snapshot it is replayed on."
   },
   "persistence-sequence-nr": {
     "lean": [

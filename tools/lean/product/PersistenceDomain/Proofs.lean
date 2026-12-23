@@ -156,6 +156,48 @@ theorem events_deleted_only_on_request (r : RetentionCriteria) (s : U64) (only_o
       simp
     cases U64.checked_mul k n <;> simp
 
+/- A saved snapshot deletes older ones at once only when no event is deleted, and keeps those of the
+last `k` periods of `n` events (`Running.scala:936-943`). -/
+theorem snapshots_after_save_spec (r : RetentionCriteria) (s : U64) (only_one : Bool) :
+    RetentionCriteria.snapshots_to_delete_after_save r s only_one ⦃ res => ∀ u, res = some u →
+      0 < u.val ∧ only_one = false ∧
+        ∃ n k, r = RetentionCriteria.SnapshotEvery n k false ∧ u.val + k.val * n.val = s.val ⦄ := by
+  unfold RetentionCriteria.snapshots_to_delete_after_save RetentionCriteria.delete_upper_sequence_nr
+  cases r with
+  | Disabled => simp
+  | SnapshotEvery n k d =>
+    have hspec := U64.checked_mul_bv_spec k n
+    cases d <;> cases only_one <;> simp only [lift, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    · cases h : U64.checked_mul k n with
+      | none => simp
+      | some kept =>
+        rw [h] at hspec
+        have := u64_saturating_sub_val s kept
+        simp
+        split <;> simp
+        scalar_tac
+    · cases U64.checked_mul k n <;> simp
+    · simp
+    · simp
+
+/- Deleted events delete the snapshots below the last of them, and keep the one at it
+(`Running.scala:1048-1066`). -/
+theorem snapshots_after_events_spec (r : RetentionCriteria) (t : U64) (only_one : Bool) :
+    RetentionCriteria.snapshots_to_delete_after_events r t only_one ⦃ res =>
+      (∀ u, res = some u → u.val + 1 = t.val) ∧
+      (res.isSome = true ↔ r ≠ RetentionCriteria.Disabled ∧ only_one = false ∧ 1 < t.val) ⦄ := by
+  unfold RetentionCriteria.snapshots_to_delete_after_events
+  cases r with
+  | Disabled => simp
+  | SnapshotEvery n k d =>
+    cases only_one <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    · by_cases h : t ≤ 1#u64
+      · simp [h]; scalar_tac
+      · simp only [h, ↓reduceIte]
+        step as ⟨i, hi⟩
+        simp; scalar_tac
+    · simp
+
 /- A write is accepted exactly for the stored revision plus one (`DurableStateUpdateStore.scala:50-63`). -/
 theorem revision_accepts_only_successor (current proposed : DurableStateRevision) :
     DurableStateRevision.accepts current proposed ⦃ b =>

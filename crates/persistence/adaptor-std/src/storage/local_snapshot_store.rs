@@ -18,7 +18,9 @@
 
 use std::{
   cmp::Reverse,
-  fs, io,
+  fs,
+  io::{self, Write},
+  num::NonZeroUsize,
   path::{Path, PathBuf},
   sync::{
     atomic::{AtomicBool, Ordering},
@@ -30,9 +32,12 @@ use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, Snapshot
 
 use crate::{
   driver::{BlockingPortFuture, IoExecutor},
-  storage::atomic_io::{
-    atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, sync_dir,
-    write_bytes, write_str, Cursor, RootLock,
+  storage::{
+    atomic_io::{
+      atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, sync_dir,
+      write_bytes, write_str, Cursor, RootLock,
+    },
+    snapshot_load_failure::SnapshotLoadFailure,
   },
 };
 
@@ -42,32 +47,76 @@ mod tests;
 
 const SNAPSHOT_MAGIC: [u8; 4] = *b"SN01";
 
+/// Receives each snapshot that a load could not read.
+type LoadFailureReceiver = Box<dyn Fn(&SnapshotLoadFailure<'_>) + Send + Sync>;
+
 struct LocalSnapshotCore {
   root_lock: RootLock,
   pending_dir_sync: AtomicBool,
+  max_load_attempts: NonZeroUsize,
+  on_load_failure: LoadFailureReceiver,
 }
 
 /// Crash-safe file-based [`SnapshotStorePort`] storing one checksummed file per snapshot.
+///
+/// A load that cannot read the newest matching snapshot tries the next older ones, up to the maximum
+/// number of attempts, and fails only when none of them can be read. It reports every snapshot that it
+/// could not read (`LocalSnapshotStore.scala:53-127`).
 pub struct LocalSnapshotStore {
   core: Arc<LocalSnapshotCore>,
   executor: Arc<IoExecutor>,
 }
 
 impl LocalSnapshotStore {
+  /// Attempts of a load in a store from [`Self::open`] (`max-load-attempts` in Pekko's
+  /// `reference.conf:290`).
+  pub const DEFAULT_MAX_LOAD_ATTEMPTS: NonZeroUsize = NonZeroUsize::new(3).expect("not zero");
+
   /// Opens or initializes a local snapshot store rooted at `root`, acquiring exclusive root
   /// ownership and removing leftover `.tmp` files.
+  ///
+  /// A load tries [`Self::DEFAULT_MAX_LOAD_ATTEMPTS`] snapshots, and writes each one that it cannot
+  /// read to standard error. Use [`Self::open_with`] to change either.
   ///
   /// # Errors
   ///
   /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created or
   /// cleaned up, or its worker thread cannot be spawned.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
+    Self::open_with(root, Self::DEFAULT_MAX_LOAD_ATTEMPTS, write_to_standard_error)
+  }
+
+  /// Opens a store as [`Self::open`] does. A load tries at most `max_load_attempts` snapshots, and
+  /// passes each one that it cannot read to `on_load_failure`.
+  ///
+  /// `on_load_failure` runs on the thread that does the store's file work, so it must neither panic
+  /// nor wait for this store.
+  ///
+  /// # Errors
+  ///
+  /// Returns an [`io::Error`] of kind [`io::ErrorKind::InvalidInput`] if `max_load_attempts` is less
+  /// than 2, as Pekko's store refuses to start (`LocalSnapshotStore.scala:45`). Otherwise returns an
+  /// [`io::Error`] in the same cases as [`Self::open`].
+  pub fn open_with(
+    root: impl AsRef<Path>,
+    max_load_attempts: NonZeroUsize,
+    on_load_failure: impl Fn(&SnapshotLoadFailure<'_>) + Send + Sync + 'static,
+  ) -> io::Result<Self> {
+    if max_load_attempts.get() < 2 {
+      return Err(io::Error::new(io::ErrorKind::InvalidInput, "max_load_attempts must be at least 2"));
+    }
     let root_lock = RootLock::acquire(root.as_ref())?;
     let canonical = root_lock.canonical_root();
     cleanup_temp_files(canonical)?;
     sync_dir(canonical)?;
     let executor = Arc::new(IoExecutor::try_new("fraktor-local-snapshot-store")?);
-    Ok(Self { core: Arc::new(LocalSnapshotCore { root_lock, pending_dir_sync: AtomicBool::new(false) }), executor })
+    let core = LocalSnapshotCore {
+      root_lock,
+      pending_dir_sync: AtomicBool::new(false),
+      max_load_attempts,
+      on_load_failure: Box::new(on_load_failure),
+    };
+    Ok(Self { core: Arc::new(core), executor })
   }
 
   /// Returns the canonical root directory backing this snapshot store.
@@ -114,16 +163,46 @@ impl LocalSnapshotCore {
       sync_parent(self.root()).map_err(io_err)?;
       self.pending_dir_sync.store(false, Ordering::Release);
     }
+    loop {
+      match self.load_newest_readable(pid, criteria)? {
+        // The oldest snapshot tried was deleted after the files were listed, so list them again.
+        | Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+        | loaded => return loaded.map_err(io_err),
+      }
+    }
+  }
+
+  /// Tries the newest matching snapshots, and returns the last failure when none can be read.
+  fn load_newest_readable(
+    &self,
+    pid: &str,
+    criteria: SnapshotSelection,
+  ) -> Result<io::Result<Option<SnapshotRecord>>, SnapshotError> {
     let mut candidates: Vec<_> =
       self.matching_files(pid)?.into_iter().filter(|(s, t, _)| criteria.matches(*s, *t)).collect();
     candidates.sort_by_key(|entry| Reverse((entry.0, entry.1)));
-    for (_, _, path) in candidates {
-      let record = decode_snapshot(&fs::read(&path).map_err(io_err)?).map_err(io_err)?;
-      if record.persistence_id == pid {
-        return Ok(Some(record));
+    let mut attempts_left = self.max_load_attempts.get();
+    let mut last_failure = None;
+    let mut candidates = candidates.into_iter();
+    while let Some((sequence_nr, timestamp_millis, path)) = candidates.next().filter(|_| attempts_left > 0) {
+      match fs::read(&path).and_then(|bytes| decode_snapshot(&bytes)) {
+        | Ok(record) if record.persistence_id == pid => return Ok(Ok(Some(record))),
+        // Another entity whose long identifier has the same file name.
+        | Ok(_) => {},
+        | Err(error) => {
+          attempts_left -= 1;
+          (self.on_load_failure)(&SnapshotLoadFailure {
+            persistence_id: pid,
+            sequence_nr,
+            timestamp_millis,
+            error: &error,
+            remaining_attempts: attempts_left.min(candidates.len()),
+          });
+          last_failure = Some(error);
+        },
       }
     }
-    Ok(None)
+    Ok(last_failure.map_or(Ok(None), Err))
   }
 
   fn has_pending_dir_sync(&self) -> bool {
@@ -200,6 +279,11 @@ impl SnapshotStorePort for LocalSnapshotStore {
       core.delete_matching(&pid, |s, t| criteria.matches(s, t))
     })
   }
+}
+
+fn write_to_standard_error(failure: &SnapshotLoadFailure<'_>) {
+  // A process whose standard error is closed loses the line.
+  writeln!(io::stderr().lock(), "fraktor: {failure}").unwrap_or(());
 }
 
 fn parse_name(name: &str, prefix: &str) -> Option<(u64, u64)> {
