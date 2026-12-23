@@ -15,7 +15,8 @@
 // - InboundCompressions.scala:469-489      -> `receiveAck`
 // - EnvelopeBufferPool.scala:316-376       -> `sendMessage`
 // - InboundCompressions.scala:422-467      -> `receiveMessage`
-// - Handshake.scala:319-335                -> `receiveMessage` (outcome "refused")
+// - Handshake.scala:318-335                -> `receiveMessage` (outcome "refused")
+// - Codecs.scala:471-487                   -> `receiveMessage` (outcome "closedTable")
 // `restartSender` is an event of the environment and has no counterpart in the code.
 //
 // Deliberate differences from Pekko:
@@ -26,9 +27,10 @@
 //   `Decoder` stage.
 // - The receiver holds the tables of its current peer only (`peer`, `activeVersion`). Pekko keeps them
 //   in a map by origin UID and closes the entry of the old UID after the new handshake.
-// - A message of the earlier sender is "refused" after the new handshake. Pekko still knows the old
-//   UID and delivers the message unless that UID is quarantined or an id of its closed table is in it.
-//   See docs/pekko-differences/446-earlier-incarnation-messages.yaml.
+// - After the new handshake, a message of the earlier sender is decoded and "refused" if it holds no
+//   id, and dropped for its "closedTable" otherwise. Pekko still knows the old UID and delivers the
+//   message unless that UID is quarantined or an id of its closed table is in it.
+//   See docs/pekko-differences/446-earlier-incarnations.yaml.
 // - `mutant` and `outcome` exist only to observe the walk. Pekko has no such state.
 //
 // Actions and the production code they replay on:
@@ -207,7 +209,10 @@ module remote_compression_wire {
     {
       val message = messages.head()
       val early = advertising and message.version == activeVersion + 1 and mutant != "refusesTableBeforeAck"
-      if (message.uid != peer) all { keepInbound, outcome' = "refused" }
+      if (message.uid != peer) all {
+        keepInbound,
+        outcome' = if (message.index == -1) "refused" else "closedTable",
+      }
       else if (message.index == -1) all { keepInbound, outcome' = delivered(message, message.manifest) }
       else if (early or message.version <= activeVersion) all {
         if (early) setInbound(message.version, false) else keepInbound,
@@ -264,8 +269,12 @@ module remote_compression_wire {
 
   run messageOfTheEarlierSenderIsRefusedTest = withTable("none")
     .then(send("a")).then(restartSender).then(handshake).then(advertise)
-    .then(receiveMessage).expect(outcome == "refused" and activeVersion == 0)
+    .then(receiveMessage).expect(outcome == "closedTable" and activeVersion == 0)
     .then(receiveAck).expect(activeVersion == 0 and advertising)
+
+  run literalOfTheEarlierSenderIsRefusedTest = initWith("none")
+    .then(handshake).then(send("a")).then(restartSender).then(handshake)
+    .then(receiveMessage).expect(outcome == "refused")
 
   run bugInstallsForeignTableTest = initWith("installsForeignTable")
     .then(handshake).then(advertise).then(restartSender).then(handshake).then(receiveAd)

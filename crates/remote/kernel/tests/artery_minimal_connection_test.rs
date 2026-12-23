@@ -27,7 +27,9 @@ use std::{
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  connection::{ConnectionError, ControlConnection, InboundConnection, OutboundConnection, OwnControlLane},
+  connection::{
+    ConnectionError, ControlConnection, InboundConnection, InboundEvent, OutboundConnection, OwnControlLane,
+  },
   control::{ControlCodec, ControlPayload, HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
   envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
   framing::{ChunkOutcome, FramingError, FramingPhase, TcpFramingDecoder},
@@ -117,6 +119,7 @@ struct System {
   inbound: InboundConnection<Strings<'static>>,
   delivered: Vec<String>,
   dropped: Vec<EnvelopeError>,
+  quarantined: Vec<ThisActorSystemQuarantinedEvent>,
 }
 
 impl System {
@@ -133,7 +136,7 @@ impl System {
       Epoch,
     );
     let inbound = InboundConnection::new(&[TcpMagic::DEFAULT, TcpMagic::LEGACY], FrameLimits::DEFAULT, Strings("s"));
-    Self { association, socket, inbound, delivered: Vec::new(), dropped: Vec::new() }
+    Self { association, socket, inbound, delivered: Vec::new(), dropped: Vec::new(), quarantined: Vec::new() }
   }
 
   fn receive(&mut self, bytes: &[u8]) {
@@ -141,14 +144,13 @@ impl System {
   }
 
   fn try_receive(&mut self, bytes: &[u8]) -> Result<(), ConnectionError> {
-    let (delivered, dropped) = (&mut self.delivered, &mut self.dropped);
-    self.inbound.receive(
-      bytes,
-      &mut self.association,
-      OwnControlLane,
-      |_, message| delivered.push(message),
-      |error| dropped.push(error),
-    )
+    let Self { delivered, dropped, quarantined, .. } = self;
+    self.inbound.receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+      | InboundEvent::Delivered { message, .. } => delivered.push(message),
+      | InboundEvent::Refused { .. } => {},
+      | InboundEvent::Dropped(error) => dropped.push(error),
+      | InboundEvent::ThisActorSystemQuarantined(event) => quarantined.push(event),
+    })
   }
 }
 
@@ -277,13 +279,12 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
   a.pull();
   assert_eq!(a.phase(), HandshakePhase::Waiting);
   b.inbound
-    .receive(
-      &lane_a.drain(),
-      &mut b.association,
-      &mut b_control,
-      |_, _| panic!("handshake is not a user message"),
-      |error| panic!("the envelope decodes: {error:?}"),
-    )
+    .receive(&lane_a.drain(), &mut b.association, &mut b_control, |event| match event {
+      | InboundEvent::Delivered { .. } => panic!("handshake is not a user message"),
+      | InboundEvent::Refused { .. } => {},
+      | InboundEvent::Dropped(error) => panic!("the envelope decodes: {error:?}"),
+      | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+    })
     .expect("well-formed framing");
   assert_eq!(b.association.state().peer_uid(), Some(address_a.uid()));
   let answer = control_b.drain();
@@ -294,13 +295,12 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
 
   let mut inbound_a = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], Strings("s"));
   inbound_a
-    .receive(
-      &answer,
-      &mut a,
-      &mut a_control,
-      |_, _| panic!("handshake is not a user message"),
-      |error| panic!("the envelope decodes: {error:?}"),
-    )
+    .receive(&answer, &mut a, &mut a_control, |event| match event {
+      | InboundEvent::Delivered { .. } => panic!("handshake is not a user message"),
+      | InboundEvent::Refused { .. } => {},
+      | InboundEvent::Dropped(error) => panic!("the envelope decodes: {error:?}"),
+      | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+    })
     .expect("well-formed framing");
   assert_eq!(a.phase(), HandshakePhase::Completed);
 }
@@ -320,13 +320,12 @@ fn an_oversize_handshake_response_keeps_registration_and_the_control_connection(
 
   a.association.pull();
   b.inbound
-    .receive(
-      &a.socket.drain(),
-      &mut b.association,
-      &mut control,
-      |_, _| panic!("the request is a control message"),
-      |error| panic!("the request decodes: {error:?}"),
-    )
+    .receive(&a.socket.drain(), &mut b.association, &mut control, |event| match event {
+      | InboundEvent::Delivered { .. } => panic!("the request is a control message"),
+      | InboundEvent::Refused { .. } => {},
+      | InboundEvent::Dropped(error) => panic!("the request decodes: {error:?}"),
+      | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+    })
     .expect("well-formed request");
   assert_eq!(b.association.state().peer_uid(), Some(requester.uid()));
   assert!(wire.drain().is_empty());
@@ -573,13 +572,12 @@ fn dispatches_the_complete_frame_before_rejecting_the_next_length() {
       bytes.clear();
     }
     bytes.extend_from_slice(&invalid_length);
-    let received = system.inbound.receive(
-      &bytes,
-      &mut system.association,
-      OwnControlLane,
-      |_, _| panic!("handshake is not a user message"),
-      |error| panic!("the envelope decodes: {error:?}"),
-    );
+    let received = system.inbound.receive(&bytes, &mut system.association, OwnControlLane, |event| match event {
+      | InboundEvent::Delivered { .. } => panic!("handshake is not a user message"),
+      | InboundEvent::Refused { .. } => {},
+      | InboundEvent::Dropped(error) => panic!("the envelope decodes: {error:?}"),
+      | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+    });
     assert_eq!(received, Err(ConnectionError::Framing(FramingError::FrameLength(FrameLengthError::TooLarge))));
     assert_eq!(system.association.state().peer_uid(), Some(a.uid()), "split={split}");
   }
@@ -877,7 +875,7 @@ fn control_messages_match_pekko_wire() {
     .send_quarantined(&Quarantined::new(a.clone(), UniqueAddress::new(b.address().clone(), b.uid() + 1)));
   receiver.receive(&sender.socket.drain());
   assert!(receiver.dropped.is_empty());
-  assert_eq!(receiver.inbound.take_quarantined_events(), [ThisActorSystemQuarantinedEvent::new(b, a)]);
+  assert_eq!(receiver.quarantined, [ThisActorSystemQuarantinedEvent::new(b, a)]);
 }
 
 #[test]
@@ -992,13 +990,14 @@ fn delivered_paths(envelope: OutboundEnvelope<String>) -> (Option<String>, Optio
   lane.push(OutboundItem::User(envelope));
   let mut paths = Vec::new();
   InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], Strings("s"))
-    .receive(
-      &socket.drain(),
-      &mut b.association,
-      OwnControlLane,
-      |envelope, _| paths.push((envelope.sender().map(str::to_owned), envelope.recipient().map(str::to_owned))),
-      |error| panic!("the frame decodes: {error:?}"),
-    )
+    .receive(&socket.drain(), &mut b.association, OwnControlLane, |event| match event {
+      | InboundEvent::Delivered { envelope, .. } => {
+        paths.push((envelope.sender().map(str::to_owned), envelope.recipient().map(str::to_owned)))
+      },
+      | InboundEvent::Refused { .. } => {},
+      | InboundEvent::Dropped(error) => panic!("the frame decodes: {error:?}"),
+      | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+    })
     .expect("well-formed framing");
   assert_eq!(paths.len(), 1);
   paths.remove(0)

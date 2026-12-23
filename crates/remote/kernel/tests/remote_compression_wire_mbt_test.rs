@@ -28,7 +28,7 @@ use std::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, CompressionTable, PeerCompression, TableKind},
-  connection::{ControlConnection, InboundConnection, OutboundConnection},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OutboundConnection},
   control::{ControlCodec, UniqueAddress},
   envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, ControlSender, HandshakeTransportSettings},
@@ -107,6 +107,7 @@ struct System {
 enum Received {
   Delivered { manifest: String, sender: Option<String>, recipient: Option<String> },
   Dropped(EnvelopeError),
+  Refused,
   Nothing,
 }
 
@@ -162,19 +163,18 @@ impl System {
     let received = RefCell::new(Received::Nothing);
     let connection = if stream == StreamId::Control { &mut self.from_control } else { &mut self.from_lane };
     connection
-      .receive(
-        bytes,
-        &mut self.association,
-        &mut self.control,
-        |envelope, manifest| {
+      .receive(bytes, &mut self.association, &mut self.control, |event| match event {
+        | InboundEvent::Delivered { envelope, message: manifest } => {
           *received.borrow_mut() = Received::Delivered {
             manifest,
             sender: envelope.sender().map(str::to_owned),
             recipient: envelope.recipient().map(str::to_owned),
           }
         },
-        |error| *received.borrow_mut() = Received::Dropped(error),
-      )
+        | InboundEvent::Refused { .. } => *received.borrow_mut() = Received::Refused,
+        | InboundEvent::Dropped(error) => *received.borrow_mut() = Received::Dropped(error),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("well-formed framing");
     received.into_inner()
   }
@@ -345,7 +345,7 @@ fn inbound_state(receiver: &System, kind: TableKind) -> (TableVersion, bool) {
 }
 
 // The decoders of the two streams have no tables (`NoInboundCompressions`,
-// `ArteryTcpTransport.scala:397`, `ArteryTransport.scala:977-979`).
+// `ArteryTcpTransport.scala:398`, `ArteryTransport.scala:977-979`).
 #[test]
 fn an_id_is_resolved_on_the_ordinary_stream_only() {
   for (kind, unknown) in
@@ -410,7 +410,7 @@ fn a_table_from_elsewhere_is_ignored() {
   let earlier = UniqueAddress::new(receiver_address(), RECEIVER + 1);
   assert_eq!(refused_advertisement(elsewhere, RECEIVER, 1, StreamId::Control), Received::Nothing);
   assert_eq!(refused_advertisement(earlier, RECEIVER, 1, StreamId::Control), Received::Nothing);
-  assert_eq!(refused_advertisement(peer.clone(), RECEIVER + 1, 1, StreamId::Control), Received::Nothing);
+  assert_eq!(refused_advertisement(peer.clone(), RECEIVER + 1, 1, StreamId::Control), Received::Refused);
   assert_eq!(refused_advertisement(peer, RECEIVER, 1, StreamId::Ordinary), Received::Nothing);
 }
 
@@ -504,6 +504,15 @@ fn compression_message(frame: &[u8]) -> CompressionMessage {
   ControlCodec::decode_compression(envelope).expect("a complete message").expect("a compression message")
 }
 
+/// What a control message of `origin` leads to at `system`.
+fn control_outcome(system: &System, origin: u64) -> Received {
+  if system.association.state().is_known_origin(origin) {
+    Received::Nothing
+  } else {
+    Received::Refused
+  }
+}
+
 impl WireDriver {
   fn new(kind: TableKind, log: Log) -> Self {
     Self {
@@ -531,7 +540,8 @@ impl WireDriver {
 
   fn receive_ad(&mut self) {
     let (frame, _) = self.ads.pop_front().expect("an advertisement in flight");
-    assert_eq!(self.sender.receive(StreamId::Control, &frame), Received::Nothing);
+    let expected = control_outcome(&self.sender, RECEIVER);
+    assert_eq!(self.sender.receive(StreamId::Control, &frame), expected);
     let answer = self.sender.control_frames();
     if !answer.is_empty() {
       let CompressionMessage::Ack { from, version, .. } = compression_message(&answer) else {
@@ -566,6 +576,7 @@ impl WireDriver {
 
   fn receive_message(&mut self) {
     let (frame, message) = self.messages.pop_front().expect("a message in flight");
+    let current = self.receiver.association.state().peer_uid() == Some(message.uid);
     let received = match (self.kind, self.receiver.receive(StreamId::Ordinary, &frame)) {
       | (TableKind::Manifest, Received::Delivered { manifest, .. }) => manifest,
       | (TableKind::ActorRef, Received::Delivered { sender, recipient, .. }) => {
@@ -573,11 +584,14 @@ impl WireDriver {
         recipient.expect("a recipient")
       },
       | (TableKind::Manifest, Received::Dropped(EnvelopeError::UnknownManifest))
-      | (TableKind::ActorRef, Received::Dropped(EnvelopeError::UnknownActorRef)) => "unknownManifest".to_owned(),
+      | (TableKind::ActorRef, Received::Dropped(EnvelopeError::UnknownActorRef)) => {
+        if current { "unknownManifest" } else { "closedTable" }.to_owned()
+      },
       | (_, Received::Dropped(error)) => panic!("the frame decodes: {error:?}"),
-      | (_, Received::Nothing) => "refused".to_owned(),
+      | (_, Received::Refused) => "refused".to_owned(),
+      | (_, Received::Nothing) => panic!("a user message has an outcome"),
     };
-    let known = ["refused", "unknownManifest", &message.manifest].contains(&received.as_str());
+    let known = ["refused", "closedTable", "unknownManifest", &message.manifest].contains(&received.as_str());
     self.outcome = if known { received } else { "wrongManifest".to_owned() };
   }
 
@@ -647,7 +661,8 @@ impl Driver for WireDriver {
       | "receiveAd" => self.receive_ad(),
       | "receiveAck" => {
         let (frame, _) = self.acks.pop_front().expect("an acknowledgement in flight");
-        assert_eq!(self.receiver.receive(StreamId::Control, &frame), Received::Nothing);
+        let expected = control_outcome(&self.receiver, header_of(&frame).origin_uid);
+        assert_eq!(self.receiver.receive(StreamId::Control, &frame), expected);
       },
       | "sendMessage" => {
         let manifest = step.nondet_picks.get("manifest").expect("the step picks a manifest");

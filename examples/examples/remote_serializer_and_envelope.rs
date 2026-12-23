@@ -35,7 +35,7 @@ use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::{tcp::TcpTransportError, RecordingFlightRecorder};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::{ControlCodec, UniqueAddress},
   envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
@@ -202,11 +202,8 @@ impl EnvelopeNode {
     let dropped = &mut self.dropped_inbound;
     self
       .inbound
-      .receive(
-        bytes,
-        &mut self.association,
-        OwnControlLane,
-        |envelope, message| {
+      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { envelope, message } => {
           let manifest = match &envelope.header().manifest {
             | HeaderRef::Literal(text) => text.clone(),
             | HeaderRef::Compressed(idx) => format!("compressed:{idx}"),
@@ -219,8 +216,10 @@ impl EnvelopeNode {
             message,
           });
         },
-        |err| dropped.push(err),
-      )
+        | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
+        | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
+      })
       .map_err(|err| io::Error::other(format!("inbound framing error: {err:?}")))
   }
 }

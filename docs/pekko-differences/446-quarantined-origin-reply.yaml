@@ -1,0 +1,17 @@
+category: Temporary
+topic: Reply to a message of a quarantined origin
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76'
+current_behavior: >-
+  Pekko answers a message of a quarantined origin with `Quarantined` on
+  the control stream, except for heartbeats, `Quarantined` itself, and a
+  quarantine known to be harmless. The kernel hands the message to the caller
+  as `RefusedOrigin::Quarantined` and sends nothing, so the peer does not learn
+  from its own messages that it is quarantined.
+issue: '#446'
+resolution_plan: >-
+  Send `Quarantined` from InboundConnection in a separate pull request. It is
+  kept apart from the order of decoding and checking because it adds outbound
+  traffic, and because the exceptions need two facts that the connection does
+  not have yet: whether the decoded message is a heartbeat, and whether the
+  quarantine is harmless. Test each exception.
+status: open

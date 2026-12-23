@@ -20,6 +20,8 @@
 mod connection_error;
 mod control_connection;
 mod inbound_connection;
+mod inbound_event;
+mod inbound_message;
 mod outbound_connection;
 mod own_control_lane;
 mod reply_route;
@@ -27,6 +29,8 @@ mod reply_route;
 pub use connection_error::ConnectionError;
 pub use control_connection::ControlConnection;
 pub use inbound_connection::InboundConnection;
+pub use inbound_event::InboundEvent;
+pub use inbound_message::InboundMessage;
 pub use outbound_connection::OutboundConnection;
 pub use own_control_lane::OwnControlLane;
 pub use reply_route::ReplyRoute;
