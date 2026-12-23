@@ -1,0 +1,14 @@
+category: Temporary
+topic: Supervised storage calls that end with the Tokio runtime of the application
+pekko_source: 'persistence/src/main/resources/reference.conf:108,188, actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-55,135-138 and actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:208-305,597-626'
+current_behavior: >-
+  By default Pekko runs the journal and snapshot store plugins on a dispatcher that it owns. That dispatcher does not
+  shut down while it has work, and it creates its executor again when work arrives later, so an open storage call goes
+  on. fraktor runs the supervised calls on the Tokio runtime of the application. When the application stops that
+  runtime, every open call fails with TokioDriverError::RuntimeStopped. The store can lose a write that it has
+  accepted, so the result of such a write is unknown.
+issue: '#2586'
+resolution_plan: >-
+  Run the supervised calls on an executor that fraktor owns and that finishes every accepted call (#2586), then delete
+  this entry.
+status: open

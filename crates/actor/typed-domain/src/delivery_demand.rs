@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2019-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What a producer controller sent, and what it may still ask its producer for.
+
+/// Sequences sent, requested and confirmed, and whether a request to the
+/// producer is open. One message answers one request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeliveryDemand {
+  /// Last sequence that was sent.
+  pub sent: u64,
+  /// Highest sequence that any consumer requested.
+  pub through: u64,
+  /// Highest sequence that any consumer confirmed.
+  pub confirmed: u64,
+  /// The producer was asked for a message that has not arrived yet.
+  pub requested: bool,
+}
+
+impl DeliveryDemand {
+  /// The producer is asked for one message before any consumer requests more.
+  pub const INITIAL: Self = Self { sent: 0, through: 1, confirmed: 0, requested: true };
+
+  /// Accepts the message that answers the open request, and asks for another
+  /// one while the limit allows it. Returns nothing when no request is open.
+  #[must_use]
+  pub const fn send(self) -> Option<Self> {
+    if self.requested && self.sent < self.through {
+      let sent = self.sent + 1;
+      Some(Self { sent, requested: sent < self.through, ..self })
+    } else {
+      None
+    }
+  }
+
+  /// Applies a consumer request. A higher limit opens a request to the
+  /// producer only when it leaves room for more than the next message.
+  #[must_use]
+  pub const fn request(self, confirmed: u64, through: u64) -> Self {
+    let acknowledged = self.acknowledge(confirmed);
+    if through > self.through {
+      let requested = self.requested || (through > self.sent && through - self.sent > 1);
+      Self { through, requested, ..acknowledged }
+    } else {
+      acknowledged
+    }
+  }
+
+  /// Applies a confirmation, which never changes the demand. A late one never
+  /// lowers the highest confirmation.
+  #[must_use]
+  pub const fn acknowledge(self, confirmed: u64) -> Self {
+    if confirmed > self.confirmed {
+      Self { confirmed, ..self }
+    } else {
+      self
+    }
+  }
+}

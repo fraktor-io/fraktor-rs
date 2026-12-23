@@ -23,10 +23,9 @@
 //! Creation, registration, and end of function references for [`SharedTables`].
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
-use core::mem;
 
 use super::{
-  executor_value::{SharedTables, WaitReason},
+  executor_value::{ExecutorState, ParentEntry, SharedTables, WaitReason},
   FunctionBoundary, ShardBoundary,
 };
 use crate::kernel::{
@@ -39,6 +38,56 @@ use crate::kernel::{
 };
 
 mod watch;
+
+/// A function reference that has been stopped and has not ended.
+pub(super) struct WaitingFunctionRef {
+  pub(super) reference: ActorRef,
+  /// Its children have been asked to stop, and the table of them says whether
+  /// one is left.
+  pub(super) has_asked: bool,
+}
+
+/// A function reference that has ended, with those who watched it. Whoever
+/// holds it tells them.
+pub(super) struct EndedFunctionRef {
+  reference: ActorRef,
+  watched_by: Vec<(ActorRef, ActorRef)>,
+}
+
+impl ExecutorState {
+  /// Returns whether `target` is a function reference that has not ended,
+  /// whether it is live or waits for what is below it.
+  pub(super) fn has_function_ref(&self, target: &ActorRef) -> bool {
+    self.function_refs.contains(target) || self.waiting_function_refs.iter().any(|waiting| &waiting.reference == target)
+  }
+
+  /// Notes that the children of `target` are being asked to stop, if it is a
+  /// function reference that waits for them.
+  pub(super) fn note_children_asked(&mut self, target: &ActorRef) {
+    if let Some(waiting) = self.waiting_function_refs.iter_mut().find(|waiting| &waiting.reference == target) {
+      waiting.has_asked = true;
+    }
+  }
+
+  /// Takes `target` off the references that wait for their end when nothing
+  /// that it waits for is left: its stop has asked its children, they have
+  /// ended, and the references it owns have too.
+  ///
+  /// The same section takes those who watch `target`, as Pekko's
+  /// `sendTerminated` does (`ActorRef.scala:903-918`). So nobody else tells
+  /// them, and the end of the system does not take them away.
+  pub(super) fn take_ended_function_ref(&mut self, target: &ActorRef) -> Option<EndedFunctionRef> {
+    let index =
+      self.waiting_function_refs.iter().position(|waiting| waiting.has_asked && &waiting.reference == target)?;
+    let waits_for_child = self.parent_entry(target).is_some_and(ParentEntry::has_dying_children);
+    let waits_for_reference = self.function_parents.iter().any(|(_, owner)| owner == target);
+    if waits_for_child || waits_for_reference {
+      return None;
+    }
+    let reference = self.waiting_function_refs.remove(index).reference;
+    Some(EndedFunctionRef { watched_by: self.take_non_cell_watchers(target), reference })
+  }
+}
 
 impl SharedTables {
   /// Creates the boundary of a function reference, which tells a waiting
@@ -180,12 +229,16 @@ impl SharedTables {
     false
   }
 
-  /// Removes `target` from the live function reference table and closes
-  /// its boundary. Returns `false` when another stop took it first.
+  /// Moves `target` from the live function references to those that wait for
+  /// their end, and closes its boundary. Returns `false` when another stop took
+  /// it first.
   fn close_function_ref(&self, target: &ActorRef) -> bool {
     let reference = self.inner.with(|s| {
       s.entryless_child_names.remove(&target.key());
-      s.function_refs.iter().position(|reference| reference == target).map(|index| s.function_refs.remove(index))
+      let index = s.function_refs.iter().position(|reference| reference == target)?;
+      let reference = s.function_refs.remove(index);
+      s.waiting_function_refs.push(WaitingFunctionRef { reference: reference.clone(), has_asked: false });
+      Some(reference)
     });
     let Some(reference) = reference else {
       return false;
@@ -203,83 +256,45 @@ impl SharedTables {
   /// Pekko's `sendTerminated` empties `_watchedBy` once
   /// (`ActorRef.scala:899-927`): a parent's stop that reaches a reference a
   /// termination callback already stopped tells nobody again.
+  ///
+  /// `target` goes from the live table to the waiting list in one section.
+  /// Another thread may start to watch it, or end a child, before this stop
+  /// goes on. Whoever finds that nothing is left to wait for, this stop or the
+  /// last end below `target`, tells the end (#2370).
   pub(super) fn stop_function_ref(&self, target: &ActorRef) {
     if !self.close_function_ref(target) {
       return;
     }
     self.stop_function_refs_of(target);
     self.unwatch_non_cell(target);
-    if self.stop_children_and_wait(target, WaitReason::Termination) || self.owned_refs_pending(target) {
-      self.inner.with(|s| {
-        if !s.waiting_function_refs.contains(target) {
-          s.waiting_function_refs.push(target.clone());
-        }
-      });
-      return;
+    self.stop_children_and_wait(target, WaitReason::Termination);
+    if let Some(ended) = self.inner.with(|s| s.take_ended_function_ref(target)) {
+      self.finish_function_ref(ended);
     }
-    self.finish_function_ref(target);
   }
 
-  /// Returns whether a function reference owned by `target` is still unfinished.
-  pub(super) fn owned_refs_pending(&self, target: &ActorRef) -> bool {
-    let owned: Vec<ActorRef> = self.inner.with(|s| {
-      s.function_parents
-        .iter()
-        .filter(|(held, owner)| owner == target && held != target)
-        .map(|(held, _)| held.clone())
-        .collect()
-    });
-    for held in owned {
-      let active = self.inner.with(|s| s.function_refs.contains(&held) || s.waiting_function_refs.contains(&held));
-      if active || self.tree.has_cell_children(&held.path()) {
-        return true;
-      }
-    }
-    false
-  }
-
-  /// Finishes a function reference whose children and owned references have all ended.
-  pub(super) fn finish_function_ref(&self, target: &ActorRef) {
-    let (owner, dropped_waiting, dropped_parents) = self.inner.with(|s| {
-      let mut kept_w = Vec::with_capacity(s.waiting_function_refs.len());
-      let mut dropped_w = Vec::new();
-      for held in mem::take(&mut s.waiting_function_refs) {
-        if &held == target {
-          dropped_w.push(held);
-        } else {
-          kept_w.push(held);
-        }
-      }
-      s.waiting_function_refs = kept_w;
-      let owner = s.function_parents.iter().find(|(held, _)| held == target).map(|(_, owner)| owner.clone());
-      let mut kept_p = Vec::with_capacity(s.function_parents.len());
-      let mut dropped_p = Vec::new();
-      for pair in mem::take(&mut s.function_parents) {
-        if &pair.0 == target {
-          dropped_p.push(pair);
-        } else {
-          kept_p.push(pair);
-        }
-      }
-      s.function_parents = kept_p;
-      (owner, dropped_w, dropped_p)
-    });
-    drop(dropped_waiting);
-    drop(dropped_parents);
-    self.notify_non_cell_watchers(target, true, false);
-    self.run_termination_callbacks(target);
-    let dropped_ref_parents = self.inner.with(|s| {
+  /// Tells the end of a function reference that
+  /// [`ExecutorState::take_ended_function_ref`] gave to the caller, and then
+  /// ends its owner if the owner waited for nothing else. The end of the system
+  /// goes on if it waited for the reference.
+  pub(super) fn finish_function_ref(&self, ended: EndedFunctionRef) {
+    let EndedFunctionRef { reference: target, watched_by } = ended;
+    self.tell_non_cell_watchers(&target, watched_by, true, false);
+    self.run_termination_callbacks(&target);
+    let (children, owners, ended_owner) = self.inner.with(|s| {
       s.hook_child_creation_refused.remove(&target.key());
-      s.take_ref_parents(target)
+      let children = s.take_ref_parents(&target);
+      let owners: Vec<_> = s.function_parents.extract_if(.., |(held, _)| held == &target).collect();
+      let ended_owner = owners.first().and_then(|(_, owner)| s.take_ended_function_ref(owner));
+      (children, owners, ended_owner)
     });
-    drop(dropped_ref_parents);
-    if let Some(owner) = owner {
-      let owner_waiting = self.inner.with(|s| s.waiting_function_refs.contains(&owner));
-      if owner_waiting && !self.tree.has_cell_children(&owner.path()) && !self.owned_refs_pending(&owner) {
-        self.finish_function_ref(&owner);
-      }
+    drop(children);
+    drop(owners);
+    if let Some(owner) = ended_owner {
+      self.finish_function_ref(owner);
     }
     self.check_guardian_branch_progress();
+    self.hand_end_to_pool();
   }
 
   /// Closes the registration table of `parent` and ends every function

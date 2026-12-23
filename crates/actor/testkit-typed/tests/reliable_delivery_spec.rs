@@ -319,11 +319,11 @@ fn late_request_from_replaced_consumer_keeps_delivery_in_order() {
   kit.shutdown_test_kit();
 }
 
-// ConsumerControllerImpl.scala L564-584: the first confirmation requests
-// `seqNr - 1 + flowControlWindow` and only `requested - seqNr == window / 2`
-// renews demand afterwards, so Pekko grants no demand past a window of two.
+// ProducerControllerImpl.scala L499-512: the first Request of a window of two raises the
+// limit to the next sequence, which does not ask the producer again. The confirmation does not
+// raise it (ConsumerControllerImpl.scala L564-584), so Pekko stops after one message.
 #[test]
-fn window_of_two_grants_no_demand_after_the_first_window_as_in_pekko() {
+fn window_of_two_asks_for_one_message_as_in_pekko() {
   let mut kit = ActorTestKit::new("ReliableDeliveryWindowOfTwo");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let deliveries = kit.create_test_probe::<Delivery<u64>>();
@@ -332,16 +332,11 @@ fn window_of_two_grants_no_demand_after_the_first_window_as_in_pekko() {
   consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
   consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
   producer.tell(ProducerController::start(requests.actor_ref().clone()));
-  for n in 1..=2 {
-    let request = requests.receive_message();
-    assert_eq!(request.current_seq_nr, n);
-    request.send_next_to.tell(n);
-  }
-  for seq_nr in 1..=2 {
-    let delivery = deliveries.receive_message();
-    assert_eq!(delivery.seq_nr, seq_nr);
-    delivery.confirm_to.tell(Confirmed);
-  }
+  requests.receive_message().send_next_to.tell(1);
+  requests.expect_no_message();
+  let delivery = deliveries.receive_message();
+  assert_eq!(delivery.seq_nr, 1);
+  delivery.confirm_to.tell(Confirmed);
   requests.expect_no_message();
   kit.stop(&producer);
   kit.stop(&consumer);
@@ -689,7 +684,9 @@ struct Divergence {
   action: String,
   model: u64,
   actual: u64,
-  same_demand: bool,
+  /// Demand of the model and of the controllers when they differ: the sequence requested from the
+  /// producer, and the confirmation in that request.
+  demand: Option<((u64, u64), (u64, u64))>,
 }
 
 impl PartialEq for Snapshot {
@@ -699,12 +696,13 @@ impl PartialEq for Snapshot {
     }
     let (model, actual) = if self.runtime.is_some() { (other, self) } else { (self, other) };
     if let Some((action, mismatch)) = &actual.runtime {
+      let demand = |snapshot: &Self| (snapshot.state.requested, snapshot.state.acknowledged);
+      let demands = (demand(model), demand(actual));
       mismatch.borrow_mut().get_or_insert(Divergence {
         action: action.clone(),
         model: model.state.delivered,
         actual: actual.state.delivered,
-        same_demand: model.state.requested == actual.state.requested
-          && model.state.acknowledged == actual.state.acknowledged,
+        demand: (demands.0 != demands.1).then_some(demands),
       });
     }
     false
@@ -769,8 +767,15 @@ impl Session {
     self.request = Some(request);
   }
 
-  fn observe_renewal(&mut self) {
-    if self.request.is_none() && self.sent < self.limit {
+  /// Applies the limit of a Request and tells whether the producer is asked again.
+  fn raise(&mut self, through: u64) -> bool {
+    let renewed = self.request.is_none() && through > self.limit && through > self.sent + 1;
+    self.limit = self.limit.max(through);
+    renewed
+  }
+
+  fn observe_renewal(&mut self, expected: bool) {
+    if expected {
       self.observe_request();
     } else {
       self.requests.expect_no_message();
@@ -780,11 +785,12 @@ impl Session {
   fn send(&mut self) {
     let request = self.request.take().expect("send requires demand");
     self.sent += 1;
+    let mut expected = self.sent < self.limit;
     let opens = self.fresh && self.sent == self.first;
     let accepted = opens || !self.fresh;
     if opens {
       self.window = self.first + 3;
-      self.limit = self.limit.max(self.window);
+      expected |= self.raise(self.window);
       self.fresh = false;
     }
     request.send_next_to.tell(self.sent);
@@ -793,7 +799,7 @@ impl Session {
     } else {
       self.deliveries.expect_no_message();
     }
-    self.observe_renewal();
+    self.observe_renewal(expected);
   }
 
   fn confirm(&mut self) {
@@ -805,16 +811,18 @@ impl Session {
     if n == self.first || extend {
       self.advertised = self.advertised.max(n);
     }
-    if extend {
+    let expected = if extend {
       self.window += 2;
-      self.limit = self.limit.max(self.window);
-    }
+      self.raise(self.window)
+    } else {
+      false
+    };
     if n < self.sent {
       self.delivery = Some(self.deliveries.receive_message());
     } else {
       self.deliveries.expect_no_message();
     }
-    self.observe_renewal();
+    self.observe_renewal(expected);
   }
 
   fn restart(&mut self) {
@@ -843,13 +851,14 @@ impl Session {
   fn replace(&mut self) {
     let resend = self.sent > self.advertised;
     self.confirmed = self.advertised;
-    if resend {
+    let expected = if resend {
       self.first = self.advertised + 1;
       self.window = self.advertised + 4;
-      self.limit = self.limit.max(self.window);
+      self.raise(self.window)
     } else {
       self.first = self.sent + 1;
-    }
+      false
+    };
     self.fresh = !resend;
     let deliveries = self.kit.create_test_probe::<Delivery<u64>>();
     let consumer = self.kit.spawn(ConsumerController::with_window(4));
@@ -863,7 +872,7 @@ impl Session {
     } else {
       self.deliveries.expect_no_message();
     }
-    self.observe_renewal();
+    self.observe_renewal(expected);
   }
 
   /// The destination starts again and receives the delivery in flight again.
@@ -879,8 +888,8 @@ impl Session {
     let (held, through) = self.stale.take().expect("replaced consumer holds a delivery");
     held.confirm_to.tell(Confirmed);
     self.advertised = self.advertised.max(held.seq_nr);
-    self.limit = self.limit.max(through);
-    self.observe_renewal();
+    let expected = self.raise(through);
+    self.observe_renewal(expected);
   }
 }
 
@@ -991,7 +1000,7 @@ fn rejects_skipped_delivery() {
     "if (n < received) n + 2",
     "0x431",
     4,
-    Divergence { action: "confirm".into(), model: 3, actual: 2, same_demand: true },
+    Divergence { action: "confirm".into(), model: 3, actual: 2, demand: None },
   );
 }
 
@@ -1004,7 +1013,7 @@ fn rejects_missing_restart_delivery() {
     "if (resend) delivered else 0",
     "0x4b6",
     7,
-    Divergence { action: "restart".into(), model: 0, actual: 3, same_demand: true },
+    Divergence { action: "restart".into(), model: 0, actual: 3, demand: None },
   );
 }
 
@@ -1017,7 +1026,7 @@ fn rejects_idle_restart_without_first() {
     "else first,",
     "0x433",
     4,
-    Divergence { action: "send".into(), model: 0, actual: 2, same_demand: true },
+    Divergence { action: "send".into(), model: 0, actual: 2, demand: None },
   );
 }
 
@@ -1030,7 +1039,7 @@ fn rejects_ignored_late_request() {
     "limit",
     "0x61c",
     8,
-    Divergence { action: "replaced".into(), model: 2, actual: 2, same_demand: false },
+    Divergence { action: "replaced".into(), model: 3, actual: 3, demand: Some(((0, 1), (5, 2))) },
   );
 }
 
@@ -1043,7 +1052,7 @@ fn rejects_dropped_sequence_past_the_window() {
     "val accepted = opens or (not(fresh) and seq <= window)",
     "0x9fa",
     14,
-    Divergence { action: "confirm".into(), model: 0, actual: 6, same_demand: true },
+    Divergence { action: "confirm".into(), model: 0, actual: 6, demand: None },
   );
 }
 
@@ -1057,7 +1066,7 @@ fn rejects_delivery_lost_when_the_consumer_starts_again() {
     "delivered' = 0,\n    sent'",
     "0x5",
     2,
-    Divergence { action: "start".into(), model: 0, actual: 1, same_demand: true },
+    Divergence { action: "start".into(), model: 0, actual: 1, demand: None },
   );
 }
 
@@ -1072,6 +1081,21 @@ fn rejects_stop_without_the_last_confirmation() {
     "replace(advertised, 0, 0)",
     "0x13",
     14,
-    Divergence { action: "stop".into(), model: 3, actual: 0, same_demand: true },
+    Divergence { action: "stop".into(), model: 3, actual: 0, demand: None },
+  );
+}
+
+// ProducerControllerImpl.scala L499-512: a Request that leaves room for the next message
+// only does not ask the producer again.
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_request_without_room_for_two() {
+  assert_mutant_diverges(
+    "step",
+    "after > before and after > last + 1",
+    "after > before and after > last",
+    "0x9",
+    11,
+    Divergence { action: "restart".into(), model: 2, actual: 2, demand: Some(((5, 0), (0, 0))) },
   );
 }

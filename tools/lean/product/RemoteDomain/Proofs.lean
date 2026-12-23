@@ -1346,7 +1346,7 @@ theorem clear_resets_window_and_counts_discarded (w : DeliveryWindow) :
 
 /- Informal: incarnation clear and reply UID admission match `remote_system_message.qnt`
 (`clearDelivery`, `admittedFromPeer`). -/
-theorem clear_incarnation_and_uid_guards (obs ann peer rep : U64) :
+theorem clear_incarnation_and_uid_guards (obs ann : U32) (peer rep : U64) :
     system_message.delivery_window.DeliveryWindow.should_clear_for_incarnation obs ann =
       ok (decide (ann.val ≤ obs.val)) ∧
     system_message.delivery_window.DeliveryWindow.is_reply_uid_valid peer rep =
@@ -1806,40 +1806,28 @@ theorem heavy_hitter_next_slot_in_bounds (c : HeavyHitterCapacity) (slot : U32) 
 
 open remote_watcher.node_reachability
 open remote_watcher.unreachable_decision
-open remote_watcher.recovery_decision
-open remote_watcher.reentrancy_decision
 open remote_watcher.watched_node_state
 
 /- Informal: `should_send_heartbeat` returns `false` whenever `watched_count = 0`, and returns
-`true` iff the watcher is active, not publishing `AddressTerminated`, watches at least one actor,
-and the node is `Reachable` (`remote_watcher.qnt`: `zeroWatchedExcludedFromHeartbeats`). -/
-theorem watched_node_heartbeat_eligibility_iff
-    (s : WatchedNodeState) (stopped publishing : Bool) :
-    remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
-      s stopped publishing ⦃ b =>
+`true` iff the node watches at least one actor and is `Reachable` (`remote_watcher.qnt`:
+`monitorsOnlyLiveNodes`). -/
+theorem watched_node_heartbeat_eligibility_iff (s : WatchedNodeState) :
+    remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat s ⦃ b =>
       (s.watched_count = 0#u32 → b = false) ∧
-      (b = true ↔
-        (stopped = false ∧ publishing = false ∧
-         0 < s.watched_count.val ∧ s.reachability = NodeReachability.Reachable)) ⦄ := by
+      (b = true ↔ (0 < s.watched_count.val ∧ s.reachability = NodeReachability.Reachable)) ⦄ := by
   unfold remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
-  cases stopped <;> cases publishing
-  · by_cases hpos : s.watched_count > 0#u32
-    · cases hr : s.reachability <;> simp only [hpos, ↓reduceIte]
-      · refine (WP.spec_ok _).2 ⟨fun h0 => by rw [h0] at hpos; scalar_tac,
-          ⟨fun _ => ⟨trivial, trivial, by scalar_tac, trivial⟩, fun _ => rfl⟩⟩
-      · refine (WP.spec_ok _).2 ⟨fun _ => rfl,
-          ⟨fun h => Bool.noConfusion h, fun ⟨_, _, _, hc⟩ => NodeReachability.noConfusion hc⟩⟩
-      · refine (WP.spec_ok _).2 ⟨fun _ => rfl,
-          ⟨fun h => Bool.noConfusion h, fun ⟨_, _, _, hc⟩ => NodeReachability.noConfusion hc⟩⟩
-    · simp only [hpos, ↓reduceIte]
-      exact (WP.spec_ok _).2 ⟨fun _ => rfl, ⟨fun h => Bool.noConfusion h, fun ⟨_, _, hgt, _⟩ => by scalar_tac⟩⟩
-  · simp [WP.spec_ok]
-  · simp [WP.spec_ok]
-  · simp [WP.spec_ok]
+  by_cases hpos : s.watched_count > 0#u32
+  · cases hr : s.reachability <;> simp only [hpos, ↓reduceIte]
+    · refine (WP.spec_ok _).2 ⟨fun h0 => by rw [h0] at hpos; scalar_tac,
+        ⟨fun _ => ⟨by scalar_tac, trivial⟩, fun _ => rfl⟩⟩
+    · refine (WP.spec_ok _).2 ⟨fun _ => rfl,
+        ⟨fun h => Bool.noConfusion h, fun ⟨_, hc⟩ => NodeReachability.noConfusion hc⟩⟩
+  · simp only [hpos, ↓reduceIte]
+    exact (WP.spec_ok _).2 ⟨fun _ => rfl, ⟨fun h => Bool.noConfusion h, fun ⟨hgt, _⟩ => by scalar_tac⟩⟩
 
 /- Informal: `mark_unreachable` ignores unwatched nodes, emits `AddressTerminated` once on the
 `Reachable -> Unreachable` transition (triggering quarantine iff `has_known_uid`), and suppresses
-duplicate emissions on subsequent reap cycles (`remote_watcher.qnt`: `singleAddressTerminated`). -/
+duplicate emissions on subsequent reap cycles (`remote_watcher.qnt`: `reportsOnce`). -/
 theorem watched_node_unreachable_emits_once
     (s : WatchedNodeState) (has_uid : Bool) :
     (s.watched_count = 0#u32 →
@@ -1852,9 +1840,9 @@ theorem watched_node_unreachable_emits_once
         r.2 = UnreachableDecision.EmitAddressTerminated has_uid ∧
         remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable r.1 has_uid ⦃ r2 =>
           r2.1 = r.1 ∧ r2.2 = UnreachableDecision.AlreadyUnreachable ⦄ ⦄) ∧
-    (s.watched_count ≠ 0#u32 → s.reachability = NodeReachability.Quarantined →
+    (s.watched_count ≠ 0#u32 → s.reachability = NodeReachability.Unreachable →
       remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable s has_uid ⦃ r =>
-        r.1 = s ∧ r.2 = UnreachableDecision.AlreadyQuarantined ⦄) := by
+        r.1 = s ∧ r.2 = UnreachableDecision.AlreadyUnreachable ⦄) := by
   refine ⟨?_, ?_, ?_⟩
   · intro h0; unfold remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable; simp [h0, WP.spec_ok]
   · intro hne hr
@@ -1864,81 +1852,43 @@ theorem watched_node_unreachable_emits_once
     simp [hne, WP.spec_ok]
   · intro hne hq; unfold remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable; simp [hne, hq, WP.spec_ok]
 
-/- Informal: `mark_reachable` clears `Unreachable` back to `Reachable` with `Recovered`, preserves
-`Reachable` with `AlreadyReachable`, and blocks recovery when `Quarantined`
-(`remote_watcher.qnt`: `quarantineBlocksRecovery`). -/
-theorem watched_node_recovery_clears_unreachable_unless_quarantined
-    (s : WatchedNodeState) :
-    remote_watcher.watched_node_state.WatchedNodeState.mark_reachable s ⦃ r =>
-      r.1.watched_count = s.watched_count ∧
-      (s.reachability = NodeReachability.Unreachable →
-        r.1.reachability = NodeReachability.Reachable ∧ r.2 = RecoveryDecision.Recovered) ∧
-      (s.reachability = NodeReachability.Quarantined →
-        r.1.reachability = NodeReachability.Quarantined ∧ r.2 = RecoveryDecision.BlockedByQuarantine) ∧
-      (s.reachability = NodeReachability.Reachable →
-        r.1.reachability = NodeReachability.Reachable ∧ r.2 = RecoveryDecision.AlreadyReachable) ⦄ := by
-  unfold remote_watcher.watched_node_state.WatchedNodeState.mark_reachable
-  cases hr : s.reachability <;> simp [hr, WP.spec_ok]
-
-/- Informal: `register_watch` saturating-increments `watched_count` (`≥ 1`), and `unregister_watch`
-clears transient `Unreachable` status on last-watch removal while preserving `Quarantined`. -/
-theorem watched_node_register_and_unregister_spec (s : WatchedNodeState) :
+/- Informal: `register_watch` saturating-increments `watched_count` (`≥ 1`). The first watch makes the
+node `Reachable`, and a further one keeps its reachability (`RemoteWatcher.scala:239-247`,
+`remote_watcher.qnt`: `onlyFirstWatchForgets`). -/
+theorem watched_node_first_watch_starts_over (s : WatchedNodeState) :
     remote_watcher.watched_node_state.WatchedNodeState.register_watch s ⦃ r =>
-      1 ≤ r.watched_count.val ∧ r.reachability = s.reachability ⦄ ∧
+      1 ≤ r.watched_count.val ∧
+      (s.watched_count = 0#u32 → r.reachability = NodeReachability.Reachable) ∧
+      (s.watched_count ≠ 0#u32 → r.reachability = s.reachability) ⦄ := by
+  unfold remote_watcher.watched_node_state.WatchedNodeState.register_watch
+  by_cases h0 : s.watched_count = 0#u32
+  · simp only [h0, ↓reduceIte, lift, bind_ok]
+    exact (WP.spec_ok _).2 ⟨u32_saturating_add_one_pos 0#u32, fun _ => rfl, fun h => absurd rfl h⟩
+  · simp only [h0, ↓reduceIte, lift, bind_ok]
+    exact (WP.spec_ok _).2 ⟨u32_saturating_add_one_pos s.watched_count, fun h => h.elim, fun _ => rfl⟩
+
+/- Informal: `unregister_watch` decrements a positive `watched_count`, reports whether it removed the
+last watch, and never changes the reachability (`RemoteWatcher.scala:284-288`). -/
+theorem watched_node_unregister_keeps_reachability (s : WatchedNodeState) :
     (s.watched_count = 0#u32 →
       remote_watcher.watched_node_state.WatchedNodeState.unregister_watch s ⦃ r =>
         r.1 = s ∧ r.2 = false ⦄) ∧
-    (s.watched_count = 1#u32 →
-      remote_watcher.watched_node_state.WatchedNodeState.unregister_watch s ⦃ r =>
-        r.1.watched_count = 0#u32 ∧ r.2 = true ∧
-        (s.reachability = NodeReachability.Quarantined →
-          r.1.reachability = NodeReachability.Quarantined) ∧
-        (s.reachability ≠ NodeReachability.Quarantined →
-          r.1.reachability = NodeReachability.Reachable) ⦄) ∧
-    (1 < s.watched_count.val →
+    (s.watched_count ≠ 0#u32 →
       remote_watcher.watched_node_state.WatchedNodeState.unregister_watch s ⦃ r =>
         r.1.watched_count.val = s.watched_count.val - 1 ∧
-        r.1.reachability = s.reachability ∧ r.2 = false ⦄) := by
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · unfold remote_watcher.watched_node_state.WatchedNodeState.register_watch
-    simp only [lift, bind_ok]
-    exact (WP.spec_ok _).2 ⟨u32_saturating_add_one_pos s.watched_count, rfl⟩
-  · intro h0; unfold remote_watcher.watched_node_state.WatchedNodeState.unregister_watch; simp [h0, WP.spec_ok]
-  · intro h1; unfold remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
-    cases hr : s.reachability <;> simp [h1, WP.spec_ok]
-  · intro hgt1
+        r.1.reachability = s.reachability ∧
+        (r.2 = true ↔ s.watched_count.val = 1) ⦄) := by
+  refine ⟨?_, ?_⟩
+  · intro h0
     unfold remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
-    have hne0 : ¬ (s.watched_count = 0#u32) := by intro h; rw [h] at hgt1; scalar_tac
-    have hne1 : ¬ (s.watched_count = 1#u32) := by intro h; rw [h] at hgt1; scalar_tac
-    simp only [hne0, hne1, ↓reduceIte]
+    simp [h0, WP.spec_ok]
+  · intro hne
+    unfold remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
+    have hpos : 0 < s.watched_count.val := by scalar_tac
+    simp only [hne, ↓reduceIte]
     step with UScalar.sub_spec as ⟨d, hd⟩
-    scalar_tac
-
-/- Informal: `mark_quarantined` seals the node in `Quarantined`, blocking heartbeats and recovery. -/
-theorem watched_node_quarantine_blocks_heartbeat_and_recovery
-    (s : WatchedNodeState) (stopped publishing : Bool) :
-    remote_watcher.watched_node_state.WatchedNodeState.mark_quarantined s ⦃ q =>
-      q.reachability = NodeReachability.Quarantined ∧
-      remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat q stopped publishing ⦃ b =>
-        b = false ⦄ ∧
-      remote_watcher.watched_node_state.WatchedNodeState.mark_reachable q ⦃ r =>
-        r.1 = q ∧ r.2 = RecoveryDecision.BlockedByQuarantine ⦄ ⦄ := by
-  unfold remote_watcher.watched_node_state.WatchedNodeState.mark_quarantined
-  refine (WP.spec_ok _).2 ⟨rfl, ?_, ?_⟩
-  · unfold remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
-    cases stopped <;> cases publishing <;> by_cases hpos : s.watched_count > 0#u32 <;> simp [hpos, WP.spec_ok]
-  · unfold remote_watcher.watched_node_state.WatchedNodeState.mark_reachable
-    simp [WP.spec_ok]
-
-/- Informal: `ReentrancyDecision.evaluate` rejects commands when stopped, defers reentrant
-watch/unwatch during `AddressTerminated` publication, and applies immediately otherwise
-(`remote_watcher.qnt`: `publicationSerialized`). -/
-theorem reentrancy_decision_spec (stopped publishing : Bool) :
-    remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate stopped publishing ⦃ d =>
-      (stopped = true → d = ReentrancyDecision.RejectStopped) ∧
-      (stopped = false → publishing = true → d = ReentrancyDecision.DeferDuringPublication) ∧
-      (stopped = false → publishing = false → d = ReentrancyDecision.ApplyImmediately) ⦄ := by
-  unfold remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate
-  cases stopped <;> cases publishing <;> simp [WP.spec_ok]
+    refine ⟨by scalar_tac, ?_⟩
+    rw [decide_eq_true_iff]
+    constructor <;> intro h <;> scalar_tac
 
 end RemoteDomain.Proofs

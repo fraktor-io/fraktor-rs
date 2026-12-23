@@ -615,8 +615,8 @@ impl GraphInterpreter {
         return;
       }
       if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
-        // `EagerTerminateInput`: pushes after a deferred cancel are ignored (`GraphStage.scala:778`).
-        drop(self.connections[conn_id].take_delivered_slot());
+        // `EagerTerminateInput` ignores the push, and the element stays available to `grab` until
+        // the timer cancels the inlet (`GraphStage.scala:142-145,775-788`).
         return;
       }
       if let Some(mut handler) = self.stages[stage_id].take_in_handler(in_idx) {

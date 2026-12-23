@@ -9,9 +9,11 @@
 //
 // A replacement consumer resumes at the first unconfirmed sequence, or at the next sequence when
 // every message was confirmed. The producer keeps the highest requested sequence and the highest
-// confirmation from any consumer, and the consumer accepts the next expected sequence even past
-// its own window. A replaced consumer either stays alive (`restart`) and may confirm late
-// (`replaced`), or stops first (`stop`) and acknowledges its last confirmation.
+// confirmation from any consumer. A RequestNext that follows a Request carries the confirmation
+// of that Request, which is 0 for the first one of a consumer. The consumer accepts the next
+// expected sequence even past its own window. A replaced consumer either stays alive (`restart`)
+// and may confirm late (`replaced`), or stops first (`stop`) and acknowledges its last
+// confirmation.
 //
 // Deliberate differences of the model, and why:
 // - No message is lost and no timer runs. The controllers have no recovery
@@ -52,6 +54,11 @@ module typed_delivery {
 
   pure def max(a: int, b: int): int = if (a > b) a else b
 
+  // ProducerControllerImpl L499-512: a Request asks the producer again only when it raises the
+  // limit past the next sequence.
+  pure def renews(asked: int, last: int, before: int, after: int): bool =
+    asked == 0 and after > before and after > last + 1
+
   action init = all {
     sent' = 0, confirmed' = 0, advertised' = 0, limit' = 1, window' = 0,
     requested' = 1, acknowledged' = 0, delivered' = 0, received' = 0, first' = 1,
@@ -65,10 +72,12 @@ module typed_delivery {
     val accepted = opens or not(fresh)
     val w = if (opens) first + 3 else window
     val end = max(limit, w)
+    val room = seq < limit
+    val renewed = not(room) and renews(0, seq, limit, end)
     all {
       sent' = seq, confirmed' = confirmed, advertised' = advertised, limit' = end, window' = w,
-      requested' = if (seq < end) seq + 1 else 0,
-      acknowledged' = if (seq < end) advertised else acknowledged,
+      requested' = if (room or renewed) seq + 1 else 0,
+      acknowledged' = if (room) advertised else if (renewed) 0 else acknowledged,
       delivered' = if (delivered == 0 and accepted) seq else delivered,
       received' = if (accepted) seq else received,
       first' = first, fresh' = (fresh and not(opens)), staleSeq' = staleSeq, staleThrough' = staleThrough,
@@ -82,11 +91,11 @@ module typed_delivery {
     val w = if (extend) window + 2 else window
     val end = max(limit, w)
     val adv = if (n == first or extend) max(advertised, n) else advertised
-    val renewed = requested == 0 and sent < end
+    val renewed = renews(requested, sent, limit, end)
     all {
       sent' = sent, confirmed' = n, advertised' = adv, limit' = end, window' = w,
       requested' = if (renewed) sent + 1 else requested,
-      acknowledged' = if (renewed) adv else acknowledged,
+      acknowledged' = if (renewed) n else acknowledged,
       delivered' = if (n < received) n + 1 else 0, received' = received,
       first' = first, fresh' = fresh, staleSeq' = staleSeq, staleThrough' = staleThrough,
     },
@@ -97,11 +106,11 @@ module typed_delivery {
     val resend = sent > reported
     val w = if (resend) reported + 4 else window
     val end = max(limit, w)
-    val renewed = requested == 0 and sent < end
+    val renewed = renews(requested, sent, limit, end)
     all {
       sent' = sent, confirmed' = reported, advertised' = reported, limit' = end, window' = w,
       requested' = if (renewed) sent + 1 else requested,
-      acknowledged' = if (renewed) reported else acknowledged,
+      acknowledged' = if (renewed) 0 else acknowledged,
       delivered' = if (resend) reported + 1 else 0, received' = sent,
       first' = if (resend) reported + 1 else sent + 1,
       fresh' = not(resend),
@@ -140,11 +149,11 @@ module typed_delivery {
     staleSeq > 0,
     val adv = max(advertised, staleSeq)
     val end = max(limit, staleThrough)
-    val renewed = requested == 0 and sent < end
+    val renewed = renews(requested, sent, limit, end)
     all {
       sent' = sent, confirmed' = confirmed, advertised' = adv, limit' = end, window' = window,
       requested' = if (renewed) sent + 1 else requested,
-      acknowledged' = if (renewed) adv else acknowledged,
+      acknowledged' = if (renewed) staleSeq else acknowledged,
       delivered' = delivered, received' = received, first' = first, fresh' = fresh, staleSeq' = 0, staleThrough' = 0,
     },
   }
@@ -157,7 +166,8 @@ module typed_delivery {
     confirmed <= sent, advertised <= sent, staleSeq <= sent,
     sent <= limit, window <= limit, limit <= advertised + 4,
     staleThrough <= staleSeq + 4,
-    requested == (if (sent < limit) sent + 1 else 0),
+    requested == 0 or (requested == sent + 1 and sent < limit),
+    sent + 1 < limit implies requested > 0,
     acknowledged <= advertised,
     first <= confirmed + 1,
     fresh implies sent == confirmed,
@@ -205,13 +215,15 @@ module typed_delivery {
 
   // The counterexample from review: the replaced consumer's late Request(2, 6) grants
   // sequence 6 past the current consumer's window (5), and 6 is still delivered.
+  // The Request(0, 5) of the replacement leaves room for the next message only, so it asks for none.
   run lateRequestTest = init.then(send).then(send).then(send).then(send)
     .then(confirm).expect(advertised == 1 and delivered == 2)
-    .then(restart).expect(first == 2 and window == 5 and limit == 5 and requested == 5 and staleSeq == 2 and staleThrough == 6)
-    .then(replaced).expect(advertised == 2 and limit == 6 and requested == 5)
+    .then(restart).expect(first == 2 and window == 5 and limit == 5 and requested == 0 and staleSeq == 2 and staleThrough == 6)
+    .then(replaced).expect(advertised == 2 and limit == 6 and requested == 5 and acknowledged == 2)
     .then(send).then(send).expect(sent == 6 and window == 5 and requested == 0 and delivered == 2)
-    .then(confirm).then(confirm).expect(confirmed == 3 and window == 7 and requested == 7 and delivered == 4)
-    .then(confirm).then(confirm).then(confirm).expect(confirmed == 6 and delivered == 0)
+    .then(confirm).then(confirm).expect(confirmed == 3 and window == 7 and requested == 0 and delivered == 4)
+    .then(confirm).then(confirm).expect(confirmed == 5 and limit == 9 and requested == 7 and acknowledged == 5)
+    .then(confirm).expect(confirmed == 6 and delivered == 0)
 
   run idleRestartTest = init.then(send).expect(requested == 2 and delivered == 1)
     .then(confirm).expect(confirmed == 1 and advertised == 1 and delivered == 0 and requested == 2)

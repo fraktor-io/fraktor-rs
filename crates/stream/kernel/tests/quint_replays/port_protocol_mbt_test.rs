@@ -28,13 +28,14 @@ use std::{
     atomic::{AtomicI64, Ordering},
     Arc,
   },
+  time::Duration,
 };
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CancellationStrategy, InHandler, OutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_kernel_domain::port::{PortChaseState, PortPhase, PortProtocolError};
 use quint_connect::{
@@ -63,6 +64,7 @@ struct Observed {
   in_failed: bool,
   queued: bool,
   held: bool,
+  cancel_deferred: bool,
   pulls_delivered: i64,
   pushes_delivered: i64,
   complete_delivered: i64,
@@ -128,13 +130,19 @@ struct PortDriver {
   pushed: i64,
 }
 
+/// The delay itself does not matter: the replay fires the timer as a step of its own.
+fn after_delay() -> CancellationStrategy {
+  CancellationStrategy::after_delay(Duration::from_secs(1), CancellationStrategy::CompleteStage)
+}
+
 impl PortDriver {
-  fn new() -> Self {
+  fn new(strategy: CancellationStrategy) -> Self {
     let signals = Arc::new(Signals::default());
     let mut upstream = StageLogic::new(vec![], vec![0]);
     upstream.set_out_handler(0, Box::new(Upstream(signals.clone())));
     let mut downstream = StageLogic::new(vec![0], vec![]);
     downstream.set_in_handler(0, Box::new(Downstream(signals.clone())));
+    downstream.set_cancellation_strategy(strategy);
     for stage in [&mut upstream, &mut downstream] {
       // A stage without open ports stops, and then nobody could grab the element that it holds.
       stage.set_pre_start(|cx| {
@@ -166,7 +174,8 @@ impl Driver for PortDriver {
 
   fn step(&mut self, step: &Step) -> Result {
     match step.action_taken.as_str() {
-      | "Init" => *self = Self::new(),
+      | "Init" => *self = Self::new(CancellationStrategy::CompleteStage),
+      | "SelectDelayedCancel" => *self = Self::new(after_delay()),
       | "Idle" => {},
       | "PullIn" => self.call(DOWNSTREAM, |cx| cx.pull(IN)).expect("the inlet takes a pull"),
       | "PushOut" | "PushOutIgnored" | "BugIgnoredPushKeepsDemand" => {
@@ -190,11 +199,19 @@ impl Driver for PortDriver {
       | "FailOut" | "BugFailWithoutOutClosed" => {
         self.call(UPSTREAM, |cx| cx.fail(OUT, StreamError::from_message("boom")));
       },
-      | "CancelIn" | "BugCancelDropsElementOfEndedUpstream" | "BugCancelKeepsElementOfOpenUpstream" => {
+      | "CancelIn"
+      | "DeferCancelIn"
+      | "BugCancelDropsElementOfEndedUpstream"
+      | "BugCancelKeepsElementOfOpenUpstream" => {
         self.call(DOWNSTREAM, |cx| cx.cancel(IN, None));
       },
+      | "FireDeferredCancel" => assert!(self.interpreter.fire_cancellation_timer(DOWNSTREAM, IN)),
       | "DeliverPull"
       | "DeliverPush"
+      | "IgnorePush"
+      | "EndDeferredStage"
+      | "BugDeferredCancelDropsElement"
+      | "BugDeferredCancelRunsOnPush"
       | "DeliverCancel"
       | "DeliverCompleteOrFail"
       | "DropStaleClosedEvent"
@@ -222,6 +239,7 @@ impl State<PortDriver> for Observed {
       in_failed: port.in_failed,
       queued: connection.is_queued(),
       held: connection.has_available_element(),
+      cancel_deferred: !driver.interpreter.pending_cancellation_timers().is_empty(),
       pulls_delivered: count(&driver.signals.pulls),
       pushes_delivered: count(&driver.signals.pushes),
       complete_delivered: count(&driver.signals.completions),
@@ -234,7 +252,7 @@ impl State<PortDriver> for Observed {
 /// Replays the named run of the spec.
 fn replay_run(run: &str) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
-  let driver = LoggedDriver::over_every_walk(PortDriver::new(), &log);
+  let driver = LoggedDriver::over_every_walk(PortDriver::new(CancellationStrategy::CompleteStage), &log);
   let config = TestRunner {
     test_name: run.into(),
     gen_config: TestConfig { spec: SPEC.into(), main: None, test: run.into(), max_samples: Some(1), seed: SEED.into() },
@@ -252,6 +270,8 @@ fn port_protocol_runs_replay_on_interpreter() {
     "ignoredPushUsesUpDemandTest",
     "cancelDiscardsElementOfOpenUpstreamTest",
     "cancelKeepsElementOfEndedUpstreamTest",
+    "deferredCancelKeepsArrivingElementTest",
+    "deferredStageEndsWithUpstreamTest",
   ] {
     let (outcome, log) = replay_run(run);
     assert!(agreed_actions(outcome, log).len() > 2, "{run}");
@@ -262,7 +282,7 @@ fn port_protocol_runs_replay_on_interpreter() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn port_protocol_walks_replay_on_interpreter() {
   let log = SharedLog::default();
-  let driver = LoggedDriver::over_every_walk(PortDriver::new(), &log);
+  let driver = LoggedDriver::over_every_walk(PortDriver::new(CancellationStrategy::CompleteStage), &log);
   let config = Config {
     test_name: "port_protocol queuedStep".into(),
     gen_config: RunConfig {
@@ -279,18 +299,23 @@ fn port_protocol_walks_replay_on_interpreter() {
   let expected = [
     "CancelIn",
     "CompleteOut",
+    "DeferCancelIn",
     "DeliverCancel",
     "DeliverCompleteOrFail",
     "DeliverPull",
     "DeliverPush",
     "DropStaleClosedEvent",
+    "EndDeferredStage",
     "FailOut",
+    "FireDeferredCancel",
     "GrabIn",
     "Idle",
+    "IgnorePush",
     "Init",
     "PullIn",
     "PushOut",
     "PushOutIgnored",
+    "SelectDelayedCancel",
   ];
   assert_eq!(agreed_actions(outcome, log), expected.map(str::to_owned).into());
 }
@@ -304,6 +329,8 @@ fn port_protocol_rejects_broken_modes() {
     ("BugIgnoredPushKeepsDemand", &["outReady", "pushing"]),
     ("BugCancelDropsElementOfEndedUpstream", &["held"]),
     ("BugCancelKeepsElementOfOpenUpstream", &["held"]),
+    ("BugDeferredCancelDropsElement", &["held"]),
+    ("BugDeferredCancelRunsOnPush", &["pushesDelivered"]),
     ("BugPushWithoutPull", &["pushing", "queued"]),
     ("BugDeliverPushAfterCancel", &["cancelDelivered", "held", "inReady", "outClosed", "pushesDelivered", "pushing"]),
     (
@@ -342,7 +369,7 @@ fn an_end_during_chasing_returns_the_connection_to_the_queue() {
 /// The interpreter hides an element until its push is delivered.
 #[test]
 fn an_element_cannot_be_grabbed_before_its_push_is_delivered() {
-  let mut port = PortDriver::new();
+  let mut port = PortDriver::new(CancellationStrategy::CompleteStage);
   port.call(DOWNSTREAM, |cx| cx.pull(IN)).unwrap();
   port.interpreter.execute(1);
   port.call(UPSTREAM, |cx| cx.push(OUT, 1_i64)).unwrap();

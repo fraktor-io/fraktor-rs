@@ -30,7 +30,7 @@ use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, CompressionTable, PeerCompression, TableKind},
   connection::{ControlConnection, InboundConnection, OutboundConnection},
   control::{ControlCodec, UniqueAddress},
-  envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef},
+  envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, ControlSender, HandshakeTransportSettings},
 };
 use fraktor_remote_kernel_domain::{
@@ -95,7 +95,7 @@ type Control = ControlConnection<String, Socket, ManifestEcho>;
 
 /// One system: a lane to the peer, a control stream to it, and the two streams from it.
 struct System {
-  association: ArteryAssociation<String, Lane, FakeTimer, FakeClock>,
+  association: ArteryAssociation<OutboundEnvelope<String>, Lane, FakeTimer, FakeClock>,
   lane: Socket,
   control: Control,
   control_socket: Socket,
@@ -105,7 +105,7 @@ struct System {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Received {
-  Delivered(String),
+  Delivered { manifest: String, sender: Option<String>, recipient: Option<String> },
   Dropped(EnvelopeError),
   Nothing,
 }
@@ -166,7 +166,13 @@ impl System {
         bytes,
         &mut self.association,
         &mut self.control,
-        |_, message| *received.borrow_mut() = Received::Delivered(message),
+        |envelope, manifest| {
+          *received.borrow_mut() = Received::Delivered {
+            manifest,
+            sender: envelope.sender().map(str::to_owned),
+            recipient: envelope.recipient().map(str::to_owned),
+          }
+        },
         |error| *received.borrow_mut() = Received::Dropped(error),
       )
       .expect("well-formed framing");
@@ -178,23 +184,42 @@ impl System {
     frames(&self.control_socket)
   }
 
-  fn send(&mut self, manifest: &str) -> Vec<u8> {
+  fn send(&mut self, envelope: OutboundEnvelope<String>) -> Vec<u8> {
     self.association.pull();
-    self.association.offer(manifest.to_owned()).expect("the lane takes the message");
+    self.association.offer(envelope).expect("the lane takes the message");
     self.association.push_next();
     frames(&self.lane)
   }
 
-  fn advertise(&mut self, manifests: &[&str]) -> Vec<u8> {
-    let manifests = manifests.iter().map(|&manifest| manifest.to_owned()).collect();
-    let message = self.association.advertise_manifests(manifests).expect("a live peer and no table on offer");
-    self.control.send_compression(&message);
+  /// Offers a table with `entries` in this order, whatever the counts are.
+  fn advertise(&mut self, kind: TableKind, entries: &[&str]) -> Vec<u8> {
+    let compression = self.association.compression_mut().expect("a peer");
+    let tables = match kind {
+      | TableKind::ActorRef => compression.actor_refs_mut(),
+      | TableKind::Manifest => compression.manifests_mut(),
+    };
+    let entries: Vec<String> = entries.iter().map(|&entry| entry.to_owned()).collect();
+    let version = tables.inbound_mut().advertise(entries.clone()).expect("no table on offer");
+    let table = CompressionTable::new(tables.peer_uid(), version, entries.into_iter().zip(0..).collect());
+    let from = self.association.local().clone();
+    self.control.send_compression(&CompressionMessage::Advertisement { kind, from, table });
     self.control_frames()
   }
 
-  fn manifests(&self) -> Option<&PeerCompression<String>> {
-    self.association.compression().map(|compression| compression.manifests())
+  fn tables(&self, kind: TableKind) -> Option<&PeerCompression<String>> {
+    self.association.compression().map(|compression| match kind {
+      | TableKind::ActorRef => compression.actor_refs(),
+      | TableKind::Manifest => compression.manifests(),
+    })
   }
+}
+
+fn message(manifest: &str) -> OutboundEnvelope<String> {
+  OutboundEnvelope::new(manifest.to_owned())
+}
+
+fn delivered(manifest: &str) -> Received {
+  Received::Delivered { manifest: manifest.to_owned(), sender: None, recipient: None }
 }
 
 /// What was written since the last call, without the header that opens the connection.
@@ -208,6 +233,14 @@ fn frames(socket: &Socket) -> Vec<u8> {
 
 fn header_of(frame: &[u8]) -> EnvelopeHeader {
   EnvelopeHeader::decode(&frame[FrameLength::WIDTH..]).expect("a complete header").0
+}
+
+/// The frame of an empty message under `header`.
+fn frame_of(header: &EnvelopeHeader) -> Vec<u8> {
+  let mut body = Vec::new();
+  header.encode(&mut body).expect("an encodable header");
+  let size = u32::try_from(body.len()).expect("a frame size");
+  [FrameLength::encode_header(size).as_slice(), &body].concat()
 }
 
 /// `sender` handshakes on its lane; `receiver` answers on its control stream.
@@ -233,70 +266,128 @@ fn version(value: u8) -> TableVersion {
 #[test]
 fn an_advertised_table_shortens_the_frames_after_it() {
   let (mut sender, mut receiver) = connected();
-  let literal = sender.send("a-long-class-manifest");
+  let literal = sender.send(message("a-long-class-manifest"));
   assert_eq!(header_of(&literal).manifest, HeaderRef::Literal("a-long-class-manifest".to_owned()));
 
-  let ad = receiver.advertise(&["other", "a-long-class-manifest"]);
+  let ad = receiver.advertise(TableKind::Manifest, &["other", "a-long-class-manifest"]);
   assert_eq!(sender.receive(StreamId::Control, &ad), Received::Nothing);
   let ack = sender.control_frames();
   assert_eq!(receiver.receive(StreamId::Control, &ack), Received::Nothing);
-  assert_eq!(receiver.manifests().expect("a peer").inbound().versions().active(), version(1));
+  assert_eq!(receiver.tables(TableKind::Manifest).expect("a peer").inbound().versions().active(), version(1));
 
-  let compressed = sender.send("a-long-class-manifest");
+  let compressed = sender.send(message("a-long-class-manifest"));
   let header = header_of(&compressed);
   assert_eq!((header.manifest_table_version, header.manifest), (1, HeaderRef::Compressed(1)));
   assert!(compressed.len() < literal.len());
-  assert_eq!(
-    receiver.receive(StreamId::Ordinary, &compressed),
-    Received::Delivered("a-long-class-manifest".to_owned())
-  );
+  assert_eq!(receiver.receive(StreamId::Ordinary, &compressed), delivered("a-long-class-manifest"));
 
-  let unknown = sender.send("not-in-the-table");
+  let unknown = sender.send(message("not-in-the-table"));
   assert_eq!(header_of(&unknown).manifest, HeaderRef::Literal("not-in-the-table".to_owned()));
-  assert_eq!(receiver.receive(StreamId::Ordinary, &unknown), Received::Delivered("not-in-the-table".to_owned()));
+  assert_eq!(receiver.receive(StreamId::Ordinary, &unknown), delivered("not-in-the-table"));
 }
 
-// `TopHeavyHitters(settings.Manifests.Max)`: a table never has more entries than the peer accepts.
 #[test]
-fn manifests_above_the_entry_limit_are_left_out_of_the_table() {
+fn an_actor_ref_table_replaces_the_paths_it_holds() {
   let (mut sender, mut receiver) = connected();
-  let manifests: Vec<String> = (0..257).map(|id| format!("m{id}")).collect();
-  let ad = receiver.advertise(&manifests.iter().map(String::as_str).collect::<Vec<_>>());
-  assert_eq!(sender.receive(StreamId::Control, &ad), Received::Nothing, "the peer accepts the table");
+  let (known, unknown) = ("pekko://receiver@localhost:2551/user/a#1", "pekko://receiver@localhost:2551/user/b#2");
+  let ad = receiver.advertise(TableKind::ActorRef, &[known]);
+  assert_eq!(sender.receive(StreamId::Control, &ad), Received::Nothing);
   let ack = sender.control_frames();
+  assert_eq!(header_of(&ack).manifest, HeaderRef::Literal("g".to_owned()));
   assert_eq!(receiver.receive(StreamId::Control, &ack), Received::Nothing);
-  assert_eq!(receiver.manifests().expect("a peer").inbound().versions().active(), version(1));
 
-  for (manifest, header) in [("m255", HeaderRef::Compressed(255)), ("m256", HeaderRef::Literal("m256".to_owned()))] {
-    let frame = sender.send(manifest);
-    assert_eq!(header_of(&frame).manifest, header);
-    assert_eq!(receiver.receive(StreamId::Ordinary, &frame), Received::Delivered(manifest.to_owned()));
+  let literal = |path: &str| HeaderRef::Literal(path.to_owned());
+  for (from, to, sent) in [
+    (Some(known), Some(unknown), (Some(HeaderRef::Compressed(0)), Some(literal(unknown)))),
+    (Some(unknown), Some(known), (Some(literal(unknown)), Some(HeaderRef::Compressed(0)))),
+    (None, Some(known), (None, Some(HeaderRef::Compressed(0)))),
+    (None, None, (None, None)),
+  ] {
+    let mut envelope = OutboundEnvelope::new("m".to_owned());
+    if let Some(path) = from {
+      envelope = envelope.with_sender(path.into());
+    }
+    if let Some(path) = to {
+      envelope = envelope.with_recipient(path.into());
+    }
+    let frame = sender.send(envelope);
+    let header = header_of(&frame);
+    assert_eq!((header.actor_ref_table_version, header.manifest_table_version), (1, 0));
+    assert_eq!((header.sender, header.recipient), sent);
+    let expected = Received::Delivered {
+      manifest: "m".to_owned(),
+      sender: from.map(str::to_owned),
+      recipient: to.map(str::to_owned),
+    };
+    assert_eq!(receiver.receive(StreamId::Ordinary, &frame), expected);
   }
-  assert!(receiver.association.advertise_manifests(Vec::new()).is_some(), "the next table can be offered");
 }
 
 #[test]
-fn a_table_is_offered_only_to_a_live_peer_and_one_at_a_time() {
-  let mut receiver = System::receiver();
-  assert_eq!(receiver.association.advertise_manifests(Vec::new()), None, "no peer yet");
-  let (_sender, mut receiver) = connected();
-  assert!(receiver.association.advertise_manifests(Vec::new()).is_some());
-  assert_eq!(receiver.association.advertise_manifests(Vec::new()), None, "another table is on offer");
-  receiver.association.quarantine_peer();
-  assert_eq!(receiver.association.advertise_manifests(Vec::new()), None, "the peer is quarantined");
+fn a_message_with_an_unknown_actor_ref_is_dropped_alone() {
+  let (mut sender, mut receiver) = connected();
+  let mut header = header_of(&sender.send(message("m")));
+  for (from, to) in [(Some(HeaderRef::Compressed(0)), None), (None, Some(HeaderRef::Compressed(0)))] {
+    (header.sender, header.recipient) = (from, to);
+    assert_eq!(
+      receiver.receive(StreamId::Ordinary, &frame_of(&header)),
+      Received::Dropped(EnvelopeError::UnknownActorRef)
+    );
+  }
+  let next = sender.send(message("next"));
+  assert_eq!(receiver.receive(StreamId::Ordinary, &next), delivered("next"));
 }
 
+/// The version in use and whether a table is on offer.
+fn inbound_state(receiver: &System, kind: TableKind) -> (TableVersion, bool) {
+  let versions = receiver.tables(kind).expect("a peer").inbound().versions();
+  (versions.active(), versions.is_advertising())
+}
+
+// The decoders of the two streams have no tables (`NoInboundCompressions`,
+// `ArteryTcpTransport.scala:397`, `ArteryTransport.scala:977-979`).
 #[test]
-fn an_actor_ref_table_is_installed_and_acknowledged() {
-  let (mut sender, _receiver) = connected();
-  let table = CompressionTable::new(SENDER, version(1), vec![("pekko://receiver/user/a".to_owned(), 0)]);
-  let from = UniqueAddress::new(receiver_address(), RECEIVER);
-  let ad = CompressionMessage::Advertisement { kind: TableKind::ActorRef, from, table: table.clone() };
-  let frame = ControlCodec::encode_compression(&ad, RECEIVER).expect("an encodable table");
-  assert_eq!(sender.receive(StreamId::Control, &frame), Received::Nothing);
-  assert_eq!(sender.association.compression().expect("a peer").actor_refs().outbound().table(), &table);
-  assert_eq!(header_of(&sender.control_frames()).manifest, HeaderRef::Literal("g".to_owned()));
-  assert_eq!(header_of(&sender.send("m")).actor_ref_table_version, 1);
+fn an_id_is_resolved_on_the_ordinary_stream_only() {
+  for (kind, unknown) in
+    [(TableKind::ActorRef, EnvelopeError::UnknownActorRef), (TableKind::Manifest, EnvelopeError::UnknownManifest)]
+  {
+    for stream in [StreamId::Control, StreamId::Large, StreamId::Ordinary] {
+      let (mut sender, mut receiver) = connected();
+      let mut header = header_of(&sender.send(message("m")));
+      receiver.advertise(kind, &["m"]);
+      match kind {
+        | TableKind::ActorRef => {
+          (header.actor_ref_table_version, header.recipient) = (1, Some(HeaderRef::Compressed(0)))
+        },
+        | TableKind::Manifest => (header.manifest_table_version, header.manifest) = (1, HeaderRef::Compressed(0)),
+      }
+      if stream == StreamId::Large {
+        receiver.from_lane = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], ManifestEcho);
+        assert_eq!(receiver.receive(stream, &TcpMagic::DEFAULT.connection_header(stream)), Received::Nothing);
+      }
+      let received = receiver.receive(stream, &frame_of(&header));
+      if stream == StreamId::Ordinary {
+        assert!(matches!(received, Received::Delivered { .. }), "{kind:?}: {received:?}");
+        assert_eq!(inbound_state(&receiver, kind), (version(1), false), "the first use confirms the {kind:?} table");
+      } else {
+        assert_eq!(received, Received::Dropped(unknown), "{kind:?} on {stream:?}");
+        assert_eq!(inbound_state(&receiver, kind), (version(0), true), "{kind:?} on {stream:?} confirms no table");
+      }
+    }
+  }
+}
+
+// `Codecs.scala:430-487` reads the recipient, the sender, and the manifest before it drops a message.
+#[test]
+fn a_message_with_an_unknown_actor_ref_still_confirms_its_manifest_table() {
+  let (mut sender, mut receiver) = connected();
+  let mut header = header_of(&sender.send(message("m")));
+  receiver.advertise(TableKind::Manifest, &["m"]);
+  header.sender = Some(HeaderRef::Compressed(0));
+  (header.manifest_table_version, header.manifest) = (1, HeaderRef::Compressed(0));
+  let received = receiver.receive(StreamId::Ordinary, &frame_of(&header));
+  assert_eq!(received, Received::Dropped(EnvelopeError::UnknownActorRef));
+  assert_eq!(inbound_state(&receiver, TableKind::Manifest), (version(1), false));
 }
 
 /// Advertises version 1 to a connected sender and returns the outcome; nothing may be acknowledged.
@@ -308,7 +399,7 @@ fn refused_advertisement(from: UniqueAddress, origin_uid: u64, entries: usize, s
   let frame = ControlCodec::encode_compression(&ad, origin_uid).expect("an encodable table");
   let received = sender.receive(stream, &frame);
   assert_eq!(sender.control_frames(), Vec::<u8>::new());
-  assert_eq!(sender.manifests().expect("a peer").outbound(), PeerCompression::new(RECEIVER).outbound());
+  assert_eq!(sender.tables(TableKind::Manifest).expect("a peer").outbound(), PeerCompression::new(RECEIVER).outbound());
   received
 }
 
@@ -337,10 +428,10 @@ fn the_large_stream_does_not_compress() {
   let mut sender = System::new(UniqueAddress::new(sender_address(), SENDER), receiver_address(), StreamId::Large);
   let mut receiver = System::receiver();
   handshake(&mut sender, &mut receiver);
-  let ad = receiver.advertise(&["m"]);
+  let ad = receiver.advertise(TableKind::Manifest, &["m"]);
   assert_eq!(sender.receive(StreamId::Control, &ad), Received::Nothing);
-  assert_eq!(sender.manifests().expect("a peer").outbound().table().version(), version(1));
-  let header = header_of(&sender.send("m"));
+  assert_eq!(sender.tables(TableKind::Manifest).expect("a peer").outbound().table().version(), version(1));
+  let header = header_of(&sender.send(message("m")));
   assert_eq!((header.manifest_table_version, header.manifest), (0, HeaderRef::Literal("m".to_owned())));
 }
 
@@ -392,6 +483,8 @@ struct Log {
 }
 
 struct WireDriver {
+  /// Which tables the walk is about. The entry travels as the manifest or as both actor refs.
+  kind: TableKind,
   sender_uid: u64,
   sender: System,
   receiver: System,
@@ -412,8 +505,9 @@ fn compression_message(frame: &[u8]) -> CompressionMessage {
 }
 
 impl WireDriver {
-  fn new(log: Log) -> Self {
+  fn new(kind: TableKind, log: Log) -> Self {
     Self {
+      kind,
       sender_uid: SENDER,
       sender: System::sender(SENDER),
       receiver: System::receiver(),
@@ -426,9 +520,9 @@ impl WireDriver {
   }
 
   fn advertise(&mut self) {
-    let active = self.receiver.manifests().expect("a peer").inbound().versions().active();
+    let active = self.receiver.tables(self.kind).expect("a peer").inbound().versions().active();
     let manifests = if active.next().value() % 2 == 1 { ["a", "b"] } else { ["b", "a"] };
-    let frame = self.receiver.advertise(&manifests);
+    let frame = self.receiver.advertise(self.kind, &manifests);
     let CompressionMessage::Advertisement { table, .. } = compression_message(&frame) else {
       panic!("the receiver advertises a table");
     };
@@ -447,34 +541,49 @@ impl WireDriver {
     }
   }
 
-  fn send(&mut self, manifest: String) {
-    let frame = self.sender.send(&manifest);
+  fn send(&mut self, entry: String) {
+    let frame = self.sender.send(match self.kind {
+      | TableKind::ActorRef => message("m").with_sender(entry.as_str().into()).with_recipient(entry.as_str().into()),
+      | TableKind::Manifest => message(&entry),
+    });
     let header = header_of(&frame);
-    let index = match header.manifest {
+    let (version, reference) = match self.kind {
+      | TableKind::ActorRef => {
+        assert_eq!(header.sender, header.recipient);
+        (header.actor_ref_table_version, header.recipient.expect("a recipient"))
+      },
+      | TableKind::Manifest => (header.manifest_table_version, header.manifest),
+    };
+    let index = match reference {
       | HeaderRef::Compressed(id) => i64::from(id),
       | HeaderRef::Literal(text) => {
-        assert_eq!(text, manifest);
+        assert_eq!(text, entry);
         -1
       },
     };
-    let message = Message { uid: header.origin_uid, version: header.manifest_table_version, index, manifest };
-    self.messages.push_back((frame, message));
+    self.messages.push_back((frame, Message { uid: header.origin_uid, version, index, manifest: entry }));
   }
 
   fn receive_message(&mut self) {
     let (frame, message) = self.messages.pop_front().expect("a message in flight");
-    self.outcome = match self.receiver.receive(StreamId::Ordinary, &frame) {
-      | Received::Delivered(manifest) if manifest == message.manifest => manifest,
-      | Received::Delivered(_) => "wrongManifest".to_owned(),
-      | Received::Dropped(EnvelopeError::UnknownManifest) => "unknownManifest".to_owned(),
-      | Received::Dropped(error) => panic!("the frame decodes: {error:?}"),
-      | Received::Nothing => "refused".to_owned(),
+    let received = match (self.kind, self.receiver.receive(StreamId::Ordinary, &frame)) {
+      | (TableKind::Manifest, Received::Delivered { manifest, .. }) => manifest,
+      | (TableKind::ActorRef, Received::Delivered { sender, recipient, .. }) => {
+        assert_eq!(sender, recipient);
+        recipient.expect("a recipient")
+      },
+      | (TableKind::Manifest, Received::Dropped(EnvelopeError::UnknownManifest))
+      | (TableKind::ActorRef, Received::Dropped(EnvelopeError::UnknownActorRef)) => "unknownManifest".to_owned(),
+      | (_, Received::Dropped(error)) => panic!("the frame decodes: {error:?}"),
+      | (_, Received::Nothing) => "refused".to_owned(),
     };
+    let known = ["refused", "unknownManifest", &message.manifest].contains(&received.as_str());
+    self.outcome = if known { received } else { "wrongManifest".to_owned() };
   }
 
   fn observed(&self) -> Observed {
-    let inbound = self.receiver.manifests().map(|tables| *tables.inbound().versions());
-    let outbound = self.sender.manifests().map(|tables| tables.outbound().table().version());
+    let inbound = self.receiver.tables(self.kind).map(|tables| *tables.inbound().versions());
+    let outbound = self.sender.tables(self.kind).map(|tables| tables.outbound().table().version());
     Observed {
       sender: self.sender_uid,
       peer: self.receiver.association.state().peer_uid().unwrap_or(0),
@@ -528,7 +637,7 @@ impl Driver for WireDriver {
     action.clone_into(&mut self.log.action.borrow_mut());
     "none".clone_into(&mut self.outcome);
     match action {
-      | init if init.starts_with("init") => *self = Self::new(self.log.clone()),
+      | init if init.starts_with("init") => *self = Self::new(self.kind, self.log.clone()),
       | "handshake" => handshake(&mut self.sender, &mut self.receiver),
       | "restartSender" => {
         self.sender_uid = RESTARTED_SENDER;
@@ -552,10 +661,10 @@ impl Driver for WireDriver {
 }
 
 /// Replays the walks that start with the action `init` of the spec.
-fn replay(init: &str) -> (Result<()>, Log) {
+fn replay(kind: TableKind, init: &str) -> (Result<()>, Log) {
   let log = Log::default();
   let config = Config {
-    test_name: format!("remote_compression_wire {init}"),
+    test_name: format!("remote_compression_wire {kind:?} {init}"),
     gen_config: RunConfig {
       spec: "specs/remote_compression_wire.qnt".into(),
       main: None,
@@ -566,19 +675,21 @@ fn replay(init: &str) -> (Result<()>, Log) {
       seed: "0x451".to_owned(),
     },
   };
-  (run_test(WireDriver::new(log.clone()), config), log)
+  (run_test(WireDriver::new(kind, log.clone()), config), log)
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_compression_wire_matches_quint_spec() {
-  let (outcome, log) = replay("init");
-  if let Err(error) = outcome {
-    panic!("`{}` diverges on {:?}: {error:#}", log.action.borrow(), log.differing.borrow());
+  for kind in [TableKind::ActorRef, TableKind::Manifest] {
+    let (outcome, log) = replay(kind, "init");
+    if let Err(error) = outcome {
+      panic!("{kind:?}: `{}` diverges on {:?}: {error:#}", log.action.borrow(), log.differing.borrow());
+    }
+    let expected =
+      ["advertise", "handshake", "init", "receiveAck", "receiveAd", "receiveMessage", "restartSender", "sendMessage"];
+    assert_eq!(*log.actions.borrow(), expected.map(str::to_owned).into());
   }
-  let expected =
-    ["advertise", "handshake", "init", "receiveAck", "receiveAd", "receiveMessage", "restartSender", "sendMessage"];
-  assert_eq!(*log.actions.borrow(), expected.map(str::to_owned).into());
 }
 
 /// Every walk below breaks one rule. The replay must stop at the action the rule is about, and only
@@ -593,11 +704,13 @@ fn remote_compression_wire_rejects_each_mutant() {
     ("initRefusesTableBeforeAck", "receiveMessage", &["activeVersion", "advertising", "outcome"]),
     ("initSendsLiteralWithTable", "sendMessage", &["messages"]),
   ] {
-    let (outcome, log) = replay(mutant);
-    assert!(outcome.is_err(), "`{mutant}` agrees with the implementation");
-    let differing = log.differing.borrow();
-    assert_eq!(*log.action.borrow(), action, "`{mutant}` diverges on {differing:?}");
-    let governed: BTreeSet<String> = governed.iter().map(|&field| field.to_owned()).collect();
-    assert_eq!(*differing, governed, "`{mutant}` diverges on other fields");
+    for kind in [TableKind::ActorRef, TableKind::Manifest] {
+      let (outcome, log) = replay(kind, mutant);
+      assert!(outcome.is_err(), "{kind:?}: `{mutant}` agrees with the implementation");
+      let differing = log.differing.borrow();
+      assert_eq!(*log.action.borrow(), action, "{kind:?}: `{mutant}` diverges on {differing:?}");
+      let governed: BTreeSet<String> = governed.iter().map(|&field| field.to_owned()).collect();
+      assert_eq!(*differing, governed, "{kind:?}: `{mutant}` diverges on other fields");
+    }
   }
 }

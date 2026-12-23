@@ -4,7 +4,7 @@
 /// Control action emitted by the asymmetric hysteresis state machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-  /// Immediate drop to `target` (`desired < current`).
+  /// Drop to `target` in one step (`desired < current`).
   ScaleDown { target: u32 },
   /// Smooth `+1` step up to `target` after reaching `scale_up_threshold`.
   ScaleUp { target: u32 },

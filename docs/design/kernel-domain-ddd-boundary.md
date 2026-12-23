@@ -704,7 +704,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/dispatch/unbounded_queue.rs:31` | `UnboundedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
 | `crates/actor/kernel/src/kernel/dispatch/unstarted_queue.rs:42` | `UnstartedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 
-### 8.18 `kernel/event` (8 files)
+### 8.18 `kernel/event` (7 files)
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
@@ -714,7 +714,6 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/event/event_stream.rs:92` | `UnsubscriberNotice`, `EventStream`, `StreamSetup` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/event/event_stream_bus.rs:54` | `EventStreamBus`, `EventStreamBusWeak`, `InheritedBranches`, `ChannelEntry`, `BusState` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/event/lookup_event_bus.rs:23` | `Deliver`, `LookupEventBus` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/event/reentrant_guard.rs:39` | `LeaveSignal`, `ReentrantGuard`, `Holding`, `Entered` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/event/scanning_event_bus.rs:23` | `Matches`, `Deliver`, `ScanningEventBus` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 
 ### 8.19 `kernel/executor` (30 files)
@@ -725,7 +724,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/executor/cell/all_for_one_children.rs:33` | `AllForOneChildren` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `system_message` |
 | `crates/actor/kernel/src/kernel/executor/cell/child_table.rs:36` | `ChildRecord`, `ChildTable` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `supervisor_strategy` |
 | `crates/actor/kernel/src/kernel/executor/arrival_notice.rs:32` | `ArrivalNotice` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects |
-| `crates/actor/kernel/src/kernel/executor/boundary_gate.rs:39` | `BoundaryGate` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
+| `crates/actor/kernel/src/kernel/executor/boundary_gate.rs:41` | `BoundaryGate` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/executor/child_names.rs:35` | `ChildNames` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Entity candidate holding sequential anonymous child names. Candidate if Decision B passes (proposed theorem: `next_name_strictly_increases`) |
 | `crates/actor/kernel/src/kernel/executor/timing/clock_generation.rs:19` | `ClockGeneration` | VO (no decision) | Keep in kernel | — | — | — | Only increments a generation counter without comparison logic. Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/executor/dispatcher_execution_context.rs:50` | `BoundaryExecutorState`, `ResolvedExecutor`, `LookupState`, `DispatcherExecutionContext` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
@@ -852,14 +851,14 @@ Column definitions:
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/sync/lock_cell.rs:35` | `LockStorage`, `LockCell`, `StaticLockCell` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, trait objects, holds closures, trait definition (extension point / port) |
-| `crates/actor/kernel/src/kernel/sync/owner_record.rs:35` | `OwnerRecord`, `OwnerMark` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
-| `crates/actor/kernel/src/kernel/sync/reentrant_cell.rs:53` | `ReentrantCell`, `Holder`, `Entered`, `Suspended`, `Borrowed` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, trait objects |
-| `crates/actor/kernel/src/kernel/sync/reentrant_monitor.rs:44` | `ReentrantMonitor`, `Exit` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
+| `crates/actor/kernel/src/kernel/sync/owner_record.rs:34` | `OwnerRecord`, `OwnerMark` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
+| `crates/actor/kernel/src/kernel/sync/reentrant_cell.rs:45` | `LeaveSignal`, `ReentrantCell`, `Holder`, `Place`, `Entered`, `Suspended`, `Borrowed` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
+| `crates/actor/kernel/src/kernel/sync/set_once.rs:38` | `SetOnce` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
 | `crates/actor/kernel/src/kernel/sync/spin_lock_factory.rs:36` | `SpinLockFactory`, `SpinRawLock` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/sync/switch.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/sync/switch/locked_switch.rs:35` | `LockedSwitch` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/sync/switch/revert_guard.rs:31` | `RevertGuard` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
-| `crates/actor/kernel/src/kernel/sync/switch/switch_value.rs:46` | `Switch` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
+| `crates/actor/kernel/src/kernel/sync/switch/switch_value.rs:49` | `Switch` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
 
 ### 8.25 `kernel/text` (12 files)
 

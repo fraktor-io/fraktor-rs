@@ -158,7 +158,7 @@ impl System {
 
   /// Receives a user frame whose manifest is index 0 of table `version`.
   fn receive_compressed(&mut self, uid: u64, version: u8) -> Received {
-    let header = EnvelopeHeader {
+    let header: EnvelopeHeader = EnvelopeHeader {
       version: FixedHeader::HIGHEST_VERSION,
       actor_ref_table_version: 0,
       manifest_table_version: version,

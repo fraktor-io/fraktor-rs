@@ -1694,15 +1694,18 @@
   },
   "persistence-adaptor-tokio-supervisor": {
     "mbt": [
+      "persistence-supervised-runtime-stop",
       "persistence-tokio-driver"
     ],
     "pbt": [
+      "crates/persistence/adaptor-tokio/tests/runtime_stop/runtime_stop_test.rs#a_stopped_runtime_ends_the_calls_that_wait_for_the_store",
       "crates/persistence/adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_task_supervisor_proves_single_terminal_result_and_fences_stale_replies"
     ],
     "quint": [
+      "crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt#invariant",
       "crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt#invariant"
     ],
-    "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart tests."
+    "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart/runtime-stop tests."
   },
   "persistence-bundle": {
     "pbt": [
@@ -1829,10 +1832,12 @@
   },
   "persistence-recovery-and-journal": {
     "mbt": [
-      "persistence-recovery-and-journal"
+      "persistence-recovery-and-journal",
+      "persistence-replay-budget"
     ],
     "quint": [
-      "crates/persistence/kernel/specs/persistence_recovery_and_journal.qnt#invariant"
+      "crates/persistence/kernel/specs/persistence_recovery_and_journal.qnt#invariant",
+      "crates/persistence/kernel/specs/persistence_replay_budget.qnt#invariant"
     ],
     "scope": "Verify PersistentActor recovery (snapshot offer, empty-journal skip, paged replay with writer filter, same-page failure), stale/late reply rejection, timeouts, pending stop deferral, write rejection vs uncertain failure, retention criteria, and per-ID write coordination."
   },
@@ -2098,7 +2103,7 @@
       "crates/remote/kernel/specs/remote_compression_advertise.qnt#offerHoldsCountedManifests",
       "crates/remote/kernel/specs/remote_compression_advertise.qnt#resendsAreBounded"
     ],
-    "scope": "通常ストリームで受けたクラス名を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
+    "scope": "通常ストリームで受けたクラス名と actor ref を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
   },
   "remote-compression-bucket": {
     "lean": [
@@ -2198,7 +2203,7 @@
       "crates/remote/kernel/specs/remote_compression_wire.qnt#sentTableIsKnown",
       "crates/remote/kernel/specs/remote_compression_wire.qnt#tableInUseIsInstalled"
     ],
-    "scope": "クラス名の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名を取り違えも取り落としもしない。"
+    "scope": "クラス名と actor ref の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名と actor ref を取り違えも取り落としもしない。"
   },
   "remote-connection-close": {
     "pbt": [
@@ -2333,6 +2338,13 @@
       "crates/remote/kernel/tests/envelope_buffer_spec.rs#be_able_to_encode_and_decode_headers_with_mixed_literals_and_payload"
     ],
     "scope": "圧縮タグとリテラルが混在するヘッダを往復し、メタデータの有無に応じてペイロードの開始位置を返す。"
+  },
+  "remote-envelope-paths": {
+    "pbt": [
+      "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_path_too_long_for_the_frame_drops_only_its_message",
+      "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_user_message_carries_the_paths_of_its_sender_and_recipient"
+    ],
+    "scope": "利用者のメッセージを、送信元と宛先のパスとともに封筒で運ぶ。ないパスは空のリテラルとして書き、ないものとして読む。フレームに入らない長さのパスは、そのメッセージだけを捨てる。"
   },
   "remote-envelope-tags": {
     "lean": [
@@ -2706,10 +2718,11 @@
       "remote-subscriptions"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_subscriptions.qnt#subscriptionEffects",
-      "crates/remote/kernel/specs/remote_subscriptions.qnt#serialized"
+      "crates/remote/kernel/specs/remote_subscriptions.qnt#onlyFirstAndLastAreSent",
+      "crates/remote/kernel/specs/remote_subscriptions.qnt#everyWatcherIsTold",
+      "crates/remote/kernel/specs/remote_subscriptions.qnt#watchedNodeIsMonitored"
     ],
-    "scope": "RemoteDeathWatch subscriptions on two peers, first and last watcher effects, duplicate commands, and the ordered WatchCommand queue drained by RemoteWatcher after address termination publication."
+    "scope": "RemoteDeathWatch subscriptions on two peers, first and last watcher effects, duplicate commands, and Terminated for every watcher of an unreachable node."
   },
   "remote-system-message-domain": {
     "lean": [
@@ -2743,9 +2756,11 @@
       "crates/remote/kernel/specs/remote_system_message.qnt#receiptIsInOrder",
       "crates/remote/kernel/specs/remote_system_message.qnt#replyReleasesOnlyPrefix",
       "crates/remote/kernel/specs/remote_system_message.qnt#checksUidAtReceipt",
-      "crates/remote/kernel/specs/remote_system_message.qnt#retryWaitsForCallback",
+      "crates/remote/kernel/specs/remote_system_message.qnt#repliesLeaveTheResendAlone",
       "crates/remote/kernel/specs/remote_system_message.qnt#stoppedStageClean",
-      "crates/remote/kernel/specs/remote_system_message.qnt#expiredEventEndsDelivery"
+      "crates/remote/kernel/specs/remote_system_message.qnt#expiredEventEndsDelivery",
+      "crates/remote/kernel/specs/remote_system_message.qnt#clearsOnlyNoticedIncarnation",
+      "crates/remote/kernel/specs/remote_system_message.qnt#queueEndsWithTheStream"
     ],
     "scope": "Sans-IO SystemMessageDelivery and SystemMessageAcker state machines covering sequence allocation, cumulative ACK/NACK release, ordered resend, overflow quarantine, give-up expiry, idle transport preservation, incarnation clear notices, and callback isolation."
   },
@@ -2778,37 +2793,31 @@
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_heartbeat_eligibility_iff",
       "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_unreachable_emits_once",
-      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_recovery_clears_unreachable_unless_quarantined",
-      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_register_and_unregister_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_quarantine_blocks_heartbeat_and_recovery",
-      "tools/lean/product/RemoteDomain/Proofs.lean#reentrancy_decision_spec"
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_first_watch_starts_over",
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_unregister_keeps_reachability"
     ],
     "mbt": [
       "remote-watcher"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_watcher.qnt#countsNonNegative",
-      "crates/remote/kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
-      "crates/remote/kernel/specs/remote_watcher.qnt#singleAddressTerminated",
-      "crates/remote/kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
-      "crates/remote/kernel/specs/remote_watcher.qnt#publicationSerialized",
-      "crates/remote/kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
+      "crates/remote/kernel/specs/remote_watcher.qnt#monitorsOnlyLiveNodes",
+      "crates/remote/kernel/specs/remote_watcher.qnt#reportsOnce",
+      "crates/remote/kernel/specs/remote_watcher.qnt#givesUpWhatItReported",
+      "crates/remote/kernel/specs/remote_watcher.qnt#onlyFirstWatchForgets"
     ],
-    "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, re-reachable recovery before quarantine, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and 1:1 MBT with negative controls."
+    "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, starting over on the first watch after the last unwatch, and quarantine trigger verified by Lean 4, Quint, and MBT with negative controls."
   },
   "remote-watcher-runtime": {
     "mbt": [
       "remote-watcher"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_watcher.qnt#countsNonNegative",
-      "crates/remote/kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
-      "crates/remote/kernel/specs/remote_watcher.qnt#singleAddressTerminated",
-      "crates/remote/kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
-      "crates/remote/kernel/specs/remote_watcher.qnt#publicationSerialized",
-      "crates/remote/kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
+      "crates/remote/kernel/specs/remote_watcher.qnt#monitorsOnlyLiveNodes",
+      "crates/remote/kernel/specs/remote_watcher.qnt#reportsOnce",
+      "crates/remote/kernel/specs/remote_watcher.qnt#givesUpWhatItReported",
+      "crates/remote/kernel/specs/remote_watcher.qnt#onlyFirstWatchForgets"
     ],
-    "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, quarantine, recovery, and stop replayed 1:1 against remote_watcher.qnt through the runtime, with negative controls naming step, action, field, expected, and actual values."
+    "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, and stop replayed against remote_watcher.qnt through the runtime, with negative controls naming the action and the fields that differ."
   },
   "resizer-variant-view": {
     "exclude": "pure-dto-accessor",
@@ -3221,6 +3230,17 @@
       "std-thread-pool-factory"
     ],
     "scope": "ThreadPoolExecutorFactory::new reads back its threads, default_blocking_io_dispatcher has 16, create makes a pool that runs exactly that many tasks at once, create_pinned makes one of one thread, and create_with_settings takes a fixed-pool-size or, with no executor setting, the factory's threads. The std-thread-pool-factory MBT replays these on real pools and counts the tasks each runs at once."
+  },
+  "stash-unstash-failure": {
+    "pbt": [
+      "crates/actor/testkit-typed/tests/unstash_failure_test.rs#a_described_panic_keeps_its_text_through_an_unstash",
+      "crates/actor/testkit-typed/tests/unstash_failure_test.rs#the_inner_layer_of_a_described_panic_shows_its_text"
+    ],
+    "quint": [
+      "crates/actor/typed/specs/restart_stash.qnt#invariant",
+      "crates/actor/typed/specs/restart_stash.qnt#nestedFailureTest"
+    ],
+    "scope": "Each unstash adds one layer to the failure of the message it hands out, and a supervisor and the actor adapter each look below one. The restart_stash replay names what the parent sees: the failure, or the layer of an inner unstash. The tests of unstash_failure_test.rs hand out by unstash_all and by try_unstash_all, one and two unstashes deep, and reach the failure below that layer through cause and source."
   },
   "stored-value": {
     "exclude": "pure-dto-accessor",
@@ -4288,7 +4308,8 @@
   },
   "stream-substream-flatten-concat": {
     "mbt": [
-      "stream-substream-flatten-concat"
+      "stream-substream-flatten-concat",
+      "stream-substream-flatten-concat-walks"
     ],
     "quint": [
       "crates/stream/kernel/specs/substream_flatten_concat.qnt#invariant"
@@ -4533,6 +4554,17 @@
       "crates/actor/bundle/specs/post_restart_supervision.qnt#decide"
     ],
     "scope": "Pure supervision policy decisions, directive budget/logging classification, and Executor::choose_decision strategy selection precedence extracted via Aeneas and proved in Lean 4 (#56)."
+  },
+  "switch-lock-factory": {
+    "mbt": [
+      "switch"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/switch.qnt#acquire",
+      "crates/actor/bundle/specs/switch.qnt#flipAndAct",
+      "crates/actor/bundle/specs/switch.qnt#invariant"
+    ],
+    "scope": "A switch on a lock of the given factory starts on or off as asked, lets its holder enter again, changes its state only for the holder, and reverts the change of a failed action."
   },
   "tail-chopping-routing": {
     "mbt": [
@@ -4818,15 +4850,15 @@
   "typed-delivery": {
     "lean": [
       "tools/lean/product/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
-      "tools/lean/product/TypedDelivery/Proofs.lean#initial_request",
       "tools/lean/product/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#half_window_renews_demand",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_window_opens_at_first_unconfirmed",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_first_confirmation_acknowledges",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_half_window_renews_demand",
-      "tools/lean/product/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
-      "tools/lean/product/TypedDelivery/Proofs.lean#request_advances_confirmation",
+      "tools/lean/product/TypedDelivery/Proofs.lean#request_opens_iff_room_for_two",
+      "tools/lean/product/TypedDelivery/Proofs.lean#send_asks_again_below_the_limit",
+      "tools/lean/product/TypedDelivery/Proofs.lean#unrequested_message_is_refused",
       "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_confirms_highest",
       "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand",
       "tools/lean/product/TypedDelivery/Proofs.lean#arrival_associates_iff",

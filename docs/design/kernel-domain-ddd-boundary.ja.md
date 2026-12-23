@@ -704,7 +704,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/dispatch/unbounded_queue.rs:31` | `UnboundedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/dispatch/unstarted_queue.rs:42` | `UnstartedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 
-### 8.18 `kernel/event`（8 ファイル）
+### 8.18 `kernel/event`（7 ファイル）
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
@@ -714,7 +714,6 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/event/event_stream.rs:92` | `UnsubscriberNotice`、`EventStream`、`StreamSetup` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/event/event_stream_bus.rs:54` | `EventStreamBus`、`EventStreamBusWeak`、`InheritedBranches`、`ChannelEntry`、`BusState` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak） |
 | `crates/actor/kernel/src/kernel/event/lookup_event_bus.rs:23` | `Deliver`、`LookupEventBus` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/event/reentrant_guard.rs:39` | `LeaveSignal`、`ReentrantGuard`、`Holding`、`Entered` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/event/scanning_event_bus.rs:23` | `Matches`、`Deliver`、`ScanningEventBus` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 
 ### 8.19 `kernel/executor`（30 ファイル）
@@ -725,7 +724,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/executor/cell/all_for_one_children.rs:33` | `AllForOneChildren` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`system_message` |
 | `crates/actor/kernel/src/kernel/executor/cell/child_table.rs:36` | `ChildRecord`、`ChildTable` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`supervisor_strategy` |
 | `crates/actor/kernel/src/kernel/executor/arrival_notice.rs:32` | `ArrivalNotice` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/executor/boundary_gate.rs:39` | `BoundaryGate` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/actor/kernel/src/kernel/executor/boundary_gate.rs:41` | `BoundaryGate` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/executor/child_names.rs:35` | `ChildNames` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。無名の子の名前の連番を持つエンティティ候補。判断 B が通れば候補（定理案：`next_name_strictly_increases`） |
 | `crates/actor/kernel/src/kernel/executor/timing/clock_generation.rs:19` | `ClockGeneration` | VO（判定なし） | kernel 残置 | — | — | — | 世代の数を進めるだけで比較の判定を持たない。判定を切り出す Wave で一緒に移す |
 | `crates/actor/kernel/src/kernel/executor/dispatcher_execution_context.rs:50` | `BoundaryExecutorState`、`ResolvedExecutor`、`LookupState`、`DispatcherExecutionContext` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
@@ -852,14 +851,14 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/sync/lock_cell.rs:35` | `LockStorage`、`LockCell`、`StaticLockCell` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
-| `crates/actor/kernel/src/kernel/sync/owner_record.rs:35` | `OwnerRecord`、`OwnerMark` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
-| `crates/actor/kernel/src/kernel/sync/reentrant_cell.rs:53` | `ReentrantCell`、`Holder`、`Entered`、`Suspended`、`Borrowed` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/sync/reentrant_monitor.rs:44` | `ReentrantMonitor`、`Exit` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック |
+| `crates/actor/kernel/src/kernel/sync/owner_record.rs:34` | `OwnerRecord`、`OwnerMark` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
+| `crates/actor/kernel/src/kernel/sync/reentrant_cell.rs:45` | `LeaveSignal`、`ReentrantCell`、`Holder`、`Place`、`Entered`、`Suspended`、`Borrowed` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/actor/kernel/src/kernel/sync/set_once.rs:38` | `SetOnce` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック |
 | `crates/actor/kernel/src/kernel/sync/spin_lock_factory.rs:36` | `SpinLockFactory`、`SpinRawLock` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/sync/switch.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/sync/switch/locked_switch.rs:35` | `LockedSwitch` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
 | `crates/actor/kernel/src/kernel/sync/switch/revert_guard.rs:31` | `RevertGuard` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
-| `crates/actor/kernel/src/kernel/sync/switch/switch_value.rs:46` | `Switch` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック |
+| `crates/actor/kernel/src/kernel/sync/switch/switch_value.rs:49` | `Switch` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック |
 
 ### 8.25 `kernel/text`（12 ファイル）
 

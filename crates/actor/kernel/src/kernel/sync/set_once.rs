@@ -36,10 +36,14 @@ mod tests;
 /// comes second gets its own back. A value that must not be made twice needs
 /// one owner that makes it.
 pub(crate) struct SetOnce<T> {
+  /// `AtomicPtr<T>` keeps the slot invariant in `T`, which `set` through a
+  /// shared slot needs: a slot for a `&'static str` that passed as one for a
+  /// shorter borrow would take a value that dies while the slot lends it.
   value: AtomicPtr<T>,
   /// An `AtomicPtr<T>` crosses threads whatever `T` is. The slot lends `&T`
   /// to every context and drops the value in any of them, so it may cross
-  /// threads only where an `Arc<T>` may.
+  /// threads only where an `Arc<T>` may. For moving the slot alone, `T: Send`
+  /// would do: this also asks for `T: Sync`.
   shared_as: PhantomData<Arc<T>>,
 }
 

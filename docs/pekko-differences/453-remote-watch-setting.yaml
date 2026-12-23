@@ -1,0 +1,14 @@
+category: Temporary
+topic: Setting that enables remote watch without a cluster
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:221-237,249-265'
+current_behavior: >-
+  Pekko drops a remote `Watch` and `Unwatch` and logs a warning unless a cluster
+  is used or `pekko.remote.use-unsafe-remote-features-outside-cluster` is on
+  (`RemoteActorRefProvider.scala:400-407`, off by default). The kernel
+  `RemoteWatcher` has no settings and no log, so `watch_remote` and
+  `unwatch_remote` always take effect. No host calls them yet.
+issue: '#453'
+resolution_plan: >-
+  Read both settings in the remote provider, and drop the command with the
+  warning before it reaches `RemoteWatcher` when the feature is off.
+status: open

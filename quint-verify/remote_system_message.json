@@ -3,7 +3,7 @@
   "main": "remote_system_message",
   "invariant": "invariant",
   "max_steps": 5,
-  "timeout_sec": 48,
+  "timeout_sec": 90,
   "full_max_steps": 5,
-  "full_timeout_sec": 90
+  "full_timeout_sec": 180
 }

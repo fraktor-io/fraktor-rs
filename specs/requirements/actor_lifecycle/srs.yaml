@@ -111,3 +111,12 @@ requirements:
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-351
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:298-301
+- id: SRS-LC-012
+  parent: SRS-LC-000
+  title: An actor has ended once its mailbox is closed
+  description: Answer a question about the end of an actor from its mailbox alone. The actor lives until the mailbox closes after postStop, whatever it does meanwhile, and whoever is told of the end finds that it has ended.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+  - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-292
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276

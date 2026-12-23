@@ -17,10 +17,7 @@
 //! Ordered `mapAsync` (`MapAsync`, `Ops.scala:1349-1490`).
 
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
-use core::{
-  future::Future,
-  task::{Context, Poll},
-};
+use core::{future::Future, task::Poll};
 
 use fraktor_stream_kernel_domain::{
   async_slots::{DirectiveCache, HeadSlot, InFlightBudget, MapAsyncParallelism, OrderedEmitDecision},
@@ -31,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
 
 use super::{MapAsyncHolder, MapAsyncStatus};
 use crate::{
-  async_map::{FailureLog, StageFuture},
+  async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
   kernel::{
     attributes::SupervisionStrategyAttribute,
@@ -163,7 +160,7 @@ impl<Out: Send + 'static> OrderedCore<Out> {
       return Ok(());
     };
     gate.reopen();
-    let outcome = future.as_mut().poll(&mut Context::from_waker(&waker));
+    let outcome = poll_user(&mut future, &waker);
     let result = match outcome {
       | Poll::Pending => {
         let mut pending = Some(future);
@@ -211,7 +208,7 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncIn<In, Out> {
       buffer.next_id
     });
     let (waker, gate) = self.callback.waker(id);
-    let outcome = future.as_mut().poll(&mut Context::from_waker(&waker));
+    let outcome = poll_user(&mut future, &waker);
     let (future, result) = match outcome {
       | Poll::Pending => (Some(future), None),
       | Poll::Ready(Ok(Some(element))) => {
@@ -340,7 +337,7 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncStage<In, Out> {
       panic!("parallelism must be at least 1");
     };
     let boxed: BoxedMapAsyncFn<In, Out> =
-      Box::new(move |element| f(element).map(|future| Box::pin(future) as StageFuture<Option<Out>>));
+      Box::new(move |element| call_user(|| f(element)).map(|future| Box::pin(future) as StageFuture<Option<Out>>));
     Self {
       parallelism,
       f: Arc::from(boxed),

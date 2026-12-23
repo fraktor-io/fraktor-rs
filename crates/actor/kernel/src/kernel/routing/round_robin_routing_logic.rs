@@ -16,11 +16,12 @@
 
 //! Routing logic that distributes messages in cyclic round-robin order.
 
-use portable_atomic::{AtomicU64, Ordering};
+use portable_atomic::Ordering;
 
 use crate::kernel::message::Message;
 use crate::kernel::routing::Routee;
 use crate::kernel::routing::RoutingLogic;
+use crate::kernel::sync::SharedU64;
 
 /// Routing logic that cycles through routees using an atomic counter.
 ///
@@ -29,13 +30,13 @@ use crate::kernel::routing::RoutingLogic;
 /// modulo-cyclic order.
 #[derive(Debug)]
 pub struct RoundRobinRoutingLogic {
-  next: AtomicU64,
+  next: SharedU64,
 }
 
 impl RoundRobinRoutingLogic {
   /// Creates a new `RoundRobinRoutingLogic` starting at index zero.
   pub const fn new() -> Self {
-    Self { next: AtomicU64::new(0) }
+    Self { next: SharedU64::new(0) }
   }
 }
 

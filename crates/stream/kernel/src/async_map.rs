@@ -35,3 +35,4 @@ mod tests;
 use failure_log::FailureLog;
 pub use scan_async_stage::ScanAsyncStage;
 pub use stage_future::StageFuture;
+use stage_future::{call_user, poll_user};

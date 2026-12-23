@@ -34,7 +34,7 @@ scenarios:
     - emitFromActiveSource
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::flatten_runs_replay_on_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:107-246
   SCN-SFC-002:
@@ -54,7 +54,7 @@ scenarios:
     - onUpstreamFinish
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::flatten_runs_replay_on_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:57-120
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:188-212
@@ -70,7 +70,7 @@ scenarios:
     - stopOrFailCancelsAllInflight
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::flatten_runs_replay_on_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:82-85
   SCN-SFC-004:
@@ -85,9 +85,43 @@ scenarios:
     - dropQueuedInflightOnCancel
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::flatten_runs_replay_on_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259
+  SCN-SFC-005:
+    quint_runs:
+    - flattenConcatAsksOnRequestTest
+    - flattenMergeAsksAgainTest
+    quint_invariants:
+    - concatAsksOnlyTheHead
+    - concatAsksOnRequestOrPromotion
+    - requestReachesTheHead
+    quint_actions:
+    - emitAndKeepSource
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat.json, mbt-replays/stream-substream-flatten-concat-walks.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::an_ordered_stage_asks_only_the_first_source_and_once_for_each_request
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::the_next_source_is_asked_when_it_becomes_the_first
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:229-258
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-231
+  SCN-SFC-006:
+    quint_runs:
+    - flattenConcatEndedWaitingSourceTest
+    - flattenConcatFailedWaitingSourceTest
+    - flattenConcatCannotFailBehindEndedSourceTest
+    quint_invariants:
+    - endedSourceWaitsOnlyWithoutRequest
+    - endedSourceLeavesOnRequest
+    quint_actions:
+    - waitingSourceEnds
+    - waitingSourceFails
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat.json, mbt-replays/stream-substream-flatten-concat-walks.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::an_ordered_stage_sees_the_end_of_a_waiting_source_with_the_next_request
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:104-115
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:284-340
 negative_control_runs:
   bugExceedCapacityTest:
     ears_ids:
@@ -118,6 +152,36 @@ negative_control_runs:
     - EARS-SFC-005
     breaks:
     - noReentrantDoublePush
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugConcatReadsAheadTest:
+    ears_ids:
+    - EARS-SFC-006
+    breaks:
+    - concatAsksOnRequestOrPromotion
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugConcatAsksWaitingSourceTest:
+    ears_ids:
+    - EARS-SFC-006
+    breaks:
+    - concatAsksOnlyTheHead
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugConcatReleasesEndedSourceEarlyTest:
+    ears_ids:
+    - EARS-SFC-007
+    breaks:
+    - endedSourceLeavesOnRequest
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugConcatFailsForWaitingSourceTest:
+    ears_ids:
+    - EARS-SFC-007
+    breaks:
+    - endedSourceLeavesOnRequest
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugConcatForgetsPromotedSourceTest:
+    ears_ids:
+    - EARS-SFC-006
+    breaks:
+    - promotedSourceIsAsked
     mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala

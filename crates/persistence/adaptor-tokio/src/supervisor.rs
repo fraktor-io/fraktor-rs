@@ -16,6 +16,7 @@
 
 //! Supervised `Send + 'static` Tokio task execution, owned requests/responses, and session fencing.
 
+mod pending_reply;
 mod tokio_persistence_request;
 mod tokio_persistence_response;
 mod tokio_task_reply;

@@ -32,7 +32,9 @@ use crate::{
   TokioPluginRegistry,
 };
 
-use super::{await_supervised, TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskSupervisor};
+use super::{
+  await_supervised, map_join_result, TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskSupervisor,
+};
 
 struct ReadyJournal;
 
@@ -84,6 +86,13 @@ async fn await_supervised_times_out_pending_worker_with_zero_timeout() {
 
   let outcome = await_supervised(worker, &shutdown, &mut cancel_rx, Some(Duration::ZERO)).await;
   assert_eq!(outcome, Err(TokioDriverError::TimedOut));
+}
+
+#[tokio::test]
+async fn a_worker_that_the_runtime_dropped_reports_the_stopped_runtime() {
+  let worker = spawn(pending::<TokioPersistenceResponse>());
+  worker.abort();
+  assert_eq!(map_join_result(worker.await), Err(TokioDriverError::RuntimeStopped));
 }
 
 #[tokio::test]

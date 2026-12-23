@@ -2,6 +2,7 @@
   "rust_paths": [
     "tools/xtask/mq-concurrency-domain/src/*",
     "tools/xtask/xtask/src/mq_concurrency.rs",
+    "tools/xtask/xtask/src/mq_concurrency/*",
     "tools/xtask/specs/mq_concurrency.qnt"
   ],
   "src_dir": "tooling",
@@ -12,7 +13,7 @@
   "axioms_file": "tooling/MqConcurrency/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/mq-concurrency-domain",
-    "start_from": "crate::compute_desired,crate::can_advance_scale_up,crate::decide_hysteresis,crate::evaluate,crate::evaluate_with_schedule,crate::action::Action::mutates_ruleset,crate::action::Action::target,crate::decision::Decision::apply_scale_up_gate,crate::policy_config::PolicyConfig::validate,crate::policy_config::PolicyConfig::new",
+    "start_from": "crate::compute_desired,crate::can_advance_scale_up,crate::decide_hysteresis,crate::evaluate,crate::evaluate_with_schedule,crate::evaluate_cycle,crate::action::Action::mutates_ruleset,crate::action::Action::target,crate::decision::Decision::apply_scale_up_gate,crate::decision::Decision::confirm_scale_down,crate::runner_count::RunnerCount::peak_online,crate::runner_count::RunnerCount::recounted,crate::policy_config::PolicyConfig::validate,crate::policy_config::PolicyConfig::new",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "MqConcurrency.llbc",
