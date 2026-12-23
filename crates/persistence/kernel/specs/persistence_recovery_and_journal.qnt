@@ -20,6 +20,32 @@
 // same-page failure), command stashing across write-failure backoff, stale/late
 // replies, timeouts, pending stop deferral, and write rejection vs uncertain
 // storage failure (#942).
+//
+// Pekko v2.0.0, persistence/src/main/scala/org/apache/pekko/persistence/:
+// - `Eventsourced.scala:636-739` (`recoveryStarted`): the snapshot moves the position, and the
+//   replay starts after it.
+// - `Eventsourced.scala:756-843` (`recovering`): commands wait, each batch of a replay is
+//   acknowledged, and the actor continues from the larger of its own and the journal's highest number.
+// - `Eventsourced.scala:256-258`: the reply of an older replay changes nothing.
+// - `journal/ReplayFilter.scala:167-179`: the end of the replay flushes the filter.
+// - `journal/AsyncWriteJournal.scala:264-277`: an empty answer stores every batch, and any other
+//   wrong number of decisions fails the write.
+// - `journal/AsyncWriteJournal.scala:279-296`, `Eventsourced.scala:357-360, 893-900`: an error of one
+//   batch rejects it whatever the cause, the actor continues, and the number stays used.
+// - `journal/AsyncWriteJournal.scala:303-316, 462-482`: a failure of the whole call says that the
+//   events may be stored, and it is never a rejection.
+// - persistence-typed `internal/Running.scala:757-762, 883-886`: a stop requested during a write
+//   waits for its result. The classic actor has no such rule.
+//
+// Differences from Pekko:
+// - `timeoutWrite`, `miscountWrite`, and `backoffElapsed`: the actor recovers after a delay and tries
+//   the write again. Pekko calls `onPersistFailure` and stops (`Eventsourced.scala:901-908`). This is
+//   not kept: #2400 makes the stop the default.
+// - The time limit of a write is an event of the actor here. In Pekko the circuit breaker of the
+//   journal ends the call (`journal/AsyncWriteJournal.scala:46-51, 84-100`). #2420 covers the limits.
+// - The session number stands for the instance id of Pekko (`Eventsourced.scala:91`), because an
+//   actor here can recover again without a new instance.
+// - The model recommends a snapshot after every second event, only to keep the state space small.
 module persistence_recovery_and_journal {
   // The last action with its arguments, so that a replay can repeat it.
   type Action =
