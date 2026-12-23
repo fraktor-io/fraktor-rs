@@ -31,6 +31,8 @@
 //     1048-1066  deleted events delete the snapshots below the last deleted event
 //     1067-1069  a failed deletion of events deletes no snapshot, and ends retention
 //     1085-1093  the answer to a deletion of snapshots ends retention
+//   ReplayingSnapshot.scala 157-162, ReplayingEvents.scala 226-227
+//                an answer to a deletion is ignored during recovery
 //   ExternalInteractions.scala
 //     internalDeleteEvents, internalDeleteSnapshots: nothing to delete at or below zero
 //   RetentionCriteriaImpl.scala
@@ -39,7 +41,8 @@
 // Deliberate changes to Pekko's sequence:
 //   - `requests` holds the deletions of the journal and of the snapshot store. In Pekko they are two
 //     actors, but retention waits for one deletion before it asks for the next, so that there is never
-//     more than one.
+//     more than one before a restart. After a restart, the oldest one is answered first.
+//   - A restart and the end of the recovery are one step each. No save ends in between.
 //   - A failed deletion changes nothing in the store.
 //   - Saves end in the order of their sequence numbers.
 //   - Temporary, #947 decides it: events are persisted while a snapshot is saved. Pekko stashes the
@@ -47,7 +50,6 @@
 //   - Temporary, #2491 fixes it: nothing deletes the snapshot of a failed save. In Pekko, the store
 //     does (SnapshotStore.scala:80-84).
 //   - Temporary, #2495 fixes it: a long recovery asks for no snapshot (ReplayingEvents.scala:324-329).
-//     Recovery is not part of this model.
 module persistence_retention {
   type Config = { every: int, keep: int, deleteEvents: bool, onlyOne: bool }
 
@@ -60,6 +62,8 @@ module persistence_retention {
     | Persist({ seq: int })
     | Save({ seq: int, ok: bool })
     | Delete({ ok: bool })
+    | Restart
+    | Recovered
 
   var lastAction: Action
   var config: Config
@@ -70,12 +74,19 @@ module persistence_retention {
   var saved: Set[int]
   // The newest snapshot that was saved because retention asked for one, or 0.
   var newestAsked: int
-  var deleteFailed: bool
+  // A deletion failed, or its answer came during recovery, so that older snapshots may stay.
+  var deletionCutShort: bool
+  // Retention waits for the answer to a deletion.
+  var deleting: bool
+  var restarted: bool
+  // Retention asked for a deletion during recovery.
+  var askedInRecovery: bool
   // What a replay compares. Events above `eventsDeletedTo` exist.
   var eventsDeletedTo: int
   var snapshots: Set[int]
   var requests: List[Request]
   var recommended: bool
+  var recovering: bool
 
   pure def max(a: int, b: int): int = if (a > b) a else b
 
@@ -99,7 +110,11 @@ module persistence_retention {
     due' = 0,
     saved' = Set(),
     newestAsked' = 0,
-    deleteFailed' = false,
+    deletionCutShort' = false,
+    deleting' = false,
+    restarted' = false,
+    askedInRecovery' = false,
+    recovering' = false,
     eventsDeletedTo' = 0,
     snapshots' = Set(),
     requests' = [],
@@ -114,7 +129,11 @@ module persistence_retention {
     due' = due,
     saved' = saved,
     newestAsked' = newestAsked,
-    deleteFailed' = deleteFailed,
+    deletionCutShort' = deletionCutShort,
+    deleting' = deleting,
+    restarted' = restarted,
+    askedInRecovery' = askedInRecovery,
+    recovering' = recovering,
     eventsDeletedTo' = eventsDeletedTo,
     snapshots' = snapshots,
     requests' = requests,
@@ -125,9 +144,10 @@ module persistence_retention {
   // when one of them ends a period.
   action persist(seq: int): bool = {
     val endsPeriod = seq / config.every > lastSeq / config.every
-    val nextDue = if (endsPeriod and due == 0 and requests == []) seq else due
+    val nextDue = if (endsPeriod and due == 0 and not(deleting)) seq else due
     all {
       config.every > 0,
+      not(recovering),
       seq > lastSeq,
       lastAction' = Persist({ seq: seq }),
       config' = config,
@@ -135,7 +155,11 @@ module persistence_retention {
       due' = nextDue,
       saved' = saved,
       newestAsked' = newestAsked,
-      deleteFailed' = deleteFailed,
+      deletionCutShort' = deletionCutShort,
+      deleting' = deleting,
+      restarted' = restarted,
+      askedInRecovery' = askedInRecovery,
+      recovering' = recovering,
       eventsDeletedTo' = eventsDeletedTo,
       snapshots' = snapshots,
       requests' = requests,
@@ -150,6 +174,7 @@ module persistence_retention {
     val nextDue = if (asked) 0 else due
     all {
       seq > 0,
+      not(recovering),
       seq <= lastSeq,
       saved.forall(s => s < seq),
       lastAction' = Save({ seq: seq, ok: ok }),
@@ -158,7 +183,11 @@ module persistence_retention {
       due' = nextDue,
       saved' = if (ok) saved.union(Set(seq)) else saved,
       newestAsked' = if (ok and asked) seq else newestAsked,
-      deleteFailed' = deleteFailed,
+      deletionCutShort' = deletionCutShort,
+      deleting' = if (ok and asked) afterSave(config, seq) != [] else deleting,
+      restarted' = restarted,
+      askedInRecovery' = askedInRecovery,
+      recovering' = recovering,
       eventsDeletedTo' = eventsDeletedTo,
       snapshots' = if (not(ok)) snapshots else if (config.onlyOne) Set(seq) else snapshots.union(Set(seq)),
       requests' = if (ok and asked) requests.concat(afterSave(config, seq)) else requests,
@@ -171,6 +200,7 @@ module persistence_retention {
     requests.length() > 0,
     val asked = requests.head()
     val events = asked.kind == "events"
+    val following = if (ok and events and not(recovering)) afterEventsDeleted(config, asked.bound) else []
     all {
       lastAction' = Delete({ ok: ok }),
       config' = config,
@@ -178,12 +208,56 @@ module persistence_retention {
       due' = due,
       saved' = saved,
       newestAsked' = newestAsked,
-      deleteFailed' = (deleteFailed or not(ok)),
+      deletionCutShort' = (deletionCutShort or not(ok) or recovering),
+      deleting' = (deleting and following != []),
+      restarted' = restarted,
+      askedInRecovery' = (askedInRecovery or (recovering and following != [])),
+      recovering' = recovering,
       eventsDeletedTo' = if (ok and events) max(eventsDeletedTo, asked.bound) else eventsDeletedTo,
       snapshots' = if (ok and not(events)) snapshots.filter(s => s > asked.bound) else snapshots,
-      requests' = requests.tail().concat(if (ok and events) afterEventsDeleted(config, asked.bound) else []),
+      requests' = requests.tail().concat(following),
       recommended' = recommended,
     }
+  }
+
+  // A write fails, and the actor starts again. The answers to its deletions still arrive.
+  action restart = all {
+    config.every > 0,
+    not(recovering),
+    lastAction' = Restart,
+    recovering' = true,
+    due' = 0,
+    deleting' = false,
+    recommended' = false,
+    restarted' = true,
+    config' = config,
+    lastSeq' = lastSeq,
+    saved' = saved,
+    newestAsked' = newestAsked,
+    deletionCutShort' = deletionCutShort,
+    askedInRecovery' = askedInRecovery,
+    eventsDeletedTo' = eventsDeletedTo,
+    snapshots' = snapshots,
+    requests' = requests,
+  }
+
+  action recovered = all {
+    recovering,
+    lastAction' = Recovered,
+    recovering' = false,
+    due' = due,
+    deleting' = deleting,
+    recommended' = recommended,
+    restarted' = restarted,
+    config' = config,
+    lastSeq' = lastSeq,
+    saved' = saved,
+    newestAsked' = newestAsked,
+    deletionCutShort' = deletionCutShort,
+    askedInRecovery' = askedInRecovery,
+    eventsDeletedTo' = eventsDeletedTo,
+    snapshots' = snapshots,
+    requests' = requests,
   }
 
   action step = any {
@@ -208,6 +282,8 @@ module persistence_retention {
       nondet ok = oneOf(Set(true, false))
       delete(ok)
     },
+    all { not(restarted), restart },
+    recovered,
   }
 
   // --- invariants ---
@@ -230,7 +306,7 @@ module persistence_retention {
   )
 
   // Once nothing is left to delete, no snapshot is older than retention asks for.
-  val oldSnapshotsGo = (requests.length() == 0 and not(deleteFailed) and not(config.onlyOne)) implies
+  val oldSnapshotsGo = (requests.length() == 0 and not(deletionCutShort) and not(config.onlyOne)) implies
     snapshots.forall(s => s >= deleteUpper(config, newestAsked))
 
   // Nothing is deleted for a snapshot that retention did not ask for.
@@ -242,8 +318,14 @@ module persistence_retention {
   // An only-one store replaces its snapshot itself.
   val onlyOneKeepsItsSnapshot = config.onlyOne implies requests.indices().forall(i => requests[i].kind == "events")
 
-  // Retention asks for a snapshot only when the deletions for the one before are done.
-  val oneRetentionAtATime = requests.length() + (if (recommended) 1 else 0) <= 1
+  // Retention asks for a snapshot only when the deletions for the one before are done, or when a
+  // restart has ended the wait for them.
+  val oneRetentionAtATime = restarted or requests.length() + (if (recommended) 1 else 0) <= 1
+
+  val recoveryAsksForNothing = not(askedInRecovery) and (recovering implies not(recommended))
+
+  // The next period after a restart asks for a snapshot again.
+  val restartEndsRetention = lastAction == Restart implies (due == 0 and not(deleting))
 
   // A save that answers retention ends the wait for a snapshot, also when it failed.
   val anySaveAnswersRetention = match lastAction {
@@ -260,6 +342,8 @@ module persistence_retention {
     onlyOneKeepsItsSnapshot,
     oneRetentionAtATime,
     anySaveAnswersRetention,
+    recoveryAsksForNothing,
+    restartEndsRetention,
   }
 
   // --- runs ---
@@ -385,4 +469,39 @@ module persistence_retention {
     .then(persist(2)).then(save(2, true))
     .then(persist(4)).then(save(4, true))
     .expect(invariant and eventsDeletedTo == 0 and snapshots == Set(4) and requests == [])
+
+  // The events are gone, but their snapshots stay until the next period ends.
+  run recoveryIgnoresDeletionTest = init
+    .then(configure(2, 1, true, false))
+    .then(persist(2)).then(save(2, true))
+    .then(persist(4)).then(save(4, true))
+    .then(restart).then(delete(true))
+    .expect(invariant and eventsDeletedTo == 2 and snapshots == Set(2, 4) and requests == [])
+    .then(recovered).then(persist(6))
+    .expect(invariant and recommended)
+    .then(save(6, true))
+    .then(delete(true)).then(delete(true))
+    .expect(invariant and eventsDeletedTo == 4 and snapshots == Set(4, 6) and requests == [])
+
+  // The snapshot at 4 was due before the restart. Afterwards it is no answer to retention.
+  run restartForgetsDueSnapshotTest = init
+    .then(configure(2, 1, true, false))
+    .then(persist(4)).then(restart)
+    .expect(invariant and not(recommended))
+    .then(recovered).then(save(4, true))
+    .expect(invariant and requests == [])
+    .then(persist(6))
+    .expect(invariant and recommended)
+
+  // An answer from before the restart ends the wait for the deletions of the period at 6.
+  run lateAnswerTest = init
+    .then(configure(2, 1, true, false))
+    .then(persist(2)).then(save(2, true))
+    .then(persist(4)).then(save(4, true))
+    .then(restart).then(recovered).then(persist(6))
+    .expect(invariant and recommended)
+    .then(delete(true)).then(save(6, true))
+    .expect(invariant and requests == [{ kind: "snapshots", bound: 1 }, { kind: "events", bound: 4 }])
+    .then(delete(true)).then(persist(8))
+    .expect(invariant and recommended and requests == [{ kind: "events", bound: 4 }])
 }

@@ -18,7 +18,10 @@
 
 use std::collections::BTreeSet;
 
-use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
+use fraktor_persistence_domain::{
+  effector::EffectorPhase,
+  event_sourcing::{Recovery, RetentionCriteria},
+};
 use fraktor_persistence_kernel::lifecycle::{PersistenceCommand, PersistenceConfig, PersistentActor};
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord},
@@ -44,6 +47,7 @@ struct Stored {
   snapshots: BTreeSet<u64>,
   requests: Vec<Request>,
   recommended: bool,
+  recovering: bool,
 }
 
 /// The actor with a store that answers one deletion at a time.
@@ -51,6 +55,7 @@ struct Stored {
 struct Retention {
   actor: Option<PersistentActor<String>>,
   only_one: bool,
+  last_seq: u64,
   events_deleted_to: u64,
   snapshots: BTreeSet<u64>,
   requests: Vec<PersistenceCommand>,
@@ -80,6 +85,24 @@ impl Retention {
     };
     actor.on_write_result(session_id, batch_id, Ok(vec![Ok(())]));
     assert_eq!(actor.last_sequence_nr(), seq, "last sequence number");
+    self.last_seq = seq;
+  }
+
+  /// Restarts the actor after a write that never reached the store.
+  fn restart(&mut self) {
+    let actor = self.actor();
+    let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(vec![event()]) else {
+      panic!("a batch to write");
+    };
+    actor.on_timeout(session_id, batch_id);
+    actor.on_backoff_elapsed();
+  }
+
+  fn recovered(&mut self) {
+    let last_seq = self.last_seq;
+    let actor = self.actor();
+    actor.on_highest_sequence_nr(actor.session_id(), Ok(last_seq));
+    assert_eq!(actor.last_sequence_nr(), last_seq, "last sequence number");
   }
 
   fn save(&mut self, seq: u64, ok: bool) {
@@ -147,6 +170,8 @@ impl Driver for Retention {
       | "Persist" => self.persist(pick(step, "seq")),
       | "Save" => self.save(pick(step, "seq"), pick(step, "ok")),
       | "Delete" => self.answer_oldest(pick(step, "ok")),
+      | "Restart" => self.restart(),
+      | "Recovered" => self.recovered(),
       | other => panic!("unknown stimulus {other}"),
     }
     Ok(())
@@ -169,6 +194,7 @@ impl State<Retention> for Stored {
       snapshots: driver.snapshots.clone(),
       requests: requests.collect(),
       recommended: driver.actor.as_ref().is_some_and(PersistentActor::snapshot_recommended),
+      recovering: driver.actor.as_ref().is_some_and(|actor| matches!(actor.phase(), EffectorPhase::Recovering { .. })),
     })
   }
 }
@@ -190,6 +216,9 @@ fn retention_replays_all_runs() {
     ("keepEventsTest", 8),
     ("onlyOneSnapshotTest", 8),
     ("onlyOneKeepsEventsTest", 6),
+    ("recoveryIgnoresDeletionTest", 13),
+    ("restartForgetsDueSnapshotTest", 7),
+    ("lateAnswerTest", 13),
   ];
   replay_mbt(SPEC, &runs, Retention::default);
 }
@@ -218,7 +247,7 @@ fn retention_rejects_broken_traces() {
     Mutant {
       name: "BugDeleteSnapshotsAfterFailure",
       run: "eventDeletionFailsTest",
-      edits: &[("if (ok and events) afterEventsDeleted", "if (events) afterEventsDeleted")],
+      edits: &[("ok and events and not(recovering)", "events and not(recovering)")],
       violates: ("remainingEventsReplay", "delete"),
       diverges: r#"eventDeletionFailsTest step 10 Delete.requests: expected [{"bound":3,"kind":"snapshots"}], got []"#,
     },
@@ -253,9 +282,23 @@ fn retention_rejects_broken_traces() {
     Mutant {
       name: "BugOverlappingRetention",
       run: "deletionsSkipPeriodTest",
-      edits: &[("endsPeriod and due == 0 and requests == []", "endsPeriod and due == 0")],
+      edits: &[("endsPeriod and due == 0 and not(deleting)", "endsPeriod and due == 0")],
       violates: ("oneRetentionAtATime", "persist"),
       diverges: "deletionsSkipPeriodTest step 6 Persist.recommended: expected true, got false",
+    },
+    Mutant {
+      name: "BugDeleteDuringRecovery",
+      run: "recoveryIgnoresDeletionTest",
+      edits: &[("ok and events and not(recovering)", "ok and events")],
+      violates: ("recoveryAsksForNothing", "delete"),
+      diverges: r#"recoveryIgnoresDeletionTest step 7 Delete.requests: expected [{"bound":1,"kind":"snapshots"}], got []"#,
+    },
+    Mutant {
+      name: "BugRestartKeepsWaiting",
+      run: "lateAnswerTest",
+      edits: &[("due' = 0,\n    deleting' = false,\n    recommended'", "due' = 0,\n    deleting' = deleting,\n    recommended'")],
+      violates: ("restartEndsRetention", "restart"),
+      diverges: "lateAnswerTest step 8 Persist.recommended: expected false, got true",
     },
     Mutant {
       name: "BugForgetOldSnapshots",
