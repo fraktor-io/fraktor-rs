@@ -19,6 +19,8 @@
 //   waits for its confirmation (#2394). The consumer receives the same sequence.
 // - The mailboxes are not in the state. A step runs until the controllers are idle, which is
 //   what the replay observes.
+// - A failed producer controller only stops. Supervision is not modeled, nor two producers that
+//   answer the same RequestNext (L686-694). `reliable_delivery_producer_test.rs` covers both.
 // - `restarted` has no counterpart in Pekko. It limits a trace to one replacement.
 // - A four-message window.
 module typed_delivery_ask {

@@ -85,6 +85,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
             state.request_next();
           }
         },
+        | _ if state.producer.is_none() || state.consumer.is_none() => return Ok(Behaviors::unhandled()),
         | ProducerCommand::Send(message) => state.send(message, None)?,
         | ProducerCommand::SendWithConfirmation(MessageWithConfirmation { message, reply_to }) => {
           state.send(message, Some(reply_to))?;
@@ -121,7 +122,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   /// Accepts one message for each [`RequestNext`]. Another one breaks the protocol, and
   /// dropping it would leave the producer waiting for a reply that never comes.
   fn send(&mut self, message: T, reply_to: Option<ActorRef<u64>>) -> Result<(), ActorError> {
-    let (Some(consumer), Some(seq_nr)) = (&self.consumer, self.window.next(self.sent)) else {
+    let Some(seq_nr) = self.window.next(self.sent) else {
       return Err(self.without_demand().into());
     };
     let ack = reply_to.is_some();
@@ -129,7 +130,9 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       self.replies.push_back((seq_nr, reply_to));
     }
     self.unconfirmed.push_back((seq_nr, message.clone(), ack));
-    consumer.tell(self.sequenced(seq_nr, message, ack));
+    if let Some(consumer) = &self.consumer {
+      consumer.tell(self.sequenced(seq_nr, message, ack));
+    }
     self.sent = seq_nr;
     self.request_next();
     Ok(())

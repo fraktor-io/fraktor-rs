@@ -293,9 +293,17 @@ fn run_mbt(test_name: &str, spec: &str, step: &str, seed: &str, steps: usize, dr
   run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
 }
 
-fn assert_rejects_mutants(from: &str, to: &str, step: &str, seed: &str, steps: usize, driver: Replay) -> Result {
-  let source = fs::read_to_string(SPEC).expect("read ask model");
-  assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {SPEC}");
+fn assert_rejects_mutants(
+  spec: &str,
+  step: &str,
+  from: &str,
+  to: &str,
+  seed: &str,
+  steps: usize,
+  driver: Replay,
+) -> Result {
+  let source = fs::read_to_string(spec).expect("read ask model");
+  assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
   let dir = tempfile::tempdir().expect("isolate the ask mutant");
   let path = dir.path().join("typed_delivery_ask.qnt");
   fs::write(&path, source.replace(from, to)).expect("write ask mutant");
@@ -305,7 +313,8 @@ fn assert_rejects_mutants(from: &str, to: &str, step: &str, seed: &str, steps: u
 fn assert_mutant_diverges(from: &str, to: &str, step: &str, seed: &str, steps: usize, expected: Divergence) {
   let driver = Replay::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error = assert_rejects_mutants(from, to, step, seed, steps, driver).expect_err("the replay rejects the mutant");
+  let error =
+    assert_rejects_mutants(SPEC, step, from, to, seed, steps, driver).expect_err("the replay rejects the mutant");
   assert_eq!(error.to_string(), "State invariant failed", "{} state divergence", expected.action);
   assert_eq!(mismatch.take(), Some(expected), "the replay names the diverging step");
 }
