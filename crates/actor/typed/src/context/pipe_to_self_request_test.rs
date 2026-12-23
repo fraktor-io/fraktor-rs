@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+extern crate std;
+
 use alloc::{
   boxed::Box,
   string::{String, ToString},
@@ -21,16 +23,43 @@ use alloc::{
   vec::Vec,
 };
 use core::{
-  future::{ready, Future},
+  future::{poll_fn, ready, Future},
   pin::Pin,
   sync::atomic::{AtomicUsize, Ordering},
   task::{Context, Poll, Waker},
 };
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use spin::Mutex;
 
 use super::PipeToSelfRequest;
-use crate::context::{PipedAdaptation, PipedRun};
+use crate::context::{PipedAdaptation, PipedFailure, PipedRun};
+
+/// The host this unit test binary links: a pipe catches the panic of its
+/// future through it, and the crate depends on no adaptor that defines one.
+struct TestHost;
+
+impl ExecutionHost for TestHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    catch_unwind(AssertUnwindSafe(body))
+  }
+
+  fn resume(&self, payload: PanicPayload) -> ! {
+    resume_unwind(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    None
+  }
+
+  fn random_u64(&self) -> u64 {
+    0x5eed
+  }
+}
+
+#[cfg(test)]
+define_execution_host!(TestHost);
 
 /// Stays pending with its waker kept outside, and holds `_held` until it is
 /// dropped.
@@ -115,6 +144,73 @@ fn a_kept_pipe_hands_no_handle_back() {
   let (delivered, runs): (Delivered, _) = (Arc::default(), Arc::new(Mutex::new(Vec::new())));
   let request = PipeToSelfRequest::new(ready(Ok::<u32, ()>(7)), |result| result.unwrap_or_default());
   assert!(piped(request, &delivered, &runs, true, false).is_none());
+}
+
+/// What a function got from a future that panicked: the text of the panic.
+fn panic_text(result: Result<u32, PipedFailure<()>>) -> String {
+  match result {
+    | Err(PipedFailure::Panicked(panic)) => panic.to_string(),
+    | other => panic!("the function got {other:?}, not a panic"),
+  }
+}
+
+/// The text the function of `future` gives once every poll of it ran.
+fn piped_panic(
+  future: impl Future<Output = Result<u32, ()>> + Send + 'static,
+  keeps: bool,
+  deferred: bool,
+) -> Option<String> {
+  let adapted: Arc<Mutex<Vec<PipedAdaptation<String>>>> = Arc::default();
+  let runs: Arc<Mutex<Vec<PipedRun>>> = Arc::default();
+  let (delivering, scheduling) = (Arc::clone(&adapted), Arc::clone(&runs));
+  let schedule = move |run| scheduling.lock().push(run);
+  let deliver = move |adapt| delivering.lock().push(adapt);
+  let request = PipeToSelfRequest::new(future, panic_text);
+  let unkept =
+    if deferred { request.defer(schedule, deliver, |_| keeps) } else { request.pipe(schedule, deliver, |_| keeps) };
+  assert_eq!(unkept.is_none(), keeps);
+  let run = runs.lock().pop();
+  if let Some(run) = run {
+    run.run();
+  }
+  let adapt = adapted.lock().pop();
+  adapt.map(|adapt| adapt())
+}
+
+#[test]
+fn a_future_that_panics_at_any_first_poll_gives_its_function_the_panic() {
+  for (keeps, deferred) in [(false, false), (false, true), (true, false), (true, true)] {
+    let future = poll_fn(|_| -> Poll<Result<u32, ()>> { panic!("the future panics") });
+    let text = piped_panic(future, keeps, deferred);
+    assert_eq!(text.as_deref(), Some("the future panics"), "keeps: {keeps}, deferred: {deferred}");
+  }
+}
+
+/// Panics with a text when it is dropped and, if `panics`, when it is
+/// polled.
+struct PanicsWhenDropped {
+  panics: bool,
+}
+
+impl Future for PanicsWhenDropped {
+  type Output = Result<u32, ()>;
+
+  fn poll(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Self::Output> {
+    assert!(!self.panics, "the poll panics");
+    Poll::Ready(Ok(7))
+  }
+}
+
+impl Drop for PanicsWhenDropped {
+  fn drop(&mut self) {
+    panic!("the drop panics");
+  }
+}
+
+#[test]
+fn a_future_whose_drop_panics_gives_its_function_the_first_panic() {
+  assert_eq!(piped_panic(PanicsWhenDropped { panics: false }, true, false).as_deref(), Some("the drop panics"));
+  assert_eq!(piped_panic(PanicsWhenDropped { panics: true }, true, false).as_deref(), Some("the poll panics"));
 }
 
 /// Ready at once, counting its polls, and holding `_held` until it is

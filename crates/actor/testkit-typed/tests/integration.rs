@@ -99,6 +99,7 @@ mod message_marker_test;
 mod monitor_spec;
 mod on_signal_spec;
 mod or_else_spec;
+mod pipe_to_self_panic_test;
 mod pool_router_spec;
 mod pool_router_test;
 mod props_adapter_spec;

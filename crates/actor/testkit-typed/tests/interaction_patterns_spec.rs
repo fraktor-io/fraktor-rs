@@ -666,8 +666,9 @@ fn next(data_access: Arc<dyn CustomerDataAccess>, operations_in_progress: usize)
         let future_result = data_access.update(value);
         context.pipe_to_self(future_result, move |result| match result {
           | Ok(_) => Command::WrappedUpdateResult { result: UpdateResult::UpdateSuccess(id), reply_to },
-          | Err(reason) => {
-            Command::WrappedUpdateResult { result: UpdateResult::UpdateFailure { id, reason }, reply_to }
+          | Err(reason) => Command::WrappedUpdateResult {
+            result: UpdateResult::UpdateFailure { id, reason: reason.to_string() },
+            reply_to,
           },
         });
         next(Arc::clone(&data_access), operations_in_progress + 1)

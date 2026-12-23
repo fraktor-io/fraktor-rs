@@ -53,7 +53,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed::actor_ref::ActorRef;
 use fraktor_actor_typed::adapter::{classic::ClassicActorSystemOps, typed::TypedActorRefOps};
 use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy};
-use fraktor_actor_typed::context::ActorContext;
+use fraktor_actor_typed::context::{ActorContext, PipedFailure};
 use fraktor_actor_typed::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit_typed::TestException;
@@ -206,7 +206,9 @@ impl Drop for Piped {
   }
 }
 
-fn map_result(shared: Arc<Shared>) -> impl FnOnce(Result<&'static str, TestException>) -> Command + Send + 'static {
+fn map_result(
+  shared: Arc<Shared>,
+) -> impl FnOnce(Result<&'static str, PipedFailure<TestException>>) -> Command + Send + 'static {
   move |result| {
     shared.map_runs.fetch_add(1, Ordering::SeqCst);
     match result {
