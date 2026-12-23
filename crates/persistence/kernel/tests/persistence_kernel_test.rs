@@ -257,7 +257,7 @@ fn recovery_discards_every_sequence_number_that_goes_back_and_counts_it() {
 }
 
 #[test]
-fn replay_pager_charges_raw_rows_continues_at_upper_and_rejects_stale() {
+fn replay_pager_counts_live_rows_continues_at_upper_and_rejects_stale() {
   let mut pager = ReplayPager::new("p1".into(), 1, 7, 1, 15, 3, 2);
   let r1 = pager.next_read().unwrap();
   assert_eq!((r1.raw_offset, r1.max), (0, 2));
@@ -271,8 +271,10 @@ fn replay_pager_charges_raw_rows_continues_at_upper_and_rejects_stale() {
   assert!(pager.ack_batch(1, 7));
 
   let r2 = pager.next_read().unwrap();
-  assert_eq!((r2.raw_offset, r2.max), (2, 1));
-  let _p2 = pager.accept_page(1, 7, Ok(vec![rec("p1", 15, "B", false)])).unwrap().unwrap();
+  assert_eq!((r2.raw_offset, r2.max), (2, 2));
+  assert_eq!(pager.remaining_budget(), 2, "the deleted row does not count");
+  let p2 = pager.accept_page(1, 7, Ok(vec![rec("p1", 15, "B", false), rec("p1", 15, "C", false)])).unwrap().unwrap();
+  assert_eq!(p2.len(), 2);
   assert!(pager.is_closed());
   assert_eq!(pager.remaining_budget(), 0);
 }
