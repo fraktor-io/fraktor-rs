@@ -16,10 +16,11 @@
 
 //! A buffer of messages that a behavior keeps aside.
 
-use alloc::{collections::VecDeque, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, sync::Arc, vec::Vec};
 use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::execution_host;
 use spin::{Mutex, MutexGuard};
 
 use crate::{
@@ -210,7 +211,7 @@ impl<T: 'static> StashBuffer<T> {
   where
     T: Clone,
   {
-    self.try_unstash_all(ctx, behavior).unwrap_or_else(|err| panic!("unstashed behavior failed: {err}"))
+    self.try_unstash_all(ctx, behavior).unwrap_or_else(|error| raise(error))
   }
 
   /// Lets `behavior` handle every message the buffer holds now, oldest first,
@@ -248,7 +249,10 @@ impl<T: 'static> StashBuffer<T> {
   /// # Panics
   ///
   /// Panics when `behavior` starts as `unhandled`, and with the panic of a
-  /// behavior that fails. From just before it hands a behavior a message
+  /// behavior that fails. When a behavior returns an [`ActorError`], the panic
+  /// carries that error, so a supervisor and the parent see the type of the
+  /// failure, as Pekko unwraps the `UnstashException`
+  /// (`Supervision.scala:78-79`). From just before it hands a behavior a message
   /// until that behavior returns, the call keeps the behavior with the actor,
   /// unless an unstash further out already keeps one. If the actor instance
   /// is later sent `PreRestart` or `PostStop`, the kept behavior gets it, as
@@ -275,9 +279,7 @@ impl<T: 'static> StashBuffer<T> {
   where
     T: Clone,
   {
-    self
-      .try_unstash(ctx, behavior, number_of_messages, wrap)
-      .unwrap_or_else(|err| panic!("unstashed behavior failed: {err}"))
+    self.try_unstash(ctx, behavior, number_of_messages, wrap).unwrap_or_else(|error| raise(error))
   }
 
   /// Lets `behavior` handle at most `number_of_messages` messages, oldest
@@ -505,6 +507,11 @@ impl<T: 'static> Drop for StashLoan<'_, T> {
       drop(removed);
     }
   }
+}
+
+/// Raises `error` through the execution host, which keeps its type.
+fn raise(error: ActorError) -> ! {
+  execution_host().resume(Box::new(error))
 }
 
 fn panic_lent_out(position: usize) -> ! {

@@ -49,6 +49,7 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::classic::ClassicActorSystemOps,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
+  context::PipedFailure,
   props::Props as TypedProps,
 };
 use no_std_reentry_verify as _;
@@ -304,7 +305,8 @@ fn actor_b_behavior(
           ctx.pipe_to_self(TrackedFuture::new(state, Arc::clone(&on_msg)), move |res| {
             map_shared.map_runs.fetch_add(1, Ordering::SeqCst);
             match res {
-              | Ok(v) | Err(v) => ActorBCmd::Got(v),
+              | Ok(v) | Err(PipedFailure::Failed(v)) => ActorBCmd::Got(v),
+              | Err(PipedFailure::Panicked(panic)) => panic!("the piped future panicked: {panic}"),
             }
           });
           let _sent = piped.send(());

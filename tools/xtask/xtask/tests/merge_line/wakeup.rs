@@ -19,7 +19,7 @@ use crate::{base_mock, head_sha, pr_node};
 
 const PUBLISHER: &str = "CI Success";
 
-fn workspace() -> &'static Path {
+pub(crate) fn workspace() -> &'static Path {
   let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
   if manifest.join("specs").is_dir() {
     manifest
@@ -62,7 +62,7 @@ fn completion_sources(doc: &Value) -> BTreeSet<String> {
   workflow_run_sources(doc)
 }
 
-fn pull_with_status(green: bool, labels: &[&str]) -> Value {
+pub(crate) fn pull_with_status(green: bool, labels: &[&str]) -> Value {
   let status = json!({
     "__typename": "StatusContext", "context": PUBLISHER,
     "state": if green { "SUCCESS" } else { "PENDING" }, "createdAt": "2026-12-15T01:00:00Z"
@@ -70,7 +70,7 @@ fn pull_with_status(green: bool, labels: &[&str]) -> Value {
   pr_node(1, vec![status], labels, &[], None)
 }
 
-fn read_line(pr: Value) -> Value {
+pub(crate) fn read_line(pr: Value) -> Value {
   let head = pr["headRefOid"].clone();
   let mut mock = base_mock(pr);
   mock.route_json("list", "pullRequests(states:OPEN", &json!({
@@ -85,7 +85,7 @@ fn read_line(pr: Value) -> Value {
   mock.run_cli("2026-12-15T03:00:00Z").expect("read the real merge-line decision")
 }
 
-fn arm_head(report: &Value) -> Option<&str> {
+pub(crate) fn arm_head(report: &Value) -> Option<&str> {
   report["actions"].as_array().unwrap().iter().find(|action| action["kind"] == "arm")?.get("head")?.as_str()
 }
 
@@ -263,10 +263,9 @@ fn green_status_cannot_rearm_an_ejected_head_until_a_push() {
   let old_head = head_sha(1);
   let new_head = head_sha(2);
   let mut pr = pull_with_status(true, &["queue:ejected"]);
-  let timeline = &mut pr["timelineItems"]["nodes"];
-  timeline.as_array_mut().unwrap().push(json!({
-    "__typename": "RemovedFromMergeQueueEvent", "reason": "failed_checks", "createdAt": "2026-12-15T00:40:00Z"
-  }));
+  let suites = |at: &str| json!({ "totalCount": 1, "nodes": [{ "createdAt": at }] });
+  pr["commits"]["nodes"][0]["commit"]["checkSuites"] = suites("2026-12-15T00:30:00Z");
+  pr["queueRemovals"]["nodes"] = json!([{ "reason": "failed_checks", "createdAt": "2026-12-15T00:40:00Z" }]);
   let ejected = read_line(pr.clone());
   assert_eq!(arm_head(&ejected), None, "republished CI Success must not rearm the failed head");
   assert!(
@@ -276,9 +275,7 @@ fn green_status_cannot_rearm_an_ejected_head_until_a_push() {
 
   pr["headRefOid"] = json!(new_head);
   pr["commits"]["nodes"][0]["commit"]["oid"] = json!(new_head);
-  pr["timelineItems"]["nodes"].as_array_mut().unwrap().push(json!({
-    "__typename": "PullRequestCommit", "commit": { "oid": new_head }
-  }));
+  pr["commits"]["nodes"][0]["commit"]["checkSuites"] = suites("2026-12-15T00:50:00Z");
   let pushed = read_line(pr);
   assert_eq!(arm_head(&pushed), Some(new_head.as_str()), "only the new green head can arm after a push");
 }

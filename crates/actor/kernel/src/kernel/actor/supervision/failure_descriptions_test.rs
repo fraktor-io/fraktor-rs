@@ -104,6 +104,24 @@ fn a_listed_payload_gives_the_failure_its_text_and_type_name() {
 }
 
 #[test]
+fn a_raised_actor_error_gives_the_failure_it_carries() {
+  let mut system = ActorSystem::new("raised-actor-error", Arc::new(ChannelBoundary::new()));
+  let errors = published_failures(&mut system, || Box::new(ActorError::custom(Boom("boom"))));
+  assert_eq!(
+    errors,
+    [(Some(String::from("boom")), Some(String::from(core::any::type_name::<Boom>())), true)],
+    "a raised ActorError reads as one a hook returned"
+  );
+}
+
+#[test]
+fn a_raised_actor_error_describes_the_listed_payload_it_caught() {
+  let mut system = ActorSystem::with_setup("raised-caught", Arc::new(ChannelBoundary::new()), listing_boom());
+  let errors = published_failures(&mut system, || Box::new(ActorError::from_panic_payload(Box::new(Boom("boom")))));
+  assert_eq!(errors, [(Some(String::from("boom")), Some(String::from(core::any::type_name::<Boom>())), true)]);
+}
+
+#[test]
 fn a_replacing_catcher_describes_a_listed_payload_too() {
   let mut system = ActorSystem::with_setup_and_failure_catcher(
     "listed-replaced",

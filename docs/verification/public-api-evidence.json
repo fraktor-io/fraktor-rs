@@ -468,6 +468,16 @@
     ],
     "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
   },
+  "config-concat-domain": {
+    "lean": [
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_strings_is_string",
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_lists_is_list",
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_objects_merges",
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_mixed_rejected",
+      "tools/lean/product/ConfigConcat/Proofs.lean#whitespace_kept_between_strings_only"
+    ],
+    "scope": "HOCON 1.0 value concatenation kinds and decisions (#1009)."
+  },
   "config-kernel-json": {
     "lean": [
       "tools/lean/product/ConfigPath/Proofs.lean#char_class_total",
@@ -493,9 +503,13 @@
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_multiline_triple_quoted_strings_and_following_origin_lines",
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_automatic_type_conversions_and_boolean_words",
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls",
+      "crates/config/kernel/tests/config_concat_test.rs#any_simple_values_join_to_their_texts_and_gaps",
+      "crates/config/kernel/tests/config_concat_test.rs#any_split_of_a_list_appends_back_to_the_whole_list",
+      "crates/config/kernel/tests/config_concat_test.rs#any_objects_merge_to_the_last_value_of_each_leaf",
+      "crates/config/kernel/tests/config_concat_test.rs#any_two_values_concatenate_only_when_their_kinds_match",
       "crates/config/kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path reads with automatic conversions reusing ConfigPath and ConfigLiteral (#1006, #1007, #1008)."
+    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path reads with automatic conversions reusing ConfigPath, ConfigLiteral, and ConfigConcat (#1006, #1007, #1008, #1009)."
   },
   "config-literal-domain": {
     "lean": [
@@ -2123,6 +2137,17 @@
       "crates/remote/kernel-domain/src/compression_table_test.rs#versions_wrap_after_127"
     ],
     "scope": "すべての 1 バイトの入力について、圧縮表の版 0〜127 を受け付け、無効値を拒む。"
+  },
+  "remote-compression-wire": {
+    "mbt": [
+      "remote-compression-wire"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_compression_wire.qnt#everyManifestResolves",
+      "crates/remote/kernel/specs/remote_compression_wire.qnt#sentTableIsKnown",
+      "crates/remote/kernel/specs/remote_compression_wire.qnt#tableInUseIsInstalled"
+    ],
+    "scope": "クラス名の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名を取り違えも取り落としもしない。"
   },
   "remote-connection-close": {
     "pbt": [
@@ -4709,17 +4734,22 @@
       "tools/lean/product/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
       "tools/lean/product/TypedDelivery/Proofs.lean#request_advances_confirmation",
       "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_confirms_highest",
-      "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand"
+      "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_associates_iff",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_is_next_iff",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_discards_otherwise"
     ],
     "mbt": [
       "typed-delivery",
-      "typed-delivery-ask"
+      "typed-delivery-ask",
+      "typed-delivery-producer-change"
     ],
     "quint": [
       "crates/actor/typed/specs/typed_delivery.qnt#invariant",
-      "crates/actor/typed/specs/typed_delivery_ask.qnt#invariant"
+      "crates/actor/typed/specs/typed_delivery_ask.qnt#invariant",
+      "crates/actor/typed/specs/typed_delivery_producer_change.qnt#invariant"
     ],
-    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, and ask through askNextTo so the producer replies with each sequence the consumer confirms."
+    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, replace the producer controller from either side so the consumer switches on the first message of the new one, and ask through askNextTo so the producer replies with each sequence the consumer confirms."
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",

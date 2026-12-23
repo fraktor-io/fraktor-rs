@@ -50,8 +50,8 @@ use crate::{
   actor_system::ActorSystemView,
   behavior::Behavior,
   context::{
-    ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeHandle, PipeToSelfRequest, PipedRun,
-    ScheduleOncePayload,
+    ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeHandle, PipeToSelfRequest, PipedFailure,
+    PipedRun, ScheduleOncePayload,
   },
   internal::{
     adapter::{
@@ -115,7 +115,14 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
           | Err(err) => Err(TimeoutException::new(err.to_string())),
         }
       },
-      move |result| mapper(result),
+      move |result| {
+        mapper(result.map_err(|failure| match failure {
+          | PipedFailure::Failed(timeout) => timeout,
+          // The future above runs no code of the asker, so its panic is a
+          // defect here, not an answer to the ask.
+          | PipedFailure::Panicked(panic) => execution_host().resume(Box::new(panic)),
+        }))
+      },
     );
     ErasedActorContext::pipe_to_self_erased(self, piped);
 

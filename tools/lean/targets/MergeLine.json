@@ -4,6 +4,7 @@
     "tools/xtask/xtask/src/merge_line.rs",
     "tools/xtask/xtask/src/merge_line/*",
     "tools/xtask/specs/merge_line.qnt",
+    "tools/xtask/specs/merge_line_ejection.qnt",
     "tools/xtask/specs/review_gate.qnt",
     "tools/xtask/specs/review_scan.qnt"
   ],
@@ -15,7 +16,7 @@
   "axioms_file": "tooling/MergeLine/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/merge-line-domain",
-    "start_from": "crate::evidence_is_complete,crate::evaluate_review_gate,crate::owner_must_act,crate::is_ejected,crate::is_skipped,crate::is_green,crate::is_ready,crate::decide_pull,crate::authorize_enqueue,crate::authorize_write,crate::merge_state_status::MergeStateStatus::is_ready,crate::pull_decision::PullDecision::none,crate::review_gate_verdict::ReviewGateVerdict::is_waiting,crate::review_gate_verdict::ReviewGateVerdict::is_override",
+    "start_from": "crate::evidence_is_complete,crate::evaluate_review_gate,crate::owner_must_act,crate::is_head_ejected,crate::is_ejected,crate::is_skipped,crate::is_green,crate::is_ready,crate::decide_pull,crate::authorize_enqueue,crate::authorize_write,crate::merge_state_status::MergeStateStatus::is_ready,crate::pull_decision::PullDecision::none,crate::review_gate_verdict::ReviewGateVerdict::is_waiting,crate::review_gate_verdict::ReviewGateVerdict::is_override",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "MergeLine.llbc",

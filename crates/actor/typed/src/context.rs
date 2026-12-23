@@ -21,6 +21,7 @@ mod ask_request;
 mod child_behavior;
 mod pipe_handle;
 mod pipe_to_self_request;
+mod piped_failure;
 mod piped_run;
 mod schedule_once_payload;
 mod sent_ask;
@@ -30,6 +31,7 @@ pub use ask_request::{AskRequest, ErasedAskRequestSender, ErasedAskResponseMappe
 pub use child_behavior::ChildBehavior;
 pub use pipe_handle::PipeHandle;
 pub use pipe_to_self_request::{PipeToSelfRequest, PipedAdaptation};
+pub use piped_failure::PipedFailure;
 pub use piped_run::PipedRun;
 pub use schedule_once_payload::ScheduleOncePayload;
 pub use sent_ask::SentAsk;

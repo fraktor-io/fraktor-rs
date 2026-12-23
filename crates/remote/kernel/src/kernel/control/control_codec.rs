@@ -20,15 +20,18 @@
 use alloc::{string::String, vec::Vec};
 
 use fraktor_remote_kernel_domain::{
+  compression_table::TableVersion,
   envelope_header::{ControlManifest, FixedHeader},
   framing::FrameLength,
 };
 
 use super::{HandshakeReq, HandshakeRsp};
 use crate::kernel::{
+  compression::{CompressionMessage, CompressionTable, TableKind},
   envelope::{EnvelopeError, EnvelopeHeader, HeaderRef, InboundEnvelope},
   handshake::HandshakeMessage,
   quarantine::Quarantined,
+  serialization::{ArteryMessageSerializer, CompressionLimits},
 };
 
 /// Writes control messages as framed envelopes and reads them back from decoded envelopes.
@@ -64,6 +67,43 @@ impl ControlCodec {
     Self::frame(ControlManifest::ARTERY_SERIALIZER, &manifest, origin_uid, &payload)
   }
 
+  /// The frame of a compression-table advertisement or its acknowledgement (manifests `"f"` to
+  /// `"i"`) sent by `origin_uid`.
+  ///
+  /// # Errors
+  ///
+  /// [`EnvelopeError::InvalidControlPayload`] when the address lacks a host or port, or
+  /// [`EnvelopeError::InvalidLiteral`] when the header cannot be written.
+  pub fn encode_compression(message: &CompressionMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError> {
+    let (manifest, payload) = match message {
+      | CompressionMessage::Advertisement { kind, from, table } => {
+        let manifest = match kind {
+          | TableKind::ActorRef => ControlManifest::ActorRefAdvertisement,
+          | TableKind::Manifest => ControlManifest::ManifestAdvertisement,
+        };
+        let version = table.version().value() as i8;
+        let payload = ArteryMessageSerializer::encode_compression_advertisement(
+          from,
+          table.origin_uid(),
+          version,
+          table.dictionary(),
+          Clone::clone,
+        );
+        (manifest, payload)
+      },
+      | CompressionMessage::Ack { kind, from, version } => {
+        let manifest = match kind {
+          | TableKind::ActorRef => ControlManifest::ActorRefAdvertisementAck,
+          | TableKind::Manifest => ControlManifest::ManifestAdvertisementAck,
+        };
+        (manifest, ArteryMessageSerializer::encode_compression_ack(from, version.value() as i8))
+      },
+    };
+    let payload = payload.map_err(|_| EnvelopeError::InvalidControlPayload)?;
+    let manifest = String::from(char::from(manifest.to_byte()));
+    Self::frame(ControlManifest::ARTERY_SERIALIZER, &manifest, origin_uid, &payload)
+  }
+
   /// The frame of one envelope without a sender or recipient: the frame header, the
   /// envelope header naming `serializer` and `manifest`, and `payload`.
   ///
@@ -72,7 +112,12 @@ impl ControlCodec {
   /// [`EnvelopeError::InvalidLiteral`] when the manifest is not a US-ASCII literal of at most
   /// 65535 bytes or the frame would not fit a frame length.
   pub fn frame(serializer: u32, manifest: &str, origin_uid: u64, payload: &[u8]) -> Result<Vec<u8>, EnvelopeError> {
-    let header = EnvelopeHeader {
+    Self::frame_with(&Self::header(serializer, HeaderRef::Literal(String::from(manifest)), origin_uid), payload)
+  }
+
+  /// The header of an envelope without a sender or recipient that uses the empty tables.
+  pub(crate) const fn header(serializer: u32, manifest: HeaderRef, origin_uid: u64) -> EnvelopeHeader {
+    EnvelopeHeader {
       version: FixedHeader::HIGHEST_VERSION,
       actor_ref_table_version: 0,
       manifest_table_version: 0,
@@ -80,9 +125,12 @@ impl ControlCodec {
       serializer,
       sender: None,
       recipient: None,
-      manifest: HeaderRef::Literal(String::from(manifest)),
+      manifest,
       metadata: None,
-    };
+    }
+  }
+
+  pub(crate) fn frame_with(header: &EnvelopeHeader, payload: &[u8]) -> Result<Vec<u8>, EnvelopeError> {
     let mut envelope = Vec::new();
     header.encode(&mut envelope)?;
     envelope.extend_from_slice(payload);
@@ -121,6 +169,45 @@ impl ControlCodec {
       | Some(ControlManifest::Quarantined) => Ok(Some(Quarantined::decode(envelope.payload())?)),
       | _ => Ok(None),
     }
+  }
+
+  /// The compression message of a decoded control envelope; `None` for other messages.
+  ///
+  /// # Errors
+  ///
+  /// [`EnvelopeError::InvalidControlPayload`] when a required field is missing, the version is not
+  /// a table version, or the table has more entries than [`CompressionLimits::DEFAULT_MAX_ENTRIES`].
+  pub fn decode_compression(envelope: &InboundEnvelope) -> Result<Option<CompressionMessage>, EnvelopeError> {
+    let payload = envelope.payload();
+    let message = match Self::manifest_of(envelope) {
+      | Some(ControlManifest::ActorRefAdvertisement) => Self::decode_advertisement(TableKind::ActorRef, payload)?,
+      | Some(ControlManifest::ManifestAdvertisement) => Self::decode_advertisement(TableKind::Manifest, payload)?,
+      | Some(ControlManifest::ActorRefAdvertisementAck) => Self::decode_ack(TableKind::ActorRef, payload)?,
+      | Some(ControlManifest::ManifestAdvertisementAck) => Self::decode_ack(TableKind::Manifest, payload)?,
+      | _ => return Ok(None),
+    };
+    Ok(Some(message))
+  }
+
+  fn decode_advertisement(kind: TableKind, payload: &[u8]) -> Result<CompressionMessage, EnvelopeError> {
+    let (from, origin_uid, version, entries) = ArteryMessageSerializer::decode_compression_advertisement(
+      payload,
+      CompressionLimits::DEFAULT_MAX_ENTRIES,
+      |text| String::from(text),
+    )
+    .map_err(|_| EnvelopeError::InvalidControlPayload)?;
+    let table = CompressionTable::new(origin_uid, Self::table_version(version)?, entries);
+    Ok(CompressionMessage::Advertisement { kind, from, table })
+  }
+
+  fn decode_ack(kind: TableKind, payload: &[u8]) -> Result<CompressionMessage, EnvelopeError> {
+    let (from, version) =
+      ArteryMessageSerializer::decode_compression_ack(payload).map_err(|_| EnvelopeError::InvalidControlPayload)?;
+    Ok(CompressionMessage::Ack { kind, from, version: Self::table_version(version)? })
+  }
+
+  fn table_version(version: i8) -> Result<TableVersion, EnvelopeError> {
+    TableVersion::from_wire(version as u8).ok_or(EnvelopeError::InvalidControlPayload)
   }
 
   fn manifest_of(envelope: &InboundEnvelope) -> Option<ControlManifest> {

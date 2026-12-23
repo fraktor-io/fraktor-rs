@@ -23,7 +23,7 @@ use std::{sync::Arc, time::Duration};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  graph_ops::{junction::OrElse, GraphDsl, GraphStage},
+  graph_ops::{junction::OrElse, GraphDsl, GraphStage, StageRef},
   shape::Outlet,
   stage::{CancellationStrategy, MaterializationEnv},
 };
@@ -42,9 +42,19 @@ where
   B: GraphStage<Shape = Outlet<T>>,
   T: Clone + Send + 'static,
 {
+  collect_blueprints(StageRef::new(primary), StageRef::new(secondary))
+}
+
+/// `primary.orElse(secondary).runWith(Sink.seq)` over blueprints the caller may keep using.
+fn collect_blueprints<A, B, T>(primary: StageRef<A>, secondary: StageRef<B>) -> Vec<T>
+where
+  A: GraphStage<Shape = Outlet<T>>,
+  B: GraphStage<Shape = Outlet<T>>,
+  T: Clone + Send + 'static,
+{
   let mut b = GraphDsl::new();
-  let a = b.add(primary);
-  let z = b.add(secondary);
+  let a = b.add::<A>(primary);
+  let z = b.add::<B>(secondary);
   let stage = b.add(OrElse::new());
   let (sink, probe_mat) = b.add_mat(GraphSeqSink::new());
   b.connect(a, stage.in_port(0)).unwrap();
@@ -232,6 +242,10 @@ fn fail_when_secondary_fails() {
 
 #[test]
 fn work_in_the_example() {
-  assert_eq!(collect(GraphVecSource::new(["First source"]), GraphVecSource::new(["Second source"])), ["First source"]);
-  assert_eq!(collect(GraphTerminalSource::completed(false), GraphVecSource::new(["Second source"])), ["Second source"]);
+  let source1 = StageRef::new(GraphVecSource::new(["First source"]));
+  let source2 = StageRef::new(GraphVecSource::new(["Second source"]));
+  let empty_source = StageRef::new(GraphTerminalSource::completed(false));
+
+  assert_eq!(collect_blueprints(source1, source2.clone()), ["First source"]);
+  assert_eq!(collect_blueprints(empty_source, source2), ["Second source"]);
 }
