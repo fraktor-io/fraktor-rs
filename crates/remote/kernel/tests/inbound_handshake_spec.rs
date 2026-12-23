@@ -21,6 +21,7 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  compression::CompressionMessage,
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::{
     ArteryAssociation, AssociationState, ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply,
@@ -40,6 +41,10 @@ impl HandshakeOutlet<&'static str> for ReplyProbe {
 impl ControlSender for ReplyProbe {
   fn send_control(&mut self, reply: HandshakeReply) {
     self.0.borrow_mut().push(reply.into_response());
+  }
+
+  fn send_compression(&mut self, message: &CompressionMessage) {
+    panic!("a handshake test shares no table: {message:?}");
   }
 }
 

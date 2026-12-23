@@ -92,6 +92,7 @@ scenarios:
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_fail_a_stream_if_requested
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_provide_a_flow_that_if_materialized_multiple_times_with_multiple_types_stops_all_streams_if_requested
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_provide_a_flow_that_if_materialized_multiple_times_with_multiple_types_fails_all_streams_if_requested
+    - crates/stream/testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_provide_flows_that_materialize_to_its_owner_kill_switch
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::a_cloned_shared_kill_switch_stops_its_flow
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_not_affect_streams_corresponding_to_another_kill_switch
     pekko_sources:
@@ -306,8 +307,6 @@ source_cases:
   case: provide flows that materialize to its owner KillSwitch
   scenarios:
   - SCN-SKS-003
-  gaps:
-  - GAP-SKS-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
   case: not affect streams corresponding to another KillSwitch
   scenarios:
@@ -327,7 +326,3 @@ gaps:
   kind: unported-stage8
   issue: '#77'
   note: 原典で pending のケース。写さず、原典の実装の toString（KillSwitch.scala:292,297）を自前の試験 shared_kill_switch_names_itself_and_the_flows_it_hands_out で確かめる（#1234）。
-- id: GAP-SKS-002
-  kind: unported-stage8
-  issue: '#77'
-  note: フローを実体化したときの戻り値として、フローを作った共有 switch を取得するケース。

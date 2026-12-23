@@ -7,7 +7,7 @@ ActorSelection replays in one job exceeded the 15-minute (900 s) timeout.
 This runner splits the kernel MBT suite across SHARDS jobs via deterministic
 round-robin sharding in scripts/mbt_test_selection.py and assigns the smaller
 unsharded suites to specific shards:
-  - Shard 1: kernel-source-tests 1/3 + fraktor-testkit + fraktor-testkit-typed
+  - Shard 1: kernel-source-tests 1/3 + fraktor-testkit + fraktor-testkit-typed + fraktor-persistence-adaptor-std
   - Shard 2: kernel-source-tests 2/3 + fraktor-actor-adaptor-embassy + fraktor-actor-adaptor-std + fraktor-persistence-adaptor-tokio + fraktor-persistence + fraktor-persistence-kernel + fraktor-remote-kernel
   - Shard 3: kernel-source-tests 3/3 + fraktor-actor (actor_selection_ask_mbt)
 
@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SHARDS = 3
 UNIT_OWNERS: dict[str, int] = {
     "fraktor-testkit": 1,
+    "fraktor-persistence-adaptor-std": 1,
     "fraktor-actor-adaptor-embassy": 2,
     "fraktor-actor-adaptor-std": 2,
     "fraktor-edge-kernel": 2,
@@ -64,6 +65,11 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ("cargo", "test", "-p", "fraktor-testkit-typed", "--test", "quint_replays", "--", "--ignored"),
     ),
     (
+        1,
+        "Persistence std driver MBT",
+        ("cargo", "test", "-p", "fraktor-persistence-adaptor-std", "--test", "quint_replays", "--", "--ignored"),
+    ),
+    (
         2,
         "Edge session and gateway proxy MBT",
         ("cargo", "test", "-p", "fraktor-edge-kernel", "--test", "edge_kernel", "_mbt_test::", "--", "--ignored"),
@@ -78,6 +84,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "fraktor-remote-kernel",
             "--test",
             "remote_compression_drop_mbt_test",
+            "--test",
+            "remote_compression_wire_mbt_test",
             "--",
             "--ignored",
         ),

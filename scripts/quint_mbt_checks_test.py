@@ -23,6 +23,7 @@ def suite_coverage(shards: int, unsharded_suites) -> tuple[list[str], list[str]]
         "fraktor-testkit",
         "fraktor-actor-adaptor-embassy",
         "fraktor-edge-kernel",
+        "fraktor-persistence-adaptor-std",
         "fraktor-persistence-adaptor-tokio",
         "fraktor-persistence",
         "fraktor-persistence-kernel",

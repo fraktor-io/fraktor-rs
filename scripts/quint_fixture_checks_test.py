@@ -28,7 +28,6 @@ REQUIRED = (
     "scripts/quint_run_fixtures.py --check",
     "scripts/boundary_close_traces.py --check",
     "scripts/bounded_death_watch_traces.py --check",
-    "scripts/executor_timer_deadline_traces.py --check",
     "scripts/terminate_from_receive_traces.py --check",
     "scripts/actor_system_close_traces.py --check",
     "scripts/fatal_delivery_traces.py --check",

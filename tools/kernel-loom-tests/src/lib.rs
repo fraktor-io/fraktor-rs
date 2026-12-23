@@ -7,13 +7,18 @@
 //! blocking wait only through the execution host's signal. A model passes
 //! [`LoomLockFactory`](loom_lock_factory::LoomLockFactory) and links a host
 //! whose signals are loom's (`tests/`), so loom sees each lock and each wait.
-//! The kernel's spin locks, atomics and `Arc` that do not go through the port
-//! stay as they are: loom does not switch threads at them
-//! (docs/design/issue-1264-loom-trial.md).
+//! It names the files whose atomics loom is to see as well ([`atomics`]).
+//! Every other atomic, the kernel's spin locks and its `Arc` stay as they are:
+//! loom does not switch threads at them (docs/design/issue-1264-loom-trial.md).
 
 #![no_std]
 
 extern crate alloc;
+// The kernel's source names `portable_atomic`, and finds `atomics` there.
+#[cfg(loom)]
+extern crate self as portable_atomic;
+#[cfg(not(loom))]
+extern crate plain_portable_atomic as portable_atomic;
 #[cfg(loom)]
 extern crate std;
 
@@ -25,8 +30,21 @@ mod kernel_crate {
 pub use kernel_crate::kernel;
 
 #[cfg(loom)]
+pub mod atomics;
+#[cfg(loom)]
 pub mod bounded_wait;
+#[cfg(loom)]
+pub mod default_queue;
 #[cfg(loom)]
 pub mod loom_lock_factory;
 #[cfg(loom)]
+mod numbered_envelope;
+#[cfg(loom)]
 pub mod shutdown_wake;
+#[cfg(loom)]
+pub mod wake_up;
+
+#[cfg(loom)]
+pub use atomics::{
+  fence, AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
+};
