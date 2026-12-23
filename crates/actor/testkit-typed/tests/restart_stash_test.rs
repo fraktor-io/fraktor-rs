@@ -42,7 +42,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   stash::StashBuffer,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
 
 const BACKOFF: Duration = Duration::from_millis(100);
 
@@ -424,6 +424,66 @@ fn a_parent_sees_the_type_of_a_failure_inside_an_unstash() {
     seen.expect_message("start-1".to_string());
     assert_eq!(seen.receive_message(), "true:boom", "{name}");
   }
+}
+
+/// Panics with `value` for the message `boom`.
+fn panicking<V: Clone + Send + Sync + 'static>(value: V) -> Behavior<&'static str> {
+  Behaviors::receive_message(move |_message| panic_any(value.clone()))
+}
+
+/// What the parent of `child` sees of the failure of `child`: the text, the
+/// name of the type, and whether it is a `V`.
+fn failure_seen_by_the_parent<V: 'static>(
+  name: &str,
+  child: Behavior<&'static str>,
+  message: &'static str,
+) -> (Option<String>, Option<&'static str>, bool) {
+  let kit = ActorTestKit::new(name);
+  let seen = kit.create_test_probe();
+  let report = seen.actor_ref().clone();
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    let child = ctx.spawn_anonymous(child.clone());
+    ctx.watch(&child);
+    child.tell(message);
+    let report = report.clone();
+    Behaviors::receive_signal(move |_ctx, signal| {
+      if let Signal::ChildFailed(failed) = signal {
+        let cause = failed.cause();
+        report.tell((cause.message().map(str::to_owned), cause.cause_type(), cause.is::<V>()));
+      }
+      Behaviors::same()
+    })
+  }));
+  seen.receive_message()
+}
+
+/// The parent sees the same failure when `value` is thrown inside an unstash.
+fn assert_unstash_keeps_the_panic<V: Clone + Send + Sync + 'static>(value: V, text: Option<&str>) {
+  let direct = failure_seen_by_the_parent::<V>("direct", panicking(value.clone()), "boom");
+  assert_eq!((direct.0.as_deref(), direct.2), (text, true), "a panic outside an unstash");
+  for (name, unstash) in UNSTASHES {
+    let value = value.clone();
+    let child = Behaviors::with_stash(1, move |stash: StashBuffer<&'static str>| {
+      let value = value.clone();
+      Behaviors::receive(move |ctx, _message| {
+        stash.stash("boom");
+        unstash(&stash, ctx, panicking(value.clone()))
+      })
+    });
+    let unstashed = failure_seen_by_the_parent::<V>(&name.replace('_', "-"), child, "unstash");
+    assert_eq!(unstashed, direct, "{name}");
+  }
+}
+
+// `ActorAdapter.scala:158-159` throws the cause of the `UnstashException`, so
+// the parent sees the exception that the behavior threw.
+#[test]
+fn a_parent_sees_the_same_panic_inside_and_outside_an_unstash() {
+  #[derive(Clone)]
+  struct Unlisted;
+  assert_unstash_keeps_the_panic(Unlisted, None);
+  assert_unstash_keeps_the_panic("text", Some("text"));
+  assert_unstash_keeps_the_panic(TestException::new("described"), Some("described"));
 }
 
 /// Reports each start, and hands `inner` a stashed message on `unstash`.
