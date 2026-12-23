@@ -113,23 +113,35 @@ impl TailChoppingRequest {
   /// Completes this request with `message`, invokes `on_completion` outside the
   /// lock, cancels pending timers, and delivers the winning message to `sender`.
   pub(crate) fn complete_with(&self, message: Message, on_completion: impl FnOnce()) {
-    let (winner, within_key, interval_key) = self.state.with(|state| {
-      if state.schedule.complete() {
-        (state.sender.take(), state.within_key.take(), state.interval_key.take().map(|(_, key)| key))
-      } else {
-        (None, None, None)
-      }
-    });
+    let (winner, timers) = self.end();
     on_completion();
-    if let Some(key) = interval_key {
-      self.cancel_timer(key);
-    }
-    if let Some(key) = within_key {
-      self.cancel_timer(key);
-    }
+    self.cancel_timers(timers);
     if let Some(recipient) = winner {
       recipient.send_message(message, self.dead_letters.clone());
     }
+  }
+
+  /// Ends this request and its timers without a message to its sender.
+  pub(crate) fn abandon(&self) {
+    let (winner, timers) = self.end();
+    self.cancel_timers(timers);
+    drop(winner);
+  }
+
+  /// Marks this request as completed and takes its sender and its timers,
+  /// unless it has completed before.
+  fn end(&self) -> (Option<ActorRef>, [Option<ScatterGatherTimeoutKey>; 2]) {
+    self.state.with(|state| {
+      if state.schedule.complete() {
+        (state.sender.take(), [state.interval_key.take().map(|(_, key)| key), state.within_key.take()])
+      } else {
+        (None, [None, None])
+      }
+    })
+  }
+
+  fn cancel_timers(&self, timers: [Option<ScatterGatherTimeoutKey>; 2]) {
+    timers.into_iter().flatten().for_each(|key| self.cancel_timer(key));
   }
 
   fn cancel_timer(&self, key: ScatterGatherTimeoutKey) {

@@ -53,6 +53,7 @@ use serde::Deserialize;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
@@ -68,14 +69,16 @@ use crate::kernel::tests::{
 const SPEC: &str = "../../crates/actor/bundle/specs/receive_timeout_booking.qnt";
 const SEED: &str = "0x24";
 /// The scheduler ticks every 10 ms, and the model counts half ticks.
-const HALF_TICK: u64 = 5;
-const TICK: u64 = 2 * HALF_TICK;
-const SCHEDULER: usize = 2;
+pub(super) const HALF_TICK: u64 = 5;
+pub(super) const TICK: u64 = 2 * HALF_TICK;
+pub(super) const SCHEDULER: usize = 2;
 /// The thread of the actor whose run sends what is due for the others.
-const BYSTANDER: usize = 3;
+pub(super) const BYSTANDER: usize = 3;
 const DISPATCHERS: [&str; 4] = ["first", "second", "", "bystander"];
 /// A real time that no step of a working replay needs.
 const GIVE_UP: Duration = Duration::from_secs(30);
+
+pub(super) type Task = Runnable;
 
 thread_local! {
   /// Which thread of the model this one is.
@@ -83,43 +86,47 @@ thread_local! {
 }
 
 #[derive(Default)]
-struct StageState {
+pub(super) struct StageState {
   /// The replay is over: nothing is held any more.
   open: bool,
   /// The signal the scheduler's thread sleeps on, once it has slept.
   scheduler_signal: Option<u64>,
-  asleep: bool,
+  pub(super) asleep: bool,
   /// The scheduler's thread may take one turn.
   turn: bool,
   /// The threads that stop when they book a look.
   held_back: BTreeSet<usize>,
   /// The threads held in a booking.
-  booking: BTreeSet<usize>,
+  pub(super) booking: BTreeSet<usize>,
   running: BTreeSet<usize>,
-  now: u64,
+  pub(super) now: u64,
+  /// The dispatchers that refuse their tasks.
+  pub(super) refusing: BTreeSet<usize>,
   /// The tasks each dispatcher was given.
-  tasks: BTreeMap<usize, Vec<Runnable>>,
+  pub(super) tasks: BTreeMap<usize, Vec<Task>>,
+  /// Whether a task that a thread gives to another one waits in `handed`.
+  hands_over: bool,
   /// The tasks each dispatcher was given by a thread that is not its own,
   /// which wait for the replay to deliver them.
-  handed: BTreeMap<usize, VecDeque<Runnable>>,
+  handed: BTreeMap<usize, VecDeque<Task>>,
 }
 
 /// Decides which thread of the system runs.
 #[derive(Default)]
-struct Stage {
+pub(super) struct Stage {
   state: Mutex<StageState>,
   changed: Condvar,
   signals: AtomicU64,
 }
 
 impl Stage {
-  fn with<R>(&self, change: impl FnOnce(&mut StageState) -> R) -> R {
+  pub(super) fn with<R>(&self, change: impl FnOnce(&mut StageState) -> R) -> R {
     let result = change(&mut self.state.lock().expect("lock the stage"));
     self.changed.notify_all();
     result
   }
 
-  fn wait_until(&self, what: &str, holds: impl Fn(&StageState) -> bool) {
+  pub(super) fn wait_until(&self, what: &str, holds: impl Fn(&StageState) -> bool) {
     let state = self.state.lock().expect("lock the stage");
     let (state, waited) =
       self.changed.wait_timeout_while(state, dilated(GIVE_UP), |state| !holds(state)).expect("wait on the stage");
@@ -134,7 +141,7 @@ impl Stage {
   }
 
   /// Lets a free scheduler's thread take in what was scheduled.
-  fn take_in(&self) {
+  pub(super) fn take_in(&self) {
     if self.with(|state| !state.booking.contains(&SCHEDULER)) {
       self.scheduler_turn();
     }
@@ -142,7 +149,19 @@ impl Stage {
 
   /// Runs the tasks of `thread`'s dispatcher on that thread until none is left
   /// or, with `holds`, it books a look.
-  fn run(self: &StdArc<Self>, thread: usize, holds: bool) {
+  pub(super) fn run(self: &StdArc<Self>, thread: usize, holds: bool) {
+    let stage = StdArc::clone(self);
+    self.run_on(thread, holds, move || loop {
+      let tasks = stage.with(|state| mem::take(state.tasks.entry(thread).or_default()));
+      if tasks.is_empty() {
+        break;
+      }
+      tasks.into_iter().for_each(Runnable::run);
+    });
+  }
+
+  /// Runs `body` as `thread` until it ends or, with `holds`, it books a look.
+  pub(super) fn run_on(self: &StdArc<Self>, thread: usize, holds: bool, body: impl FnOnce() + Send + 'static) {
     self.with(|state| {
       state.running.insert(thread);
       if holds {
@@ -152,19 +171,39 @@ impl Stage {
     let stage = StdArc::clone(self);
     thread::spawn(move || {
       THREAD.set(Some(thread));
-      loop {
-        let tasks = stage.with(|state| mem::take(state.tasks.entry(thread).or_default()));
-        if tasks.is_empty() {
-          break;
-        }
-        tasks.into_iter().for_each(Runnable::run);
-      }
+      body();
       stage.with(|state| {
         state.held_back.remove(&thread);
         state.running.remove(&thread)
       });
     });
     self.wait_for(thread);
+  }
+
+  /// Lets a thread held in a booking go on.
+  pub(super) fn release(&self, thread: usize) {
+    self.with(|state| {
+      state.asleep = false;
+      state.booking.remove(&thread)
+    });
+    if thread == SCHEDULER {
+      self.wait_until("the scheduler's thread sleeps or books again", |state| {
+        state.asleep || state.booking.contains(&SCHEDULER)
+      });
+    } else {
+      self.with(|state| state.asleep = !state.booking.contains(&SCHEDULER));
+      self.wait_for(thread);
+    }
+    self.take_in();
+  }
+
+  /// Holds nothing any more, and waits for the threads that run.
+  pub(super) fn let_go(&self) {
+    self.with(|state| {
+      state.open = true;
+      state.booking.clear();
+    });
+    self.wait_until("the runs end", |state| state.running.is_empty());
   }
 
   fn wait_for(&self, thread: usize) {
@@ -277,16 +316,19 @@ struct StageExecutor {
 }
 
 impl DispatcherExecutor for StageExecutor {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
-    let handed = THREAD.get().is_some_and(|giver| giver != self.thread);
+  fn execute(&self, task: Task) -> result::Result<(), RejectedExecution> {
+    let given = THREAD.get().is_some_and(|giver| giver != self.thread);
     self.stage.with(|state| {
-      if handed {
+      if state.refusing.contains(&self.thread) {
+        return Err(RejectedExecution::new(task));
+      }
+      if given && state.hands_over {
         state.handed.entry(self.thread).or_default().push_back(task);
       } else {
         state.tasks.entry(self.thread).or_default().push(task);
       }
-    });
-    Ok(())
+      Ok(())
+    })
   }
 
   fn shutdown(&self) {}
@@ -328,6 +370,21 @@ impl Actor for Waiting {
   }
 }
 
+/// Starts a system whose `dispatchers` give their tasks to threads of `stage`.
+pub(super) fn staged_system(name: &str, stage: &StdArc<Stage>, dispatchers: &[(&str, usize)]) -> ActorSystem {
+  let mut configured = Dispatchers::with_defaults();
+  for &(id, thread) in dispatchers {
+    let executor = StageExecutor { thread, stage: StdArc::clone(stage) };
+    configured = configured.with_executor(id, Arc::new(executor), Throughput::new(5));
+  }
+  // The start of the system asks any other logger, and no thread has a turn yet.
+  let loggers = LoggersSetup::defaults().with_loggers(Vec::from([LoggerSpec::standard_out_logger()]));
+  let signals = DispatcherPrerequisites::new(Arc::new(StageSignals(StdArc::clone(stage))));
+  let setup = ActorSystemSetup::empty().with_setup(signals).with_setup(configured).with_setup(loggers);
+  let boundary = StageBoundary { mailbox: ChannelBoundary::new(), stage: StdArc::clone(stage) };
+  ActorSystem::with_setup(name, Arc::new(boundary), setup)
+}
+
 struct World {
   system: ActorSystem,
   stage: StdArc<Stage>,
@@ -338,15 +395,9 @@ struct World {
 impl World {
   fn new() -> Self {
     let stage = StdArc::new(Stage::default());
-    let mut dispatchers = Dispatchers::with_defaults();
-    for thread in [0, 1, BYSTANDER] {
-      let executor = StageExecutor { thread, stage: StdArc::clone(&stage) };
-      dispatchers = dispatchers.with_executor(DISPATCHERS[thread], Arc::new(executor), Throughput::new(5));
-    }
-    let signals = DispatcherPrerequisites::new(Arc::new(StageSignals(StdArc::clone(&stage))));
-    let setup = ActorSystemSetup::empty().with_setup(signals).with_setup(dispatchers);
-    let boundary = StageBoundary { mailbox: ChannelBoundary::new(), stage: StdArc::clone(&stage) };
-    let mut system = ActorSystem::with_setup("ReceiveTimeoutBooking", Arc::new(boundary), setup);
+    stage.with(|state| state.hands_over = true);
+    let dispatchers = [0, 1, BYSTANDER].map(|thread| (DISPATCHERS[thread], thread));
+    let mut system = staged_system("ReceiveTimeoutBooking", &stage, &dispatchers);
     let mut start = |thread: usize| {
       let handled = Arc::new(AtomicU64::new(0));
       let count = Arc::clone(&handled);
@@ -400,22 +451,7 @@ impl World {
         self.bystander.tell(Nothing, self.system.dead_letters());
         self.stage.run(BYSTANDER, false);
       },
-      | "Keep" => {
-        let thread = pick_i64(step, "thread")? as usize;
-        self.stage.with(|state| {
-          state.asleep = false;
-          state.booking.remove(&thread)
-        });
-        if thread == SCHEDULER {
-          self.stage.wait_until("the scheduler's thread sleeps or books again", |state| {
-            state.asleep || state.booking.contains(&SCHEDULER)
-          });
-        } else {
-          self.stage.with(|state| state.asleep = !state.booking.contains(&SCHEDULER));
-          self.stage.wait_for(thread);
-        }
-        self.stage.take_in();
-      },
+      | "Keep" => self.stage.release(pick_i64(step, "thread")? as usize),
       | "Advance" => {
         let by = pick_i64(step, "by")? as u64;
         self.stage.with(|state| state.now += by * HALF_TICK);
@@ -443,17 +479,13 @@ impl World {
 
 impl Drop for World {
   fn drop(&mut self) {
-    self.stage.with(|state| {
-      state.open = true;
-      state.booking.clear();
-    });
-    self.stage.wait_until("the runs end", |state| state.running.is_empty());
+    self.stage.let_go();
   }
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "tag", content = "value")]
-enum Phase {
+pub(super) enum Phase {
   Idle,
   Looking,
   Noted(IgnoredAny),
@@ -461,8 +493,8 @@ enum Phase {
 }
 
 #[derive(Deserialize)]
-struct Placed {
-  due: i64,
+pub(super) struct Placed {
+  pub(super) due: i64,
 }
 
 #[derive(Deserialize)]

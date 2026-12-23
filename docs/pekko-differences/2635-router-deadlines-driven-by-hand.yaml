@@ -1,0 +1,13 @@
+category: 一時的（原典どおりに戻す）
+topic: 手で回す系では、scatter-gather と tail chopping の期限を系の表に置く
+pekko_source: 'actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630・727-745、routing/TailChopping.scala:91-112、actor/LightArrayRevolverScheduler.scala:223-240'
+current_behavior: >-
+  Pekko は期限 1 件ごとにスケジューラへ仕事を 1 つ予約する。fraktor も、既定のディスパッチャーがスレッドを持つ系と、
+  スケジューラを外から渡した系ではそうする（router_deadline_task.rs）。どちらでもない系では、期限を実行器の表に置き
+  （reply_address.rs）、アクターが動くか系を回したときに、そのスレッドで期限切れを処理する。そのため、scatter-gather
+  では期限を過ぎてから処理の前に来た返事が負ける（Pekko では処理が動くまで返事が勝つ）。tail chopping の最初の問いも、
+  ルーターのディスパッチャーではなく send を呼んだスレッドで送る。
+issue: '#2635'
+resolution_plan: >-
+  #2635 で、手で回す系の期限も系の表から外してスケジューラの仕事にし、この記録を消す。
+status: open
