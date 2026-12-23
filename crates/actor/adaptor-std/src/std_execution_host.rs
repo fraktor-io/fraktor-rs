@@ -17,14 +17,19 @@
 //! The execution host of a build on the standard library.
 
 use alloc::boxed::Box;
+use core::cell::Cell;
 use core::hash::{BuildHasher, Hasher};
 use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::collections::hash_map::RandomState;
 use std::io::{self, Write};
+use std::panic;
+use std::process;
 use std::string::String;
 use std::sync::OnceLock;
+use std::thread;
+use std::thread_local;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use jiff::{tz::TimeZone, Timestamp};
@@ -37,16 +42,26 @@ use crate::condvar::{CondvarCompletionSignal, CondvarSignal};
 #[path = "std_execution_host_test.rs"]
 mod tests;
 
-/// The next thread's name. It starts at 1 and only grows, so it never
-/// reaches `usize::MAX`, which names no context.
-use std::panic;
-use std::process;
-use std::thread;
-use std::thread_local;
-static NEXT_THREAD: AtomicUsize = AtomicUsize::new(1);
+/// The next thread's name. It starts after [`UNNAMED`] and only grows, so it
+/// never reaches `usize::MAX`, which names no context.
+static NEXT_THREAD: AtomicUsize = AtomicUsize::new(UNNAMED + 1);
+
+/// Stands for the name of a thread that has none yet.
+const UNNAMED: usize = 0;
 
 thread_local! {
-  static THREAD: usize = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
+  // A constant to begin with: reading it is one load, without the question
+  // whether the value has been made (#2379).
+  static THREAD: Cell<usize> = const { Cell::new(UNNAMED) };
+}
+
+/// Gives the calling thread its name, the first time a caller asks for it.
+#[cold]
+#[inline(never)]
+fn name_this_thread() -> usize {
+  let name = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
+  THREAD.set(name);
+  name
 }
 
 /// The instant the process first read the wait clock; `wait_time` counts
@@ -73,8 +88,10 @@ impl ExecutionHost for StdExecutionHost {
     panic::resume_unwind(payload)
   }
 
+  #[inline]
   fn context_id(&self) -> Option<usize> {
-    Some(THREAD.with(|thread| *thread))
+    let name = THREAD.get();
+    Some(if name == UNNAMED { name_this_thread() } else { name })
   }
 
   fn deadline_timer(&self) -> Option<&dyn DeadlineTimer> {
