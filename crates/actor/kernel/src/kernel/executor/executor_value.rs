@@ -1666,12 +1666,17 @@ impl SharedTables {
   }
 
   /// Routes a system message addressed to a target without a local mailbox.
+  ///
+  /// A `Watch` or `Unwatch` from outside asks `target` to watch someone else, or to
+  /// stop it. One that names `target` on both sides changes no table
+  /// (`ActorRef.scala:973-988`, `:1007-1022`).
   fn route_non_cell_system_message(&self, target: &ActorRef, message: SystemMessage) {
     match message {
-      | SystemMessage::Watch { watchee, watcher } if target == &watcher && self.owns(target) => {
+      | SystemMessage::Watch { watchee, watcher } if target == &watcher && target != &watchee && self.owns(target) => {
         self.add_external_watch(target, &watchee);
       },
-      | SystemMessage::Unwatch { watchee, watcher } if target == &watcher && self.owns(target) => {
+      | SystemMessage::Unwatch { watchee, watcher } if target == &watcher && target != &watchee && self.owns(target) =>
+      {
         self.unwatch(target, &watchee);
       },
       | SystemMessage::Watch { watchee, watcher } => self.non_cell_add_watcher(target, watchee, watcher),

@@ -25,21 +25,24 @@
 // - A reference that stops takes its whole `watching` and sends each of them
 //   `Unwatch`. Its function hears of nothing any more (899-927, 958-964).
 //
-// The implementation keeps `watching` of all function references of a system in
-// one table (`function_watching`), and the table of a target that is a function
-// reference in another (`non_cell_watched_by`).
+// Deliberate differences:
 //
-// The owner of the reference makes one call after the other. The model leaves out
-// an actor that waits for its children before it ends. Until then such an actor
-// handles `Watch` and `Unwatch` as before.
-//
-// Two differences that are to go, and that the model leaves out (#2508,
-// `docs/pekko-differences/2508-function-ref-children.yaml`):
-//
+// - In Pekko each reference has a lock for its two sets. Here one table holds the
+//   `watching` of all function references of a system (`function_watching`), and
+//   another one holds who watches them (`non_cell_watched_by`). Both are behind the
+//   lock of the actor table (`docs/pekko-differences/2440-actor-table-per-system.yaml`).
 // - The kernel refuses a watch of a reference that has stopped. Pekko sends the
 //   `Watch`, and the notice goes to the dead letters (958-964, 1038-1046).
 // - `ActorSystem::watch` can make a reference watch a target from outside. Pekko
 //   only logs a warning (979-984).
+//
+// The last two are to go, and the model leaves them out (#2508,
+// `docs/pekko-differences/2508-function-ref-children.yaml`).
+//
+// The owner of the reference makes one call after the other. The model leaves out
+// an actor that waits for its children before it ends. Until then such an actor
+// handles `Watch` and `Unwatch` as before. It also leaves out a reference that
+// watches itself, which changes no table (985-988, 1019-1022).
 module function_ref_watch {
   // What the owner of the reference does.
   type Call = Watch | Unwatch | Stop

@@ -280,6 +280,31 @@ fn a_reference_that_watches_twice_hears_once_until_both_watches_are_over() {
   }
 }
 
+/// A reference that watches itself is on no list. Its `Unwatch` comes back to it and
+/// changes nothing, also when it has ended (`ActorRef.scala:985-988`, `:1019-1024`).
+#[test]
+fn a_reference_that_watches_itself_hears_nothing() {
+  let own: fn(&Executor, &ActorRef) = |executor, itself| {
+    executor.function_ref_unwatch(&FunctionRef::new(itself.clone()), itself);
+  };
+  let outside: fn(&Executor, &ActorRef) = |executor, itself| executor.unwatch(itself, itself);
+  for unwatch in [own, outside] {
+    let (pool, heard) = (HeldPool::default(), Arc::new(AtomicUsize::new(0)));
+    let factory = Arc::new(SectionLocks::default());
+    let executor = pooled_executor("Itself", &Arc::new(ChannelBoundary::new()), &pool, factory);
+    let counted = Arc::clone(&heard);
+    let itself = executor.function_ref("itself", move |_: Option<&ActorRef>, _: Message| {
+      counted.fetch_add(1, Ordering::SeqCst);
+    });
+    executor.function_ref_watch(&FunctionRef::new(itself.clone()), &itself);
+    unwatch(&executor, &itself);
+    executor.function_ref_watch(&FunctionRef::new(itself.clone()), &itself);
+    executor.stop(&itself);
+    unwatch(&executor, &itself);
+    assert_eq!(heard.load(Ordering::SeqCst), 0, "a reference is not told its own end");
+  }
+}
+
 /// The function of the reference holds the target, and the table of the target
 /// holds the reference, until the target has handled the `Unwatch`.
 #[test]
