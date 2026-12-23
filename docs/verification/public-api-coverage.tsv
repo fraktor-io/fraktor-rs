@@ -816,6 +816,10 @@ pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::registe
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::retired(&self) -> &BTreeSet<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::touch(&mut self, now_nanos: u64)	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::with_peer(uid: u64) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::is_finished(&self) -> bool	remote-instruments
+pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::new(received: &'a [u8], length: usize) -> Self	remote-instruments
+pub const fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::is_empty(&self) -> bool	remote-instrument-hooks
+pub const fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::times_serialization(&self) -> bool	remote-instrument-hooks
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::max_frame_size(self) -> usize	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::new(stream_id: u8, queue_index: usize, max_frame_size: usize) -> Self	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::queue_index(self) -> usize	remote-flush-and-large-stream
@@ -1052,6 +1056,15 @@ pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::passes_use
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::retry_armed(self) -> bool	remote-handshake-phase
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::decide(local: InstrumentId, entry: InstrumentId) -> Self	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::new(value: u8) -> Option<Self>	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::value(self) -> u8	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::data_end(self, start: usize, limit: usize) -> Option<usize>	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::from_word(word: u32) -> Option<Self>	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::id(self) -> InstrumentId	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::length(self) -> u32	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::new(id: InstrumentId, length: u32) -> Option<Self>	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::word(self) -> u32	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::evaluate(address_matches: bool, local_uid: u64, target_uid: u64) -> Self	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::should_publish(self) -> bool	remote-quarantine-admission
@@ -1767,6 +1780,8 @@ pub const fraktor_remote_kernel_domain::framing::FrameLimits::DEFAULT: Self	data
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::DEFAULT: Self	data-value
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::LEGACY: Self	data-value
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::LENGTH: usize	data-value
+pub const fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::MAX: u8	remote-instrument-entry
+pub const fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::LENGTH_LIMIT: u32	remote-instrument-entry
 pub const fraktor_remote_kernel_domain::system_message::SeqNo::FIRST: Self	data-value
 pub const fraktor_remote_kernel_domain::system_message::SeqNo::ZERO: Self	data-value
 pub const fraktor_stream::dsl::Compression::MAX_BYTES_PER_CHUNK_DEFAULT: i32	data-value
@@ -2020,6 +2035,7 @@ pub enum fraktor_remote_kernel::kernel::framing::FramingError	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingPhase	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::HandshakeMessage	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::OutboundItem<M>	data-value
+pub enum fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::large_message::LargeMessageError	remote-flush-and-large-stream
 pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendOutcome	data-value
@@ -2053,6 +2069,7 @@ pub enum fraktor_remote_kernel_domain::handshake::CallbackAction	remote-handshak
 pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
+pub enum fraktor_remote_kernel_domain::instrument_metadata::EntryMatch	data-value
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision	data-value
 pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
@@ -5042,6 +5059,18 @@ pub fn fraktor_remote_kernel::kernel::handshake::HandshakeReply::into_response(s
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::control_lane(&self) -> HandshakeSettings	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::lane(&self, stream: StreamId) -> HandshakeSettings	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::liveness_probe_interval(&self) -> Duration	remote-handshake-transport-settings
+pub fn fraktor_remote_kernel::kernel::instrument::InstrumentError::new(reason: impl Into<Cow<'static, str>>) -> Self	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::identifier(&self) -> InstrumentId	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) -> Result<(), InstrumentError>	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) -> Result<(), InstrumentError>	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::read_metadata(&mut self, message: &InstrumentedMessage<'_, M>, metadata: &[u8]) -> Result<(), InstrumentError>	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::serialization_timing_enabled(&self) -> bool	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::write_metadata(&mut self, message: &InstrumentedMessage<'_, M>, write: &mut dyn FnMut(&[u8])) -> Result<(), InstrumentError>	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::deserialize(&mut self, message: &InstrumentedMessage<'_, M>, mut entries: MetadataEntries<'_>)	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::new(mut instruments: Vec<Box<dyn RemoteInstrument<M>>>, log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static) -> Self	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::serialize(&mut self, message: &InstrumentedMessage<'_, M>, room: usize) -> Option<Vec<u8>>	remote-instruments
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::cached_send_queue_index(&self, path: &str) -> Option<usize>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue(&mut self, path: &str, path_uid: u64, payload_len: usize) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::new(large_destinations: Vec<String>, outbound_lanes: usize, maximum_frame_size: usize, maximum_large_frame_size: usize) -> Result<Self, Box<LargeMessageError>>	remote-flush-and-large-stream
@@ -8048,6 +8077,17 @@ pub fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::inject
 pub fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::quarantine_idle_outbound_after: Duration	data-value
 pub fraktor_remote_kernel::kernel::handshake::OutboundItem::HandshakeReq(HandshakeReq)	data-value
 pub fraktor_remote_kernel::kernel::handshake::OutboundItem::User(M)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::Malformed	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::NoData(InstrumentId)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::NoLocalInstruments(MetadataEntries<'a>)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::NoLocalMatch(InstrumentId)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::ReadFailed(InstrumentId, InstrumentError)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::ReceivedFailed(InstrumentId, InstrumentError)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::SentFailed(InstrumentId, InstrumentError)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::WriteFailed(InstrumentId, InstrumentError)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::message: &'a M	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::recipient: Option<&'a str>	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::sender: Option<&'a str>	data-value
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameExceedsBudget { stream_id: u8, payload_len: usize, max_frame_size: usize }	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameSizeTooSmall { setting: &'static str, size: usize, min_size: usize }	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::InvalidLaneCount { outbound_lanes: usize }	remote-flush-and-large-stream
@@ -8234,6 +8274,9 @@ pub fraktor_remote_kernel_domain::handshake::HandshakePhase::TimedOut	data-value
 pub fraktor_remote_kernel_domain::handshake::HandshakePhase::Waiting	data-value
 pub fraktor_remote_kernel_domain::handshake::InputDisposition::Deliver	remote-handshake-phase
 pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-handshake-phase
+pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::Read	remote-instrument-entry
+pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipEntry	remote-instrument-entry
+pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipLocal	remote-instrument-entry
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Active	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
@@ -8973,6 +9016,7 @@ pub mod fraktor_remote_kernel::kernel::flush	namespace
 pub mod fraktor_remote_kernel::kernel::flush::flush_on_shutdown	namespace
 pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
+pub mod fraktor_remote_kernel::kernel::instrument	data-value
 pub mod fraktor_remote_kernel::kernel::large_message	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel::kernel::quarantine::association	namespace
@@ -8993,6 +9037,7 @@ pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
 pub mod fraktor_remote_kernel_domain::handshake	namespace
+pub mod fraktor_remote_kernel_domain::instrument_metadata	data-value
 pub mod fraktor_remote_kernel_domain::quarantine	namespace
 pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
@@ -9702,6 +9747,10 @@ pub struct fraktor_remote_kernel::kernel::handshake::AssociationState	data-value
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeReply	data-value
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeSettings	data-value
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings	remote-handshake-transport-settings
+pub struct fraktor_remote_kernel::kernel::instrument::InstrumentError	data-value
+pub struct fraktor_remote_kernel::kernel::instrument::InstrumentedMessage<'a, M>	data-value
+pub struct fraktor_remote_kernel::kernel::instrument::MetadataEntries<'a>	data-value
+pub struct fraktor_remote_kernel::kernel::instrument::RemoteInstruments<M>	data-value
 pub struct fraktor_remote_kernel::kernel::large_message::LargeMessageRouter	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::large_message::StreamLaneDecision	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler	remote-quarantine-runtime
@@ -9771,6 +9820,8 @@ pub struct fraktor_remote_kernel_domain::framing::FrameLimits	data-value
 pub struct fraktor_remote_kernel_domain::framing::TcpMagic	data-value
 pub struct fraktor_remote_kernel_domain::handshake::HandshakeAcceptance	data-value
 pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
+pub struct fraktor_remote_kernel_domain::instrument_metadata::InstrumentId	data-value
+pub struct fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry	data-value
 pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
@@ -10312,6 +10363,7 @@ pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connec
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handshake-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::HandshakeOutlet<M>	remote-handshake-runtime
+pub trait fraktor_remote_kernel::kernel::instrument::RemoteInstrument<M>: Send	data-value
 pub trait fraktor_remote_port::FrameSinkPort	remote-framing-sink
 pub trait fraktor_remote_port::RemoteClockPort	remote-handshake-runtime
 pub trait fraktor_remote_port::RemoteFlightRecorderPort	remote-adaptor-std-tcp

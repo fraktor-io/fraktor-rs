@@ -2611,6 +2611,37 @@
     ],
     "scope": "Resolve admitted user frames with literal or compressed manifests. Pass the serializer ID, resolved manifest and payload to the port. Deliver each decoded message once and continue after an unknown manifest or rejected payload."
   },
+  "remote-instrument-entry": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#entry_match_decide_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#instrument_id_new_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_data_end_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_from_word_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_round_trip"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/remote_instruments_spec.rs#combine_and_decompose_key_and_length_multiple_times"
+    ],
+    "scope": "識別子 0〜31 と 26 ビットの長さを 1 語に詰めて読み戻す。最上位ビットの立った語と、枠からはみ出す項目は受け付けない。"
+  },
+  "remote-instrument-hooks": {
+    "pbt": [
+      "crates/remote/kernel/tests/remote_instruments_mbt_test.rs#every_instrument_hears_of_a_message_even_after_a_failure",
+      "crates/remote/kernel/tests/remote_instruments_mbt_test.rs#one_timed_instrument_is_enough_to_time_serialization"
+    ],
+    "scope": "送信と受信の知らせは、途中の拡張が失敗しても全部の拡張に届く。1 つでも計時を求めれば直列化を計時する。"
+  },
+  "remote-instruments": {
+    "mbt": [
+      "remote-instruments"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_instruments.qnt#entriesAreSorted",
+      "crates/remote/kernel/specs/remote_instruments.qnt#everyLossIsReported",
+      "crates/remote/kernel/specs/remote_instruments.qnt#metadataReachesItsReader"
+    ],
+    "scope": "計測用の拡張が書いた付加情報を識別子の順に並べ、受信側の同じ識別子の拡張へ渡す。片側にしかないもの、拡張の失敗、枠に入らない付加情報、壊れた項目は記録して飛ばし、メッセージは届ける。"
+  },
   "remote-outbound-size-limit": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#envelope_capacity_conserved",
