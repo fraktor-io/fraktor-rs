@@ -244,7 +244,7 @@ impl SharedRecord {
           let mut record = record.lock();
           record.observed.stopped |= signal.terminated().is_some();
           if let Signal::ChildFailed(failed) = signal {
-            record.observed.cause = cause_of(&failed.cause().message().unwrap_or_default()).to_owned();
+            record.observed.cause = cause_of(failed.cause().message().unwrap_or_default()).to_owned();
           }
           Behaviors::same()
         },
