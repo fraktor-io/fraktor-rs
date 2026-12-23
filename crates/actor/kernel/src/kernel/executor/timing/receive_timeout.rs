@@ -515,16 +515,16 @@ impl SharedTables {
     target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
   }
 
-  /// Fires the earliest receive timeout when its deadline has come by `now`, read
-  /// from the clock of `generation`. Nothing fires when the clock has been
+  /// Fires the earliest receive timeout when it is due by `latest`, a moment on
+  /// the clock of `generation`. Nothing fires when the clock has been
   /// replaced since, because the deadlines have moved with it.
-  pub(in super::super) fn fire_one_receive_timeout(&self, now: Duration, generation: ClockGeneration) -> bool {
+  pub(in super::super) fn fire_one_receive_timeout(&self, latest: Duration, generation: ClockGeneration) -> bool {
     let outcome = self.inner.with(|s| {
       if s.clock_generation != generation {
         return None;
       }
       let (&row, _) = s.receive_timeout_index.iter().next()?;
-      (row.0 <= now).then(|| s.take_receive_timeout(row))
+      (row.0 <= latest).then(|| s.take_receive_timeout(row))
     });
     let Some(timeout) = outcome else {
       return false;

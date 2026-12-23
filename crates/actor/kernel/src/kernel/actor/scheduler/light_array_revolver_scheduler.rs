@@ -176,7 +176,7 @@ pub(super) struct SchedulerInner {
   /// [`ScheduledTasks::count`], stored under the queue's lock and read
   /// without it on every step.
   scheduled_count: AtomicU64,
-  wheel: LockCell<WheelState>,
+  pub(super) wheel: LockCell<WheelState>,
   /// The wheel is the one of an actor system, which moves it where no thread
   /// does. Any other wheel is stepped by its owner.
   pub(super) in_system: AtomicBool,

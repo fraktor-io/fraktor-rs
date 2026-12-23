@@ -227,9 +227,9 @@ impl Rig {
   /// once before the clock moves, as a driver ticking all along would.
   fn pass_timeout(&self) {
     if let Some(scheduler) = &self.scheduler {
-      scheduler.fire_due_tasks();
+      scheduler.fire_due_tasks(&|| {});
       self.clock.advance(DEFAULT_SHUTDOWN_TIMEOUT + TICK * 2);
-      scheduler.fire_due_tasks();
+      scheduler.fire_due_tasks(&|| {});
     }
   }
 
@@ -409,9 +409,9 @@ fn a_scheduled_shutdown_does_not_keep_the_dispatcher_alive() {
   drop(dispatcher);
   assert!(weak.upgrade().is_none(), "the timer keeps no strong reference");
   let scheduler = scheduler.expect("the scheduler");
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   clock.advance(DEFAULT_SHUTDOWN_TIMEOUT + TICK * 2);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
 }
 
 // Drop re-entry: shutting an executor down drops the tasks it still held,
@@ -450,9 +450,9 @@ fn creation_started_before_the_last_detach_cannot_install_an_executor() {
   let scheduler = Arc::clone(rig.scheduler.as_ref().unwrap());
   *rig.factory.on_create.lock() = Some(Box::new(move || {
     drop(attachment);
-    scheduler.fire_due_tasks();
+    scheduler.fire_due_tasks(&|| {});
     clock.advance(DEFAULT_SHUTDOWN_TIMEOUT + TICK * 2);
-    scheduler.fire_due_tasks();
+    scheduler.fire_due_tasks(&|| {});
   }));
 
   assert!(rig.dispatcher.executor().is_none());

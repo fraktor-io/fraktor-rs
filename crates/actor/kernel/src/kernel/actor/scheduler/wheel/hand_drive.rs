@@ -77,9 +77,10 @@ impl LightArrayRevolverScheduler {
   /// passes over the ticks in which no task is due in one step
   /// (`WheelState::skip_idle_ticks`), and looks for them again after each turn
   /// of ticks it steps through. So a drive after a quiet hour does not step
-  /// through each tick of the hour.
-  pub(crate) fn fire_due_tasks(&self) {
-    while self.skip_idle_ticks() && self.step_ticks(self.inner.ticks_per_wheel) {}
+  /// through each tick of the hour. `before_tick` runs before each tick it
+  /// steps through.
+  pub(crate) fn fire_due_tasks(&self, before_tick: &dyn Fn()) {
+    while self.skip_idle_ticks() && self.step_ticks(self.inner.ticks_per_wheel, before_tick) {}
   }
 
   /// Runs the due tasks of one drive turn of the system, stepping at most
@@ -93,13 +94,13 @@ impl LightArrayRevolverScheduler {
   /// so it never steps past the budget even when the clock moves during it.
   /// [`is_catching_up`](Self::is_catching_up) then tells the driver whether to
   /// run another turn.
-  pub(crate) fn fire_due_tasks_in_turn(&self) {
+  pub(crate) fn fire_due_tasks_in_turn(&self, before_tick: &dyn Fn()) {
     let Some(budget) = self.inner.catch_up_tick_budget else {
-      return self.fire_due_tasks();
+      return self.fire_due_tasks(before_tick);
     };
     if self.skip_idle_ticks() {
       let turn = budget.turn(self.ticks_behind());
-      if self.step_ticks(turn.ticks()) && !turn.more_remains() {
+      if self.step_ticks(turn.ticks(), before_tick) && !turn.more_remains() {
         self.inner.take_in_queue(TickDriver::Manual);
       }
     }
@@ -119,8 +120,31 @@ impl LightArrayRevolverScheduler {
 
   /// Steps `ticks` ticks and returns `true`, unless it comes up to the clock
   /// or nothing is scheduled any more.
-  fn step_ticks(&self, ticks: u64) -> bool {
-    (0..ticks).all(|_| self.inner.has_scheduled() && self.next_tick() == TickOutcome::Advanced)
+  fn step_ticks(&self, ticks: u64, before_tick: &dyn Fn()) -> bool {
+    (0..ticks).all(|_| {
+      self.inner.has_scheduled() && {
+        before_tick();
+        self.next_tick() == TickOutcome::Advanced
+      }
+    })
+  }
+
+  /// Returns the last moment before the wheel's next tick
+  /// (`WheelState::moment_before_due_tick`).
+  pub(crate) fn moment_before_due_tick(&self, now: Duration) -> Option<Duration> {
+    self.inner.wheel.with(|wheel| wheel.moment_before_due_tick(now))
+  }
+
+  /// Returns whether a task has come due that waits for the next drive of the
+  /// system. The thread of a wheel that has one runs its tasks without a drive.
+  pub(crate) fn needs_drive(&self) -> bool {
+    self.inner.moved_by_hand()
+      && !self.is_closed()
+      && self.inner.has_scheduled()
+      && self.inner.on_wheel_now(|inner, wheel, _, now_nanos| {
+        let repeats_at_once = wheel.ticks_behind(now_nanos) > 0 && !inner.queue.with(|queue| queue.is_empty());
+        repeats_at_once || wheel.has_due_task(now_nanos)
+      })
   }
 
   /// Returns whether a budgeted turn left due work behind: the scheduler has

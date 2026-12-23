@@ -55,6 +55,7 @@ mod child_name_reservation_mbt_test;
 mod clock_switch_mbt_test;
 mod clock_switch_test;
 mod constructor_children_mbt_test;
+mod deadline_order_test;
 mod death_watch_mbt_test;
 mod debug_subscriber_failure_mbt_test;
 mod direct_run_mbt_test;
@@ -8313,7 +8314,8 @@ fn cancelling_after_the_newest_state_deadline_fires_removes_the_newest_survivor(
   }
   let survivor = executor.inner.with(|s| *s.fsm_timer_index.keys().next_back().unwrap());
   assert_eq!(survivor.0, Duration::from_millis(200));
-  assert!(executor.fire_one_fsm_timer(Duration::from_millis(50), executor.clock_sample().1));
+  let now = Duration::from_millis(50);
+  assert!(executor.fire_one_fsm_timer(now, now, executor.clock_sample().1));
   executor.cancel_fsm_state_timer(target);
   assert_eq!(executor.inner.with(|s| s.fsm_timer_index.keys().copied().collect::<Vec<_>>()), [survivor]);
 }
@@ -11477,7 +11479,7 @@ fn a_time_read_before_a_clock_switch_does_not_fire_a_moved_fsm_timer() {
 
   let moved = executor.inner.with(|s| s.fsm_timer_index.keys().next().unwrap().0);
   assert!(moved <= stale_now, "the switch moves the deadline below the stale time");
-  assert!(!executor.fire_one_fsm_timer(stale_now, stale_generation));
+  assert!(!executor.fire_one_fsm_timer(stale_now, stale_now, stale_generation));
   executor.fire_due_timers();
   assert_eq!(executor.inner.with(|s| s.fsm_timer_index.len()), 1);
 }

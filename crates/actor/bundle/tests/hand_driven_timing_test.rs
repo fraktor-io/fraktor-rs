@@ -24,14 +24,22 @@
 use core::time::Duration;
 use std::mem;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+use std::time::Instant;
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, LightArrayRevolverScheduler, Scheduler};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use super::support::SplitMix64;
 
@@ -179,4 +187,141 @@ fn every_deadline_runs_on_time_and_in_order_however_far_the_clock_jumps() {
     }
   }
   assert!(runs_of_one_drive > 20, "a jump passed many deadlines at once");
+}
+
+struct TimerDue;
+
+/// Starts a receive timeout and a timer, and notes the order they arrive in.
+struct TwoDeadlines {
+  receive_timeout: Duration,
+  timer: Duration,
+  arrived: Arc<Mutex<Vec<&'static str>>>,
+}
+
+impl Actor for TwoDeadlines {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.set_receive_timeout(ReceiveTimeoutSetting::Finite(self.receive_timeout));
+    context.timers().start_single_timer("timer", Message::new(TimerDue), self.timer);
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<ReceiveTimeout>() {
+      self.arrived.lock().unwrap().push("receive timeout");
+    } else if message.is::<TimerDue>() {
+      self.arrived.lock().unwrap().push("timer");
+    }
+    context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
+    Ok(())
+  }
+}
+
+/// A receive timeout is still kept outside the wheel, so the drive has to put
+/// the two in order when it finds both due at once.
+#[test]
+fn one_drive_delivers_a_receive_timeout_and_a_timer_in_the_order_they_were_due() {
+  for (receive_timeout, timer, order) in [(5, 8, ["receive timeout", "timer"]), (8, 5, ["timer", "receive timeout"])] {
+    let mut world = World::new(SchedulerSettings::new(TICK));
+    let arrived = Arc::default();
+    let noted = Arc::clone(&arrived);
+    world.system.actor_of(Props::new(move || TwoDeadlines {
+      receive_timeout: TICK * receive_timeout,
+      timer: TICK * timer,
+      arrived: Arc::clone(&noted),
+    }));
+    world.system.run_until_idle();
+    world.drive_after(TICK * 10);
+    assert_eq!(*arrived.lock().unwrap(), order, "receive timeout after {receive_timeout} ticks, timer after {timer}");
+  }
+}
+
+/// A clock that goes on by itself. Installing one ends the thread that moves
+/// the wheel by the platform's clock.
+struct RunningClock(Instant);
+
+impl Clock for RunningClock {
+  fn monotonic(&self) -> Duration {
+    self.0.elapsed()
+  }
+}
+
+struct Sink;
+
+impl Actor for Sink {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+fn tell_after(system: &ActorSystem, delay: Duration, target: ActorRef) {
+  system
+    .scheduler()
+    .schedule_once_message(delay, target, Message::new(TimerDue), system.dead_letters(), system.default_task_executor())
+    .expect("schedule a message");
+}
+
+#[test]
+fn a_wait_for_work_ends_when_a_timer_comes_due() {
+  let factor = TestTimeFactor::from_env();
+  let timer = TICK * 5;
+  for target in ["an actor", "a function"] {
+    let mut system = ActorSystem::new("WaitForATimer", Arc::new(ChannelBoundary::new()));
+    system.set_clock(Arc::new(RunningClock(Instant::now())));
+    let target_ref = match target {
+      | "an actor" => system.actor_of(Props::new(|| Sink)),
+      | _ => system.function_ref("sink", |_: Option<&ActorRef>, _: Message| {}),
+    };
+    system.run_until_idle();
+    let started = Instant::now();
+    tell_after(&system, timer, target_ref);
+    assert!(system.await_envelope(factor.dilated(Duration::from_secs(5))), "no work came for {target}");
+    let waited = started.elapsed();
+    assert!(waited >= timer, "the timer for {target} came early, after {waited:?}");
+    assert!(waited < factor.dilated(Duration::from_secs(2)), "the wait slept past the timer for {target}: {waited:?}");
+  }
+}
+
+#[test]
+fn a_wait_for_work_notices_a_timer_that_another_thread_starts() {
+  let factor = TestTimeFactor::from_env();
+  let mut system = ActorSystem::new("WaitForAnotherThread", Arc::new(ChannelBoundary::new()));
+  system.set_clock(Arc::new(RunningClock(Instant::now())));
+  let actor = system.actor_of(Props::new(|| Sink));
+  system.run_until_idle();
+  let (scheduler, executor, sender) = (system.scheduler(), system.default_task_executor(), system.dead_letters());
+  let (waits, waiting) = mpsc::channel();
+  let started = Instant::now();
+  let starting = thread::spawn(move || {
+    waiting.recv().expect("the wait begins");
+    thread::sleep(factor.dilated(TICK * 5));
+    scheduler
+      .schedule_once_message(TICK * 3, actor, Message::new(TimerDue), sender, executor)
+      .expect("schedule a message");
+  });
+  waits.send(()).expect("the other thread waits");
+  let came = system.await_envelope(factor.dilated(Duration::from_secs(5)));
+  let waited = started.elapsed();
+  starting.join().unwrap();
+  assert!(came, "no work came");
+  assert!(waited < factor.dilated(Duration::from_secs(2)), "the wait slept past the timer: {waited:?}");
+}
+
+/// The clock of the system never comes to the timer, so only the length of the
+/// wait can end it.
+#[test]
+fn a_wait_for_work_ends_on_time_when_the_clock_stands_still() {
+  let factor = TestTimeFactor::from_env();
+  let max = factor.dilated(Duration::from_millis(100));
+  let (ended, end) = mpsc::channel();
+  thread::spawn(move || {
+    let mut world = World::new(SchedulerSettings::new(TICK));
+    world.ask(Request::Once, 1, TICK * 3);
+    let started = Instant::now();
+    let came = world.system.await_envelope(max);
+    // The test has ended when nobody takes the answer.
+    ended.send((came, started.elapsed())).ok();
+  });
+  let (came, waited) = end.recv_timeout(factor.dilated(Duration::from_secs(10))).expect("the wait ends");
+  assert!(!came, "no work came");
+  assert!(waited >= max, "the wait ended early, after {waited:?}");
 }

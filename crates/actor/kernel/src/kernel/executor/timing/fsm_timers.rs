@@ -386,16 +386,22 @@ impl SharedTables {
     cancel_fsm_scheduled(removed);
   }
 
-  /// Fires the earliest FSM timer when its deadline has come by `now`, read
-  /// from the clock of `generation`. Nothing fires when the clock has been
-  /// replaced since, because the deadlines have moved with it.
-  pub(in super::super) fn fire_one_fsm_timer(&self, now: Duration, generation: ClockGeneration) -> bool {
+  /// Fires the earliest FSM timer when it is due by `latest`, and starts the
+  /// next run of a repeating one from `now`. Both are moments on the clock of
+  /// `generation`. Nothing fires when the clock has been replaced since,
+  /// because the deadlines have moved with it.
+  pub(in super::super) fn fire_one_fsm_timer(
+    &self,
+    now: Duration,
+    latest: Duration,
+    generation: ClockGeneration,
+  ) -> bool {
     let outcome = self.inner.with(|s| {
       if s.clock_generation != generation {
         return None;
       }
       let (&(deadline, seq), _) = s.fsm_timer_index.iter().next()?;
-      if deadline > now {
+      if deadline > latest {
         return None;
       }
       let (key, slot) = s.fsm_timer_index.remove(&(deadline, seq))?;

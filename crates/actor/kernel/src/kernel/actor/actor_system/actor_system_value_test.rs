@@ -3095,7 +3095,7 @@ impl ActorSystem {
   /// Runs the scheduler's work whose time has come, as `run_until_idle` does
   /// before it drains the executor.
   pub(crate) fn fire_due_scheduler_tasks_for_test(&self) {
-    self.scheduler.fire_due_tasks();
+    self.executor.fire_due_tasks();
   }
 }
 

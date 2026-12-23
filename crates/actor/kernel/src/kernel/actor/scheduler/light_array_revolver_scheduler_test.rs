@@ -721,7 +721,7 @@ fn tick_wrap_around_executes_scheduled_tasks() {
   }
 
   // Ingests the tasks right after the wheel caught up, at tick i32::MAX - 4.
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   assert!(order.lock().is_empty());
 
   for expected in 0u32..12 {
@@ -1287,17 +1287,17 @@ fn fire_due_tasks_skips_an_idle_gap_without_replaying_each_tick() {
     .expect("schedule after the gap");
 
   let before = clock.reads.load(Ordering::SeqCst);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   let reads = clock.reads.load(Ordering::SeqCst) - before;
   assert!(reads < 10, "the first drive after the gap read the clock {reads} times");
   assert_eq!(ran.load(Ordering::SeqCst), 0, "the task does not fire before its deadline");
 
   clock.inner.advance(step * 2);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   assert_eq!(ran.load(Ordering::SeqCst), 0, "the task does not fire after 2 of its 3 ticks");
 
   clock.inner.advance(step * 2);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   assert_eq!(ran.load(Ordering::SeqCst), 1, "the task fires once its 3 ticks have passed");
 }
 
@@ -1321,15 +1321,15 @@ fn fire_due_tasks_passes_over_the_turns_in_which_no_task_is_due() {
   assert_eq!(drain_until_sleep(&scheduler), step);
 
   clock.inner.advance(hour - step);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   assert!(fired_at.lock().is_empty(), "no task fires before its deadline");
   clock.inner.advance(step);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   assert_eq!(fired_at.lock().as_slice(), &[hour]);
 
   let before = clock.reads.load(Ordering::SeqCst);
   clock.inner.advance(hour * 24);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   let reads = clock.reads.load(Ordering::SeqCst) - before;
   assert_eq!(fired_at.lock().as_slice(), &[hour, hour * 25]);
   // One turn up to the task, and each step reads the clock at most twice.
@@ -1385,7 +1385,7 @@ fn passing_over_a_turn_lets_go_of_the_executors_of_cancelled_tasks() {
     let (done_tx, done_rx) = mpsc::channel();
     let driven = Arc::clone(&scheduler);
     thread::spawn(move || {
-      driven.fire_due_tasks();
+      driven.fire_due_tasks(&|| {});
       done_tx.send(()).ok();
     });
     assert!(
@@ -1417,14 +1417,14 @@ fn a_task_with_no_tick_left_runs_in_every_drive() {
     scheduler.schedule_at_fixed_rate(step, step / 10, Arc::new(repeat), inline.clone()).expect("schedule a repeat");
     let far = Arc::new(FnSchedulerTask::new(|| panic!("due in an hour")));
     scheduler.schedule_once(Duration::from_secs(3_600), far, inline).expect("keep a task in the wheel");
-    scheduler.fire_due_tasks_in_turn();
+    scheduler.fire_due_tasks_in_turn(&|| {});
     clock.advance(step);
-    scheduler.fire_due_tasks_in_turn();
+    scheduler.fire_due_tasks_in_turn(&|| {});
 
     for passed in [0, 1, 1_003] {
       let before = runs.load(Ordering::SeqCst);
       clock.advance(step * passed);
-      scheduler.fire_due_tasks_in_turn();
+      scheduler.fire_due_tasks_in_turn(&|| {});
       assert_eq!(runs.load(Ordering::SeqCst), before + 1, "after {passed} ticks, {settings:?}");
     }
   }

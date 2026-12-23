@@ -533,7 +533,7 @@ impl ActorSystem {
   /// system's permit, so the messages that work sends are among those the call
   /// delivers (#938).
   pub fn run_until_idle(&mut self) {
-    self.scheduler.fire_due_tasks();
+    self.executor.fire_due_tasks();
     self.drain_executor(|executor| executor.run_until_idle());
   }
 
@@ -544,24 +544,26 @@ impl ActorSystem {
   /// the step counts, the envelope it takes first, the scheduler work it
   /// runs, and the calling-thread actors it reaches.
   pub fn run_one(&mut self) -> bool {
-    self.scheduler.fire_due_tasks_in_turn();
+    self.executor.fire_due_tasks_in_turn();
     self.executor.drain_internal_tasks();
     super::WeakActorSystem::drive_one(&self.executor)
   }
 
   /// Like [`Self::run_one`], except it does not fire due scheduler tasks on
-  /// the caller's thread. Executes `drive_one` synchronously and always
-  /// returns `Some(delivered)`.
+  /// the caller's thread. On a system without pools, a receive timeout that is
+  /// due waits as long as such a task does. Executes `drive_one` synchronously
+  /// and always returns `Some(delivered)`.
   #[cfg(feature = "test-support")]
   pub fn try_run_one(&mut self) -> Option<bool> {
     Some(super::WeakActorSystem::drive_one(&self.executor))
   }
 
   /// Waits at most `max` for work for the system: a mailbox with a message
-  /// to handle, a message at the boundary, or a message that one of the
-  /// system's function references handled. Returns whether work came,
-  /// without delivering anything; call `run_one` or `run_until_idle` to
-  /// deliver it.
+  /// to handle, a message at the boundary, a message that one of the
+  /// system's function references handled, or, when no thread runs the
+  /// system's scheduler, a scheduled task whose time has come. Returns
+  /// whether work came, without delivering a message or running the task;
+  /// call `run_one` or `run_until_idle` to do so.
   pub fn await_envelope(&mut self, max: Duration) -> bool {
     Executor::lend(&self.executor, |executor| executor.await_envelope(max))
   }

@@ -2339,6 +2339,11 @@ impl SharedTables {
 
   /// Fires the actor and scatter-gather timers that are due.
   ///
+  /// While a task of the wheel waits for the next drive, they wait as well, and
+  /// that drive fires both in the order of their deadlines
+  /// ([`fire_due_tasks`](Self::fire_due_tasks)). In a system with pools they do
+  /// not wait, because its actors run although nobody drives it.
+  ///
   /// The time is read without the executor's lock and compared with the
   /// floor of the deadlines first, so that a look that finds nothing due
   /// takes no executor lock. A deadline is compared only with a time read
@@ -2346,6 +2351,20 @@ impl SharedTables {
   /// is replaced in between, which moves the deadlines, the time is read
   /// again.
   pub(super) fn fire_due_timers(&self) {
+    self.fire_timers_due_by(&|now| (self.manual.pool().is_some() || !self.scheduler.needs_drive()).then_some(now));
+  }
+
+  /// [`fire_due_timers`](Self::fire_due_timers) for a call that runs mailboxes
+  /// until nothing is left. A timer that comes due meanwhile fires even while a
+  /// task of the wheel waits, because nobody may drive the system again soon.
+  fn fire_due_timers_in_drain(&self) {
+    self.fire_timers_due_by(&Some);
+  }
+
+  /// [`fire_due_timers`](Self::fire_due_timers), but up to the moment `latest`
+  /// answers for the time that was read. `latest` is asked only when a timer
+  /// may be due by that time.
+  pub(super) fn fire_timers_due_by(&self, latest: &dyn Fn(Duration) -> Option<Duration>) {
     if self.timer_floor.is_empty() {
       return;
     }
@@ -2353,9 +2372,10 @@ impl SharedTables {
       let Some((now, generation)) = self.now_with_generation() else {
         return;
       };
-      if !self.timer_floor.may_be_due(now) {
+      let may_be_due = |moment: &Duration| self.timer_floor.may_be_due(*moment);
+      let Some(latest) = Some(now).filter(may_be_due).and_then(latest).filter(may_be_due) else {
         return;
-      }
+      };
       loop {
         let next = self.inner.with(|state| (state.clock_generation == generation).then(|| state.next_timer_to_floor()));
         let Some(next) = next else {
@@ -2364,15 +2384,15 @@ impl SharedTables {
         let Some((deadline, kind)) = next else {
           return;
         };
-        if deadline > now {
+        if deadline > latest {
           return;
         }
         match kind {
           | ExecutorTimer::ReceiveTimeout => {
-            self.fire_one_receive_timeout(now, generation);
+            self.fire_one_receive_timeout(latest, generation);
           },
           | ExecutorTimer::Fsm => {
-            self.fire_one_fsm_timer(now, generation);
+            self.fire_one_fsm_timer(now, latest, generation);
           },
           | ExecutorTimer::ScatterGather(key) => {
             let expire = self.inner.with(|state| state.remove_scatter_gather_timeout((deadline, key)));
@@ -4922,7 +4942,7 @@ impl SharedTables {
   /// waiting at the boundary, until nothing is left.
   pub(crate) fn run_until_idle(&self) {
     loop {
-      self.fire_due_timers();
+      self.fire_due_timers_in_drain();
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
@@ -4948,7 +4968,7 @@ impl SharedTables {
   pub(crate) fn run_end_until_idle(&self) {
     let context = self.effective_context_key();
     loop {
-      self.fire_due_timers();
+      self.fire_due_timers_in_drain();
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
@@ -5672,7 +5692,8 @@ impl SharedTables {
   }
 
   /// Waits at most `max` for work: a mailbox to run, an envelope at the
-  /// boundary, or a message that reached a function reference.
+  /// boundary, a message that reached a function reference, or a task of the
+  /// scheduler that waits for the next drive.
   pub(crate) fn await_envelope(&self, max: Duration) -> bool {
     self.fire_due_timers();
     let arrived = self.arrivals.as_ref().map_or(0, |arrivals| arrivals.count());
@@ -5681,6 +5702,7 @@ impl SharedTables {
         || shared.has_internal_tasks()
         || shared.boundary.has_pending()
         || shared.arrivals.as_ref().is_some_and(|arrivals| arrivals.count() != arrived)
+        || shared.scheduler.needs_drive()
     };
     if has_work(self) {
       return true;
