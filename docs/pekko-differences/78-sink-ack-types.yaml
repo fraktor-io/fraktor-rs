@@ -14,7 +14,7 @@ current_behavior: >-
   `user_ack_types_compare_only_with_the_configured_type` は、
   初回と完了前の ACK、異型の両方向、同型、設定型と指定型が同じ場合を公開 Sink で照合する。
   `explicit_ack_type_with_no_value_accepts_every_reply` は ACK を指定しない場合の配送を照合する。
-issue: '#1898'
+issue: '#78'
 resolution_plan: >-
   オーナー承認 のオーナー承認は、Classic Sink の利用者定義 ACK に適用する。
   従来の入口は設定と異なる未指定の利用者型を無視し、型を指定する入口は指定した2型で照合する。
