@@ -7,11 +7,11 @@
   "replay": "typed-child-end-signal",
   "evidence": {
     "operation": "Spawn and watch a child under each strategy, and let its start, a message, or its restart stop it or fail.",
-    "observation": "The signals that the watching parent gets agree with 400 random walks of the spec per strategy.",
+    "observation": "The signals that the watching parent gets agree with 400 random walks of the spec per strategy, once with a manual clock and once on the threads of a dispatcher that nothing drives by hand (typed-child-end-signal-threads).",
     "pending": {
-      "reach": "The positive replay asserts that the walks take every action. Its first run is pending.",
+      "reach": "Both positive replays assert that the walks take every action. Their CI run is pending.",
       "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",
-      "rust": "The negative replay names every divergence of each mutant. The run of the quint job (shard 1) is pending.",
+      "rust": "The negative replay names every divergence of each mutant, on both systems. The run of the quint job (shard 1) is pending.",
       "before_fix": "A local run of the tests of start_failure_signal_test on main at 3a75c2129, before the fix, failed in a_child_that_its_supervisor_stops_after_a_failed_start_has_terminated; its two neighbours, the controls, passed. There is no CI record."
     }
   }

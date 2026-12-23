@@ -97,6 +97,9 @@ module child_end_signal {
   // The setup of the restart fails at the limit.
   action restartFails = all { phase == "Waiting", ends("failure") }
 
+  // Nothing follows the end. Without this step an ended actor has none.
+  action ended = all { phase == "Ended", stays("Ended", restarts) }
+
   action step = any {
     startWorks,
     startStops,
@@ -107,6 +110,7 @@ module child_end_signal {
     failOtherwise,
     restartWorks,
     restartFails,
+    ended,
   }
 
   // The parent hears once that the actor ended.
@@ -116,6 +120,9 @@ module child_end_signal {
 
   run handledStartFailureTerminatesTest =
     initStop.then(startFails).expect(heard == ["Terminated"] and invariant)
+
+  run nothingIsHeardAfterTheEndTest =
+    initStop.then(startStops).then(ended).expect(heard == ["Terminated"] and invariant)
 
   run handledRunningFailureFailsTest =
     initStop.then(startWorks).then(failHandled).expect(heard == ["ChildFailed"] and invariant)
