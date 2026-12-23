@@ -37,6 +37,7 @@ use crate::kernel::dispatch::{
   mailbox::AcquireCell,
   message_queue::{BoundedQueue, MessageQueue},
 };
+use crate::kernel::executor::spawn::Draft;
 use crate::kernel::executor::timing::FsmTimerRequest;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
@@ -47,6 +48,7 @@ mod bounded_death_watch_mbt_test;
 mod bounded_stash_mbt_test;
 #[cfg(feature = "test-support")]
 mod child_announcement_mbt_test;
+mod child_creation_test;
 #[cfg(feature = "test-support")]
 mod child_name_reservation_mbt_test;
 mod clock_switch_mbt_test;
@@ -61,6 +63,7 @@ mod fatal_stop_unwind_mbt_test;
 #[cfg(feature = "blocking-api")]
 mod function_ref_mbt_test;
 mod lock_release_test;
+mod mailbox_place_test;
 mod non_user_guardian_failure_test;
 mod pool_drain_idle_mbt_test;
 mod pooled_ticket_test;
@@ -9559,8 +9562,7 @@ mod stage4c2_tests {
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
     let dup_result = executor.try_spawn_at(
-      props,
-      parent.path().with_child("dup"),
+      Draft { path: parent.path().with_child("dup"), props, mailbox: None },
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9587,8 +9589,7 @@ mod stage4c2_tests {
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
     let rejected = executor.try_spawn_at(
-      props,
-      parent.path().with_child("after-stop"),
+      Draft { path: parent.path().with_child("after-stop"), props, mailbox: None },
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9615,8 +9616,7 @@ mod stage4c2_tests {
     assert!(!executor.has_parent_entry(&parent));
 
     let result = executor.try_spawn_at(
-      Props::empty(),
-      parent.path().with_child("orphan"),
+      Draft { path: parent.path().with_child("orphan"), props: Props::empty(), mailbox: None },
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,

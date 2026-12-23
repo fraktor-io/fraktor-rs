@@ -98,6 +98,7 @@ pub(super) enum Handling {
 pub(super) struct HeldPool {
   pub(super) tasks: Tasks,
   pub(super) next: Arc<Mutex<VecDeque<Handling>>>,
+  pub(super) shutdowns: Arc<AtomicUsize>,
 }
 
 impl HeldPool {
@@ -119,7 +120,9 @@ impl DispatcherExecutor for HeldPool {
     Ok(())
   }
 
-  fn shutdown(&self) {}
+  fn shutdown(&self) {
+    self.shutdowns.fetch_add(1, Ordering::SeqCst);
+  }
 }
 
 impl DispatcherExecutorFactory for HeldPool {
@@ -168,8 +171,17 @@ pub(super) fn executor_on(
   throughput: Throughput,
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {
-  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks);
   let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, throughput);
+  executor_with(name, boundary, dispatchers, locks)
+}
+
+pub(super) fn executor_with(
+  name: &str,
+  boundary: &Arc<ChannelBoundary>,
+  dispatchers: Dispatchers,
+  locks: Arc<dyn LockFactory>,
+) -> Arc<Executor> {
+  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks);
   let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers);
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let shard = Arc::clone(boundary) as Arc<dyn ShardBoundary>;
