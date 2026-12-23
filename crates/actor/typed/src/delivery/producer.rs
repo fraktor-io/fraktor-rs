@@ -16,8 +16,9 @@
 
 //! Producer state for one live registration.
 
-use alloc::{collections::VecDeque, string::String};
+use alloc::{collections::VecDeque, format, string::String};
 
+use fraktor_actor_kernel::kernel::actor::{error::IllegalStateException, supervision::ActorError};
 use fraktor_actor_typed_domain::DeliveryWindow;
 
 use super::{
@@ -67,7 +68,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   }
 
   pub(super) fn behavior(self) -> Behavior<ProducerController<T>> {
-    Behaviors::receive_message(move |command: ProducerController<T>| {
+    Behaviors::try_receive(move |_, command: ProducerController<T>| {
       let mut state = self.clone();
       match command.0 {
         | ProducerCommand::Start(producer) => {
@@ -84,9 +85,9 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
             state.request_next();
           }
         },
-        | ProducerCommand::Send(message) => state.send(message, None),
+        | ProducerCommand::Send(message) => state.send(message, None)?,
         | ProducerCommand::SendWithConfirmation(MessageWithConfirmation { message, reply_to }) => {
-          state.send(message, Some(reply_to));
+          state.send(message, Some(reply_to))?;
         },
         | ProducerCommand::Request(window) => {
           let exhausted = state.window.next(state.sent).is_none();
@@ -101,7 +102,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           state.on_confirmed();
         },
       }
-      state.behavior()
+      Ok(state.behavior())
     })
   }
 
@@ -117,17 +118,29 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     }
   }
 
-  fn send(&mut self, message: T, reply_to: Option<ActorRef<u64>>) {
-    if let (Some(consumer), Some(seq_nr)) = (&self.consumer, self.window.next(self.sent)) {
-      self.sent = seq_nr;
-      let ack = reply_to.is_some();
-      if let Some(reply_to) = reply_to {
-        self.replies.push_back((seq_nr, reply_to));
-      }
-      self.unconfirmed.push_back((seq_nr, message.clone(), ack));
-      consumer.tell(self.sequenced(seq_nr, message, ack));
-      self.request_next();
+  /// Accepts one message for each [`RequestNext`]. Another one breaks the protocol, and
+  /// dropping it would leave the producer waiting for a reply that never comes.
+  fn send(&mut self, message: T, reply_to: Option<ActorRef<u64>>) -> Result<(), ActorError> {
+    let (Some(consumer), Some(seq_nr)) = (&self.consumer, self.window.next(self.sent)) else {
+      return Err(self.without_demand().into());
+    };
+    let ack = reply_to.is_some();
+    if let Some(reply_to) = reply_to {
+      self.replies.push_back((seq_nr, reply_to));
     }
+    self.unconfirmed.push_back((seq_nr, message.clone(), ack));
+    consumer.tell(self.sequenced(seq_nr, message, ack));
+    self.sent = seq_nr;
+    self.request_next();
+    Ok(())
+  }
+
+  fn without_demand(&self) -> IllegalStateException {
+    IllegalStateException::new(format!(
+      "Unexpected Msg when no demand, requested false, requestedSeqNr {}, currentSeqNr {}",
+      self.window.through,
+      self.sent + 1
+    ))
   }
 
   fn resend_unconfirmed(&self) {
