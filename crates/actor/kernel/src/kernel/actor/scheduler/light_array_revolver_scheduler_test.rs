@@ -266,8 +266,8 @@ enum Switch {
 #[test]
 fn a_due_time_keeps_its_tick_when_the_clock_is_replaced() {
   let ms = Duration::from_millis;
-  // The clocks installed show an earlier time, a later one, and one between
-  // two ticks. The last case replaces the clock twice.
+  // Milliseconds of the clocks installed one after the other: earlier, later,
+  // between two ticks, and two clocks in a row.
   let clocks: [&[u64]; 4] = [&[0], &[7_000_000], &[1_003], &[5_004, 2]];
   for at in [Switch::BeforeItIsScheduled, Switch::BeforeTheWheelTakesItIn, Switch::OnTheWheel] {
     for installed in clocks {
