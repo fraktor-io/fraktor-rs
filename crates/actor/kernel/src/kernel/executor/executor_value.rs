@@ -2314,12 +2314,6 @@ impl SharedTables {
   /// (`ActorSystem.scala:1351`, `AbstractDispatcher.scala:220-224`). The
   /// report runs under `catcher`, so a subscriber that panics does not cut the
   /// remaining callbacks short either.
-  ///
-  /// The report publishes a clone, and this frame keeps the event that owns
-  /// the caught payload until the publication has returned or unwound. An
-  /// unwinding subscriber then never drops the last owner, so a payload whose
-  /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
-  /// afterwards under `catcher` as well.
   fn report_termination_callback_failure(
     &self,
     message: Option<String>,
@@ -2327,13 +2321,24 @@ impl SharedTables {
     payload: FailurePayload,
     catcher: &dyn FailureCatcher,
   ) {
-    let mut error = Error::with_cause_and_message(
+    let error = Error::with_cause_and_message(
       String::from(cause_type),
       message.clone(),
       String::from(DISPATCHER_LOG_SOURCE),
       ACTOR_LOG_CLASS,
       message.as_deref(),
     );
+    self.report_caught_failure(error, payload, catcher);
+  }
+
+  /// Reports `error`, whose cause is the caught `payload`, under `catcher`.
+  ///
+  /// The report publishes a clone, and this frame keeps the event that owns
+  /// the caught payload until the publication has returned or unwound. An
+  /// unwinding subscriber then never drops the last owner, so a payload whose
+  /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
+  /// afterwards under `catcher` as well.
+  pub(super) fn report_caught_failure(&self, mut error: Error, payload: FailurePayload, catcher: &dyn FailureCatcher) {
     if let Some(payload) = payload {
       error = error.with_captured_cause(ErrorCause::from_payload(payload));
     }
@@ -5352,8 +5357,10 @@ impl SharedTables {
     if message.is::<PoisonPill>() {
       return self.invoke_poison_pill(cell, mailbox);
     }
-    let payload_type = message.receive_timeout_type_id();
-    let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
+    let Ok(payload_type) = self.receive_timeout_type(cell, &message) else {
+      return Next::Continue;
+    };
+    let timeout_begun = self.receive_timeout_begin(cell, payload_type);
     let catcher = self.failure_catcher();
     let failed_type = message.payload_type_name();
     let (outcome, sender, death_pact, failed_payload) = if let Some(identify) = message.downcast_ref::<Identify>() {
@@ -5364,7 +5371,7 @@ impl SharedTables {
     } else {
       cell.receive(self, message, sender, catcher)
     };
-    self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
+    self.receive_timeout_end(cell, payload_type, timeout_begun);
     self.fire_due_timers();
     match outcome {
       | HookOutcome::Completed => Next::Continue,
@@ -5421,9 +5428,9 @@ impl SharedTables {
       return Some((message, sender));
     };
     let Some(unwrapped) = cell.intercept_timer_msg(&header) else {
-      let payload_type = message.receive_timeout_type_id();
-      let timeout_begun = self.receive_timeout_begin(cell, Some(payload_type));
-      self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
+      let payload_type = self.receive_timeout_type(cell, &message).ok()?;
+      let timeout_begun = self.receive_timeout_begin(cell, payload_type);
+      self.receive_timeout_end(cell, payload_type, timeout_begun);
       self.fire_due_timers();
       return None;
     };
