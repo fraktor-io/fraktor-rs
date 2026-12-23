@@ -82,9 +82,14 @@ impl Recovering {
     let mut actor = PersistentActor::new(config);
     actor.start();
     let session = actor.session_id();
-    actor.on_snapshot_loaded(session, Ok(None));
     let highest = deleted + LIVE;
     let (outcomes, commands) = actor.on_highest_sequence_nr(session, Ok(highest));
+    if limit == 0 {
+      assert!(commands.is_empty(), "{commands:?}");
+      self.observed = Observation { next_read: -1, ..Observation::default() };
+      self.observe(outcomes);
+      return;
+    }
     assert!(outcomes.is_empty(), "{outcomes:?}");
     let (batch_id, offset) = next_read(&commands);
     self.observed = Observation { next_read: offset as i64, status: "replaying".into(), recovered: Vec::new() };
@@ -99,7 +104,12 @@ impl Recovering {
       if fails { Err(ReplayFailure { prefix: page, cause: JournalError::IoFailure("disk".into()) }) } else { Ok(page) };
     let session = actor.session_id();
     let (outcomes, _) = actor.on_replay_page(session, *batch_id, result);
-    self.observed.next_read = -1;
+    let next = actor.ack_replay_batch(session, *batch_id);
+    self.observed.next_read = next.map_or(-1, |command| next_read(&[command]).1 as i64);
+    self.observe(outcomes);
+  }
+
+  fn observe(&mut self, outcomes: Vec<PersistenceOutcome<String>>) {
     for outcome in outcomes {
       match outcome {
         | PersistenceOutcome::RecoveredEvent(record) => self.observed.recovered.push(record.sequence_nr),
@@ -107,10 +117,6 @@ impl Recovering {
         | PersistenceOutcome::RecoveryFailed(_) => self.observed.status = "failed".into(),
         | other => panic!("unexpected outcome {other:?}"),
       }
-    }
-    if self.observed.status == "replaying" {
-      let command = actor.ack_replay_batch(session, *batch_id).expect("a next read");
-      self.observed.next_read = next_read(&[command]).1 as i64;
     }
   }
 }
@@ -141,7 +147,8 @@ impl State<Recovering> for Observation {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn recovery_replays_all_runs() {
-  let runs: [(&str, usize); 4] = [
+  let runs: [(&str, usize); 5] = [
+    ("limitOfZeroTest", 1),
     ("deletedRowsDoNotCountTest", 4),
     ("limitAboveTheLiveEventsTest", 4),
     ("failureAfterTheLimitTest", 2),
@@ -156,10 +163,10 @@ fn recovery_rejects_broken_traces() {
   let mutants: [Mutant<'_>; 3] = [
     Mutant {
       name: "BugCountsDeletedRows",
-      run: "deletedPageStepTest",
+      run: "partlyDeletedPageStepTest",
       edits: &[("val counted = taken", "val counted = rows")],
       violates: ("limitCountsLiveEvents", "readPage"),
-      diverges: "deletedPageStepTest step 1 ReadPage.nextRead: expected -1, got 2",
+      diverges: "partlyDeletedPageStepTest step 1 ReadPage.nextRead: expected -1, got 2",
     },
     Mutant {
       name: "BugStopsAtPageWithoutEvents",

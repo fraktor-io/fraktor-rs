@@ -79,4 +79,8 @@ fn a_limited_recovery_replays_the_first_events_that_still_exist() {
     })
     .collect();
   assert_eq!(replayed, [7, 8, 9]);
+  let Some(PersistenceOutcome::RecoveryCompleted { highest_sequence_nr, last_sequence_nr }) = outcomes.last() else {
+    panic!("the recovery did not complete: {outcomes:?}");
+  };
+  assert_eq!((*highest_sequence_nr, *last_sequence_nr), (10, 10), "the limit does not change the next number");
 }

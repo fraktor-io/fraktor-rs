@@ -16,7 +16,6 @@
   "fidelity": {
     "operations": [
       "start",
-      "on_snapshot_loaded",
       "on_highest_sequence_nr",
       "on_replay_page",
       "ack_replay_batch"

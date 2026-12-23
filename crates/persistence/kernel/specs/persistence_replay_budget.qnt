@@ -23,15 +23,14 @@
 // the first `max` rows that are left. AsyncWriteJournal.scala:176-199, 389-420 (journal)
 // reads in batches and ends the replay at the limit or at the first failure.
 //
-// The behavior that an actor sees is the same. Only the way to it differs:
-// - A fraktor journal may keep a deleted row and mark it. The recovery skips it and does
-//   not count it, as if it had been removed. (Pekko counts the marked rows of journals
-//   written by Akka 2.3, AsyncWriteJournal.scala:185-194; a fraktor journal has none.)
+// Temporary differences until #2570, because a fraktor journal marks a deleted row and keeps it:
+// - The recovery skips a marked row and does not count it. Pekko counts every row that the
+//   journal returns, marked or not (AsyncWriteJournal.scala:186-188).
 // - Pekko asks for at most as many rows as the limit still allows (:178). fraktor asks
-//   for a whole page of PAGE rows and drops the rows after the limit. A failure in such a
-//   row does not fail the recovery, as in InmemJournal.scala:118-125, which stops at the
-//   limit. LeveldbRecovery.scala:57-65 decodes one more row before it stops, so there a
-//   damaged next row fails the recovery.
+//   for a whole page of PAGE rows and drops the rows after the limit.
+// - A failure after the limit was reached does not fail the recovery. In Pekko every failure
+//   of the journal does (:195-198), but InmemJournal.scala:118-125 stops at the limit and
+//   does not see a later row. LeveldbRecovery.scala:57-65 decodes one more row.
 module persistence_replay_budget {
   type Action =
     | Start({ deleted: int, limit: int })
@@ -61,14 +60,15 @@ module persistence_replay_budget {
     limit' = max_events,
     remaining' = max_events,
     replayed' = [],
-    nextRead' = 0,
-    status' = "replaying",
+    // Without a limit left there is nothing to read (AsyncWriteJournal.scala:383-384).
+    nextRead' = if (max_events == 0) -1 else 0,
+    status' = if (max_events == 0) "completed" else "replaying",
     recovered' = [],
   }
 
   action init = {
     nondet deleted = 0.to(3).oneOf()
-    nondet max_events = 1.to(4).oneOf()
+    nondet max_events = 0.to(4).oneOf()
     start(deleted, max_events)
   }
 
@@ -125,9 +125,16 @@ module persistence_replay_budget {
     status == "failed" implies recovered.length() < limit
   val invariant = limitCountsLiveEvents and failureAfterLimitIsIgnored
 
+  run limitOfZeroTest =
+    start(1, 0).expect(invariant and status == "completed" and recovered == [])
+
+  run partlyDeletedPageStepTest =
+    start(1, 2)
+      .then(readPage(false)).expect(invariant and nextRead == 2 and remaining == 1)
+
   run deletedPageStepTest =
-    start(3, 2)
-      .then(readPage(false)).expect(invariant and nextRead == 2 and remaining == 2)
+    start(3, 4)
+      .then(readPage(false)).expect(invariant and nextRead == 2 and remaining == 4)
 
   run deletedRowsDoNotCountTest =
     start(3, 2)

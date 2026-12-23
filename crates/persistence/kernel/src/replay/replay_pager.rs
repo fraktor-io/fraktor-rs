@@ -42,8 +42,8 @@ pub struct ReplayPager {
 
 impl ReplayPager {
   /// Constructs a pager for `[from_sequence_nr, to_sequence_nr]` that replays at most
-  /// `max_events` rows that are not deleted, as a Pekko journal without its deleted rows does
-  /// (`InmemJournal.scala:128-137, 187-190`).
+  /// `max_events` rows that are not deleted. The result is that of a Pekko journal, which removes
+  /// its deleted rows (`InmemJournal.scala:128-137, 187-190`); the journals here mark them until #2570.
   #[must_use]
   pub fn new(
     persistence_id: String,
