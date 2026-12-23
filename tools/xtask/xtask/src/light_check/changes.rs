@@ -11,6 +11,8 @@ use std::{
 use serde_json::Value;
 use xtask_domain::light_check::{file_role, reach, FileRole, Reach};
 
+use crate::scope_select::committed_paths;
+
 const ACTOR_KERNEL: &str = "fraktor-actor-kernel";
 const STREAM_KERNEL: &str = "fraktor-stream-kernel";
 
@@ -19,6 +21,8 @@ pub(super) struct Tests {
   pub(super) lib: bool,
   pub(super) bins: bool,
   pub(super) targets: BTreeSet<String>,
+  /// What the `required-features` of `targets` name. Cargo refuses to run such a target without them.
+  pub(super) features: BTreeSet<String>,
 }
 
 impl Tests {
@@ -64,6 +68,16 @@ pub(super) fn docs_only(root: &Path, paths: &BTreeSet<String>) -> Result<bool, S
   }
   let selection: Value = serde_json::from_slice(&output.stdout).map_err(|e| format!("{script}: {e}"))?;
   selection["docs-only"].as_bool().ok_or_else(|| format!("{script} reports no docs-only"))
+}
+
+/// Whether CI skips its fast-gates job for the commits alone or for the whole change. CI sees no
+/// uncommitted or untracked file, so such a file must not hide that the commits are documentation.
+pub(super) fn ci_skips_fast_gates(root: &Path, docs_only_change: bool) -> Result<bool, String> {
+  if docs_only_change {
+    return Ok(true);
+  }
+  let committed: BTreeSet<_> = committed_paths(root)?.into_iter().collect();
+  Ok(!committed.is_empty() && docs_only(root, &committed)?)
 }
 
 fn metadata(root: &Path, manifest: &str) -> Result<Value, String> {
@@ -115,6 +129,13 @@ fn targets<'a>(package: &'a Value, dir: &Path, kinds: &[&str]) -> Vec<(&'a str, 
       Some((target["name"].as_str()?, source.to_string_lossy().into_owned()))
     })
     .collect()
+}
+
+fn required_features(package: &Value, test: &str) -> Vec<String> {
+  let targets = package["targets"].as_array().into_iter().flatten();
+  let own = targets.filter(|target| target["name"] == test && target["kind"][0] == "test");
+  let features = own.flat_map(|target| target["required-features"].as_array().into_iter().flatten());
+  features.filter_map(Value::as_str).map(str::to_owned).collect()
 }
 
 /// Whether a changed package is `name` or one of its workspace dependencies, at any depth.
@@ -225,7 +246,10 @@ impl Changes {
       let (role, target) = file_role(&inside.to_string_lossy(), &tests);
       self.kernel_source |= name == ACTOR_KERNEL && role == FileRole::Source;
       match reach(role, lib, bins) {
-        | Reach::Target => selected.targets.extend(target.map(str::to_owned)),
+        | Reach::Target => {
+          selected.features.extend(target.into_iter().flat_map(|name| required_features(package, name)));
+          selected.targets.extend(target.map(str::to_owned));
+        },
         | Reach::Unit { lib, bins } => {
           selected.lib |= lib;
           selected.bins |= bins;

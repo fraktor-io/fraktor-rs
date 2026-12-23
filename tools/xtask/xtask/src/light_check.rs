@@ -23,7 +23,7 @@ use crate::scope_select::changed_paths;
 mod changes;
 mod ci_table;
 
-use changes::{docs_only, Changes, Package, Tests};
+use changes::{ci_skips_fast_gates, docs_only, Changes, Package, Tests};
 pub(crate) use ci_table::fast_gates_job;
 use ci_table::{HeavyCheck, LocalCheck, HEAVY_CHECKS};
 
@@ -66,6 +66,10 @@ fn test_args(tests: &Tests) -> Vec<String> {
   let units = [(tests.lib, "--lib"), (tests.bins, "--bins")];
   let mut args: Vec<_> = units.into_iter().filter(|(on, _)| *on).map(|(_, flag)| flag.to_owned()).collect();
   args.extend(tests.targets.iter().flat_map(|target| ["--test".to_owned(), target.clone()]));
+  if !tests.features.is_empty() {
+    let features: Vec<_> = tests.features.iter().map(String::as_str).collect();
+    args.extend(["--features".to_owned(), features.join(",")]);
+  }
   args
 }
 
@@ -125,8 +129,8 @@ fn cargo_steps(changes: &Changes, here: &[&HeavyCheck]) -> Vec<Step> {
 
 /// The fast gates and the structural checker. The fast gates leave their slow checks to the
 /// fast-gates job, unless CI skips that job.
-fn gate_steps(docs_only: bool) -> [Step; 2] {
-  let light = place(true, false, true, docs_only) == Placement::LeaveToCi;
+fn gate_steps(ci_skips_them: bool) -> [Step; 2] {
+  let light = place(true, false, true, ci_skips_them) == Placement::LeaveToCi;
   let (name, value) = if light { ("fast gates (light)", "1") } else { ("fast gates", "0") };
   let fast_gates = Step::new(name, "bash", ["scripts/check_fast_gates.sh"]);
   [
@@ -233,7 +237,7 @@ fn run(args: &[String]) -> Result<bool, String> {
   }
   let changes = Changes::read(&root, &paths, docs_only(&root, &paths)?)?;
   let (here, left) = placements(&changes);
-  let gates = gate_steps(changes.docs_only);
+  let gates = gate_steps(ci_skips_fast_gates(&root, changes.docs_only)?);
   let cargo = cargo_steps(&changes, &here);
   let mut report = fs::OpenOptions::new()
     .create(true)

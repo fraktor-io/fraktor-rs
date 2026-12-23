@@ -40,6 +40,14 @@ fn a_stream_change_runs_its_crates_and_the_check_no_ci_job_runs() {
 }
 
 #[test]
+fn a_test_that_requires_features_runs_with_them() {
+  let features = ["a".to_owned(), "b".to_owned()].into();
+  let tests = Tests { targets: ["t".to_owned()].into(), features, ..Tests::default() };
+  let changes = Changes { packages: vec![package("fraktor-actor", "", tests)], ..Changes::default() };
+  assert_eq!(commands(&changes).last().unwrap(), "cargo test --locked -p fraktor-actor --test t --features a,b");
+}
+
+#[test]
 fn a_kernel_source_runs_the_unit_tests_through_their_host_crate() {
   let changes = Changes { kernel_source: true, ..Changes::default() };
   assert_eq!(commands(&changes), [

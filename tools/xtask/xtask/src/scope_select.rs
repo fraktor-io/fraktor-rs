@@ -61,6 +61,12 @@ pub(crate) fn changed_paths(root: &Path) -> Result<Vec<String>, String> {
   Ok(paths)
 }
 
+/// The paths of the commits since the same merge-base: what a pull request shows CI.
+pub(crate) fn committed_paths(root: &Path) -> Result<Vec<String>, String> {
+  let base = merge_base(root).ok_or("no merge-base with origin/main or main")?;
+  git_z(root, &["diff", "--name-only", "-z", "--no-renames", &base, "HEAD", "--"])
+}
+
 /// Runs `scope-select [--root DIR]` and returns the verdict or a reason it could not decide.
 pub fn decide(args: &[String]) -> Result<Verdict, String> {
   let root = match args {

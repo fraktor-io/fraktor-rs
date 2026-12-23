@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{collections::BTreeSet, fs, path::Path, process::Command};
 
 use tempfile::{tempdir, TempDir};
 
-use super::{docs_only, Changes, Tests};
+use super::{ci_skips_fast_gates, docs_only, Changes, Tests};
+use crate::scope_select::changed_paths;
 
 fn write(root: &Path, path: &str, text: &str) {
   let path = root.join(path);
@@ -74,6 +75,21 @@ fn a_test_file_selects_its_target_and_a_shared_file_is_reported() {
 }
 
 #[test]
+fn a_test_file_brings_the_features_its_target_requires() {
+  let root = repository();
+  let gated = "[features]\na = []\nb = []\n[[test]]\nname = \"gated\"\nrequired-features = [\"a\", \"b\"]\n";
+  write(root.path(), "crates/other/Cargo.toml", &format!("{}{gated}", package("other", "")));
+  write(root.path(), "crates/other/tests/gated.rs", "");
+  write(root.path(), "crates/other/tests/open.rs", "");
+  for (file, features) in [("gated", &["a", "b"][..]), ("open", &[])] {
+    let paths = [format!("crates/other/tests/{file}.rs")].into();
+    let changes = Changes::read(root.path(), &paths, false).unwrap();
+    let features = features.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(changes.packages[0].tests, Tests { features, ..targets(&[file]) });
+  }
+}
+
+#[test]
 fn a_spec_selects_the_test_that_replays_it() {
   let changes = read(&["crates/other/specs/s.qnt"]);
   let base = changes.packages.iter().find(|package| package.name == "base").unwrap();
@@ -112,6 +128,46 @@ fn the_selector_of_ci_decides_what_is_documentation_only() {
   ] {
     let paths = paths.iter().map(|path| (*path).to_owned()).collect();
     assert_eq!(docs_only(&root, &paths), Ok(expected), "{paths:?}");
+  }
+}
+
+fn git(root: &Path, args: &[&str]) {
+  let identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
+  let output = Command::new("git").current_dir(root).args(identity).args(args).output().unwrap();
+  assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn a_local_file_does_not_hide_that_the_commits_are_documentation() {
+  let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts");
+  for (committed, local, skips) in [
+    (Some("README.md"), Some("notes.txt"), true),
+    (Some("README.md"), None, true),
+    (Some("notes.txt"), Some("README.md"), false),
+    (None, Some("README.md"), true),
+    (None, Some("notes.txt"), false),
+  ] {
+    let root = tempdir().unwrap();
+    let r = root.path();
+    for name in ["select_pr_ci_jobs.py", "crate_paths.py"] {
+      write(r, &format!("scripts/{name}"), &fs::read_to_string(scripts.join(name)).unwrap());
+    }
+    write(r, ".gitignore", "__pycache__/\n");
+    git(r, &["init", "-q", "-b", "main"]);
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "base"]);
+    git(r, &["switch", "-q", "-c", "topic"]);
+    if let Some(path) = committed {
+      write(r, path, "");
+      git(r, &["add", "."]);
+      git(r, &["commit", "-q", "-m", "change"]);
+    }
+    if let Some(path) = local {
+      write(r, path, "");
+    }
+    let paths = changed_paths(r).unwrap().into_iter().collect();
+    let whole = docs_only(r, &paths).unwrap();
+    assert_eq!(ci_skips_fast_gates(r, whole), Ok(skips), "commit {committed:?}, local {local:?}");
   }
 }
 
