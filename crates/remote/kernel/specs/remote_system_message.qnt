@@ -68,8 +68,9 @@ module remote_system_message {
 
   var delivery: Delivery
   var wire: Set[int]
-  // The last handled clear notice, the incarnation the stage had noticed, and whether it cleared.
-  var lastClear: { notice: int, noticed: int, cleared: bool }
+  // The last handled clear notice, the incarnation the stage had noticed, whether it cleared, and how
+  // many entries of the queue it overtook.
+  var lastClear: { notice: int, noticed: int, cleared: bool, overtook: int }
 
   pure val sequenceNumbers = Set(1, 2, 3)
   pure val capacity = 2
@@ -88,7 +89,7 @@ module remote_system_message {
   pure def running(d: Delivery): bool = d.phase == Open or d.phase == Draining
   pure def inCallback(d: Delivery): bool = d.callback != NoCallback
 
-  pure val noClear = { notice: 0, noticed: 0, cleared: true }
+  pure val noClear = { notice: 0, noticed: 0, cleared: true, overtook: 0 }
 
   action initWith(uid: int): bool = all { delivery' = fresh(uid), wire' = Set(), lastClear' = noClear }
 
@@ -335,12 +336,16 @@ module remote_system_message {
     wire' = wire, lastClear' = lastClear,
   }
 
-  action upstreamFinished = all {
+  action upstreamFinishedWith(endsQueue: bool): bool = all {
     delivery.phase == Open and not(inCallback(delivery)),
-    delivery' = if (delivery.pending == Set()) stoppedStage(endQueue(delivery))
-      else { ...endQueue(delivery), phase: Draining },
+    delivery' = {
+      val ended = if (endsQueue) endQueue(delivery) else delivery
+      if (delivery.pending == Set()) stoppedStage(ended) else { ...ended, phase: Draining }
+    },
     wire' = wire, lastClear' = lastClear,
   }
+
+  action upstreamFinished = upstreamFinishedWith(true)
 
   action waitWithoutAck = all {
     running(delivery) and delivery.pending != Set() and delivery.ackAge < giveUpAge,
@@ -381,7 +386,7 @@ module remote_system_message {
         mayTake(delivery, true),
         delivery' = if (clears) clearQueues(d) else d,
         wire' = wire,
-        lastClear' = { notice: incarnation, noticed: d.incarnation, cleared: clears },
+        lastClear' = { notice: incarnation, noticed: d.incarnation, cleared: clears, overtook: position },
       }
     }
     | System => all { false, delivery' = delivery, wire' = wire, lastClear' = lastClear }
@@ -480,13 +485,17 @@ module remote_system_message {
   val expiredEventEndsDelivery = delivery.decision == Expired implies
     delivery.phase == Stopped and delivery.quarantineOnStop
 
+  val handlesNoticesInQueueOrder = lastClear.overtook == 0
+
+  val remembersQuarantine = delivery.peerQuarantined == delivery.quarantined.contains(delivery.peer)
+
   // A notice clears exactly the incarnations up to the one it names, whatever their UIDs are.
   val clearsOnlyNoticedIncarnation = lastClear.cleared == (lastClear.notice <= lastClear.noticed)
 
   val safetyProperties = and {
     retainsUnacknowledged, withinCapacity, receiptIsInOrder, replyReleasesOnlyPrefix,
     checksUidAtReceipt, retryWaitsForCallback, stoppedStageClean, expiredEventEndsDelivery,
-    clearsOnlyNoticedIncarnation, queueEndsWithTheStream,
+    clearsOnlyNoticedIncarnation, queueEndsWithTheStream, handlesNoticesInQueueOrder, remembersQuarantine,
   }
 
   // Check the clauses together in one solver query.
@@ -515,6 +524,7 @@ module remote_system_message {
   action takeInResend = all { not(mayTake(delivery, true)), takeMessageWith(true, true, true, false) }
   action sendToQuarantined = all { delivery.peerQuarantined and not(queueFull(delivery)), sendWith(false) }
   action restartForgetsQuarantine = all { delivery.peerQuarantined, restartWith(false) }
+  action keepQueue = all { delivery.queue != List(), upstreamFinishedWith(false) }
   action limitReplies = all {
     delivery.waitingReplies.length() == 2,
     deferReplyWith({ kind: Ack, uid: delivery.peer, seq: 1 }, true, true),
@@ -536,6 +546,7 @@ module remote_system_message {
   action mutantSkipRetryDeadlineStep = any { step, skipRetryDeadline }
   action mutantClearByUidStep = any { step, clearByUid }
   action mutantClearJumpsStep = any { step, clearJumps }
+  action mutantKeepQueueStep = any { step, keepQueue }
   action mutantForgetRepeatedClearStep = any { step, forgetRepeatedClear }
   action mutantTakeInResendStep = any { step, takeInResend }
   action mutantSendToQuarantinedStep = any { step, sendToQuarantined }
@@ -765,4 +776,12 @@ module remote_system_message {
     pastDeadline.then(send).then(skipOfferDeadline).expect(not(expiredEventEndsDelivery))
 
   run bugRetryAfterDeadlineTest = pastDeadline.then(resendTickWith(false)).expect(not(expiredEventEndsDelivery))
+
+  run bugClearOvertakesTest =
+    start.then(send).then(requestClear(1)).then(clearJumps).expect(not(handlesNoticesInQueueOrder))
+
+  run bugKeepQueueAtEndTest = start.then(send).then(keepQueue).expect(not(queueEndsWithTheStream))
+
+  run bugRestartForgetsQuarantineTest =
+    start.then(stopStage).then(requestClear(1)).then(restartForgetsQuarantine).expect(not(remembersQuarantine))
 }

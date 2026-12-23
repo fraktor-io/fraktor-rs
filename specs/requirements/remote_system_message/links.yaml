@@ -295,6 +295,84 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:140-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-235
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-309
+  SCN-RSM-013:
+    quint_runs:
+    - controlQueueKeepsItsOrderTest
+    - entriesWaitBehindTheResendTest
+    quint_invariants:
+    - handlesNoticesInQueueOrder
+    - retryWaitsForCallback
+    quint_actions:
+    - send
+    - requestClear
+    - pullInput
+    - takeMessage
+    - takeClear
+    - resend
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::a_clear_notice_is_handled_before_the_messages_sent_after_it
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-594
+    - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-293
+    - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:319-326
+  SCN-RSM-014:
+    quint_runs:
+    - upstreamEndEndsTheQueueTest
+    quint_invariants:
+    - queueEndsWithTheStream
+    - retainsUnacknowledged
+    quint_actions:
+    - send
+    - upstreamFinished
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:793-798
+    - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-145
+  SCN-RSM-015:
+    quint_runs:
+    - quarantineOutlivesTheIncarnationTest
+    - stoppedStageDoesNotReopenTest
+    quint_invariants:
+    - remembersQuarantine
+    quint_actions:
+    - requestClear
+    - newIncarnation
+    - stopStage
+    - restart
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::a_restarted_stage_still_knows_the_quarantined_peer
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::a_quarantined_uid_that_comes_back_is_still_quarantined
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-606
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:965-1000
+  SCN-RSM-016:
+    quint_runs:
+    - resendAfterNewIncarnationTest
+    quint_invariants:
+    - receiptIsInOrder
+    quint_actions:
+    - resendTick
+    - newIncarnation
+    - resend
+    - receive
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::a_resend_that_notices_a_new_incarnation_sends_the_message_it_took
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:215-236
+    - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-309
 negative_control_runs:
   bugForgetSentBeforeAckTest:
     ears_ids:
@@ -414,6 +492,36 @@ negative_control_runs:
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:295-300
+  bugClearOvertakesTest:
+    ears_ids:
+    - EARS-RSM-014
+    breaks:
+    - handlesNoticesInQueueOrder
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-293
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-594
+  bugKeepQueueAtEndTest:
+    ears_ids:
+    - EARS-RSM-015
+    breaks:
+    - queueEndsWithTheStream
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:793-798
+    - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-145
+  bugRestartForgetsQuarantineTest:
+    ears_ids:
+    - EARS-RSM-016
+    breaks:
+    - remembersQuarantine
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-606
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:965-1000
 source_cases:
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala
   case: send Ack for expected message

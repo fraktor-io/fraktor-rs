@@ -223,7 +223,7 @@ impl Replayed for Harness {
         self.wire.clear();
       },
       | "resumeTransport" => assert!(self.delivery.resume_transport()),
-      | "upstreamFinished" => assert!(self.delivery.upstream_finished()),
+      | "upstreamFinished" | "keepQueue" => assert!(self.delivery.upstream_finished()),
       | "waitWithoutAck" => assert!(self.delivery.wait_without_ack()),
       | "stopStage" | "keepOnStop" => self.stop(),
       | "restart" | "restartForgetsQuarantine" => assert!(self.delivery.restart()),
@@ -395,6 +395,12 @@ fn remote_system_message_rejects_each_mutant() {
     ("init", "mutantSkipRetryDeadlineStep", "skipRetryDeadline", &ended),
     ("init", "mutantClearByUidStep", "clearByUid", &cleared),
     ("init", "mutantClearJumpsStep", "clearJumps", &taken),
+    (
+      "init",
+      "mutantKeepQueueStep",
+      "keepQueue",
+      &["delivery.deadLetters", "delivery.quarantineOnStop", "delivery.queue"],
+    ),
     ("init", "mutantForgetRepeatedClearStep", "forgetRepeatedClear", &["delivery.queue"]),
     ("initForRetry", "mutantTakeInResendStep", "takeInResend", &taken),
     ("init", "mutantSendToQuarantinedStep", "sendToQuarantined", &["delivery.queue"]),

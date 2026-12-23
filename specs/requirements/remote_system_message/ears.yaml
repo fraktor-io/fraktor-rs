@@ -130,3 +130,30 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-138
   - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:295-320
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:582-607
+- id: EARS-RSM-014
+  parent: SRS-RSM-001
+  pattern: event_driven
+  text: 制御キューに項目があり、先に始まった再送が終わったとき、送信ステージはシステムメッセージと ClearSystemMessageDelivery をキューに入った順に1件ずつ処理しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:395-470
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-594
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-293
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:319-326
+- id: EARS-RSM-015
+  parent: SRS-RSM-003
+  pattern: event_driven
+  text: 上流が終了したとき、送信側は制御キューを閉じ、残ったシステムメッセージを dead letters に送り、停止時に相手を検疫しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:793-798
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-145
+- id: EARS-RSM-016
+  parent: SRS-RSM-003
+  pattern: event_driven
+  text: 相手が検疫済みの UID に戻るか、停止した配信ステージの次のステージが始まったとき、送信側はその UID を検疫済みとして扱わなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-606
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:965-1000
