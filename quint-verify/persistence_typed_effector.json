@@ -1,9 +1,9 @@
 {
   "spec": "crates/persistence/typed/specs/persistence_typed_effector.qnt",
-  "main": "persistence_typed_effector_steps",
+  "main": "persistence_typed_effector_writes",
   "invariant": "invariant",
-  "max_steps": 4,
-  "timeout_sec": 90,
-  "full_max_steps": 5,
+  "max_steps": 7,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
   "full_timeout_sec": 240
 }

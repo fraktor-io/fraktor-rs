@@ -117,9 +117,10 @@ use crate::{
 /// its own. Inside the effector, an unstash returns before the behavior handles a message. The next
 /// message leaves the stash when the one before has been handled or its events are stored, as in
 /// Pekko's `Effect.unstashAll` (`StashManagement.scala:77-105`, `Running.scala:831-833`). It then
-/// reaches the behavior that is in place, before the commands that arrived during a write. An
-/// unstash takes as many messages as it asked for, so a message that is stashed again waits for the
-/// next unstash. The messages count against the capacity of the stash until they leave it,
+/// reaches the behavior that is in place, before the commands that arrived during a write. A message
+/// that is stashed again waits for the next unstash. When a behavior unstashes while an earlier
+/// unstash still has messages to take, the new one goes first, and the earlier one then takes at
+/// most the messages that the stash held at that time. The messages count against the capacity of the stash until they leave it,
 /// and pass through the `wrap` of `unstash` only then.
 ///
 /// # Interceptors inside the aggregate
@@ -153,6 +154,10 @@ use crate::{
 /// [`EffectorError`]. Supervise the aggregate with a restart to recover it; a resume cannot, and the
 /// aggregate then discards every later command. That actor and its child stay alive until something
 /// stops them.
+///
+/// The aggregate also fails when a message leaves a stash but cannot reach the behavior that asked
+/// for it, for example because an interceptor does not pass the turn on. The message then stays in
+/// the stash. That failure is a plain [`ActorError`] and not an [`EffectorError`].
 pub struct EventSourcedEffector<S, E, M: 'static> {
   cell: Weak<EffectorCell<E, M>>,
   store: ActorRef<StoreMessage<E>>,

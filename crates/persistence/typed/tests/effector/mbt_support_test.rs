@@ -174,31 +174,54 @@ where
   D::State: Serialize + DeserializeOwned,
 {
   assert!(!mutants.is_empty(), "no mutant to reject");
-  let source = fs::read_to_string(spec).expect("read the spec");
-  let fixed = SpecCopy::new(spec, "fixed", &source);
+  let sources = with_imports(spec);
+  let fixed = SpecCopy::new("fixed", &sources);
   assert_eq!(fixed.violation("invariant"), None, "the invariant holds without a mutation");
-  let unexpecting = SpecCopy::new(spec, "fixed", &without_expects(&source));
+  let unexpecting = SpecCopy::new("fixed", &without_expects(&sources));
   for Mutant { name, run, edits, violates: (term, action), diverges } in mutants {
     let unmutated = replay(unexpecting.path(), run, driver());
     assert!(unmutated.is_ok(), "{name}: {run} diverges without the mutation: {unmutated:?}");
-    let mut edited = source.clone();
+    let mut edited = sources.clone();
     for (before, after) in *edits {
-      assert_eq!(edited.matches(before).count(), 1, "{name}: `{before}` names one place in {spec}");
-      edited = edited.replacen(before, after, 1);
+      let places: usize = edited.iter().map(|(_, source)| source.matches(before).count()).sum();
+      assert_eq!(places, 1, "{name}: `{before}` names one place in {spec} and its imports");
+      for (_, source) in &mut edited {
+        *source = source.replacen(before, after, 1);
+      }
     }
-    let broken = SpecCopy::new(spec, name, &edited);
+    let broken = SpecCopy::new(name, &edited);
     let by_invariant = broken.violation("invariant").unwrap_or_else(|| panic!("{name}: the invariant holds"));
     let by_term = broken.violation(term).unwrap_or_else(|| panic!("{name}: {term} holds"));
     assert_eq!(by_term.last().expect("a state")["mbt::actionTaken"], **action, "{name}: {term}");
     assert_eq!(by_term, by_invariant, "{name}: {term} and the invariant fail on the same trace");
-    let replayed = SpecCopy::new(spec, name, &without_expects(&edited));
+    let replayed = SpecCopy::new(name, &without_expects(&edited));
     assert_eq!(replay(replayed.path(), run, driver()), Err((*diverges).into()), "{name}");
   }
 }
 
+/// File names with their contents, the spec first.
+type Sources = Vec<(String, String)>;
+
+/// The spec and the files next to it that it imports.
+fn with_imports(spec: &str) -> Sources {
+  let spec = Path::new(spec);
+  let read = |name: &str| (name.to_owned(), fs::read_to_string(spec.with_file_name(name)).expect("read a spec"));
+  let main = read(spec.file_name().and_then(|name| name.to_str()).expect("a spec file"));
+  let mut names: Vec<String> =
+    main.1.split("from \"./").skip(1).filter_map(|rest| Some(format!("{}.qnt", rest.split_once('"')?.0))).collect();
+  names.sort();
+  names.dedup();
+  let imports: Sources = names.iter().map(|name| read(name)).collect();
+  [vec![main], imports].concat()
+}
+
+fn without_expects(sources: &Sources) -> Sources {
+  sources.iter().map(|(name, source)| (name.clone(), without_expect(source))).collect()
+}
+
 /// `source` without the `.expect(...)` of its runs. A mutant breaks what the runs expect, and
 /// `quint test` writes no trace for a run that fails.
-fn without_expects(source: &str) -> String {
+fn without_expect(source: &str) -> String {
   let mut kept = String::new();
   let mut rest = source;
   while let Some(at) = rest.find(".expect(") {
@@ -233,12 +256,13 @@ struct SpecCopy {
 }
 
 impl SpecCopy {
-  fn new(spec: &str, name: &str, source: &str) -> Self {
-    let file = Path::new(spec).file_name().expect("a spec file");
-    let stem = Path::new(file).file_stem().expect("a spec name").to_string_lossy();
-    let dir = reserve_temp_dir(&format!("fraktor-mbt-{stem}-{name}"));
+  fn new(name: &str, sources: &Sources) -> Self {
+    let file = &sources.first().expect("a spec").0;
+    let dir = reserve_temp_dir(&format!("fraktor-mbt-{}-{name}", file.trim_end_matches(".qnt")));
     let copy = Self { spec: dir.join(file), dir };
-    fs::write(&copy.spec, source).expect("write the spec");
+    for (file, source) in sources {
+      fs::write(copy.dir.join(file), source).expect("write the spec");
+    }
     copy
   }
 

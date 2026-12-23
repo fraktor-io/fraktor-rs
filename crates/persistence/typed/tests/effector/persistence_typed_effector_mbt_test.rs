@@ -31,6 +31,8 @@ use crate::{
 };
 
 const SPEC: &str = "specs/persistence_typed_effector.qnt";
+/// Imports [`SPEC`].
+const STASH_SPEC: &str = "specs/persistence_typed_effector_stash.qnt";
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,14 +156,6 @@ fn effector_replays_all_runs() {
     ("waitDuringWriteTest", 7),
     ("chainTest", 6),
     ("overflowTest", 7),
-    ("unstashWaitsForWriteTest", 6),
-    ("unstashBeforeWaitingTest", 8),
-    ("unstashTakesOnceTest", 6),
-    ("unstashDuringUnstashTest", 7),
-    ("unstashAgainBeforeTheEndTest", 6),
-    ("unstashInsideUnstashTest", 6),
-    ("stopAfterUnstashTest", 7),
-    ("failedWriteOfUnstashTest", 7),
     ("rejectTest", 6),
     ("failTest", 5),
     ("crashTest", 5),
@@ -211,8 +205,8 @@ fn effector_rejects_broken_traces() {
       name: "BugHandleDuringWrite",
       run: "chainTest",
       edits: &[(
-        "{ ...aggregate, waiting: aggregate.waiting.append(c) }",
-        "{ ...aggregate, log: aggregate.log.append({ what: \"handled\", id: c.id }) }",
+        "{ ...a, waiting: a.waiting.append(c) }",
+        "{ ...a, log: a.log.append({ what: \"handled\", id: c.id }) }",
       )],
       violates: ("writesAreNotInterleaved", "store"),
       diverges: "chainTest step 3 Send.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":2,\"what\":\"handled\"}], got [{\"id\":1,\"what\":\"handled\"}]",
@@ -221,8 +215,8 @@ fn effector_rejects_broken_traces() {
       name: "BugHandleNewestFirst",
       run: "overflowTest",
       edits: &[(
-        "{ ...aggregate, waiting: aggregate.waiting.append(c) }",
-        "{ ...aggregate, waiting: [c].concat(aggregate.waiting) }",
+        "{ ...a, waiting: a.waiting.append(c) }",
+        "{ ...a, waiting: [c].concat(a.waiting) }",
       )],
       violates: ("handledInOrder", "recover"),
       diverges: "overflowTest step 5 Recover.log: expected [{\"id\":3,\"what\":\"handled\"},{\"id\":2,\"what\":\"handled\"},{\"id\":1,\"what\":\"handled\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":2,\"what\":\"handled\"},{\"id\":3,\"what\":\"handled\"}]",
@@ -230,15 +224,15 @@ fn effector_rejects_broken_traces() {
     Mutant {
       name: "BugDropSilently",
       run: "overflowTest",
-      edits: &[("if (waits and not(refuses) and not(fits)) 1 else 0", "0")],
+      edits: &[("if (drops(a)) 1 else 0", "0")],
       violates: ("eachCommandHasOneFate", "send"),
       diverges: "overflowTest step 4 Send.dropped: expected 0, got 1",
     },
     Mutant {
       name: "BugForgetWaiting",
       run: "chainTest",
-      edits: &[("become(settle(stored(aggregate)))", "become(stored(aggregate))")],
-      violates: ("stopIsKept", "store"),
+      edits: &[("(unstashes(a) or a.waiting != [])", "unstashes(a)")],
+      violates: ("readyLeavesNothingWaiting", "recover"),
       diverges: "chainTest step 5 Store.held: expected [], got [1,1]",
     },
     Mutant {
@@ -302,8 +296,8 @@ fn effector_rejects_broken_traces() {
       name: "BugSignalWaits",
       run: "signalDuringWriteTest",
       edits: &[(
-        "become(react(aggregate, kind, sent)),",
-        "become(if (aggregate.phase == \"Persisting\") aggregate else react(aggregate, kind, sent)),",
+        "if (kind == \"Ignore\") stopAfterFailure(a)",
+        "if (a.phase == \"Persisting\") a\n    else if (kind == \"Ignore\") stopAfterFailure(a)",
       )],
       violates: ("signalsAreHandledAtOnce", "signal"),
       diverges: "signalDuringWriteTest step 4 Signal.log: expected [{\"id\":0,\"what\":\"noted\"},{\"id\":1,\"what\":\"handled\"}], got [{\"id\":0,\"what\":\"noted\"},{\"id\":1,\"what\":\"handled\"},{\"id\":0,\"what\":\"noted\"}]",
@@ -346,16 +340,44 @@ fn effector_rejects_broken_traces() {
       name: "BugWaitAfterStop",
       run: "stopBySignalDuringWriteTest",
       edits: &[(
-        "val refuses = aggregate.phase == \"Persisting\" and aggregate.stopAfter > 0",
-        "val refuses = false",
+        "refuses(a: Aggregate): bool = a.phase == \"Persisting\" and a.stopAfter > 0",
+        "refuses(a: Aggregate): bool = false",
       )],
       violates: ("stopIsKept", "send"),
       diverges: "stopBySignalDuringWriteTest step 5 Send.unhandled: expected 0, got 1",
     },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, Effector::start);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn effector_with_stash_replays_all_runs() {
+  let runs = [
+    ("unstashWaitsForWriteTest", 6),
+    ("unstashBeforeWaitingTest", 8),
+    ("unstashTakesOnceTest", 6),
+    ("unstashDuringUnstashTest", 7),
+    ("unstashAgainBeforeTheEndTest", 6),
+    ("unstashInsideUnstashTest", 6),
+    ("stopAfterUnstashTest", 7),
+    ("failedWriteOfUnstashTest", 7),
+  ];
+  replay_mbt(STASH_SPEC, &runs, Effector::start);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn effector_with_stash_rejects_broken_traces() {
+  let mutants = [
     Mutant {
       name: "BugUnstashDuringWrite",
       run: "unstashWaitsForWriteTest",
-      edits: &[("if (canTake(a)) handle(left, due) else a", "if (canTake(a)) handle(left, due)\n    else if (a.phase == \"Persisting\" and unstashes(a) and a.kept.head().kind == \"Read\")\n      { ...left, log: a.log.append({ what: \"unstashed\", id: a.kept.head().id }) }\n    else a")],
+      edits: &[
+        ("canTake(a: Aggregate): bool = a.phase == \"Ready\"", "canTake(a: Aggregate): bool =\n    (a.phase == \"Ready\" or (a.phase == \"Persisting\" and unstashes(a) and a.kept.head().kind == \"Read\"))"),
+        ("(c.kind == \"Stop\") \"Stopped\" else \"Ready\"", "(c.kind == \"Stop\") \"Stopped\" else a.phase"),
+        ("writing: c,", "writing: if (a.phase == \"Persisting\") a.writing else c,"),
+      ],
       violates: ("writesAreNotInterleaved", "store"),
       diverges: "unstashWaitsForWriteTest step 4 Send.log: expected [{\"id\":1,\"what\":\"stashed\"},{\"id\":2,\"what\":\"stashed\"},{\"id\":3,\"what\":\"opened\"},{\"id\":1,\"what\":\"unstashed\"},{\"id\":2,\"what\":\"unstashed\"}], got [{\"id\":1,\"what\":\"stashed\"},{\"id\":2,\"what\":\"stashed\"},{\"id\":3,\"what\":\"opened\"},{\"id\":1,\"what\":\"unstashed\"}]",
     },
@@ -383,7 +405,7 @@ fn effector_rejects_broken_traces() {
     Mutant {
       name: "BugWrapInTheStash",
       run: "unstashInsideUnstashTest",
-      edits: &[("mark: \"\" }) else a.kept,", "mark: \"\" })\n        else if (UNSTASHES.contains(c.kind)) range(0, inStash).foldl([], (acc, i) => acc.append(\n          if (c.kind == \"UnstashOne\") (if (i < 1) wrapped(a.kept[i], \"unstashed inside\") else a.kept[i])\n          else if (c.kind == \"UnstashAll\" or i < 2) wrapped(a.kept[i], \"unstashed\") else a.kept[i]))\n        else a.kept,"), ("if (unstashes(a)) wrapped(a.kept.head(), if (a.inside > 0) \"unstashed inside\" else \"unstashed\")", "if (unstashes(a)) a.kept.head()")],
+      edits: &[("mark: \"\" }) else a.kept,", "mark: \"\" })\n        else if (UNSTASHES.contains(c.kind)) range(0, MAX_COMMANDS).foldl([], (acc, i) => if (i >= inStash) acc else acc.append(\n          if (c.kind == \"UnstashOne\") (if (i < 1) wrapped(a.kept[i], \"unstashed inside\") else a.kept[i])\n          else if (c.kind == \"UnstashAll\" or i < 2) wrapped(a.kept[i], \"unstashed\") else a.kept[i]))\n        else a.kept,"), ("if (unstashes(a)) wrapped(a.kept.head(), if (a.inside > 0) \"unstashed inside\" else \"unstashed\")", "if (unstashes(a)) a.kept.head()")],
       violates: ("unstashWrapsOnce", "send"),
       diverges: "unstashInsideUnstashTest step 5 Send.log: expected [{\"id\":1,\"what\":\"stashed\"},{\"id\":2,\"what\":\"stashed\"},{\"id\":3,\"what\":\"stashed\"},{\"id\":4,\"what\":\"opened some\"},{\"id\":1,\"what\":\"opened some\"},{\"id\":2,\"what\":\"wrapped again\"},{\"id\":3,\"what\":\"handled\"}], got [{\"id\":1,\"what\":\"stashed\"},{\"id\":2,\"what\":\"stashed\"},{\"id\":3,\"what\":\"stashed\"},{\"id\":4,\"what\":\"opened some\"},{\"id\":1,\"what\":\"opened some\"},{\"id\":2,\"what\":\"unstashed inside\"},{\"id\":3,\"what\":\"unstashed\"}]",
     },
@@ -395,5 +417,5 @@ fn effector_rejects_broken_traces() {
       diverges: "unstashAgainBeforeTheEndTest step 5 Send.log: expected [{\"id\":1,\"what\":\"stashed\"},{\"id\":2,\"what\":\"stashed\"},{\"id\":3,\"what\":\"stashed\"},{\"id\":4,\"what\":\"opened\"},{\"id\":1,\"what\":\"opened\"},{\"id\":2,\"what\":\"stashed\"},{\"id\":3,\"what\":\"unstashed\"},{\"id\":2,\"what\":\"stashed\"},{\"id\":2,\"what\":\"stashed\"}], got [{\"id\":1,\"what\":\"stashed\"},{\"id\":2,\"what\":\"stashed\"},{\"id\":3,\"what\":\"stashed\"},{\"id\":4,\"what\":\"opened\"},{\"id\":1,\"what\":\"opened\"},{\"id\":2,\"what\":\"stashed\"},{\"id\":3,\"what\":\"unstashed\"}]",
     },
   ];
-  assert_rejects_mutants(SPEC, &mutants, Effector::start);
+  assert_rejects_mutants(STASH_SPEC, &mutants, Effector::start);
 }

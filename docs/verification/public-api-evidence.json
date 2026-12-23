@@ -1968,13 +1968,15 @@
   },
   "persistence-typed-effector": {
     "mbt": [
-      "persistence-typed-effector"
+      "persistence-typed-effector",
+      "persistence-typed-effector-stash"
     ],
     "pbt": [
       "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_again_when_a_failure_restarts_the_aggregate"
     ],
     "quint": [
-      "crates/persistence/typed/specs/persistence_typed_effector.qnt#invariant"
+      "crates/persistence/typed/specs/persistence_typed_effector.qnt#invariant",
+      "crates/persistence/typed/specs/persistence_typed_effector_stash.qnt#invariant"
     ],
     "scope": "Recover an aggregate through its hidden store actor, keep commands waiting in order during recovery and writes up to the stash capacity, run each continuation once after its events are stored, and fail the aggregate without the continuation when the journal rejects, fails, or crashes, in a real actor system."
   },

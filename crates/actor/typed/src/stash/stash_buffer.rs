@@ -256,7 +256,9 @@ impl<T: 'static> StashBuffer<T> {
   /// Inside the `EventSourcedEffector` of `fraktor-persistence-typed`, the call returns before
   /// `behavior` handles a message. The effector then hands over the messages one by one, each after
   /// the write of the one before, and only then passes the message through `wrap`. Until their turn
-  /// the messages stay in the buffer as they were stashed.
+  /// the messages stay in the buffer as they were stashed. When `behavior` unstashes from this
+  /// buffer again before the first call has taken all its messages, the first call goes on with at
+  /// most the messages that the buffer held at that time. Outside an effector it keeps its count.
   ///
   /// # Panics
   ///
