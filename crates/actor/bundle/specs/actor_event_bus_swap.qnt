@@ -834,20 +834,20 @@ module actor_event_bus_swap {
       .expect(and { outcome.finished == Subscribe, outcome.answer, table.pairs == Set(), invariant })
 
   // Subscriber 1 has a subscription, and the registration of its second one is
-  // being logged.
-  run registersAgainTest =
-    startsWith(Set((2, 1)), Set()).then(isCalled(Subscribe, (3, 1))).then(goes(Bus))
-
-  // The watch stays, and the bus starts no second one.
+  // being logged. The watch stays, and the bus starts no second one.
   run aSecondRegistrationKeepsTheWatchTest =
-    registersAgainTest
+    startsWith(Set((2, 1)), Set())
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(goes(Bus))
       .then(all { assert(threads.get(Bus).at == Registered and table.watched == Set(1)), goes(Bus) })
       .expect(and { outcome.finished == Subscribe, outcome.answer, table.pairs == Set((2, 1), (3, 1)), invariant })
 
   // The callback finds the subscriber during its second registration, and takes
   // it out at once. The bus finds the end again after its own watch.
   run anEndDuringASecondRegistrationTakesEffectAtOnceTest =
-    registersAgainTest
+    startsWith(Set((2, 1)), Set())
+      .then(isCalled(Subscribe, (3, 1)))
+      .then(goes(Bus))
       .then(ends(1))
       .then(tells(1))
       .then(2.reps(_ => goes(Callback)))
@@ -1064,8 +1064,9 @@ module actor_event_bus_swap {
       .then(findsItHeldBugGivesUp(Bus))
       .expect(not(callsTakeEffect) and not(invariant))
 
-  // The callback has seen the table before the bus adds a subscriber.
-  run theCallbackIsBehindTest =
+  // The callback has seen the table before the bus adds a subscriber. It puts
+  // back one without that subscriber.
+  run bugASubscriptionIsLostTest =
     startsWith(Set((3, 1)), Set())
       .then(ends(1))
       .then(tells(1))
@@ -1073,16 +1074,18 @@ module actor_event_bus_swap {
       .then(isCalled(Subscribe, (3, 2)))
       .then(3.reps(_ => goes(Bus)))
       .then(enters(Callback))
-
-  // The callback puts back a table without the subscriber that the bus added.
-  run bugASubscriptionIsLostTest =
-    theCallbackIsBehindTest
       .then(leavesBugSwapsBlindly(Callback))
       .expect(not(callsTakeEffect) and not(invariant))
 
   // The same with a retry that does not compute again.
   run bugARetryLosesASubscriptionTest =
-    theCallbackIsBehindTest
+    startsWith(Set((3, 1)), Set())
+      .then(ends(1))
+      .then(tells(1))
+      .then(goes(Callback))
+      .then(isCalled(Subscribe, (3, 2)))
+      .then(3.reps(_ => goes(Bus)))
+      .then(enters(Callback))
       .then(leavesBugKeepsItsNextState(Callback))
       .then(goes(Callback))
       .expect(not(callsTakeEffect) and not(invariant))
