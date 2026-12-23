@@ -1,4 +1,4 @@
-category: Environment difference (paged replay)
+category: Temporary
 topic: What the time limit of an event replay covers
 pekko_source: 'persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:758-763,785-787,810-819 and persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:217-223'
 current_behavior: >-
@@ -9,6 +9,9 @@ current_behavior: >-
   of the highest sequence number and each page a limit of 30 s from their own requests, and the read also the
   10 s of the journal. It fails up to 30 s later than Pekko when the first page never arrives, and earlier
   when the events of one page take longer than 30 s in total. replay_page_size sets the size of a page.
-issue: '#2420'
-resolution_plan: Keep it while the journal port answers by page.
-status: —
+issue: '#2674'
+resolution_plan: >-
+  #2674 replaces the limit of each page with one repeating timer that starts at the request of the replay and
+  checks for new events, as in Pekko. Delete this entry when that timer also covers the read of the highest
+  sequence number.
+status: open
