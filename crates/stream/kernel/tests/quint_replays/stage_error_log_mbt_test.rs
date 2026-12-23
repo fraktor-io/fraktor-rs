@@ -19,6 +19,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -27,15 +28,15 @@ use fraktor_stream_kernel::kernel::{
   interpreter::GraphInterpreter,
   shape::{Inlet, InletId, Outlet},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-  log_probe::LogProbe,
+  log_records::LogRecords,
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
-  test_system::TestSystem,
 };
 
 const SPEC: &str = "specs/stage_error_log.qnt";
@@ -172,15 +173,16 @@ struct Observation {
 
 struct Run {
   system: ActorSystem,
-  probe: LogProbe,
+  records: LogRecords,
   interpreter: GraphInterpreter,
   how: How,
 }
 
 impl Run {
   fn new(level: &str, stop_throws: bool) -> Self {
-    let (mut system, supervisor) = TestSystem::start("StageErrorLogMbt");
-    let probe = LogProbe::attach(&mut system);
+    let mut system = ActorSystem::new("StageErrorLogMbt", Arc::new(ChannelBoundary::new()));
+    let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+    let records = LogRecords::attach(&mut system);
     let off = LogLevel::Off;
     let attributes = match level {
       | "unset" => Attributes::none(),
@@ -198,7 +200,7 @@ impl Run {
     dsl.connect(source, sink).expect("wire");
     let graph = dsl.build_closed().expect("graph");
     let (interpreter, _) = graph.materialize(&MaterializationEnv::empty()).expect("stages");
-    Self { system, probe, interpreter: interpreter.with_supervisor(supervisor), how }
+    Self { system, records, interpreter: interpreter.with_supervisor(supervisor), how }
   }
 
   fn set_how(&self, how: String) {
@@ -235,7 +237,7 @@ impl Run {
       ];
       known.iter().find(|(text, _)| *text == message).map_or(message, |(_, moment)| moment).to_string()
     };
-    let logs = self.probe.wait_for(0);
+    let logs = self.records.all();
     for log in &logs {
       let carries_cause = matches!(log.level, LogLevel::Error | LogLevel::Warning);
       assert_eq!(log.has_cause, carries_cause, "{log:?}");
@@ -273,7 +275,7 @@ impl Driver for Logs {
       | "Abort" => self.run().abort(),
       | other => panic!("unknown action {other}"),
     }
-    // Delivers the logs to the probe.
+    // Delivers the logs to the records.
     self.run().system.run_until_idle();
     Ok(())
   }
