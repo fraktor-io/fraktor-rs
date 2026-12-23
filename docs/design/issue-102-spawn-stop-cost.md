@@ -350,7 +350,7 @@ Some of this work is done twice. The verification finds the dispatcher and the m
 
 ### After
 
-- One section refuses the child of a parent that stops, draws the name, looks for a deployment and verifies the recipe. The verification hands over what it found: the queue, the limits and the executor. The mailbox is built from that.
+- One section refuses the child of a parent that stops, draws the name, looks for a deployment and verifies the recipe. The verification hands over what it found: the queue, the limits and the executor. The mailbox is built from that. For a router this is the mailbox of its head. The mailbox of the routees is only checked there and chosen for each routee later, as upstream does (`ActorRefProvider.scala:745-754`).
 - Only a recipe that a deployment or the dispatcher of the parent changes needs a second section, because the changed recipe is the one to verify.
 - The child is entered with one lookup of its parent.
 
@@ -367,7 +367,7 @@ This is the fourth candidate of the table above, once per creation instead of on
 | Queue, capacity, stash capacity, push timeout and executor of an actor | The same rules choose them, once instead of twice |
 | All actors of a dispatcher that has no executor of its own share one | When two first creations meet, the second finds the executor of the first and removes its own, as before |
 
-No Quint model changes. The stage joins sections that one thread ran one after the other. So every run that is possible now was possible before: it is the run in which no other thread came in between. One step changes its place. For a named child that is created from outside, the mailbox is now chosen before the name is checked. Both steps only read, and a refused name drops the choice.
+No Quint model changes. The stage joins sections that one thread ran one after the other. So every run that is possible now was possible before: it is the run in which no other thread came in between. One creation asks its questions in another order. The recipe of a named child that is created from outside was verified before the last look at its name, and the deployment was applied twice, with the same result. Now the name comes first and the deployment is applied once, as upstream does (`dungeon/Children.scala:313-329`). Only a child that loses its name to another thread in the meantime, and whose recipe is wrong as well, can get another refusal: for its name instead of its recipe.
 
 The models of these rules are replayed against the changed code: `mailbox_selection.qnt`, `router_mailbox_selection.qnt`, `dispatcher_inheritance.qnt`, `dispatcher_fallback_executor.qnt`, `default_pinned_dispatcher.qnt`, `deploy_fallback.qnt`, `child_name_reservation.qnt`, `child_announcement.qnt` and `top_level_attach.qnt`.
 
