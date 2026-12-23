@@ -116,6 +116,10 @@ name = "function_ref_memory_test"
 path = "tests/function_ref_memory_test.rs"
 
 [[test]]
+name = "executor_task_allocation_test"
+path = "tests/executor_task_allocation_test.rs"
+
+[[test]]
 name = "message_allocation_test"
 path = "tests/message_allocation_test.rs"
 
