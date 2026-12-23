@@ -6403,9 +6403,11 @@ impl SharedTables {
   /// Stops the scheduler and arms completion of the system's termination
   /// future, publishing once the last active mailbox reservation drops.
   fn complete_termination(&self) {
-    self.stop_scheduler();
     let outcome = self.termination_outcome();
-    self.reservations.arm_completion(self.termination.clone(), outcome);
+    drop(FinishOnDrop {
+      shared: self,
+      pending: Some((Arc::clone(&self.reservations), self.termination.clone(), outcome)),
+    });
   }
 
   fn termination_outcome(&self) -> TerminationOutcome {
@@ -8405,17 +8407,31 @@ impl Drop for FatalOnUnwind<'_> {
   }
 }
 
+type PendingCompletion = (Arc<ReservationTracker>, TerminationFuture, TerminationOutcome);
+
 // Stops the scheduler and completes the system's termination future on both
 // normal return and unwind from `register_on_termination` callbacks.
 struct FinishOnDrop<'a> {
   shared: &'a SharedTables,
-  pending: Option<(Arc<ReservationTracker>, TerminationFuture, TerminationOutcome)>,
+  pending: Option<PendingCompletion>,
 }
 
 impl Drop for FinishOnDrop<'_> {
   fn drop(&mut self) {
-    if let Some((reservations, termination, outcome)) = self.pending.take() {
+    let completion = CompleteOnDrop(self.pending.take());
+    if completion.0.is_some() {
       self.shared.stop_scheduler();
+    }
+  }
+}
+
+// Completes the end also when the scheduler of a user panics while it closes
+// on a host that cannot catch the panic.
+struct CompleteOnDrop(Option<PendingCompletion>);
+
+impl Drop for CompleteOnDrop {
+  fn drop(&mut self) {
+    if let Some((reservations, termination, outcome)) = self.0.take() {
       reservations.arm_completion(termination, outcome);
     }
   }
