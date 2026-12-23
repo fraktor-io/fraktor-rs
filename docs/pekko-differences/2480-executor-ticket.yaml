@@ -8,8 +8,10 @@ current_behavior: >-
   has answered, so that it can take a refused run back. A message to an idle actor on a pool therefore
   makes 4 clones and 5 reference-count operations, where condition 1 of the ownership model allows 3 and 4
   (docs/design/issue-234-multithread-executor.md, section 11.11.7). The owner accepted this on 2026-12-23
-  until the issue below is done. A refusal has the same result as in Pekko. The mailbox becomes idle and
-  the error is published.
+  until the issue below is done. After two refusals the mailbox becomes idle and the error that it was
+  rejected twice is published, as in Pekko. Pekko then throws the exception again
+  (`actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148` and `:172-179` receive it),
+  which this entry does not cover.
 issue: '#2480'
 resolution_plan: >-
   Hand the mailbox itself to the executor, without a ticket and without a number. Delete this entry
