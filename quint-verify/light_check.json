@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/light_check.qnt",
+  "main": "light_check",
+  "invariant": "safe",
+  "max_steps": 1,
+  "timeout_sec": 30,
+  "full_max_steps": 2,
+  "full_timeout_sec": 60
+}

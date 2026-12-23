@@ -1,0 +1,26 @@
+category: Temporary
+topic: Sending to and receiving from a quarantined or restarted remote system
+pekko_source: >-
+  remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:347-477,
+  remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:112-131,167-173,
+  remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-72,
+  remote/src/main/resources/reference.conf:963,999-1002
+current_behavior: >-
+  Pekko drops a message to a quarantined system, except ActorSelectionMessage
+  and ClearSystemMessageDelivery, repeats HandshakeReq after the handshake has
+  completed, and limits the outbound queue to outbound-message-queue-size. When
+  a message arrives from a quarantined system, Pekko drops it and answers with
+  Quarantined, unless the quarantine was harmless and
+  propagate-harmless-quarantine-events is off. In fraktor, neither
+  AssociationRegistry nor ArteryAssociation checks quarantine before it sends.
+  AssociationRegistry, which the std and tokio bundles hand out, also sends no
+  HandshakeReq once the handshake has completed, and its queue of messages that
+  wait for the handshake has no limit. Only QuarantineAssociation holds such
+  messages back and gives that answer, and no production code constructs it.
+  HarmlessQuarantineSpec and ActorRefResolveCacheQuarantineSpec run against
+  QuarantineAssociation, so their cases are not counted as ported.
+issue: '#453'
+resolution_plan: >-
+  Decide quarantine, handshake and queueing in one outbound path, and run the
+  two specs through it, as described in #453.
+status: open

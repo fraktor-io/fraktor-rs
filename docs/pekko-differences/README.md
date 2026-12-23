@@ -5,7 +5,7 @@ English | [日本語](README.ja.md)
 Record each difference from the [Pekko baseline](../baseline/README.md) in its own YAML file.
 
 1. List every difference here.
-2. Count temporary differences at two levels. Exclude only cases that observe the difference or still have `#[ignore]` from the ported case count. A node cannot be green if it contains any such case or if the feature it tests has a temporary difference. A difference in another node alone does not disqualify it (#1243).
+2. Count temporary differences at two levels. Exclude only cases that observe the difference or still have `#[ignore]` from the ported case count. A node cannot be green if it contains any such case or if the feature it tests has a temporary difference. A difference in another node alone does not disqualify it (#1243). For a difference in internal structure, see [Managing `docs/pekko-differences/`](../guides/porting-and-design.md#8-managing-docspekko-differences).
 3. Fix temporary differences before porting more features.
 4. Before introducing a difference in a PR, open an issue and add the entry here.
 
@@ -16,7 +16,7 @@ The project adopted the first three rules on 2026-11-28 and clarified the two co
 Keep only open temporary differences (`status: open`) and current differences such as environment constraints (`status: —`). To avoid conflicts between PRs, place each file directly in this directory instead of maintaining a single `docs/pekko-differences.md` (#1827). Names must match `[a-z0-9][a-z0-9-]*\.yaml`, for example `1511.yaml` or `336-no-std-catcher.yaml`.
 
 ```yaml
-category: 一時的（原典どおりに戻す）
+category: Temporary (to be brought back to upstream)
 topic: Description of the difference
 pekko_source: '`Actor.scala:123`'
 current_behavior: Current fraktor behavior
@@ -25,7 +25,9 @@ resolution_plan: Stage or PR that will restore compatibility
 status: open
 ```
 
-All seven fields are required strings. Only `pekko_source` and `resolution_plan` may be empty. For a temporary difference, start `category` with the literal `一時的`, set `status` to `open`, and give the issue as `#N`.
+All seven fields are required strings. Only `pekko_source` and `resolution_plan` may be empty. For a temporary difference, start `category` with `Temporary` (older entries use `一時的`), set `status` to `open`, and give the issue as `#N`.
+
+In an entry, "production code" means the code under `crates/` without tests and examples.
 
 Delete the YAML file in the PR that resolves the difference. Git retains the history. The checker rejects status values that start with `closed`.
 
