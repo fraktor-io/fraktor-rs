@@ -252,20 +252,31 @@ impl WakeSignalFactory for CondvarSignals {
   }
 }
 
-// The way of a thread pool (#105): every send finds the actor idle, its run
-// waits in the mailbox, and the executor gets a ticket that names the run.
-#[test]
-fn pooled_a_send_that_wins_the_reservation_releases_its_run_and_its_ticket() {
-  let n = messages();
-  let tickets = HeldTickets::default();
-  let dispatchers =
-    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(tickets.clone()), Throughput::new(5));
+/// The messages one ticket of [`pooled_system`] may deliver.
+const POOL_THROUGHPUT: u32 = 5;
+
+/// A system whose actors run only when the test runs a ticket of `tickets`.
+fn pooled_system(name: &str, tickets: &HeldTickets) -> ActorSystem {
+  let dispatchers = Dispatchers::with_defaults().with_executor(
+    DEFAULT_DISPATCHER_ID,
+    Arc::new(tickets.clone()),
+    Throughput::new(POOL_THROUGHPUT),
+  );
   // The default logger answers from an actor, whose ticket nobody would run.
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
     .with_setup(dispatchers)
     .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
-  let mut system = ActorSystem::with_setup("ConditionOnePooled", Arc::new(ChannelBoundary::new()), setup);
+  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
+}
+
+// The way of a thread pool: every send finds the actor idle, its run waits in
+// the mailbox, and the executor gets a ticket that names the run.
+#[test]
+fn pooled_a_send_that_wins_the_reservation_releases_its_run_and_its_ticket() {
+  let n = messages();
+  let tickets = HeldTickets::default();
+  let mut system = pooled_system("ConditionOnePooled", &tickets);
   let target = system.actor_of(Props::new(|| Sink));
   while tickets.run_next() {}
   let sender = system.dead_letters();
@@ -276,6 +287,31 @@ fn pooled_a_send_that_wins_the_reservation_releases_its_run_and_its_ticket() {
     assert!(tickets.run_next(), "the send hands the executor a ticket");
   }
 
+  assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
+}
+
+// A batch through a thread pool: only the first send wins the reservation, and
+// each run that leaves messages reserves the mailbox again and hands the
+// executor one more ticket.
+#[test]
+fn pooled_a_run_that_leaves_messages_releases_its_next_ticket() {
+  let n = messages();
+  let tickets = HeldTickets::default();
+  let mut system = pooled_system("ConditionOnePooledBatch", &tickets);
+  let target = system.actor_of(Props::new(|| Sink));
+  while tickets.run_next() {}
+  let sender = system.dead_letters();
+  let strong_before = target.mailbox_strong_count();
+
+  for _ in 0..n {
+    target.tell(1_u32, sender.clone());
+  }
+  let mut runs = 0;
+  while tickets.run_next() {
+    runs += 1;
+  }
+
+  assert_eq!(runs, n.div_ceil(POOL_THROUGHPUT as usize), "one ticket for the messages of one run");
   assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
 }
 

@@ -26,8 +26,8 @@ run is the executor's own.
 ## The protocol
 
 A waiting run is a number in its mailbox. Whoever takes the number with one
-compare-and-swap owns the run and its reservation. A ticket names the mailbox
-and the number and owns nothing.
+compare-and-swap owns the run and its reservation. A ticket holds a handle of
+the mailbox and the number. It does not own the run.
 
 - **Numbers.** Each mailbox has one sequence. Only the holder of the scheduled
   bit draws from it. A mailbox and a number name one run and never a second one.
@@ -41,9 +41,14 @@ and the number and owns nothing.
   that belongs to its dispatcher.
 - **A ticket refused twice** takes back only its own number and leaves the
   mailbox idle, as in Pekko. The sender keeps a handle of the mailbox for this
-  until the executor has answered. That is one clone more than condition 1 of
-  [the ownership model](issue-234-multithread-executor.md) allows. The next
-  change of #105 hands the mailbox itself over and removes it.
+  until the executor has answered. A message to an idle actor therefore costs 4
+  clones and 5 atomic operations, one more of each than condition 1 of
+  [the ownership model](issue-234-multithread-executor.md) allows. The way
+  through the list cost the same 4 and 5, but no test counted them. The change
+  lowers the locks of such a message from 12 to 10.
+  [#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480) removes the
+  excess. It hands the mailbox itself to the executor, without a ticket and
+  without a number.
 - **A close** sets the closed flag, takes the number, and then takes the entries
   of the mailbox out of the list.
 - **The end of the system** decides by what the list holds. The first decision
