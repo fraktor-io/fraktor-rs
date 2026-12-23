@@ -172,6 +172,7 @@ impl WeakActorSystem {
   /// Under a function reference, the supplied strategy alone decides.
   /// When `parent` is the user guardian, the top-level parent's order
   /// applies with the guardian's configured strategy as the parent strategy.
+  /// Below the system guardian, that order applies with the default strategy.
   /// Ordinary top-level creation through the actor system supplies no child
   /// strategy, so the user guardian alone decides that actor's failure.
   pub fn spawn_child(
