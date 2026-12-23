@@ -1,4 +1,4 @@
-category: 一時的（原典どおりに戻す）
+category: Temporary
 topic: FlattenStage receives its inner sources as poll functions instead of SubSinkInlet
 pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:82-85,124-137,226-258, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-231 and stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1703-1766'
 current_behavior: >-

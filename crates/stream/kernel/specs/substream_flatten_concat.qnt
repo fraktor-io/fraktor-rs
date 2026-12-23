@@ -14,7 +14,8 @@
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2802-2863, 3521-3532, 3718-3735
 //
 // Deliberate difference from Pekko: none in when an inner source is asked. The model does not have the
-// value-presented sources that Pekko reads without materializing them.
+// value-presented sources that Pekko reads without materializing them. The Rust stage receives poll
+// functions instead of SubSinkInlets (#2601, docs/pekko-differences/2601-flatten-poller.yaml).
 module substream_flatten_concat {
   // The action that led to this state. The replay reads its name, because `quint test` records no
   // action for a run.
@@ -1030,6 +1031,7 @@ module substream_flatten_concat {
       .then(waitingSourceEnds)
       .then(onUpstreamFinish)
       .then(emitFromActiveSource)
+      .expect(and { invariant, slot0 == SLOT_ENDED, slot1 == SLOT_EMPTY, upstreamClosed, not(stageCompleted), not(stageFailed) })
       .then(stopOrFailCancelsAllInflight)
       .fail()
 

@@ -46,6 +46,8 @@ pub type FlattenSource<T> =
   Box<dyn FnMut(&mut Context<'_>, SourceDemand) -> Poll<Result<Option<T>, StreamError>> + Send>;
 
 /// Flattens a bounded number of asynchronous sources into a single outlet.
+///
+/// The elements of its inlet are the inner sources, each a [`FlattenSource<T>`].
 pub struct FlattenStage<T> {
   width: NonZeroUsize,
   ordered: bool,
