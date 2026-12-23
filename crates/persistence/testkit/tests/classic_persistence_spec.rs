@@ -27,12 +27,14 @@ use std::{
     Arc,
   },
   task::{Context, Poll, Wake, Waker},
+  time::Duration,
 };
 
 use fraktor_persistence_domain::{
   at_least_once_delivery::RedeliveryPolicy,
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria},
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
 use fraktor_persistence_kernel::{
   adapter::EventAdapter,
@@ -44,7 +46,7 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_persistence_port::{
   durable_state::{DurableStateRecord, DurableStateStorePort},
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PortFuture,
 };
@@ -109,15 +111,24 @@ fn ds_rec(pid: &str, rev: u64, tag: &str) -> DurableStateRecord {
   }
 }
 
+fn writer(value: &str) -> WriterUuid {
+  WriterUuid::new(value).expect("not empty")
+}
+
+fn restart_with_backoff() -> JournalFailurePolicy {
+  let backoff = JournalFailureBackoff::new(Duration::from_millis(100), Duration::from_secs(30));
+  JournalFailurePolicy::RestartWithBackoff(backoff.expect("valid delays"))
+}
+
 fn run_snapshot_case(
   journal: &InMemoryJournal,
   snaps: &InMemorySnapshotStore,
   pid: &str,
   accept: bool,
 ) -> (Option<(u64, u64, u64)>, Vec<u64>, u64) {
-  let mut cfg = PersistenceConfig::new(pid.into(), "w-live".into());
+  let mut cfg = PersistenceConfig::new(pid.into());
   cfg.replay_page_size = 2;
-  let mut actor: PersistentActor<String> = PersistentActor::new(cfg);
+  let mut actor: PersistentActor<String> = PersistentActor::new(cfg, writer("w1"));
   let start_cmds = actor.start().1;
   let [PersistenceCommand::LoadSnapshot { session_id, persistence_id, selection, .. }] = start_cmds.as_slice() else {
     panic!("expected LoadSnapshot");
@@ -207,10 +218,10 @@ fn snapshot_handled_ignored_and_ahead_of_journal_compare_first_replay_and_first_
 #[test]
 fn stale_and_duplicate_attempts_use_deterministic_pending_futures_and_explicit_wakes() {
   let journal = InMemoryJournal::new();
-  let mut cfg = PersistenceConfig::new("stale".into(), "w1".into());
+  let mut cfg = PersistenceConfig::new("stale".into());
   cfg.recovery = Recovery::None;
-  cfg.max_write_retries = 1;
-  let mut actor: PersistentActor<String> = PersistentActor::new(cfg);
+  cfg.journal_failure_policy = restart_with_backoff();
+  let mut actor: PersistentActor<String> = PersistentActor::new(cfg, writer("w1"));
   let start_cmds = actor.start().1;
   let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = start_cmds.as_slice() else {
     panic!("expected ReadHighestSequenceNr");
@@ -266,11 +277,12 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   }
   let adapter = DoublingAdapter;
   let (journal, snaps) = (InMemoryJournal::new(), InMemorySnapshotStore::new());
-  let mut cfg = PersistenceConfig::new("ret".into(), "w1".into());
+  let mut cfg = PersistenceConfig::new("ret".into());
+  cfg.journal_failure_policy = restart_with_backoff();
   cfg.recovery = Recovery::None;
   cfg.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
   cfg.replay_filter_mode = ReplayFilterMode::RepairByDiscardOld;
-  let mut actor: PersistentActor<String> = PersistentActor::new(cfg);
+  let mut actor: PersistentActor<String> = PersistentActor::new(cfg, writer("w1"));
   let start_cmds = actor.start().1;
   let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = start_cmds.as_slice() else {
     panic!("expected ReadHighestSequenceNr");
@@ -353,7 +365,10 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   let (fo, fc) = actor.on_write_result(session_id, batch_id, fres);
   assert!(matches!(fo.as_slice(), [PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }]));
   assert!(matches!(fc.as_slice(), [PersistenceCommand::ScheduleBackoff { attempt: 1, .. }]));
-  assert!(matches!(actor.on_backoff_elapsed().1.as_slice(), [PersistenceCommand::ReadHighestSequenceNr { .. }]));
+  assert!(matches!(
+    actor.restart(writer("w2")).unwrap().1.as_slice(),
+    [PersistenceCommand::ReadHighestSequenceNr { .. }]
+  ));
 }
 
 #[test]

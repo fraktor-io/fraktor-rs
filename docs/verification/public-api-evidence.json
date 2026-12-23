@@ -5456,5 +5456,39 @@
       "crates/actor/bundle/specs/wildcard_index.qnt#invariant"
     ],
     "scope": "WildcardIndex: one run per case of Pekko's WildcardIndexSpec, plus runs for the order of precedence without backtracking, the fallback to the double-wildcard tree, and the port's own rules (a suffix pattern inserted again keeps its subtree, the root emptiness counts suffix children, and the first matching suffix in key order wins). After every step the replay compares what the operation returned (the value find answers, or the element DoubleWildcardAsSuffix names) and is_empty. FindBefore looks into the index each insert was called on, which stays unchanged."
+  },
+  "persistence-write-failure": {
+    "mbt": [
+      "persistence-write-failure"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
+    ],
+    "scope": "After an uncertain write, PersistentActor stops by default or waits for a restart as a new writer. It hands over stashed commands only when it stops. A late record of an earlier writer does not remove confirmed events, as long as replay has seen that writer before."
+  },
+  "persistence-failure-backoff": {
+    "lean": [
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#new_accepts_only_ordered_positive_delays",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_refines",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_within_bounds",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_never_falls",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_is_maximum_once_doubling_passes_it",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_reaches_maximum",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#stop_policy_never_restarts",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#requested_stop_never_restarts",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#restarts_iff_may_restart",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#restart_has_next_attempt_and_delay",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#attempts_stay_within_limit"
+    ],
+    "mbt": [
+      "persistence-write-failure"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
+    ],
+    "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum. The replay compares the attempt and the delay after each step."
   }
 }

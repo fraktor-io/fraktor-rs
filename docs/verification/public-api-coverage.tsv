@@ -11,6 +11,7 @@ pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Dura
 pub async fn fraktor_persistence::TokioPersistenceBundle::dispatch_supervised<R: PersistencePluginRegistry>(supervisor: &mut TokioTaskSupervisor<R>, config: &PersistenceConfig, command: PersistenceCommand) -> Option<TokioTaskReply>	persistence-bundle
 pub async fn fraktor_persistence::TokioPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, TokioDriverError>	persistence-bundle
 pub async fn fraktor_persistence::TokioPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, TokioDriverError>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::restart_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid) -> Result<Result<Vec<PersistenceOutcome<M>>, RestartError>, TokioDriverError>	persistence-bundle
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive<F: PortFuture>(&self, operation: F) -> Result<F::Output, TokioDriverError>	persistence-adaptor-tokio-driver
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_durable_state_store<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, DurableStateError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>	persistence-adaptor-tokio-registry
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_journal<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, JournalError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>	persistence-adaptor-tokio-registry
@@ -623,6 +624,11 @@ pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriter
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_sequence_nr(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::delay(self, attempt: u32) -> Duration	persistence-failure-backoff
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::new(min: Duration, max: Duration) -> Option<Self>	persistence-failure-backoff
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::next_restart(self, restarts: u32) -> Option<PendingRestart>	persistence-failure-backoff
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::with_max_restarts(mut self, max_restarts: NonZeroU32) -> Self	persistence-failure-backoff
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailurePolicy::next_restart(self, restarts: u32, stop_requested: bool) -> Option<PendingRestart>	persistence-failure-backoff
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::last_delivery_id(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::max_unconfirmed(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::number_of_unconfirmed(&self) -> u64	persistence-state-and-delivery
@@ -636,6 +642,7 @@ pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator:
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::revision(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::journal_highest_sequence_nr(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::last_sequence_nr(&self) -> u64	persistence-recovery-and-journal
+pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::pending_restart(&self) -> Option<PendingRestart>	persistence-write-failure
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::phase(&self) -> EffectorPhase	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::replay_warnings(&self) -> u64	persistence-replay-warnings
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::session_id(&self) -> u64	persistence-recovery-and-journal
@@ -1992,10 +1999,12 @@ pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
 pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
+pub enum fraktor_persistence_domain::journal_failure::JournalFailurePolicy	data-value
 pub enum fraktor_persistence_kernel::delivery::DeliveryError	data-value
 pub enum fraktor_persistence_kernel::durable_state::DurableStateOutcome	data-value
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceCommand	data-value
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceOutcome<M>	data-value
+pub enum fraktor_persistence_kernel::lifecycle::RestartError	data-value
 pub enum fraktor_persistence_kernel::replay::ReplayFilterMode	data-value
 pub enum fraktor_persistence_port::durable_state::DurableStateError	data-value
 pub enum fraktor_persistence_port::journal::JournalError	data-value
@@ -4589,12 +4598,13 @@ pub fn fraktor_edge_port::frame::EdgeFrame::payload(&self) -> &[u8]	edge-port-dt
 pub fn fraktor_persistence::StdPersistenceBundle::durable_state_coordinator(persistence_id: impl Into<String>) -> DurableStateCoordinator	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::file_plugin_registry(root: impl AsRef<Path>, journal_id: PersistencePluginId, snapshot_id: PersistencePluginId, durable_state_id: PersistencePluginId) -> io::Result<StdPluginRegistry>	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, DriverError>	persistence-bundle
-pub fn fraktor_persistence::StdPersistenceBundle::persistent_actor<M>(config: PersistenceConfig) -> PersistentActor<M>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::persistent_actor<M>(config: PersistenceConfig, writer: WriterUuid) -> PersistentActor<M>	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, DriverError>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::restart_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid) -> Result<Result<Vec<PersistenceOutcome<M>>, RestartError>, DriverError>	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::sync_driver() -> SyncDriver	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::sync_driver_with_timeout(timeout: Duration) -> SyncDriver	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::durable_state_coordinator(persistence_id: impl Into<String>) -> DurableStateCoordinator	persistence-bundle
-pub fn fraktor_persistence::TokioPersistenceBundle::persistent_actor<M>(config: PersistenceConfig) -> PersistentActor<M>	persistence-bundle
+pub fn fraktor_persistence::TokioPersistenceBundle::persistent_actor<M>(config: PersistenceConfig, writer: WriterUuid) -> PersistentActor<M>	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::plugin_registry() -> TokioPluginRegistry	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::task_supervisor<R: PersistencePluginRegistry>(registry: R, driver: TokioDriver) -> TokioTaskSupervisor<R>	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::tokio_driver() -> TokioDriver	persistence-bundle
@@ -4689,12 +4699,11 @@ pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::on_wr
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::persistence_id(&self) -> &str	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_delete(&mut self, expected_revision: Option<u64>) -> Result<(u64, u64, Option<u64>), DurableStateError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_upsert(&mut self, record: DurableStateRecord) -> Result<(u64, u64, DurableStateRecord), DurableStateError>	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::new(persistence_id: String, writer_uuid: String) -> Self	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::new(persistence_id: String) -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::accept_snapshot(&mut self, accepted: bool) -> Vec<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::ack_replay_batch(&mut self, session_id: u64, batch_id: u64) -> Option<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::mark_terminated(&mut self) -> Option<PersistenceOutcome<M>>	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::new(config: PersistenceConfig) -> Self	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_backoff_elapsed(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::new(config: PersistenceConfig, writer: WriterUuid) -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_command(&mut self, command: M) -> PersistenceOutcome<M>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_highest_sequence_nr(&mut self, session_id: u64, result: Result<u64, JournalError>) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_messages_deleted(&mut self, session_id: u64, to_sequence_nr: u64, result: &Result<(), JournalError>, only_one_snapshot: bool) -> Option<PersistenceCommand>	persistence-retention-deletions
@@ -4707,8 +4716,10 @@ pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_write_result(&
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::persist(&mut self, mut events: Vec<JournalRecord>) -> Result<PersistenceCommand, JournalError>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::pop_stashed(&mut self) -> Option<M>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::request_stop(&mut self) -> Option<PersistenceCommand>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::restart(&mut self, writer: WriterUuid) -> Result<(Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>), RestartError>	persistence-write-failure
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::start(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::stashed_len(&self) -> usize	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::take_unhandled(&mut self) -> Vec<M>	persistence-write-failure
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::complete(&mut self, result: WriteResult) -> Vec<(String, u64, WriteResult)>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::enqueue(&mut self, batch_id: u64, batch: JournalWriteBatch)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::is_in_flight(&self, persistence_id: &str) -> bool	persistence-recovery-and-journal
@@ -4748,6 +4759,8 @@ pub fn fraktor_persistence_port::journal::JournalWriteBatch::lowest_sequence_nr(
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::persistence_id(&self) -> &str	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::records(&self) -> &[JournalRecord]	data-value
+pub fn fraktor_persistence_port::journal::WriterUuid::as_str(&self) -> &str	data-value
+pub fn fraktor_persistence_port::journal::WriterUuid::new(value: impl Into<String>) -> Option<Self>	data-value
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::ChangesFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_persistence_id<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> Self::EventsByIdFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::EventsByTagFuture<'a>	persistence-read-journal-port
@@ -7790,6 +7803,10 @@ pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::Disabled	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
+pub fraktor_persistence_domain::journal_failure::JournalFailurePolicy::RestartWithBackoff(JournalFailureBackoff)	data-value
+pub fraktor_persistence_domain::journal_failure::JournalFailurePolicy::Stop	data-value
+pub fraktor_persistence_domain::journal_failure::PendingRestart::attempt: u32	data-value
+pub fraktor_persistence_domain::journal_failure::PendingRestart::delay: Duration	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::deleted: bool	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::manifest: String	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::payload: Message	data-value
@@ -7828,13 +7845,11 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::LoadSnapshot { se
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ReadHighestSequenceNr { session_id: u64, batch_id: u64, persistence_id: String, from_sequence_nr: u64 }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ReplayPage { session_id: u64, batch_id: u64, persistence_id: String, from_sequence_nr: u64, to_sequence_nr: u64, raw_offset: u64, max: u64 }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::SaveSnapshot { session_id: u64, record: SnapshotRecord }	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ScheduleBackoff { attempt: u32, delay_millis: u64 }	data-value
+pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ScheduleBackoff { attempt: u32, delay: Duration }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::StopActor	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::WriteBatch { session_id: u64, batch_id: u64, batches: Vec<JournalWriteBatch> }	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::backoff_base_millis: u64	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::backoff_max_millis: u64	data-value
+pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::journal_failure_policy: JournalFailurePolicy	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::journal_plugin_id: Option<PersistencePluginId>	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::max_write_retries: u32	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::persistence_id: String	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::recovery: Recovery	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_filter_mode: ReplayFilterMode	data-value
@@ -7843,7 +7858,6 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_window_size
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::retention: RetentionCriteria	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_plugin_id: Option<PersistencePluginId>	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::stash_capacity: NonZeroU64	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::writer_uuid: String	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::CommandDiscarded(M)	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::CommandReady(M)	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::CommandStashed	data-value
@@ -7859,6 +7873,8 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::SnapshotSaveFaile
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::SnapshotSaved { sequence_nr: u64 }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::StashOverflow(M)	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::Stopped	data-value
+pub fraktor_persistence_kernel::lifecycle::RestartError::NotPending	data-value
+pub fraktor_persistence_kernel::lifecycle::RestartError::SameWriter	data-value
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::Fail	data-value
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::Off	data-value
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::RepairByDiscardOld	data-value
@@ -8994,6 +9010,7 @@ pub mod fraktor_persistence_adaptor_tokio::supervisor	persistence-adaptor-tokio-
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
 pub mod fraktor_persistence_domain::effector	namespace
 pub mod fraktor_persistence_domain::event_sourcing	namespace
+pub mod fraktor_persistence_domain::journal_failure	namespace
 pub mod fraktor_persistence_kernel::adapter	namespace
 pub mod fraktor_persistence_kernel::delivery	namespace
 pub mod fraktor_persistence_kernel::durable_state	namespace
@@ -9659,6 +9676,8 @@ pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	da
 pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
+pub struct fraktor_persistence_domain::journal_failure::JournalFailureBackoff	persistence-failure-backoff
+pub struct fraktor_persistence_domain::journal_failure::PendingRestart	data-value
 pub struct fraktor_persistence_kernel::adapter::PersistentRepr	data-value
 pub struct fraktor_persistence_kernel::delivery::AtLeastOnceDelivery<D, M>	persistence-state-and-delivery
 pub struct fraktor_persistence_kernel::delivery::DeliverySnapshot<D, M>	data-value
@@ -9677,6 +9696,7 @@ pub struct fraktor_persistence_port::journal::JournalRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-port-batch-selection
 pub struct fraktor_persistence_port::journal::ReplayFailure	persistence-journal-port
 pub struct fraktor_persistence_port::journal::ReplayRead<'a>	persistence-journal-port
+pub struct fraktor_persistence_port::journal::WriterUuid	data-value
 pub struct fraktor_persistence_port::read_journal::ReadJournalChange	data-value
 pub struct fraktor_persistence_port::read_journal::ReadJournalEnvelope	data-value
 pub struct fraktor_persistence_port::registry::RegistryFuture<'a, T>	persistence-journal-port

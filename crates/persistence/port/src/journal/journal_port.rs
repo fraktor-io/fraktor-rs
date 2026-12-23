@@ -83,6 +83,10 @@ pub trait JournalPort: Send + Sync + 'static {
 
   /// Reads the highest persisted sequence number for `persistence_id`, returning zero if none exist.
   /// The search hint `from_sequence_nr` does not impose a lower bound on the result.
+  ///
+  /// It is highly recommended that this completes only after every outstanding write of
+  /// `persistence_id` has finished, dropped writes included (`AsyncWriteJournal.scala:500-506`).
+  /// Otherwise the actor can use a sequence number that such a write still stores.
   fn read_highest_sequence_nr<'a>(
     &'a self,
     persistence_id: &'a str,

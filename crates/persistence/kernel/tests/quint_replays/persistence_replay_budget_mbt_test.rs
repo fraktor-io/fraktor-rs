@@ -20,7 +20,7 @@ use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCrit
 use fraktor_persistence_kernel::lifecycle::{
   PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
 };
-use fraktor_persistence_port::journal::{JournalError, JournalRecord, ReplayFailure};
+use fraktor_persistence_port::journal::{JournalError, JournalRecord, ReplayFailure, WriterUuid};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -75,11 +75,11 @@ fn next_read(commands: &[PersistenceCommand]) -> (u64, u64) {
 
 impl Recovering {
   fn start(&mut self, deleted: u64, limit: u64) {
-    let mut config = PersistenceConfig::new("p-1".into(), "writer".into());
+    let mut config = PersistenceConfig::new("p-1".into());
     config.replay_page_size = PAGE;
     config.recovery =
       Recovery::Custom { from_snapshot: SnapshotSelectionCriteria::NONE, to_sequence_nr: u64::MAX, replay_max: limit };
-    let mut actor = PersistentActor::new(config);
+    let mut actor = PersistentActor::new(config, WriterUuid::new("writer").expect("not empty"));
     actor.start();
     let session = actor.session_id();
     let highest = deleted + LIVE;
