@@ -120,11 +120,18 @@ mod tests;
 // its drain, as the default one does, takes the message or hands it back by
 // itself (#95). For any other, `admissions` lets the send on to the queue
 // while the mailbox is open, and `close` waits for it before draining. A
-// router's head and a queue still being built send inside the gate. A
 // mailbox with a queue of its own takes the gate and then the queue's lock;
-// nothing takes them the other way round. Nothing that runs inside the gate
-// is user code: queues classify an envelope before the gate is taken
-// (invariant I16).
+// a queue takes the gate only from a call made outside it.
+//
+// A queue may be the user's, and Pekko lets it send any message to its own
+// actor from any call. A system message takes the gate, so the gate is left
+// before the queue classifies an envelope (invariant I16), puts one first, takes
+// one that waited for the actor's start, or is drained (#2528). Three calls of
+// `enqueue_classified` still run inside the gate, and a queue that sends a
+// system message to its own actor from one of them panics or never returns: a
+// send to a router's head that has not started routing, a send while the queue
+// of an attached actor is being built, and the end of
+// `UnstartedQueue::build_and_move`. #2439 removes the gate.
 pub(crate) struct Mailbox<C> {
   status: MailboxStatus,
   /// The run that waits for a thread of the mailbox's executor (#105).
@@ -245,17 +252,19 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Builds an attached actor's real queue ([`UnstartedQueue::build_and_move`]).
+  ///
+  /// The enqueues are not noted for a router's head: the head has not started,
+  /// and only this thread opens its routing before that.
   pub(crate) fn build_unstarted_queue(&self, refused: impl FnMut(Envelope)) -> Option<PanicPayload> {
-    let offer = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| {
-      self.gate.with(|gate| {
-        if self.status.is_closed() {
-          return Some(classified.into_envelope());
-        }
-        gate.note_normal_enqueue();
-        real.enqueue_classified(classified).err()
-      })
+    let offer = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| match self
+      .admissions
+      .admit(classified, |classified| real.enqueue_classified(classified))
+    {
+      | Ok(offered) => offered.err(),
+      | Err(closed) => Some(closed.into_envelope()),
     };
-    self.unstarted.as_ref()?.build_and_move(|work| self.gate.with(|_| work()), offer, refused)
+    let in_gate = |work: &mut dyn FnMut(bool)| self.gate.with(|_| work(self.status.is_closed()));
+    self.unstarted.as_ref()?.build_and_move(in_gate, offer, refused)
   }
 
   /// Marks a router's head before any sender reaches it: its normal sends
@@ -396,17 +405,8 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Hands the envelopes back when the mailbox is closed or its queue cannot
   /// put them first.
   pub(crate) fn send_first(mailbox: &Arc<Self>, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
-    let status = &mailbox.status;
-    let queue = &mailbox.queue;
     let attempted = envelopes.len();
-    let result = mailbox.gate.with(|gate| {
-      if status.is_closed() {
-        Err(envelopes)
-      } else {
-        gate.note_normal_enqueue();
-        queue.enqueue_first(envelopes)
-      }
-    });
+    let result = mailbox.enqueue_first(envelopes);
     let should_schedule = match &result {
       | Ok(()) => true,
       | Err(refused) => refused.len() < attempted,
@@ -414,6 +414,17 @@ impl<C: MailboxCell> Mailbox<C> {
     if should_schedule {
       Self::schedule(mailbox);
     }
+    result
+  }
+
+  /// Puts `envelopes` ahead of every queued message, outside the gate
+  /// (Pekko's `StashSupport.enqueueFirst`). Only the run of the actor calls it.
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+    let result = self.admissions.admit(envelopes, |envelopes| self.queue.enqueue_first(envelopes)).unwrap_or_else(Err);
+    // Noted once the envelopes are on the queue, so that a sender that found
+    // the queue empty before does not open the routing of a router's head. The
+    // run of the head, which is still going, keeps it shut until here.
+    self.gate.with(MailboxGate::note_normal_enqueue);
     result
   }
 
@@ -726,43 +737,45 @@ impl<C: MailboxCell> Mailbox<C> {
   /// shared), the system messages in order, and the parked cell if it was in its slot. The
   /// caller routes or drops them outside every lock. Closing a closed mailbox returns empty.
   pub(crate) fn close(&self) -> CloseDrain<C> {
-    // Draining inside the gate means that nobody sees the mailbox closed
-    // with messages or a cell still in its slot, and that a second `close`
-    // cannot return before the first has taken everything. Nothing is dropped
-    // inside: what was held is moved out and returned. Senders are admitted
-    // only to a queue that does not close on its drain, so a close waits for
-    // none on any other.
-    let status = &self.status;
-    let queue = &self.queue;
-    let shares_queue = self.shares_queue;
+    // The gate decides who closes the mailbox and turns every later sender
+    // away. The queue is drained after the gate, as Pekko's `cleanUp` runs
+    // outside every lock: the drain, and a sender that is still inside the
+    // queue, may send a system message to this mailbox, which takes the gate
+    // (#2528). Until the drain is over others see a closed mailbox that still
+    // has messages, as in Pekko, and a second `close` returns at once. Nothing
+    // is dropped inside the gate: what was held is moved out and returned.
     let held = self.gate.with(|gate| {
-      if status.become_closed() {
+      if self.status.become_closed() {
         self.admissions.seal();
-        self.admissions.await_retired();
-        let messages = if shares_queue { Vec::new() } else { queue.drain() };
         let system = mem::take(&mut gate.system);
         gate.mirror_system_queue(&self.system_queued);
         let cell = match mem::replace(&mut gate.cell, CellSlot::Closed) {
           | CellSlot::Present(cell) => Some(cell),
           | CellSlot::Empty | CellSlot::Closed => None,
         };
-        Some((messages, system, cell))
+        Some((system, cell))
       } else {
         None
       }
     });
     match held {
       | None => CloseDrain::empty(),
-      | Some((messages, system, cell)) => {
+      | Some((system, cell)) => {
+        let messages = if self.shares_queue {
+          Vec::new()
+        } else {
+          self.admissions.await_retired();
+          self.queue.drain()
+        };
         // The run goes after the closed bit is up, so a sender that leaves
         // one later finds the mailbox closed and takes it back.
         if self.waiting.take_any().is_some() {
           self.release_reservation();
         }
-        // Senders waiting for room in the drained queue are woken outside
-        // the gate, and each finds the mailbox closed.
-        if !shares_queue {
-          queue.wake_waiting_senders();
+        // Each sender that waits for room in the drained queue finds the
+        // mailbox closed.
+        if !self.shares_queue {
+          self.queue.wake_waiting_senders();
         }
         self.detach_from_pool();
         CloseDrain { messages, system: Vec::from(system), cell }
