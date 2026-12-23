@@ -44,6 +44,7 @@ use crate::kernel::{
 };
 
 mod debug;
+mod rejection;
 mod scheduler;
 
 impl SharedTables {
