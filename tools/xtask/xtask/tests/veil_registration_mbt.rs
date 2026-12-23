@@ -322,14 +322,13 @@ fn hourly_runs_only_on_exact_main() {
   }
 }
 
-fn write_executable(path: &Path, content: &str) {
-  fs::create_dir_all(path.parent().unwrap()).unwrap();
-  fs::write(path, content).unwrap();
-  #[cfg(unix)]
-  {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-  }
+/// The committed stand-ins for `quint` and `lake`, which use the files in `$MOCK`. Two packages
+/// build this file, so the directory is found from the repository root.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+fn stubs() -> PathBuf {
+  let dir = "tools/xtask/xtask/tests/veil-registration-stubs";
+  Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|root| root.join(dir)).find(|dir| dir.is_dir()).unwrap()
 }
 
 fn setup_veil_run_repo(root: &Path, repo_tc: &str, quint_tc: &str, lake_ver: &str) -> PathBuf {
@@ -337,16 +336,17 @@ fn setup_veil_run_repo(root: &Path, repo_tc: &str, quint_tc: &str, lake_ver: &st
   write(root, "tools/lean-veil/lean-toolchain", &format!("{repo_tc}\n"));
   write(root, "node_modules/@informalsystems/quint/dist/src/lean/lean-toolchain", &format!("{quint_tc}\n"));
   let log = root.join("quint-argv.log");
-  let quint = format!("#!/bin/sh\nprintf '%s|' \"$@\" >> \"{}\"\nprintf '\\n' >> \"{}\"\n", log.display(), log.display());
-  write_executable(&root.join("node_modules/.bin/quint"), &quint);
-  let lake = format!("#!/bin/sh\necho 'Lake version 5.0.0 (Lean version {lake_ver})'\n");
-  write_executable(&root.join("bin/lake"), &lake);
+  let quint = root.join("node_modules/.bin/quint");
+  fs::create_dir_all(quint.parent().unwrap()).unwrap();
+  #[cfg(unix)]
+  std::os::unix::fs::symlink(stubs().join("quint"), quint).unwrap();
+  write(root, "lake-version", lake_ver);
   log
 }
 
 fn run_veil_with_path(root: &Path) -> Output {
-  let path = format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap_or_default());
-  Command::new(cli()).args(["veil", "run"]).env("PATH", path).env_remove("QUINT_LEAN_DIR").current_dir(root).output().unwrap()
+  let path = format!("{}:{}", stubs().display(), std::env::var("PATH").unwrap_or_default());
+  Command::new(cli()).args(["veil", "run"]).env("PATH", path).env("MOCK", root).env_remove("QUINT_LEAN_DIR").current_dir(root).output().unwrap()
 }
 
 /// `xtask veil run` invokes Quint with only `spec`, `main`, `invariant`, `invariants` and `proof`

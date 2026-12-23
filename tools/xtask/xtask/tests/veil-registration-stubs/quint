@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in quint for tests/veil_registration_mbt.rs. It records its arguments in $MOCK (#2337).
+printf '%s|' "$@" >> "$MOCK/quint-argv.log"
+printf '\n' >> "$MOCK/quint-argv.log"

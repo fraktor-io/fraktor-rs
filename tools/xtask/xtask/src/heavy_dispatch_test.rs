@@ -3,7 +3,6 @@ use std::{
   collections::{HashMap, VecDeque},
   error::Error,
   fs,
-  os::unix::fs::PermissionsExt,
   path::Path,
   process::Command,
   time::Duration,
@@ -449,6 +448,11 @@ fn dispatch_step_script(step_id: &str) -> String {
     .to_owned()
 }
 
+/// The committed stand-in for `gh`, which answers from the files in `$MOCK`.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/heavy-dispatch-stubs");
+
 fn run_dispatch_script(
   step_id: &str,
   last_schedule_id: &str,
@@ -457,31 +461,19 @@ fn run_dispatch_script(
   workflow_run_exit: i32,
 ) -> (bool, String, String) {
   let dir = tempdir().unwrap();
-  let bin = dir.path().join("bin");
-  fs::create_dir(&bin).unwrap();
   let calls = dir.path().join("calls.log");
   let output_file = dir.path().join("github_output");
   fs::write(&output_file, "").unwrap();
-  let gh = bin.join("gh");
-  fs::write(
-    &gh,
-    format!(
-      "#!/usr/bin/env bash\nset -euo pipefail\necho \"$*\" >> '{}'\nif [[ \"$1\" == api && \"$2\" == */jobs* ]]; then\n  printf '%s\\n' '{}'\n  exit 0\nfi\nif [[ \"$1\" == api ]]; then\n  printf '%s\\n' '{}'\n  exit 0\nfi\nif [[ \"$1\" == workflow && \"$2\" == run ]]; then\n  if [[ {} -ne 0 ]]; then\n    exit {}\n  fi\n  echo 'https://github.com/org/repo/actions/runs/999'\n  exit 0\nfi\nexit 1\n",
-      calls.display(),
-      jobs_json.replace('\'', "'\\''"),
-      runs_json.replace('\'', "'\\''"),
-      workflow_run_exit,
-      workflow_run_exit,
-    ),
-  )
-  .unwrap();
-  fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+  fs::write(dir.path().join("jobs.json"), format!("{jobs_json}\n")).unwrap();
+  fs::write(dir.path().join("runs.json"), format!("{runs_json}\n")).unwrap();
+  fs::write(dir.path().join("workflow-run-exit"), workflow_run_exit.to_string()).unwrap();
 
-  let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+  let path = format!("{STUBS}:{}", std::env::var("PATH").unwrap());
   let script = dispatch_step_script(step_id);
   let status = Command::new("bash")
     .args(["-eo", "pipefail", "-c", &script])
     .env("PATH", path)
+    .env("MOCK", dir.path())
     .env("GH_TOKEN", "test-token")
     .env("GH_REPO", "org/repo")
     .env("LAST_SCHEDULE_ID", last_schedule_id)

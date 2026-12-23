@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in gh for tests/lock_issues.rs. $MOCK holds the answers and the calls of one test (#2337).
+[ "$1 $2 $4 $5" = 'issue view --json number,state' ] || exit 9
+dir="$MOCK"
+echo "$3" >> "$dir/calls"
+if [ -f "$dir/flaky-$3" ] && [ "$(grep -cx "$3" "$dir/calls")" -le "$(cat "$dir/flaky-$3")" ]; then
+  echo 'HTTP 502: Bad Gateway' >&2; exit 1
+fi
+answer="$dir/issue-$3"
+[ -f "$answer" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+exec cat "$answer"

@@ -8,6 +8,12 @@ use std::{
 use serde_json::{json, Value};
 use workflow_verify::xtask_cli;
 
+/// The committed stand-ins for `cargo`, `curl` and a test binary.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+#[cfg(unix)]
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/check-runner-stubs");
+
 fn cli() -> Command {
   xtask_cli()
 }
@@ -204,10 +210,11 @@ fn rejects_unverified_archive_and_failed_build() {
 #[test]
 fn workflow_adapters_propagate_failures_and_stage_only_the_archive() {
   let dir = scratch("adapters");
+  let stubs = PathBuf::from(STUBS).join("adapters");
   let run = |mode: &str, program: &str| {
     cli()
       .args(["check-workflows", mode])
-      .env("PATH", &dir)
+      .env("PATH", &stubs)
       .env("RUNNER_TEMP", &dir)
       .env("GITHUB_PATH", dir.join("path"))
       .env("FAKE_TOOL", program)
@@ -215,28 +222,19 @@ fn workflow_adapters_propagate_failures_and_stage_only_the_archive() {
       .output()
       .unwrap()
   };
-  for tool in ["cargo", "curl"] {
-    let path = dir.join(tool);
-    fs::write(
-      &path,
-      "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n[ \"$FAKE_TOOL\" = \"$0\" ] || exit 1\nprintf archive\n",
-    )
-    .unwrap();
-    assert!(Command::new("chmod").args(["755"]).arg(path).status().unwrap().success());
-  }
   fs::write(dir.join("path"), "").unwrap();
   assert!(!run("--doctests", "").status.success());
-  assert!(run("--doctests", dir.join("cargo").to_str().unwrap()).status.success());
+  assert!(run("--doctests", stubs.join("cargo").to_str().unwrap()).status.success());
   assert_eq!(fs::read_to_string(dir.join("args")).unwrap(), "test\n--locked\n--workspace\n--doc\n");
   assert!(!run("--download", "").status.success());
   assert_eq!(fs::read_to_string(dir.join("path")).unwrap(), "");
-  assert!(run("--download", dir.join("curl").to_str().unwrap()).status.success());
+  assert!(run("--download", stubs.join("curl").to_str().unwrap()).status.success());
   assert_eq!(fs::read(dir.join("nextest.tar.gz")).unwrap(), b"archive");
   assert!(fs::read_to_string(dir.join("args"))
     .unwrap()
     .contains("nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/"));
   assert!(!dir.join("nextest-bin/cargo-nextest").exists());
-  assert!(!run("--download", dir.join("curl").to_str().unwrap()).status.success());
+  assert!(!run("--download", stubs.join("curl").to_str().unwrap()).status.success());
   fs::remove_dir_all(dir).unwrap();
 }
 
@@ -264,9 +262,8 @@ fn find_git_binary() -> PathBuf {
 
 #[cfg(unix)]
 fn setup_fake_inventory_workspace(dir: &std::path::Path) -> (PathBuf, PathBuf, String) {
-  let bin_dir = dir.join("bin");
+  let bin_dir = PathBuf::from(STUBS).join("inventory");
   let git_only_bin = dir.join("git-only-bin");
-  fs::create_dir(&bin_dir).unwrap();
   fs::create_dir(&git_only_bin).unwrap();
   std::os::unix::fs::symlink(find_git_binary(), git_only_bin.join("git")).unwrap();
   fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n").unwrap();
@@ -275,22 +272,13 @@ fn setup_fake_inventory_workspace(dir: &std::path::Path) -> (PathBuf, PathBuf, S
   git_in(dir, &["commit", "-q", "-m", "commit A"]);
   let rev_a = git_in(dir, &["rev-parse", "--verify", "HEAD^{commit}"]);
 
-  let test_bin = dir.join("demo-test-bin");
-  fs::write(
-    &test_bin,
-    "#!/bin/sh\nif [ \"$1\" = --ignored ]; then\n  printf 'ign: test\\n'\nelse\n  printf 'a: test\\nb: test\\nign: \
-     test\\n'\nfi\n",
-  )
-  .unwrap();
-  assert!(Command::new("chmod").args(["755"]).arg(&test_bin).status().unwrap().success());
-
   let manifest_path = dir.canonicalize().unwrap().join("Cargo.toml");
   let compiler_msg = json!({
     "reason": "compiler-artifact",
     "manifest_path": manifest_path,
     "target": {"name": "demo", "kind": ["test"]},
     "profile": {"test": true},
-    "executable": test_bin.canonicalize().unwrap(),
+    "executable": bin_dir.join("demo-test-bin"),
   });
   let nextest_list = json!({
     "test-count": 3,
@@ -311,14 +299,6 @@ fn setup_fake_inventory_workspace(dir: &std::path::Path) -> (PathBuf, PathBuf, S
   fs::write(dir.join("cargo-build.jsonl"), format!("{compiler_msg}\n")).unwrap();
   fs::write(dir.join("nextest-list.json"), nextest_list.to_string()).unwrap();
 
-  let cargo_shim = bin_dir.join("cargo");
-  fs::write(
-    &cargo_shim,
-    "#!/bin/sh\nif [ \"$1\" = test ]; then\n  cat cargo-build.jsonl\nelif [ \"$1\" = nextest ] && [ \"$2\" = list ]; \
-     then\n  cat nextest-list.json\nelse\n  exit 1\nfi\n",
-  )
-  .unwrap();
-  assert!(Command::new("chmod").args(["755"]).arg(&cargo_shim).status().unwrap().success());
   (bin_dir, git_only_bin, rev_a)
 }
 

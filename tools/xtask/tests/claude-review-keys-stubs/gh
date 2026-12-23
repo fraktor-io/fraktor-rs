@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in gh for tests/claude_review_keys_mbt.rs (#2337). $MOCK holds the answers of one test.
+case "$*" in
+  "api --paginate repos/org/project/pulls/42") cat "$MOCK/pull.json" ;;
+  "api --paginate repos/org/project/pulls/42/files") echo '[{"filename":"crates/actor/bundle/src/lib.rs"}]' ;;
+  "api --paginate repos/org/project/issues/42/comments") echo '[]' ;;
+  *) exit 1 ;;
+esac

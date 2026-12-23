@@ -263,17 +263,11 @@ fn write(dir: &Path, path: &str, text: &str) {
   fs::write(file, text).unwrap();
 }
 
-fn write_executable(dir: &Path, path: &str, text: &str) {
-  write(dir, path, text);
-  #[cfg(unix)]
-  {
-    use std::os::unix::fs::PermissionsExt;
-    let file = dir.join(path);
-    let mut perms = fs::metadata(&file).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&file, perms).unwrap();
-  }
-}
+/// The committed stand-in for `quint`. Each test links it at `node_modules/.bin/quint`.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+#[cfg(unix)]
+const QUINT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/quint-pr-specs-stubs/quint");
 
 fn install_stubs(dir: &Path, typecheck_ok: bool, script_ok: bool) {
   write(
@@ -281,14 +275,14 @@ fn install_stubs(dir: &Path, typecheck_ok: bool, script_ok: bool) {
     "scripts/quint-check-specs.sh",
     &format!("printf '%s\\n' \"$@\" > ran_full.txt\nexit {}\n", if script_ok { 0 } else { 1 }),
   );
-  write_executable(
-    dir,
-    "node_modules/.bin/quint",
-    &format!(
-      "#!/usr/bin/env bash\nif [ \"$1\" = \"typecheck\" ]; then\n  printf '%s\\n' \"$2\" >> ran_tc.txt\nfi\nexit {}\n",
-      if typecheck_ok { 0 } else { 1 }
-    ),
-  );
+  write(dir, "node_modules/.bin/quint-exit", if typecheck_ok { "0\n" } else { "1\n" });
+  #[cfg(unix)]
+  {
+    let quint = dir.join("node_modules/.bin/quint");
+    if fs::symlink_metadata(&quint).is_err() {
+      std::os::unix::fs::symlink(QUINT, quint).unwrap();
+    }
+  }
 }
 
 fn build_pr_repo(dir: &Path, pr: &CasePr) -> BTreeMap<String, i64> {

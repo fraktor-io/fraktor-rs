@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in curl for tests/makers_mbt.rs. It fails when $MOCK/fail exists (#2337).
+[ -e "$MOCK/fail" ] && exit 1
+printf '%s\n' "$*"

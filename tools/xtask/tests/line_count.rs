@@ -1,35 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
   fs,
-  os::unix::fs::PermissionsExt,
   path::Path,
   process::{Command, Output},
 };
 
 use serde_json::{json, Value};
 
+/// The committed stand-in for `tokei`, which prints `$MOCK/sample.json`.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/line-count-stubs");
+
 fn run_with(report: &Value) -> (Output, tempfile::TempDir) {
   let dir = tempfile::tempdir().unwrap();
-  let bin = dir.path().join("bin");
-  fs::create_dir(&bin).unwrap();
-  let sample = dir.path().join("sample.json");
-  fs::write(&sample, report.to_string()).unwrap();
-  let stub = bin.join("tokei");
-  fs::write(
-    &stub,
-    format!(
-      "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"tokei 12.1.2\"; exit 0; fi\ncat '{}'\n",
-      sample.display()
-    ),
-  )
-  .unwrap();
-  fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+  fs::write(dir.path().join("sample.json"), report.to_string()).unwrap();
   let summary = dir.path().join("summary.md");
   fs::write(&summary, "").unwrap();
-  let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+  let path = format!("{STUBS}:{}", std::env::var("PATH").unwrap_or_default());
   let output = Command::new(env!("CARGO_BIN_EXE_line-count"))
     .arg(dir.path().join("loc.json"))
     .env("PATH", path)
+    .env("MOCK", dir.path())
     .env("GITHUB_STEP_SUMMARY", &summary)
     .env("GITHUB_SHA", "a".repeat(40))
     .env("GITHUB_REF_NAME", "main")

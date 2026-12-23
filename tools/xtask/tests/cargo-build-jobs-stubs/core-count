@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in nproc or sysctl for tests/workflows_policy_mbt.rs. The test links it under the name it needs (#2337).
+printf '%s\n' "$MOCK_CORES"

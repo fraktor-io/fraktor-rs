@@ -2,8 +2,6 @@
 // Replays claude_review_diagnosis.qnt through `xtask claude-review gate`, `next` and `post`.
 use claude_review_domain::ApiError;
 use serde_json::{json, Value};
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::{
   env, fs,
   path::{Path, PathBuf},
@@ -17,25 +15,14 @@ const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const BASE: &str = "89abcdef0123456789abcdef0123456789abcdef";
 const EXHAUSTED: &str = "stopped after all attempts (authentication, rate limit, or billing)";
 const STOPPED: &str = "stopped: the review failed without a retryable API error";
-const GH: &str = r#"#!/bin/sh
-case "$*" in
-  "api --paginate repos/org/project/pulls/42") cat "$MOCK/pull.json" ;;
-  "api --paginate repos/org/project/pulls/42/files") echo '[{"filename":"crates/actor/bundle/src/lib.rs"}]' ;;
-  "api --paginate repos/org/project/issues/42/comments") echo '[]' ;;
-  "pr comment 42 --repo org/project --body-file $MOCK/claude-review.md") cat "$MOCK/claude-review.md" >> "$MOCK/posted"; echo sent >> "$MOCK/count" ;;
-  *) exit 1 ;;
-esac
-"#;
+/// The committed stand-in for `gh`. A test must not run a file it has just written: a child that
+/// another test forks at that moment still holds it open for writing (`ETXTBSY`, #2337).
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/claude-review-outcome-stubs");
 
 fn scratch() -> PathBuf {
   static RUNS: AtomicUsize = AtomicUsize::new(0);
   let dir = env::temp_dir().join(format!("claude-review-outcome-{}-{}", id(), RUNS.fetch_add(1, Ordering::Relaxed)));
   fs::create_dir(&dir).unwrap();
-  let bin = dir.join("bin");
-  fs::create_dir(&bin).unwrap();
-  fs::write(bin.join("gh"), GH).unwrap();
-  #[cfg(unix)]
-  fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
   fs::write(
     dir.join("pull.json"),
     json!({"head": {"sha": SHA, "repo": {"full_name": REPO}}, "base": {"sha": BASE}}).to_string(),
@@ -69,7 +56,7 @@ fn post(dir: &Path, report: &str, failure: &str) -> (usize, String) {
   let out = xtask_cli()
     .args(["claude-review", "post"])
     .env_clear()
-    .env("PATH", format!("{}:/usr/bin:/bin", dir.join("bin").display()))
+    .env("PATH", format!("{STUBS}:/usr/bin:/bin"))
     .env("MOCK", dir)
     .env("RUNNER_TEMP", dir)
     .env("GITHUB_REPOSITORY", REPO)
@@ -209,7 +196,7 @@ fn gate_checks(dir: &Path, shapes: &[Value], mutant: Option<DiagnosisMutant>) ->
   command
     .args(["claude-review", "gate"])
     .env_clear()
-    .env("PATH", format!("{}:/usr/bin:/bin", dir.join("bin").display()))
+    .env("PATH", format!("{STUBS}:/usr/bin:/bin"))
     .env("MOCK", dir)
     .env("GITHUB_EVENT_NAME", "pull_request")
     .env("GITHUB_EVENT_PATH", dir.join("event.json"))
@@ -421,7 +408,7 @@ fn gate_never_echoes_a_misplaced_shape_flag() {
   let out = xtask_cli()
     .args(["claude-review", "gate"])
     .env_clear()
-    .env("PATH", format!("{}:/usr/bin:/bin", dir.join("bin").display()))
+    .env("PATH", format!("{STUBS}:/usr/bin:/bin"))
     .env("MOCK", &dir)
     .env("GITHUB_EVENT_NAME", "pull_request")
     .env("GITHUB_EVENT_PATH", dir.join("event.json"))

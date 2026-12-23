@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in test binary for tests/check_runner_mbt.rs (#2337).
+if [ "$1" = --ignored ]; then
+  printf 'ign: test\n'
+else
+  printf 'a: test\nb: test\nign: test\n'
+fi
