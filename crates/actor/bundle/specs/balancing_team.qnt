@@ -484,7 +484,8 @@ module balancing_team {
   // Member 1 has lowered its bit and has not looked again when a sender
   // schedules it. Both of its threads are active, so the pool is full.
   run aRunBeginsBesideTheEndOfTheLastOneTest =
-    twoIdle("none").then(replaySend(1)).then(gets(1)).then(takes(1)).then(finishes(1, false)).then(idles(1))
+    startWith("none").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(gets(1)).then(takes(1)).then(finishes(1, false)).then(idles(1))
       .then(sends(11, 1)).then(asks(11)).then(gets(1))
       .expect(activeThreads(s) == 2 and isFull(s) and s.looking.get(1) == 1 and invariant)
       .then(looks(1)).expect(s.tickets.get(1) == 0 and activeThreads(s) == 2 and invariant)
@@ -499,32 +500,30 @@ module balancing_team {
       .then(resumes(1)).then(replayRun(1)).expect(s.suspended.get(1) == 0 and invariant)
 
   // --- named runs ---
-  // Members 1 and 2 are in the team and idle.
-  action twoIdle(mode: str): bool =
-    startWith(mode).then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
-  action threeIdleWith(mode: str, teamwork: bool, executor: str): bool =
-    (s' = start(mode, teamwork, executor)).then(replayJoin(1)).then(replayJoin(2)).then(replayJoin(3))
-      .then(replayRun(1)).then(replayRun(2)).then(replayRun(3))
-  action threeIdle(mode: str): bool = twoIdle(mode).then(replayJoin(3)).then(replayRun(3))
   // The bug of #70: member 1 is busy, and the next message is for member 1 too.
   run idleMemberTakesTheNextMessageTest =
-    twoIdle("none").then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
+    startWith("none").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
       .expect(s.holds.get(1) == 1 and s.tickets.get(2) == 1 and invariant)
       .then(replayRun(2)).expect(s.holds.get(2) == 2 and invariant)
   run noWalkLeavesTheMessageTest =
-    twoIdle("noWalk").then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
+    startWith("noWalk").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
       .expect(s.queue == [2] and not(noIdleMemberBesideAStuckMessage(s)))
   // Member 1 stops while a message waits for it, and member 2 takes it.
   run aStopLeavesTheMessageToTheTeamTest =
-    twoIdle("none").then(replaySend(1)).then(stops(1)).then(replayRun(1))
+    startWith("none").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(stops(1)).then(replayRun(1))
       .expect(s.closed.get(1) and s.queue == [1] and s.tickets.get(2) == 1 and invariant)
       .then(replaySend(1)).expect(s.queue == [1, 2] and invariant)
       .then(replayRun(2)).expect(s.holds.get(2) == 1 and invariant)
   run noWakeOnLeaveTest =
-    twoIdle("noWakeOnLeave").then(replaySend(1)).then(stops(1)).then(replayRun(1))
+    startWith("noWakeOnLeave").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(stops(1)).then(replayRun(1))
       .expect(s.queue == [1] and not(noIdleMemberBesideAStuckMessage(s)))
   run closeDrainsTest =
-    twoIdle("closeDrains").then(replaySend(1)).then(stops(1)).then(replayRun(1))
+    startWith("closeDrains").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(stops(1)).then(replayRun(1))
       .expect(s.lost == Set(1) and not(noMessageLost(s)))
   // A message arrives after the run of member 1 has looked for the last time
   // and before it lowers its bit.
@@ -535,9 +534,11 @@ module balancing_team {
       .then(walks(11)).then(idles(1)).then(looks(1))
       .expect(s.queue == [3] and not(noIdleMemberBesideAStuckMessage(s)))
   run ignoresBitTest =
-    twoIdle("ignoresBit").then(replaySend(1)).then(replaySend(1)).expect(not(oneRunPerMember(s)))
+    startWith("ignoresBit").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(replaySend(1)).expect(not(oneRunPerMember(s)))
   run takesTwiceTest =
-    twoIdle("takesTwice").then(replaySend(1)).then(replayRun(1)).expect(not(oneMemberPerMessage(s)))
+    startWith("takesTwice").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(replayRun(1)).expect(not(oneMemberPerMessage(s)))
   // Member 1 is in the team before its `Create`, so a walk hands it a message.
   run joinsEarlyTest =
     startWith("joinsEarly").then(joins(2)).then(starts(2)).then(replayRun(2)).then(joins(1))
@@ -545,72 +546,90 @@ module balancing_team {
       .expect(not(createFirst(s)))
   // Everybody has stopped. The message waits for whoever joins next.
   run aLaterMemberTakesWhatTheTeamLeftTest =
-    twoIdle("none").then(stops(1)).then(replayRun(1)).then(stops(2)).then(replayRun(2)).then(replaySend(1))
+    startWith("none").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(stops(1)).then(replayRun(1)).then(stops(2)).then(replayRun(2)).then(replaySend(1))
       .expect(s.team == [] and s.queue == [1] and invariant)
       .then(replayJoin(3)).then(replayRun(3)).expect(s.holds.get(3) == 1 and invariant)
   // As in Pekko, a suspend from outside that comes before the message is
   // taken wakes nobody. The member takes the message once it is resumed.
   run aSuspendBeforeTheTakeWakesNobodyTest =
-    twoIdle("none").then(replaySend(1)).then(suspends(1)).then(replayRun(1))
+    startWith("none").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(suspends(1)).then(replayRun(1))
       .expect(s.excused and s.queue == [1] and s.tickets.get(2) == 0 and invariant)
       .then(resumes(1)).then(replayRun(1)).expect(s.holds.get(1) == 1 and not(s.excused) and invariant)
   // Message 1 waits as above. The next send schedules member 2 alone, which
   // takes message 1, and message 2 waits beside member 3.
   run theNextSendDoesNotRepairItTest =
-    threeIdle("none").then(replaySend(1)).then(suspends(1)).then(replayRun(1)).then(replaySend(2))
-      .then(replayRun(2))
+    startWith("none").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replayJoin(3)).then(replayRun(3)).then(replaySend(1)).then(suspends(1)).then(replayRun(1))
+      .then(replaySend(2)).then(replayRun(2))
       .expect(s.holds.get(2) == 1 and s.queue == [2] and s.tickets.get(3) == 0 and s.excused and invariant)
       .then(replayFinish(2, false)).expect(s.holds.get(2) == 2 and not(s.excused) and invariant)
   // Both threads are busy, so nobody wakes member 3.
   run aFullExecutorWakesNobodyTest =
-    threeIdle("none").then(replaySend(1)).then(replayRun(1)).then(replaySend(2)).then(replayRun(2))
-      .then(replaySend(1)).expect(s.queue == [3] and s.tickets.get(3) == 0 and s.excused and invariant)
+    startWith("none").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replayJoin(3)).then(replayRun(3)).then(replaySend(1)).then(replayRun(1)).then(replaySend(2))
+      .then(replayRun(2)).then(replaySend(1))
+      .expect(s.queue == [3] and s.tickets.get(3) == 0 and s.excused and invariant)
       .then(replayFinish(1, false)).expect(s.holds.get(1) == 3 and invariant)
   run anExecutorWithoutMetricsWakesTheThirdTest =
-    threeIdleWith("none", true, "silent").then(replaySend(1)).then(replayRun(1)).then(replaySend(2)).then(replayRun(2))
-      .then(replaySend(1)).expect(s.queue == [3] and s.tickets.get(3) == 1 and invariant)
+    (s' = start("none", true, "silent")).then(replayJoin(1)).then(replayJoin(2)).then(replayJoin(3))
+      .then(replayRun(1)).then(replayRun(2)).then(replayRun(3)).then(replaySend(1)).then(replayRun(1))
+      .then(replaySend(2)).then(replayRun(2)).then(replaySend(1))
+      .expect(s.queue == [3] and s.tickets.get(3) == 1 and invariant)
   // A thread pool that has been quiet has no thread, and 0 active threads are
   // as many as it has. Everybody is idle, and the message still waits.
-  action emptyPool(mode: str): bool =
-    threeIdleWith(mode, true, "threadPool").then(stops(1)).then(replayRun(1)).then(shrinks).then(shrinks)
-      .expect(s.threads == 0).then(replaySend(1))
   run aThreadPoolWithoutAThreadIsFullTest =
-    emptyPool("none")
+    (s' = start("none", true, "threadPool")).then(replayJoin(1)).then(replayJoin(2)).then(replayJoin(3))
+      .then(replayRun(1)).then(replayRun(2)).then(replayRun(3)).then(stops(1)).then(replayRun(1))
+      .then(shrinks).then(shrinks).expect(s.threads == 0).then(replaySend(1))
       .expect(s.queue == [1] and not(isAnyRunWaiting(s)) and s.excused and invariant)
       .then(replaySend(2)).expect(s.threads == 1 and s.tickets.get(2) == 1 and invariant)
       .then(replayRun(2)).expect(s.holds.get(2) == 1 and s.queue == [2] and invariant)
   run emptyNotFullTest =
-    emptyPool("emptyNotFull").expect(s.queue == [1] and s.tickets.get(2) == 1 and not(s.excused))
+    (s' = start("emptyNotFull", true, "threadPool")).then(replayJoin(1)).then(replayJoin(2)).then(replayJoin(3))
+      .then(replayRun(1)).then(replayRun(2)).then(replayRun(3)).then(stops(1)).then(replayRun(1))
+      .then(shrinks).then(shrinks).expect(s.threads == 0).then(replaySend(1))
+      .expect(s.queue == [1] and s.tickets.get(2) == 1 and not(s.excused))
   // Its one thread is busy, so it is full, although it may have two.
   run aShrunkThreadPoolIsFullTest =
-    threeIdleWith("none", true, "threadPool").then(shrinks).then(shrinks).then(replaySend(1)).then(replayRun(1))
-      .then(replaySend(1))
+    (s' = start("none", true, "threadPool")).then(replayJoin(1)).then(replayJoin(2)).then(replayJoin(3))
+      .then(replayRun(1)).then(replayRun(2)).then(replayRun(3)).then(shrinks).then(shrinks).then(replaySend(1))
+      .then(replayRun(1)).then(replaySend(1))
       .expect(s.threads == 1 and s.queue == [2] and not(isAnyRunWaiting(s)) and s.excused and invariant)
       .then(replayFinish(1, false)).expect(s.holds.get(1) == 2 and invariant)
   // With two threads, one of them idle, the same send wakes member 2.
   run aThreadPoolWithAnIdleThreadWakesAnotherTest =
-    threeIdleWith("none", true, "threadPool").then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
-      .expect(s.threads == 2 and s.tickets.get(2) == 1 and invariant)
+    (s' = start("none", true, "threadPool")).then(replayJoin(1)).then(replayJoin(2)).then(replayJoin(3))
+      .then(replayRun(1)).then(replayRun(2)).then(replayRun(3)).then(replaySend(1)).then(replayRun(1))
+      .then(replaySend(1)).expect(s.threads == 2 and s.tickets.get(2) == 1 and invariant)
   run withoutTeamworkNobodyElseIsWokenTest =
-    threeIdleWith("none", false, "forkJoin").then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
-      .expect(s.queue == [2] and s.tickets.get(2) == 0 and s.excused and invariant)
+    (s' = start("none", false, "forkJoin")).then(replayJoin(1)).then(replayJoin(2)).then(replayJoin(3))
+      .then(replayRun(1)).then(replayRun(2)).then(replayRun(3)).then(replaySend(1)).then(replayRun(1))
+      .then(replaySend(1)).expect(s.queue == [2] and s.tickets.get(2) == 0 and s.excused and invariant)
       .then(replayFinish(1, false)).expect(s.holds.get(1) == 2 and invariant)
   run skipsSuspendedTest =
-    twoIdle("skipsSuspended").then(suspends(1)).then(replayRun(1)).then(replaySend(1))
+    startWith("skipsSuspended").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(suspends(1)).then(replayRun(1)).then(replaySend(1))
       .expect(not(noIdleMemberBesideAStuckMessage(s)))
   run aSuspendedAddresseeLeavesTheMessageToTheTeamTest =
-    twoIdle("none").then(suspends(1)).then(replayRun(1)).then(replaySend(1))
+    startWith("none").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(suspends(1)).then(replayRun(1)).then(replaySend(1))
       .expect(s.tickets.get(2) == 1 and invariant)
   run skipsClosedTest =
-    twoIdle("skipsClosed").then(stops(1)).then(replayRun(1)).then(replaySend(1))
+    startWith("skipsClosed").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(stops(1)).then(replayRun(1)).then(replaySend(1))
       .expect(not(noIdleMemberBesideAStuckMessage(s)))
   run firstOnlyTest =
-    twoIdle("firstOnly").then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
+    startWith("firstOnly").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
       .expect(not(noIdleMemberBesideAStuckMessage(s)))
   run alwaysFullTest =
-    twoIdle("alwaysFull").then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
+    startWith("alwaysFull").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
       .expect(not(s.excused) and not(noIdleMemberBesideAStuckMessage(s)))
   run takesSuspendedTest =
-    twoIdle("takesSuspended").then(replaySend(1)).then(suspends(1)).then(replayRun(1))
+    startWith("takesSuspended").then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
+      .then(replaySend(1)).then(suspends(1)).then(replayRun(1))
       .expect(not(suspendedTakesNothing(s)))
 }
