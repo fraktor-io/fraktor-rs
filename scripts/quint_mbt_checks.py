@@ -177,6 +177,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "tokio",
             "--test",
             "tokio_persistence_bundle_cancel_mbt_test",
+            "--test",
+            "operation_timeouts",
             "--",
             "--ignored",
         ),

@@ -16,7 +16,9 @@
 
 //! Owned `Send + 'static` persistence requests executed inside supervised Tokio tasks.
 
-use fraktor_persistence_kernel::lifecycle::PersistenceCommand;
+use std::time::Duration;
+
+use fraktor_persistence_kernel::{lifecycle::PersistenceCommand, OperationTimeouts};
 use fraktor_persistence_port::{
   durable_state::DurableStateRecord,
   journal::JournalWriteBatch,
@@ -136,6 +138,37 @@ pub enum TokioPersistenceRequest {
 }
 
 impl TokioPersistenceRequest {
+  /// The limit of the call itself, which starts when the plugin receives it.
+  ///
+  /// In Pekko the journal and the snapshot store have this limit, but not for a replay.
+  pub(super) const fn call_limit(&self, timeouts: &OperationTimeouts) -> Option<Duration> {
+    match self {
+      | Self::WriteMessages { .. } | Self::DeleteMessagesTo { .. } | Self::ReadHighestSequenceNr { .. } => {
+        timeouts.journal.limit()
+      },
+      | Self::LoadSnapshot { .. }
+      | Self::SaveSnapshot { .. }
+      | Self::DeleteSnapshot { .. }
+      | Self::DeleteSnapshots { .. } => timeouts.snapshot.limit(),
+      | Self::UpsertObject { .. } | Self::DeleteObject { .. } => timeouts.state_write.limit(),
+      | Self::ReplayMessages { .. } | Self::GetObject { .. } => None,
+    }
+  }
+
+  /// The limit of the recovery step that makes this request. It starts with the request, so the time behind other
+  /// calls also counts.
+  ///
+  /// In Pekko the recovering actor has this limit.
+  pub(super) const fn recovery_limit(&self, timeouts: &OperationTimeouts) -> Option<Duration> {
+    match self {
+      | Self::LoadSnapshot { .. } | Self::ReadHighestSequenceNr { .. } | Self::ReplayMessages { .. } => {
+        timeouts.replay.limit()
+      },
+      | Self::GetObject { .. } => timeouts.state_recovery.limit(),
+      | _ => None,
+    }
+  }
+
   /// Converts a storage [`PersistenceCommand`] into an owned [`TokioPersistenceRequest`].
   ///
   /// Returns `None` for actor-lifecycle commands (`ScheduleBackoff`, `StopActor`) that do not

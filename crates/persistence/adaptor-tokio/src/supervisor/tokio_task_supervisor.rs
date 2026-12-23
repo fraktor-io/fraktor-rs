@@ -24,7 +24,9 @@ use std::{
   time::Duration,
 };
 
-use fraktor_persistence_kernel::{resolve_durable_state_store, resolve_journal, resolve_snapshot_store};
+use fraktor_persistence_kernel::{
+  resolve_durable_state_store, resolve_journal, resolve_snapshot_store, OperationTimeout, OperationTimeouts,
+};
 use fraktor_persistence_port::{
   durable_state::DurableStateRecord,
   journal::{JournalWriteBatch, ReplayFailure, ReplayRead},
@@ -34,7 +36,7 @@ use fraktor_persistence_port::{
 use tokio::{
   select, spawn,
   sync::{mpsc, watch},
-  time::sleep,
+  time::{sleep, Instant},
 };
 
 use crate::driver::{TokioDriver, TokioDriverError, TokioDriverShutdown};
@@ -54,8 +56,23 @@ struct SupervisedTaskContext {
   answer: Option<PluginAnswer>,
   shutdown: TokioDriverShutdown,
   cancel_rx: watch::Receiver<bool>,
-  timeout: Option<Duration>,
+  limits: Limits,
   reply: PendingReply,
+}
+
+/// The two limits of a request. The one that ends first fails it.
+struct Limits {
+  /// Starts when the plugin receives the call.
+  call: Option<Duration>,
+  requested: Instant,
+  /// Starts at `requested`.
+  recovery: Option<Duration>,
+}
+
+impl Limits {
+  fn new(request: &TokioPersistenceRequest, timeouts: &OperationTimeouts) -> Self {
+    Self { call: request.call_limit(timeouts), requested: Instant::now(), recovery: request.recovery_limit(timeouts) }
+  }
 }
 
 /// The kind and the identifier of a plugin.
@@ -70,7 +87,9 @@ type PluginKey = (&'static str, Option<PersistencePluginId>);
 ///
 /// As in Pekko, the calls to one plugin start in request order, so a recovery reads after the store
 /// has every earlier write. The calls to a durable state store do not wait for each other.
-/// The timeout of a call counts from the moment when the plugin receives it.
+/// Every call has the time limit of Pekko by default, see [`OperationTimeouts`]. The limit counts from the moment when
+/// the plugin receives the call. The limit of a recovery step counts from its request, so there the time behind other
+/// calls also counts. The Tokio runtime of the calls must have its timer enabled.
 /// The reply to a call that is cancelled or exceeds its limit arrives at once.
 /// The call itself goes on, and its late result is dropped, so such a write can still be stored.
 ///
@@ -79,6 +98,7 @@ type PluginKey = (&'static str, Option<PersistencePluginId>);
 pub struct TokioTaskSupervisor<R: PersistencePluginRegistry> {
   registry: Arc<R>,
   driver: TokioDriver,
+  timeouts: OperationTimeouts,
   session_id: u64,
   next_request_id: u64,
   in_flight: BTreeMap<u64, watch::Sender<bool>>,
@@ -107,6 +127,7 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
     Self {
       registry: Arc::new(registry),
       driver,
+      timeouts: OperationTimeouts::default(),
       session_id: 1,
       next_request_id: 1,
       in_flight: BTreeMap::new(),
@@ -117,6 +138,15 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
       reply_tx,
       reply_rx,
     }
+  }
+
+  /// Replaces the time limit of each kind of storage call, which is [`OperationTimeouts::default`] otherwise.
+  ///
+  /// A driver with a timeout of its own ([`TokioDriver::with_timeout`]) applies that timeout to every call instead.
+  #[must_use]
+  pub const fn with_timeouts(mut self, timeouts: OperationTimeouts) -> Self {
+    self.timeouts = timeouts;
+    self
   }
 
   /// Sets whether the replies to the writes of one journal plugin arrive in the order of the requests.
@@ -148,18 +178,22 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
     &self.driver
   }
 
-  /// Spawns a supervised `Send + 'static` task for `request` using this supervisor's default timeout.
+  /// Spawns a supervised `Send + 'static` task for `request` with the timeout of this supervisor's driver, or
+  /// else with the limit for its kind of call (see [`Self::with_timeouts`]).
   ///
   /// Returns `(session_id, request_id)` identifying the spawned attempt.
   pub fn spawn_request(&mut self, request: TokioPersistenceRequest) -> (u64, u64) {
-    self.spawn_internal(request, self.driver.timeout())
+    let timeouts = self.driver.timeout().map_or(self.timeouts, uniform);
+    self.spawn_internal(request, &timeouts)
   }
 
   /// Spawns a supervised `Send + 'static` task for `request` with an explicit `timeout` override.
   ///
+  /// The timeout replaces both the limit of the call and the one of its recovery step.
+  ///
   /// Returns `(session_id, request_id)` identifying the spawned attempt.
   pub fn spawn_request_with_timeout(&mut self, request: TokioPersistenceRequest, timeout: Duration) -> (u64, u64) {
-    self.spawn_internal(request, Some(timeout))
+    self.spawn_internal(request, &uniform(timeout))
   }
 
   /// Requests cooperative cancellation of an in-flight task by `request_id`.
@@ -255,7 +289,7 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
     }
   }
 
-  fn spawn_internal(&mut self, request: TokioPersistenceRequest, timeout: Option<Duration>) -> (u64, u64) {
+  fn spawn_internal(&mut self, request: TokioPersistenceRequest, timeouts: &OperationTimeouts) -> (u64, u64) {
     let session_id = self.session_id;
     let request_id = self.next_request_id;
     self.next_request_id = self.next_request_id.saturating_add(1);
@@ -267,9 +301,10 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
       self.ordered_writes.entry(journal.clone()).or_default().insert(request_id, None);
     }
     let reply = PendingReply::new(session_id, request_id, ordered_by, self.reply_tx.clone());
+    let limits = Limits::new(&request, timeouts);
     let shutdown = self.driver.shutdown_handle().clone();
     let answer = (!shutdown.is_triggered()).then(|| self.send(request));
-    let ctx = SupervisedTaskContext { answer, shutdown, cancel_rx, timeout, reply };
+    let ctx = SupervisedTaskContext { answer, shutdown, cancel_rx, limits, reply };
     drop(spawn(supervise_task(ctx)));
     (session_id, request_id)
   }
@@ -317,9 +352,13 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
   }
 }
 
+const fn uniform(limit: Duration) -> OperationTimeouts {
+  OperationTimeouts::uniform(OperationTimeout::After(limit))
+}
+
 async fn supervise_task(mut ctx: SupervisedTaskContext) {
   let outcome = match ctx.answer {
-    | Some(answer) => await_supervised(answer, &ctx.shutdown, &mut ctx.cancel_rx, ctx.timeout).await,
+    | Some(answer) => await_supervised(answer, &ctx.shutdown, &mut ctx.cancel_rx, &ctx.limits).await,
     | None => Err(TokioDriverError::Shutdown),
   };
   ctx.reply.send(outcome);
@@ -329,15 +368,21 @@ async fn await_supervised(
   answer: PluginAnswer,
   shutdown: &TokioDriverShutdown,
   cancel_rx: &mut watch::Receiver<bool>,
-  timeout: Option<Duration>,
+  limits: &Limits,
 ) -> Result<TokioPersistenceResponse, TokioDriverError> {
   let wait_cancel = async {
     drop(cancel_rx.wait_for(|cancelled| *cancelled).await);
   };
-  let expired = async {
-    match (timeout, answer.started.await) {
+  let call_expired = async {
+    match (limits.call, answer.started.await) {
       | (Some(limit), Ok(started)) => sleep(limit.saturating_sub(started.elapsed())).await,
       | _ => pending().await,
+    }
+  };
+  let recovery_expired = async {
+    match limits.recovery {
+      | Some(limit) => sleep(limit.saturating_sub(limits.requested.elapsed())).await,
+      | None => pending().await,
     }
   };
   select! {
@@ -345,7 +390,8 @@ async fn await_supervised(
     () = shutdown.wait_triggered() => Err(TokioDriverError::Shutdown),
     () = wait_cancel => Err(TokioDriverError::Cancelled),
     answered = answer.response => answered.unwrap_or(Err(TokioDriverError::RuntimeStopped)),
-    () = expired => Err(TokioDriverError::TimedOut),
+    () = call_expired => Err(TokioDriverError::TimedOut),
+    () = recovery_expired => Err(TokioDriverError::TimedOut),
   }
 }
 

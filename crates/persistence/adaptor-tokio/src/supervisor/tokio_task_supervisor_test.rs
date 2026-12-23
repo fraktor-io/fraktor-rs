@@ -35,7 +35,9 @@ use crate::{
   TokioPluginRegistry,
 };
 
-use super::{await_supervised, PluginAnswer, TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskSupervisor};
+use super::{
+  await_supervised, Limits, PluginAnswer, TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskSupervisor,
+};
 
 struct ReadyJournal;
 
@@ -66,6 +68,10 @@ impl JournalPort for ReadyJournal {
   }
 }
 
+fn call_limit(call: Option<Duration>) -> Limits {
+  Limits { call, requested: Instant::now(), recovery: None }
+}
+
 /// A call that the plugin has received, with the sender of its response.
 fn started_call() -> (oneshot::Sender<Result<TokioPersistenceResponse, TokioDriverError>>, PluginAnswer) {
   let (start, started) = oneshot::channel();
@@ -81,7 +87,7 @@ async fn await_supervised_completes_answered_call_even_with_zero_timeout() {
   let shutdown = TokioDriverShutdown::new();
   let (_cancel_tx, mut cancel_rx) = watch::channel(false);
 
-  let outcome = await_supervised(answer, &shutdown, &mut cancel_rx, Some(Duration::ZERO)).await;
+  let outcome = await_supervised(answer, &shutdown, &mut cancel_rx, &call_limit(Some(Duration::ZERO))).await;
   assert_eq!(outcome, Ok(TokioPersistenceResponse::ReadHighestSequenceNr(Ok(42))));
 }
 
@@ -91,7 +97,7 @@ async fn await_supervised_times_out_open_call_with_zero_timeout() {
   let shutdown = TokioDriverShutdown::new();
   let (_cancel_tx, mut cancel_rx) = watch::channel(false);
 
-  let outcome = await_supervised(answer, &shutdown, &mut cancel_rx, Some(Duration::ZERO)).await;
+  let outcome = await_supervised(answer, &shutdown, &mut cancel_rx, &call_limit(Some(Duration::ZERO))).await;
   assert_eq!(outcome, Err(TokioDriverError::TimedOut));
 }
 
@@ -102,7 +108,7 @@ async fn a_call_that_the_runtime_dropped_reports_the_stopped_runtime() {
   let shutdown = TokioDriverShutdown::new();
   let (_cancel_tx, mut cancel_rx) = watch::channel(false);
 
-  let outcome = await_supervised(answer, &shutdown, &mut cancel_rx, None).await;
+  let outcome = await_supervised(answer, &shutdown, &mut cancel_rx, &call_limit(None)).await;
   assert_eq!(outcome, Err(TokioDriverError::RuntimeStopped));
 }
 
