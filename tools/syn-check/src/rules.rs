@@ -3,6 +3,7 @@ use crate::rule::Rule;
 mod ambiguous_suffix;
 pub(crate) mod cfg_std_forbid;
 pub(crate) mod function_complexity;
+mod hand_over_order;
 mod inline_qualified_path;
 pub(crate) mod internal_pub_fn;
 mod lock_callback;
@@ -35,5 +36,6 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(internal_pub_fn::InternalPubFn),
     Box::new(tell_self_sender::TellSelfSender),
     Box::new(no_compat_shim::NoCompatShim),
+    Box::new(hand_over_order::HandOverOrder),
   ]
 }

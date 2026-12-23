@@ -46,7 +46,7 @@ fn git_z(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
 
 /// The paths changed in the working tree, the index and the untracked files since
 /// `base`, the same set `scripts/select_fast_gates_git.py` reads.
-fn changed_paths(root: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn changed_paths(root: &Path) -> Result<Vec<String>, String> {
   let base = merge_base(root).ok_or("no merge-base with origin/main or main")?;
   let diff = |extra: &[&str]| {
     let mut args = vec!["diff", "--name-only", "-z", "--no-renames"];
@@ -59,6 +59,12 @@ fn changed_paths(root: &Path) -> Result<Vec<String>, String> {
   paths.extend(diff(&["--cached"])?);
   paths.extend(git_z(root, &["ls-files", "-z", "--others", "--exclude-standard"])?);
   Ok(paths)
+}
+
+/// The paths of the commits since the same merge-base: what a pull request shows CI.
+pub(crate) fn committed_paths(root: &Path) -> Result<Vec<String>, String> {
+  let base = merge_base(root).ok_or("no merge-base with origin/main or main")?;
+  git_z(root, &["diff", "--name-only", "-z", "--no-renames", &base, "HEAD", "--"])
 }
 
 /// Runs `scope-select [--root DIR]` and returns the verdict or a reason it could not decide.

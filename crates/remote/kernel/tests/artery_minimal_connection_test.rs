@@ -865,9 +865,11 @@ fn control_messages_match_pekko_wire() {
   assert_eq!(&envelope[offset..], quarantined_bytes.as_slice());
   assert_eq!(Quarantined::decode(&envelope[offset..]), Ok(notice.clone()));
 
-  // Wire dispatch through ControlConnection -> InboundConnection publishes only on exact target match.
+  // Wire dispatch through ControlConnection -> InboundConnection publishes only on exact target match,
+  // once the handshake of the sender is completed.
   let mut sender = System::new(a.clone(), b.address().clone());
   let mut receiver = System::new(b.clone(), a.address().clone());
+  sender.association.pull();
   sender.association.outlet_mut().send_quarantined(&notice);
   sender
     .association

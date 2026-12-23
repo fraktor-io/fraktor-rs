@@ -25,6 +25,7 @@ mod persistence_journal_port_mbt_test;
 mod persistence_port_future_mbt_test;
 mod persistence_read_journal_port_mbt_test;
 mod persistence_recovery_and_journal_mbt_test;
+mod persistence_replay_filter_mbt_test;
 mod persistence_snapshot_port_mbt_test;
 mod persistence_state_and_delivery_mbt_test;
 mod persistence_state_error_mbt_test;

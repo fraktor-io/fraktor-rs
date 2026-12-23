@@ -226,7 +226,7 @@ class SelectRustScopeTest(unittest.TestCase):
                 "STUB_CARGO_LOG": str(cargo_log),
             }
             result = subprocess.run(
-                ["bash", str(scripts_dir / "check_pr.sh")],
+                ["bash", str(scripts_dir / "check_pr.sh"), "--full"],
                 cwd=repo,
                 env=env,
                 capture_output=True,

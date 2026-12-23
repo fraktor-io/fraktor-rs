@@ -33,14 +33,18 @@ use portable_atomic::{AtomicBool, Ordering};
 /// the same reason (#94): the hand-over of the boundary's envelopes to the
 /// pool, and the take of what the close of the system left for the call that
 /// drove it. The close raises the attention itself.
-pub(super) struct SettleAttention {
+///
+/// A sender asks for the end through [`is_end_raised`](Self::is_end_raised)
+/// (#105). It takes no lock, so that read and the raise are `SeqCst`, as
+/// every access to the run it left in the mailbox is.
+pub(crate) struct SettleAttention {
   end: AtomicBool,
   callbacks: AtomicBool,
 }
 
 impl SettleAttention {
   /// A running system: no end is asked for and no callback is driven.
-  pub(super) const fn new() -> Self {
+  pub(crate) const fn new() -> Self {
     Self { end: AtomicBool::new(false), callbacks: AtomicBool::new(false) }
   }
 
@@ -48,7 +52,15 @@ impl SettleAttention {
   /// for, or that the system closes. It is never lowered: the system goes on
   /// to terminate.
   pub(super) fn raise_end(&self) {
-    self.end.store(true, Ordering::Release);
+    self.end.store(true, Ordering::SeqCst);
+  }
+
+  /// Returns whether the end or the fatal shutdown of the system has been
+  /// asked for, in the one order of all `SeqCst` accesses. The thread that
+  /// has just left a run in its mailbox asks this: when it reads `false`, the
+  /// end finds the run.
+  pub(crate) fn is_end_raised(&self) -> bool {
+    self.end.load(Ordering::SeqCst)
   }
 
   /// Records whether the termination callbacks are being driven.

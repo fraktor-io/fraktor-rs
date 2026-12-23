@@ -27,6 +27,7 @@ mod lean_layout;
 mod lean_lint;
 mod lean_lock;
 mod ledger_scala_cases;
+mod light_check;
 mod mbt_fidelity;
 mod mbt_manifest;
 mod mbt_negative;
@@ -269,6 +270,9 @@ fn main() -> ExitCode {
   let args: Vec<_> = env::args().skip(1).collect();
   if args.first().is_some_and(|s| s == "fast-gates-run") {
     return fast_gates_run::execute(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "light-check") {
+    return light_check::execute(&args[1..]);
   }
   if args.first().is_some_and(|s| s == "lean-lint") {
     return lean_lint::execute_lint(&args[1..]);

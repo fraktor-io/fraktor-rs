@@ -1004,6 +1004,12 @@ impl<C: MailboxCell> Mailbox<C> {
     &self.status
   }
 
+  /// Returns the number of the last run that drew one, and whether that run
+  /// waits in the mailbox, for a replay that compares both with its model.
+  pub(crate) fn last_run_for_replay(&self) -> (u64, bool) {
+    self.waiting.last()
+  }
+
   /// Returns whether a system message is waiting.
   pub(crate) fn has_system_messages(&self) -> bool {
     self.has_queued_system_messages()

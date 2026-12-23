@@ -1,0 +1,13 @@
+{
+  "spec": "tools/xtask/specs/light_check.qnt",
+  "source": "tools/xtask/tests/light_check_mbt.rs",
+  "layer": "domain",
+  "target_crate": "xtask-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "light_check_mbt",
+  "test": "rejects_leaving_out_a_check_no_ci_job_runs",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "negative"
+}

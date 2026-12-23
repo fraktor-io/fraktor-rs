@@ -1,0 +1,7 @@
+category: Intended difference (the persistence kernel has no logging)
+topic: Warnings of `ReplayFilter` in `fraktor-persistence-kernel`
+pekko_source: '`ReplayFilter.scala:92-103,110-122,134-153,181-185`'
+current_behavior: Pekko v2.0.0 logs a warning for each invalid replayed event in the `RepairByDiscardOld` and `Warn` modes. In fraktor, the kernel crate has no logging, so it counts those events. The host reads the count through `PersistentActor::replay_warnings` after the recovery and can log it. The count does not name the events.
+issue: '#2404'
+resolution_plan: Keep. The host decides how to report the count.
+status: —

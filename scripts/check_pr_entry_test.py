@@ -80,7 +80,7 @@ class CheckPrKacheTest(unittest.TestCase):
             **extra,
         }
         result = subprocess.run(
-            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            ["bash", str(self.repo / "scripts" / "check_pr.sh"), "--full"],
             cwd=self.repo,
             env=env,
             capture_output=True,
@@ -222,7 +222,7 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
 
     def run_core(self, code: int = 0, **extra: str) -> str:
         result = subprocess.run(
-            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            ["bash", str(self.repo / "scripts" / "check_pr.sh"), "--full"],
             cwd=self.repo,
             env=self.env(**extra),
             capture_output=True,
@@ -290,7 +290,7 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
         self.fast_gates(0, then=f'touch "{started}"\nexec sleep 20\n')
         stream = subprocess.PIPE if close_pipes else subprocess.DEVNULL
         process = subprocess.Popen(
-            [bash_bin, str(self.repo / "scripts" / "check_pr.sh")],
+            [bash_bin, str(self.repo / "scripts" / "check_pr.sh"), "--full"],
             cwd=self.repo,
             env=self.env(),
             stdout=stream,
@@ -408,7 +408,7 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
 
     def start_core(self, **extra: str) -> subprocess.Popen[bytes]:
         return subprocess.Popen(
-            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            ["bash", str(self.repo / "scripts" / "check_pr.sh"), "--full"],
             cwd=self.repo,
             env=self.env(**extra),
             stdout=subprocess.DEVNULL,
@@ -435,7 +435,7 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
         runs.chmod(0o555)
         self.addCleanup(runs.chmod, 0o755)
         result = subprocess.run(
-            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            ["bash", str(self.repo / "scripts" / "check_pr.sh"), "--full"],
             cwd=self.repo,
             env=self.env(),
             capture_output=True,
@@ -470,7 +470,7 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
     def test_a_run_without_cargo_stops_and_keeps_the_build_outputs(self) -> None:
         (self.bin / "cargo").unlink()
         result = subprocess.run(
-            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            ["bash", str(self.repo / "scripts" / "check_pr.sh"), "--full"],
             cwd=self.repo,
             env=self.env(),
             capture_output=True,
@@ -484,7 +484,7 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
     def test_a_scoped_rust_run_requires_wasm32_target_with_guidance(self) -> None:
         self.write(self.repo / "scripts" / "select_rust_scope.py", "print('fraktor-actor-port')\n")
         result = subprocess.run(
-            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            ["bash", str(self.repo / "scripts" / "check_pr.sh"), "--full"],
             cwd=self.repo,
             env=self.env(),
             capture_output=True,
@@ -512,7 +512,7 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
             self.write(self.repo / "scripts" / script, "pass\n")
         self.write(self.repo / "tools" / "quint-shards-domain" / "differential.py", "pass\n")
         result = subprocess.run(
-            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            ["bash", str(self.repo / "scripts" / "check_pr.sh"), "--full"],
             cwd=self.repo,
             env=self.env(),
             capture_output=True,
