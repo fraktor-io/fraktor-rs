@@ -15,6 +15,12 @@
 // - Pekko has no effector. There, one `EventSourcedBehavior` handles commands and owns the journal
 //   calls. Here the aggregate is an ordinary typed actor, and a hidden child actor owns the journal
 //   calls, so a continuation runs in the aggregate after the store actor's reply.
+// - Signals wait during recovery and a write. Pekko hands them to the signal handler at once
+//   (`ReplayingEvents.scala:122-129`, `Running.scala:882-890`). The model has no signals.
+// - A failure does not signal the aggregate before it fails (`ReplayingEvents.scala:271`,
+//   `Running.scala:852,862`).
+// - No recovery permit (`RequestingRecoveryPermit.scala:52-58`), and no restart that keeps the
+//   waiting commands (`EventSourcedBehaviorImpl.scala:145-146,253`).
 // - `Crash` has no counterpart: a journal call that panics ends the write as a failure.
 //
 // One action is one stimulus, and the aggregate then runs until it is idle. A `Persist` command

@@ -1,0 +1,7 @@
+category: Temporary
+topic: Notice of a failed recovery or write to an `EventSourcedEffector` aggregate
+pekko_source: '`persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:271`, `Running.scala:852,862`'
+current_behavior: Pekko v2.0.0 hands `RecoveryFailed`, `JournalPersistFailed`, or `JournalPersistRejected` to the signal handler, and then throws the exception. In fraktor, the aggregate fails with `EffectorError` without such a signal. A supervisor sees the error.
+issue: '#947'
+resolution_plan: Add the notice together with `BackoffConfig`, and delete this entry.
+status: open

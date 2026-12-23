@@ -1,0 +1,7 @@
+category: Temporary
+topic: Number of `EventSourcedEffector` aggregates that recover at the same time
+pekko_source: '`persistence/src/main/scala/org/apache/pekko/persistence/RecoveryPermitter.scala:46-97`, `persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RequestingRecoveryPermit.scala:52-58`, `persistence/src/main/resources/reference.conf:18`'
+current_behavior: Pekko v2.0.0 lets at most 50 persistent actors recover at the same time. The others wait for a permit. In fraktor, every aggregate starts its recovery at once.
+issue: '#947'
+resolution_plan: Add the permit before #947 closes, or move it to its own issue, and delete this entry.
+status: open
