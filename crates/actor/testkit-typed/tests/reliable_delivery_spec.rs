@@ -684,7 +684,9 @@ struct Divergence {
   action: String,
   model: u64,
   actual: u64,
-  same_demand: bool,
+  /// Demand of the model and of the controllers when they differ: the sequence requested from the
+  /// producer, and the confirmation in that request.
+  demand: Option<((u64, u64), (u64, u64))>,
 }
 
 impl PartialEq for Snapshot {
@@ -694,12 +696,13 @@ impl PartialEq for Snapshot {
     }
     let (model, actual) = if self.runtime.is_some() { (other, self) } else { (self, other) };
     if let Some((action, mismatch)) = &actual.runtime {
+      let demand = |snapshot: &Self| (snapshot.state.requested, snapshot.state.acknowledged);
+      let demands = (demand(model), demand(actual));
       mismatch.borrow_mut().get_or_insert(Divergence {
         action: action.clone(),
         model: model.state.delivered,
         actual: actual.state.delivered,
-        same_demand: model.state.requested == actual.state.requested
-          && model.state.acknowledged == actual.state.acknowledged,
+        demand: (demands.0 != demands.1).then_some(demands),
       });
     }
     false
@@ -997,7 +1000,7 @@ fn rejects_skipped_delivery() {
     "if (n < received) n + 2",
     "0x431",
     4,
-    Divergence { action: "confirm".into(), model: 3, actual: 2, same_demand: true },
+    Divergence { action: "confirm".into(), model: 3, actual: 2, demand: None },
   );
 }
 
@@ -1010,7 +1013,7 @@ fn rejects_missing_restart_delivery() {
     "if (resend) delivered else 0",
     "0x4b6",
     7,
-    Divergence { action: "restart".into(), model: 0, actual: 3, same_demand: true },
+    Divergence { action: "restart".into(), model: 0, actual: 3, demand: None },
   );
 }
 
@@ -1023,7 +1026,7 @@ fn rejects_idle_restart_without_first() {
     "else first,",
     "0x433",
     4,
-    Divergence { action: "send".into(), model: 0, actual: 2, same_demand: true },
+    Divergence { action: "send".into(), model: 0, actual: 2, demand: None },
   );
 }
 
@@ -1036,7 +1039,7 @@ fn rejects_ignored_late_request() {
     "limit",
     "0x61c",
     8,
-    Divergence { action: "replaced".into(), model: 3, actual: 3, same_demand: false },
+    Divergence { action: "replaced".into(), model: 3, actual: 3, demand: Some(((0, 1), (5, 2))) },
   );
 }
 
@@ -1049,7 +1052,7 @@ fn rejects_dropped_sequence_past_the_window() {
     "val accepted = opens or (not(fresh) and seq <= window)",
     "0x9fa",
     14,
-    Divergence { action: "confirm".into(), model: 0, actual: 6, same_demand: true },
+    Divergence { action: "confirm".into(), model: 0, actual: 6, demand: None },
   );
 }
 
@@ -1063,7 +1066,7 @@ fn rejects_delivery_lost_when_the_consumer_starts_again() {
     "delivered' = 0,\n    sent'",
     "0x5",
     2,
-    Divergence { action: "start".into(), model: 0, actual: 1, same_demand: true },
+    Divergence { action: "start".into(), model: 0, actual: 1, demand: None },
   );
 }
 
@@ -1078,7 +1081,7 @@ fn rejects_stop_without_the_last_confirmation() {
     "replace(advertised, 0, 0)",
     "0x13",
     14,
-    Divergence { action: "stop".into(), model: 3, actual: 0, same_demand: true },
+    Divergence { action: "stop".into(), model: 3, actual: 0, demand: None },
   );
 }
 
@@ -1093,6 +1096,6 @@ fn rejects_request_without_room_for_two() {
     "after > before and after > last",
     "0x9",
     11,
-    Divergence { action: "restart".into(), model: 2, actual: 2, same_demand: false },
+    Divergence { action: "restart".into(), model: 2, actual: 2, demand: Some(((5, 0), (0, 0))) },
   );
 }
