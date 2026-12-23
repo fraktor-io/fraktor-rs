@@ -25850,10 +25850,10 @@ nodes:
     module: remote
     class: HandshakeDenySpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against AssociationRegistry, which production code hands out. But the test carries the handshake messages by hand instead of running two systems, so it does not show that the timed-out Identify is answered and the second system logs a warning. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'event-filter']
     premise_flags: []
@@ -25862,14 +25862,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/handshake_deny_spec.rs
+    tests_not_counted:
+    - test: be_denied_when_originating_address_is_unknown
+      kind: deferred
+      reason: "#453: HandshakeDenySpec.scala:41-54 sends an Identify to a second system and waits for the ActorIdentity and the warning of that system; this test carries HandshakeReq between two AssociationRegistry values by hand and builds the ActorIdentity itself."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/HandshakeFailureSpec.scala
   name: remote:HandshakeFailureSpec
   kind: test
@@ -25877,10 +25880,10 @@ nodes:
     module: remote
     class: HandshakeFailureSpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against AssociationRegistry, which production code hands out. But the test carries the handshake messages by hand instead of running two systems, so it does not show that an actor of a system that starts after the handshake timeout can be reached. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'within', 'await-assert']
     premise_flags: []
@@ -25889,14 +25892,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/handshake_failure_spec.rs
+    tests_not_counted:
+    - test: allow_for_timeout_and_later_connect
+      kind: deferred
+      reason: "#453: HandshakeFailureSpec.scala:41-63 sends to an echo actor of a second system that starts after the handshake timeout; this test carries HandshakeReq and HandshakeRsp between two AssociationRegistry values by hand."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/HandshakeRetrySpec.scala
   name: remote:HandshakeRetrySpec
   kind: test
@@ -25904,10 +25910,10 @@ nodes:
     module: remote
     class: HandshakeRetrySpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against AssociationRegistry, which production code hands out. But the test carries the handshake messages by hand instead of running two systems, so it does not show that a message sent before the second system starts reaches its actor. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'expect-no-message']
     premise_flags: []
@@ -25916,14 +25922,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/handshake_retry_spec.rs
+    tests_not_counted:
+    - test: be_retried_during_handshake_timeout_without_message_loss
+      kind: deferred
+      reason: "#453: HandshakeRetrySpec.scala:39-58 sends to an echo actor of a second system that starts during the handshake timeout; this test carries HandshakeReq and HandshakeRsp between two AssociationRegistry values by hand."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/compress/HandshakeShouldDropCompressionTableSpec.scala
   name: remote:HandshakeShouldDropCompressionTableSpec
   kind: test
@@ -26186,10 +26195,10 @@ nodes:
     module: remote
     class: LateConnectSpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against AssociationRegistry, which production code hands out. But the test carries the handshake messages by hand instead of running two systems, so it does not show that two systems reach each other after the outbound streams have restarted. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'test-probe']
     premise_flags: ['thread-sleep']
@@ -26198,14 +26207,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/late_connect_spec.rs
+    tests_not_counted:
+    - test: be_established_after_initial_lazy_restart
+      kind: deferred
+      reason: "#453: LateConnectSpec.scala:44-67 lets echo actors of two systems answer each other after the outbound streams have restarted; this test carries HandshakeReq and HandshakeRsp between two AssociationRegistry values by hand."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/LogSourceSpec.scala
   name: remote:LogSourceSpec
   kind: test
