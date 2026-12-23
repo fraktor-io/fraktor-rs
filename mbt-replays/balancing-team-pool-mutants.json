@@ -9,5 +9,5 @@
   "target": "balancing_team_pool_mbt",
   "test": "the_pool_leaves_each_broken_model_where_it_differs",
   "job": "quint",
-  "step": "ActorSelection ask and resolve_one MBT"
+  "step": "Actor bundle MBT"
 }

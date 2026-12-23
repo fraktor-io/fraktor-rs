@@ -500,12 +500,12 @@ module balancing_team {
 
   // --- named runs ---
   // Members 1 and 2 are in the team and idle.
-  run twoIdle(mode: str): bool =
+  action twoIdle(mode: str): bool =
     startWith(mode).then(replayJoin(1)).then(replayJoin(2)).then(replayRun(1)).then(replayRun(2))
-  run threeIdleWith(mode: str, teamwork: bool, executor: str): bool =
+  action threeIdleWith(mode: str, teamwork: bool, executor: str): bool =
     (s' = start(mode, teamwork, executor)).then(replayJoin(1)).then(replayJoin(2)).then(replayJoin(3))
       .then(replayRun(1)).then(replayRun(2)).then(replayRun(3))
-  run threeIdle(mode: str): bool = twoIdle(mode).then(replayJoin(3)).then(replayRun(3))
+  action threeIdle(mode: str): bool = twoIdle(mode).then(replayJoin(3)).then(replayRun(3))
   // The bug of #70: member 1 is busy, and the next message is for member 1 too.
   run idleMemberTakesTheNextMessageTest =
     twoIdle("none").then(replaySend(1)).then(replayRun(1)).then(replaySend(1))
@@ -571,7 +571,7 @@ module balancing_team {
       .then(replaySend(1)).expect(s.queue == [3] and s.tickets.get(3) == 1 and invariant)
   // A thread pool that has been quiet has no thread, and 0 active threads are
   // as many as it has. Everybody is idle, and the message still waits.
-  run emptyPool(mode: str): bool =
+  action emptyPool(mode: str): bool =
     threeIdleWith(mode, true, "threadPool").then(stops(1)).then(replayRun(1)).then(shrinks).then(shrinks)
       .expect(s.threads == 0).then(replaySend(1))
   run aThreadPoolWithoutAThreadIsFullTest =
