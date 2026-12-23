@@ -28,11 +28,38 @@ use core::{
   sync::atomic::{AtomicUsize, Ordering},
   task::{Context, Poll, Waker},
 };
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use spin::Mutex;
 
 use super::PipeToSelfRequest;
 use crate::context::{PipedAdaptation, PipedFailure, PipedRun};
+
+/// The host this unit test binary links: a pipe catches the panic of its
+/// future through it, and the crate depends on no adaptor that defines one.
+struct TestHost;
+
+impl ExecutionHost for TestHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    catch_unwind(AssertUnwindSafe(body))
+  }
+
+  fn resume(&self, payload: PanicPayload) -> ! {
+    resume_unwind(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    None
+  }
+
+  fn random_u64(&self) -> u64 {
+    0x5eed
+  }
+}
+
+#[cfg(test)]
+define_execution_host!(TestHost);
 
 /// Stays pending with its waker kept outside, and holds `_held` until it is
 /// dropped.
