@@ -39,6 +39,7 @@ main（dde045c25）で 25 件の違反が出たので、直すまでは既定で
 ガードが生きている区間で次を呼ぶと違反にする。
 
 - **`Waker::wake`**：引数の無い `wake()` と `wake_by_ref()`
+- **`MessageEnvelope` への問い**：引数の無い `marker_type_id()`、`message_type_id()`、`receive_timeout_type_id()`。利用者が実装できる trait の関数へ届き、そこからシステムを使えるので、同じロックを取り直し得る（PR #2458 の `table.with(|t| t.contains(&m.marker_type_id()))`）。メソッド `with` に渡した閉包リテラルの本体の中でも報告する。先に型を取り出し、区間の外で尋ねる形（`let marker = m.marker_type_id(); table.with(|t| t.contains(&marker))`）は報告しない
 - **閉包と関数の値の呼び出し**：
   - 関数の引数や、パターンで束ねた名前（`for handler in ..`、`|h| ..`、`if let Some(f) = ..`）を関数として呼ぶ。小文字で始まる名前だけを見る。`let f = |..| ..;` のようにその場で書いた閉包は、書いた本人のコードなので除く。除くのは、呼んだ位置でその名前が指す `let` が閉包リテラルを束ね、その後に閉包リテラル以外を代入し直していないときだけ。`let` のタプルや構造体のパターン、`for`・`match`・`if let`・`while let` のパターン、閉包の引数で同じ名前を束ねると、そのスコープの間は名前が隠れる
   - フィールドや式が持つ閉包を呼ぶ（`(state.on_change)(x)`）

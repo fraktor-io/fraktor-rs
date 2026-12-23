@@ -26,6 +26,8 @@
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::{any::TypeId, time::Duration};
 
+use fraktor_actor_port::supervision::RunOutcome;
+
 use super::clock_generation::ClockGeneration;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
@@ -154,6 +156,50 @@ impl SharedTables {
     Arc::from(Box::new(move |message: &Message| {
       Self::is_not_influence_kind(message) || registry.contains(message.receive_timeout_type_id())
     }) as Box<dyn Fn(&Message) -> bool + Send + Sync>)
+  }
+
+  /// Asks `message` for the type that says whether it influences the receive
+  /// timeout, when `cell`'s actor has set one. No other actor needs the
+  /// answer: one that sets its first timeout while it handles `message` has
+  /// changed it, which starts the timeout whatever the message is. Pekko asks
+  /// then too, to the same end (`ReceiveTimeout.scala:50-54`).
+  ///
+  /// A user's envelope may panic. Pekko asks outside the `try` of
+  /// `ActorCell.invoke` (`ActorCell.scala:568-585`), so an exception there
+  /// loses the message and does not fail the actor. It leaves `Mailbox.run`,
+  /// whose `finally` schedules the mailbox again (`Mailbox.scala:262-272`), and
+  /// is logged as [`report_uncaught_error`](Self::report_uncaught_error) does.
+  /// Without a failure catcher the panic unwinds as any actor's does.
+  ///
+  /// # Errors
+  ///
+  /// Returns `Err(())` after it has logged the panic of the envelope and
+  /// dropped the lost message under the failure catcher (so a panicking `Drop`
+  /// on the lost envelope cannot unwind out of the mailbox run either).
+  pub(in super::super) fn receive_timeout_type(
+    &self,
+    cell: &ActorCell,
+    message: Message,
+  ) -> Result<(Message, Option<TypeId>), ()> {
+    if !cell.activity().receive_timeout_set() {
+      return Ok((message, None));
+    }
+    let Some(catcher) = self.failure_catcher() else {
+      let payload_type = message.receive_timeout_type_id();
+      return Ok((message, Some(payload_type)));
+    };
+    let mut asked = None;
+    match catcher.run(&mut || asked = Some(message.receive_timeout_type_id())) {
+      | RunOutcome::Completed => Ok((message, asked)),
+      | failure => {
+        self.report_uncaught_error(failure, catcher);
+        let mut lost = Some(message);
+        if let RunOutcome::Failed { payload: Some(payload), .. } = catcher.run(&mut || drop(lost.take())) {
+          Self::drop_caught(payload, catcher);
+        }
+        Err(())
+      },
+    }
   }
 
   /// Runs `cancelReceiveTimeoutIfNeeded` before `cell` handles a message

@@ -47,6 +47,16 @@ fn waking_under_the_guard_of_issue_1229_is_reported() {
   assert!(found[2].1.contains("`Waker::wake_by_ref`"), "{}", found[2].1);
 }
 
+/// PR #2458：封筒に型を尋ねる `with` の区間の中（25）とガードの下（29）の呼び出しを報告する。
+/// 区間とガードの前に尋ねる形は報告しない。
+#[test]
+fn asking_an_envelope_for_its_type_under_a_lock_is_reported() {
+  let found = violations("envelope_question.rs");
+  assert_eq!(found.iter().map(|(line, _)| *line).collect::<Vec<_>>(), vec![25, 29]);
+  assert!(found[0].1.contains("`marker_type_id`（`MessageEnvelope` の実装）"), "{}", found[0].1);
+  assert!(found[1].1.contains("`receive_timeout_type_id`（`MessageEnvelope` の実装）"), "{}", found[1].1);
+}
+
 /// 19：引数のクロージャ。24：フィールドが持つクロージャ。29：`for` の頭で作った一時の
 /// ガードの下でのクロージャ（`for` の本体の間ずっと生きる）。37：`for_each` に渡す
 /// クロージャ。41：引数の中で作った一時のガード（`write`）の下の呼び出し。

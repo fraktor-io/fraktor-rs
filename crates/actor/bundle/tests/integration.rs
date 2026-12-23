@@ -232,6 +232,7 @@ mod marker_logging_spec;
 mod mdc_value_test;
 mod message_buffer_model_test;
 mod message_buffer_spec;
+mod message_envelope_panic_test;
 mod message_spec;
 mod metrics_based_resizer_spec;
 mod nameserver_address_parser_spec;

@@ -25,7 +25,7 @@ scenarios:
     - mergeProducerStart0
     - mergeProducerStart1
     - mergeProcessRegister
-    - mergeProducerPush
+    - mergeProducerPush0
     - mergeConsumerPull
     - mergeProducerFinish
     mbt_replays: [mbt-replays/stream-hub.json]
@@ -43,7 +43,7 @@ scenarios:
     - mergeProducerStart0
     - mergeProducerStart1
     - mergeProcessRegister
-    - mergeProducerPush
+    - mergeProducerPush0
     - mergeStartDraining
     - mergeConsumerPull
     - mergeProducerFinish
@@ -63,12 +63,36 @@ scenarios:
     - mergeProducerStart0
     - mergeProducerStart1
     - mergeProcessRegister
-    - mergeProducerPush
+    - mergeProducerPush0
     - mergeConsumerCancel
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
+  SCN-SHB-011:
+    quint_runs:
+    - mergeRespectsProducerBufferTest
+    - mergeProducersHaveOwnBuffersTest
+    quint_invariants:
+    - mergeQueueCounted
+    - mergeProducerBufferBounded
+    - mergeDemandAccounted
+    quint_actions:
+    - mergeProducerStart0
+    - mergeProducerStart1
+    - mergeProcessRegister
+    - mergeProducerPush0
+    - mergeProducerPush1
+    - mergeProducerPushRefused0
+    - mergeConsumerPull
+    mbt_replays: [mbt-replays/stream-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/merge_hub_spec.rs::a_producer_waits_until_half_of_its_buffer_is_read
+    - crates/stream/kernel/tests/merge_hub_spec.rs::an_admitted_producer_goes_on_when_the_total_buffer_is_full
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:201-217
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
   SCN-SHB-004:
     quint_runs:
     - broadcastSlowestControlsRateTest
@@ -232,6 +256,24 @@ negative_control_runs:
     breaks:
     - mergeDrainCompletesWhenEmpty
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugPushWithoutDemandTest:
+    ears_ids:
+    - EARS-SHB-012
+    breaks:
+    - mergeProducerBufferBounded
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugDemandAfterEveryReadTest:
+    ears_ids:
+    - EARS-SHB-012
+    breaks:
+    - mergeDemandAccounted
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugDemandToOtherProducerTest:
+    ears_ids:
+    - EARS-SHB-012
+    breaks:
+    - mergeDemandAccounted
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
   bugPublishBeyondBufferTest:
     ears_ids:
     - EARS-SHB-004
@@ -315,7 +357,7 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: respect buffer size
   scenarios:
-  - SCN-SHB-001
+  - SCN-SHB-011
   gaps:
   - GAP-SHB-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
@@ -334,6 +376,7 @@ source_cases:
   case: allow already admitted producers to continue when buffer is full
   scenarios:
   - SCN-SHB-002
+  - SCN-SHB-011
   gaps:
   - GAP-SHB-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala

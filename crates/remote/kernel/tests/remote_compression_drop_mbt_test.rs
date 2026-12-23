@@ -519,27 +519,29 @@ fn remote_compression_drop_matches_quint_spec() {
   assert_eq!(*log.actions.borrow(), expected.map(str::to_owned).into());
 }
 
-/// Every walk below breaks one rule. The replay must stop at the action the rule is about, and only
-/// on fields it governs: which of them differ depends on the tables the first diverging walk holds.
+/// Every walk below breaks one rule. The replay must stop at an action the rule is about, and only
+/// on fields it governs. The first diverging walk decides which of them it is, and the order of the
+/// walks is the one in which the file system lists their files.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_compression_drop_rejects_each_mutant() {
   let inbound = ["advertising", "inboundOwner", "inboundVersion"];
   let outbound = ["outboundOwner", "outboundVersion"];
   let install = ["installing"];
-  for (mutant, action, governed) in [
-    ("initKeepsInboundOnNewPeer", "receiveHandshake", inbound.to_vec()),
-    ("initKeepsOutboundOnNewPeer", "receiveHandshake", outbound.to_vec()),
-    ("initKeepsInstallOnNewPeer", "receiveHandshake", install.to_vec()),
-    ("initKeepsTablesOnQuarantine", "quarantinePeer", [&inbound[..], &outbound, &install].concat()),
-    ("initIgnoresQuarantineOfStoppedLane", "quarantineStoppedLane", [&["quarantined"][..], &inbound].concat()),
-    ("initKeepsOutboundOnLaneRestart", "restartLane", [&outbound[..], &install].concat()),
-    ("initTakesAckOfEarlierPeer", "receiveAck", inbound.to_vec()),
+  let quarantines = ["quarantinePeer", "quarantineStoppedLane"];
+  for (mutant, actions, governed) in [
+    ("initKeepsInboundOnNewPeer", &["receiveHandshake"][..], inbound.to_vec()),
+    ("initKeepsOutboundOnNewPeer", &["receiveHandshake"], outbound.to_vec()),
+    ("initKeepsInstallOnNewPeer", &["receiveHandshake"], install.to_vec()),
+    ("initKeepsTablesOnQuarantine", &quarantines, [&inbound[..], &outbound, &install].concat()),
+    ("initIgnoresQuarantineOfStoppedLane", &["quarantineStoppedLane"], [&["quarantined"][..], &inbound].concat()),
+    ("initKeepsOutboundOnLaneRestart", &["restartLane"], [&outbound[..], &install].concat()),
+    ("initTakesAckOfEarlierPeer", &["receiveAck"], inbound.to_vec()),
   ] {
     let (outcome, log) = replay(mutant);
     assert!(outcome.is_err(), "`{mutant}` agrees with the implementation");
-    let differing = log.differing.borrow();
-    assert_eq!(*log.action.borrow(), action, "`{mutant}` diverges on {differing:?}");
+    let (action, differing) = (log.action.borrow(), log.differing.borrow());
+    assert!(actions.contains(&action.as_str()), "`{mutant}` diverges in `{action}` on {differing:?}");
     assert!(!differing.is_empty(), "`{mutant}` failed without a differing state");
     assert!(differing.iter().all(|field| governed.contains(&field.as_str())), "`{mutant}` diverges on {differing:?}");
   }

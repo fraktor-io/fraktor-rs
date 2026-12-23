@@ -1561,6 +1561,9 @@ pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::add_availabl
 pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::offer(self, available: bool, priority: u64) -> PriorityPick	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::start(random: u64, total: u64) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::graph_ops::WireTapBranch::controls_upstream(self) -> bool	stream-wire-tap-branch-decision
+pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::new(buffer_size: usize) -> Option<Self>	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::on_read(self) -> Self	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::take_one(self) -> Option<Self>	stream-hub
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::abort(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::new(chase_limit: u32, events_remaining: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::try_consume(self) -> Option<Self>	gap-stream-domain
@@ -5853,7 +5856,7 @@ pub fn fraktor_stream_kernel::kernel::hub::MergeHub::buffered(&self) -> usize	st
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::cancel(&self)	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::drain_and_complete(&self)	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::is_stopped(&self) -> bool	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::new(max_total_buffer_size: usize) -> Self	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::MergeHub::new(per_producer_buffer_size: usize, max_total_buffer_size: usize) -> Self	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::process_registration(&self) -> bool	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::producer(&self) -> MergeHubProducer<T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::pull(&self) -> HubPoll<T>	stream-hub
@@ -9142,6 +9145,7 @@ pub mod fraktor_stream_kernel_domain::converters	namespace
 pub mod fraktor_stream_kernel_domain::file_io	namespace
 pub mod fraktor_stream_kernel_domain::framing	namespace
 pub mod fraktor_stream_kernel_domain::graph_ops	namespace
+pub mod fraktor_stream_kernel_domain::hub	namespace
 pub mod fraktor_stream_kernel_domain::interpreter	namespace
 pub mod fraktor_stream_kernel_domain::lifecycle	namespace
 pub mod fraktor_stream_kernel_domain::port	namespace
@@ -10184,6 +10188,7 @@ pub struct fraktor_stream_kernel_domain::graph_ops::PartitionDownstreams	gap-str
 pub struct fraktor_stream_kernel_domain::graph_ops::PortBounds	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel_domain::graph_ops::PortSlot	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::graph_ops::PriorityDraw	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::hub::ProducerDemand	stream-hub
 pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
 pub struct fraktor_stream_kernel_domain::interpreter::EventBudget	gap-stream-domain
