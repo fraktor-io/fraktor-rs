@@ -17,9 +17,9 @@
 //! Replays `context_ask_start.qnt` on an asker and a recipient in a running
 //! system.
 //!
-//! The replay drives the system on its own thread. An ask expires on the
-//! deadline timer of the execution host, which runs in real time also in a
-//! system with a manual clock, so `timePasses` waits for the timeout.
+//! The replay drives the system on its own thread. An ask expires in real time,
+//! which the manual clock does not move until #2475 is fixed, so `timePasses`
+//! moves the clock and also waits for the timeout.
 
 use std::{
   collections::BTreeSet,
@@ -190,8 +190,9 @@ impl Run {
   /// Runs the system until the asker gets the outcome of the ask that waits.
   fn await_timeout(&mut self) -> Result {
     let (before, limit) = (self.outcomes(), Instant::now() + self.patience);
-    let expires = self.expires.take().ok_or_else(|| io::Error::other("no ask waits"))?;
-    thread::sleep(expires.saturating_duration_since(Instant::now()));
+    self.expires = None;
+    self.time.time_passes(self.timeout);
+    self.settle();
     while self.outcomes() == before {
       if Instant::now() > limit {
         return Err(io::Error::other("the ask did not time out").into());
