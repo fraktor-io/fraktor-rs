@@ -47,6 +47,8 @@ pub enum PersistenceOutcome<M> {
     record: JournalRecord,
   },
   /// The journal rejected a write batch; the actor remains alive and resumes processing.
+  ///
+  /// The sequence numbers of the batch stay used: the next write continues after them.
   PersistRejected {
     /// First sequence number of the rejected batch.
     sequence_nr: u64,

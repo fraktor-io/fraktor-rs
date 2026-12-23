@@ -641,7 +641,6 @@ pub const fn fraktor_persistence_kernel::replay::ReplayPager::is_closed(&self) -
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::raw_offset(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::remaining_budget(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_port::durable_state::DurableStateError::is_revision_conflict(&self) -> bool	persistence-durable-state-error
-pub const fn fraktor_persistence_port::journal::JournalError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-port-batch-selection
@@ -4421,6 +4420,8 @@ pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R:
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
 pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
 pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
+pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
+pub fn fraktor_config_domain::concat::IndexKey::value(self) -> u64	config-concat-domain
 pub fn fraktor_config_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
 pub fn fraktor_config_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain
 pub fn fraktor_config_domain::literal::EscapeDecoding::combine_surrogate_pair(high: u16, low: u16) -> Option<u32>	config-literal-domain
@@ -4466,13 +4467,20 @@ pub fn fraktor_config_kernel::Config::empty() -> Self	config-kernel-json
 pub fn fraktor_config_kernel::Config::entries(&self) -> Vec<(String, &ConfigValue)>	config-kernel-json
 pub fn fraktor_config_kernel::Config::from_object(root: ConfigObject) -> Self	data-value
 pub fn fraktor_config_kernel::Config::get_bool(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_bool_list(&self, path: &str) -> Result<Vec<bool>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_config(&self, path: &str) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_double(&self, path: &str) -> Result<f64, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_double_list(&self, path: &str) -> Result<Vec<f64>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_int(&self, path: &str) -> Result<i32, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_int_list(&self, path: &str) -> Result<Vec<i32>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_is_null(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_list(&self, path: &str) -> Result<Vec<ConfigValue>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_long(&self, path: &str) -> Result<i64, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_long_list(&self, path: &str) -> Result<Vec<i64>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_object(&self, path: &str) -> Result<ConfigObject, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_object_list(&self, path: &str) -> Result<Vec<ConfigObject>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_string(&self, path: &str) -> Result<String, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_string_list(&self, path: &str) -> Result<Vec<String>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_value(&self, path: &str) -> Result<ConfigValue, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::has_path(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::has_path_or_null(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
@@ -4665,7 +4673,7 @@ pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::pop_stashed(&mut 
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::request_stop(&mut self) -> Option<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::start(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::stashed_len(&self) -> usize	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::complete(&mut self, result: WriteResult) -> Vec<(String, u64, Result<(), JournalError>)>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::complete(&mut self, result: WriteResult) -> Vec<(String, u64, WriteResult)>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::enqueue(&mut self, batch_id: u64, batch: JournalWriteBatch)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::is_in_flight(&self, persistence_id: &str) -> bool	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::new() -> Self	persistence-recovery-and-journal
@@ -7572,6 +7580,7 @@ pub fraktor_config_domain::concat::ConcatDecision::AppendLists	config-concat-dom
 pub fraktor_config_domain::concat::ConcatDecision::JoinStrings	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::MergeObjects	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::Reject	config-concat-domain
+pub fraktor_config_domain::concat::ConcatKind::IndexedObject	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::List	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Object	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Simple	config-concat-domain
@@ -9509,6 +9518,7 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
 pub struct fraktor_config_domain::text::PathExpr	config-path-domain

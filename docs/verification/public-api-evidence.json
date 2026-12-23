@@ -474,9 +474,11 @@
       "tools/lean/product/ConfigConcat/Proofs.lean#concat_lists_is_list",
       "tools/lean/product/ConfigConcat/Proofs.lean#concat_objects_merges",
       "tools/lean/product/ConfigConcat/Proofs.lean#concat_mixed_rejected",
-      "tools/lean/product/ConfigConcat/Proofs.lean#whitespace_kept_between_strings_only"
+      "tools/lean/product/ConfigConcat/Proofs.lean#whitespace_kept_between_strings_only",
+      "tools/lean/product/ConfigConcat/Proofs.lean#index_key_non_negative_only",
+      "tools/lean/product/ConfigConcat/Proofs.lean#index_order_numeric"
     ],
-    "scope": "HOCON 1.0 value concatenation kinds and decisions (#1009)."
+    "scope": "HOCON 1.0 value concatenation kinds and decisions, and list index keys (#1009)."
   },
   "config-kernel-json": {
     "lean": [
@@ -507,9 +509,11 @@
       "crates/config/kernel/tests/config_concat_test.rs#any_split_of_a_list_appends_back_to_the_whole_list",
       "crates/config/kernel/tests/config_concat_test.rs#any_objects_merge_to_the_last_value_of_each_leaf",
       "crates/config/kernel/tests/config_concat_test.rs#any_two_values_concatenate_only_when_their_kinds_match",
+      "crates/config/kernel/tests/config_list_test.rs#any_list_getter_agrees_with_its_single_value_getter",
+      "crates/config/kernel/tests/config_list_test.rs#any_index_keys_read_back_in_numeric_order",
       "crates/config/kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path reads with automatic conversions reusing ConfigPath, ConfigLiteral, and ConfigConcat (#1006, #1007, #1008, #1009)."
+    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path and list reads with automatic conversions reusing ConfigPath, ConfigLiteral, and ConfigConcat (#1006, #1007, #1008, #1009)."
   },
   "config-literal-domain": {
     "lean": [
