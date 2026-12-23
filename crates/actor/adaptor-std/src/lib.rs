@@ -30,6 +30,7 @@ extern crate alloc;
 mod channel_boundary;
 pub mod condvar;
 mod deadline;
+mod deadline_queue;
 mod delivery_pool_decision;
 pub mod dns;
 pub mod id;

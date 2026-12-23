@@ -46,12 +46,15 @@
 //   (L730-735).
 // The Rust-specific transitions: the factory may reply to the address before
 // the question is sent (re-entry while in flight), and a factory that panics
-// drops the started ask without sending, which must close its address. A
-// reply the factory sends completes the ask even if the deadline clock instant
-// passed before any timer ran, matching Pekko's PromiseActorRef.!
-// (AskSupport.scala L615-630, #140); if the factory does not reply and the
-// deadline passes during the factory, the ask times out naming "unknown",
-// since the question's type is set only after the factory returns.
+// drops the started ask without sending, which must close its address. The
+// deadline is reserved before the factory runs, as PromiseActorRef.apply
+// reserves it (AskSupport.scala L728) before messageFactory is called
+// (L412-417), so a factory that outlives it finds the ask already timed out,
+// naming "unknown", since the question's type is set only after the factory
+// returns (#2408). A reply such a factory sends goes to dead letters
+// (L626-628). A reply between the deadline's instant and the timer's run
+// still wins; the ask_await.qnt runs have that window, as this replay uses
+// the real timer (#140).
 module explicit_ask {
   type Asker = NoSender | Named
   type Recipient = Live | Stopped | Unsupported
@@ -135,15 +138,17 @@ module explicit_ask {
   pure def askReentrant(r: AskState): AskState =
     { ...started(r), outcome: RepliedInFactory, tempOpen: false, delivered: r.delivered + 1 }
 
-  pure def askReentrantLate(r: AskState): AskState =
-    { ...started(r), outcome: RepliedInFactory, tempOpen: false, delivered: r.delivered + 1 }
-
   // The deadline passed while the factory built the question and nothing
   // replied: the question is still sent, its type is not named, and the ask
-  // is seen timed out with "unknown" (AskSupport.scala L728-735 reads the
+  // has timed out with "unknown" (AskSupport.scala L728-735 reads the
   // class name when the timeout fires).
   pure def askSlowFactory(r: AskState): AskState =
     { ...started(r), outcome: TimedOutUnnamed, named: false, tempOpen: false, delivered: r.delivered + 1, expiredInFactory: true }
+
+  // The factory replies only after the timer ended the ask: the reply is a
+  // dead letter, and the question is still sent.
+  pure def askReentrantLate(r: AskState): AskState =
+    { ...askSlowFactory(r), deadLetters: r.deadLetters + 1 }
 
   pure def askPanicking(r: AskState): AskState =
     { ...r, outcome: FactoryPanicked, builtFor: TempAddress, factoryCalls: r.factoryCalls + 1 }
@@ -257,9 +262,10 @@ module explicit_ask {
     s.outcome == NotAsked,
     transition({ ...askReentrant(s), delivered: s.delivered }, AskReentrant),
   }
-  action askBugLateReplyInFactoryTimesOut: bool = all {
+  // The deadline is reserved only by a look after the ask (#2408).
+  action askBugLateReplyInFactoryWins: bool = all {
     s.outcome == NotAsked,
-    transition({ ...askReentrantLate(s), outcome: TimedOutUnnamed }, AskReentrantLate),
+    transition({ ...askReentrantLate(s), outcome: RepliedInFactory }, AskReentrantLate),
   }
   action askBugSlowFactoryNamed: bool = all {
     s.outcome == NotAsked,
@@ -331,9 +337,9 @@ module explicit_ask {
     .then(askReentrantAction).expect(s.outcome == RepliedInFactory and s.delivered == 1 and invariant)
     .then(reply).expect(s.deadLetters == 1 and invariant)
 
-  run reentrantReplyAfterTheDeadlineCompletesBeforeTimerTest = initLive
-    .then(askReentrantLateAction).expect(s.outcome == RepliedInFactory and s.delivered == 1 and invariant)
-    .then(reply).expect(s.deadLetters == 1 and invariant)
+  run reentrantReplyAfterTheDeadlineIsADeadLetterTest = initLive
+    .then(askReentrantLateAction).expect(s.outcome == TimedOutUnnamed and s.delivered == 1 and s.deadLetters == 1 and invariant)
+    .then(reply).expect(s.deadLetters == 2 and invariant)
 
   run slowFactoryTimesOutUnnamedTest = initLive
     .then(askSlowFactoryAction).expect(s.outcome == TimedOutUnnamed and s.delivered == 1 and not(s.named) and invariant)
@@ -423,8 +429,8 @@ module explicit_ask {
   run bugReentrantDropsQuestionTest = initLive
     .then(askBugReentrantDropsQuestion).expect(not(invariant))
 
-  run bugLateReplyInFactoryTimesOutTest = initLive
-    .then(askBugLateReplyInFactoryTimesOut).expect(not(invariant))
+  run bugLateReplyInFactoryWinsTest = initLive
+    .then(askBugLateReplyInFactoryWins).expect(not(invariant))
 
   run bugSlowFactoryNamedTest = initLive
     .then(askBugSlowFactoryNamed).expect(not(invariant))
