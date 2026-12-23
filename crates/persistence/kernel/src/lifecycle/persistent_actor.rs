@@ -286,7 +286,7 @@ impl<M> PersistentActor<M> {
 
   /// Routes an incoming command according to [`EffectorPhase::on_command`].
   pub fn on_command(&mut self, command: M) -> PersistenceOutcome<M> {
-    match self.phase.on_command(self.stash.len() as u64, self.config.stash_capacity) {
+    match self.phase.on_command(self.stash.len() as u64, self.config.stash_capacity.get()) {
       | CommandDecision::Handle => PersistenceOutcome::CommandReady(command),
       | CommandDecision::Stash => {
         self.stash.push_back(command);

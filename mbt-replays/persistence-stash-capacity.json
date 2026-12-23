@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/kernel/specs/persistence_stash_capacity.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_stash_capacity_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-stash-capacity-mutants"
+  ],
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "persistence_stash_capacity_mbt_test::stash_capacity_replays_all_runs"
+}

@@ -16,6 +16,8 @@
 
 //! 1:1 real-path MBT replay of `persistence_recovery_and_journal.qnt` against `PersistentActor`.
 
+use std::num::NonZeroU64;
+
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria},
@@ -192,7 +194,7 @@ fn step_start(driver: &mut Driver, recovery_none: bool) -> String {
   config.recovery = if recovery_none { Recovery::None } else { Recovery::Default };
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
   config.replay_page_size = 2;
-  config.stash_capacity = 2;
+  config.stash_capacity = NonZeroU64::new(2).unwrap();
   let mut actor: PersistentActor<String> = PersistentActor::new(config);
   let (outcomes, cmds) = actor.start();
   driver.recovery_none = recovery_none;
