@@ -193,6 +193,49 @@ module mailbox_ownership {
     }
   }
 
+  // The same for the team. Users send only while at most one member is free, so that it is known who
+  // takes the message. Before the first message any member may take it. The members have one
+  // supervisor, which decides one failure at a time.
+  action settledTeamStep = {
+    nondet actor = Team.oneOf()
+    any {
+      beginMessage(actor),
+      all {
+        Team.forall(x => not(canBegin(s, x))),
+        any {
+          all {
+            val sends = Team.fold(0, (n, x) => n + s.sends.get(x))
+            sends == 0 or (sends < 2 * MaxSends and Team.filter(x => isFree(s, x)).size() <= 1),
+            sendTo(actor),
+          },
+          returnFrom(actor), resumeActor(actor), stopIn(actor),
+          all { s.suspended == Set(), failIn(actor) },
+        },
+      },
+    }
+  }
+
+  // The part of `settledTeamStep` that needs no shared mailbox: users send only while no member handles
+  // or is suspended, and the recipient takes the message itself.
+  action oneBusyMemberStep = {
+    nondet actor = Team.oneOf()
+    any {
+      all { canBegin(s, actor), mailbox(s, actor).head().recipient == actor, beginMessage(actor) },
+      all {
+        mailbox(s, actor) == List(),
+        any {
+          all {
+            s.running == Set(),
+            s.suspended == Set(),
+            Team.fold(0, (n, x) => n + s.sends.get(x)) < 2 * MaxSends,
+            sendTo(actor),
+          },
+          returnFrom(actor), failIn(actor), resumeActor(actor), stopIn(actor),
+        },
+      },
+    }
+  }
+
   // A message is handled by its recipient or by a member of the recipient's team, and a dead letter
   // names the recipient.
   val ownMessagesOnly = and {

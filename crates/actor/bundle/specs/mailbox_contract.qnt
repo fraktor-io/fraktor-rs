@@ -5,10 +5,15 @@
 // Pekko v2.0.0 (commit 9fbd2283b1cf701c90a1223bf621942c191db61f). Scala paths are below
 // actor/src/main/scala/org/apache/pekko/, documentation paths below docs/src/main/paradox/.
 //
-// - One message at a time: general/actors.md:58-62, general/jmm.md:43-49.
-// - Messages of one sender keep their order: general/message-delivery-reliability.md:111-130.
-//   The default mailbox handles all messages in the order of the sends: general/actors.md:129-139,
-//   dispatch/Mailbox.scala:412-420.
+// - Sequential processing (`sequentialProcessing`). One message at a time: general/actors.md:58-62,
+//   general/jmm.md:43-49. Messages that one actor sends directly to another keep their order:
+//   general/message-delivery-reliability.md:108-131.
+// - The default mailbox handles the messages of all senders in the order of the sends
+//   (`sendOrderKept`): general/actors.md:129-139, dispatch/Mailbox.scala:412-420.
+// - Fire and forget (`fireAndForget`). A send returns right away, whatever the receiver does, and
+//   tells the sender nothing about the handling: typed/interaction-patterns.md:26-30,
+//   actors.md:652-655, dispatch/Dispatcher.scala:80-84. A send to an actor that has stopped returns
+//   too, and its message is a dead letter: dispatch/Mailboxes.scala:54-73.
 // - Nothing is handled while the actor is suspended. Its own failure suspends it until the
 //   supervisor decides: general/supervision.md:130-133, actor/dungeon/FaultHandling.scala:215-234.
 //   A failure of its parent suspends it too, and each reason has to end on its own:
@@ -27,6 +32,20 @@
 //
 // Where Pekko promises less than one might expect:
 //
+// - The order of the messages of one sender is the order in the mailbox. Handling differs from it
+//   with a priority mailbox (general/message-delivery-reliability.md:133-141,
+//   general/actors.md:139-144, dispatch/Mailbox.scala:752-848), with a control-aware mailbox
+//   (dispatch/Mailbox.scala:898-912) and after an unstash, which puts messages at the front
+//   (actors.md:1093-1097, actor/Stash.scala:244-247 and 270-271). `oneAtATime` holds for them all.
+// - System messages, such as the failure of a child, have no order with user messages:
+//   general/message-delivery-reliability.md:172-186, dispatch/Mailbox.scala:265 and 290.
+// - A BalancingPool may hand a message to another member: routing.md:349-353, mailbox_ownership.qnt.
+// - The order is not transitive. A message that goes through a third actor has no order with one that
+//   was sent directly: general/message-delivery-reliability.md:142-156.
+// - A send to a full bounded mailbox with a push timeout blocks the sender until there is room or the
+//   time is over, and for ever with a negative timeout (dispatch/Mailbox.scala:564-570 and 584-592,
+//   actor/src/main/resources/reference.conf:691-694). So `fireAndForget` is a promise of the unbounded
+//   mailbox and of a bounded one with a timeout of zero. bounded_push_wait.qnt states the wait.
 // - Pekko looks for system messages and then takes the next user message, as two separate steps
 //   (dispatch/Mailbox.scala:283-290). A stop or a suspension that is sent while no message is
 //   handled can fall between them, so one more message may begin. `hold` allows exactly that.
@@ -40,7 +59,8 @@
 // one level of parent. It leaves out what other specs state:
 //
 // - that an actor handles its own messages only, whatever happens to others: mailbox_ownership.qnt;
-// - a send to an actor that has stopped, and a full bounded mailbox: mailbox_dead_letter_routing.qnt;
+// - a full bounded mailbox, and which kind of dead letter a refused message is:
+//   mailbox_dead_letter_routing.qnt;
 // - system messages to an actor that has stopped: closed_mailbox_routing.qnt;
 // - how many messages one actor handles before another gets the thread: mailbox_throughput.qnt;
 // - what a parent that is stopped or restarted does to its children. That is supervision; here it
@@ -52,6 +72,8 @@ module mailbox_observation {
   type Message = { from: str, nth: int }
 
   type Observation = {
+    // Messages whose send has been called and has not returned. A sender sees nothing else.
+    sending: Set[Message],
     // Messages whose handler has begun and has not ended.
     running: Set[Message],
     // Messages whose handler has begun, in that order.
@@ -62,7 +84,7 @@ module mailbox_observation {
   }
 
   pure val nothingObserved: Observation =
-    { running: Set(), handled: List(), deadLetters: List(), stopped: false }
+    { sending: Set(), running: Set(), handled: List(), deadLetters: List(), stopped: false }
 
   pure def outcomes(o: Observation): List[Message] = o.handled.concat(o.deadLetters)
 
@@ -75,6 +97,9 @@ module mailbox_observation {
       (i < j and out[i].from == out[j].from) implies out[i].nth < out[j].nth))
   }
 
+  pure def sequentialProcessing(o: Observation): bool = oneAtATime(o) and senderOrderKept(o)
+
+  // Only the default mailbox promises this. A mailbox with priorities has `oneAtATime` alone.
   pure def sendOrderKept(o: Observation, sent: List[Message]): bool = {
     val out = outcomes(o)
     out.length() <= sent.length() and out.indices().forall(i => out[i] == sent[i])
@@ -84,6 +109,10 @@ module mailbox_observation {
     val out = outcomes(o)
     sent.indices().forall(i => out.indices().exists(j => out[j] == sent[i]))
   }
+
+  // A send can be called in every state, so this says that the state of the receiver never holds a
+  // sender back.
+  pure def fireAndForget(o: Observation): bool = o.sending == Set()
 
   pure def stopIsFinal(o: Observation, sent: List[Message]): bool =
     o.stopped implies (o.running == Set() and everySendHasAnOutcome(o, sent))
@@ -148,7 +177,11 @@ module mailbox_rules {
 
   pure def tell(st: State, from: str): State = {
     val message = nextOf(st, from)
-    { ...st, sent: st.sent.append(message), waiting: st.waiting.append(message) }
+    val called = { ...st, sent: st.sent.append(message) }
+    if (st.observed.stopped) {
+      ...called,
+      observed: { ...st.observed, deadLetters: st.observed.deadLetters.append(message) },
+    } else { ...called, waiting: st.waiting.append(message) }
   }
 
   pure def beginWith(st: State, message: Message, rest: List[Message]): State = {
@@ -188,9 +221,9 @@ module mailbox_rules {
       everySendHasAnOutcome(st.observed, st.sent)
 
   pure def contractHolds(st: State): bool = and {
-    oneAtATime(st.observed),
-    senderOrderKept(st.observed),
+    sequentialProcessing(st.observed),
     sendOrderKept(st.observed, st.sent),
+    fireAndForget(st.observed),
     stopIsFinal(st.observed, st.sent),
     holdObeyed(st),
     nothingWaitsForADriver(st),
@@ -215,7 +248,7 @@ module mailbox_contract {
   // What users do.
   action sendMessage = {
     nondet from = Senders.oneOf()
-    all { s.sent.length() < MaxSends, not(s.observed.stopped), s' = tell(s, from) }
+    all { s.sent.length() < MaxSends, s' = tell(s, from) }
   }
   action handlerReturns = all { isRunning(s), s' = endHandler(s) }
   action handlerFails = all { isRunning(s), s' = failActor(s) }
@@ -263,6 +296,20 @@ module mailbox_contract {
   val invariant = contractHolds(s)
 
   // Broken versions. None is part of `step`; each run below names what catches it.
+  // A send that returns only when the receiver is ready to handle messages.
+  pure def tellAndWait(st: State, from: str): State =
+    { ...st, observed: { ...st.observed, sending: st.observed.sending.union(Set(nextOf(st, from))) } }
+
+  action sendBugWaitsForHandler = {
+    nondet from = Senders.oneOf()
+    all { isRunning(s), s' = tellAndWait(s, from) }
+  }
+
+  action sendBugWaitsForSupervisor = {
+    nondet from = Senders.oneOf()
+    all { s.failed, not(s.observed.stopped), s' = tellAndWait(s, from) }
+  }
+
   action beginBugSecondHandler = all { isRunning(s), s.waiting.length() > 0, s' = begin(s) }
 
   action beginBugNewestFirst = all {
@@ -310,7 +357,7 @@ module mailbox_contract {
 
   action stopBugDuringHandler = all { isRunning(s), s.stopAsked, s' = stop(s) }
 
-  action sendFrom(from: str): bool = all { not(s.observed.stopped), s' = tell(s, from) }
+  action sendFrom(from: str): bool = s' = tell(s, from)
 
   pure def a(n: int): Message = { from: "a", nth: n }
   pure def b(n: int): Message = { from: "b", nth: n }
@@ -369,18 +416,34 @@ module mailbox_contract {
       .then(supervisorResumes).then(messageBegins)
       .expect(invariant and s.observed.handled == List(a(0), a(1)))
 
+  run sendReturnsInEveryStateTest =
+    init.then(sendFrom("a")).expect(fireAndForget(s.observed))
+      .then(messageBegins).then(sendFrom("a")).expect(isRunning(s) and fireAndForget(s.observed))
+      .then(handlerFails).then(sendFrom("a")).expect(s.failed and fireAndForget(s.observed))
+      .then(supervisorStops).then(sendFrom("a")).expect(s.stopAsked and fireAndForget(s.observed))
+      .then(actorStops).then(sendFrom("a"))
+      .expect(invariant and s.observed.deadLetters == List(a(1), a(2), a(3), a(4)))
+
+  run sendBugWaitsForHandlerTest =
+    init.then(sendFrom("a")).then(messageBegins).then(sendBugWaitsForHandler)
+      .expect(sequentialProcessing(s.observed) and not(fireAndForget(s.observed)))
+
+  run sendBugWaitsForSupervisorTest =
+    init.then(sendFrom("a")).then(messageBegins).then(handlerFails).then(sendBugWaitsForSupervisor)
+      .expect(sequentialProcessing(s.observed) and not(fireAndForget(s.observed)))
+
   run beginBugSecondHandlerTest =
     init.then(sendFrom("a")).then(sendFrom("a")).then(messageBegins).then(beginBugSecondHandler)
-      .expect(not(oneAtATime(s.observed)))
+      .expect(not(oneAtATime(s.observed)) and not(sequentialProcessing(s.observed)))
 
   run beginBugNewestFirstTest =
     init.then(sendFrom("a")).then(sendFrom("a")).then(beginBugNewestFirst).then(handlerReturns)
       .then(messageBegins)
-      .expect(not(senderOrderKept(s.observed)))
+      .expect(oneAtATime(s.observed) and not(sequentialProcessing(s.observed)))
 
   run beginBugOtherSenderFirstTest =
     init.then(sendFrom("a")).then(sendFrom("b")).then(beginBugOtherSenderFirst)
-      .expect(senderOrderKept(s.observed) and not(sendOrderKept(s.observed, s.sent)))
+      .expect(sequentialProcessing(s.observed) and not(sendOrderKept(s.observed, s.sent)))
 
   run beginBugIgnoresFailureTest =
     init.then(sendFrom("a")).then(sendFrom("a")).then(messageBegins).then(handlerFails)

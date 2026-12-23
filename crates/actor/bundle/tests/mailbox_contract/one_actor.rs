@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Replays `mailbox_contract.qnt` against one actor with a parent, two senders and a watcher.
+
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  result,
+  sync::mpsc::Sender,
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    dispatch_settings::DispatchSettings,
+    supervision::{ActorError, Directive, SupervisorStrategy},
+    Actor, ActorContext, Props,
+  },
+  message::Message,
+};
+use quint_connect::Result;
+use serde::Deserialize;
+
+use crate::{
+  cast::{Command, Decision, Event, House, Note, Pool, Reports, Work, Worker, GENEROUS, SHORT},
+  replay::{assert_each_is_caught, Broken, Observation, Picks, Place, Stage, Walks},
+};
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+struct Item {
+  from: String,
+  nth: i64,
+}
+
+impl From<Work> for Item {
+  fn from(work: Work) -> Self {
+    Self { from: work.name, nth: work.nth }
+  }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Seen {
+  /// Sends that have been called and have not returned.
+  sending: BTreeSet<Item>,
+  running: BTreeSet<Item>,
+  handled: Vec<Item>,
+  dead_letters: Vec<Item>,
+  stopped: bool,
+}
+
+impl Observation for Seen {
+  fn differences(&self, other: &Self) -> Vec<&'static str> {
+    let parts = [
+      ("sending", self.sending != other.sending),
+      ("running", self.running != other.running),
+      ("handled", self.handled != other.handled),
+      ("deadLetters", self.dead_letters != other.dead_letters),
+      ("stopped", self.stopped != other.stopped),
+    ];
+    parts.into_iter().filter(|(_, differs)| *differs).map(|(name, _)| name).collect()
+  }
+}
+
+/// What the parent of the observed actor is told to do.
+enum Order {
+  Spawn,
+  StopChild,
+  Fail,
+}
+
+struct Parent {
+  reports: Reports,
+  child: Option<ActorRef>,
+}
+
+impl Actor for Parent {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
+    match message.downcast_ref::<Order>() {
+      | Some(Order::Spawn) => {
+        let child = context.actor_of(Worker::props(&self.reports), "observed").expect("the name is free");
+        self.child = Some(child.clone());
+        self.reports.note(Note::Child(child));
+      },
+      | Some(Order::StopChild) => {
+        context.stop(self.child.as_ref().expect("the child exists"));
+        self.reports.note(Note::Done);
+      },
+      | Some(Order::Fail) => return Err(ActorError::message("the replay lets the parent fail")),
+      | None => {},
+    }
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    self.reports.asking_strategy()
+  }
+}
+
+/// Creates the parent, so that its failure is decided by the replay too.
+struct Grandparent(Reports);
+
+struct SpawnParent;
+
+impl Actor for Grandparent {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
+    if message.downcast_ref::<SpawnParent>().is_some() {
+      let reports = self.0.clone();
+      let parent = Props::new(move || Parent { reports: reports.clone(), child: None });
+      self.0.note(Note::Child(context.actor_of(parent, "parent").expect("the name is free")));
+    }
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    self.0.asking_strategy()
+  }
+}
+
+struct SendTo {
+  target: ActorRef,
+  work: Work,
+}
+
+struct SendingActor(Reports);
+
+impl Actor for SendingActor {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
+    if let Some(SendTo { target, work }) = message.downcast_ref::<SendTo>() {
+      context.tell(target, work.clone());
+      self.0.note(Note::Done);
+    }
+    Ok(())
+  }
+}
+
+struct Family {
+  /// The handler that runs. Dropping it lets the handler return.
+  control: Option<Sender<Command>>,
+  /// The failure of the parent that is not decided yet.
+  parent_failure: Option<Decision>,
+  sent: BTreeMap<String, i64>,
+  senders: BTreeMap<String, ActorRef>,
+  parent: ActorRef,
+  child: ActorRef,
+  house: House,
+}
+
+impl Family {
+  fn new(pool: Pool, limit: Duration) -> Result<Self> {
+    let mut house = House::open(pool.dispatchers(), DispatchSettings::new(), limit);
+    let reports = house.reports.clone();
+    let grandparent = house.system.actor_of(Props::new({
+      let reports = reports.clone();
+      move || Grandparent(reports.clone())
+    }));
+    grandparent.tell(SpawnParent, grandparent.no_sender());
+    let parent = house.child()?;
+    parent.tell(Order::Spawn, parent.no_sender());
+    let child = house.child()?;
+    house.watch(&child)?;
+    let senders = ["a", "b"].map(|name| {
+      let reports = reports.clone();
+      (name.to_owned(), house.system.actor_of(Props::new(move || SendingActor(reports.clone()))))
+    });
+    let senders = BTreeMap::from(senders);
+    Ok(Self { control: None, parent_failure: None, sent: BTreeMap::new(), senders, parent, child, house })
+  }
+
+  /// Lets another actor send, and waits for the return of the send. A sender that is held back shows
+  /// as a send that has not returned.
+  fn send(&mut self, seen: &mut Seen, from: &str) {
+    let sent = self.sent.entry(from.to_owned()).or_default();
+    let work = Work { name: from.to_owned(), nth: *sent };
+    *sent += 1;
+    let sender = &self.senders[from];
+    let item = Item::from(work.clone());
+    seen.sending.insert(item.clone());
+    sender.tell(SendTo { target: self.child.clone(), work }, sender.no_sender());
+    if self.house.done().is_ok() {
+      seen.sending.remove(&item);
+    }
+    if seen.stopped {
+      self.watch_until(seen, |event| matches!(event, Event::Letter { .. }));
+    }
+  }
+
+  fn order_parent(&self, order: Order) {
+    self.parent.tell(order, self.parent.no_sender());
+  }
+
+  fn command(&self, command: Command) -> Result<()> {
+    Ok(self.control.as_ref().expect("a handler runs").send(command)?)
+  }
+
+  /// Records what is shown, in that order, until something that `last` accepts.
+  fn watch_until(&mut self, seen: &mut Seen, last: impl Fn(&Event) -> bool) {
+    let deadline = self.house.deadline();
+    while let Some(event) = self.house.next_event(deadline) {
+      let is_last = last(&event);
+      self.record(seen, event);
+      if is_last {
+        return;
+      }
+    }
+  }
+
+  fn record(&mut self, seen: &mut Seen, event: Event) {
+    match event {
+      | Event::Began { actor, work, control } => {
+        assert_eq!(actor, self.child);
+        let item = Item::from(work);
+        seen.running.insert(item.clone());
+        seen.handled.push(item);
+        self.control = Some(control);
+      },
+      | Event::Ended { .. } => {
+        seen.running.clear();
+        self.control = None;
+      },
+      | Event::Letter { recipient, work } => {
+        assert_eq!(recipient, self.child);
+        seen.dead_letters.push(Item::from(work));
+      },
+      | Event::Stopped { actor } => {
+        assert_eq!(actor, self.child);
+        seen.stopped = true;
+      },
+    }
+  }
+}
+
+struct OneActor {
+  pool: Pool,
+  limit: Duration,
+  seen: Seen,
+  family: Option<Family>,
+}
+
+impl OneActor {
+  fn new(pool: Pool, limit: Duration) -> Self {
+    Self { pool, limit, seen: Seen::default(), family: None }
+  }
+}
+
+impl Stage for OneActor {
+  type Observation = Seen;
+
+  fn start(&mut self) -> Result<()> {
+    self.seen = Seen::default();
+    self.family = None;
+    self.family = Some(Family::new(self.pool, self.limit)?);
+    Ok(())
+  }
+
+  fn perform(&mut self, action: &str, picks: Picks<'_>) -> Result<()> {
+    let family = self.family.as_mut().expect("a walk starts with `init`");
+    let seen = &mut self.seen;
+    let began = |event: &Event| matches!(event, Event::Began { .. });
+    let ended = |event: &Event| matches!(event, Event::Ended { .. });
+    let stopped = |event: &Event| matches!(event, Event::Stopped { .. });
+    match action {
+      | "messageBegins"
+      | "beginBugSecondHandler"
+      | "beginBugNewestFirst"
+      | "beginBugOtherSenderFirst"
+      | "beginBugIgnoresHold" => family.watch_until(seen, began),
+      | "actorStops" | "stopBugDropsWaiting" | "stopBugDuringHandler" => family.watch_until(seen, stopped),
+      | "sendMessage" | "sendBugWaitsForHandler" | "sendBugWaitsForSupervisor" => {
+        family.send(seen, &picks.name("from"));
+      },
+      | "handlerReturns" => {
+        family.command(Command::Return)?;
+        family.watch_until(seen, ended);
+      },
+      | "handlerFails" | "failBugAllowsOneMore" => {
+        family.command(Command::Fail)?;
+        family.watch_until(seen, ended);
+      },
+      | "supervisorResumes" | "resumeBugStaysAsleep" => family.house.decision()?.answer(Directive::Resume)?,
+      | "supervisorRestarts" | "restartBugHandsOverAgain" | "restartBugEmptiesMailbox" => {
+        family.house.decision()?.answer(Directive::Restart)?;
+      },
+      | "supervisorStops" => family.house.decision()?.answer(Directive::Stop)?,
+      | "actorStopsItself" => {
+        family.command(Command::StopItself)?;
+        family.house.done()?;
+      },
+      | "parentStopsActor" => {
+        family.order_parent(Order::StopChild);
+        family.house.done()?;
+      },
+      | "parentFails" => {
+        family.order_parent(Order::Fail);
+        family.parent_failure = Some(family.house.decision()?);
+      },
+      | "parentResumes" | "parentResumesBugEndsBothReasons" => {
+        family.parent_failure.take().expect("the parent has failed").answer(Directive::Resume)?;
+      },
+      | other => panic!("no actor performs `{other}`"),
+    }
+    Ok(())
+  }
+
+  fn observation(&self) -> Seen {
+    self.seen.clone()
+  }
+}
+
+const WALKS: Walks = Walks { spec: "mailbox_contract", init: "init", step: "settledStep", count: 150, steps: 25 };
+
+fn assert_the_contract_holds(pool: Pool) {
+  let actions = [
+    "init",
+    "messageBegins",
+    "actorStops",
+    "sendMessage",
+    "handlerReturns",
+    "handlerFails",
+    "supervisorResumes",
+    "supervisorRestarts",
+    "supervisorStops",
+    "actorStopsItself",
+    "parentStopsActor",
+    "parentFails",
+    "parentResumes",
+  ];
+  WALKS.assert_agreement(OneActor::new(pool, GENEROUS), &actions);
+}
+
+#[test]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn one_actor_on_a_fork_join_pool_keeps_the_contract() {
+  assert_the_contract_holds(Pool::ForkJoin);
+}
+
+#[test]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn one_actor_on_a_thread_pool_keeps_the_contract() {
+  assert_the_contract_holds(Pool::ThreadPool);
+}
+
+const fn broken(step: &'static str, caught: &'static [Place]) -> Broken {
+  Broken { init: "init", step, caught }
+}
+
+/// The step relations add one broken action to the correct ones, so a walk can also begin correctly.
+const BROKEN: [Broken; 13] = [
+  broken("any { settledStep, sendBugWaitsForHandler }", &[("sendBugWaitsForHandler", &["sending"])]),
+  broken("any { settledStep, sendBugWaitsForSupervisor }", &[("sendBugWaitsForSupervisor", &["sending"])]),
+  broken("any { settledStep, beginBugSecondHandler }", &[("beginBugSecondHandler", &["running", "handled"])]),
+  broken("any { settledStep, beginBugNewestFirst }", &[("beginBugNewestFirst", &["running", "handled"])]),
+  broken("any { settledStep, beginBugOtherSenderFirst }", &[("beginBugOtherSenderFirst", &["running", "handled"])]),
+  broken(
+    "any { settledStep, beginBugIgnoresHold }",
+    &[
+      ("beginBugIgnoresHold", &["running", "handled"]),
+      ("beginBugIgnoresHold", &["running", "handled", "deadLetters", "stopped"]),
+    ],
+  ),
+  broken(
+    "any { settledStep, failBugAllowsOneMore }",
+    &[("messageBegins", &["running", "handled"]), ("messageBegins", &["running", "handled", "deadLetters", "stopped"])],
+  ),
+  broken("any { settledStep, restartBugHandsOverAgain }", &[("messageBegins", &["running", "handled"])]),
+  broken("any { settledStep, restartBugEmptiesMailbox }", &[("messageBegins", &["running", "handled"])]),
+  broken(
+    "any { settledStep, resumeBugStaysAsleep }",
+    &[("actorStops", &["running", "handled", "deadLetters", "stopped"])],
+  ),
+  broken(
+    "any { settledStep, parentResumesBugEndsBothReasons }",
+    &[("messageBegins", &["running", "handled"]), ("messageBegins", &["running", "handled", "deadLetters", "stopped"])],
+  ),
+  broken("any { settledStep, stopBugDropsWaiting }", &[("stopBugDropsWaiting", &["deadLetters"])]),
+  broken(
+    "any { settledStep, stopBugDuringHandler }",
+    &[("stopBugDuringHandler", &["stopped"]), ("stopBugDuringHandler", &["deadLetters", "stopped"])],
+  ),
+];
+
+#[test]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn one_actor_differs_from_each_broken_contract() {
+  let walks = Walks { count: 60, steps: 14, ..WALKS };
+  assert_each_is_caught(walks, &BROKEN, || OneActor::new(Pool::ForkJoin, SHORT));
+}
+
+/// Shows that a send returns while the receiver is held: the replay has the only means to let the
+/// handler return and to end the suspension, and it uses neither before the send has returned.
+#[test]
+fn a_send_returns_while_the_handler_is_blocked_and_while_the_actor_is_suspended() {
+  for pool in [Pool::ForkJoin, Pool::ThreadPool] {
+    let mut family = Family::new(pool, GENEROUS).expect("the actors start");
+    let mut seen = Seen::default();
+    let began = |event: &Event| matches!(event, Event::Began { .. });
+
+    family.send(&mut seen, "a");
+    family.watch_until(&mut seen, began);
+    family.send(&mut seen, "b");
+    assert!(seen.sending.is_empty(), "a blocked handler holds back {:?}", seen.sending);
+    assert_eq!(seen.running.len(), 1);
+
+    family.command(Command::Fail).expect("the handler waits for a command");
+    let decision = family.house.decision().expect("the supervisor asks for a decision");
+    family.send(&mut seen, "a");
+    assert!(seen.sending.is_empty(), "a suspended actor holds back {:?}", seen.sending);
+
+    decision.answer(Directive::Resume).expect("the supervisor waits for the decision");
+    family.watch_until(&mut seen, began);
+    let handled: Vec<_> = seen.handled.iter().map(|item| (item.from.as_str(), item.nth)).collect();
+    assert_eq!(handled, [("a", 0), ("b", 0)]);
+  }
+}
