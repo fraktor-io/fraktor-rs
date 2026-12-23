@@ -56,6 +56,17 @@ fn a_source_selects_the_unit_tests_of_its_package_alone() {
 }
 
 #[test]
+fn a_library_without_tests_of_its_own_selects_none() {
+  let root = repository();
+  for (name, kernel) in [("fraktor-actor-kernel", true), ("other-kernel", false)] {
+    write(root.path(), "crates/other/Cargo.toml", &format!("{}[lib]\ntest = false\n", package(name, "")));
+    let changes = Changes::read(root.path(), &["crates/other/src/lib.rs".to_owned()].into(), false).unwrap();
+    assert!(changes.packages[0].tests.is_empty());
+    assert_eq!(changes.kernel_source, kernel, "{name}");
+  }
+}
+
+#[test]
 fn a_test_file_selects_its_target_and_a_shared_file_is_reported() {
   let changes = read(&["crates/base/tests/one.rs", "crates/base/tests/group/part.rs", "crates/base/tests/common.txt"]);
   assert_eq!(changes.packages[0].tests, targets(&["group", "one"]));

@@ -9,8 +9,9 @@ use std::{
 };
 
 use serde_json::Value;
-use xtask_domain::light_check::{file_role, reach, Reach};
+use xtask_domain::light_check::{file_role, reach, FileRole, Reach};
 
+const ACTOR_KERNEL: &str = "fraktor-actor-kernel";
 const STREAM_KERNEL: &str = "fraktor-stream-kernel";
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -36,12 +37,14 @@ pub(super) struct Package {
   pub(super) tests: Tests,
 }
 
-  /// CI answers a pull request with this change with its documentation jobs alone.
 #[derive(Debug, Default)]
 pub(super) struct Changes {
+  /// CI answers a pull request with this change with its documentation jobs alone.
   pub(super) docs_only: bool,
   pub(super) product: bool,
   pub(super) stream_kernel: bool,
+  /// A source of `fraktor-actor-kernel`, whose unit tests run in `tools/kernel-source-tests`.
+  pub(super) kernel_source: bool,
   pub(super) packages: Vec<Package>,
   /// Changed files under `tests/` that no test target owns by path.
   pub(super) unresolved: Vec<String>,
@@ -97,10 +100,13 @@ fn packages_of(meta: &Value) -> impl Iterator<Item = &Value> {
   meta["packages"].as_array().into_iter().flatten()
 }
 
-/// The targets of `package` whose kind is `kind`, as `(name, source)` relative to its directory.
+/// The targets of `package` of one of `kinds` that have tests, as `(name, source)` relative to its
+/// directory. `test = false` turns the tests of a target off: those of the kernel link only through
+/// `tools/kernel-source-tests`.
 fn targets<'a>(package: &'a Value, dir: &Path, kinds: &[&str]) -> Vec<(&'a str, String)> {
   let targets = package["targets"].as_array().into_iter().flatten();
   targets
+    .filter(|target| target["test"] != false)
     .filter(|target| {
       target["kind"].as_array().into_iter().flatten().any(|kind| kind.as_str().is_some_and(|k| kinds.contains(&k)))
     })
@@ -211,11 +217,13 @@ impl Changes {
     let tests: Vec<_> = test_targets.iter().map(|(name, source)| (*name, source.as_str())).collect();
     let lib = !targets(package, dir, &["lib", "rlib", "proc-macro", "cdylib", "staticlib"]).is_empty();
     let bins = !targets(package, dir, &["bin"]).is_empty();
+    let name = package["name"].as_str().ok_or("cargo metadata names no package")?.to_owned();
     let mut selected = Tests::default();
     for file in files {
       let inside = root.join(file);
       let inside = inside.strip_prefix(dir).map_err(|_| format!("{file} is outside {manifest}"))?;
       let (role, target) = file_role(&inside.to_string_lossy(), &tests);
+      self.kernel_source |= name == ACTOR_KERNEL && role == FileRole::Source;
       match reach(role, lib, bins) {
         | Reach::Target => selected.targets.extend(target.map(str::to_owned)),
         | Reach::Unit { lib, bins } => {
@@ -226,7 +234,6 @@ impl Changes {
         | Reach::Nothing => {},
       }
     }
-    let name = package["name"].as_str().ok_or("cargo metadata names no package")?.to_owned();
     self.packages.push(Package { name, workspace, manifest, tests: selected });
     Ok(())
   }

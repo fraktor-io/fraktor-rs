@@ -10,7 +10,7 @@ use std::{
 };
 
 use super::{
-  gate_task::{order_lpt, parse_tasks, GateTask},
+  gate_task::{order_lpt, parse_tasks, task_resource, GateTask},
   run_tasks_stdio_with,
   scheduler::{resolve_jobs, run_tasks_with, DEFAULT_MAX_JOBS},
   split_light,
@@ -402,6 +402,15 @@ fn passing_task_forwards_structured_warnings_without_ordinary_chatter() {
     "{stderr}"
   );
   assert!(!stderr.contains("ordinary cargo build chatter"), "{stderr}");
+}
+
+#[test]
+fn a_task_that_starts_cargo_runs_alone_where_cargo_run_copies_the_binary() {
+  for program in ["cargo", "makers"] {
+    assert_eq!(task_resource("xtask veil check", program, true), Some("cargo"));
+    assert_eq!(task_resource("xtask veil check", program, false), None);
+  }
+  assert_eq!(task_resource("scripts/check_ignored_tests.py", "uv", true), None);
 }
 
 #[test]

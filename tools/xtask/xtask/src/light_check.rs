@@ -112,6 +112,10 @@ fn cargo_steps(changes: &Changes, here: &[&HeavyCheck]) -> Vec<Step> {
     args.extend(test_args(&package.tests));
     steps.push(Step::new(format!("cargo test {}", package.name), "cargo", args));
   }
+  if changes.kernel_source {
+    let args = "test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support";
+    steps.push(Step::new("cargo test fraktor-actor-kernel (unit tests)", "cargo", args.split(' ')));
+  }
   for check in here {
     steps.extend(check.local.iter().map(|local| Step::local(check.name, local)));
   }
@@ -160,6 +164,7 @@ fn search_path(root: &Path) -> OsString {
   env::join_paths([own].into_iter().chain(env::split_paths(&inherited))).unwrap_or(inherited)
 }
 
+#[derive(Clone)]
 struct Outcome {
   name: String,
   passed: bool,
@@ -248,14 +253,18 @@ fn run(args: &[String]) -> Result<bool, String> {
     ("PATH", search_path(&root)),
     ("FAST_GATES_SKIPPED_REPORT", skipped.into_os_string()),
   ]);
-  // The gates build in tools/*/target and the crates in target/, so the lanes share no cargo lock
-  // unless a tool changed.
-  let outcomes = thread::scope(|scope| {
-    let gates = scope.spawn(|| run_lane(&root, &gates, &envs));
-    let mut outcomes = run_lane(&root, &cargo, &envs);
-    outcomes.extend(gates.join().map_err(|_| LANE_FAILED)?);
-    Ok::<_, String>(outcomes)
-  })?;
+  // The gates build in tools/*/target and the crates in target/. The steps of a changed tool write
+  // the binaries the gates start, so the gates then wait for them.
+  let outcomes = if changes.packages.iter().any(|package| package.workspace.starts_with("tools/")) {
+    [run_lane(&root, &cargo, &envs), run_lane(&root, &gates, &envs)].concat()
+  } else {
+    thread::scope(|scope| {
+      let gates = scope.spawn(|| run_lane(&root, &gates, &envs));
+      let mut outcomes = run_lane(&root, &cargo, &envs);
+      outcomes.extend(gates.join().map_err(|_| LANE_FAILED)?);
+      Ok::<_, String>(outcomes)
+    })?
+  };
   println!("light check: times");
   for outcome in &outcomes {
     println!("  {:>6.1}s {} {}", outcome.seconds, if outcome.passed { "PASS" } else { "FAIL" }, outcome.name);

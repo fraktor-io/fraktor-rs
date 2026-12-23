@@ -66,8 +66,11 @@ pub(crate) fn task_weight(label: &str) -> u32 {
   TASK_WEIGHTS.iter().find(|(name, _)| *name == label).map_or(1, |(_, weight)| *weight)
 }
 
-pub(crate) fn task_resource(label: &str) -> Option<&'static str> {
-  if CARGO_TASKS.contains(&label) {
+/// The resource a task holds alone. On macOS every `cargo run` copies `target/debug/xtask` anew, and
+/// a task that starts the binary in that moment is killed (exit -9), so there `xtask_is_copied` makes
+/// every task that starts cargo wait for the others (#2363).
+pub(crate) fn task_resource(label: &str, program: &str, xtask_is_copied: bool) -> Option<&'static str> {
+  if CARGO_TASKS.contains(&label) || xtask_is_copied && matches!(program, "cargo" | "makers") {
     Some("cargo")
   } else {
     None
@@ -94,7 +97,7 @@ pub(crate) fn parse_tasks(text: &str) -> Result<Vec<GateTask>, String> {
     let label = parts[1].to_owned();
     let command: Vec<String> = parts[2..].iter().map(|part| (*part).to_owned()).collect();
     let weight = task_weight(&label);
-    let resource = task_resource(&label);
+    let resource = task_resource(&label, &command[0], cfg!(target_os = "macos"));
     tasks.push(GateTask { gate, label, command, weight, resource });
   }
   Ok(tasks)
