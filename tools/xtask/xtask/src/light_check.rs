@@ -25,7 +25,7 @@ mod ci_table;
 
 use changes::{Changes, Package, Tests};
 pub(crate) use ci_table::fast_gates_job;
-use ci_table::{HeavyCheck, HEAVY_CHECKS};
+use ci_table::{HeavyCheck, LocalCheck, HEAVY_CHECKS};
 
 /// The workspaces whose crates CI holds to clippy without warnings. The others get `cargo check`.
 const CLIPPY_WORKSPACES: [&str; 2] = ["tools/xtask", "tools/xtask/draft-ready"];
@@ -36,11 +36,21 @@ struct Step {
   name: String,
   program: &'static str,
   args: Vec<String>,
+  rustflags: Option<&'static str>,
 }
 
 impl Step {
   fn new(name: impl Into<String>, program: &'static str, args: impl IntoIterator<Item = impl Into<String>>) -> Self {
-    Self { name: name.into(), program, args: args.into_iter().map(Into::into).collect() }
+    Self { name: name.into(), program, args: args.into_iter().map(Into::into).collect(), rustflags: None }
+  }
+
+  fn local(name: &str, check: &LocalCheck) -> Self {
+    Self { rustflags: check.rustflags, ..Self::new(name, "cargo", check.args.iter().copied()) }
+  }
+
+  fn command_line(&self) -> String {
+    let flags = self.rustflags.map(|flags| format!("RUSTFLAGS=\"{flags}\" ")).unwrap_or_default();
+    format!("{flags}{} {}", self.program, self.args.join(" "))
   }
 }
 
@@ -103,7 +113,7 @@ fn cargo_steps(changes: &Changes, here: &[&HeavyCheck]) -> Vec<Step> {
     steps.push(Step::new(format!("cargo test {}", package.name), "cargo", args));
   }
   for check in here {
-    steps.extend(check.local.iter().map(|args| Step::new(check.name, "cargo", args.iter().copied())));
+    steps.extend(check.local.iter().map(|local| Step::local(check.name, local)));
   }
   steps.extend(changes.packages.iter().filter(|package| !package.workspace.is_empty()).flat_map(tool_steps));
   steps
@@ -150,6 +160,7 @@ fn run_step(root: &Path, step: &Step, envs: &BTreeMap<&str, OsString>) -> Outcom
   let command = Command::new(step.program)
     .args(&step.args)
     .envs(envs)
+    .envs(step.rustflags.map(|flags| ("RUSTFLAGS", flags)))
     .current_dir(root)
     .stdin(Stdio::null())
     .stderr(Stdio::piped())
@@ -162,7 +173,7 @@ fn run_step(root: &Path, step: &Step, envs: &BTreeMap<&str, OsString>) -> Outcom
   };
   let mut out = io::stdout().lock();
   let verdict = if passed { "PASS" } else { "FAIL" };
-  let header = format!("==> [{verdict}] {} ({seconds:.1}s): {} {}\n", step.name, step.program, step.args.join(" "));
+  let header = format!("==> [{verdict}] {} ({seconds:.1}s): {}\n", step.name, step.command_line());
   // The log keeps the output of a passing step too; a closed pipe must not stop the checks.
   drop(out.write_all(header.as_bytes()).and_then(|()| out.write_all(&text)).and_then(|()| out.flush()));
   Outcome { name: step.name.clone(), passed, seconds }
@@ -220,7 +231,7 @@ fn run(args: &[String]) -> Result<bool, String> {
     .map_err(|e| format!("{}: {e}", skipped.display()))?;
   if plan {
     for step in cargo.iter().chain(&gates) {
-      println!("{}: {} {}", step.name, step.program, step.args.join(" "));
+      println!("{}: {}", step.name, step.command_line());
     }
     return Ok(true);
   }

@@ -2,7 +2,7 @@
 use super::{
   cargo_steps,
   changes::{Changes, Package, Tests},
-  placements,
+  placements, Step,
 };
 
 fn package(name: &str, workspace: &str, tests: Tests) -> Package {
@@ -12,7 +12,7 @@ fn package(name: &str, workspace: &str, tests: Tests) -> Package {
 
 fn commands(changes: &Changes) -> Vec<String> {
   let (here, _) = placements(changes);
-  cargo_steps(changes, &here).iter().map(|step| step.args.join(" ")).collect()
+  cargo_steps(changes, &here).iter().map(Step::command_line).collect()
 }
 
 #[test]
@@ -25,16 +25,16 @@ fn a_stream_change_runs_its_crates_and_the_check_no_ci_job_runs() {
     ..Changes::default()
   };
   let commands = commands(&changes);
-  assert_eq!(commands[0], "fmt --all -- --check");
+  assert_eq!(commands[0], "cargo fmt --all -- --check");
   assert!(commands[1].ends_with(
     "--bin clippy-public-docs -- clippy -p fraktor-stream-kernel -p fraktor-stream --all-targets -- -D warnings"
   ));
   assert_eq!(
     commands[2..],
     [
-      "test --locked -p fraktor-stream-kernel --lib --test spec",
-      "check --locked -p fraktor-stream-kernel --target thumbv7em-none-eabihf",
-      "check --locked -p fraktor-stream-kernel --features blocking-api --target thumbv7em-none-eabihf",
+      "cargo test --locked -p fraktor-stream-kernel --lib --test spec",
+      "RUSTFLAGS=\"-D warnings\" cargo check --locked -p fraktor-stream-kernel --target thumbv7em-none-eabihf",
+      "cargo check --locked -p fraktor-stream-kernel --features blocking-api --target thumbv7em-none-eabihf",
     ]
   );
 }
@@ -46,8 +46,8 @@ fn a_tool_change_runs_no_workspace_crate() {
   assert_eq!(
     commands(&changes),
     [
-      "check --locked --manifest-path tools/t/t/Cargo.toml --all-targets",
-      "test --locked --manifest-path tools/t/t/Cargo.toml --bins",
+      "cargo check --locked --manifest-path tools/t/t/Cargo.toml --all-targets",
+      "cargo test --locked --manifest-path tools/t/t/Cargo.toml --bins",
     ]
   );
 }

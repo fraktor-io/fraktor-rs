@@ -73,6 +73,13 @@ impl Inputs {
   }
 }
 
+/// A cargo command of a check that no CI job runs, as `scripts/check_pr.sh --full` runs it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LocalCheck {
+  pub(super) rustflags: Option<&'static str>,
+  pub(super) args: &'static [&'static str],
+}
+
 /// One check outside the light set.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct HeavyCheck {
@@ -81,7 +88,7 @@ pub(super) struct HeavyCheck {
   /// The steps that run it, by the name GitHub reads: an unquoted ` #` in ci.yml ends the name.
   /// Empty when no CI job does, and then `local` must name its commands.
   pub(super) ci: &'static [(Job, &'static str)],
-  pub(super) local: &'static [&'static [&'static str]],
+  pub(super) local: &'static [LocalCheck],
 }
 
 const fn left(name: &'static str, inputs: Inputs, ci: &'static [(Job, &'static str)]) -> HeavyCheck {
@@ -94,17 +101,23 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
     inputs: Inputs::StreamKernel,
     ci: &[],
     local: &[
-      &["check", "--locked", "-p", "fraktor-stream-kernel", "--target", "thumbv7em-none-eabihf"],
-      &[
-        "check",
-        "--locked",
-        "-p",
-        "fraktor-stream-kernel",
-        "--features",
-        "blocking-api",
-        "--target",
-        "thumbv7em-none-eabihf",
-      ],
+      LocalCheck {
+        rustflags: Some("-D warnings"),
+        args: &["check", "--locked", "-p", "fraktor-stream-kernel", "--target", "thumbv7em-none-eabihf"],
+      },
+      LocalCheck {
+        rustflags: None,
+        args: &[
+          "check",
+          "--locked",
+          "-p",
+          "fraktor-stream-kernel",
+          "--features",
+          "blocking-api",
+          "--target",
+          "thumbv7em-none-eabihf",
+        ],
+      },
     ],
   },
   left(
