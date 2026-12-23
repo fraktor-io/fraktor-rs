@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Replays publisher_queue.qnt (#2510). The driver queues runs by the concurrency block of the
-//! workflow, as GitHub documents it. Each sweep is one real `pr-readiness` process whose GitHub
-//! requests are held at every step of the model, so overlapping runs really interleave. #1 carries
-//! the verdict and #2 has as many open review threads as the evidence version, so the statuses show
-//! which evidence a run read.
+//! Replays publisher_queue.qnt for PR Readiness (#2510) and CI Success (#2211). The driver queues
+//! runs by the concurrency block of the workflow, as GitHub documents it. Each sweep is one real
+//! `pr-readiness` process whose GitHub requests are held at every step of the model, so overlapping
+//! runs really interleave. #1 carries the verdict and #2 has as many open review threads as the
+//! evidence version, so the statuses show which evidence a run read.
 //!
 //! The writer's limit of 3 seconds per write runs on while a write is held. The walk holds the
 //! write of the push run while another process reads and writes. If a slow machine holds it longer,
@@ -18,38 +18,46 @@ use quint_connect::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::{block, graph, merge_group_event, pr, sha, Run};
+use crate::{block, ci_success::passed_runs, graph, merge_group_event, pr, sha, Run};
 
 /// The published statuses: head to state and description.
 type Statuses = BTreeMap<String, (String, String)>;
 
-/// The workflow under replay, the subcommand that its sweep runs, and GitHub's answer to a read.
+/// The workflow under replay and the walk of the model that has its events.
 struct Publisher {
   workflow: &'static str,
+  /// The fixed group that its runs share.
+  group:    &'static str,
+  walk:     &'static str,
+  /// The subcommand that its sweep runs, and the status that the sweep publishes.
   command:  &'static str,
-  answer:   fn(Evidence, bool, &Statuses) -> Value,
+  context:  &'static str,
+  /// Adds the evidence that only this publisher reads. The flag tells whether it is readable.
+  evidence: fn(&Run, &mut Value, bool),
 }
 
-const PR_READINESS: Publisher =
-  Publisher { workflow: "../../../.github/workflows/pr-readiness.yml", command: "reconcile", answer: readiness };
+const PR_READINESS: Publisher = Publisher {
+  workflow: "../../../.github/workflows/pr-readiness.yml",
+  group:    "pr-readiness",
+  walk:     "coalescedBurstTest",
+  command:  "reconcile",
+  context:  "PR readiness",
+  evidence: mergeability,
+};
 
-fn readiness(seen: Evidence, readable: bool, shown: &Statuses) -> Value {
-  let mut g = graph(2);
-  for number in 1..=2 {
-    pr(&mut g, number)["commits"]["nodes"][0]["commit"]["status"] =
-      shown.get(&sha(number)).map_or(Value::Null, |(state, description)| {
-        json!({"contexts":[{"context":"PR readiness","state":state.to_ascii_uppercase(),"description":description}]})
-      });
-  }
-  if !seen.green {
-    block(&mut g, 1);
-  }
+const CI_SUCCESS: Publisher = Publisher {
+  workflow: "../../../.github/workflows/ci-success.yml",
+  group:    "ci-success",
+  walk:     "ciSuccessBurstTest",
+  command:  "ci-success",
+  context:  "CI Success",
+  evidence: passed_runs,
+};
+
+fn mergeability(_: &Run, g: &mut Value, readable: bool) {
   if !readable {
-    pr(&mut g, 1)["mergeable"] = json!("UNKNOWN");
+    pr(g, 1)["mergeable"] = json!("UNKNOWN");
   }
-  let threads = (0..seen.version).map(|id| json!({"id":format!("t{id}"),"isResolved":false})).collect::<Vec<_>>();
-  pr(&mut g, 2)["reviewThreads"] = json!({"totalCount":threads.len(),"nodes":threads,"pageInfo":{"hasNextPage":false}});
-  g
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -68,6 +76,8 @@ struct Slot {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 struct View {
+  /// The workflow has a push trigger.
+  pushable: bool,
   latest:   Evidence,
   shown:    Evidence,
   active:   Slot,
@@ -81,6 +91,7 @@ struct View {
 
 /// How the workflow file queues its runs. The reviewed clauses are recognized by their text.
 struct Queue {
+  pushable:       bool,
   shared:         bool,
   push_own:       bool,
   group_own:      bool,
@@ -89,14 +100,15 @@ struct Queue {
 }
 
 impl Queue {
-  fn of(workflow: &str) -> Self {
+  fn of(publisher: &Publisher, workflow: &str) -> Self {
     let doc: Value = pr_signal_yaml::parse(workflow.as_bytes()).unwrap();
     let block = &doc["concurrency"];
     let group = block["group"].as_str().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
     let by_event = ["${{ github.event_name != 'merge_group' }}", "${{ github.event_name == 'merge_group' }}"];
     let conditions = doc["jobs"].as_object().unwrap().values().filter_map(|job| job.get("if"));
     Self {
-      shared:         group.ends_with("|| 'pr-readiness' }}"),
+      pushable:       doc["on"].get("push").is_some(),
+      shared:         group == publisher.group || group.ends_with(&format!("|| '{}' }}}}", publisher.group)),
       push_own:       group.contains("github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha)"),
       group_own:      group
         .contains("github.event_name == 'merge_group' && format('pr-readiness-run-{0}', github.run_id)"),
@@ -175,7 +187,7 @@ type Field = fn(&View) -> String;
 type Log = Rc<RefCell<Vec<(String, View)>>>;
 
 struct Replay {
-  publisher: Publisher,
+  publisher: &'static Publisher,
   queue:     Queue,
   reads:     Reads,
   latest:    Evidence,
@@ -199,6 +211,7 @@ impl Replay {
     });
     let slot = |sweep: &Option<Sweep>| sweep.as_ref().map(|sweep| sweep.slot).unwrap_or_default();
     View {
+      pushable: self.queue.pushable,
       latest:   self.latest,
       shown:    Evidence { version, green: self.published.get(&sha(1)).is_some_and(|(state, _)| state == "success") },
       active:   slot(&self.active),
@@ -225,7 +238,11 @@ impl Replay {
     } else if self.queue.shared {
       self.waiting = Some(sweep);
     } else {
+      // The run starts beside the active one, in a free place of the push runs.
       self.crowd += 1;
+      if let Some(free) = self.pushes.values_mut().find(|place| place.is_none()) {
+        *free = Some(sweep);
+      }
     }
   }
 
@@ -237,9 +254,25 @@ impl Replay {
     }
   }
 
-  fn answer(&self, sweep: &Sweep) -> Value {
+  /// Sets what GitHub answers when the sweep reads.
+  fn answer(&self, sweep: &Sweep, run: &Run) {
     let seen = if self.reads == Reads::TriggerPayload { sweep.born } else { self.latest };
-    (self.publisher.answer)(seen, sweep.readable, &self.published)
+    let mut g = graph(2);
+    for number in 1..=2 {
+      pr(&mut g, number)["commits"]["nodes"][0]["commit"]["status"] =
+        self.published.get(&sha(number)).map_or(Value::Null, |(state, description)| {
+          let state = state.to_ascii_uppercase();
+          json!({"contexts":[{"context":self.publisher.context,"state":state,"description":description}]})
+        });
+    }
+    if !seen.green {
+      block(&mut g, 1);
+    }
+    let threads = (0..seen.version).map(|id| json!({"id":format!("t{id}"),"isResolved":false})).collect::<Vec<_>>();
+    pr(&mut g, 2)["reviewThreads"] =
+      json!({"totalCount":threads.len(),"nodes":threads,"pageInfo":{"hasNextPage":false}});
+    (self.publisher.evidence)(run, &mut g, sweep.readable);
+    run.set("graph-default", g);
   }
 
   /// Starts the real sweep and lets it read. It stops at its first write or ends.
@@ -248,7 +281,7 @@ impl Replay {
     if !sweep.skips && !sweep.group {
       sweep.readable = readable || self.reads == Reads::UnreadableAsReadable;
       let run = Run::new(2);
-      run.set("graph-default", self.answer(&sweep));
+      self.answer(&sweep, &run);
       Process::hold(&run, "post");
       let event = if sweep.own { "push" } else { "workflow_run" };
       let child = run.command(self.publisher.command, event, json!({"action":"completed"})).spawn().unwrap();
@@ -282,9 +315,10 @@ impl Replay {
   /// Lets the sweep read again after its writes. It stops at a correction or ends.
   fn confirm(&mut self, id: usize) {
     let Some(mut sweep) = self.sweep_of(id).take() else { return };
-    let answer = self.answer(&sweep);
+    if let Some(process) = &sweep.process {
+      self.answer(&sweep, &process.run);
+    }
     if let Some(process) = &mut sweep.process {
-      process.run.set("graph-default", answer);
       sweep.slot.unconfirmed = false;
       sweep.slot.writes = process.run_to("post");
     }
@@ -331,6 +365,7 @@ impl Driver for Replay {
         let skips = flag("skipped")? && self.queue.skips_jobs;
         self.join(Sweep { skips, ..self.run_of_newest() });
       },
+      | "Moved" => self.moves(flag("green")?),
       | "Delayed" => {
         self.moves(flag("green")?);
         self.late = Some(self.run_of_newest());
@@ -364,7 +399,8 @@ impl Driver for Replay {
       | "Failed" => {
         let run = Run::new(2);
         run.fail("list-default");
-        assert!(!run.sweep(), "a sweep that cannot list the pull requests must fail");
+        let code = run.exit_code_of(self.publisher.command, "workflow_run", json!({"action":"completed"}));
+        assert_ne!(code, 0, "a sweep that cannot list the pull requests must fail");
         assert!(run.log("accepted").is_empty(), "a failed sweep must not publish: {}", run.log("accepted"));
         self.leave(id()?);
       },
@@ -376,11 +412,16 @@ impl Driver for Replay {
   }
 }
 
-fn replay(workflow: &str, reads: Reads) -> (Result<()>, Vec<(String, View)>) {
+fn replay(
+  publisher: &'static Publisher,
+  walk: &str,
+  workflow: &str,
+  reads: Reads,
+) -> (Result<()>, Vec<(String, View)>) {
   let log = Log::default();
   let driver = Replay {
-    publisher: PR_READINESS,
-    queue: Queue::of(workflow),
+    publisher,
+    queue: Queue::of(publisher, workflow),
     reads,
     latest: Evidence::default(),
     active: None,
@@ -394,11 +435,11 @@ fn replay(workflow: &str, reads: Reads) -> (Result<()>, Vec<(String, View)>) {
     log: Rc::clone(&log),
   };
   let result = run_test(driver, Config {
-    test_name:  "coalescedBurstTest".into(),
+    test_name:  walk.into(),
     gen_config: TestConfig {
       spec:        "../specs/publisher_queue.qnt".into(),
       main:        None,
-      test:        "coalescedBurstTest".into(),
+      test:        walk.into(),
       max_samples: Some(1),
       seed:        "0x2510".into(),
     },
@@ -407,26 +448,61 @@ fn replay(workflow: &str, reads: Reads) -> (Result<()>, Vec<(String, View)>) {
   (result, steps)
 }
 
-fn reviewed() -> String {
-  fs::read_to_string(PR_READINESS.workflow).unwrap()
+fn reviewed(publisher: &Publisher) -> String {
+  fs::read_to_string(publisher.workflow).unwrap()
 }
 
-fn changed(from: &str, to: &str) -> String {
-  let workflow = reviewed();
+fn changed(publisher: &Publisher, from: &str, to: &str) -> String {
+  let workflow = reviewed(publisher);
   assert_eq!(workflow.matches(from).count(), 1, "{from:?} must name one place in the workflow");
   workflow.replace(from, to)
 }
 
-#[test]
-fn replays_a_burst_that_leaves_the_newest_evidence() {
-  let (result, steps) = replay(&reviewed(), Reads::Current);
+/// The versions that the reviewed workflow shows, write by write.
+fn shown_by_the_reviewed_queue(publisher: &'static Publisher) -> Vec<usize> {
+  let (result, steps) = replay(publisher, publisher.walk, &reviewed(publisher), Reads::Current);
   result.unwrap_or_else(|err| panic!("{err:#}: {:?}", steps.last()));
-  let shown = steps.iter().filter(|(event, _)| event == "Wrote").map(|(_, view)| view.shown.version);
-  // The push run writes 6 over 7 and corrects itself after its second read.
-  assert_eq!(shown.collect::<Vec<_>>(), [1, 4, 5, 7, 6, 7, 8, 10, 11, 13]);
+  steps.iter().filter(|(event, _)| event == "Wrote").map(|(_, view)| view.shown.version).collect()
 }
 
+#[test]
+fn replays_a_burst_that_leaves_the_newest_evidence() {
+  // The push run writes 6 over 7 and corrects itself after its second read.
+  assert_eq!(shown_by_the_reviewed_queue(&PR_READINESS), [1, 4, 5, 7, 6, 7, 8, 10, 11, 13]);
+}
+
+#[test]
+fn replays_a_ci_success_burst_that_never_shows_older_evidence() {
+  assert_eq!(shown_by_the_reviewed_queue(&CI_SUCCESS), [1, 4, 5, 6, 7, 9, 10, 12]);
+}
+
+/// With a group per run, the real CI Success sweep that read first writes its older success over
+/// the newer failure. Its second read corrects that.
+#[test]
+fn overlapping_ci_success_runs_show_the_older_read_until_it_is_corrected() {
+  let run_groups = changed(&CI_SUCCESS, "  group: ci-success\n", "  group: ${{ github.run_id }}\n");
+  let (result, steps) = replay(&CI_SUCCESS, "runGroupsRegressTest", &run_groups, Reads::Current);
+  result.unwrap_or_else(|err| panic!("{err:#}: {:?}", steps.last()));
+  let shown = steps.iter().filter(|(event, _)| event == "Wrote").map(|(_, view)| view.shown);
+  let evidence = |version, green| Evidence { version, green };
+  assert_eq!(shown.collect::<Vec<_>>(), [evidence(2, false), evidence(1, true), evidence(2, false)]);
+}
+
+/// A fault: its name, workflow and reads, then the step, event, field and value that must diverge.
+type Fault = (&'static str, String, Reads, usize, &'static str, Field, &'static str);
+
 /// Each fault must diverge from the reviewed walk at the step and field that it breaks.
+fn assert_rejected<const N: usize>(publisher: &'static Publisher, faults: [Fault; N]) {
+  for (name, workflow, reads, at, event, field, found) in faults {
+    let (result, steps) = replay(publisher, publisher.walk, &workflow, reads);
+    let err = result.expect_err(name);
+    assert!(err.to_string().contains("State invariant failed"), "{name}: {err:#}");
+    assert_eq!(steps.len(), at + 1, "{name}: first divergent step");
+    let (last, view) = steps.last().unwrap();
+    assert_eq!((last.as_str(), field(view).as_str()), (event, found), "{name}: divergent event and field at step {at}");
+  }
+}
+
 #[test]
 fn rejects_queues_and_reads_that_lose_the_newest_evidence() {
   let waits: Field = |v| format!("waiting {}", v.waiting.live);
@@ -437,8 +513,10 @@ fn rejects_queues_and_reads_that_lose_the_newest_evidence() {
   let sweeps = "    if: ${{ github.event_name != 'merge_group' }}\n";
   let skips =
     "    if: ${{ github.event_name != 'merge_group' && github.event.workflow_run.conclusion != 'skipped' }}\n";
+  let changed = |from: &str, to: &str| changed(&PR_READINESS, from, to);
+  let reviewed = || reviewed(&PR_READINESS);
   let cancels = changed("  cancel-in-progress: false\n", "  cancel-in-progress: true\n");
-  let cases: [(&str, String, Reads, usize, &str, Field, &str); 7] = [
+  assert_rejected(&PR_READINESS, [
     (
       "a group per run",
       changed("|| 'pr-readiness' }}", "|| github.run_id }}"),
@@ -470,13 +548,29 @@ fn rejects_queues_and_reads_that_lose_the_newest_evidence() {
       |v| format!("{:?}", v.shown),
       "Evidence { version: 8, green: true }",
     ),
-  ];
-  for (name, workflow, reads, at, event, field, found) in cases {
-    let (result, steps) = replay(&workflow, reads);
-    let err = result.expect_err(name);
-    assert!(err.to_string().contains("State invariant failed"), "{name}: {err:#}");
-    assert_eq!(steps.len(), at + 1, "{name}: first divergent step");
-    let (last, view) = steps.last().unwrap();
-    assert_eq!((last.as_str(), field(view).as_str()), (event, found), "{name}: divergent event and field at step {at}");
-  }
+  ]);
+}
+
+#[test]
+fn rejects_ci_success_queues_and_reads_that_lose_the_newest_evidence() {
+  let waits: Field = |v| format!("waiting {}", v.waiting.live);
+  let writes: Field = |v| format!("active writes {}", v.active.writes);
+  let beside: Field = |v| format!("beside {}", v.crowd);
+  let shown: Field = |v| format!("{:?}", v.shown);
+  let changed = |from: &str, to: &str| changed(&CI_SUCCESS, from, to);
+  let reviewed = || reviewed(&CI_SUCCESS);
+  let run_groups = changed("  group: ci-success\n", "  group: ${{ github.run_id }}\n");
+  let cancels = changed("  cancel-in-progress: false\n", "  cancel-in-progress: true\n");
+  let skips = changed("  publish:\n", "  publish:\n    if: github.event.workflow_run.conclusion != 'skipped'\n");
+  let pushes = changed("\non:\n", "\non:\n  push:\n    branches: [main]\n");
+  let pushable: Field = |v| format!("push trigger {}", v.pushable);
+  let green = "Evidence { version: 7, green: true }";
+  assert_rejected(&CI_SUCCESS, [
+    ("a push trigger", pushes, Reads::Current, 0, "Start", pushable, "push trigger true"),
+    ("a group per run", run_groups, Reads::Current, 3, "Completed", beside, "beside 1"),
+    ("cancel-in-progress", cancels, Reads::Current, 3, "Completed", waits, "waiting false"),
+    ("a conditional job", skips, Reads::Current, 12, "Read", writes, "active writes false"),
+    ("a payload read", reviewed(), Reads::TriggerPayload, 7, "Confirmed", writes, "active writes false"),
+    ("unreadable as readable", reviewed(), Reads::UnreadableAsReadable, 23, "Wrote", shown, green),
+  ]);
 }

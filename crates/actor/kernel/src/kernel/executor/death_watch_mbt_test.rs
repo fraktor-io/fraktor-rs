@@ -382,7 +382,7 @@ impl World {
         }
         break;
       };
-      if matches!(&task.0, ManualTask::Run(run) if run.is_for(&mailbox)) {
+      if matches!(&*task.0, ManualTask::Run(run) if run.is_for(&mailbox)) {
         assert!(self.held_watcher_run.replace(task).is_none(), "one run owns the scheduled watcher mailbox");
       } else {
         run_popped_task(executor, task);

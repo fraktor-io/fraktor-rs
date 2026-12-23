@@ -17,6 +17,7 @@
 //! Replays the default and the bounds of the stash capacity (#2433, #2515).
 
 use fraktor_persistence_kernel::lifecycle::{PersistenceConfig, PersistenceOutcome, PersistentActor};
+use fraktor_persistence_port::journal::WriterUuid;
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +44,7 @@ struct Recovering {
 impl Recovering {
   fn configure(&mut self, config: PersistenceConfig) {
     self.capacity = config.stash_capacity.into();
-    self.actor = Some(PersistentActor::new(config));
+    self.actor = Some(PersistentActor::new(config, WriterUuid::new("w1").expect("not empty")));
   }
 
   fn arrive(&mut self, commands: u64) {
@@ -69,7 +70,7 @@ impl Driver for Recovering {
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+    let mut config = PersistenceConfig::new("p1".into());
     match step.action_taken.as_str() {
       | "Init" => *self = Self::default(),
       | "UseDefault" => self.configure(config),

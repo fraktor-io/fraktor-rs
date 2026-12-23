@@ -26,6 +26,8 @@
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::{any::TypeId, time::Duration};
 
+use fraktor_actor_port::supervision::RunOutcome;
+
 use super::clock_generation::ClockGeneration;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
@@ -36,6 +38,7 @@ use crate::kernel::actor::scheduler::wheel_deadline_rounded;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::scheduler::Scheduler;
 use crate::kernel::actor::scheduler::SchedulerTask;
+use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::timer::NotInfluenceReceiveTimeoutTimerMsg;
 use crate::kernel::actor::Identify;
 use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables, ILLEGAL_ARGUMENT_CAUSE};
@@ -92,14 +95,23 @@ impl ExecutorState {
 
   /// Takes the row of a receive timeout that has come, and returns its actor
   /// and the timeout to send, or `None` when the row is out of date.
-  pub(super) fn take_receive_timeout(&mut self, (deadline, seq): (Duration, u64)) -> Option<(ActorRef, Duration)> {
+  pub(super) fn take_receive_timeout(&mut self, (deadline, seq): (Duration, u64)) -> Option<DueReceiveTimeout> {
     let (key, version) = self.receive_timeout_index.remove(&(deadline, seq))?;
     self.receive_timeout_indexed.remove(&key);
     let state = self.receive_timeouts.get_mut(&key)?;
     let (_, timeout) = state.scheduled().filter(|&(at, _)| at == deadline && state.version() == version)?;
     state.mark_fired();
-    self.actors.get(&key).map(|entry| (entry.self_ref.clone(), timeout))
+    let entry = self.actors.get(&key)?;
+    Some(DueReceiveTimeout { target: entry.self_ref.clone(), timeout, slot: entry.mailbox.pool_slot() })
   }
+}
+
+/// A receive timeout whose deadline has come.
+pub(super) struct DueReceiveTimeout {
+  target: ActorRef,
+  timeout: Duration,
+  /// The dispatcher of the actor, when it runs on threads.
+  slot: Option<usize>,
 }
 
 impl SharedTables {
@@ -144,6 +156,50 @@ impl SharedTables {
     Arc::from(Box::new(move |message: &Message| {
       Self::is_not_influence_kind(message) || registry.contains(message.receive_timeout_type_id())
     }) as Box<dyn Fn(&Message) -> bool + Send + Sync>)
+  }
+
+  /// Asks `message` for the type that says whether it influences the receive
+  /// timeout, when `cell`'s actor has set one. No other actor needs the
+  /// answer: one that sets its first timeout while it handles `message` has
+  /// changed it, which starts the timeout whatever the message is. Pekko asks
+  /// then too, to the same end (`ReceiveTimeout.scala:50-54`).
+  ///
+  /// A user's envelope may panic. Pekko asks outside the `try` of
+  /// `ActorCell.invoke` (`ActorCell.scala:568-585`), so an exception there
+  /// loses the message and does not fail the actor. It leaves `Mailbox.run`,
+  /// whose `finally` schedules the mailbox again (`Mailbox.scala:262-272`), and
+  /// is logged as [`report_uncaught_error`](Self::report_uncaught_error) does.
+  /// Without a failure catcher the panic unwinds as any actor's does.
+  ///
+  /// # Errors
+  ///
+  /// Returns `Err(())` after it has logged the panic of the envelope and
+  /// dropped the lost message under the failure catcher (so a panicking `Drop`
+  /// on the lost envelope cannot unwind out of the mailbox run either).
+  pub(in super::super) fn receive_timeout_type(
+    &self,
+    cell: &ActorCell,
+    message: Message,
+  ) -> Result<(Message, Option<TypeId>), ()> {
+    if !cell.activity().receive_timeout_set() {
+      return Ok((message, None));
+    }
+    let Some(catcher) = self.failure_catcher() else {
+      let payload_type = message.receive_timeout_type_id();
+      return Ok((message, Some(payload_type)));
+    };
+    let mut asked = None;
+    match catcher.run(&mut || asked = Some(message.receive_timeout_type_id())) {
+      | RunOutcome::Completed => Ok((message, asked)),
+      | failure => {
+        self.report_uncaught_error(failure, catcher);
+        let mut lost = Some(message);
+        if let RunOutcome::Failed { payload: Some(payload), .. } = catcher.run(&mut || drop(lost.take())) {
+          Self::drop_caught(payload, catcher);
+        }
+        Err(())
+      },
+    }
   }
 
   /// Runs `cancelReceiveTimeoutIfNeeded` before `cell` handles a message
@@ -330,7 +386,7 @@ impl SharedTables {
         state.check(reschedule, deadline);
       }
       s.sync_receive_timeout_index(key);
-      Ok(self.request_look_for(s, key))
+      Ok(self.request_look_for(s, key, now))
     })?;
     if let Some(request) = request {
       self.book_look(request);
@@ -388,14 +444,14 @@ impl SharedTables {
       s.timer_seq += 1;
       let token = s.timer_seq;
       let old = s.receive_timeout_tasks.insert(key, (token, None));
-      let target = s.actors.get(&key).map(|entry| entry.self_ref.clone());
+      let target = s.actors.get(&key).map(|entry| (entry.self_ref.clone(), entry.mailbox.pool_slot()));
       let shared = s.self_shared.clone();
-      (old, target.map(|target| (token, timeout, target, shared)))
+      (old, target.map(|(target, slot)| (token, timeout, target, slot, shared)))
     });
     if let Some((_, Some(handle))) = old {
       handle.cancel();
     }
-    let Some((token, timeout, target, shared)) = plan else {
+    let Some((token, timeout, target, slot, shared)) = plan else {
       return Ok(());
     };
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(ReceiveTimeoutSchedulerTask {
@@ -405,7 +461,11 @@ impl SharedTables {
       timeout,
       target,
     }) as Box<dyn SchedulerTask>);
-    match scheduler.schedule_once(timeout, task, Arc::clone(&self.default_task_executor)) {
+    let dispatcher = match slot {
+      | Some(slot) => Arc::from(Box::new(self.dispatcher_execution_context.on_slot(slot)) as Box<dyn TaskExecutor>),
+      | None => Arc::clone(&self.default_task_executor),
+    };
+    match scheduler.schedule_once(timeout, task, dispatcher) {
       | Ok(cancellable) => {
         let stale = self.inner.with(|s| match s.receive_timeout_tasks.get_mut(&key) {
           | Some(entry) if entry.0 == token => entry.1.replace(cancellable),
@@ -435,35 +495,36 @@ impl SharedTables {
     }
   }
 
+  /// Sends the `ReceiveTimeout` of a task that the supplied scheduler runs.
+  ///
+  /// The task sends whatever has become of the actor and its timeout since the
+  /// scheduler handed it over, because a cancel that comes later is too late
+  /// (`LightArrayRevolverScheduler.scala:403-424`).
   fn fire_scheduled_receive_timeout(&self, key: ActorKey, token: u64, timeout: Duration, target: &ActorRef) {
-    let (send, old_handle) = self.inner.with(|s| {
+    let fired = self.inner.with(|s| {
       if !s.receive_timeout_tasks.get(&key).is_some_and(|entry| entry.0 == token) {
-        return (false, None);
+        return None;
       }
-      let old = s.receive_timeout_tasks.remove(&key);
-      let alive = s.actors.contains_key(&key);
       if let Some(state) = s.receive_timeouts.get_mut(&key) {
         state.mark_fired();
       }
-      (alive, old)
+      s.receive_timeout_tasks.remove(&key)
     });
-    drop(old_handle);
-    if send {
-      let sender = self.dead_letters();
-      target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
-    }
+    drop(fired);
+    let sender = self.dead_letters();
+    target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
   }
 
-  /// Fires the earliest receive timeout when its deadline has come by `now`, read
-  /// from the clock of `generation`. Nothing fires when the clock has been
+  /// Fires the earliest receive timeout when it is due by `latest`, a moment on
+  /// the clock of `generation`. Nothing fires when the clock has been
   /// replaced since, because the deadlines have moved with it.
-  pub(in super::super) fn fire_one_receive_timeout(&self, now: Duration, generation: ClockGeneration) -> bool {
+  pub(in super::super) fn fire_one_receive_timeout(&self, latest: Duration, generation: ClockGeneration) -> bool {
     let outcome = self.inner.with(|s| {
       if s.clock_generation != generation {
         return None;
       }
       let (&row, _) = s.receive_timeout_index.iter().next()?;
-      (row.0 <= now).then(|| s.take_receive_timeout(row))
+      (row.0 <= latest).then(|| s.take_receive_timeout(row))
     });
     let Some(timeout) = outcome else {
       return false;
@@ -473,10 +534,22 @@ impl SharedTables {
   }
 
   /// Sends the `ReceiveTimeout` of a deadline that has come, from no sender.
-  pub(super) fn send_receive_timeout(&self, timeout: Option<(ActorRef, Duration)>) {
-    if let Some((target, timeout)) = timeout {
-      let sender = self.dead_letters();
-      target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
+  ///
+  /// In a system that drives itself, the dispatcher of the actor sends it, as
+  /// the task of `scheduleOnce(...)(this.dispatcher)` does
+  /// (`ReceiveTimeout.scala:74-78`): a send runs the code of the mailbox, and
+  /// can wait for room in it.
+  pub(super) fn send_receive_timeout(&self, due: Option<DueReceiveTimeout>) {
+    let Some(DueReceiveTimeout { target, timeout, slot }) = due else {
+      return;
+    };
+    let sender = self.dead_letters();
+    let send = move || target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
+    match slot {
+      | Some(slot) if self.scheduler.drives_itself() => {
+        self.dispatcher_execution_context.on_slot(slot).execute_or_report(Box::new(send));
+      },
+      | _ => send(),
     }
   }
 }

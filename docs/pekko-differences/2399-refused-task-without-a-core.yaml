@@ -1,0 +1,12 @@
+category: 一時的（原典どおりに戻す）
+topic: Where a task stays when the operating system refuses the thread of a `thread-pool-executor` with a core of 0
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:527-537,582-593
+current_behavior: >-
+  In both, the task gets no thread, and the caller hears of it. The pool of Pekko also keeps the task in
+  its queue, where it runs once the next task has brought a thread, as pekko-actor 2.0.0 shows. The pool
+  of fraktor hands it back and does not keep it. With a core of 1 or more, neither pool keeps the task.
+issue: '#2629'
+resolution_plan: >-
+  #2629 lets the pool keep the task and tell its caller that it does.
+status: open

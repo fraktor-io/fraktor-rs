@@ -57,7 +57,9 @@ impl EdgeFrameDecoder {
     }
   }
 
-  pub(super) const fn is_empty(&self) -> bool {
+  /// Tells whether every byte pushed so far has been part of a returned frame.
+  #[must_use]
+  pub const fn is_empty(&self) -> bool {
     self.buffer.is_empty()
   }
 }

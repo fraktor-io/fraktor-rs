@@ -106,7 +106,7 @@ impl<T: Clone + Send + 'static> FlowStage for SlidingStage<T> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("sliding");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(0, Box::new(SlidingInHandler::<T> { n: self.n, step: self.step, window: Vec::new() }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
     Ok((logic, NotUsed))

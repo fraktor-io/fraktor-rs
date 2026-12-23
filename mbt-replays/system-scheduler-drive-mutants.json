@@ -1,15 +1,13 @@
 {
-  "source": "crates/actor/bundle/tests/system_scheduler_drive_mbt_test.rs",
-  "layer": "runtime",
-  "target_crate": "fraktor-actor",
-  "role": "negative",
-  "mode": "fixture",
-  "package": "fraktor-actor",
-  "target": "system_scheduler_drive_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "generator": "scripts/quint_run_fixtures.py",
   "spec": "crates/actor/bundle/specs/system_scheduler_drive.qnt",
-  "test": "system_scheduler_drive_rejects_each_mutant",
-  "fixture": "crates/actor/bundle/tests/system_scheduler_drive_drive_skips_scheduler_traces.json"
+  "source": "crates/actor/kernel/src/kernel/actor/actor_system/system_scheduler_drive_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::actor_system::system_scheduler_drive_mbt_test::rust_rejects_the_drives_of_the_broken_steps"
 }

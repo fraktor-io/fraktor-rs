@@ -222,7 +222,7 @@ impl<T: Send + 'static> GraphStage for MergePrioritized<T> {
     }));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("MergePrioritized");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_pre_start(move |cx| {
       for index in 0..input_ports {
         try_pull_inlet(cx, InletId::new(index))?;

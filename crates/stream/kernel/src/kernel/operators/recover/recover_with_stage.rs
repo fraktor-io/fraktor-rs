@@ -270,7 +270,7 @@ impl<T: Send + 'static> FlowStage for RecoverWithStage<T> {
     let shared: SharedCore<T> = Arc::new(LockCell::new(Some(core)));
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("recoverWith");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     logic.set_in_handler(0, Box::new(RecoverWithInHandler { shared: shared.clone() }));
     logic.set_out_handler(0, Box::new(RecoverWithOutHandler { shared }));
     Ok((logic, NotUsed))

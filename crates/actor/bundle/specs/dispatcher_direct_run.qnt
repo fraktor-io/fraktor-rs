@@ -9,14 +9,16 @@
 // it. The executor gets a ticket that names the mailbox and the number, called
 // a box here. Whoever takes the number out of the mailbox has the run. Once the
 // end of the system has been asked for, runs go through the list as before,
-// because the end decides by what the list holds. A box whose number is gone is
-// a plain ticket: it runs the first entry of the list.
+// because a caller that drives the end takes them from there. A box whose number
+// is gone is a plain ticket: it runs the first entry of the list.
 //
 // The code of Pekko v2.0.0 that this follows is below
 // `pekko/actor/src/main/scala/org/apache/pekko`:
 //   dispatch/Dispatcher.scala:146-171 : `registerForExecution` hands the
 //       mailbox that won the bit to the executor. After a refusal it tries once
-//       more, then it lowers the bit and reports the error.
+//       more, then it lowers the bit and reports the error. A mailbox that has
+//       closed is not handed over (dispatch/Mailbox.scala:255-260), so nobody
+//       reports a refusal for one.
 //   dispatch/Mailbox.scala:216-238, 262-272 : the scheduled bit, and `run`,
 //       which lowers the bit at the end and registers the mailbox again.
 //   dispatch/AbstractDispatcher.scala:279-285 : `unregister` closes the mailbox
@@ -28,7 +30,8 @@
 //       (Mailbox.scala:264). Here a run holds a reservation, and the end of the
 //       system waits until none is left (`shares`). So a close takes the run
 //       away while the executor still has the ticket, and the number tells that
-//       ticket from the one of a later run.
+//       ticket from the one of a later run. Work of a guardian holds a
+//       reservation too, from its place in the list until its frame is left.
 //   tickets (`boxes`, `tickets`) : the executor port takes a function without
 //       arguments, because the port crate knows no mailbox.
 //   the list and its lock (`list`, `bag`) : a no_std host without threads drives
@@ -41,7 +44,8 @@
 //   the end (`ending`, `gathered`, `frame`, `byHand`) : Pekko counts no runs. Its
 //       system has ended when the root guardian has stopped
 //       (actor/ActorRefProvider.scala:455-468). Here a decision ends the system,
-//       and it has to see every run that waits or is active.
+//       and it has to see every run that waits or is active. It reads one number
+//       for that, the count of the reservations.
 // What a user can notice is in docs/design/issue-105-direct-hand-over.md.
 //
 // What the steps stand for (`crates/actor/kernel/src/kernel`):
@@ -55,6 +59,8 @@
 //   decide, gathers      : `Executor::advance_end_once`, `gather_runs`
 //   shut, closes, stops  : `SharedTables::close_routes`, `Executor::stop_all`
 //   commit               : `commit_actor_entry`
+//   leavesG, frees       : the end of `Executor::run_ticket_task`, which gives
+//       the reservation of work of no mailbox back after it has left the frame
 //
 // Rust-specific transitions:
 //   (1) in flight : a box that waits in the executor while its mailbox closes,
@@ -79,10 +85,11 @@
 //   refusedStaysScheduled: a refused sender leaves the bit up
 //   refusedKeepsNumber   : a refused sender leaves its number behind
 //   refusedLeaves        : a refused sender neither takes back nor parks
+//   closedLeavesTheEnd   : a sender refused for a closed mailbox ignores the end
 //   gatherSplit          : numbers leave in one section, enter in the next
 //   gatherIgnoresClose   : the move lists the run of a closed mailbox
-//   decideDuringMove     : the move happens outside the lock of a decision
-//   casBeforeFrame       : a worker takes the number before its run frame
+//   decidesByList        : a decision reads the list in place of the count
+//   guardianUncounted    : work of a guardian holds no reservation
 //   closeSkipsMove       : the system closes without moving the runs
 //   silentClose          : the system closes without raising the flag
 //   mixedNumbers         : the list numbers its entries itself
@@ -163,19 +170,19 @@ module dispatcher_direct_run {
     if (t.mode != "boxOwnsRun") 0
     else size(t.boxes.filter(r => r._1 == m)) + size(on(t, m, Set("hand", "refused", "holds", "entered")))
   pure def places(t: State, m: str): int =
-    size(on(t, m, Set("won", "outside", "moving", "claimed", "popped", "running", "ran"))) + entries(t, m) + inBoxes(t, m)
+    size(on(t, m, Set("won", "outside", "moving", "popped", "running", "ran"))) + entries(t, m) + inBoxes(t, m)
       + (if (t.waiting.get(m) != 0) 1 else 0)
   // A scheduled mailbox has its run in one place, an idle one has none. A closed system drops the runs it finds and leaves
   // the bit up.
   pure def oneRunPerMailbox(t: State): bool = MAILBOXES.forall(m =>
     t.closed.get(m) or places(t, m) == (if (t.sched.get(m)) 1 else 0) or (places(t, m) == 0 and not(t.routes)))
   pure def oneRunner(t: State): bool = MAILBOXES.forall(m => size(on(t, m, Set("running", "ran"))) <= 1)
-  pure def sharesBalanced(t: State): bool = {
-    val held = among(t, Set("won", "outside", "moving", "claimed", "popped", "running", "ran", "idled"))
-    t.shares == size(held.filter(c => t.at.get(c) != "g")) + entries(t, "a") + entries(t, "b") + inBoxes(t, "a") + inBoxes(t, "b")
-      + size(MAILBOXES.filter(m => t.waiting.get(m) != 0))
-  }
-  pure val NAMED = Set("stored", "lookEnd", "retake", "hand", "refused", "holds", "entered", "early")
+  // The pieces of work that are not done yet, wherever they are.
+  pure def live(t: State): int = size(MAILBOXES.filter(m => t.waiting.get(m) != 0))
+    + size(among(t, Set("won", "outside", "moving", "popped", "running", "ran", "idled", "leavesG", "frees")))
+    + length(t.list) + length(t.bag) + inBoxes(t, "a") + inBoxes(t, "b")
+  pure def sharesBalanced(t: State): bool = t.shares == live(t)
+  pure val NAMED = Set("stored", "lookEnd", "retake", "hand", "refused", "holds", "entered")
   // A box, or whoever makes or holds one, knows the number of a mailbox. An executor that died may have lost it.
   pure def numberHasABox(t: State): bool = MAILBOXES.forall(m =>
     t.waiting.get(m) == 0 or not(t.alive) or t.boxes.contains((m, t.waiting.get(m)))
@@ -192,7 +199,7 @@ module dispatcher_direct_run {
     on(t, m, Set("stored", "lookEnd", "retake")).exists(c => t.no.get(c) == t.waiting.get(m))
   pure def endFindsEveryRun(t: State): bool =
     (not(t.gathered) and t.routes) or MAILBOXES.forall(m => t.waiting.get(m) == 0 or aboutToTakeBack(t, m))
-  // No decision took the system for idle while a run waited where the decision does not look.
+  // No decision took the system for idle while a piece of work was left.
   pure def decisionSeesEveryRun(t: State): bool = not(t.missed)
   pure def refusalTakesItsOwn(t: State): bool = not(t.tookNewer)
   pure def noStrandedMessage(t: State): bool = MAILBOXES.forall(m =>
@@ -228,9 +235,11 @@ module dispatcher_direct_run {
     val u = { ...t, msgs: t.msgs.setBy(m, x => x + 1), sends: t.sends + 1, refusedIdle: t.refusedIdle.set(m, false) }
     if (t.sched.get(m)) u else goto({ ...u, sched: t.sched.set(m, true), shares: t.shares + 1, at: t.at.set(c, m) }, c, "won")
   }
-  // Work of no mailbox, such as a child's failure for the guardian, always goes to the list.
-  pure def sentG(t: State, c: int): State =
-    goto({ ...t, sends: t.sends + 1, list: t.list.append({ m: "g", n: 0, own: 0 }), at: t.at.set(c, "g") }, c, "handT")
+  // Work of no mailbox, such as a child's failure for the guardian, always goes to the list. It counts from there on.
+  pure def sentG(t: State, c: int): State = goto({
+    ...t, sends: t.sends + 1, list: t.list.append({ m: "g", n: 0, own: 0 }), at: t.at.set(c, "g"),
+    shares: if (t.mode == "guardianUncounted") t.shares else t.shares + 1,
+  }, c, "handT")
   // The winner of the bit saw no end, perhaps long ago. It leaves the number in the mailbox, unless the move would not
   // find it there because the actor is not in the table yet.
   pure def kept(t: State, c: int): State = {
@@ -303,22 +312,21 @@ module dispatcher_direct_run {
   // --- a worker ---
   pure def taken(t: State, w: int, r: Ref): State = goto({
     ...t, boxes: t.boxes.exclude(Set(r)), at: t.at.set(w, r._1), no: t.no.set(w, r._2), own: t.own.set(w, r._2),
-  }, w, if (t.mode == "casBeforeFrame") "early" else "holds")
+  }, w, "holds")
   // The run frame comes before the run. A closed system lets nobody in: a box has no number left then, and a caller that
   // drives the end has taken its entry before, as `run_end_until_idle` does.
   pure def enters(t: State, c: int): State = {
     val p = t.pc.get(c)
     if (t.routes) goto({ ...t, frame: t.frame.union(Set(c)) }, c,
       if (p == "holds") "entered" else if (p == "holdsT") "ticket" else "running")
-    else if (Set("holds", "holdsT").contains(p) or t.at.get(c) == "g") done(t, c)
+    else if (Set("holds", "holdsT").contains(p)) done(t, c)
     else done({ ...t, shares: t.shares - 1 }, c)
   }
   pure def claims(t: State, w: int): State = {
     val m = t.at.get(w)
     val mine = t.waiting.get(m) == t.no.get(w)
     val u = if (mine) { ...t, waiting: t.waiting.set(m, 0) } else t
-    if (t.pc.get(w) == "early") goto(u, w, if (mine) "claimed" else "holdsT")
-    else if (mine or t.mode == "boxOwnsRun" or t.mode == "loserRuns") goto(u, w, "running")
+    if (mine or t.mode == "boxOwnsRun" or t.mode == "loserRuns") goto(u, w, "running")
     else if (t.mode == "loserLeaves") done(t, w)
     else goto(t, w, "ticket")
   }
@@ -328,11 +336,12 @@ module dispatcher_direct_run {
     goto({ ...t, list: t.list.tail(), at: t.at.set(c, r.m), no: t.no.set(c, r.n), own: t.own.set(c, r.own) }, c,
       if (t.frame.contains(c)) "running" else "popped")
   }
-  // One run: a message, then the bit goes down, then a look for a message that came in between.
+  // One run: a message, then the bit goes down, then a look for a message that came in between. The run gives its
+  // reservation back inside the frame, and work of no mailbox gives it back after the frame.
   pure def runs(t: State, c: int): State = {
     val m = t.at.get(c)
     val p = t.pc.get(c)
-    if (p == "running" and m == "g") done(t, c)
+    if (p == "running" and m == "g") goto(t, c, "leavesG")
     else if (p == "running" and not(t.closed.get(m))) goto({ ...t, msgs: t.msgs.setBy(m, x => if (x > 0) x - 1 else 0) }, c, "ran")
     else if (p == "ran") goto({ ...t, sched: t.sched.set(m, false) }, c, "idled")
     else if (p == "idled" and t.msgs.get(m) > 0 and not(t.sched.get(m)) and not(t.closed.get(m)) and t.mode != "noLookAgain")
@@ -350,21 +359,19 @@ module dispatcher_direct_run {
     else if (t.closed.get(m) and t.mode != "gatherIgnoresClose") { ...u, shares: t.shares - 1 }
     else { ...u, list: t.list.append({ m: m, n: shown, own: n }), listNo: if (t.mode == "mixedNumbers") shown else t.listNo }
   }
-  // A decision takes the system for idle when it sees no run frame and an empty list. Two things are not seen on purpose: a
-  // submitter that is still at work, and a caller that has taken an entry and not entered its frame yet. The code does both
-  // steps of that caller in one section (#2322), which `reserved_end_waits.qnt` covers. Here they stay apart.
-  pure def decided(t: State): State = {
-    val hidden = among(t, Set("claimed")) != Set() or MAILBOXES.exists(m => t.waiting.get(m) != 0 and not(aboutToTakeBack(t, m)))
-    { ...t, missed: t.missed or (t.frame == Set() and t.list == List() and hidden) }
-  }
-  // The first decision moves every waiting run, under the lock of the tables and before it reads the list. Whoever does not
-  // need that lock can act between the moves.
+  // A decision takes the system for idle when it sees no run frame and no reservation. So it also sees a submitter that is
+  // still at work, and a caller that has taken an entry of the list and not entered its frame yet (`reserved_end_waits.qnt`).
+  pure def takesForIdle(t: State): bool =
+    t.frame == Set() and (if (t.mode == "decidesByList") t.list == List() else t.shares == 0)
+  pure def decided(t: State): State = { ...t, missed: t.missed or (takesForIdle(t) and live(t) != 0) }
+  // The first decision moves every waiting run, under the lock of the tables. Whoever does not need that lock can act
+  // between the moves.
   pure def decides(t: State, c: int): State = {
     val moved = moveRun(moveRun({ ...t, list: List() }, "a"), "b")
-    if (t.gathered or (t.mode == "decideDuringMove" and among(t, Set("walks")) != Set())) decided(t)
+    if (t.gathered) decided(t)
     else if (t.mode == "gatherSplit")
       goto({ ...t, waiting: moved.waiting, shares: moved.shares, bag: moved.list, gathered: true }, c, "pushes")
-    else goto(moveRun(t, "a"), c, if (t.mode == "decideDuringMove") "walks" else "gathers")
+    else goto(moveRun(t, "a"), c, "gathers")
   }
   // The close of the system raises the flag and moves the runs in the section that lets nobody in any more.
   pure def shutBy(t: State, c: int): State =
@@ -383,13 +390,12 @@ module dispatcher_direct_run {
     val p = t.pc.get(c)
     val open = t.bag.select(r => not(t.closed.get(r.m)))
     if (p == "gathers") goto({ ...moveRun(t, "b"), gathered: true }, c, "decides")
-    else if (p == "walks") done({ ...moveRun(t, "b"), gathered: true }, c)
     else if (p == "decides") done(decided(t), c)
     else if (p == "pushes") done({ ...t, list: t.list.concat(open), bag: List(), shares: t.shares - (length(t.bag) - length(open)) }, c)
     else if (p == "closes") goto({ ...(if (t.gathered) t else moveRun(t, "b")), gathered: true, routes: false }, c, "stopsA")
     else if (p == "stopsA" or p == "takesA") stops(t, c, "a")
     else if (p == "stopsB" or p == "takesB") stops(t, c, "b")
-    else done({ ...t, shares: t.shares - length(t.list.select(r => r.m != "g")), list: List(), listOpen: false, alive: false }, c)
+    else done({ ...t, shares: t.shares - length(t.list), list: List(), listOpen: false, alive: false }, c)
   }
   // A close from outside a run: the flag, then the number, then the entries of the list.
   pure def closing(t: State, c: int, m: str): State =
@@ -410,11 +416,13 @@ module dispatcher_direct_run {
     else if (p == "refused") takesBack(t, c)
     else if (p == "refusedT") takesBackListed(t, c)
     else if (p == "unparks") done({ ...t, passedOver: false }, c)
-    else if (Set("holds", "holdsT", "claimed", "popped").contains(p)) enters(t, c)
-    else if (p == "entered" or p == "early") claims(t, c)
+    else if (Set("holds", "holdsT", "popped").contains(p)) enters(t, c)
+    else if (p == "entered") claims(t, c)
     else if (p == "ticket") (if (t.list == List()) done(t, c) else pops(t, c))
     else if (Set("running", "ran", "idled").contains(p)) runs(t, c)
     else if (p == "leaves") goto({ ...t, frame: t.frame.exclude(Set(c)) }, c, "idle")
+    else if (p == "leavesG") goto({ ...t, frame: t.frame.exclude(Set(c)) }, c, "frees")
+    else if (p == "frees") done({ ...t, shares: t.shares - 1 }, c)
     else if (p == "closing" or p == "closing2") closesOne(t, c)
     else ends(t, c)
   }
@@ -424,7 +432,7 @@ module dispatcher_direct_run {
     val p = s.pc.get(c)
     all {
       not(Set("idle", "hand", "handT").contains(p)), p != "unparks" or not(owes(s)),
-      innerFree or not(Set("holds", "holdsT", "claimed", "popped", "leaves").contains(p)),
+      innerFree or not(Set("holds", "holdsT", "popped", "leaves", "leavesG").contains(p)),
       s' = onward(s, c),
     }
   }
@@ -534,13 +542,14 @@ module dispatcher_direct_run {
     startWith("gatherIgnoresClose", CORE).then(send(1, "a")).then(close(2, "a")).then(2.reps(_ => goes(2)))
       .then(requestEnd(2)).then(keepsLate(1)).then(decide(2))
       .expect(not(closedKeepsNothing(s)))
-  run decideDuringMoveTest =
-    startWith("decideDuringMove", CORE).then(send(1, "b")).then(3.reps(_ => goes(1))).then(requestEnd(2)).then(decide(2))
-      .then(decide(3))
-      .expect(not(decisionSeesEveryRun(s)))
-  run casBeforeFrameTest =
-    startWith("casBeforeFrame", CORE).then(send(1, "a")).then(3.reps(_ => goes(1))).then(requestEnd(2)).then(accept(1))
-      .then(take(11, ("a", 1))).then(goes(11)).then(decide(1)).then(2.reps(_ => goes(1)))
+  // A caller drives the end by hand and has taken the last entry of the list when another one decides (#2322).
+  run takenBeforeItsFrameTest =
+    startWith("none", CORE).then(send(1, "a")).then(requestEnd(2)).then(goes(1)).then(decide(2)).then(2.reps(_ => goes(2)))
+      .then(accept(1)).then(driveByHand(1)).then(popAny(1)).then(decide(2)).then(5.reps(_ => goes(1))).then(decide(1))
+      .expect(invariant and s.shares == 0)
+  run decidesByListRaceTest =
+    startWith("decidesByList", CORE).then(send(1, "a")).then(requestEnd(2)).then(goes(1)).then(decide(2)).then(2.reps(_ => goes(2)))
+      .then(accept(1)).then(driveByHand(1)).then(popAny(1)).then(decide(2))
       .expect(not(decisionSeesEveryRun(s)))
   run storesOutsideTableTest =
     startWith("storesOutsideTable", OUTSIDE).then(send(1, "b")).then(3.reps(_ => goes(1))).then(requestEnd(2))
@@ -607,7 +616,7 @@ module dispatcher_direct_run_replay {
   // A call into the system settles the end. A decision that finds the system idle begins it.
   pure def settled(t: State, c: int): State =
     if (t.pc.get(c) == "idle" and t.ending and t.routes) through(decides(t, c), c) else t
-  pure def begins(t: State): bool = t.ending and t.routes and t.frame == Set() and t.list == List()
+  pure def begins(t: State): bool = t.ending and t.routes and takesForIdle(t)
 
   // Nobody else acts while a context hands over a parked ticket, because the real one works on a count it took before.
   def may(c: int): bool = not(begun) and among(s, Set("unparks")).forall(d => d == c)
@@ -615,7 +624,9 @@ module dispatcher_direct_run_replay {
     may(c), s' = t, lastStep' = step, begun' = (settles_ and begins(t)),
   }
   action calls(c: int, t: State, step: Step): bool = becomes(c, through(t, c), step, false)
-  // A ticket settles once it has left its run frame. So does whoever reports that the executor refused twice.
+  // A ticket settles once it has left its run frame. So does whoever the executor refused twice, also when that is not
+  // reported, because the mailbox of the run or the whole system has closed (#2628): the run was perhaps the last work the
+  // end waited for, and nobody else has to come by.
   action callsAndSettles(c: int, t: State, step: Step): bool = {
     val u = settled(through(t, c), c)
     becomes(c, u, step, u.pc.get(c) == "idle")
@@ -646,9 +657,11 @@ module dispatcher_direct_run_replay {
   // The second refusal, or both refusals of a parked ticket.
   action rRefuseAgain(c: int): bool = {
     val p = s.pc.get(c)
+    val t = if (p == "unparks") done({ ...counted(s), passedOver: false }, c) else onward(s, c)
     all {
       Set("refused", "refusedT").contains(p) or (p == "unparks" and mayRefuse),
-      callsAndSettles(c, if (p == "unparks") done({ ...counted(s), passedOver: false }, c) else onward(s, c), RefuseAgain({ c: c })),
+      if (s.mode == "closedLeavesTheEnd" and s.closed.get(s.at.get(c))) calls(c, t, RefuseAgain({ c: c }))
+      else callsAndSettles(c, t, RefuseAgain({ c: c })),
     }
   }
   action rRunBox(w: int, r: Ref): bool = {
@@ -738,6 +751,12 @@ module dispatcher_direct_run_replay {
   run refusedKeepsNumberTest = refusedTwice("refusedKeepsNumber").expect(not(numberHasABox(s)) and not(sharesBalanced(s)))
   run refusedLeavesTest = refusedTwice("refusedLeaves").expect(not(quietMeansNothingLeft(s)))
 
+  // The executor thinks about the box of `a`, while `a` closes and the end is asked for. Nothing else is left to do.
+  action refusedLate(mode: str): bool = begin(mode).then(rSend(1, "a")).then(rSubmit(1)).then(rRefuse(1)).then(rClose(2, "a"))
+    .then(rRequestEnd(2)).then(rRefuseAgain(1))
+  run refusedLateTest = refusedLate("none").expect(invariant and begun)
+  run closedLeavesTheEndTest = refusedLate("closedLeavesTheEnd").expect(quiet(s) and s.ending and s.list == List() and not(begun))
+
   action closedLate(mode: str): bool = begin(mode).then(rSend(1, "a")).then(rClose(2, "a")).then(rSubmit(1))
   run closedLateTest = closedLate("none").expect(invariant and s.pc.get(1) == "idle" and s.shares == 0)
   run noRecheckTest = closedLate("noRecheck").expect(not(closedKeepsNothing(s)))
@@ -754,6 +773,17 @@ module dispatcher_direct_run_replay {
   run loserLeavesTest = movedRun("loserLeaves").then(rRunBox(11, ("a", 2))).expect(not(entryHasATicket(s)))
   run loserRunsTest = movedRun("loserRuns").then(rRunBox(11, ("a", 2))).expect(not(oneRunPerMailbox(s)))
   run listNumbersTest = movedRun("mixedNumbers").expect(s.list == List({ m: "a", n: 1, own: 2 }))
+
+  // The sender has won the run of `a` and has not handed it over yet when another caller asks for the end and decides.
+  action wonRun(mode: str): bool = begin(mode).then(rSend(1, "a")).then(rRequestEnd(2)).then(rSettle(2))
+  run wonRunTest = wonRun("none").then(rSubmit(1)).then(rAccept(1)).then(rRunTicket(11)).then(rFinish(11))
+    .expect(invariant and begun)
+  run decidesByListTest = wonRun("decidesByList").expect(not(decisionSeesEveryRun(s)) and begun)
+
+  action guardianWork(mode: str): bool = begin(mode).then(rSendGuardian(1))
+  run guardianWorkTest = guardianWork("none").then(rRequestEnd(2)).then(rSettle(2)).then(rAccept(1)).then(rRunTicket(11))
+    .expect(invariant and begun)
+  run guardianUncountedTest = guardianWork("guardianUncounted").expect(not(sharesBalanced(s)))
 
   action lostBox(mode: str): bool = begin(mode).then(handsOver(1, "a")).then(rDie)
   run lostBoxTest = lostBox("none").then(rRequestEnd(1)).then(rSettle(1)).expect(invariant and length(s.list) == 1)

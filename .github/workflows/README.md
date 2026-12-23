@@ -34,7 +34,7 @@ flowchart TD
         MG_Docs["docs-ci.yml (docs jobs selected from base_sha..head_sha)"]
         MG_Lean["lean-verify.yml (Lean proofs of the changed targets)"]
         MG_Other["bug-pr-mbt.yml, requirements-trace.yml, pr-readiness.yml, pr-readiness-tests.yml, merge-group-sweep.yml"]
-        MG_Gates["Required checks: Fraktor CI Gate, Lean Verify Gate, PR readiness"]
+        MG_Gates["Required check: CI Success (reads Fraktor CI Gate, Lean Verify Gate and readiness-tests)"]
 
         MG_Event --> MG_Main
         MG_Event --> MG_Docs
@@ -120,7 +120,7 @@ The table below lists every workflow under `.github/workflows/`, verified direct
 
 ### 1. Change-selected checks in `merge_group`
 
-When the `main merge queue` ruleset is enabled, a merge queue entry is `main` plus the PRs ahead of it plus its own PR, a tree no PR run has seen. Main PR CI, Lean Verify, and Docs CI apply their PR selection rules to the diff between `merge_group.base_sha` and `merge_group.head_sha` (#576, #637), and `pr-readiness.yml` publishes the required `PR readiness` status on the group head. When the ruleset is disabled, the same required checks run on `pull_request` (`ready_for_review` and later pushes) and `pr-readiness.yml` publishes `PR readiness` on PR heads.
+When the `main merge queue` ruleset is enabled, a merge queue entry is `main` plus the PRs ahead of it plus its own PR, a tree no PR run has seen. Main PR CI, Lean Verify, and Docs CI apply their PR selection rules to the diff between `merge_group.base_sha` and `merge_group.head_sha` (#576, #637), and `ci-success.yml` publishes the one required status, `CI Success`, on the group head. `pr-readiness.yml` publishes `PR readiness` there too, which is not required. When the ruleset is disabled, the same checks run on `pull_request` (`ready_for_review` and later pushes) and `pr-readiness.yml` publishes `PR readiness` on PR heads.
 
 - **Main PR CI** calls `ci.yml`. `pr-ci-jobs` runs `scripts/select_pr_ci_jobs.py --event merge_group`, which applies the same path rules as for a PR to `main`: a docs-only change runs only `docs-check`, and any other change runs `check`, `fast-gates` (every fast gate, as `scripts/select_fast_gates.py` selects in GitHub Actions), `id-allocator`, `windows`, and the heavy jobs its paths select. `quint-parts` and `quint` are skipped in merge groups (#959): PRs run the MBT part before enqueueing, and the hourly run on `main` runs every Quint part.
 - **Lean Verify** runs `scripts/lean_verify_ci.py changes --event merge_group` and proves the selected targets on `fraktor-lean`.
@@ -242,9 +242,23 @@ The merge line counts only required checks that started after the PR most recent
   - A successful run that did not read the merge queue heads because its second read of the queue failed. No message names this case, so compare the heads in the run summary with the heads of the `merge_group` runs of the same time.
   - A successful run that could not read some pull requests. It gives no warning. Its summary has a row with `Readiness pending, awaiting fresh evidence` or `Review evidence incomplete, blocker retained`. Such a pull request does not turn green, but it keeps that status until a later run. The line `Pending pull requests need fresh evidence or GitHub is recalculating mergeability` alone does not count, because GitHub's recalculation gives it too.
 
+### CI Success queue
+
+Every `ci-success.yml` run joins the fixed concurrency group `ci-success` with `cancel-in-progress: false` (#2211). One run reads all open pull requests and merge queue heads and ignores its trigger, so the run that stays covers the waiting runs it replaces. `check-workflows` rejects any other group, `queue: max`, a job-level `concurrency`, an `if` or `continue-on-error` on a job or step, other limits than 4 minutes for `trusted-build` and 10 minutes for `publish`, and any other workflow that names the group. The rule and the model are those of the PR Readiness queue. The walk of `tools/xtask/specs/publisher_queue.qnt` without push and `merge_group` runs is replayed through the real `pr-readiness ci-success`.
+
+- **Assumption.** GitHub documents that a group keeps one waiting run and that a new run cancels the one it replaces. The documentation does not say that the waiting run starts when the active one ends. That is our reading of it. The model assumes both, and assumes no order between runs. No test runs GitHub's scheduler.
+- **Cancelled runs on `main`.** GitHub shows a replaced run as `cancelled` on the `main` commit. That is expected for every `CI Success` run and is not a failure.
+- **Failed run.** If the last run fails, the statuses stay as they are until the next event. Add a retry job when this happens once. The conclusion of a run is not enough to count it. Count these runs:
+  - Every run with a conclusion other than `success`, except a `cancelled` run without any job. That run was replaced. A waiting run that someone cancels by hand looks the same, so this count misses it.
+  - A successful run with the warning `A status was deferred, rejected or unconfirmed`, or with `No writes attempted` in its summary.
+  - A successful run that did not read the merge queue heads because its second read of the queue failed. No message names this case, so compare the heads in the run summary with the heads of the `merge_group` runs of the same time.
+  - A successful run that could not read some pull requests. It gives no warning. Its summary has a row with `Readiness pending, awaiting fresh evidence` or `Review evidence incomplete, blocker retained`. Such a pull request does not turn green, but it keeps that status until a later run. The line `Pending pull requests need fresh evidence or GitHub is recalculating mergeability` alone does not count, because GitHub's recalculation gives it too.
+- **Do not cancel a waiting run.** A waiting `CI Success` run stands for every run that it replaced. If one was cancelled by hand, re-run the newest `CI Success` run. The model does not cover this case.
+- **Threads opened late in the queue.** A review thread opened after `CI Success` passed on a merge group head can miss the merge, because GitHub merges within about half a minute. This gap is older than the shared queue (#2357).
+
 ### PR readiness limits
 
-`PR readiness` is a required check on `main`. On `pull_request` runs it aggregates all open PRs targeting main with the same head SHA, so a blocker or incomplete evidence on one can affect every sibling. On a merge group, `pr-readiness.yml` reports the readiness of the queued PR named by `merge_group.head_ref` on `merge_group.head_sha`; earlier queued entries keep their own PR head contexts. Merge Line reads its own review evidence, and Draft Ready checks its own gate list, rather than relying on this context's description.
+`PR readiness` is not a required check on `main`. Branch protection requires only `CI Success`, which reads the review threads and the conflict state itself, and GitHub's own rule that conversations are resolved. On `pull_request` runs it aggregates all open PRs targeting main with the same head SHA, so a blocker or incomplete evidence on one can affect every sibling. On a merge group, `pr-readiness.yml` reports the readiness of the queued PR named by `merge_group.head_ref` on `merge_group.head_sha`; earlier queued entries keep their own PR head contexts. Merge Line reads its own review evidence, and Draft Ready checks its own gate list, rather than relying on this context's description.
 
 A scan with 101 or more threads spans requests. Alternating unresolved threads can escape repeated reads. A clear result spanning pages therefore remains an error, even after all threads are resolved. Resolving a thread does not reduce the thread count. A push alone does not restore success. Recovery requires a complete, verifiable single-page result on that PR, a change in which PRs share the SHA, or a future snapshot guarantee. Inspect the actual review conversations and required checks in the meantime. A rejected correction can leave an older success visible until a later sweep.
 

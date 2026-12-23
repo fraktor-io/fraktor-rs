@@ -18,6 +18,7 @@
 
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, VecDeque};
+use alloc::format;
 use alloc::vec::Vec;
 #[cfg(feature = "test-support")]
 use core::any::Any;
@@ -42,7 +43,7 @@ use crate::kernel::{
   sync::Arc,
 };
 
-use super::cell::{CellActivity, CellFrame};
+use super::cell::{CellActivity, CellFrame, CellSetup, CreationFailure};
 use super::timing::NotInfluenceSnapshot;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::PanicPayload;
@@ -110,7 +111,11 @@ impl WatchKey {
 
 /// The first termination value for a watched actor and its delivery state.
 pub(crate) enum TerminatedNotice {
-  Rejected(Option<Message>),
+  /// The end of the system does not wait for it: the mailbox refused it, or a
+  /// team shares the queue and another member may take it.
+  Uncounted(Option<Message>),
+  /// It is in the mailbox of the watcher, and the end of the system waits
+  /// until the watcher has taken it.
   Queued(Option<Message>),
 }
 
@@ -121,7 +126,7 @@ impl TerminatedNotice {
 
   pub(crate) fn into_custom(self) -> Option<Message> {
     match self {
-      | Self::Rejected(custom) | Self::Queued(custom) => custom,
+      | Self::Uncounted(custom) | Self::Queued(custom) => custom,
     }
   }
 }
@@ -188,9 +193,9 @@ impl DeathWatch {
     mem::take(&mut self.watched_by).into_values().collect()
   }
 
-  /// Keeps the first value for `key` when the mailbox refuses its notice.
-  pub(crate) fn retain_rejected(&mut self, key: WatchKey, message: &mut Option<Message>) {
-    self.terminated_notices.entry(key).or_insert_with(|| TerminatedNotice::Rejected(message.take()));
+  /// Keeps the first value for `key` without counting its notice as queued.
+  pub(crate) fn retain_uncounted(&mut self, key: WatchKey, message: &mut Option<Message>) {
+    self.terminated_notices.entry(key).or_insert_with(|| TerminatedNotice::Uncounted(message.take()));
   }
 
   /// Records acceptance and returns whether this key now counts as queued.
@@ -202,7 +207,7 @@ impl DeathWatch {
         true
       },
       | Entry::Occupied(mut slot) => {
-        let TerminatedNotice::Rejected(custom) = slot.get_mut() else {
+        let TerminatedNotice::Uncounted(custom) = slot.get_mut() else {
           return false;
         };
         let custom = custom.take();
@@ -243,9 +248,8 @@ pub(crate) struct ActorCell {
   failed_start: bool,
   failed_fatally: bool,
   failed_message: Option<FailedMessage>,
-  /// What the mailbox queue of an attached actor threw, which its `Create`
-  /// raises (Pekko's `initWithFailure`).
-  creation_failure: Option<PanicPayload>,
+  /// What went wrong with the mailbox, which the first `Create` raises.
+  creation_failure: Option<CreationFailure>,
   /// Per-actor mutable state lent to `ActorContext` (DeathWatch, stash,
   /// capacities, and deferred stop-and-reply messages).
   pub(crate) local: CellLocalState,
@@ -271,9 +275,12 @@ impl ActorCell {
     self_ref: ActorRef,
     parent: Option<ActorRef>,
     props: Props,
-    capacities: (CapacityLimit, CapacityLimit),
+    setup: CellSetup,
     activity: Arc<CellActivity>,
   ) -> Self {
+    let creation_failure = setup
+      .wrong_queue
+      .map(|problem| CreationFailure::WrongQueue(format!("{}: Actor [{self_ref}] {problem}", self_ref.path())));
     Self {
       behavior: None,
       stack: BehaviorStack::new(),
@@ -285,8 +292,8 @@ impl ActorCell {
       failed_start: false,
       failed_fatally: false,
       failed_message: None,
-      creation_failure: None,
-      local: CellLocalState::new(capacities),
+      creation_failure,
+      local: CellLocalState::new(setup.capacities),
       system_stash: VecDeque::new(),
       perpetrator: None,
       activity,
@@ -471,11 +478,15 @@ impl ActorCell {
   ///
   /// The strategy the behaviour applies to its own children is read from
   /// `Actor::supervisor_strategy` and registered with the executor before
-  /// `pre_start`, so a child that `pre_start` starts is placed under it.
-  pub(crate) fn create(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.ensure_parent_entry();
+  /// `pre_start`, so a child that `pre_start` starts is placed under it. A
+  /// parent table entry made for this start (`entry_is_new`) already has the
+  /// default strategy.
+  pub(crate) fn create(&mut self, context: &mut ActorContext<'_>, entry_is_new: bool) -> Result<(), ActorError> {
     let mut behavior = self.props.create_actor(context);
-    context.register_parent_strategy(behavior.supervisor_strategy());
+    let strategy = behavior.supervisor_strategy();
+    if !(entry_is_new && strategy.is_default()) {
+      context.register_parent_strategy(strategy);
+    }
     behavior.pre_start(context)?;
     self.behavior = Some(behavior);
     #[cfg(feature = "test-support")]
@@ -486,10 +497,13 @@ impl ActorCell {
   }
 
   /// Hands one message from `sender` to the current behaviour, under
-  /// `catcher` when there is one, and returns how it ended with the sender
-  /// and the copy of the message kept for `pre_restart` when the actor asks
-  /// for one. The delivery's frame covers asking the actor too, so the actor
-  /// reads as running while it answers.
+  /// `catcher` when there is one, and returns how it ended with the record a
+  /// failure leaves, which holds a copy of the message for `pre_restart` when
+  /// the actor asks for one. The delivery's frame covers asking the actor too,
+  /// so the actor reads as running while it answers.
+  ///
+  /// `current` is the current message when it is not `message` itself: what
+  /// `stash` puts aside and `pre_restart` gets (Pekko's `currentMessage`).
   ///
   /// The context borrows the cell's own handle and behaviour stack, so the
   /// delivery copies neither, and a failure or panic that unwinds out of it
@@ -498,18 +512,21 @@ impl ActorCell {
     &mut self,
     shared: &SharedTables,
     message: Message,
+    current: Option<Message>,
     sender: ActorRef,
     catcher: Option<&dyn FailureCatcher>,
-  ) -> (HookOutcome, ActorRef, Option<DeathPactException>, Option<Message>) {
+  ) -> (HookOutcome, Option<DeathPactException>, FailedMessage) {
     let Self { behavior, stack, self_ref, local, activity, .. } = self;
     let _frame = CellFrame::enter(&**activity);
-    let retained = Self::retains_message(behavior.as_deref()).then(|| message.clone());
+    let retained_from = current.as_ref().unwrap_or(&message);
+    let message_type = retained_from.payload_type_name();
+    let retained = Self::retains_message(behavior.as_deref()).then(|| retained_from.clone());
     let mut context = ActorContext::new(self_ref, sender, shared, stack, local);
     let outcome = match behavior.as_mut() {
       | Some(behavior) => {
-        let mut message = Some(message);
+        let mut message = Some((message, current));
         run_actor_hook(catcher, false, || match message.take() {
-          | Some(message) => context.run_behavior(behavior.as_mut(), message),
+          | Some((message, current)) => context.run_behavior(behavior.as_mut(), message, current),
           | None => Ok(()),
         })
       },
@@ -519,7 +536,7 @@ impl ActorCell {
       behavior.leave_delivery(DeliveryToken::new());
     }
     let (sender, death_pact) = context.into_outcome_parts();
-    (outcome, sender, death_pact, retained)
+    (outcome, death_pact, FailedMessage { sender, message: retained, message_type, is_child_failure: false })
   }
 
   /// Runs `pre_restart` on the current behaviour.
@@ -610,11 +627,11 @@ impl ActorCell {
   /// Keeps what the mailbox queue threw, for the first `Create` to raise as
   /// the failure of the actor's initialization.
   pub(crate) fn fail_creation(&mut self, payload: PanicPayload) {
-    self.creation_failure = Some(payload);
+    self.creation_failure = Some(CreationFailure::Queue(payload));
   }
 
-  /// Takes what the mailbox queue threw, once.
-  pub(crate) fn take_creation_failure(&mut self) -> Option<PanicPayload> {
+  /// Takes what went wrong with the mailbox, once.
+  pub(crate) fn take_creation_failure(&mut self) -> Option<CreationFailure> {
     self.creation_failure.take()
   }
 
@@ -645,10 +662,6 @@ impl ActorCell {
 
   /// Returns whether the cell's current actor asks the kernel to retain a
   /// clone of the message while `receive` runs.
-  pub(crate) fn retains_message_during_receive(&self) -> bool {
-    Self::retains_message(self.behavior.as_deref())
-  }
-
   fn retains_message(behavior: Option<&dyn Actor>) -> bool {
     behavior.is_none_or(|behavior| behavior.retains_message_during_receive())
   }

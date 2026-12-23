@@ -69,7 +69,8 @@ impl<T: 'static> PipeToSelfRequest<T> {
   /// is for Pekko's `Future`.
   ///
   /// The future is dropped here, where its panic is caught: one that unwound
-  /// into the poller would take the result with it.
+  /// into the poller would take the result with it. A value that the future
+  /// gave before its drop panicked is lost, and is dropped the same way.
   async fn outcome<V, E>(future: impl Future<Output = Result<V, E>>) -> Result<V, PipedFailure<E>> {
     let mut slot = pin!(Some(future));
     poll_fn(move |context| {
@@ -85,8 +86,12 @@ impl<T: 'static> PipeToSelfRequest<T> {
       let Err(payload) = caught else {
         return polled.map_err(PipedFailure::Failed);
       };
-      if let Err(second) = execution_host().catch(&mut || slot.set(None)) {
-        Self::discard(second);
+      let mut lost = Some(polled);
+      for second in [execution_host().catch(&mut || slot.set(None)), execution_host().catch(&mut || drop(lost.take()))]
+      {
+        if let Err(second) = second {
+          Self::discard(second);
+        }
       }
       Poll::Ready(Err(PipedFailure::Panicked(ActorError::from_panic_payload(payload))))
     })

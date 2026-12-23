@@ -279,6 +279,28 @@ inductive handshake.input_disposition.InputDisposition where
 | Deliver : handshake.input_disposition.InputDisposition
 | Retain : handshake.input_disposition.InputDisposition
 
+/-- [fraktor_remote_kernel_domain::instrument_metadata::entry_match::EntryMatch]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/entry_match.rs', lines 24:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive instrument_metadata.entry_match.EntryMatch where
+| Read : instrument_metadata.entry_match.EntryMatch
+| SkipLocal : instrument_metadata.entry_match.EntryMatch
+| SkipEntry : instrument_metadata.entry_match.EntryMatch
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::instrument_id::InstrumentId]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/instrument_id.rs', lines 22:0-22:28
+    Visibility: public -/
+@[reducible]
+def instrument_metadata.instrument_id.InstrumentId := Std.U8
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 24:0-27:1
+    Visibility: public -/
+structure instrument_metadata.metadata_entry.MetadataEntry where
+  id : instrument_metadata.instrument_id.InstrumentId
+  length : Std.U32
+
 /-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState]
     Source: 'crates/remote/kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 22:0-29:1
     Visibility: public -/

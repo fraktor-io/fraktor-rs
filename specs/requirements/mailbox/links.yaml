@@ -1157,7 +1157,7 @@ gaps:
   - id: GAP-MBX-001
     kind: missing-in-quint
     issue: "#55"
-    note: ActorMailboxSpec.scala:440-459 が確かめるキューの種類（multiple-consumer）の選択は mailbox_selection.qnt が書く。その列を BalancingDispatcher の複数のアクターが分けて取り出す振る舞い（二重の取り出しも取りこぼしも無い）は、利用者から見える契約を mailbox_ownership.qnt（SCN-MBX-051）が書く。fraktor の実装（#19・#70）と、その再生はまだ無い
+    note: ActorMailboxSpec.scala:440-459 が確かめるキューの種類（multiple-consumer）の選択は mailbox_selection.qnt が書く。その列を BalancingDispatcher の複数のアクターが分けて取り出す振る舞い（二重の取り出しも取りこぼしも無い）は、利用者から見える契約を mailbox_ownership.qnt（SCN-MBX-052）が、実装の手順を balancing_team.qnt（#70）が書く。どちらも列に上限を持たず、分け合う有界の列が満ちたときの振る舞いはどの .qnt にも無い
   - id: GAP-MBX-003
     kind: missing-in-quint
     issue: "#119"

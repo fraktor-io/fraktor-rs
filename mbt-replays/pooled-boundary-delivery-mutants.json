@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/pooled_boundary_delivery.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/pooled_boundary_delivery_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::pooled_boundary_delivery_mbt_test::pooled_boundary_delivery_rejects_each_mutant"
+}

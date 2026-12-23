@@ -6,6 +6,8 @@
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [
+    "scheduler-clock-read-call-files-unseen",
+    "scheduler-clock-read-call-only-queues",
     "scheduler-clock-read-files-behind",
     "scheduler-clock-read-files-unseen",
     "scheduler-clock-read-sleeps-long"

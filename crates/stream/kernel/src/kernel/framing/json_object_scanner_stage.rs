@@ -115,7 +115,7 @@ impl FlowStage for JsonObjectScannerStage {
     let parser = SharedCore::new(JsonObjectParser::new(self.maximum_object_length), "JsonFraming.objectScanner");
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("JsonFraming.objectScanner");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     logic.set_in_handler(0, Box::new(ScannerInHandler { parser: parser.clone() }));
     logic.set_out_handler(0, Box::new(ScannerOutHandler { parser }));
     Ok((logic, NotUsed))

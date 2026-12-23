@@ -153,7 +153,7 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
   }
 
   /// The inner sink's demand and cancellation (`subOutlet` handler). A timeout before the first
-  /// pull cancels, as it does for the substreams of `GroupByStage` and `SplitStage`.
+  /// pull cancels, as it does for the substreams of `SplitStage`.
   fn on_control(&self, cx: &mut StageContext<'_>, control: SubstreamControl) {
     let Some(mut outlet) = self.take_outlet() else {
       return;
@@ -235,7 +235,7 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());
     logic.set_label("EagerFutureSink");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let promise = SinkValue::new();
     let core = Arc::new(EagerCore {
       promise: promise.clone(),

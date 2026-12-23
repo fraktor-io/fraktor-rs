@@ -35,6 +35,8 @@ type Tasks = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
 /// What a [`HeldPool`] does with a ticket it does not keep.
 pub(super) enum Handling {
   Refuse,
+  /// Calls the test back and refuses the ticket.
+  RefuseAfter(Box<dyn FnOnce() + Send>),
   RunAtOnce,
   /// Drops the ticket and calls the test back.
   Call(Box<dyn FnOnce() + Send>),
@@ -50,14 +52,19 @@ pub(super) struct HeldPool {
 }
 
 impl HeldPool {
+  /// Returns how many tickets the pool holds.
+  pub(super) fn held(&self) -> usize {
+    self.tasks.lock().unwrap().len()
+  }
+
+  /// Takes one ticket without running it, for a test that does its work.
+  pub(super) fn take_ticket(&self) -> bool {
+    self.tasks.lock().unwrap().pop_front().is_some()
+  }
+
   pub(super) fn run_next(&self) -> bool {
     let task = self.tasks.lock().unwrap().pop_front();
     task.map(|task| task()).is_some()
-  }
-
-  /// The thread that hands the next ticket over runs it itself.
-  pub(super) fn run_next_at_once(&self) {
-    self.next.lock().unwrap().push_back(Handling::RunAtOnce);
   }
 }
 
@@ -67,6 +74,10 @@ impl DispatcherExecutor for HeldPool {
     match handling {
       | None => self.tasks.lock().unwrap().push_back(task),
       | Some(Handling::Refuse) => return Err(RejectedExecution::new(task)),
+      | Some(Handling::RefuseAfter(call)) => {
+        call();
+        return Err(RejectedExecution::new(task));
+      },
       | Some(Handling::RunAtOnce) => task(),
       | Some(Handling::Call(call)) => call(),
     }
@@ -117,9 +128,9 @@ pub(super) fn pooled_executor(
 
 /// An executor whose default dispatcher runs on the pools `factory` makes and
 /// handles `throughput` messages in one run.
-pub(super) fn executor_on(
+pub(super) fn executor_on<B: ShardBoundary + 'static>(
   name: &str,
-  boundary: &Arc<ChannelBoundary>,
+  boundary: &Arc<B>,
   factory: Arc<dyn DispatcherExecutorFactory>,
   throughput: Throughput,
   locks: Arc<dyn LockFactory>,
@@ -128,9 +139,9 @@ pub(super) fn executor_on(
   executor_with(name, boundary, dispatchers, locks)
 }
 
-pub(super) fn executor_with(
+pub(super) fn executor_with<B: ShardBoundary + 'static>(
   name: &str,
-  boundary: &Arc<ChannelBoundary>,
+  boundary: &Arc<B>,
   dispatchers: Dispatchers,
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {
@@ -165,6 +176,37 @@ fn a_ticket_takes_the_lock_of_the_tables_only_for_its_run_frame() {
 
   assert_eq!(received.load(Ordering::SeqCst), 1, "the ticket delivers the message");
   assert_eq!(tables.count() - before, 2, "one section enters the run frame and one leaves it");
+}
+
+/// `/system` takes the `Supervise` of a child in its own turn. While a thread
+/// delivers a message to it, neither a ticket nor the caller that finishes the
+/// end takes the `Supervise`, and while one supervises, neither takes a
+/// message. A guardian of Pekko runs its mailbox on one thread at a time
+/// (`Mailbox.scala:226-275`).
+#[test]
+fn a_supervise_and_a_message_for_the_system_guardian_run_one_at_a_time() {
+  let pool = HeldPool::default();
+  let executor = pooled_executor("SuperviseTurn", &Arc::new(ChannelBoundary::new()), &pool, Arc::new(StdLockFactory));
+  while pool.run_next() {}
+  let slot = executor.manual.pool().and_then(|pool| pool.default_slot()).expect("the default dispatcher has a slot");
+  let guardian = executor.system_guardian.clone();
+  let run = |ready| executor.run_ticket_task(InRunGuard::try_enter(&executor).expect("the system runs"), ready);
+  let nothing_runs =
+    || ManualExecutor::pop_for(&executor.manual, slot).is_none() && ManualExecutor::pop_any(&executor.manual).is_none();
+
+  guardian.tell("first", guardian.no_sender());
+  let delivery = ManualExecutor::pop_for(&executor.manual, slot).expect("the message can run");
+  let received = Arc::new(AtomicUsize::new(0));
+  executor.try_spawn_system_actor(Props::new(move || Counter(Arc::clone(&received))), "child").unwrap();
+  assert!(nothing_runs(), "the `Supervise` waits for the delivery");
+  run(delivery);
+
+  let supervise = ManualExecutor::pop_for(&executor.manual, slot).expect("the `Supervise` can run");
+  assert!(matches!(&*supervise.0, ManualTask::SystemGuardianSupervise(_)));
+  guardian.tell("second", guardian.no_sender());
+  assert!(nothing_runs(), "the message waits for the `Supervise`");
+  run(supervise);
+  assert!(!nothing_runs(), "the end of the turn lets the message run");
 }
 
 /// Asks for the end of its system inside its run, as an actor that calls

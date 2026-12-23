@@ -91,6 +91,11 @@ impl SenderAdmissions {
     self.0.fetch_or(SEALED, Ordering::AcqRel);
   }
 
+  /// Returns whether the admissions are sealed.
+  pub(crate) fn is_sealed(&self) -> bool {
+    self.0.load(Ordering::Acquire) & SEALED != 0
+  }
+
   /// Returns whether every sender admitted before the seal has retired.
   pub(crate) fn all_retired(&self) -> bool {
     self.0.load(Ordering::Acquire) & !SEALED == 0

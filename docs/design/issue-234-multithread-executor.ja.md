@@ -119,7 +119,7 @@ Pekko では、この 3 つは次の形である。アクターごとにメー�
 |:---|:---|
 | `ActorSystem.executor`、`WeakActorSystem.executor` | `Arc<spin::Mutex<Executor>>` と `sync::Weak`。`spin` はすでに依存にある |
 | `EventStream.setup` | `Arc<spin::Mutex<StreamSetup>>` |
-| `ActorEventBus.subscriptions`（`kernel/event/actor_event_bus.rs` の `ActorEventBus`。終了の通知の中から触る） | 購読の表と、watch している購読者の集合に分ける。購読の表はロックなしでバスが持ち、集合と外す予定の一覧と印だけを `Arc<spin::Mutex<…>>` で共有する（§2.4） |
+| `ActorEventBus.subscriptions`（`kernel/event/actor_event_bus.rs` の `ActorEventBus`。終了の通知の中から触る） | 購読の表と、watch している購読者の集合に分ける。購読の表はロックなしでバスが持ち、集合と外す予定の一覧と印だけを `Arc<spin::Mutex<…>>` で共有する（§2.4）。この形は #2454 で替えた |
 | 上の 4 か所の中身 | `Actor: Send`、枠と FSM の関数に `+ Send`、`Fsm<S, D>` に `S: Send, D: Send`、終了の通知に `+ Send` |
 | 単体テスト `actor_system_value_test.rs`（3 か所）と `actor_event_bus_test.rs`（2 か所） | `borrow` を `lock` に |
 
@@ -145,7 +145,7 @@ event stream の設定、バスの購読表）を共有するためのハンド�
 | `ActorSystem.executor`（`actor_system_value.rs` のフィールドと `ActorSystem::with_setup`） | `Rc<RefCell<Executor>>` | `Arc<spin::Mutex<Executor>>` | システム 1 つに 1 つ | 作るときと捨てるときだけ。`ActorSystem` のメソッドは参照の数を変えない（ロックの `try_lock` で CAS が 1 回） |
 | `WeakActorSystem.executor`（`weak_actor_system.rs` のフィールド） | `rc::Weak` | `sync::Weak` | `downgrade` のたびに 1 つ。今の呼び出し元は `ActorSystem::with_setup`（event stream の分）、`ActorSystem::downgrade`、`adaptor/ask_driver.rs` の `attach_wait_driver`、testkit の `TestKit::with_settings`、`TestProbe::with_settings_and_name`、`TestLatch::ready` | メソッドを呼ぶたびの `upgrade`（原子操作の増減 1 組）。メッセージごとに走るのは 2 つの経路だけである。testkit が `WeakActorSystem::run_one` でシステムを回すときと、`attach_wait_driver` で登録した ask の待ち（`AskFuture::try_await_result` → `drive_until` → `step_system` → `WeakActorSystem::run_one`。adaptor の公開 API で、今の呼び出し元は testkit の `FraktorSpec::new` だけ）である。本番の実行の繰り返しは強い参照を持つので、走らない（再レビュー 2 の (b)）。§7.5 の S3 が同じ関数を通るので、速さはそこで測る |
 | `EventStream.setup`（`event_stream.rs` のフィールドと `EventStream::new`） | `Rc<RefCell<StreamSetup>>` | `Arc<spin::Mutex<StreamSetup>>` | システム 1 つに 1 つ。`EventStream` を複製するたびに参照が 1 増える | 複製と、設定を読み書きするとき（購読、ロガーと unsubscriber の開始）。`publish` の経路では触らない |
-| `ActorEventBus.subscriptions`（`actor_event_bus.rs` のフィールドと `ActorEventBus::new`） | `Rc<RefCell<Subscriptions>>` と `rc::Weak` | 購読の表はロックなしでバスが持つ。watch している購読者の集合、外す予定の一覧、`AtomicBool` の印を `Arc<spin::Mutex<…>>`（印は Mutex の外）と `sync::Weak` で終了の通知と共有する | バス 1 つに 1 つ。終了の通知の中に `Weak` が 1 つ | 購読、解除、終了の通知のとき。`publish` では、印を Acquire で 1 回読むだけで、ロックも参照の数も動かない（下の段落） |
+| `ActorEventBus.subscriptions`（`actor_event_bus.rs` のフィールドと `ActorEventBus::new`） | `Rc<RefCell<Subscriptions>>` と `rc::Weak` | 購読の表はロックなしでバスが持つ。watch している購読者の集合、外す予定の一覧、`AtomicBool` の印を `Arc<spin::Mutex<…>>`（印は Mutex の外）と `sync::Weak` で終了の通知と共有する | バス 1 つに 1 つ。終了の通知の中に `Weak` が 1 つ | 購読、解除、終了の通知のとき。`publish` では、印を Acquire で 1 回読むだけで、ロックも参照の数も動かない（下の段落）。この形は #2454 で替えた |
 
 **`ActorEventBus` の作りを替える（再レビュー 2 の (a)）**：今の `ActorEventBus::publish` は、イベント 1 件ごとに
 `self.subscriptions.borrow().subscribers_of(&classifier)` で購読表を借りる。そのまま `Arc<spin::Mutex<_>>` にすると、
@@ -156,6 +156,22 @@ event stream の設定、バスの購読表）を共有するためのハンド�
 バスを使う前に debug のイベントを待つ `tests/event_bus_spec.rs` の「unsubscribe subscriber when it terminates」も、今と同じく通る。
 最初はレビューの案どおり片づけと debug のイベントを両方とも次の操作まで遅らせる形を考えたが、それではこのテストが
 壊れるので、watch している集合だけを共有する形にした。
+
+**今のバスが購読を共有する形（#2454）**：段 1 の形は、ロックを `try_lock` で取り、取れなければ panic した（D5）。これは、
+1 本のスレッドがシステムを回す段のための決まりである。段 5 からは、購読者がプールのスレッドで止まるので、終了の通知が、
+バスを使っているスレッドと重なる。そのとき、どちらかが panic した。バスの呼び出しが失敗するか、止まった購読者が表に
+残るかである。今のバスは、Pekko の `ManagedActorClassification`（`event/EventBus.scala:277-383`、v2.0.0）と同じ形にした。
+購読は、書き換えない `Mappings` 1 つで表し、それを指すポインタを 1 つ置く。バスと終了の通知は、それぞれ自分が見た状態から
+次の状態を作り、差し替える。相手が先に差し替えていたら、新しい状態から作り直す。ロックが守るのはポインタだけで、塞がって
+いれば待つ。`subscribe` は 2 回差し替える。購読を足し、ログに出し、そのあとで購読者を watch する。Pekko の unsubscriber と
+同じ順である（`event/ActorClassificationUnsubscriber.scala:44-50`）。すでに watch している購読者は、watch をそのまま残し、
+2 回目の差し替えをしない（`actor/dungeon/DeathWatch.scala:36-49`）。だから、watch していなかった購読者の終了のログは、
+必ず登録のログの後に出る。`unsubscribe` は、購読を外し、ログに出し、そのあとの差し替えで watch を外す
+（`event/ActorClassificationUnsubscriber.scala:55-61`）。購読者が止まったときは、watch を外し、終了をログに出してから、
+その購読者を表から順に外す。Pekko と同じく、まず分類としての削除で 1 回、そのあと購読 1 件ごとに 1 回ずつ差し替える
+（`event/EventBus.scala:332-364`）。`publish` は今も Acquire のロード 1 回で済む。バスが最後に見た状態のアドレスを今のものと比べ、
+その後に購読者が止まったときだけロックを取る。その代わり、`subscribe`、`unsubscribe`、購読者の終了は、表のうち変える部分を
+写す。2 本のスレッドの手順は `crates/actor/bundle/specs/actor_event_bus_swap.qnt` で仕様にした。
 
 この変更も、Arc をシステムの中に広く入れることになり、所有権モデルの決定に触れる。そのため、段 1 の実装は
 D2 とあわせて待っていた（オーナーの訂正、2026-11-26）。D2 の承認を受けた決定文書の改訂では、この 4 か所を「制御
@@ -221,7 +237,7 @@ kernel が使う原子操作、Arc、ロックは、次の 3 つの決まりで�
 | kernel（既存） | `Clock` | throughput の期限を測る。今の port をそのまま使う |
 | kernel（新しい port） | trait `Scheduler: Send + Sync` | 一度だけ後で動かす（`schedule_once(delay, task) -> Cancellable`）。dispatcher の停止の猶予（T9〜T11）に使う。原典は `prerequisites.scheduler.scheduleOnce`。adaptor はタイマーのスレッド（std）、`tokio::time::sleep`、`embassy_time::Timer` で、testkit は今の `ManualScheduler` で実装できる |
 | kernel `dispatch/wake_signal.rs` | trait `WakeSignal: Send + Sync`（port） | `notify`、`wait(max)`。手で回す実行器に仕事が積まれたとき、または test actor にメッセージが届いたときに鳴らす。止まって待つ形なので、**std と testkit 用**である。tokio と embassy の adaptor は使わない。段 3 から使う（§3.6） |
-| adaptor `thread_pool_executor.rs` | `ThreadPoolExecutor` | 固定の N 本のスレッド、`Mutex<VecDeque<Task>>` と `Condvar`。スレッドの名前は `<システム名>-<dispatcher id>-<番号>`。生きたスレッドの join の完了を数える（T8、§8 の DispatcherShutdownSpec） |
+| adaptor `thread_pool_executor.rs` | `ThreadPoolExecutor` | N 本までのスレッド。仕事が来ると起こし、暇なら終わらせる（[#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)）。1 本の列と `Mutex` と `Condvar`。スレッドの名前は `<システム名>-<dispatcher id>-<番号>`。生きたスレッドの join の完了を数える（T8、§8 の DispatcherShutdownSpec） |
 | adaptor | `ForkJoinConfig::scaled_pool_size(min, factor, max)` | `ceil(コア数 × factor)` を `[min, max]` に収める（`ThreadPoolConfig.scaledPoolSize` と同じ式。ConsistencySpec が使う） |
 | adaptor | `PinnedExecutor` | スレッド 1 本。持ち主のアクター以外の登録を断る（Pekko `PinnedDispatcher.scala` の `register`） |
 | adaptor | `BlockingBoundedQueue` | 満杯のとき push の待ち時間だけ待つ bounded キュー（`Condvar` が要るので std） |
@@ -440,7 +456,7 @@ kernel と adaptor の境目は、次の 2 つだけである（§3.8 の工夫 
 
 | 部品 | std のスレッドプール（段 5） | tokio | embassy |
 |:---|:---|:---|:---|
-| `TaskExecutor` | `ThreadPoolExecutor`。共有の列と `Condvar` で N 本のスレッドが回す | `TokioTaskExecutor`。予約のたびに `handle.spawn(async move { run.run() })`。割り当てを減らすなら、常駐の N 本のタスクが共有の列と `tokio::sync::Notify` で回す | `EmbassyTaskExecutor`。`static CH: Channel<CriticalSectionRawMutex, Task, N>` を置き、`#[embassy_executor::task(pool_size = W)]` の worker のタスク W 本が `loop { CH.receive().await.run() }` で回す。`execute` は `try_send` で、満杯なら `Rejected` を返す（§3.5 のとおり、bit を下ろしてエラーにする） |
+| `TaskExecutor` | `ThreadPoolExecutor`。共有の列と `Condvar` で N 本までのスレッドが回す | `TokioTaskExecutor`。予約のたびに `handle.spawn(async move { run.run() })`。割り当てを減らすなら、常駐の N 本のタスクが共有の列と `tokio::sync::Notify` で回す | `EmbassyTaskExecutor`。`static CH: Channel<CriticalSectionRawMutex, Task, N>` を置き、`#[embassy_executor::task(pool_size = W)]` の worker のタスク W 本が `loop { CH.receive().await.run() }` で回す。`execute` は `try_send` で、満杯なら `Rejected` を返す（§3.5 のとおり、bit を下ろしてエラーにする） |
 | `RunOutcome::Again` の扱い | 列の後ろへ積み直す | 同じ（`spawn` し直す） | 同じ（`try_send` し直す） |
 | Pinned | 専用のスレッド 1 本 | 専用の常駐のタスク 1 本（止まって待つアクターなら `spawn_blocking` の上のスレッド） | 専用の静的なタスク 1 本 |
 | 止まって待つアクター | Pinned か、別の dispatcher に置く | `spawn_blocking` で回す dispatcher に置く（Pekko の blocking 用の dispatcher と同じ考え） | 置かない（待つときは `.await` を使うアクターにする話で、この設計の範囲の外） |
@@ -2082,6 +2098,9 @@ function ref の親にもフックは走らない。今の `execute_child_termin
 停止で子を待っていれば、3 も行う（11.12.3 の function ref の行）。原典のガーディアンはアクターで、通知を自分の実行で処理するが、
 fraktor のガーディアンはセルを持たないので、その場で行う。ガーディアンの下の名前は、子の終了の処理（子の finishTerminate）の
 中で空くので、親の実行を待つ形より遅くはならず、原典（ガーディアンが自分の実行で通知を処理してから空く）より早く空くことがある。
+
+> #2508 から、function ref の下には何も置けない。メールボックスの無い親はガーディアンだけである。この文書が親としての
+> function ref について書いていることは、その前のコードの話である。
 
 **`LiveActors`（選択の表）**：今と同じく、生成で入れ、閉じるときに外す。原典では、閉じた子も親が通知を処理するまで `getChild`
 で見つかり、その子の閉じたメールボックスを通って dead letters になる。4a では、閉じた子のパスは解決できず、誰もいないパスとして
@@ -5116,7 +5135,7 @@ unhandled でなくなること、`/user` が止まる途中の生成を断る�
 | T7 | `GuardianSupervisorStrategy::new(\|\| SupervisorStrategy::one_for_one(1))` で、トップレベルが 2 回失敗する | 1 回目は再起動（`pre_restart`、`post_restart`）、2 回目は止まる | 読み手が `inline_decide` の入力だけを書き換えて流し、成り立った | 設定が無い | #335 |
 | T7b | 時間の窓のある `/user` の戦略（`one_for_one_with_window(RestartLimit::new(1), RestartWindow::Within(1 秒))`）。(i) 時刻を持たない境界で `set_clock` を呼ばずに `try_actor_of`。(ii) 系を作ったあと `set_clock` を呼んでから `try_actor_of` | (i) `try_actor_of` が `a finite restart window needs a monotonic clock` で panic する。系を作るときには panic しない。(ii) 通る | (i) 同じ。(ii) 試していない（読み） | 設定が無い | #335 |
 | T8 | `WeakActorSystem::spawn_child(&user_guardian, …, stopping_strategy())` の子 `x` が失敗する。別の筋で、`/user` の戦略の decider が panic する系で同じ子が失敗する | 前者は `x` だけが止まる（生成のときの戦略。11.13.4 の規則 3 の (d)）。後者は系が終わる | 同じ | 前者は止まる。後者は `Resume` で系は残る | #335 |
-| T9（守り） | function ref の親（testkit の `child_actor_of`）の decider の panic | 今と同じ `Resume { caused_by_failure: true }` | `executor_value_test.rs` の `a_child_of_a_function_reference_whose_decider_panics_is_resumed` が通る | 通る | 今も green。#335 で落とさない |
+| T9（守り） | メールボックスを持たない親（`/system` のガーディアン。#2508 の前は function ref）の decider の panic | 今と同じ `Resume { caused_by_failure: true }` | `executor_value_test.rs` の `a_child_of_the_system_guardian_whose_decider_panics_is_resumed` が通る | 通る | 今も green。#335 で落とさない |
 | T10 | `GuardianSupervisorStrategy::new(\|\| SupervisorStrategy::all_for_one(1, RestartWindow::Unbounded))` で、トップレベル `a`、`c`（`try_actor_of`）と、`spawn_child(&user_guardian, …, default_strategy())` の名前なしの `e` を作る。`a` が失敗し、そのあと `e` が失敗する | 1 回目：3 人とも 1 回ずつ再起動する（`pre_restart`・`post_restart` が 3 組。順は確かめない）。2 回目：3 人とも止まり（`post_stop` が 3 回）、系は終わらない | 同じ | 設定が無い（入れると `:3778` で panic する） | #335 |
 | T11 | 決め 6 の T6 の入力で、`Kill` を `run_one()` で届けたあと、もう 1 通 `Kill` を `/user` に送って `run_one()`。別の筋で、2 通目を `PoisonPill` にする | `Error` は 2 件のまま、系は `b`、`a` の `post_stop` のあとで終わる。2 通目の `PoisonPill` は `SuppressedDeadLetter` を 1 件出し、その recipient は dead letters の参照である（原典も同じ。`Actor.scala:47`、`ActorRef.scala:694-695`。下の「T11 の dead letter の recipient」）。2 通目の `Kill` は、原典では `DeadLetter`（recipient は `/user`）だが、fraktor は `Kill` を抑制される側に数えるので `SuppressedDeadLetter` になる（決め 1 の「原典と違う」）。`Kill` の dead letter の種類は、その差が決まるまで assert しない | `Error` 2 件のまま、系が終わる（dead letters の種類は見ていない。流していない） | 偽 | #335 |
 | T12 | `/user` の戦略の decider が panic する系で、トップレベル `t` が受けた `"go"` で `context.try_spawn_test_actor(None, <pre_start が panic する x>, Some("x"), ActorHandle::new())` をしてから panic する（test-support） | `x` のイベントは出ない（`ActorInitializationException` が 0 件、`guardian failed, shutting down system` が 1 件）。`x` は止まる。系が終わる | 同じ（取り置かない形では、`x` の 1 件と、2 回目の `guardian failed…` と `/user` の 2 件が余分に出た） | — | #335 |
@@ -6865,7 +6884,7 @@ D1・D4、反論型の 2・5）に合わせて、閉じる文を実装済みの�
 | port（crate の根） | trait `DispatcherExecutor` と `RejectedExecution` | `execute`、`shutdown`。Java の `ExecutorService` と `RejectedExecutionException` の役 |
 | kernel `dispatch` | `MessageDispatcher` の `register_for_execution` | `canBeScheduledForExecution` と `setAsScheduled` のあと `execute`。断られたら 1 回だけ試し直し、それも断られたら `set_as_idle`、event stream に `Error`（`"registerForExecution was rejected twice!"`）、呼び手にエラー。§3.5 と I15 |
 | kernel `dispatch` | `Dispatchers` | 今の引くだけの表に、id から dispatcher（実行器と throughput と期限）への登録を足す。§3.2 の表の行 |
-| adaptor-std | `ThreadPoolExecutor` | 固定の N 本。`Mutex<VecDeque<Task>>` と `Condvar`。スレッドの名前は `<システム名>-<dispatcher id>-<番号>` |
+| adaptor-std | `ThreadPoolExecutor` | N 本まで。仕事が来ると起こし、暇なら終わらせる（[#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)）。1 本の列と `Mutex` と `Condvar`。スレッドの名前は `<システム名>-<dispatcher id>-<番号>` |
 | adaptor-std | `scaled_pool_size(min, factor, max)` | `ThreadPoolConfig.scaledPoolSize` と同じ式 |
 | adaptor-std | Pinned | スレッド 1 本、throughput `u32::MAX`。持ち主以外の登録を断る（`PinnedDispatcher.scala`） |
 
@@ -6997,7 +7016,7 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 - 手で回す呼び手（`run_until_idle`、`run_one`、`await_envelope` の「仕事があるか」）は、実行器の無い仕事だけを見る。実行器の仕事を呼び手のスレッドで走らせると、スレッドの名前が変わる。待つ呼び手は `sleep_released` で permit を返して眠る（11.14.7）
 - 終了の途中で回す呼び手（`drive_termination_hooks`、`drive_branch`、`deliver_pending_notices`）は、permit を持ったまま同期で終わらせるので、どの仕事も走らせる（`pop_any`）
 - 系の終了（`close`）で、すべての実行器を shutdown する。積まれた切符は走るが、列は閉じているので何もしない
-- 実行器が切符を断ったら 1 回だけ試し直し、それも断られたら、その mailbox の Run を列から取り出し、取り出せたときだけ scheduled の bit を下ろし、event stream に `Error`（`"registerForExecution was rejected twice!"`、源は `org.apache.pekko.dispatch.Dispatcher`）を出す（I15）。取り出せなかったのは、余った切符がすでに走らせたときで、bit はその run が下ろす
+- 実行器が切符を断ったら 1 回だけ試し直し、それも断られたら、その mailbox の Run を列から取り出し、取り出せたときだけ scheduled の bit を下ろし、event stream に `Error`（`"registerForExecution was rejected twice!"`、源は `org.apache.pekko.dispatch.Dispatcher`）を出す（I15）。取り出せなかったのは、余った切符がすでに走らせたときで、bit はその run が下ろす。mailbox か列がもう閉じていれば、切符が走らせるものは残っていないので、何も出さない（原典は閉じた mailbox を実行器に渡さない。`Mailbox.scala:255-260`、[Issue #2628](https://github.com/fraktor-io/fraktor-rs/issues/2628)）。断られた呼び手は、どの場合も system の終了の世話をする。その切符が、終了を進める最後のきっかけだったかもしれないため（`dispatcher_direct_run.qnt`）
 
 実行器のある系は、permit を待つ gate が要る（11.14.7）。実行器を登録して `DispatcherPrerequisites` を入れない setup は、
 系を作るときに panic で断る（`with_setup` は `Self` を返し、断る口が無い）。
@@ -7017,6 +7036,9 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
   （`/user` の番が走っている間の次の番など）は、その dispatcher の預かりにして、列が変わったとき（番の終わり、run の返却、
   仕事の追加）に渡し直す。`enqueue_user_failure` で積む仕事にも切符を渡す
 - 境界から届いた宛先のある封筒は、宛先の mailbox が実行器を持つなら、その run を実行器へ渡し、呼び手のスレッドで回さない
+- 境界の封筒を列へ移すのは、封筒の順を守るため、呼び手 1 つずつにする。1 回の番は、境界から取り出して列に積むところまで。切符の
+  渡し、待っている呼び手を起こす合図、断りの報告、閉じた列が断った封筒の `Drop` は、番を返してから行う。実行器、合図、
+  購読者、`Drop` は、番を待つスレッドを待つことがあるため（[Issue #2628](https://github.com/fraktor-io/fraktor-rs/issues/2628)、`boundary_turn.qnt`）
 - 容量を指定して作る内部のアクター（既定の dead letter listener）も、既定の dispatcher の実行器で回す
 - `BootstrapSetup` の実行の場所が呼び手のスレッドで仕事を走らせるとき、run が次の run を中から渡すと呼び出しが深くなるので、
   渡しを 1 つの輪で順に行う（原典の `ExecutionContexts.parasitic` の batching に当たる）

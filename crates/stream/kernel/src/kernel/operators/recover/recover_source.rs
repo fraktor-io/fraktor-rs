@@ -273,7 +273,7 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), vec![out_conn]);
     logic.set_label("recoverSource");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let decider = cx.inherited().supervision_decider();
     match &self.kind {
       | BlueprintKind::Empty => {

@@ -29,12 +29,13 @@
 // every `{}` is filled left to right, the substitution text is never scanned
 // again, and the extra-argument warning follows the formatted text.
 
+use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::{
-  Debug, Error, LogClass, LogEvent, LogLevel, LogPublisher, Mdc, MdcValue,
+  Debug, Error, LogClass, LogEvent, LogLevel, LogPublisher, Mdc, MdcValue, Warning,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
@@ -164,6 +165,24 @@ fn independent_stream_without_unsubscriber_stops_delivering_after_drop() {
   log.error(cause, "owned {}", &[7_i32]);
   spec.system_mut().run_until_idle();
   probe.expect_no_message(Duration::ZERO);
+
+  spec.terminate();
+}
+
+#[test]
+fn a_warning_carries_the_metadata_of_its_cause() {
+  let mut spec = debug_spec("LogPublisherWarningCause");
+  let mut probe = TestProbe::new(spec.system_mut());
+  let stream = spec.system().event_stream();
+  assert!(stream.subscribe(Some(probe.ref_handle()), EventClass::of::<Warning>()));
+  let log = LogPublisher::new(&stream, SPEC_CLASS, LogClass::new(SPEC_LOG_CLASS));
+
+  log.warning_with_cause(fmt::Error, "Failed: {}", &["once"]);
+  spec.system_mut().run_until_idle();
+  let warning: Warning = probe.expect_msg_type();
+  assert_eq!(warning.message(), Some("Failed: once"));
+  assert_eq!(warning.cause_name(), Some("Error"));
+  assert_eq!(warning.cause_message(), Some(fmt::Error.to_string().as_str()));
 
   spec.terminate();
 }

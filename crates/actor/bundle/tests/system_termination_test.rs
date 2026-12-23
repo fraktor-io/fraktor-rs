@@ -232,13 +232,15 @@ fn individual_stop_runs_post_stop_once_from_children_to_parent() {
   assert_eq!(log.entries(), after_stop);
 }
 
-/// Starts a user actor and a system function reference, each with a child that
-/// stays and a child that has already been stopped alone.
+/// Starts a child that stays and a child that has already been stopped alone,
+/// both below a user actor and below `/system`, and returns a system function
+/// reference.
 fn two_branches_with_stopped_children(system: &mut ActorSystem, log: &Log) -> ActorRef {
   let worker = start(system, "worker", &["kept", "gone"], log);
   let holder = system_function_ref(system, log);
-  start_below(system, &holder, "system_kept", log);
-  let system_gone = start_below(system, &holder, "system_gone", log);
+  let guardian = system_guardian(system);
+  start_below(system, &guardian, "system_kept", log);
+  let system_gone = start_below(system, &guardian, "system_gone", log);
   system.run_until_idle();
   let gone = child_of(system, &worker, "gone");
   system.stop(&gone);
@@ -296,51 +298,45 @@ fn terminate_notifies_each_guardian_after_its_branch_hooks() {
   assert_eq!(log.entries(), expected);
 }
 
-/// Starts a system function reference with one child, then stops the reference
-/// alone and leaves the child's stop waiting to run.
-fn stop_function_ref_before_its_child_stops(system: &mut ActorSystem, holder: &ActorRef, child: &ActorRef, log: &Log) {
-  system.stop(holder);
-  holder.tell("late", system.dead_letters());
-  assert!(!system.is_actor_terminated(child), "the child has not handled its stop");
-  assert!(log.entries().is_empty(), "the stopped function ref takes nothing: {:?}", log.entries());
+/// Starts an actor with one child below `/system`, and stops the actor alone. Its
+/// stop still waits to run.
+fn stop_a_system_actor_alone(system: &mut ActorSystem, log: &Log) {
+  let holder = start_below(system, &system_guardian(system), "holder", log);
+  start_below(system, &holder, "orphan", log);
+  system.run_until_idle();
+  system.stop(&holder);
+  assert!(!system.is_actor_terminated(&holder), "the actor has not handled its stop");
+  assert!(log.entries().is_empty(), "nobody has stopped yet: {:?}", log.entries());
 }
 
-// Section 5, row 4: the child of a function ref that was stopped alone still
-// stops the ordinary way when the system ends.
+// Section 5, row 4: an actor that was stopped alone, and its child, still stop
+// the ordinary way when the system ends.
 #[test]
-fn terminate_runs_the_post_stop_of_the_child_left_by_a_stopped_function_ref() {
+fn terminate_runs_the_post_stop_of_an_actor_stopped_alone_and_of_its_child() {
   let log = Log::default();
   let mut system = new_system("OrphanHook");
-  let holder = system_function_ref(&mut system, &log);
-  let orphan = start_below(&system, &holder, "orphan", &log);
-  system.run_until_idle();
-  stop_function_ref_before_its_child_stops(&mut system, &holder, &orphan, &log);
+  stop_a_system_actor_alone(&mut system, &log);
 
   system.terminate_and_run();
 
-  assert_eq!(log.entries(), ["post_stop:orphan"]);
+  assert_eq!(log.entries(), ["post_stop:orphan", "post_stop:holder"]);
 }
 
 // Section 5, row 4, with the system guardian watched (needs #431/#441): the
-// system guardian ends only after that child, although the reference has left
-// the live references.
+// system guardian ends only after both.
 #[test]
-fn system_guardian_waits_for_the_child_left_by_a_stopped_function_ref() {
+fn system_guardian_waits_for_an_actor_stopped_alone_and_for_its_child() {
   let log = Log::default();
   let mut system = new_system("OrphanOrder");
-  let holder = system_function_ref(&mut system, &log);
-  let orphan = start_below(&system, &holder, "orphan", &log);
-  system.run_until_idle();
   let (system_guardian, label) = guardians(&system).swap_remove(1);
   let mut outside = new_system("Outside");
   let watcher = recorder(&mut outside, &log, vec![(system_guardian.clone(), label)]);
   system.watch(&watcher, &system_guardian);
-  assert!(log.entries().is_empty(), "a running guardian sends no notice yet: {:?}", log.entries());
-  stop_function_ref_before_its_child_stops(&mut system, &holder, &orphan, &log);
+  stop_a_system_actor_alone(&mut system, &log);
 
   system.terminate_and_run();
 
-  assert_eq!(log.entries(), ["post_stop:orphan", "terminated:system"]);
+  assert_eq!(log.entries(), ["post_stop:orphan", "post_stop:holder", "terminated:system"]);
 }
 
 type HeldRef = Arc<Mutex<Option<FunctionRef>>>;
@@ -1062,8 +1058,8 @@ fn terminate_after_poison_pill_notifies_each_guardian_after_its_branch_hooks() {
   let log = Log::default();
   let mut system = new_system("PoisonThenTerminate");
   let child = start(&mut system, "child", &[], &log);
-  let holder = system_function_ref(&mut system, &log);
-  start_below(&system, &holder, "system_child", &log);
+  let guardian = system_guardian(&system);
+  start_below(&system, &guardian, "system_child", &log);
   system.run_until_idle();
   poison_user_guardian(&mut system, &child);
   let _outside = watch_guardians_from_outside(&mut system, &log);
@@ -1088,8 +1084,8 @@ fn poison_pill_alone_runs_the_post_stop_of_the_system_branch() {
   let log = Log::default();
   let mut system = new_system("PoisonAlone");
   let child = start(&mut system, "worker", &[], &log);
-  let holder = system_function_ref(&mut system, &log);
-  start_below(&system, &holder, "system_child", &log);
+  let guardian = system_guardian(&system);
+  start_below(&system, &guardian, "system_child", &log);
   system.run_until_idle();
   poison_user_guardian(&mut system, &child);
 
@@ -1133,7 +1129,7 @@ fn system_actor_handles_the_user_guardian_notice_before_it_stops() {
   let log = Log::default();
   let mut system = new_system("SystemObserver");
   start(&mut system, "worker", &[], &log);
-  let holder = system_function_ref(&mut system, &log);
+  let guardian = system_guardian(&system);
   let (user, _) = guardians(&system).swap_remove(0);
   let observer = Props::new({
     let log = log.clone();
@@ -1141,8 +1137,8 @@ fn system_actor_handles_the_user_guardian_notice_before_it_stops() {
   });
   system
     .downgrade()
-    .try_spawn_child(&holder, observer, Some("observer"), SupervisorStrategy::default_strategy())
-    .expect("a live function ref takes a child");
+    .try_spawn_child(&guardian, observer, Some("observer"), SupervisorStrategy::default_strategy())
+    .expect("the running system guardian takes a child");
   system.run_until_idle();
   assert!(log.entries().is_empty(), "a running guardian sends no notice yet: {:?}", log.entries());
 
@@ -1829,8 +1825,8 @@ fn system_guardian_waits_for_termination_hook_done_before_stopping_system_branch
   let log = Log::default();
   let mut system = new_system("HookWaitsForDone");
   let worker = start(&mut system, "worker", &[], &log);
-  let holder = system_function_ref(&mut system, &log);
-  let hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+  let guardian = system_guardian(&system);
+  let hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
   let _outside = watch_guardians_from_outside(&mut system, &log);
   system.run_until_idle();
 
@@ -1866,8 +1862,7 @@ fn system_and_weak_stop_leave_system_children_alive_while_waiting_for_a_hook() {
   let log = Log::default();
   let mut system = new_system("StopChildDuringHook");
   let guardian = system_guardian(&system);
-  let holder = system_function_ref(&mut system, &log);
-  let hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+  let hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
   let direct = start_below(&system, &guardian, "direct", &log);
   let weak = start_below(&system, &guardian, "weak", &log);
   let mut outside = new_system("StopChildDuringHookOutside");
@@ -1923,8 +1918,7 @@ fn stop_through_guardian_stops_a_function_reference_while_waiting_for_a_hook() {
   let log = Log::default();
   let mut system = new_system("StopThroughGuardianDuringHook");
   let guardian = system_guardian(&system);
-  let holder = system_function_ref(&mut system, &log);
-  let hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+  let hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
   let probe = system.function_ref("probe", |_: Option<&ActorRef>, _: Message| {});
   let actor = start_below(&system, &guardian, "actor", &log);
   system.run_until_idle();
@@ -1956,17 +1950,17 @@ fn system_guardian_async_flush_hook_completes_during_terminate() {
   let log = Log::default();
   let mut system = new_system("HookAsyncFlush");
   start(&mut system, "user_worker", &[], &log);
-  let holder = system_function_ref(&mut system, &log);
+  let guardian = system_guardian(&system);
   let store = spawn_below_with_props(
     &system,
-    &holder,
+    &guardian,
     "store",
     Props::new({
       let log = log.clone();
       move || StoreActor { log: log.clone() }
     }),
   );
-  let _hook = spawn_hook(&system, &holder, "hook", 1, HookMode::AsyncFlush(store), &log);
+  let _hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::AsyncFlush(store), &log);
   let _outside = watch_guardians_from_outside(&mut system, &log);
   system.run_until_idle();
 
@@ -1987,9 +1981,9 @@ fn system_guardian_proceeds_when_registered_hook_terminates_without_done() {
   let log = Log::default();
   let mut system = new_system("HookStopsSelf");
   let worker = start(&mut system, "worker", &[], &log);
-  let holder = system_function_ref(&mut system, &log);
-  let hook1 = spawn_hook(&system, &holder, "hook1", 1, HookMode::WaitForRelease, &log);
-  let hook2 = spawn_hook(&system, &holder, "hook2", 1, HookMode::StopSelf, &log);
+  let guardian = system_guardian(&system);
+  let hook1 = spawn_hook(&system, &guardian, "hook1", 1, HookMode::WaitForRelease, &log);
+  let hook2 = spawn_hook(&system, &guardian, "hook2", 1, HookMode::StopSelf, &log);
   let _outside = watch_guardians_from_outside(&mut system, &log);
   system.run_until_idle();
 
@@ -2018,8 +2012,8 @@ fn system_guardian_proceeds_when_registered_hook_terminates_without_done() {
 fn hook_terminated_before_user_shutdown_is_removed_and_not_awaited() {
   let log = Log::default();
   let mut system = new_system("HookDiedEarly");
-  let holder = system_function_ref(&mut system, &log);
-  let hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+  let guardian = system_guardian(&system);
+  let hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
   let dead_hook_notifications = Arc::new(AtomicUsize::new(0));
   let mut outside = new_system("Outside");
   let dead_letter_listener = outside.function_ref("dead_letters", {
@@ -2052,8 +2046,8 @@ fn duplicate_hook_registration_notifies_once_and_needs_one_done() {
   let log = Log::default();
   let mut system = new_system("HookDuplicate");
   let worker = start(&mut system, "worker", &[], &log);
-  let holder = system_function_ref(&mut system, &log);
-  let hook = spawn_hook(&system, &holder, "hook", 2, HookMode::WaitForRelease, &log);
+  let guardian = system_guardian(&system);
+  let hook = spawn_hook(&system, &guardian, "hook", 2, HookMode::WaitForRelease, &log);
   system.run_until_idle();
 
   poison_user_guardian(&mut system, &worker);
@@ -2075,9 +2069,8 @@ fn register_from_dead_letters_and_late_register_during_terminating_are_unhandled
   let mut system = new_system("HookUnhandled");
   let sg = system_guardian(&system);
   let worker = start(&mut system, "worker", &[], &log);
-  let holder = system_function_ref(&mut system, &log);
-  let hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
-  let late_hook = spawn_hook(&system, &holder, "late_hook", 0, HookMode::WaitForRelease, &log);
+  let hook = spawn_hook(&system, &sg, "hook", 1, HookMode::WaitForRelease, &log);
+  let late_hook = spawn_hook(&system, &sg, "late_hook", 0, HookMode::WaitForRelease, &log);
   let unhandled = Arc::new(Mutex::new(Vec::<(ActorRef, ActorRef)>::new()));
   let mut outside = new_system("Outside");
   let unhandled_listener = outside.function_ref("unhandled", {
@@ -2119,17 +2112,17 @@ fn default_loggers_are_stopped_after_all_termination_hooks_done() {
   let log = Log::default();
   let mut system = new_system("HookDefaultLoggers");
   let worker = start(&mut system, "worker", &[], &log);
-  let holder = system_function_ref(&mut system, &log);
+  let guardian = system_guardian(&system);
   let logger = spawn_below_with_props(
     &system,
-    &holder,
+    &guardian,
     "logger",
     Props::new({
       let log = log.clone();
       move || RecordingLogger { log: log.clone() }
     }),
   );
-  let hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+  let hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
   let _outside = watch_guardians_from_outside(&mut system, &log);
   system.event_stream().start_default_loggers(slice::from_ref(&logger), LogLevel::Info).expect("the loggers start");
   system.run_until_idle();
@@ -2168,8 +2161,8 @@ fn terminate_remains_terminating_while_hook_is_pending_and_completes_on_done_or_
   {
     let log = Log::default();
     let mut system = new_system("PendingHookDone");
-    let holder = system_function_ref(&mut system, &log);
-    let hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+    let guardian = system_guardian(&system);
+    let hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
     let _outside = watch_guardians_from_outside(&mut system, &log);
     system.run_until_idle();
 
@@ -2193,8 +2186,8 @@ fn terminate_remains_terminating_while_hook_is_pending_and_completes_on_done_or_
   {
     let log = Log::default();
     let mut system = new_system("PendingHookTerminated");
-    let holder = system_function_ref(&mut system, &log);
-    let hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+    let guardian = system_guardian(&system);
+    let hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
     let _outside = watch_guardians_from_outside(&mut system, &log);
     system.run_until_idle();
 
@@ -2204,7 +2197,9 @@ fn terminate_remains_terminating_while_hook_is_pending_and_completes_on_done_or_
     assert!(!system.is_actor_terminated(&hook.actor));
     assert!(!log.entries().iter().any(|entry| entry == "terminated:system"));
 
-    system.stop(&hook.actor);
+    // The guardian that waits for its hooks takes no `StopChild`
+    // (`ActorRefProvider.scala:363-366`), so the hook ends by itself.
+    hook.actor.tell(PoisonPill, system.dead_letters());
     system.run_until_idle();
 
     assert!(system.is_terminated());
@@ -2217,8 +2212,8 @@ fn terminate_remains_terminating_while_hook_is_pending_and_completes_on_done_or_
   {
     let log = Log::default();
     let mut system = new_system("PendingHookDrop");
-    let holder = system_function_ref(&mut system, &log);
-    let hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+    let guardian = system_guardian(&system);
+    let hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
     system.run_until_idle();
 
     system.terminate_and_run();
@@ -2254,8 +2249,8 @@ fn down_system_guardian_does_not_hang_termination_hook_wait() {
   for action in GuardianStop::ALL {
     let log = Log::default();
     let mut system = new_system(&format!("SystemDownActive{action:?}"));
-    let holder = system_function_ref(&mut system, &log);
-    let _hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+    let guardian = system_guardian(&system);
+    let _hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
     system.run_until_idle();
 
     action.apply(&mut system);
@@ -2267,8 +2262,8 @@ fn down_system_guardian_does_not_hang_termination_hook_wait() {
   for action in GuardianStop::ALL {
     let log = Log::default();
     let mut system = new_system(&format!("SystemDownTerminating{action:?}"));
-    let holder = system_function_ref(&mut system, &log);
-    let _hook = spawn_hook(&system, &holder, "hook", 1, HookMode::WaitForRelease, &log);
+    let guardian = system_guardian(&system);
+    let _hook = spawn_hook(&system, &guardian, "hook", 1, HookMode::WaitForRelease, &log);
     system.run_until_idle();
 
     system.terminate_and_run();

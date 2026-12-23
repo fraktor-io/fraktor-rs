@@ -34,6 +34,7 @@ pub mod converters;
 pub mod file_io;
 pub mod framing;
 pub mod graph_ops;
+pub mod hub;
 pub mod interpreter;
 pub mod lifecycle;
 pub mod port;

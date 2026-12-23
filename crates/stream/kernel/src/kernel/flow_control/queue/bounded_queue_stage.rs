@@ -137,7 +137,7 @@ impl<T: Send + 'static> SourceStage for BoundedQueueStage<T> {
     let core = Arc::new(LockCell::new(BoundedQueueCore::<T>::new(self.buffer_size)));
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     logic.set_label("boundedSourceQueue");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let (act_core, stop_core) = (core.clone(), core.clone());
     let activation = logic.async_callback(move |stage_cx, ()| run_bounded_stage(&act_core, stage_cx));
     core.with(|inner| inner.activation = Some(activation));

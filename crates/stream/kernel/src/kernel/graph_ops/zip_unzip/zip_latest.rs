@@ -201,7 +201,7 @@ impl<A: Clone + Send + 'static, B: Clone + Send + 'static> GraphStage for ZipLat
     }));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("ZipLatest");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_pre_start(|cx| {
       pull_inlet(cx, IN0)?;
       pull_inlet(cx, IN1)

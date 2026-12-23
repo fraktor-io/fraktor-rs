@@ -1,0 +1,10 @@
+category: 一時的（原典どおりに戻す）
+topic: メッセージを郵便受けに入れる途中で panic したときの行き先
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148,172-179`、`actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-55,69-72`'
+current_behavior: >-
+  Pekko の `sendMessage` は、郵便受けに入れる途中の致命的でない例外をすべて捕まえ、受け手の path と「swallowing exception during message send」の文で `Error` を記録する。送った側には投げない。
+  fraktor では、`MessageEnvelope` の関数などが送信の途中で panic すると、`tell` を呼んだ側に巻き戻る。
+  止まったアクターへ送るときも同じである。Pekko では、止まったセルの郵便受け（dead letter の郵便受け）の `enqueue` も `sendMessage` の `try` の中で動く。fraktor では、dead letters へ回す途中で封筒に型を尋ね、その panic が送った側に巻き戻る。
+issue: '#2568'
+resolution_plan: '#2568 で Pekko に合わせる。直したらこのファイルを消す'
+status: open

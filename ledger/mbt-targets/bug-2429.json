@@ -11,7 +11,7 @@
     "pending": {
       "reach": "The CI job for retention_replays_all_runs is known once the pull request is open.",
       "quint": "The CI job for the invariant remainingEventsReplay is known once the pull request is open.",
-      "rust": "The CI job for retention_rejects_broken_traces is known once the pull request is open. BugDeleteBaseSnapshot and BugDeleteSnapshotsWithEvents are the behavior before the fix.",
+      "rust": "The CI job for retention_rejects_broken_traces is known once the pull request is open. BugDeleteBaseSnapshot and BugDeleteSnapshotsWithEvents are the behavior before the fix. BugDeleteBaseSnapshot breaks remainingEventsReplay. BugDeleteSnapshotsWithEvents now breaks oneRetentionAtATime first, because it asks for two deletions at once.",
       "before_fix": "On main, should_keep_the_snapshot_that_the_remaining_events_start_from fails: a recovery up to 15 replays the events 11 to 15 without the snapshot at 10."
     }
   }

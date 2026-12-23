@@ -153,7 +153,7 @@ impl<T: Send + 'static> GraphStage for Interleave<T> {
     let cursor = Arc::new(LockCell::new(self.cursor));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Interleave");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     for index in 0..input_ports {
       logic.set_in_handler(
         index,

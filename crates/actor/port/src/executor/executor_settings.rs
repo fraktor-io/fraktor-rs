@@ -31,8 +31,8 @@ const DEFAULT_THREAD_POOL_MIN: usize = 8;
 const DEFAULT_THREAD_POOL_FACTOR: f64 = 3.0;
 const DEFAULT_THREAD_POOL_MAX: usize = 64;
 
-/// Executor kind, parallelism parameters, and `throughput` of a dispatcher
-/// configuration section, including deployment `pool-dispatcher` sections.
+/// Executor kind, parallelism parameters, `throughput`, and
+/// `attempt-teamwork` of a dispatcher configuration section, including deployment `pool-dispatcher` sections.
 ///
 /// Mirrors the executor and throughput keys merged by Pekko's
 /// `Dispatchers.config` (`appConfig.withFallback(defaultDispatcherConfig)`,
@@ -61,6 +61,9 @@ pub struct ExecutorSettings {
   pub core_pool_size_max: Option<usize>,
   /// `throughput` (messages handled per mailbox run; 0 counts as 1).
   pub throughput: Option<u32>,
+  /// `attempt-teamwork` of a balancing dispatcher: whether a message for a
+  /// busy actor wakes an idle one.
+  pub attempt_teamwork: Option<bool>,
 }
 
 impl ExecutorSettings {
@@ -77,6 +80,7 @@ impl ExecutorSettings {
       core_pool_size_factor: None,
       core_pool_size_max: None,
       throughput: None,
+      attempt_teamwork: None,
     }
   }
 
@@ -143,6 +147,14 @@ impl ExecutorSettings {
     self
   }
 
+  /// Sets `attempt-teamwork`. Only a balancing dispatcher reads it, and its
+  /// default is on (`reference.conf:627-630`).
+  #[must_use]
+  pub const fn with_attempt_teamwork(mut self, attempt_teamwork: bool) -> Self {
+    self.attempt_teamwork = Some(attempt_teamwork);
+    self
+  }
+
   /// Merges `self` ahead of `fallback` key-by-key, matching Pekko's
   /// `appConfig.withFallback(defaultDispatcherConfig)` (`Dispatchers.scala:218-232`).
   #[must_use]
@@ -157,6 +169,7 @@ impl ExecutorSettings {
       core_pool_size_factor: self.core_pool_size_factor.or(fallback.core_pool_size_factor),
       core_pool_size_max: self.core_pool_size_max.or(fallback.core_pool_size_max),
       throughput: self.throughput.or(fallback.throughput),
+      attempt_teamwork: self.attempt_teamwork.or(fallback.attempt_teamwork),
     }
   }
 
@@ -212,6 +225,7 @@ impl PartialEq for ExecutorSettings {
       && f64_eq(self.core_pool_size_factor, other.core_pool_size_factor)
       && self.core_pool_size_max == other.core_pool_size_max
       && self.throughput == other.throughput
+      && self.attempt_teamwork == other.attempt_teamwork
   }
 }
 

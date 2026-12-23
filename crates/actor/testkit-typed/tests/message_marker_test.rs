@@ -48,6 +48,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   eventstream::SuppressedDeadLetter as TypedSuppressedDeadLetter,
   props::MailboxSelector,
+  timer::TimerScheduler,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
 
@@ -165,6 +166,44 @@ fn timer_ticks<T: Text>(name: &str) -> Vec<&'static str> {
 fn a_marked_message_of_a_typed_timer_does_not_influence_the_receive_timeout() {
   assert_eq!(timer_ticks::<Marked>("marked-timer"), ["tick", "tick", "timeout"]);
   assert_eq!(timer_ticks::<Plain>("plain-timer"), ["tick", "tick"]);
+}
+
+// `TimerSchedulerImpl.scala:124-128` inspects the runtime message, so a
+// type-erased timer message carrying a marked value still does not influence
+// the receive timeout.
+#[test]
+fn a_marked_erased_message_of_a_typed_timer_does_not_influence_the_receive_timeout() {
+  let run = |name: &str, tick: Arc<dyn Any + Send + Sync>| {
+    let (kit, time) = manual_kit(name);
+    kit.system().classic().register_not_influence_receive_timeout::<Marked>();
+    let log = Log::default();
+    let inner = Arc::clone(&log);
+    kit.spawn(Behaviors::with_timers(move |timers: TimerScheduler<Arc<dyn Any + Send + Sync>>| {
+      timers.start_timer_with_fixed_delay("tick", Arc::clone(&tick), TICK);
+      let log = Arc::clone(&inner);
+      Behaviors::setup(move |ctx: &mut dyn ActorContext<Arc<dyn Any + Send + Sync>>| {
+        ctx.set_receive_timeout(TIMEOUT, Arc::new(Plain("timeout")) as Arc<dyn Any + Send + Sync>);
+        let log = Arc::clone(&log);
+        Behaviors::receive_message(move |message: Arc<dyn Any + Send + Sync>| {
+          let text = message
+            .downcast_ref::<Marked>()
+            .map(Text::text)
+            .or_else(|| message.downcast_ref::<Plain>().map(Text::text))
+            .unwrap_or("other");
+          log.lock().expect("log").push(text);
+          Behaviors::same()
+        })
+      })
+    }));
+    for step in [TICK, TICK, Duration::from_millis(300)] {
+      time.time_passes(Duration::ZERO);
+      time.time_passes(step);
+    }
+    time.time_passes(Duration::ZERO);
+    taken(&log)
+  };
+  assert_eq!(run("marked-erased-timer", Arc::new(Marked("tick"))), ["tick", "tick", "timeout"]);
+  assert_eq!(run("plain-erased-timer", Arc::new(Plain("tick"))), ["tick", "tick"]);
 }
 
 /// Logs the type of each dead letter that `system` publishes: `dead`, or

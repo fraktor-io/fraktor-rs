@@ -39,8 +39,9 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Props;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
-use crate::kernel::sync::Arc;
+use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal, UnwindCatcher};
+use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::{Clock, ThreadFactory, WakeSignal, WakeSignalFactory};
@@ -65,6 +66,10 @@ mod stale_clock_read_test;
 
 // Replays specs/scheduler_clock_read.qnt traces on the scheduler (#2276).
 mod scheduler_clock_read_mbt_test;
+
+// The wheel of a system that is driven by hand.
+mod hand_moved_wheel_test;
+
 impl super::SchedulerInner {
   pub(super) fn set_failure_catcher(&self, catcher: Option<Arc<dyn FailureCatcher>>) {
     let replaced = self.failure_catcher.with(|slot| mem::replace(slot, catcher));
@@ -228,6 +233,90 @@ fn a_standalone_scheduler_follows_a_replaced_clock() {
     drain_until_sleep(&scheduler);
   }
   assert_eq!(ran.load(Ordering::SeqCst), 1, "the installed clock drives the scheduler");
+}
+
+#[test]
+fn a_due_time_is_refused_where_a_delay_is_and_does_not_come_at_once() {
+  let tick = Duration::from_millis(10);
+  let clock = Arc::new(ManualClock::new(0));
+  let scheduler = LightArrayRevolverScheduler::new(SchedulerSettings::new(tick), Arc::clone(&clock) as Arc<dyn Clock>);
+  drain_until_sleep(&scheduler);
+  clock.advance(Duration::from_millis(3));
+  let now = clock.monotonic();
+  let longest = tick * i32::MAX as u32;
+
+  assert!(matches!(scheduler.due_time(now, now + longest + tick * 2), Err(ScheduleError::DelayTooLong(_))));
+  let far = scheduler.due_time(now, tick + longest).expect("the longest delay from the next boundary");
+  let ran = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&ran);
+  let task = Arc::new(FnSchedulerTask::new(move || {
+    count.fetch_add(1, Ordering::SeqCst);
+  }));
+  drop(scheduler.schedule_at(far, task, Arc::new(InlineTaskExecutor::new())).expect("the scheduler runs"));
+  for _ in 0..3 {
+    drain_until_sleep(&scheduler);
+    clock.advance(tick);
+  }
+  assert_eq!(ran.load(Ordering::SeqCst), 0);
+}
+
+/// Where a clock is replaced on the way of a task that has a due time.
+#[derive(Clone, Copy, Debug)]
+enum Switch {
+  BeforeItIsScheduled,
+  BeforeTheWheelTakesItIn,
+  OnTheWheel,
+}
+
+#[test]
+fn a_due_time_keeps_its_tick_when_the_clock_is_replaced() {
+  let ms = Duration::from_millis;
+  // Milliseconds of the clocks installed one after the other: earlier, later,
+  // between two ticks, and two clocks in a row.
+  let clocks: [&[u64]; 4] = [&[0], &[7_000_000], &[1_003], &[5_004, 2]];
+  for at in [Switch::BeforeItIsScheduled, Switch::BeforeTheWheelTakesItIn, Switch::OnTheWheel] {
+    for installed in clocks {
+      let mut clock = Arc::new(ManualClock::new(1_000_000_000));
+      let scheduler =
+        LightArrayRevolverScheduler::new(SchedulerSettings::new(ms(10)), Arc::clone(&clock) as Arc<dyn Clock>);
+      drain_until_sleep(&scheduler);
+      clock.advance(ms(3));
+      let due = scheduler.due_time(clock.monotonic(), clock.monotonic() + ms(47)).expect("a near time");
+      let mut switch = || {
+        for &millis in installed {
+          let next = Arc::new(ManualClock::new(ms(millis).as_nanos() as u64));
+          drop(scheduler.replace_clock(Arc::clone(&next) as Arc<dyn Clock>, clock.monotonic(), next.monotonic()));
+          clock = next;
+        }
+      };
+      let ran = Arc::new(AtomicUsize::new(0));
+      let count = Arc::clone(&ran);
+      let task = Arc::new(FnSchedulerTask::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+      }));
+
+      if matches!(at, Switch::BeforeItIsScheduled) {
+        switch();
+      }
+      drop(scheduler.schedule_at(due, task, Arc::new(InlineTaskExecutor::new())).expect("the scheduler runs"));
+      match at {
+        | Switch::BeforeItIsScheduled => {},
+        | Switch::BeforeTheWheelTakesItIn => switch(),
+        | Switch::OnTheWheel => {
+          drain_until_sleep(&scheduler);
+          switch();
+        },
+      }
+
+      drain_until_sleep(&scheduler);
+      clock.advance(ms(46));
+      drain_until_sleep(&scheduler);
+      assert_eq!(ran.load(Ordering::SeqCst), 0, "{at:?} {installed:?}: a millisecond early");
+      clock.advance(ms(1));
+      drain_until_sleep(&scheduler);
+      assert_eq!(ran.load(Ordering::SeqCst), 1, "{at:?} {installed:?}: at the tick");
+    }
+  }
 }
 
 #[test]
@@ -632,7 +721,7 @@ fn tick_wrap_around_executes_scheduled_tasks() {
   }
 
   // Ingests the tasks right after the wheel caught up, at tick i32::MAX - 4.
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   assert!(order.lock().is_empty());
 
   for expected in 0u32..12 {
@@ -1198,18 +1287,147 @@ fn fire_due_tasks_skips_an_idle_gap_without_replaying_each_tick() {
     .expect("schedule after the gap");
 
   let before = clock.reads.load(Ordering::SeqCst);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   let reads = clock.reads.load(Ordering::SeqCst) - before;
   assert!(reads < 10, "the first drive after the gap read the clock {reads} times");
   assert_eq!(ran.load(Ordering::SeqCst), 0, "the task does not fire before its deadline");
 
   clock.inner.advance(step * 2);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   assert_eq!(ran.load(Ordering::SeqCst), 0, "the task does not fire after 2 of its 3 ticks");
 
   clock.inner.advance(step * 2);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   assert_eq!(ran.load(Ordering::SeqCst), 1, "the task fires once its 3 ticks have passed");
+}
+
+/// A task an hour away keeps the wheel from being empty. The drive after the
+/// hour still passes over the turns in which no task is due in one step, and
+/// goes tick by tick only through the turn of the task.
+#[test]
+fn fire_due_tasks_passes_over_the_turns_in_which_no_task_is_due() {
+  let step = Duration::from_millis(10);
+  let turn = 32;
+  let clock = Arc::new(CountingClock { inner: ManualClock::new(0), reads: AtomicUsize::new(0) });
+  let settings = SchedulerSettings::new(step).with_ticks_per_wheel(turn);
+  let scheduler = LightArrayRevolverScheduler::new(settings, Arc::clone(&clock) as Arc<dyn Clock>);
+  let fired_at = Arc::new(Mutex::new(Vec::new()));
+  let hour = Duration::from_secs(3_600);
+  for delay in [hour, hour * 2] {
+    let (clock, fired_at) = (Arc::clone(&clock), Arc::clone(&fired_at));
+    let task = FnSchedulerTask::new(move || fired_at.lock().push(clock.inner.monotonic()));
+    scheduler.schedule_once(delay, Arc::new(task), Arc::new(InlineTaskExecutor::new())).expect("schedule a task");
+  }
+  assert_eq!(drain_until_sleep(&scheduler), step);
+
+  clock.inner.advance(hour - step);
+  scheduler.fire_due_tasks(&|| {});
+  assert!(fired_at.lock().is_empty(), "no task fires before its deadline");
+  clock.inner.advance(step);
+  scheduler.fire_due_tasks(&|| {});
+  assert_eq!(fired_at.lock().as_slice(), &[hour]);
+
+  let before = clock.reads.load(Ordering::SeqCst);
+  clock.inner.advance(hour * 24);
+  scheduler.fire_due_tasks(&|| {});
+  let reads = clock.reads.load(Ordering::SeqCst) - before;
+  assert_eq!(fired_at.lock().as_slice(), &[hour, hour * 25]);
+  // One turn up to the task, and each step reads the clock at most twice.
+  assert!(reads < 4 * turn as usize, "a drive over a day read the clock {reads} times");
+}
+
+/// An executor whose drop asks the scheduler back, as an executor that holds a
+/// handle to its system may.
+struct ExecutorReadingSchedulerOnDrop {
+  scheduler: Weak<super::SchedulerInner>,
+  released: Arc<AtomicUsize>,
+}
+
+impl TaskExecutor for ExecutorReadingSchedulerOnDrop {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    task();
+  }
+}
+
+impl Drop for ExecutorReadingSchedulerOnDrop {
+  fn drop(&mut self) {
+    if let Some(inner) = self.scheduler.upgrade() {
+      inner.has_scheduled();
+    }
+    self.released.fetch_add(1, Ordering::SeqCst);
+  }
+}
+
+/// A cancelled task leaves the wheel when the wheel next comes to its bucket
+/// (`LightArrayRevolverScheduler.scala:38-42`), and its executor goes with it.
+/// A drive that passes over a whole turn in one step comes to every bucket.
+#[test]
+fn passing_over_a_turn_lets_go_of_the_executors_of_cancelled_tasks() {
+  let (step, turn) = (Duration::from_millis(10), 32);
+  for another_waits in [false, true] {
+    let clock = Arc::new(ManualClock::new(0));
+    let settings = SchedulerSettings::new(step).with_ticks_per_wheel(turn);
+    let scheduler = Arc::new(LightArrayRevolverScheduler::new(settings, Arc::clone(&clock) as Arc<dyn Clock>));
+    if another_waits {
+      let far = Arc::new(FnSchedulerTask::new(|| panic!("due in five turns")));
+      scheduler.schedule_once(step * turn * 5, far, Arc::new(InlineTaskExecutor::new())).expect("schedule a task");
+    }
+    let released = Arc::new(AtomicUsize::new(0));
+    let executor =
+      ExecutorReadingSchedulerOnDrop { scheduler: Arc::downgrade(&scheduler.inner), released: Arc::clone(&released) };
+    let task = Arc::new(FnSchedulerTask::new(|| panic!("cancelled")));
+    let reservation = scheduler.schedule_once(step * 3, task, Arc::new(executor)).expect("schedule a task");
+    drain_until_sleep(&scheduler);
+    assert!(reservation.cancel());
+    drop(reservation);
+
+    clock.advance(step * turn);
+    let (done_tx, done_rx) = mpsc::channel();
+    let driven = Arc::clone(&scheduler);
+    thread::spawn(move || {
+      driven.fire_due_tasks(&|| {});
+      done_tx.send(()).ok();
+    });
+    assert!(
+      done_rx.recv_timeout(dilated(Duration::from_secs(5))).is_ok(),
+      "the drive dropped an executor under the lock of the wheel, and the drop spun on that lock"
+    );
+    assert_eq!(released.load(Ordering::SeqCst), 1, "another task waits: {another_waits}");
+    assert_eq!(scheduler.inner.has_scheduled(), another_waits);
+  }
+}
+
+/// A repeat with less than a tick to wait has no tick left. It waits in the
+/// queue, not in the wheel, so a drive that passes over idle turns must still
+/// look there, and so must one for which the clock has not moved.
+#[test]
+fn a_task_with_no_tick_left_runs_in_every_drive() {
+  let step = Duration::from_millis(10);
+  let settings = SchedulerSettings::new(step).with_ticks_per_wheel(8);
+  let budget = CatchUpTickBudget::new(100).expect("a positive budget");
+  for settings in [settings, settings.with_catch_up_tick_budget(budget)] {
+    let clock = Arc::new(ManualClock::new(0));
+    let scheduler = LightArrayRevolverScheduler::new(settings, Arc::clone(&clock) as Arc<dyn Clock>);
+    let runs = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&runs);
+    let repeat = FnSchedulerTask::new(move || {
+      counted.fetch_add(1, Ordering::SeqCst);
+    });
+    let inline = Arc::new(InlineTaskExecutor::new());
+    scheduler.schedule_at_fixed_rate(step, step / 10, Arc::new(repeat), inline.clone()).expect("schedule a repeat");
+    let far = Arc::new(FnSchedulerTask::new(|| panic!("due in an hour")));
+    scheduler.schedule_once(Duration::from_secs(3_600), far, inline).expect("keep a task in the wheel");
+    scheduler.fire_due_tasks_in_turn(&|| {});
+    clock.advance(step);
+    scheduler.fire_due_tasks_in_turn(&|| {});
+
+    for passed in [0, 1, 1_003] {
+      let before = runs.load(Ordering::SeqCst);
+      clock.advance(step * passed);
+      scheduler.fire_due_tasks_in_turn(&|| {});
+      assert_eq!(runs.load(Ordering::SeqCst), before + 1, "after {passed} ticks, {settings:?}");
+    }
+  }
 }
 
 /// A catcher whose drop reads the scheduler's catcher back, as a catcher that

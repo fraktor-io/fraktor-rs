@@ -145,7 +145,7 @@ impl<T: Clone + Send + 'static> GraphStage for WireTap<T> {
     let pending = Arc::new(LockCell::new(None));
     let mut logic = StageLogic::new(inputs, outputs);
     logic.set_label("WireTap");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(0, Box::new(WireTapIn::<T> { pending: pending.clone() }));
     logic.set_out_handler(0, Box::new(WireTapOut { branch: WireTapBranch::Main, pending: pending.clone() }));
     logic.set_out_handler(1, Box::new(WireTapOut { branch: WireTapBranch::Tap, pending }));

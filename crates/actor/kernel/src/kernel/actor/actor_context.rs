@@ -326,9 +326,17 @@ impl<'a> ActorContext<'a> {
   /// so it may call `change_behavior`, `push_behavior`, or `pop_behavior` on
   /// the same stack through this context, and the stack it leaves behind is the
   /// one Pekko holds after the same calls.
-  pub(crate) fn run_behavior(&mut self, initial: &mut dyn Actor, message: Message) -> Result<(), ActorError> {
+  ///
+  /// `current` is what `stash` puts aside when that is not `message` itself.
+  pub(crate) fn run_behavior(
+    &mut self,
+    initial: &mut dyn Actor,
+    message: Message,
+    current: Option<Message>,
+  ) -> Result<(), ActorError> {
     if initial.retains_message_during_receive() {
-      self.current_message = Some((message.clone(), self.shared.next_delivery_id()));
+      let current = current.unwrap_or_else(|| message.clone());
+      self.current_message = Some((current, self.shared.next_delivery_id()));
     }
     if let Err(error) = initial.enter_delivery(self, &message, DeliveryToken::new()) {
       self.current_message = None;
@@ -756,6 +764,10 @@ impl<'a> ActorContext<'a> {
   /// the notice instead of the plain [`Terminated`](crate::kernel::actor::Terminated).
   ///
   /// Mirrors `ActorContext.watchWith(ref, message)`, which returns `ref`.
+  /// `receive` gets `message` whatever it is, so a
+  /// [`PoisonPill`](crate::kernel::actor::PoisonPill) does not stop this actor.
+  /// Once stashed and unstashed, it is a message like any other: that
+  /// `PoisonPill` stops the actor.
   /// One (watcher, target) pair carries one notice: calling `watch_with`
   /// with a different message for a target this actor already watches,
   /// or calling [`watch`](Self::watch) for a target watched with a
@@ -866,6 +878,15 @@ impl<'a> ActorContext<'a> {
   }
 
   /// Returns the default task executor for scheduled tasks on this system.
+  ///
+  /// It is the default dispatcher when that has threads. Otherwise a task that
+  /// the thread of the system's own scheduler takes out runs on threads that the
+  /// boundary provides, as a task of the [execution context] does. A task runs
+  /// in place when somebody drives the system and so takes it out, when the user
+  /// supplied the scheduler, and when the boundary provides no threads or the
+  /// platform cannot tell them apart.
+  ///
+  /// [execution context]: crate::kernel::actor::actor_system::ActorSystem::execution_context
   pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {
     self.shared.default_task_executor()
   }

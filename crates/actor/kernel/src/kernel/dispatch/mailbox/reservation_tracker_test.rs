@@ -14,10 +14,39 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{Ordering, ReservationTracker, COUNT_MASK};
+//! The count of a system's live work.
 
-impl ReservationTracker {
-  pub(crate) fn active_count(&self) -> usize {
-    self.state.load(Ordering::Acquire) & COUNT_MASK
-  }
+use super::ReservationTracker;
+use crate::kernel::actor::actor_system::termination::{TerminationFailure, TerminationFuture, TerminationOutcome};
+use crate::kernel::sync::SpinLockFactory;
+
+fn outcome() -> TerminationOutcome {
+  Err(TerminationFailure::new("RootGuardianFailed", None))
+}
+
+#[test]
+fn the_last_piece_of_work_completes_the_end() {
+  let tracker = ReservationTracker::new(&SpinLockFactory);
+  let end = TerminationFuture::new();
+  assert!(tracker.try_acquire() && tracker.try_acquire());
+
+  tracker.arm_completion(end.clone(), outcome());
+  assert!(!tracker.try_acquire(), "the end waits for no new work");
+  assert_eq!(tracker.live(), 2, "refused work does not count");
+
+  tracker.release();
+  assert!(!end.is_completed(), "a piece of work is left");
+
+  tracker.release();
+  assert_eq!(tracker.live(), 0);
+  assert!(end.is_completed());
+}
+
+#[test]
+fn an_end_without_live_work_completes_at_once() {
+  let tracker = ReservationTracker::new(&SpinLockFactory);
+  let end = TerminationFuture::new();
+
+  tracker.arm_completion(end.clone(), outcome());
+  assert!(end.is_completed());
 }

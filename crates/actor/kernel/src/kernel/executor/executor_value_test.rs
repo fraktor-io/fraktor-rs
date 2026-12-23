@@ -37,12 +37,15 @@ use crate::kernel::dispatch::{
   mailbox::AcquireCell,
   message_queue::{BoundedQueue, MessageQueue},
 };
-use crate::kernel::executor::spawn::Draft;
 use crate::kernel::executor::timing::FsmTimerRequest;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
 
 mod actor_liveness_mbt_test;
+#[cfg(all(feature = "test-support", feature = "blocking-api"))]
+mod balancing_notice_mbt_test;
+mod boundary_turn_mbt_test;
+mod boundary_turn_test;
 #[cfg(feature = "test-support")]
 mod bounded_death_watch_mbt_test;
 mod bounded_stash_mbt_test;
@@ -54,19 +57,23 @@ mod child_name_reservation_mbt_test;
 mod clock_switch_mbt_test;
 mod clock_switch_test;
 mod constructor_children_mbt_test;
+mod deadline_order_test;
 mod death_watch_mbt_test;
 mod debug_subscriber_failure_mbt_test;
 mod direct_run_mbt_test;
+mod end_stage_work_test;
 mod failure_cause_chain_test;
 mod fatal_stop_unwind_mbt_test;
 mod function_ref_end_mbt_test;
 // The traces send from noSender, which only the blocking waits' build offers.
 #[cfg(feature = "blocking-api")]
 mod function_ref_mbt_test;
+mod function_ref_watch_mbt_test;
 mod lock_release_test;
 mod mailbox_place_test;
 mod non_user_guardian_failure_test;
 mod pool_drain_idle_mbt_test;
+mod pooled_boundary_delivery_mbt_test;
 mod pooled_ticket_test;
 mod receive_timeout_mbt_test;
 mod reserved_end_waits_mbt_test;
@@ -326,10 +333,9 @@ pub(super) fn observed_run_one(system: &mut ActorSystem) -> bool {
   delivered
 }
 
-/// Runs a task the test has taken off the list itself, in a run frame it
-/// enters now.
+/// Runs a task the test has taken off the list itself.
 pub(super) fn run_popped_task(executor: &Executor, task: ReadyTask<ActorCell>) {
-  executor.run_task(TakenTask { task, in_run: InRunGuard::try_enter(executor) }, None);
+  executor.run_task(task, None);
 }
 
 /// Runs one task, reading the queues before and after it.
@@ -2456,7 +2462,6 @@ mod stage3 {
   use crate::kernel::actor::Kill;
   use crate::kernel::actor::PoisonPill;
   use crate::kernel::actor::Props;
-  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::event::EventClass;
   use crate::kernel::executor::Executor;
   use crate::kernel::message::Message;
@@ -3072,8 +3077,8 @@ mod stage3 {
     // The `Terminate` joins the run that waits (Pekko's `systemDispatch`
     // finds the mailbox scheduled): that run handles it before the message,
     // and the message goes to dead letters as the mailbox closes.
-    let run = Executor::lend(system.executor_for_test(), |executor| ManualExecutor::pop(&executor.manual));
-    let Some((ManualTask::Run(run), None)) = run else { panic!("the run of the actor no longer waits") };
+    let run = Executor::lend(system.executor_for_test(), |executor| ManualExecutor::pop_run(&executor.manual));
+    let run = run.expect("the run of the actor no longer waits");
     let waiting = Executor::lend(system.executor_for_test(), |executor| !executor.manual.is_empty());
     assert!(!waiting, "the stop left a second run");
     Executor::lend(system.executor_for_test(), |executor| executor.run_mailbox(run, None));
@@ -3314,6 +3319,7 @@ mod stage4a {
   use std::format;
   use std::panic as std_panic;
   use std::string::String;
+  use std::string::ToString;
   use std::sync::atomic::AtomicUsize;
   use std::sync::atomic::Ordering;
   use std::sync::Mutex;
@@ -3818,7 +3824,7 @@ mod stage4a {
     assert!(system.run_one(), "the top-level actor ran its second failing message");
     let executor = system.executor_for_test();
     let decision = ManualExecutor::pop(&executor.manual).expect("the top-level failure awaits /user");
-    assert!(matches!(decision.0, super::ManualTask::UserGuardianFailure { .. }));
+    assert!(matches!(*decision.0, super::ManualTask::UserGuardianFailure { .. }));
     run_popped_task(executor, decision);
     let after_refusal = executor.inner.with(|state| state.entry(&child).unwrap().restart_history.count());
     system.run_until_idle();
@@ -3940,10 +3946,10 @@ mod stage4a {
           }
           continue;
         };
-        if let super::ManualTask::Run(run) = &task {
+        if let super::ManualTask::Run(run) = &*task {
           if phase == 0 && held_mailbox.as_ref().is_some_and(|mailbox| run.is_for(mailbox)) {
             if held_ran {
-              aside.push(task);
+              aside.push(task.into_parts().1);
               continue;
             }
             held_ran = true;
@@ -4088,6 +4094,14 @@ mod stage4a {
     assert!(!system.is_actor_terminated(&parent));
     let stops: Vec<_> = entries(&log).into_iter().filter(|entry| entry.ends_with(":post_stop")).collect();
     assert_eq!(stops, ["a:post_stop", "b:post_stop"]);
+  }
+
+  // The `/system` guardian with `strategy` for its children. It has no
+  // mailbox, so it decides a failure in the run of the child that failed.
+  fn system_guardian_deciding_with(executor: &Executor, strategy: SupervisorStrategy) -> ActorRef {
+    let guardian = executor.system_guardian.clone();
+    executor.register_parent_strategy(guardian.clone(), strategy);
+    guardian
   }
 
   // A strategy whose decider panics, and counts how often it was asked.
@@ -4960,71 +4974,91 @@ mod stage4a {
     assert!(!system.is_actor_terminated(&unborn));
   }
 
-  // ----- a function reference as a parent
+  // ----- a parent without a cell
 
+  /// Only an actor has children in Pekko (`dungeon/Children.scala:59-66`), and
+  /// only an actor has function references (`dungeon/Children.scala:81-95`).
   #[test]
-  fn watching_a_function_reference_that_waits_for_its_child_gives_one_notice() {
-    let mut system = with_catcher("Stage4aFunctionRefWatch");
-    let notices = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&notices);
-    let watcher = system.function_ref("watcher", move |_: Option<&ActorRef>, message: Message| {
-      if message.downcast_ref::<Terminated>().is_some() {
-        counted.fetch_add(1, Ordering::SeqCst);
+  fn nothing_is_started_below_a_function_reference() {
+    #[cfg(feature = "test-support")]
+    use crate::kernel::actor::test_support::ActorHandle;
+
+    let mut system = with_catcher("Stage4aFunctionRefParent");
+    let owner = system.actor_of(Props::empty());
+    system.run_until_idle();
+    let of_an_actor = system.executor_for_test().add_function_ref(&owner, |_, _| {}).as_actor_ref();
+    let below_system = system.function_ref("function", |_: Option<&ActorRef>, _: Message| {});
+    let weak = system.downgrade();
+    let (log, name, strategy) = (new_log(), Some("kid"), SupervisorStrategy::default_strategy);
+    let kid = || Node::new("kid", &log).props();
+    for parent in [of_an_actor, below_system, system.dead_letters()] {
+      let refusal = format!("{} is not an actor, so it cannot have children", parent.path());
+      let refused = weak.try_spawn_child(&parent, kid(), name, strategy());
+      assert_eq!(refused.unwrap_err().to_string(), refusal);
+      let panicked = std_panic::AssertUnwindSafe(|| weak.spawn_child(&parent, kid(), name, strategy()));
+      let payload = std_panic::catch_unwind(panicked).unwrap_err();
+      assert_eq!(payload.downcast_ref::<String>(), Some(&refusal));
+      #[cfg(feature = "test-support")]
+      {
+        let refused = weak.try_spawn_test_actor(Some(&parent), kid(), name, ActorHandle::new());
+        assert_eq!(refused.unwrap_err().to_string(), refusal);
       }
-    });
-    let parent = system.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
-    system.downgrade().spawn_child(&parent, Props::empty(), Some("kid"), SupervisorStrategy::default_strategy());
+      assert!(weak.try_add_function_ref(&parent, "", |_, _| {}).is_none(), "{} owns no reference", parent.path());
+    }
     system.run_until_idle();
-    system.watch(&watcher, &parent);
-
-    // The function reference waits for its child: a watch now is the same
-    // watch, and the end of the last child tells it once.
-    system.stop(&parent);
-    system.watch(&watcher, &parent);
-    system.run_until_idle();
-
-    assert_eq!(notices.load(Ordering::SeqCst), 1);
-    assert!(system.is_actor_terminated(&parent));
+    assert_eq!(entries(&log), [""; 0], "no child has started");
   }
 
   #[test]
-  fn a_child_of_a_function_reference_frees_its_name_when_it_ends() {
-    let mut system = with_catcher("Stage4aFunctionRefChildName");
-    let parent = system.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
-    let start = |system: &ActorSystem| {
-      system.downgrade().spawn_child(&parent, Props::empty(), Some("kid"), SupervisorStrategy::default_strategy())
-    };
-    let first = start(&system);
+  fn a_function_reference_that_has_ended_is_refused_like_an_actor_that_has() {
+    let mut system = with_catcher("Stage4aEndedParent");
+    let actor = system.actor_of(Props::empty());
+    let function = system.function_ref("function", |_: Option<&ActorRef>, _: Message| {});
     system.run_until_idle();
+    for parent in [actor, function] {
+      system.stop(&parent);
+      system.run_until_idle();
+      let refused =
+        system.downgrade().try_spawn_child(&parent, Props::empty(), None, SupervisorStrategy::default_strategy());
+      assert_eq!(refused.unwrap_err().to_string(), "cannot create children while terminating or terminated");
+    }
+  }
+
+  #[test]
+  fn a_child_of_the_system_guardian_frees_its_name_when_it_ends() {
+    let mut system = with_catcher("Stage4aSystemGuardianChildName");
+    let guardian = system.executor_for_test().system_guardian.clone();
+    let start = |system: &ActorSystem| {
+      let strategy = SupervisorStrategy::default_strategy();
+      system.downgrade().try_spawn_child(&guardian, Props::empty(), Some("kid"), strategy)
+    };
+    let first = start(&system).unwrap();
+    system.run_until_idle();
+    assert!(start(&system).is_err(), "the name is taken");
     system.stop(&first);
     system.run_until_idle();
     assert!(system.is_actor_terminated(&first));
-    assert_eq!(system.executor_for_test().children_of(&parent), []);
 
-    let second = start(&system);
+    let second = start(&system).unwrap();
     assert_ne!(first, second);
-    assert_eq!(system.executor_for_test().children_of(&parent), [second]);
+    assert!(system.executor_for_test().children_of(&guardian).contains(&second));
   }
 
   #[test]
-  fn a_child_of_a_function_reference_whose_decider_panics_is_resumed() {
-    let mut system = with_catcher("Stage4aFunctionRefDecider");
+  fn a_child_of_the_system_guardian_whose_decider_panics_is_resumed() {
+    let mut system = with_catcher("Stage4aSystemGuardianDecider");
     let log = new_log();
     let asked = Arc::new(AtomicUsize::new(0));
-    let parent = system.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
-    let child = system.downgrade().spawn_child(
-      &parent,
-      Node::new("c", &log).failing_on("boom").props(),
-      Some("c"),
-      panicking_decider(&asked),
-    );
+    let guardian = system_guardian_deciding_with(system.executor_for_test(), panicking_decider(&asked));
+    let child =
+      spawn(&system, &guardian, &Node::new("c", &log).failing_on("boom"), SupervisorStrategy::default_strategy());
     system.run_until_idle();
 
     child.tell("boom", child.clone());
     child.tell("ping", child.clone());
     system.run_until_idle();
 
-    // A function reference cannot fail in its turn, so nothing restarts it
+    // The `/system` guardian does not fail in its turn, so nothing restarts it
     // to resume the child: the child is resumed at once, as in stage 3.
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     assert_eq!(entries(&log), ["c:pre_start", "c:ping"]);
@@ -5101,17 +5135,17 @@ mod stage4a {
         panic!("inline decider panicked");
       }
     });
-    let parent = system.function_ref("inline-parent", |_: Option<&ActorRef>, _: Message| {});
+    let guardian = system_guardian_deciding_with(system.executor_for_test(), strategy);
     let instances = AtomicUsize::new(0);
     let recorded = Arc::clone(&log);
     let child = system.downgrade().spawn_child(
-      &parent,
+      &guardian,
       Props::new(move || InlineResumeLeaf {
         instance: instances.fetch_add(1, Ordering::SeqCst) + 1,
         log: Arc::clone(&recorded),
       }),
       Some("child"),
-      strategy,
+      SupervisorStrategy::default_strategy(),
     );
     child.tell("ping", child.clone());
     system.run_until_idle();
@@ -5148,15 +5182,15 @@ mod stage4a {
     let recorded = Arc::clone(&log);
     let attempts = AtomicUsize::new(0);
     let asked = Arc::new(AtomicUsize::new(0));
-    let parent = system.function_ref("inline-parent", |_: Option<&ActorRef>, _: Message| {});
+    let guardian = system_guardian_deciding_with(system.executor_for_test(), panicking_decider(&asked));
     let child = system.downgrade().spawn_child(
-      &parent,
+      &guardian,
       Props::new(move || {
         assert!(attempts.fetch_add(1, Ordering::SeqCst) != 0, "child construction failed before creating an instance");
         Node::new("retried", &recorded)
       }),
       Some("child"),
-      panicking_decider(&asked),
+      SupervisorStrategy::default_strategy(),
     );
 
     arm_observation(system.executor_for_test());
@@ -5168,12 +5202,8 @@ mod stage4a {
       .any(|(target, message)| target == &child && matches!(message, SystemMessage::Resume { .. })));
     assert!(!system.is_actor_terminated(&child));
 
-    let live = system.downgrade().spawn_child(
-      &parent,
-      Node::new("live", &log).failing_on("boom").props(),
-      Some("live"),
-      panicking_decider(&asked),
-    );
+    let live =
+      spawn(&system, &guardian, &Node::new("live", &log).failing_on("boom"), SupervisorStrategy::default_strategy());
     system.run_until_idle();
     live.tell("boom", live.clone());
     live.tell("ping", live.clone());
@@ -5211,8 +5241,8 @@ mod stage4a {
     // `dungeon/Children.scala:216-222`,
     // `child.resume(if (perp == child) causedByFailure else null)`).
     // `k`'s decider panics on `x`'s failure, so `k` fails with `x` as the
-    // perpetrator; `k`'s parent is a function reference, whose decider for
-    // `k` panics too, so `k` is resumed with the cause (11.13.7: the one
+    // perpetrator; `k`'s parent is the `/system` guardian, whose decider
+    // panics too, so `k` is resumed with the cause (11.13.7: the one
     // place a `Resume` is sent). The runs are taken one at a time, and the
     // `Resume`s `k` sends are read from its children's mailboxes before
     // either child runs: `x` is given the cause, `y` is not.
@@ -5220,12 +5250,12 @@ mod stage4a {
     let log = new_log();
     let asked_for_k = Arc::new(AtomicUsize::new(0));
     let asked_for_x = Arc::new(AtomicUsize::new(0));
-    let parent = executor.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
+    let guardian = system_guardian_deciding_with(&executor, panicking_decider(&asked_for_k));
     let k = executor.spawn_child(
-      &parent,
+      &guardian,
       Node::new("k", &log).supervising_with(panicking_decider(&asked_for_x)).props(),
       Some("k"),
-      panicking_decider(&asked_for_k),
+      SupervisorStrategy::default_strategy(),
     );
     executor.run_until_idle();
     let x = executor.spawn_named_child(&k, Node::new("x", &log).failing_on("boom").props(), "x").expect("`x`");
@@ -5243,7 +5273,7 @@ mod stage4a {
       assert!(runs <= 2, "`k` was not resumed in the runs of `x` and `k`");
     }
     assert_eq!(asked_for_x.load(Ordering::SeqCst), 1, "`k`'s decider was not asked once for `x`");
-    assert_eq!(asked_for_k.load(Ordering::SeqCst), 1, "the function reference's decider was not asked once for `k`");
+    assert_eq!(asked_for_k.load(Ordering::SeqCst), 1, "the guardian's decider was not asked once for `k`");
 
     let resumes_of = |executor: &super::Executor, child: &ActorRef| -> Vec<Option<super::RestartCause>> {
       let mailbox = executor.mailbox_of(child).expect("the child is in the table");
@@ -5269,14 +5299,14 @@ mod stage4a {
   fn issue301_resume_forwards_the_parent_failure_payload_to_only_the_child_that_caused_it() {
     let mut system = with_catcher("ForwardResumeFailurePayload");
     let log = new_log();
-    let parent = system.function_ref("inline-parent", |_: Option<&ActorRef>, _: Message| {});
     let ancestor_decider = SupervisorStrategy::one_for_one(3).with_decider(|_, _| panic!("outer decider panic"));
+    let guardian = system_guardian_deciding_with(system.executor_for_test(), ancestor_decider);
     let parent_decider = SupervisorStrategy::one_for_one(3).with_decider(|_, _| panic!("direct parent's own failure"));
-    let k = system.downgrade().spawn_child(
-      &parent,
-      Node::new("k", &log).supervising_with(parent_decider).props(),
-      Some("k"),
-      ancestor_decider,
+    let k = spawn(
+      &system,
+      &guardian,
+      &Node::new("k", &log).supervising_with(parent_decider),
+      SupervisorStrategy::default_strategy(),
     );
     system.run_until_idle();
     let (x, y) = {
@@ -5609,7 +5639,7 @@ mod stage4a {
       let Some(task) = ManualExecutor::pop(&executor.manual) else {
         break;
       };
-      let is_parent_turn = matches!(&task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox));
+      let is_parent_turn = matches!(&*task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox));
       if is_parent_turn {
         arm_observation(executor);
       }
@@ -5774,7 +5804,7 @@ mod stage4a {
       let Some(task) = ManualExecutor::pop(&executor.manual) else {
         break;
       };
-      let is_parent_turn = matches!(&task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox));
+      let is_parent_turn = matches!(&*task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox));
       if is_parent_turn {
         arm_observation(executor);
       }
@@ -6832,7 +6862,7 @@ mod stage4a {
       let completion = (0..24)
         .find_map(|_| {
           let task = ManualExecutor::pop(&executor.manual).expect("the last-child notification has not been processed");
-          let runs_x = matches!(&task.0, super::ManualTask::Run(run) if run.is_for(&mailbox));
+          let runs_x = matches!(&*task.0, super::ManualTask::Run(run) if run.is_for(&mailbox));
           if runs_x && !executor.has_entry(&g) {
             Some(task)
           } else {
@@ -6879,7 +6909,7 @@ mod stage4a {
       let supervisor_run = (0..24)
         .find_map(|_| {
           let task = ManualExecutor::pop(&executor.manual).expect("the parent has not handled Failed");
-          if matches!(&task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox)) {
+          if matches!(&*task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox)) {
             Some(task)
           } else {
             run_popped_task(executor, task);
@@ -7217,7 +7247,6 @@ mod closed_mailbox_system_messages {
   use crate::kernel::actor::ActorContext;
   use crate::kernel::actor::Props;
   use crate::kernel::actor::Terminated;
-  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::dispatch::mailbox::Mailbox;
   use crate::kernel::dispatch::Failure;
   use crate::kernel::dispatch::RestartCause;
@@ -7701,21 +7730,17 @@ mod closed_mailbox_system_messages {
 
     executor.stop(&parent);
     assert!(Mailbox::system_send(&mailbox, SystemMessage::Suspend).is_ok());
-    let Some((ManualTask::Run(parent_run), None)) = ManualExecutor::pop(&executor.manual) else {
-      panic!("parent stop is scheduled")
-    };
+    let parent_run = ManualExecutor::pop_run(&executor.manual).expect("parent stop is scheduled");
     assert!(parent_run.is_for(&mailbox));
-    run_popped_task(&executor, (ManualTask::Run(parent_run), None));
+    run_popped_task(&executor, (parent_run.into(), None));
     assert!(!mailbox.is_closed());
     assert_eq!(mailbox.suspend_count(), 2, "the system message after Terminate was invoked");
     assert!(executor.is_terminating(&parent));
     assert!(stop_steps(&reports, Some(&parent)).is_empty());
 
-    let Some((ManualTask::Run(child_run), None)) = ManualExecutor::pop(&executor.manual) else {
-      panic!("child stop is scheduled")
-    };
+    let child_run = ManualExecutor::pop_run(&executor.manual).expect("child stop is scheduled");
     assert!(child_run.is_for(&child_mailbox));
-    run_popped_task(&executor, (ManualTask::Run(child_run), None));
+    run_popped_task(&executor, (child_run.into(), None));
     assert!(child_mailbox.is_closed());
     assert!(!mailbox.is_closed());
     assert!(mailbox.has_system_messages(), "the last child's notification is queued");
@@ -8310,7 +8335,8 @@ fn cancelling_after_the_newest_state_deadline_fires_removes_the_newest_survivor(
   }
   let survivor = executor.inner.with(|s| *s.fsm_timer_index.keys().next_back().unwrap());
   assert_eq!(survivor.0, Duration::from_millis(200));
-  assert!(executor.fire_one_fsm_timer(Duration::from_millis(50), executor.clock_sample().1));
+  let now = Duration::from_millis(50);
+  assert!(executor.fire_one_fsm_timer(now, now, executor.clock_sample().1));
   executor.cancel_fsm_state_timer(target);
   assert_eq!(executor.inner.with(|s| s.fsm_timer_index.keys().copied().collect::<Vec<_>>()), [survivor]);
 }
@@ -8388,11 +8414,13 @@ mod actor_creation_configuration {
 
   fn assert_weak_anonymous_configuration_refusal(id: &str, configure: fn(Props, &str) -> Props) {
     let mut system = ActorSystem::new("WeakAnonymousConfigurationRefusal", Arc::new(ChannelBoundary::new()));
-    let parent = system.function_ref("parent", |_, _| {});
+    let parent = system.actor_of(Props::empty());
+    // Once the parent has started nothing waits to run, so a run that the
+    // refusal leaves behind shows.
+    system.run_until_idle();
     let weak = system.downgrade();
     let (actor_count, top_level_name_count) = Executor::lend(system.executor_for_test(), |executor| {
       let user = executor.user_guardian().path();
-      assert!(!executor.has_parent_entry(&parent));
       assert!(executor.manual.is_empty());
       (executor.actor_count(), executor.tree.children_of(&user).len())
     });
@@ -8411,7 +8439,9 @@ mod actor_creation_configuration {
 
     Executor::lend(system.executor_for_test(), |executor| {
       let user = executor.user_guardian().path();
-      assert!(!executor.has_parent_entry(&parent), "refusal registered the parent or reserved a child name");
+      let childless = executor.with_parent_entry(&parent, |entry| entry.children.is_empty());
+      assert_eq!(childless, Some(true), "refusal registered a child");
+      assert!(executor.children_of(&parent).is_empty(), "refusal reserved a child name");
       assert_eq!(executor.tree.children_of(&user).len(), top_level_name_count, "refusal reserved a top-level name");
       assert_no_actor_scheduled(executor, actor_count);
     });
@@ -8426,7 +8456,7 @@ mod actor_creation_configuration {
     assert!(accepted.path().name().starts_with('$'));
     Executor::lend(system.executor_for_test(), |executor| {
       assert_eq!(executor.children_of(&parent).as_slice(), core::slice::from_ref(&accepted));
-      assert!(executor.mailbox_of(&accepted).unwrap().has_system_messages(), "success must queue Create");
+      assert!(!executor.manual.is_empty(), "success must schedule the parent, whose run starts the child");
     });
 
     system.run_until_idle();
@@ -8501,13 +8531,12 @@ mod actor_creation_configuration {
     ];
     for entry in entries {
       let mut system = system_with_dispatch_settings(settings.clone());
-      let parent = if entry == Entry::ContextNamed {
-        let parent = system.actor_of(Props::empty());
+      let parent = system.actor_of(Props::empty());
+      // A weak handle also takes a parent that has yet to process Create, whose
+      // entry a refusal must not insert.
+      if !matches!(entry, Entry::WeakNamed | Entry::WeakNone) {
         system.run_until_idle();
-        parent
-      } else {
-        system.function_ref("parent", |_, _| {})
-      };
+      }
       let snapshot = |executor: &Executor| {
         let user = executor.user_guardian().path();
         (
@@ -8921,7 +8950,8 @@ mod actor_creation_configuration {
     let mut settings = router_capacity_settings();
     settings.alias_dispatcher("", "head").alias_dispatcher(DEFAULT_DISPATCHER_ID, "missing-default");
     let mut system = system_with_dispatch_settings(settings);
-    let parent = system.function_ref("parent", |_, _| {});
+    let parent = system.actor_of(Props::empty().with_dispatcher("head"));
+    system.run_until_idle();
     let handle = ActorHandle::new();
     let actor = system
       .downgrade()
@@ -9223,7 +9253,7 @@ mod issue_444_stop_closed_child {
 
       let mut deferred_q = None;
       while let Some(task) = ManualExecutor::pop(&executor.manual) {
-        if matches!(&task.0, ManualTask::Run(run) if run.is_for(&q_mailbox)) {
+        if matches!(&*task.0, ManualTask::Run(run) if run.is_for(&q_mailbox)) {
           assert!(deferred_q.is_none(), "q should only be scheduled once while deferred");
           deferred_q = Some(task);
         } else {
@@ -9563,7 +9593,7 @@ mod stage4c2_tests {
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
     let dup_result = executor.try_spawn_at(
-      Draft { path: parent.path().with_child("dup"), props, mailbox: None },
+      executor.draft(parent.path().with_child("dup"), props, Some(&parent)).unwrap(),
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9590,7 +9620,7 @@ mod stage4c2_tests {
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
     let rejected = executor.try_spawn_at(
-      Draft { path: parent.path().with_child("after-stop"), props, mailbox: None },
+      executor.draft(parent.path().with_child("after-stop"), props, Some(&parent)).unwrap(),
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9617,7 +9647,7 @@ mod stage4c2_tests {
     assert!(!executor.has_parent_entry(&parent));
 
     let result = executor.try_spawn_at(
-      Draft { path: parent.path().with_child("orphan"), props: Props::empty(), mailbox: None },
+      executor.draft(parent.path().with_child("orphan"), Props::empty(), Some(&parent)).unwrap(),
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -10147,7 +10177,7 @@ mod stage4c2_tests {
 
     assert!(executor.is_terminated());
     assert!(future.is_completed());
-    assert_eq!(executor.reservations.active_count(), 0);
+    assert_eq!(executor.reservations.live(), 0);
     assert_eq!(counter.0.load(Ordering::SeqCst), 1);
   }
 
@@ -11375,8 +11405,8 @@ mod active_runs_termination_c7_tests {
 
   /// #2486: the drain of `terminate_and_run` re-drives instead of returning
   /// while another context moves the end of the system on: the system is
-  /// ready to close, another context drives the end, or a run of another
-  /// context is active and closes or settles the end when it returns.
+  /// ready to close, another context drives the end, or a run or a task of
+  /// another context closes or settles the end when it returns.
   #[test]
   fn the_pool_drain_redrives_while_another_context_moves_the_end_on() {
     let executor = new_executor("PoolDrainEndElsewhere");
@@ -11403,6 +11433,14 @@ mod active_runs_termination_c7_tests {
       "a run of another context is active"
     );
     executor.inner.with(|s| s.active_runs -= 1);
+
+    assert!(executor.reservations.try_acquire());
+    assert_eq!(
+      executor.pool_drain_decision(observed),
+      PoolDrainDecision::Redrive,
+      "another context has a task in hand and no run yet"
+    );
+    executor.reservations.release();
 
     let own_run = InRunGuard::try_enter(&executor).expect("executor open");
     assert_eq!(
@@ -11470,7 +11508,7 @@ fn a_time_read_before_a_clock_switch_does_not_fire_a_moved_fsm_timer() {
 
   let moved = executor.inner.with(|s| s.fsm_timer_index.keys().next().unwrap().0);
   assert!(moved <= stale_now, "the switch moves the deadline below the stale time");
-  assert!(!executor.fire_one_fsm_timer(stale_now, stale_generation));
+  assert!(!executor.fire_one_fsm_timer(stale_now, stale_now, stale_generation));
   executor.fire_due_timers();
   assert_eq!(executor.inner.with(|s| s.fsm_timer_index.len()), 1);
 }

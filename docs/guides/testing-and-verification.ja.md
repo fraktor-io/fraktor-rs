@@ -28,9 +28,11 @@
 
 ### スケジューラを手動で駆動する試験
 
-`LightArrayRevolverScheduler` は、正の遅延を指定した単発の仕事をタイマーホイールに取り込んだ tick から遅延を数える。実システムの配送を調べるときは、試験で進められる `fraktor_actor_port::Clock` を `ActorSystem::set_clock` で設定し、`ActorSystem::scheduler()` に仕事を登録する。登録後すぐに `run_one` または `run_until_idle` を呼び、仕事をタイマーホイールに取り込ませる。その時計を期限より先に進めてから、再び系を駆動する。
+実システムの配送を調べるときは、試験で進められる `fraktor_actor_port::Clock` を `ActorSystem::set_clock` で設定し、`ActorSystem::scheduler()` に仕事を登録する。時計を期限より先に進めてから、`run_one` または `run_until_idle` で系を駆動する。この系のタイマーホイールはスレッドが動かさないので、次にいつ駆動しても、遅延は登録の呼び出しから数える。
 
-たとえば tick が 10 ms の系では、時刻 0 ms に `schedule_once_message` で 50 ms 後の配送を登録し、0 ms のまま一度駆動する。設定した時計を 70 ms に進めて `run_until_idle` を呼ぶとメッセージが届く。登録後の初回駆動が 70 ms なら、そこで仕事を取り込み、配送には期限以降の駆動が要る。時計の設定、登録、駆動のコードは `ControlledClock` と `World` を参照。[実システムを使った試験](../../crates/actor/bundle/tests/system_scheduler_drive_mbt_test.rs)
+たとえば tick が 10 ms の系では、時刻 0 ms に `schedule_once_message` で 50 ms 後の配送を登録する。設定した時計を 60 ms に進めて `run_until_idle` を呼ぶとメッセージが届く。期限は tick に切り上がるので、時計は遅延より 1 tick 多く進める。時計の設定、登録、駆動のコードは `ControlledClock` と `World` を参照。[手で駆動する系の試験](../../crates/actor/bundle/tests/hand_driven_timing_test.rs)
+
+ホイールをスレッドが動かす系と、系に属さない `LightArrayRevolverScheduler` では、Pekko と同じく、登録の呼び出しは仕事を待ち行列に入れるだけになる。遅延は、仕事を待ち行列から取り出す step で数え始める。
 
 コールバックを単独で試すときは、テストキットの `ManualScheduler::new()` で独立したスケジューラを作る。そのインスタンスの `schedule_once` にコールバックを登録すると、その時計の登録時刻から遅延を数える。同じインスタンスの `time_passes` は、自分の時計を進め、その間に期限を迎えた登録済みのコールバックを呼び出し中に実行する。
 

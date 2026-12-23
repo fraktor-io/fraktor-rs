@@ -1,0 +1,13 @@
+category: Temporary (to be brought back to upstream)
+topic: No log says why the tick of a timer or the failure of a child is dropped
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/dungeon/TimerSchedulerImpl.scala:133-159`, `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:162-187`, `actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-325`'
+current_behavior: >-
+  Pekko logs at the debug level why it drops a tick: no timer has its key, its timer belongs to an earlier instance of
+  the actor, or its timer was started again. A parent also logs a failure that it drops, because another child has the
+  name of the one that failed, or none has. fraktor-rs drops the same ticks and failures and logs none of them
+  (`TimerSchedulerImpl::intercept_timer_msg` for a classic actor, `TimerInterceptDecision::decide` for a typed one,
+  and `SharedTables::handle_failed` for the failure).
+issue: '#2509'
+resolution_plan: >-
+  #2509 logs each case with the text of Pekko. The PR of #2509 deletes this entry.
+status: open

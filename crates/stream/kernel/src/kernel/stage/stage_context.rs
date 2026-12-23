@@ -27,7 +27,7 @@ use fraktor_stream_kernel_domain::{
 };
 
 use super::{
-  callback::{AsyncCallback, StageAsync, SubstreamPort},
+  callback::{AsyncCallback, CallbackHandler, StageAsync, SubstreamPort},
   deferred_cancel::DeferredCancel,
   stage_logic::{EmitIter, StagePartsMut},
   CancellationStrategy, SharedSourceMessage,
@@ -481,9 +481,19 @@ impl<'a> StageContext<'a> {
     self.set_keep_going(false);
   }
 
-  /// Keeps a substream port this stage created, closed with the stage's failure when it stops.
-  pub(crate) fn own_substream(&mut self, port: Box<dyn SubstreamPort>) {
-    self.async_parts.own_substream(port);
+  /// Creates a substream port of this stage with `port` from the callback that runs `handler`. The
+  /// stage keeps both until the port closes, and closes it with its own failure when it stops.
+  pub(crate) fn substream<T, P>(&mut self, handler: CallbackHandler<T>, port: impl FnOnce(AsyncCallback<T>) -> P) -> P
+  where
+    T: Send + 'static,
+    P: SubstreamPort + Clone + 'static,
+  {
+    self.async_parts.substream(handler, port)
+  }
+
+  /// Releases the closed substream ports of this stage together with their handlers.
+  pub(crate) fn release_closed_substreams(&mut self) {
+    self.async_parts.release_closed_substreams();
   }
 
   /// Returns `true` when `outlet` is ready to be pushed (`GraphStage.scala:1005`).

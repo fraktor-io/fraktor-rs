@@ -6,7 +6,8 @@ current_behavior: >-
   `registerForExecution was rejected twice!` と、受け手のパスを持つ `swallowing exception during message send`）を
   出し、mailbox は idle に戻る。fraktor の組み込みのガーディアンと unsubscriber は mailbox を持たないので、
   その仕事の切符が断られると、1 つ目だけを出し、仕事はリストに、切符は slot に残る。残した切符を渡し直して
-  また断られると、送信が無くても 1 つ目がもう一度出る。
+  また断られると、送信が無くても 1 つ目がもう一度出る。リストが閉じた後に断られたときは、どちらも出ない。
+  原典でも、系が終わって閉じた mailbox は実行器に渡らず（`Mailbox.scala:255-260`）、報告は出ない。
 issue: '#2446'
 resolution_plan: ガーディアンと unsubscriber を自分の mailbox を持つアクターにすると、ふつうのアクターと同じ 2 つの報告になる。そのときこの項目を消す。
 status: open

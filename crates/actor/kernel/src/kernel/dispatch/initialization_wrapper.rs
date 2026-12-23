@@ -17,7 +17,7 @@
 //! The text of the `ActorInitializationException` that wraps a failure to
 //! start an actor.
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 
 use crate::kernel::actor::actor_path::ActorPath;
 
@@ -34,6 +34,10 @@ pub(crate) enum InitializationWrapper {
   /// `initWithFailure` wraps the cause without its message
   /// (`dungeon/Dispatch.scala:117-125`).
   CellCreation,
+  /// The dispatcher gave the actor a queue that it cannot work with. Pekko
+  /// raises the exception itself, with nothing for it to wrap
+  /// (`dungeon/Dispatch.scala:92-102`), so the failure has its whole message.
+  WrongQueue,
 }
 
 impl InitializationWrapper {
@@ -47,6 +51,7 @@ impl InitializationWrapper {
         format!("{origin}: exception during creation, root cause message: [{root}]")
       },
       | Self::CellCreation => format!("{origin}: failure while creating ActorCell"),
+      | Self::WrongQueue => message.unwrap_or_default().to_string(),
     }
   }
 }

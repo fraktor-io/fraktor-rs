@@ -82,6 +82,15 @@ impl PoolSlot {
     }
   }
 
+  /// Returns whether the slot's executor has no thread to spare
+  /// (`LoadMetrics.atFullThrottle`).
+  fn is_at_full_throttle(&self) -> bool {
+    match self {
+      | Self::Fixed(executor) => executor.is_at_full_throttle(),
+      | Self::Lazy(dispatcher) => dispatcher.is_at_full_throttle(),
+    }
+  }
+
   /// Runs `task` on the slot, trying once more when it is refused
   /// (`Dispatcher.executeTask`).
   fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
@@ -158,7 +167,9 @@ pub(crate) struct DispatcherPool {
   /// are running inline inside its outer `execute` loop on the calling thread
   /// while still allowing async execution contexts to run off-thread (#1229).
   default_execution_context: LockCell<Option<Arc<ExecutionContextExecutor>>>,
-  rejected: Box<dyn Fn() + Send + Sync>,
+  /// Does what a refused ticket owes, see
+  /// [`finish_rejection`](Self::finish_rejection).
+  rejected: Box<dyn Fn(bool) + Send + Sync>,
 }
 
 impl DispatcherPool {
@@ -171,7 +182,7 @@ impl DispatcherPool {
     dispatchers: Vec<Arc<LazyDispatcherExecutor>>,
     default_slot: Option<usize>,
     pinned_default: Option<Arc<dyn DispatcherExecutor>>,
-    rejected: Box<dyn Fn() + Send + Sync>,
+    rejected: Box<dyn Fn(bool) + Send + Sync>,
   ) -> Self {
     let mut slots: Vec<PoolSlot> = dispatchers.into_iter().map(PoolSlot::Lazy).collect();
     let default_slot = default_slot.or_else(|| {
@@ -182,7 +193,7 @@ impl DispatcherPool {
     Self::from_slots(slots, default_slot, rejected)
   }
 
-  fn from_slots(slots: Vec<PoolSlot>, default_slot: Option<usize>, rejected: Box<dyn Fn() + Send + Sync>) -> Self {
+  fn from_slots(slots: Vec<PoolSlot>, default_slot: Option<usize>, rejected: Box<dyn Fn(bool) + Send + Sync>) -> Self {
     let system_attached = match default_slot.and_then(|slot| slots.get(slot)) {
       | Some(PoolSlot::Lazy(dispatcher)) => {
         dispatcher.attach();
@@ -208,10 +219,21 @@ impl DispatcherPool {
     }
   }
 
-  /// Reports a task an executor refused twice, as Pekko publishes
-  /// `"registerForExecution was rejected twice!"` (I15).
-  pub(crate) fn report_rejection(&self) {
-    (self.rejected)();
+  /// Returns whether the executor of `slot` has no thread to spare. It is
+  /// asked outside the lock of the slots.
+  pub(crate) fn is_at_full_throttle(&self, slot: usize) -> bool {
+    let executor = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
+    executor.is_some_and(|executor| executor.is_at_full_throttle())
+  }
+
+  /// Does what a ticket owes that an executor refused twice.
+  ///
+  /// It looks after the end of the system, as every call into the system does:
+  /// once the end has been asked for, the refused ticket may have been the last
+  /// thing that would. With `report` it also publishes the refusal, as Pekko
+  /// publishes `"registerForExecution was rejected twice!"` (I15).
+  pub(crate) fn finish_rejection(&self, report: bool) {
+    (self.rejected)(report);
   }
 
   /// Runs `publish` unless a report of a refusal is being published already

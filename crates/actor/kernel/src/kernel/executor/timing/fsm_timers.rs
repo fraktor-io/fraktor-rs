@@ -37,12 +37,9 @@ use super::super::ShardBoundary;
 use super::ClockGeneration;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
+  actor::fsm::{FsmTimerMark, FsmTimerMode, StateTimeout},
   actor::scheduler::{
     fixed_rate_next_deadline, wheel_deadline_rounded, Cancellable, RepeatControl, Scheduler, SchedulerTask,
-  },
-  actor::{
-    fsm::{FsmTimerMark, FsmTimerMode, StateTimeout},
-    Identify, Kill, PoisonPill,
   },
   message::Message,
   sync::{Arc, Weak},
@@ -249,23 +246,9 @@ impl SharedTables {
     };
     if delay == Duration::ZERO {
       let target = self.inner.with(|s| s.actors.get(&key).map(|entry| entry.self_ref.clone()));
-      let Some(target) = target else {
-        return Ok(());
-      };
-      if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Identify>() {
-        let sender = self.dead_letters();
-        target.send_message(message, sender);
-        return Ok(());
+      if let Some(target) = target {
+        self.deliver_fsm_timer(&slot, target, message, instance_id, generation);
       }
-      let mark = match slot.timer_name() {
-        | None => FsmTimerMark::StateTimeout { instance_id, generation },
-        | Some(name) => FsmTimerMark::Named { instance_id, name: String::from(name), generation },
-      };
-      let sender = match slot.timer_name() {
-        | None => target.clone(),
-        | Some(_) => self.dead_letters(),
-      };
-      target.send_message(Message::new(mark), sender);
       return Ok(());
     }
     let base_time = started_at.unwrap_or(now);
@@ -403,16 +386,22 @@ impl SharedTables {
     cancel_fsm_scheduled(removed);
   }
 
-  /// Fires the earliest FSM timer when its deadline has come by `now`, read
-  /// from the clock of `generation`. Nothing fires when the clock has been
-  /// replaced since, because the deadlines have moved with it.
-  pub(in super::super) fn fire_one_fsm_timer(&self, now: Duration, generation: ClockGeneration) -> bool {
+  /// Fires the earliest FSM timer when it is due by `latest`, and starts the
+  /// next run of a repeating one from `now`. Both are moments on the clock of
+  /// `generation`. Nothing fires when the clock has been replaced since,
+  /// because the deadlines have moved with it.
+  pub(in super::super) fn fire_one_fsm_timer(
+    &self,
+    now: Duration,
+    latest: Duration,
+    generation: ClockGeneration,
+  ) -> bool {
     let outcome = self.inner.with(|s| {
       if s.clock_generation != generation {
         return None;
       }
       let (&(deadline, seq), _) = s.fsm_timer_index.iter().next()?;
-      if deadline > now {
+      if deadline > latest {
         return None;
       }
       let (key, slot) = s.fsm_timer_index.remove(&(deadline, seq))?;
@@ -474,6 +463,9 @@ impl SharedTables {
     true
   }
 
+  /// Sends the mark of a timer, or the message itself when the cell handles
+  /// it instead of the FSM, as Pekko's `Timer.schedule` does
+  /// (`FSM.scala:141-145`).
   fn deliver_fsm_timer(
     &self,
     slot: &FsmTimerSlot,
@@ -482,15 +474,14 @@ impl SharedTables {
     instance_id: u64,
     generation: u64,
   ) {
+    if message.is_auto_received() {
+      target.send_message(message, self.dead_letters());
+      return;
+    }
     let mark = match slot.timer_name() {
       | None => FsmTimerMark::StateTimeout { instance_id, generation },
       | Some(name) => FsmTimerMark::Named { instance_id, name: String::from(name), generation },
     };
-    if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Identify>() {
-      let sender = self.dead_letters();
-      target.send_message(message, sender);
-      return;
-    }
     let sender = match slot.timer_name() {
       | None => target.clone(),
       | Some(_) => self.dead_letters(),

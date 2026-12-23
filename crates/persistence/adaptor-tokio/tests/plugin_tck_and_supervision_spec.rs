@@ -173,7 +173,7 @@ impl JournalPort for AsyncMockJournal {
   type ReplayFuture<'a> = AsyncMockFuture<ReplayResult>;
   type WriteFuture<'a> = AsyncMockFuture<WriteResult>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let (rows, highest) = (Arc::clone(&self.rows), Arc::clone(&self.highest));
     let (gate, panics) = self.take_faults();
     AsyncMockFuture::new(self.handle.clone(), gate, panics, move || {
@@ -224,7 +224,7 @@ impl JournalPort for AsyncMockJournal {
     })
   }
 
-  fn delete_messages_to<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
     let pid = persistence_id.to_owned();
     let rows = Arc::clone(&self.rows);
     let (gate, panics) = self.take_faults();
@@ -289,7 +289,7 @@ impl SnapshotStorePort for AsyncMockSnapshotStore {
     })
   }
 
-  fn save_snapshot(&mut self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+  fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
     let snaps = Arc::clone(&self.snaps);
     AsyncMockFuture::new(self.handle.clone(), None, false, move || {
       let mut map = snaps.lock().expect("snaps");
@@ -301,7 +301,7 @@ impl SnapshotStorePort for AsyncMockSnapshotStore {
   }
 
   fn delete_snapshot<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     sequence_nr: u64,
     timestamp_millis: Option<u64>,
@@ -317,7 +317,7 @@ impl SnapshotStorePort for AsyncMockSnapshotStore {
   }
 
   fn delete_snapshots<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     criteria: SnapshotSelection,
   ) -> Self::DeleteManyFuture<'a> {
@@ -359,7 +359,7 @@ impl DurableStateStorePort for AsyncMockDurableStateStore {
     })
   }
 
-  fn upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
+  fn upsert_object(&self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
     let states = Arc::clone(&self.states);
     AsyncMockFuture::new(self.handle.clone(), None, false, move || {
       let mut map = states.lock().expect("states");
@@ -373,11 +373,7 @@ impl DurableStateStorePort for AsyncMockDurableStateStore {
     })
   }
 
-  fn delete_object<'a>(
-    &'a mut self,
-    persistence_id: &'a str,
-    expected_revision: Option<u64>,
-  ) -> Self::DeleteFuture<'a> {
+  fn delete_object<'a>(&'a self, persistence_id: &'a str, expected_revision: Option<u64>) -> Self::DeleteFuture<'a> {
     let pid = persistence_id.to_owned();
     let states = Arc::clone(&self.states);
     AsyncMockFuture::new(self.handle.clone(), None, false, move || {
@@ -489,7 +485,7 @@ fn async_mock_plugins_pass_full_plugin_tck_and_replay_failure_prefix() {
     SnapshotStoreTck::run_mode(mode, || AsyncMockSnapshotStore::new(handle.clone()));
     DurableStateStoreTck::run_mode(mode, || AsyncMockDurableStateStore::new(handle.clone()));
 
-    let mut journal = AsyncMockJournal::new(handle.clone());
+    let journal = AsyncMockJournal::new(handle.clone());
     let (r1, r2a, r2b) =
       (journal_rec("orders", 1, "wA"), journal_rec("orders", 2, "wA"), journal_rec("orders", 2, "wB"));
     let batch = JournalWriteBatch::new("orders".into(), vec![r1.clone(), r2a.clone(), r2b]).expect("batch");
@@ -517,9 +513,9 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
   let driver = TokioDriver::new().with_timeout(dilated(Duration::from_secs(5)));
   assert_eq!(driver.timeout(), Some(dilated(Duration::from_secs(5))));
 
-  let mut direct_journal = AsyncMockJournal::new(handle.clone());
-  let mut direct_snaps = AsyncMockSnapshotStore::new(handle.clone());
-  let mut direct_states = AsyncMockDurableStateStore::new(handle.clone());
+  let direct_journal = AsyncMockJournal::new(handle.clone());
+  let direct_snaps = AsyncMockSnapshotStore::new(handle.clone());
+  let direct_states = AsyncMockDurableStateStore::new(handle.clone());
   for (pid, seq) in [("orders", 1u64), ("ledger", 1)] {
     let b = JournalWriteBatch::new(pid.into(), vec![journal_rec(pid, seq, "w1")]).expect("batch");
     let write_fut = direct_journal.write_messages(vec![b]);
@@ -560,16 +556,12 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
 
   let batch = JournalWriteBatch::new("orders".into(), vec![journal_rec("orders", 1, "w1")]).expect("batch");
   assert_eq!(
-    driver
-      .drive_journal(&mut reg, None, |j| j.write_messages_erased(vec![batch]))
-      .await
-      .expect("drive")
-      .expect("write"),
+    driver.drive_journal(&reg, None, |j| j.write_messages_erased(vec![batch])).await.expect("drive").expect("write"),
     vec![Ok(())]
   );
   assert_eq!(
     driver
-      .drive_journal_replay(&mut reg, Some(&j_id), |j| j.replay_messages_erased(replay_req("orders", 1, 1, 2)))
+      .drive_journal_replay(&reg, Some(&j_id), |j| j.replay_messages_erased(replay_req("orders", 1, 1, 2)))
       .await
       .expect("drive")
       .expect("replay")
@@ -577,12 +569,12 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
     1
   );
   driver
-    .drive_snapshot_store(&mut reg, None, |s| s.save_snapshot_erased(snap_rec("orders", 1, 9)))
+    .drive_snapshot_store(&reg, None, |s| s.save_snapshot_erased(snap_rec("orders", 1, 9)))
     .await
     .expect("drive")
     .expect("save");
   driver
-    .drive_durable_state_store(&mut reg, None, |s| s.upsert_object_erased(state_rec("orders", 1, "v1")))
+    .drive_durable_state_store(&reg, None, |s| s.upsert_object_erased(state_rec("orders", 1, "v1")))
     .await
     .expect("drive")
     .expect("upsert");
@@ -592,21 +584,21 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
   );
 
   assert!(matches!(
-    driver.drive_journal(&mut reg, Some(&missing), |j| j.write_messages_erased(Vec::new())).await.expect("drive"),
+    driver.drive_journal(&reg, Some(&missing), |j| j.write_messages_erased(Vec::new())).await.expect("drive"),
     Err(JournalError::Unavailable(_))
   ));
   assert!(
-    matches!(driver.drive_journal_replay(&mut reg, Some(&missing), |j| j.replay_messages_erased(replay_req("o", 1, 1, 2))).await.expect("drive"), Err(err) if matches!(err.cause, JournalError::Unavailable(_)))
+    matches!(driver.drive_journal_replay(&reg, Some(&missing), |j| j.replay_messages_erased(replay_req("o", 1, 1, 2))).await.expect("drive"), Err(err) if matches!(err.cause, JournalError::Unavailable(_)))
   );
   assert!(matches!(
     driver
-      .drive_snapshot_store(&mut reg, Some(&missing), |s| s.load_snapshot_erased("o", SnapshotSelection::latest()))
+      .drive_snapshot_store(&reg, Some(&missing), |s| s.load_snapshot_erased("o", SnapshotSelection::latest()))
       .await
       .expect("drive"),
     Err(SnapshotError::Unavailable(_))
   ));
   assert!(matches!(
-    driver.drive_durable_state_store(&mut reg, Some(&missing), |s| s.get_object_erased("o")).await.expect("drive"),
+    driver.drive_durable_state_store(&reg, Some(&missing), |s| s.get_object_erased("o")).await.expect("drive"),
     Err(DurableStateError::Unavailable(_))
   ));
   assert!(matches!(

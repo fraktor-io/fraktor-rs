@@ -107,3 +107,9 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.quarantined_notice_publishes_iff_exact_target
 #print axioms RemoteDomain.Proofs.quarantined_notice_ignores_mismatch
 #print axioms RemoteDomain.Proofs.quarantined_notice_should_publish_spec
+#print axioms RemoteDomain.Proofs.instrument_id_new_spec
+#print axioms RemoteDomain.Proofs.metadata_length_limit
+#print axioms RemoteDomain.Proofs.metadata_entry_from_word_spec
+#print axioms RemoteDomain.Proofs.metadata_entry_round_trip
+#print axioms RemoteDomain.Proofs.metadata_entry_data_end_spec
+#print axioms RemoteDomain.Proofs.entry_match_decide_spec

@@ -51,17 +51,4 @@ def actor.catch_up_tick_budget.CatchUpTickBudget.turn
   then actor.catch_up_turn.CatchUpTurn.new self.max_ticks true
   else actor.catch_up_turn.CatchUpTurn.new behind false
 
-/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::plan]:
-    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 39:2-44:3
-    Visibility: public -/
-def actor.catch_up_turn.CatchUpTurn.plan
-  (budget : Option actor.catch_up_tick_budget.CatchUpTickBudget)
-  (behind : Std.U64) :
-  Result actor.catch_up_turn.CatchUpTurn
-  := do
-  match budget with
-  | none => actor.catch_up_turn.CatchUpTurn.new behind false
-  | some budget1 =>
-    actor.catch_up_tick_budget.CatchUpTickBudget.turn budget1 behind
-
 end fraktor_actor_kernel_domain

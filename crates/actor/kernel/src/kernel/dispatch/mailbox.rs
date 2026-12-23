@@ -38,14 +38,15 @@ mod system_queue;
 mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
-use core::{mem, time::Duration};
+use core::{cell::Cell, mem, time::Duration};
 
 use portable_atomic::{fence, AtomicBool, Ordering};
 
 use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
-    calling_thread::ManualExecutor,
+    balancing_dispatcher::BalancingTeam,
+    calling_thread::{ManualExecutor, ManualTask},
     message_queue::{ClassifiedEnvelope, MessageQueue, UnstartedQueue},
     pool::PoolAttachment,
     RunLimits, SystemMessage, Throughput,
@@ -94,7 +95,9 @@ mod tests;
 /// queue does. A mailbox of a balancing team shares its queue with the team:
 /// a sender puts the message on the shared queue without looking at the gate,
 /// and closing leaves the shared queue to the rest of the team (Pekko's
-/// `BalancingDispatcher.scala:75-89` and `:106-109`).
+/// `BalancingDispatcher.scala:75-90` and `:106-109`). Until the guardian has
+/// started an attached member, what is sent to it waits in its own mailbox and
+/// goes through the gate, as for any other actor.
 ///
 /// **Scheduling.** [`try_schedule`](Self::try_schedule) reads whether a run
 /// would have work, then sets the scheduled bit with one `fetch_or`; only the
@@ -145,7 +148,8 @@ pub(crate) struct Mailbox<C> {
   system_queued: AtomicBool,
   routing_head: AtomicBool,
   queue: Arc<dyn MessageQueue>,
-  shares_queue: bool,
+  /// The balancing team that `queue` belongs to.
+  team: Option<Arc<BalancingTeam<C>>>,
   is_logger_queue: bool,
   has_bounded_deque: bool,
   /// The executor of the mailbox's dispatcher among the executors of a
@@ -193,13 +197,13 @@ impl<C: MailboxCell> Mailbox<C> {
     executor: Weak<ManualExecutor<C>>,
     refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
   ) -> Self {
-    Self::with_queue(None, queue, false, limits, locks, executor, refused_route)
+    Self::with_queue(None, queue, None, limits, locks, executor, refused_route)
   }
 
   fn with_queue(
     cell: Option<Box<C>>,
     queue: Arc<dyn MessageQueue>,
-    shares_queue: bool,
+    team: Option<Arc<BalancingTeam<C>>>,
     limits: RunLimits,
     locks: &dyn LockFactory,
     executor: Weak<ManualExecutor<C>>,
@@ -224,7 +228,7 @@ impl<C: MailboxCell> Mailbox<C> {
       system_queued: AtomicBool::new(false),
       routing_head: AtomicBool::new(false),
       queue,
-      shares_queue,
+      team,
       is_logger_queue: false,
       has_bounded_deque: false,
       pool_slot: None,
@@ -238,6 +242,18 @@ impl<C: MailboxCell> Mailbox<C> {
       unstarted: None,
       creator: CreatorKey::new(),
     }
+  }
+
+  /// Makes the mailbox one of `team`, whose queue it was created with. It
+  /// joins the team when its actor starts ([`attach`](Self::attach)).
+  pub(crate) fn with_team(mut self, team: Option<Arc<BalancingTeam<C>>>) -> Self {
+    self.team = team;
+    self
+  }
+
+  /// Returns whether the mailbox shares its queue with a balancing team.
+  pub(crate) fn has_team(&self) -> bool {
+    self.team.is_some()
   }
 
   /// Marks the mailbox of an attached actor whose queue is `unstarted`.
@@ -255,16 +271,45 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// The enqueues are not noted for a router's head: the head has not started,
   /// and only this thread opens its routing before that.
-  pub(crate) fn build_unstarted_queue(&self, refused: impl FnMut(Envelope)) -> Option<PanicPayload> {
-    let offer = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| match self
-      .admissions
-      .admit(classified, |classified| real.enqueue_classified(classified))
-    {
-      | Ok(offered) => offered.err(),
-      | Err(closed) => Some(closed.into_envelope()),
+  ///
+  /// A balancing team is told of each message moved to its queue, as the
+  /// `replaceWith` of Pekko's `UnstartedCell` sends each to the new cell.
+  /// `rejected` is called, outside every lock, for each of them whose run the
+  /// executor refused twice, as that send reports its receiver
+  /// (`RepointableActorRef.scala:242-243`, `Dispatch.scala:172-179`).
+  pub(crate) fn build_unstarted_queue(
+    &self,
+    refused: impl FnMut(Envelope),
+    mut rejected: impl FnMut(),
+  ) -> Option<PanicPayload> {
+    let moved = Cell::new(0_usize);
+    let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| {
+      let put = match &self.team {
+        | Some(team) => team.put(classified),
+        | None => real.enqueue_classified(classified),
+      };
+      moved.set(moved.get() + usize::from(put.is_ok()));
+      put
+    };
+    let offer = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| {
+      // The queue of a team takes it for the others when this member is closed.
+      if self.team.is_some() {
+        return put(real, classified).err();
+      }
+      match self.admissions.admit(classified, |classified| put(real, classified)) {
+        | Ok(offered) => offered.err(),
+        | Err(closed) => Some(closed.into_envelope()),
+      }
     };
     let in_gate = |work: &mut dyn FnMut(bool)| self.gate.with(|_| work(self.status.is_closed()));
-    self.unstarted.as_ref()?.build_and_move(in_gate, offer, refused)
+    let failure = self.unstarted.as_ref()?.build_and_move(in_gate, offer, put, refused);
+    for _ in 0..moved.get() {
+      let Some(run) = self.reserve_teammate() else { break };
+      if !self.hand_over(ManualTask::Run(run)) {
+        rejected();
+      }
+    }
+    failure
   }
 
   /// Marks a router's head before any sender reaches it: its normal sends
@@ -335,7 +380,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Hands the envelope back when [`enqueue`](Self::enqueue) does.
   pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Envelope> {
     mailbox.enqueue(envelope)?;
-    Ok(Self::schedule(mailbox))
+    Ok(Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run))))
   }
 
   /// Queues a normal router message during startup, or returns it for direct
@@ -423,7 +468,11 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Puts `envelopes` ahead of every queued message, outside the gate
   /// (Pekko's `StashSupport.enqueueFirst`). Only the run of the actor calls it.
   fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
-    let result = self.admissions.admit(envelopes, |envelopes| self.queue.enqueue_first(envelopes)).unwrap_or_else(Err);
+    let put_first = |envelopes| match &self.team {
+      | Some(team) => team.admit(envelopes, |envelopes| self.queue.enqueue_first(envelopes)).unwrap_or_else(Err),
+      | None => self.queue.enqueue_first(envelopes),
+    };
+    let result = self.admissions.admit(envelopes, put_first).unwrap_or_else(Err);
     // Noted once the envelopes are on the queue, so that a sender that found
     // the queue empty before does not open the routing of a router's head. The
     // run of the head, which is still going, keeps it shut until here.
@@ -439,12 +488,10 @@ impl<C: MailboxCell> Mailbox<C> {
   /// # Errors
   ///
   /// Hands the envelope back when the mailbox has a queue of its own and is
-  /// closed, or when a bounded queue is still full once its push time-out
-  /// has run out. The caller sends it to dead letters.
+  /// closed, when the system of a balancing team has ended, or when a bounded
+  /// queue is still full once its push time-out has run out. The caller sends
+  /// it to dead letters.
   pub(crate) fn enqueue(&self, envelope: Envelope) -> Result<(), Envelope> {
-    if self.shares_queue {
-      return self.queue.enqueue(envelope);
-    }
     let mut spent = Duration::ZERO;
     let mut envelope = envelope;
     loop {
@@ -496,7 +543,17 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Hands a classified message to a settled queue of the mailbox's own. The
   /// close finds it on the queue, or this sender gets it back: from the queue
   /// when that closes on its drain, and otherwise from the admissions.
+  ///
+  /// The queue of a balancing team takes it whether this member is open or
+  /// not, for the rest of the team.
   fn offer_without_gate(&self, envelope: ClassifiedEnvelope) -> Offer {
+    if let Some(team) = &self.team {
+      return match team.put(envelope) {
+        | Ok(()) => Offer::Accepted,
+        | Err(refused) if team.has_ended() => Offer::Closed(refused),
+        | Err(refused) => Offer::Full(refused),
+      };
+    }
     let enqueue = |envelope| self.queue.enqueue_classified(envelope);
     let enqueued =
       if self.queue.closes_on_drain() { Ok(enqueue(envelope)) } else { self.admissions.admit(envelope, enqueue) };
@@ -538,29 +595,44 @@ impl<C: MailboxCell> Mailbox<C> {
     })
   }
 
-  /// Reserves the mailbox for a run, in two steps: reads whether a run would
-  /// have work, then sets the scheduled bit with one `fetch_or`. Returns the
-  /// run when this call turned the bit on in an open mailbox; the caller hands
-  /// it to the pool. Pekko's `registerForExecution` up to `execute`.
+  /// Reserves the mailbox for a run: reads whether a run would have work, takes
+  /// the run's place in the count of the system's live work, and sets the
+  /// scheduled bit with one `fetch_or`. Returns the run when this call turned
+  /// the bit on in an open mailbox; the caller hands it to the pool. Pekko's
+  /// `registerForExecution` up to `execute`.
   ///
-  /// Between the two steps the work may be handled by the run that is still
+  /// Before the bit is set, the work may be handled by the run that is still
   /// going, so the run returned may find nothing to do. Pekko has the same
   /// empty run, and the user never sees it.
+  ///
+  /// The place comes before the bit, so whoever loses the bit to a run finds
+  /// that run in the count. A run that ends and a sender both leave messages to
+  /// the run that has the bit, and the end of the system asks the count whether
+  /// any work is left. A caller that loses the bit gives its place back. A drive
+  /// of the end may have found the place meanwhile and have left the end to this
+  /// caller, which hands it on.
   pub(crate) fn try_schedule(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
-    if !mailbox.can_be_scheduled() {
+    fence(Ordering::SeqCst);
+    Self::try_schedule_after_fence(mailbox)
+  }
+
+  /// [`try_schedule`](Self::try_schedule) for a caller that has put its fence
+  /// between what it wrote and this read already.
+  pub(crate) fn try_schedule_after_fence(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
+    if !mailbox.has_run_to_make() {
       return None;
     }
-    if let Some(reservations) = &mailbox.reservations {
-      if !reservations.try_acquire() {
-        return None;
-      }
+    if mailbox.reservations.as_ref().is_some_and(|reservations| !reservations.try_acquire()) {
+      return None;
     }
     if mailbox.status.set_as_scheduled() {
-      Some(MailboxRun::new(Arc::clone(mailbox)))
-    } else {
-      mailbox.release_reservation();
-      None
+      return Some(MailboxRun::new(Arc::clone(mailbox)));
     }
+    mailbox.release_reservation();
+    if let Some(executor) = mailbox.executor() {
+      executor.hand_end_on();
+    }
+    None
   }
 
   pub(crate) fn reserve(&self) -> bool {
@@ -582,6 +654,10 @@ impl<C: MailboxCell> Mailbox<C> {
   // tools/kernel-loom-tests fails then.
   fn can_be_scheduled(&self) -> bool {
     fence(Ordering::SeqCst);
+    self.has_run_to_make()
+  }
+
+  fn has_run_to_make(&self) -> bool {
     self.is_started()
       && !self.status.is_scheduled()
       && self.status.can_be_scheduled(|| self.queue.has_messages(), || self.has_queued_system_messages())
@@ -647,7 +723,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Points a deferred mailbox and puts `Create` ahead of its buffered system messages.
   pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>) {
     if mailbox.point() {
-      Self::schedule(mailbox);
+      Self::attach(mailbox);
     }
   }
 
@@ -736,10 +812,15 @@ impl<C: MailboxCell> Mailbox<C> {
     self.has_bounded_deque
   }
 
-  /// Closes the mailbox and returns what it held: the normal messages (none when the queue is
-  /// shared), the system messages in order, and the parked cell if it was in its slot. The
-  /// caller routes or drops them outside every lock. Closing a closed mailbox returns empty.
+  /// Closes the mailbox and returns what it held: the normal messages (of a balancing team, only
+  /// those kept until the actor starts), the system messages in order, and the parked cell if it
+  /// was in its slot. The caller routes or drops them outside every lock. Closing a closed mailbox returns empty.
   pub(crate) fn close(&self) -> CloseDrain<C> {
+    // A member leaves its team before it closes, as `unregister` does
+    // (`BalancingDispatcher.scala:100-104`).
+    if let Some(team) = &self.team {
+      team.leave(self);
+    }
     // The gate decides who closes the mailbox and turns every later sender
     // away. The queue is drained after the gate, as Pekko's `cleanUp` runs
     // outside every lock: the drain, and a sender that is still inside the
@@ -764,8 +845,8 @@ impl<C: MailboxCell> Mailbox<C> {
     match held {
       | None => CloseDrain::empty(),
       | Some((system, cell)) => {
-        let messages = if self.shares_queue {
-          Vec::new()
+        let messages = if self.has_team() {
+          self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
         } else {
           self.admissions.await_retired();
           self.queue.drain()
@@ -775,9 +856,14 @@ impl<C: MailboxCell> Mailbox<C> {
         if self.waiting.take_any().is_some() {
           self.release_reservation();
         }
+        // An attach that came between the leave and the close put the mailbox
+        // back into the team.
+        if let Some(team) = &self.team {
+          team.leave(self);
+        }
         // Each sender that waits for room in the drained queue finds the
         // mailbox closed.
-        if !self.shares_queue {
+        if !self.has_team() {
           self.queue.wake_waiting_senders();
         }
         self.detach_from_pool();

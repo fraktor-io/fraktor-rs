@@ -18,8 +18,9 @@
 
 use core::time::Duration;
 
+use fraktor_actor_kernel::kernel::sync::SharedU64;
 use fraktor_actor_port::Clock;
-use portable_atomic::{AtomicU64, Ordering};
+use portable_atomic::Ordering;
 
 #[cfg(test)]
 #[path = "manual_clock_test.rs"]
@@ -30,14 +31,14 @@ mod tests;
 /// Pass it to [`SharedClock::new`](super::SharedClock::new) to drive the timers and token
 /// buckets of a stream by hand, as Pekko's tests do with a dilated wall clock.
 pub struct ManualClock {
-  nanos: AtomicU64,
+  nanos: SharedU64,
 }
 
 impl ManualClock {
   /// Creates a clock that reads `start`.
   #[must_use]
   pub const fn new(start: Duration) -> Self {
-    Self { nanos: AtomicU64::new(start.as_nanos() as u64) }
+    Self { nanos: SharedU64::new(start.as_nanos() as u64) }
   }
 
   /// Returns the time the clock reads.

@@ -33,7 +33,7 @@ use fraktor_actor_kernel_domain::supervision::RestartHistory;
 use fraktor_actor_port::PanicPayload;
 
 use super::{
-  cell::{CellActivity, ChildRecord},
+  cell::{CellActivity, CellSetup, ChildRecord},
   child_names::ChildNames,
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
   executor_value::{ActorEntry, ActorKey, CtdLockGuard, ExecutorState, ParentEntry, SharedTables, TERMINATED_MESSAGE},
@@ -48,7 +48,6 @@ use crate::kernel::{
     actor_path::ActorPath,
     actor_ref::{next_actor_id, ActorRef, ActorRefKind},
     deploy::Deploy,
-    dispatch_settings::CapacityLimit,
     error::{
       ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException,
       UnsupportedOperationException,
@@ -76,17 +75,17 @@ pub(super) enum SpawnOrigin {
 }
 
 /// An actor about to be created: its path, its recipe after the deployment for
-/// that path, and the mailbox the verification of the recipe chose.
+/// that path, and the mailbox the verification of the recipe chose for it.
 pub(super) struct Draft {
   pub(super) path: ActorPath,
   pub(super) props: Props,
-  pub(super) mailbox: Option<MailboxPlan>,
+  pub(super) mailbox: MailboxPlan,
 }
 
 /// What one look at the tables says about a recipe for a path.
 enum Verdict {
   /// Nothing overrides the recipe, and its configuration was verified.
-  Unchanged(Result<Option<MailboxPlan>, ConfigurationException>),
+  Unchanged(Result<MailboxPlan, ConfigurationException>),
   /// The recipe takes this deployment, or the dispatcher of its parent, first.
   Overridden(Option<Box<Deploy>>, Option<String>),
 }
@@ -377,13 +376,12 @@ impl SharedTables {
     require_unique_name: bool,
   ) -> Result<ActorRef, ActorCreationError> {
     let Draft { path, props, mailbox: plan } = draft;
-    let plan = plan.unwrap_or_else(|| self.plan_mailbox_of(&props));
-    let (capacities, mailbox) = match self.build_spawn_mailbox(plan, origin) {
+    let (setup, mailbox) = match self.build_spawn_mailbox(plan, origin) {
       | Ok(built) => built,
       | Err(payload) => return Err(Self::refuse_queue(Self::queue_problem(&path, &props), payload).into()),
     };
     let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox));
-    self.install_actor(self_ref, mailbox, path, props, parent, strategy, origin, kind, require_unique_name, capacities)
+    self.install_actor(self_ref, mailbox, path, props, parent, strategy, origin, kind, require_unique_name, setup)
   }
 
   /// Builds the mailbox `plan` chose for an actor created through `origin`.
@@ -426,7 +424,7 @@ impl SharedTables {
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
     props: Props,
-    capacities: (CapacityLimit, CapacityLimit),
+    setup: CellSetup,
   ) -> ActorRef {
     let self_ref = self_ref.with_kind(ActorRefKind::Child).with_parent(&parent);
     let parent_path = parent.path();
@@ -435,7 +433,7 @@ impl SharedTables {
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
     let activity = Arc::new(CellActivity::new());
-    let cell = ActorCell::pending(self_ref.clone(), Some(parent.clone()), props, capacities, Arc::clone(&activity));
+    let cell = ActorCell::pending(self_ref.clone(), Some(parent.clone()), props, setup, Arc::clone(&activity));
     #[cfg(feature = "test-support")]
     let cell = cell.with_strategy(strategy.clone());
     mailbox.put_back_cell(Box::new(cell));
@@ -530,7 +528,7 @@ impl SharedTables {
       }
     }
     mailbox.observer.notify_registered();
-    Mailbox::schedule(mailbox);
+    Mailbox::attach(mailbox);
     // A guardian has no turn and logs here.
     if parent.is_none() {
       if let Some(guardian) = self.guardian_at(parent_path) {
@@ -551,7 +549,7 @@ impl SharedTables {
     origin: SpawnOrigin,
     kind: ActorRefKind,
     require_unique_name: bool,
-    capacities: (CapacityLimit, CapacityLimit),
+    setup: CellSetup,
   ) -> Result<ActorRef, ActorCreationError> {
     self.install_actor_inner(
       self_ref,
@@ -563,7 +561,7 @@ impl SharedTables {
       origin,
       kind,
       require_unique_name,
-      capacities,
+      setup,
       #[cfg(feature = "test-support")]
       None,
     )
@@ -581,7 +579,7 @@ impl SharedTables {
     origin: SpawnOrigin,
     kind: ActorRefKind,
     require_unique_name: bool,
-    capacities: (CapacityLimit, CapacityLimit),
+    setup: CellSetup,
     #[cfg(feature = "test-support")] test_handle: Option<ActorHandle>,
   ) -> Result<ActorRef, ActorCreationError> {
     // A top-level actor is created without a parent handle; the user
@@ -605,7 +603,7 @@ impl SharedTables {
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
     let activity = Arc::new(CellActivity::new());
-    let cell = ActorCell::pending(self_ref.clone(), parent.clone(), props, capacities, Arc::clone(&activity));
+    let cell = ActorCell::pending(self_ref.clone(), parent.clone(), props, setup, Arc::clone(&activity));
     #[cfg(feature = "test-support")]
     let cell = cell.with_strategy(strategy.clone());
     mailbox.put_back_cell(Box::new(cell));
@@ -664,9 +662,7 @@ impl SharedTables {
             #[cfg(not(feature = "test-support"))]
             let allow_live_unregistered_parent = deferred;
             if !allow_live_unregistered_parent
-              || (!s.actors.contains_key(&parent_ref.key())
-                && !s.function_refs.contains(parent_ref)
-                && !self.is_guardian(parent_ref))
+              || (!s.actors.contains_key(&parent_ref.key()) && !self.is_guardian(parent_ref))
             {
               return Err(IllegalStateException::terminating());
             }
@@ -698,6 +694,19 @@ impl SharedTables {
       mailbox.observer.notify_registered();
     }
     Ok(self_ref)
+  }
+
+  /// Gives `actor` a parent table entry before its first start, so that its
+  /// constructor can create children. Returns whether the entry is new, or
+  /// `None` while the actor waits for its children and must not start.
+  pub(super) fn open_parent_entry(&self, actor: ActorRef) -> Option<bool> {
+    self.inner.with(|s| match s.parent_entry(&actor) {
+      | Some(entry) => (!entry.is_waiting()).then_some(false),
+      | None => {
+        s.insert_parent_entry(ParentEntry::new(actor, SupervisorStrategy::default_strategy()));
+        Some(true)
+      },
+    })
   }
 
   /// Ensures `parent` has a parent table entry before its constructor runs so
@@ -757,7 +766,12 @@ impl SharedTables {
   }
 
   /// Makes the checks shared by every named entry.
-  fn check_named_child(&self, parent: &ActorRef, name: &str, deferred: bool) -> Result<(), ActorCreationError> {
+  pub(super) fn check_named_child(
+    &self,
+    parent: &ActorRef,
+    name: &str,
+    deferred: bool,
+  ) -> Result<(), ActorCreationError> {
     let (has_entry, parent_terminating, name_taken_in_parent) = self.inner.with(|s| match s.parent_entry(parent) {
       | Some(entry) => (true, entry.is_terminating(), entry.children.has_name(name)),
       | None => (false, false, false),
@@ -776,6 +790,27 @@ impl SharedTables {
       return Err(InvalidActorNameException::name_taken(name).into());
     }
     Ok(())
+  }
+
+  /// Checks that `parent` takes a new child.
+  ///
+  /// Only an actor has children, as only `ActorCell` has Pekko's `actorOf`
+  /// (`dungeon/Children.scala:59-66`). A function reference has no cell
+  /// (`ActorRef.scala:858-862`).
+  pub(super) fn check_new_child(&self, parent: &ActorRef) -> Result<(), ActorCreationError> {
+    let checked = self.inner.with(|s| match s.parent_entry(parent) {
+      | Some(entry) if entry.is_terminating() => Some(Err(IllegalStateException::terminating().into())),
+      | Some(_) => Some(Ok(())),
+      | None => s.function_refs.contains(parent).then(|| {
+        let refusal = format!("{} is not an actor, so it cannot have children", parent.path());
+        Err(IllegalStateException::new(refusal).into())
+      }),
+    });
+    match checked {
+      | Some(checked) => checked,
+      | None if self.is_live(parent) || self.is_guardian(parent) => Ok(()),
+      | None => Err(IllegalStateException::terminating().into()),
+    }
   }
 
   /// Starts a child for a caller that only holds a non-owning handle and
@@ -802,38 +837,7 @@ impl SharedTables {
         self.require_restart_clock(&guardian_strategy);
       }
     }
-    let parent_check = self.inner.with(|s| match s.parent_entry(parent) {
-      | Some(entry) => {
-        if entry.is_terminating() {
-          Some(Err(IllegalStateException::terminating().into()))
-        } else if let Some(name) = name {
-          if entry.children.has_name(name) {
-            Some(Err(InvalidActorNameException::name_taken(name).into()))
-          } else {
-            Some(Ok(()))
-          }
-        } else {
-          Some(Ok(()))
-        }
-      },
-      | None => None,
-    });
-    match parent_check {
-      | Some(Err(error)) => return Err(error),
-      | Some(Ok(())) => {},
-      | None => {
-        if !self.is_live(parent) && !self.is_guardian(parent) {
-          return Err(IllegalStateException::terminating().into());
-        }
-      },
-    }
-    if parent == self.user_guardian() || parent == &self.system_guardian {
-      if let Some(name) = name {
-        if self.tree.has_child_name(&parent.path(), name) {
-          return Err(InvalidActorNameException::name_taken(name).into());
-        }
-      }
-    }
+    self.check_new_child(parent)?;
     // A guardian without a cell attaches the child as `attachChild` does
     // (`async = true`, `dungeon/Children.scala:63-66`): the handle returns at
     // once and the guardian starts the child in its own turn.
@@ -844,13 +848,13 @@ impl SharedTables {
     };
     let origin = if attached_to.is_some() { SpawnOrigin::Attach } else { SpawnOrigin::External };
     let path = match name {
-      | Some(name) => parent.path().with_child(name),
+      | Some(name) => {
+        self.check_named_child(parent, name, true)?;
+        parent.path().with_child(name)
+      },
       | None => self.next_child_path(parent),
     };
     let draft = self.draft(path, props, Some(parent))?;
-    if let Some(name) = name {
-      self.check_named_child(parent, name, true)?;
-    }
     let child = self.spawn_child_at(parent, draft, strategy, origin, name.is_some())?;
     if let Some(guardian) = attached_to {
       if guardian == self.system_guardian {
@@ -910,7 +914,7 @@ impl SharedTables {
         let (_, message, sender) = envelope.into_parts();
         self.route_undeliverable(message, sender, child.clone());
       };
-      if let Some(failure) = mailbox.build_unstarted_queue(refused) {
+      if let Some(failure) = mailbox.build_unstarted_queue(refused, || child.report_unless(false, &mailbox)) {
         Self::hold_creation_failure(&mailbox, Some(failure));
         drop(pool);
         child.clear_routed_routees();
@@ -959,21 +963,10 @@ impl SharedTables {
   /// Returns the path for the next unnamed child of `parent`, under the name
   /// Pekko's `randomName` gives it.
   pub(super) fn next_child_path(&self, parent: &ActorRef) -> ActorPath {
-    parent.path().child(self.draw_child_name(parent, ChildNames::next_child))
-  }
-
-  /// Returns the name for the next function reference of `parent`, drawn
-  /// from the numbers of its children.
-  pub(super) fn next_function_ref_name(&self, parent: &ActorRef) -> String {
-    self.draw_child_name(parent, ChildNames::next_function_ref)
-  }
-
-  /// Draws a name from the numbers of `parent`, which its entry keeps, or
-  /// the table of parents without one.
-  fn draw_child_name(&self, parent: &ActorRef, draw: fn(&mut ChildNames) -> String) -> String {
-    self.inner.with(|s| match s.actors.get_mut(&parent.key()) {
-      | Some(entry) => draw(&mut entry.child_names),
-      | None => draw(s.entryless_child_names.entry(parent.key()).or_default()),
-    })
+    let name = self.inner.with(|s| match s.actors.get_mut(&parent.key()) {
+      | Some(entry) => entry.child_names.next_child(),
+      | None => s.entryless_child_names.entry(parent.key()).or_default().next_child(),
+    });
+    parent.path().child(name)
   }
 }

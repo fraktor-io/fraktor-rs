@@ -136,7 +136,7 @@ impl SinkStage for OutputStreamSinkStage {
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label("outputStreamSink");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     let factory = self.factory.clone();
     let start = state.clone();
     logic.set_pre_start(move |cx| {

@@ -24,16 +24,20 @@
 
 use alloc::{
   format,
-  string::{self, ToString},
+  string::{String, ToString},
 };
 use core::any::Any;
 
-use fraktor_actor_port::supervision::RunOutcome;
+use fraktor_actor_port::{
+  execution_host,
+  supervision::{FailureCatcher, RunOutcome},
+};
 
 use super::executor_value::{SharedTables, ACTOR_LOG_CLASS};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
+    actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS},
     logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, LogEvent, Warning},
     UnhandledMessage,
   },
@@ -48,6 +52,20 @@ mod rejection;
 mod scheduler;
 
 impl SharedTables {
+  /// Reports `failure`, a panic that no actor answers for, as Pekko's uncaught
+  /// exception handler does: the system logs it with the name of the thread
+  /// (`ActorSystem.scala:875-880,992-994`), which is empty on a host without
+  /// one. A completed run reports nothing.
+  pub(super) fn report_uncaught_error(&self, failure: RunOutcome, catcher: &dyn FailureCatcher) {
+    let RunOutcome::Failed { message, cause_type, payload } = failure else {
+      return;
+    };
+    let text = format!("Uncaught error from thread [{}]", execution_host().current_thread_name().unwrap_or_default());
+    let source = system_log_source(self.root.root().address().system());
+    let error = Error::with_cause_and_message(String::from(cause_type), message, source, SYSTEM_LOG_CLASS, Some(&text));
+    self.report_caught_failure(error, payload, catcher);
+  }
+
   /// Returns the event stream of the system, if one is set.
   pub(crate) fn event_stream(&self) -> Option<EventStream> {
     self.inner.with(|s| s.event_stream.clone())
@@ -205,7 +223,7 @@ impl SharedTables {
       let source = recipient.path().to_string();
       let message_text = match message.downcast_ref::<&'static str>() {
         | Some(text) => (*text).to_string(),
-        | None => match message.downcast_ref::<string::String>() {
+        | None => match message.downcast_ref::<String>() {
           | Some(text) => text.clone(),
           | None => format!("{message:?}"),
         },

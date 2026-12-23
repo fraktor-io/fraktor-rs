@@ -42,7 +42,7 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
@@ -194,7 +194,12 @@ impl RemoteNode {
     let mut dropped = Vec::new();
     self
       .inbound
-      .receive(&wire, &mut self.association, OwnControlLane, |_, msg| batch.push(msg), |err| dropped.push(err))
+      .receive(&wire, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message: msg, .. } => batch.push(msg),
+        | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
+        | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
+      })
       .map_err(|err| io::Error::other(format!("inbound receive failed: {err:?}")))?;
     if !dropped.is_empty() {
       return Err(io::Error::other(format!("unexpected dropped envelopes: {dropped:?}")));

@@ -249,7 +249,7 @@ impl<T: Send + 'static> GraphStage for Partition<T> {
       .map_or_else(|| self.decider.clone(), |attr| attr.decider().clone());
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Partition");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(
       0,
       Box::new(PartitionInHandler {

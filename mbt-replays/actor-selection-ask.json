@@ -12,5 +12,5 @@
   "target": "actor_selection_ask_mbt",
   "test": "replies_across_clock_replacement",
   "job": "quint",
-  "step": "Quint replays of fraktor-actor"
+  "step": "Actor bundle MBT"
 }

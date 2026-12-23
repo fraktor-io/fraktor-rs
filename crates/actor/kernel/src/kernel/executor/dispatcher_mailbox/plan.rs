@@ -27,6 +27,7 @@ use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, Dispatc
 
 use super::{
   super::executor_value::{ExecutorState, SharedTables, MANUAL_THROUGHPUT},
+  dispatcher_instance::TeamSource,
   fallback_settings, BuiltMailbox,
 };
 use crate::kernel::{
@@ -66,6 +67,11 @@ pub(in super::super) struct MailboxPlan {
   limits: MailboxLimits,
   site: MailboxSite,
   calling_thread: bool,
+  /// The team whose queue the mailbox takes in place of one of its `kind`.
+  team: Option<TeamSource>,
+  /// What the actor requires and gets instead, when the queue of the team
+  /// does not fulfill its requirement.
+  wrong_queue: Option<String>,
 }
 
 /// Where a mailbox runs.
@@ -99,12 +105,44 @@ impl SharedTables {
     mailbox: Option<&str>,
     actor_requirement: Option<&MailboxRequirement>,
   ) -> Result<MailboxPlan, String> {
-    let settings = &state.dispatch_settings;
     let dispatcher = match found {
       | DispatcherLookup::Configured(dispatcher) => Some(dispatcher),
       | DispatcherLookup::Undefined => None,
       | DispatcherLookup::Broken(error) => return Err(error.to_string()),
     };
+    let kind = dispatcher.and_then(|dispatcher| state.dispatchers.kind_of(dispatcher.id));
+    let (queue, limits) = Self::select_mailbox_in(state, dispatcher, mailbox, actor_requirement)?;
+    let team = match dispatcher.filter(|_| kind == Some(DispatcherKind::Balancing)) {
+      | Some(dispatcher) => Some(Self::team_source_in(state, dispatcher)?),
+      | None => None,
+    };
+    // The queue selected above fulfills the requirement, but the team's takes
+    // its place, so Pekko checks again (`dungeon/Dispatch.scala:85-102`).
+    let wrong_queue = team
+      .as_ref()
+      .zip(actor_requirement)
+      .and_then(|(team, requirement)| state.dispatch_settings.queue_mismatch(team.queue_kind(), requirement));
+    Ok(MailboxPlan {
+      kind: queue,
+      limits,
+      site: match dispatcher {
+        | Some(dispatcher) => Self::site_in(state, dispatcher.id, kind),
+        | None => MailboxSite::ByHand(Throughput::new(MANUAL_THROUGHPUT)),
+      },
+      calling_thread: kind == Some(DispatcherKind::CallingThread),
+      team,
+      wrong_queue,
+    })
+  }
+
+  /// Selects the queue and the limits of a mailbox on `dispatcher`.
+  pub(super) fn select_mailbox_in(
+    state: &ExecutorState,
+    dispatcher: Option<&ConfiguredDispatcher<'_>>,
+    mailbox: Option<&str>,
+    actor_requirement: Option<&MailboxRequirement>,
+  ) -> Result<(MailboxKind, MailboxLimits), String> {
+    let settings = &state.dispatch_settings;
     let named = dispatcher.filter(|dispatcher| dispatcher.named);
     let limits = settings
       .limits_of(
@@ -128,20 +166,12 @@ impl SharedTables {
       limits.capacity,
       limits.push_timeout,
     )?;
-    Ok(MailboxPlan {
-      kind: queue.into_owned(),
-      limits: MailboxLimits { capacity, push_timeout, ..limits },
-      site: match dispatcher {
-        | Some(dispatcher) => Self::site_in(state, dispatcher.id, kind),
-        | None => MailboxSite::ByHand(Throughput::new(MANUAL_THROUGHPUT)),
-      },
-      calling_thread: kind == Some(DispatcherKind::CallingThread),
-    })
+    Ok((queue.into_owned(), MailboxLimits { capacity, push_timeout, ..limits }))
   }
 
   /// Returns where the mailboxes of the dispatcher `id` run.
   fn site_in(state: &ExecutorState, id: &str, kind: Option<DispatcherKind>) -> MailboxSite {
-    let slot = state.pool_slots.get(id).copied();
+    let slot = state.place_of(id);
     if let Some(factory) = Self::pinned_factory_in(state, id, slot.is_some(), kind) {
       return MailboxSite::Pinned(id.to_string(), factory);
     }
@@ -163,27 +193,18 @@ impl SharedTables {
     }))
   }
 
-  /// Chooses the mailbox of an actor on the dispatcher `dispatcher` names.
+  /// Chooses the mailbox `props` name, for an actor that no verification chose
+  /// one for.
   ///
   /// # Panics
   ///
   /// Panics when the settings refuse the choice.
-  pub(in super::super) fn plan_mailbox(
-    &self,
-    dispatcher: Option<&str>,
-    mailbox: Option<&str>,
-    requirement: Option<&MailboxRequirement>,
-  ) -> MailboxPlan {
-    self
-      .inner
-      .with(|s| Self::plan_mailbox_in(s, &Self::lookup_dispatcher_in(s, dispatcher), mailbox, requirement))
-      .unwrap_or_else(|error| panic!("{error}"))
-  }
-
-  /// Chooses the mailbox `props` name, for an actor that no verification chose
-  /// one for.
   pub(in super::super) fn plan_mailbox_of(&self, props: &Props) -> MailboxPlan {
-    self.plan_mailbox(props.dispatcher(), props.mailbox(), props.mailbox_requirement())
+    let planned = self.inner.with(|s| {
+      let found = Self::lookup_dispatcher_in(s, props.dispatcher());
+      Self::plan_mailbox_in(s, &found, props.mailbox(), props.mailbox_requirement())
+    });
+    planned.unwrap_or_else(|error| panic!("{error}"))
   }
 
   /// Builds the mailbox `plan` chose, on the executor of its dispatcher when
@@ -196,7 +217,16 @@ impl SharedTables {
     deferred: bool,
     attached: bool,
   ) -> Result<BuiltMailbox, PanicPayload> {
-    let MailboxPlan { kind, limits, site, calling_thread } = plan;
+    let MailboxPlan { mut kind, mut limits, site, calling_thread, team, wrong_queue } = plan;
+    let team = match team {
+      | Some(source) => {
+        let (team, team_kind, team_capacity) = self.team_of(source)?;
+        kind = team_kind;
+        limits.capacity = team_capacity;
+        Some(team)
+      },
+      | None => None,
+    };
     let manual = Throughput::new(MANUAL_THROUGHPUT);
     let mut own_slot = None;
     let (place, by_hand) = match (site, self.manual.pool()) {
@@ -220,7 +250,7 @@ impl SharedTables {
       | (MailboxSite::ByHand(throughput), _) => (None, throughput),
       | (MailboxSite::Pinned(_, _), None) => (None, manual),
     };
-    let built = self.build_mailbox_with_timeout(
+    let mut built = self.build_mailbox_with_timeout(
       ((limits.capacity, limits.stash_capacity), limits.push_timeout),
       kind,
       deferred,
@@ -228,9 +258,13 @@ impl SharedTables {
       place,
       by_hand,
       calling_thread && own_slot.is_none(),
+      team,
     );
     if let (Err(_), Some((pool, slot))) = (&built, own_slot) {
       pool.remove(slot);
+    }
+    if let Ok((setup, _)) = &mut built {
+      setup.wrong_queue = wrong_queue;
     }
     built
   }

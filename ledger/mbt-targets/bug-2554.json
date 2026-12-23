@@ -1,0 +1,18 @@
+{
+  "issue": 2554,
+  "behavior": "When a system terminates, its scheduler closes after the last user termination callback has returned or panicked and before the end becomes visible. A callback can still schedule work and see a timer fire, the close then runs only the TaskRunOnClose tasks, once each, and later requests are refused. This holds with threads and when driven by hand",
+  "spec": "crates/actor/bundle/specs/scheduler_close_order.qnt",
+  "module": "scheduler_close_order",
+  "run": "callbackBooksTest",
+  "replay": "scheduler-close-order",
+  "evidence": {
+    "operation": "Register one termination callback and terminate the system. Inside the callback, book a one-shot task and let its time pass, then book a one-shot task and a TaskRunOnClose task. Let the callback return, and book once more",
+    "observation": "The bookings inside the callback are accepted and the due task fires there. The close after the callback runs only the TaskRunOnClose task, and the last booking is refused. Before the fix the scheduler is already closed when the callback starts",
+    "pending": {
+      "quint": "Locally, quint verify --max-steps=1 of scheduler_close_order_induction found no violation of `inductive`, and four broken copies of the model each violate it. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative controls (scheduler-close-order-mutants, scheduler-close-tasks-mutants) name the action and the field on which each broken version differs. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "The positive replay the_scheduler_closes_where_the_model_closes_it failed locally before the fix at `terminate`: the model has `open: true` and the system `open: false` while the first callback runs. There is no CI record of it",
+      "reach": "The CI job URL of the positive replay is filled in after the merge (docs/design/qnt-gap-check.md)"
+    }
+  }
+}

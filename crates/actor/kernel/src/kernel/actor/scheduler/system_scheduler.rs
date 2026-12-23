@@ -45,13 +45,13 @@ impl SystemScheduler {
       {
         let erased: Arc<dyn Any + Send + Sync> = scheduler.clone();
         if let Ok(wheel) = erased.downcast::<LightArrayRevolverScheduler>() {
-          wheel.set_failure_catcher(catcher);
+          wheel.join_system(catcher);
           return Self { wheel, custom: None, tick_duration_warning: None };
         }
       }
       #[cfg(not(target_has_atomic = "ptr"))]
       if let Some(wheel) = (scheduler.as_ref() as &dyn Any).downcast_ref::<LightArrayRevolverScheduler>() {
-        wheel.set_failure_catcher(catcher);
+        wheel.join_system(catcher);
         return Self { wheel: Arc::new(wheel.clone_handle()), custom: None, tick_duration_warning: None };
       }
     }

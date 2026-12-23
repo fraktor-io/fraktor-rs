@@ -1,0 +1,14 @@
+category: Temporary
+topic: Metadata entries of 64 MiB or more
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/RemoteInstrument.scala:252-272,433-439'
+current_behavior: >-
+  The length of an entry has 26 bits. Pekko cuts a longer length to 26 bits and
+  sends an entry whose length does not match its bytes. The kernel counts an
+  entry of 2^26 bytes or more as a failure of its instrument and sends the
+  message without it. The default frame limits of 256 KiB and 2 MiB rule out
+  such an entry, but a frame limit above 64 MiB can be configured.
+issue: '#2590'
+resolution_plan: >-
+  Follow Pekko, or obtain approval to keep the failure, when the connections
+  call the instruments with the room that their frame limit leaves.
+status: open

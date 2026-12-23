@@ -9,14 +9,15 @@ pub async fn fraktor_actor_kernel::kernel::pattern::retry<T, E, F>(attempt: impl
 pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize, mut should_retry: impl FnMut(&Result<T, E>) -> bool, mut wait_before_retry: impl FnMut(NonZeroUsize) -> W) -> Result<T, E> where F: Future<Output = Result<T, E>>, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutException> where F: Future, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_persistence::TokioPersistenceBundle::dispatch_supervised<R: PersistencePluginRegistry>(supervisor: &mut TokioTaskSupervisor<R>, config: &PersistenceConfig, command: PersistenceCommand) -> Option<TokioTaskReply>	persistence-bundle
-pub async fn fraktor_persistence::TokioPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &mut R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, TokioDriverError>	persistence-bundle
-pub async fn fraktor_persistence::TokioPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &mut R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, TokioDriverError>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, BundleError<M, TokioDriverError>>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, TokioDriverError>>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::restart_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid) -> Result<RestartOutcome<M>, BundleError<M, TokioDriverError>>	persistence-bundle
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive<F: PortFuture>(&self, operation: F) -> Result<F::Output, TokioDriverError>	persistence-adaptor-tokio-driver
-pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_durable_state_store<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, DurableStateError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>	persistence-adaptor-tokio-registry
-pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_journal<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, JournalError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>	persistence-adaptor-tokio-registry
-pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_journal_replay<R, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<ReplayResult, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>	persistence-adaptor-tokio-registry
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_durable_state_store<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, DurableStateError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>	persistence-adaptor-tokio-registry
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_journal<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, JournalError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>	persistence-adaptor-tokio-registry
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_journal_replay<R, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<ReplayResult, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>	persistence-adaptor-tokio-registry
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_read_journal<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, ReadJournalError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedReadJournal) -> RegistryFuture<'a, Result<T, ReadJournalError>>	persistence-adaptor-tokio-registry
-pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_snapshot_store<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, SnapshotError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>	persistence-adaptor-tokio-registry
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_snapshot_store<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, SnapshotError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>	persistence-adaptor-tokio-registry
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_with_timeout<F: PortFuture>(&self, operation: F, timeout: Duration) -> Result<F::Output, TokioDriverError>	persistence-adaptor-tokio-driver
 pub async fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::recv_raw(&mut self) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
 pub async fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::recv_reply(&mut self) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
@@ -38,6 +39,9 @@ pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::ticks_per_wheel(&sel
 pub const fn fraktor_actor_adaptor_embassy::EmbassyTimeClock::new() -> Self	embassy-time-clock
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::new(threads: NonZeroUsize) -> Self	std-fork-join-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::threads(&self) -> NonZeroUsize	std-fork-join-factory
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::new(core: usize) -> Self	std-thread-pool-executor
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::with_allow_core_timeout(mut self, allow_core_timeout: bool) -> Self	std-thread-pool-executor
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::with_keep_alive_time(mut self, keep_alive_time: Duration) -> Self	std-thread-pool-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
@@ -215,6 +219,7 @@ pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::n
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(value: i32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(self) -> i32	data-value
+pub const fn fraktor_actor_kernel::kernel::sync::CriticalU64::new(initial: u64) -> Self	critical-u64
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::get(self) -> i32	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::is_defined(self) -> bool	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::new(value: i32) -> Self	actor-address
@@ -222,7 +227,6 @@ pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::max_ticks(&s
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::new(max_ticks: u64) -> Option<Self>	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::turn(&self, behind: u64) -> CatchUpTurn	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::more_remains(&self) -> bool	stored-value
-pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::plan(budget: Option<CatchUpTickBudget>, behind: u64) -> Self	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::ticks(&self) -> u64	stored-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
@@ -238,6 +242,8 @@ pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::bucket(&self) -> usi
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::bucket_of(tick: i32, wheel_mask: usize) -> usize	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::for_task(elapsed_nanos: i64, tick_nanos: i64, delay_ticks: i32, wheel_tick: i32, wheel_mask: usize) -> Self	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::offset(&self) -> i32	stored-value
+pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::reaches(behind: u64, delay_ticks: i32) -> bool	scheduler-clock-read
+pub const fn fraktor_actor_kernel_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::sleep_before_tick(until_tick_nanos: i64, tick_nanos: i64) -> i64	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
@@ -269,6 +275,7 @@ pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::is_immediate(se
 pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	push-timeout
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::decide(kind: ClosedSystemMessageKind, watch_involves_dead_letters: bool) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::is_suppressed_system_dead_letter(kind: ClosedSystemMessageKind) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::decide(in_dead_letter: bool, carriage: SelectionCarriage, payload: EnvelopePayloadClass) -> Self	empty-reference-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::become_closed_won(self) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::can_be_scheduled(self, has_messages: bool, has_system_messages: bool) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::from_raw(word: u32) -> Self	mailbox-routing
@@ -393,6 +400,7 @@ pub const fn fraktor_actor_port::ConditionTicket::new(value: u64) -> Self	gap-po
 pub const fn fraktor_actor_port::ConditionTicket::value(self) -> u64	gap-ports
 pub const fn fraktor_actor_port::executor::ExecutorSettings::empty() -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::has_executor_overrides(&self) -> bool	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_attempt_teamwork(mut self, attempt_teamwork: bool) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_factor(mut self, factor: f64) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_max(mut self, max: usize) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_min(mut self, min: usize) -> Self	data-value
@@ -404,8 +412,8 @@ pub const fn fraktor_actor_port::executor::ExecutorSettings::with_parallelism_mi
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_throughput(mut self, throughput: u32) -> Self	data-value
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::as_u64(self) -> u64	coordinated-shutdown-hooks
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::new(value: u64) -> Self	coordinated-shutdown-hooks
-pub const fn fraktor_actor_typed::actor_system::Settings::restart_stash_capacity(&self) -> usize	gap-typed-runtime
-pub const fn fraktor_actor_typed::actor_system::Settings::with_restart_stash_capacity(mut self, capacity: usize) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed::actor_system::RestartStashCapacity::get(self) -> usize	stored-value
+pub const fn fraktor_actor_typed::actor_system::RestartStashCapacity::new(capacity: usize) -> Self	data-value
 pub const fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::is_poison_pill_interceptor(&self) -> bool	stored-value
 pub const fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::is_with_mdc_interceptor(&self) -> bool	stored-value
 pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::critical_log_level(&self) -> LogLevel	gap-typed-runtime
@@ -521,6 +529,7 @@ pub const fn fraktor_edge_domain::EdgeCreditBudget::new(capacity: u16, initial: 
 pub const fn fraktor_edge_domain::EdgeCreditBudget::reconnect_window(capacity: u16, buffered: u16) -> u16	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::replenish(&mut self, count: u16)	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::try_consume(&mut self, count: u16) -> bool	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeProfile::admits_connection(&self, waiting: u16) -> bool	edge-waiting-connections
 pub const fn fraktor_edge_domain::EdgeProfile::connect_timeout_millis(&self) -> u32	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::constrained() -> Self	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::empty_credit_budget(&self) -> EdgeCreditBudget	edge-credit-budget
@@ -528,6 +537,7 @@ pub const fn fraktor_edge_domain::EdgeProfile::initial_credits(&self) -> u16	edg
 pub const fn fraktor_edge_domain::EdgeProfile::max_frame_bytes(&self) -> u16	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::max_offline_queue(&self) -> u16	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::max_outbound_queue(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_waiting_connections(&self) -> u16	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeProfile::reconnect_backoff(&self) -> EdgeReconnectBackoff	edge-reconnect-backoff
 pub const fn fraktor_edge_domain::EdgeProfile::standard() -> Self	edge-profile-dto
 pub const fn fraktor_edge_domain::EdgeReconnectBackoff::advance(&mut self)	edge-reconnect-backoff
@@ -567,6 +577,7 @@ pub const fn fraktor_edge_kernel::message::EdgeActorId::new(value: u32) -> Self	
 pub const fn fraktor_edge_kernel::message::EdgeActorId::value(self) -> u32	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeMessage::new(target: EdgeActorId, payload: Vec<u8>) -> Self	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeMessage::target(&self) -> EdgeActorId	edge-message
+pub const fn fraktor_edge_kernel::wire::EdgeFrameDecoder::is_empty(&self) -> bool	edge-frame-decoder
 pub const fn fraktor_edge_kernel::wire::EdgeFrameDecoder::new(profile: EdgeProfile) -> Self	edge-frame-decoder
 pub const fn fraktor_edge_kernel::wire::EdgeWireCodec::new(profile: EdgeProfile) -> Self	edge-wire-codec
 pub const fn fraktor_edge_port::frame::EdgeFrame::kind(&self) -> EdgeFrameKind	edge-port-dto
@@ -579,6 +590,7 @@ pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::timeout(&se
 pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::with_timeout(mut self, timeout: Duration) -> Self	persistence-adaptor-tokio-driver
 pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::driver(&self) -> &TokioDriver	persistence-adaptor-tokio-supervisor
 pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::session_id(&self) -> u64	persistence-adaptor-tokio-supervisor
+pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::with_write_response_global_order(mut self, enabled: bool) -> Self	persistence-adaptor-tokio-supervisor
 pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
 pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
@@ -618,6 +630,11 @@ pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriter
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_sequence_nr(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::delay(self, attempt: u32) -> Duration	persistence-failure-backoff
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::new(min: Duration, max: Duration) -> Option<Self>	persistence-failure-backoff
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::next_restart(self, restarts: u32) -> Option<PendingRestart>	persistence-failure-backoff
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::with_max_restarts(mut self, max_restarts: NonZeroU32) -> Self	persistence-failure-backoff
+pub const fn fraktor_persistence_domain::journal_failure::JournalFailurePolicy::next_restart(self, restarts: u32, stop_requested: bool) -> Option<PendingRestart>	persistence-failure-backoff
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::last_delivery_id(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::max_unconfirmed(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::number_of_unconfirmed(&self) -> u64	persistence-state-and-delivery
@@ -631,6 +648,7 @@ pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator:
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::revision(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::journal_highest_sequence_nr(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::last_sequence_nr(&self) -> u64	persistence-recovery-and-journal
+pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::pending_restart(&self) -> Option<PendingRestart>	persistence-write-failure
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::phase(&self) -> EffectorPhase	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::replay_warnings(&self) -> u64	persistence-replay-warnings
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::session_id(&self) -> u64	persistence-recovery-and-journal
@@ -812,6 +830,10 @@ pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::registe
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::retired(&self) -> &BTreeSet<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::touch(&mut self, now_nanos: u64)	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::with_peer(uid: u64) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::is_finished(&self) -> bool	remote-instruments
+pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::new(received: &'a [u8], length: usize) -> Self	remote-instruments
+pub const fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::is_empty(&self) -> bool	remote-instrument-hooks
+pub const fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::times_serialization(&self) -> bool	remote-instrument-hooks
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::max_frame_size(self) -> usize	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::new(stream_id: u8, queue_index: usize, max_frame_size: usize) -> Self	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::queue_index(self) -> usize	remote-flush-and-large-stream
@@ -1048,6 +1070,15 @@ pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::passes_use
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::retry_armed(self) -> bool	remote-handshake-phase
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::decide(local: InstrumentId, entry: InstrumentId) -> Self	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::new(value: u8) -> Option<Self>	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::value(self) -> u8	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::data_end(self, start: usize, limit: usize) -> Option<usize>	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::from_word(word: u32) -> Option<Self>	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::id(self) -> InstrumentId	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::length(self) -> u32	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::new(id: InstrumentId, length: u32) -> Option<Self>	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::word(self) -> u32	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::evaluate(address_matches: bool, local_uid: u64, target_uid: u64) -> Self	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::should_publish(self) -> bool	remote-quarantine-admission
@@ -1533,6 +1564,14 @@ pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::add_availabl
 pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::offer(self, available: bool, priority: u64) -> PriorityPick	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::start(random: u64, total: u64) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::graph_ops::WireTapBranch::controls_upstream(self) -> bool	stream-wire-tap-branch-decision
+pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::admit(self, open: bool, buffered: usize, attached: usize) -> PartitionAdmission	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::new(start_after: usize, buffer_size: usize) -> Option<Self>	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::on_registrations(self, attached: usize) -> Self	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::releases_waiting(self, attached: usize) -> bool	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::PartitionRoute::judge(chosen: Option<usize>, offered: bool, attached: bool) -> Self	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::new(buffer_size: usize) -> Option<Self>	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::on_read(self) -> Self	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::take_one(self) -> Option<Self>	stream-hub
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::abort(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::new(chase_limit: u32, events_remaining: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::try_consume(self) -> Option<Self>	gap-stream-domain
@@ -1694,7 +1733,6 @@ pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::IN_TAB
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::NUMBER_UNIT: u64	waiting-run
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::WAITING: u64	waiting-run
 pub const fraktor_actor_kernel_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
-pub const fraktor_actor_typed::actor_system::Settings::DEFAULT_RESTART_STASH_CAPACITY: usize	gap-typed-runtime
 pub const fraktor_actor_typed::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
 pub const fraktor_actor_typed::props::MailboxSelector::DEFAULT_MAILBOX_ID: &'static str	typed-default-mailbox
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-value
@@ -1763,6 +1801,8 @@ pub const fraktor_remote_kernel_domain::framing::FrameLimits::DEFAULT: Self	data
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::DEFAULT: Self	data-value
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::LEGACY: Self	data-value
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::LENGTH: usize	data-value
+pub const fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::MAX: u8	remote-instrument-entry
+pub const fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::LENGTH_LIMIT: u32	remote-instrument-entry
 pub const fraktor_remote_kernel_domain::system_message::SeqNo::FIRST: Self	data-value
 pub const fraktor_remote_kernel_domain::system_message::SeqNo::ZERO: Self	data-value
 pub const fraktor_stream::dsl::Compression::MAX_BYTES_PER_CHUNK_DEFAULT: i32	data-value
@@ -1877,8 +1917,10 @@ pub enum fraktor_actor_kernel_domain::dispatch::PushTimeout	push-timeout
 pub enum fraktor_actor_kernel_domain::dispatch::ShutdownSchedule	dispatcher-lifecycle
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute	mailbox-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute	empty-reference-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage	empty-reference-routing
 pub enum fraktor_actor_kernel_domain::event::EventFilterSource	dead-letter-warning-subscription
 pub enum fraktor_actor_kernel_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::LoggerInitVerdict	gap-actor-domain
@@ -1961,6 +2003,7 @@ pub enum fraktor_edge_domain::wire::EdgePayloadProgress	edge-frame-limit
 pub enum fraktor_edge_kernel::message::EdgeTellOutcome	edge-message
 pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
+pub enum fraktor_persistence::BundleError<M, E>	data-value
 pub enum fraktor_persistence_adaptor_std::driver::DriverError	persistence-adaptor-std-driver
 pub enum fraktor_persistence_adaptor_tokio::driver::TokioDriverError	persistence-adaptor-tokio-driver
 pub enum fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest	persistence-adaptor-tokio-supervisor
@@ -1971,10 +2014,12 @@ pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
 pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
+pub enum fraktor_persistence_domain::journal_failure::JournalFailurePolicy	data-value
 pub enum fraktor_persistence_kernel::delivery::DeliveryError	data-value
 pub enum fraktor_persistence_kernel::durable_state::DurableStateOutcome	data-value
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceCommand	data-value
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceOutcome<M>	data-value
+pub enum fraktor_persistence_kernel::lifecycle::RestartError	data-value
 pub enum fraktor_persistence_kernel::replay::ReplayFilterMode	data-value
 pub enum fraktor_persistence_port::durable_state::DurableStateError	data-value
 pub enum fraktor_persistence_port::journal::JournalError	data-value
@@ -1998,6 +2043,8 @@ pub enum fraktor_remote_kernel::kernel::compress::HeavyHittersError	remote-heavy
 pub enum fraktor_remote_kernel::kernel::compression::CompressionMessage	data-value
 pub enum fraktor_remote_kernel::kernel::compression::TableKind	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
+pub enum fraktor_remote_kernel::kernel::connection::InboundEvent<'a, M>	remote-quarantine-notice
+pub enum fraktor_remote_kernel::kernel::connection::InboundMessage<M>	remote-quarantine-notice
 pub enum fraktor_remote_kernel::kernel::control::ControlPayload<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::control_junction::InboundControlAction<M>	remote-control-junction
 pub enum fraktor_remote_kernel::kernel::control_junction::JunctionMessage<M>	remote-control-junction
@@ -2014,6 +2061,8 @@ pub enum fraktor_remote_kernel::kernel::framing::FramingError	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingPhase	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::HandshakeMessage	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::OutboundItem<M>	data-value
+pub enum fraktor_remote_kernel::kernel::handshake::RefusedOrigin	remote-inbound-deserialization
+pub enum fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::large_message::LargeMessageError	remote-flush-and-large-stream
 pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendOutcome	data-value
@@ -2047,6 +2096,7 @@ pub enum fraktor_remote_kernel_domain::handshake::CallbackAction	remote-handshak
 pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
+pub enum fraktor_remote_kernel_domain::instrument_metadata::EntryMatch	data-value
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision	data-value
 pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
@@ -2131,6 +2181,8 @@ pub enum fraktor_stream_kernel_domain::graph_ops::OrElseInput	stream-or-else-inp
 pub enum fraktor_stream_kernel_domain::graph_ops::PartitionTarget	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::PriorityPick	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::WireTapBranch	stream-wire-tap-branch-decision
+pub enum fraktor_stream_kernel_domain::hub::PartitionAdmission	stream-hub
+pub enum fraktor_stream_kernel_domain::hub::PartitionRoute	stream-hub
 pub enum fraktor_stream_kernel_domain::lifecycle::CancelCauseKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::lifecycle::IteratorCompletion	stream-iterator-completion
@@ -2217,7 +2269,7 @@ pub fn fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks::shared() -> 
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-fork-join-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::default_dispatcher() -> Self	std-scaled-dispatcher-factories
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::internal_dispatcher() -> Self	std-scaled-dispatcher-factories
-pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-thread-pool-executor
+pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, config: ThreadPoolConfig) -> Self	std-thread-pool-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	std-scaled-pool-size
 pub fn fraktor_actor_adaptor_std::tracing_callsites::RuntimeCallsite::dispatch(&'static self, values: &[& str])	std-runtime-callsites
 pub fn fraktor_actor_adaptor_std::tracing_callsites::callsite(level: Level, target: &str, fields: &[& str]) -> Option<&'static RuntimeCallsite>	std-runtime-callsites
@@ -2509,6 +2561,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_ac
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_initialized(&self) -> bool	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::on_termination<F>(&self, callback: F) where F: Fn(&ActorRef) + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_failed_directly(&self, target: &ActorRef) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_setup<R>(&self, read: impl FnOnce(&ActorSystemSetup) -> R) -> Option<R>	restart-stash-capacity-setting
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self)	dead-letter-routing
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_then<E: ExtensionId, S: Send + 'static>(&self, id: &E, state: S, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>, on_complete: impl FnOnce(S, ExtensionOutcome<E>) + Send + 'static) -> Option<(S, ExtensionOutcome<E>)>	extension-registration
@@ -2796,6 +2849,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_warning_en
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A])	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::new(event_stream: &EventStream, log_source: &str, log_class: LogClass) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::set_mdc(&mut self, mdc: Option<&Mdc>)	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::warning_with_cause<C, A>(&self, cause: C, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + 'static, A: fmt::Display	stream-stage-error-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationException::message(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationException::new(message: String) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::default_logger() -> Self	gap-actor-event
@@ -3673,6 +3727,9 @@ pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerDetails::ne
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::identifier_from_config(&self, key: &str) -> Option<SerializerId>	serialization-identifiers
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::system(&mut self) -> &mut ActorSystem	serialization-extension-creation
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::types(&mut self) -> &mut SerializableTypes	serialization-config
+pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::fetch_add(&self, step: u64, _order: Ordering) -> u64	critical-u64
+pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::fetch_update(&self, _set_order: Ordering, fetch_order: Ordering, mut next: impl FnMut(u64) -> Option<u64>) -> Result<u64, u64>	critical-u64
+pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::load(&self, _order: Ordering) -> u64	critical-u64
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::is_off(&self) -> bool	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::is_on(&self) -> bool	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::switch_off(&self) -> bool	gap-host-sync
@@ -3823,7 +3880,7 @@ pub fn fraktor_actor_port::CompletionSignal::wait(&self)	typed-extension-initial
 pub fn fraktor_actor_port::DeadLetterTrampoline::run(&self, job: DeadLetterJob)	gap-ports
 pub fn fraktor_actor_port::DeadlineTimer::schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutor::execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution>	gap-ports
-pub fn fraktor_actor_port::DispatcherExecutor::is_at_full_throttle(&self) -> bool	std-fork-join-throttle
+pub fn fraktor_actor_port::DispatcherExecutor::is_at_full_throttle(&self) -> bool	std-executor-throttle
 pub fn fraktor_actor_port::DispatcherExecutor::shutdown(&self)	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
@@ -3848,8 +3905,10 @@ pub fn fraktor_actor_port::QueueCondition::enroll(&self) -> ConditionTicket	gap-
 pub fn fraktor_actor_port::QueueCondition::signal(&self)	gap-ports
 pub fn fraktor_actor_port::QueueCondition::signal_all(&self)	gap-ports
 pub fn fraktor_actor_port::QueueConditionFactory::new_condition(&self) -> Box<dyn QueueCondition>	gap-ports
+pub fn fraktor_actor_port::RejectedExecution::cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	data-value
 pub fn fraktor_actor_port::RejectedExecution::into_task(self) -> Box<dyn FnOnce() + Send>	gap-ports
 pub fn fraktor_actor_port::RejectedExecution::new(task: Box<dyn FnOnce() + Send>) -> Self	gap-ports
+pub fn fraktor_actor_port::RejectedExecution::with_cause(self, cause: Box<dyn Error + Send + Sync>) -> Self	data-value
 pub fn fraktor_actor_port::TaskSpawner::detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<Self, T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn<T: Send + 'static>(&self, task: impl Future<Output = T> + Send + 'static) -> Self::Join<T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T>	gap-ports
@@ -3941,6 +4000,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystemView::receptionist(&self) -
 pub fn fraktor_actor_typed::actor_system::Settings::classic_settings(&self) -> &ClassicSettings	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::name(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::new(classic_settings: ClassicSettings) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::Settings::restart_stash_capacity(&self) -> usize	restart-stash-capacity-setting
 pub fn fraktor_actor_typed::actor_system::Settings::setup(&self) -> &ActorSystemSetup	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::ClassicSchedulerOps::to_typed(&self) -> Arc<dyn Scheduler>	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::PropsAdapter::props<T: Clone + Send + Sync + 'static>(behavior: Behavior<T>, deploy: &Props) -> ClassicProps	gap-typed-runtime
@@ -4100,7 +4160,6 @@ pub fn fraktor_actor_typed::context::ActorContext::watch_ref_with(&mut self, oth
 pub fn fraktor_actor_typed::context::ActorContext::watch_ref_with_debug(&mut self, other: &ActorRef<Infallible>, message: T) where T: PartialEq + fmt::Debug	typed-watch-failure-text
 pub fn fraktor_actor_typed::context::ActorContext::watch_with<U: 'static>(&mut self, other: &ActorRef<U>, message: T) where T: PartialEq	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::watch_with_debug<U: 'static>(&mut self, other: &ActorRef<U>, message: T) where T: PartialEq + fmt::Debug	typed-watch-failure-text
-pub fn fraktor_actor_typed::context::AskRequest::into_map_response(self) -> ErasedAskResponseMapper<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::map_response(&self) -> &ErasedAskResponseMapper<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::map_target<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> AskRequest<U>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::new<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, TimeoutException>) -> T + Send + Sync + 'static) -> Self	gap-typed-runtime
@@ -4517,6 +4576,8 @@ pub fn fraktor_config_kernel::value::Origin::description(&self) -> &str	stored-v
 pub fn fraktor_config_kernel::value::Origin::line(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::Origin::new(description: &str, line: usize) -> Self	data-value
 pub fn fraktor_config_kernel::value::Origin::with_line(&self, line: usize) -> Self	stored-value
+pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::into_props(self) -> Props	edge-tokio-gateway
+pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::new(listener: TcpListener, executor: Handle, profile: EdgeProfile, offline_policy: EdgeOfflinePolicy, receiver: ActorRef) -> Self	edge-tokio-gateway
 pub fn fraktor_edge_kernel::EdgeClientBridge::connect(&mut self, clock: &dyn EdgeClockPort, timer: &mut dyn EdgeTimerPort) -> Result<(), EdgeSessionError>	edge-client-bridge
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_queued(&mut self) -> Vec<EdgeMessage>	edge-client-bridge
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_received(&mut self) -> Vec<EdgeMessage>	edge-client-bridge
@@ -4538,9 +4599,8 @@ pub fn fraktor_edge_kernel::EdgeGatewayProxy::poll_link(&mut self, link: &mut dy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::queued_messages(&self) -> usize	edge-gateway-proxy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::reject_handshake(&mut self, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError>	edge-gateway-proxy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::tell(&mut self, message: &EdgeMessage, link: &mut dyn EdgeLinkPort) -> Result<EdgeTellOutcome, EdgeLinkError>	edge-gateway-proxy
-pub fn fraktor_edge_kernel::EdgeGatewaySession::close(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
 pub fn fraktor_edge_kernel::EdgeGatewaySession::exchange(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
-pub fn fraktor_edge_kernel::EdgeGatewaySession::open(&mut self, link: L)	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::open(&mut self, mut link: L) -> Vec<EdgeMessage>	edge-gateway-session
 pub fn fraktor_edge_kernel::EdgeGatewaySession::queued_messages(&self) -> usize	edge-gateway-session
 pub fn fraktor_edge_kernel::EdgeGatewaySession::stop(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
 pub fn fraktor_edge_kernel::EdgeGatewaySession::tell(&mut self, message: &EdgeMessage) -> Result<EdgeTellOutcome, EdgeLinkError>	edge-gateway-session
@@ -4558,13 +4618,14 @@ pub fn fraktor_edge_port::EdgeTimerPort::arm(&mut self, deadline_millis: u64)	ed
 pub fn fraktor_edge_port::frame::EdgeFrame::payload(&self) -> &[u8]	edge-port-dto
 pub fn fraktor_persistence::StdPersistenceBundle::durable_state_coordinator(persistence_id: impl Into<String>) -> DurableStateCoordinator	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::file_plugin_registry(root: impl AsRef<Path>, journal_id: PersistencePluginId, snapshot_id: PersistencePluginId, durable_state_id: PersistencePluginId) -> io::Result<StdPluginRegistry>	persistence-bundle
-pub fn fraktor_persistence::StdPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &mut R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, DriverError>	persistence-bundle
-pub fn fraktor_persistence::StdPersistenceBundle::persistent_actor<M>(config: PersistenceConfig) -> PersistentActor<M>	persistence-bundle
-pub fn fraktor_persistence::StdPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &mut R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, DriverError>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, BundleError<M, DriverError>>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::persistent_actor<M>(config: PersistenceConfig, writer: WriterUuid) -> PersistentActor<M>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, DriverError>>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::restart_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid) -> Result<RestartOutcome<M>, BundleError<M, DriverError>>	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::sync_driver() -> SyncDriver	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::sync_driver_with_timeout(timeout: Duration) -> SyncDriver	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::durable_state_coordinator(persistence_id: impl Into<String>) -> DurableStateCoordinator	persistence-bundle
-pub fn fraktor_persistence::TokioPersistenceBundle::persistent_actor<M>(config: PersistenceConfig) -> PersistentActor<M>	persistence-bundle
+pub fn fraktor_persistence::TokioPersistenceBundle::persistent_actor<M>(config: PersistenceConfig, writer: WriterUuid) -> PersistentActor<M>	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::plugin_registry() -> TokioPluginRegistry	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::task_supervisor<R: PersistencePluginRegistry>(registry: R, driver: TokioDriver) -> TokioTaskSupervisor<R>	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::tokio_driver() -> TokioDriver	persistence-bundle
@@ -4583,11 +4644,11 @@ pub fn fraktor_persistence_adaptor_std::driver::DriverShutdown::is_triggered(&se
 pub fn fraktor_persistence_adaptor_std::driver::DriverShutdown::new() -> Self	persistence-adaptor-std-driver
 pub fn fraktor_persistence_adaptor_std::driver::DriverShutdown::trigger(&self)	persistence-adaptor-std-driver
 pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive<F: PortFuture>(&self, operation: F) -> Result<F::Output, DriverError>	persistence-adaptor-std-driver
-pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_durable_state_store<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, DurableStateError>, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_durable_state_store<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, DurableStateError>, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>	persistence-adaptor-std-registry
 pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_immediate<F: PortFuture>(operation: F) -> Option<F::Output>	persistence-adaptor-std-driver-immediate
-pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_journal<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, JournalError>, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>	persistence-adaptor-std-registry
-pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_journal_replay<R, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<ReplayResult, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>	persistence-adaptor-std-registry
-pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_snapshot_store<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, SnapshotError>, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_journal<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, JournalError>, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_journal_replay<R, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<ReplayResult, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_snapshot_store<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, SnapshotError>, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>	persistence-adaptor-std-registry
 pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_with_timeout<F: PortFuture>(&self, operation: F, timeout: Duration) -> Result<F::Output, DriverError>	persistence-adaptor-std-driver
 pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::new() -> Self	persistence-adaptor-std-driver
 pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::with_shutdown(mut self, shutdown: DriverShutdown) -> Self	persistence-adaptor-std-driver
@@ -4633,24 +4694,24 @@ pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::new(max_unconf
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::on_redeliver_tick(&mut self, now: u64) -> RedeliveryTick<D, M> where D: Clone, M: Clone	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>) -> Result<(), DeliveryError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::unconfirmed_ids(&self) -> Vec<u64>	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::dispatch_delete_object<S: DurableStateStorePort, E>(store: &mut S, persistence_id: &str, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<(), DurableStateError>, E>	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::dispatch_delete_object<S: DurableStateStorePort, E>(store: &S, persistence_id: &str, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<(), DurableStateError>, E>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::dispatch_get_object<S: DurableStateStorePort, E>(store: &S, persistence_id: &str, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<(Option<DurableStateRecord>, u64), DurableStateError>, E>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::dispatch_load_snapshot<S: SnapshotStorePort, E>(store: &S, persistence_id: &str, selection: SnapshotSelection, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<Option<SnapshotRecord>, SnapshotError>, E>	persistence-port-future
 pub fn fraktor_persistence_kernel::dispatch_read_highest<J: JournalPort, E>(journal: &J, persistence_id: &str, from_sequence_nr: u64, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<u64, JournalError>, E>	persistence-port-future
 pub fn fraktor_persistence_kernel::dispatch_replay_messages<J: JournalPort, E>(journal: &J, read: ReplayRead<'_>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<ReplayResult, E>	persistence-port-future
-pub fn fraktor_persistence_kernel::dispatch_upsert_object<S: DurableStateStorePort, E>(store: &mut S, record: DurableStateRecord, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<(), DurableStateError>, E>	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::dispatch_write_messages<J: JournalPort, E>(journal: &mut J, batches: Vec<JournalWriteBatch>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<WriteResult, E>	persistence-port-future
+pub fn fraktor_persistence_kernel::dispatch_upsert_object<S: DurableStateStorePort, E>(store: &S, record: DurableStateRecord, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<(), DurableStateError>, E>	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::dispatch_write_messages<J: JournalPort, E>(journal: &J, batches: Vec<JournalWriteBatch>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<WriteResult, E>	persistence-port-future
 pub fn fraktor_persistence_kernel::drive<F: PortFuture, E>(operation: F, waker: &Waker, mut wait: impl FnMut() -> Result<(), E>) -> Result<F::Output, E>	persistence-port-future
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::begin_get(&mut self) -> (u64, u64)	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::begin_new_incarnation(&mut self) -> u64	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::confirm_write_settled(&mut self)	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::current_state(&self) -> (Option<&DurableStateRecord>, u64)	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_delete<S: DurableStateStorePort, E>(&mut self, store: &mut S, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_delete_via_registry<R: PersistencePluginRegistry + ?Sized, E>(&mut self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_delete<S: DurableStateStorePort, E>(&mut self, store: &S, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_delete_via_registry<R: PersistencePluginRegistry + ?Sized, E>(&mut self, registry: &R, plugin_id: Option<&PersistencePluginId>, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_get<S: DurableStateStorePort, E>(&mut self, store: &S, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_get_via_registry<R: PersistencePluginRegistry + ?Sized, E>(&mut self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_upsert<S: DurableStateStorePort, E>(&mut self, store: &mut S, record: DurableStateRecord, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_upsert_via_registry<R: PersistencePluginRegistry + ?Sized, E>(&mut self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, record: DurableStateRecord, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_get_via_registry<R: PersistencePluginRegistry + ?Sized, E>(&mut self, registry: &R, plugin_id: Option<&PersistencePluginId>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_upsert<S: DurableStateStorePort, E>(&mut self, store: &S, record: DurableStateRecord, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_upsert_via_registry<R: PersistencePluginRegistry + ?Sized, E>(&mut self, registry: &R, plugin_id: Option<&PersistencePluginId>, record: DurableStateRecord, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::new(persistence_id: String) -> Self	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::on_get_result(&mut self, incarnation: u64, request_id: u64, result: Result<(Option<DurableStateRecord>, u64), DurableStateError>) -> DurableStateOutcome	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::on_unchecked_delete_reconciled(&mut self, incarnation: u64, request_id: u64, result: Result<(Option<DurableStateRecord>, u64), DurableStateError>) -> DurableStateOutcome	persistence-state-and-delivery
@@ -4659,25 +4720,27 @@ pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::on_wr
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::persistence_id(&self) -> &str	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_delete(&mut self, expected_revision: Option<u64>) -> Result<(u64, u64, Option<u64>), DurableStateError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_upsert(&mut self, record: DurableStateRecord) -> Result<(u64, u64, DurableStateRecord), DurableStateError>	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::new(persistence_id: String, writer_uuid: String) -> Self	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::new(persistence_id: String) -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::accept_snapshot(&mut self, accepted: bool) -> Vec<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::ack_replay_batch(&mut self, session_id: u64, batch_id: u64) -> Option<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::mark_terminated(&mut self) -> Option<PersistenceOutcome<M>>	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::new(config: PersistenceConfig) -> Self	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_backoff_elapsed(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::new(config: PersistenceConfig, writer: WriterUuid) -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_command(&mut self, command: M) -> PersistenceOutcome<M>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_highest_sequence_nr(&mut self, session_id: u64, result: Result<u64, JournalError>) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_messages_deleted(&self, session_id: u64, to_sequence_nr: u64, result: &Result<(), JournalError>, only_one_snapshot: bool) -> Option<PersistenceCommand>	persistence-retention-deletions
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_messages_deleted(&mut self, session_id: u64, to_sequence_nr: u64, result: &Result<(), JournalError>, only_one_snapshot: bool) -> Option<PersistenceCommand>	persistence-retention-deletions
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_replay_page(&mut self, session_id: u64, batch_id: u64, result: ReplayResult) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_snapshot_loaded(&mut self, session_id: u64, result: Result<Option<SnapshotRecord>, SnapshotError>) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_snapshot_saved(&mut self, session_id: u64, sequence_nr: u64, result: Result<(), SnapshotError>, only_one_snapshot: bool) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-retention-deletions
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_snapshots_deleted(&mut self, session_id: u64)	persistence-retention-deletions
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_timeout(&mut self, session_id: u64, batch_id: u64) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_write_result(&mut self, session_id: u64, batch_id: u64, result: WriteResult) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::persist(&mut self, mut events: Vec<JournalRecord>) -> Result<PersistenceCommand, JournalError>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::pop_stashed(&mut self) -> Option<M>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::request_stop(&mut self) -> Option<PersistenceCommand>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::restart(&mut self, writer: WriterUuid) -> Result<(Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>), RestartError>	persistence-write-failure
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::start(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::stashed_len(&self) -> usize	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::take_unhandled(&mut self) -> Vec<M>	persistence-write-failure
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::complete(&mut self, result: WriteResult) -> Vec<(String, u64, WriteResult)>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::enqueue(&mut self, batch_id: u64, batch: JournalWriteBatch)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::is_in_flight(&self, persistence_id: &str) -> bool	persistence-recovery-and-journal
@@ -4689,26 +4752,26 @@ pub fn fraktor_persistence_kernel::replay::ReplayFilter::push(&mut self, record:
 pub fn fraktor_persistence_kernel::replay::ReplayPager::accept_page(&mut self, session_id: u64, batch_id: u64, result: ReplayResult) -> Option<Result<Vec<JournalRecord>, ReplayFailure>>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::replay::ReplayPager::new(persistence_id: String, session_id: u64, batch_id: u64, from_sequence_nr: u64, to_sequence_nr: u64, max_events: u64, page_size: u64) -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::replay::ReplayPager::next_read(&self) -> Option<ReplayRead<'_>>	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::resolve_durable_state_store<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a mut R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a mut dyn ErasedDurableStateStore, DurableStateError>	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::resolve_journal<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a mut R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a mut dyn ErasedJournal, JournalError>	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::resolve_snapshot_store<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a mut R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a mut dyn ErasedSnapshotStore, SnapshotError>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::resolve_durable_state_store<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a dyn ErasedDurableStateStore, DurableStateError>	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::resolve_journal<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a dyn ErasedJournal, JournalError>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::resolve_snapshot_store<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a dyn ErasedSnapshotStore, SnapshotError>	persistence-recovery-and-journal
 pub fn fraktor_persistence_port::PersistencePluginId::as_str(&self) -> &str	data-value
 pub fn fraktor_persistence_port::PersistencePluginId::new(raw: impl AsRef<str>) -> Option<Self>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_durable_state_store_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_journal_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_read_journal_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_snapshot_store_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
-pub fn fraktor_persistence_port::PersistencePluginRegistry::durable_state_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore>	persistence-durable-state-port
-pub fn fraktor_persistence_port::PersistencePluginRegistry::journal(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal>	persistence-journal-port
+pub fn fraktor_persistence_port::PersistencePluginRegistry::durable_state_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore>	persistence-durable-state-port
+pub fn fraktor_persistence_port::PersistencePluginRegistry::journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedJournal>	persistence-journal-port
 pub fn fraktor_persistence_port::PersistencePluginRegistry::read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal>	persistence-read-journal-port
-pub fn fraktor_persistence_port::PersistencePluginRegistry::snapshot_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore>	persistence-snapshot-port
-pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::delete_object<'a>(&'a mut self, persistence_id: &'a str, expected_revision: Option<u64>) -> Self::DeleteFuture<'a>	persistence-durable-state-port
+pub fn fraktor_persistence_port::PersistencePluginRegistry::snapshot_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore>	persistence-snapshot-port
+pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::delete_object<'a>(&'a self, persistence_id: &'a str, expected_revision: Option<u64>) -> Self::DeleteFuture<'a>	persistence-durable-state-port
 pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::get_object<'a>(&'a self, persistence_id: &'a str) -> Self::GetFuture<'a>	persistence-durable-state-port
-pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_>	persistence-durable-state-port
-pub fn fraktor_persistence_port::journal::JournalPort::delete_messages_to<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a>	persistence-journal-port
+pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::upsert_object(&self, record: DurableStateRecord) -> Self::UpsertFuture<'_>	persistence-durable-state-port
+pub fn fraktor_persistence_port::journal::JournalPort::delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a>	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalPort::read_highest_sequence_nr<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64) -> Self::HighestSeqNrFuture<'a>	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalPort::replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a>	persistence-journal-port
-pub fn fraktor_persistence_port::journal::JournalPort::write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_>	persistence-journal-port
+pub fn fraktor_persistence_port::journal::JournalPort::write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_>	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::highest_sequence_nr(&self) -> Option<u64>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::into_records(self) -> Vec<JournalRecord>	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::is_empty(&self) -> bool	data-value
@@ -4717,29 +4780,31 @@ pub fn fraktor_persistence_port::journal::JournalWriteBatch::lowest_sequence_nr(
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::persistence_id(&self) -> &str	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::records(&self) -> &[JournalRecord]	data-value
+pub fn fraktor_persistence_port::journal::WriterUuid::as_str(&self) -> &str	data-value
+pub fn fraktor_persistence_port::journal::WriterUuid::new(value: impl Into<String>) -> Option<Self>	data-value
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::ChangesFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_persistence_id<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> Self::EventsByIdFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::EventsByTagFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::persistence_ids<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> Self::IdsFuture<'a>	persistence-read-journal-port
-pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::delete_object_erased<'a>(&'a mut self, persistence_id: &'a str, expected_revision: Option<u64>) -> RegistryFuture<'a, Result<(), DurableStateError>>	persistence-durable-state-port
+pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::delete_object_erased<'a>(&'a self, persistence_id: &'a str, expected_revision: Option<u64>) -> RegistryFuture<'a, Result<(), DurableStateError>>	persistence-durable-state-port
 pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::get_object_erased<'a>(&'a self, persistence_id: &'a str) -> RegistryFuture<'a, Result<(Option<DurableStateRecord>, u64), DurableStateError>>	persistence-durable-state-port
-pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::upsert_object_erased(&mut self, record: DurableStateRecord) -> RegistryFuture<'_, Result<(), DurableStateError>>	persistence-durable-state-port
-pub fn fraktor_persistence_port::registry::ErasedJournal::delete_messages_to_erased<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> RegistryFuture<'a, Result<(), JournalError>>	persistence-journal-port
+pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::upsert_object_erased(&self, record: DurableStateRecord) -> RegistryFuture<'_, Result<(), DurableStateError>>	persistence-durable-state-port
+pub fn fraktor_persistence_port::registry::ErasedJournal::delete_messages_to_erased<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> RegistryFuture<'a, Result<(), JournalError>>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedJournal::read_highest_sequence_nr_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64) -> RegistryFuture<'a, Result<u64, JournalError>>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedJournal::replay_messages_erased<'a>(&'a self, read: ReplayRead<'a>) -> RegistryFuture<'a, ReplayResult>	persistence-journal-port
-pub fn fraktor_persistence_port::registry::ErasedJournal::write_messages_erased(&mut self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult>	persistence-journal-port
+pub fn fraktor_persistence_port::registry::ErasedJournal::write_messages_erased(&self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedReadJournal::durable_state_changes_erased<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalChange>, ReadJournalError>>	persistence-read-journal-port
 pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_persistence_id_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>	persistence-read-journal-port
 pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_tag_erased<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>	persistence-read-journal-port
 pub fn fraktor_persistence_port::registry::ErasedReadJournal::persistence_ids_erased<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> RegistryFuture<'a, Result<Vec<String>, ReadJournalError>>	persistence-read-journal-port
-pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshot_erased<'a>(&'a mut self, persistence_id: &'a str, sequence_nr: u64, timestamp_millis: Option<u64>) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
-pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshots_erased<'a>(&'a mut self, persistence_id: &'a str, criteria: SnapshotSelection) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
+pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshot_erased<'a>(&'a self, persistence_id: &'a str, sequence_nr: u64, timestamp_millis: Option<u64>) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
+pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshots_erased<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::load_snapshot_erased<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> RegistryFuture<'a, Result<Option<SnapshotRecord>, SnapshotError>>	persistence-snapshot-port
-pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::save_snapshot_erased(&mut self, snapshot: SnapshotRecord) -> RegistryFuture<'_, Result<(), SnapshotError>>	persistence-snapshot-port
-pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshot<'a>(&'a mut self, persistence_id: &'a str, sequence_nr: u64, timestamp_millis: Option<u64>) -> Self::DeleteFuture<'a>	persistence-snapshot-port
-pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshots<'a>(&'a mut self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a>	persistence-snapshot-port
+pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::save_snapshot_erased(&self, snapshot: SnapshotRecord) -> RegistryFuture<'_, Result<(), SnapshotError>>	persistence-snapshot-port
+pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshot<'a>(&'a self, persistence_id: &'a str, sequence_nr: u64, timestamp_millis: Option<u64>) -> Self::DeleteFuture<'a>	persistence-snapshot-port
+pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshots<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a>	persistence-snapshot-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a>	persistence-snapshot-port
-pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::save_snapshot(&mut self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_>	persistence-snapshot-port
+pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_>	persistence-snapshot-port
 pub fn fraktor_persistence_testkit::dilated(duration: Duration) -> Duration	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::is_parked(&self) -> bool	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::new() -> Self	persistence-testkit
@@ -4910,8 +4975,7 @@ pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incar
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::send_quarantined(&mut self, notice: &Quarantined)	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, U, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<U, O, T, C>, mut reply: impl ReplyRoute<O>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<U>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, U, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<U, O, T, C>, mut reply: impl ReplyRoute<O>, mut events: impl FnMut(InboundEvent<'_, M>)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<U>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send_compression(&mut self, outlet: &mut O, message: &CompressionMessage)	remote-compression-wire
@@ -5032,6 +5096,18 @@ pub fn fraktor_remote_kernel::kernel::handshake::HandshakeReply::into_response(s
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::control_lane(&self) -> HandshakeSettings	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::lane(&self, stream: StreamId) -> HandshakeSettings	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::liveness_probe_interval(&self) -> Duration	remote-handshake-transport-settings
+pub fn fraktor_remote_kernel::kernel::instrument::InstrumentError::new(reason: impl Into<Cow<'static, str>>) -> Self	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::identifier(&self) -> InstrumentId	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) -> Result<(), InstrumentError>	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) -> Result<(), InstrumentError>	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::read_metadata(&mut self, message: &InstrumentedMessage<'_, M>, metadata: &[u8]) -> Result<(), InstrumentError>	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::serialization_timing_enabled(&self) -> bool	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::write_metadata(&mut self, message: &InstrumentedMessage<'_, M>, write: &mut dyn FnMut(&[u8])) -> Result<(), InstrumentError>	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::deserialize(&mut self, message: &InstrumentedMessage<'_, M>, mut entries: MetadataEntries<'_>)	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::new(mut instruments: Vec<Box<dyn RemoteInstrument<M>>>, log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static) -> Self	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::serialize(&mut self, message: &InstrumentedMessage<'_, M>, room: usize) -> Option<Vec<u8>>	remote-instruments
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::cached_send_queue_index(&self, path: &str) -> Option<usize>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue(&mut self, path: &str, path_uid: u64, payload_len: usize) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::new(large_destinations: Vec<String>, outbound_lanes: usize, maximum_frame_size: usize, maximum_large_frame_size: usize) -> Result<Self, Box<LargeMessageError>>	remote-flush-and-large-stream
@@ -5794,7 +5870,7 @@ pub fn fraktor_stream_kernel::kernel::hub::MergeHub::buffered(&self) -> usize	st
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::cancel(&self)	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::drain_and_complete(&self)	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::is_stopped(&self) -> bool	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::new(max_total_buffer_size: usize) -> Self	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::MergeHub::new(per_producer_buffer_size: usize, max_total_buffer_size: usize) -> Self	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::process_registration(&self) -> bool	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::producer(&self) -> MergeHubProducer<T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHub::pull(&self) -> HubPoll<T>	stream-hub
@@ -5802,16 +5878,19 @@ pub fn fraktor_stream_kernel::kernel::hub::MergeHubProducer::finish(&self)	strea
 pub fn fraktor_stream_kernel::kernel::hub::MergeHubProducer::push(&self, element: T) -> Result<(), T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::MergeHubProducer::status(&self) -> HubPeerStatus	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::buffered(&self) -> usize	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::complete(&self)	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::fail(&self, error: StreamError)	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::complete(&mut self)	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::fail(&mut self, error: StreamError)	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::failure(&self) -> Option<StreamError>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::is_stopped(&self) -> bool	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::new(buffer_size: usize, partitioner: impl Fn(&[usize], &T) -> Option<usize> + Send + Sync + 'static) -> Self	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::offer(&self, element: T) -> Result<(), T>	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::register(&self) -> PartitionHubConsumer<T>	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::new(start_after_nr_of_consumers: usize, buffer_size: usize, partitioner: impl FnMut(&[usize], &T) -> Option<usize> + Send + 'static) -> Self	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::offer(&mut self, element: T) -> Result<(), T>	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::process_registrations(&mut self)	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::source(&self) -> PartitionHubSource<T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::cancel(&self)	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::poll(&self) -> HubPoll<T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::queued(&self) -> usize	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::status(&self) -> HubPeerStatus	stream-hub
+pub fn fraktor_stream_kernel::kernel::hub::PartitionHubSource::register(&self) -> PartitionHubConsumer<T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_all(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_delivered_slot(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::deliver_slot(&mut self)	gap-stream-runtime
@@ -6066,8 +6145,8 @@ pub fn fraktor_stream_kernel::kernel::stage::StageLogic::label(&self) -> &str	ga
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::new(in_connections: Vec<usize>, out_connections: Vec<usize>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::own_actor(&mut self, actor: ActorRef)	stream-typed-actor-source-sink
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::pending_cancellation_inlets(&self) -> Vec<InletId>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_attributes(&mut self, effective: &Attributes)	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) + Send + 'static)	stream-stage-actor
-pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_cancellation_strategy(&mut self, strategy: CancellationStrategy)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_in_handler(&mut self, index: usize, handler: Box<dyn InHandler>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_label(&mut self, label: impl Into<String>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_out_handler(&mut self, index: usize, handler: Box<dyn OutHandler>)	gap-stream-runtime
@@ -6120,6 +6199,7 @@ pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_remote_stre
 pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_timer(&mut self, timer: StreamRefTimer) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver::resolve(&self, serialized: &str) -> Option<ActorPath>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver::to_serialization_format(&self, partner: &ActorPath) -> String	stream-ref-pairing
+pub fn fraktor_stream_kernel::kernel::substream::GroupByStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry, inherited: &Attributes) -> Result<StageLogic, StreamError>	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::GroupByStage::new(max_substreams: NonZeroUsize, key_for: impl Fn(&T) -> Result<K, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SplitStage::after(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SplitStage::when(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
@@ -7286,6 +7366,10 @@ pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::Ig
 pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishPlainDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishSuppressedDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::ReplyDeathWatchNotification { existence_confirmed: bool, address_terminated: bool }	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::Ignore	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::PublishPlainDeadLetter	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::PublishSuppressedDeadLetter	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::ReplyEmptyIdentity	empty-reference-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::DeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Identify	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Plain	mailbox-routing
@@ -7296,6 +7380,9 @@ pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::Publi
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishSuppressedDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::ReplyEmptyIdentity	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::WrapInPlainDeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Direct	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::FannedOut	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Selected	empty-reference-routing
 pub fraktor_actor_kernel_domain::event::EventFilterSource::EventStream(i64)	dead-letter-warning-subscription
 pub fraktor_actor_kernel_domain::event::EventFilterSource::Sink	dead-letter-warning-subscription
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::AskFailed	gap-actor-domain
@@ -7470,6 +7557,7 @@ pub fraktor_actor_port::dns::resolv_conf::ResolvConfParseError::InvalidNdots	dat
 pub fraktor_actor_port::executor::ExecutorKind::Default	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ForkJoin	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ThreadPool	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::attempt_teamwork: Option<bool>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_factor: Option<f64>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_max: Option<usize>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_min: Option<usize>	data-value
@@ -7680,6 +7768,9 @@ pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeAck	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeReject	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Ping	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Pong	edge-port-dto
+pub fraktor_persistence::BundleError::Interrupted { cause: E, outcomes: Vec<PersistenceOutcome<M>>, commands: Vec<PersistenceCommand> }	data-value
+pub fraktor_persistence::BundleError::RestartPending(PendingRestart)	data-value
+pub fraktor_persistence::BundleError::Stopped	data-value
 pub fraktor_persistence::PersistBatchOutcome::commands: Vec<PersistenceCommand>	persistence-bundle
 pub fraktor_persistence::PersistBatchOutcome::outcomes: Vec<PersistenceOutcome<M>>	persistence-bundle
 pub fraktor_persistence_adaptor_std::driver::DriverError::Shutdown	persistence-adaptor-std-driver
@@ -7741,6 +7832,10 @@ pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::Disabled	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
+pub fraktor_persistence_domain::journal_failure::JournalFailurePolicy::RestartWithBackoff(JournalFailureBackoff)	data-value
+pub fraktor_persistence_domain::journal_failure::JournalFailurePolicy::Stop	data-value
+pub fraktor_persistence_domain::journal_failure::PendingRestart::attempt: u32	data-value
+pub fraktor_persistence_domain::journal_failure::PendingRestart::delay: Duration	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::deleted: bool	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::manifest: String	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::payload: Message	data-value
@@ -7779,13 +7874,11 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::LoadSnapshot { se
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ReadHighestSequenceNr { session_id: u64, batch_id: u64, persistence_id: String, from_sequence_nr: u64 }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ReplayPage { session_id: u64, batch_id: u64, persistence_id: String, from_sequence_nr: u64, to_sequence_nr: u64, raw_offset: u64, max: u64 }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::SaveSnapshot { session_id: u64, record: SnapshotRecord }	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ScheduleBackoff { attempt: u32, delay_millis: u64 }	data-value
+pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ScheduleBackoff { attempt: u32, delay: Duration }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::StopActor	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::WriteBatch { session_id: u64, batch_id: u64, batches: Vec<JournalWriteBatch> }	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::backoff_base_millis: u64	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::backoff_max_millis: u64	data-value
+pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::journal_failure_policy: JournalFailurePolicy	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::journal_plugin_id: Option<PersistencePluginId>	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::max_write_retries: u32	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::persistence_id: String	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::recovery: Recovery	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_filter_mode: ReplayFilterMode	data-value
@@ -7794,7 +7887,6 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_window_size
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::retention: RetentionCriteria	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_plugin_id: Option<PersistencePluginId>	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::stash_capacity: NonZeroU64	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::writer_uuid: String	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::CommandDiscarded(M)	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::CommandReady(M)	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::CommandStashed	data-value
@@ -7810,6 +7902,8 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::SnapshotSaveFaile
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::SnapshotSaved { sequence_nr: u64 }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::StashOverflow(M)	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::Stopped	data-value
+pub fraktor_persistence_kernel::lifecycle::RestartError::NotPending	data-value
+pub fraktor_persistence_kernel::lifecycle::RestartError::SameWriter	data-value
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::Fail	data-value
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::Off	data-value
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::RepairByDiscardOld	data-value
@@ -7953,6 +8047,13 @@ pub fraktor_remote_kernel::kernel::compression::TableKind::Manifest	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::allocated: usize	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::index: u16	data-value
 pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingError)	data-value
+pub fraktor_remote_kernel::kernel::connection::InboundEvent::Delivered { envelope: &'a InboundEnvelope, message: M }	remote-inbound-deserialization
+pub fraktor_remote_kernel::kernel::connection::InboundEvent::Dropped(EnvelopeError)	remote-inbound-deserialization
+pub fraktor_remote_kernel::kernel::connection::InboundEvent::Refused { envelope: &'a InboundEnvelope, message: InboundMessage<M>, origin: RefusedOrigin }	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundEvent::ThisActorSystemQuarantined(ThisActorSystemQuarantinedEvent)	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundMessage::Compression(CompressionMessage)	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundMessage::Quarantined(Quarantined)	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundMessage::User(M)	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Embedded { parent: &'a ControlPayload<'a>, number: u32 }	data-value
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Message(&'a [u8])	data-value
 pub fraktor_remote_kernel::kernel::control_junction::InboundControlAction::Dropped(JunctionMessage<M>)	remote-control-junction
@@ -8031,6 +8132,19 @@ pub fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::inject
 pub fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::quarantine_idle_outbound_after: Duration	data-value
 pub fraktor_remote_kernel::kernel::handshake::OutboundItem::HandshakeReq(HandshakeReq)	data-value
 pub fraktor_remote_kernel::kernel::handshake::OutboundItem::User(M)	data-value
+pub fraktor_remote_kernel::kernel::handshake::RefusedOrigin::Quarantined	remote-inbound-deserialization
+pub fraktor_remote_kernel::kernel::handshake::RefusedOrigin::Unknown	remote-inbound-deserialization
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::Malformed	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::NoData(InstrumentId)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::NoLocalInstruments(MetadataEntries<'a>)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::NoLocalMatch(InstrumentId)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::ReadFailed(InstrumentId, InstrumentError)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::ReceivedFailed(InstrumentId, InstrumentError)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::SentFailed(InstrumentId, InstrumentError)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::WriteFailed(InstrumentId, InstrumentError)	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::message: &'a M	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::recipient: Option<&'a str>	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::sender: Option<&'a str>	data-value
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameExceedsBudget { stream_id: u8, payload_len: usize, max_frame_size: usize }	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameSizeTooSmall { setting: &'static str, size: usize, min_size: usize }	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::InvalidLaneCount { outbound_lanes: usize }	remote-flush-and-large-stream
@@ -8217,6 +8331,9 @@ pub fraktor_remote_kernel_domain::handshake::HandshakePhase::TimedOut	data-value
 pub fraktor_remote_kernel_domain::handshake::HandshakePhase::Waiting	data-value
 pub fraktor_remote_kernel_domain::handshake::InputDisposition::Deliver	remote-handshake-phase
 pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-handshake-phase
+pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::Read	remote-instrument-entry
+pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipEntry	remote-instrument-entry
+pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipLocal	remote-instrument-entry
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Active	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
@@ -8567,6 +8684,12 @@ pub fraktor_stream_kernel_domain::graph_ops::PriorityPick::Selected	gap-stream-d
 pub fraktor_stream_kernel_domain::graph_ops::PriorityPick::Skip(PriorityDraw)	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::WireTapBranch::Main	stream-wire-tap-branch-decision
 pub fraktor_stream_kernel_domain::graph_ops::WireTapBranch::Tap	stream-wire-tap-branch-decision
+pub fraktor_stream_kernel_domain::hub::PartitionAdmission::Refuse	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionAdmission::Route	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionAdmission::Wait	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionRoute::Deliver(usize)	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionRoute::Discard	stream-hub
+pub fraktor_stream_kernel_domain::hub::PartitionRoute::Unknown(usize)	stream-hub
 pub fraktor_stream_kernel_domain::interpreter::ChaseBudget::limit: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::interpreter::ChaseBudget::remaining: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::interpreter::EventBudget::limit: u32	gap-stream-domain
@@ -8922,6 +9045,7 @@ pub mod fraktor_persistence_adaptor_tokio::supervisor	persistence-adaptor-tokio-
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
 pub mod fraktor_persistence_domain::effector	namespace
 pub mod fraktor_persistence_domain::event_sourcing	namespace
+pub mod fraktor_persistence_domain::journal_failure	namespace
 pub mod fraktor_persistence_kernel::adapter	namespace
 pub mod fraktor_persistence_kernel::delivery	namespace
 pub mod fraktor_persistence_kernel::durable_state	namespace
@@ -8956,6 +9080,7 @@ pub mod fraktor_remote_kernel::kernel::flush	namespace
 pub mod fraktor_remote_kernel::kernel::flush::flush_on_shutdown	namespace
 pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
+pub mod fraktor_remote_kernel::kernel::instrument	data-value
 pub mod fraktor_remote_kernel::kernel::large_message	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel::kernel::quarantine::association	namespace
@@ -8976,6 +9101,7 @@ pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
 pub mod fraktor_remote_kernel_domain::handshake	namespace
+pub mod fraktor_remote_kernel_domain::instrument_metadata	data-value
 pub mod fraktor_remote_kernel_domain::quarantine	namespace
 pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
@@ -9046,6 +9172,7 @@ pub mod fraktor_stream_kernel_domain::converters	namespace
 pub mod fraktor_stream_kernel_domain::file_io	namespace
 pub mod fraktor_stream_kernel_domain::framing	namespace
 pub mod fraktor_stream_kernel_domain::graph_ops	namespace
+pub mod fraktor_stream_kernel_domain::hub	namespace
 pub mod fraktor_stream_kernel_domain::interpreter	namespace
 pub mod fraktor_stream_kernel_domain::lifecycle	namespace
 pub mod fraktor_stream_kernel_domain::port	namespace
@@ -9117,6 +9244,7 @@ pub struct fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError	gap-
 pub struct fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks	coordinated-shutdown-hooks
 pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor	std-fork-join-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory	std-fork-join-factory
+pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig	std-thread-pool-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor	std-thread-pool-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory	std-thread-pool-factory
 pub struct fraktor_actor_adaptor_std::tracing_callsites::RuntimeCallsite	std-runtime-callsites
@@ -9405,6 +9533,7 @@ pub struct fraktor_actor_kernel::kernel::serialization::Serializers	data-value
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup	serialization-config
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializerDetails	data-value
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext<'a>	data-value
+pub struct fraktor_actor_kernel::kernel::sync::CriticalU64	critical-u64
 pub struct fraktor_actor_kernel::kernel::sync::SpinLockFactory	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::sync::switch::LockedSwitch<'a>	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::sync::switch::Switch	gap-host-sync
@@ -9455,6 +9584,7 @@ pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdow
 pub struct fraktor_actor_typed::actor_ref::ActorRef<T>	gap-typed-runtime
 pub struct fraktor_actor_typed::actor_ref::ActorRefResolver	typed-actor-ref-resolver
 pub struct fraktor_actor_typed::actor_system::ActorSystem<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed::actor_system::RestartStashCapacity	data-value
 pub struct fraktor_actor_typed::actor_system::Settings	gap-typed-runtime
 pub struct fraktor_actor_typed::adapter::PropsAdapter	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::AnyBehaviorInterceptor<'a>	gap-typed-runtime
@@ -9547,6 +9677,7 @@ pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
 pub struct fraktor_config_kernel::value::FiniteF64	config-kernel-json
 pub struct fraktor_config_kernel::value::Origin	config-kernel-json
 pub struct fraktor_edge::EdgeConfig	edge-bundle
+pub struct fraktor_edge_adaptor_tokio::TokioEdgeGateway	edge-tokio-gateway
 pub struct fraktor_edge_domain::EdgeCreditBudget	edge-credit-budget
 pub struct fraktor_edge_domain::EdgeProfile	edge-profile-dto
 pub struct fraktor_edge_domain::EdgeReconnectBackoff	edge-reconnect-backoff
@@ -9583,6 +9714,8 @@ pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	da
 pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
+pub struct fraktor_persistence_domain::journal_failure::JournalFailureBackoff	persistence-failure-backoff
+pub struct fraktor_persistence_domain::journal_failure::PendingRestart	data-value
 pub struct fraktor_persistence_kernel::adapter::PersistentRepr	data-value
 pub struct fraktor_persistence_kernel::delivery::AtLeastOnceDelivery<D, M>	persistence-state-and-delivery
 pub struct fraktor_persistence_kernel::delivery::DeliverySnapshot<D, M>	data-value
@@ -9601,6 +9734,7 @@ pub struct fraktor_persistence_port::journal::JournalRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-port-batch-selection
 pub struct fraktor_persistence_port::journal::ReplayFailure	persistence-journal-port
 pub struct fraktor_persistence_port::journal::ReplayRead<'a>	persistence-journal-port
+pub struct fraktor_persistence_port::journal::WriterUuid	data-value
 pub struct fraktor_persistence_port::read_journal::ReadJournalChange	data-value
 pub struct fraktor_persistence_port::read_journal::ReadJournalEnvelope	data-value
 pub struct fraktor_persistence_port::registry::RegistryFuture<'a, T>	persistence-journal-port
@@ -9684,6 +9818,10 @@ pub struct fraktor_remote_kernel::kernel::handshake::AssociationState	data-value
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeReply	data-value
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeSettings	data-value
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings	remote-handshake-transport-settings
+pub struct fraktor_remote_kernel::kernel::instrument::InstrumentError	data-value
+pub struct fraktor_remote_kernel::kernel::instrument::InstrumentedMessage<'a, M>	data-value
+pub struct fraktor_remote_kernel::kernel::instrument::MetadataEntries<'a>	data-value
+pub struct fraktor_remote_kernel::kernel::instrument::RemoteInstruments<M>	data-value
 pub struct fraktor_remote_kernel::kernel::large_message::LargeMessageRouter	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::large_message::StreamLaneDecision	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler	remote-quarantine-runtime
@@ -9753,6 +9891,8 @@ pub struct fraktor_remote_kernel_domain::framing::FrameLimits	data-value
 pub struct fraktor_remote_kernel_domain::framing::TcpMagic	data-value
 pub struct fraktor_remote_kernel_domain::handshake::HandshakeAcceptance	data-value
 pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
+pub struct fraktor_remote_kernel_domain::instrument_metadata::InstrumentId	data-value
+pub struct fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry	data-value
 pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
@@ -9923,6 +10063,7 @@ pub struct fraktor_stream_kernel::kernel::hub::MergeHub<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::MergeHubProducer<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::PartitionHub<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::PartitionHubConsumer<T>	stream-hub
+pub struct fraktor_stream_kernel::kernel::hub::PartitionHubSource<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::interpreter::Connection	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::GraphInterpreter	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot	gap-stream-runtime
@@ -10076,6 +10217,8 @@ pub struct fraktor_stream_kernel_domain::graph_ops::PartitionDownstreams	gap-str
 pub struct fraktor_stream_kernel_domain::graph_ops::PortBounds	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel_domain::graph_ops::PortSlot	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::graph_ops::PriorityDraw	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::hub::PartitionIntake	stream-hub
+pub struct fraktor_stream_kernel_domain::hub::ProducerDemand	stream-hub
 pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
 pub struct fraktor_stream_kernel_domain::interpreter::EventBudget	gap-stream-domain
@@ -10294,6 +10437,7 @@ pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connec
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handshake-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::HandshakeOutlet<M>	remote-handshake-runtime
+pub trait fraktor_remote_kernel::kernel::instrument::RemoteInstrument<M>: Send	data-value
 pub trait fraktor_remote_port::FrameSinkPort	remote-framing-sink
 pub trait fraktor_remote_port::RemoteClockPort	remote-handshake-runtime
 pub trait fraktor_remote_port::RemoteFlightRecorderPort	remote-adaptor-std-tcp
@@ -10341,6 +10485,8 @@ pub type fraktor_actor_kernel::kernel::collections::index::ConcurrentMultiMap<K,
 pub type fraktor_actor_kernel::kernel::message::MessageEnvelope::Message	data-value
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	target-portable-arc-alias
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = sync::Arc<T>	target-portable-arc-alias
+pub type fraktor_actor_kernel::kernel::sync::SharedU64 = CriticalU64	critical-u64
+pub type fraktor_actor_kernel::kernel::sync::SharedU64 = portable_atomic::AtomicU64	critical-u64
 pub type fraktor_actor_port::DeadLetterJob = Box<dyn FnOnce() + Send + 'static>	gap-ports
 pub type fraktor_actor_port::DeadlineDecision = Box<dyn FnOnce() -> Option<DeadlineJob> + Send>	gap-ports
 pub type fraktor_actor_port::DeadlineJob = Box<dyn FnOnce() + Send>	gap-ports
@@ -10353,6 +10499,7 @@ pub type fraktor_actor_typed::context::ErasedMessageAdapter<T> = Arc<dyn Fn(Box<
 pub type fraktor_actor_typed::context::PipedAdaptation<T> = Box<dyn FnOnce() -> T + Send>	typed-pipe-to-self
 pub type fraktor_actor_typed::extension::ExtensionId::Ext	typed-extensions
 pub type fraktor_actor_typed::internal::context::erased::RewrapBehaviorFn<'a, U> = &'a dyn Fn(&Behavior<U>) -> Box<dyn Any + Send>	data-value
+pub type fraktor_persistence::RestartOutcome<M> = Result<Vec<PersistenceOutcome<M>>, RestartError>	persistence-bundle
 pub type fraktor_persistence_port::durable_state::DurableStateStorePort::DeleteFuture<'a>	persistence-durable-state-port
 pub type fraktor_persistence_port::durable_state::DurableStateStorePort::GetFuture<'a>	persistence-durable-state-port
 pub type fraktor_persistence_port::durable_state::DurableStateStorePort::UpsertFuture<'a>	persistence-durable-state-port

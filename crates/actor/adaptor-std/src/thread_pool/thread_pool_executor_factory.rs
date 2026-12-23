@@ -14,26 +14,26 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Makes a fixed pool of threads for each dispatcher that asks.
+//! Makes a pool of threads for each dispatcher that asks.
 
 use alloc::boxed::Box;
 use core::num::NonZeroUsize;
 
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 
-use super::scaled_pool_size;
-use super::ThreadPoolExecutor;
+use super::{scaled_pool_size, ThreadPoolConfig, ThreadPoolExecutor};
 
 #[cfg(test)]
 #[path = "thread_pool_executor_factory_test.rs"]
 mod tests;
 
-/// Makes a [`ThreadPoolExecutor`] of a fixed number of threads.
+/// Makes a [`ThreadPoolExecutor`] of up to a given number of threads.
 ///
 /// Mirrors Pekko's `ThreadPoolExecutorConfigurator` with `fixed-pool-size`
 /// (`AbstractDispatcher.scala`); [`scaled_pool_size`]
-/// gives the number the way `ThreadPoolConfig.scaledPoolSize` does. A
-/// pinned dispatcher asks for one thread.
+/// gives the number the way `ThreadPoolConfig.scaledPoolSize` does. The threads
+/// start with the tasks and end after 60 idle seconds ([`ThreadPoolConfig::new`]).
+/// The one thread of a pinned dispatcher stays.
 ///
 /// It takes only the number of threads from a dispatcher's settings and always
 /// makes a [`ThreadPoolExecutor`], also when the settings name the
@@ -60,7 +60,7 @@ impl ThreadPoolExecutorFactory {
     Self::new(NonZeroUsize::MIN.saturating_add(15))
   }
 
-  /// Returns the number of threads each pool this factory creates starts.
+  /// Returns the most threads that each pool of this factory has.
   #[must_use]
   pub const fn threads(&self) -> NonZeroUsize {
     self.threads
@@ -69,15 +69,15 @@ impl ThreadPoolExecutorFactory {
 
 impl DispatcherExecutorFactory for ThreadPoolExecutorFactory {
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ThreadPoolExecutor::new(name, self.threads))
+    Box::new(ThreadPoolExecutor::new(name, ThreadPoolConfig::new(self.threads.get())))
   }
 
   fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
     let threads = settings.resolve_threads(scaled_pool_size).unwrap_or(self.threads);
-    Box::new(ThreadPoolExecutor::new(name, threads))
+    Box::new(ThreadPoolExecutor::new(name, ThreadPoolConfig::new(threads.get())))
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ThreadPoolExecutor::new(name, NonZeroUsize::MIN))
+    Box::new(ThreadPoolExecutor::new(name, ThreadPoolConfig::pinned()))
   }
 }

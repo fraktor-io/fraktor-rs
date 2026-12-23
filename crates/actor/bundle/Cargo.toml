@@ -98,6 +98,11 @@ path = "tests/port_contract/main.rs"
 required-features = ["std"]
 
 [[test]]
+name = "auto_receive"
+path = "tests/auto_receive/main.rs"
+required-features = ["std"]
+
+[[test]]
 name = "integration"
 path = "tests/integration.rs"
 required-features = ["std"]
@@ -105,6 +110,11 @@ required-features = ["std"]
 [[test]]
 name = "actor_selection_ask_mbt"
 path = "tests/actor_selection_ask_mbt.rs"
+
+[[test]]
+name = "balancing_team_pool_mbt"
+path = "tests/balancing_team_pool_mbt.rs"
+required-features = ["std"]
 
 # Tests defining #[global_allocator] must remain standalone binaries.
 [[test]]
@@ -378,10 +388,6 @@ path = "tests/supervisor_misc_lifecycle_mbt_test.rs"
 [[test]]
 name = "supervisor_strategy_mbt_test"
 path = "tests/supervisor_strategy_mbt_test.rs"
-
-[[test]]
-name = "system_scheduler_drive_mbt_test"
-path = "tests/system_scheduler_drive_mbt_test.rs"
 
 [[test]]
 name = "system_termination_mbt_test"

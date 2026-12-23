@@ -81,7 +81,7 @@ impl TlsStage {
     let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("tlsGraphStage");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     let core = SharedCore::new(TlsStageCore::new(self.closing), "TlsStage");
     let turn_core = core.clone();
     let turn = logic.async_callback(move |cx, (): ()| drive(&turn_core, cx, |core, cx| core.run_turn(cx)));

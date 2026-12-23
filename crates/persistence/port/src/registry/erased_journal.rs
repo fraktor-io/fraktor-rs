@@ -26,26 +26,12 @@ use crate::{
 /// Object-safe view of a [`JournalPort`]. Each dispatched operation boxes its future once.
 pub trait ErasedJournal: Send + Sync + 'static {
   /// Dispatches [`JournalPort::write_messages`].
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::registry::ErasedJournal;
-  /// fn shared(journal: &dyn ErasedJournal) {
-  ///   drop(journal.write_messages_erased(Vec::new()));
-  /// }
-  /// ```
-  fn write_messages_erased(&mut self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult>;
+  fn write_messages_erased(&self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult>;
   /// Dispatches [`JournalPort::replay_messages`].
   fn replay_messages_erased<'a>(&'a self, read: ReplayRead<'a>) -> RegistryFuture<'a, ReplayResult>;
   /// Dispatches [`JournalPort::delete_messages_to`].
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::registry::ErasedJournal;
-  /// fn shared(journal: &dyn ErasedJournal) {
-  ///   drop(journal.delete_messages_to_erased("orders", 1));
-  /// }
-  /// ```
   fn delete_messages_to_erased<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     to_sequence_nr: u64,
   ) -> RegistryFuture<'a, Result<(), JournalError>>;
@@ -58,7 +44,7 @@ pub trait ErasedJournal: Send + Sync + 'static {
 }
 
 impl<J: JournalPort> ErasedJournal for J {
-  fn write_messages_erased(&mut self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult> {
+  fn write_messages_erased(&self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult> {
     RegistryFuture::erase(self.write_messages(batches))
   }
 
@@ -67,7 +53,7 @@ impl<J: JournalPort> ErasedJournal for J {
   }
 
   fn delete_messages_to_erased<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     to_sequence_nr: u64,
   ) -> RegistryFuture<'a, Result<(), JournalError>> {

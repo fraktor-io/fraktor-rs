@@ -23,6 +23,7 @@ use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
 use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, MailboxRun, RunRef};
 use crate::kernel::dispatch::pool::{DispatcherPool, Ticket};
+use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use dispatcher_tickets_mbt_test::{mailbox, Probe};
 
@@ -38,13 +39,38 @@ impl<C: MailboxCell> ManualExecutor<C> {
       | ManualTask::Run(run) => Some((run.mailbox_address(), run.number_for_replay()?)),
       | _ => None,
     };
-    self.tasks.with(|tasks| tasks.as_ref().map(|queue| queue.tasks.iter().map(entry).collect()))
+    self.tasks.with(|tasks| tasks.as_ref().map(|queue| queue.tasks.iter().map(|task| entry(task)).collect()))
+  }
+
+  /// Returns whether no task waits.
+  pub(crate) fn is_empty(&self) -> bool {
+    self.tasks.with(|tasks| tasks.as_ref().is_none_or(|queue| queue.tasks.is_empty()))
+  }
+
+  /// Takes the first runnable task, when it is a run that takes no turn of
+  /// the user guardian.
+  pub(crate) fn pop_run(this: &Arc<Self>) -> Option<MailboxRun<C>> {
+    let (task, turn) = Self::pop(this)?;
+    match (task.into_parts(), turn) {
+      | ((_, ManualTask::Run(run)), None) => Some(run),
+      | _ => None,
+    }
   }
 
   /// Returns how many tasks wait, for a replay that follows a drive step by
   /// step (`executor/reserved_end_waits_mbt_test.rs`).
   pub(crate) fn waiting_tasks(&self) -> usize {
     self.tasks.with(|tasks| tasks.as_ref().map_or(0, |queue| queue.tasks.len()))
+  }
+
+  /// Returns what `read` finds in each envelope of the list, in order. A
+  /// closed list answers `None`.
+  pub(crate) fn envelopes_for_replay<T>(&self, read: impl Fn(&Envelope) -> T) -> Option<Vec<T>> {
+    let entry = |task: &ManualTask<C>| match task {
+      | ManualTask::Envelope(envelope) => Some(read(envelope)),
+      | _ => None,
+    };
+    self.tasks.with(|tasks| tasks.as_ref().map(|queue| queue.tasks.iter().filter_map(|task| entry(task)).collect()))
   }
 
   /// The second look of a sender, for a test that puts a step of another
@@ -76,7 +102,7 @@ impl Bench {
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let named = Arc::new(spin::Mutex::new(Vec::new()));
     let tickets = Arc::clone(&named);
-    let pool = DispatcherPool::new(vec![Arc::new(Taking)], None, Box::new(|| {}));
+    let pool = DispatcherPool::new(vec![Arc::new(Taking)], None, Box::new(|_| {}));
     manual.install_pool(
       pool,
       Box::new(move |_, run| {

@@ -656,19 +656,9 @@ fn watch_guardians_from_outside(system: &mut ActorSystem, log: &Log) -> ActorSys
 }
 
 fn start_system_branch(world: &mut World) {
-  let log = Arc::clone(&world.log);
-  let holder = world.system.function_ref("holder", move |_: Option<&ActorRef>, _: Message| {
-    log.lock().unwrap().push("handler:holder".to_string());
-  });
   world
     .system
-    .downgrade()
-    .try_spawn_child(
-      &holder,
-      ordered_member("system_kept", None, &world.log),
-      Some("system_kept"),
-      SupervisorStrategy::default_strategy(),
-    )
+    .system_actor_of(ordered_member("system_kept", None, &world.log), "system_kept")
     .expect("the system branch child is started");
 }
 

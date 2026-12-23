@@ -109,7 +109,7 @@ processed by the thread running the target actor. Supporting multiple threads re
 |:---|:---|
 | `ActorSystem.executor`, `WeakActorSystem.executor` | `Arc<spin::Mutex<Executor>>` and `sync::Weak`. `spin` is already a dependency |
 | `EventStream.setup` | `Arc<spin::Mutex<StreamSetup>>` |
-| `ActorEventBus.subscriptions` (`ActorEventBus` in `kernel/event/actor_event_bus.rs`, touched from termination callbacks) | Split into the subscription table and the set of watched subscribers. The bus owns the subscription table without a lock, and shares only the set, the pending-removal list, and a flag via `Arc<spin::Mutex<…>>` (§2.4) |
+| `ActorEventBus.subscriptions` (`ActorEventBus` in `kernel/event/actor_event_bus.rs`, touched from termination callbacks) | Split into the subscription table and the set of watched subscribers. The bus owns the subscription table without a lock, and shares only the set, the pending-removal list, and a flag via `Arc<spin::Mutex<…>>` (§2.4). #2454 replaced this shape |
 | The 4 internal places above | `Actor: Send`, `+ Send` on frame and FSM functions, `S: Send, D: Send` on `Fsm<S, D>`, `+ Send` on termination callbacks |
 | Unit tests `actor_system_value_test.rs` (3 places) and `actor_event_bus_test.rs` (2 places) | Change `borrow` to `lock` |
 
@@ -135,7 +135,7 @@ path. In ownership-model terms, these changes sit on the "thread boundary" side.
 | `ActorSystem.executor` (field in `actor_system_value.rs` and `ActorSystem::with_setup`) | `Rc<RefCell<Executor>>` | `Arc<spin::Mutex<Executor>>` | 1 per system | Only on creation and drop. `ActorSystem` methods do not change the refcount (1 CAS for `try_lock`) |
 | `WeakActorSystem.executor` (field in `weak_actor_system.rs`) | `rc::Weak` | `sync::Weak` | 1 per `downgrade`. Current callers: `ActorSystem::with_setup` (for event stream), `ActorSystem::downgrade`, `attach_wait_driver` in `adaptor/ask_driver.rs`, testkit `TestKit::with_settings`, `TestProbe::with_settings_and_name`, `TestLatch::ready` | 1 atomic increment/decrement pair on `upgrade` per method call. Only 2 paths run per message: when testkit drives the system via `WeakActorSystem::run_one`, and ask waiting registered via `attach_wait_driver` (`AskFuture::try_await_result` → `drive_until` → `step_system` → `WeakActorSystem::run_one`, a public adaptor API whose only current caller is testkit `FraktorSpec::new`). Production execution loops hold a strong reference so they do not hit this path (re-review 2 (b)). §7.5 S3 exercises the same function and measures its speed there |
 | `EventStream.setup` (field in `event_stream.rs` and `EventStream::new`) | `Rc<RefCell<StreamSetup>>` | `Arc<spin::Mutex<StreamSetup>>` | 1 per system; +1 per `EventStream` clone | On clone and when reading/writing setup (subscribe, starting logger and unsubscriber). Not touched on the `publish` path |
-| `ActorEventBus.subscriptions` (field in `actor_event_bus.rs` and `ActorEventBus::new`) | `Rc<RefCell<Subscriptions>>` and `rc::Weak` | The bus owns the subscription table without a lock. The watched subscriber set, pending-removal list, and an `AtomicBool` flag are shared with termination callbacks via `Arc<spin::Mutex<…>>` (the flag sits outside the Mutex) and `sync::Weak` | 1 per bus; 1 `Weak` inside the termination callback | On subscribe, unsubscribe, and termination notification. `publish` performs a single `Acquire` load of the flag, with no lock and no refcount change (paragraph below) |
+| `ActorEventBus.subscriptions` (field in `actor_event_bus.rs` and `ActorEventBus::new`) | `Rc<RefCell<Subscriptions>>` and `rc::Weak` | The bus owns the subscription table without a lock. The watched subscriber set, pending-removal list, and an `AtomicBool` flag are shared with termination callbacks via `Arc<spin::Mutex<…>>` (the flag sits outside the Mutex) and `sync::Weak` | 1 per bus; 1 `Weak` inside the termination callback | On subscribe, unsubscribe, and termination notification. `publish` performs a single `Acquire` load of the flag, with no lock and no refcount change (paragraph below). #2454 replaced this shape |
 
 **Reshaping `ActorEventBus` (re-review 2 (a))**: Currently `ActorEventBus::publish` borrows the subscription table on every
 event via `self.subscriptions.borrow().subscribers_of(&classifier)`. Wrapping it directly in `Arc<spin::Mutex<_>>` would take
@@ -153,6 +153,24 @@ inside the termination callback at the same point as today, "unsubscribe subscri
 `tests/event_bus_spec.rs` (which waits for the debug event before using the bus) also continues to pass. Deferring both
 cleanup and the debug event until the next operation, as originally suggested in review, would break that test, so sharing
 only the watched set was chosen instead.
+
+**How the bus shares its subscriptions now (#2454)**: The Stage 1 shape took its lock with `try_lock` and panicked when it was
+held (D5). That rule was for the stages in which one thread drives the system. Since Stage 5 a subscriber stops on a pool thread,
+so the termination callback can meet a thread that uses the bus. One of the two then panicked. Either a call of the bus failed, or
+the subscriber that had stopped stayed in the table. The bus now works as Pekko's `ManagedActorClassification` does
+(`event/EventBus.scala:277-383`, v2.0.0). The subscriptions are one immutable `Mappings` behind one pointer. The bus and the
+callback each compute the next state from the one they saw, and put it in its place. Whoever finds that the other was first starts
+again from the new state. A lock guards only the pointer, and a thread that finds it held waits. `subscribe` swaps twice: it adds
+the subscription, logs it, and then watches the subscriber, as Pekko's unsubscriber does
+(`event/ActorClassificationUnsubscriber.scala:44-50`). A subscriber that is watched already keeps its watch, and the second swap
+is left out (`actor/dungeon/DeathWatch.scala:36-49`). So the end of a subscriber that was not watched before is logged after its
+registration. `unsubscribe` removes the subscription, logs that, and then ends the watch in a swap of its own
+(`event/ActorClassificationUnsubscriber.scala:55-61`). When a subscriber stops, its watch ends and the end is logged. Then it
+leaves the table step by step: one swap takes it out as a classifier, and one more takes out each of its subscriptions, as in
+Pekko (`event/EventBus.scala:332-364`). `publish` still costs a single `Acquire` load: it compares the address of the state that
+the bus saw last with that of the current one, and takes the lock only when a subscriber has stopped since. In return `subscribe`,
+`unsubscribe`, and a termination copy the parts of the table that they change.
+`crates/actor/bundle/specs/actor_event_bus_swap.qnt` models the steps of the two threads.
 
 This change also introduces `Arc` more broadly into the system and touches the ownership model decision. Stage 1
 implementation therefore waited together with D2 (owner correction, 2026-11-26). In the decision document revision following
@@ -218,7 +236,7 @@ Atomics, `Arc`, and locks used by the kernel follow 3 rules (decided by owner, 2
 | kernel (existing) | `Clock` | Measures throughput deadline. Reuses the existing port as-is |
 | kernel (new port) | `trait Scheduler: Send + Sync` | One-shot delayed execution (`schedule_once(delay, task) -> Cancellable`). Used for dispatcher shutdown grace period (T9–T11). Upstream is `prerequisites.scheduler.scheduleOnce`. Adaptors implement it with a timer thread (`std`), `tokio::time::sleep`, or `embassy_time::Timer`; testkit can implement it with the existing `ManualScheduler` |
 | kernel `dispatch/wake_signal.rs` | `trait WakeSignal: Send + Sync` (port) | `notify`, `wait(max)`. Signaled when work is enqueued on the manual executor or a message arrives at a test actor. Because it blocks while waiting, it is **for `std` and testkit only**; `tokio` and `embassy` adaptors do not use it. Used from Stage 3 (§3.6) |
-| adaptor `thread_pool_executor.rs` | `ThreadPoolExecutor` | Fixed N threads, `Mutex<VecDeque<Task>>` and `Condvar`. Thread names are `<system-name>-<dispatcher-id>-<number>`. Counts join completion of live threads (T8, §8 `DispatcherShutdownSpec`) |
+| adaptor `thread_pool_executor.rs` | `ThreadPoolExecutor` | Up to N threads, which start with the tasks and end while they are idle ([#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)). One queue, a `Mutex`, and a `Condvar`. Thread names are `<system-name>-<dispatcher-id>-<number>`. Counts join completion of live threads (T8, §8 `DispatcherShutdownSpec`) |
 | adaptor | `ForkJoinConfig::scaled_pool_size(min, factor, max)` | Clamps `ceil(cores * factor)` into `[min, max]` (same formula as `ThreadPoolConfig.scaledPoolSize`, used by `ConsistencySpec`) |
 | adaptor | `PinnedExecutor` | 1 thread. Rejects registration of any actor other than its owner (Pekko `PinnedDispatcher.scala` `register`) |
 | adaptor | `BlockingBoundedQueue` | Bounded queue that waits up to push timeout when full (requires `Condvar`, hence `std`) |
@@ -443,7 +461,7 @@ tasks), the lock factory, the normal message queue, the clock, and delayed sched
 
 | Component | `std` Thread Pool (Stage 5) | `tokio` | `embassy` |
 |:---|:---|:---|:---|
-| `TaskExecutor` | `ThreadPoolExecutor`: N threads on a shared queue and `Condvar` | `TokioTaskExecutor`: `handle.spawn(async move { run.run() })` per reservation, or N resident tasks on a shared queue and `tokio::sync::Notify` to reduce allocations | `EmbassyTaskExecutor`: `static CH: Channel<CriticalSectionRawMutex, Task, N>` with W `#[embassy_executor::task(pool_size = W)]` worker tasks running `loop { CH.receive().await.run() }`. `execute` uses `try_send` and returns `Rejected` when full (clearing the bit and reporting an error per §3.5) |
+| `TaskExecutor` | `ThreadPoolExecutor`: up to N threads on a shared queue and `Condvar` | `TokioTaskExecutor`: `handle.spawn(async move { run.run() })` per reservation, or N resident tasks on a shared queue and `tokio::sync::Notify` to reduce allocations | `EmbassyTaskExecutor`: `static CH: Channel<CriticalSectionRawMutex, Task, N>` with W `#[embassy_executor::task(pool_size = W)]` worker tasks running `loop { CH.receive().await.run() }`. `execute` uses `try_send` and returns `Rejected` when full (clearing the bit and reporting an error per §3.5) |
 | Handling `RunOutcome::Again` | Re-push to back of queue | Same (re-`spawn`) | Same (re-`try_send`) |
 | Pinned | 1 dedicated thread | 1 dedicated resident task (or a `spawn_blocking` thread for blocking actors) | 1 dedicated static task |
 | Blocking actors | Pinned or separate dispatcher | Dedicated `spawn_blocking` dispatcher (same concept as Pekko's blocking dispatcher) | Not supported (blocking actors on embassy use `.await`, outside this design's scope) |
@@ -2081,6 +2099,9 @@ enum WaitReason {
 function ref is waiting on children for its own stop (11.12.3). Unlike upstream guardians (real actors handling notices in
 their own run), names under fraktor guardians free in place during child `finishTerminate` — never slower than waiting for a
 parent run, and sometimes earlier than upstream.
+
+> Since #2508 nothing is below a function ref, so only the guardians are mailbox-less parents. What this document says
+> about function refs as parents describes the code before that.
 
 **`LiveActors` (selection table)**: Still inserted on spawn and removed on close. In upstream, a closed child remains visible
 to `getChild` until the parent processes its notice and routes through its closed mailbox to dead letters; in 4a, the path
@@ -4509,7 +4530,7 @@ impl Setup for GuardianSupervisorStrategy {}
 | T7 | `one_for_one(1)` `/user` strategy, 2 failures | 1st restarts, 2nd stops | Verified | Missing config | #335 |
 | T7b | Windowed `/user` strategy (i) without `set_clock`, (ii) with `set_clock` | (i) `try_actor_of` panics `a finite restart window needs a monotonic clock` (not system creation); (ii) succeeds | (i) Match | Missing config | #335 |
 | T8 | `spawn_child(&user_guardian, …, stopping_strategy())` vs escalating `/user` | Former stops `x` only (Rule 3(d)); latter terminates system | Match | Latter resumes | #335 |
-| T9 (guard) | Function-ref parent decider panic | `Resume { caused_by_failure: true }` (`a_child_of_a_function_reference_whose_decider_panics_is_resumed`) | Passes | Passes | Stays green |
+| T9 (guard) | Decider panic of a parent without a mailbox (the `/system` guardian; a function ref before #2508) | `Resume { caused_by_failure: true }` (`a_child_of_the_system_guardian_whose_decider_panics_is_resumed`) | Passes | Passes | Stays green |
 | T10 | `all_for_one(1, Unbounded)` `/user` with `a`, `c`, unnamed `spawn_child` `e`; `a` fails then `e` fails | 1st restarts all 3; 2nd stops all 3, system stays alive | Match | Missing config (`:3778` panics) | #335 |
 | T11 | T6 setup + 2nd `Kill` or `PoisonPill` to `/user` | Stays 2 `Error`s, terminates after `b`/`a` `post_stop`; 2nd `PoisonPill` emits `SuppressedDeadLetter` addressed to dead letters (`Actor.scala:47`, `ActorRef.scala:694-695`); do not assert `Kill` dead-letter class until #411 | 2 `Error`s, terminates | False | #335 |
 | T12 | Escalating `/user`: `t` spawns failing `x` via `try_spawn_test_actor` then panics | 0 `ActorInitializationException`, 1 `guardian failed`, `x` stops, system terminates | Match | — | #335 |
@@ -5492,7 +5513,7 @@ Do not add "maximum concurrently executing mailboxes" (11.14.2). Mark §7.5 S1�
 | port (crate root) | trait `DispatcherExecutor` and `RejectedExecution` | `execute`, `shutdown`. Plays the role of Java's `ExecutorService` and `RejectedExecutionException` |
 | kernel `dispatch` | `MessageDispatcher`'s `register_for_execution` | After `canBeScheduledForExecution` and `setAsScheduled`, calls `execute`. On rejection, retries once; if rejected again, calls `set_as_idle`, publishes `Error` (`"registerForExecution was rejected twice!"`) to the event stream, and returns an error to the caller. §3.5 and I15 |
 | kernel `dispatch` | `Dispatchers` | Add registration from id to dispatcher (executor, throughput, and deadline) to the existing lookup-only table. Row in §3.2 table |
-| adaptor-std | `ThreadPoolExecutor` | Fixed N threads. `Mutex<VecDeque<Task>>` and `Condvar`. Thread names are `<system-name>-<dispatcher-id>-<number>` |
+| adaptor-std | `ThreadPoolExecutor` | Up to N threads, which start with the tasks and end while they are idle ([#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)). One queue, a `Mutex`, and a `Condvar`. Thread names are `<system-name>-<dispatcher-id>-<number>` |
 | adaptor-std | `scaled_pool_size(min, factor, max)` | Same formula as `ThreadPoolConfig.scaledPoolSize` |
 | adaptor-std | Pinned | 1 thread, throughput `u32::MAX`. Refuses registrations from non-owners (`PinnedDispatcher.scala`) |
 
@@ -5585,7 +5606,7 @@ Two fixes to `await_envelope` sleeping (PR #1376 review):
 - Manual callers (`run_until_idle`, `run_one`, and `await_envelope`'s "is there work?" check) inspect only tasks without an executor. Running an executor-backed task on the caller's thread would change the thread name. Waiting callers release the permit and sleep via `sleep_released` (11.14.7)
 - Shutdown-time drivers (`drive_termination_hooks`, `drive_branch`, `deliver_pending_notices`) finish synchronously while holding the permit, so they run any task (`pop_any`)
 - System shutdown (`close`) shuts down all executors. Already-queued tickets may run, but the queue is closed so they do nothing
-- If an executor rejects a ticket, retry once; if rejected again, remove that mailbox's Run from the queue and, only if removal succeeded, clear the scheduled bit and publish `Error` (`"registerForExecution was rejected twice!"`, source `org.apache.pekko.dispatch.Dispatcher`) to the event stream (I15). Failure to remove means a spare ticket already ran it, and that run clears the bit
+- If an executor rejects a ticket, retry once; if rejected again, remove that mailbox's Run from the queue and, only if removal succeeded, clear the scheduled bit and publish `Error` (`"registerForExecution was rejected twice!"`, source `org.apache.pekko.dispatch.Dispatcher`) to the event stream (I15). Failure to remove means a spare ticket already ran it, and that run clears the bit. Nothing is published once the mailbox or the queue has closed, because the ticket has nothing left to run (upstream offers no closed mailbox to an executor, `Mailbox.scala:255-260`, [Issue #2628](https://github.com/fraktor-io/fraktor-rs/issues/2628)). The refused caller looks after the end of the system in every case, because its ticket may have been the last thing that would (`dispatcher_direct_run.qnt`)
 
 A system with executors requires a permit-waiting gate (11.14.7). A setup that registers an executor without `DispatcherPrerequisites` panics when constructing the system (`with_setup` returns `Self` and has no fallible return).
 
@@ -5597,6 +5618,7 @@ Rules added during 5a-2b review (PR #1508):
 
 - One ticket per task, matching upstream's `registerForExecution` calling `execute` per task. A ticket that finds no runnable work (e.g., the next turn while a `/user` turn is running) is banked on that dispatcher and re-submitted when the queue state changes (turn end, run return, task enqueue). Tasks pushed via `enqueue_user_failure` also submit tickets
 - Addressed envelopes arriving from a boundary dispatch their run to the recipient mailbox's executor if it has one, rather than running on the caller's thread
+- Callers move envelopes from the boundary into the queue one at a time, so that the envelopes keep their order. A caller's turn covers the poll and the push, and nothing else. It submits the ticket or raises the wake signal, reports a rejection, and drops an envelope that the closed queue has refused after its turn, because the executor, the signal, a subscriber, or a `Drop` may wait for a thread that waits for its turn ([Issue #2628](https://github.com/fraktor-io/fraktor-rs/issues/2628), `boundary_turn.qnt`)
 - Capacity-configured internal actors (the default dead letter listener) also run on the default dispatcher's executor
 - When `BootstrapSetup`'s execution context runs tasks synchronously on the caller's thread, a run submitting the next run from inside would deepen the call stack, so submissions are drained iteratively in a single loop (corresponding to upstream's `ExecutionContexts.parasitic` batching)
 - A rejection met while another one is being reported on the same context goes to the standard output instead of the event stream (reentrancy guard in `DispatcherPool::publish_once`, corresponding to upstream's `DispatchFailureReporting`, #2398)

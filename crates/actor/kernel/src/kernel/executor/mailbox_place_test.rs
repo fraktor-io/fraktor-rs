@@ -80,7 +80,8 @@ fn a_run_handles_as_many_messages_as_the_dispatcher_allows() {
 #[test]
 fn creations_that_saw_no_executor_yet_share_the_one_made_first() {
   let executor = executor_on(&HeldPool::default());
-  let plans = [(); 2].map(|()| executor.plan_mailbox(Some(DEFAULT_BLOCKING_IO_DISPATCHER_ID), None, None));
+  let props = Props::empty().with_dispatcher(DEFAULT_BLOCKING_IO_DISPATCHER_ID);
+  let plans = [(); 2].map(|()| executor.plan_mailbox_of(&props));
 
   let slots = plans.map(|plan| match executor.build_mailbox(plan, false, false) {
     | Ok((_, mailbox)) => mailbox.pool_slot(),

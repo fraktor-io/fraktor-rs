@@ -1737,6 +1737,12 @@ fn workflow_and_local_drift_are_rejected() {
       "  group: PR-Readiness\n",
       "merge-line.yml: the concurrency group pr-readiness belongs to pr-readiness.yml, whose waiting run it would replace (#2510)",
     ),
+    (
+      ".github/workflows/merge-line.yml",
+      "  group: merge-line\n",
+      "  group: CI-Success\n",
+      "merge-line.yml: the concurrency group ci-success belongs to ci-success.yml, whose waiting run it would replace (#2510)",
+    ),
     // CI Success and PR readiness follow PR Review Signal by its workflow name, so renaming the signal fails.
     (
       ".github/workflows/pr-review-signal.yml",
@@ -1750,6 +1756,91 @@ fn workflow_and_local_drift_are_rejected() {
       "workflows: [Main PR CI, Lean Verify, PR readiness tests, PR Review Signal]",
       "workflows: [Main PR CI, PR readiness tests, PR Review Signal]",
       CI_SUCCESS_CONTRACT,
+    ),
+    // CI Success keeps one shared queue that skips no job or step and hides no failure (#2211).
+    (
+      ".github/workflows/ci-success.yml",
+      "  group: ci-success\n",
+      "  group: ${{ format('ci-success-run-{0}', github.run_id) }}\n",
+      "ci-success.yml: every run without a reviewed group of its own must share the fixed group ci-success with one waiting run, or runs pile up (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "  group: ci-success\n",
+      "  group: ${{ format('ci-success-{0}', github.event.workflow_run.head_sha) }}\n",
+      "ci-success.yml: every run without a reviewed group of its own must share the fixed group ci-success with one waiting run, or runs pile up (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "  group: ci-success\n",
+      "  group: ci-success\n  queue: max\n",
+      "ci-success.yml: every run without a reviewed group of its own must share the fixed group ci-success with one waiting run, or runs pile up (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "  publish:\n",
+      "  publish:\n    concurrency: ci-success-publish\n",
+      "ci-success.yml: every run without a reviewed group of its own must share the fixed group ci-success with one waiting run, or runs pile up (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "  cancel-in-progress: false\n",
+      "  cancel-in-progress: true\n",
+      "ci-success.yml: cancel-in-progress must be false, or steady events cancel every run before it publishes (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "  trusted-build:\n",
+      "  trusted-build:\n    if: github.event.workflow_run.conclusion != 'skipped'\n",
+      "ci-success.yml: no job or step may have an unreviewed if or a continue-on-error, or a run that reads nothing replaces a waiting run that would have read (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "  publish:\n",
+      "  publish:\n    if: github.event.workflow_run.conclusion != 'skipped'\n",
+      "ci-success.yml: no job or step may have an unreviewed if or a continue-on-error, or a run that reads nothing replaces a waiting run that would have read (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "    timeout-minutes: 4\n",
+      "    timeout-minutes: 10\n",
+      "ci-success.yml: every job must keep its reviewed timeout-minutes (trusted-build 4, publish 10), because a hung job holds the queue of every pull request (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "    timeout-minutes: 10\n",
+      "",
+      "ci-success.yml: every job must keep its reviewed timeout-minutes (trusted-build 4, publish 10), because a hung job holds the queue of every pull request (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "    timeout-minutes: 10\n",
+      "    timeout-minutes: 360\n",
+      "ci-success.yml: every job must keep its reviewed timeout-minutes (trusted-build 4, publish 10), because a hung job holds the queue of every pull request (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "      - run: '\"./$BINARY\" ci-success'\n",
+      "      - run: '\"./$BINARY\" ci-success'\n        if: github.event.workflow_run.conclusion == 'success'\n",
+      "ci-success.yml: no job or step may have an unreviewed if or a continue-on-error, or a run that reads nothing replaces a waiting run that would have read (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "      - run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin pr-readiness\n",
+      "      - run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin pr-readiness\n        if: github.event.workflow_run.conclusion == 'success'\n",
+      "ci-success.yml: no job or step may have an unreviewed if or a continue-on-error, or a run that reads nothing replaces a waiting run that would have read (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "      - run: '\"./$BINARY\" ci-success'\n",
+      "      - run: '\"./$BINARY\" ci-success'\n        continue-on-error: true\n",
+      "ci-success.yml: no job or step may have an unreviewed if or a continue-on-error, or a run that reads nothing replaces a waiting run that would have read (#2510)",
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "  publish:\n",
+      "  publish:\n    continue-on-error: true\n",
+      "ci-success.yml: no job or step may have an unreviewed if or a continue-on-error, or a run that reads nothing replaces a waiting run that would have read (#2510)",
     ),
     (
       ".github/workflows/ci-success.yml",

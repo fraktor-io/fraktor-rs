@@ -42,7 +42,8 @@ pub enum PoolKind {
     within: Duration,
   },
   /// Mirrors `BalancingPool`: routees share one mailbox. Its
-  /// `Config` constructor reads only `nr-of-instances`.
+  /// `Config` constructor reads only `nr-of-instances`. Which idle routee
+  /// takes a message is not promised.
   Balancing,
   /// Mirrors `ConsistentHashingPool`: the routee is chosen by the
   /// hash of the message. The factor is the value the kind is built

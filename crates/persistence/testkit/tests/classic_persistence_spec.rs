@@ -27,12 +27,14 @@ use std::{
     Arc,
   },
   task::{Context, Poll, Wake, Waker},
+  time::Duration,
 };
 
 use fraktor_persistence_domain::{
   at_least_once_delivery::RedeliveryPolicy,
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria},
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
 use fraktor_persistence_kernel::{
   adapter::EventAdapter,
@@ -44,7 +46,7 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_persistence_port::{
   durable_state::{DurableStateRecord, DurableStateStorePort},
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PortFuture,
 };
@@ -109,15 +111,24 @@ fn ds_rec(pid: &str, rev: u64, tag: &str) -> DurableStateRecord {
   }
 }
 
+fn writer(value: &str) -> WriterUuid {
+  WriterUuid::new(value).expect("not empty")
+}
+
+fn restart_with_backoff() -> JournalFailurePolicy {
+  let backoff = JournalFailureBackoff::new(Duration::from_millis(100), Duration::from_secs(30));
+  JournalFailurePolicy::RestartWithBackoff(backoff.expect("valid delays"))
+}
+
 fn run_snapshot_case(
-  journal: &mut InMemoryJournal,
+  journal: &InMemoryJournal,
   snaps: &InMemorySnapshotStore,
   pid: &str,
   accept: bool,
 ) -> (Option<(u64, u64, u64)>, Vec<u64>, u64) {
-  let mut cfg = PersistenceConfig::new(pid.into(), "w-live".into());
+  let mut cfg = PersistenceConfig::new(pid.into());
   cfg.replay_page_size = 2;
-  let mut actor: PersistentActor<String> = PersistentActor::new(cfg);
+  let mut actor: PersistentActor<String> = PersistentActor::new(cfg, writer("w1"));
   let start_cmds = actor.start().1;
   let [PersistenceCommand::LoadSnapshot { session_id, persistence_id, selection, .. }] = start_cmds.as_slice() else {
     panic!("expected LoadSnapshot");
@@ -192,25 +203,25 @@ fn snapshot_handled_ignored_and_ahead_of_journal_compare_first_replay_and_first_
     ("o2", 5, 3, false, Some((1, 5, 0)), vec![1, 2, 3, 4, 5], 6),
     ("o3", 0, 4711, true, None, Vec::new(), 4712),
   ] {
-    let mut journal = InMemoryJournal::new();
-    let mut snaps = InMemorySnapshotStore::new();
+    let journal = InMemoryJournal::new();
+    let snaps = InMemorySnapshotStore::new();
     if seeded > 0 {
       let rows: Vec<_> = (1..=seeded).map(|s| j_rec(pid, s, "w0", &[s as u8])).collect();
       let batch = JournalWriteBatch::new(pid.into(), rows).unwrap();
-      assert!(dispatch_write_messages(&mut journal, vec![batch], Waker::noop(), || Ok::<(), ()>(())).unwrap().is_ok());
+      assert!(dispatch_write_messages(&journal, vec![batch], Waker::noop(), || Ok::<(), ()>(())).unwrap().is_ok());
     }
     assert!(sync_run(snaps.save_snapshot(s_rec(pid, snap_seq, b"snap"))).is_ok());
-    assert_eq!(run_snapshot_case(&mut journal, &snaps, pid, accept), (expected_replay, expected_seqs, expected_write));
+    assert_eq!(run_snapshot_case(&journal, &snaps, pid, accept), (expected_replay, expected_seqs, expected_write));
   }
 }
 
 #[test]
 fn stale_and_duplicate_attempts_use_deterministic_pending_futures_and_explicit_wakes() {
-  let mut journal = InMemoryJournal::new();
-  let mut cfg = PersistenceConfig::new("stale".into(), "w1".into());
+  let journal = InMemoryJournal::new();
+  let mut cfg = PersistenceConfig::new("stale".into());
   cfg.recovery = Recovery::None;
-  cfg.max_write_retries = 1;
-  let mut actor: PersistentActor<String> = PersistentActor::new(cfg);
+  cfg.journal_failure_policy = restart_with_backoff();
+  let mut actor: PersistentActor<String> = PersistentActor::new(cfg, writer("w1"));
   let start_cmds = actor.start().1;
   let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = start_cmds.as_slice() else {
     panic!("expected ReadHighestSequenceNr");
@@ -265,12 +276,13 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
     }
   }
   let adapter = DoublingAdapter;
-  let (mut journal, mut snaps) = (InMemoryJournal::new(), InMemorySnapshotStore::new());
-  let mut cfg = PersistenceConfig::new("ret".into(), "w1".into());
+  let (journal, snaps) = (InMemoryJournal::new(), InMemorySnapshotStore::new());
+  let mut cfg = PersistenceConfig::new("ret".into());
+  cfg.journal_failure_policy = restart_with_backoff();
   cfg.recovery = Recovery::None;
   cfg.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
   cfg.replay_filter_mode = ReplayFilterMode::RepairByDiscardOld;
-  let mut actor: PersistentActor<String> = PersistentActor::new(cfg);
+  let mut actor: PersistentActor<String> = PersistentActor::new(cfg, writer("w1"));
   let start_cmds = actor.start().1;
   let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = start_cmds.as_slice() else {
     panic!("expected ReadHighestSequenceNr");
@@ -286,7 +298,7 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   else {
     panic!("expected WriteBatch");
   };
-  let rej = dispatch_write_messages(&mut journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
+  let rej = dispatch_write_messages(&journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
   assert!(matches!(
     actor.on_write_result(session_id, batch_id, rej).0.as_slice(),
     [PersistenceOutcome::PersistRejected { .. }]
@@ -307,34 +319,36 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   let PersistenceCommand::WriteBatch { session_id, batch_id, batches } = actor.persist(rows).unwrap() else {
     panic!("expected WriteBatch");
   };
-  let ok = dispatch_write_messages(&mut journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
+  let ok = dispatch_write_messages(&journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
   assert_eq!(actor.on_write_result(session_id, batch_id, ok).0.len(), 2);
   assert!(actor.snapshot_recommended());
 
-  snaps.inject_fault(SnapshotFault::SaveFail(SnapshotError::IoFailure("io".into())));
-  let sf = sync_run(snaps.save_snapshot(s_rec("ret", 2, b"s2")));
-  assert!(matches!(
-    actor.on_snapshot_saved(session_id, 2, sf, true).0.as_slice(),
-    [PersistenceOutcome::SnapshotSaveFailed(_)]
-  ));
-  let sok = sync_run(snaps.save_snapshot(s_rec("ret", 2, b"s2")));
-  let (out, rcmds) = actor.on_snapshot_saved(session_id, 2, sok, true);
-  assert_eq!(out, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
+  // The rejected event keeps the number 1, so that the write ends at 3.
+  let sok = sync_run(snaps.save_snapshot(s_rec("ret", 3, b"s3")));
+  let (out, rcmds) = actor.on_snapshot_saved(session_id, 3, sok, true);
+  assert_eq!(out, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 3 }]);
   for cmd in rcmds {
     if let PersistenceCommand::DeleteMessages { persistence_id, to_sequence_nr, .. } = cmd {
       assert!(sync_run(journal.delete_messages_to(&persistence_id, to_sequence_nr)).is_ok());
     }
   }
+  snaps.inject_fault(SnapshotFault::SaveFail(SnapshotError::IoFailure("io".into())));
+  let sf = sync_run(snaps.save_snapshot(s_rec("ret", 3, b"s3")));
+  assert!(matches!(
+    actor.on_snapshot_saved(session_id, 3, sf, true).0.as_slice(),
+    [PersistenceOutcome::SnapshotSaveFailed(_)]
+  ));
   let read = ReplayRead {
     persistence_id: "ret",
     session_id: 1,
     batch_id: 1,
     from_sequence_nr: 1,
-    to_sequence_nr: 2,
+    to_sequence_nr: 3,
     raw_offset: 0,
     max: 10,
   };
   let replayed = dispatch_replay_messages(&journal, read, Waker::noop(), || Ok::<(), ()>(())).unwrap().unwrap();
+  assert_eq!(replayed.len(), 2);
   assert!(replayed.iter().all(|r| r.deleted));
   assert_eq!(
     adapter.adapt_from_journal(String::from_utf8(replayed[0].payload.clone()).unwrap(), &replayed[0].adapter_manifest),
@@ -347,11 +361,14 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   else {
     panic!("expected WriteBatch");
   };
-  let fres = dispatch_write_messages(&mut journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
+  let fres = dispatch_write_messages(&journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
   let (fo, fc) = actor.on_write_result(session_id, batch_id, fres);
   assert!(matches!(fo.as_slice(), [PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }]));
   assert!(matches!(fc.as_slice(), [PersistenceCommand::ScheduleBackoff { attempt: 1, .. }]));
-  assert!(matches!(actor.on_backoff_elapsed().1.as_slice(), [PersistenceCommand::ReadHighestSequenceNr { .. }]));
+  assert!(matches!(
+    actor.restart(writer("w2")).unwrap().1.as_slice(),
+    [PersistenceCommand::ReadHighestSequenceNr { .. }]
+  ));
 }
 
 #[test]
@@ -367,15 +384,15 @@ fn durable_state_coordinator_and_at_least_once_delivery_work_with_in_memory_stor
     Ok::<(), ()>(())
   };
   assert_eq!(
-    coord.execute_get_via_registry(&mut reg, None, &waker, wait),
+    coord.execute_get_via_registry(&reg, None, &waker, wait),
     DurableStateOutcome::Loaded { record: None, revision: 0 }
   );
   assert!(matches!(
-    coord.execute_upsert_via_registry(&mut reg, None, ds_rec("cart-1", 1, "checkout"), &waker, wait),
+    coord.execute_upsert_via_registry(&reg, None, ds_rec("cart-1", 1, "checkout"), &waker, wait),
     DurableStateOutcome::Upserted { revision: 1, .. }
   ));
 
-  let mut store = InMemoryDurableStateStore::new();
+  let store = InMemoryDurableStateStore::new();
   let mut c2 = DurableStateCoordinator::new("cart-2".into());
   let (inc, req, rec) = c2.prepare_upsert(ds_rec("cart-2", 1, "t")).unwrap();
   let gate = WakeGate::new();
@@ -420,7 +437,7 @@ fn durable_state_coordinator_and_at_least_once_delivery_work_with_in_memory_stor
 
   let snap = delivery.get_delivery_snapshot();
   let enc = format!("{};{}", snap.current_delivery_id, snap.unconfirmed_deliveries[0].delivery_id);
-  let mut snap_store = InMemorySnapshotStore::new();
+  let snap_store = InMemorySnapshotStore::new();
   assert!(sync_run(snap_store.save_snapshot(s_rec("alod", 1, enc.as_bytes()))).is_ok());
   let loaded = sync_run(snap_store.load_snapshot("alod", SnapshotSelection::latest())).unwrap().unwrap();
   let (cur, unc) = from_utf8(&loaded.payload).unwrap().split_once(';').unwrap();

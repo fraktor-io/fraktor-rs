@@ -32,13 +32,12 @@ fn system_on(boundary: &Arc<ChannelBoundary>) -> ActorSystem {
   ActorSystem::new("ChannelBoundarySpec", Arc::clone(boundary) as Arc<_>)
 }
 
-// A handle without a mailbox: a path that no actor has, which resolves as
-// Pekko's `EmptyLocalActorRef` does. Its messages go through the shard
-// boundary, so a test of the boundary posts with it. A tell to an actor goes
-// onto the actor's mailbox and never reaches the boundary.
+// A handle without a mailbox: the user guardian of a system that its caller
+// drives. Its messages go through the shard boundary, so a test of the boundary
+// posts with it. A tell to an actor goes onto the actor's mailbox, and a path
+// that no actor has answers on the sender's thread: neither reaches the boundary.
 fn without_mailbox(system: &ActorSystem) -> ActorRef {
-  let root = system.dead_letters().path().parent();
-  system.resolve_actor_ref(&root.with_child("user").with_child("no-actor-here"))
+  system.guardian()
 }
 
 #[test]

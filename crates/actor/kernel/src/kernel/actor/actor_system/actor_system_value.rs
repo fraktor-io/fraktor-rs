@@ -275,11 +275,12 @@ impl ActorSystem {
   /// Mirrors `org.apache.pekko.actor.ActorSystem.stop`. An actor with a mailbox
   /// stops in its own run. A top-level child (`/user/*` or
   /// `/system/*`) is stopped by its guardian, which takes a `StopChild` as an
-  /// ordinary message (`ActorSystem.scala:970-979`), so the message the child
-  /// already holds runs first and a guardian that has stopped reports the
-  /// stop as a `DeadLetter`. The system guardian leaves `StopChild` unhandled
-  /// while it waits for termination hooks. Every other target gets `Terminate`
-  /// directly. A temporary ask or scatter-gather reply address and a
+  /// ordinary message (`ActorSystem.scala:970-979`) and then sends the child
+  /// `Terminate`. A mailbox handles a system message before the next ordinary
+  /// one, so the messages the child still holds then become dead letters. A
+  /// guardian that has stopped reports the stop as a `DeadLetter`. The system
+  /// guardian leaves `StopChild` unhandled while it waits for termination
+  /// hooks. Every other target gets `Terminate` directly. A temporary ask or scatter-gather reply address and a
   /// `/system/<name>` function reference stop immediately.
   pub fn stop(&mut self, target: &ActorRef) {
     Executor::lend(&self.executor, |executor| executor.stop_from_system(target));
@@ -399,6 +400,15 @@ impl ActorSystem {
   }
 
   /// Returns the default task executor used for scheduled tasks on this system.
+  ///
+  /// It is the default dispatcher when that has threads. Otherwise a task that
+  /// the thread of the system's own scheduler takes out runs on threads that the
+  /// boundary provides, as a task of the [execution context] does. A task runs
+  /// in place when somebody drives the system and so takes it out, when the user
+  /// supplied the scheduler, and when the boundary provides no threads or the
+  /// platform cannot tell them apart.
+  ///
+  /// [execution context]: Self::execution_context
   pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {
     Arc::clone(&self.default_task_executor)
   }
@@ -523,7 +533,7 @@ impl ActorSystem {
   /// system's permit, so the messages that work sends are among those the call
   /// delivers (#938).
   pub fn run_until_idle(&mut self) {
-    self.scheduler.fire_due_tasks();
+    self.executor.fire_due_tasks();
     self.drain_executor(|executor| executor.run_until_idle());
   }
 
@@ -534,24 +544,26 @@ impl ActorSystem {
   /// the step counts, the envelope it takes first, the scheduler work it
   /// runs, and the calling-thread actors it reaches.
   pub fn run_one(&mut self) -> bool {
-    self.scheduler.fire_due_tasks_in_turn();
+    self.executor.fire_due_tasks_in_turn();
     self.executor.drain_internal_tasks();
     super::WeakActorSystem::drive_one(&self.executor)
   }
 
   /// Like [`Self::run_one`], except it does not fire due scheduler tasks on
-  /// the caller's thread. Executes `drive_one` synchronously and always
-  /// returns `Some(delivered)`.
+  /// the caller's thread. On a system without pools, a receive timeout that is
+  /// due waits as long as such a task does. Executes `drive_one` synchronously
+  /// and always returns `Some(delivered)`.
   #[cfg(feature = "test-support")]
   pub fn try_run_one(&mut self) -> Option<bool> {
     Some(super::WeakActorSystem::drive_one(&self.executor))
   }
 
   /// Waits at most `max` for work for the system: a mailbox with a message
-  /// to handle, a message at the boundary, or a message that one of the
-  /// system's function references handled. Returns whether work came,
-  /// without delivering anything; call `run_one` or `run_until_idle` to
-  /// deliver it.
+  /// to handle, a message at the boundary, a message that one of the
+  /// system's function references handled, or, when no thread runs the
+  /// system's scheduler, a scheduled task whose time has come. Returns
+  /// whether work came, without delivering a message or running the task;
+  /// call `run_one` or `run_until_idle` to do so.
   pub fn await_envelope(&mut self, max: Duration) -> bool {
     Executor::lend(&self.executor, |executor| executor.await_envelope(max))
   }
@@ -636,6 +648,12 @@ impl ActorSystem {
   /// the reverse of the order they were registered. A call made once
   /// registration has closed - after the system has terminated, or from
   /// inside a callback - is refused instead of being dropped silently.
+  ///
+  /// The scheduler of the system closes after the last callback has returned
+  /// and before [`when_terminated`](Self::when_terminated) completes, as
+  /// Pekko's `stopScheduler()` runs last (`ActorSystem.scala:1093`). So a
+  /// callback may still schedule work. What waits when the scheduler closes
+  /// does not run, unless its task asks to run on close.
   ///
   /// # Errors
   ///

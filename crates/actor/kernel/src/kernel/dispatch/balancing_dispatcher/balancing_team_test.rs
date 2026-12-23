@@ -1,0 +1,533 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The queue a balancing team shares, who is a member, and who is woken (#70).
+
+use alloc::{boxed::Box, vec, vec::Vec};
+use core::{mem, result, time::Duration};
+use std::{
+  sync::{
+    mpsc::{channel, Receiver, Sender},
+    Condvar, Mutex,
+  },
+  thread,
+};
+
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::{
+  sync::{LockFactory, RawLock},
+  DispatcherExecutor, RejectedExecution, WakeSignal,
+};
+use portable_atomic::{AtomicBool, Ordering};
+
+use super::BalancingTeam;
+use crate::kernel::{
+  actor::{
+    actor_path::{ActorPath, RootActorPath},
+    actor_ref::next_actor_ref,
+    dispatch_settings::PushTimeout,
+  },
+  dispatch::{
+    calling_thread::{ManualExecutor, ManualTask},
+    mailbox::{Mailbox, MailboxCell, MailboxRun, Next, RunOutcome},
+    message_queue::{
+      BlockingBoundedQueue, BoundedQueue, ClassifiedEnvelope, MessageQueue, RoomSignal, UnboundedQueue, UnstartedQueue,
+    },
+    pool::DispatcherPool,
+    RunLimits, SystemMessage, Throughput,
+  },
+  executor::NoOpBoundary,
+  message::{Envelope, Message},
+  sync::{Arc, SpinLockFactory},
+  tests::dilated,
+};
+
+// The replay of specs/balancing_team.qnt.
+mod balancing_team_mbt_test;
+
+#[derive(Default)]
+struct Worker {
+  handled: Vec<u32>,
+}
+
+impl MailboxCell for Worker {
+  type Env<'a> = ();
+
+  fn invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, envelope: Envelope) -> Next {
+    self.handled.push(number(&envelope));
+    Next::Continue
+  }
+
+  fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _message: SystemMessage) {}
+}
+
+/// An executor that runs nothing and says that it is full when told so.
+struct Threads {
+  full: Arc<AtomicBool>,
+}
+
+impl DispatcherExecutor for Threads {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> result::Result<(), RejectedExecution> {
+    drop(task);
+    Ok(())
+  }
+
+  fn is_at_full_throttle(&self) -> bool {
+    self.full.load(Ordering::SeqCst)
+  }
+
+  fn shutdown(&self) {}
+}
+
+/// A team on an executor whose runs the test drives.
+struct Bench {
+  executor: Arc<ManualExecutor<Worker>>,
+  team: Arc<BalancingTeam<Worker>>,
+  full: Arc<AtomicBool>,
+}
+
+impl Bench {
+  fn new(queue: Arc<dyn MessageQueue>, attempt_teamwork: bool) -> Self {
+    let full = Arc::new(AtomicBool::new(false));
+    let executor = Arc::new(ManualExecutor::new(70, None, &SpinLockFactory));
+    let pool = DispatcherPool::with_dispatchers(
+      Vec::new(),
+      None,
+      Some(Arc::new(Threads { full: Arc::clone(&full) })),
+      Box::new(|_| {}),
+    );
+    executor.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+    Self { executor, team: Arc::new(BalancingTeam::new(queue, attempt_teamwork, &SpinLockFactory)), full }
+  }
+
+  fn unbounded() -> Self {
+    Self::new(Arc::new(UnboundedQueue::new(&SpinLockFactory)), true)
+  }
+
+  fn mailbox(&self, queue: Arc<dyn MessageQueue>) -> Mailbox<Worker> {
+    self.mailbox_with(queue, &SpinLockFactory)
+  }
+
+  fn mailbox_with(&self, queue: Arc<dyn MessageQueue>, locks: &dyn LockFactory) -> Mailbox<Worker> {
+    let mailbox = Mailbox::for_actor(
+      queue,
+      RunLimits::new(Throughput::new(5)),
+      locks,
+      Arc::downgrade(&self.executor),
+      Arc::new(|_: Envelope| {}),
+    )
+    .with_team(Some(Arc::clone(&self.team)))
+    .with_pool_slot(Some(0));
+    mailbox.put_back_cell(Box::new(Worker::default()));
+    mailbox
+  }
+
+  /// A member that has started and has nothing to do.
+  fn member(&self) -> Arc<Mailbox<Worker>> {
+    let mailbox = Arc::new(self.mailbox(Arc::clone(self.team.queue())));
+    Mailbox::attach(&mailbox);
+    mailbox
+  }
+
+  fn run_of(&self, mailbox: &Mailbox<Worker>) -> Option<MailboxRun<Worker>> {
+    match self.executor.take_runs_of(mailbox).pop()?.into_task() {
+      | ManualTask::Run(run) => Some(run),
+      | _ => panic!("a task that is no run"),
+    }
+  }
+
+  fn member_count(&self) -> usize {
+    self.team.members.with(|members| members.len())
+  }
+}
+
+fn envelope(value: u32) -> Envelope {
+  let root = RootActorPath::new(Address::new("fraktor", "balancing-team-test"));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  Envelope::new(actor.clone(), Message::new(value), actor)
+}
+
+fn number(envelope: &Envelope) -> u32 {
+  *envelope.message().downcast_ref::<u32>().expect("a u32 message")
+}
+
+fn numbers(envelopes: &[Envelope]) -> Vec<u32> {
+  envelopes.iter().map(number).collect()
+}
+
+fn send(mailbox: &Arc<Mailbox<Worker>>, value: u32) {
+  assert!(Mailbox::send(mailbox, envelope(value)).is_ok(), "the team takes {value}");
+}
+
+/// Runs a mailbox until it has nothing left, and returns what it handled.
+fn run_until_idle(mut run: MailboxRun<Worker>) -> Vec<u32> {
+  let mailbox = Arc::clone(run.mailbox());
+  while let RunOutcome::Again(again) = run.run(&mut (), None).outcome {
+    run = again;
+  }
+  let mut worker = mailbox.take_cell();
+  let handled = mem::take(&mut worker.handled);
+  mailbox.put_back_cell(worker);
+  handled
+}
+
+#[test]
+fn a_message_for_a_busy_member_wakes_the_first_idle_one() {
+  let bench = Bench::unbounded();
+  let [first, second, third] = [bench.member(), bench.member(), bench.member()];
+  send(&first, 1);
+  assert!(bench.run_of(&first).is_some(), "the addressee is asked first");
+
+  send(&first, 2);
+
+  assert!(bench.run_of(&second).is_some(), "the idle member that joined first takes over");
+  assert!(bench.run_of(&third).is_none(), "one member is enough for one message");
+}
+
+#[test]
+fn nobody_is_woken_when_the_executor_is_full() {
+  let bench = Bench::unbounded();
+  let [first, second] = [bench.member(), bench.member()];
+  send(&first, 1);
+  bench.full.store(true, Ordering::SeqCst);
+
+  send(&first, 2);
+  assert!(bench.run_of(&second).is_none(), "the walk stops at a full executor");
+
+  bench.full.store(false, Ordering::SeqCst);
+  send(&first, 3);
+  assert!(bench.run_of(&second).is_some(), "the walk goes on once a thread is idle");
+}
+
+#[test]
+fn the_addressee_is_reserved_even_when_the_executor_is_full() {
+  let bench = Bench::unbounded();
+  let first = bench.member();
+  bench.full.store(true, Ordering::SeqCst);
+
+  send(&first, 1);
+
+  assert!(bench.run_of(&first).is_some());
+}
+
+#[test]
+fn nobody_is_woken_without_teamwork() {
+  let bench = Bench::new(Arc::new(UnboundedQueue::new(&SpinLockFactory)), false);
+  let [first, second] = [bench.member(), bench.member()];
+  send(&first, 1);
+  send(&first, 2);
+
+  assert!(bench.run_of(&second).is_none());
+  assert_eq!(run_until_idle(bench.run_of(&first).expect("the addressee")), [1, 2]);
+}
+
+#[test]
+fn a_message_for_a_closed_member_goes_to_another_one() {
+  let bench = Bench::unbounded();
+  let [first, second] = [bench.member(), bench.member()];
+  assert!(first.close().messages.is_empty());
+
+  send(&first, 1);
+
+  assert_eq!(run_until_idle(bench.run_of(&second).expect("the open member")), [1]);
+}
+
+#[test]
+fn a_mailbox_that_closed_before_it_joined_is_no_member() {
+  let bench = Bench::unbounded();
+  let mailbox = Arc::new(bench.mailbox(Arc::clone(bench.team.queue())));
+  drop(mailbox.close());
+
+  Mailbox::attach(&mailbox);
+
+  assert_eq!(bench.member_count(), 0);
+}
+
+type IntruderHook = Box<dyn FnOnce() + Send>;
+
+/// Runs what a test has armed once, before the next section of the lock.
+#[derive(Clone, Default)]
+struct Intruder(Arc<Mutex<Option<IntruderHook>>>);
+
+struct IntrudedLock {
+  lock: Box<dyn RawLock>,
+  intruder: Intruder,
+}
+
+impl LockFactory for Intruder {
+  fn new_lock(&self) -> Box<dyn RawLock> {
+    Box::new(IntrudedLock { lock: SpinLockFactory.new_lock(), intruder: self.clone() })
+  }
+}
+
+impl IntrudedLock {
+  fn let_in(&self) {
+    let armed = self.intruder.0.lock().unwrap().take();
+    if let Some(armed) = armed {
+      armed();
+    }
+  }
+}
+
+// SAFETY: every section runs inside the wrapped lock.
+unsafe impl RawLock for IntrudedLock {
+  fn lock(&self, section: &mut dyn FnMut()) {
+    self.let_in();
+    self.lock.lock(section);
+  }
+
+  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
+    self.let_in();
+    self.lock.try_lock(section)
+  }
+}
+
+/// The close has left the team and has not closed the mailbox yet, when the
+/// attach comes in at the lock that the close takes for that.
+#[test]
+fn a_mailbox_that_joins_in_the_middle_of_its_close_does_not_stay_a_member() {
+  let bench = Bench::unbounded();
+  let intruder = Intruder::default();
+  let mailbox = Arc::new(bench.mailbox_with(Arc::clone(bench.team.queue()), &intruder));
+  let (joining, team) = (Arc::clone(&mailbox), Arc::clone(&bench.team));
+  let joined = Arc::new(AtomicBool::new(false));
+  let saw = Arc::clone(&joined);
+  *intruder.0.lock().unwrap() = Some(Box::new(move || {
+    assert!(!joining.is_closed(), "the close has not happened yet");
+    Mailbox::attach(&joining);
+    saw.store(team.members.with(|members| members.len()) == 1, Ordering::SeqCst);
+  }));
+
+  drop(mailbox.close());
+
+  assert!(joined.load(Ordering::SeqCst), "the mailbox joined in the middle");
+  assert!(mailbox.is_closed());
+  assert_eq!(bench.member_count(), 0);
+}
+
+#[test]
+fn a_mailbox_that_has_not_started_is_not_woken() {
+  let bench = Bench::unbounded();
+  let first = bench.member();
+  let waiting = Arc::new(bench.mailbox(Arc::clone(bench.team.queue())).with_deferred_start(true));
+  send(&first, 1);
+
+  send(&first, 2);
+  assert!(bench.run_of(&waiting).is_none(), "it has no `Create` yet");
+  assert_eq!(bench.member_count(), 1);
+
+  Mailbox::point_and_enqueue_create(&waiting);
+  assert_eq!(bench.member_count(), 2);
+  assert!(bench.run_of(&waiting).is_some());
+}
+
+#[test]
+fn a_member_that_was_dropped_unclosed_is_skipped() {
+  let bench = Bench::unbounded();
+  drop(bench.member());
+  let [busy, idle] = [bench.member(), bench.member()];
+  send(&busy, 1);
+
+  send(&busy, 2);
+
+  assert!(bench.run_of(&idle).is_some());
+}
+
+/// An attached actor: it keeps what is sent until its guardian starts it.
+fn attached(bench: &Bench) -> Arc<Mailbox<Worker>> {
+  let unstarted = Arc::new(UnstartedQueue::shared(Arc::clone(bench.team.queue())));
+  let mailbox = bench.mailbox(Arc::new(Arc::clone(&unstarted)));
+  Arc::new(mailbox.with_unstarted_queue(unstarted).with_deferred_start(true))
+}
+
+#[test]
+fn what_an_attached_member_kept_reaches_the_team_in_order() {
+  let bench = Bench::unbounded();
+  let mailbox = attached(&bench);
+  send(&mailbox, 1);
+  send(&mailbox, 2);
+  assert!(!bench.team.queue().has_messages(), "the kept messages wait in the mailbox");
+
+  assert!(mailbox
+    .build_unstarted_queue(|_| panic!("the team refuses nothing"), || panic!("no executor refuses a run"))
+    .is_none());
+  send(&mailbox, 3);
+  Mailbox::point_and_enqueue_create(&mailbox);
+
+  assert_eq!(run_until_idle(bench.run_of(&mailbox).expect("its first run")), [1, 2, 3]);
+}
+
+#[test]
+fn what_an_attached_member_kept_wakes_as_many_members() {
+  let bench = Bench::unbounded();
+  let [first, second, third] = [bench.member(), bench.member(), bench.member()];
+  let mailbox = attached(&bench);
+  send(&mailbox, 1);
+  send(&mailbox, 2);
+
+  assert!(mailbox
+    .build_unstarted_queue(|_| panic!("the team refuses nothing"), || panic!("no executor refuses a run"))
+    .is_none());
+
+  let woken = [&first, &second, &third].map(|member| bench.run_of(member).is_some());
+  assert_eq!(woken, [true, true, false]);
+}
+
+#[test]
+fn an_attached_member_that_closes_early_leaves_the_team_its_queue() {
+  let bench = Bench::unbounded();
+  let member = bench.member();
+  let mailbox = attached(&bench);
+  send(&member, 1);
+  send(&mailbox, 2);
+
+  assert_eq!(numbers(&mailbox.close().messages), [2], "only what it kept itself");
+  assert!(mailbox.build_unstarted_queue(|_| {}, || panic!("no executor refuses a run")).is_none());
+
+  send(&member, 3);
+  send(&mailbox, 4);
+  assert_eq!(run_until_idle(bench.run_of(&member).expect("the open member")), [1, 3, 4]);
+}
+
+#[test]
+fn an_ended_team_hands_back_what_it_held_and_takes_nothing() {
+  for queue in [
+    Arc::new(UnboundedQueue::new(&SpinLockFactory)) as Arc<dyn MessageQueue>,
+    // This queue takes an envelope also after its drain.
+    Arc::new(BoundedQueue::new(5, &SpinLockFactory)),
+  ] {
+    let bench = Bench::new(queue, true);
+    let member = bench.member();
+    send(&member, 1);
+
+    assert_eq!(numbers(&bench.team.end()), [1]);
+
+    let refused = Mailbox::send(&member, envelope(2)).expect_err("the system has ended");
+    assert_eq!(number(&refused), 2);
+    let refused = Mailbox::send_first(&member, vec![envelope(3)]).expect_err("the system has ended");
+    assert_eq!(numbers(&refused), [3]);
+    assert!(!bench.team.queue().has_messages());
+  }
+}
+
+/// How long a test waits before it gives up a thread that hangs.
+const HUNG: Duration = Duration::from_secs(30);
+
+/// Keeps a wake-up until the sender looks for it.
+#[derive(Default)]
+struct Notified {
+  raised: Mutex<bool>,
+  changed: Condvar,
+}
+
+impl WakeSignal for Notified {
+  fn notify(&self) {
+    *self.raised.lock().expect("the signal") = true;
+    self.changed.notify_all();
+  }
+
+  fn wait(&self, max: Duration) -> bool {
+    let raised = self.raised.lock().expect("the signal");
+    let (mut raised, _) = self.changed.wait_timeout_while(raised, max, |raised| !*raised).expect("the signal");
+    mem::take(&mut *raised)
+  }
+}
+
+/// A full queue that tells the test when a sender is among its waiters. Only a
+/// wake-up from the queue lets that sender go on.
+struct WatchedQueue {
+  queue: BlockingBoundedQueue,
+  waiting: Mutex<Sender<()>>,
+}
+
+impl WatchedQueue {
+  /// A queue with room for one envelope, and the reports of its waiters.
+  fn new() -> (Arc<Self>, Receiver<()>) {
+    let (waiting, reports) = channel();
+    let queue = BlockingBoundedQueue::with_push_timeout(1, PushTimeout::Infinite, &SpinLockFactory);
+    (Arc::new(Self { queue, waiting: Mutex::new(waiting) }), reports)
+  }
+}
+
+impl MessageQueue for WatchedQueue {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
+    self.queue.enqueue_classified(envelope)
+  }
+
+  fn wait_for_room(&self, _spent: &mut Duration) -> bool {
+    let signal: RoomSignal = Arc::new(Box::new(Notified::default()));
+    assert!(self.queue.wait_on(&signal), "the queue stays full until the test has the report");
+    self.waiting.lock().expect("the reports").send(()).expect("the test reads the report");
+    assert!(signal.wait(dilated(HUNG)), "nobody woke the sender that waits for room");
+    true
+  }
+
+  fn wake_waiting_senders(&self) {
+    self.queue.wake_waiting_senders();
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.queue.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.queue.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.queue.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.queue.drain()
+  }
+}
+
+#[test]
+fn a_sender_waits_for_room_in_the_shared_queue() {
+  let (queue, waiting) = WatchedQueue::new();
+  let bench = Bench::new(queue, true);
+  let member = bench.member();
+  send(&member, 1);
+  let sender = {
+    let member = Arc::clone(&member);
+    thread::spawn(move || Mailbox::send(&member, envelope(2)).is_ok())
+  };
+  waiting.recv_timeout(dilated(HUNG)).expect("the sender finds the queue full and waits");
+
+  let mut handled = run_until_idle(bench.run_of(&member).expect("the member"));
+  assert!(sender.join().expect("the sender"), "the queue has room again");
+  handled.extend(bench.run_of(&member).map(run_until_idle).unwrap_or_default());
+
+  assert_eq!(handled, [1, 2]);
+}
+
+#[test]
+fn the_end_of_the_team_wakes_a_sender_that_waits_for_room() {
+  let (queue, waiting) = WatchedQueue::new();
+  let bench = Bench::new(queue, true);
+  let member = bench.member();
+  send(&member, 1);
+  let sender = {
+    let member = Arc::clone(&member);
+    thread::spawn(move || Mailbox::send(&member, envelope(2)).map_err(|refused| number(&refused)))
+  };
+  waiting.recv_timeout(dilated(HUNG)).expect("the sender finds the queue full and waits");
+
+  assert_eq!(numbers(&bench.team.end()), [1]);
+
+  assert_eq!(sender.join().expect("the sender"), Err(2));
+}

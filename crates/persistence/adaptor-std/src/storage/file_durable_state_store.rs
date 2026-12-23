@@ -193,12 +193,12 @@ impl DurableStateStorePort for FileDurableStateStore {
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_get(&pid))
   }
 
-  fn upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
+  fn upsert_object(&self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
     let core = Arc::clone(&self.core);
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_upsert(record))
   }
 
-  fn delete_object<'a>(&'a mut self, pid: &'a str, expected_rev: Option<u64>) -> Self::DeleteFuture<'a> {
+  fn delete_object<'a>(&'a self, pid: &'a str, expected_rev: Option<u64>) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_delete(&pid, expected_rev))
   }

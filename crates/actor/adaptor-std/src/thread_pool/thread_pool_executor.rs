@@ -14,102 +14,101 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A fixed pool of named threads that runs the tasks a dispatcher hands it.
+//! A pool of named threads that grows and shrinks with the tasks a dispatcher
+//! hands it.
 
-use std::collections::VecDeque;
 use std::io;
-use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 
+use super::thread_pool_config::ThreadPoolConfig;
+use super::thread_pool_state::{Next, ThreadPoolState};
 use super::worker_loop::{run_tasks, Task};
 
 #[cfg(test)]
 #[path = "thread_pool_executor_test.rs"]
 mod tests;
 
-/// A [`DispatcherExecutor`] with a fixed number of threads that take tasks
-/// from one queue, first in, first out.
+/// A [`DispatcherExecutor`] that starts threads when tasks come and ends the
+/// ones that stay idle.
 ///
-/// Mirrors the `ThreadPoolExecutor` that Pekko's `thread-pool-executor`
-/// builds with `fixed-pool-size` (`ThreadPoolBuilder.scala`), and the one
-/// thread of a `PinnedDispatcher` (`PinnedDispatcher.scala`). The threads
-/// are named `<name>-<n>`, counting from 1, as Pekko's
-/// `MonitorableThreadFactory` names them (`ThreadPoolBuilder.scala:251`); a
-/// dispatcher passes `<system name>-<dispatcher id>` as `name`.
+/// Plays the part of the `ThreadPoolExecutor` that Pekko makes for a
+/// `thread-pool-executor` (`AbstractDispatcher.scala:513-549`) and for the one
+/// thread of a `PinnedDispatcher` (`PinnedDispatcher.scala:39-41`), with a queue
+/// that takes every task (`task-queue-size = -1`):
 ///
-/// A task that panics ends its thread, and the pool starts a new one in its
-/// place, with the next number, while there is work for it, as
-/// `java.util.concurrent.ThreadPoolExecutor` replaces a worker that a task's
-/// exception ends. The panic's payload is dropped only after the new thread
-/// has started, because its drop may wait for a task still queued. When the
-/// operating system refuses the new thread, the old one goes on and keeps
-/// the payload until it ends, so that no task the pool took is left without
-/// a thread. After
-/// [`shutdown`](DispatcherExecutor::shutdown), the pool refuses new tasks;
-/// its threads finish the tasks already queued and then end. Dropping the
-/// pool shuts it down.
+/// - A new pool has no thread. While it has fewer than its core
+///   ([`ThreadPoolConfig`]), each task gets a new thread, also when another one is
+///   idle. After that the tasks wait in one queue, first in, first out.
+/// - A thread that stays idle for the keep-alive time ends. The threads of the
+///   core do so only while the core may time out.
+/// - The threads are named `<name>-<n>`, counting from 1, as Pekko's
+///   `MonitorableThreadFactory` names them (`ThreadPoolBuilder.scala:251`). A
+///   dispatcher passes `<system name>-<dispatcher id>` as `name`.
+/// - A task that panics ends its thread, and the pool starts a new one in its
+///   place. The panic's payload is dropped only after that, because its drop may
+///   wait for a task still queued.
+/// - After [`shutdown`](DispatcherExecutor::shutdown) the pool refuses new tasks,
+///   finishes the ones it took, and ends its threads. Dropping the pool shuts it
+///   down.
+///
+/// When the operating system refuses a thread,
+/// [`execute`](DispatcherExecutor::execute) hands the task back with the reason, also
+/// when the pool has other threads. When it refuses the one after a panic, the pool
+/// tells the panic hook the reason, as if a second task had panicked, and goes on with
+/// one thread less. A task that waits then runs on another thread, or once the next
+/// task has brought one. After a shutdown no task comes, so without a thread it does
+/// not run.
 pub struct ThreadPoolExecutor {
   shared: Arc<Shared>,
 }
 
 struct Shared {
   name: String,
-  state: Mutex<State>,
+  state: Mutex<ThreadPoolState>,
   available: Condvar,
-  started: AtomicU64,
-}
-
-struct State {
-  tasks: VecDeque<Task>,
-  shutdown: bool,
 }
 
 impl ThreadPoolExecutor {
-  /// Starts `threads` threads named `<name>-1` to `<name>-<threads>`.
+  /// Makes a pool that has no thread yet.
   ///
   /// # Panics
   ///
-  /// Panics when the operating system refuses to start a thread, after the
-  /// threads already started have been told to end, and when `name`
-  /// contains a NUL byte, which a thread's name cannot hold.
-  pub fn new(name: &str, threads: NonZeroUsize) -> Self {
+  /// Panics when `name` contains a NUL byte, which a thread's name cannot hold,
+  /// and when the core of `config` may time out after a keep-alive time of zero.
+  pub fn new(name: &str, config: ThreadPoolConfig) -> Self {
     assert!(!name.contains('\0'), "the name of a thread pool cannot contain a NUL byte: {name:?}");
-    let pool = Self {
-      shared: Arc::new(Shared {
-        name: name.to_owned(),
-        state: Mutex::new(State { tasks: VecDeque::new(), shutdown: false }),
-        available: Condvar::new(),
-        started: AtomicU64::new(0),
-      }),
-    };
-    for _ in 0..threads.get() {
-      // A panic here drops `pool`, which shuts down the threads started so far.
-      if let Err(error) = Shared::start_thread(&pool.shared) {
-        panic!("failed to start a thread of {name}: {error}");
-      }
-    }
-    pool
+    config.check();
+    let state = Mutex::new(ThreadPoolState::new(config));
+    Self { shared: Arc::new(Shared { name: name.to_owned(), state, available: Condvar::new() }) }
   }
 }
 
 impl DispatcherExecutor for ThreadPoolExecutor {
+  /// The lock stays held while a thread starts. If it were free, a task that
+  /// comes meanwhile would wait in the queue for a thread that the operating
+  /// system may still refuse.
   fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
-    let mut state = self.shared.lock();
-    if state.shutdown {
-      return Err(RejectedExecution::new(task));
+    let waits = self.shared.lock().submit(task, |number| Shared::start_thread(&self.shared, number))?;
+    if waits {
+      self.shared.available.notify_one();
     }
-    state.tasks.push_back(task);
-    drop(state);
-    self.shared.available.notify_one();
     Ok(())
   }
 
+  /// Mirrors `getActiveCount >= getPoolSize` (`AbstractDispatcher.scala:535`),
+  /// which is true while the pool has no thread. A thread counts as active while
+  /// it runs a task.
+  fn is_at_full_throttle(&self) -> bool {
+    self.shared.lock().is_at_full_throttle()
+  }
+
   fn shutdown(&self) {
-    self.shared.lock().shutdown = true;
+    self.shared.lock().shut_down();
     self.shared.available.notify_all();
   }
 }
@@ -121,35 +120,72 @@ impl Drop for ThreadPoolExecutor {
 }
 
 impl Shared {
-  fn lock(&self) -> MutexGuard<'_, State> {
-    self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  fn lock(&self) -> MutexGuard<'_, ThreadPoolState> {
+    self.state.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  fn start_thread(shared: &Arc<Self>) -> io::Result<()> {
-    let number = shared.started.fetch_add(1, Ordering::Relaxed) + 1;
+  /// Starts the thread `number`, which waits for the lock that the caller holds.
+  fn start_thread(shared: &Arc<Self>, number: u64) -> io::Result<()> {
     let worker = Arc::clone(shared);
-    let work = move || run_tasks(|| worker.take(), || worker.needs_a_thread() && Self::start_thread(&worker).is_ok());
-    thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
+    let work = move || run_tasks(worker.first(number), || worker.take(), || Self::replace(&worker));
+    let started = thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work);
+    started
+      .map(drop)
+      .map_err(|error| io::Error::new(error.kind(), format!("failed to start a thread of {}: {error}", shared.name)))
   }
 
-  /// Whether a thread is still needed: the pool takes tasks, or tasks wait.
-  fn needs_a_thread(&self) -> bool {
-    let state = self.lock();
-    !state.shutdown || !state.tasks.is_empty()
+  /// Leaves the place of the current thread, whose task panicked, to a new one.
+  /// Returns `true`, because the current one ends in any case.
+  fn replace(shared: &Arc<Self>) -> bool {
+    let replaced = shared.lock().replace(|number| Self::start_thread(shared, number));
+    if let Err(error) = replaced {
+      // Nobody waits for this thread, so the panic hook is the one to tell.
+      drop(panic::catch_unwind(AssertUnwindSafe(|| panic!("{error}"))));
+    }
+    true
   }
 
-  /// Waits for the next task. Returns `None` once the pool is shut down and
-  /// no task is left.
+  /// Waits for the first task of the thread `number`.
+  fn first(&self, number: u64) -> Option<Task> {
+    let mut state = self.lock();
+    let next = state.begin(number);
+    self.wait(state, next)
+  }
+
+  /// Waits for the next task of a thread whose task has ended.
   fn take(&self) -> Option<Task> {
     let mut state = self.lock();
+    let next = state.finish();
+    self.wait(state, next)
+  }
+
+  /// Returns a task to run, or `None` when the thread ends.
+  fn wait(&self, mut state: MutexGuard<'_, ThreadPoolState>, mut next: Next) -> Option<Task> {
     loop {
-      if let Some(task) = state.tasks.pop_front() {
-        return Some(task);
-      }
-      if state.shutdown {
-        return None;
-      }
-      state = self.available.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
+      let limit = match next {
+        | Next::Run(task) => return Some(task),
+        | Next::End => return None,
+        | Next::Sleep(limit) => limit,
+      };
+      let timed_out;
+      (state, timed_out) = self.sleep(state, limit);
+      next = state.look(timed_out);
     }
+  }
+
+  /// Sleeps until there is something to do or `limit` is over, and returns
+  /// whether it is over.
+  fn sleep<'state>(
+    &self,
+    state: MutexGuard<'state, ThreadPoolState>,
+    limit: Option<Duration>,
+  ) -> (MutexGuard<'state, ThreadPoolState>, bool) {
+    let Some(limit) = limit else {
+      let woken = self.available.wait_while(state, |state| state.is_quiet());
+      return (woken.unwrap_or_else(PoisonError::into_inner), false);
+    };
+    let woken = self.available.wait_timeout_while(state, limit, |state| state.is_quiet());
+    let (state, waited) = woken.unwrap_or_else(PoisonError::into_inner);
+    (state, waited.timed_out())
   }
 }

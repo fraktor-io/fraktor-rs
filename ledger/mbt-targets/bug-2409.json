@@ -1,0 +1,18 @@
+{
+  "issue": 2409,
+  "behavior": "既定のディスパッチャーがスレッドを持つ系では、誰も系を回さずアクターも動いていなくても、scatter-gather と tail chopping の期限が来る。期限 1 件ごとにスケジューラへ仕事を 1 つ予約し、scatter-gather の期限切れはスケジューラのスレッドで、tail chopping のものはルーターのディスパッチャーで 1 回だけ動く。返事は期限切れの処理が動くまで勝ち、ディスパッチャーが断った期限は失われる（Pekko v2.0.0 TailChopping.scala:91-112・202-204、AskSupport.scala:615-630・727-745、LightArrayRevolverScheduler.scala:403-413）",
+  "spec": "crates/actor/bundle/specs/router_deadline_booking.qnt",
+  "module": "router_deadline_booking",
+  "run": "idleSystemTest",
+  "replay": "router-deadline-booking",
+  "evidence": {
+    "operation": "既定のディスパッチャーがスレッドを持つ系で scatter-gather の期限を 1 つ予約し、アクターを動かさずに時計を期限まで進めて、スケジューラのスレッドに番を渡す",
+    "observation": "期限を予約したスレッドがスケジューラへ入れたところで止まる。期限の半刻み前では何も動かず、期限が来るとスケジューラのスレッドで期限切れが 1 回動き、ディスパッチャーには仕事が渡らない。変異 no-booking は Arm の段で、scatter-gather-on-a-dispatcher は TaskComes の段で、本物の実装に退けられる",
+    "pending": {
+      "reach": "正の再生 router-deadline-booking の通過は CI の URL で埋める",
+      "quint": "quint test と quint verify の CI の記録はまだない",
+      "rust": "再生 router-deadline-booking と router-deadline-booking-mutants の CI の記録はまだない",
+      "before_fix": "直す前の main で router_deadline_pool_test が落ちた記録は CI にはない"
+    }
+  }
+}

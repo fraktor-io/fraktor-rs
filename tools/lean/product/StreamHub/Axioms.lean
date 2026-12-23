@@ -1,0 +1,20 @@
+import StreamHub
+#print axioms StreamHub.Proofs.threshold_is_half_rounded_up
+#print axioms StreamHub.Proofs.empty_buffer_is_rejected
+#print axioms StreamHub.Proofs.new_demand_is_accounted
+#print axioms StreamHub.Proofs.take_one_is_accounted
+#print axioms StreamHub.Proofs.take_one_refuses_only_without_demand
+#print axioms StreamHub.Proofs.on_read_is_accounted
+#print axioms StreamHub.Proofs.on_read_returns_demand_in_batches
+#print axioms StreamHub.Proofs.unread_never_exceeds_the_buffer
+#print axioms StreamHub.Proofs.demand_is_left_once_all_is_read
+#print axioms StreamHub.Proofs.partition_hub_needs_a_buffer
+#print axioms StreamHub.Proofs.new_intake_has_not_started
+#print axioms StreamHub.Proofs.start_counts_every_registration
+#print axioms StreamHub.Proofs.waiting_elements_go_out_after_the_start
+#print axioms StreamHub.Proofs.an_element_is_taken_only_when_it_can_be_published
+#print axioms StreamHub.Proofs.nothing_is_taken_before_the_start
+#print axioms StreamHub.Proofs.an_element_waits_only_without_consumers
+#print axioms StreamHub.Proofs.partition_buffer_stays_bounded
+#print axioms StreamHub.Proofs.an_element_goes_only_to_the_chosen_attached_consumer
+#print axioms StreamHub.Proofs.only_an_id_that_was_not_offered_is_unknown

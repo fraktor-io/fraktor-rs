@@ -449,7 +449,7 @@ fn deployment_without_pool_dispatcher_does_not_configure_pool_dispatcher() {
 
 struct ConcurrentThreadGate {
   target: usize,
-  seen: Arc<(Mutex<BTreeSet<String>>, Condvar)>,
+  seen: SeenThreads,
 }
 
 impl Actor for ConcurrentThreadGate {
@@ -467,15 +467,22 @@ impl Actor for ConcurrentThreadGate {
   }
 }
 
+type SeenThreads = Arc<(Mutex<BTreeSet<String>>, Condvar)>;
+
 fn observe_concurrent_threads(system: &mut ActorSystem, dispatcher_id: &str, expected: usize) -> BTreeSet<String> {
-  let seen = Arc::new((Mutex::new(BTreeSet::new()), Condvar::new()));
+  let seen = SeenThreads::default();
   for _ in 0..expected {
     let gate = Arc::clone(&seen);
     let props = Props::new(move || ConcurrentThreadGate { target: expected, seen: Arc::clone(&gate) })
       .with_dispatcher(dispatcher_id);
     system.try_actor_of(props, None).expect("dispatcher is configured").tell("go", system.dead_letters());
   }
-  let (lock, cvar) = &*seen;
+  await_threads(&seen, expected)
+}
+
+/// Waits until `expected` threads were seen at the same time.
+fn await_threads(seen: &SeenThreads, expected: usize) -> BTreeSet<String> {
+  let (lock, cvar) = &**seen;
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
   let result = cvar.wait_timeout_while(lock.lock().unwrap(), timeout, |set| set.len() < expected).unwrap().0.clone();
   result
@@ -594,9 +601,16 @@ fn balancing_pool_registers_dedicated_dispatcher_from_exact_pool_dispatcher_or_e
   ds.set_dispatcher_executor_settings("BalancingPool-/bal-preset", ExecutorSettings::empty().with_throughput(23));
   let mut system = custom_pooled_system(dispatchers, Some(ds), Some(deployer));
   let echo = || Props::new(|| ThreadNameEcho { names: Arc::new(Mutex::new(mpsc::channel().0)) });
-  let _balanced = system.try_actor_of(echo().with_from_config(FromConfig::default()), Some("balanced")).expect("bal");
+  // The routees share one queue, so they are the ones that look at the threads.
+  let seen = SeenThreads::default();
+  let gate = Arc::clone(&seen);
+  let looking = Props::new(move || ConcurrentThreadGate { target: 3, seen: Arc::clone(&gate) });
+  let balanced = system.try_actor_of(looking.with_from_config(FromConfig::default()), Some("balanced")).expect("bal");
   assert_eq!(system.lookup_dispatcher("BalancingPool-/balanced").unwrap().throughput(), Throughput::new(11));
-  assert_eq!(observe_concurrent_threads(&mut system, "BalancingPool-/balanced", 3).len(), 3);
+  for _ in 0..3 {
+    balanced.tell("go", system.dead_letters());
+  }
+  assert_eq!(await_threads(&seen, 3).len(), 3);
   let _empty =
     system.try_actor_of(echo().with_router(RouterConfig::new(PoolKind::Balancing, 2)), Some("bal-empty")).expect("bal");
   assert_eq!(system.lookup_dispatcher("BalancingPool-/bal-empty").unwrap().throughput(), Throughput::new(7));

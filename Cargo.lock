@@ -422,6 +422,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-edge-adaptor-tokio"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-kernel",
+ "fraktor-edge-domain",
+ "fraktor-edge-kernel",
+ "fraktor-edge-port",
+ "quint-connect",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "fraktor-edge-domain"
 version = "0.0.0"
 
@@ -475,6 +490,7 @@ dependencies = [
  "fraktor-persistence-testkit",
  "quint-connect",
  "serde",
+ "serde_json",
  "tokio",
 ]
 

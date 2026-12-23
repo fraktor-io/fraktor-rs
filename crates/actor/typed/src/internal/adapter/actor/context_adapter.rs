@@ -34,6 +34,8 @@ use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
+#[cfg(not(feature = "blocking-api"))]
+use fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Dropped;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
@@ -47,7 +49,7 @@ use spin::Mutex;
 
 use crate::{
   actor_ref::ActorRef,
-  actor_system::ActorSystemView,
+  actor_system::{ActorSystemView, RestartStashCapacity},
   behavior::Behavior,
   context::{
     ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeHandle, PipeToSelfRequest, PipedRun,
@@ -195,8 +197,9 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     }));
 
     let scheduler = self.classic.scheduler();
-    let executor = self.classic.default_task_executor();
-    match scheduler.schedule_once(timeout, timeout_task, executor) {
+    // Pekko completes the promise on the scheduler's thread, through
+    // `ExecutionContext.parasitic` (`AskSupport.scala:727-728`).
+    match scheduler.schedule_once(timeout, timeout_task, Arc::new(InlineTaskExecutor::new())) {
       | Ok(cancellable) => {
         let cancel_now = slot.lock().set_cancellable(cancellable);
         if let Some(c) = cancel_now {
@@ -306,12 +309,8 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     match &self.state.timers {
       | Some(timers) => Arc::clone(timers),
       | None => {
-        let timers = Arc::new(ActorTimers::new(
-          self.classic.self_ref(),
-          self.classic.dead_letters(),
-          self.classic.scheduler(),
-          self.classic.default_task_executor(),
-        ));
+        let timers =
+          Arc::new(ActorTimers::new(self.classic.self_ref(), self.classic.dead_letters(), self.classic.scheduler()));
         self.state.timers = Some(Arc::clone(&timers));
         timers
       },
@@ -600,6 +599,10 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     self.classic.publish_event(Dropped::new(message, reason, None, recipient));
   }
 
+  fn restart_stash_capacity(&self) -> usize {
+    self.classic.system().read_setup(RestartStashCapacity::of).unwrap_or_default().get()
+  }
+
   fn schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable> {
     self.classic.system().register_dead_letter_suppression::<SupervisorSignal>();
     let self_classic = self.classic.self_ref();
@@ -871,27 +874,26 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     let target_terminated = target.classic_ref().is_some_and(|c| c.is_terminated());
     let timeout = request.response_timeout();
     let no_sender = self.classic.dead_letters();
-    let (msg, mapper) = match AskStart::decide(target_terminated, timeout.is_zero()) {
-      | AskStart::RecipientTerminated => {
-        (format!("Recipient[{target:?}] had already been terminated."), request.into_map_response())
-      },
+    let msg = match AskStart::decide(target_terminated, timeout.is_zero()) {
+      | AskStart::RecipientTerminated => format!("Recipient[{target:?}] had already been terminated."),
       | AskStart::NonPositiveTimeout => {
-        let msg = format!("Timeout length must be positive, question not sent to [{target:?}]");
-        // AskPattern.scala:144-183 sends even when the future has already failed.
-        // Function references can supply a no-sender placeholder instead of dead letters.
-        let dead = target
-          .classic_ref()
-          .map(|recipient| recipient.no_sender())
-          .filter(ClassicActorRef::is_terminated)
-          .unwrap_or_else(|| no_sender.clone());
-        let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)));
-        (msg, Arc::clone(request.send(reply_to).map_response()))
+        format!("Timeout length must be positive, question not sent to [{target:?}]")
       },
       | AskStart::Send => {
         self.ask_and_pipe_reply(request, timeout);
         return;
       },
     };
+    // AskPattern.scala:144-183 builds and sends the request even when the
+    // future has already failed, with dead letters in the place of the asker.
+    // Function references can supply a no-sender placeholder instead of dead letters.
+    let dead = target
+      .classic_ref()
+      .map(|recipient| recipient.no_sender())
+      .filter(ClassicActorRef::is_terminated)
+      .unwrap_or_else(|| no_sender.clone());
+    let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)));
+    let mapper = Arc::clone(request.send(reply_to).map_response());
     self.classic.self_ref().tell(AdaptMessage::new(move || mapper(Err(TimeoutException::new(msg)))), no_sender);
   }
 

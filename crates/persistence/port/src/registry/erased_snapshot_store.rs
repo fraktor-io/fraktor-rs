@@ -30,38 +30,17 @@ pub trait ErasedSnapshotStore: Send + Sync + 'static {
     criteria: SnapshotSelection,
   ) -> RegistryFuture<'a, Result<Option<SnapshotRecord>, SnapshotError>>;
   /// Dispatches [`SnapshotStorePort::save_snapshot`].
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::{registry::ErasedSnapshotStore, snapshot::SnapshotRecord};
-  /// fn shared(store: &dyn ErasedSnapshotStore, snapshot: SnapshotRecord) {
-  ///   drop(store.save_snapshot_erased(snapshot));
-  /// }
-  /// ```
-  fn save_snapshot_erased(&mut self, snapshot: SnapshotRecord) -> RegistryFuture<'_, Result<(), SnapshotError>>;
+  fn save_snapshot_erased(&self, snapshot: SnapshotRecord) -> RegistryFuture<'_, Result<(), SnapshotError>>;
   /// Dispatches [`SnapshotStorePort::delete_snapshot`].
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::registry::ErasedSnapshotStore;
-  /// fn shared(store: &dyn ErasedSnapshotStore) {
-  ///   drop(store.delete_snapshot_erased("orders", 1, Some(10)));
-  /// }
-  /// ```
   fn delete_snapshot_erased<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     sequence_nr: u64,
     timestamp_millis: Option<u64>,
   ) -> RegistryFuture<'a, Result<(), SnapshotError>>;
   /// Dispatches [`SnapshotStorePort::delete_snapshots`].
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::{registry::ErasedSnapshotStore, snapshot::SnapshotSelection};
-  /// fn shared(store: &dyn ErasedSnapshotStore) {
-  ///   drop(store.delete_snapshots_erased("orders", SnapshotSelection::latest()));
-  /// }
-  /// ```
   fn delete_snapshots_erased<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     criteria: SnapshotSelection,
   ) -> RegistryFuture<'a, Result<(), SnapshotError>>;
@@ -76,12 +55,12 @@ impl<S: SnapshotStorePort> ErasedSnapshotStore for S {
     RegistryFuture::erase(self.load_snapshot(persistence_id, criteria))
   }
 
-  fn save_snapshot_erased(&mut self, snapshot: SnapshotRecord) -> RegistryFuture<'_, Result<(), SnapshotError>> {
+  fn save_snapshot_erased(&self, snapshot: SnapshotRecord) -> RegistryFuture<'_, Result<(), SnapshotError>> {
     RegistryFuture::erase(self.save_snapshot(snapshot))
   }
 
   fn delete_snapshot_erased<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     sequence_nr: u64,
     timestamp_millis: Option<u64>,
@@ -90,7 +69,7 @@ impl<S: SnapshotStorePort> ErasedSnapshotStore for S {
   }
 
   fn delete_snapshots_erased<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     criteria: SnapshotSelection,
   ) -> RegistryFuture<'a, Result<(), SnapshotError>> {

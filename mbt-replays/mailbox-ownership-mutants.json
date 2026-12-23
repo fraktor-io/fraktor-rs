@@ -9,5 +9,5 @@
   "target": "mailbox_contract",
   "test": "separate_mailboxes::two_actors_differ_from_actors_that_share_a_mailbox",
   "job": "quint",
-  "step": "Quint replays of fraktor-actor"
+  "step": "Actor bundle MBT"
 }

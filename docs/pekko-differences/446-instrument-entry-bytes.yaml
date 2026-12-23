@@ -1,0 +1,14 @@
+category: Temporary
+topic: Bytes that a remote instrument reads
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/RemoteInstrument.scala:291-341'
+current_behavior: >-
+  Pekko hands an instrument the buffer of the frame at the position of its
+  entry, without the length. An instrument that reads more than the length in
+  its entry says goes on into the bytes behind it. The kernel hands it the
+  bytes of its own entry only, so such an instrument finds less to read. An
+  instrument that reads what its counterpart wrote sees no difference.
+issue: '#2590'
+resolution_plan: >-
+  Settle what an instrument is given to read together with the message type of
+  the RemoteInstrument trait, before the connections call it.
+status: open

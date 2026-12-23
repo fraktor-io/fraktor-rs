@@ -9,5 +9,5 @@
   "target": "actor_selection_ask_mbt",
   "test": "the_selection_rejects_each_mutant_at_the_command_it_changes",
   "job": "quint",
-  "step": "Quint replays of fraktor-actor"
+  "step": "Actor bundle MBT"
 }

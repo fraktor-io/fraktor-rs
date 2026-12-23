@@ -21,7 +21,10 @@ use std::{env, fs, path::PathBuf, process, time::Duration};
 use fraktor_persistence::StdPersistenceBundle;
 use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
 use fraktor_persistence_kernel::lifecycle::{PersistenceConfig, PersistenceOutcome};
-use fraktor_persistence_port::{journal::JournalRecord, PersistencePluginId};
+use fraktor_persistence_port::{
+  journal::{JournalRecord, WriterUuid},
+  PersistencePluginId,
+};
 use fraktor_persistence_testkit::dilated;
 
 struct TempDir(PathBuf);
@@ -47,30 +50,34 @@ fn event(number: u8) -> JournalRecord {
   }
 }
 
+fn writer_uuid(name: &str) -> WriterUuid {
+  WriterUuid::new(name).expect("not empty")
+}
+
 #[test]
 fn a_limited_recovery_replays_the_first_events_that_still_exist() {
   let dir = TempDir(env::temp_dir().join(format!("fraktor-replay-max-{}", process::id())));
   let id = |name: &str| PersistencePluginId::new(name).expect("plugin id");
-  let mut registry =
+  let registry =
     StdPersistenceBundle::file_plugin_registry(&dir.0, id("journal"), id("snapshot"), id("state")).expect("registry");
   let driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_secs(5)));
-  let mut config = PersistenceConfig::new("orders".into(), "writer".into());
+  let mut config = PersistenceConfig::new("orders".into());
   config.replay_page_size = 4;
 
-  let mut writer = StdPersistenceBundle::persistent_actor::<String>(config.clone());
-  StdPersistenceBundle::recover_actor(&driver, &mut registry, &config, &mut writer).expect("recover");
-  StdPersistenceBundle::persist_events(&driver, &mut registry, &config, &mut writer, (1..=10).map(event).collect())
+  let mut writer = StdPersistenceBundle::persistent_actor::<String>(config.clone(), writer_uuid("writer"));
+  StdPersistenceBundle::recover_actor(&driver, &registry, &config, &mut writer).expect("recover");
+  StdPersistenceBundle::persist_events(&driver, &registry, &config, &mut writer, (1..=10).map(event).collect())
     .expect("driver")
     .expect("persist");
   driver
-    .drive_journal(&mut registry, None, |journal| journal.delete_messages_to_erased("orders", 6))
+    .drive_journal(&registry, None, |journal| journal.delete_messages_to_erased("orders", 6))
     .expect("driver")
     .expect("delete");
 
   config.recovery =
     Recovery::Custom { from_snapshot: SnapshotSelectionCriteria::NONE, to_sequence_nr: u64::MAX, replay_max: 3 };
-  let mut reader = StdPersistenceBundle::persistent_actor::<String>(config.clone());
-  let outcomes = StdPersistenceBundle::recover_actor(&driver, &mut registry, &config, &mut reader).expect("recover");
+  let mut reader = StdPersistenceBundle::persistent_actor::<String>(config.clone(), writer_uuid("reader"));
+  let outcomes = StdPersistenceBundle::recover_actor(&driver, &registry, &config, &mut reader).expect("recover");
   let replayed: Vec<u64> = outcomes
     .iter()
     .filter_map(|outcome| match outcome {

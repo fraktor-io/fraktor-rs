@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: impl
 
-// Two threads that step one scheduler, with the clock read and the change of
-// the wheel as separate steps (#2276).
+// Two threads that use one scheduler, with the clock read and the change of the
+// wheel as separate steps (#2276).
 //
 // Pekko's `LightArrayRevolverScheduler.nextTick`
 // (`LightArrayRevolverScheduler.scala:331-369`) runs on one timer thread, so
@@ -15,6 +15,15 @@
 // written from the Rust path (`SchedulerInner::next_tick`,
 // `SchedulerInner::take_in_queue`, `WheelState::ingest_queue`).
 //
+// Pekko's `schedule` only queues the task (`LightArrayRevolverScheduler.scala:236`),
+// and the timer thread looks at the queue before each sleep (`checkQueue`,
+// 285-305, 335-338). So a delay starts within a tick of the call. A system that
+// is driven by hand has no timer thread, and hours may pass before its next
+// drive. There the call takes the look at the queue itself (`byHand`). Pekko's
+// actor module has no such system. The scheduler of its test kit is driven by
+// hand, and there a delay starts at the call too
+// (`ExplicitlyTriggeredScheduler.scala:114`).
+//
 // Time is counted in ticks and the clock only stands on tick boundaries.
 // `wheel` is the wheel's `total_tick`, the next tick it steps. `readClock(t)`
 // takes the time and the number of tasks scheduled so far; `lockStep(t)` is
@@ -23,19 +32,30 @@
 // and sleeps. Tasks are numbered in the order they are scheduled, so the
 // tasks a thread may file are those with a number up to `seen`.
 //
+// `call(t, delay)` is a scheduling call on a wheel moved by hand, up to the
+// time it reads. `fileCall(t)` files the queue at that time, also into a wheel
+// that is behind it. An empty wheel first passes over the ticks up to that time.
+// A pause between the push of a call and its read is left out: the delay then
+// only starts later in the call.
+//
 // The model starts with a wheel that has caught up with the clock at time 0.
 //
 // | spec | Rust |
 // |---|---|
 // | `readClock` | `next_tick` up to the wheel lock: `scheduled_count`, then the clock |
 // | `lockStep` | the closure `next_tick` runs under the wheel lock |
+// | `byHand` | `SchedulerInner::moved_by_hand` |
+// | `schedule` | `schedule_raw` on a wheel that a thread moves |
+// | `call` | `schedule_raw` on a wheel moved by hand, up to the wheel lock |
+// | `fileCall` | the closure `SchedulerInner::file_queue` runs under the wheel lock (`WheelState::file`) |
 // | `queued` | `ScheduledTasks` |
 // | `filed`, `slot` | the buckets of `WheelState` |
 // | `slept` | the duration in `TickOutcome::Sleep`, 0 for `Advanced` |
 //
 // Rust-specific transitions (docs/guides/testing-and-verification.md 4.1): the
-// in-flight state is a thread between `readClock` and `lockStep`. A step has no
-// value whose drop matters here, and no callback runs under the wheel lock.
+// in-flight states are a thread between `readClock` and `lockStep` and one
+// between `call` and `fileCall`. A step has no value whose drop matters here,
+// and no callback runs under the wheel lock.
 //
 // Broken steps, each the negative control of one invariant:
 // - `bugFilesUnseen`: files every queued task, also one scheduled after the
@@ -43,8 +63,14 @@
 // - `bugFilesBehind`: files a task into a tick the wheel has passed, where it
 //   waits for the wheel to come round (`filedWithinDelay`).
 // - `bugSleepsLong`: sleeps from the stale time (`sleepsAtMostOneTick`).
+// - `bugCallOnlyQueues`: a call on a wheel moved by hand only queues its task,
+//   as on a wheel with a thread. The delay then starts at the next drive
+//   (`noTaskWaitsForADrive`).
+// - `bugCallFilesUnseen`: a call files a task of another call that came after
+//   its read (`neverEarly`).
 module scheduler_clock_read {
-  type Reading = { taken: bool, at: int, seen: int }
+  // `call`: the task of the call that read the clock, 0 for a step.
+  type Reading = { taken: bool, at: int, seen: int, call: int }
   type Entry = { id: int, delay: int, pushedAt: int }
   // `slot`: the tick that runs the task. `filedAt`: the clock when it was filed.
   type Filed = { id: int, delay: int, pushedAt: int, slot: int, filedAt: int }
@@ -54,8 +80,10 @@ module scheduler_clock_read {
   pure val WHEEL_SIZE = 4
   pure val MAX_TASKS = 2
   pure val MAX_NOW = 8
-  pure val NO_READING: Reading = { taken: false, at: 0, seen: 0 }
+  pure val NO_READING: Reading = { taken: false, at: 0, seen: 0, call: 0 }
 
+  // No thread moves the wheel. This does not change during a run.
+  var byHand: bool
   var now: int
   var wheel: int
   var reading1: Reading
@@ -77,7 +105,8 @@ module scheduler_clock_read {
   pure def nextVisit(slot: int, w: int): int =
     if (slot >= w) slot else slot + ((w - slot + WHEEL_SIZE - 1) / WHEEL_SIZE) * WHEEL_SIZE
 
-  action init = all {
+  action initWith(hand: bool): bool = all {
+    byHand' = hand,
     now' = 0,
     wheel' = 1,
     reading1' = NO_READING,
@@ -91,10 +120,17 @@ module scheduler_clock_read {
     lastAction' = "init",
   }
 
+  action init = {
+    nondet hand = Set(false, true).oneOf()
+    initWith(hand)
+  }
+
   action schedule(delay: int): bool = all {
+    not(byHand),
     scheduled < MAX_TASKS,
     scheduled' = scheduled + 1,
     queued' = queued.union(Set({ id: scheduled + 1, delay: delay, pushedAt: now })),
+    byHand' = byHand,
     now' = now,
     wheel' = wheel,
     reading1' = reading1,
@@ -108,6 +144,7 @@ module scheduler_clock_read {
 
   action elapse(ticks: int): bool = all {
     now + ticks <= MAX_NOW,
+    byHand' = byHand,
     now' = now + ticks,
     wheel' = wheel,
     reading1' = reading1,
@@ -123,8 +160,9 @@ module scheduler_clock_read {
 
   action readClock(t: int): bool = all {
     not(readingOf(t).taken),
-    reading1' = if (t == 1) { taken: true, at: now, seen: scheduled } else reading1,
-    reading2' = if (t == 2) { taken: true, at: now, seen: scheduled } else reading2,
+    reading1' = if (t == 1) { taken: true, at: now, seen: scheduled, call: 0 } else reading1,
+    reading2' = if (t == 2) { taken: true, at: now, seen: scheduled, call: 0 } else reading2,
+    byHand' = byHand,
     now' = now,
     wheel' = wheel,
     scheduled' = scheduled,
@@ -136,10 +174,65 @@ module scheduler_clock_read {
     lastAction' = "readClock",
   }
 
+  // A call on a wheel moved by hand queues its task, and then notes the count
+  // and reads the clock as a step does.
+  action call(t: int, delay: int): bool = all {
+    byHand,
+    not(readingOf(t).taken),
+    scheduled < MAX_TASKS,
+    scheduled' = scheduled + 1,
+    queued' = queued.union(Set({ id: scheduled + 1, delay: delay, pushedAt: now })),
+    reading1' = if (t == 1) { taken: true, at: now, seen: scheduled + 1, call: scheduled + 1 } else reading1,
+    reading2' = if (t == 2) { taken: true, at: now, seen: scheduled + 1, call: scheduled + 1 } else reading2,
+    byHand' = byHand,
+    now' = now,
+    wheel' = wheel,
+    filed' = filed,
+    fired' = fired,
+    early' = early,
+    slept' = 0,
+    lastAction' = "call",
+  }
+
+  // `files`: the call files the queue. `unseen`: the tasks scheduled after the
+  // read too.
+  action fileCallWith(t: int, files: bool, unseen: bool, label: str): bool = all {
+    readingOf(t).call > 0,
+    val at = readingOf(t).at
+    val seen = readingOf(t).seen
+    val taken = queued.filter(e => files and (unseen or e.id <= seen))
+    val from = if (filed == Set() and taken != Set()) maxOf(wheel, at + 1) else wheel
+    all {
+      queued' = queued.exclude(taken),
+      filed' = filed.union(taken.map(e => {
+        id: e.id,
+        delay: e.delay,
+        pushedAt: e.pushedAt,
+        slot: maxOf(at + e.delay, from),
+        filedAt: now,
+      })),
+      wheel' = from,
+    },
+    reading1' = if (t == 1) NO_READING else reading1,
+    reading2' = if (t == 2) NO_READING else reading2,
+    byHand' = byHand,
+    now' = now,
+    scheduled' = scheduled,
+    fired' = fired,
+    early' = early,
+    slept' = 0,
+    lastAction' = label,
+  }
+
+  action fileCall(t: int): bool = fileCallWith(t, true, false, "fileCall")
+  action bugCallOnlyQueues(t: int): bool = fileCallWith(t, false, false, "bugCallOnlyQueues")
+  action bugCallFilesUnseen(t: int): bool = fileCallWith(t, true, true, "bugCallFilesUnseen")
+
   // `unseen`: files the tasks scheduled after the read too. `behind`: files
   // into a tick the wheel has passed. `long`: sleeps from the stale time.
   action lockStepWith(t: int, unseen: bool, behind: bool, long: bool, label: str): bool = all {
     readingOf(t).taken,
+    readingOf(t).call == 0,
     val at = readingOf(t).at
     val seen = readingOf(t).seen
     val sleeps = wheel > at
@@ -161,6 +254,7 @@ module scheduler_clock_read {
     },
     reading1' = if (t == 1) NO_READING else reading1,
     reading2' = if (t == 2) NO_READING else reading2,
+    byHand' = byHand,
     now' = now,
     scheduled' = scheduled,
     lastAction' = label,
@@ -175,28 +269,58 @@ module scheduler_clock_read {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = Set(1, 2).oneOf()
-    any { schedule(delay), elapse(ticks), readClock(t), lockStep(t) }
+    any { schedule(delay), elapse(ticks), readClock(t), lockStep(t), call(t, delay), fileCall(t) }
   }
 
   action stepBugFilesUnseen = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = Set(1, 2).oneOf()
-    any { schedule(delay), elapse(ticks), readClock(t), bugFilesUnseen(t) }
+    any { schedule(delay), elapse(ticks), readClock(t), bugFilesUnseen(t), call(t, delay), fileCall(t) }
   }
 
+  // The step of thread `t` files a task that the wheel has not passed.
+  def filesInTime(t: int): bool = {
+    val r = readingOf(t)
+    wheel > r.at and queued.exists(e => e.id <= r.seen and r.at + e.delay >= wheel)
+  }
+
+  // The defect needs a step that is held while the wheel passes its task, and a
+  // free walk seldom holds one for so long. Here a step that would file its
+  // task in time is held, and time passes once the wheel has caught up.
   action stepBugFilesBehind = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = Set(1, 2).oneOf()
-    any { schedule(delay), elapse(ticks), readClock(t), bugFilesBehind(t) }
+    any {
+      schedule(delay),
+      all { wheel > now, elapse(ticks) },
+      readClock(t),
+      all { not(filesInTime(t)), bugFilesBehind(t) },
+      call(t, delay),
+      fileCall(t),
+    }
   }
 
   action stepBugSleepsLong = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = Set(1, 2).oneOf()
-    any { schedule(delay), elapse(ticks), readClock(t), bugSleepsLong(t) }
+    any { schedule(delay), elapse(ticks), readClock(t), bugSleepsLong(t), call(t, delay), fileCall(t) }
+  }
+
+  action stepBugCallOnlyQueues = {
+    nondet t = THREADS.oneOf()
+    nondet delay = DELAYS.oneOf()
+    nondet ticks = Set(1, 2).oneOf()
+    any { schedule(delay), elapse(ticks), readClock(t), lockStep(t), call(t, delay), bugCallOnlyQueues(t) }
+  }
+
+  action stepBugCallFilesUnseen = {
+    nondet t = THREADS.oneOf()
+    nondet delay = DELAYS.oneOf()
+    nondet ticks = Set(1, 2).oneOf()
+    any { schedule(delay), elapse(ticks), readClock(t), lockStep(t), call(t, delay), bugCallFilesUnseen(t) }
   }
 
   // A task never runs before its delay has passed since it was scheduled.
@@ -211,19 +335,24 @@ module scheduler_clock_read {
   val wheelFollowsClock = wheel <= now + 1
   val sleepsAtMostOneTick = slept <= 1
   val nothingLost = queued.size() + filed.size() + fired.size() == scheduled
+  // On a wheel moved by hand a delay has started when the call returns: only
+  // the tasks of calls that have not returned are queued.
+  val noTaskWaitsForADrive = byHand implies queued.forall(e => THREADS.exists(t => readingOf(t).call == e.id))
   val invariant = neverEarly and filedWithinDelay and nothingPassed and wheelFollowsClock
-    and sleepsAtMostOneTick and nothingLost
+    and sleepsAtMostOneTick and nothingLost and noTaskWaitsForADrive
 
   // Reachability witnesses, checked as violated invariants.
   val sawFired = fired.size() > 0
   val sawStaleStep = lastAction == "lockStep" and slept == 1 and wheel <= now
   val sawUnseenLeft = lastAction == "lockStep" and slept == 1 and queued.size() > 0
   val sawOverdueFiled = filed.exists(f => f.slot > f.pushedAt + f.delay and f.slot == f.filedAt + 1)
+  val sawCallFileBehind = lastAction == "fileCall" and wheel <= now and filed.size() == 2
+  val sawCallPassOverTicks = lastAction == "fileCall" and wheel > 2 and filed.size() == 1
 
   // A thread reads the time 0 and is paused. The task scheduled at time 1 with
   // a delay of 1 is left in the queue, and the next step files it for tick 2.
   run aTaskScheduledAfterTheReadWaitsTest =
-    init
+    initWith(false)
       .then(readClock(1))
       .then(elapse(1))
       .then(schedule(1))
@@ -244,7 +373,7 @@ module scheduler_clock_read {
   // time. Thread 2 then steps the wheel past tick 1. Thread 1 files the task
   // for the next tick of the wheel instead of the one it has passed.
   run aTaskTheWheelPassedRunsAtTheNextTickTest =
-    init
+    initWith(false)
       .then(schedule(1))
       .then(readClock(1))
       .then(elapse(1))
@@ -258,8 +387,45 @@ module scheduler_clock_read {
       .then(lockStep(2))
       .expect(fired == Set((1, 2)) and invariant)
 
+  // The clock moves while a call is held after its read. The delay of its
+  // task still starts at the time of the read. The empty wheel does not have to
+  // step through the ticks that passed before the call.
+  run aHeldCallCountsFromItsReadTest =
+    initWith(true)
+      .then(elapse(2))
+      .then(call(1, 2))
+      .expect(queued.size() == 1 and filed == Set() and invariant)
+      .then(elapse(1))
+      .then(fileCall(1))
+      .expect(queued == Set() and filed.forall(f => f.slot == 4) and wheel == 3 and invariant)
+      .then(readClock(2))
+      .then(lockStep(2))
+      .expect(wheel == 4 and fired == Set() and invariant)
+      .then(elapse(1))
+      .then(readClock(2))
+      .then(lockStep(2))
+      .expect(fired == Set((1, 4)) and invariant)
+
+  // The wheel holds a task and is behind the clock when a call files another.
+  // Each of the two runs at its own time.
+  run aCallFilesIntoAWheelThatIsBehindTest =
+    initWith(true)
+      .then(call(1, 2))
+      .then(fileCall(1))
+      .then(elapse(1))
+      .then(call(1, 2))
+      .then(fileCall(1))
+      .expect(wheel == 1 and filed.map(f => (f.id, f.slot)) == Set((1, 2), (2, 3)) and invariant)
+      .then(elapse(1))
+      .then(3.reps(_ => readClock(2).then(lockStep(2))))
+      .expect(fired == Set((1, 2)) and wheel == 3 and slept == 1 and invariant)
+      .then(elapse(1))
+      .then(readClock(2))
+      .then(lockStep(2))
+      .expect(fired == Set((1, 2), (2, 3)) and invariant)
+
   run bugFilesUnseenRunsEarlyTest =
-    init
+    initWith(false)
       .then(readClock(1))
       .then(elapse(1))
       .then(schedule(1))
@@ -270,7 +436,7 @@ module scheduler_clock_read {
       .expect(early == Set(1))
 
   run bugFilesBehindWaitsForATurnTest =
-    init
+    initWith(false)
       .then(schedule(1))
       .then(readClock(1))
       .then(elapse(1))
@@ -279,8 +445,25 @@ module scheduler_clock_read {
       .then(bugFilesBehind(1))
       .expect(filed.forall(f => f.slot == 5) and not(filedWithinDelay))
 
+  run bugCallOnlyQueuesTest =
+    initWith(true)
+      .then(call(1, 1))
+      .then(bugCallOnlyQueues(1))
+      .expect(queued.size() == 1 and not(noTaskWaitsForADrive))
+
+  run bugCallFilesUnseenRunsEarlyTest =
+    initWith(true)
+      .then(call(1, 1))
+      .then(elapse(1))
+      .then(call(2, 1))
+      .then(bugCallFilesUnseen(1))
+      .expect(not(neverEarly))
+      .then(readClock(1))
+      .then(lockStep(1))
+      .expect(early == Set(2))
+
   run bugSleepsLongTest =
-    init
+    initWith(false)
       .then(readClock(1))
       .then(elapse(1))
       .then(readClock(2))

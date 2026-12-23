@@ -1886,7 +1886,7 @@ nodes:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/backoff_on_restart_supervisor_spec.rs
     tests_not_counted:
-    - test: parent_is_the_creator_when_two_function_refs_share_a_path
+    - test: parent_is_the_creator_when_a_function_ref_shares_its_path
       kind: auxiliary
       reason: "#1748 の PR #2401 のレビューで足した、ActorContext::parent が同じパスの関数参照でなく作成元を返すことの回帰試験（ActorCell.parent）。原典のケースではない。"
     - test: the_backoff_strategy_keeps_the_log_filter_and_the_child_terminated_hook
@@ -1933,14 +1933,12 @@ nodes:
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/BalancingDispatcherSpec.scala
   name: actor-tests:BalancingDispatcherSpec
-  # Balancing の dispatcher（#258）待ち。mailbox.rs は名前の一致で、仕事を分け合う実装は無い（#1268）。
-  # 2026-12-06 の確認（main 0bd2eee）：Dispatchers は DispatcherKind::Balancing を登録できるが、共有のキューと仕事の盗みは無く、原典 L63 の have fast actor stealing work from slow actor は書けない。
   kind: test
   pekko:
     module: actor-tests
     class: BalancingDispatcherSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -1951,14 +1949,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/balancing_dispatcher_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/routing/BalancingSpec.scala
   name: actor-tests:BalancingSpec
   kind: test
@@ -1966,7 +1965,7 @@ nodes:
     module: actor-tests
     class: BalancingSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -1977,14 +1976,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/balancing_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala
   name: actor-tests:BoundedBlockingQueueSpec
   kind: test
@@ -3091,6 +3091,12 @@ nodes:
     - test: a_rejected_message_names_its_receiver_after_the_dispatcher
       kind: auxiliary
       reason: "#2398 で追加した、メッセージを断られたときの 2 つの報告の順と受け手のパスを確かめる補助試験（Dispatch.scala:136-149、:172-179）。原典のケースではない。"
+    - test: a_rejected_run_of_a_teammate_names_the_addressee_after_the_dispatcher
+      kind: auxiliary
+      reason: "#70 で追加した、balancing の dispatcher が忙しい宛先の代わりに起こす仲間の実行を断られたとき、報告が宛先を名指しすることを確かめる補助試験（BalancingDispatcher.scala:106-124、Dispatch.scala:172-179）。原典のケースではない。"
+    - test: a_rejected_run_for_a_kept_message_names_the_starting_member_after_the_dispatcher
+      kind: auxiliary
+      reason: "#70 で追加した、開始の前に送られた通が balancing の仲間を起こし、その実行を断られたとき、報告が開始するアクターを名指しすることを確かめる補助試験（RepointableActorRef.scala:242-243、Dispatch.scala:172-179）。原典のケースではない。"
     - test: a_rejected_stop_names_its_receiver_after_the_dispatcher
       kind: auxiliary
       reason: "#2398 で追加した、stop を断られたときの 2 つの報告を確かめる補助試験（Dispatch.scala:166-170）。原典のケースではない。"
@@ -3542,19 +3548,19 @@ nodes:
     passing: 4
     excluded:
     - name: "be instantiable"
-      reason: "原典 L52-69。Java ExecutorService を Scala ExecutionContext に変換するラッパーを除外する。Rust は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:81-98 で具象の実行器を作る。#1508 の crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:31-35,82-85 は Rust の TaskExecutor を既定 dispatcher につなぐ。ワーカー上の実行は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:42 a_task_runs_on_a_thread_named_after_the_pool、既定 dispatcher の配線は crates/actor/bundle/tests/dispatcher_pool_test.rs:224 the_default_dispatcher_runs_on_the_execution_context_of_the_bootstrap_setup で確認する。"
+      reason: "原典 L52-69。Java ExecutorService を Scala ExecutionContext に変換するラッパーを除外する。Rust は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:81-86 で具象の実行器を作る。#1508 の crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:31-35,82-85 は Rust の TaskExecutor を既定 dispatcher につなぐ。ワーカー上の実行は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:66 the_first_task_runs_on_the_first_thread_named_after_the_pool、既定 dispatcher の配線は crates/actor/bundle/tests/dispatcher_pool_test.rs:224 the_default_dispatcher_runs_on_the_execution_context_of_the_bootstrap_setup で確認する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "be able to use Batching"
-      reason: "原典 L71-97。Pekko の Batchable を呼び出し元スレッドの外で直列にまとめて実行する契約を除外する。Rust のスレッドプールは crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:102-111,166-175 の共有 FIFO を使う。単一ワーカーの投入順と実行スレッドは crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:75 a_pool_of_one_thread_runs_its_tasks_in_order_on_that_thread で確認する。#1508 の crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:37-43,101-119 は利用者指定のインライン実行器も受け入れ、タスクの引き渡しを直列化する。"
+      reason: "原典 L71-97。Pekko の Batchable を呼び出し元スレッドの外で直列にまとめて実行する契約を除外する。Rust のスレッドプールは crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:93-99,161-172 と crates/actor/adaptor-std/src/thread_pool/thread_pool_state.rs:81-101,126-136 の共有 FIFO を使う。単一ワーカーの投入順と実行スレッドは crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:120 a_pool_of_one_thread_runs_its_tasks_in_order_on_that_thread で確認する。#1508 の crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:37-43,101-119 は利用者指定のインライン実行器も受け入れ、タスクの引き渡しを直列化する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "continue the outer batch after reentrant batch execution"
-      reason: "原典 L99-123。BatchingExecutor の再入で外側のスレッドローカルバッチを復元する機構を除外する。Rust のワーカーは crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:141-175 の共有キューを使う。#1508 の crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:101-119 も再入時に共有キューへ積み、実行中のループが次のタスクを取り出す。インラインのメールボックス実行が入れ子にならず最後まで進むことは crates/actor/bundle/tests/dispatcher_pool_test.rs:301 an_execution_context_that_runs_tasks_inline_does_not_nest_the_runs で確認する。Scala のバッチ復元自体には代替試験なし。"
+      reason: "原典 L99-123。BatchingExecutor の再入で外側のスレッドローカルバッチを復元する機構を除外する。Rust のワーカーは crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:147-172 の共有キューを使う。#1508 の crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:101-119 も再入時に共有キューへ積み、実行中のループが次のタスクを取り出す。インラインのメールボックス実行が入れ子にならず最後まで進むことは crates/actor/bundle/tests/dispatcher_pool_test.rs:301 an_execution_context_that_runs_tasks_inline_does_not_nest_the_runs で確認する。Scala のバッチ復元自体には代替試験なし。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "be able to avoid starvation when Batching is used and Await/blocking is called"
-      reason: "原典 L125-147。Scala の Await で待機するとき、Pekko の BatchingExecutor が後続タスクを再投入する機構を除外する。Rust の crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:102-111,141-175 は最初から共有キューへ積み、空きワーカーが取り出す。複数ワーカーの同時進行は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:53 the_threads_of_a_pool_run_tasks_at_the_same_time で確認する。#1508 の crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:101-119 は引き渡しから戻った後に次を取り出す。インライン実行中の待機を捕捉して再投入する機構は持たない。"
+      reason: "原典 L125-147。Scala の Await で待機するとき、Pekko の BatchingExecutor が後続タスクを再投入する機構を除外する。Rust の crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:93-99,147-172 と crates/actor/adaptor-std/src/thread_pool/thread_pool_state.rs:81-101 は、core の数まではタスクごとにスレッドを始め、その後は最初から共有キューへ積み、空きワーカーが取り出す。複数ワーカーの同時進行は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:98 the_threads_of_a_pool_run_tasks_at_the_same_time で確認する。#1508 の crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:101-119 は引き渡しから戻った後に次を取り出す。インライン実行中の待機を捕捉して再投入する機構は持たない。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with tasks that use blocking{} multiple times"
@@ -3562,11 +3568,11 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with tasks that block inside blocking"
-      reason: "原典 L175-188。入れ子の scala.concurrent.blocking が完了するかを調べる試験。crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:141-157 はタスクを関数として実行する。BlockContext の入れ子と復帰を管理する機構が存在しないため代替試験は不要。"
+      reason: "原典 L175-188。入れ子の scala.concurrent.blocking が完了するかを調べる試験。crates/actor/adaptor-std/src/thread_pool/worker_loop.rs:33-46 はタスクを関数として実行する。BlockContext の入れ子と復帰を管理する機構が存在しないため代替試験は不要。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "run parasitic future callbacks on the dispatcher thread completing the promise"
-      reason: "原典 L190-202。Scala の Future/Promise における ExecutionContext.parasitic の完了スレッド上のコールバックを除外する。Rust の AskFuture と TerminationFuture にこの登録 API はない。ワーカー上での実行は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:42 a_task_runs_on_a_thread_named_after_the_pool と crates/actor/bundle/tests/dispatchers_spec.rs:372-390 のスレッド名試験4件（#1752）で確認する。#2145 の crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:710-719 は一般のタスクを既定 dispatcher へ渡し、その配線は crates/actor/bundle/tests/dispatcher_execution_context_mbt_test.rs:404 dispatcher_execution_context_replays_every_run_of_the_spec で確認する。"
+      reason: "原典 L190-202。Scala の Future/Promise における ExecutionContext.parasitic の完了スレッド上のコールバックを除外する。Rust の AskFuture と TerminationFuture にこの登録 API はない。ワーカー上での実行は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:66 the_first_task_runs_on_the_first_thread_named_after_the_pool と crates/actor/bundle/tests/dispatchers_spec.rs:372-390 のスレッド名試験4件（#1752）で確認する。#2145 の crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:710-719 は一般のタスクを既定 dispatcher へ渡し、その配線は crates/actor/bundle/tests/dispatcher_execution_context_mbt_test.rs:404 dispatcher_execution_context_replays_every_run_of_the_spec で確認する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with same-thread executor plus blocking"
@@ -3777,7 +3783,7 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "auto-resolve to 1 on JDK < 25 regardless of parallelism (preserves legacy behaviour)"
-      reason: "原典 L92-99。JDK 25 未満では minimum-runnable の自動値を1に保つ試験。crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:81-98 はネイティブスレッドを作成する。JDK の版による分岐が存在しないため代替試験は不要。"
+      reason: "原典 L92-99。JDK 25 未満では minimum-runnable の自動値を1に保つ試験。crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:126-133 はネイティブスレッドを作成する。JDK の版による分岐が存在しないため代替試験は不要。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "auto-resolve using parallelism / 2 on JDK 25+ with min cap 1 and max cap 8"
@@ -3813,7 +3819,7 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "never drop below 1 even for parallelism = 1 dispatchers"
-      reason: "原典 L188-193。並列度1でも minimumRunnable が1を下回らないかを調べる試験。Rust の crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:81 は NonZeroUsize を受け取り、crates/actor/adaptor-std/src/thread_pool/config.rs:39-40 で floor を適用する。代替試験は crates/actor/adaptor-std/src/thread_pool/config_test.rs:30 the_floor_and_the_ceiling_bound_the_size。"
+      reason: "原典 L188-193。並列度1でも minimumRunnable が1を下回らないかを調べる試験。Rust の crates/actor/adaptor-std/src/thread_pool/fork_join_executor_factory.rs:51 は NonZeroUsize を受け取り、crates/actor/adaptor-std/src/thread_pool/config.rs:39-40 で floor を適用する。代替試験は crates/actor/adaptor-std/src/thread_pool/config_test.rs:30 the_floor_and_the_ceiling_bound_the_size。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
   rust:
@@ -4066,6 +4072,12 @@ nodes:
     - test: removed_function_ref_subscribed_to_dead_letters_does_not_loop
       kind: auxiliary
       reason: "#192 で追加した FunctionRef の補助テスト。"
+    - test: function_ref_takes_no_child
+      kind: auxiliary
+      reason: "#2508 で追加した FunctionRef の補助テスト。"
+    - test: stopped_function_ref_confirms_its_existence_to_a_late_watcher
+      kind: auxiliary
+      reason: "#2508 で追加した FunctionRef の補助テスト。"
   goal: G0issue192
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/dataflow/Future2Actor.scala
@@ -10171,9 +10183,15 @@ nodes:
     - test: late_request_from_replaced_consumer_keeps_delivery_in_order
       kind: auxiliary
       reason: 'Regression test added under #433: a late Request from a replaced consumer raises demand past the new consumer window (ProducerControllerImpl.scala:463-522), and the new consumer still receives every sequence in order (ConsumerControllerImpl.scala:296-330). Not an upstream case.'
-    - test: window_of_two_asks_for_one_message_as_in_pekko
+    - test: a_window_of_one_or_two_stops_after_one_message_as_in_pekko
       kind: auxiliary
-      reason: 'Auxiliary test added under #433 that pins the Pekko first-confirmation rule for a window of two (ConsumerControllerImpl.scala:564-584, ProducerControllerImpl.scala:499-512). Not an upstream case.'
+      reason: 'Auxiliary test (#433, #2518) that pins the Pekko demand rule for the two smallest windows (ProducerControllerImpl.scala:499-512, ConsumerControllerImpl.scala:564-584). Not an upstream case.'
+    - test: a_window_of_three_keeps_delivering_one_message_at_a_time
+      kind: auxiliary
+      reason: 'Auxiliary test (#2518) for the smallest window that keeps asking the producer (ConsumerControllerImpl.scala:575-576). Not an upstream case.'
+    - test: an_odd_window_requests_half_of_it_rounded_down
+      kind: auxiliary
+      reason: 'Regression test (#2518) for the half of an odd window (ConsumerControllerImpl.scala:575-576). Not an upstream case.'
     - test: a_new_registration_outlasts_the_first_message_of_the_previous_producer
       kind: auxiliary
       reason: 'Regression test added under #433: a consumer that registers to a second producer before the first one sent anything still delivers the first message of the first producer and discards its later ones (ConsumerControllerImpl.scala:69-77, 383-417). Not an upstream case.'
@@ -27190,9 +27208,9 @@ nodes:
     module: remote
     class: RemoteInstrumentsSerializationSpec
     test_cases_approx: 8
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'expect-msg', 'expect-no-message', 'test-probe', 'event-filter']
@@ -27201,14 +27219,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/remote_instruments_serialization_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteInstrumentsSpec.scala
   name: remote:RemoteInstrumentsSpec
   kind: test
@@ -27216,9 +27235,9 @@ nodes:
     module: remote
     class: RemoteInstrumentsSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: []
@@ -27227,14 +27246,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/remote_instruments_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteMessageSerializationSpec.scala
   name: remote:RemoteMessageSerializationSpec
   kind: test

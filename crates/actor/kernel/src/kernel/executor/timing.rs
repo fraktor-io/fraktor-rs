@@ -17,6 +17,8 @@
 //! Clocks, timers, and timeouts the executor tracks for its actors.
 
 mod clock_generation;
+#[cfg(test)]
+mod failed_handler_test;
 mod fsm_timers;
 mod not_influence_registry;
 mod not_influence_snapshot;
@@ -26,8 +28,12 @@ mod receive_timeout_booking;
 mod receive_timeout_booking_mbt_test;
 mod receive_timeout_look;
 mod reply_address;
+#[cfg(test)]
+mod router_deadline_booking_mbt_test;
+mod router_deadline_task;
 #[cfg(feature = "blocking-api")]
 mod system_bound_deadline;
+mod wheel_drive;
 
 pub(super) use clock_generation::ClockGeneration;
 pub(crate) use fsm_timers::{FsmClockSource, FsmTimerRequest};

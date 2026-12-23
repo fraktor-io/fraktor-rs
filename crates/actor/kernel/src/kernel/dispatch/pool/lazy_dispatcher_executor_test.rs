@@ -112,6 +112,7 @@ struct Held {
   tasks: Mutex<Vec<Task>>,
   shut: AtomicBool,
   shutdowns: Arc<AtomicUsize>,
+  full: Arc<AtomicBool>,
 }
 
 impl Held {
@@ -143,6 +144,8 @@ impl DispatcherExecutor for Held {
 struct HeldFactory {
   made: Mutex<Vec<Arc<Held>>>,
   shutdowns: Arc<AtomicUsize>,
+  /// What every executor answers to whether it is at full throttle.
+  full: Arc<AtomicBool>,
   on_create: Mutex<Option<Task>>,
   /// Runs in every call, after `on_create`.
   gate: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -170,6 +173,10 @@ impl DispatcherExecutor for HeldHandle {
     self.0.execute(task)
   }
 
+  fn is_at_full_throttle(&self) -> bool {
+    self.0.full.load(Ordering::Acquire)
+  }
+
   fn shutdown(&self) {
     self.0.shutdown();
   }
@@ -181,6 +188,7 @@ impl DispatcherExecutorFactory for HeldFactory {
       tasks: Mutex::new(Vec::new()),
       shut: AtomicBool::new(false),
       shutdowns: Arc::clone(&self.shutdowns),
+      full: Arc::clone(&self.full),
     });
     self.made.lock().push(Arc::clone(&held));
     let on_create = self.on_create.lock().take();
@@ -227,9 +235,9 @@ impl Rig {
   /// once before the clock moves, as a driver ticking all along would.
   fn pass_timeout(&self) {
     if let Some(scheduler) = &self.scheduler {
-      scheduler.fire_due_tasks();
+      scheduler.fire_due_tasks(&|| {});
       self.clock.advance(DEFAULT_SHUTDOWN_TIMEOUT + TICK * 2);
-      scheduler.fire_due_tasks();
+      scheduler.fire_due_tasks(&|| {});
     }
   }
 
@@ -266,6 +274,25 @@ fn an_actor_attaching_before_the_timeout_keeps_the_executor() {
   assert!(rig.dispatcher.current_executor().is_some());
   assert_eq!(rig.factory.made(), 1, "the same executor serves the next actor");
   drop(second);
+}
+
+// `teamWork` reads the lazy `executor`, so asking makes it
+// (`BalancingDispatcher.scala:116`, `Dispatcher.scala:53`). A thread pool that
+// has no thread yet is full (`AbstractDispatcher.scala:535`).
+#[test]
+fn asking_for_the_throttle_makes_the_executor_and_relays_its_answer() {
+  let rig = Rig::new();
+  rig.factory.full.store(true, Ordering::Release);
+  assert!(!rig.dispatcher.is_at_full_throttle(), "no inhabitant, no executor to ask");
+  assert_eq!(rig.factory.made(), 0);
+
+  rig.dispatcher.attach();
+  assert!(rig.dispatcher.is_at_full_throttle(), "the new executor says that it is full");
+  assert_eq!(rig.factory.made(), 1);
+  rig.factory.full.store(false, Ordering::Release);
+  assert!(!rig.dispatcher.is_at_full_throttle());
+  assert_eq!(rig.factory.made(), 1, "the same executor is asked again");
+  rig.dispatcher.detach();
 }
 
 #[test]
@@ -409,9 +436,9 @@ fn a_scheduled_shutdown_does_not_keep_the_dispatcher_alive() {
   drop(dispatcher);
   assert!(weak.upgrade().is_none(), "the timer keeps no strong reference");
   let scheduler = scheduler.expect("the scheduler");
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
   clock.advance(DEFAULT_SHUTDOWN_TIMEOUT + TICK * 2);
-  scheduler.fire_due_tasks();
+  scheduler.fire_due_tasks(&|| {});
 }
 
 // Drop re-entry: shutting an executor down drops the tasks it still held,
@@ -450,9 +477,9 @@ fn creation_started_before_the_last_detach_cannot_install_an_executor() {
   let scheduler = Arc::clone(rig.scheduler.as_ref().unwrap());
   *rig.factory.on_create.lock() = Some(Box::new(move || {
     drop(attachment);
-    scheduler.fire_due_tasks();
+    scheduler.fire_due_tasks(&|| {});
     clock.advance(DEFAULT_SHUTDOWN_TIMEOUT + TICK * 2);
-    scheduler.fire_due_tasks();
+    scheduler.fire_due_tasks(&|| {});
   }));
 
   assert!(rig.dispatcher.executor().is_none());
@@ -463,7 +490,8 @@ fn creation_started_before_the_last_detach_cannot_install_an_executor() {
 #[test]
 fn creation_started_before_termination_cannot_install_an_executor() {
   let rig = Rig::new();
-  let pool = Arc::new(DispatcherPool::with_dispatchers(vec![Arc::clone(&rig.dispatcher)], None, None, Box::new(|| {})));
+  let pool =
+    Arc::new(DispatcherPool::with_dispatchers(vec![Arc::clone(&rig.dispatcher)], None, None, Box::new(|_| {})));
   let _attachment = pool.attach(0).expect("the slot has an inhabitant");
   let pool_weak = Arc::downgrade(&pool);
   *rig.factory.on_create.lock() = Some(Box::new(move || pool_weak.upgrade().unwrap().shutdown()));

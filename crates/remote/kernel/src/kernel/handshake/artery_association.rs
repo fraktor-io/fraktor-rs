@@ -284,18 +284,21 @@ where
   }
 
   /// Quarantines the peer: its UID is marked retired while `peer_uid` stays set
-  /// (`newQuarantined`, `ArteryTransport.scala:211-221`), its compression tables are dropped, and the
-  /// lane resets.
+  /// (`newQuarantined`, `ArteryTransport.scala:211-221`) and its compression tables are dropped,
+  /// whatever the state of the lane (`Association.scala:554-606`). A running lane resets, a stopped one
+  /// stays stopped. Without a known peer nothing happens.
   pub fn quarantine_peer(&mut self) {
-    if self.in_callback || !self.phase.is_running() || self.state.peer_uid().is_none() {
+    if self.state.peer_uid().is_none() {
       return;
     }
     self.state.retire_peer();
     if let Some(compression) = &mut self.compression {
       compression.on_quarantine();
     }
-    self.shut_down(HandshakePhase::Stopped);
-    self.reset_lane();
+    if self.phase.is_running() {
+      self.shut_down(HandshakePhase::Stopped);
+      self.reset_lane();
+    }
   }
 
   /// The local system's [`UniqueAddress`].

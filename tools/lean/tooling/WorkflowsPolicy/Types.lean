@@ -276,7 +276,7 @@ structure mbt_gate.GateCall where
   layers : mbt_gate.Layers
 
 /-- [workflows_domain::publisher_queue::PublisherQueue]
-    Source: 'workflows-domain/src/publisher_queue.rs', lines 32:0-45:1
+    Source: 'workflows-domain/src/publisher_queue.rs', lines 42:0-55:1
     Visibility: public -/
 structure publisher_queue.PublisherQueue where
   one_queue : Bool
@@ -286,7 +286,7 @@ structure publisher_queue.PublisherQueue where
   jobs_limited : Bool
 
 /-- [workflows_domain::publisher_queue::PublisherQueueFault]
-    Source: 'workflows-domain/src/publisher_queue.rs', lines 49:0-61:1
+    Source: 'workflows-domain/src/publisher_queue.rs', lines 59:0-71:1
     Visibility: public -/
 @[discriminant isize]
 inductive publisher_queue.PublisherQueueFault where

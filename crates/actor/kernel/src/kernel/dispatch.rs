@@ -20,6 +20,7 @@
 //! Every actor of a system has a mailbox, which the dispatcher its caller
 //! drives by hand runs.
 
+pub(crate) mod balancing_dispatcher;
 pub(crate) mod calling_thread;
 mod cause_origin;
 mod dispatch_failure_reporting;

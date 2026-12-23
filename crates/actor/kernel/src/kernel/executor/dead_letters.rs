@@ -132,6 +132,12 @@ impl SharedTables {
     self.dead_letters_shared.route_undeliverable(message, sender, recipient, &self.dead_letters);
   }
 
+  /// Routes `message`, told to `empty`, a reference whose path named no actor,
+  /// through the shared rules.
+  pub(crate) fn route_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef) {
+    self.dead_letters_shared.route_at_empty(message, sender, empty, &self.dead_letters);
+  }
+
   /// Records the subscription table the dead letter routing rules publish
   /// to, once the system has built its event stream.
   pub(crate) fn set_dead_letter_bus(&self, bus: event::EventStreamBusWeak) {

@@ -12,5 +12,5 @@
   "target": "mailbox_contract",
   "test": "one_actor::one_actor_on_a_thread_pool_keeps_the_contract",
   "job": "quint",
-  "step": "Quint replays of fraktor-actor"
+  "step": "Actor bundle MBT"
 }

@@ -170,15 +170,32 @@ fn threads_of(created: &[CreatedPool], dispatcher_id: &str) -> i64 {
     .map_or(0, |entry| i64::try_from(entry.threads).expect("small thread count"))
 }
 
-fn spawn_and_check_thread(system: &mut ActorSystem, dispatcher_id: &str) -> bool {
-  let (tx, rx) = mpsc::channel();
-  let props =
-    Props::new(move || ThreadNameEcho { names: Arc::new(Mutex::new(tx.clone())) }).with_dispatcher(dispatcher_id);
+/// The thread names that every actor of one system answers with.
+///
+/// The actors of a balancing dispatcher share one queue, so an actor spawned
+/// earlier may take the message sent to a later one
+/// (`BalancingDispatcher.scala:73, 106-124`). Its answer has to arrive too.
+struct ThreadNames {
+  sender: Arc<Mutex<mpsc::Sender<String>>>,
+  receiver: mpsc::Receiver<String>,
+}
+
+impl ThreadNames {
+  fn new() -> Self {
+    let (sender, receiver) = mpsc::channel();
+    Self { sender: Arc::new(Mutex::new(sender)), receiver }
+  }
+}
+
+fn spawn_and_check_thread(system: &mut ActorSystem, names: &ThreadNames, dispatcher_id: &str) -> bool {
+  let sender = Arc::clone(&names.sender);
+  let props = Props::new(move || ThreadNameEcho { names: Arc::clone(&sender) }).with_dispatcher(dispatcher_id);
   let Ok(actor) = system.try_actor_of(props, None) else {
     return false;
   };
   actor.tell("ping", system.dead_letters());
-  let name = rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("actor ran on inherited pool");
+  let name =
+    names.receiver.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("actor ran on inherited pool");
   let expected_prefix = format!("{SYSTEM_NAME}-{dispatcher_id}-");
   let number =
     name.strip_prefix(&expected_prefix).unwrap_or_else(|| panic!("expected prefix {expected_prefix:?}, got {name:?}"));
@@ -191,6 +208,7 @@ fn spawn_and_check_thread(system: &mut ActorSystem, dispatcher_id: &str) -> bool
 
 fn difference(states: &[State]) -> Option<String> {
   let (mut system, created) = make_system();
+  let names = ThreadNames::new();
   let mut last_lookup_ok = true;
   let mut last_pool_slot = 0;
   let mut last_parallelism = 0;
@@ -199,7 +217,7 @@ fn difference(states: &[State]) -> Option<String> {
     match state.action.as_str() {
       | "init" => {},
       | "spawnBalancing" => {
-        last_lookup_ok = spawn_and_check_thread(&mut system, BALANCING_DISPATCHER);
+        last_lookup_ok = spawn_and_check_thread(&mut system, &names, BALANCING_DISPATCHER);
         last_throughput =
           system.lookup_dispatcher(BALANCING_DISPATCHER).map_or(0, |d| i64::from(d.throughput().messages()));
         let guard = created.lock().unwrap();
@@ -207,14 +225,14 @@ fn difference(states: &[State]) -> Option<String> {
         last_parallelism = threads_of(&guard, BALANCING_DISPATCHER);
       },
       | "spawnPoolDispatcher" => {
-        last_lookup_ok = spawn_and_check_thread(&mut system, POOL_DISPATCHER);
+        last_lookup_ok = spawn_and_check_thread(&mut system, &names, POOL_DISPATCHER);
         last_throughput = system.lookup_dispatcher(POOL_DISPATCHER).map_or(0, |d| i64::from(d.throughput().messages()));
         let guard = created.lock().unwrap();
         last_pool_slot = slot_of(&guard, POOL_DISPATCHER);
         last_parallelism = threads_of(&guard, POOL_DISPATCHER);
       },
       | "spawnPlainConfig" => {
-        last_lookup_ok = spawn_and_check_thread(&mut system, PLAIN_DISPATCHER);
+        last_lookup_ok = spawn_and_check_thread(&mut system, &names, PLAIN_DISPATCHER);
         last_throughput =
           system.lookup_dispatcher(PLAIN_DISPATCHER).map_or(0, |d| i64::from(d.throughput().messages()));
         let guard = created.lock().unwrap();

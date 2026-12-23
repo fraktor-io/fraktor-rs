@@ -26,8 +26,8 @@ use super::Mailbox;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::dispatch::balancing_dispatcher::BalancingTeam;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
-use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::RunOutcome;
@@ -120,7 +120,8 @@ fn unbounded() -> Arc<dyn MessageQueue> {
 
 fn mailbox(queue: Arc<dyn MessageQueue>, shared: bool) -> Mailbox<Keeper> {
   if shared {
-    Mailbox::sharing(Keeper::default(), queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory)
+    let team = Arc::new(BalancingTeam::new(queue, true, &SpinLockFactory));
+    Mailbox::of_team(Keeper::default(), team, RunLimits::new(Throughput::new(5)), &SpinLockFactory)
   } else {
     Mailbox::new(Keeper::default(), queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory)
   }
@@ -513,7 +514,9 @@ fn a_queue_built_after_the_close_hands_every_envelope_back() {
   assert!(mailbox.enqueue(envelope(1)).is_ok());
   assert_eq!(mailbox.close().messages.iter().map(number).collect::<Vec<_>>(), [1]);
 
-  assert!(mailbox.build_unstarted_queue(|_| panic!("the close took what was kept")).is_none());
+  assert!(mailbox
+    .build_unstarted_queue(|_| panic!("the close took what was kept"), || panic!("no executor refuses a run"))
+    .is_none());
   let refused = mailbox.enqueue(envelope(2)).map_err(|refused| number(&refused));
   assert_eq!(refused, Err(2), "the sender gets its envelope back");
   assert_eq!(mailbox.number_of_messages(), 0, "an envelope reached the queue of a closed mailbox");
@@ -610,9 +613,7 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   assert!(burst_capacity >= BURST_SIZE - 1);
 
   let mut seen = (0, 0);
-  let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&executor) else {
-    panic!("the burst should be scheduled")
-  };
+  let run = ManualExecutor::pop_run(&executor).expect("the burst should be scheduled");
   let Err(error) = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| run.run(&mut seen, None))) else {
     panic!("the penultimate message should unwind");
   };
@@ -623,9 +624,7 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   assert!(mailbox.status_has_system_flag());
   assert_eq!(mailbox.gate.with(|gate| (gate.system.len(), gate.system.rest.capacity())), (1, burst_capacity));
 
-  let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&executor) else {
-    panic!("the tail should be rescheduled")
-  };
+  let run = ManualExecutor::pop_run(&executor).expect("the tail should be rescheduled");
   assert!(executor.is_empty(), "only one run should be rescheduled");
   assert!(matches!(run.run(&mut seen, None).outcome, RunOutcome::Idle));
   assert_eq!(seen, (BURST_SIZE, 1));
@@ -839,9 +838,7 @@ mod routed_startup_mbt_test {
     }
 
     fn drain_head(&mut self) {
-      let (ManualTask::Run(run), _) = ManualExecutor::pop(&self.dispatcher).expect("the head is scheduled") else {
-        panic!("expected a head run");
-      };
+      let run = ManualExecutor::pop_run(&self.dispatcher).expect("the head is scheduled");
       assert!(matches!(run.run(&mut (), None).outcome, RunOutcome::Idle));
       let delivered = self.head.with_cell_mut(|cell| mem::take(&mut cell.handled)).expect("head cell");
       self.delivered.extend(delivered);
@@ -1006,7 +1003,7 @@ impl<C: MailboxCell> Mailbox<C> {
     Self::with_queue(
       Some(boxed::Box::new(cell)),
       queue,
-      false,
+      None,
       limits,
       locks,
       Weak::new(),
@@ -1014,13 +1011,13 @@ impl<C: MailboxCell> Mailbox<C> {
     )
   }
 
-  /// Creates the mailbox of `cell` for a balancing team that shares `queue`.
-  /// Closing the mailbox leaves the queue to the rest of the team.
-  pub(crate) fn sharing(cell: C, queue: Arc<dyn MessageQueue>, limits: RunLimits, locks: &dyn LockFactory) -> Self {
+  /// Creates the mailbox of `cell` in `team`. Closing the mailbox leaves the
+  /// queue to the rest of the team.
+  pub(crate) fn of_team(cell: C, team: Arc<BalancingTeam<C>>, limits: RunLimits, locks: &dyn LockFactory) -> Self {
     Self::with_queue(
       Some(boxed::Box::new(cell)),
-      queue,
-      true,
+      Arc::clone(team.queue()),
+      Some(team),
       limits,
       locks,
       Weak::new(),

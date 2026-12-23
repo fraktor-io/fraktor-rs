@@ -57,7 +57,7 @@ JOBS: dict[str, Inputs] = {
     "id-allocator": Inputs(
         paths=(
             "crates/actor/kernel/src/kernel/id_allocator*.rs",
-            "crates/actor/kernel/src/kernel/sync/critical_u64.rs",
+            "crates/actor/kernel/src/kernel/sync/critical_u64*.rs",
             "scripts/issue-263/*",
         )
     ),

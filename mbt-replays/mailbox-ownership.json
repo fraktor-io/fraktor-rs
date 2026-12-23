@@ -12,5 +12,5 @@
   "target": "mailbox_contract",
   "test": "separate_mailboxes::two_actors_on_a_fork_join_pool_have_mailboxes_of_their_own",
   "job": "quint",
-  "step": "Quint replays of fraktor-actor"
+  "step": "Actor bundle MBT"
 }

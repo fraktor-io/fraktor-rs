@@ -12,7 +12,7 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
@@ -149,7 +149,12 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     let wire = frame_wire(magic_bytes, sid, &body, &mut hdr_a);
     let mut msgs = Vec::new();
     inbound_a
-      .receive(&wire, assoc, OwnControlLane, |_, m| msgs.push(m), |e| panic!("dropped: {e:?}"))
+      .receive(&wire, assoc, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message: m, .. } => msgs.push(m),
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(e) => panic!("dropped: {e:?}"),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("inbound a");
     msgs
   };
@@ -158,7 +163,12 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     let wire = frame_wire(magic_bytes, sid, &body, &mut hdr_b);
     let mut msgs = Vec::new();
     inbound_b
-      .receive(&wire, assoc, OwnControlLane, |_, m| msgs.push(m), |e| panic!("dropped: {e:?}"))
+      .receive(&wire, assoc, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message: m, .. } => msgs.push(m),
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(e) => panic!("dropped: {e:?}"),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("inbound b");
     msgs
   };

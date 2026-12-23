@@ -25,14 +25,14 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::super::{ActorEventBus, SharedSubscriptions};
+use super::super::{ActorEventBus, SharedMappings};
 use super::mpsc;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
   actor::{logging::Debug, UnhandledMessage},
   event::{EventClass, EventStream},
-  sync::{Arc, LockCell, Weak},
+  sync::{Arc, Weak},
   tests::{assert_rejects_run_mutants, run_mbt, ChannelBoundary, RunMutant},
 };
 
@@ -47,7 +47,7 @@ struct ActorBusFixture {
   _system: ActorSystem,
   classifier: ActorRef,
   subscriber: ActorRef,
-  registration: Weak<LockCell<SharedSubscriptions>>,
+  registration: Weak<SharedMappings>,
 }
 
 impl ActorBusFixture {
@@ -59,7 +59,7 @@ impl ActorBusFixture {
       let classifier = classifier.clone();
       move |_: &()| classifier.clone()
     });
-    let registration = Arc::downgrade(&bus.shared);
+    let registration = Arc::downgrade(&bus.mappings);
     Self { bus: Some(bus), _system: system, classifier, subscriber, registration }
   }
 
@@ -69,7 +69,7 @@ impl ActorBusFixture {
   }
 
   fn registration_alive(&self) -> bool {
-    self.registration.upgrade().is_some_and(|shared| shared.with(|shared| shared.watched.contains(&self.subscriber)))
+    self.registration.upgrade().is_some_and(|mappings| mappings.get().watches(&self.subscriber))
   }
 }
 

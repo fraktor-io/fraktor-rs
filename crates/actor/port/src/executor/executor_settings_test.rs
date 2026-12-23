@@ -139,3 +139,14 @@ fn absent_executor_overrides_yield_none_without_scaling() {
     assert_eq!(threads, None);
   }
 }
+
+#[test]
+fn attempt_teamwork_falls_back_and_is_no_executor_override() {
+  let off = ExecutorSettings::empty().with_attempt_teamwork(false);
+  let on = ExecutorSettings::empty().with_attempt_teamwork(true);
+
+  assert_eq!(off.with_fallback(on).attempt_teamwork, Some(false));
+  assert_eq!(ExecutorSettings::empty().with_fallback(off).attempt_teamwork, Some(false));
+  assert_ne!(off, on);
+  assert!(!off.has_executor_overrides());
+}

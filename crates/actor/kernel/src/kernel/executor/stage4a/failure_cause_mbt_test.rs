@@ -359,27 +359,42 @@ impl Actor for Parent {
   }
 }
 
-fn spawn_parent(system: &ActorSystem, grandparent: &ActorRef, shared: &Shared) {
-  let decider = {
-    let shared = shared.clone();
-    move |_child: &ActorRef, cause: &FailureCause| {
+/// The grandparent: decides for the parent from the script.
+struct Grandparent {
+  shared: Shared,
+}
+
+impl Actor for Grandparent {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    let shared = self.shared.clone();
+    SupervisorStrategy::one_for_one(10).with_decider(move |_child, cause| {
       let next = {
         let mut script = shared.lock();
         script.grandparent_decider.push(observed(cause));
         script.grandparent_answers.pop_front()
       };
       answer(&shared, next)
-    }
-  };
-  system.downgrade().spawn_child(
-    grandparent,
-    Props::new({
-      let shared = shared.clone();
-      move || Parent { shared: shared.clone() }
-    }),
-    Some("p"),
-    SupervisorStrategy::one_for_one(10).with_decider(decider),
-  );
+    })
+  }
+}
+
+/// Starts the grandparent and, below it, the parent under its strategy.
+fn spawn_family(system: &mut ActorSystem, shared: &Shared) {
+  let grandparent = system.actor_of(Props::new({
+    let shared = shared.clone();
+    move || Grandparent { shared: shared.clone() }
+  }));
+  system.run_until_idle();
+  let parent = Props::new({
+    let shared = shared.clone();
+    move || Parent { shared: shared.clone() }
+  });
+  system.executor_for_test().spawn_named_child(&grandparent, parent, "p").expect("start the parent");
+  system.run_until_idle();
 }
 
 fn first_difference(model: &Seen, shared: &Shared) -> Option<Difference> {
@@ -421,9 +436,7 @@ fn first_difference(model: &Seen, shared: &Shared) -> Option<Difference> {
 fn replay<'a>(run: &str, steps: &'a [Step]) -> Result<(), Rejection<'a>> {
   let mut system = with_catcher(run);
   let shared: Shared = Arc::new(spin::Mutex::new(Script::of(run, steps)));
-  let grandparent = system.function_ref("g", |_: Option<&ActorRef>, _: Message| {});
-  spawn_parent(&system, &grandparent, &shared);
-  system.run_until_idle();
+  spawn_family(&mut system, &shared);
   let child = shared.lock().child.clone().expect("the parent started its child");
 
   for (index, step) in steps.iter().enumerate() {

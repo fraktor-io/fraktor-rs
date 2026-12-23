@@ -77,6 +77,9 @@ impl TokioDriver {
 
   /// Awaits `operation` directly without boxing using this driver's timeout and shutdown settings.
   ///
+  /// The driver drops `operation` when it stops waiting. A write that ends this way has an unknown result: the
+  /// store may have it, may not have it, or may still finish it.
+  ///
   /// # Errors
   ///
   /// Returns [`TokioDriverError::Shutdown`] or [`TokioDriverError::TimedOut`] if interrupted.
@@ -85,6 +88,8 @@ impl TokioDriver {
   }
 
   /// Awaits `operation` directly without boxing with an explicit `timeout` override.
+  ///
+  /// See [`Self::drive`] for the result of a write that ends at the timeout.
   ///
   /// # Errors
   ///
@@ -131,13 +136,13 @@ impl TokioDriver {
   /// Returns [`TokioDriverError`] if awaiting is interrupted by shutdown or timeout.
   pub async fn drive_journal<R, T, F>(
     &self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     op: F,
   ) -> Result<Result<T, JournalError>, TokioDriverError>
   where
     R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>,
+    F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>,
   {
     let journal = match resolve_journal(registry, plugin_id) {
       | Ok(journal) => journal,
@@ -153,13 +158,13 @@ impl TokioDriver {
   /// Returns [`TokioDriverError`] if awaiting is interrupted by shutdown or timeout.
   pub async fn drive_journal_replay<R, F>(
     &self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     op: F,
   ) -> Result<ReplayResult, TokioDriverError>
   where
     R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>,
+    F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>,
   {
     let journal = match resolve_journal(registry, plugin_id) {
       | Ok(journal) => journal,
@@ -175,13 +180,13 @@ impl TokioDriver {
   /// Returns [`TokioDriverError`] if awaiting is interrupted by shutdown or timeout.
   pub async fn drive_snapshot_store<R, T, F>(
     &self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     op: F,
   ) -> Result<Result<T, SnapshotError>, TokioDriverError>
   where
     R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a mut dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>,
+    F: for<'a> FnOnce(&'a dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>,
   {
     let store = match resolve_snapshot_store(registry, plugin_id) {
       | Ok(store) => store,
@@ -197,13 +202,13 @@ impl TokioDriver {
   /// Returns [`TokioDriverError`] if awaiting is interrupted by shutdown or timeout.
   pub async fn drive_durable_state_store<R, T, F>(
     &self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     op: F,
   ) -> Result<Result<T, DurableStateError>, TokioDriverError>
   where
     R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a mut dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>,
+    F: for<'a> FnOnce(&'a dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>,
   {
     let store = match resolve_durable_state_store(registry, plugin_id) {
       | Ok(store) => store,
