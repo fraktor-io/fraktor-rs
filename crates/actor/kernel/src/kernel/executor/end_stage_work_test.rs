@@ -185,23 +185,33 @@ fn a_failure_in_a_system_without_a_pool_wakes_a_waiting_caller() {
   a_failure_wakes_a_waiting_caller_when_its_run_returns(&executor, |executor| executor.run_one());
 }
 
-/// The user guardian takes what it is sent one at a time. So nobody can take the
-/// second message before the delivery of the first one is over.
-#[test]
-fn the_end_of_a_delivery_to_the_user_guardian_wakes_a_waiting_caller() {
-  let (executor, _pool) = system_on_a_pool("NextTurn");
-  let guardian = executor.user_guardian().clone();
+/// A guardian takes what it is sent one at a time. So nobody can take the second
+/// message before the delivery of the first one is over, and a caller that took it
+/// for work of its own would look for it over and over.
+fn the_end_of_a_delivery_wakes_a_waiting_caller(executor: &Arc<Executor>, guardian: &ActorRef) {
   for message in ["first", "second"] {
     guardian.tell(message, guardian.no_sender());
     executor.take_one_from_boundary();
   }
 
   let first = ManualExecutor::pop_any(&executor.manual).expect("a thread of the pool takes the first message");
-  let caller = SleepsAgain::waits_for(&executor);
+  let caller = SleepsAgain::waits_for(executor);
   assert_eq!(caller.found(), Some(PoolDrainDecision::WaitForWorkers), "the caller sleeps during the delivery");
   executor.run_task(first, None);
 
   assert_eq!(caller.found(), Some(PoolDrainDecision::DrainQueued), "the caller finds the second message");
+}
+
+#[test]
+fn the_end_of_a_delivery_to_the_user_guardian_wakes_a_waiting_caller() {
+  let (executor, _pool) = system_on_a_pool("NextTurnOfUser");
+  the_end_of_a_delivery_wakes_a_waiting_caller(&executor, executor.user_guardian());
+}
+
+#[test]
+fn the_end_of_a_delivery_to_the_system_guardian_wakes_a_waiting_caller() {
+  let (executor, _pool) = system_on_a_pool("NextTurnOfSystem");
+  the_end_of_a_delivery_wakes_a_waiting_caller(&executor, &executor.system_guardian);
 }
 
 /// Without a pool only the callers of a system run its actors.

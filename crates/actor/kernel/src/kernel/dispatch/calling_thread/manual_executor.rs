@@ -616,7 +616,8 @@ impl<C: MailboxCell> ManualExecutor<C> {
 
   /// Returns whether [`pop_any`](Self::pop_any) finds a task now.
   pub(crate) fn has_any_runnable(&self) -> bool {
-    self.tasks.with(|tasks| tasks.as_ref().is_some_and(ManualQueue::has_runnable))
+    let pooled = self.pool().is_some();
+    self.tasks.with(|tasks| tasks.as_ref().is_some_and(|queue| queue.first_runnable(pooled).is_some()))
   }
 
   /// Takes the first runnable task of the executor `slot` of the pools, for a
@@ -634,8 +635,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       let queue = tasks.as_mut()?;
       let index = match slot {
         | Some(slot) if pooled => queue.runnable_index_where(&|task| this.slot_of(task) == slot)?,
-        | None if pooled => queue.runnable_index_where(&|_| true)?,
-        | _ => queue.runnable_index()?,
+        | _ => queue.first_runnable(pooled)?,
       };
       let task = queue.remove(index)?;
       let turn = if task.is_user_turn(this.user_guardian) {
@@ -1068,8 +1068,12 @@ impl<C: MailboxCell> ManualQueue<C> {
     None
   }
 
-  fn runnable_index(&self) -> Option<usize> {
-    if self.front_is_runnable() {
+  /// The first task that a caller which runs every task can take now. Without a
+  /// pool, only what is sent to `/user` waits for a delivery to end.
+  fn first_runnable(&self, pooled: bool) -> Option<usize> {
+    if pooled {
+      self.runnable_index_where(&|_| true)
+    } else if self.front_is_runnable() {
       Some(0)
     } else if self.tasks.len() > self.user_turn_tasks {
       self.tasks.iter().position(|task| !task.is_user_turn(self.user_guardian))

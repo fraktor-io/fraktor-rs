@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Identify, Props};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{
@@ -288,6 +288,39 @@ fn a_sleeping_caller_does_the_work_that_the_pool_refuses() {
   let refuses = Arc::new(AtomicBool::new(false));
   let pool = Arc::new(RefusingPool { pool: thread_pool(2), refuses: Arc::clone(&refuses) });
   a_caller_sleeps_until_the_run_ends("TerminateRefusingPool", pool, ends, || refuses.store(true, Ordering::SeqCst));
+}
+
+/// A guardian takes what it is sent one at a time. The function that gets the
+/// first answer of `/system` ends the system inside that delivery, so the second
+/// question waits for the call to return, and the call must not wait for it.
+#[test]
+fn terminate_and_run_inside_a_delivery_of_a_guardian_leaves_the_next_one() {
+  let mut system = system_on("TerminateInADelivery", thread_pool(1), &Arc::default());
+  let end = system.when_terminated();
+  let (gate, entered, let_go) = Gate::new();
+  let actor = system.actor_of(Props::new(move || Held { gate: Arc::clone(&gate), stopped: Arc::default() }));
+  let to_end = Arc::new(Mutex::new(None));
+  let (returned, ended) = mpsc::channel();
+  let answers = system.function_ref("ends-the-system", {
+    let to_end = Arc::clone(&to_end);
+    move |_, _| {
+      if let Some(system) = to_end.lock().unwrap().take() {
+        drop(returned.send(ends(system)));
+      }
+    }
+  });
+  let guardian = system.resolve_actor_ref(&answers.path().parent());
+
+  actor.tell("go", system.dead_letters());
+  entered.recv_timeout(soon()).expect("the actor has the only thread of the pool");
+  for question in ["first", "second"] {
+    guardian.tell(Identify::new(question), answers.clone());
+  }
+  *to_end.lock().unwrap() = Some(system);
+  let_go.send(()).expect("the actor waits for the test");
+
+  let _system = ended.recv_timeout(soon()).expect("the call returns inside the delivery");
+  await_condition("the system ends after the delivery", || end.is_completed());
 }
 
 /// `terminate_and_run` waits for a termination callback that a thread of the

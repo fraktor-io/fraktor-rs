@@ -52,7 +52,7 @@ only while nothing but the work of other threads can move the end on.
 
    | What the look finds, first match | Next |
    | --- | --- |
-   | a task the caller can run, or an envelope at the boundary | drive |
+   | a task the caller can take now, or an envelope at the boundary | drive |
    | a part of the end that a call has left behind when it unwound | drive |
    | the caller is inside a run, a drive, or a callback of this system | return |
    | live work, or another context that holds the end | sleep |
@@ -66,6 +66,12 @@ only while nothing but the work of other threads can move the end on.
 
 In the fourth row the caller does not drive. Another context has the end, so a
 drive would find nothing and the caller would go round again.
+
+The first row asks what a drive asks when it takes a task
+(`ManualExecutor::has_any_runnable`, `pop_any`). A guardian takes one message at a
+time, so while a thread delivers to it, its next message waits in the list and nobody
+can take it. A caller that counted that message would drive over and over. Inside the
+delivery it would never return.
 
 A caller inside its own work never waits, because it would wait for itself. That
 is an actor that ends its own system, or a termination callback that does.
@@ -347,6 +353,9 @@ returns only when none of the inputs calls for more.
   ([`dispatcher_direct_run.qnt`](../../crates/actor/bundle/specs/dispatcher_direct_run.qnt)),
   the turns of the guardians
   ([`dispatcher_tickets.qnt`](../../crates/actor/bundle/specs/dispatcher_tickets.qnt)),
+  for which `the_end_of_a_delivery_to_the_system_guardian_wakes_a_waiting_caller` and
+  `terminate_and_run_inside_a_delivery_of_a_guardian_leaves_the_next_one` check the look
+  on the real code,
   the debt of a settle beside the termination callbacks
   (`termination_drive_handoff.qnt`), and the internal tasks
   ([`pool_drain_idle.qnt`](../../crates/actor/bundle/specs/pool_drain_idle.qnt)).
