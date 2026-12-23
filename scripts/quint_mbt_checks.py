@@ -210,6 +210,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "actor_selection_ask_mbt",
             "--test",
             "auto_receive",
+            "--test",
+            "balancing_team_pool_mbt",
             "--",
             "--ignored",
         ),

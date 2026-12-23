@@ -112,6 +112,7 @@ struct Held {
   tasks: Mutex<Vec<Task>>,
   shut: AtomicBool,
   shutdowns: Arc<AtomicUsize>,
+  full: Arc<AtomicBool>,
 }
 
 impl Held {
@@ -143,6 +144,8 @@ impl DispatcherExecutor for Held {
 struct HeldFactory {
   made: Mutex<Vec<Arc<Held>>>,
   shutdowns: Arc<AtomicUsize>,
+  /// What every executor answers to whether it is at full throttle.
+  full: Arc<AtomicBool>,
   on_create: Mutex<Option<Task>>,
   /// Runs in every call, after `on_create`.
   gate: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -170,6 +173,10 @@ impl DispatcherExecutor for HeldHandle {
     self.0.execute(task)
   }
 
+  fn is_at_full_throttle(&self) -> bool {
+    self.0.full.load(Ordering::Acquire)
+  }
+
   fn shutdown(&self) {
     self.0.shutdown();
   }
@@ -181,6 +188,7 @@ impl DispatcherExecutorFactory for HeldFactory {
       tasks: Mutex::new(Vec::new()),
       shut: AtomicBool::new(false),
       shutdowns: Arc::clone(&self.shutdowns),
+      full: Arc::clone(&self.full),
     });
     self.made.lock().push(Arc::clone(&held));
     let on_create = self.on_create.lock().take();
@@ -266,6 +274,25 @@ fn an_actor_attaching_before_the_timeout_keeps_the_executor() {
   assert!(rig.dispatcher.current_executor().is_some());
   assert_eq!(rig.factory.made(), 1, "the same executor serves the next actor");
   drop(second);
+}
+
+// `teamWork` reads the lazy `executor`, so asking makes it
+// (`BalancingDispatcher.scala:116`, `Dispatcher.scala:53`). A thread pool that
+// has no thread yet is full (`AbstractDispatcher.scala:535`).
+#[test]
+fn asking_for_the_throttle_makes_the_executor_and_relays_its_answer() {
+  let rig = Rig::new();
+  rig.factory.full.store(true, Ordering::Release);
+  assert!(!rig.dispatcher.is_at_full_throttle(), "no inhabitant, no executor to ask");
+  assert_eq!(rig.factory.made(), 0);
+
+  rig.dispatcher.attach();
+  assert!(rig.dispatcher.is_at_full_throttle(), "the new executor says that it is full");
+  assert_eq!(rig.factory.made(), 1);
+  rig.factory.full.store(false, Ordering::Release);
+  assert!(!rig.dispatcher.is_at_full_throttle());
+  assert_eq!(rig.factory.made(), 1, "the same executor is asked again");
+  rig.dispatcher.detach();
 }
 
 #[test]

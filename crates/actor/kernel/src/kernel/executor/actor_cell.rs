@@ -18,6 +18,7 @@
 
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, VecDeque};
+use alloc::format;
 use alloc::vec::Vec;
 #[cfg(feature = "test-support")]
 use core::any::Any;
@@ -42,7 +43,7 @@ use crate::kernel::{
   sync::Arc,
 };
 
-use super::cell::{CellActivity, CellFrame};
+use super::cell::{CellActivity, CellFrame, CellSetup, CreationFailure};
 use super::timing::NotInfluenceSnapshot;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::PanicPayload;
@@ -110,7 +111,11 @@ impl WatchKey {
 
 /// The first termination value for a watched actor and its delivery state.
 pub(crate) enum TerminatedNotice {
-  Rejected(Option<Message>),
+  /// The end of the system does not wait for it: the mailbox refused it, or a
+  /// team shares the queue and another member may take it.
+  Uncounted(Option<Message>),
+  /// It is in the mailbox of the watcher, and the end of the system waits
+  /// until the watcher has taken it.
   Queued(Option<Message>),
 }
 
@@ -121,7 +126,7 @@ impl TerminatedNotice {
 
   pub(crate) fn into_custom(self) -> Option<Message> {
     match self {
-      | Self::Rejected(custom) | Self::Queued(custom) => custom,
+      | Self::Uncounted(custom) | Self::Queued(custom) => custom,
     }
   }
 }
@@ -188,9 +193,9 @@ impl DeathWatch {
     mem::take(&mut self.watched_by).into_values().collect()
   }
 
-  /// Keeps the first value for `key` when the mailbox refuses its notice.
-  pub(crate) fn retain_rejected(&mut self, key: WatchKey, message: &mut Option<Message>) {
-    self.terminated_notices.entry(key).or_insert_with(|| TerminatedNotice::Rejected(message.take()));
+  /// Keeps the first value for `key` without counting its notice as queued.
+  pub(crate) fn retain_uncounted(&mut self, key: WatchKey, message: &mut Option<Message>) {
+    self.terminated_notices.entry(key).or_insert_with(|| TerminatedNotice::Uncounted(message.take()));
   }
 
   /// Records acceptance and returns whether this key now counts as queued.
@@ -202,7 +207,7 @@ impl DeathWatch {
         true
       },
       | Entry::Occupied(mut slot) => {
-        let TerminatedNotice::Rejected(custom) = slot.get_mut() else {
+        let TerminatedNotice::Uncounted(custom) = slot.get_mut() else {
           return false;
         };
         let custom = custom.take();
@@ -243,9 +248,8 @@ pub(crate) struct ActorCell {
   failed_start: bool,
   failed_fatally: bool,
   failed_message: Option<FailedMessage>,
-  /// What the mailbox queue of an attached actor threw, which its `Create`
-  /// raises (Pekko's `initWithFailure`).
-  creation_failure: Option<PanicPayload>,
+  /// What went wrong with the mailbox, which the first `Create` raises.
+  creation_failure: Option<CreationFailure>,
   /// Per-actor mutable state lent to `ActorContext` (DeathWatch, stash,
   /// capacities, and deferred stop-and-reply messages).
   pub(crate) local: CellLocalState,
@@ -271,9 +275,12 @@ impl ActorCell {
     self_ref: ActorRef,
     parent: Option<ActorRef>,
     props: Props,
-    capacities: (CapacityLimit, CapacityLimit),
+    setup: CellSetup,
     activity: Arc<CellActivity>,
   ) -> Self {
+    let creation_failure = setup
+      .wrong_queue
+      .map(|problem| CreationFailure::WrongQueue(format!("{}: Actor [{self_ref}] {problem}", self_ref.path())));
     Self {
       behavior: None,
       stack: BehaviorStack::new(),
@@ -285,8 +292,8 @@ impl ActorCell {
       failed_start: false,
       failed_fatally: false,
       failed_message: None,
-      creation_failure: None,
-      local: CellLocalState::new(capacities),
+      creation_failure,
+      local: CellLocalState::new(setup.capacities),
       system_stash: VecDeque::new(),
       perpetrator: None,
       activity,
@@ -620,11 +627,11 @@ impl ActorCell {
   /// Keeps what the mailbox queue threw, for the first `Create` to raise as
   /// the failure of the actor's initialization.
   pub(crate) fn fail_creation(&mut self, payload: PanicPayload) {
-    self.creation_failure = Some(payload);
+    self.creation_failure = Some(CreationFailure::Queue(payload));
   }
 
-  /// Takes what the mailbox queue threw, once.
-  pub(crate) fn take_creation_failure(&mut self) -> Option<PanicPayload> {
+  /// Takes what went wrong with the mailbox, once.
+  pub(crate) fn take_creation_failure(&mut self) -> Option<CreationFailure> {
     self.creation_failure.take()
   }
 

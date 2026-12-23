@@ -111,6 +111,11 @@ required-features = ["std"]
 name = "actor_selection_ask_mbt"
 path = "tests/actor_selection_ask_mbt.rs"
 
+[[test]]
+name = "balancing_team_pool_mbt"
+path = "tests/balancing_team_pool_mbt.rs"
+required-features = ["std"]
+
 # Tests defining #[global_allocator] must remain standalone binaries.
 [[test]]
 name = "byte_string_input_stream_no_copy_test"

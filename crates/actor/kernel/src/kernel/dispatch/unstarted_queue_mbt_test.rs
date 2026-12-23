@@ -372,7 +372,10 @@ impl MoveDriver {
     let mailbox = Arc::clone(&self.mailbox);
     let turn = Stopping::start(&[At::Gate, At::Classify, At::Put], move || {
       let mut refused = Vec::new();
-      let thrown = mailbox.build_unstarted_queue(|envelope| refused.push(i64::from(number(&envelope))));
+      let thrown = mailbox.build_unstarted_queue(
+        |envelope| refused.push(i64::from(number(&envelope))),
+        || panic!("no executor refuses a run"),
+      );
       assert!(thrown.is_none(), "the factory does not throw");
       refused
     });

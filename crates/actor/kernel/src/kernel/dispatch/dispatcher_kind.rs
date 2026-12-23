@@ -19,9 +19,6 @@
 use fraktor_actor_kernel_domain::dispatch::DispatcherKindTag;
 
 /// The kind of a dispatcher.
-///
-/// Configuration verification currently only checks whether a kind is
-/// `Balancing`; dispatcher execution belongs to #234.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DispatcherKind {
   /// The default dispatcher.
@@ -30,7 +27,9 @@ pub enum DispatcherKind {
   ForkJoin,
   /// A dispatcher that pins its actors to one thread.
   Pinned,
-  /// A dispatcher that shares one mailbox between its actors.
+  /// A dispatcher whose actors take their messages from one shared queue, so
+  /// that an idle one takes what a busy one cannot (`BalancingDispatcher`).
+  /// Which idle one takes a message is not promised.
   Balancing,
   /// A dispatcher that runs on the calling thread.
   CallingThread,

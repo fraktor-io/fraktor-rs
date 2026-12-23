@@ -42,6 +42,8 @@ use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
 
 mod actor_liveness_mbt_test;
+#[cfg(all(feature = "test-support", feature = "blocking-api"))]
+mod balancing_notice_mbt_test;
 mod boundary_turn_mbt_test;
 mod boundary_turn_test;
 #[cfg(feature = "test-support")]

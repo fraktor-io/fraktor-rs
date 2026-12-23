@@ -18,18 +18,13 @@
 
 use portable_atomic::Ordering;
 
-use super::{SenderAdmissions, ONE_SENDER, SEALED};
+use super::{SenderAdmissions, ONE_SENDER};
 
 impl SenderAdmissions {
   /// Returns how many admitted senders have not retired, for a replay that
   /// compares the count with its model (`mailbox_send_admission_mbt_test.rs`).
   pub(crate) fn announced(&self) -> usize {
     self.0.load(Ordering::Acquire) / ONE_SENDER
-  }
-
-  /// Returns whether the admissions are sealed.
-  pub(crate) fn is_sealed(&self) -> bool {
-    self.0.load(Ordering::Acquire) & SEALED != 0
   }
 }
 

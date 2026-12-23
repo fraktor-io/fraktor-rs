@@ -5,6 +5,8 @@
 // Typed actors without an explicit mailbox resolve pekko.actor.typed.default-mailbox
 // to SingleConsumerOnlyUnboundedMailbox (unbounded FIFO, no MultipleConsumerSemantics),
 // while explicit selection, config overrides, and classic default stay shareable.
+// A balancing dispatcher shares its own queue and ignores the bound of the mailbox
+// an actor names (BalancingDispatcher.scala:73, 92-93), so nothing overflows (#70).
 module typed_default_mailbox {
   type Command =
     | Init
@@ -44,8 +46,8 @@ module typed_default_mailbox {
     lastAction' = Deliver,
     accepted' = accepted,
     bounded' = bounded,
-    received' = if (not(accepted)) [] else if (bounded) [1] else [1, 2],
-    overflow' = if (not(accepted)) [] else if (bounded) [2] else [],
+    received' = if (not(accepted)) [] else [1, 2],
+    overflow' = [],
   }
 
   action step = any {
@@ -66,8 +68,7 @@ module typed_default_mailbox {
     (lastAction == TypedOverrideUnboundedBalancing) implies (accepted and not(bounded)),
     (lastAction == ClassicDefaultBalancing) implies (accepted and not(bounded)),
     (lastAction == Deliver and not(accepted)) implies (received == [] and overflow == []),
-    (lastAction == Deliver and accepted and not(bounded)) implies (received == [1, 2] and overflow == []),
-    (lastAction == Deliver and accepted and bounded) implies (received == [1] and overflow == [2]),
+    (lastAction == Deliver and accepted) implies (received == [1, 2] and overflow == []),
   }
 
   run typedDefaultNormalTest =
@@ -92,7 +93,7 @@ module typed_default_mailbox {
     init
       .then(selectCase(TypedExplicitBoundedBalancing, true, true))
       .then(deliver)
-      .expect(accepted and received == [1] and overflow == [2])
+      .expect(accepted and received == [1, 2] and overflow == [])
 
   run typedOverrideUnboundedBalancingTest =
     init
