@@ -18,6 +18,8 @@
 
 #[cfg(test)]
 mod actor_system_name_pbt_test;
+#[cfg(test)]
+mod system_scheduler_drive_mbt_test;
 
 mod actor_name_arg;
 mod actor_name_arg_seal;

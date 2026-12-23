@@ -18,6 +18,7 @@
 
 use alloc::collections::VecDeque;
 
+use super::wheel_state::WheelState;
 use super::TaskHolder;
 use crate::kernel::sync::Arc;
 use fraktor_actor_kernel_domain::actor::tasks_to_file;
@@ -60,6 +61,15 @@ impl ScheduledTasks {
   /// answered `count`, and leaves the later ones.
   pub(crate) fn take_up_to(&mut self, count: u64) -> impl Iterator<Item = Arc<TaskHolder>> + '_ {
     self.waiting.drain(..tasks_to_file(self.count, count, self.waiting.len()))
+  }
+
+  /// Files the tasks scheduled up to the time [`count`](Self::count) answered
+  /// `count` into `wheel`. Those it does not take ([`WheelState::file`]) keep
+  /// their place before the later ones.
+  pub(crate) fn file_up_to(&mut self, count: u64, wheel: &mut WheelState, now_nanos: i64) {
+    let mut later = self.waiting.split_off(tasks_to_file(self.count, count, self.waiting.len()));
+    self.waiting.retain(|holder| !wheel.file(holder, now_nanos));
+    self.waiting.append(&mut later);
   }
 
   pub(crate) fn take_all(&mut self) -> impl Iterator<Item = Arc<TaskHolder>> + '_ {

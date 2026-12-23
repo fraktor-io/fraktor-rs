@@ -49,3 +49,14 @@ fn the_offset_holds_when_the_tick_wraps_around() {
   assert_eq!(slot(elapsed, 10, i32::MAX - 1), (10, 6 + 2));
   assert_eq!(slot(elapsed, 1, i32::MIN), (0, 0));
 }
+
+/// The offset of the first task out of reach wraps around, and the wheel would
+/// run that task in its next tick.
+#[test]
+fn a_slot_reaches_as_far_as_its_offset_counts() {
+  let far = i64::from(i32::MAX) - 1;
+  assert!(WheelSlot::reaches(far as u64, 1));
+  assert_eq!(slot((far - 1) * TICK + 1, 1, 0).0, i32::MAX);
+  assert!(!WheelSlot::reaches(far as u64 + 1, 1));
+  assert_eq!(slot(far * TICK + 1, 1, 0).0, 0);
+}

@@ -915,8 +915,6 @@ mbt-replays/system-actor-supervision-no-stop-supervision.json
 mbt-replays/system-actor-supervision.json
 mbt-replays/system-replay-dropped-tail.json
 mbt-replays/system-replay-tail.json
-mbt-replays/system-scheduler-drive-mutants.json
-mbt-replays/system-scheduler-drive.json
 mbt-replays/system-termination-deferred-reply-recipient-as-sender.json
 mbt-replays/system-termination-refused-callback-dropped-in-the-lock.json
 mbt-replays/system-termination-register-from-a-callback.json

@@ -2289,6 +2289,7 @@ impl SharedTables {
       }
     };
     drop(retired);
+    self.scheduler.take_over_from_thread();
   }
 
   pub(super) fn require_restart_clock(&self, strategy: &SupervisorStrategy) {

@@ -1,294 +1,416 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 
-// How a driver of the system runs the work of the system's scheduler (#938,
-// fixed in #962; #1421). `run_one` and `run_until_idle` of `ActorSystem` and
-// of `WeakActorSystem` first fire every task whose time has come
-// (`LightArrayRevolverScheduler::fire_due_tasks`), without the system's
-// permit, and then deliver: the messages that work sends are among those the
-// same call delivers. Pekko's scheduler runs on a thread of its own
-// (`LightArrayRevolverScheduler.scala`); fraktor moves it inside the driver
-// (#931, design D7), so a system that is driven fires its due work.
+// A system that its caller drives. No thread moves the timer wheel of such a
+// system, so the calls that run its messages also fire the work whose time has
+// come (#938, #36).
 //
-// One actor receives every message. A task is either work put on
-// `ActorSystem::scheduler()` (`scheduleWork`) or a single timer of the
-// actor's `timers()`, started when the actor handles `Start` (`tellStart`).
-// Each task sends one payload to the actor. A new task waits in the
-// scheduler's queue until a drive takes it into the wheel, after it fires
-// the due work and before it delivers; a timer started while a drive
-// delivers waits for the next drive. Every task has the same delay, and
-// `elapse` moves the clock past the deadline of every task in the wheel, so
-// the order in which tasks become due is the order they were scheduled.
-// `elapse` waits until no task is queued: a task the wheel has not taken
-// counts its delay from the drive that takes it, while Pekko's scheduler
-// thread takes it within a tick (#1488), so the spec leaves that case out.
-// Real time and the wheel's ticks are not modelled.
+// Pekko's actor module has no such system. A thread of its own moves the wheel
+// at every tick (`LightArrayRevolverScheduler.scala:267`, `nextTick` 331-369),
+// and a scheduling call only queues its task for that thread (236, `checkQueue`
+// 285-305). The scheduler of Pekko's test kit is driven by hand, and this model
+// follows it: a delay counts from the scheduling call
+// (`ExplicitlyTriggeredScheduler.scala`, `schedule` 110-134), and a drive runs
+// everything that is due, the earliest first (`executeTasks` 93-108).
+//
+// Deliberate changes from the scheduler of the test kit:
+// - A drive hands the messages of the work it fired to the actor in the same
+//   call, because its caller is also the one who runs the mailboxes. In Pekko
+//   the dispatcher runs them.
+// - Tasks due at the same tick run in the order of their calls. That is the
+//   order of a bucket of the wheel. The test kit leaves it to a hash map.
+// - The clock belongs to the test, so it already shows the time of the drive
+//   while the work of earlier ticks runs. The test kit sets its clock to the
+//   time of each task.
+//
+// Time is counted in ticks and the clock only stands on tick boundaries. One
+// actor receives every message. A drive is one call in Rust and several steps
+// here: it `fire`s one task at a time, `deliver`s one message at a time and
+// `finish`es. No other thread takes part.
+//
+// | spec | Rust |
+// |---|---|
+// | `schedule` | a message put on `ActorSystem::scheduler()` |
+// | `tellStartTimer` | a message whose handler calls `ActorContext::timers()` |
+// | `runOne`, `runUntilIdle` | the same calls of `ActorSystem` (`System`) and `WeakActorSystem` (`Weak`) |
+// | `fire` | a task run by `LightArrayRevolverScheduler::fire_due_tasks` |
+// | `deliver` | a message run by `Executor::run_one` |
+// | `finish` | the return of the call |
+//
+// Rust-specific transitions (docs/guides/testing-and-verification.md 4.1): one
+// thread makes all the calls, so nothing is in flight between two of them. No
+// value whose drop matters is involved, and a handler does not drive the system.
+//
+// Broken steps, each the negative control of the invariants it names:
+// - `bugSkipsWheel`: a drive only delivers, as before #938 (`drivesFireDueWork`).
+// - `bugFiresLast`: a drive fires a due task just before it returns, so the
+//   message waits for the next one (`idleLeavesNothing`,
+//   `runOneDeliversWhatFired`).
+// - `bugFiresInCallOrder`: a drive runs due tasks in the order of their calls
+//   and not of their deadlines (`firesInOrder`).
+// - `bugFiresTickBackwards`: a tick runs the task scheduled last first
+//   (`firesInOrder`).
 module system_scheduler_drive {
   type Driver = System | Weak
-  type Entry = Start(int) | Payload(int)
+  type Call = NoCall | RunOne | RunUntilIdle
+  // Messages are numbered in the order they are asked for, and tasks in the
+  // order they are scheduled. An actor schedules the task of its timer when it
+  // handles the message that asks for one.
+  type Task = { id: int, due: int, call: int }
+  type Entry = Payload(int) | StartTimer({ id: int, delay: int })
 
-  pure val Ids = Set(1, 2, 3)
   pure val Drivers = Set(System, Weak)
+  pure val Ticks = 1.to(3)
 
-  // Scheduled, not yet taken into the wheel.
-  var queued: List[int]
-  // In the wheel, the deadline not yet passed.
-  var pending: List[int]
-  // The deadline passed, not yet fired.
-  var due: List[int]
-  // The actor's mailbox.
-  var mailbox: List[Entry]
-  // The payloads the actor handled, in order.
-  var delivered: List[int]
-  // What the last `run_one` returned (false after any other action).
-  var lastDelivered: bool
-  var used: Set[int]
-  var lastAction: str
+  var now: int
+  var asked: int
+  var wheel: Set[Task]
+  var actor: { mailbox: List[Entry], delivered: List[int] }
+  // `returned`: what the last `run_one` answered. `ended`: the call that the
+  // last step returned from.
+  var caller: { call: Call, returned: bool, ended: Call }
+  // The tasks in the order they were fired.
+  var fired: List[Task]
 
-  // The mailbox once the due work has fired: each due task's payload goes
-  // behind what is already waiting.
-  pure def afterFiring(box: List[Entry], ready: List[int]): List[Entry] =
-    box.concat(ready.foldl(List(), (entries, m) => entries.append(Payload(m))))
-  pure def dueAfterFiring(ready: List[int]): List[int] = List()
+  val due: Set[Task] = wheel.filter(task => task.due <= now)
 
-  // Handling one entry: a `Start` starts the timer, a payload is delivered.
-  pure def handle(e: Entry, scheduled: List[int], seen: List[int]): (List[int], List[int]) = match e {
-    | Start(m) => (scheduled.append(m), seen)
-    | Payload(m) => (scheduled, seen.append(m))
+  def withTask(id: int, delay: int): Set[Task] =
+    wheel.union(Set({ id: id, due: now + delay, call: wheel.size() + fired.length() + 1 }))
+
+  pure def runsBefore(a: Task, b: Task): bool = a.due < b.due or (a.due == b.due and a.call < b.call)
+
+  action init = all {
+    now' = 0,
+    asked' = 0,
+    wheel' = Set(),
+    actor' = { mailbox: List(), delivered: List() },
+    caller' = { call: NoCall, returned: false, ended: NoCall },
+    fired' = List(),
   }
 
-  action initState = all {
-    queued' = List(),
-    pending' = List(),
-    due' = List(),
-    mailbox' = List(),
-    delivered' = List(),
-    lastDelivered' = false,
-    used' = Set(),
-    lastAction' = "init",
+  // What the test does between two calls.
+  action betweenCalls = all {
+    caller.call == NoCall,
+    caller' = { call: NoCall, returned: false, ended: NoCall },
+    fired' = fired,
   }
 
-  action init = initState
-
-  action scheduleWork(m: int): bool = all {
-    not(used.contains(m)),
-    queued' = queued.append(m),
-    pending' = pending,
-    due' = due,
-    mailbox' = mailbox,
-    delivered' = delivered,
-    lastDelivered' = false,
-    used' = used.union(Set(m)),
-    lastAction' = "scheduleWork",
+  action schedule(delay: int): bool = all {
+    betweenCalls,
+    now' = now,
+    asked' = asked + 1,
+    wheel' = withTask(asked + 1, delay),
+    actor' = actor,
   }
 
-  action tellStart(m: int): bool = all {
-    not(used.contains(m)),
-    queued' = queued,
-    pending' = pending,
-    due' = due,
-    mailbox' = mailbox.append(Start(m)),
-    delivered' = delivered,
-    lastDelivered' = false,
-    used' = used.union(Set(m)),
-    lastAction' = "tellStart",
+  action tellEntry(entry: Entry): bool = all {
+    betweenCalls,
+    now' = now,
+    asked' = asked + 1,
+    wheel' = wheel,
+    actor' = { ...actor, mailbox: actor.mailbox.append(entry) },
   }
 
-  action tell(m: int): bool = all {
-    not(used.contains(m)),
-    queued' = queued,
-    pending' = pending,
-    due' = due,
-    mailbox' = mailbox.append(Payload(m)),
-    delivered' = delivered,
-    lastDelivered' = false,
-    used' = used.union(Set(m)),
-    lastAction' = "tell",
+  action tell = tellEntry(Payload(asked + 1))
+  action tellStartTimer(delay: int): bool = tellEntry(StartTimer({ id: asked + 1, delay: delay }))
+
+  action elapse(ticks: int): bool = all {
+    betweenCalls,
+    now' = now + ticks,
+    asked' = asked,
+    wheel' = wheel,
+    actor' = actor,
   }
 
-  action elapse = all {
-    queued == List(),
-    pending != List(),
-    queued' = queued,
-    pending' = List(),
-    due' = due.concat(pending),
-    mailbox' = mailbox,
-    delivered' = delivered,
-    lastDelivered' = false,
-    used' = used,
-    lastAction' = "elapse",
+  action begin(call: Call): bool = all {
+    caller.call == NoCall,
+    caller' = { call: call, returned: false, ended: NoCall },
+    now' = now,
+    asked' = asked,
+    wheel' = wheel,
+    actor' = actor,
+    fired' = fired,
   }
 
-  // Takes the queued tasks into the wheel and hands at most one entry of
-  // `ready` (the mailbox once the due work has fired) to the actor. The two
-  // branches keep `head` and `tail` off an empty list.
-  action runOneWith(ready: List[Entry], firedLater: List[int]): bool = any {
+  action runOne(d: Driver): bool = all { Drivers.contains(d), begin(RunOne) }
+  action runUntilIdle(d: Driver): bool = all { Drivers.contains(d), begin(RunUntilIdle) }
+
+  // The task sends its payload to the actor.
+  action runTask(task: Task): bool = all {
+    wheel' = wheel.exclude(Set(task)),
+    actor' = { ...actor, mailbox: actor.mailbox.append(Payload(task.id)) },
+    fired' = fired.append(task),
+    now' = now,
+    asked' = asked,
+  }
+
+  // Fires the due task that no other due task `goesBefore`.
+  action fireFirst(goesBefore: (Task, Task) => bool): bool = {
+    nondet task = due.oneOf()
     all {
-      ready != List(),
-      queued' = handle(ready.head(), List(), delivered)._1,
-      delivered' = handle(ready.head(), List(), delivered)._2,
-      mailbox' = afterFiring(ready.tail(), firedLater),
-      lastDelivered' = true,
-    },
-    all {
-      ready == List(),
-      queued' = List(),
-      delivered' = delivered,
-      mailbox' = afterFiring(List(), firedLater),
-      lastDelivered' = false,
-    },
-  }
-
-  // Fires the due work, then delivers at most one entry.
-  action runOne(d: Driver): bool = all {
-    Drivers.contains(d),
-    runOneWith(afterFiring(mailbox, due), List()),
-    pending' = pending.concat(queued),
-    due' = dueAfterFiring(due),
-    used' = used,
-    lastAction' = "runOne",
-  }
-
-  // Fires the due work, takes the queued tasks into the wheel, then hands
-  // every entry to the actor. A timer that a `Start` starts here waits in
-  // the queue.
-  action runUntilIdle(d: Driver): bool = {
-    val readyForAll = afterFiring(mailbox, due)
-    val handled = readyForAll.foldl((List(), delivered), (acc, e) => handle(e, acc._1, acc._2))
-    all {
-      Drivers.contains(d),
-      queued' = handled._1,
-      pending' = pending.concat(queued),
-      due' = dueAfterFiring(due),
-      mailbox' = List(),
-      delivered' = handled._2,
-      lastDelivered' = false,
-      used' = used,
-      lastAction' = "runUntilIdle",
+      caller.call != NoCall,
+      not(due.exists(other => goesBefore(other, task))),
+      runTask(task),
+      caller' = caller,
     }
   }
 
-  action step = {
-    nondet m = Ids.oneOf()
+  // A drive fires everything that is due before it does anything else.
+  action fire = fireFirst(runsBefore)
+
+  action handle(entry: Entry): bool = match entry {
+    | Payload(id) => all {
+        wheel' = wheel,
+        actor' = { mailbox: actor.mailbox.tail(), delivered: actor.delivered.append(id) },
+      }
+    | StartTimer(timer) => all {
+        wheel' = withTask(timer.id, timer.delay),
+        actor' = { ...actor, mailbox: actor.mailbox.tail() },
+      }
+  }
+
+  // Hands the first message to the actor. `run_one` hands over a single one.
+  action deliverFirst = all {
+    caller.call != NoCall,
+    actor.mailbox != List(),
+    not(caller.returned),
+    handle(actor.mailbox.head()),
+    caller' = { ...caller, returned: caller.call == RunOne },
+    now' = now,
+    asked' = asked,
+    fired' = fired,
+  }
+
+  action deliver = all { due == Set(), deliverFirst }
+
+  val nothingToDeliver: bool = actor.mailbox == List() or caller.returned
+
+  action finishCall = all {
+    caller.call != NoCall,
+    nothingToDeliver,
+    caller' = { ...caller, call: NoCall, ended: caller.call },
+    now' = now,
+    asked' = asked,
+    wheel' = wheel,
+    actor' = actor,
+    fired' = fired,
+  }
+
+  action finish = all { due == Set(), finishCall }
+
+  action stepBetweenCalls = {
+    nondet ticks = Ticks.oneOf()
     nondet d = Drivers.oneOf()
     any {
-      scheduleWork(m),
-      tellStart(m),
-      tell(m),
-      elapse,
+      schedule(ticks),
+      tell,
+      tellStartTimer(ticks),
+      elapse(ticks),
       runOne(d),
       runUntilIdle(d),
     }
   }
 
-  // A drive leaves no work whose time has come unfired.
-  val drivesFireDueWork = (lastAction == "runOne" or lastAction == "runUntilIdle") implies due == List()
-  // `run_until_idle` delivers what the work it fired sent, in the same call.
-  val idleLeavesNothing = lastAction == "runUntilIdle" implies mailbox == List()
-  // `run_one` delivers when anything was waiting or due.
-  val runOneDeliversWhatFired = (lastAction == "runOne" and not(lastDelivered)) implies mailbox == List()
-  val invariant = drivesFireDueWork and idleLeavesNothing and runOneDeliversWhatFired
+  action step = any { stepBetweenCalls, fire, deliver, finish }
 
-  // Work on the system scheduler fires once its deadline passes, and the
-  // same `run_until_idle` delivers its message.
+  // A drive leaves no work whose time has come.
+  val drivesFireDueWork = caller.ended != NoCall implies wheel.forall(task => task.due > now)
+  // `run_until_idle` delivers what the work it fired sent, in the same call.
+  val idleLeavesNothing = caller.ended == RunUntilIdle implies actor.mailbox == List()
+  // `run_one` delivers when anything was waiting or due.
+  val runOneDeliversWhatFired = (caller.ended == RunOne and not(caller.returned)) implies actor.mailbox == List()
+  // Work is fired in the order of its deadlines, and of its calls within a tick.
+  val firesInOrder = fired.indices().forall(i => i > 0 implies runsBefore(fired[i - 1], fired[i]))
+  val invariant = and {
+    drivesFireDueWork,
+    idleLeavesNothing,
+    runOneDeliversWhatFired,
+    firesInOrder,
+  }
+
+  // Witnesses: each must be reachable.
+  val sawLateDrive = caller.call != NoCall and due.exists(task => task.due + 1 < now)
+  val sawOrderUnlikeTheCalls = fired.indices().exists(i => i > 0 and fired[i - 1].call > fired[i].call)
+  val sawMessageLeftToTheNextDrive = caller.ended == RunOne and actor.mailbox != List()
+  val sawTimerStartedInADrive = and {
+    caller.call != NoCall,
+    actor.mailbox != List(),
+    match actor.mailbox.head() {
+      | StartTimer(_) => true
+      | Payload(_) => false
+    },
+  }
+
+  // A drive delivers the message of the work it fires.
   run scheduledWorkFiresOnRunUntilIdleTest =
     init
-      .then(scheduleWork(1))
+      .then(schedule(2))
+      .then(elapse(1))
       .then(runUntilIdle(System))
-      .expect(delivered == List() and pending == List(1) and invariant)
-      .then(elapse)
+      .then(finish)
+      .expect(actor.delivered == List() and wheel.size() == 1 and invariant)
+      .then(elapse(1))
       .then(runUntilIdle(System))
-      .expect(delivered == List(1) and due == List() and mailbox == List() and invariant)
+      .then(fire)
+      .then(deliver)
+      .then(finish)
+      .expect(actor.delivered == List(1) and wheel == Set() and invariant)
 
-  // A timer of the actor's `timers()` fires on `run_one`, which delivers it.
-  // The drive that delivers `Start` leaves the timer queued; the next one
-  // takes it.
+  // The first drive after the call comes later than the deadline.
+  run aLateDriveFiresAtOnceTest =
+    init
+      .then(schedule(1))
+      .then(elapse(3))
+      .then(runOne(System))
+      .then(fire)
+      .then(deliver)
+      .then(finish)
+      .expect(caller.returned and actor.delivered == List(1) and invariant)
+
+  // A timer of the actor counts from the handler that starts it.
   run timerFiresOnRunOneTest =
     init
-      .then(tellStart(1))
+      .then(tellStartTimer(1))
+      .then(elapse(2))
       .then(runOne(System))
-      .expect(lastDelivered and queued == List(1) and delivered == List() and invariant)
+      .then(deliver)
+      .then(finish)
+      .expect(caller.returned and wheel == Set({ id: 1, due: 3, call: 1 }) and invariant)
       .then(runOne(System))
-      .expect(not(lastDelivered) and pending == List(1) and invariant)
-      .then(elapse)
+      .then(finish)
+      .expect(not(caller.returned) and actor.delivered == List() and invariant)
+      .then(elapse(1))
       .then(runOne(System))
-      .expect(lastDelivered and delivered == List(1) and invariant)
-      .then(runOne(System))
-      .expect(not(lastDelivered) and invariant)
+      .then(fire)
+      .then(deliver)
+      .then(finish)
+      .expect(caller.returned and actor.delivered == List(1) and invariant)
 
   // The drives of `WeakActorSystem` fire the due work the same way.
   run weakDriverFiresTest =
     init
-      .then(scheduleWork(1))
+      .then(schedule(1))
+      .then(elapse(1))
       .then(runOne(Weak))
-      .then(elapse)
-      .then(runOne(Weak))
-      .expect(lastDelivered and delivered == List(1) and invariant)
-      .then(tellStart(2))
+      .then(fire)
+      .then(deliver)
+      .then(finish)
+      .expect(caller.returned and actor.delivered == List(1) and invariant)
+      .then(tellStartTimer(1))
       .then(runUntilIdle(Weak))
+      .then(deliver)
+      .then(finish)
+      .then(elapse(1))
       .then(runUntilIdle(Weak))
-      .then(elapse)
-      .then(runUntilIdle(Weak))
-      .expect(delivered == List(1, 2) and invariant)
+      .then(fire)
+      .then(deliver)
+      .then(finish)
+      .expect(actor.delivered == List(1, 2) and invariant)
 
-  // A message already waiting goes first; the fired payload follows it.
+  // A message already waiting goes first; the message of the fired work follows.
   run waitingMessageGoesBeforeFiredWorkTest =
     init
-      .then(scheduleWork(2))
-      .then(runUntilIdle(System))
-      .then(tell(1))
-      .then(elapse)
+      .then(schedule(1))
+      .then(tell)
+      .then(elapse(1))
       .then(runOne(System))
-      .expect(lastDelivered and delivered == List(1) and mailbox == List(Payload(2)) and invariant)
+      .then(fire)
+      .then(deliver)
+      .then(finish)
+      .expect(caller.returned and actor.delivered == List(2) and actor.mailbox == List(Payload(1)) and invariant)
       .then(runOne(System))
-      .expect(lastDelivered and delivered == List(1, 2) and invariant)
-      .then(runOne(System))
-      .expect(not(lastDelivered) and invariant)
+      .then(deliver)
+      .then(finish)
+      .expect(caller.returned and actor.delivered == List(2, 1) and invariant)
 
-  // Negative controls: the shapes the invariants reject.
-
-  // #938 before the fix: the drive does not move the scheduler, so the due
-  // work stays unfired.
-  pure def handleAll(box: List[Entry], scheduled: List[int], seen: List[int]): (List[int], List[int]) =
-    box.foldl((scheduled, seen), (acc, e) => handle(e, acc._1, acc._2))
-
-  action bugDriveWithoutScheduler = all {
-    queued' = handleAll(mailbox, queued, delivered)._1,
-    pending' = pending,
-    due' = due,
-    mailbox' = List(),
-    delivered' = handleAll(mailbox, pending, delivered)._2,
-    lastDelivered' = false,
-    used' = used,
-    lastAction' = "runUntilIdle",
-  }
-
-  run bugDriveWithoutSchedulerTest =
+  // One drive finds work of several ticks due.
+  run oneDriveFiresInTheOrderOfDeadlinesTest =
     init
-      .then(scheduleWork(1))
+      .then(schedule(3))
+      .then(schedule(1))
+      .then(schedule(3))
+      .then(elapse(3))
       .then(runUntilIdle(System))
-      .then(elapse)
-      .then(bugDriveWithoutScheduler)
-      .expect(not(drivesFireDueWork) and delivered == List())
+      .then(3.reps(_ => fire))
+      .then(3.reps(_ => deliver))
+      .then(finish)
+      .expect(actor.delivered == List(2, 1, 3) and invariant)
 
-  // The work fires after the delivery, so its message waits for the next
-  // call.
-  action bugFireAfterDelivery = all {
-    queued' = handleAll(mailbox, List(), delivered)._1,
-    pending' = pending.concat(queued),
-    due' = List(),
-    mailbox' = afterFiring(List(), due),
-    delivered' = handleAll(mailbox, pending, delivered)._2,
-    lastDelivered' = false,
-    used' = used,
-    lastAction' = "runUntilIdle",
-  }
-
-  run bugFireAfterDeliveryTest =
+  // Tasks due at one tick run in the order they were scheduled in, which is not
+  // the order their messages were asked for in.
+  run aTickFiresInTheOrderOfTheCallsTest =
     init
-      .then(scheduleWork(1))
+      .then(tellStartTimer(2))
+      .then(schedule(2))
+      .then(runOne(System))
+      .then(deliver)
+      .then(finish)
+      .then(elapse(2))
       .then(runUntilIdle(System))
-      .then(elapse)
-      .then(bugFireAfterDelivery)
-      .expect(not(idleLeavesNothing) and delivered == List())
+      .then(2.reps(_ => fire))
+      .then(2.reps(_ => deliver))
+      .then(finish)
+      .expect(actor.delivered == List(2, 1) and invariant)
+
+  // Negative controls.
+
+  action bugSkipsWheel = finishCall
+  action stepBugSkipsWheel = any { stepBetweenCalls, deliverFirst, bugSkipsWheel }
+
+  run bugSkipsWheelTest =
+    init
+      .then(schedule(1))
+      .then(elapse(1))
+      .then(runUntilIdle(System))
+      .then(bugSkipsWheel)
+      .expect(not(drivesFireDueWork) and actor.delivered == List())
+
+  action bugFiresLast = {
+    nondet task = due.oneOf()
+    all {
+      caller.call != NoCall,
+      nothingToDeliver,
+      runTask(task),
+      caller' = { ...caller, call: NoCall, ended: caller.call },
+    }
+  }
+  action stepBugFiresLast = any { stepBetweenCalls, deliverFirst, bugFiresLast, finish }
+
+  run bugFiresLastTest =
+    init
+      .then(schedule(1))
+      .then(elapse(1))
+      .then(runOne(System))
+      .then(bugFiresLast)
+      .expect(not(runOneDeliversWhatFired) and actor.delivered == List())
+      .then(schedule(1))
+      .then(elapse(1))
+      .then(runUntilIdle(System))
+      .then(deliverFirst)
+      .then(bugFiresLast)
+      .expect(not(idleLeavesNothing) and actor.delivered == List(1))
+
+  action bugFiresInCallOrder = fireFirst((a, b) => a.call < b.call)
+  action stepBugFiresInCallOrder = any { stepBetweenCalls, bugFiresInCallOrder, deliver, finish }
+
+  run bugFiresInCallOrderTest =
+    init
+      .then(schedule(2))
+      .then(schedule(1))
+      .then(elapse(2))
+      .then(runUntilIdle(System))
+      .then(2.reps(_ => bugFiresInCallOrder))
+      .expect(not(firesInOrder))
+
+  action bugFiresTickBackwards = fireFirst((a, b) => a.due < b.due or (a.due == b.due and a.call > b.call))
+  action stepBugFiresTickBackwards = any { stepBetweenCalls, bugFiresTickBackwards, deliver, finish }
+
+  run bugFiresTickBackwardsTest =
+    init
+      .then(schedule(1))
+      .then(schedule(1))
+      .then(elapse(1))
+      .then(runUntilIdle(System))
+      .then(2.reps(_ => bugFiresTickBackwards))
+      .expect(not(firesInOrder))
 }
