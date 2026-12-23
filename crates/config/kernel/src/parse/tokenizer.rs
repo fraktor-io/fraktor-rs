@@ -290,23 +290,18 @@ impl<'a> Tokenizer<'a> {
   }
 
   fn scan_number(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
-    let run = self.input.as_bytes()[self.pos..].iter().take_while(|b| is_number_byte(**b)).count();
-    if run > self.remaining_bytes() {
-      return Err(self.budget_err(line, BudgetError::BytesExceeded));
+    let (input, start) = (self.input, self.pos);
+    while input.as_bytes().get(self.pos).copied().is_some_and(is_number_byte) {
+      self.consume_budget(1, 0, line)?;
+      self.pos += 1;
     }
-    let slice = &self.input[self.pos..self.pos + run];
+    let slice = &input[start..self.pos];
     let is_int = match NumberShape::scan(slice.as_bytes()) {
-      | NumberShape::Integer(n) if n == run => true,
-      | NumberShape::Decimal(n) if n == run => false,
+      | NumberShape::Integer(n) if n == slice.len() => true,
+      | NumberShape::Decimal(n) if n == slice.len() => false,
       | _ if slice.contains('+') => return Err(self.err(line, "invalid JSON number")),
-      | _ => {
-        self.consume_budget(run as u64, 0, line)?;
-        self.pos += run;
-        return Ok(TokenKind::Unquoted(slice.to_string()));
-      },
+      | _ => return Ok(TokenKind::Unquoted(slice.to_string())),
     };
-    self.consume_budget(run as u64, 0, line)?;
-    self.pos += run;
     if is_int {
       if let Ok(v) = slice.parse::<i64>() {
         return Ok(TokenKind::Int(v));
