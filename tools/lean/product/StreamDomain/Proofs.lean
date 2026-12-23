@@ -6,7 +6,8 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 | `pull_in_requires_open_in_ready` | `crates/stream/kernel/specs/port_protocol.qnt` | `pullIn` precondition, `atMostOneActivePhase` |
 | `push_requires_out_ready` | `crates/stream/kernel/specs/port_protocol.qnt` | `pushOut` precondition, `noPushWithoutPull` |
 | `push_uses_demand_and_enqueues_iff_open` | `crates/stream/kernel/specs/port_protocol.qnt` | `pushOut` / `pushOutIgnored`, `noPushWithoutPull` |
-| `cancel_closes_inlet_and_preserves_out_closed` | `crates/stream/kernel/specs/port_protocol.qnt` | `cancelIn`, `cancelKeepsElementOfEndedUpstream` / `cancelDiscardsElementOfOpenUpstream` |
+| `cancel_discards_element_iff_upstream_open` | `crates/stream/kernel/specs/port_protocol.qnt` | `cancelDiscardsElement` / `cancelIn`, `cancelKeepsElementOfEndedUpstream` / `cancelDiscardsElementOfOpenUpstream` |
+| `cancel_discards_element_iff_cancel_reaches_upstream` | `crates/stream/kernel/specs/port_protocol.qnt` | `cancelIn` / `deliverCancel`, `cancelKeepsElementOfEndedUpstream` / `cancelDiscardsElementOfOpenUpstream` |
 | `decode_never_push_after_cancel` | `crates/stream/kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCancel`, `noPushDeliveredAfterCancel` |
 | `decode_push_before_close` | `crates/stream/kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCompleteOrFail`, `pendingPushDeliveredBeforeClose` |
 | `fail_sets_out_closed` | `crates/stream/kernel/specs/port_protocol.qnt` | `failOut`, `failedFlagRequiresOutClosed` |
@@ -179,15 +180,27 @@ theorem push_uses_demand_and_enqueues_iff_open (s : PortState) (tr : PortTransit
       port.port_phase.PortPhase.read_discriminant] at h
   all_goals (subst h; exact ⟨rfl, rfl, rfl⟩)
 
-/- Informal: `cancel_in` closes the inlet and leaves `out_closed` as it was on all 32 states, so
-the state after the cancel still says whether the upstream had ended before it. The interpreter
-keeps the ungrabbed element exactly in that case (`GraphInterpreter.scala:920-935`). -/
-theorem cancel_closes_inlet_and_preserves_out_closed (s : PortState) :
+/- Informal: a cancellation discards the ungrabbed element exactly while the upstream is open,
+and keeps it once the upstream has completed or failed (`GraphInterpreter.scala:924-925`). -/
+theorem cancel_discards_element_iff_upstream_open (s : PortState) :
+    port.port_state.PortState.cancel_discards_element s ⦃ discards =>
+      discards = true ↔ s.out_closed = false ⦄ := by
+  cases s with | mk ph ic oc inf =>
+  cases oc <;> simp [port.port_state.PortState.cancel_discards_element]
+
+/- Informal: on all 32 states, the element is discarded exactly when the state after the cancel
+still delivers `Cancel` to the upstream. So the decision agrees with `cancel_in`, also for a
+second cancellation before the first one is delivered. -/
+theorem cancel_discards_element_iff_cancel_reaches_upstream (s : PortState) :
     port.port_state.PortState.cancel_in s ⦃ tr =>
-      tr.state.in_closed = true ∧ tr.state.out_closed = s.out_closed ⦄ := by
+      port.port_state.PortState.cancel_discards_element s = ok true ↔
+        port.port_state.PortState.decode_event tr.state = ok .Cancel ⦄ := by
   cases s with | mk ph ic oc inf =>
   cases ph <;> cases ic <;> cases oc <;> cases inf <;>
-    simp [port.port_state.PortState.cancel_in]
+    simp [port.port_state.PortState.cancel_in,
+      port.port_state.PortState.cancel_discards_element,
+      port.port_state.PortState.decode_event,
+      port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq]
 
 /- Informal: case split on `PortState` with `in_closed = true`; `decode_event`
 returns only `Cancel` or `NoEvent`, never `Push` or `PushThenClose`. -/

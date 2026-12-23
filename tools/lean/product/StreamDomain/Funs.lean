@@ -1830,8 +1830,15 @@ def port.port_chase_state.PortChaseState.cancel_in_with_chase
         closed_port := tr.closed_port
       }
 
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::cancel_discards_element]:
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 118:2-120:3
+    Visibility: public -/
+def port.port_state.PortState.cancel_discards_element
+  (self : port.port_state.PortState) : Result Bool := do
+  ok (¬ self.out_closed)
+
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::decode_event]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 114:2-132:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 124:2-142:3
     Visibility: public -/
 def port.port_state.PortState.decode_event
   (self : port.port_state.PortState) : Result port.port_event.PortEvent := do
@@ -2155,7 +2162,7 @@ def port.port_state.PortState.decode_event
         else ok port.port_event.PortEvent.NoEvent
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_pull]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 136:2-142:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 146:2-152:3
     Visibility: public -/
 def port.port_state.PortState.deliver_pull
   (self : port.port_state.PortState) :
@@ -2175,7 +2182,7 @@ def port.port_state.PortState.deliver_pull
   else ok none
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_push]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 146:2-153:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 156:2-163:3
     Visibility: public -/
 def port.port_state.PortState.deliver_push
   (self : port.port_state.PortState) :
@@ -2198,7 +2205,7 @@ def port.port_state.PortState.deliver_push
   else ok none
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_cancel]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 157:2-164:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 167:2-174:3
     Visibility: public -/
 def port.port_state.PortState.deliver_cancel
   (self : port.port_state.PortState) :
@@ -2218,7 +2225,7 @@ def port.port_state.PortState.deliver_cancel
   else ok none
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_complete_or_fail]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 169:2-176:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 179:2-186:3
     Visibility: public -/
 def port.port_state.PortState.deliver_complete_or_fail
   (self : port.port_state.PortState) :

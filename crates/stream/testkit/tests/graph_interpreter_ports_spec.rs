@@ -174,9 +174,24 @@ fn cancel_then_grab(kit: &mut GraphInterpreterSpecKit) -> Option<i32> {
       let available = cx.is_available_in(InletId::new(0));
       let element = cx.grab::<i32>(InletId::new(0)).ok();
       assert_eq!(available, element.is_some());
+      assert!(!cx.is_available_in(InletId::new(0)));
+      assert!(!cx.has_been_pulled(InletId::new(0)));
+      assert!(cx.pull(InletId::new(0)).is_err());
+      assert!(cx.grab::<i32>(InletId::new(0)).is_err());
       element
     })
     .expect("the downstream runs")
+}
+
+/// Both ends are closed and nothing is left. A stage without an open port has ended, so it gets no
+/// context to pull, push or grab with. Pekko lets the test try and throws instead.
+fn assert_released(kit: &mut GraphInterpreterSpecKit, chasing: bool) {
+  let port = kit.interpreter().port_state(0);
+  assert!(port.in_closed && port.out_closed, "chasing = {chasing}");
+  assert!(!kit.interpreter().connection(0).has_any_payload(), "chasing = {chasing}");
+  for stage in [0, 1] {
+    assert!(kit.interpreter_mut().with_stage_context(stage, |_| ()).is_none(), "stage {stage}, chasing = {chasing}");
+  }
 }
 
 /// `GraphInterpreterPortsSpec.scala:662-683`.
@@ -194,9 +209,7 @@ fn ignore_push_while_cancelling_both_chasing_modes() {
 
     kit.step_all();
     assert_eq!(kit.last_events(), vec![InterpreterTestEvent::Cancel(String::from("out"), None)]);
-    let port = kit.interpreter().port_state(0);
-    assert!(port.in_closed && port.out_closed, "chasing = {chasing}");
-    assert!(!kit.interpreter().connection(0).has_any_payload(), "chasing = {chasing}");
+    assert_released(&mut kit, chasing);
   }
 }
 
@@ -210,8 +223,15 @@ fn clear_ungrabbed_element_even_when_cancelled_both_chasing_modes() {
     assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("in"), String::from("ungrabbed"))]);
 
     assert_eq!(cancel_then_grab(&mut kit), None, "chasing = {chasing}");
+    assert_eq!(kit.last_events(), vec![]);
+    let outlet = kit
+      .interpreter_mut()
+      .with_stage_context(0, |cx| (cx.is_available_out(OutletId::new(0)), cx.is_closed_out(OutletId::new(0))));
+    assert_eq!(outlet, Some((false, false)), "chasing = {chasing}");
+
     kit.step_all();
     assert_eq!(kit.last_events(), vec![InterpreterTestEvent::Cancel(String::from("out"), None)]);
+    assert_released(&mut kit, chasing);
   }
 }
 

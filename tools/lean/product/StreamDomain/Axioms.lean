@@ -2,7 +2,8 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.pull_in_requires_open_in_ready
 #print axioms StreamDomain.Proofs.push_requires_out_ready
 #print axioms StreamDomain.Proofs.push_uses_demand_and_enqueues_iff_open
-#print axioms StreamDomain.Proofs.cancel_closes_inlet_and_preserves_out_closed
+#print axioms StreamDomain.Proofs.cancel_discards_element_iff_upstream_open
+#print axioms StreamDomain.Proofs.cancel_discards_element_iff_cancel_reaches_upstream
 #print axioms StreamDomain.Proofs.decode_never_push_after_cancel
 #print axioms StreamDomain.Proofs.decode_push_before_close
 #print axioms StreamDomain.Proofs.fail_sets_out_closed

@@ -466,9 +466,11 @@ module port_protocol {
     lastAction' = FailOut,
   }
 
+  // GraphInterpreter.scala:924-925 — the cancellation replaces the slot only while the outlet is open.
+  pure def cancelDiscardsElement(outletClosed: bool): bool = not(outletClosed)
+
   // GraphInterpreter.scala:920-935 — downstream cancels inlet; aborts chasedPull and re-enqueues.
-  // The cancellation replaces the slot only while the outlet is open, so an element of an ended
-  // upstream stays available (GraphStage.scala:832-852).
+  // An element of an ended upstream stays available (GraphStage.scala:832-852).
   action cancelIn: bool = all {
     not(inClosed),
     inReady' = inReady,
@@ -481,7 +483,7 @@ module port_protocol {
     queued' = if (not(outClosed) and chasedPull) true
       else if (not(outClosed) and not(pulling) and not(pushing)) true
       else queued,
-    held' = (held and outClosed),
+    held' = (held and not(cancelDiscardsElement(outClosed))),
     chasedPush' = chasedPush,
     chasedPull' = false,
     pullsDelivered' = pullsDelivered,
@@ -493,7 +495,7 @@ module port_protocol {
     pushWithoutPull' = pushWithoutPull,
     pushAfterCancel' = pushAfterCancel,
     closedBeforePendingPush' = closedBeforePendingPush,
-    endedElementLost' = endedElementLost,
+    endedElementLost' = (endedElementLost or (held and outClosed and cancelDiscardsElement(outClosed))),
     lastAction' = CancelIn,
   }
 

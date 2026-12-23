@@ -422,6 +422,9 @@ fn dropping_interpreter_releases_every_source_before_queued_wakes_run() {
 
 /// An outlet spends its demand on a push that the cancelled sink ignores (`GraphStage.scala:892-893`),
 /// so a source that is always ready cannot keep the stage in its loop.
+///
+/// Two polls are what Pekko does only for the unordered stage. `FlattenConcat` does not pull again
+/// after a push (`FlattenConcat.scala:229-233`), so the ordered stage should poll once (#2542).
 #[test]
 fn an_always_ready_source_is_polled_once_more_after_the_sink_cancelled() {
   const GIVE_UP: usize = 1000;

@@ -6182,6 +6182,7 @@ pub fn fraktor_stream_kernel_domain::port::PortChaseState::complete_out_with_cha
 pub fn fraktor_stream_kernel_domain::port::PortChaseState::fail_out_with_chase(self) -> PortChaseTransition	gap-stream-domain
 pub fn fraktor_stream_kernel_domain::port::PortChaseState::pull_in_chased(self) -> Result<PortChaseTransition, PortProtocolError>	gap-stream-domain
 pub fn fraktor_stream_kernel_domain::port::PortChaseState::push_out_chased(self) -> Result<PortChaseTransition, PortProtocolError>	gap-stream-domain
+pub fn fraktor_stream_kernel_domain::port::PortState::cancel_discards_element(self) -> bool	stream-port-cancel-discards
 pub fn fraktor_stream_kernel_domain::port::PortState::cancel_in(self) -> PortTransition	gap-stream-domain
 pub fn fraktor_stream_kernel_domain::port::PortState::complete_out(self) -> PortTransition	gap-stream-domain
 pub fn fraktor_stream_kernel_domain::port::PortState::decode_event(self) -> PortEvent	stream-port-decode-event

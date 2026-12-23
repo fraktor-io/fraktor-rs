@@ -109,6 +109,16 @@ impl PortState {
     PortTransition { state: next, enqueue, closed_port: true }
   }
 
+  /// Whether a cancellation of the inlet discards an element that was not grabbed yet
+  /// (`GraphInterpreter.scala:924-925`).
+  ///
+  /// An element of an upstream that has ended stays available. A second cancellation while the
+  /// first one is still on its way answers the same.
+  #[must_use]
+  pub fn cancel_discards_element(self) -> bool {
+    !self.out_closed
+  }
+
   /// Decodes the next event to process for this connection (`GraphInterpreter.scala:651-695`).
   #[must_use]
   pub fn decode_event(self) -> PortEvent {
