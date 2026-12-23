@@ -124,6 +124,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "fraktor-actor-adaptor-std",
             "--lib",
             "--test",
+            "runnable_mbt_test",
+            "--test",
             "std_fork_join_executor_mbt_test",
             "--",
             "--ignored",

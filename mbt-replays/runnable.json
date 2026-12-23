@@ -1,0 +1,21 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/runnable.qnt",
+  "source": "crates/actor/adaptor-std/tests/runnable_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/thread_pool/fork_join_executor.rs",
+    "crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs",
+    "crates/actor/adaptor-std/src/thread_pool/worker_loop.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "runnable-mutants"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "runnable_mbt_test",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "runnable_matches_quint_spec"
+}
