@@ -19,7 +19,8 @@
 
 use alloc::string::String;
 
-use super::PeerCompression;
+use super::{CompressionMessage, PeerCompression, TableKind};
+use crate::kernel::control::UniqueAddress;
 
 /// The actor-ref and class-manifest tables an association shares with its current peer. Both kinds
 /// are dropped together, so neither can outlive the peer incarnation it was built for.
@@ -57,6 +58,33 @@ impl AssociationCompression {
   /// The class-manifest tables, mutably.
   pub const fn manifests_mut(&mut self) -> &mut PeerCompression<String> {
     &mut self.manifests
+  }
+
+  /// Applies a control message of the peer and returns the acknowledgement of a table that `local`
+  /// uses from now on (`ArteryTransport.scala:520-585`). Pekko acknowledges once the encoder has the
+  /// table; the lane reads this one, so the install ends here.
+  pub(crate) fn receive(&mut self, message: CompressionMessage, local: &UniqueAddress) -> Option<CompressionMessage> {
+    match message {
+      | CompressionMessage::Advertisement { kind, from, table } => {
+        let tables = self.tables_mut(kind);
+        if !tables.on_advertisement(from.uid(), table, local.uid()) {
+          return None;
+        }
+        let version = tables.outbound_mut().finish_install()?;
+        Some(CompressionMessage::Ack { kind, from: local.clone(), version })
+      },
+      | CompressionMessage::Ack { kind, from, version } => {
+        self.tables_mut(kind).on_advertisement_ack(from.uid(), version);
+        None
+      },
+    }
+  }
+
+  const fn tables_mut(&mut self, kind: TableKind) -> &mut PeerCompression<String> {
+    match kind {
+      | TableKind::ActorRef => &mut self.actor_refs,
+      | TableKind::Manifest => &mut self.manifests,
+    }
   }
 
   /// A handshake registered `peer_uid`; the tables of another incarnation are dropped

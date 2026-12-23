@@ -17,6 +17,8 @@
 //! One association with its outbound control lane (`Handshake.scala:81-335`,
 //! `Association.scala:289-328`).
 
+use alloc::{string::String, vec::Vec};
+
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::handshake::{
   CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition,
@@ -25,7 +27,7 @@ use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
 use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem};
 use crate::kernel::{
-  compression::AssociationCompression,
+  compression::{AssociationCompression, CompressionMessage, CompressionTable, TableKind},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
 };
 
@@ -326,6 +328,34 @@ where
     self.compression.as_mut()
   }
 
+  /// Offers the peer a table of `manifests`, which it may use for the messages it sends here
+  /// (`runNextTableAdvertisement`, `InboundCompressions.scala:499-560`). The caller sends the returned
+  /// message on the control stream. `None` without a live peer or while another table is offered.
+  #[must_use]
+  pub fn advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage> {
+    let peer = self.state.peer_uid()?;
+    let from = self.local.clone();
+    let tables = self.admitted_compression(peer)?.manifests_mut();
+    let dictionary = (0..).zip(&manifests).map(|(id, manifest)| (manifest.clone(), id)).collect();
+    let version = tables.inbound_mut().advertise(manifests)?;
+    let table = CompressionTable::new(peer, version, dictionary);
+    Some(CompressionMessage::Advertisement { kind: TableKind::Manifest, from, table })
+  }
+
+  /// Applies a compression message of `origin_uid` and returns the acknowledgement to send. A
+  /// message of an unknown or quarantined origin, or one naming another address, changes nothing.
+  pub(crate) fn receive_compression(
+    &mut self,
+    origin_uid: u64,
+    message: CompressionMessage,
+  ) -> Option<CompressionMessage> {
+    let (CompressionMessage::Advertisement { from, .. } | CompressionMessage::Ack { from, .. }) = &message;
+    if from.address() != &self.remote || !self.admit_user(origin_uid) {
+      return None;
+    }
+    self.compression.as_mut()?.receive(message, &self.local)
+  }
+
   /// The tables for a user message from `origin_uid`; `None` when it is not admitted
   /// ([`Self::admit_user`]).
   pub(crate) fn admitted_compression(&mut self, origin_uid: u64) -> Option<&mut AssociationCompression> {
@@ -460,7 +490,10 @@ where
 
   fn push_user(&mut self, message: M) {
     self.demand = false;
-    self.outlet.push(OutboundItem::User(message));
+    match &self.compression {
+      | Some(compression) => self.outlet.push_user(message, compression),
+      | None => self.outlet.push(OutboundItem::User(message)),
+    }
   }
 
   fn probe_liveness(&mut self) {

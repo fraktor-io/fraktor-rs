@@ -22,13 +22,15 @@ mod tests;
 
 use core::marker::PhantomData;
 
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 
 use crate::kernel::{
+  compression::{AssociationCompression, CompressionMessage},
   control::{ControlCodec, HandshakeRsp},
+  envelope::HeaderRef,
   handshake::{HandshakeMessage, HandshakeOutlet, OutboundItem},
   quarantine::Quarantined,
 };
@@ -97,6 +99,12 @@ where
     self.send(frame);
   }
 
+  /// Writes a compression-table advertisement or its acknowledgement as the next envelope.
+  pub(super) fn send_compression(&mut self, message: &CompressionMessage) {
+    let frame = ControlCodec::encode_compression(message, self.origin_uid).ok();
+    self.send(frame);
+  }
+
   fn send(&mut self, frame: Option<Vec<u8>>) {
     let limit = Some(self.frame_limit());
     let Some(frame) =
@@ -112,13 +120,24 @@ where
     self.transport.write(&frame);
   }
 
-  fn user_frame(&self, message: &M) -> Option<Vec<u8>> {
+  /// The frame of `message`; its manifest is the id in the peer's table when `tables` holds it
+  /// (`EnvelopeBufferPool.scala:361-371`).
+  fn user_frame(&self, message: &M, tables: Option<&AssociationCompression>) -> Option<Vec<u8>> {
     let manifest = self.serializer.manifest(message);
     let limit = self.frame_limit();
-    if manifest.len() > limit.min(usize::from(u16::MAX)) {
-      return None;
+    let tables = tables.filter(|_| self.stream == StreamId::Ordinary);
+    let id = tables.and_then(|tables| tables.manifests().outbound().compress(manifest).1);
+    let reference = match id.and_then(|id| u16::try_from(id).ok()) {
+      | Some(id) => HeaderRef::Compressed(id),
+      | None if manifest.len() > limit.min(usize::from(u16::MAX)) => return None,
+      | None => HeaderRef::Literal(String::from(manifest)),
+    };
+    let mut header = ControlCodec::header(self.serializer.identifier(message), reference, self.origin_uid);
+    if let Some(tables) = tables {
+      header.actor_ref_table_version = tables.actor_refs().outbound().table().version().value();
+      header.manifest_table_version = tables.manifests().outbound().table().version().value();
     }
-    let mut frame = ControlCodec::frame(self.serializer.identifier(message), manifest, self.origin_uid, &[]).ok()?;
+    let mut frame = ControlCodec::frame_with(&header, &[]).ok()?;
     let header_size = frame.len() - FrameLength::WIDTH;
     let mut remaining = Some(FrameLimits::remaining_after(Some(limit), header_size)?);
     self.serializer.serialize(message, &mut |bytes| remaining = append_chunk(&mut frame, remaining, bytes)).ok()?;
@@ -148,8 +167,13 @@ where
       | OutboundItem::HandshakeReq(request) => {
         ControlCodec::encode(&HandshakeMessage::Request(request), self.origin_uid).ok()
       },
-      | OutboundItem::User(message) => self.user_frame(&message),
+      | OutboundItem::User(message) => self.user_frame(&message, None),
     };
+    self.send(frame);
+  }
+
+  fn push_user(&mut self, message: M, tables: &AssociationCompression) {
+    let frame = self.user_frame(&message, Some(tables));
     self.send(frame);
   }
 }

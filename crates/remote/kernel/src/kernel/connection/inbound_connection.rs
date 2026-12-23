@@ -79,7 +79,8 @@ impl<S> InboundConnection<S> {
   /// and decoded message to `deliver` once. Literal manifests bypass the table.
   ///
   /// An unknown manifest or a rejected payload goes to `dropped`, then reading continues
-  /// with the next frame (`Codecs.scala:462-489,671-711`). Other Artery control messages
+  /// with the next frame (`Codecs.scala:462-489,671-711`). A compression table the peer advertises on
+  /// the control stream is installed and acknowledged through `reply`. Other Artery control messages
   /// are reserved for the control pipeline (`ArteryTcpTransport.scala:358-360`).
   ///
   /// # Errors
@@ -190,6 +191,12 @@ impl<S> InboundConnection<S> {
           if let Some(quarantined) = ControlCodec::decode_quarantined(envelope)? {
             let handler = InboundQuarantinedHandler::new(association.local().clone());
             handler.handle_with(&quarantined, on_quarantined);
+            return Ok(());
+          }
+          if let Some(message) = ControlCodec::decode_compression(envelope)? {
+            if let Some(ack) = association.receive_compression(envelope.header().origin_uid, message) {
+              reply.send_compression(association.outlet_mut(), &ack);
+            }
             return Ok(());
           }
         }
