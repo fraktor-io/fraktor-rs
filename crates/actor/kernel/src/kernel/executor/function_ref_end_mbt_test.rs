@@ -103,15 +103,12 @@ impl Actor for Observer {
 }
 
 impl Observer {
-  /// Has an actor of the system `other` watch `target`, and returns what it was told
-  /// once `then` has run.
-  fn told_the_end_of(target: &ActorRef, other: &Executor, then: impl FnOnce()) -> Vec<(ActorRef, bool, bool)> {
+  /// Has an actor of the system `other` watch `target`, and returns what it was told.
+  fn told_the_end_of(target: &ActorRef, other: &Executor) -> Vec<(ActorRef, bool, bool)> {
     let told = Notices::default();
     let log = Arc::clone(&told);
     let observer = other.try_spawn_user(Props::new(move || Self(Arc::clone(&log))), None).unwrap();
     observer.tell(Order::Watch(target.clone()), observer.no_sender());
-    other.run_until_idle();
-    then();
     other.run_until_idle();
     let told = told.lock().unwrap().clone();
     told
@@ -443,80 +440,7 @@ fn a_reference_answers_a_late_watch_also_when_its_system_is_gone() {
   let tables = home.self_shared();
   drop(home);
   assert!(tables.upgrade().is_none(), "nothing is left of the system");
-  assert_eq!(Observer::told_the_end_of(&reference, &other, || {}), [(reference, true, false)]);
-}
-
-/// What begins the end of a system.
-type Begin = fn(&Executor);
-
-/// A system that ends while the actor `last` below `/system` has not run yet.
-struct Ending {
-  system: Arc<Executor>,
-  /// Runs the system, except for `last`.
-  pool: HeldPool,
-  last: ActorRef,
-  /// Runs only `last`.
-  last_pool: HeldPool,
-}
-
-impl Ending {
-  /// How the end begins: somebody asks for it, or `/system` fails, which stops itself
-  /// and then hands the stop to `/user`.
-  const WAYS: [(&'static str, Begin); 2] = [
-    ("somebody asks for the end", |system| system.begin_termination()),
-    ("/system fails", |system| system.guardian_failed(&system.system_guardian.clone(), "Failure", None, None)),
-  ];
-
-  fn new(begin: Begin) -> Self {
-    let (pool, last_pool) = (HeldPool::default(), HeldPool::default());
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
-      .with_executor("last", Arc::new(last_pool.clone()), Throughput::new(5));
-    let locks: Arc<dyn LockFactory> = Arc::new(SectionLocks::default());
-    let system = executor_with("Home", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
-    let last = system.try_spawn_system_actor(Props::empty().with_dispatcher("last"), "last").unwrap();
-    while pool.run_next() || last_pool.run_next() {}
-    Executor::lend(&system, begin);
-    while pool.run_next() {}
-    Self { system, pool, last, last_pool }
-  }
-
-  /// Runs `last`, and what is left to do then.
-  fn run_all(&self) {
-    while self.last_pool.run_next() || self.pool.run_next() {}
-  }
-}
-
-/// A function can still be registered under `/system` while an actor there ends. The
-/// end then waits for it, and goes on without another call when somebody has stopped
-/// it (#2370).
-#[test]
-fn the_system_ends_after_a_function_that_somebody_stops() {
-  for (way, begin) in Ending::WAYS {
-    at_every_place(|place| {
-      let ending = Ending::new(begin);
-      let function = ending.system.function_ref("function", |_, _| {});
-      let system = Arc::clone(&ending.system);
-      let stop = move || Executor::lend(&system, |system| system.stop(&function));
-      let is_inside = step_by_step(stop).run_around(place, || while ending.last_pool.run_next() {});
-      assert!(ending.system.is_actor_terminated(&ending.last), "the last actor has run");
-      ending.run_all();
-      let when = format!("{way}, the last actor ended before section {place} of the stop");
-      assert!(ending.system.is_terminated(), "the system waits: {when}");
-      is_inside
-    });
-  }
-}
-
-/// When nobody stops such a function, the end that somebody asked for does. The one
-/// that follows a failure of `/system` does not yet (#2656).
-#[test]
-fn a_function_that_comes_during_the_end_tells_its_own_end() {
-  let ending = Ending::new(|system| system.begin_termination());
-  let function = ending.system.function_ref("function", |_, _| {});
-  let told = Observer::told_the_end_of(&function, &death_watch_executor(), || ending.run_all());
-  assert!(ending.system.is_terminated(), "the system waits");
-  assert_eq!(told, [(function, true, false)]);
+  assert_eq!(Observer::told_the_end_of(&reference, &other), [(reference, true, false)]);
 }
 
 struct Replay {

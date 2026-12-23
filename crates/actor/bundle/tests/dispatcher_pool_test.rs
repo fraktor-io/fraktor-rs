@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::{
     setup::{ActorSystemSetup, BootstrapSetup},
     supervision::FailureCause,
     system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
-    Actor, ActorContext, Props,
+    Actor, ActorContext, PoisonPill, Props,
   },
   dispatch::{
     DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
@@ -1434,6 +1434,26 @@ fn the_pool_drives_the_end_terminate_requests() {
   tasks.run_all();
 
   assert!(ended.load(Ordering::SeqCst), "the pool drove the end terminate requested and ran the callbacks");
+}
+
+/// Regression for #2543: `terminate` and the stop of `/user` are the same call in
+/// Pekko (`ActorSystem.scala:970-979`, `:1143-1148`), so the pool completes both.
+/// Before the fix the end of an empty `/user` that somebody stopped waited for
+/// another call into the system.
+#[test]
+fn the_pool_drives_the_end_the_stop_of_an_empty_guardian_begins() {
+  let tasks = Arc::new(QueuedTasks::default());
+  let (mut system, ended) = queued_system("PoolQueuedStop", &tasks, ActorSystemSetup::empty());
+  let guardian = system.guardian();
+  let warmed_up = system.resolve_actor_ref(&guardian.path().with_child("$a"));
+  warmed_up.tell(PoisonPill, system.dead_letters());
+  tasks.run_all();
+  assert!(system.is_actor_terminated(&warmed_up), "nothing is left below /user");
+
+  system.stop(&guardian);
+  tasks.run_all();
+
+  assert!(ended.load(Ordering::SeqCst), "the pool drove the end the stop began and ran the callbacks");
 }
 
 /// A termination hook that answers `/system` at once.

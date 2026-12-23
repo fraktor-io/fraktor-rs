@@ -59,6 +59,7 @@ mod support {
 
 use core::any::Any;
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -807,12 +808,15 @@ fn guardian_stopper(name: &'static str, log: &Log) -> Props {
 }
 
 // #476 (1): `ActorSystem.stop` on `/user` with no children ends the system
-// without publishing an error.
+// without publishing an error. Without a pool the caller has to drive the end
+// (#2543).
 #[test]
 fn stop_user_guardian_with_no_children_ends_the_system_without_error() {
   let mut world = World::new();
   let user = world.user_guardian();
+  let end = world.system.when_terminated();
   world.system.stop(&user);
+  assert!(!end.is_completed(), "the stop drove the end itself");
   world.system.run_until_idle();
 
   assert!(world.system.is_terminated(), "the system did not end after ActorSystem.stop(/user)");
@@ -961,6 +965,53 @@ fn stop_system_guardian_and_root_guardian_end_the_system_without_error() {
   assert!(root_world.system.is_terminated(), "the system did not end after ActorSystem.stop(/)");
   assert_eq!(root_world.log(), ["a:post_stop"]);
   assert_eq!(root_world.errors(), Vec::<ErrorEvent>::new(), "stopping / publishes no error");
+}
+
+/// What ends a system.
+type End = fn(&mut World);
+
+/// Registers a function while it stops, and writes down the answer.
+struct LateFunction(Log);
+
+impl Actor for LateFunction {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let system = context.system();
+    let register = || system.function_ref("late", |_: Option<&ActorRef>, _: Message| {}).path().to_string();
+    let answer = catch_unwind(AssertUnwindSafe(register)).unwrap_or_else(|cause| *cause.downcast().unwrap());
+    self.0.lock().unwrap().push(answer);
+    Ok(())
+  }
+}
+
+// #2656: Pekko's `systemActorOf` throws once `/system` stops
+// (`ActorSystem.scala:941-942`, `dungeon/Children.scala:313-314`), whatever has
+// stopped it. A function that came then was stopped by nobody, and the system
+// waited for it.
+#[test]
+fn a_function_is_refused_while_the_system_guardian_is_going_down() {
+  let ends: [(&str, End); 5] = [
+    ("Kill to /system", |world| world.tell_guardian(&["system"], Kill)),
+    ("PoisonPill to /system", |world| world.tell_guardian(&["system"], PoisonPill)),
+    ("Kill to /", |world| world.tell_guardian(&[], Kill)),
+    ("PoisonPill to /", |world| world.tell_guardian(&[], PoisonPill)),
+    ("terminate", |world| drop(world.system.terminate())),
+  ];
+  for (way, end) in ends {
+    let mut world = World::new();
+    let log = Arc::clone(&world.log);
+    world.system.system_actor_of(Props::new(move || LateFunction(Arc::clone(&log))), "service").unwrap();
+    world.system.run_until_idle();
+
+    end(&mut world);
+    world.system.run_until_idle();
+
+    assert_eq!(world.log(), ["cannot create children while terminating or terminated"], "{way}");
+    assert!(world.system.is_terminated(), "the system waits: {way}");
+  }
 }
 
 // #476 (9): a watcher observing a child and `/user` receives

@@ -46,7 +46,14 @@
 // Pekko v2.0.0 completes `terminate` on its dispatcher threads without a
 // caller driving it (`ActorSystem.scala:1120-1148`, `finalTerminate`
 // `:1143-1148`). The invariant states that property: a requested end is
-// never left with nobody to drive it.
+// never left with nobody to drive it. How the end begins with the stop of a
+// guardian is in `guardian_stop.qnt`.
+//
+// Deliberate differences:
+//
+// - In Pekko each guardian has a mailbox and does its part of the end in its
+//   own run (`ActorRefProvider.scala:345-377`). Here a guardian has none
+//   (#2446), so one thread at a time drives all stages.
 
 module termination_drive_handoff {
   var mode: str
@@ -309,7 +316,7 @@ module termination_drive_handoff {
     lastDecision' = lastDecision,
   }
   // Context `t` drives the termination callbacks of a stopped function
-  // reference, also nested in its own drive of the end (`stop_again`).
+  // reference, also nested in its own drive of the end (`stop_branch`).
   action startCallbacks(t: int): bool = all {
     not(cbStarted),
     cbDriver == 0,
