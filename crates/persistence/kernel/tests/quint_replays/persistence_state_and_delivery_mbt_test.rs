@@ -29,7 +29,7 @@ use std::{
 
 use fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy;
 use fraktor_persistence_kernel::{
-  delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, UnconfirmedDelivery},
+  delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, RedeliveryTick, UnconfirmedDelivery},
   dispatch_delete_object, dispatch_get_object, dispatch_upsert_object, drive,
   durable_state::{DurableStateCoordinator, DurableStateOutcome},
   resolve_durable_state_store,
@@ -214,6 +214,8 @@ struct Observation {
   emitted_changes: u64,
   last_change_tag: String,
   last_state_outcome: String,
+  del_delivered_id: u64,
+  del_max: u64,
   del_last_id: u64,
   del_unconfirmed_ids: Vec<u64>,
   del_unconfirmed_count: u64,
@@ -260,6 +262,7 @@ struct Driver {
   last_state_outcome: String,
   delivery: AtLeastOnceDelivery<String, String>,
   del_now: u64,
+  del_delivered_id: u64,
   del_snap: Option<DeliverySnapshot<String, String>>,
   del_redelivered_ids: Vec<u64>,
   del_warned_ids: Vec<u64>,
@@ -286,6 +289,7 @@ fn new_driver() -> Driver {
     last_state_outcome: "init".into(),
     delivery: AtLeastOnceDelivery::new(2, RedeliveryPolicy::new(5, 1, 2)),
     del_now: 0,
+    del_delivered_id: 0,
     del_snap: None,
     del_redelivered_ids: Vec::new(),
     del_warned_ids: Vec::new(),
@@ -320,6 +324,8 @@ fn observe(driver: &Driver) -> Observation {
     emitted_changes: driver.emitted_changes,
     last_change_tag: driver.last_change_tag.clone(),
     last_state_outcome: driver.last_state_outcome.clone(),
+    del_delivered_id: driver.del_delivered_id,
+    del_max: driver.delivery.max_unconfirmed(),
     del_last_id: driver.delivery.last_delivery_id(),
     del_unconfirmed_ids: driver.delivery.unconfirmed_ids(),
     del_unconfirmed_count: driver.delivery.number_of_unconfirmed(),
@@ -631,12 +637,23 @@ fn step_settle_timed_out(driver: &mut Driver, commit: bool) {
   driver.last_state_outcome = "writeSettled".into();
 }
 
+fn record_redeliveries(driver: &mut Driver, tick: RedeliveryTick<String, String>, sent: &str, idle: &str) {
+  driver.del_redelivered_ids = tick.redeliveries.iter().map(|d| d.delivery_id).collect();
+  driver.del_warned_ids = tick.warnings.iter().map(|d| d.delivery_id).collect();
+  driver.del_last_outcome = if driver.del_redelivered_ids.is_empty() { idle.into() } else { sent.into() };
+}
+
 fn step_delivery_action(driver: &mut Driver, step: &Step) {
+  driver.del_delivered_id = 0;
   driver.del_redelivered_ids.clear();
   driver.del_warned_ids.clear();
   match step.action_taken.as_str() {
     | "DeliverMsg" => match driver.delivery.deliver("dest-a".into(), |id| format!("m-{id}"), driver.del_now) {
-      | Ok(_) => driver.del_last_outcome = "delivered".into(),
+      | Ok(Some(sent)) => {
+        driver.del_delivered_id = sent.delivery_id;
+        driver.del_last_outcome = "delivered".into();
+      },
+      | Ok(None) => driver.del_last_outcome = "recorded".into(),
       | Err(DeliveryError::MaxUnconfirmedExceeded { .. }) => driver.del_last_outcome = "capExceeded".into(),
       | Err(other) => panic!("unexpected deliver error: {other:?}"),
     },
@@ -647,10 +664,11 @@ fn step_delivery_action(driver: &mut Driver, step: &Step) {
     | "RedeliverTick" => {
       driver.del_now += pick::<u64>(step, "delta");
       let tick = driver.delivery.on_redeliver_tick(driver.del_now);
-      driver.del_redelivered_ids = tick.redeliveries.iter().map(|d| d.delivery_id).collect();
-      driver.del_warned_ids = tick.warnings.iter().map(|d| d.delivery_id).collect();
-      driver.del_last_outcome =
-        if driver.del_redelivered_ids.is_empty() { "tickIdle".into() } else { "redelivered".into() };
+      record_redeliveries(driver, tick, "redelivered", "tickIdle");
+    },
+    | "CompleteRecovery" => {
+      let tick = driver.delivery.complete_recovery(driver.del_now);
+      record_redeliveries(driver, tick, "recoverySent", "recoveryIdle");
     },
     | "SaveDeliverySnapshot" => {
       driver.del_snap = Some(driver.delivery.get_delivery_snapshot());
@@ -658,8 +676,8 @@ fn step_delivery_action(driver: &mut Driver, step: &Step) {
     },
     | "RestoreDeliverySnapshot" => {
       let snap = driver.del_snap.clone().expect("snapshot must be saved before restore");
-      let mut restarted = AtLeastOnceDelivery::new(driver.delivery.max_unconfirmed(), driver.delivery.policy());
-      restarted.set_delivery_snapshot(snap, driver.del_now).unwrap();
+      let mut restarted = AtLeastOnceDelivery::new(pick(step, "max"), driver.delivery.policy());
+      restarted.set_delivery_snapshot(snap).unwrap();
       driver.delivery = restarted;
       driver.del_last_outcome = "snapshotRestored".into();
     },
@@ -700,7 +718,12 @@ fn apply_action(driver: &mut Driver, step: &Step) {
       driver.stale_accepted = !matches!(outcome, DurableStateOutcome::StaleResultIgnored { .. });
       driver.last_state_outcome = "staleIgnored".into();
     },
-    | "DeliverMsg" | "ConfirmMsg" | "RedeliverTick" | "SaveDeliverySnapshot" | "RestoreDeliverySnapshot" => {
+    | "DeliverMsg"
+    | "ConfirmMsg"
+    | "RedeliverTick"
+    | "CompleteRecovery"
+    | "SaveDeliverySnapshot"
+    | "RestoreDeliverySnapshot" => {
       step_delivery_action(driver, step);
     },
     | other => panic!("unexpected action {other}"),
@@ -729,7 +752,7 @@ impl State<Driver> for Observation {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_replays_all_runs() {
-  let runs: [(&str, usize); 10] = [
+  let runs: [(&str, usize); 13] = [
     ("directLifecycleAndDeleteTest", 9),
     ("registryConflictAndTombstoneTest", 8),
     ("staleUncheckedDeleteReconcilesTest", 7),
@@ -737,9 +760,12 @@ fn state_and_delivery_replays_all_runs() {
     ("timeoutDeleteOutlivesReadTest", 12),
     ("lateWriteCallbackPreservesNewerStateTest", 9),
     ("staleGetFencingTest", 17),
-    ("deliveryCapConfirmRedeliverTest", 10),
-    ("deliveryFairRedeliveryNoStarvationTest", 7),
-    ("deliverySnapshotRestoreTest", 9),
+    ("deliveryCapConfirmRedeliverTest", 11),
+    ("deliveryFairRedeliveryNoStarvationTest", 8),
+    ("deliverySnapshotRestoreTest", 11),
+    ("deliveryConfirmedInReplayTest", 5),
+    ("deliveryRecoverySendsUnconfirmedTest", 10),
+    ("deliveryLoweredCapTest", 13),
   ];
   replay_mbt(SPEC, &runs, new_driver);
 }
@@ -747,7 +773,7 @@ fn state_and_delivery_replays_all_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_rejects_broken_traces() {
-  let mutants: [Mutant<'_>; 10] = [
+  let mutants: [Mutant<'_>; 13] = [
     Mutant {
       name: "BugLateResultApplied",
       run: "timeoutSettlementAndLateReplyTest",
@@ -842,16 +868,37 @@ fn state_and_delivery_rejects_broken_traces() {
     Mutant {
       name: "BugDeliveryExceedsCap",
       run: "deliveryCapConfirmRedeliverTest",
-      edits: &[("val atCap = delUnconfirmedCount >= DEL_MAX_UNCONFIRMED", "val atCap = false")],
+      edits: &[("val atCap = delUnconfirmedCount >= delMax", "val atCap = false")],
       violates: ("deliveryWindowInvariant", "deliverMsg"),
-      diverges: "deliveryCapConfirmRedeliverTest step 3 DeliverMsg.delLastId: expected 3, got 2",
+      diverges: "deliveryCapConfirmRedeliverTest step 4 DeliverMsg.delDeliveredId: expected 3, got 0",
     },
     Mutant {
       name: "BugLowerIdStarvesOverdue",
       run: "deliveryFairRedeliveryStepTest",
       edits: &[("if (s1 < s0) 1 else 0", "0")],
       violates: ("noOverdueStarvation", "redeliverTick"),
-      diverges: "deliveryFairRedeliveryStepTest step 4 RedeliverTick.delRedeliveredIds: expected [1], got [2]",
+      diverges: "deliveryFairRedeliveryStepTest step 5 RedeliverTick.delRedeliveredIds: expected [1], got [2]",
+    },
+    Mutant {
+      name: "BugSendsDuringRecovery",
+      run: "deliveryConfirmedInReplayTest",
+      edits: &[("val sends = not(delRecovering)", "val sends = true")],
+      violates: ("noSendDuringRecovery", "deliverMsg"),
+      diverges: "deliveryConfirmedInReplayTest step 1 DeliverMsg.delDeliveredId: expected 1, got 0",
+    },
+    Mutant {
+      name: "BugRecoveredWaitsForInterval",
+      run: "deliveryRecoverySendsUnconfirmedTest",
+      edits: &[("val sentAt = if (sends) delNow else DEL_NEVER_SENT", "val sentAt = delNow")],
+      violates: ("recoveryEndSendsAtOnce", "completeRecovery"),
+      diverges: r#"deliveryRecoverySendsUnconfirmedTest step 5 CompleteRecovery.delLastOutcome: expected "recoveryIdle", got "recoverySent""#,
+    },
+    Mutant {
+      name: "BugRestoreIgnoresLoweredCap",
+      run: "deliveryLoweredCapTest",
+      edits: &[("val atCap = delUnconfirmedCount >= delMax", "val atCap = delUnconfirmedCount >= DEL_MAX_UNCONFIRMED")],
+      violates: ("deliveryWindowInvariant", "deliverMsg"),
+      diverges: "deliveryLoweredCapTest step 10 DeliverMsg.delDeliveredId: expected 3, got 0",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, new_driver);
@@ -1366,11 +1413,12 @@ fn unchecked_delete_reconciliation_failures_require_settlement() {
 fn at_least_once_delivery_validates_snapshots_and_preserves_continuity() {
   let policy = RedeliveryPolicy::new(10, 2, 2);
   let mut sender: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, policy);
+  assert!(sender.complete_recovery(0).redeliveries.is_empty());
   assert_eq!(sender.window().max_unconfirmed(), 2);
   assert_eq!(sender.policy(), policy);
 
-  let d1 = sender.deliver("a".into(), |id| format!("p-{id}"), 0).unwrap();
-  let d2 = sender.deliver("b".into(), |id| format!("p-{id}"), 0).unwrap();
+  let d1 = sender.deliver("a".into(), |id| format!("p-{id}"), 0).unwrap().expect("sent");
+  let d2 = sender.deliver("b".into(), |id| format!("p-{id}"), 0).unwrap().expect("sent");
   assert_eq!((d1.delivery_id, d2.delivery_id), (1, 2));
   assert_eq!(
     sender.deliver("c".into(), |id| format!("p-{id}"), 0),
@@ -1385,18 +1433,19 @@ fn at_least_once_delivery_validates_snapshots_and_preserves_continuity() {
 
   let snap = sender.get_delivery_snapshot();
   let mut restored: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, policy);
-  restored.set_delivery_snapshot(snap, 100).unwrap();
+  restored.set_delivery_snapshot(snap).unwrap();
+  assert_eq!(restored.complete_recovery(100).redeliveries.len(), 1);
   assert_eq!(restored.last_delivery_id(), 2);
   assert_eq!(restored.unconfirmed_ids(), vec![2]);
-  let d3 = restored.deliver("c".into(), |id| format!("p-{id}"), 100).unwrap();
+  let d3 = restored.deliver("c".into(), |id| format!("p-{id}"), 100).unwrap().expect("sent");
   assert_eq!(d3.delivery_id, 3);
 
-  // Reject invalid snapshots (zero id, out-of-bounds id, duplicate id, over cap).
+  // Reject invalid snapshots (zero id, out-of-bounds id, duplicate id).
   let bad_zero = DeliverySnapshot {
     current_delivery_id: 2,
     unconfirmed_deliveries: vec![UnconfirmedDelivery { delivery_id: 0, destination: "a".into(), message: "x".into() }],
   };
-  assert_eq!(restored.set_delivery_snapshot(bad_zero, 100), Err(DeliveryError::InvalidSnapshot));
+  assert_eq!(restored.set_delivery_snapshot(bad_zero), Err(DeliveryError::InvalidSnapshot));
 
   let bad_dup = DeliverySnapshot {
     current_delivery_id: 2,
@@ -1405,15 +1454,16 @@ fn at_least_once_delivery_validates_snapshots_and_preserves_continuity() {
       UnconfirmedDelivery { delivery_id: 2, destination: "a".into(), message: "x".into() },
     ],
   };
-  assert_eq!(restored.set_delivery_snapshot(bad_dup, 100), Err(DeliveryError::InvalidSnapshot));
+  assert_eq!(restored.set_delivery_snapshot(bad_dup), Err(DeliveryError::InvalidSnapshot));
 }
 
 #[test]
 fn at_least_once_delivery_redelivers_oldest_overdue_without_starvation() {
   // interval=5, burst=1, warn_after_attempts=2: ticks spaced >= interval apart must not starve ID 2.
   let mut sender: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(4, RedeliveryPolicy::new(5, 1, 2));
-  assert_eq!(sender.deliver("dest-1".into(), |id| format!("m-{id}"), 0).unwrap().delivery_id, 1);
-  assert_eq!(sender.deliver("dest-2".into(), |id| format!("m-{id}"), 0).unwrap().delivery_id, 2);
+  sender.complete_recovery(0);
+  assert_eq!(sender.deliver("dest-1".into(), |id| format!("m-{id}"), 0).unwrap().expect("sent").delivery_id, 1);
+  assert_eq!(sender.deliver("dest-2".into(), |id| format!("m-{id}"), 0).unwrap().expect("sent").delivery_id, 2);
 
   let tick_5 = sender.on_redeliver_tick(5);
   assert_eq!(tick_5.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![1]);
@@ -1439,8 +1489,12 @@ fn at_least_once_delivery_redelivers_oldest_overdue_without_starvation() {
   // Multi-entry burst (burst=2 over 3 overdue deliveries) also rotates oldest sent_at first.
   let mut burst_sender: AtLeastOnceDelivery<String, String> =
     AtLeastOnceDelivery::new(4, RedeliveryPolicy::new(5, 2, 3));
+  burst_sender.complete_recovery(0);
   for idx in 1..=3 {
-    assert_eq!(burst_sender.deliver(format!("d-{idx}"), |id| format!("m-{id}"), 0).unwrap().delivery_id, idx);
+    assert_eq!(
+      burst_sender.deliver(format!("d-{idx}"), |id| format!("m-{id}"), 0).unwrap().expect("sent").delivery_id,
+      idx
+    );
   }
   assert_eq!(
     burst_sender.on_redeliver_tick(5).redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(),
@@ -1461,7 +1515,8 @@ fn at_least_once_delivery_redelivers_oldest_overdue_without_starvation() {
 
   // Zero burst limit emits nothing.
   let mut zero_burst: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, RedeliveryPolicy::new(5, 0, 1));
-  let _ = zero_burst.deliver("dest".into(), |id| format!("m-{id}"), 0).unwrap();
+  zero_burst.deliver("dest".into(), |id| format!("m-{id}"), 0).unwrap();
+  assert!(zero_burst.complete_recovery(0).redeliveries.is_empty());
   let empty_tick = zero_burst.on_redeliver_tick(10);
   assert!(empty_tick.redeliveries.is_empty());
   assert!(empty_tick.warnings.is_empty());
@@ -1470,5 +1525,5 @@ fn at_least_once_delivery_redelivers_oldest_overdue_without_starvation() {
 #[test]
 fn every_observed_field_is_compared() {
   let observed = serde_json::to_value(observe(&new_driver())).expect("a state");
-  assert_eq!(observed.as_object().expect("named fields").len(), 26);
+  assert_eq!(observed.as_object().expect("named fields").len(), 28);
 }

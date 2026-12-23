@@ -1,0 +1,12 @@
+category: Intended difference (no delivery starves)
+topic: Order in which `AtLeastOnceDelivery` redelivers overdue messages
+pekko_source: 'persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-341'
+current_behavior: >-
+  Pekko goes through the overdue deliveries by ascending delivery ID and stops at the burst limit, so
+  that later IDs can wait for as long as enough earlier ones stay unconfirmed. fraktor takes the
+  delivery that was sent the longest time ago first, and one that was not sent yet before all others.
+  Equal times go by ascending delivery ID, so the first sends after a recovery are in ID order, as in
+  Pekko. `persistence_state_and_delivery.qnt` checks this as `noOverdueStarvation`.
+issue: '#2427'
+resolution_plan: Keep. The requirement to record this difference is in #2427.
+status: —

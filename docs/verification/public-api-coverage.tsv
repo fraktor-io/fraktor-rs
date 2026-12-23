@@ -581,7 +581,7 @@ pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow:
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::new(max_unconfirmed: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::unconfirmed(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::is_overdue(self, sent_at: u64, now: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::is_overdue(self, sent_at: Option<u64>, now: u64) -> bool	persistence-redelivery
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
@@ -4594,12 +4594,13 @@ pub fn fraktor_persistence_kernel::adapter::EventAdapter::adapt_to_journal(&self
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::manifest(&self, _event: &E) -> String	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::adapter::PersistentRepr::from_journal_record(record: &JournalRecord, serialization: &Serialization) -> Result<Self, SerializationError>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::adapter::PersistentRepr::to_journal_record(&self, serialization: &Serialization) -> Result<JournalRecord, SerializationError>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::complete_recovery(&mut self, now: u64) -> RedeliveryTick<D, M> where D: Clone, M: Clone	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::confirm_delivery(&mut self, delivery_id: u64) -> bool	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::deliver(&mut self, destination: D, build_message: impl FnOnce(u64) -> M, now: u64) -> Result<UnconfirmedDelivery<D, M>, DeliveryError> where D: Clone, M: Clone	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::deliver(&mut self, destination: D, build_message: impl FnOnce(u64) -> M, now: u64) -> Result<Option<UnconfirmedDelivery<D, M>>, DeliveryError> where D: Clone, M: Clone	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::get_delivery_snapshot(&self) -> DeliverySnapshot<D, M> where D: Clone, M: Clone	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::new(max_unconfirmed: u64, policy: RedeliveryPolicy) -> Self	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::on_redeliver_tick(&mut self, now: u64) -> RedeliveryTick<D, M> where D: Clone, M: Clone	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>, now: u64) -> Result<(), DeliveryError>	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>) -> Result<(), DeliveryError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::unconfirmed_ids(&self) -> Vec<u64>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::dispatch_delete_object<S: DurableStateStorePort, E>(store: &mut S, persistence_id: &str, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<(), DurableStateError>, E>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::dispatch_get_object<S: DurableStateStorePort, E>(store: &S, persistence_id: &str, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<(Option<DurableStateRecord>, u64), DurableStateError>, E>	persistence-state-and-delivery
