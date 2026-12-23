@@ -13,6 +13,7 @@
 // at the repository root.
 //
 // This file has been modified from the Apache Pekko original.
+
 //! Replays `supervisor_signal_order.qnt` on a supervised actor in a running
 //! system.
 //!
@@ -229,7 +230,7 @@ impl State<SupervisorSignalOrder> for Observed {
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(SupervisorSignalOrder::default());
   let gen_config = RunConfig {
-    spec: SPEC.to_owned(),
+    spec: SPEC.to_string(),
     main: None,
     init: Some(init.to_owned()),
     step: None,
