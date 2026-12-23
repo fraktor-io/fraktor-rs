@@ -24,7 +24,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use fraktor_actor_port::DispatcherExecutor;
+use fraktor_actor_port::{DispatcherExecutor, Runnable};
 
 use super::ThreadPoolExecutor;
 
@@ -43,7 +43,7 @@ fn a_task_runs_on_a_thread_named_after_the_pool() {
   let pool = ThreadPoolExecutor::new("sys-pekko.actor.default-dispatcher", threads(2));
   let (sent, received) = mpsc::channel();
 
-  pool.execute(Box::new(move || sent.send(thread_name()).unwrap())).unwrap();
+  pool.execute(Runnable::new(move || sent.send(thread_name()).unwrap())).unwrap();
 
   let name = received.recv_timeout(dilated(WAIT)).unwrap();
   assert!(name == "sys-pekko.actor.default-dispatcher-1" || name == "sys-pekko.actor.default-dispatcher-2", "{name}");
@@ -58,7 +58,7 @@ fn the_threads_of_a_pool_run_tasks_at_the_same_time() {
   for released in [first_released, second_released] {
     let started = started.clone();
     pool
-      .execute(Box::new(move || {
+      .execute(Runnable::new(move || {
         started.send(()).unwrap();
         released.recv_timeout(dilated(WAIT)).unwrap();
       }))
@@ -77,7 +77,7 @@ fn a_pool_of_one_thread_runs_its_tasks_in_order_on_that_thread() {
   let (sent, received) = mpsc::channel();
   for i in 0..20 {
     let sent = sent.clone();
-    pool.execute(Box::new(move || sent.send((i, thread_name())).unwrap())).unwrap();
+    pool.execute(Runnable::new(move || sent.send((i, thread_name())).unwrap())).unwrap();
   }
 
   let ran: Vec<_> = (0..20).map(|_| received.recv_timeout(dilated(WAIT)).unwrap()).collect();
@@ -91,10 +91,10 @@ fn a_pool_that_was_shut_down_refuses_a_task_and_hands_it_back() {
   pool.shutdown();
   let (sent, received) = mpsc::channel();
 
-  let refused = pool.execute(Box::new(move || sent.send(()).unwrap())).unwrap_err();
+  let refused = pool.execute(Runnable::new(move || sent.send(()).unwrap())).unwrap_err();
 
   assert!(received.try_recv().is_err(), "the pool ran a task it refused");
-  refused.into_task()();
+  refused.into_task().run();
   received.try_recv().expect("the refused task is the one handed in");
 }
 
@@ -113,11 +113,8 @@ thread_local! {
 
 /// A task that blocks until `gate` opens and then arranges for `ended` to
 /// hear when its thread ends.
-fn gated_task_that_reports_its_thread_ending(
-  gate: mpsc::Receiver<()>,
-  ended: mpsc::Sender<()>,
-) -> Box<dyn FnOnce() + Send> {
-  Box::new(move || {
+fn gated_task_that_reports_its_thread_ending(gate: mpsc::Receiver<()>, ended: mpsc::Sender<()>) -> Runnable {
+  Runnable::new(move || {
     EXIT_NOTICE.with(|notice| *notice.borrow_mut() = Some(ExitNotice(ended)));
     gate.recv_timeout(dilated(WAIT)).unwrap();
   })
@@ -132,7 +129,7 @@ fn a_shutdown_lets_the_queued_tasks_run_and_then_ends_the_threads() {
   pool.execute(gated_task_that_reports_its_thread_ending(gate_open, ended)).unwrap();
   for i in 0..3 {
     let sent = sent.clone();
-    pool.execute(Box::new(move || sent.send(i).unwrap())).unwrap();
+    pool.execute(Runnable::new(move || sent.send(i).unwrap())).unwrap();
   }
 
   pool.shutdown();
@@ -148,8 +145,8 @@ fn a_task_that_panics_ends_its_thread_and_the_pool_starts_the_next_one() {
   let pool = ThreadPoolExecutor::new("pool", threads(1));
   let (sent, received) = mpsc::channel();
 
-  pool.execute(Box::new(|| panic!("a task panics"))).unwrap();
-  pool.execute(Box::new(move || sent.send(thread_name()).unwrap())).unwrap();
+  pool.execute(Runnable::new(|| panic!("a task panics"))).unwrap();
+  pool.execute(Runnable::new(move || sent.send(thread_name()).unwrap())).unwrap();
 
   assert_eq!(received.recv_timeout(dilated(WAIT)).unwrap(), "pool-2");
 }
@@ -170,9 +167,9 @@ fn the_pool_hands_over_to_the_next_thread_before_it_drops_the_payload_of_a_panic
   let (release, released) = mpsc::channel();
   let (sent, received) = mpsc::channel();
 
-  pool.execute(Box::new(move || panic::panic_any(PayloadThatWaits(released)))).unwrap();
+  pool.execute(Runnable::new(move || panic::panic_any(PayloadThatWaits(released)))).unwrap();
   pool
-    .execute(Box::new(move || {
+    .execute(Runnable::new(move || {
       release.send(()).unwrap();
       sent.send(thread_name()).unwrap();
     }))
@@ -188,7 +185,7 @@ fn dropping_the_pool_shuts_it_down_after_its_queued_tasks() {
   let (ended, thread_ended) = mpsc::channel();
   let (sent, received) = mpsc::channel();
   pool.execute(gated_task_that_reports_its_thread_ending(gate_open, ended)).unwrap();
-  pool.execute(Box::new(move || sent.send(()).unwrap())).unwrap();
+  pool.execute(Runnable::new(move || sent.send(()).unwrap())).unwrap();
 
   drop(pool);
   gate.send(()).unwrap();

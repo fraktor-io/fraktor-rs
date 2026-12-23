@@ -37,7 +37,7 @@ use crate::kernel::event::EventStream;
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutorFactory, RejectedExecution, Runnable};
 
 #[cfg(test)]
 #[path = "dispatcher_execution_context_test.rs"]
@@ -303,7 +303,7 @@ impl TaskExecutor for DispatcherExecutionContext {
       | (Some(Bound::Dedicated(_)), ResolvedExecutor::Boundary(dispatcher)) => Some(Arc::clone(dispatcher)),
       | _ => None,
     };
-    let invocation: Box<dyn FnOnce() + Send> = Box::new(move || {
+    let invocation = Runnable::new(move || {
       let keep_alive = keep_alive;
       if let Err(payload) = catch_unwind(task) {
         let (cause_type, message) = describe_panic_payload(payload.as_ref());
@@ -333,7 +333,7 @@ impl TaskExecutor for DispatcherExecutionContext {
       | ResolvedExecutor::Boundary(dispatcher) => dispatcher.execute(invocation).err(),
       | ResolvedExecutor::Gone => Some(RejectedExecution::new(invocation)),
       | ResolvedExecutor::Inline => {
-        invocation();
+        invocation.run();
         None
       },
     };

@@ -24,7 +24,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::executor::PoolDrainDecision;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::{Runnable, WakeSignal, WakeSignalFactory};
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::actor_cell::ActorCell;
@@ -296,7 +296,7 @@ impl TaskExecutor for InternalTaskExecutor {
       let ticket_manual = self.manual.clone();
       let ticket_boundary = Arc::clone(&self.boundary);
       let this = self.this.clone();
-      let ticket: Box<dyn FnOnce() + Send> = Box::new(move || {
+      let ticket = Runnable::new(move || {
         let manual = ticket_manual.upgrade();
         let ticket_context = context_id().or_else(|| ticket_boundary.reentry_context_id()).filter(|c| *c != NO_CONTEXT);
         let same_call = (ticket_in_execute.load(Ordering::Acquire)

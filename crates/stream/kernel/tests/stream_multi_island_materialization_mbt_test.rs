@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerHandler, TimerKey},
   kernel::{
@@ -104,9 +104,9 @@ struct Snapshot {
 struct CountingExecutor(Arc<AtomicUsize>);
 
 impl DispatcherExecutor for CountingExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.fetch_add(1, SeqCst);
-    task();
+    task.run();
     Ok(())
   }
 
@@ -789,13 +789,13 @@ fn single_island_materialize_graph_behavior_and_materialized_value_unchanged() {
   wait_until(&mut sys, || mat.retained_count() == 0, "single-island retention released");
 }
 
-type PausedTasks = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+type PausedTasks = Arc<Mutex<Vec<Runnable>>>;
 
 #[derive(Clone, Default)]
 struct PausedExecutor(PausedTasks);
 
 impl DispatcherExecutor for PausedExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.lock().unwrap().push(task);
     Ok(())
   }
@@ -916,7 +916,7 @@ fn failed_island_timers_are_cleared_synchronously_when_hosting_fails_after_actor
     "failing island 1 timers cleared synchronously before paused actor drains Shutdown"
   );
   for task in paused.0.lock().unwrap().drain(..) {
-    task();
+    task.run();
   }
   wait_until(&mut sys, || i0_stopped.load(SeqCst) && mat.retained_count() == 0, "island 0 stopped on rollback");
 }

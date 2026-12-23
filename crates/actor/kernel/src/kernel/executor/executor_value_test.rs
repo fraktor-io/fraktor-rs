@@ -10772,7 +10772,7 @@ mod active_runs_termination_c7_tests {
   use crate::kernel::actor::setup::ActorSystemSetup;
   use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
   use fraktor_actor_port::{
-    DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+    DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
   };
   use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -10974,7 +10974,7 @@ mod active_runs_termination_c7_tests {
   fn hand_boundary_to_pool_retries_when_has_pending_precedes_poll_visibility() {
     struct NoOpPoolExecutor;
     impl DispatcherExecutor for NoOpPoolExecutor {
-      fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+      fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
         drop(task);
         Ok(())
       }
@@ -11201,7 +11201,7 @@ mod active_runs_termination_c7_tests {
   fn hand_boundary_to_pool_yields_after_one_batch_and_schedules_follow_up() {
     struct NoOpPoolExecutor;
     impl DispatcherExecutor for NoOpPoolExecutor {
-      fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+      fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
         drop(task);
         Ok(())
       }

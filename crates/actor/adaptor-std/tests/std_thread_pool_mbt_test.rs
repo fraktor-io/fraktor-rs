@@ -38,7 +38,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fraktor_actor_adaptor_std::{thread_pool::ThreadPoolExecutor, StdThreadFactory};
-use fraktor_actor_port::{DispatcherExecutor, ThreadFactory};
+use fraktor_actor_port::{DispatcherExecutor, Runnable, ThreadFactory};
 use serde::Deserialize;
 
 mod test_support;
@@ -138,17 +138,11 @@ impl Replay {
     gate
   }
 
-  fn task(
-    &self,
-    id: u32,
-    kind: Kind,
-    gate: Receiver<()>,
-    inner: Option<(u32, Receiver<()>)>,
-  ) -> Box<dyn FnOnce() + Send> {
+  fn task(&self, id: u32, kind: Kind, gate: Receiver<()>, inner: Option<(u32, Receiver<()>)>) -> Runnable {
     let log = Arc::clone(&self.log);
     let pool = Arc::downgrade(self.pool());
     let inner_task = inner.map(|(inner_id, inner_gate)| (inner_id, self.task(inner_id, Kind::Plain, inner_gate, None)));
-    Box::new(move || {
+    Runnable::new(move || {
       lock(&log).started.insert(id, thread_number());
       // A closed gate (the replay ended) opens it too.
       gate.recv().unwrap_or(());

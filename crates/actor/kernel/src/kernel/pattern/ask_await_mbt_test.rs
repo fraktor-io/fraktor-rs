@@ -57,7 +57,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 
 use fraktor_actor_port::{
-  DeadlineJob, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  DeadlineJob, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal,
+  WakeSignalFactory,
 };
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
@@ -186,8 +187,7 @@ impl WakeSignalFactory for NoOpSignalFactory {
   }
 }
 
-type QueuedTask = Box<dyn FnOnce() + Send>;
-type TaskQueue = Arc<Mutex<VecDeque<QueuedTask>>>;
+type TaskQueue = Arc<Mutex<VecDeque<Runnable>>>;
 
 #[derive(Clone, Default)]
 struct QueuedDispatcher {
@@ -207,11 +207,11 @@ struct QueuedExecutor {
 }
 
 impl DispatcherExecutor for QueuedExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> CoreResult<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> CoreResult<(), RejectedExecution> {
     if self.holding.load(Ordering::SeqCst) {
       self.tasks.lock().push_back(task);
     } else {
-      task();
+      task.run();
     }
     Ok(())
   }

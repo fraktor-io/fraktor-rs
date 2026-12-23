@@ -29,7 +29,7 @@ use std::{
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings},
-  DispatcherExecutor, DispatcherExecutorFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
 use serde::Deserialize;
 
@@ -99,7 +99,7 @@ fn capacity(executor: &dyn DispatcherExecutor, expected: usize) -> usize {
     let gate = Arc::clone(&gate);
     let started = started.clone();
     executor
-      .execute(Box::new(move || {
+      .execute(Runnable::new(move || {
         started.send(()).unwrap_or(());
         gate.pass();
       }))

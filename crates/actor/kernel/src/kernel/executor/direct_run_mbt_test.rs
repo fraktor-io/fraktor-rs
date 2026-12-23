@@ -69,11 +69,11 @@ use alloc::{
 };
 use core::{
   cell::{Cell, RefCell},
-  ptr, result,
+  result,
   time::Duration,
 };
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use portable_atomic::Ordering;
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig, TestConfig},
@@ -113,7 +113,7 @@ const NO_MAILBOX: &str = "g";
 /// How long a thread gets to its next stop.
 const PATIENCE: Duration = Duration::from_secs(20);
 
-type Task = Box<dyn FnOnce() + Send>;
+type Task = Runnable;
 /// The mailbox of a run and the number of the run, counted from the start of
 /// the replay.
 type Named = (String, i64);
@@ -312,7 +312,7 @@ impl AskingExecutor {
 
 impl DispatcherExecutor for AskingExecutor {
   fn execute(&self, task: Task) -> result::Result<(), RejectedExecution> {
-    let ticket = ptr::from_ref(&*task).cast::<()>() as usize;
+    let ticket = task.data() as usize;
     let answer = SEAT.with_borrow(|seat| {
       let Some(seat) = seat else { return Some(Answer::Take) };
       let again = seat.refused.take() == ticket;
@@ -351,7 +351,7 @@ impl Actor for AskingActor {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
     let answer = SEAT.with_borrow(|seat| seat.as_ref()?.stop(Stop::Receive(self.0)));
     if let Some(Answer::Return(Some(call))) = answer {
-      call();
+      call.run();
     }
     Ok(())
   }
@@ -377,7 +377,7 @@ impl Context {
     let thread = thread::spawn(move || {
       SEAT.set(Some(Seat { stops: stopped.clone(), answers: answered, refused: Cell::new(0) }));
       for call in inbox {
-        call();
+        call.run();
         stopped.send(Stop::CallEnds).expect("the replay waits for the end of a call");
       }
     });
@@ -422,7 +422,7 @@ impl System {
       .map(|index| executor.try_spawn_user(Props::new(move || AskingActor(index)), None).unwrap())
       .collect();
     while let Some(ticket) = tickets.taken() {
-      ticket();
+      ticket.run();
     }
     let mailboxes = actors
       .iter()
@@ -457,7 +457,7 @@ impl System {
   /// Returns the call that closes the mailbox `index` as a stop does.
   fn closes(&self, index: usize) -> Task {
     let (executor, mailbox) = (Arc::clone(&self.executor), Arc::clone(&self.mailboxes[index].0));
-    Box::new(move || {
+    Runnable::new(move || {
       drop(mailbox.close());
       drop(executor.manual.take_runs_of(&mailbox));
     })
@@ -554,7 +554,7 @@ impl Replay {
   /// [`call`](Self::call) with a call into the system.
   fn call_system(&mut self, c: i64, hands: Option<usize>, call: impl FnOnce(&Executor) + Send + 'static) -> Result {
     let executor = Arc::clone(&self.system.executor);
-    self.call(c, hands, Box::new(move || call(&executor)))
+    self.call(c, hands, Runnable::new(move || call(&executor)))
   }
 
   /// Lets `c` go on and files the ticket the executor took from it.

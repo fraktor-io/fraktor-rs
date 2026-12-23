@@ -41,7 +41,7 @@ use fraktor_actor_kernel_domain::{
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
   sync::LockFactory,
-  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory,
+  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::AtomicU64;
@@ -7989,7 +7989,7 @@ impl Executor {
   pub(super) fn ticket_maker(gate: Weak<Self>) -> TicketMaker<ActorCell> {
     Box::new(move |slot, named| {
       let gate = gate.clone();
-      Box::new(move || {
+      Runnable::new(move || {
         if let Some(gate) = gate.upgrade() {
           Self::run_pooled_ticket(&gate, slot, named);
         }

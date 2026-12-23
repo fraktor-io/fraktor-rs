@@ -22,9 +22,10 @@
 //! executor, the executors shut down and whether an inhabitant found an
 //! executor are compared with the trace after every step.
 
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 
 use fraktor_actor_kernel_domain::dispatch::ShutdownSchedule;
+use fraktor_actor_port::Runnable;
 use serde::Deserialize;
 
 use super::Rig;
@@ -116,7 +117,7 @@ fn divergence(states: &[State]) -> Option<Divergence> {
       | "init" | "initNoRecreate" | "initIgnoreInhabitants" | "initForgetSchedule" => {},
       | "arrive" => inhabitants.push(PoolAttachment::shared(&rig.dispatcher)),
       | "use" if terminated => {
-        if rig.dispatcher.execute(Box::new(|| {})).is_ok() {
+        if rig.dispatcher.execute(Runnable::new(|| {})).is_ok() {
           rig.factory.latest().run_all();
         } else {
           stranded = true;

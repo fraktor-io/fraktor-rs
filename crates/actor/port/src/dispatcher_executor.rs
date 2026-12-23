@@ -16,9 +16,12 @@
 
 //! The port a dispatcher hands the runs of its mailboxes to.
 
-use alloc::boxed::Box;
-
 use crate::rejected_execution::RejectedExecution;
+use crate::runnable::Runnable;
+
+#[cfg(test)]
+#[path = "dispatcher_executor_test.rs"]
+mod tests;
 
 /// The executor a dispatcher hands the runs of its mailboxes to.
 ///
@@ -28,18 +31,47 @@ use crate::rejected_execution::RejectedExecution;
 /// (Pekko's `ExecutionContext`), it may refuse a task, as
 /// `RejectedExecutionException` does, and hands the task back so that the
 /// dispatcher can try it once more.
+///
+/// # The tasks
+///
+/// - An executor runs a task or drops it. A task it dropped never runs.
+/// - It drops a task outside its own locks, because the kernel cleans up in the
+///   drop and may call the executor again.
+/// - A task that comes back, refused or [not taken](Self::offer), is the very one
+///   that was handed over.
+/// - The [address](Runnable::data) of a task is no identity. All runs of one mailbox
+///   may have the same address, and a run hands the next one over before it ends.
+///   An executor that tells its tasks apart by address puts each one into a node
+///   of its own, as Pekko's fork-join pool wraps each `Runnable`
+///   (`ForkJoinExecutorConfigurator.scala:61-70`).
 pub trait DispatcherExecutor: Send + Sync {
   /// Runs `task` on one of the executor's threads, some time later.
   ///
   /// The call must not wait for one of these threads to become free. Its
   /// caller may be inside the run of an actor, and a system that ends waits
-  /// for that run while it holds the executor's threads.
+  /// for that run while it holds the executor's threads. An executor whose
+  /// queue is full runs the task on the calling thread instead, as Pekko's
+  /// pool does (`ThreadPoolBuilder.scala:316-321`).
   ///
   /// # Errors
   ///
   /// Returns the task inside [`RejectedExecution`] when the executor takes
   /// no more tasks, as after [`shutdown`](Self::shutdown).
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution>;
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution>;
+
+  /// Takes `task` as [`execute`](Self::execute) does and returns `None`, or
+  /// returns the task when the queue is full. The caller may then run it right
+  /// there.
+  ///
+  /// The default is for an executor whose queue is never full. One with a bounded
+  /// queue overrides it.
+  ///
+  /// # Errors
+  ///
+  /// As for [`execute`](Self::execute). A full queue is not an error.
+  fn offer(&self, task: Runnable) -> Result<Option<Runnable>, RejectedExecution> {
+    self.execute(task).map(|()| None)
+  }
 
   /// Returns whether every thread of the executor is active, so that one more
   /// task would only wait. The answer can be out of date once it arrives.
@@ -61,8 +93,12 @@ pub trait DispatcherExecutor: Send + Sync {
     false
   }
 
-  /// Stops taking tasks. The tasks already taken still run.
+  /// Stops taking tasks and refuses every later one. The tasks already taken
+  /// still run. If no thread is left to run them, the executor drops them, so
+  /// that none stays in its queue.
   ///
-  /// Mirrors `ExecutorService.shutdown`.
+  /// Mirrors `ExecutorService.shutdown`. An executor on threads that belong to
+  /// somebody else may ignore the call and go on, as Pekko's does on an
+  /// `ExecutionContext` it was given (`AbstractDispatcher.scala:598-625`).
   fn shutdown(&self);
 }

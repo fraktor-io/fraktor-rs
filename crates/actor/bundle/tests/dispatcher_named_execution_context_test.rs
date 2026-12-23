@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 
@@ -159,7 +159,7 @@ struct CountingExecutor {
 }
 
 impl DispatcherExecutor for CountingExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.inner.execute(task)
   }
 
@@ -416,7 +416,7 @@ struct ShutdownWhileTaskQueuedTrace {
   shutdown_while_task_queued_test: Vec<NamedContextState>,
 }
 
-type QueuedPinnedTask = (Arc<dyn DispatcherExecutor>, Box<dyn FnOnce() + Send>);
+type QueuedPinnedTask = (Arc<dyn DispatcherExecutor>, Runnable);
 
 struct PinnedTaskGate {
   enabled: AtomicBool,
@@ -432,7 +432,7 @@ impl PinnedTaskGate {
     self.enabled.store(enabled, Ordering::Release);
   }
 
-  fn enqueue(&self, executor: Arc<dyn DispatcherExecutor>, task: Box<dyn FnOnce() + Send>) {
+  fn enqueue(&self, executor: Arc<dyn DispatcherExecutor>, task: Runnable) {
     let previous = {
       let mut slot = self.queued.lock().expect("pinned task gate lock");
       slot.replace((executor, task))
@@ -464,7 +464,7 @@ struct GatedPinnedExecutor {
 }
 
 impl DispatcherExecutor for GatedPinnedExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.gate.enabled.load(Ordering::Acquire) {
       self.gate.enqueue(Arc::clone(&self.inner), task);
       Ok(())

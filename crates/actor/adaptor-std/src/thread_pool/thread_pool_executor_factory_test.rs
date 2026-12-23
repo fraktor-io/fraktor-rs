@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings},
-  DispatcherExecutor, DispatcherExecutorFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
 
 use super::ThreadPoolExecutorFactory;
@@ -34,7 +34,7 @@ fn each_executor_names_its_threads_after_the_name_it_was_made_with() {
   let executor = factory.create("Factory-my.dispatcher");
   let (names, named) = mpsc::channel();
   executor
-    .execute(Box::new(move || names.send(thread::current().name().map(str::to_owned)).unwrap()))
+    .execute(Runnable::new(move || names.send(thread::current().name().map(str::to_owned)).unwrap()))
     .unwrap_or_else(|_| panic!("a new pool takes tasks"));
   assert_eq!(named.recv_timeout(dilated(Duration::from_secs(5))).unwrap().as_deref(), Some("Factory-my.dispatcher-1"));
 }
@@ -47,7 +47,7 @@ fn a_pinned_executor_has_one_thread_whatever_the_factory_has() {
   for _ in 0..8 {
     let names = names.clone();
     executor
-      .execute(Box::new(move || names.send(thread::current().name().map(str::to_owned)).unwrap()))
+      .execute(Runnable::new(move || names.send(thread::current().name().map(str::to_owned)).unwrap()))
       .unwrap_or_else(|_| panic!("a new pool takes tasks"));
   }
   for _ in 0..8 {
@@ -68,7 +68,7 @@ fn observe_concurrent_worker_names(executor: &dyn DispatcherExecutor, count: usi
     let barrier = Arc::clone(&barrier);
     let tx = tx.clone();
     executor
-      .execute(Box::new(move || {
+      .execute(Runnable::new(move || {
         barrier.wait();
         tx.send(thread::current().name().unwrap_or("").to_owned()).unwrap();
       }))

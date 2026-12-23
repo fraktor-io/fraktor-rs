@@ -55,7 +55,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 use fraktor_testkit::test_kit_extension::{TestKitSettings, TestTimeFactor};
 
@@ -820,16 +820,16 @@ impl Drop for RunningTicket {
 }
 
 impl DispatcherExecutor for Refusing {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.refuse.load(Ordering::SeqCst) {
       self.refused.fetch_add(1, Ordering::SeqCst);
       return Err(RejectedExecution::new(task));
     }
     self.running.fetch_add(1, Ordering::SeqCst);
     let ticket = RunningTicket(Arc::clone(&self.running));
-    self.inner.execute(Box::new(move || {
+    self.inner.execute(Runnable::new(move || {
       let _ticket = ticket;
-      task();
+      task.run();
     }))
   }
 
@@ -1307,7 +1307,7 @@ fn terminate_and_run_waits_for_deferred_termination_callbacks_on_pool_worker() {
 /// time, on its own thread.
 #[derive(Default)]
 struct QueuedTasks {
-  tasks: Mutex<VecDeque<Box<dyn FnOnce() + Send>>>,
+  tasks: Mutex<VecDeque<Runnable>>,
   taken_over: AtomicBool,
   helper_idle: AtomicBool,
 }
@@ -1320,7 +1320,7 @@ impl QueuedTasks {
       while !queue.taken_over.load(Ordering::SeqCst) {
         let task = queue.tasks.lock().unwrap().pop_front();
         match task {
-          | Some(task) => task(),
+          | Some(task) => task.run(),
           | None => thread::yield_now(),
         }
       }
@@ -1345,7 +1345,7 @@ impl QueuedTasks {
     loop {
       let task = self.tasks.lock().unwrap().pop_front();
       match task {
-        | Some(task) => task(),
+        | Some(task) => task.run(),
         | None => return,
       }
     }
@@ -1355,7 +1355,7 @@ impl QueuedTasks {
 struct Queuing(Arc<QueuedTasks>);
 
 impl DispatcherExecutor for Queuing {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.tasks.lock().unwrap().push_back(task);
     Ok(())
   }

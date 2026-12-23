@@ -43,7 +43,8 @@ use std::vec::Vec;
 use std::{format, io, mem, result, thread_local};
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, ThreadFactory, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, ThreadFactory, WakeSignal,
+  WakeSignalFactory,
 };
 use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
@@ -76,8 +77,6 @@ const DISPATCHERS: [&str; 4] = ["first", "second", "", "bystander"];
 /// A real time that no step of a working replay needs.
 const GIVE_UP: Duration = Duration::from_secs(30);
 
-type Task = Box<dyn FnOnce() + Send>;
-
 thread_local! {
   /// Which thread of the model this one is.
   static THREAD: Cell<Option<usize>> = const { Cell::new(None) };
@@ -99,7 +98,7 @@ struct StageState {
   running: BTreeSet<usize>,
   now: u64,
   /// The tasks each dispatcher was given.
-  tasks: BTreeMap<usize, Vec<Task>>,
+  tasks: BTreeMap<usize, Vec<Runnable>>,
 }
 
 /// Decides which thread of the system runs.
@@ -155,7 +154,7 @@ impl Stage {
         if tasks.is_empty() {
           break;
         }
-        tasks.into_iter().for_each(|task| task());
+        tasks.into_iter().for_each(Runnable::run);
       }
       stage.with(|state| {
         state.held_back.remove(&thread);
@@ -223,7 +222,7 @@ impl WakeSignalFactory for StageSignals {
 struct SchedulerThread(StdArc<Stage>);
 
 impl ThreadFactory for SchedulerThread {
-  fn spawn(&self, body: Task) {
+  fn spawn(&self, body: Box<dyn FnOnce() + Send>) {
     self.0.with(|state| state.held_back.insert(SCHEDULER));
     thread::spawn(move || {
       THREAD.set(Some(SCHEDULER));
@@ -275,7 +274,7 @@ struct StageExecutor {
 }
 
 impl DispatcherExecutor for StageExecutor {
-  fn execute(&self, task: Task) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
     self.stage.with(|state| state.tasks.entry(self.thread).or_default().push(task));
     Ok(())
   }

@@ -49,7 +49,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::{Envelope, Message},
 };
-use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_stream_kernel::{
   async_time::{SharedClock, StageTimerRegistry, TimerHandler, TimerKey},
   kernel::{
@@ -332,12 +332,10 @@ impl Actor for Observed {
   }
 }
 
-type Task = Box<dyn FnOnce() + Send>;
-
 /// The interpreter actor's dispatcher in the replay: each queued task is one mailbox run of at
 /// most one message, so the replay sees which turns are pending and takes them one at a time.
 #[derive(Clone, Default)]
-struct StepExecutor(Arc<Mutex<VecDeque<Task>>>);
+struct StepExecutor(Arc<Mutex<VecDeque<Runnable>>>);
 impl StepExecutor {
   fn pending(&self) -> bool {
     !self.0.lock().unwrap().is_empty()
@@ -345,11 +343,11 @@ impl StepExecutor {
 
   fn step(&self) -> bool {
     let task = self.0.lock().unwrap().pop_front();
-    task.map(|run| run()).is_some()
+    task.map(Runnable::run).is_some()
   }
 }
 impl DispatcherExecutor for StepExecutor {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.lock().unwrap().push_back(task);
     Ok(())
   }
@@ -1083,8 +1081,8 @@ const INLINE: &str = "stream-test.inline-dispatcher";
 
 struct InlineExecutor;
 impl DispatcherExecutor for InlineExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
-    task();
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    task.run();
     Ok(())
   }
 

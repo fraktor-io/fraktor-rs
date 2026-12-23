@@ -19,8 +19,10 @@
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 
+use fraktor_actor_port::Runnable;
+
 /// A task a dispatcher hands an executor.
-pub(super) type Task = Box<dyn FnOnce() + Send>;
+pub(super) type Task = Runnable;
 
 /// Runs the tasks `take` returns until it returns `None`, or until a task
 /// panics and `replace` starts a thread that goes on in this one's place.
@@ -32,7 +34,7 @@ pub(super) type Task = Box<dyn FnOnce() + Send>;
 pub(super) fn run_tasks(take: impl Fn() -> Option<Task>, replace: impl Fn() -> bool) {
   let mut payloads = Vec::new();
   while let Some(task) = take() {
-    let Err(payload) = panic::catch_unwind(AssertUnwindSafe(task)) else {
+    let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) else {
       continue;
     };
     payloads.push(payload);
