@@ -73,7 +73,9 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
 
   /// Names the writer, which replay uses to tell apart writers that overlapped.
   ///
-  /// Each start of the aggregate adds its own suffix. The default is the persistence id.
+  /// Each start of the aggregate adds the uids of the actor system and of its store actor, so that
+  /// no two starts have the same writer, not even in different processes. The default is the
+  /// persistence id.
   #[must_use]
   pub fn with_writer_id(mut self, writer_id: impl Into<String>) -> Self {
     self.persistence.writer_uuid = writer_id.into();

@@ -174,8 +174,11 @@ where
   }
 
   /// Hands `signal` to the aggregate's behavior now, whatever the phase is.
+  ///
+  /// The store stops here, because a supervisor can leave the children of a restarted actor alive.
   fn end(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
     ctx.unwatch(self.effector.store());
+    ctx.stop(self.effector.store());
     drop(self.cell.take_waiting());
     match self.cell.current() {
       | Some(current) => current.interpret_signal(ctx, signal).map(|_| Behaviors::same()),

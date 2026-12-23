@@ -17,7 +17,12 @@
 //! What an aggregate observes of its effector. `persistence_typed_effector_mbt_test.rs` covers the
 //! order of commands and continuations, the stash, and the ways a write ends.
 
-use std::sync::Arc;
+use std::{
+  env,
+  io::{self, Write},
+  process::Command as Process,
+  sync::Arc,
+};
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -204,6 +209,51 @@ fn should_fail_a_second_write_while_one_is_in_flight() {
     fixture.send(&aggregate, Kind::Read, 2);
     assert_eq!(fixture.take_log(), ["handled 1", "handled 2"], "{second:?}");
   }
+}
+
+#[test]
+fn should_stop_the_store_of_a_restarted_aggregate_whose_children_survive() {
+  let fixture = Fixture::new("RestartKeepingChildren");
+  let strategy = SupervisorStrategy::restart().with_stop_children(false);
+  let recovering = recovering(&fixture.journal, &fixture.log);
+  let aggregate = fixture.kit.spawn(Behaviors::supervise(recovering).on_failure::<EffectorError>(strategy));
+  run_until_idle(&fixture.kit);
+  fixture.answer(Answer::Accept);
+  let handles = fixture.journal.handles();
+  for restart in 1..=3 {
+    fixture.send(&aggregate, Kind::Crash, restart);
+    fixture.answer(Answer::Accept);
+    assert_eq!(fixture.journal.handles(), handles, "restart {restart}");
+  }
+  fixture.send(&aggregate, Kind::Persist, 4);
+  fixture.answer(Answer::Accept);
+  assert_eq!(fixture.journal.stored_ids(), [4]);
+}
+
+/// Runs this test in two more processes. Each starts the same actors in the same order.
+#[test]
+fn should_give_each_process_another_writer() {
+  const CHILD: &str = "FRAKTOR_PRINT_WRITER";
+  if env::var_os(CHILD).is_some() {
+    let fixture = Fixture::new("Writer");
+    let aggregate = fixture.spawn();
+    fixture.answer(Answer::Accept);
+    fixture.send(&aggregate, Kind::Persist, 1);
+    fixture.answer(Answer::Accept);
+    writeln!(io::stdout().lock(), "\nwriter={}", fixture.journal.rows()[0].writer_uuid).expect("report the writer");
+    return;
+  }
+  let writer = || {
+    let output = Process::new(env::current_exe().expect("the test binary"))
+      .args(["--exact", "event_sourced_effector_spec::should_give_each_process_another_writer", "--nocapture"])
+      .env(CHILD, "1")
+      .output()
+      .expect("run the test binary");
+    let text = String::from_utf8(output.stdout).expect("text");
+    let written = text.split_once("writer=").and_then(|(_, rest)| rest.lines().next());
+    written.unwrap_or_else(|| panic!("no writer in {text}")).to_string()
+  };
+  assert_ne!(writer(), writer());
 }
 
 #[test]

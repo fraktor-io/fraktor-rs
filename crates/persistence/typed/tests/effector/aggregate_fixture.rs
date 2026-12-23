@@ -36,7 +36,7 @@ use fraktor_persistence_port::{
   PersistencePluginId,
 };
 use fraktor_persistence_testkit::memory::InMemoryPluginRegistry;
-use fraktor_persistence_typed::{EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig};
+use fraktor_persistence_typed::{EffectorError, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +63,7 @@ pub(crate) enum Kind {
   PersistTwice,
   PersistThenEmpty,
   Stop,
+  Crash,
 }
 
 impl Command {
@@ -97,6 +98,7 @@ pub(crate) fn aggregate(
     match kind {
       | Kind::Read => Ok(Behaviors::same()),
       | Kind::Stop => Ok(Behaviors::stopped()),
+      | Kind::Crash => Err(EffectorError::EventConversion("a failing handler".into()).into()),
       | Kind::Empty | Kind::Batch => {
         let events =
           if kind == Kind::Empty { vec![] } else { vec![Event(id, PhantomData), Event(id + 1, PhantomData)] };
@@ -187,6 +189,11 @@ impl HeldJournal {
 
   pub(crate) fn rows(&self) -> Vec<JournalRecord> {
     self.rows.lock().expect("rows").clone()
+  }
+
+  /// Counts this journal and its clones, one of them for each store actor that is alive.
+  pub(crate) fn handles(&self) -> usize {
+    Arc::strong_count(&self.rows)
   }
 
   pub(crate) fn stored_ids(&self) -> Vec<u64> {

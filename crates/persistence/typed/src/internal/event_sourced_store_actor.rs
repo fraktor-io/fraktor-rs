@@ -77,11 +77,15 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
     reply_to: ActorRef<StoreAnswer<S, E>>,
   ) -> Behavior<StoreMessage<E>> {
     Behaviors::try_setup(move |ctx: &mut dyn ActorContext<StoreMessage<E>>| {
-      let serialization = ctx
-        .to_classic(|classic| classic.system().extension(&SerializationExtension))
+      let (serialization, system_uid) = ctx
+        .to_classic(|classic| {
+          let system = classic.system();
+          system.extension(&SerializationExtension).map(|serialization| (serialization, system.uid()))
+        })
         .ok_or_else(|| ActorError::message("the event store needs a running actor system"))??;
       let mut persistence = config.persistence.clone();
-      persistence.writer_uuid = format!("{}/{}", persistence.writer_uuid, ctx.self_ref().uid());
+      // Actor uids start again in each process. The system draws its uid at random.
+      persistence.writer_uuid = format!("{}/{system_uid:016x}/{}", persistence.writer_uuid, ctx.self_ref().uid());
       let mut state = StoreState {
         actor: PersistentActor::new(persistence),
         recovering: Some((config.initial_state)()),
