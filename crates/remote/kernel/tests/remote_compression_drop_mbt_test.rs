@@ -452,7 +452,7 @@ fn replay(init: &str) -> (Result<()>, Log) {
   let config = Config {
     test_name: format!("remote_compression_drop {init}"),
     gen_config: RunConfig {
-      spec: "specs/remote_compression_drop.qnt".to_owned(),
+      spec: "specs/remote_compression_drop.qnt".into(),
       main: None,
       init: Some(init.to_owned()),
       step: None,
