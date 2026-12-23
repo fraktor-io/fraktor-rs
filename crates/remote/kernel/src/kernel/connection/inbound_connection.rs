@@ -87,17 +87,17 @@ impl<S> InboundConnection<S> {
   /// # Errors
   ///
   /// The [`ConnectionError`] of the framing stage, which tears the connection down.
-  pub fn receive<M, O, T, C>(
+  pub fn receive<M, U, O, T, C>(
     &mut self,
     bytes: &[u8],
-    association: &mut ArteryAssociation<M, O, T, C>,
+    association: &mut ArteryAssociation<U, O, T, C>,
     mut reply: impl ReplyRoute<O>,
     mut deliver: impl FnMut(&InboundEnvelope, M),
     mut dropped: impl FnMut(EnvelopeError),
   ) -> Result<(), ConnectionError>
   where
     S: RemoteSerializerPort<M>,
-    O: HandshakeOutlet<M>,
+    O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
@@ -126,17 +126,17 @@ impl<S> InboundConnection<S> {
     self.framing.end_of_input().map_err(ConnectionError::Framing)
   }
 
-  fn dispatch<M, O, T, C>(
+  fn dispatch<M, U, O, T, C>(
     &mut self,
     buffer: Vec<u8>,
     stream: StreamId,
-    association: &mut ArteryAssociation<M, O, T, C>,
+    association: &mut ArteryAssociation<U, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
     deliver: &mut impl FnMut(&InboundEnvelope, M),
   ) -> Result<(), EnvelopeError>
   where
     S: RemoteSerializerPort<M>,
-    O: HandshakeOutlet<M>,
+    O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
@@ -164,16 +164,16 @@ impl<S> InboundConnection<S> {
     handled
   }
 
-  fn handle<M, O, T, C>(
+  fn handle<U, O, T, C>(
     envelope: &InboundEnvelope,
     stream: StreamId,
-    association: &mut ArteryAssociation<M, O, T, C>,
+    association: &mut ArteryAssociation<U, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
     on_quarantined: impl FnOnce(ThisActorSystemQuarantinedEvent),
     deliver: impl FnOnce(&InboundEnvelope, &str) -> Result<(), EnvelopeError>,
   ) -> Result<(), EnvelopeError>
   where
-    O: HandshakeOutlet<M>,
+    O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {

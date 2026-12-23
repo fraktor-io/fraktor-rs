@@ -43,6 +43,25 @@ impl InboundEnvelope {
     &self.header
   }
 
+  /// The path of the sender the frame carries as text; `None` when it has none.
+  #[must_use]
+  pub fn sender(&self) -> Option<&str> {
+    Self::path(self.header.sender.as_ref())
+  }
+
+  /// The path of the recipient the frame carries as text; `None` when it has none.
+  #[must_use]
+  pub fn recipient(&self) -> Option<&str> {
+    Self::path(self.header.recipient.as_ref())
+  }
+
+  fn path(reference: Option<&HeaderRef>) -> Option<&str> {
+    match reference {
+      | Some(HeaderRef::Literal(path)) => Some(path),
+      | _ => None,
+    }
+  }
+
   /// The class manifest, read from the peer's table when the frame carries its id.
   pub(crate) fn resolve_manifest(
     &self,

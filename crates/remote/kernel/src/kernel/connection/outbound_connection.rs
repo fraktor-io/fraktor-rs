@@ -28,9 +28,9 @@ use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId, 
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 
 use crate::kernel::{
-  compression::{AssociationCompression, CompressionMessage},
+  compression::{AssociationCompression, CompressionMessage, OutboundCompression},
   control::{ControlCodec, HandshakeRsp},
-  envelope::HeaderRef,
+  envelope::{HeaderRef, OutboundEnvelope},
   handshake::{HandshakeMessage, HandshakeOutlet, OutboundItem},
   quarantine::Quarantined,
 };
@@ -120,19 +120,21 @@ where
     self.transport.write(&frame);
   }
 
-  /// The frame of `message`; its manifest is the id in the peer's table when `tables` holds it
+  /// The frame of `envelope`; its manifest is the id in the peer's table when `tables` holds it
   /// (`EnvelopeBufferPool.scala:361-371`).
-  fn user_frame(&self, message: &M, tables: Option<&AssociationCompression>) -> Option<Vec<u8>> {
-    let manifest = self.serializer.manifest(message);
+  fn user_frame(&self, envelope: &OutboundEnvelope<M>, tables: Option<&AssociationCompression>) -> Option<Vec<u8>> {
+    let message = envelope.message();
     let limit = self.frame_limit();
     let tables = tables.filter(|_| self.stream == StreamId::Ordinary);
-    let id = tables.and_then(|tables| tables.manifests().outbound().compress(manifest).1);
-    let reference = match id.and_then(|id| u16::try_from(id).ok()) {
-      | Some(id) => HeaderRef::Compressed(id),
-      | None if manifest.len() > limit.min(usize::from(u16::MAX)) => return None,
-      | None => HeaderRef::Literal(String::from(manifest)),
-    };
-    let mut header = ControlCodec::header(self.serializer.identifier(message), reference, self.origin_uid);
+    let manifests = tables.map(|tables| tables.manifests().outbound());
+    let manifest = Self::reference(manifests, self.serializer.manifest(message), limit)?;
+    let mut header = ControlCodec::header(self.serializer.identifier(message), manifest, self.origin_uid);
+    if let Some(sender) = envelope.sender() {
+      header.sender = Some(Self::reference(None, sender, limit)?);
+    }
+    if let Some(recipient) = envelope.recipient() {
+      header.recipient = Some(Self::reference(None, recipient, limit)?);
+    }
     if let Some(tables) = tables {
       header.actor_ref_table_version = tables.actor_refs().outbound().table().version().value();
       header.manifest_table_version = tables.manifests().outbound().table().version().value();
@@ -146,6 +148,20 @@ where
     Some(frame)
   }
 
+  /// The id of `text` in `table`, or its literal; `None` when the literal cannot fit the frame.
+  fn reference<'a>(
+    table: Option<&OutboundCompression<String>>,
+    text: &'a str,
+    limit: usize,
+  ) -> Option<HeaderRef<&'a str>> {
+    let id = table.and_then(|table| table.compress(text).1);
+    match id.and_then(|id| u16::try_from(id).ok()) {
+      | Some(id) => Some(HeaderRef::Compressed(id)),
+      | None if text.len() > limit.min(usize::from(u16::MAX)) => None,
+      | None => Some(HeaderRef::Literal(text)),
+    }
+  }
+
   fn frame_limit(&self) -> usize {
     self.limits.limit_for(self.stream).min(i32::MAX as u32) as usize
   }
@@ -157,23 +173,23 @@ fn append_chunk(frame: &mut Vec<u8>, remaining: Option<usize>, bytes: &[u8]) -> 
   Some(room)
 }
 
-impl<M, T, S> HandshakeOutlet<M> for OutboundConnection<M, T, S>
+impl<M, T, S> HandshakeOutlet<OutboundEnvelope<M>> for OutboundConnection<M, T, S>
 where
   T: RemoteTransportPort,
   S: RemoteSerializerPort<M>,
 {
-  fn push(&mut self, item: OutboundItem<M>) {
+  fn push(&mut self, item: OutboundItem<OutboundEnvelope<M>>) {
     let frame = match item {
       | OutboundItem::HandshakeReq(request) => {
         ControlCodec::encode(&HandshakeMessage::Request(request), self.origin_uid).ok()
       },
-      | OutboundItem::User(message) => self.user_frame(&message, None),
+      | OutboundItem::User(envelope) => self.user_frame(&envelope, None),
     };
     self.send(frame);
   }
 
-  fn push_user(&mut self, message: M, tables: &AssociationCompression) {
-    let frame = self.user_frame(&message, Some(tables));
+  fn push_user(&mut self, envelope: OutboundEnvelope<M>, tables: &AssociationCompression) {
+    let frame = self.user_frame(&envelope, Some(tables));
     self.send(frame);
   }
 }

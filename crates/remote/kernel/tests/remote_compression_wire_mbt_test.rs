@@ -30,7 +30,7 @@ use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, CompressionTable, PeerCompression, TableKind},
   connection::{ControlConnection, InboundConnection, OutboundConnection},
   control::{ControlCodec, UniqueAddress},
-  envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef},
+  envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, ControlSender, HandshakeTransportSettings},
 };
 use fraktor_remote_kernel_domain::{
@@ -95,7 +95,7 @@ type Control = ControlConnection<String, Socket, ManifestEcho>;
 
 /// One system: a lane to the peer, a control stream to it, and the two streams from it.
 struct System {
-  association: ArteryAssociation<String, Lane, FakeTimer, FakeClock>,
+  association: ArteryAssociation<OutboundEnvelope<String>, Lane, FakeTimer, FakeClock>,
   lane: Socket,
   control: Control,
   control_socket: Socket,
@@ -180,7 +180,7 @@ impl System {
 
   fn send(&mut self, manifest: &str) -> Vec<u8> {
     self.association.pull();
-    self.association.offer(manifest.to_owned()).expect("the lane takes the message");
+    self.association.offer(OutboundEnvelope::new(manifest.to_owned())).expect("the lane takes the message");
     self.association.push_next();
     frames(&self.lane)
   }

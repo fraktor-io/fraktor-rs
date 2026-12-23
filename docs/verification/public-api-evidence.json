@@ -2334,6 +2334,13 @@
     ],
     "scope": "圧縮タグとリテラルが混在するヘッダを往復し、メタデータの有無に応じてペイロードの開始位置を返す。"
   },
+  "remote-envelope-paths": {
+    "pbt": [
+      "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_path_too_long_for_the_frame_drops_only_its_message",
+      "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_user_message_carries_the_paths_of_its_sender_and_recipient"
+    ],
+    "scope": "利用者のメッセージを、送信元と宛先のパスとともに封筒で運ぶ。ないパスは空のリテラルとして書き、ないものとして読む。フレームに入らない長さのパスは、そのメッセージだけを捨てる。"
+  },
   "remote-envelope-tags": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#compressed_tag_round_trip"
