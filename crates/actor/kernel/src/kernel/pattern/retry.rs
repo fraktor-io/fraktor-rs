@@ -32,6 +32,7 @@ const INITIAL_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// The seed of the jitter in two halves. A context that draws while another
 /// one seeds may read half of each seed, which is a seed as good as either.
+/// Two contexts that seed at once may leave half of each, for the same reason.
 static SEED_HIGH: AtomicU32 = AtomicU32::new((INITIAL_SEED >> 32) as u32);
 static SEED_LOW: AtomicU32 = AtomicU32::new(INITIAL_SEED as u32);
 static DRAWN: DrawCount = DrawCount::new();
