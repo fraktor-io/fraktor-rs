@@ -23,6 +23,9 @@ use fraktor_persistence_port::PersistencePluginId;
 
 use crate::replay::ReplayFilterMode;
 
+/// `stash-capacity` in the `reference.conf:29` of Pekko's `persistence-typed`.
+const DEFAULT_STASH_CAPACITY: u64 = 4096;
+
 /// Configuration governing recovery, replay filtering, stashing, retention, and write backoff.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistenceConfig {
@@ -34,7 +37,7 @@ pub struct PersistenceConfig {
   pub recovery: Recovery,
   /// Automatic snapshot and deletion retention policy.
   pub retention: RetentionCriteria,
-  /// Maximum number of commands stashed during recovery or persistence.
+  /// Maximum number of commands stashed during recovery or persistence, `4096` by default.
   pub stash_capacity: u64,
   /// Policy for overlapping writers detected during replay.
   pub replay_filter_mode: ReplayFilterMode,
@@ -63,7 +66,7 @@ impl PersistenceConfig {
       writer_uuid,
       recovery: Recovery::Default,
       retention: RetentionCriteria::Disabled,
-      stash_capacity: 1024,
+      stash_capacity: DEFAULT_STASH_CAPACITY,
       replay_filter_mode: ReplayFilterMode::RepairByDiscardOld,
       replay_window_size: 100,
       replay_page_size: 128,
