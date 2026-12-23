@@ -16,8 +16,15 @@
 
 //! The typed, `no_std`-compatible failure value returned by actor hooks.
 
-use alloc::{boxed::Box, string::String};
-use core::{any::Any, error::Error, fmt};
+use alloc::{
+  boxed::Box,
+  string::{String, ToString},
+};
+use core::{
+  any::{self, Any},
+  error::Error,
+  fmt,
+};
 
 use crate::kernel::{
   actor::supervision::{ErrorCause, FailureDescriptions},
@@ -29,7 +36,6 @@ use crate::kernel::{
 mod tests;
 
 /// Static dispatch table for one concrete error type stored in [`ActorError`].
-use core::any;
 struct ErrorVTable {
   cause_type: fn() -> &'static str,
   display: fn(&(dyn Any + Send + Sync), &mut fmt::Formatter<'_>) -> fmt::Result,
@@ -62,7 +68,7 @@ impl PanicPayloadHolder {
   /// The table of every panic payload: a described payload shows its
   /// description, any other `<panic>`.
   const VTABLE: &ErrorVTable = &ErrorVTable {
-    cause_type: || "<panic>",
+    cause_type: any::type_name::<Box<dyn Any + Send>>,
     display: |any, formatter| formatter.write_str(Self::text(any)),
     debug: |any, formatter| formatter.write_str(Self::text(any)),
     as_error: |_| None,
@@ -196,6 +202,18 @@ impl ActorError {
   /// Borrows the stored failure value as `&T` when its concrete type is `T`.
   pub fn downcast_ref<T: Any>(&self) -> Option<&T> {
     self.value.as_ref().downcast_ref::<T>()
+  }
+
+  /// Returns whether this is a caught panic whose payload no system has
+  /// described yet.
+  pub(crate) fn is_undescribed_panic(&self) -> bool {
+    self.value.as_ref().downcast_ref::<PanicPayloadHolder>().is_some_and(|holder| holder.description.is_none())
+  }
+
+  /// Returns the text of this failure, as `Throwable.getMessage`, or `None`
+  /// for a panic payload that no system has described.
+  pub(crate) fn text(&self) -> Option<String> {
+    (!self.is_undescribed_panic()).then(|| self.to_string())
   }
 
   /// Returns the Rust type name of the concrete failure value
