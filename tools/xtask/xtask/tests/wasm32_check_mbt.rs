@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::{
   fs,
   path::{Path, PathBuf},
@@ -340,17 +338,27 @@ fn optional(name: &str) -> String {
   format!("[dependencies]\n{name} = {{ path = \"../{name}\", optional = true }}\n")
 }
 
+/// The committed stand-in for `cargo`, which records each call and runs the real one. Two packages
+/// build this file, so the script is found from the repository root.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+#[cfg(unix)]
+fn recorder() -> PathBuf {
+  let script = "tools/xtask/xtask/tests/wasm32-check-stubs/cargo";
+  Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .map(|root| root.join(script))
+    .find(|script| script.is_file())
+    .unwrap()
+}
+
 fn run_cli_with_cargo_log(root: &Path, args: &[&str]) -> (Output, Vec<String>) {
   let mut cmd = Command::new(cli());
   cmd.arg("wasm32-check").args(args).current_dir(root).env("CARGO_TARGET_DIR", root.join("target"));
   #[cfg(unix)]
   let log = {
     let log = root.join("cargo-calls.log");
-    let wrapper = root.join("cargo-record.sh");
-    fs::write(&wrapper, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CARGO_CALL_LOG\"\nexec \"$REAL_CARGO\" \"$@\"\n")
-      .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
-    cmd.env("CARGO", &wrapper).env("REAL_CARGO", env!("CARGO")).env("CARGO_CALL_LOG", &log);
+    cmd.env("CARGO", recorder()).env("REAL_CARGO", env!("CARGO")).env("CARGO_CALL_LOG", &log);
     log
   };
   let output = cmd.output().unwrap();

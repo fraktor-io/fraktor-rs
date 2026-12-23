@@ -45,6 +45,8 @@ use crate::kernel::tests::UnwindCatcher;
 mod bounded_death_watch_mbt_test;
 mod bounded_stash_mbt_test;
 #[cfg(feature = "test-support")]
+mod child_announcement_mbt_test;
+#[cfg(feature = "test-support")]
 mod child_name_reservation_mbt_test;
 mod constructor_children_mbt_test;
 mod death_watch_mbt_test;
@@ -4967,6 +4969,25 @@ mod stage4a {
   }
 
   #[test]
+  fn a_child_of_a_function_reference_frees_its_name_when_it_ends() {
+    let mut system = with_catcher("Stage4aFunctionRefChildName");
+    let parent = system.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
+    let start = |system: &ActorSystem| {
+      system.downgrade().spawn_child(&parent, Props::empty(), Some("kid"), SupervisorStrategy::default_strategy())
+    };
+    let first = start(&system);
+    system.run_until_idle();
+    system.stop(&first);
+    system.run_until_idle();
+    assert!(system.is_actor_terminated(&first));
+    assert_eq!(system.executor_for_test().children_of(&parent), []);
+
+    let second = start(&system);
+    assert_ne!(first, second);
+    assert_eq!(system.executor_for_test().children_of(&parent), [second]);
+  }
+
+  #[test]
   fn a_child_of_a_function_reference_whose_decider_panics_is_resumed() {
     let mut system = with_catcher("Stage4aFunctionRefDecider");
     let log = new_log();
@@ -7319,6 +7340,26 @@ mod closed_mailbox_system_messages {
     assert_eq!(dead.recipient(), &target);
   }
 
+  // A parent is told of a started child only when it logs the child. One that
+  // has stopped cannot take it, so `Supervise` is a dead letter, as the mailbox
+  // of a stopped actor makes it upstream (`Mailboxes.scala:62-63`).
+  #[test]
+  fn a_started_child_of_a_closed_mailbox_announces_itself_to_dead_letters() {
+    let (mut executor, _bus, reports) = executor_with_reports();
+    let (parent, _held) = actor_with_a_closed_mailbox(&mut executor);
+
+    let child = executor.spawn_child(&parent, Props::new(|| Sink), None, SupervisorStrategy::default_strategy());
+
+    let seen = reports.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    let dead = seen[0].downcast_ref::<DeadLetter>().expect("a plain dead letter");
+    let Some(SystemMessage::Supervise { child: announced }) = dead.message().downcast_ref::<SystemMessage>() else {
+      panic!("the dead letter should announce the child");
+    };
+    assert_eq!(announced, &child);
+    assert_eq!(dead.recipient(), &parent);
+  }
+
   // Issue #297: `Terminate` and `DeathWatchNotification` for a closed
   // mailbox are suppressed, and the dead letter listener does not count them.
   //
@@ -7986,10 +8027,10 @@ mod full_bounded_mailbox {
       RunLimits::new(Throughput::new(super::MANUAL_THROUGHPUT)),
       &SpinLockFactory,
       Arc::downgrade(&executor.manual),
-      executor.dead_letter_route(),
+      Arc::clone(&executor.refused_route),
     ));
     let path = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "FullBoundedMailbox"))).with_child("full");
-    let target = ActorRef::for_mailbox(super::next_actor_id(), Arc::new(path), mailbox);
+    let target = ActorRef::for_mailbox(super::next_actor_id(), path, mailbox);
 
     target.tell("first", sender.clone());
     target.tell("second", sender.clone());
@@ -9510,7 +9551,10 @@ mod stage4c2_tests {
       ActorRefKind::Child,
       true,
     );
-    assert!(matches!(dup_result, Err(ActorCreationError::InvalidName(_))));
+    let Err(ActorCreationError::InvalidName(taken)) = dup_result else {
+      panic!("the name is taken: {dup_result:?}");
+    };
+    assert_eq!(taken.to_string(), "actor name [dup] is not unique!");
     assert_eq!(
       name_taken_drops.load(Ordering::SeqCst),
       1,
@@ -10432,7 +10476,7 @@ mod stage4c2_tests {
 
   fn boundary_alias(executor: &SharedTables, actor: &ActorRef) -> ActorRef {
     let (id, generation) = actor.key();
-    ActorRef::new(id, generation, Arc::new(actor.path()), executor.boundary.clone())
+    ActorRef::new(id, generation, actor.path(), executor.boundary.clone())
   }
 
   struct RegistersOnStop {

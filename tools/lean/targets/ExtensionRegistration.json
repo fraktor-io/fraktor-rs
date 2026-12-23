@@ -4,11 +4,12 @@
     "crates/actor/kernel-domain/src/extension/extension_caller.rs",
     "crates/actor/kernel-domain/src/extension/preparation_order.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/ExtensionRegistration.lean",
-    "tools/lean/ExtensionRegistration/*"
+    "tools/lean/product/ExtensionRegistration.lean",
+    "tools/lean/product/ExtensionRegistration/*"
   ],
-  "axioms_file": "ExtensionRegistration/Axioms.lean",
+  "axioms_file": "product/ExtensionRegistration/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::extension::extension_caller::ExtensionCaller::reenters,crate::extension::extension_caller::ExtensionCaller::may_wait_for_typed_owner,crate::extension::preparation_order::PreparationOrder::new,crate::extension::preparation_order::PreparationOrder::then,crate::extension::preparation_order::PreparationOrder::prepend_to,crate::extension::preparation_order::PreparationOrder::prepares,crate::extension::preparation_order::PreparationOrder::steps",
@@ -17,8 +18,8 @@
     "llbc_name": "ExtensionRegistration.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/ExtensionRegistration/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/ExtensionRegistration/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/product/ExtensionRegistration/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/product/ExtensionRegistration/Funs.lean"}
     ]
   }
 }

@@ -1,22 +1,13 @@
 {
   "spec": "crates/persistence/domain/specs/persistence_effector.qnt",
-  "source": "crates/persistence/domain/tests/persistence_effector_mbt_test.rs",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_effector_mbt_test.rs",
   "layer": "domain",
   "target_crate": "fraktor-persistence-domain",
   "role": "negative",
-  "mode": "fixture",
-  "package": "fraktor-persistence-domain",
-  "target": "persistence_effector_mbt_test",
-  "test": "persistence_effector_rejects_each_broken_effector",
-  "job": "check",
-  "step": "cargo test",
-  "fixtures": [
-    "crates/persistence/domain/tests/persistence_effector_BugCompletionDropsStop_traces.json",
-    "crates/persistence/domain/tests/persistence_effector_BugStashWhileStopping_traces.json",
-    "crates/persistence/domain/tests/persistence_effector_BugStoppedTakesEvents_traces.json",
-    "crates/persistence/domain/tests/persistence_effector_BugOverflowStashes_traces.json",
-    "crates/persistence/domain/tests/persistence_effector_BugDeferredRetains_traces.json",
-    "crates/persistence/domain/tests/persistence_effector_BugEphemeralWritesJournal_traces.json"
-  ],
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "test": "persistence_effector_mbt_test::persistence_effector_rejects_each_broken_effector",
+  "job": "quint",
+  "step": "Persistence kernel MBT"
 }

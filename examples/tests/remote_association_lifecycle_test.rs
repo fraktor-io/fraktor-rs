@@ -13,7 +13,6 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   failure_detector::{
@@ -93,7 +92,6 @@ type TestAssoc = ArteryAssociation<
 struct TcpPeer {
   assoc: TestAssoc,
   inbound: InboundConnection<TextSerializer>,
-  manifests: InboundCompression<String>,
   rx: mpsc::Receiver<(u8, Vec<u8>)>,
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
   magic: [u8; 4],
@@ -131,7 +129,6 @@ impl TcpPeer {
     Self {
       assoc,
       inbound: InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TextSerializer),
-      manifests: InboundCompression::new(0),
       rx,
       reader: Some(reader),
       magic: magic.bytes(),
@@ -155,7 +152,6 @@ impl TcpPeer {
         &wire,
         &mut self.assoc,
         OwnControlLane,
-        &mut self.manifests,
         |env, msg| out.push((env.header().origin_uid, msg)),
         |err| panic!("unexpected drop: {err:?}"),
       )

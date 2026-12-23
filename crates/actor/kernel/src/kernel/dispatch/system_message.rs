@@ -261,10 +261,12 @@ pub(crate) enum SystemMessage {
   Failed(Box<Failure>),
   /// Stop the actor (Pekko's `Terminate`).
   Terminate,
-  /// Ask the parent to point a deferred child (Pekko's `Supervise`).
-  /// The port sends this only when the child still needs pointing (`async = true`).
+  /// Ask the parent to take on a child (Pekko's `Supervise`): to point one
+  /// that still needs it (`async = true`), and to log the child when lifecycle
+  /// debugging is on. A child that needs neither is announced only to a parent
+  /// that has stopped, where the message becomes a dead letter.
   Supervise {
-    /// The child whose reservation the parent points.
+    /// The child the parent takes on.
     child: ActorRef,
   },
   /// Register `watcher` as a watcher of `watchee` (Pekko's `Watch`).

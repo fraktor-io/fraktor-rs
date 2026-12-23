@@ -25,6 +25,62 @@ Only an external replay through public API proves `interface`. An `interface` sp
 
 A spec without the line is rejected. A tool cannot tell from the text what a spec models, so the author declares the kind and the command checks that the replays earn it.
 
+### 1.1 The Pekko source and the intended differences
+
+Every new spec, and every existing spec that a change edits, states three things in the comment at the top of the file, after the kind line and before the model:
+
+1. The Pekko v2.0.0 code it corresponds to, as file and lines at the commit in [`pekko-baseline.env`](../../tools/pekko-source/pekko-baseline.env).
+2. What it changes on purpose, and why.
+3. If Pekko has no counterpart for the spec or for a part of it, that it has none.
+
+A replay shows that the code follows the model. It does not show that the model follows Pekko. A spec of a mechanism that Pekko does not have can pass every check, and nobody notices the difference unless the spec names it.
+
+The statement is prose. It has no fixed format or tag. This example is modelled on `crates/actor/bundle/specs/scheduler_catch_up.qnt`:
+
+```quint
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
+
+// How one turn of the system's driver catches the scheduler up after a clock jump.
+//
+// Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:
+// - `schedule` (:223-240) puts a task with a positive delay into a queue.
+// - `checkQueue` (:284-305) moves the queued tasks into the wheel.
+// - `nextTick` (:331-369) steps one bucket per pass, with no limit, on a thread of its own.
+//
+// Changed on purpose: a tick budget can limit the ticks of one turn. fraktor runs the
+// scheduler inside the system's driver, and a host such as a browser main thread cannot
+// preempt a long turn. Without a budget the turn steps every due tick, as Pekko does.
+//
+// Also changed on purpose: a turn moves an empty wheel to the clock in one step, where Pekko
+// steps every empty bucket. Pekko's thread steps the wheel even when no task is scheduled.
+// A turn with nothing scheduled does nothing here, so the wheel can fall far behind the
+// clock, and stepping the empty buckets would run no task.
+//
+// The budget itself has no counterpart in Pekko.
+module scheduler_catch_up { ... }
+```
+
+How far a spec may differ depends on its kind:
+
+| Kind | Relation to Pekko |
+|---|---|
+| `interface` | Matches Pekko's public contract closely. Each difference also needs its record in [`docs/pekko-differences/`](../pekko-differences/README.md). |
+| `boundary`, `impl` | May differ in detail, but stays close to Pekko's semantics. Where it differs, the comment says why. A difference that a user can observe needs the same record as for `interface`. |
+
+A spec of a tool, or of a module that Pekko does not have, states only that there is no counterpart. `crates/edge/kernel/specs/edge_frame_stream.qnt` does this.
+
+Read and cite only the sources that the [clean-room policy](../guides/porting-and-design.md#9-clean-room-policy-no-gpl-family-code-or-dependencies) allows. Where Pekko calls the JDK, cite the line in Pekko that makes the call, never JDK source.
+
+The independent reviewer opens the cited Pekko code next to the spec and checks that:
+
+- the cited lines exist at the baseline commit and are the code that the spec models;
+- every difference between the two is stated, with a reason that holds;
+- a claim that Pekko has no counterpart is true;
+- a difference that needs a record in `docs/pekko-differences/` has one.
+
+A missing statement or an unstated difference is a review finding. No CI check covers this section, and `xtask spec-kind` reads only the kind line. Existing specs that no change edits are not rewritten.
+
 ## 2. Public surface
 
 The public API is every `pub` item of a public library crate that appears in rustdoc. Such an item is declared `pub`, is reachable through `pub mod` paths from the crate root, and is not `#[doc(hidden)]`. Re-exports are forbidden in this repository, so no rule here depends on them.
@@ -90,7 +146,7 @@ A spec newer than the inventory takes the kind its replays prove. The 8 example 
 A replay that has to move may drive steps of its model through items that are not public: the executor (`Executor::lend`), an actor cell's state, a stage's private fields, a restricted constructor, or `test_support`. The slice that moves it does this, in order, and stops at the first step that works:
 
 1. Drive the step through public API. Most steps have a public trigger: a message, a public method, or a public setting that the restricted item stands in for. Replace the restricted call with that trigger.
-2. When the step has no public trigger, check what the spec states. A model step no caller can trigger is mechanism, not contract. Split the spec in the same slice: the contract (the steps a user triggers and what a user observes) stays in the `interface` spec with an external replay, and the mechanism moves to a new `impl` spec, whose header and text state only the mechanism and which keeps the in-crate replay. The split is reviewed as part of the slice; a split whose `interface` part loses a step a user can observe is a relabel and is rejected.
+2. When the step has no public trigger, check what the spec states. A model step no caller can trigger is mechanism, not contract. Split the spec in the same slice: the contract (the steps a user triggers and what a user observes) stays in the `interface` spec with an external replay, and the mechanism moves to a new `impl` spec, whose header and text state only the mechanism and which keeps the in-crate replay. The new spec names its own Pekko source and intended differences (section 1.1). The split is reviewed as part of the slice; a split whose `interface` part loses a step a user can observe is a relabel and is rejected.
 3. When the contract itself needs an item that is not public, the slice stops and asks the owner. The answer is either a new public item that Pekko v2.0.0 has as public API, added with its own test, or a change to the spec's contract. Never a `#[doc(hidden)]` or `test-support` item, a test-only constructor, or a weaker header. The first two are not public API even when `rustc` accepts them from an external test crate, and the reader of the next step reports them as in-crate (section 2). The repository forbids the third, and the fourth is an exception under another name.
 
 The header is the line after a first SPDX or editor-mode line, otherwise the first line. Line references to a spec in tracked documents moved down by one, except commit-pinned links.
@@ -99,7 +155,7 @@ The header is the line after a first SPDX or editor-mode line, otherwise the fir
 
 | Part | Verified by |
 |---|---|
-| `package_surface`, `replay_surface`, `replay_verdict`, `header_verdict`, `hint` in `tools/xtask/spec-kind-domain` | Lean 4 over the Aeneas extraction (`tools/lean/SpecKind.lean`), the Quint model, and the replay |
+| `package_surface`, `replay_surface`, `replay_verdict`, `header_verdict`, `hint` in `tools/xtask/spec-kind-domain` | Lean 4 over the Aeneas extraction (`tools/lean/tooling/SpecKind.lean`), the Quint model, and the replay |
 | Reading the header lines of `.qnt` files, and walking `crates/*/specs` and `tools/*/specs` | Tested only: the replay, `spec_kind_reads_headers_and_kinds`, `spec_kind_reads_tools_specs_and_rejects_bad_inputs` |
 | Reading `mbt-replays/` (positive registrations only), `cargo metadata` and the other manifests | Tested only: the replay (a tool in its own workspace), `spec_kind_names_a_tool_outside_the_root_workspace`, `spec_kind_skips_negative_registrations` |
 | The crate names a replay source roots a path at | Tested only: the replay (a non-library package arrives only by `use`) |

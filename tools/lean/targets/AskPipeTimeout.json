@@ -5,11 +5,12 @@
     "crates/actor/kernel-domain/src/pattern/ask_outcome_kind.rs",
     "crates/actor/kernel-domain/src/pattern/ask_pipe_delivery.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/AskPipeTimeout.lean",
-    "tools/lean/AskPipeTimeout/*"
+    "tools/lean/product/AskPipeTimeout.lean",
+    "tools/lean/product/AskPipeTimeout/*"
   ],
-  "axioms_file": "AskPipeTimeout/Axioms.lean",
+  "axioms_file": "product/AskPipeTimeout/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::pattern::ask_lifecycle::AskLifecycle::new,crate::pattern::ask_lifecycle::AskLifecycle::settled,crate::pattern::ask_lifecycle::AskLifecycle::is_completed,crate::pattern::ask_lifecycle::AskLifecycle::can_expire,crate::pattern::ask_lifecycle::AskLifecycle::pipe,crate::pattern::ask_lifecycle::AskLifecycle::reply,crate::pattern::ask_lifecycle::AskLifecycle::fail_reply,crate::pattern::ask_lifecycle::AskLifecycle::expire,crate::pattern::ask_lifecycle::AskLifecycle::terminate_system",
@@ -24,7 +25,7 @@
     "generated_files": [
       {
         "generated": "AskPipeTimeout.lean",
-        "committed": "tools/lean/AskPipeTimeout/Generated.lean"
+        "committed": "tools/lean/product/AskPipeTimeout/Generated.lean"
       }
     ]
   }

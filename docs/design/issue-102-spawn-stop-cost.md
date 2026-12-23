@@ -14,7 +14,7 @@ The three largest costs overlap, because the first one counts by owner and the o
 2. **Taking locks: 22.5 % of the samples.** One actor takes a lock 141 times from its creation to its end, 16 of them spin locks that the kernel makes itself.
 3. **Allocating and copying memory: 21.7 % of the samples.** One creation allocates 47 times and asks for 7 KB.
 
-The work lands in stages, one pull request each, the largest gain first. [Stage 1](#stage-1-one-map-per-parent-in-the-actor-tree) keeps a child in one map of the actor tree instead of four maps and two sets. [Stage 2](#stage-2-one-map-in-the-child-table-boxed-actor-entries) does the same for the child table of a parent and boxes the entries of the actor table. [Stage 3](#stage-3-fewer-sections-on-the-central-state) stops asking the shared state for what the actor already knows. Together they take 29 % of the instructions and 44 % of the allocated bytes away.
+The work lands in stages, one pull request each, the largest gain first. [Stage 1](#stage-1-one-map-per-parent-in-the-actor-tree) keeps a child in one map of the actor tree instead of four maps and two sets. [Stage 2](#stage-2-one-map-in-the-child-table-boxed-actor-entries) does the same for the child table of a parent and boxes the entries of the actor table. [Stage 3](#stage-3-fewer-sections-on-the-central-state) stops asking the shared state for what the actor already knows. [Stage 4](#stage-4-fewer-allocations-in-a-creation) allocates only what a new actor needs. Together they take 37 % of the instructions, 57 % of the allocations and 55 % of the allocated bytes away.
 
 ## How it was counted
 
@@ -265,3 +265,68 @@ Measured like stage 2, with stage 2 as the version before. These are the medians
 | Allocated bytes of the whole life | 7,340 | 5,290 | −28 % |
 
 A creation now takes the central lock 19 times and a stop 19 times. A message still takes it 6 times, all of them in the thread pool task. The bytes fall because a system message that comes alone no longer goes through a queue of its own. The whole life takes 11 % fewer instructions with 10 children and 14 % fewer with 10,000. This note claims no gain in time, because the machine was busy.
+
+## Stage 4: fewer allocations in a creation
+
+### Before
+
+After stage 3 the allocator is the largest cost of a creation. An instruction profile on Linux gives it 26 % of the instructions, more than the locks (8 %) and the work inside the central sections (12 %) together. One creation allocates 37.6 times. 20 of these allocations hold nothing that the actor needs:
+
+| Place | Allocations | What they hold |
+|:--|--:|:--|
+| Resolving the name of the dispatcher, seven times for one creation | 7 | A list of the names seen so far, which stops a cycle of aliases. Most names are not an alias |
+| Looking up the deployment for the path | 5 | A copy of the path as text, even in a system without deployments |
+| The two routes for what the mailbox turns away | 4 | The same two functions for every actor |
+| Drawing the name of an unnamed child | 2 | A first buffer that is too small, and a copy of the name for the path |
+| Queueing the first system message | 1 | Room for four messages (768 bytes), although `Create` comes alone |
+| The path in the handle of the actor | 1 | A shared pointer to a path that is a shared pointer itself |
+
+The creation also sends `Supervise` to the parent, which wakes it, takes the central lock twice and in most cases finds nothing to do. The parent has work only when the child still waits for its start, or when lifecycle events are logged.
+
+### After
+
+- The list against alias cycles is filled only when a name is an alias.
+- The lookup of a deployment borrows the names of the path, and a system without deployments answers at once.
+- A system builds the two routes once, and its mailboxes share them.
+- The name of an unnamed child is written into one buffer, and the path takes that buffer over.
+- The queue of system messages keeps its first message in place and allocates only for a second one.
+- A handle holds its path directly.
+- The parent of a started child gets `Supervise` only when lifecycle events are logged or the parent has closed, and it gets it before the child starts. A child that waits for its start is announced as before.
+
+### Why nobody can see a difference
+
+| Behavior | Before and after |
+|:--|:--|
+| An alias that leads to itself, and a chain of more than 20 names, are refused | The same names are compared. The first name is compared by itself instead of through the list |
+| A deployment applies to its path, with wildcards | The same names reach the same lookup |
+| A message for a stopped actor goes to dead letters, also after the end of the system | The shared route keeps what each route kept before: the state of the dead letters and their handle |
+| System messages are handled in the order they arrive, and `Create` first | A test compares the queue with a plain double-ended queue for every sequence of six steps |
+| A panic in one system message leaves the later ones in the mailbox, in order | The rest of the batch goes back in front of the queue, as before |
+| `now supervising` is published when lifecycle events are logged | The parent gets `Supervise` in that case |
+| A child that is created under a parent that has just stopped leaves `Supervise` in the dead letters | `Supervise` is sent to a parent whose mailbox is closed |
+| The parent starts a child that was created from outside | This child still waits for its start, so the parent gets `Supervise` |
+
+Upstream sends `Supervise` with `async = false` for a started child (`dungeon/Dispatch.scala:110-113`). Its parent then only logs the child, because `handleSupervise` does nothing unless `async` is true (`ActorCell.scala:712-733`).
+
+One difference can be seen, and it removes a deviation from upstream. Upstream queues `Supervise` while it builds the child (`ActorRef.scala:343`) and starts the child afterwards (`dungeon/Dispatch.scala:130-134`). The kernel did this the other way around. A child on the calling thread runs inside its own start. When it ended there, or stopped its parent there, the parent could close before `Supervise` came, and `Supervise` was a dead letter that upstream never has. The kernel now looks at the parent and sends before the start. A parent that is open at that moment waits for the child before it closes, so nothing can overtake the look.
+
+`child_announcement.qnt` is a new Quint model of this rule. It follows each creation twice, with the rule of the kernel and with every parent told as upstream does, and its invariant states that the two never differ. The replay runs it against a real system, with three negative controls: the announcement after the start, a parent that logs and is not told, and a closed parent that is not told.
+
+No other model changes. The queue, the routes, the names and the lookups give the same answers in the same order. The other models that contain `Supervise` cover the children that wait for their start (`top_level_attach.qnt`) and the log of the parent (`death_watch_debug.qnt`), and both are replayed against the changed code.
+
+### Result
+
+Measured like stage 2, with stage 3 as the version before. These are the medians for 1,000 children:
+
+| Per actor | Before | After | Change |
+|:--|--:|--:|--:|
+| Allocations of one creation | 37.6 | 17.6 | −53 % |
+| Allocated bytes of one creation | 4,510 | 3,420 | −24 % |
+| Instructions of one creation | 37,000 | 27,100 | −27 % |
+| Instructions of one message | 9,120 | 9,120 | 0 % |
+| Instructions of one stop | 25,300 | 25,100 | −1 % |
+| Instructions of the whole life | 71,500 | 61,400 | −14 % |
+| Allocations of the whole life | 45.0 | 25.0 | −44 % |
+| Lock takes of the whole life | 92 | 87 | −5 % |
+
+A creation now takes the central lock 16 times. Two of the takes that are gone were the handling of `Supervise` in the parent, the third built a route. The whole life takes 12 % fewer instructions with 10 children and 14 % fewer with 10,000. These counts, too, are from before [#2304](https://github.com/fraktor-io/fraktor-rs/pull/2304) and [#2312](https://github.com/fraktor-io/fraktor-rs/pull/2312). With both, a creation takes the central lock 12 times and a stop 15 times, and the whole life takes 58,300 instructions and 23 allocations. This note claims no gain in time, because the machine was busy.

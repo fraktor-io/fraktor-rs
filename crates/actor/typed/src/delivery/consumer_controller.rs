@@ -53,7 +53,9 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
     Self(ConsumerCommand::Start(consumer))
   }
 
-  /// Connects to the producer controller once the destination is available.
+  /// Connects to a producer controller. Messages wait until the destination is
+  /// available. A consumer controller connected to another producer controller
+  /// discards the messages of that one from now on.
   #[must_use]
   pub const fn register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self {
     Self(ConsumerCommand::Register(producer))

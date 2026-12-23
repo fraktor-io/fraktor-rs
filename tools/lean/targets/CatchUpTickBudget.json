@@ -3,8 +3,9 @@
     "crates/actor/kernel-domain/src/actor/catch_up_tick_budget.rs",
     "crates/actor/kernel-domain/src/actor/catch_up_turn.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/CatchUpTickBudget/*"
+    "tools/lean/product/CatchUpTickBudget/*"
   ],
   "roots": [
     "CatchUpTickBudget.Types",
@@ -12,7 +13,7 @@
     "CatchUpTickBudget.Proofs",
     "CatchUpTickBudget.Axioms"
   ],
-  "axioms_file": "CatchUpTickBudget/Axioms.lean",
+  "axioms_file": "product/CatchUpTickBudget/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::actor::catch_up_turn::CatchUpTurn::plan,crate::actor::catch_up_tick_budget::CatchUpTickBudget::new,crate::actor::catch_up_tick_budget::CatchUpTickBudget::turn",
@@ -27,11 +28,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/CatchUpTickBudget/Types.lean"
+        "committed": "tools/lean/product/CatchUpTickBudget/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/CatchUpTickBudget/Funs.lean"
+        "committed": "tools/lean/product/CatchUpTickBudget/Funs.lean"
       }
     ]
   }

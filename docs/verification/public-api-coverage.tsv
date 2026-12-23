@@ -436,6 +436,7 @@ pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::stop() -> Self	g
 pub const fn fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor::new() -> Self	data-value
 pub const fn fraktor_actor_typed::delivery::ConsumerController::register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ConsumerController::start(consumer: ActorRef<Delivery<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed::delivery::ProducerController::register_consumer(consumer: ActorRef<ConsumerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ProducerController::start(producer: ActorRef<RequestNext<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
 pub const fn fraktor_actor_typed::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
@@ -465,6 +466,7 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber:
 pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_domain::DeliveryArrival::decide(received: u64, seq: u64, first: bool, associated: bool, registering: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::acknowledge(self, seq: u64) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::apply_request(self, request: Self) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
@@ -545,6 +547,11 @@ pub const fn fraktor_edge_kernel::EdgeGatewayProxy::credits(&self) -> EdgeCredit
 pub const fn fraktor_edge_kernel::EdgeGatewayProxy::inbound_window(&self) -> EdgeCreditBudget	edge-gateway-proxy
 pub const fn fraktor_edge_kernel::EdgeGatewayProxy::new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self	edge-gateway-proxy
 pub const fn fraktor_edge_kernel::EdgeGatewayProxy::state(&self) -> EdgeSessionState	edge-gateway-proxy
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::credits(&self) -> EdgeCreditBudget	edge-gateway-session
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::is_connected(&self) -> bool	edge-gateway-session
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::link_mut(&mut self) -> Option<&mut L>	edge-gateway-session
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self	edge-gateway-session
+pub const fn fraktor_edge_kernel::EdgeGatewaySession::state(&self) -> EdgeSessionState	edge-gateway-session
 pub const fn fraktor_edge_kernel::message::EdgeActorId::new(value: u32) -> Self	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeActorId::value(self) -> u32	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeMessage::new(target: EdgeActorId, payload: Vec<u8>) -> Self	edge-message
@@ -693,6 +700,10 @@ pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::relative_e
 pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::size(&self) -> i64	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::width(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compress::HeavyHitters::max(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs(&self) -> &PeerCompression<String>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs_mut(&mut self) -> &mut PeerCompression<String>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests(&self) -> &PeerCompression<String>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests_mut(&mut self) -> &mut PeerCompression<String>	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::origin_uid(&self) -> u64	stored-value
@@ -764,6 +775,8 @@ pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::owns_fra
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::phase(&self) -> FramingPhase	remote-framing-decoder
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::stream(&self) -> Option<u8>	remote-framing-decoder
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::clock(&self) -> &C	stored-value
+pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::compression(&self) -> Option<&AssociationCompression>	remote-compression-drop
+pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::compression_mut(&mut self) -> Option<&mut AssociationCompression>	remote-compression-drop
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::deferred(&self) -> Option<&HandshakeMessage>	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::has_demand(&self) -> bool	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::has_offer(&self) -> bool	remote-handshake-runtime
@@ -1908,6 +1921,7 @@ pub enum fraktor_actor_typed::props::MailboxSelector	gap-typed-runtime
 pub enum fraktor_actor_typed::props::PropsEntry	data-value
 pub enum fraktor_actor_typed::props::PropsEntryKind	data-value
 pub enum fraktor_actor_typed::timer::TimerMode	gap-typed-runtime
+pub enum fraktor_actor_typed_domain::DeliveryArrival	typed-delivery
 pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
@@ -3292,6 +3306,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::ControlAwareQueue:
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::LoggerQueue::clean_up(&self, log_level: Option<LogLevel>, sink: Option<&dyn EventSink>)	logger-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::LoggerQueue::new(locks: &dyn LockFactory) -> Self	logger-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::classify(&self, envelope: Envelope) -> ClassifiedEnvelope	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::closes_on_drain(&self) -> bool	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::dequeue(&self) -> Option<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::drain(&self) -> Vec<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	message-queue
@@ -4487,6 +4502,12 @@ pub fn fraktor_edge_kernel::EdgeGatewayProxy::poll_link(&mut self, link: &mut dy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::queued_messages(&self) -> usize	edge-gateway-proxy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::reject_handshake(&mut self, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError>	edge-gateway-proxy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::tell(&mut self, message: &EdgeMessage, link: &mut dyn EdgeLinkPort) -> Result<EdgeTellOutcome, EdgeLinkError>	edge-gateway-proxy
+pub fn fraktor_edge_kernel::EdgeGatewaySession::close(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::exchange(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::open(&mut self, link: L)	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::queued_messages(&self) -> usize	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::stop(&mut self) -> Vec<EdgeMessage>	edge-gateway-session
+pub fn fraktor_edge_kernel::EdgeGatewaySession::tell(&mut self, message: &EdgeMessage) -> Result<EdgeTellOutcome, EdgeLinkError>	edge-gateway-session
 pub fn fraktor_edge_kernel::message::EdgeMessage::payload(&self) -> &[u8]	edge-message
 pub fn fraktor_edge_kernel::wire::EdgeFrameDecoder::next_frame(&mut self) -> Result<Option<EdgeFrame>, EdgeLinkError>	edge-frame-decoder
 pub fn fraktor_edge_kernel::wire::EdgeFrameDecoder::push(&mut self, bytes: &[u8])	edge-frame-decoder
@@ -4845,11 +4866,12 @@ pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::begin_in
 pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::compress(&self, entry: &T) -> (TableVersion, Option<u32>)	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::finish_install(&mut self) -> Option<TableVersion>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement(&mut self, from_uid: u64, table: CompressionTable<T>, local_uid: u64) -> bool	remote-compression-runtime
+pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement_ack(&mut self, from_uid: u64, version: TableVersion)	remote-compression-drop
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incarnation(&mut self, peer_uid: u64)	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::send_quarantined(&mut self, notice: &Quarantined)	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<M, O, T, C>, mut reply: impl ReplyRoute<O>, manifests: &mut InboundCompression<String>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<M>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<M, O, T, C>, mut reply: impl ReplyRoute<O>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<M>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
@@ -7468,6 +7490,9 @@ pub fraktor_actor_typed::timer::TimerMode::FixedDelayModeWithInitialDelay(Durati
 pub fraktor_actor_typed::timer::TimerMode::FixedRateMode	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::FixedRateModeWithInitialDelay(Duration)	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::SingleMode	gap-typed-runtime
+pub fraktor_actor_typed_domain::DeliveryArrival::Associate	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryArrival::Discard	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryArrival::Next	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::confirmed: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::first: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::through: u64	typed-delivery
@@ -9454,6 +9479,7 @@ pub struct fraktor_edge_domain::session::EdgeSessionTransition	edge-session-doma
 pub struct fraktor_edge_domain::wire::EdgeFrameLimit	edge-frame-limit
 pub struct fraktor_edge_kernel::EdgeClientBridge	edge-client-bridge
 pub struct fraktor_edge_kernel::EdgeGatewayProxy	edge-gateway-proxy
+pub struct fraktor_edge_kernel::EdgeGatewaySession<L>	edge-gateway-session
 pub struct fraktor_edge_kernel::message::EdgeActorId	edge-message
 pub struct fraktor_edge_kernel::message::EdgeMessage	edge-message
 pub struct fraktor_edge_kernel::wire::EdgeFrameDecoder	edge-frame-decoder
@@ -9542,6 +9568,7 @@ pub struct fraktor_remote_kernel::kernel::association::RemoteAssociation<M>	remo
 pub struct fraktor_remote_kernel::kernel::association::TickOutcome<M>	remote-association-state
 pub struct fraktor_remote_kernel::kernel::compress::CountMinSketch	remote-heavy-hitters
 pub struct fraktor_remote_kernel::kernel::compress::HeavyHitters<T>	remote-heavy-hitters
+pub struct fraktor_remote_kernel::kernel::compression::AssociationCompression	remote-compression-drop
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::InboundCompression<T>	remote-compression-runtime

@@ -5,11 +5,12 @@
     "crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs",
     "crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/ChildSelection.lean",
-    "tools/lean/ChildSelection/*"
+    "tools/lean/product/ChildSelection.lean",
+    "tools/lean/product/ChildSelection/*"
   ],
-  "axioms_file": "ChildSelection/Axioms.lean",
+  "axioms_file": "product/ChildSelection/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::actor::actor_ref::single_child::SingleChild::pick_from,crate::kernel::actor::actor_ref::uid_selector::UidSelector::from_raw,crate::kernel::actor::actor_ref::uid_selector::UidSelector::ANY,crate::kernel::actor::actor_ref::actor_uid::ActorUid::new,crate::kernel::actor::actor_ref::actor_uid::ActorUid::UNDEFINED,crate::kernel::actor::actor_ref::parent_cell::ParentCell::from_current",
@@ -25,7 +26,7 @@
     "generated_files": [
       {
         "generated": "ChildSelection.lean",
-        "committed": "tools/lean/ChildSelection/Generated.lean"
+        "committed": "tools/lean/product/ChildSelection/Generated.lean"
       }
     ]
   }

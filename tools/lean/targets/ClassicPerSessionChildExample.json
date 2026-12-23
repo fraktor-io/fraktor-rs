@@ -2,10 +2,11 @@
   "rust_paths": [
     "examples/src/classic_per_session_child/session.rs"
   ],
+  "src_dir": "examples",
   "lean_paths": [
-    "tools/lean/ClassicPerSessionChildExample.lean",
-    "tools/lean/ClassicPerSessionChildExample/*"
+    "tools/lean/examples/ClassicPerSessionChildExample.lean",
+    "tools/lean/examples/ClassicPerSessionChildExample/*"
   ],
-  "axioms_file": "ClassicPerSessionChildExample.lean",
+  "axioms_file": "examples/ClassicPerSessionChildExample.lean",
   "extract": null
 }

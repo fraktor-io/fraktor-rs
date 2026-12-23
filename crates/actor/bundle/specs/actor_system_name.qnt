@@ -16,7 +16,7 @@
 // `Normal` models Pekko v2.0.0 semantics. Broken modes (`AllowsEmpty`,
 // `AllowsLeadingSymbol`, `AllowsInvalidInner`) model validation defects that
 // violate `invariant` and serve as negative controls.
-// Lean 4 correspondence: `tools/lean/ActorSystemName/`.
+// Lean 4 correspondence: `tools/lean/product/ActorSystemName/`.
 module actor_system_name {
   type Mode =
     | Normal

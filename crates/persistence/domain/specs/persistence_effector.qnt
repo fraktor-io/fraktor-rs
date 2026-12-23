@@ -58,6 +58,10 @@ module persistence_effector {
   // breaks nothing, so its negative control fails.
   pure val BUG: str = "Fixed"
 
+  // The last action with its arguments, so that a replay can repeat it.
+  type Action = Init({ mode: str }) | Event({ event: str }) | Command
+
+  var lastAction: Action
   var phase: str
   // Whether a stop was requested during recovery or a write.
   var stopRequested: bool
@@ -79,6 +83,7 @@ module persistence_effector {
   pure def retains(bug: str, m: str): bool = m == Persisted or m == Ephemeral or (bug == "BugDeferredRetains" and m == Deferred)
 
   action initIn(bug: str, m: str): bool = all {
+    lastAction' = Init({ mode: m }),
     phase' = Recovering,
     stopRequested' = false,
     stashed' = 0,
@@ -109,6 +114,7 @@ module persistence_effector {
   action eventIn(bug: str, e: str): bool = {
     val after = eventStep(bug, phase, stopRequested, e)
     all {
+      lastAction' = Event({ event: e }),
       phase' = after.phase,
       stopRequested' = after.stop,
       stashed' = stashed,
@@ -138,6 +144,7 @@ module persistence_effector {
   action commandIn(bug: str): bool = {
     val d = commandStep(bug, phase, stopRequested, stashed)
     all {
+      lastAction' = Command,
       phase' = phase,
       stopRequested' = stopRequested,
       stashed' = stashed + if (d == "Stash") 1 else 0,

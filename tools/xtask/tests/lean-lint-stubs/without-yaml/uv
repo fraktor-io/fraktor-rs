@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in uv, for tests/lean_lint.rs. $MOCK/uv-offline-exit says whether yaml is cached (#2337).
+if [ "${1:-}" = "--version" ]; then
+  echo "uv 0.9.0"
+  exit 0
+fi
+if [ "${1:-}" = "run" ] && [ "${2:-}" = "--offline" ] && [ "${6:-}" = "-c" ]; then
+  exit "$(cat "$MOCK/uv-offline-exit")"
+fi
+printf '%s\n' "$*" >> "$MOCK/python-hygiene.log"
+exit 0

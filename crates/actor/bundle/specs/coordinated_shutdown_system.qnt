@@ -97,7 +97,7 @@ module coordinated_shutdown_system {
   }
 
   // Pure shutdown-hook admission and gating predicates (#390, proved in Lean 4
-  // under `tools/lean/ShutdownHookPolicy/`).
+  // under `tools/lean/product/ShutdownHookPolicy/`).
   pure def shouldRegisterSystemHook(jvmShutdownHooks: bool, runByShutdownHook: bool): bool =
     jvmShutdownHooks and runByShutdownHook
 

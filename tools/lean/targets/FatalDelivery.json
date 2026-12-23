@@ -6,13 +6,14 @@
     "crates/actor/kernel-domain/src/executor.rs",
     "crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/FatalDelivery.lean",
-    "tools/lean/FatalDelivery/*",
-    "tools/lean/RestartHistory/Types.lean",
-    "tools/lean/RestartHistory/Funs.lean"
+    "tools/lean/product/FatalDelivery.lean",
+    "tools/lean/product/FatalDelivery/*",
+    "tools/lean/product/RestartHistory/Types.lean",
+    "tools/lean/product/RestartHistory/Funs.lean"
   ],
-  "axioms_file": "FatalDelivery/Axioms.lean",
+  "axioms_file": "product/FatalDelivery/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::executor::fatal_delivery_state::FatalDeliveryState::record_escape,crate::executor::fatal_delivery_state::FatalDeliveryState::begin_handling,crate::executor::fatal_delivery_state::FatalDeliveryState::request_shutdown,crate::executor::fatal_delivery_state::FatalDeliveryState::begin_shutdown,crate::executor::fatal_delivery_state::FatalDeliveryState::finish,crate::executor::fatal_delivery_state::FatalDeliveryState::is_shutdown_requested",
@@ -27,11 +28,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/FatalDelivery/Types.lean"
+        "committed": "tools/lean/product/FatalDelivery/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/FatalDelivery/Funs.lean"
+        "committed": "tools/lean/product/FatalDelivery/Funs.lean"
       }
     ]
   }

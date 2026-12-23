@@ -4,12 +4,14 @@ version = "0.0.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-description = "Runs the kernel's source under loom, which tries every interleaving of the threads at the locks the port hands out (#1264)."
+description = "Runs the kernel's source under loom, which tries every interleaving of the threads at the locks the port hands out and at the atomics a model watches (#1264, #95)."
 
 # The kernel's source as this crate's library, as in tools/kernel-source-tests.
 # The kernel takes its locks from a `LockFactory` and its wait signals from the
 # execution host, both port abstractions: the models pass loom's lock and link
-# a host whose signals are loom's, and the product code is not changed.
+# a host whose signals are loom's, and the product code is not changed. The
+# name `portable_atomic` leads to src/atomics.rs, so that a model can also put
+# the kernel's own atomics under loom. The real crate has another name here.
 # The kernel's own unit tests run in tools/kernel-source-tests; here only the
 # models under tests/ run.
 [lib]
@@ -28,7 +30,7 @@ fraktor-actor-kernel-domain = { path = "../../crates/actor/kernel-domain" }
 fraktor-actor-port = { path = "../../crates/actor/port" }
 linkme = "=0.3.38"
 loom = "0.7"
-portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
+plain-portable-atomic = { package = "portable-atomic", version = "1", default-features = false, features = ["fallback", "critical-section"] }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }
 
 [target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
@@ -40,6 +42,6 @@ critical-section = { version = "1.2", default-features = false }
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
 
-# A resolution of its own: the models run only by hand, with
-# `RUSTFLAGS="--cfg loom"`, and never join the root workspace or the required CI.
+# A resolution of its own: the models run with `RUSTFLAGS="--cfg loom"`, by
+# hand and in the job `check` of CI (#1915), and never join the root workspace.
 [workspace]

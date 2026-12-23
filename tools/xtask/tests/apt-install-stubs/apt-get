@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in apt-get for tests/apt_install_action.rs (#2337).
+echo "apt-get $*" >> "$CALLS"

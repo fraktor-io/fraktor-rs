@@ -5,10 +5,11 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/event/utc_time_of_day.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/UtcTimeOfDay.lean",
-    "tools/lean/UtcTimeOfDay/*"
+    "tools/lean/product/UtcTimeOfDay.lean",
+    "tools/lean/product/UtcTimeOfDay/*"
   ],
-  "axioms_file": "UtcTimeOfDay/Axioms.lean",
+  "axioms_file": "product/UtcTimeOfDay/Axioms.lean",
   "extract": null
 }

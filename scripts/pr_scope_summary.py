@@ -35,7 +35,7 @@ HOT_FILE_PATTERNS = (
     "ledger/nodes.yaml",
     "docs/verification/public-api-*.tsv",
     "docs/verification/public-api-*.json",
-    "tools/lean/RestartHistory/*",
+    "tools/lean/product/RestartHistory/*",
 )
 
 FIX_HINT = (

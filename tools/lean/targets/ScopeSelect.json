@@ -6,11 +6,12 @@
     "tools/xtask/specs/scope_select.qnt",
     "tools/xtask/specs/merge_group_scope.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/ScopeSelect.lean",
-    "tools/lean/ScopeSelect/*"
+    "tools/lean/tooling/ScopeSelect.lean",
+    "tools/lean/tooling/ScopeSelect/*"
   ],
-  "axioms_file": "ScopeSelect/Axioms.lean",
+  "axioms_file": "tooling/ScopeSelect/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/selection-scope-domain",
     "start_from": "crate::verdict,crate::merge_group_scope_decision,crate::propagate_reverse_dep,crate::is_reverse_dep_closed",
@@ -19,8 +20,8 @@
     "llbc_name": "ScopeSelect.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/ScopeSelect/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/ScopeSelect/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/ScopeSelect/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/ScopeSelect/Funs.lean"}
     ]
   }
 }

@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/ForkJoinDecision.lean",
-    "tools/lean/ForkJoinDecision/*"
+    "tools/lean/product/ForkJoinDecision.lean",
+    "tools/lean/product/ForkJoinDecision/*"
   ],
-  "axioms_file": "ForkJoinDecision/Axioms.lean",
+  "axioms_file": "product/ForkJoinDecision/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/adaptor-std",
     "start_from": "crate::thread_pool::fork_join_decision::wakes_peer,crate::thread_pool::fork_join_decision::prefers_local,crate::thread_pool::fork_join_decision::next_streak",
@@ -20,7 +21,7 @@
     "generated_files": [
       {
         "generated": "Generated.lean",
-        "committed": "tools/lean/ForkJoinDecision/Generated.lean"
+        "committed": "tools/lean/product/ForkJoinDecision/Generated.lean"
       }
     ]
   }

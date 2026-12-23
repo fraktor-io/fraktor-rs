@@ -40,7 +40,7 @@ heavy-queue（別の担当）と syn-check の lock-callback（legacy-1591、別
   - `src/adaptor/case_line.rs`：1行1ノードの記述を読み、記録ごとの旗を数えて `NodeFacts` にする境界。台帳の YAML を読むアダプタは、Python を置き換えるときに足す。
   - `src/main.rs`：記述の行を読み、判定を出す。
   - `differential.py`：seed つきの乱数でノードを作り、同じ記述から Python の dict と、ignore の付いた試験を持つ Rust の試験のファイルを作って、今の Python の関数（`rollup.not_built_problems`・`rollup.ignore_problems`・`rollup.is_done`・`ledger_node_check._check_counts`・`check_needs.green_goals`）を呼び、Rust の判定と比べる。問題の種類ごとの件数まで比べ、1回も出ない種類があれば落ちる。
-- `tools/lean/ledger-domain`：共有の lake のプロジェクト `tools/lean` の lib `LedgerDomain`（`srcDir := "ledger-domain"`）。
+- `tools/lean/tooling/ledger-domain`：共有の lake のプロジェクト `tools/lean` の lib `LedgerDomain`（`srcDir := "ledger-domain"`）。
   - `extract.sh`：Charon と Aeneas（`lean-verify.yml` と同じ `nightly-2026.12.04-bdd300b`、`-all-computable -loops-to-rec`）で `LedgerDomain/Types.lean`・`Funs.lean` を作り直す。手で書いた外部の模型（axiom）は無い。
   - `LedgerDomain/Spec.lean`（rollup の判定の関数ごとの仕様）・`Done.lean`（`is_done`）・`CountSpec.lean`（`_check_counts` と ignore）・`Goal.lean`・`Gaps.lean`：証明。
   - `negative_control.sh`：規則を1つずつ壊した crate の写しから Lean を作り直し、証明と突き合わせの両方が退けることを示す。

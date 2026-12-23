@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stops after TERM only when $MOCK/worker.release exists, for tests/lean_lock.rs (#2337).
+trap 'touch "$MOCK/worker.handling"; while [ ! -e "$MOCK/worker.release" ]; do sleep 0.05; done; echo stopped >> "$MOCK/calls.log"; exit 0' TERM
+touch "$MOCK/worker.started"
+while :; do sleep 0.1; done

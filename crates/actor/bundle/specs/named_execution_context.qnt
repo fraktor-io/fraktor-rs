@@ -303,7 +303,7 @@ module named_execution_context {
   val pinnedExecutorNeedsOwner: bool =
     pinnedExecutorLive implies (pinnedContextLive or hasActivePinnedTask(pinnedTaskState))
 
-  // Pure precedence invariants mirrored in `tools/lean/DispatcherResolution/Proofs.lean`:
+  // Pure precedence invariants mirrored in `tools/lean/product/DispatcherResolution/Proofs.lean`:
   val callingThreadPrecedence: bool =
     Set(false, true).forall(isDef =>
       Set(false, true).forall(slot =>

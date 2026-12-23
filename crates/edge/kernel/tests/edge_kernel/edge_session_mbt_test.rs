@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
   model_value::{check, integer_pick, message_number, policy_pick, repetition_outcome, state_name},
-  replay::{agreed_actions, first_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
+  replay::{agreed_actions, assert_every_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
   test_link::{exchange, TestLink},
   test_time::{TestClock, TestTimer},
 };
@@ -252,7 +252,7 @@ impl State<SessionDriver> for Observed {
 /// Replays the walks that start with the action `init` of the spec.
 fn replay(init: &str) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
-  let driver = LoggedDriver::new(SessionDriver::new(EdgeOfflinePolicy::DropNewest), &log);
+  let driver = LoggedDriver::over_every_walk(SessionDriver::new(EdgeOfflinePolicy::DropNewest), &log);
   let config = Config {
     test_name: format!("edge_session {init}"),
     gen_config: RunConfig {
@@ -293,36 +293,59 @@ fn edge_session_matches_quint_spec() {
   assert_eq!(actions, expected.map(str::to_owned).into());
 }
 
-/// Every walk below breaks one rule of the protocol, and the replay must stop at the action and on
-/// the fields that the rule is about.
+/// Every walk below breaks one rule of the protocol. Each walk that disagrees must first do so in
+/// one of the ways that the broken rule can show.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn edge_session_rejects_each_mutant() {
-  let expected = [
-    ("initKeepsCreditsOnClose", Divergence::new("closeLink", &["credits"])),
-    ("initGrantsPastCapacity", Divergence::new("grantSome", &["credits"])),
-    ("initGrantsPastBufferRoom", Divergence::new("grantSome", &["credits"])),
-    ("initIgnoresBufferedOnReconnect", Divergence::new("handshakeAccept", &["credits"])),
-    ("initSendsWithoutCredit", Divergence::new("tellSome", &["credits", "lastOutcome", "refused"])),
-    ("initQueuesPastCapacity", Divergence::new("tellSome", &["dropped", "lastOutcome", "queued"])),
-    ("initEvictsTheNewMessage", Divergence::new("drainDelivered", &["lastDelivered"])),
-    ("initKeepsTheFlushedQueue", Divergence::new("handshakeAccept", &["queued"])),
-    ("initDeliversADuplicate", Divergence::new("drainDelivered", &["delivered"])),
-    ("initForgetsUndeliveredMessages", Divergence::new("stopBridge", &["undelivered"])),
-  ];
-  let found = expected.each_ref().map(|(mutant, _)| {
-    let (outcome, log) = replay(mutant);
-    (*mutant, first_divergence(mutant, outcome, log))
-  });
-  assert_eq!(found, expected);
+  // The action, and the fields that differ after it.
+  type Way = (&'static str, &'static [&'static str]);
+  // A window of another size leaves other credit. If messages wait, it lets another number of them
+  // through, with or without credit to spare.
+  const OTHER_GRANT: &[Way] =
+    &[("grantSome", &["credits"]), ("grantSome", &["queued"]), ("grantSome", &["credits", "queued"])];
+  const OTHER_WINDOW: &[Way] =
+    &[("handshakeAccept", &["credits"]), ("handshakeAccept", &["queued"]), ("handshakeAccept", &["credits", "queued"])];
 
-  let (outcome, log) = replay("initNeverCapsTheBackoff");
-  let backoff_divergence = first_divergence("initNeverCapsTheBackoff", outcome, log);
-  let allowed_backoff_actions = ["closeLink", "deadlineElapsed", "loseInFlight"];
-  assert!(
-    allowed_backoff_actions.contains(&backoff_divergence.action.as_str()),
-    "initNeverCapsTheBackoff diverged on unexpected action `{}` (allowed: {allowed_backoff_actions:?})",
-    backoff_divergence.action
-  );
-  assert_eq!(backoff_divergence.fields, vec!["armedMs".to_owned()]);
+  let expected: [(&str, &[Way]); 11] = [
+    // Only the model keeps its credit.
+    ("initKeepsCreditsOnClose", &[("closeLink", &["credits"])]),
+    // The model grants more than the gateway.
+    ("initGrantsPastCapacity", OTHER_GRANT),
+    ("initGrantsPastBufferRoom", OTHER_GRANT),
+    // The model opens with a larger window than the gateway.
+    ("initIgnoresBufferedOnReconnect", OTHER_WINDOW),
+    // The model sends the messages that the bridge refuses.
+    ("initSendsWithoutCredit", &[("tellSome", &["credits", "lastOutcome", "refused"])]),
+    // The model queues the messages that the bridge drops.
+    ("initQueuesPastCapacity", &[("tellSome", &["dropped", "lastOutcome", "queued"])]),
+    // The queue has kept another message as its newest one, which shows when it has arrived.
+    ("initEvictsTheNewMessage", &[("drainDelivered", &["lastDelivered"])]),
+    // Only the bridge removes the messages that it has sent.
+    ("initKeepsTheFlushedQueue", &[("handshakeAccept", &["queued"])]),
+    // The model buffers a message twice. That shows when it is drained, or before that in the smaller
+    // window that the buffer leaves: less credit, more messages that wait, or both.
+    (
+      "initDeliversADuplicate",
+      &[
+        ("drainDelivered", &["delivered"]),
+        ("grantSome", &["credits"]),
+        ("grantSome", &["queued"]),
+        ("grantSome", &["credits", "queued"]),
+        ("handshakeAccept", &["credits"]),
+        ("handshakeAccept", &["queued"]),
+        ("handshakeAccept", &["credits", "queued"]),
+      ],
+    ),
+    // Only the bridge returns the messages that it never sent.
+    ("initForgetsUndeliveredMessages", &[("stopBridge", &["undelivered"])]),
+    // The delay of the model grows past the limit, which shows when it is next armed. A session that
+    // was active starts again from the shortest delay, so `loseInFlight` cannot show it.
+    ("initNeverCapsTheBackoff", &[("closeLink", &["armedMs"]), ("deadlineElapsed", &["armedMs"])]),
+  ];
+  for (mutant, ways) in expected {
+    let (outcome, log) = replay(mutant);
+    let allowed: Vec<_> = ways.iter().map(|(action, fields)| Divergence::new(action, fields)).collect();
+    assert_every_divergence(mutant, outcome, log, &allowed);
+  }
 }

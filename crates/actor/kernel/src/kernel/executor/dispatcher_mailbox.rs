@@ -40,10 +40,7 @@ use fraktor_actor_port::{
 
 use super::{
   actor_cell::ActorCell,
-  executor_value::{
-    fallback_closed_system_message, Executor, ExecutorState, SharedTables, ACTOR_LOG_CLASS, DEFAULT_THROUGHPUT,
-    MANUAL_THROUGHPUT,
-  },
+  executor_value::{Executor, ExecutorState, SharedTables, ACTOR_LOG_CLASS, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
   spawn::SpawnOrigin,
 };
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
@@ -69,7 +66,7 @@ use crate::kernel::{
       UnboundedQueue, UnstartedQueue,
     },
     pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor, Ticket},
-    DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, SystemMessage, Throughput,
+    DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
     DEFAULT_DISPATCHER_ID,
   },
   sync::{Arc, LockCell},
@@ -928,7 +925,7 @@ impl SharedTables {
       RunLimits::new(pool.map_or(manual_throughput, |(_, throughput, _)| throughput))
     };
     let mailbox =
-      Mailbox::for_actor(queue, limits, &*self.locks, Arc::downgrade(&self.manual), self.dead_letter_route());
+      Mailbox::for_actor(queue, limits, &*self.locks, Arc::downgrade(&self.manual), Arc::clone(&self.refused_route));
     let mailbox = match unstarted {
       | Some(unstarted) => mailbox.with_unstarted_queue(unstarted),
       | None => mailbox,
@@ -985,19 +982,10 @@ impl SharedTables {
     is_logger_queue: bool,
     has_bounded_deque: bool,
   ) -> Arc<Mailbox<ActorCell>> {
-    let weak_shared = self.self_shared();
-    let refused_system_route: Arc<dyn Fn(SystemMessage, ActorRef) + Send + Sync> =
-      Arc::from(Box::new(move |message, recipient| {
-        if let Some(shared) = weak_shared.upgrade() {
-          shared.route_closed_system_message(message, recipient);
-        } else {
-          fallback_closed_system_message(message);
-        }
-      }) as Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync>);
     let mailbox = mailbox
       .with_deferred_start(deferred)
       .with_reservations(Arc::clone(&self.reservations))
-      .with_refused_system_route(refused_system_route)
+      .with_refused_system_route(Arc::clone(&self.refused_system_route))
       .with_logger_queue(is_logger_queue)
       .with_bounded_deque(has_bounded_deque);
     Arc::new(mailbox)

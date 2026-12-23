@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# A ps that waits for the test before each listing, for tests/lean_lock.rs (#2337).
+echo tick > "$MOCK/ps-req.fifo"
+IFS= read -r _ack < "$MOCK/ps-ack.fifo"
+exec "$REAL_PS" "$@"

@@ -426,7 +426,7 @@ fn divergence_drop_unclosed_mailbox(states: &[State]) -> Option<Divergence> {
           .with_pool_slot(Some(0)),
         );
         let path = ActorPath::from_string("pekko://DropUnclosedMbt").expect("valid path");
-        let a = ActorRef::for_mailbox(1, Arc::new(path), Arc::clone(&mb));
+        let a = ActorRef::for_mailbox(1, path, Arc::clone(&mb));
         mb.attach_observer(&a);
         mb.observer.notify_registered();
         actor = Some(a);
@@ -517,7 +517,7 @@ fn divergence_close_before_register(states: &[State]) -> Option<Divergence> {
           .with_pool_slot(Some(0)),
         );
         let path = ActorPath::from_string("pekko://CloseBeforeRegisterMbt").expect("valid path");
-        let a = ActorRef::for_mailbox(1, Arc::new(path), Arc::clone(&mb));
+        let a = ActorRef::for_mailbox(1, path, Arc::clone(&mb));
         mb.attach_observer(&a);
         actor = Some(a);
         mailbox = Some(mb);

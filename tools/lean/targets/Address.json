@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/actor/address.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/Address.lean",
-    "tools/lean/Address/*"
+    "tools/lean/product/Address.lean",
+    "tools/lean/product/Address/*"
   ],
-  "axioms_file": "Address/Axioms.lean",
+  "axioms_file": "product/Address/Axioms.lean",
   "extract": null,
   "depends_on": [
     "RestartHistory"

@@ -3,12 +3,13 @@
     "crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs",
     "crates/actor/port/src/clock.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/RoundUp.lean",
-    "tools/lean/RoundUp/*",
-    "tools/lean/CoreTime.lean"
+    "tools/lean/product/RoundUp.lean",
+    "tools/lean/product/RoundUp/*",
+    "tools/lean/product/CoreTime.lean"
   ],
-  "axioms_file": "RoundUp/Axioms.lean",
+  "axioms_file": "product/RoundUp/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::actor::scheduler::round_up::round_up",
@@ -24,19 +25,19 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/RoundUp/Types.lean"
+        "committed": "tools/lean/product/RoundUp/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/RoundUp/Funs.lean"
+        "committed": "tools/lean/product/RoundUp/Funs.lean"
       },
       {
         "generated": "TypesExternal_Template.lean",
-        "committed": "tools/lean/RoundUp/TypesExternal_Template.lean"
+        "committed": "tools/lean/product/RoundUp/TypesExternal_Template.lean"
       },
       {
         "generated": "FunsExternal_Template.lean",
-        "committed": "tools/lean/RoundUp/FunsExternal_Template.lean"
+        "committed": "tools/lean/product/RoundUp/FunsExternal_Template.lean"
       }
     ]
   }

@@ -4,11 +4,12 @@
     "tools/module-file-domain/src/lib.rs",
     "tools/module-file-domain/specs/module_file.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/ModuleFile.lean",
-    "tools/lean/ModuleFile/*"
+    "tools/lean/tooling/ModuleFile.lean",
+    "tools/lean/tooling/ModuleFile/*"
   ],
-  "axioms_file": "ModuleFile/Axioms.lean",
+  "axioms_file": "tooling/ModuleFile/Axioms.lean",
   "extract": {
     "crate_dir": "tools/module-file-domain",
     "start_from": "crate",
@@ -17,7 +18,7 @@
     "llbc_name": "Decision.llbc",
     "aeneas_flags": ["-all-computable", "-loops-to-rec"],
     "generated_files": [
-      {"generated": "Decision.lean", "committed": "tools/lean/ModuleFile/Decision.lean"}
+      {"generated": "Decision.lean", "committed": "tools/lean/tooling/ModuleFile/Decision.lean"}
     ]
   },
   "depends_on": []

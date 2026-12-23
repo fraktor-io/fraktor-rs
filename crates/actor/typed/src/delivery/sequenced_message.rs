@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2019-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! One message on its way from a producer controller to a consumer controller.
+
+use alloc::string::String;
+
+use super::ProducerController;
+use crate::actor_ref::ActorRef;
+
+#[derive(Clone, Debug)]
+pub(super) struct SequencedMessage<T> {
+  pub(super) producer_id: String,
+  pub(super) seq_nr: u64,
+  pub(super) message: T,
+  /// The consumer controller associates with `producer_controller` on this message.
+  pub(super) first: bool,
+  /// The producer controller wants an `Ack` for this message.
+  pub(super) ack: bool,
+  pub(super) producer_controller: ActorRef<ProducerController<T>>,
+}

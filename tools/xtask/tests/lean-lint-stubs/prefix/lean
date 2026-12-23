@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in lean that answers only in tools/lean of the test, for tests/lean_lint.rs (#2337).
+cwd="$(pwd -P)"
+if [ "$cwd" != "$MOCK/tools/lean" ]; then
+  echo "unexpected cwd: $cwd" >&2
+  exit 1
+fi
+if [ ! -f lean-toolchain ]; then
+  echo "missing lean-toolchain in $cwd" >&2
+  exit 1
+fi
+echo "/fake/pinned/toolchain"

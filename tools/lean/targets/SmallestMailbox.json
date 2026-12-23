@@ -9,10 +9,11 @@
     "crates/actor/kernel-domain/src/routing/smallest_mailbox_choice.rs",
     "crates/actor/kernel-domain/src/routing/smallest_mailbox_scan.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/SmallestMailbox.lean",
-    "tools/lean/SmallestMailbox/*"
+    "tools/lean/product/SmallestMailbox.lean",
+    "tools/lean/product/SmallestMailbox/*"
   ],
-  "axioms_file": "SmallestMailbox/Axioms.lean",
+  "axioms_file": "product/SmallestMailbox/Axioms.lean",
   "extract": null
 }

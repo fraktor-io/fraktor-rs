@@ -4,8 +4,6 @@
 // writes the try order and `key_1` to `key_3`, attempt N uses `key_N`, and after each attempt
 // `next` reads the conclusion and the execution log the action leaves at one fixed path.
 use serde_json::{json, Value};
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::{
   env, fs,
   path::{Path, PathBuf},
@@ -20,14 +18,9 @@ const BASE: &str = "89abcdef0123456789abcdef0123456789abcdef";
 /// The log claude-code-action wrote for a rejected key: captured from Claude Code 2.1.345, the
 /// version the pinned action installs, run with an invalid `ANTHROPIC_API_KEY`.
 const REJECTED_KEY: &str = include_str!("claude_review_rejected_key.json");
-const GH: &str = r#"#!/bin/sh
-case "$*" in
-  "api --paginate repos/org/project/pulls/42") cat "$MOCK/pull.json" ;;
-  "api --paginate repos/org/project/pulls/42/files") echo '[{"filename":"crates/actor/bundle/src/lib.rs"}]' ;;
-  "api --paginate repos/org/project/issues/42/comments") echo '[]' ;;
-  *) exit 1 ;;
-esac
-"#;
+/// The committed stand-in for `gh`. A test must not run a file it has just written: a child that
+/// another test forks at that moment still holds it open for writing (`ETXTBSY`, #2337).
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/claude-review-keys-stubs");
 
 /// A world in which one input disagrees with the trace on purpose.
 #[derive(Clone, Copy, PartialEq)]
@@ -144,11 +137,6 @@ fn attempt_log(result: &str) -> Option<Value> {
 }
 
 fn stub(dir: &Path) {
-  let bin = dir.join("bin");
-  fs::create_dir(&bin).unwrap();
-  fs::write(bin.join("gh"), GH).unwrap();
-  #[cfg(unix)]
-  fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
   fs::write(dir.join("pull.json"), json!({"head": {"sha": SHA, "repo": {"full_name": REPO}}, "base": {"sha": BASE}}).to_string())
     .unwrap();
   fs::write(dir.join("event.json"), json!({"action": "opened", "pull_request": {"number": 42}}).to_string()).unwrap();
@@ -161,7 +149,7 @@ fn gate(dir: &Path, unix: u64, flags: [&str; 3]) -> (bool, Vec<(String, String)>
   let out = xtask_cli()
     .args(["claude-review", "gate"])
     .env_clear()
-    .env("PATH", format!("{}:/usr/bin:/bin", dir.join("bin").display()))
+    .env("PATH", format!("{STUBS}:/usr/bin:/bin"))
     .env("MOCK", dir)
     .env("GITHUB_EVENT_NAME", "pull_request")
     .env("GITHUB_EVENT_PATH", dir.join("event.json"))

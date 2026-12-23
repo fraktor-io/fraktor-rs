@@ -9,10 +9,11 @@
     "crates/actor/kernel-domain/src/supervision/strategy_selection_input.rs",
     "crates/actor/kernel-domain/src/supervision/strategy_selection.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/SupervisionDecision.lean",
-    "tools/lean/SupervisionDecision/*"
+    "tools/lean/product/SupervisionDecision.lean",
+    "tools/lean/product/SupervisionDecision/*"
   ],
-  "axioms_file": "SupervisionDecision/Axioms.lean",
+  "axioms_file": "product/SupervisionDecision/Axioms.lean",
   "extract": null
 }

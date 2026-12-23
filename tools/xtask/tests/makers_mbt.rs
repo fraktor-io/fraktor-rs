@@ -3,7 +3,7 @@
 use std::{
   collections::BTreeMap,
   env, fs,
-  os::unix::fs::{symlink, PermissionsExt},
+  os::unix::fs::symlink,
   path::{Path, PathBuf},
   process::{Command, Output},
   sync::{Mutex, OnceLock},
@@ -20,6 +20,11 @@ const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const DOWNLOAD: &str = "ci-check-workflows-download";
 const NEEDS: &str = "ci-check-workflows-needs";
 const GATES: &str = "ci-check-workflows-if-needed";
+
+/// The committed stand-in for `curl`, which fails when `$MOCK/fail` exists.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/makers-stubs");
 
 fn repo() -> PathBuf {
   Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -170,13 +175,13 @@ fn run_task(case: &str) -> (Output, &'static str) {
   let mut reason = "";
   match case {
     | "download" | "download-failed" | "download-extra" => {
-      let curl = root.join("curl");
-      let script = if case == "download-failed" { "#!/bin/sh\nexit 1\n" } else { "#!/bin/sh\nprintf '%s\\n' \"$*\"\n" };
-      fs::write(&curl, script).unwrap();
-      fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+      if case == "download-failed" {
+        fs::write(root.join("fail"), "").unwrap();
+      }
+      cmd.env("MOCK", root);
       cmd.env(
         "PATH",
-        env::join_paths(std::iter::once(root.to_owned()).chain(env::split_paths(&env::var_os("PATH").unwrap())))
+        env::join_paths(std::iter::once(PathBuf::from(STUBS)).chain(env::split_paths(&env::var_os("PATH").unwrap())))
           .unwrap(),
       );
       cmd.arg(DOWNLOAD);

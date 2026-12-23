@@ -5,10 +5,11 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/actor/deploy_setting.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/DeploySetting.lean",
-    "tools/lean/DeploySetting/*"
+    "tools/lean/product/DeploySetting.lean",
+    "tools/lean/product/DeploySetting/*"
   ],
-  "axioms_file": "DeploySetting/Axioms.lean",
+  "axioms_file": "product/DeploySetting/Axioms.lean",
   "extract": null
 }

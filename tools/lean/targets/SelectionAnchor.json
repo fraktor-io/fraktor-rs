@@ -5,10 +5,11 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/actor/selection_anchor.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/SelectionAnchor.lean",
-    "tools/lean/SelectionAnchor/*"
+    "tools/lean/product/SelectionAnchor.lean",
+    "tools/lean/product/SelectionAnchor/*"
   ],
-  "axioms_file": "SelectionAnchor/Axioms.lean",
+  "axioms_file": "product/SelectionAnchor/Axioms.lean",
   "extract": null
 }

@@ -2,7 +2,7 @@
 //! `.github/actions/apt-install` leaves a slow mirror and names a failed download (#2265).
 #![cfg(unix)]
 
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 use serde_json::Value;
 
@@ -16,6 +16,11 @@ struct Run {
   mirrors: String,
 }
 
+/// The committed stand-ins for `sudo`, `timeout` and `apt-get`, which write to `$CALLS`.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/apt-install-stubs");
+
 /// Runs the script of the action. `timeout` reports an exceeded limit while the first mirror of the
 /// list is the slow one.
 fn install(mirrors: &str) -> Run {
@@ -26,19 +31,7 @@ fn install(mirrors: &str) -> Run {
   let list = dir.path().join("mirrors");
   let calls = dir.path().join("calls");
   fs::write(&list, mirrors).unwrap();
-  for (name, body) in [
-    ("sudo", "exec \"$@\""),
-    (
-      "timeout",
-      "echo \"timeout $2\" >> \"$CALLS\"\nshift 2\nhead -n 1 \"$MIRRORS\" | grep -q slow && exit 124\nexec \"$@\"",
-    ),
-    ("apt-get", "echo \"apt-get $*\" >> \"$CALLS\""),
-  ] {
-    let stub = dir.path().join(name);
-    fs::write(&stub, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-  }
-  let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap());
+  let path = format!("{STUBS}:{}", std::env::var("PATH").unwrap());
   let out = Command::new("/bin/bash")
     .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script])
     .env("PATH", path)

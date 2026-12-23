@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in sudo for tests/apt_install_action.rs (#2337).
+exec "$@"

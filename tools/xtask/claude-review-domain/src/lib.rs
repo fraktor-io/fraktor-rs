@@ -2,7 +2,7 @@
 //! Decisions of the advisory Claude review workflow (`.github/workflows/claude-review.yml`).
 //!
 //! `decide` holds every reason the workflow may skip a review and is proved in Lean
-//! (`tools/lean/ClaudeReview.lean`). The string helpers bind the path scope, the head marker and
+//! (`tools/lean/tooling/ClaudeReview.lean`). The string helpers bind the path scope, the head marker and
 //! the text that may be published to one definition each.
 #![no_std]
 extern crate alloc;
@@ -394,7 +394,7 @@ pub fn observe_model(var: &str) -> ModelValue {
   }
 }
 
-/// The choice for an observed value, proved in Lean (`tools/lean/ClaudeReview.lean`): a name is
+/// The choice for an observed value, proved in Lean (`tools/lean/tooling/ClaudeReview.lean`): a name is
 /// used only when it is plain, and the default only when the variable is empty.
 pub fn choose_model(value: ModelValue) -> ModelChoice {
   if value.empty {

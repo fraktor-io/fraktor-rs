@@ -4,11 +4,12 @@
     "tools/xtask/spec-kind-domain/src/*",
     "tools/xtask/specs/spec_kind.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/SpecKind.lean",
-    "tools/lean/SpecKind/*"
+    "tools/lean/tooling/SpecKind.lean",
+    "tools/lean/tooling/SpecKind/*"
   ],
-  "axioms_file": "SpecKind/Axioms.lean",
+  "axioms_file": "tooling/SpecKind/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/spec-kind-domain",
     "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::hint",
@@ -17,8 +18,8 @@
     "llbc_name": "SpecKind.llbc",
     "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/SpecKind/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/SpecKind/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/SpecKind/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/SpecKind/Funs.lean"}
     ]
   }
 }

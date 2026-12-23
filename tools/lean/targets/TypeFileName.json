@@ -8,11 +8,12 @@
     "tools/syn-check/src/paths.rs",
     "tools/syn-check/specs/type_file_name.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/TypeFileName.lean",
-    "tools/lean/TypeFileName/*"
+    "tools/lean/tooling/TypeFileName.lean",
+    "tools/lean/tooling/TypeFileName/*"
   ],
-  "axioms_file": "TypeFileName/Axioms.lean",
+  "axioms_file": "tooling/TypeFileName/Axioms.lean",
   "extract": {
     "crate_dir": "tools/syn-check/type-file-name-domain",
     "start_from": "crate::wrong_name,crate::classify",
@@ -21,8 +22,8 @@
     "llbc_name": "TypeFileName.llbc",
     "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/TypeFileName/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/TypeFileName/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/TypeFileName/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/TypeFileName/Funs.lean"}
     ]
   },
   "depends_on": []

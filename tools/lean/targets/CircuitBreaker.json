@@ -8,10 +8,11 @@
     "crates/actor/kernel-domain/src/pattern/circuit_breaker_phase.rs",
     "crates/actor/kernel-domain/src/pattern/reset_timeout_backoff.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/CircuitBreaker.lean",
-    "tools/lean/CircuitBreaker/*"
+    "tools/lean/product/CircuitBreaker.lean",
+    "tools/lean/product/CircuitBreaker/*"
   ],
-  "axioms_file": "CircuitBreaker/Axioms.lean",
+  "axioms_file": "product/CircuitBreaker/Axioms.lean",
   "extract": null
 }

@@ -2,11 +2,12 @@
   "rust_paths": [
     "tools/xtask/forward-trace-domain/src/*"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/ForwardTrace.lean",
-    "tools/lean/ForwardTrace/*"
+    "tools/lean/tooling/ForwardTrace.lean",
+    "tools/lean/tooling/ForwardTrace/*"
   ],
-  "axioms_file": "ForwardTrace/Axioms.lean",
+  "axioms_file": "tooling/ForwardTrace/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/forward-trace-domain",
     "start_from": "crate::observe_status,crate::check_status,crate::check_ref,crate::check_links,crate::anchor_byte,crate::suite_start,crate::ident_start,crate::ident_continue,crate::resource_byte,crate::scan_anchor,crate::name,crate::scan_ref_form",
@@ -15,8 +16,8 @@
     "llbc_name": "ForwardTrace.llbc",
     "aeneas_flags": ["-loops-to-rec", "-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/ForwardTrace/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/ForwardTrace/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/ForwardTrace/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/ForwardTrace/Funs.lean"}
     ]
   }
 }

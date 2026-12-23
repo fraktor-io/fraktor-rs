@@ -207,8 +207,8 @@ kernel が使う原子操作、Arc、ロックは、次の 3 つの決まりで�
 | kernel `sync/lock_cell.rs` | `LockCell<T>` | `Box<dyn RawLock>` と中身を持ち、`with(&self, f: impl FnOnce(&mut T) -> R) -> R` だけを出す。中は `UnsafeCell` で、unsafe はこの型の中に閉じる |
 | kernel `sync/lock_factory.rs` | trait `LockFactory: Send + Sync`（port） | `RawLock` を作る。システムを作るときに adaptor が渡す。kernel の既定の工場は `spin`（`portable_atomic` の機能つき）で作る |
 | kernel `dispatch/mailbox_status.rs` | `MailboxStatus` | `portable_atomic::AtomicU32` 1 つ。bit 0 が closed、bit 1 が scheduled、bit 2 から上が suspend の数（Pekko `Mailbox.scala:47-55` と同じ配置）。`set_as_idle`、`suspend`、`resume`、`become_closed` は compare-and-set の繰り返し。§3.8 の工夫 2 と 5 を段 2 で入れると、予約は `fetch_or` の 1 手になり、bit 2 が「system message がある」の印になって、suspend の数は bit 3 から上へ移る |
-| kernel `dispatch/message_queue.rs` | trait `MessageQueue: Send + Sync` | `enqueue(Envelope)`、`dequeue`、`has_messages`、`number_of_messages`、`drain`。**閉じたかどうかは持たない**（下の「閉じる門」）。§3.8 の工夫 3 により、列そのものは adaptor が差し替えられる |
-| kernel `dispatch/…` | `UnboundedQueue`、`BoundedQueue`（待たない）、`PriorityQueue`（stable の有無）、`ControlAwareQueue` | kernel の既定の列。`VecDeque<Envelope>` を `LockCell` で守る |
+| kernel `dispatch/message_queue.rs` | trait `MessageQueue: Send + Sync` | `enqueue(Envelope)`、`dequeue`、`has_messages`、`number_of_messages`、`drain`。**閉じたかどうかは持たない**（下の「閉じる門」）。ただし、ドレインで閉じる列は別である。`UnboundedQueue` は #95 からこの形になった（[設計](./issue-95-lock-free-default-queue.ja.md)）。§3.8 の工夫 3 により、列そのものは adaptor が差し替えられる |
+| kernel `dispatch/…` | `UnboundedQueue`、`BoundedQueue`（待たない）、`PriorityQueue`（stable の有無）、`ControlAwareQueue` | kernel の既定の列。`VecDeque<Envelope>` を `LockCell` で守る。ただし `UnboundedQueue` の送り手は、#95 からロックを取らない |
 | kernel `dispatch/message_queue_factory.rs` | trait `MessageQueueFactory: Send + Sync`（port） | dispatcher の設定が持ち、メールボックスごとに列を作る。std と tokio はロックを使わない列、embassy は固定長の列を渡せる（§3.7、§3.8 の工夫 3） |
 | kernel `dispatch/system_message.rs` | enum `SystemMessage` | Create、Suspend、Resume、Recreate、Terminate、Supervise、Watch、Unwatch、Failed、DeathWatchNotification、ChildTerminated |
 | kernel `dispatch/mailbox.rs` | `Mailbox` | 状態、閉じる門、通常のキュー（`Arc<dyn MessageQueue>`。Balancing では team で共有）、system message のキュー、`ActorCell` を入れる場所（`LockCell<Option<ActorCell>>`）、dispatcher への戻りの辺（§3.4 の条件 2 により `Weak` か id）。1 アクターに 1 つ |
@@ -478,7 +478,7 @@ build できることを守る。
 |:---|:---|:---|:---|:---|
 | 1 | kernel と adaptor の境目を「決まった件数だけ動かし、まだ残っているかを返す」と「このメールボックスを動かしてほしい」の 2 つにする | 入れる | 段 2（型）、段 3（配線） | `MailboxRun::run(self) -> RunOutcome` と `TaskExecutor::execute`（§3.2）。Pekko の `Mailbox.run` が最後に自分で `registerForExecution` を呼ぶところを、「まだ残っている」を返して adaptor に積み直させる形にする。予約の数の勘定は同じなので、Quint の `finishRegister` の意味は変わらない。tokio と embassy でも同じ形で作れる（§3.7） |
 | 2 | 予約の印は `fetch_or` の 1 手で立て、0 から 1 にした送り手だけがプールに頼む | 入れる | 段 2 | `set_as_scheduled` を、`prev = fetch_or(SCHEDULED)` で、`prev` に scheduled も closed も無いときだけ予約する形にする。CAS の繰り返しより短く、CAS の無い target でも `portable-atomic` で書ける。suspend の数は見ない（Pekko の `setAsScheduled` も closed と scheduled の bit しか見ない）。そのため、送り手が「予約してよいか」を読んでから `fetch_or` するまでに、そのアクターが suspend されると、仕事の無い予約が 1 回起きうる（Pekko でも同じ）。その実行は何もせずに終わるので、利用者の見る振る舞いは変わらない。根拠は Pekko 2.0.0 の `Mailbox.scala` である。`setAsScheduled`（`:216`）が見るのは `shouldScheduleMask = 3`（Closed と Scheduled の 2 ビット）だけで、suspend の数（4 以上のビット）は見ない。suspend の確かめは `canBeScheduledForExecution`（`:255`）の別の読みなので、仕事の無い予約は Pekko でも起きる。今の仕様の I13 は、読みと書きを 1 手にまとめているので、この予約を禁じる。I13 を弱めるのは、意味論のずれを直すためではない（どちらの I13 も、Pekko が許す範囲の中で、利用者の見る振る舞いは同じ）。`fetch_or` の 1 手で予約するためである。弱めた I13 で Quint の検査を通したことと、強い I13 でしか捉えられない筋書きが無いことは、§3.10 にある。段 2 で、その形を仕様に入れてから実装する |
-| 3 | キューのロックをやめ、adaptor ごとに列を差し替えられるようにする（std と tokio はロックを使わない列、embassy は固定長の列）。取り出す側はまとめて取る | 入れる。ただし kernel の既定の列はロックつきのまま | 段 2（`MessageQueueFactory` の port）、段 5（std のロックを使わない列）、embassy の adaptor（固定長の列） | 列は `MessageQueueFactory` で差し替える。ロックを使わない列では、門の作り（閉じたかを見ることと積むことを分けない。I6）を別の手で得る必要がある。その形は段 5 の設計で決め、Quint で `LateEnqueue` の負の対照が破れることを確かめてから入れる。取り出す側は、1 回の実行で throughput 件までをまとめて取る |
+| 3 | キューのロックをやめ、adaptor ごとに列を差し替えられるようにする（std と tokio はロックを使わない列、embassy は固定長の列）。取り出す側はまとめて取る | 入れる。ただし kernel の既定の列はロックつきのまま。#95 からは、kernel の `UnboundedQueue` の送り手は、どの adaptor でもロックを取らない（[設計](./issue-95-lock-free-default-queue.ja.md)） | 段 2（`MessageQueueFactory` の port）、段 5（std のロックを使わない列）、embassy の adaptor（固定長の列） | 列は `MessageQueueFactory` で差し替える。ロックを使わない列では、門の作り（閉じたかを見ることと積むことを分けない。I6）を別の手で得る必要がある。その形は段 5 の設計で決め、Quint で `LateEnqueue` の負の対照が破れることを確かめてから入れる。取り出す側は、1 回の実行で throughput 件までをまとめて取る |
 | 4 | メッセージを列の枠に直接入れ、1 件ごとの割り当て（`Box`）を避ける | 今は入れない | —（typed の層のゴールで考え直す） | 今の層は Pekko の classic（untyped）で、メッセージは何の型でもよい（`Message` は `Arc<dyn Any + Send + Sync>`）。型を消すために、1 件ごとの割り当ては残る。heph や ector は、アクターごとにメッセージの型が 1 つに決まる（typed）ので、列の枠に直接入れられる。typed の層を作るゴールで考え直す。`Envelope` そのものは今も `VecDeque` の枠に直接入っている |
 | 5 | 「system message がある」の印を状態の語に同居させ、1 件ごとに system message の列を見に行かない | 入れる | 段 2 | `MailboxStatus` の bit 2 を印にし、suspend の数を bit 3 から上へ移す。送り手は、system message を積んでから印を立てる。実行する側は、印を下ろしてから列を空にする。この順を逆にすると、下ろす直前に積まれたものが取り残される。段 2 で、仕様にこの印と、順を逆にした負の対照を足してから実装する |
 | 6 | 決まった件数（throughput）をさばいたら手放す。同じスレッドで送った相手は、次に動かす | 1 つ目はすでに入っている。2 つ目は入れる | 1 つ目は §3.5 と I7。2 つ目は段 5 | 1 回の実行で throughput 件まで処理して手放す（`throughputRespected`）。2 つ目は std のスレッドプールの最適化で、worker が `receive` の中で予約したメールボックスを、次に自分で動かす枠に置く。飢えを防ぐため、tokio と同じく続けて使うのは 3 回までにする。アクターの間の処理の順は、Pekko も約束していない（同じ送り手から同じ宛先への順だけを約束する）ので、意味論は変わらない |
@@ -1594,7 +1594,8 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
   予約の 1 か所だけにする。生成のときの複製（表と `ActorRef` へ）は 1 件ごとではないので、送受信の区間の外で起きる
 - Rust（1 件あたりの数）：`scripts/condition_one_coverage.py` が、`-C instrument-coverage` で組んだ kernel の試験
   （`kernel/tests/ownership.rs`）を、N=1000 と N=2000 で流し、複製の箇所の実行回数の差を 1000 で割る。準備と後始末は両方で
-  同じ回数なので、差から消える。数えるのは (a) `ActorRef` の `Clone` での path の複製、(b) `Endpoint` の `Clone`
+  同じ回数なので、差から消える。数えるのは (a) `ActorRef` の `Clone` での path の複製
+  （`ActorPath` は共有ポインター 1 つなので、`Arc` の複製 1 回分）、(b) `Endpoint` の `Clone`
   （`Mailbox`、`Boundary` の系統、`Routed` を分ける）、(c) 予約の `MailboxRun` の複製、(d) 戻りの辺の `upgrade`
   （`Mailbox::executor` の 1 か所）である。ロックの取得（`LockCell::with`）の回数は報告だけで、判定には使わない。CI の
   `condition-one-coverage` のジョブで流し、期待する数は上の表である。呼び出しの中で作って捨てる複製も数に入る
@@ -7018,7 +7019,7 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 - **Pinned**：アクターごとの実行器は mailbox が閉じたときに止める（#1565）。既定の dispatcher が Pinned の場合、mailbox に属さない仕事の実行器はシステムの終了時に止める（#1566）
 - **`dispatcher_execution_context.qnt` の直し**：停止のあとのタスクが 2 回断られる run（`shutdownCausesDoubleRejectionTest`）は原典と違っていた。作り直して走る run（`shutdownRecreatesExecutorTest`）に替えた
 
-**形式検証**は `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` が停止予約と住人の関係を定義し、`tools/lean/DispatcherLifecycle` が Rust の状態遷移との対応と不変条件を証明する。MBT は本物の実行器と scheduler で 8 本を再生する。scheduler を破棄した後に再度アイドルになったときも、予約数と停止回数を比較する。負の対照は `noRecreate`、`ignoreInhabitants`、`forgetSchedule` の 3 本である。
+**形式検証**は `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` が停止予約と住人の関係を定義し、`tools/lean/product/DispatcherLifecycle` が Rust の状態遷移との対応と不変条件を証明する。MBT は本物の実行器と scheduler で 8 本を再生する。scheduler を破棄した後に再度アイドルになったときも、予約数と停止回数を比較する。負の対照は `noRecreate`、`ignoreInhabitants`、`forgetSchedule` の 3 本である。
 
 ### 11.15 段 7b の配送を段 6 より先に入れる（[Issue #259](https://github.com/fraktor-io/fraktor-rs/issues/259)）
 

@@ -2,12 +2,13 @@
 
 ## 結論
 
-- loom が届くのは、port の正規の経路を通るロック（`LockFactory` が作る `LockCell`）と、execution host の待ちの signal だけである。kernel の非試験のコードで `LockCell` は 14 か所、port を通らない直の `spin::Mutex` は 30 ファイル 73 か所ある。
+- 試行のとき、loom が届くのは、port の正規の経路を通るロック（`LockFactory` が作る `LockCell`）と、execution host の待ちの signal だけだった。kernel の非試験のコードで `LockCell` は 14 か所、port を通らない直の `spin::Mutex` は 30 ファイル 73 か所あった。
+- #95 からは、`portable_atomic` の変数と fence も、筋書きごとにファイルを選んで loom に見せられる。既定のキューと起床のやり取りは、これで調べている（「[#95：atomic も loom に見せる](#95atomic-も-loom-に見せる)」）。
 - #1264 を起こすきっかけになった 7 件（#1229、#1191、#1257、#1175、#1150、#1142、#983）には、どれも届かなかった。port を通らない `spin::Mutex`・atomic・`Arc` の所にあるか、系の全体が要るためである。候補だった #1191（`GatedExecutor` の permit）と #1229（`CoordinatedShutdown` の `driver`）も、`spin::Mutex` を直に使う（後述）。
 - 捕まえたのは、main に入っていない直す前の版 1 件だけである。PR #1250 のレビューの段階で見つかり、同じ PR の a79cb2f で直したバグで、「容量 0 の有界の列で、送り手が空きを待ち続ける」ものである。直す前の `wait_for_room` を負の対照に置くと、loom は 6 回目の実行で deadlock として退ける。今の実装は全通りで通る。このバグは単一スレッドのユニット試験でも捕まる。
 - 製品のコードは変えていない。`cfg(loom)` を書いたのは試験の crate（`tools/kernel-loom-tests`）だけである。
 - 直の `spin::Mutex` を port 経由に寄せ、`RawLock` に試しの取得を足す作業は #1286 で扱う（#1191・#1229 の箇所から）。
-- 必須の CI には入れない。広げるかは、下の「広げる候補」と手間を見て決める。
+- 試行では必須の CI に入れなかった。#1915 で `check` の job に入り、PR ごとに動く。
 
 ## 何を作ったか
 
@@ -17,6 +18,8 @@
 | `src/loom_lock_factory.rs` | port の `LockFactory` と `RawLock` を `loom::sync::Mutex` で実装する |
 | `src/bounded_wait.rs` | 本物の `Mailbox` と `BlockingBoundedQueue` を `LoomLockFactory` で組み、筋書きを2つ置く。負の対照の `QueueBeforeA79cb2f`（a79cb2f の前の `wait_for_room`）もここに置く |
 | `tests/bounded_wait_loom.rs` | loom の execution host（`define_execution_host!`）と試験 3 件。host の signal は `loom::sync::{Mutex, Condvar}` を使う |
+| `src/atomics.rs`（#95） | kernel のソースが `portable_atomic` という名前で見つけるもの。筋書きが選んだファイルの atomic と、すべての fence を loom のものにする。順序の指定を 1 種類だけ抜くこともできる（負の対照） |
+| `src/default_queue.rs`、`src/wake_up.rs`、`tests/unlocked_send_loom.rs`（#95） | 既定のキューの送信・取り出し・件数・閉じる処理と、送信と実行の終わりの起床のやり取り。筋書き 5 つと試験 7 件 |
 
 実行は次のとおり。`--cfg loom` を付けないと試験は空になる。
 
@@ -59,11 +62,46 @@ loom の host には時計が無く、待ちは signal でしか終わらない�
 | `LockCell`（port の `LockFactory` が作る `RawLock`） | mailbox の門、各種の列（`UnboundedQueue`、`BoundedQueue`、`BlockingBoundedQueue` ほか）、`ManualExecutor`、`LiveActors` など、`LockCell::new` は非試験で 14 か所 | できる。`LoomLockFactory` を渡すだけで、製品の変更は要らない |
 | 待ちの signal（`ExecutionHost::new_wait_signal`） | `BlockingBoundedQueue` の送り手の待ち | できる。試験の host が loom の condvar で signal を作る |
 | `spin::Mutex` を直に | `GatedExecutor` の permit（#1191 の箇所）、`CoordinatedShutdown` の `driver` と `reason`（#1229 の箇所）、イベントバスほか。非試験で 30 ファイル 73 か所 | できない。loom はこのロックを見ないので、そこではスレッドを切り替えない。持ち手が loom のロックの所で切り替えられた後に別のスレッドが `spin::Mutex::lock` を呼ぶと、回り続けて戻らない見込みである（未測） |
-| `portable_atomic` | mailbox の `processing`・`started`、`GatedExecutor` の `holder` ほか | できない。値は正しく読めるが、loom はそこで順序を分けない |
+| `portable_atomic` | mailbox の `processing`・`started`、`GatedExecutor` の `holder` ほか | できる（#95）。筋書きがファイルを選ぶ。選ばないファイルの atomic は、値は正しく読めるが、loom はそこで順序を分けない |
 | `Arc`・`Weak`（`kernel::sync` の別名） | 共有の値すべて | 差し替えていない。loom 0.7.3 の `Arc` は参照数の増減ごとに切り替えの点を置く（`rt/arc.rs` の `branch`）。そのため drop の順序に関わるバグ（#1142、#983 の形）には効く見込みがある。ただし別名は `target_has_atomic` で選ぶだけで port を通らないので、差し替えには `cfg(loom)` の迂回が要る |
 | `no_std` | kernel は `no_std`＋`alloc` | 支障なし。試験の crate が `cfg(loom)` のときだけ `std` を入れる |
 
 loom のスレッドは 1 つの OS スレッドの上で動く。`std::thread::current().id()` と `std::thread_local!` は、loom のどのスレッドでも同じ値になった（`ThreadId(2)` と同じアドレスを実測）。そのため `kernel-test-host` のような「std のスレッドで文脈を名指す」host は、loom の下では全スレッドを 1 つの文脈とみなす。permit の再入の判定（#688）を loom で調べるには、host の `context_id` を `loom::thread_local!` で数え直す必要がある。今回の host は `None`（文脈を区別しない）を返す。
+
+## #95：atomic も loom に見せる
+
+既定のキューへの送信は、#95 でロックを取らなくなった。順序を決めるのは、キューの先頭の atomic と、mailbox の status の atomic と、`Mailbox::can_be_scheduled` の fence である。ロックだけを見る loom には、どれも見えない。
+
+### 仕組み
+
+- 試験の crate は、本物の `portable-atomic` を `plain-portable-atomic` という名前で使う。kernel のソースが書く `portable_atomic` は、この crate 自身の `src/atomics.rs` に届く。製品のコードは変わらない。
+- `Watching::new(files, left_out)` が生きている間、`files` のファイルで作られた atomic は loom のものになる。どのファイルで作られたかは `Location::caller()` で分かる。fence は、すべて loom のものになる。
+- ほかの atomic は本物のままにする。たとえば、ロックの持ち主の記録は持ち主だけが使うので、loom に見せても順序の数が増えるだけで、分かることは無い。
+- `LeftOut` は、選んだファイルの `Acquire`、`Release`、または fence を抜く。製品のソースを変えずに、抜いた版が落ちることを確かめられる。
+- 封筒の中の番号は `loom::cell::UnsafeCell` に置く。順序の付かない読み書きは、loom が causality violation として報告する。
+
+### 結果
+
+macOS 27（Apple M4 Max）、`--release` で 1 回測った。
+
+| 試験 | 版 | 結果 | loom の実行の回数 | 時間 |
+|---|---|---|---|---|
+| `every_envelope_of_two_senders_ends_once` | 今の実装 | 全通り通る | 103,596 | 10.3 s |
+| `the_envelopes_of_one_sender_keep_their_order` | 今の実装 | 全通り通る | 2,008 | 0.16 s |
+| `a_queue_that_is_counted_does_not_look_empty_to_a_sender` | 今の実装 | 全通り通る | 6 | 2 ms |
+| `no_message_is_stranded_when_it_comes_while_a_run_ends` | 今の実装 | 全通り通る | 385,793 | 24.8 s |
+| `a_message_that_meets_the_close_of_its_mailbox_ends_once` | 今の実装 | 全通り通る | 7 | 3 ms |
+| `loom_finds_the_envelope_read_before_it_is_written_without_acquire_or_release`（負の対照） | `Release` を抜く、`Acquire` を抜く | どちらも causality violation で退ける | どちらも 1,112 回目で失敗 | 0.11 s ずつ |
+| `loom_finds_the_message_stranded_without_the_fence`（負の対照） | fence を抜く | 2 通目がキューに残るので退ける | 1 回目で失敗 | 0.2 ms |
+
+fence を抜いた版が落ちるのは、次の順序である。送信者は封筒を積んでから status を読み、まだ実行中だと見て帰る。実行の終わりは status の bit を下ろしてからキューを読み、空だと見て帰る。どちらも相手の書き込みを見ていないので、封筒は、だれも実行しないメールボックスに残る。同じ順序の指定を写した小さいプログラムを Apple silicon で 3,000 万往復させても、この順序は出なかった（#2319 のレビュー）。
+
+### 分かったこと
+
+- loom のどのスレッドにも順序付けられていない atomic に 2 つのスレッドが触れると、loom はそれも causality violation にする。atomic は最初に触れたときに作るので、筋書きは、スレッドを始める前に、見せる atomic に一度触れておく。
+- loom の実行が終わると、その中で作った atomic は使えない。見せるファイルに `static` の atomic があってはならない。
+- 筋書きの大きさは、スレッド 2〜4 つ、封筒 1〜3 通にした。封筒やスレッドを増やすと、回数が急に増える。
+- loom は、C11 のメモリモデルが許す実行をすべて試すわけではない（loom の説明の「Relaxed Memory Ordering」）。`SeqCst` の読み書きは `AcqRel` として扱い、`SeqCst` の fence はそのまま扱う。
 
 ## #1191 と #1229 を対象にしなかった理由
 
@@ -82,11 +120,11 @@ loom のスレッドは 1 つの OS スレッドの上で動く。`std::thread::
 port の `LockFactory` か host の signal を通る箇所なら、同じ形ですぐ書ける。
 
 1. `BlockingBoundedQueue` の残り：消費側が待ちの一覧を取り出してから鳴らすまでの間に閉じる順序（PR #1250 で CodeRabbit が挙げ、遅れだけと判断したもの）。遅れを「待ち時間でしか終わらない待ち」として見るなら、loom で順序を確かめられる。
-2. `ManualExecutor` の列と `MailboxRun` の受け渡し（`LockCell` と `try_schedule` の `fetch_or`）。`fetch_or` は `portable_atomic` なので、その手前と後ろの `LockCell` だけが切り替えの点になる。
-3. `UnboundedQueue`・`BoundedQueue`・`ControlAwareQueue` の、門の中の申し出と閉じる処理の並び。
+2. `ManualExecutor` の列と `MailboxRun` の受け渡し（`LockCell` と `try_schedule` の `fetch_or`）。`fetch_or` は、`mailbox/status.rs` を選べば loom に見える（`src/wake_up.rs`）。
+3. `BoundedQueue`・`ControlAwareQueue` の申し出と閉じる処理の並び（`SenderAdmissions` の atomic を見せる）。`UnboundedQueue` は #95 で済んだ。
 
 `spin::Mutex` を直に使う 73 か所（permit、`CoordinatedShutdown`、イベントバスなど）は、`LockCell` へ移したものから順に対象に入る。移す作業は #1286 で扱う。移すかどうかは、ロックの種類を port に任せるという設計（`kernel/sync.rs` の doc）の問題で、loom のためだけに決めることではない。
 
-## 必須 CI に入れない理由
+## 必須 CI
 
-試行で、広げるかが決まっていない（#1264 の「やらないこと」）。試験は速い（1 秒未満）ので、入れるなら `kernel-no-std` の job に 1 ステップ足す形が軽い。
+試行のときは、広げるかが決まっていなかったので、必須の CI に入れなかった（#1264 の「やらないこと」）。#1915 で `check` の job の 1 ステップになった。筋書きを足すときは、このステップの時間が長くならないように、回数を見て大きさを決める。

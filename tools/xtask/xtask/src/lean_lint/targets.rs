@@ -225,7 +225,7 @@ fn matches_glob(text: &str, pattern: &str) -> bool {
 }
 
 /// Returns all local `.lean` files declared in `lean_paths` by the requested target(s), sorted by
-/// repo-relative path (including shared external sources such as `tools/lean/CoreTime.lean`).
+/// repo-relative path (including shared external sources such as `tools/lean/product/CoreTime.lean`).
 pub(crate) fn target_own_files(
   root: &Path,
   all_targets: &BTreeMap<String, LeanTarget>,

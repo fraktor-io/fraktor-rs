@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Which required step runs one test target of a member of the `tools/xtask` workspace (#1805).
 //! Modelled in `tools/xtask/specs/xtask_tests.qnt` and proved in
-//! `tools/lean/XtaskTestsPolicy.lean`.
+//! `tools/lean/tooling/XtaskTestsPolicy.lean`.
 //!
 //! `tools/xtask/Cargo.toml` is a workspace whose root package is `workflow-verify` and which
 //! has no `default-members`, so a bare `cargo test` there tests the root package only. Any other

@@ -42,7 +42,7 @@ fn is_call(call: GateCall, interpreter: Interpreter, layers: Layers) -> bool {
 
 /// The fast gates call the gate exactly four times: under `uv`, every layer and then
 /// `--io-adaptor`, and the same two under the `python3` fallback. Proved in
-/// `tools/lean/WorkflowsPolicy.lean`.
+/// `tools/lean/tooling/WorkflowsPolicy.lean`.
 pub fn runs_both_modes(calls: &[GateCall]) -> bool {
   if calls.len() != 4 {
     return false;

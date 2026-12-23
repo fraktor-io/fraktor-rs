@@ -147,9 +147,16 @@ impl Shared {
     let worker = Arc::clone(shared);
     let work = move || {
       WORKER.set(Some((worker.id, slot)));
-      run_tasks(|| worker.take(slot), || worker.lock().needs_workers() && Self::start_thread(&worker, slot).is_ok());
+      run_tasks(|| worker.take(slot), || worker.needs_a_worker() && Self::start_thread(&worker, slot).is_ok());
     };
     thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
+  }
+
+  /// Whether a worker is still needed. The lock is free again when this
+  /// returns, so that starting a thread holds up no other worker. A shutdown may
+  /// come in between: the new thread then runs what still waits, and ends.
+  fn needs_a_worker(&self) -> bool {
+    self.lock().needs_workers()
   }
 
   /// Waits for the next task of the worker `slot`. Returns `None` once the

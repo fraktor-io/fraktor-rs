@@ -338,14 +338,14 @@ class SelectFormalTargetsTest(unittest.TestCase):
         self.assertEqual([(item["name"], item["rust_changed"]) for item in l_bits], [("FraktorBits", True)])
 
         l_lean_only = select_formal_targets.select_lean_targets(
-            REPO_ROOT, {"tools/lean/FraktorBits/Proofs.lean"}, run_all=False
+            REPO_ROOT, {"tools/lean/product/FraktorBits/Proofs.lean"}, run_all=False
         )
         self.assertEqual([(item["name"], item["rust_changed"]) for item in l_lean_only], [("FraktorBits", False)])
 
-        l_model = select_formal_targets.select_lean_targets(REPO_ROOT, {"tools/lean/RoundUpModel.lean"}, run_all=False)
+        l_model = select_formal_targets.select_lean_targets(REPO_ROOT, {"tools/lean/product/RoundUpModel.lean"}, run_all=False)
         self.assertEqual([item["name"] for item in l_model], ["RoundUpModel"])
 
-        l_core_time = select_formal_targets.select_lean_targets(REPO_ROOT, {"tools/lean/CoreTime.lean"}, run_all=False)
+        l_core_time = select_formal_targets.select_lean_targets(REPO_ROOT, {"tools/lean/product/CoreTime.lean"}, run_all=False)
         self.assertEqual(
             [(item["name"], item["rust_changed"]) for item in l_core_time],
             [

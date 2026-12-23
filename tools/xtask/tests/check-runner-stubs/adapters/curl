@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in curl for tests/check_runner_mbt.rs. It works only when $FAKE_TOOL names it (#2337).
+printf '%s\n' "$@" > args
+[ "$FAKE_TOOL" = "$0" ] || exit 1
+printf archive

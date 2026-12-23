@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in quint for tests/quint_pr_specs_mbt.rs. It runs in the repository of one test, which holds its exit code (#2337).
+if [ "$1" = "typecheck" ]; then
+  printf '%s\n' "$2" >> ran_tc.txt
+fi
+read -r code < node_modules/.bin/quint-exit
+exit "$code"

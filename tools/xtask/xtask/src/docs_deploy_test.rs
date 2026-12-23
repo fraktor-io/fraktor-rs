@@ -3,7 +3,7 @@ use std::fs;
 
 use tempfile::tempdir;
 
-use super::{api_index, production_url, project_state, require_credentials, ProjectState};
+use super::{api_index, production_url, require_credentials};
 
 #[test]
 fn credentials_are_accepted_only_when_both_are_set() {
@@ -23,18 +23,6 @@ fn an_empty_credential_is_missing_because_actions_passes_unset_values_as_empty()
 }
 
 #[test]
-fn a_project_is_missing_only_in_a_well_formed_list() {
-  let project = |name: &str| format!(r#"[{{"Project Name":"other"}},{{"Project Name":"{name}","Git Provider":"No"}}]"#);
-  assert_eq!(project_state(&project("fraktor-docs")), Ok(ProjectState::Exists));
-  assert_eq!(project_state(&project("fraktor-docs-old")), Ok(ProjectState::Missing));
-  assert_eq!(project_state("[]"), Ok(ProjectState::Missing));
-  for unreadable in ["", "Authentication error", r#"{"errors":[]}"#, r#"[{"name":"other"}]"#] {
-    let error = project_state(unreadable).unwrap_err();
-    assert!(error.starts_with("docs-deploy: cannot tell whether fraktor-docs exists"), "{unreadable}: {error}");
-  }
-}
-
-#[test]
 fn only_a_production_deployment_is_a_success() {
   let entry = |environment: &str| {
     format!(
@@ -45,6 +33,7 @@ fn only_a_production_deployment_is_a_success() {
   assert!(production_url(&entry("\"preview\"")).unwrap_err().contains("went to preview, not production"));
   assert!(production_url(&entry("null")).unwrap_err().contains("went to an unknown environment"));
   assert_eq!(production_url(""), Err("docs-deploy: Wrangler reported no deployment".into()));
+  assert!(production_url("{\n").unwrap_err().starts_with("docs-deploy: unreadable Wrangler output: "));
 }
 
 #[test]

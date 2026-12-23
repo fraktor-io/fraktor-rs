@@ -2,7 +2,7 @@
 //! Pure `#![no_std]` decision rules for Stage 1b evidence auditing and stage filtering (#821).
 //!
 //! Extracted to Lean 4 via Charon/Aeneas (`tools/lean/targets/EvidenceAudit.json`) and proved in
-//! `tools/lean/EvidenceAudit.lean`. Production functions in `evidence.rs`, `audit.rs`, and
+//! `tools/lean/tooling/EvidenceAudit.lean`. Production functions in `evidence.rs`, `audit.rs`, and
 //! `selection.rs` delegate directly to these rules.
 
 #[derive(Clone, Copy, PartialEq, Eq)]

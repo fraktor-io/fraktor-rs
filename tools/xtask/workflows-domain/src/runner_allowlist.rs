@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! GitHub-hosted runner allowlist for workflow jobs outside the runner/event contract (#1814).
 //! Modelled in `tools/xtask/specs/workflow_runner_allowlist.qnt` and proved in
-//! `tools/lean/WorkflowRunnerAllowlist.lean`.
+//! `tools/lean/tooling/WorkflowRunnerAllowlist.lean`.
 
 /// Classification of one concrete `runs-on` label value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

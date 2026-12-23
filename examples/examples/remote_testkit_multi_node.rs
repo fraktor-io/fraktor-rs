@@ -23,7 +23,6 @@ use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_examples::run_example;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   envelope::EnvelopeError,
@@ -121,7 +120,6 @@ struct PeerLink {
   transport: SharedTransport,
   timer: SharedTimer,
   inbound: InboundConnection<TextSerializer>,
-  manifests: InboundCompression<String>,
   delivered: Vec<String>,
   dropped_envelopes: Vec<EnvelopeError>,
 }
@@ -144,16 +142,7 @@ impl PeerLink {
     let association =
       ArteryAssociation::new(local, remote, settings, AssociationState::new(), outbound, timer.clone(), clock);
     let inbound = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TextSerializer);
-    Self {
-      name,
-      association,
-      transport,
-      timer,
-      inbound,
-      manifests: InboundCompression::new(0),
-      delivered: Vec::new(),
-      dropped_envelopes: Vec::new(),
-    }
+    Self { name, association, transport, timer, inbound, delivered: Vec::new(), dropped_envelopes: Vec::new() }
   }
 
   fn send_user(&mut self, message: &str) -> io::Result<()> {
@@ -174,14 +163,7 @@ impl PeerLink {
     let dropped = &mut self.dropped_envelopes;
     self
       .inbound
-      .receive(
-        bytes,
-        &mut self.association,
-        OwnControlLane,
-        &mut self.manifests,
-        |_, msg| delivered.push(msg),
-        |err| dropped.push(err),
-      )
+      .receive(bytes, &mut self.association, OwnControlLane, |_, msg| delivered.push(msg), |err| dropped.push(err))
       .map_err(|err| io::Error::other(format!("{} framing error: {err:?}", self.name)))
   }
 

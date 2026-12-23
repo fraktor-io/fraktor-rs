@@ -16,6 +16,7 @@
 
 //! Artery compression tables (`artery/compress/*.scala`, `ArteryTransport.scala:528-578`).
 
+mod association_compression;
 mod compression_table;
 mod decompression_table;
 mod inbound_compression;
@@ -23,6 +24,7 @@ mod outbound_compression;
 mod peer_compression;
 mod unknown_compression_id;
 
+pub use association_compression::AssociationCompression;
 pub use compression_table::CompressionTable;
 pub use decompression_table::DecompressionTable;
 pub use inbound_compression::InboundCompression;

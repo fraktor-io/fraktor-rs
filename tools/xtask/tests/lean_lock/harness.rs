@@ -6,7 +6,7 @@ use std::{
   ffi::CString,
   fs::{self, File, OpenOptions},
   io::{self, Read},
-  os::unix::{ffi::OsStrExt, fs::PermissionsExt, io::AsRawFd, process::CommandExt},
+  os::unix::{ffi::OsStrExt, fs::symlink, io::AsRawFd, process::CommandExt},
   path::{Path, PathBuf},
   process::{Child, Command, ExitStatus, Output, Stdio},
   thread,
@@ -17,7 +17,13 @@ use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use tempfile::TempDir;
 use workflow_verify::xtask_cli;
 
-const BUILD_SH: &str = include_str!("../../../lean/scripts/build.sh");
+/// The committed `build.sh`. It runs its own path again under the lock, so a scratch workspace
+/// links to it instead of holding a copy.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+const BUILD_SH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../lean/scripts/build.sh");
+/// The committed stand-ins, which keep the files of one test in `$MOCK`.
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lean-lock-stubs");
 
 pub fn real_ps() -> &'static str {
   if Path::new("/bin/ps").is_file() {
@@ -249,9 +255,7 @@ impl ScratchLean {
     let root = dir.path().canonicalize().unwrap_or_else(|_| dir.path().to_path_buf());
     let lean = root.join("lean");
     fs::create_dir_all(lean.join("scripts")).unwrap();
-    let script = lean.join("scripts/build.sh");
-    fs::write(&script, BUILD_SH).unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    symlink(BUILD_SH, lean.join("scripts/build.sh")).unwrap();
     fs::write(lean.join("Proof.lean"), "theorem t : True := trivial\n").unwrap();
     let bin = root.join("bin");
     fs::create_dir_all(&bin).unwrap();
@@ -262,7 +266,7 @@ impl ScratchLean {
     fs::write(lean.join("targets/RoundUp.json"), "{}\n").unwrap();
 
     let harness = Self { _dir: dir, root, lean, bin, log, lock, xtask };
-    harness.fake("lake", &harness.recorder("lake"));
+    harness.fake("lake", "record");
     let prime = harness.build(&["lake", "build"], &[("GITHUB_ACTIONS", "true")]);
     assert!(prime.status.success(), "prime failed: {}", String::from_utf8_lossy(&prime.stderr));
     if harness.log.exists() {
@@ -271,14 +275,9 @@ impl ScratchLean {
     harness
   }
 
-  pub fn recorder(&self, name: &str) -> String {
-    format!("#!/bin/sh\necho \"{name} $*\" >> \"{}\"\n", self.log.display())
-  }
-
-  pub fn fake(&self, name: &str, body: &str) {
-    let path = self.bin.join(name);
-    fs::write(&path, body).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+  /// Puts the committed stand-in `stub` on the `PATH` as the command `name`.
+  pub fn fake(&self, name: &str, stub: &str) {
+    link_stub(stub, &self.bin.join(name));
   }
 
   pub fn build_command(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Command {
@@ -303,6 +302,8 @@ impl ScratchLean {
       .env_remove("FRAKTOR_LEAN_LOCK_HELD")
       .env_remove("FRAKTOR_LEAN_CANCEL_SECONDS")
       .env("PATH", format!("{}:{base_path}", self.bin.display()))
+      .env("MOCK", &self.root)
+      .env("REAL_PS", real_ps())
       .env("FRAKTOR_LEAN_LOCK_FILE", &self.lock)
       .env("FRAKTOR_LEAN_XTASK_BIN", &self.xtask);
     for (k, v) in extra_env {
@@ -327,6 +328,14 @@ impl ScratchLean {
     }
     fs::read_to_string(&self.log).unwrap().lines().map(ToOwned::to_owned).collect()
   }
+}
+
+/// Links the committed stand-in `stub` at `path`, in place of an earlier one.
+pub fn link_stub(stub: &str, path: &Path) {
+  if fs::symlink_metadata(path).is_ok() {
+    fs::remove_file(path).unwrap();
+  }
+  symlink(Path::new(STUBS).join(stub), path).unwrap();
 }
 
 pub fn read_pid(path: &Path) -> Option<i32> {

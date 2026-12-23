@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in gh for src/heavy_dispatch_test.rs. $MOCK holds the answers and the calls of one test (#2337).
+set -euo pipefail
+echo "$*" >> "$MOCK/calls.log"
+if [[ "$1" == api && "$2" == */jobs* ]]; then
+  cat "$MOCK/jobs.json"
+  exit 0
+fi
+if [[ "$1" == api ]]; then
+  cat "$MOCK/runs.json"
+  exit 0
+fi
+if [[ "$1" == workflow && "$2" == run ]]; then
+  code="$(cat "$MOCK/workflow-run-exit")"
+  if [[ "$code" -ne 0 ]]; then
+    exit "$code"
+  fi
+  echo 'https://github.com/org/repo/actions/runs/999'
+  exit 0
+fi
+exit 1

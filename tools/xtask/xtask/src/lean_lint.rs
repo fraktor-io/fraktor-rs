@@ -15,7 +15,7 @@ use lean_layer1::{probe_store, resolve_local_store, Decision, StoreProbe};
 
 mod runner;
 mod seed;
-mod static_lint;
+pub(crate) mod static_lint;
 mod targets;
 
 use runner::{build_invocations, execute_invocations, print_dry_run, RunOptions};

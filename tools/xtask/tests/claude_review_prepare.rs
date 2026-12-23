@@ -3,7 +3,7 @@
 // key. A pull request controls that tree, including symlinks, so the command must neither write
 // through a symlink nor leave one for the model's file tools to follow out of the checkout.
 #[cfg(unix)]
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::fs::symlink;
 use std::{
   env, fs,
   path::{Path, PathBuf},
@@ -21,20 +21,17 @@ fn scratch() -> PathBuf {
   dir
 }
 
-/// A stub `gh` that records each call in `$MOCK/calls` and prints the diff, or fails when
-/// `$MOCK/fail` exists.
-fn stub(dir: &Path) -> PathBuf {
-  let bin = dir.join("bin");
-  fs::create_dir(&bin).unwrap();
-  let script = format!(
-    "#!/bin/sh\necho \"$*\" >> \"$MOCK/calls\"\n[ -e \"$MOCK/fail\" ] && exit 1\n[ \"$*\" = 'api -H Accept: application/vnd.github.diff repos/org/project/compare/{BASE}...{SHA}' ] || exit 2\nprintf '%s' '{DIFF}'\n",
-    BASE = "b".repeat(40),
-    SHA = "a".repeat(40),
-  );
-  fs::write(bin.join("gh"), script).unwrap();
-  #[cfg(unix)]
-  fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
-  bin
+/// The committed stand-in for `gh`: it records each call in `$MOCK/calls` and prints `DIFF`, or
+/// fails when `$MOCK/fail` exists. A test must not run a file it has just written: a child that
+/// another test forks at that moment still holds it open for writing (`ETXTBSY`, #2337).
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/claude-review-prepare-stubs");
+
+/// A directory outside the checkout, for symlinks that lead out of it.
+#[cfg(unix)]
+fn outside(dir: &Path) -> PathBuf {
+  let outside = dir.join("outside");
+  fs::create_dir(&outside).unwrap();
+  outside
 }
 
 fn prepare(checkout: &Path, dir: &Path) -> (bool, String, String) {
@@ -46,7 +43,7 @@ fn prepare_at(checkout: &Path, dir: &Path, base: &str, sha: &str) -> (bool, Stri
     .args(["claude-review", "prepare"])
     .current_dir(checkout)
     .env_clear()
-    .env("PATH", format!("{}:/usr/bin:/bin", dir.join("bin").display()))
+    .env("PATH", format!("{STUBS}:/usr/bin:/bin"))
     .env("MOCK", dir)
     .env("GITHUB_REPOSITORY", "org/project")
     .env("BASE", base)
@@ -77,9 +74,7 @@ fn symlinks_outside_git(root: &Path) -> Vec<PathBuf> {
 #[test]
 fn prepare_removes_every_symlink_and_writes_the_diff_inside_the_checkout() {
   let dir = scratch();
-  stub(&dir);
-  let outside = dir.join("outside");
-  fs::create_dir(&outside).unwrap();
+  let outside = outside(&dir);
   fs::write(outside.join("target"), "precious").unwrap();
   fs::write(outside.join("environ"), "ANTHROPIC_API_KEY=sk-ant-secret").unwrap();
   let checkout = dir.join("checkout");
@@ -110,7 +105,6 @@ fn prepare_removes_every_symlink_and_writes_the_diff_inside_the_checkout() {
 #[test]
 fn prepare_replaces_a_tracked_diff_directory_and_fails_closed() {
   let dir = scratch();
-  stub(&dir);
   let checkout = dir.join("checkout");
   fs::create_dir_all(checkout.join("claude-review.diff/inner")).unwrap();
   let (ok, _, stderr) = prepare(&checkout, &dir);
@@ -129,12 +123,12 @@ fn prepare_replaces_a_tracked_diff_directory_and_fails_closed() {
 fn prepare_keeps_only_the_root_git_directory() {
   // A tracked directory named `.git` below the root is the pull request's, not checkout's.
   let dir = scratch();
-  stub(&dir);
+  let outside = outside(&dir);
   let checkout = dir.join("checkout");
   fs::create_dir_all(checkout.join(".git")).unwrap();
   fs::create_dir_all(checkout.join("crates/.git")).unwrap();
-  symlink(dir.join("bin"), checkout.join("crates/.git/escape")).unwrap();
-  symlink(dir.join("bin"), checkout.join(".git/kept")).unwrap();
+  symlink(&outside, checkout.join("crates/.git/escape")).unwrap();
+  symlink(&outside, checkout.join(".git/kept")).unwrap();
   let (ok, stdout, stderr) = prepare(&checkout, &dir);
   assert!(ok, "{stderr}");
   assert!(fs::symlink_metadata(checkout.join("crates/.git/escape")).is_err(), "a nested .git kept its symlink");
@@ -150,10 +144,10 @@ fn prepare_refuses_a_base_or_head_that_is_not_a_commit() {
   let sha = "a".repeat(40);
   for (base, head) in [("main", sha.as_str()), (sha.as_str(), "HEAD"), (&sha[..39], sha.as_str()), (sha.as_str(), "../../x")] {
     let dir = scratch();
-    stub(&dir);
+    let outside = outside(&dir);
     let checkout = dir.join("checkout");
     fs::create_dir(&checkout).unwrap();
-    symlink(dir.join("bin"), checkout.join("link")).unwrap();
+    symlink(&outside, checkout.join("link")).unwrap();
     let (ok, _, stderr) = prepare_at(&checkout, &dir, base, head);
     assert!(!ok && stderr.contains("BASE and SHA must be commit SHAs"), "{base} {head}: {stderr}");
     assert!(!dir.join("calls").exists(), "{base} {head}: gh was called");

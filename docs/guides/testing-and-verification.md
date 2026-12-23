@@ -60,7 +60,8 @@ The authoritative reference for per-layer MBT definitions (Plan B), acceptance c
   - Record upstream-case-to-Quint links in `specs/requirements/<domain>/links.yaml`, identifying upstream cases by `ledger/nodes.yaml` node ID and case name. When excluding a case or recording an environment difference, record the reason and approval evidence.
   - Author and update Pekko-compatible `.qnt` specs solely from upstream Pekko v2.0.0 code and tests so implementation quirks do not leak into the specification.
   - Exception: For Rust-specific paths with no upstream Pekko counterpart (such as dropping a Future on a Tokio worker in `crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt`) or when adding failure paths for concurrency/retry bugs to an existing `.qnt`, you may inspect and model the target Rust path. Whenever a path has no upstream counterpart, state that explicitly in `.qnt` comments and in the PR body (or design doc).
-  - Source: Development principles (2026-11-29, owner approval 2026-12-01), `docs/guides/coding-rules.md`.
+  - At the top of every new or edited `.qnt`, name the Pekko v2.0.0 file and lines it corresponds to and what it changes on purpose and why. If Pekko has no counterpart for the spec or for a part of it, state that. See [The Pekko source and the intended differences](../design/spec-kind.md#11-the-pekko-source-and-the-intended-differences).
+  - Source: Development principles (2026-11-29, owner approval 2026-12-01), `docs/guides/coding-rules.md`; for the statement at the top of a `.qnt`, Owner (2026-12-23).
 - **Four Quint acceptance criteria**:
   - Never treat a passing Quint run alone as sufficient evidence. Document all four items in the design doc or PR body: (a) a deliberately broken mutant triggers `[violation]` (counterexample) for each invariant (showing the invariant detects the mutation; check premise reachability separately if non-vacuity is required), (b) every action fires at least once during execution, (c) a mapping table between spec states/actions and production Rust state/functions, and (d) verification bounds (limits, exclusions, and uncovered space).
   - Source: Owner note (2026-11-28), owner approval (2026-12-01).
@@ -90,6 +91,17 @@ For concurrent primitives that cannot be paused at intermediate states without a
 - In the PR body and test comments, classify every step of every run into: steps directly observable at that point, steps verified together at the next observable boundary, and steps unreachable in the real system. For any excluded run, state the reason and the coverage provided by `quint test` or Apalache.
 - Replace fixed-duration sleeps with synchronization or observation confirming actual progress. Run against the pre-fix or mutated implementation and record the first diverging step and state.
 - Register entries in `mbt-replays/` and `ledger/mbt-targets/` as usual. This approach applies to custom concurrency models; for excluding upstream Pekko cases, follow [Criteria for Excluding Java / Scala-Specific Cases](porting-and-design.md#4-criteria-for-excluding-java--scala-specific-cases).
+
+### Judging `quint-connect` Mutants in Every Trace
+
+`quint-connect` 0.1.2 replays traces in an order that depends on the machine, and stops at the first divergence. A negative control must not depend on which trace that is (#2311, #2323).
+
+- **Cause**: Quint writes one ITF file per trace into a temporary directory. `src/trace/iter.rs` returns the files in the order of `std::fs::read_dir`, without sorting them, and `run_test` in `src/runner/mod.rs` returns at the first step or state that disagrees. The file system decides that order. The same seed gives the same traces on every machine, but the first divergence can come from a different trace.
+- **Effect**: The verdict on a correct specification does not change, because it passes only if every trace agrees. The verdict on a mutant changes if the test looks only at the first divergence and several traces diverge in different ways.
+- **Choose one of these forms for a negative control**:
+  - **Replay every trace.** Record the first divergence of each trace, continue with the next trace, and compare all of them with a list that gives a reason for each accepted divergence. Fail on a divergence that is not listed, and on a mutant that never diverges. [replay.rs](../../crates/edge/kernel/tests/edge_kernel/replay.rs) is the model to follow. Use this form when random walks should find the broken rule, or when a rule can show itself in several ways.
+  - **Replay one named `run` at a time.** Use `TestConfig` with `max_samples: Some(1)`, so that there is only one trace. Use this form when a short, fixed scenario shows the broken rule in exactly one way.
+- **Remaining limit**: When a replay fails, the trace that is reported first can differ between machines, also for a correct specification. Look at the results of all traces before you decide on the cause.
 
 ### Checking Quint Budgets and CI Timeouts
 

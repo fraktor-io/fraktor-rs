@@ -16,6 +16,8 @@
 
 //! The compression state of one association's current peer incarnation.
 
+use fraktor_remote_kernel_domain::compression_table::TableVersion;
+
 use super::{CompressionTable, InboundCompression, OutboundCompression};
 
 /// The inbound and outbound tables of the peer the association talks to; a new incarnation of
@@ -68,10 +70,26 @@ impl<T: Clone + PartialEq> PeerCompression<T> {
     from_uid == self.peer_uid && self.outbound.begin_install(table, local_uid)
   }
 
+  /// The peer `from_uid` acknowledged `version`. An acknowledgement of an earlier incarnation says
+  /// nothing about the current tables, whose versions start over (`Codecs.scala:283-290`).
+  pub fn on_advertisement_ack(&mut self, from_uid: u64, version: TableVersion) {
+    if from_uid == self.peer_uid {
+      self.inbound.confirm(version);
+    }
+  }
+
   /// The handshake found a new incarnation of the peer: every table of the old one is dropped.
   pub fn on_new_incarnation(&mut self, peer_uid: u64) {
     if peer_uid != self.peer_uid {
       *self = Self::new(peer_uid);
     }
+  }
+
+  pub(super) fn clear(&mut self) {
+    *self = Self::new(self.peer_uid);
+  }
+
+  pub(super) fn clear_outbound(&mut self) {
+    self.outbound = OutboundCompression::new(self.peer_uid);
   }
 }

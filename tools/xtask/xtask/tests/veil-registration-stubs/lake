@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in lake for tests/veil_registration_mbt.rs. $MOCK holds the version it reports (#2337).
+echo "Lake version 5.0.0 (Lean version $(cat "$MOCK/lake-version"))"

@@ -1,13 +1,13 @@
 {
   "actor-address": {
     "lean": [
-      "tools/lean/Address/Proofs.lean#with_optional_host_port_preserves_fields",
-      "tools/lean/Address/Proofs.lean#scope_matches_host_presence",
-      "tools/lean/Address/Proofs.lean#invalid_host_suffix_matches",
-      "tools/lean/Address/Proofs.lean#equality_is_fieldwise",
-      "tools/lean/Address/Proofs.lean#ordering_is_lexicographic",
-      "tools/lean/Address/Proofs.lean#compare_text_refines",
-      "tools/lean/Address/Proofs.lean#uri_authority_rejects_mismatched_user_and_port"
+      "tools/lean/product/Address/Proofs.lean#with_optional_host_port_preserves_fields",
+      "tools/lean/product/Address/Proofs.lean#scope_matches_host_presence",
+      "tools/lean/product/Address/Proofs.lean#invalid_host_suffix_matches",
+      "tools/lean/product/Address/Proofs.lean#equality_is_fieldwise",
+      "tools/lean/product/Address/Proofs.lean#ordering_is_lexicographic",
+      "tools/lean/product/Address/Proofs.lean#compare_text_refines",
+      "tools/lean/product/Address/Proofs.lean#uri_authority_rejects_mismatched_user_and_port"
     ],
     "mbt": [
       "actor-address"
@@ -28,11 +28,11 @@
   },
   "actor-event-bus-notifications": {
     "lean": [
-      "tools/lean/NotificationSequence/Proofs.lean#dissociation_refines",
-      "tools/lean/NotificationSequence/Proofs.lean#blocking_is_permanent",
-      "tools/lean/NotificationSequence/Proofs.lean#watch_processing_refines",
-      "tools/lean/NotificationSequence/Proofs.lean#unregister_debug_refines",
-      "tools/lean/NotificationSequence/Proofs.lean#classifier_removal_stashes_notifications"
+      "tools/lean/product/NotificationSequence/Proofs.lean#dissociation_refines",
+      "tools/lean/product/NotificationSequence/Proofs.lean#blocking_is_permanent",
+      "tools/lean/product/NotificationSequence/Proofs.lean#watch_processing_refines",
+      "tools/lean/product/NotificationSequence/Proofs.lean#unregister_debug_refines",
+      "tools/lean/product/NotificationSequence/Proofs.lean#classifier_removal_stashes_notifications"
     ],
     "quint": [
       "crates/actor/bundle/specs/actor_event_bus_order.qnt#blocksSequence",
@@ -68,16 +68,16 @@
   },
   "ask-awaiter": {
     "lean": [
-      "tools/lean/AskAwaiter/Proofs.lean#poll_refines",
-      "tools/lean/AskAwaiter/Proofs.lean#settle_refines",
-      "tools/lean/AskAwaiter/Proofs.lean#release_refines",
-      "tools/lean/AskAwaiter/Proofs.lean#pending_poll_keeps_latest",
-      "tools/lean/AskAwaiter/Proofs.lean#release_hands_back_kept",
-      "tools/lean/AskAwaiter/Proofs.lean#settle_wakes_kept",
-      "tools/lean/AskAwaiter/Proofs.lean#nothing_kept_after_settle",
-      "tools/lean/AskAwaiter/Proofs.lean#nothing_kept_after_release",
-      "tools/lean/AskAwaiter/Proofs.lean#ready_keeps_nothing",
-      "tools/lean/AskAwaiter/Proofs.lean#settled_absorbs"
+      "tools/lean/product/AskAwaiter/Proofs.lean#poll_refines",
+      "tools/lean/product/AskAwaiter/Proofs.lean#settle_refines",
+      "tools/lean/product/AskAwaiter/Proofs.lean#release_refines",
+      "tools/lean/product/AskAwaiter/Proofs.lean#pending_poll_keeps_latest",
+      "tools/lean/product/AskAwaiter/Proofs.lean#release_hands_back_kept",
+      "tools/lean/product/AskAwaiter/Proofs.lean#settle_wakes_kept",
+      "tools/lean/product/AskAwaiter/Proofs.lean#nothing_kept_after_settle",
+      "tools/lean/product/AskAwaiter/Proofs.lean#nothing_kept_after_release",
+      "tools/lean/product/AskAwaiter/Proofs.lean#ready_keeps_nothing",
+      "tools/lean/product/AskAwaiter/Proofs.lean#settled_absorbs"
     ],
     "quint": [
       "crates/actor/bundle/specs/ask_await.qnt#oneWaker",
@@ -88,13 +88,13 @@
   },
   "ask-lifecycle": {
     "lean": [
-      "tools/lean/AskPipeTimeout/Proofs.lean#init_refines",
-      "tools/lean/AskPipeTimeout/Proofs.lean#is_completed_spec",
-      "tools/lean/AskPipeTimeout/Proofs.lean#can_expire_spec",
-      "tools/lean/AskPipeTimeout/Proofs.lean#reply_refines",
-      "tools/lean/AskPipeTimeout/Proofs.lean#fail_reply_refines",
-      "tools/lean/AskPipeTimeout/Proofs.lean#expire_refines",
-      "tools/lean/AskPipeTimeout/Proofs.lean#terminate_refines"
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#init_refines",
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#is_completed_spec",
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#can_expire_spec",
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#reply_refines",
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#fail_reply_refines",
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#expire_refines",
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#terminate_refines"
     ],
     "quint": [
       "crates/actor/bundle/specs/ask_pipe_timeout.qnt#invariant"
@@ -103,8 +103,8 @@
   },
   "ask-lifecycle-pipe": {
     "lean": [
-      "tools/lean/AskPipeTimeout/Proofs.lean#rust_pipe_first_preserves_invariant",
-      "tools/lean/AskPipeTimeout/Proofs.lean#rust_pipe_second_preserves_invariant"
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#rust_pipe_first_preserves_invariant",
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#rust_pipe_second_preserves_invariant"
     ],
     "quint": [
       "crates/actor/bundle/specs/ask_pipe_timeout.qnt#pipeFirst",
@@ -114,16 +114,16 @@
   },
   "ask-lifecycle-settled": {
     "lean": [
-      "tools/lean/AskPipeTimeout/Proofs.lean#settled_refines"
+      "tools/lean/product/AskPipeTimeout/Proofs.lean#settled_refines"
     ],
     "scope": "既知の結果から始める ask の初期状態は、指定された結果を持ち、pipe の配送先は空である。"
   },
   "ask-start": {
     "lean": [
-      "tools/lean/AskStart/Proofs.lean#terminated_before_timeout",
-      "tools/lean/AskStart/Proofs.lean#live_zero",
-      "tools/lean/AskStart/Proofs.lean#live_positive",
-      "tools/lean/AskStart/Proofs.lean#decide_refines_ask"
+      "tools/lean/product/AskStart/Proofs.lean#terminated_before_timeout",
+      "tools/lean/product/AskStart/Proofs.lean#live_zero",
+      "tools/lean/product/AskStart/Proofs.lean#live_positive",
+      "tools/lean/product/AskStart/Proofs.lean#decide_refines_ask"
     ],
     "mbt": [
       "actor-context-adapter-real-system"
@@ -231,7 +231,7 @@
   },
   "calling-thread-lock": {
     "lean": [
-      "tools/lean/CallingThreadLock/Proofs.lean#decide_refines"
+      "tools/lean/product/CallingThreadLock/Proofs.lean#decide_refines"
     ],
     "scope": "呼び手がロックを既に保持するか、仕事が残るかを入力に取得・待機・終了を選ぶ。"
   },
@@ -247,22 +247,22 @@
   },
   "circuit-breaker-backoff": {
     "lean": [
-      "tools/lean/CircuitBreaker/Proofs.lean#advance_refines",
-      "tools/lean/CircuitBreaker/Proofs.lean#advance_bounded",
-      "tools/lean/CircuitBreaker/Proofs.lean#remaining_refines",
-      "tools/lean/CircuitBreaker/Proofs.lean#reset_returns_to_configured"
+      "tools/lean/product/CircuitBreaker/Proofs.lean#advance_refines",
+      "tools/lean/product/CircuitBreaker/Proofs.lean#advance_bounded",
+      "tools/lean/product/CircuitBreaker/Proofs.lean#remaining_refines",
+      "tools/lean/product/CircuitBreaker/Proofs.lean#reset_returns_to_configured"
     ],
     "scope": "指数バックオフの上限での打ち止め、Open の残り時間、Closed に戻ったときの設定値への復帰を示す。"
   },
   "circuit-breaker-machine": {
     "lean": [
-      "tools/lean/CircuitBreaker/Proofs.lean#transition_refines",
-      "tools/lean/CircuitBreaker/Proofs.lean#trips_at_refines",
-      "tools/lean/CircuitBreaker/Proofs.lean#admit_refines",
-      "tools/lean/CircuitBreaker/Proofs.lean#admit_takes_the_probe_once",
-      "tools/lean/CircuitBreaker/Proofs.lean#call_succeeded_refines",
-      "tools/lean/CircuitBreaker/Proofs.lean#call_failed_refines",
-      "tools/lean/CircuitBreaker/Proofs.lean#reset_timeout_elapsed_refines"
+      "tools/lean/product/CircuitBreaker/Proofs.lean#transition_refines",
+      "tools/lean/product/CircuitBreaker/Proofs.lean#trips_at_refines",
+      "tools/lean/product/CircuitBreaker/Proofs.lean#admit_refines",
+      "tools/lean/product/CircuitBreaker/Proofs.lean#admit_takes_the_probe_once",
+      "tools/lean/product/CircuitBreaker/Proofs.lean#call_succeeded_refines",
+      "tools/lean/product/CircuitBreaker/Proofs.lean#call_failed_refines",
+      "tools/lean/product/CircuitBreaker/Proofs.lean#reset_timeout_elapsed_refines"
     ],
     "quint": [
       "crates/actor/bundle/specs/circuit_breaker.qnt#invariant"
@@ -283,10 +283,10 @@
   },
   "circuit-breaker-registry-allowlist": {
     "lean": [
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#direct_exception_uses_its_class",
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#completion_uses_its_cause",
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#completion_without_cause_is_not_allowed",
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#allowlist_class_refines"
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#direct_exception_uses_its_class",
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#completion_uses_its_cause",
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#completion_without_cause_is_not_allowed",
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#allowlist_class_refines"
     ],
     "mbt": [
       "circuit-breaker-registry"
@@ -302,9 +302,9 @@
   },
   "circuit-breaker-registry-configuration": {
     "lean": [
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#named_setting_wins",
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#omitted_setting_inherits",
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#resolve_setting_refines"
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#named_setting_wins",
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#omitted_setting_inherits",
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#resolve_setting_refines"
     ],
     "mbt": [
       "circuit-breaker-registry"
@@ -317,9 +317,9 @@
   },
   "circuit-breaker-registry-duration": {
     "lean": [
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#duration_truncates_when_representable",
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#duration_rejects_overflow",
-      "tools/lean/CircuitBreakerRegistry/Proofs.lean#duration_refines"
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#duration_truncates_when_representable",
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#duration_rejects_overflow",
+      "tools/lean/product/CircuitBreakerRegistry/Proofs.lean#duration_refines"
     ],
     "mbt": [
       "circuit-breaker-registry"
@@ -449,7 +449,7 @@
   },
   "classic-receive-timeout": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#set_receive_timeout_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#set_receive_timeout_refines"
     ],
     "mbt": [
       "receive-timeout-schedule"
@@ -470,16 +470,16 @@
   },
   "config-kernel-json": {
     "lean": [
-      "tools/lean/ConfigPath/Proofs.lean#char_class_total",
-      "tools/lean/ConfigPath/Proofs.lean#scan_spans_ordered",
-      "tools/lean/ConfigPath/Proofs.lean#scan_quoted_dot_not_separator",
-      "tools/lean/ConfigPath/Proofs.lean#nesting_depth_le_max",
-      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",
-      "tools/lean/ConfigLiteral/Proofs.lean#escape_decodes_documented",
-      "tools/lean/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
-      "tools/lean/ConfigLiteral/Proofs.lean#newline_separates_fields",
-      "tools/lean/ConfigLiteral/Proofs.lean#brace_implies_separator",
-      "tools/lean/ConfigLiteral/Proofs.lean#bool_word_documented"
+      "tools/lean/product/ConfigPath/Proofs.lean#char_class_total",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_spans_ordered",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_quoted_dot_not_separator",
+      "tools/lean/product/ConfigPath/Proofs.lean#nesting_depth_le_max",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#escape_decodes_documented",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#newline_separates_fields",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#brace_implies_separator",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented"
     ],
     "pbt": [
       "crates/config/kernel/tests/config_kernel_test.rs#valid_json_and_render_round_trip_property",
@@ -499,40 +499,40 @@
   },
   "config-literal-domain": {
     "lean": [
-      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",
-      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_rejects_leading_zero",
-      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_rejects_bare_dot",
-      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_len_le_input",
-      "tools/lean/ConfigLiteral/Proofs.lean#escape_decodes_documented",
-      "tools/lean/ConfigLiteral/Proofs.lean#escape_surrogate_pair_combines",
-      "tools/lean/ConfigLiteral/Proofs.lean#escape_lone_surrogate_rejected",
-      "tools/lean/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
-      "tools/lean/ConfigLiteral/Proofs.lean#unquoted_never_starts_with_digit_or_minus",
-      "tools/lean/ConfigLiteral/Proofs.lean#double_slash_stops_unquoted",
-      "tools/lean/ConfigLiteral/Proofs.lean#newline_separates_fields",
-      "tools/lean/ConfigLiteral/Proofs.lean#brace_implies_separator",
-      "tools/lean/ConfigLiteral/Proofs.lean#bool_word_documented"
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_rejects_leading_zero",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_rejects_bare_dot",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_len_le_input",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#escape_decodes_documented",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#escape_surrogate_pair_combines",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#escape_lone_surrogate_rejected",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#unquoted_never_starts_with_digit_or_minus",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#double_slash_stops_unquoted",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#newline_separates_fields",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#brace_implies_separator",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented"
     ],
     "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, field/key-value separators, and boolean words (#1005, #1007, #1008)."
   },
   "config-path-domain": {
     "lean": [
-      "tools/lean/ConfigPath/Proofs.lean#char_class_total",
-      "tools/lean/ConfigPath/Proofs.lean#char_class_disjoint",
-      "tools/lean/ConfigPath/Proofs.lean#forbidden_never_unquoted",
-      "tools/lean/ConfigPath/Proofs.lean#scan_spans_ordered",
-      "tools/lean/ConfigPath/Proofs.lean#scan_spans_within_input",
-      "tools/lean/ConfigPath/Proofs.lean#scan_segments_le_dots_succ",
-      "tools/lean/ConfigPath/Proofs.lean#scan_segments_le_max_depth",
-      "tools/lean/ConfigPath/Proofs.lean#scan_rejects_empty_segment",
-      "tools/lean/ConfigPath/Proofs.lean#scan_quoted_dot_not_separator",
-      "tools/lean/ConfigPath/Proofs.lean#scan_triple_quoted_dot_not_separator",
-      "tools/lean/ConfigPath/Proofs.lean#scan_triple_quoted_backslash_literal",
-      "tools/lean/ConfigPath/Proofs.lean#scan_triple_quoted_closing_run",
-      "tools/lean/ConfigPath/Proofs.lean#nesting_depth_le_max",
-      "tools/lean/ConfigPath/Proofs.lean#nesting_enter_leave_id",
-      "tools/lean/ConfigPath/Proofs.lean#nesting_consume_monotone",
-      "tools/lean/ConfigPath/Proofs.lean#nesting_exhaust_err"
+      "tools/lean/product/ConfigPath/Proofs.lean#char_class_total",
+      "tools/lean/product/ConfigPath/Proofs.lean#char_class_disjoint",
+      "tools/lean/product/ConfigPath/Proofs.lean#forbidden_never_unquoted",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_spans_ordered",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_spans_within_input",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_segments_le_dots_succ",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_segments_le_max_depth",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_rejects_empty_segment",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_quoted_dot_not_separator",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_triple_quoted_dot_not_separator",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_triple_quoted_backslash_literal",
+      "tools/lean/product/ConfigPath/Proofs.lean#scan_triple_quoted_closing_run",
+      "tools/lean/product/ConfigPath/Proofs.lean#nesting_depth_le_max",
+      "tools/lean/product/ConfigPath/Proofs.lean#nesting_enter_leave_id",
+      "tools/lean/product/ConfigPath/Proofs.lean#nesting_consume_monotone",
+      "tools/lean/product/ConfigPath/Proofs.lean#nesting_exhaust_err"
     ],
     "scope": "HOCON 1.0 character classification, zero-allocation path expression scanning, and parser nesting budget bounds (#1004)."
   },
@@ -556,9 +556,9 @@
   },
   "coordinated-shutdown-hook-policy": {
     "lean": [
-      "tools/lean/ShutdownHookPolicy/Proofs.lean#should_register_system_hook_refines",
-      "tools/lean/ShutdownHookPolicy/Proofs.lean#should_admit_user_hook_refines",
-      "tools/lean/ShutdownHookPolicy/Proofs.lean#should_cleanup_system_hook_refines"
+      "tools/lean/product/ShutdownHookPolicy/Proofs.lean#should_register_system_hook_refines",
+      "tools/lean/product/ShutdownHookPolicy/Proofs.lean#should_admit_user_hook_refines",
+      "tools/lean/product/ShutdownHookPolicy/Proofs.lean#should_cleanup_system_hook_refines"
     ],
     "quint": [
       "crates/actor/bundle/specs/coordinated_shutdown_system.qnt#shouldRegisterSystemHook",
@@ -580,10 +580,10 @@
   },
   "coordinated-shutdown-process-exit": {
     "lean": [
-      "tools/lean/SystemTerminateDecision/Proofs.lean#decide_refines",
-      "tools/lean/SystemTerminateDecision/Proofs.lean#should_exit_now_refines",
-      "tools/lean/SystemTerminateDecision/Proofs.lean#running_hook_never_exits_after_terminate",
-      "tools/lean/SystemTerminateDecision/Proofs.lean#exit_off_never_exits"
+      "tools/lean/product/SystemTerminateDecision/Proofs.lean#decide_refines",
+      "tools/lean/product/SystemTerminateDecision/Proofs.lean#should_exit_now_refines",
+      "tools/lean/product/SystemTerminateDecision/Proofs.lean#running_hook_never_exits_after_terminate",
+      "tools/lean/product/SystemTerminateDecision/Proofs.lean#exit_off_never_exits"
     ],
     "scope": "CoordinatedShutdown actor-system-terminate process exit decision (#144)."
   },
@@ -617,12 +617,12 @@
   },
   "dead-letter-warning-subscription": {
     "lean": [
-      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#rust_filter_matches_refines",
-      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#spec_stream_delegates_routed_dead_letters",
-      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#spec_stream_accepts_and_counts_own_filters",
-      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#init_preserves_invariant",
-      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#rust_publishLogEvent_preserves_invariant",
-      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#stop_preserves_invariant"
+      "tools/lean/product/DeadLetterWarningSubscription/Proofs.lean#rust_filter_matches_refines",
+      "tools/lean/product/DeadLetterWarningSubscription/Proofs.lean#spec_stream_delegates_routed_dead_letters",
+      "tools/lean/product/DeadLetterWarningSubscription/Proofs.lean#spec_stream_accepts_and_counts_own_filters",
+      "tools/lean/product/DeadLetterWarningSubscription/Proofs.lean#init_preserves_invariant",
+      "tools/lean/product/DeadLetterWarningSubscription/Proofs.lean#rust_publishLogEvent_preserves_invariant",
+      "tools/lean/product/DeadLetterWarningSubscription/Proofs.lean#stop_preserves_invariant"
     ],
     "quint": [
       "crates/actor/testkit/specs/dead_letter_warning_subscription.qnt#invariant"
@@ -647,9 +647,9 @@
   },
   "deploy-fallback": {
     "lean": [
-      "tools/lean/DeploySetting/Proofs.lean#with_fallback_refines",
-      "tools/lean/DeploySetting/Proofs.lean#with_fallback_nested_refines",
-      "tools/lean/RouterFallback/Proofs.lean#decide_refines"
+      "tools/lean/product/DeploySetting/Proofs.lean#with_fallback_refines",
+      "tools/lean/product/DeploySetting/Proofs.lean#with_fallback_nested_refines",
+      "tools/lean/product/RouterFallback/Proofs.lean#decide_refines"
     ],
     "mbt": [
       "deploy-fallback"
@@ -663,10 +663,10 @@
   },
   "deploy-setting": {
     "lean": [
-      "tools/lean/DeploySetting/Proofs.lean#with_fallback_refines",
-      "tools/lean/DeploySetting/Proofs.lean#with_fallback_assoc",
-      "tools/lean/DeploySetting/Proofs.lean#name_with_fallback_refines",
-      "tools/lean/DeploySetting/Proofs.lean#with_fallback_nested_refines"
+      "tools/lean/product/DeploySetting/Proofs.lean#with_fallback_refines",
+      "tools/lean/product/DeploySetting/Proofs.lean#with_fallback_assoc",
+      "tools/lean/product/DeploySetting/Proofs.lean#name_with_fallback_refines",
+      "tools/lean/product/DeploySetting/Proofs.lean#with_fallback_nested_refines"
     ],
     "quint": [
       "crates/actor/bundle/specs/deploy_fallback.qnt#givenSettingsWin"
@@ -682,10 +682,10 @@
   },
   "dispatcher-creation-join": {
     "lean": [
-      "tools/lean/DispatcherLifecycle/Proofs.lean#creation_join_refines",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#creation_join_refuses_reentry",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#creation_join_races_an_unnamed_caller",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#refutes_mutant_refuse_without_waiting"
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#creation_join_refines",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#creation_join_refuses_reentry",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#creation_join_races_an_unnamed_caller",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#refutes_mutant_refuse_without_waiting"
     ],
     "mbt": [
       "dispatcher-creation",
@@ -698,10 +698,10 @@
   },
   "dispatcher-fallback-executor": {
     "lean": [
-      "tools/lean/DispatcherResolution/Proofs.lean#resolve_fallback_throughput_refines",
-      "tools/lean/DispatcherResolution/Proofs.lean#own_throughput_precedes_default",
-      "tools/lean/DispatcherResolution/Proofs.lean#builtin_throughput_precedes_default",
-      "tools/lean/DispatcherResolution/Proofs.lean#refutes_mutant_ignores_own_throughput"
+      "tools/lean/product/DispatcherResolution/Proofs.lean#resolve_fallback_throughput_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#own_throughput_precedes_default",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#builtin_throughput_precedes_default",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#refutes_mutant_ignores_own_throughput"
     ],
     "mbt": [
       "dispatcher-fallback-executor"
@@ -713,12 +713,12 @@
   },
   "dispatcher-interceptor": {
     "lean": [
-      "tools/lean/DispatcherResolution/Proofs.lean#observer_lifecycle_u8_roundtrip",
-      "tools/lean/DispatcherResolution/Proofs.lean#observer_begin_register_at_most_once",
-      "tools/lean/DispatcherResolution/Proofs.lean#observer_unregister_never_before_register_finishes",
-      "tools/lean/DispatcherResolution/Proofs.lean#observer_unregister_during_register_defers_to_finish",
-      "tools/lean/DispatcherResolution/Proofs.lean#observer_done_never_unregisters_again",
-      "tools/lean/DispatcherResolution/Proofs.lean#observer_failed_spawn_never_unregisters"
+      "tools/lean/product/DispatcherResolution/Proofs.lean#observer_lifecycle_u8_roundtrip",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#observer_begin_register_at_most_once",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#observer_unregister_never_before_register_finishes",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#observer_unregister_during_register_defers_to_finish",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#observer_done_never_unregisters_again",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#observer_failed_spawn_never_unregisters"
     ],
     "mbt": [
       "dispatcher-interceptor"
@@ -730,15 +730,15 @@
   },
   "dispatcher-lifecycle": {
     "lean": [
-      "tools/lean/DispatcherLifecycle/Proofs.lean#attach_refines",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#detach_refines",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#shutdown_timer_fired_refines",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#schedule_refused_refines",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#ensure_executor_refines",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#terminate_refines",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#invariant_step",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#rust_shutdown_only_when_idle",
-      "tools/lean/DispatcherLifecycle/Proofs.lean#rust_creates_only_for_an_inhabitant"
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#attach_refines",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#detach_refines",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#shutdown_timer_fired_refines",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#schedule_refused_refines",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#ensure_executor_refines",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#terminate_refines",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#invariant_step",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#rust_shutdown_only_when_idle",
+      "tools/lean/product/DispatcherLifecycle/Proofs.lean#rust_creates_only_for_an_inhabitant"
     ],
     "mbt": [
       "dispatcher-lifecycle"
@@ -780,10 +780,10 @@
   },
   "dns-ttl": {
     "lean": [
-      "tools/lean/DnsTtl/Proofs.lean#from_positive_rejects_zero",
-      "tools/lean/DnsTtl/Proofs.lean#from_positive_keeps_positive",
-      "tools/lean/DnsTtl/Proofs.lean#cache_policy_rejects_zero",
-      "tools/lean/DnsTtl/Proofs.lean#cache_policy_keeps_positive"
+      "tools/lean/product/DnsTtl/Proofs.lean#from_positive_rejects_zero",
+      "tools/lean/product/DnsTtl/Proofs.lean#from_positive_keeps_positive",
+      "tools/lean/product/DnsTtl/Proofs.lean#cache_policy_rejects_zero",
+      "tools/lean/product/DnsTtl/Proofs.lean#cache_policy_keeps_positive"
     ],
     "pbt": [
       "crates/actor/bundle/tests/dns_settings_property_test.rs#ttl_from_positive_accepts_exactly_the_non_zero_durations_unchanged"
@@ -810,14 +810,14 @@
   },
   "edge-credit-budget": {
     "lean": [
-      "tools/lean/EdgeSession/Proofs.lean#credit_budget_new_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#credit_budget_full_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#credit_budget_can_send_spec",
-      "tools/lean/EdgeSession/Proofs.lean#credit_budget_try_consume_spec",
-      "tools/lean/EdgeSession/Proofs.lean#credit_budget_replenish_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#credit_budget_admissible_grant_spec",
-      "tools/lean/EdgeSession/Proofs.lean#credit_budget_reconnect_window_spec"
+      "tools/lean/product/EdgeSession/Proofs.lean#credit_budget_new_bounded",
+      "tools/lean/product/EdgeSession/Proofs.lean#credit_budget_full_bounded",
+      "tools/lean/product/EdgeSession/Proofs.lean#credit_budget_can_send_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#credit_budget_try_consume_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#credit_budget_replenish_bounded",
+      "tools/lean/product/EdgeSession/Proofs.lean#profile_empty_budget_bounded",
+      "tools/lean/product/EdgeSession/Proofs.lean#credit_budget_admissible_grant_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#credit_budget_reconnect_window_spec"
     ],
     "mbt": [
       "edge-session",
@@ -844,11 +844,11 @@
   },
   "edge-frame-limit": {
     "lean": [
-      "tools/lean/EdgeSession/Proofs.lean#frame_limit_new_spec",
-      "tools/lean/EdgeSession/Proofs.lean#frame_limit_progress_refines",
-      "tools/lean/EdgeSession/Proofs.lean#frame_limit_refuses_iff_oversized",
-      "tools/lean/EdgeSession/Proofs.lean#frame_limit_completes_iff_whole",
-      "tools/lean/EdgeSession/Proofs.lean#frame_limit_waits_below_limit"
+      "tools/lean/product/EdgeSession/Proofs.lean#frame_limit_new_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#frame_limit_progress_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#frame_limit_refuses_iff_oversized",
+      "tools/lean/product/EdgeSession/Proofs.lean#frame_limit_completes_iff_whole",
+      "tools/lean/product/EdgeSession/Proofs.lean#frame_limit_waits_below_limit"
     ],
     "mbt": [
       "edge-frame-stream"
@@ -871,6 +871,15 @@
     ],
     "scope": "EdgeGatewayProxy handshake, rejection, credits, bounded queue of messages that wait for credit or a link, targeting, and repeated acknowledgement replayed against both edge specs with negative controls."
   },
+  "edge-gateway-session": {
+    "mbt": [
+      "edge-gateway-session"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_gateway_session.qnt#invariant"
+    ],
+    "scope": "EdgeGatewaySession opening, frame exchange, bounded sending, end of the connection, delivery of the frames that arrived before the end, and return of unsent messages replayed against its spec with negative controls."
+  },
   "edge-message": {
     "mbt": [
       "edge-gateway-proxy",
@@ -885,10 +894,10 @@
   },
   "edge-offline-policy": {
     "lean": [
-      "tools/lean/EdgeSession/Proofs.lean#offline_policy_decide_refines",
-      "tools/lean/EdgeSession/Proofs.lean#decided_queue_stays_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#active_session_never_queues",
-      "tools/lean/EdgeSession/Proofs.lean#waiting_message_is_queued_or_one_is_lost"
+      "tools/lean/product/EdgeSession/Proofs.lean#offline_policy_decide_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#decided_queue_stays_bounded",
+      "tools/lean/product/EdgeSession/Proofs.lean#active_session_never_queues",
+      "tools/lean/product/EdgeSession/Proofs.lean#waiting_message_is_queued_or_one_is_lost"
     ],
     "mbt": [
       "edge-session",
@@ -912,10 +921,10 @@
   },
   "edge-reconnect-backoff": {
     "lean": [
-      "tools/lean/EdgeSession/Proofs.lean#backoff_new_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#backoff_advance_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#backoff_reset_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#profile_backoff_bounded"
+      "tools/lean/product/EdgeSession/Proofs.lean#backoff_new_bounded",
+      "tools/lean/product/EdgeSession/Proofs.lean#backoff_advance_bounded",
+      "tools/lean/product/EdgeSession/Proofs.lean#backoff_reset_bounded",
+      "tools/lean/product/EdgeSession/Proofs.lean#profile_backoff_bounded"
     ],
     "mbt": [
       "edge-session"
@@ -927,12 +936,12 @@
   },
   "edge-sequence": {
     "lean": [
-      "tools/lean/EdgeSession/Proofs.lean#sequence_is_newer_than_spec",
-      "tools/lean/EdgeSession/Proofs.lean#sequence_successor_is_newer",
-      "tools/lean/EdgeSession/Proofs.lean#sequence_newer_is_irreflexive",
-      "tools/lean/EdgeSession/Proofs.lean#sequence_newer_is_asymmetric",
-      "tools/lean/EdgeSession/Proofs.lean#inbound_sequence_accept_spec",
-      "tools/lean/EdgeSession/Proofs.lean#inbound_sequence_rejects_redelivery"
+      "tools/lean/product/EdgeSession/Proofs.lean#sequence_is_newer_than_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#sequence_successor_is_newer",
+      "tools/lean/product/EdgeSession/Proofs.lean#sequence_newer_is_irreflexive",
+      "tools/lean/product/EdgeSession/Proofs.lean#sequence_newer_is_asymmetric",
+      "tools/lean/product/EdgeSession/Proofs.lean#inbound_sequence_accept_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#inbound_sequence_rejects_redelivery"
     ],
     "mbt": [
       "edge-session",
@@ -946,12 +955,12 @@
   },
   "edge-session-domain": {
     "lean": [
-      "tools/lean/EdgeSession/Proofs.lean#session_transition_refines",
-      "tools/lean/EdgeSession/Proofs.lean#session_transition_total",
-      "tools/lean/EdgeSession/Proofs.lean#session_all_states_reachable",
-      "tools/lean/EdgeSession/Proofs.lean#session_active_only_from_handshaking",
-      "tools/lean/EdgeSession/Proofs.lean#deadline_event_is_permitted",
-      "tools/lean/EdgeSession/Proofs.lean#deadline_event_none_iff_settled"
+      "tools/lean/product/EdgeSession/Proofs.lean#session_transition_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#session_transition_total",
+      "tools/lean/product/EdgeSession/Proofs.lean#session_all_states_reachable",
+      "tools/lean/product/EdgeSession/Proofs.lean#session_active_only_from_handshaking",
+      "tools/lean/product/EdgeSession/Proofs.lean#deadline_event_is_permitted",
+      "tools/lean/product/EdgeSession/Proofs.lean#deadline_event_none_iff_settled"
     ],
     "mbt": [
       "edge-session"
@@ -1109,7 +1118,7 @@
   },
   "extension-context-identity": {
     "lean": [
-      "tools/lean/ExtensionRegistration/Proofs.lean#typed_wait_refines"
+      "tools/lean/product/ExtensionRegistration/Proofs.lean#typed_wait_refines"
     ],
     "quint": [
       "crates/actor/bundle/specs/extension_registry.qnt#mayWaitTyped"
@@ -1132,11 +1141,11 @@
   },
   "extension-preparation-order": {
     "lean": [
-      "tools/lean/ExtensionRegistration/Preparation.lean#then_keeps_first_preparations",
-      "tools/lean/ExtensionRegistration/Preparation.lean#prepend_to_keeps_first_preparations",
-      "tools/lean/ExtensionRegistration/Preparation.lean#prepares_refines",
-      "tools/lean/ExtensionRegistration/Preparation.lean#new_prepares_once",
-      "tools/lean/ExtensionRegistration/Preparation.lean#steps_refines"
+      "tools/lean/product/ExtensionRegistration/Preparation.lean#then_keeps_first_preparations",
+      "tools/lean/product/ExtensionRegistration/Preparation.lean#prepend_to_keeps_first_preparations",
+      "tools/lean/product/ExtensionRegistration/Preparation.lean#prepares_refines",
+      "tools/lean/product/ExtensionRegistration/Preparation.lean#new_prepares_once",
+      "tools/lean/product/ExtensionRegistration/Preparation.lean#steps_refines"
     ],
     "mbt": [
       "extension-registry"
@@ -1150,7 +1159,7 @@
   },
   "extension-reentry": {
     "lean": [
-      "tools/lean/ExtensionRegistration/Proofs.lean#reentry_refines"
+      "tools/lean/product/ExtensionRegistration/Proofs.lean#reentry_refines"
     ],
     "mbt": [
       "extension-registry"
@@ -1172,37 +1181,37 @@
   },
   "fatal-begin-handling": {
     "lean": [
-      "tools/lean/FatalDelivery/Proofs.lean#begin_handling_refines"
+      "tools/lean/product/FatalDelivery/Proofs.lean#begin_handling_refines"
     ],
     "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
   },
   "fatal-begin-shutdown": {
     "lean": [
-      "tools/lean/FatalDelivery/Proofs.lean#begin_shutdown_refines"
+      "tools/lean/product/FatalDelivery/Proofs.lean#begin_shutdown_refines"
     ],
     "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
   },
   "fatal-finish": {
     "lean": [
-      "tools/lean/FatalDelivery/Proofs.lean#finish_refines"
+      "tools/lean/product/FatalDelivery/Proofs.lean#finish_refines"
     ],
     "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
   },
   "fatal-is-shutdown-requested": {
     "lean": [
-      "tools/lean/FatalDelivery/Proofs.lean#is_shutdown_requested_refines"
+      "tools/lean/product/FatalDelivery/Proofs.lean#is_shutdown_requested_refines"
     ],
     "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
   },
   "fatal-record-escape": {
     "lean": [
-      "tools/lean/FatalDelivery/Proofs.lean#record_escape_refines"
+      "tools/lean/product/FatalDelivery/Proofs.lean#record_escape_refines"
     ],
     "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
   },
   "fatal-request-shutdown": {
     "lean": [
-      "tools/lean/FatalDelivery/Proofs.lean#request_shutdown_refines"
+      "tools/lean/product/FatalDelivery/Proofs.lean#request_shutdown_refines"
     ],
     "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
   },
@@ -1238,13 +1247,13 @@
   },
   "fsm-transition": {
     "lean": [
-      "tools/lean/FsmTransition/Proofs.lean#termination_decision_refines",
-      "tools/lean/FsmTransition/Proofs.lean#transition_decision_refines",
-      "tools/lean/FsmTransition/Proofs.lean#init_refines",
-      "tools/lean/FsmTransition/Proofs.lean#terminate_refines",
-      "tools/lean/FsmTransition/Proofs.lean#make_transition_refines",
-      "tools/lean/FsmTransition/Proofs.lean#transition_preserves_invariant",
-      "tools/lean/FsmTransition/Proofs.lean#terminate_preserves_invariant"
+      "tools/lean/product/FsmTransition/Proofs.lean#termination_decision_refines",
+      "tools/lean/product/FsmTransition/Proofs.lean#transition_decision_refines",
+      "tools/lean/product/FsmTransition/Proofs.lean#init_refines",
+      "tools/lean/product/FsmTransition/Proofs.lean#terminate_refines",
+      "tools/lean/product/FsmTransition/Proofs.lean#make_transition_refines",
+      "tools/lean/product/FsmTransition/Proofs.lean#transition_preserves_invariant",
+      "tools/lean/product/FsmTransition/Proofs.lean#terminate_preserves_invariant"
     ],
     "scope": "FSM の遷移と停止の判定、状態の更新が、仕様の遷移関係を満たし、不変条件を保つ。"
   },
@@ -1337,13 +1346,13 @@
   },
   "hook-failed": {
     "lean": [
-      "tools/lean/HookOutcomeResolution/Proofs.lean#resolve_is_failed_iff"
+      "tools/lean/product/HookOutcomeResolution/Proofs.lean#resolve_is_failed_iff"
     ],
     "scope": "失敗フラグとフック結果の対応を証明する。"
   },
   "hook-outcome": {
     "lean": [
-      "tools/lean/HookOutcomeResolution/Proofs.lean#resolve_matches_quint_spec"
+      "tools/lean/product/HookOutcomeResolution/Proofs.lean#resolve_matches_quint_spec"
     ],
     "scope": "panic・ActorError・DeathPact の優先順位を証明する。"
   },
@@ -1391,17 +1400,17 @@
   },
   "mailbox-routing": {
     "lean": [
-      "tools/lean/MailboxRouting/Proofs.lean#closed_routing_invariant",
-      "tools/lean/MailboxRouting/Proofs.lean#closed_watch_answered",
-      "tools/lean/MailboxRouting/Proofs.lean#letters_match_sent",
-      "tools/lean/MailboxRouting/Proofs.lean#expected_letter_refines",
-      "tools/lean/MailboxRouting/Proofs.lean#rejected_on_sender",
-      "tools/lean/MailboxRouting/Proofs.lean#suppressed_routed_as_suppressed_dead_letter",
-      "tools/lean/MailboxRouting/Proofs.lean#each_tell_accounted_for",
-      "tools/lean/MailboxRouting/Proofs.lean#mailbox_dead_letter_invariant",
-      "tools/lean/MailboxRouting/Proofs.lean#status_closed_never_can_be_scheduled",
-      "tools/lean/MailboxRouting/Proofs.lean#status_closed_refuses_suspend",
-      "tools/lean/MailboxRouting/Proofs.lean#status_closed_refuses_resume"
+      "tools/lean/product/MailboxRouting/Proofs.lean#closed_routing_invariant",
+      "tools/lean/product/MailboxRouting/Proofs.lean#closed_watch_answered",
+      "tools/lean/product/MailboxRouting/Proofs.lean#letters_match_sent",
+      "tools/lean/product/MailboxRouting/Proofs.lean#expected_letter_refines",
+      "tools/lean/product/MailboxRouting/Proofs.lean#rejected_on_sender",
+      "tools/lean/product/MailboxRouting/Proofs.lean#suppressed_routed_as_suppressed_dead_letter",
+      "tools/lean/product/MailboxRouting/Proofs.lean#each_tell_accounted_for",
+      "tools/lean/product/MailboxRouting/Proofs.lean#mailbox_dead_letter_invariant",
+      "tools/lean/product/MailboxRouting/Proofs.lean#status_closed_never_can_be_scheduled",
+      "tools/lean/product/MailboxRouting/Proofs.lean#status_closed_refuses_suspend",
+      "tools/lean/product/MailboxRouting/Proofs.lean#status_closed_refuses_resume"
     ],
     "mbt": [
       "bounded-mailbox-overflow",
@@ -1450,10 +1459,11 @@
     "mbt": [
       "bounded-push-wait",
       "control-aware-mailbox",
+      "mailbox-closing-queue",
       "mailbox-send-admission",
       "priority-mailbox"
     ],
-    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
+    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close. closes_on_drain decides whether a send goes straight to the queue or is admitted first and awaited by the close."
   },
   "message-queue-enqueue-first": {
     "mbt": [
@@ -1495,10 +1505,10 @@
   },
   "named-execution-context": {
     "lean": [
-      "tools/lean/DispatcherResolution/Proofs.lean#calling_thread_always_selects_calling_thread",
-      "tools/lean/DispatcherResolution/Proofs.lean#explicit_slot_precedes_fallbacks",
-      "tools/lean/DispatcherResolution/Proofs.lean#builtin_factory_precedes_default_factory",
-      "tools/lean/DispatcherResolution/Proofs.lean#pinned_non_default_without_slot_is_dedicated"
+      "tools/lean/product/DispatcherResolution/Proofs.lean#calling_thread_always_selects_calling_thread",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#explicit_slot_precedes_fallbacks",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#builtin_factory_precedes_default_factory",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#pinned_non_default_without_slot_is_dedicated"
     ],
     "mbt": [
       "named-execution-context"
@@ -1524,14 +1534,14 @@
   },
   "optimal-resizer-action": {
     "lean": [
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#select_action_prioritizes_downsize",
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#select_action_no_change_when_empty_or_streak"
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#select_action_prioritizes_downsize",
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#select_action_no_change_when_empty_or_streak"
     ],
     "scope": "低利用が続いた際の縮小を優先し、性能記録が空の間や低利用中の最適化を抑える。"
   },
   "optimal-resizer-clamp": {
     "lean": [
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#clamp_size_within_bounds"
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#clamp_size_within_bounds"
     ],
     "scope": "サイズ変更後の提案値を設定上の下限と上限の範囲に収める。"
   },
@@ -1541,14 +1551,14 @@
   },
   "optimal-resizer-downsize": {
     "lean": [
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#should_downsize_refines",
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#downsize_delta_never_grows"
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#should_downsize_refines",
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#downsize_delta_never_grows"
     ],
     "scope": "低利用の経過時間を判定し、縮小でサイズが増えることを防ぐ。"
   },
   "optimal-resizer-explore": {
     "lean": [
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#explore_delta_nonzero"
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#explore_delta_nonzero"
     ],
     "scope": "探索で選んだ増減の幅がゼロにならない条件を証明する。"
   },
@@ -1560,7 +1570,7 @@
   },
   "optimal-resizer-optimize": {
     "lean": [
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#optimize_movement_refines"
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#optimize_movement_refines"
     ],
     "scope": "現在サイズを最適サイズに向けて半分だけ動かす。"
   },
@@ -1583,7 +1593,7 @@
   },
   "optimal-resizer-sampling": {
     "lean": [
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#should_record_performance_refines"
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#should_record_performance_refines"
     ],
     "quint": [
       "crates/actor/bundle/specs/optimal_size_exploring_resizer.qnt#reportFullyUtilized",
@@ -1599,15 +1609,15 @@
   },
   "optimal-resizer-streak": {
     "lean": [
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_clears_when_full",
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_preserves_start",
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_monotone_highest"
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_clears_when_full",
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_preserves_start",
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_monotone_highest"
     ],
     "scope": "routee が十分に使われたときに連続区間を消し、区間が続く間は開始時刻と最大利用数を保つ。"
   },
   "optimal-resizer-time": {
     "lean": [
-      "tools/lean/OptimalSizeExploringResizer/Proofs.lean#is_time_for_resize_refines"
+      "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#is_time_for_resize_refines"
     ],
     "scope": "前回の判定時刻が空か、判定間隔が過ぎたかを調べる。"
   },
@@ -1684,13 +1694,13 @@
   },
   "persistence-delivery-window": {
     "lean": [
-      "tools/lean/PersistenceDomain/Proofs.lean#window_new_invariant",
-      "tools/lean/PersistenceDomain/Proofs.lean#window_restore_spec",
-      "tools/lean/PersistenceDomain/Proofs.lean#deliver_spec",
-      "tools/lean/PersistenceDomain/Proofs.lean#deliver_preserves_invariant",
-      "tools/lean/PersistenceDomain/Proofs.lean#confirm_spec",
-      "tools/lean/PersistenceDomain/Proofs.lean#confirm_is_idempotent",
-      "tools/lean/PersistenceDomain/Proofs.lean#confirm_preserves_invariant"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#window_new_invariant",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#window_restore_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#deliver_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#deliver_preserves_invariant",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_is_idempotent",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_preserves_invariant"
     ],
     "scope": "Issue consecutive delivery ids under the unconfirmed cap, restore valid delivery snapshots preserving the window invariant, and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
   },
@@ -1714,18 +1724,18 @@
   },
   "persistence-durable-state-revision": {
     "lean": [
-      "tools/lean/PersistenceDomain/Proofs.lean#revision_accepts_only_successor",
-      "tools/lean/PersistenceDomain/Proofs.lean#revision_rejects_stale",
-      "tools/lean/PersistenceDomain/Proofs.lean#revision_next_is_accepted"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#revision_accepts_only_successor",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#revision_rejects_stale",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#revision_next_is_accepted"
     ],
     "scope": "Accept a durable-state write only when it names the stored revision plus one, and reject stale revisions, in the persistence domain value object and Lean 4."
   },
   "persistence-effector-phase": {
     "lean": [
-      "tools/lean/PersistenceDomain/Proofs.lean#persist_starts_only_from_ready",
-      "tools/lean/PersistenceDomain/Proofs.lean#stopped_is_terminal",
-      "tools/lean/PersistenceDomain/Proofs.lean#stop_request_is_kept",
-      "tools/lean/PersistenceDomain/Proofs.lean#command_gate_spec"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#persist_starts_only_from_ready",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#stopped_is_terminal",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#stop_request_is_kept",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#command_gate_spec"
     ],
     "mbt": [
       "persistence-effector"
@@ -1746,7 +1756,7 @@
   },
   "persistence-mode": {
     "lean": [
-      "tools/lean/PersistenceDomain/Proofs.lean#persistence_mode_write_spec"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_mode_write_spec"
     ],
     "mbt": [
       "persistence-effector"
@@ -1793,8 +1803,8 @@
   },
   "persistence-recovery": {
     "lean": [
-      "tools/lean/PersistenceDomain/Proofs.lean#recovery_snapshot_within_replay_bound",
-      "tools/lean/PersistenceDomain/Proofs.lean#recovery_none_and_default_bounds"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#recovery_snapshot_within_replay_bound",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#recovery_none_and_default_bounds"
     ],
     "scope": "Derive the snapshot criteria and replay bounds of Recovery::Default, Recovery::None and Recovery::Custom in the persistence domain value object and Lean 4."
   },
@@ -1809,23 +1819,23 @@
   },
   "persistence-redelivery": {
     "lean": [
-      "tools/lean/PersistenceDomain/Proofs.lean#redelivery_policy_spec"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#redelivery_policy_spec"
     ],
     "scope": "Select overdue deliveries for redelivery up to the burst limit and warn at the configured attempt, in the persistence domain value object and Lean 4."
   },
   "persistence-retention": {
     "lean": [
-      "tools/lean/PersistenceDomain/Proofs.lean#snapshot_every_rejects_zero",
-      "tools/lean/PersistenceDomain/Proofs.lean#snapshot_when_spec",
-      "tools/lean/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
-      "tools/lean/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
-      "tools/lean/PersistenceDomain/Proofs.lean#events_deleted_only_on_request"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_every_rejects_zero",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_when_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request"
     ],
     "scope": "Decide automatic snapshots and the event deletion bound of snapshot-count retention, never beyond the saved snapshot, in the persistence domain value object and Lean 4."
   },
   "persistence-sequence-nr": {
     "lean": [
-      "tools/lean/PersistenceDomain/Proofs.lean#sequence_nr_next_spec"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#sequence_nr_next_spec"
     ],
     "scope": "Advance journal sequence numbers by exactly one with no successor at u64::MAX in the persistence domain value object and Lean 4."
   },
@@ -1840,9 +1850,9 @@
   },
   "persistence-snapshot-selection": {
     "lean": [
-      "tools/lean/PersistenceDomain/Proofs.lean#criteria_matches_spec",
-      "tools/lean/PersistenceDomain/Proofs.lean#criteria_limit_spec",
-      "tools/lean/PersistenceDomain/Proofs.lean#none_criteria_matches_no_saved_snapshot"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#criteria_matches_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#criteria_limit_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#none_criteria_matches_no_saved_snapshot"
     ],
     "scope": "Match snapshots against inclusive sequence and timestamp bounds and lower the sequence bound to a replay limit in the persistence domain value object and Lean 4."
   },
@@ -1865,19 +1875,19 @@
   },
   "pipe-poll-state": {
     "lean": [
-      "tools/lean/PipePoll/Proofs.lean#on_wake_refines",
-      "tools/lean/PipePoll/Proofs.lean#on_poll_start_refines",
-      "tools/lean/PipePoll/Proofs.lean#on_poll_end_refines",
-      "tools/lean/PipePoll/Proofs.lean#only_idle_schedules_on_wake",
-      "tools/lean/PipePoll/Proofs.lean#only_scheduled_run_polls",
-      "tools/lean/PipePoll/Proofs.lean#wake_during_poll_is_kept",
-      "tools/lean/PipePoll/Proofs.lean#done_stays_done",
-      "tools/lean/PipePoll/Proofs.lean#on_run_dropped_refines",
-      "tools/lean/PipePoll/Proofs.lean#a_dropped_run_releases",
-      "tools/lean/PipePoll/Proofs.lean#on_system_stop_refines",
-      "tools/lean/PipePoll/Proofs.lean#a_system_stop_releases",
-      "tools/lean/PipePoll/Proofs.lean#on_pending_poll_end_refines",
-      "tools/lean/PipePoll/Proofs.lean#a_run_releases_only_when_stopped_during_its_poll"
+      "tools/lean/product/PipePoll/Proofs.lean#on_wake_refines",
+      "tools/lean/product/PipePoll/Proofs.lean#on_poll_start_refines",
+      "tools/lean/product/PipePoll/Proofs.lean#on_poll_end_refines",
+      "tools/lean/product/PipePoll/Proofs.lean#only_idle_schedules_on_wake",
+      "tools/lean/product/PipePoll/Proofs.lean#only_scheduled_run_polls",
+      "tools/lean/product/PipePoll/Proofs.lean#wake_during_poll_is_kept",
+      "tools/lean/product/PipePoll/Proofs.lean#done_stays_done",
+      "tools/lean/product/PipePoll/Proofs.lean#on_run_dropped_refines",
+      "tools/lean/product/PipePoll/Proofs.lean#a_dropped_run_releases",
+      "tools/lean/product/PipePoll/Proofs.lean#on_system_stop_refines",
+      "tools/lean/product/PipePoll/Proofs.lean#a_system_stop_releases",
+      "tools/lean/product/PipePoll/Proofs.lean#on_pending_poll_end_refines",
+      "tools/lean/product/PipePoll/Proofs.lean#a_run_releases_only_when_stopped_during_its_poll"
     ],
     "mbt": [
       "pipe-poller"
@@ -1890,8 +1900,8 @@
   },
   "pool-drain": {
     "lean": [
-      "tools/lean/PoolDrain/Proofs.lean#decide_refines",
-      "tools/lean/PoolDrain/Proofs.lean#redrive_when_end_moves_elsewhere"
+      "tools/lean/product/PoolDrain/Proofs.lean#decide_refines",
+      "tools/lean/product/PoolDrain/Proofs.lean#redrive_when_end_moves_elsewhere"
     ],
     "scope": "未完了の実行・遅延コールバックが残るか、ほかの文脈が終わりを進めている間は idle へ移らない判定を証明する。"
   },
@@ -1910,19 +1920,19 @@
   },
   "push-timeout": {
     "lean": [
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#negative_nanos_is_infinite",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#zero_nanos_is_immediate",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#positive_nanos_is_finite",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#bounded_capacity_id_always_immediate",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#explicit_setting_wins",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#unset_falls_back_to_default",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#zero_duration_is_immediate",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#positive_duration_is_finite",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#is_immediate_on_immediate",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#is_immediate_on_finite",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#is_immediate_on_infinite",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#zero_is_immediate",
-      "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#infinite_is_infinite"
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#negative_nanos_is_infinite",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#zero_nanos_is_immediate",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#positive_nanos_is_finite",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#bounded_capacity_id_always_immediate",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#explicit_setting_wins",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#unset_falls_back_to_default",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#zero_duration_is_immediate",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#positive_duration_is_finite",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#is_immediate_on_immediate",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#is_immediate_on_finite",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#is_immediate_on_infinite",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#zero_is_immediate",
+      "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#infinite_is_infinite"
     ],
     "scope": "符号付きナノ秒と Duration の変換、明示の設定・既定・有界容量の優先順位、3 変種の即時判定と ZERO・INFINITE の値を証明する。正の Duration は値を保ったまま有限待機になる。"
   },
@@ -1987,14 +1997,14 @@
   },
   "remote-association-state": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_initial_registration",
-      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_same_uid_idempotent",
-      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_replacement_and_delayed_old_uid",
-      "tools/lean/RemoteDomain/Proofs.lean#association_uid_state_classification",
-      "tools/lean/RemoteDomain/Proofs.lean#uid_registration_decision_spec",
-      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_requires_owner_active_uid_and_not_quarantined",
-      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_collision_halts_colliding_peer_preserves_owner",
-      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_quarantined_always_dropped"
+      "tools/lean/product/RemoteDomain/Proofs.lean#association_incarnation_initial_registration",
+      "tools/lean/product/RemoteDomain/Proofs.lean#association_incarnation_same_uid_idempotent",
+      "tools/lean/product/RemoteDomain/Proofs.lean#association_incarnation_replacement_and_delayed_old_uid",
+      "tools/lean/product/RemoteDomain/Proofs.lean#association_uid_state_classification",
+      "tools/lean/product/RemoteDomain/Proofs.lean#uid_registration_decision_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_requires_owner_active_uid_and_not_quarantined",
+      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_collision_halts_colliding_peer_preserves_owner",
+      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_quarantined_always_dropped"
     ],
     "mbt": [
       "remote-association"
@@ -2027,22 +2037,33 @@
   },
   "remote-compression-bucket": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#bucket_within_width",
-      "tools/lean/RemoteDomain/Proofs.lean#bucket_at_1024_is_mathematical_remainder"
+      "tools/lean/product/RemoteDomain/Proofs.lean#bucket_within_width",
+      "tools/lean/product/RemoteDomain/Proofs.lean#bucket_at_1024_is_mathematical_remainder"
     ],
     "pbt": [
       "crates/remote/kernel-domain/src/compression_table_test.rs#indices_and_buckets_stay_in_range"
     ],
     "scope": "Count-Min のハッシュ値を指定した幅内のバケット添字に変換する。"
   },
+  "remote-compression-drop": {
+    "mbt": [
+      "remote-compression-drop"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_compression_drop.qnt#noTablesWithoutLivePeer",
+      "crates/remote/kernel/specs/remote_compression_drop.qnt#peerPutsItsTableInUse",
+      "crates/remote/kernel/specs/remote_compression_drop.qnt#tablesBelongToPeer"
+    ],
+    "scope": "別の UID のハンドシェイクと隔離で両方向の表を捨て、レーンの再起動では送信の表だけを捨てる。前の世代の確認応答は、いまのピアの広告を確定しない。"
+  },
   "remote-compression-inbound-versions": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#promote_keeps_window",
-      "tools/lean/RemoteDomain/Proofs.lean#select_matches_version",
-      "tools/lean/RemoteDomain/Proofs.lean#confirm_without_advertisement_keeps_tables",
-      "tools/lean/RemoteDomain/Proofs.lean#confirm_other_version_keeps_tables",
-      "tools/lean/RemoteDomain/Proofs.lean#select_loop_matches",
-      "tools/lean/RemoteDomain/Proofs.lean#confirm_next_version_promotes"
+      "tools/lean/product/RemoteDomain/Proofs.lean#promote_keeps_window",
+      "tools/lean/product/RemoteDomain/Proofs.lean#select_matches_version",
+      "tools/lean/product/RemoteDomain/Proofs.lean#confirm_without_advertisement_keeps_tables",
+      "tools/lean/product/RemoteDomain/Proofs.lean#confirm_other_version_keeps_tables",
+      "tools/lean/product/RemoteDomain/Proofs.lean#select_loop_matches",
+      "tools/lean/product/RemoteDomain/Proofs.lean#confirm_next_version_promotes"
     ],
     "mbt": [
       "remote-compression"
@@ -2062,7 +2083,7 @@
   },
   "remote-compression-lookup": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#lookup_within_table"
+      "tools/lean/product/RemoteDomain/Proofs.lean#lookup_within_table"
     ],
     "mbt": [
       "remote-compression"
@@ -2087,7 +2108,7 @@
   },
   "remote-compression-version-cycle": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#next_version_cyclic"
+      "tools/lean/product/RemoteDomain/Proofs.lean#next_version_cyclic"
     ],
     "mbt": [
       "remote-compression"
@@ -2148,8 +2169,8 @@
   },
   "remote-control-manifest": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#control_manifest_round_trip",
-      "tools/lean/RemoteDomain/Proofs.lean#control_manifest_required_keys"
+      "tools/lean/product/RemoteDomain/Proofs.lean#control_manifest_round_trip",
+      "tools/lean/product/RemoteDomain/Proofs.lean#control_manifest_required_keys"
     ],
     "pbt": [
       "crates/remote/kernel-domain/src/envelope_header_test.rs#fields_and_required_keys"
@@ -2185,11 +2206,11 @@
   },
   "remote-envelope-control-fields": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#scalar_progress",
-      "tools/lean/RemoteDomain/Proofs.lean#group_step_progress",
-      "tools/lean/RemoteDomain/Proofs.lean#group_end_in_input",
-      "tools/lean/RemoteDomain/Proofs.lean#group_key_rejects_beyond_depth",
-      "tools/lean/RemoteDomain/Proofs.lean#group_key_rejects_unmatched_end"
+      "tools/lean/product/RemoteDomain/Proofs.lean#scalar_progress",
+      "tools/lean/product/RemoteDomain/Proofs.lean#group_step_progress",
+      "tools/lean/product/RemoteDomain/Proofs.lean#group_end_in_input",
+      "tools/lean/product/RemoteDomain/Proofs.lean#group_key_rejects_beyond_depth",
+      "tools/lean/product/RemoteDomain/Proofs.lean#group_key_rejects_unmatched_end"
     ],
     "mbt": [
       "remote-envelope"
@@ -2214,13 +2235,13 @@
   },
   "remote-envelope-fixed": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#fixed_header_round_trip",
-      "tools/lean/RemoteDomain/Proofs.lean#fixed_header_rejects_short",
-      "tools/lean/RemoteDomain/Proofs.lean#fixed_header_rejects_newer_version",
-      "tools/lean/RemoteDomain/Proofs.lean#fixed_header_decode_spec",
-      "tools/lean/RemoteDomain/Proofs.lean#read_word_spec",
-      "tools/lean/RemoteDomain/Proofs.lean#word_from_digits",
-      "tools/lean/RemoteDomain/Proofs.lean#uid_from_digits"
+      "tools/lean/product/RemoteDomain/Proofs.lean#fixed_header_round_trip",
+      "tools/lean/product/RemoteDomain/Proofs.lean#fixed_header_rejects_short",
+      "tools/lean/product/RemoteDomain/Proofs.lean#fixed_header_rejects_newer_version",
+      "tools/lean/product/RemoteDomain/Proofs.lean#fixed_header_decode_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#read_word_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#word_from_digits",
+      "tools/lean/product/RemoteDomain/Proofs.lean#uid_from_digits"
     ],
     "mbt": [
       "remote-envelope"
@@ -2239,7 +2260,7 @@
   },
   "remote-envelope-tags": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#compressed_tag_round_trip"
+      "tools/lean/product/RemoteDomain/Proofs.lean#compressed_tag_round_trip"
     ],
     "mbt": [
       "remote-envelope"
@@ -2248,9 +2269,9 @@
   },
   "remote-envelope-words": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#le_word_round_trip",
-      "tools/lean/RemoteDomain/Proofs.lean#le_word_encode_spec",
-      "tools/lean/RemoteDomain/Proofs.lean#le_word_decode_spec"
+      "tools/lean/product/RemoteDomain/Proofs.lean#le_word_round_trip",
+      "tools/lean/product/RemoteDomain/Proofs.lean#le_word_encode_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#le_word_decode_spec"
     ],
     "scope": "32 ビットの語をリトルエンディアンの 4 バイトで往復する。"
   },
@@ -2308,8 +2329,8 @@
   },
   "remote-framing-length": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#frame_length_decode_spec",
-      "tools/lean/RemoteDomain/Proofs.lean#frame_length_decodes_little_endian"
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_length_decode_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_length_decodes_little_endian"
     ],
     "mbt": [
       "remote-framing"
@@ -2327,9 +2348,9 @@
   },
   "remote-framing-magic": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#magic_accepted_is_configured",
-      "tools/lean/RemoteDomain/Proofs.lean#magic_loop_finds_configured",
-      "tools/lean/RemoteDomain/Proofs.lean#magic_matches_configuration"
+      "tools/lean/product/RemoteDomain/Proofs.lean#magic_accepted_is_configured",
+      "tools/lean/product/RemoteDomain/Proofs.lean#magic_loop_finds_configured",
+      "tools/lean/product/RemoteDomain/Proofs.lean#magic_matches_configuration"
     ],
     "mbt": [
       "remote-framing"
@@ -2347,8 +2368,8 @@
   },
   "remote-framing-stream-id": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#stream_id_round_trip",
-      "tools/lean/RemoteDomain/Proofs.lean#unknown_stream_rejected"
+      "tools/lean/product/RemoteDomain/Proofs.lean#stream_id_round_trip",
+      "tools/lean/product/RemoteDomain/Proofs.lean#unknown_stream_rejected"
     ],
     "mbt": [
       "remote-framing"
@@ -2360,7 +2381,7 @@
   },
   "remote-framing-stream-limit": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#large_limit_only_for_large_stream"
+      "tools/lean/product/RemoteDomain/Proofs.lean#large_limit_only_for_large_stream"
     ],
     "mbt": [
       "remote-framing"
@@ -2369,12 +2390,12 @@
   },
   "remote-handshake-admission": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#completion_requires_peer_and_destination",
-      "tools/lean/RemoteDomain/Proofs.lean#retired_uid_never_delivered",
-      "tools/lean/RemoteDomain/Proofs.lean#response_records_use",
-      "tools/lean/RemoteDomain/Proofs.lean#renews_only_on_replacement",
-      "tools/lean/RemoteDomain/Proofs.lean#unregistered_peer_never_delivered",
-      "tools/lean/RemoteDomain/Proofs.lean#delivers_exact_peer"
+      "tools/lean/product/RemoteDomain/Proofs.lean#completion_requires_peer_and_destination",
+      "tools/lean/product/RemoteDomain/Proofs.lean#retired_uid_never_delivered",
+      "tools/lean/product/RemoteDomain/Proofs.lean#response_records_use",
+      "tools/lean/product/RemoteDomain/Proofs.lean#renews_only_on_replacement",
+      "tools/lean/product/RemoteDomain/Proofs.lean#unregistered_peer_never_delivered",
+      "tools/lean/product/RemoteDomain/Proofs.lean#delivers_exact_peer"
     ],
     "mbt": [
       "remote-handshake"
@@ -2389,14 +2410,14 @@
   },
   "remote-handshake-phase": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#timers_follow_phase",
-      "tools/lean/RemoteDomain/Proofs.lean#first_pull_from_start_only",
-      "tools/lean/RemoteDomain/Proofs.lean#peer_known_completes_waiting_lane",
-      "tools/lean/RemoteDomain/Proofs.lean#deadline_only_while_armed",
-      "tools/lean/RemoteDomain/Proofs.lean#stopped_lane_ends",
-      "tools/lean/RemoteDomain/Proofs.lean#callback_deadline_order",
-      "tools/lean/RemoteDomain/Proofs.lean#callback_return_priority",
-      "tools/lean/RemoteDomain/Proofs.lean#user_input_disposition"
+      "tools/lean/product/RemoteDomain/Proofs.lean#timers_follow_phase",
+      "tools/lean/product/RemoteDomain/Proofs.lean#first_pull_from_start_only",
+      "tools/lean/product/RemoteDomain/Proofs.lean#peer_known_completes_waiting_lane",
+      "tools/lean/product/RemoteDomain/Proofs.lean#deadline_only_while_armed",
+      "tools/lean/product/RemoteDomain/Proofs.lean#stopped_lane_ends",
+      "tools/lean/product/RemoteDomain/Proofs.lean#callback_deadline_order",
+      "tools/lean/product/RemoteDomain/Proofs.lean#callback_return_priority",
+      "tools/lean/product/RemoteDomain/Proofs.lean#user_input_disposition"
     ],
     "mbt": [
       "remote-handshake"
@@ -2418,8 +2439,8 @@
   },
   "remote-handshake-transport-settings": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#liveness_probe_interval_max",
-      "tools/lean/RemoteDomain/Proofs.lean#liveness_probe_only_on_control"
+      "tools/lean/product/RemoteDomain/Proofs.lean#liveness_probe_interval_max",
+      "tools/lean/product/RemoteDomain/Proofs.lean#liveness_probe_only_on_control"
     ],
     "pbt": [
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#transport_settings_probe_liveness_on_the_control_lane_only"
@@ -2432,12 +2453,12 @@
   },
   "remote-heavy-hitters": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#sketch_dimensions_new_valid",
-      "tools/lean/RemoteDomain/Proofs.lean#sketch_dimensions_bucket_in_bounds",
-      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_capacity_new_valid",
-      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_qualifies_new_strict",
-      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_hash_slot_in_bounds",
-      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_next_slot_in_bounds"
+      "tools/lean/product/RemoteDomain/Proofs.lean#sketch_dimensions_new_valid",
+      "tools/lean/product/RemoteDomain/Proofs.lean#sketch_dimensions_bucket_in_bounds",
+      "tools/lean/product/RemoteDomain/Proofs.lean#heavy_hitter_capacity_new_valid",
+      "tools/lean/product/RemoteDomain/Proofs.lean#heavy_hitter_qualifies_new_strict",
+      "tools/lean/product/RemoteDomain/Proofs.lean#heavy_hitter_hash_slot_in_bounds",
+      "tools/lean/product/RemoteDomain/Proofs.lean#heavy_hitter_next_slot_in_bounds"
     ],
     "mbt": [
       "remote-heavy-hitters"
@@ -2484,10 +2505,10 @@
   },
   "remote-outbound-size-limit": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#envelope_capacity_conserved",
-      "tools/lean/RemoteDomain/Proofs.lean#envelope_exact_limit_accepted",
-      "tools/lean/RemoteDomain/Proofs.lean#envelope_oversize_rejected",
-      "tools/lean/RemoteDomain/Proofs.lean#rejected_envelope_stays_rejected"
+      "tools/lean/product/RemoteDomain/Proofs.lean#envelope_capacity_conserved",
+      "tools/lean/product/RemoteDomain/Proofs.lean#envelope_exact_limit_accepted",
+      "tools/lean/product/RemoteDomain/Proofs.lean#envelope_oversize_rejected",
+      "tools/lean/product/RemoteDomain/Proofs.lean#rejected_envelope_stays_rejected"
     ],
     "mbt": [
       "remote-outbound-framing"
@@ -2506,8 +2527,8 @@
   },
   "remote-protobuf-key-read": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#proto_key_decode_spec",
-      "tools/lean/RemoteDomain/Proofs.lean#delimited_length_width"
+      "tools/lean/product/RemoteDomain/Proofs.lean#proto_key_decode_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#delimited_length_width"
     ],
     "mbt": [
       "remote-envelope"
@@ -2520,8 +2541,8 @@
   },
   "remote-protobuf-varint": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#varint_decode_progress",
-      "tools/lean/RemoteDomain/Proofs.lean#varint_loop_progress"
+      "tools/lean/product/RemoteDomain/Proofs.lean#varint_decode_progress",
+      "tools/lean/product/RemoteDomain/Proofs.lean#varint_loop_progress"
     ],
     "pbt": [
       "crates/remote/kernel-domain/src/envelope_header_test.rs#varints_round_trip_and_reject_malformed_input",
@@ -2532,15 +2553,15 @@
   },
   "remote-protobuf-wire-type": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#wire_type_round_trip",
-      "tools/lean/RemoteDomain/Proofs.lean#wire_type_from_bits_total"
+      "tools/lean/product/RemoteDomain/Proofs.lean#wire_type_round_trip",
+      "tools/lean/product/RemoteDomain/Proofs.lean#wire_type_from_bits_total"
     ],
     "scope": "Protobuf が対応するワイヤ型をビット表現に変換し、ビット表現から復元する。"
   },
   "remote-quarantine-admission": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#removed_parks_no_inbound",
-      "tools/lean/RemoteDomain/Proofs.lean#live_parks_inbound_only_into_empty_slot"
+      "tools/lean/product/RemoteDomain/Proofs.lean#removed_parks_no_inbound",
+      "tools/lean/product/RemoteDomain/Proofs.lean#live_parks_inbound_only_into_empty_slot"
     ],
     "mbt": [
       "remote-quarantine"
@@ -2580,11 +2601,11 @@
   },
   "remote-restart-counter": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#restart_window_new_spec",
-      "tools/lean/RemoteDomain/Proofs.lean#restart_window_within_deadline_increments",
-      "tools/lean/RemoteDomain/Proofs.lean#restart_window_expired_resets_to_one",
-      "tools/lean/RemoteDomain/Proofs.lean#restart_window_allowed_matches_limit",
-      "tools/lean/RemoteDomain/Proofs.lean#restart_window_saturating_overflow_stays_denied"
+      "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_new_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_within_deadline_increments",
+      "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_expired_resets_to_one",
+      "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_allowed_matches_limit",
+      "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_saturating_overflow_stays_denied"
     ],
     "mbt": [
       "remote-restart-counter"
@@ -2616,17 +2637,17 @@
   },
   "remote-system-message-domain": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#seq_no_next_strictly_monotonic",
-      "tools/lean/RemoteDomain/Proofs.lean#seq_no_next_none_at_max",
-      "tools/lean/RemoteDomain/Proofs.lean#try_allocate_rejects_full_window",
-      "tools/lean/RemoteDomain/Proofs.lean#try_allocate_preserves_within_capacity",
-      "tools/lean/RemoteDomain/Proofs.lean#apply_reply_releases_only_prefix",
-      "tools/lean/RemoteDomain/Proofs.lean#apply_reply_preserves_within_capacity",
-      "tools/lean/RemoteDomain/Proofs.lean#receipt_decision_in_order_and_duplicate_suppression",
-      "tools/lean/RemoteDomain/Proofs.lean#receipt_decision_suppresses_duplicates",
-      "tools/lean/RemoteDomain/Proofs.lean#clear_resets_window_and_counts_discarded",
-      "tools/lean/RemoteDomain/Proofs.lean#clear_incarnation_and_uid_guards",
-      "tools/lean/RemoteDomain/Proofs.lean#delivery_phase_draining_and_stopped"
+      "tools/lean/product/RemoteDomain/Proofs.lean#seq_no_next_strictly_monotonic",
+      "tools/lean/product/RemoteDomain/Proofs.lean#seq_no_next_none_at_max",
+      "tools/lean/product/RemoteDomain/Proofs.lean#try_allocate_rejects_full_window",
+      "tools/lean/product/RemoteDomain/Proofs.lean#try_allocate_preserves_within_capacity",
+      "tools/lean/product/RemoteDomain/Proofs.lean#apply_reply_releases_only_prefix",
+      "tools/lean/product/RemoteDomain/Proofs.lean#apply_reply_preserves_within_capacity",
+      "tools/lean/product/RemoteDomain/Proofs.lean#receipt_decision_in_order_and_duplicate_suppression",
+      "tools/lean/product/RemoteDomain/Proofs.lean#receipt_decision_suppresses_duplicates",
+      "tools/lean/product/RemoteDomain/Proofs.lean#clear_resets_window_and_counts_discarded",
+      "tools/lean/product/RemoteDomain/Proofs.lean#clear_incarnation_and_uid_guards",
+      "tools/lean/product/RemoteDomain/Proofs.lean#delivery_phase_draining_and_stopped"
     ],
     "quint": [
       "crates/remote/kernel/specs/remote_system_message.qnt#withinCapacity",
@@ -2654,10 +2675,10 @@
   },
   "remote-tcp-magic-settings": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#first_occurrence_loop_spec",
-      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_first_occurrence",
-      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_rejects_short",
-      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_takes_first_four"
+      "tools/lean/product/RemoteDomain/Proofs.lean#first_occurrence_loop_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tcp_magic_first_occurrence",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tcp_magic_setting_rejects_short",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tcp_magic_setting_takes_first_four"
     ],
     "mbt": [
       "remote-tcp-magic-settings"
@@ -2679,12 +2700,12 @@
   },
   "remote-watcher-domain": {
     "lean": [
-      "tools/lean/RemoteDomain/Proofs.lean#watched_node_heartbeat_eligibility_iff",
-      "tools/lean/RemoteDomain/Proofs.lean#watched_node_unreachable_emits_once",
-      "tools/lean/RemoteDomain/Proofs.lean#watched_node_recovery_clears_unreachable_unless_quarantined",
-      "tools/lean/RemoteDomain/Proofs.lean#watched_node_register_and_unregister_spec",
-      "tools/lean/RemoteDomain/Proofs.lean#watched_node_quarantine_blocks_heartbeat_and_recovery",
-      "tools/lean/RemoteDomain/Proofs.lean#reentrancy_decision_spec"
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_heartbeat_eligibility_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_unreachable_emits_once",
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_recovery_clears_unreachable_unless_quarantined",
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_register_and_unregister_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_quarantine_blocks_heartbeat_and_recovery",
+      "tools/lean/product/RemoteDomain/Proofs.lean#reentrancy_decision_spec"
     ],
     "mbt": [
       "remote-watcher"
@@ -2728,15 +2749,15 @@
   },
   "restart-permission": {
     "lean": [
-      "tools/lean/RestartHistory/Proofs.lean#request_permission_refines"
+      "tools/lean/product/RestartHistory/Proofs.lean#request_permission_refines"
     ],
     "scope": "再起動回数と再起動窓の関係を Rust 抽出結果で証明する。"
   },
   "router-fallback": {
     "lean": [
-      "tools/lean/RouterFallback/Proofs.lean#decide_refines",
-      "tools/lean/RouterFallback/Proofs.lean#is_pool_refines",
-      "tools/lean/RouterFallback/Proofs.lean#refusal_is_hashing_over_another_kind"
+      "tools/lean/product/RouterFallback/Proofs.lean#decide_refines",
+      "tools/lean/product/RouterFallback/Proofs.lean#is_pool_refines",
+      "tools/lean/product/RouterFallback/Proofs.lean#refusal_is_hashing_over_another_kind"
     ],
     "quint": [
       "crates/actor/bundle/specs/deploy_fallback.qnt#givenRouterLayers",
@@ -2746,9 +2767,9 @@
   },
   "router-pool-size-change": {
     "lean": [
-      "tools/lean/RouterManagement/Proofs.lean#effective_pool_size_change_refines",
-      "tools/lean/RouterManagement/Proofs.lean#effective_pool_size_change_keeps_one_routee",
-      "tools/lean/RouterManagement/Proofs.lean#empty_pool_gains_one_routee"
+      "tools/lean/product/RouterManagement/Proofs.lean#effective_pool_size_change_refines",
+      "tools/lean/product/RouterManagement/Proofs.lean#effective_pool_size_change_keeps_one_routee",
+      "tools/lean/product/RouterManagement/Proofs.lean#empty_pool_gains_one_routee"
     ],
     "mbt": [
       "router-management"
@@ -2775,10 +2796,10 @@
       "scheduler-catch-up"
     ],
     "lean": [
-      "tools/lean/CatchUpTickBudget/Proofs.lean#turn_refines",
-      "tools/lean/CatchUpTickBudget/Proofs.lean#plan_within_budget",
-      "tools/lean/CatchUpTickBudget/Proofs.lean#plan_none_steps_every_tick",
-      "tools/lean/CatchUpTickBudget/Proofs.lean#run_reaches_the_clock"
+      "tools/lean/product/CatchUpTickBudget/Proofs.lean#turn_refines",
+      "tools/lean/product/CatchUpTickBudget/Proofs.lean#plan_within_budget",
+      "tools/lean/product/CatchUpTickBudget/Proofs.lean#plan_none_steps_every_tick",
+      "tools/lean/product/CatchUpTickBudget/Proofs.lean#run_reaches_the_clock"
     ],
     "scope": "The catch-up tick budget of a drive turn (#1710): a budgeted turn steps at most the budget, the next turn goes on from there, and without a budget, and in run_until_idle, one turn steps every elapsed tick. Replayed on a real LightArrayRevolverScheduler under a manual clock, with negative controls for a step over the budget, dropped catch-up, a dropped tick, a reordered bucket and a default that stops."
   },
@@ -2787,13 +2808,13 @@
       "scheduler-clock-read"
     ],
     "lean": [
-      "tools/lean/WheelFiling/Proofs.lean#never_early",
-      "tools/lean/WheelFiling/Proofs.lean#never_behind_the_wheel",
-      "tools/lean/WheelFiling/Proofs.lean#no_extra_turn",
-      "tools/lean/WheelFiling/Proofs.lean#waits_at_most_the_delay_and_a_tick",
-      "tools/lean/WheelFiling/Proofs.lean#bucket_is_where_the_wheel_arrives",
-      "tools/lean/WheelFiling/Proofs.lean#files_exactly_the_noted_tasks",
-      "tools/lean/WheelFiling/Proofs.lean#sleeps_at_most_a_tick"
+      "tools/lean/product/WheelFiling/Proofs.lean#never_early",
+      "tools/lean/product/WheelFiling/Proofs.lean#never_behind_the_wheel",
+      "tools/lean/product/WheelFiling/Proofs.lean#no_extra_turn",
+      "tools/lean/product/WheelFiling/Proofs.lean#waits_at_most_the_delay_and_a_tick",
+      "tools/lean/product/WheelFiling/Proofs.lean#bucket_is_where_the_wheel_arrives",
+      "tools/lean/product/WheelFiling/Proofs.lean#files_exactly_the_noted_tasks",
+      "tools/lean/product/WheelFiling/Proofs.lean#sleeps_at_most_a_tick"
     ],
     "scope": "The decisions of a scheduler step whose clock read may be out of date (#2276): which queued tasks the step files, the wheel slot of each, and how long the step sleeps. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for the old order, a task filed behind the wheel and a sleep longer than a tick."
   },
@@ -2813,12 +2834,12 @@
   },
   "selection-anchor": {
     "lean": [
-      "tools/lean/SelectionAnchor/Proofs.lean#for_relative_refines",
-      "tools/lean/SelectionAnchor/Proofs.lean#for_address_match_refines",
-      "tools/lean/SelectionAnchor/Proofs.lean#for_unparseable_refines",
-      "tools/lean/SelectionAnchor/Proofs.lean#foreign_never_root_guardian",
-      "tools/lean/SelectionAnchor/Proofs.lean#unparseable_never_root_guardian",
-      "tools/lean/SelectionAnchor/Proofs.lean#refutes_mutant_foreign_at_root"
+      "tools/lean/product/SelectionAnchor/Proofs.lean#for_relative_refines",
+      "tools/lean/product/SelectionAnchor/Proofs.lean#for_address_match_refines",
+      "tools/lean/product/SelectionAnchor/Proofs.lean#for_unparseable_refines",
+      "tools/lean/product/SelectionAnchor/Proofs.lean#foreign_never_root_guardian",
+      "tools/lean/product/SelectionAnchor/Proofs.lean#unparseable_never_root_guardian",
+      "tools/lean/product/SelectionAnchor/Proofs.lean#refutes_mutant_foreign_at_root"
     ],
     "mbt": [
       "selection-anchor"
@@ -2885,9 +2906,9 @@
   },
   "serialization-id-claim": {
     "lean": [
-      "tools/lean/SerializationVerdicts/Proofs.lean#id_verdict_refines",
-      "tools/lean/SerializationVerdicts/Proofs.lean#free_id_inserts",
-      "tools/lean/SerializationVerdicts/Proofs.lean#conflicting_id_keeps_first_owner"
+      "tools/lean/product/SerializationVerdicts/Proofs.lean#id_verdict_refines",
+      "tools/lean/product/SerializationVerdicts/Proofs.lean#free_id_inserts",
+      "tools/lean/product/SerializationVerdicts/Proofs.lean#conflicting_id_keeps_first_owner"
     ],
     "quint": [
       "crates/actor/bundle/specs/serialization_extension_creation.qnt#idVerdict",
@@ -2928,11 +2949,11 @@
   },
   "single-consumer-mailbox": {
     "lean": [
-      "tools/lean/DispatcherResolution/Proofs.lean#fifo_capacity_refines",
-      "tools/lean/DispatcherResolution/Proofs.lean#fifo_unbounded_refines",
-      "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
-      "tools/lean/DispatcherResolution/Proofs.lean#single_consumer_unbounded_markers",
-      "tools/lean/DispatcherResolution/Proofs.lean#non_blocking_bounded_markers"
+      "tools/lean/product/DispatcherResolution/Proofs.lean#fifo_capacity_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#fifo_unbounded_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#single_consumer_unbounded_markers",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#non_blocking_bounded_markers"
     ],
     "mbt": [
       "single-consumer-mailbox"
@@ -2958,17 +2979,17 @@
   },
   "smallest-mailbox-routing": {
     "lean": [
-      "tools/lean/SmallestMailbox/Proofs.lean#depth_score_spec",
-      "tools/lean/SmallestMailbox/Proofs.lean#load_score_spec",
-      "tools/lean/SmallestMailbox/Proofs.lean#closed_scores_zero",
-      "tools/lean/SmallestMailbox/Proofs.lean#score_refines",
-      "tools/lean/SmallestMailbox/Proofs.lean#new_refines",
-      "tools/lean/SmallestMailbox/Proofs.lean#offer_refines",
-      "tools/lean/SmallestMailbox/Proofs.lean#load_closed",
-      "tools/lean/SmallestMailbox/Proofs.lean#counts_messages_spec",
-      "tools/lean/SmallestMailbox/Proofs.lean#settle_spec",
-      "tools/lean/SmallestMailbox/Selection.lean#proposal_zero_first",
-      "tools/lean/SmallestMailbox/Selection.lean#proposal_lowest_score"
+      "tools/lean/product/SmallestMailbox/Proofs.lean#depth_score_spec",
+      "tools/lean/product/SmallestMailbox/Proofs.lean#load_score_spec",
+      "tools/lean/product/SmallestMailbox/Proofs.lean#closed_scores_zero",
+      "tools/lean/product/SmallestMailbox/Proofs.lean#score_refines",
+      "tools/lean/product/SmallestMailbox/Proofs.lean#new_refines",
+      "tools/lean/product/SmallestMailbox/Proofs.lean#offer_refines",
+      "tools/lean/product/SmallestMailbox/Proofs.lean#load_closed",
+      "tools/lean/product/SmallestMailbox/Proofs.lean#counts_messages_spec",
+      "tools/lean/product/SmallestMailbox/Proofs.lean#settle_spec",
+      "tools/lean/product/SmallestMailbox/Selection.lean#proposal_zero_first",
+      "tools/lean/product/SmallestMailbox/Selection.lean#proposal_lowest_score"
     ],
     "mbt": [
       "smallest-mailbox-routing"
@@ -3042,10 +3063,10 @@
   },
   "std-fork-join-executor": {
     "lean": [
-      "tools/lean/ForkJoinDecision/Proofs.lean#wakes_peer_spec",
-      "tools/lean/ForkJoinDecision/Proofs.lean#prefers_local_spec",
-      "tools/lean/ForkJoinDecision/Proofs.lean#next_streak_spec",
-      "tools/lean/ForkJoinDecision/Proofs.lean#bounded_wait"
+      "tools/lean/product/ForkJoinDecision/Proofs.lean#wakes_peer_spec",
+      "tools/lean/product/ForkJoinDecision/Proofs.lean#prefers_local_spec",
+      "tools/lean/product/ForkJoinDecision/Proofs.lean#next_streak_spec",
+      "tools/lean/product/ForkJoinDecision/Proofs.lean#bounded_wait"
     ],
     "mbt": [
       "std-fork-join-executor"
@@ -3097,10 +3118,10 @@
   },
   "stream-actor-graph-interpreter-driver": {
     "lean": [
-      "tools/lean/StreamDriverResume/Proofs.lean#stopped_clears_resume_pending",
-      "tools/lean/StreamDriverResume/Proofs.lean#exhausted_budget_with_pending_work_arms_resume",
-      "tools/lean/StreamDriverResume/Proofs.lean#positive_budget_preserves_resume_pending",
-      "tools/lean/StreamDriverResume/Proofs.lean#no_pending_work_preserves_resume_pending"
+      "tools/lean/product/StreamDriverResume/Proofs.lean#stopped_clears_resume_pending",
+      "tools/lean/product/StreamDriverResume/Proofs.lean#exhausted_budget_with_pending_work_arms_resume",
+      "tools/lean/product/StreamDriverResume/Proofs.lean#positive_budget_preserves_resume_pending",
+      "tools/lean/product/StreamDriverResume/Proofs.lean#no_pending_work_preserves_resume_pending"
     ],
     "mbt": [
       "stream-actor-graph-interpreter-driver"
@@ -3112,9 +3133,9 @@
   },
   "stream-actor-ref-backpressure-source": {
     "lean": [
-      "tools/lean/StreamStage9/Proofs.lean#second_unacked_element_overruns",
-      "tools/lean/StreamStage9/Proofs.lean#ack_only_with_push_of_pending",
-      "tools/lean/StreamStage9/Proofs.lean#ack_gate_completes_only_without_pending"
+      "tools/lean/product/StreamStage9/Proofs.lean#second_unacked_element_overruns",
+      "tools/lean/product/StreamStage9/Proofs.lean#ack_only_with_push_of_pending",
+      "tools/lean/product/StreamStage9/Proofs.lean#ack_gate_completes_only_without_pending"
     ],
     "mbt": [
       "stream-actor-ref-backpressure-source"
@@ -3126,10 +3147,10 @@
   },
   "stream-actor-ref-sink": {
     "lean": [
-      "tools/lean/StreamStage9/Proofs.lean#validated_input_buffer_positive",
-      "tools/lean/StreamStage9/Proofs.lean#sink_sends_only_with_ack_credit",
-      "tools/lean/StreamStage9/Proofs.lean#sink_finishes_on_ack_only_when_drained",
-      "tools/lean/StreamStage9/Proofs.lean#terminal_signal_sent_at_most_once"
+      "tools/lean/product/StreamStage9/Proofs.lean#validated_input_buffer_positive",
+      "tools/lean/product/StreamStage9/Proofs.lean#sink_sends_only_with_ack_credit",
+      "tools/lean/product/StreamStage9/Proofs.lean#sink_finishes_on_ack_only_when_drained",
+      "tools/lean/product/StreamStage9/Proofs.lean#terminal_signal_sent_at_most_once"
     ],
     "mbt": [
       "stream-actor-ref-sink"
@@ -3151,12 +3172,12 @@
   },
   "stream-actor-ref-source": {
     "lean": [
-      "tools/lean/StreamStage9/Proofs.lean#failure_matcher_wins",
-      "tools/lean/StreamStage9/Proofs.lean#draining_completes_only_when_empty",
-      "tools/lean/StreamStage9/Proofs.lean#completing_never_accepts_elements",
-      "tools/lean/StreamStage9/Proofs.lean#enqueue_only_below_max_buffer",
-      "tools/lean/StreamStage9/Proofs.lean#zero_buffer_never_enqueues",
-      "tools/lean/StreamStage9/Proofs.lean#fail_strategies_never_drop"
+      "tools/lean/product/StreamStage9/Proofs.lean#failure_matcher_wins",
+      "tools/lean/product/StreamStage9/Proofs.lean#draining_completes_only_when_empty",
+      "tools/lean/product/StreamStage9/Proofs.lean#completing_never_accepts_elements",
+      "tools/lean/product/StreamStage9/Proofs.lean#enqueue_only_below_max_buffer",
+      "tools/lean/product/StreamStage9/Proofs.lean#zero_buffer_never_enqueues",
+      "tools/lean/product/StreamStage9/Proofs.lean#fail_strategies_never_drop"
     ],
     "mbt": [
       "stream-actor-ref-source"
@@ -3172,10 +3193,10 @@
   },
   "stream-ask-watch": {
     "lean": [
-      "tools/lean/StreamStage9/Proofs.lean#ask_reply_timeout_and_failure_fail_fast_under_stop",
-      "tools/lean/StreamStage9/Proofs.lean#ask_reply_wrong_type_does_not_fail_fast",
-      "tools/lean/StreamStage9/Proofs.lean#ask_reply_stop_never_skips",
-      "tools/lean/StreamStage9/Proofs.lean#watched_stage_renamed_for_ask_is_ask"
+      "tools/lean/product/StreamStage9/Proofs.lean#ask_reply_timeout_and_failure_fail_fast_under_stop",
+      "tools/lean/product/StreamStage9/Proofs.lean#ask_reply_wrong_type_does_not_fail_fast",
+      "tools/lean/product/StreamStage9/Proofs.lean#ask_reply_stop_never_skips",
+      "tools/lean/product/StreamStage9/Proofs.lean#watched_stage_renamed_for_ask_is_ask"
     ],
     "mbt": [
       "stream-ask-watch"
@@ -3198,29 +3219,29 @@
   },
   "stream-async-slots": {
     "lean": [
-      "tools/lean/StreamAsyncSlots/Proofs.lean#validate_ok_implies_at_least_one",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#validate_rejects_below_one",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#new_budget_is_empty",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#take_never_exceeds_parallelism",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#take_refused_when_full",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#release_keeps_bound",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#pre_start_queues",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#running_dispatches",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#stopped_rejects_every_invoke",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#stop_is_final",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#stopped_never_runs_handler",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#pending_head_never_emits",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#emit_requires_succeeded_head",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#decider_answer_is_cached",
-      "tools/lean/StreamAsyncSlots/Proofs.lean#resolved_cache_needs_no_evaluation"
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#validate_ok_implies_at_least_one",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#validate_rejects_below_one",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#new_budget_is_empty",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#take_never_exceeds_parallelism",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#take_refused_when_full",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#release_keeps_bound",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#pre_start_queues",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#running_dispatches",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#stopped_rejects_every_invoke",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#stop_is_final",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#stopped_never_runs_handler",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#pending_head_never_emits",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#emit_requires_succeeded_head",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#decider_answer_is_cached",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#resolved_cache_needs_no_evaluation"
     ],
     "scope": "parallelism の検証、保持数の上限、callback の段階ごとの判定、未完了の先頭の行の止め、decider の答えの保持を示す。"
   },
   "stream-attribute-lookup": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#most_specific_picks_head_match",
-      "tools/lean/StreamDomain/Proofs.lean#least_specific_picks_tail_match",
-      "tools/lean/StreamDomain/Proofs.lean#is_async_iff_boundary_or_dispatcher"
+      "tools/lean/product/StreamDomain/Proofs.lean#most_specific_picks_head_match",
+      "tools/lean/product/StreamDomain/Proofs.lean#least_specific_picks_tail_match",
+      "tools/lean/product/StreamDomain/Proofs.lean#is_async_iff_boundary_or_dispatcher"
     ],
     "mbt": [
       "stream-attributes-resolution"
@@ -3265,19 +3286,19 @@
   },
   "stream-bidi-termination-decision": {
     "lean": [
-      "tools/lean/StreamStage5/Proofs.lean#independent_bidi_leaves_other_channel_open",
-      "tools/lean/StreamStage5/Proofs.lean#coupled_bidi_completes_other_channel",
-      "tools/lean/StreamStage5/Proofs.lean#coupled_bidi_fails_other_channel"
+      "tools/lean/product/StreamStage5/Proofs.lean#independent_bidi_leaves_other_channel_open",
+      "tools/lean/product/StreamStage5/Proofs.lean#coupled_bidi_completes_other_channel",
+      "tools/lean/product/StreamStage5/Proofs.lean#coupled_bidi_fails_other_channel"
     ],
     "scope": "独立終端は片方の終端をもう片方へ伝えず、結合終端は完了・失敗を反対側へ伝えることを証明する。"
   },
   "stream-blueprint-reuse": {
     "lean": [
-      "tools/lean/StreamStage5/Proofs.lean#port_bounds_accepts_in_range",
-      "tools/lean/StreamStage5/Proofs.lean#port_bounds_rejects_out_of_range",
-      "tools/lean/StreamStage5/Proofs.lean#mat_owner_check_accepts_same_owner",
-      "tools/lean/StreamStage5/Proofs.lean#mat_owner_check_rejects_foreign_owner",
-      "tools/lean/StreamStage5/Proofs.lean#mat_owner_reindex_shifts_by_offset"
+      "tools/lean/product/StreamStage5/Proofs.lean#port_bounds_accepts_in_range",
+      "tools/lean/product/StreamStage5/Proofs.lean#port_bounds_rejects_out_of_range",
+      "tools/lean/product/StreamStage5/Proofs.lean#mat_owner_check_accepts_same_owner",
+      "tools/lean/product/StreamStage5/Proofs.lean#mat_owner_check_rejects_foreign_owner",
+      "tools/lean/product/StreamStage5/Proofs.lean#mat_owner_reindex_shifts_by_offset"
     ],
     "mbt": [
       "stream-blueprint-reuse-values",
@@ -3307,8 +3328,8 @@
   },
   "stream-buffer-selection": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#buffer_selection_rejects_zero",
-      "tools/lean/StreamDomain/Proofs.lean#buffer_selection_small_uses_fixed"
+      "tools/lean/product/StreamDomain/Proofs.lean#buffer_selection_rejects_zero",
+      "tools/lean/product/StreamDomain/Proofs.lean#buffer_selection_small_uses_fixed"
     ],
     "scope": "ゼロ容量の拒否と固定長バッファを選ぶ条件を証明する。"
   },
@@ -3345,7 +3366,7 @@
   },
   "stream-compression-compressed-output": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#compressed_output_push_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#compressed_output_push_iff"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_compression.qnt#compressedOutputPushes",
@@ -3355,7 +3376,7 @@
   },
   "stream-compression-crc32": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#crc32_update_append"
+      "tools/lean/product/StreamDomain/Proofs.lean#crc32_update_append"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_inflate.qnt#crc32Update",
@@ -3365,7 +3386,7 @@
   },
   "stream-compression-dictionary-shape": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#dictionary_shape_unpaired_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#dictionary_shape_unpaired_iff"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_compression.qnt#dictionaryShape"
@@ -3374,13 +3395,13 @@
   },
   "stream-compression-dictionary-slice": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#dictionary_slice_within_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#dictionary_slice_within_iff"
     ],
     "scope": "辞書の部分指定（offset・length）が辞書の範囲に収まるときだけ受け入れる。"
   },
   "stream-compression-gzip-flags": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#gzip_flag_set_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#gzip_flag_set_iff"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_inflate.qnt#gzipFlagSet"
@@ -3389,10 +3410,10 @@
   },
   "stream-compression-gzip-header-decision": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#gzip_header_magic_checked_first",
-      "tools/lean/StreamDomain/Proofs.lean#gzip_header_accept_iff",
-      "tools/lean/StreamDomain/Proofs.lean#gzip_first_magic_matches_iff",
-      "tools/lean/StreamDomain/Proofs.lean#gzip_second_magic_matches_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#gzip_header_magic_checked_first",
+      "tools/lean/product/StreamDomain/Proofs.lean#gzip_header_accept_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#gzip_first_magic_matches_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#gzip_second_magic_matches_iff"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_inflate.qnt#gzipHeaderDecision",
@@ -3402,8 +3423,8 @@
   },
   "stream-compression-gzip-trailer-decision": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#gzip_trailer_accept_iff",
-      "tools/lean/StreamDomain/Proofs.lean#gzip_checksum_matches_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#gzip_trailer_accept_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#gzip_checksum_matches_iff"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_inflate.qnt#gzipTrailerDecision",
@@ -3430,10 +3451,10 @@
   },
   "stream-compression-settings": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#zstd_window_log_zero_valid",
-      "tools/lean/StreamDomain/Proofs.lean#zstd_decompression_needs_positive_chunk",
-      "tools/lean/StreamDomain/Proofs.lean#dictionary_shape_unpaired_iff",
-      "tools/lean/StreamDomain/Proofs.lean#dictionary_slice_within_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#zstd_window_log_zero_valid",
+      "tools/lean/product/StreamDomain/Proofs.lean#zstd_decompression_needs_positive_chunk",
+      "tools/lean/product/StreamDomain/Proofs.lean#dictionary_shape_unpaired_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#dictionary_slice_within_iff"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_compression.qnt#settingsWithinRange",
@@ -3458,9 +3479,9 @@
   },
   "stream-compression-zstd-finish-decision": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#zstd_finish_completes_iff",
-      "tools/lean/StreamDomain/Proofs.lean#zstd_finish_truncated_iff",
-      "tools/lean/StreamDomain/Proofs.lean#zstd_output_pending_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#zstd_finish_completes_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#zstd_finish_truncated_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#zstd_output_pending_iff"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_zstd_decompression.qnt#zstdFinishDecision",
@@ -3472,8 +3493,8 @@
   },
   "stream-compression-zstd-parameter-bounds": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#zstd_window_log_zero_valid",
-      "tools/lean/StreamDomain/Proofs.lean#zstd_decompression_needs_positive_chunk"
+      "tools/lean/product/StreamDomain/Proofs.lean#zstd_window_log_zero_valid",
+      "tools/lean/product/StreamDomain/Proofs.lean#zstd_decompression_needs_positive_chunk"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_compression.qnt#zstdDecompressionSettingsValid",
@@ -3501,16 +3522,16 @@
   },
   "stream-consume-demand": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#consume_demand_decrements_positive",
-      "tools/lean/StreamDomain/Proofs.lean#consume_demand_zero_is_none"
+      "tools/lean/product/StreamDomain/Proofs.lean#consume_demand_decrements_positive",
+      "tools/lean/product/StreamDomain/Proofs.lean#consume_demand_zero_is_none"
     ],
     "scope": "需要が正のときだけ 1 減らせることを証明する。"
   },
   "stream-converter-input-sink": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#sink_pull_gate_needs_two_free_slots",
-      "tools/lean/StreamDomain/Proofs.lean#sink_pull_gate_no_double_pull",
-      "tools/lean/StreamDomain/Proofs.lean#read_request_valid_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#sink_pull_gate_needs_two_free_slots",
+      "tools/lean/product/StreamDomain/Proofs.lean#sink_pull_gate_no_double_pull",
+      "tools/lean/product/StreamDomain/Proofs.lean#read_request_valid_iff"
     ],
     "mbt": [
       "stream-io-stream-converters-input",
@@ -3532,8 +3553,8 @@
   },
   "stream-converter-pull": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#sink_pull_gate_needs_two_free_slots",
-      "tools/lean/StreamDomain/Proofs.lean#sink_pull_gate_no_double_pull"
+      "tools/lean/product/StreamDomain/Proofs.lean#sink_pull_gate_needs_two_free_slots",
+      "tools/lean/product/StreamDomain/Proofs.lean#sink_pull_gate_no_double_pull"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_stream_converters.qnt#queueWithinCapacity",
@@ -3543,7 +3564,7 @@
   },
   "stream-converter-read-request": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#read_request_valid_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#read_request_valid_iff"
     ],
     "scope": "読み取り範囲が空でない配列の中に入り、オフセットと長さが非負の場合に受け付ける。"
   },
@@ -3575,7 +3596,7 @@
   },
   "stream-delimiter-limit": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#delimiter_overflow_monotonic"
+      "tools/lean/product/StreamDomain/Proofs.lean#delimiter_overflow_monotonic"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_framing.qnt#frameWithinMaximum"
@@ -3622,13 +3643,13 @@
   },
   "stream-file-dispatcher": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#dispatcher_override_wins"
+      "tools/lean/product/StreamDomain/Proofs.lean#dispatcher_override_wins"
     ],
     "scope": "属性に指定した dispatcher を優先し、指定が空の場合は blocking I/O の既定値を使う。"
   },
   "stream-file-read": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#chunk_read_short_or_empty_is_eof"
+      "tools/lean/product/StreamDomain/Proofs.lean#chunk_read_short_or_empty_is_eof"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_file.qnt#srcReadAhead",
@@ -3802,9 +3823,9 @@
   },
   "stream-iterator-completion": {
     "lean": [
-      "tools/lean/StreamIteratorCompletion/Proofs.lean#complete_on_last_push",
-      "tools/lean/StreamIteratorCompletion/Proofs.lean#await_positive_bound",
-      "tools/lean/StreamIteratorCompletion/Proofs.lean#await_unknown_bound"
+      "tools/lean/product/StreamIteratorCompletion/Proofs.lean#complete_on_last_push",
+      "tools/lean/product/StreamIteratorCompletion/Proofs.lean#await_positive_bound",
+      "tools/lean/product/StreamIteratorCompletion/Proofs.lean#await_unknown_bound"
     ],
     "mbt": [
       "stream-basic-sources-sinks"
@@ -3827,16 +3848,16 @@
   },
   "stream-json-outer-class": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#outer_byte_class_closed"
+      "tools/lean/product/StreamDomain/Proofs.lean#outer_byte_class_closed"
     ],
     "scope": "開始印と読み飛ばし可否からオブジェクト開始・読み飛ばし・不正の三つに分類する。"
   },
   "stream-kill-switch": {
     "lean": [
-      "tools/lean/StreamStage8/Proofs.lean#first_signal_sets_the_result",
-      "tools/lean/StreamStage8/Proofs.lean#later_signal_changes_nothing",
-      "tools/lean/StreamStage8/Proofs.lean#listener_after_signal_receives_it",
-      "tools/lean/StreamStage8/Proofs.lean#listener_before_signal_is_registered"
+      "tools/lean/product/StreamStage8/Proofs.lean#first_signal_sets_the_result",
+      "tools/lean/product/StreamStage8/Proofs.lean#later_signal_changes_nothing",
+      "tools/lean/product/StreamStage8/Proofs.lean#listener_after_signal_receives_it",
+      "tools/lean/product/StreamStage8/Proofs.lean#listener_before_signal_is_registered"
     ],
     "mbt": [
       "stream-kill-switch"
@@ -3857,10 +3878,10 @@
   },
   "stream-length-field-decision": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#length_field_too_large_precedes_negative",
-      "tools/lean/StreamDomain/Proofs.lean#length_field_negative_ignored_when_computed",
-      "tools/lean/StreamDomain/Proofs.lean#length_field_below_minimum_rejected",
-      "tools/lean/StreamDomain/Proofs.lean#length_field_accept_iff"
+      "tools/lean/product/StreamDomain/Proofs.lean#length_field_too_large_precedes_negative",
+      "tools/lean/product/StreamDomain/Proofs.lean#length_field_negative_ignored_when_computed",
+      "tools/lean/product/StreamDomain/Proofs.lean#length_field_below_minimum_rejected",
+      "tools/lean/product/StreamDomain/Proofs.lean#length_field_accept_iff"
     ],
     "scope": "長さ欄の大きさで最大長と最小チャンクを判定する。計算関数がある場合の負の長さも扱う。"
   },
@@ -3875,11 +3896,11 @@
   },
   "stream-log": {
     "lean": [
-      "tools/lean/StreamStage9/Proofs.lean#off_level_is_never_enabled",
-      "tools/lean/StreamStage9/Proofs.lean#non_off_levels_are_enabled",
-      "tools/lean/StreamStage9/Proofs.lean#only_error_attaches_cause_object",
-      "tools/lean/StreamStage9/Proofs.lean#extract_evaluated_iff_element_logging_enabled",
-      "tools/lean/StreamStage9/Proofs.lean#default_log_levels_match_pekko"
+      "tools/lean/product/StreamStage9/Proofs.lean#off_level_is_never_enabled",
+      "tools/lean/product/StreamStage9/Proofs.lean#non_off_levels_are_enabled",
+      "tools/lean/product/StreamStage9/Proofs.lean#only_error_attaches_cause_object",
+      "tools/lean/product/StreamStage9/Proofs.lean#extract_evaluated_iff_element_logging_enabled",
+      "tools/lean/product/StreamStage9/Proofs.lean#default_log_levels_match_pekko"
     ],
     "mbt": [
       "stream-log"
@@ -3933,16 +3954,16 @@
   },
   "stream-numeric-ack": {
     "lean": [
-      "tools/lean/StreamNumericAck/Matches.lean#extractedMatches",
-      "tools/lean/StreamNumericAck/IntegerRounding.lean#binary32Rounds",
-      "tools/lean/StreamNumericAck/IntegerRounding.lean#binary64Rounds",
-      "tools/lean/StreamNumericAck/IntegerRounding.lean#binary32OppositeSign",
-      "tools/lean/StreamNumericAck/IntegerRounding.lean#binary64OppositeSign",
-      "tools/lean/StreamNumericAck/IntegerExtraction.lean#extractedBinary32Bits",
-      "tools/lean/StreamNumericAck/IntegerExtraction.lean#extractedBinary64Bits",
-      "tools/lean/StreamNumericAck/Widen.lean#extractedWidenPreserves",
-      "tools/lean/StreamNumericAck/EqualitySemantics.lean#binary32FieldEqual",
-      "tools/lean/StreamNumericAck/EqualitySemantics.lean#binary64FieldEqual"
+      "tools/lean/product/StreamNumericAck/Matches.lean#extractedMatches",
+      "tools/lean/product/StreamNumericAck/IntegerRounding.lean#binary32Rounds",
+      "tools/lean/product/StreamNumericAck/IntegerRounding.lean#binary64Rounds",
+      "tools/lean/product/StreamNumericAck/IntegerRounding.lean#binary32OppositeSign",
+      "tools/lean/product/StreamNumericAck/IntegerRounding.lean#binary64OppositeSign",
+      "tools/lean/product/StreamNumericAck/IntegerExtraction.lean#extractedBinary32Bits",
+      "tools/lean/product/StreamNumericAck/IntegerExtraction.lean#extractedBinary64Bits",
+      "tools/lean/product/StreamNumericAck/Widen.lean#extractedWidenPreserves",
+      "tools/lean/product/StreamNumericAck/EqualitySemantics.lean#binary32FieldEqual",
+      "tools/lean/product/StreamNumericAck/EqualitySemantics.lean#binary64FieldEqual"
     ],
     "mbt": [
       "stream-numeric-ack-rounding"
@@ -3958,9 +3979,9 @@
   },
   "stream-or-else-input-decision": {
     "lean": [
-      "tools/lean/StreamStage5/Proofs.lean#or_else_primary_closes_open_fallback",
-      "tools/lean/StreamStage5/Proofs.lean#or_else_closed_primary_switches_iff_fallback_open",
-      "tools/lean/StreamStage5/Proofs.lean#or_else_open_primary_remains_selected"
+      "tools/lean/product/StreamStage5/Proofs.lean#or_else_primary_closes_open_fallback",
+      "tools/lean/product/StreamStage5/Proofs.lean#or_else_closed_primary_switches_iff_fallback_open",
+      "tools/lean/product/StreamStage5/Proofs.lean#or_else_open_primary_remains_selected"
     ],
     "scope": "一次入力の最初の要素で予備入力を閉じ、一次入力が空で完了したときだけ予備入力へ切り替えることを証明する。"
   },
@@ -3976,7 +3997,7 @@
   },
   "stream-parser-recursion": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#parse_loop_fails_after_limit"
+      "tools/lean/product/StreamDomain/Proofs.lean#parse_loop_fails_after_limit"
     ],
     "quint": [
       "crates/stream/kernel/specs/io_framing.qnt#parseLoopBounded",
@@ -3986,14 +4007,14 @@
   },
   "stream-port-decode-event": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#decode_never_push_after_cancel",
-      "tools/lean/StreamDomain/Proofs.lean#decode_push_before_close"
+      "tools/lean/product/StreamDomain/Proofs.lean#decode_never_push_after_cancel",
+      "tools/lean/product/StreamDomain/Proofs.lean#decode_push_before_close"
     ],
     "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
   },
   "stream-port-fail-out": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#fail_sets_out_closed"
+      "tools/lean/product/StreamDomain/Proofs.lean#fail_sets_out_closed"
     ],
     "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
   },
@@ -4008,13 +4029,13 @@
   },
   "stream-port-pull-in": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#pull_in_requires_open_in_ready"
+      "tools/lean/product/StreamDomain/Proofs.lean#pull_in_requires_open_in_ready"
     ],
     "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
   },
   "stream-port-push-out": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#push_requires_out_ready"
+      "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready"
     ],
     "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
   },
@@ -4060,8 +4081,8 @@
   },
   "stream-request": {
     "lean": [
-      "tools/lean/StreamDomain/Proofs.lean#non_positive_request_rejected",
-      "tools/lean/StreamDomain/Proofs.lean#saturating_demand_bounds"
+      "tools/lean/product/StreamDomain/Proofs.lean#non_positive_request_rejected",
+      "tools/lean/product/StreamDomain/Proofs.lean#saturating_demand_bounds"
     ],
     "scope": "正でない需要の拒否と加算の飽和を証明する。"
   },
@@ -4097,10 +4118,10 @@
   },
   "stream-stage-actor": {
     "lean": [
-      "tools/lean/StreamStage9/Proofs.lean#only_idle_tell_schedules_drain",
-      "tools/lean/StreamStage9/Proofs.lean#stopped_dispatch_drops_tells",
-      "tools/lean/StreamStage9/Proofs.lean#drain_never_idles_with_queued_messages",
-      "tools/lean/StreamStage9/Proofs.lean#terminated_reaches_behaviour_only_while_watching"
+      "tools/lean/product/StreamStage9/Proofs.lean#only_idle_tell_schedules_drain",
+      "tools/lean/product/StreamStage9/Proofs.lean#stopped_dispatch_drops_tells",
+      "tools/lean/product/StreamStage9/Proofs.lean#drain_never_idles_with_queued_messages",
+      "tools/lean/product/StreamStage9/Proofs.lean#terminated_reaches_behaviour_only_while_watching"
     ],
     "mbt": [
       "stream-stage-actor-ref"
@@ -4353,8 +4374,8 @@
   },
   "stream-wire-tap-branch-decision": {
     "lean": [
-      "tools/lean/StreamStage5/Proofs.lean#wire_tap_observer_does_not_control_upstream",
-      "tools/lean/StreamStage5/Proofs.lean#wire_tap_main_controls_upstream"
+      "tools/lean/product/StreamStage5/Proofs.lean#wire_tap_observer_does_not_control_upstream",
+      "tools/lean/product/StreamStage5/Proofs.lean#wire_tap_main_controls_upstream"
     ],
     "scope": "上流の需要と終端を主経路だけが決め、観測側は上流を制御しないことを証明する。"
   },
@@ -4378,12 +4399,12 @@
   },
   "supervision-decision": {
     "lean": [
-      "tools/lean/SupervisionDecision/Proofs.lean#default_policy_stops_death_pact",
-      "tools/lean/SupervisionDecision/Proofs.lean#policy_decide_refines",
-      "tools/lean/SupervisionDecision/Proofs.lean#resolve_with_permission_refines",
-      "tools/lean/SupervisionDecision/Proofs.lean#only_local_decisions_publish",
-      "tools/lean/SupervisionDecision/Proofs.lean#strategy_select_refines",
-      "tools/lean/SupervisionDecision/Proofs.lean#post_restart_never_uses_spawn_strategy"
+      "tools/lean/product/SupervisionDecision/Proofs.lean#default_policy_stops_death_pact",
+      "tools/lean/product/SupervisionDecision/Proofs.lean#policy_decide_refines",
+      "tools/lean/product/SupervisionDecision/Proofs.lean#resolve_with_permission_refines",
+      "tools/lean/product/SupervisionDecision/Proofs.lean#only_local_decisions_publish",
+      "tools/lean/product/SupervisionDecision/Proofs.lean#strategy_select_refines",
+      "tools/lean/product/SupervisionDecision/Proofs.lean#post_restart_never_uses_spawn_strategy"
     ],
     "quint": [
       "crates/actor/bundle/specs/death_pact_supervision.qnt#invI3DefaultStopsDeathPact",
@@ -4415,7 +4436,7 @@
   },
   "termination-settle": {
     "lean": [
-      "tools/lean/TerminationSettle/Proofs.lean#decide_refines"
+      "tools/lean/product/TerminationSettle/Proofs.lean#decide_refines"
     ],
     "scope": "駆動中の終了待ち、致命的終了の優先と終了処理の選択を証明する。"
   },
@@ -4440,73 +4461,73 @@
   },
   "timeout-cancel-task": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#cancel_task_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#cancel_task_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-check": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#check_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#check_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-check-zero-timeout": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#check_zero_timeout_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#check_zero_timeout_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-clear-scheduled": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#clear_scheduled_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#clear_scheduled_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-mark-fired": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#mark_fired_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#mark_fired_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-move-deadline": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#move_deadline_preserves_state"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#move_deadline_preserves_state"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-needs-schedule": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#needs_schedule_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#needs_schedule_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-new": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#new_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#new_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-scheduled": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#scheduled_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#scheduled_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-set-receive-timeout": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#set_receive_timeout_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#set_receive_timeout_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-setting": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#setting_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#setting_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
   "timeout-version": {
     "lean": [
-      "tools/lean/ReceiveTimeout/Proofs.lean#version_refines"
+      "tools/lean/product/ReceiveTimeout/Proofs.lean#version_refines"
     ],
     "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
   },
@@ -4518,8 +4539,8 @@
   },
   "token-bucket-offer": {
     "lean": [
-      "tools/lean/TokenBucket/Proofs.lean#offer_negative",
-      "tools/lean/TokenBucket/Proofs.lean#offer_qnt_invariants"
+      "tools/lean/product/TokenBucket/Proofs.lean#offer_negative",
+      "tools/lean/product/TokenBucket/Proofs.lean#offer_qnt_invariants"
     ],
     "mbt": [
       "token-bucket"
@@ -4606,7 +4627,7 @@
   },
   "typed-canonical-step": {
     "lean": [
-      "tools/lean/TypedBehaviorStep/Proofs.lean#canonical_step_refines_spec"
+      "tools/lean/product/TypedBehaviorStep/Proofs.lean#canonical_step_refines_spec"
     ],
     "scope": "入力の BehaviorTag から選ぶ正規化の手順が定義と一致することを証明する。"
   },
@@ -4640,10 +4661,10 @@
   },
   "typed-consistent-hashing-routing": {
     "lean": [
-      "tools/lean/RouterDelivery/Proofs.lean#is_valid_virtual_nodes_factor_refines",
-      "tools/lean/RouterDelivery/Proofs.lean#clockwise_index_empty",
-      "tools/lean/RouterDelivery/Proofs.lean#clockwise_index_in_bounds",
-      "tools/lean/RouterDelivery/Proofs.lean#clockwise_index_wraps_to_zero"
+      "tools/lean/product/RouterDelivery/Proofs.lean#is_valid_virtual_nodes_factor_refines",
+      "tools/lean/product/RouterDelivery/Proofs.lean#clockwise_index_empty",
+      "tools/lean/product/RouterDelivery/Proofs.lean#clockwise_index_in_bounds",
+      "tools/lean/product/RouterDelivery/Proofs.lean#clockwise_index_wraps_to_zero"
     ],
     "scope": "Refuse a virtual nodes factor below 1 and select the routee owning the hash key of a message on the classic consistent hash ring the typed logic routes with."
   },
@@ -4664,8 +4685,8 @@
   },
   "typed-default-mailbox": {
     "lean": [
-      "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
-      "tools/lean/DispatcherResolution/Proofs.lean#single_consumer_unbounded_markers"
+      "tools/lean/product/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#single_consumer_unbounded_markers"
     ],
     "mbt": [
       "typed-default-mailbox"
@@ -4677,28 +4698,33 @@
   },
   "typed-delivery": {
     "lean": [
-      "tools/lean/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
-      "tools/lean/TypedDelivery/Proofs.lean#initial_request",
-      "tools/lean/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
-      "tools/lean/TypedDelivery/Proofs.lean#half_window_renews_demand",
-      "tools/lean/TypedDelivery/Proofs.lean#restarted_window_opens_at_first_unconfirmed",
-      "tools/lean/TypedDelivery/Proofs.lean#restarted_first_confirmation_acknowledges",
-      "tools/lean/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",
-      "tools/lean/TypedDelivery/Proofs.lean#restarted_half_window_renews_demand",
-      "tools/lean/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
-      "tools/lean/TypedDelivery/Proofs.lean#request_advances_confirmation",
-      "tools/lean/TypedDelivery/Proofs.lean#acknowledgement_confirms_highest",
-      "tools/lean/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand"
+      "tools/lean/product/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#initial_request",
+      "tools/lean/product/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
+      "tools/lean/product/TypedDelivery/Proofs.lean#half_window_renews_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#restarted_window_opens_at_first_unconfirmed",
+      "tools/lean/product/TypedDelivery/Proofs.lean#restarted_first_confirmation_acknowledges",
+      "tools/lean/product/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",
+      "tools/lean/product/TypedDelivery/Proofs.lean#restarted_half_window_renews_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
+      "tools/lean/product/TypedDelivery/Proofs.lean#request_advances_confirmation",
+      "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_confirms_highest",
+      "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_associates_iff",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_is_next_iff",
+      "tools/lean/product/TypedDelivery/Proofs.lean#arrival_discards_otherwise"
     ],
     "mbt": [
       "typed-delivery",
-      "typed-delivery-ask"
+      "typed-delivery-ask",
+      "typed-delivery-producer-change"
     ],
     "quint": [
       "crates/actor/typed/specs/typed_delivery.qnt#invariant",
-      "crates/actor/typed/specs/typed_delivery_ask.qnt#invariant"
+      "crates/actor/typed/specs/typed_delivery_ask.qnt#invariant",
+      "crates/actor/typed/specs/typed_delivery_producer_change.qnt#invariant"
     ],
-    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, and ask through askNextTo so the producer replies with each sequence the consumer confirms."
+    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, replace the producer controller from either side so the consumer switches on the first message of the new one, and ask through askNextTo so the producer replies with each sequence the consumer confirms."
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",
@@ -4718,15 +4744,15 @@
   },
   "typed-event-subclass-links": {
     "lean": [
-      "tools/lean/EventSubclassLinks/Proofs.lean#mem_declare",
-      "tools/lean/EventSubclassLinks/Proofs.lean#declare_noSelfRoute",
-      "tools/lean/EventSubclassLinks/Proofs.lean#declare_directRouted",
-      "tools/lean/EventSubclassLinks/Proofs.lean#declare_transitive",
-      "tools/lean/EventSubclassLinks/Proofs.lean#declare_witnessed",
-      "tools/lean/EventSubclassLinks/Proofs.lean#added_recipesValid",
-      "tools/lean/EventSubclassLinks/Proofs.lean#declare_invariant",
-      "tools/lean/EventSubclassLinks/Proofs.lean#declare_refines",
-      "tools/lean/EventSubclassLinks/Proofs.lean#reaches_refines"
+      "tools/lean/product/EventSubclassLinks/Proofs.lean#mem_declare",
+      "tools/lean/product/EventSubclassLinks/Proofs.lean#declare_noSelfRoute",
+      "tools/lean/product/EventSubclassLinks/Proofs.lean#declare_directRouted",
+      "tools/lean/product/EventSubclassLinks/Proofs.lean#declare_transitive",
+      "tools/lean/product/EventSubclassLinks/Proofs.lean#declare_witnessed",
+      "tools/lean/product/EventSubclassLinks/Proofs.lean#added_recipesValid",
+      "tools/lean/product/EventSubclassLinks/Proofs.lean#declare_invariant",
+      "tools/lean/product/EventSubclassLinks/Proofs.lean#declare_refines",
+      "tools/lean/product/EventSubclassLinks/Proofs.lean#reaches_refines"
     ],
     "mbt": [
       "typed-event-subclass-links"
@@ -4764,10 +4790,10 @@
   },
   "typed-group-router": {
     "lean": [
-      "tools/lean/GroupRouteeSource/Proofs.lean#select_refines",
-      "tools/lean/GroupRouteeSource/Proofs.lean#prefers_local_when_present",
-      "tools/lean/GroupRouteeSource/Proofs.lean#never_picks_unreachable_when_reachable_present",
-      "tools/lean/GroupRouteeSource/Proofs.lean#falls_back_to_all_instances_only_when_empty_and_allowed"
+      "tools/lean/product/GroupRouteeSource/Proofs.lean#select_refines",
+      "tools/lean/product/GroupRouteeSource/Proofs.lean#prefers_local_when_present",
+      "tools/lean/product/GroupRouteeSource/Proofs.lean#never_picks_unreachable_when_reachable_present",
+      "tools/lean/product/GroupRouteeSource/Proofs.lean#falls_back_to_all_instances_only_when_empty_and_allowed"
     ],
     "mbt": [
       "typed-group-router"
@@ -4779,41 +4805,41 @@
   },
   "typed-log-from-classic-code": {
     "lean": [
-      "tools/lean/TypedLogLevel/Proofs.lean#classic_code_round_trip",
-      "tools/lean/TypedLogLevel/Proofs.lean#from_classic_code_off_is_none"
+      "tools/lean/product/TypedLogLevel/Proofs.lean#classic_code_round_trip",
+      "tools/lean/product/TypedLogLevel/Proofs.lean#from_classic_code_off_is_none"
     ],
     "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
   },
   "typed-log-is-enabled-for-classic-level-code": {
     "lean": [
-      "tools/lean/TypedLogLevel/Proofs.lean#off_disables_all_levels",
-      "tools/lean/TypedLogLevel/Proofs.lean#trace_enabled_iff_debug_stream"
+      "tools/lean/product/TypedLogLevel/Proofs.lean#off_disables_all_levels",
+      "tools/lean/product/TypedLogLevel/Proofs.lean#trace_enabled_iff_debug_stream"
     ],
     "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
   },
   "typed-log-keeps-cause": {
     "lean": [
-      "tools/lean/TypedLogLevel/Proofs.lean#keeps_cause_spec"
+      "tools/lean/product/TypedLogLevel/Proofs.lean#keeps_cause_spec"
     ],
     "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
   },
   "typed-log-matches-filter": {
     "lean": [
-      "tools/lean/TypedLogLevel/Proofs.lean#matches_filter_none_accepts_all",
-      "tools/lean/TypedLogLevel/Proofs.lean#matches_filter_exact"
+      "tools/lean/product/TypedLogLevel/Proofs.lean#matches_filter_none_accepts_all",
+      "tools/lean/product/TypedLogLevel/Proofs.lean#matches_filter_exact"
     ],
     "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
   },
   "typed-log-rank": {
     "lean": [
-      "tools/lean/TypedLogLevel/Proofs.lean#rank_strict_order"
+      "tools/lean/product/TypedLogLevel/Proofs.lean#rank_strict_order"
     ],
     "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
   },
   "typed-log-to-classic-code": {
     "lean": [
-      "tools/lean/TypedLogLevel/Proofs.lean#classic_code_round_trip",
-      "tools/lean/TypedLogLevel/Proofs.lean#trace_has_no_classic_level"
+      "tools/lean/product/TypedLogLevel/Proofs.lean#classic_code_round_trip",
+      "tools/lean/product/TypedLogLevel/Proofs.lean#trace_has_no_classic_level"
     ],
     "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
   },
@@ -4830,7 +4856,7 @@
   },
   "typed-next-behavior-step": {
     "lean": [
-      "tools/lean/TypedBehaviorStep/Proofs.lean#next_step_refines_spec"
+      "tools/lean/product/TypedBehaviorStep/Proofs.lean#next_step_refines_spec"
     ],
     "scope": "現在の振る舞いを保つ場合と、置き換え・停止・失敗に進む場合の判定を証明する。"
   },
@@ -4865,12 +4891,12 @@
   },
   "typed-pool-router": {
     "lean": [
-      "tools/lean/RoundRobinCursor/Proofs.lean#select_refines",
-      "tools/lean/RoundRobinCursor/Proofs.lean#select_in_bounds",
-      "tools/lean/RoundRobinCursor/Proofs.lean#first_diff_index_refines",
-      "tools/lean/RoundRobinCursor/Proofs.lean#routees_updated_refines",
-      "tools/lean/RoundRobinCursor/Proofs.lean#routees_updated_keeps_cursor_bounded",
-      "tools/lean/RoundRobinCursor/Proofs.lean#no_skip_on_removal"
+      "tools/lean/product/RoundRobinCursor/Proofs.lean#select_refines",
+      "tools/lean/product/RoundRobinCursor/Proofs.lean#select_in_bounds",
+      "tools/lean/product/RoundRobinCursor/Proofs.lean#first_diff_index_refines",
+      "tools/lean/product/RoundRobinCursor/Proofs.lean#routees_updated_refines",
+      "tools/lean/product/RoundRobinCursor/Proofs.lean#routees_updated_keeps_cursor_bounded",
+      "tools/lean/product/RoundRobinCursor/Proofs.lean#no_skip_on_removal"
     ],
     "mbt": [
       "typed-pool-router"
@@ -4882,8 +4908,8 @@
   },
   "typed-props-all-dispatchers": {
     "lean": [
-      "tools/lean/TypedProps/Proofs.lean#empty_all_dispatchers_nil",
-      "tools/lean/TypedProps/Proofs.lean#first_dispatcher_matches_head_of_all_dispatchers"
+      "tools/lean/product/TypedProps/Proofs.lean#empty_all_dispatchers_nil",
+      "tools/lean/product/TypedProps/Proofs.lean#first_dispatcher_matches_head_of_all_dispatchers"
     ],
     "scope": "列から得た dispatcher 一覧の先頭が、先頭検索で得た dispatcher と一致する。"
   },
@@ -4899,50 +4925,50 @@
   },
   "typed-props-count-kind": {
     "lean": [
-      "tools/lean/TypedProps/Proofs.lean#rust_count_of_empty"
+      "tools/lean/product/TypedProps/Proofs.lean#rust_count_of_empty"
     ],
     "scope": "入力の種類列が空なら個数をゼロとする。"
   },
   "typed-props-dispatcher-code": {
     "lean": [
-      "tools/lean/TypedProps/Proofs.lean#rust_resolve_dispatcher_code_matches_model",
-      "tools/lean/TypedProps/Proofs.lean#rust_resolve_dispatcher_code_skips_mailbox_head"
+      "tools/lean/product/TypedProps/Proofs.lean#rust_resolve_dispatcher_code_matches_model",
+      "tools/lean/product/TypedProps/Proofs.lean#rust_resolve_dispatcher_code_skips_mailbox_head"
     ],
     "scope": "空や mailbox を含むコード列を読み、最初の dispatcher に対応するコードを返す。"
   },
   "typed-props-drop-dispatchers": {
     "lean": [
-      "tools/lean/TypedProps/Proofs.lean#without_dispatchers_removes_all_dispatchers",
-      "tools/lean/TypedProps/Proofs.lean#without_dispatchers_resolves_to_default",
-      "tools/lean/TypedProps/Proofs.lean#without_dispatchers_preserves_mailboxes"
+      "tools/lean/product/TypedProps/Proofs.lean#without_dispatchers_removes_all_dispatchers",
+      "tools/lean/product/TypedProps/Proofs.lean#without_dispatchers_resolves_to_default",
+      "tools/lean/product/TypedProps/Proofs.lean#without_dispatchers_preserves_mailboxes"
     ],
     "scope": "dispatcher をすべて外した後は既定の dispatcher に戻り、mailbox を保つ。"
   },
   "typed-props-drop-mailboxes": {
     "lean": [
-      "tools/lean/TypedProps/Proofs.lean#only_dispatchers_preserves_resolution"
+      "tools/lean/product/TypedProps/Proofs.lean#only_dispatchers_preserves_resolution"
     ],
     "scope": "dispatcher だけを残しても dispatcher の解決結果を保つ。"
   },
   "typed-props-head-dispatcher": {
     "lean": [
-      "tools/lean/TypedProps/Proofs.lean#prepend_dispatcher_first_wins",
-      "tools/lean/TypedProps/Proofs.lean#prepend_dispatcher_overrides_previous",
-      "tools/lean/TypedProps/Proofs.lean#empty_resolves_to_default"
+      "tools/lean/product/TypedProps/Proofs.lean#prepend_dispatcher_first_wins",
+      "tools/lean/product/TypedProps/Proofs.lean#prepend_dispatcher_overrides_previous",
+      "tools/lean/product/TypedProps/Proofs.lean#empty_resolves_to_default"
     ],
     "scope": "追加した dispatcher を探索の先頭に置き、先に見つかる設定を選ぶ。空の列では既定値を使う。"
   },
   "typed-props-head-mailbox": {
     "lean": [
-      "tools/lean/TypedProps/Proofs.lean#prepend_mailbox_first_wins",
-      "tools/lean/TypedProps/Proofs.lean#prepend_mailbox_preserves_resolved_dispatcher"
+      "tools/lean/product/TypedProps/Proofs.lean#prepend_mailbox_first_wins",
+      "tools/lean/product/TypedProps/Proofs.lean#prepend_mailbox_preserves_resolved_dispatcher"
     ],
     "scope": "追加した mailbox が先に見つかり、既存の dispatcher の選択を保つ。"
   },
   "typed-props-scan-index": {
     "lean": [
-      "tools/lean/TypedProps/Proofs.lean#rust_first_index_of_empty",
-      "tools/lean/TypedProps/Proofs.lean#rust_first_index_of_head_match"
+      "tools/lean/product/TypedProps/Proofs.lean#rust_first_index_of_empty",
+      "tools/lean/product/TypedProps/Proofs.lean#rust_first_index_of_head_match"
     ],
     "scope": "空の列では該当位置がなく、先頭が指定した種類なら位置ゼロを返す。"
   },
@@ -4999,19 +5025,19 @@
   },
   "typed-receptionist-membership": {
     "lean": [
-      "tools/lean/TypedReceptionist/Proofs.lean#register_updates_service_and_publishes",
-      "tools/lean/TypedReceptionist/Proofs.lean#deregister_preserves_subscription_and_requires_known_service",
-      "tools/lean/TypedReceptionist/Proofs.lean#deregister_refines_registry",
-      "tools/lean/TypedReceptionist/Proofs.lean#subscribe_preserves_the_service_set",
-      "tools/lean/TypedReceptionist/Proofs.lean#service_termination_removes_the_service_and_publishes",
-      "tools/lean/TypedReceptionist/Proofs.lean#subscriber_termination_removes_the_subscription_silently",
-      "tools/lean/TypedReceptionist/Proofs.lean#either_role_keeps_the_entry",
-      "tools/lean/TypedReceptionist/Proofs.lean#merge_collects_roles",
-      "tools/lean/TypedReceptionist/Proofs.lean#roles_across_keys_hold_a_role_held_under_any_key",
-      "tools/lean/TypedReceptionist/Proofs.lean#register_watches_an_actor_without_a_service",
-      "tools/lean/TypedReceptionist/Proofs.lean#subscribe_watches_an_actor_without_a_subscription",
-      "tools/lean/TypedReceptionist/Proofs.lean#other_commands_add_no_watch",
-      "tools/lean/TypedReceptionist/Proofs.lean#the_last_service_ends_the_service_watch"
+      "tools/lean/product/TypedReceptionist/Proofs.lean#register_updates_service_and_publishes",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#deregister_preserves_subscription_and_requires_known_service",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#deregister_refines_registry",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#subscribe_preserves_the_service_set",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#service_termination_removes_the_service_and_publishes",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#subscriber_termination_removes_the_subscription_silently",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#either_role_keeps_the_entry",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#merge_collects_roles",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#roles_across_keys_hold_a_role_held_under_any_key",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#register_watches_an_actor_without_a_service",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#subscribe_watches_an_actor_without_a_subscription",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#other_commands_add_no_watch",
+      "tools/lean/product/TypedReceptionist/Proofs.lean#the_last_service_ends_the_service_watch"
     ],
     "scope": "1 つのキーと actor の組の登録・購読の有無が、登録・解除・購読・役ごとの終了でどう変わり、いつ購読者に知らせるかを証明する。全キーの役を merge で畳んだ結果から、Register・Subscribe が役ごとの watch を張るか、最後のサービスの解除が watch を外すかを決める判定も証明する（キーの走査は Registry の側で、証明の対象外）。"
   },
@@ -5045,10 +5071,10 @@
   },
   "typed-supervision": {
     "lean": [
-      "tools/lean/TypedSupervise/Proofs.lean#decide_restart_on_start_limit_reached_propagates",
-      "tools/lean/TypedSupervise/Proofs.lean#decide_restart_on_start_below_limit_restarts",
-      "tools/lean/TypedSupervise/Proofs.lean#decide_restart_on_start_backoff_restarts",
-      "tools/lean/TypedSupervise/Proofs.lean#decide_restart_on_failure_restart_limit_reached_propagates"
+      "tools/lean/product/TypedSupervise/Proofs.lean#decide_restart_on_start_limit_reached_propagates",
+      "tools/lean/product/TypedSupervise/Proofs.lean#decide_restart_on_start_below_limit_restarts",
+      "tools/lean/product/TypedSupervise/Proofs.lean#decide_restart_on_start_backoff_restarts",
+      "tools/lean/product/TypedSupervise/Proofs.lean#decide_restart_on_failure_restart_limit_reached_propagates"
     ],
     "mbt": [
       "typed-supervision"
@@ -5121,14 +5147,15 @@
   },
   "unbounded-queue": {
     "mbt": [
-      "mailbox-send-admission"
+      "mailbox-closing-queue",
+      "unbounded-queue"
     ],
-    "scope": "UnboundedQueue stores normal envelopes in FIFO order and supports gate-free admitted sends paired with sealed close draining."
+    "scope": "UnboundedQueue hands out envelopes once each in the order senders put them on it. Senders take no lock, a sender that stops on its way holds up neither another sender nor the consumer, and the drain takes what is left and closes the queue for good."
   },
   "utc-from-epoch": {
     "lean": [
-      "tools/lean/UtcTimeOfDay/Proofs.lean#from_epoch_millis_refines",
-      "tools/lean/UtcTimeOfDay/Proofs.lean#from_epoch_millis_neg_bounds"
+      "tools/lean/product/UtcTimeOfDay/Proofs.lean#from_epoch_millis_refines",
+      "tools/lean/product/UtcTimeOfDay/Proofs.lean#from_epoch_millis_neg_bounds"
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
   },

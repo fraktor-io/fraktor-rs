@@ -4,11 +4,12 @@
     "tools/xtask/xtask/src/wasm.rs",
     "tools/xtask/specs/wasm_report.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/WasmReport.lean",
-    "tools/lean/WasmReport/*"
+    "tools/lean/tooling/WasmReport.lean",
+    "tools/lean/tooling/WasmReport/*"
   ],
-  "axioms_file": "WasmReport/Axioms.lean",
+  "axioms_file": "tooling/WasmReport/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/wasm-report-domain",
     "start_from": "crate::check_reports",
@@ -17,8 +18,8 @@
     "llbc_name": "WasmReport.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/WasmReport/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/WasmReport/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/WasmReport/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/WasmReport/Funs.lean"}
     ]
   }
 }

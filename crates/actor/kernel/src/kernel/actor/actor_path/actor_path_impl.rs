@@ -55,7 +55,9 @@ impl ActorPath {
     Self { node: Arc::new(PathNode::Root(root)) }
   }
 
-  fn child(&self, name: String) -> Self {
+  /// Returns the child path for a name the kernel made itself, which holds
+  /// neither of the characters that [`with_child`](Self::with_child) refuses.
+  pub(crate) fn child(&self, name: String) -> Self {
     self.child_with_uid(name, ActorPathUid::UNDEFINED.get())
   }
 
@@ -91,7 +93,7 @@ impl ActorPath {
   }
 
   /// Returns the element names from the root to this path, borrowed.
-  fn names_from_root(&self) -> Vec<&str> {
+  pub(crate) fn names_from_root(&self) -> Vec<&str> {
     let mut names: Vec<&str> = self.names_from_leaf().collect();
     names.reverse();
     names
@@ -354,6 +356,11 @@ impl Hash for ActorPath {
 /// still holds stays as it is.
 impl Drop for ActorPath {
   fn drop(&mut self) {
+    // Most paths are clones, and the node outlives them. The count is read
+    // first, because `get_mut` writes to it.
+    if Arc::strong_count(&self.node) > 1 {
+      return;
+    }
     if !matches!(Arc::get_mut(&mut self.node), Some(PathNode::Child { parent, .. }) if !parent.is_root()) {
       return;
     }

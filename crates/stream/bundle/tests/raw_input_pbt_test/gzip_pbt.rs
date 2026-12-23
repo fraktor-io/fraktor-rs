@@ -17,7 +17,7 @@
 //! Raw-input and chunk-split property tests for `fraktor-stream-kernel-domain::compression`
 //! (`Crc32`, `GzipHeaderDecision`, `GzipFlags`, `GzipTrailerDecision`) and
 //! `Compression::gzip_decompress`, matching the stage 10B-2 Lean theorems in
-//! `tools/lean/StreamDomain/Proofs.lean`.
+//! `tools/lean/product/StreamDomain/Proofs.lean`.
 
 use std::slice;
 

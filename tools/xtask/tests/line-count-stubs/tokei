@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in tokei for tests/line_count.rs. $MOCK holds the report of one test (#2337).
+if [ "$1" = "--version" ]; then echo "tokei 12.1.2"; exit 0; fi
+cat "$MOCK/sample.json"

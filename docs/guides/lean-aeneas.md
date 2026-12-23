@@ -7,7 +7,7 @@ For toolchain versions, pilot results, and CI setup, see [docs/design/lean-pilot
 
 ## 1. Role and Scope
 
-- Place Lean 4 proofs under `tools/lean/`. PRs modifying target Rust files or proofs are verified by `Lean Verify Gate`. Register each new target by adding a single file `tools/lean/targets/<Name>.json`; the filename becomes both the target name and the `lean_lib` name. See the [Lean Verify Workflow](../../.github/workflows/lean-verify.yml).
+- Place Lean 4 proofs under `tools/lean/product/` (Rust in `crates/`), `tools/lean/examples/` (Rust in `examples/`), or `tools/lean/tooling/` (every other tool). PRs modifying target Rust files or proofs are verified by `Lean Verify Gate`. Register each new target by adding a single file `tools/lean/targets/<Name>.json`; the filename becomes both the target name and the `lean_lib` name. See the [Lean Verify Workflow](../../.github/workflows/lean-verify.yml).
   - Required fields: `rust_paths` (Rust paths whose changes trigger re-extraction and proof checking), `lean_paths` (proof paths), `axioms_file` (path relative to `tools/lean`, or `null` if none), `extract` (Charon/Aeneas arguments and generated outputs, or `null` for hand-written targets), and `depends_on` (other imported targets). Specify `src_dir` (`lean_lib` `srcDir`, the directory of the proof below `tools/lean`), `group` (`product`, `tooling`, or `examples`; required when `rust_paths` is empty, rejected otherwise), and `"default_target": false` (exclude from bare `lake build`) only when needed. `xtask lean-layout` checks `src_dir` and `group` (#2224).
   - Because Lake reuses its cached configuration until `lakefile.lean` changes, `tools/lean/scripts/build.sh` invokes `lake -R` to rebuild configuration only when target files change. `scripts/check_lean_targets.py` rejects inline `lean_lib` declarations in `lakefile.lean` and the deprecated `tools/lean/targets.json`.
   - Source: Owner decision (2026-12-07), #2426, `scripts/lean_verify_ci.py`, `tools/lean/lakefile.lean`.
@@ -99,8 +99,8 @@ If a proof cannot be closed under the current specification, keep `Spec.lean` an
 - **Fast local single-target lint and check (#2129)**:
   - `tools/lean/scripts/build.sh lint <Target...>` (~0.1 s without Layer 1): runs static Lean 4.36 lint (`doc-before-import` for `/-- ... -/` or `/-! ... -/` before `import`, unqualified `spec_ok` without `WP.`, deprecated `if_pos`/`if_neg`/`dif_pos`/`dif_neg`, and `sorry`/`admit`/`sorryAx`/custom `axiom`) plus `check_lean_targets.py`, `check_lean_axioms_isolation.py`, and `check_lean_omega.py`. If the shared Layer 1 store is seeded, it also runs the single-target `lean` check; if Layer 1 is not seeded yet, it prints an actionable seeding hint and succeeds whenever static checks pass.
   - `tools/lean/scripts/build.sh check <Target...>` (~5–10 s with Layer 1): probes the read-only shared Layer 1 store (`$HOME/.cache/lean/layer1`, overridable via `FRAKTOR_LEAN_LAYER1_STORE`) using the same `lean-layer1` key and content-digest contract as CI, compiles only the requested target's local module DAG (`Types -> Funs -> Proofs/<Target> -> Axioms`) into a temporary scratch directory with `LEAN_PATH` pointing at the read-only store, reports Lean 4.36 errors and warnings (`-DwarningAsError=true` on non-generated files; pass `--allow-warnings` to inspect warnings without failing), and validates `#print axioms`. Never mutates the shared store or worktree `.lake/`, and exits non-zero with the seeding command if Layer 1 is absent or tampered.
-  - `tools/lean/scripts/build.sh seed-layer1`: one-time local seeder that builds and seals `$HOME/.cache/lean/layer1/<key>` under `$HOME/.cache/lean/lean.lock` so every git worktree shares one verified read-only Layer 1 store without per-worktree duplication (supports `--dry-run` to inspect the key and plan).
-- `extract.sh` under `tools/lean/syn-check/` and `tools/lean/ledger-domain/` already invokes `build.sh` internally; run it directly to regenerate. `tools/lean/ledger-domain/check.sh` runs `lake build` and the axiom audit, which `lean-verify.yml` runs for the `LedgerDomain` target in CI, so do not run it locally. The `mutants.py` scripts and `ledger-domain/negative_control.sh` are on-demand negative controls; they also go through `build.sh`.
+  - `tools/lean/scripts/build.sh seed-layer1`: one-time local seeder that builds and seals `$HOME/.cache/lean/layer1/<key>` under `$HOME/.cache/lean/lean.lock` so every git worktree shares one verified read-only Layer 1 store without per-worktree duplication (supports `--dry-run` to inspect the key and plan). Sealing brings the git index of every package up to date and removes write permission from the tree, so a Lake run in a linked checkout cannot change the store (#2295). Run `chmod -R u+w` before you remove a store or build in a copy of it.
+- `extract.sh` under `tools/lean/tooling/syn-check/` and `tools/lean/tooling/ledger-domain/` already invokes `build.sh` internally; run it directly to regenerate. `tools/lean/tooling/ledger-domain/check.sh` runs `lake build` and the axiom audit, which `lean-verify.yml` runs for the `LedgerDomain` target in CI, so do not run it locally. The `mutants.py` scripts and `ledger-domain/negative_control.sh` are on-demand negative controls; they also go through `build.sh`.
 - `build.sh` takes one machine-wide lock (`$HOME/.cache/lean/lean.lock`) via `xtask lean-lock` before it runs anything, so one Lean run happens at a time on the machine and a second run waits for the first. A script started under the lock does not wait for itself when it calls `build.sh` again. GitHub Actions takes no lock. [build.sh tests](../../tools/xtask/tests/lean_lock.rs) and [lean-lint tests](../../tools/xtask/tests/lean_lint.rs) check this. Always go through `build.sh` when running Charon, Aeneas, or local Lean checks. See [Runtime Enforcement](../../AGENTS.md#rule-to-enforcement-mapping).
 
 ## 7. Trait Laws Checklist and Template for Domain Crates
@@ -121,12 +121,12 @@ When adding or modifying a hand-written `PartialEq`, `Eq`, `PartialOrd`, or `Ord
   - Totality: `cmp a b ⦃ o => o ≠ .gt ⦄ ∨ cmp b a ⦃ o => o ≠ .gt ⦄`
   - Coherence: `cmp a b = ok o → partial_cmp a b = ok (some o)`, `cmp a b = ok o → (o = .eq ↔ eq a b = ok true)`, and `partial_cmp a b = ok opt → (opt = some .eq ↔ eq a b = ok true)`
 - **Hygiene and axiom registration**:
-  - Register every public theorem with `#print axioms <Namespace>.<theorem>` in `tools/lean/<Target>/Axioms.lean`.
+  - Register every public theorem with `#print axioms <Namespace>.<theorem>` in `tools/lean/<src_dir>/<Target>/Axioms.lean`.
   - Leave zero `sorry`/`admit`, use no `omega` tactics (`scripts/check_lean_omega.py`), and never import `Proofs.lean` or `TraitLaws.lean` from `Spec.lean`.
 
 ### Reusable Lean 4 Template
 
-Reference example: [tools/lean/Address/TraitLaws.lean](../../tools/lean/Address/TraitLaws.lean) and [tools/lean/Address/Axioms.lean](../../tools/lean/Address/Axioms.lean).
+Reference example: [tools/lean/product/Address/TraitLaws.lean](../../tools/lean/product/Address/TraitLaws.lean) and [tools/lean/product/Address/Axioms.lean](../../tools/lean/product/Address/Axioms.lean).
 
 ```lean
 import <ExtractedTarget>.Funs
@@ -188,7 +188,7 @@ end <Target>.TraitLaws
 
 ## 8. Rust-to-Aeneas-Lean Representation Quick Reference
 
-The table below summarizes how the repository's pinned Charon/Aeneas toolchain translates common Rust constructs into Lean 4 (`tools/lean/*/Types.lean` and `Funs.lean`).
+The table below summarizes how the repository's pinned Charon/Aeneas toolchain translates common Rust constructs into Lean 4 (`tools/lean/*/*/Types.lean` and `Funs.lean`).
 
 | Rust Construct | Aeneas Lean 4 Representation | Notes / Proof Tips |
 |---|---|---|

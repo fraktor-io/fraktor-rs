@@ -18,12 +18,13 @@
 //! [`TestProbe`](super::TestProbe), which the ported specs do not observe.
 
 use std::{
+  mem,
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex,
   },
-  time::{Duration, Instant},
+  time::Duration,
 };
 
 use fraktor_actor_typed::behavior::Behaviors;
@@ -33,6 +34,40 @@ use crate::{actor_test_kit::ActorTestKit, test_kit_settings::TestKitSettings, Fi
 
 use std::any::Any;
 use std::thread;
+use std::thread::ThreadId;
+
+/// The deliveries of an actor that always has one more message waiting.
+///
+/// The system delivers its messages on the thread that waits, so an actor that takes at least as
+/// long for one message as a probe may wait uses up the wait with its first message. The probe
+/// looks at the system once more before it gives up, so a wait of the right length sees at most
+/// two deliveries. A pause of the machine only makes them fewer; a wait that is too long sees more.
+struct BusyActor(Arc<Mutex<Vec<ThreadId>>>);
+
+impl BusyActor {
+  /// Spawns the actor, which takes `step` for each message and then calls `each` with its number.
+  fn spawn(kit: &ActorTestKit, step: Duration, each: impl Fn(u32) + Send + Sync + 'static) -> Self {
+    let deliveries = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&deliveries);
+    let actor = kit.spawn(Behaviors::receive(move |context, n: u32| {
+      log.lock().unwrap().push(thread::current().id());
+      thread::sleep(step);
+      each(n);
+      context.self_ref().tell(n.wrapping_add(1));
+      Behaviors::same()
+    }));
+    actor.tell(0);
+    Self(deliveries)
+  }
+
+  fn assert_used_up_one_wait(&self) {
+    let deliveries = self.0.lock().unwrap();
+    let here = thread::current().id();
+    assert!(deliveries.iter().all(|thread| *thread == here), "the actor did not run on the waiting thread");
+    assert!(deliveries.len() <= 2, "the wait went on for {} deliveries", deliveries.len());
+  }
+}
+
 fn probe(kit: &ActorTestKit) -> TestProbe<u32> {
   TestProbe::with_settings(kit.system(), "probe", kit.test_kit_settings())
 }
@@ -49,17 +84,15 @@ fn panic_text(payload: &(dyn Any + Send)) -> String {
 fn a_wait_without_a_limit_waits_for_what_is_left_of_the_enclosing_within() {
   let kit = ActorTestKit::new("TestProbeValueWithinBoundsDefault");
   let probe = probe(&kit);
-  let started = Instant::now();
+  let busy = BusyActor::spawn(&kit, TestKitSettings::new().dilated(Duration::from_millis(200)), |_| ());
 
+  // The 3s default would last for 15 deliveries.
   let failure =
     catch_unwind(AssertUnwindSafe(|| probe.within_max(Duration::from_millis(200), || probe.receive_message())))
       .expect_err("receive_message found a message although none was sent");
 
   assert!(panic_text(failure.as_ref()).contains("during receiveMessage"), "{}", panic_text(failure.as_ref()));
-  assert!(
-    started.elapsed() < TestKitSettings::new().dilated(Duration::from_secs(2)),
-    "the wait took the 3s default instead of the within block's 200ms"
-  );
+  busy.assert_used_up_one_wait();
 }
 
 #[test]
@@ -107,7 +140,8 @@ fn a_nested_within_panics_when_the_enclosing_one_has_less_than_its_min_left() {
 #[should_panic(expected = "should at least have been")]
 fn within_panics_when_the_block_is_quicker_than_min() {
   let kit = ActorTestKit::new("TestProbeValueWithinMin");
-  probe(&kit).within(TestKitSettings::new().dilated(Duration::from_millis(200)), Duration::from_secs(1), || ());
+  // No pause of the machine makes the empty block last an hour.
+  probe(&kit).within(TestKitSettings::new().dilated(Duration::from_secs(3600)), Duration::from_secs(7200), || ());
 }
 
 #[test]
@@ -193,25 +227,20 @@ fn fishing_times_out_while_an_actor_keeps_sending() {
   let kit = ActorTestKit::new("TestProbeValueFishEndless");
   let probe = probe(&kit);
   let target = probe.actor_ref().clone();
-  let sender = kit.spawn(Behaviors::receive(move |context, n: u32| {
-    target.tell(n);
-    context.self_ref().tell(n.wrapping_add(1));
-    Behaviors::same()
-  }));
-  sender.tell(0);
-  let started = Instant::now();
+  let step = TestKitSettings::new().dilated(Duration::from_millis(100));
+  let busy = BusyActor::spawn(&kit, step, move |n| target.tell(n));
 
+  // Two deliveries send at most the messages 0 and 1. Fishing that goes on ends at the next one.
   let failure = catch_unwind(AssertUnwindSafe(|| {
-    probe.fish_for_message(Duration::from_millis(100), "", |_| FishingOutcome::Continue)
+    probe.fish_for_message(Duration::from_millis(100), "", |n| match *n {
+      | 0 | 1 => FishingOutcome::Continue,
+      | _ => FishingOutcome::Fail("fishing went on past its timeout".to_owned()),
+    })
   }))
   .expect_err("fishing completed although the fisher never completes");
 
-  assert!(panic_text(failure.as_ref()).contains("during fishForMessage"));
-  assert!(
-    started.elapsed() < TestKitSettings::new().dilated(Duration::from_secs(3)),
-    "fishing ran {:?} past its timeout",
-    started.elapsed()
-  );
+  assert!(panic_text(failure.as_ref()).contains("during fishForMessage"), "{}", panic_text(failure.as_ref()));
+  busy.assert_used_up_one_wait();
 }
 
 #[test]
@@ -235,22 +264,21 @@ fn a_short_await_assert_delivers_the_messages_of_the_system() {
 fn await_assert_waits_only_for_what_is_left_after_a_slow_attempt() {
   let kit = ActorTestKit::new("TestProbeValueAwaitAssertSlow");
   let probe = probe(&kit);
-  let started = Instant::now();
+  let dilated = |millis| TestKitSettings::new().dilated(Duration::from_millis(millis));
+  let busy = BusyActor::spawn(&kit, dilated(50), |_| ());
+  let mut slow = true;
 
-  // At factor 1.0, each attempt takes 150ms of the 200ms. The wait after the first one must
-  // be the 50ms left, not the 200ms computed before the attempt: two attempts
-  // and the wait take about 350ms, against 500ms when the wait overruns.
+  // The first attempt leaves at most 50ms of the 300ms, which one delivery uses up. The 300ms
+  // computed before the attempt would last for six.
   let outcome = catch_unwind(AssertUnwindSafe(|| {
-    probe.await_assert(Duration::from_millis(200), TestKitSettings::new().dilated(Duration::from_millis(400)), || {
-      thread::sleep(TestKitSettings::new().dilated(Duration::from_millis(150)));
+    probe.await_assert(Duration::from_millis(300), dilated(600), || {
+      if mem::take(&mut slow) {
+        thread::sleep(dilated(250));
+      }
       panic!("the assertion never holds");
     })
   }));
 
   assert!(outcome.is_err());
-  assert!(
-    started.elapsed() < TestKitSettings::new().dilated(Duration::from_millis(450)),
-    "await_assert took {:?}",
-    started.elapsed()
-  );
+  busy.assert_used_up_one_wait();
 }

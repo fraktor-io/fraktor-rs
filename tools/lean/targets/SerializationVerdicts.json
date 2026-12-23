@@ -5,10 +5,11 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/serialization/serializer_id_verdict.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/SerializationVerdicts.lean",
-    "tools/lean/SerializationVerdicts/*"
+    "tools/lean/product/SerializationVerdicts.lean",
+    "tools/lean/product/SerializationVerdicts/*"
   ],
-  "axioms_file": "SerializationVerdicts/Axioms.lean",
+  "axioms_file": "product/SerializationVerdicts/Axioms.lean",
   "extract": null
 }

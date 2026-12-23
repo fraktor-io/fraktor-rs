@@ -5,11 +5,12 @@
     "tools/xtask/xtask/src/domain_primitives/*",
     "tools/xtask/specs/domain_primitives.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/DomainPrimitives.lean",
-    "tools/lean/DomainPrimitives/*"
+    "tools/lean/tooling/DomainPrimitives.lean",
+    "tools/lean/tooling/DomainPrimitives/*"
   ],
-  "axioms_file": "DomainPrimitives/Axioms.lean",
+  "axioms_file": "tooling/DomainPrimitives/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/domain-primitives-domain",
     "start_from": "crate::verdict,crate::catalogue_verdict,crate::ident_start,crate::ident_continue",
@@ -18,8 +19,8 @@
     "llbc_name": "DomainPrimitives.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/DomainPrimitives/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/DomainPrimitives/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/DomainPrimitives/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/DomainPrimitives/Funs.lean"}
     ]
   }
 }

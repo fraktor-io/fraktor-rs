@@ -1,10 +1,11 @@
 {
   "group": "product",
   "rust_paths": [],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/TimerIntercept.lean",
-    "tools/lean/TimerIntercept/*"
+    "tools/lean/product/TimerIntercept.lean",
+    "tools/lean/product/TimerIntercept/*"
   ],
-  "axioms_file": "TimerIntercept/Axioms.lean",
+  "axioms_file": "product/TimerIntercept/Axioms.lean",
   "extract": null
 }

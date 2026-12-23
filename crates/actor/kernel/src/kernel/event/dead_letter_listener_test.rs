@@ -51,7 +51,7 @@ fn dead_letters_handle() -> ActorRef {
   ActorRef::new(
     0,
     0,
-    sync::Arc::new(actor_path::ActorPath::from_root(RootActorPath::new(Address::new("pekko", "Listener")))),
+    actor_path::ActorPath::from_root(RootActorPath::new(Address::new("pekko", "Listener"))),
     sync::Arc::new(ChannelBoundary::new()),
   )
 }
@@ -60,7 +60,7 @@ fn target() -> ActorRef {
   ActorRef::new(
     1,
     0,
-    sync::Arc::new(actor_path::ActorPath::from_root(RootActorPath::new(Address::new("pekko", "Listener")))),
+    actor_path::ActorPath::from_root(RootActorPath::new(Address::new("pekko", "Listener"))),
     sync::Arc::new(ChannelBoundary::new()),
   )
 }
@@ -156,8 +156,7 @@ fn default_listener_logs_the_system_message_kind_and_recipient_class() {
   ];
   for (index, (kind, class)) in classes.into_iter().enumerate() {
     let path = root.with_child(&format!("recipient-{index}"));
-    let recipient =
-      ActorRef::new(100 + index as u64, 0, Arc::new(path.clone()), Arc::new(NoOpBoundary)).with_kind(kind);
+    let recipient = ActorRef::new(100 + index as u64, 0, path.clone(), Arc::new(NoOpBoundary)).with_kind(kind);
     let inner = Dropped::new(SystemMessage::Create, "sample", Some(sender.clone()), sender.clone());
     stream.publish(DeadLetter::new(inner, sender.clone(), recipient));
     // The listener is a mailbox actor, so its publication runs when the

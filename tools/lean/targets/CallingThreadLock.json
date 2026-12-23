@@ -6,13 +6,14 @@
     "crates/actor/kernel-domain/src/executor.rs",
     "crates/actor/kernel-domain/src/executor/calling_thread_lock_decision.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/CallingThreadLock.lean",
-    "tools/lean/CallingThreadLock/*",
-    "tools/lean/RestartHistory/Types.lean",
-    "tools/lean/RestartHistory/Funs.lean"
+    "tools/lean/product/CallingThreadLock.lean",
+    "tools/lean/product/CallingThreadLock/*",
+    "tools/lean/product/RestartHistory/Types.lean",
+    "tools/lean/product/RestartHistory/Funs.lean"
   ],
-  "axioms_file": "CallingThreadLock/Axioms.lean",
+  "axioms_file": "product/CallingThreadLock/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::executor::calling_thread_lock_decision::CallingThreadLockDecision::decide",
@@ -27,11 +28,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/CallingThreadLock/Types.lean"
+        "committed": "tools/lean/product/CallingThreadLock/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/CallingThreadLock/Funs.lean"
+        "committed": "tools/lean/product/CallingThreadLock/Funs.lean"
       }
     ]
   }

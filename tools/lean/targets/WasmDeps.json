@@ -4,11 +4,12 @@
     "tools/xtask/xtask/src/wasm.rs",
     "tools/xtask/specs/wasm_deps.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/WasmDeps.lean",
-    "tools/lean/WasmDeps/*"
+    "tools/lean/tooling/WasmDeps.lean",
+    "tools/lean/tooling/WasmDeps/*"
   ],
-  "axioms_file": "WasmDeps/Axioms.lean",
+  "axioms_file": "tooling/WasmDeps/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/wasm-deps-domain",
     "start_from": "crate::listed,crate::first,crate::outcome",
@@ -17,8 +18,8 @@
     "llbc_name": "WasmDeps.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/WasmDeps/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/WasmDeps/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/WasmDeps/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/WasmDeps/Funs.lean"}
     ]
   }
 }

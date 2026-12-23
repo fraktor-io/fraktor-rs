@@ -17,6 +17,9 @@
 //! Model-based tests that replay `specs/mailbox_send_admission.qnt` traces
 //! against a real mailbox via `quint-connect` (#2325).
 //!
+//! The mailbox counts its senders for a queue that does not close on its
+//! drain, so its queue here is a bounded one with room for every sender (#95).
+//!
 //! A normal send without the gate is the steps `Mailbox::offer` takes: the
 //! admission (one compare-and-set that a sealed word refuses) and the
 //! retirement go through the mailbox's real
@@ -60,7 +63,7 @@ use crate::kernel::{
     actor_path::{ActorPath, RootActorPath},
     actor_ref::{next_actor_ref, ActorRef},
   },
-  dispatch::{mailbox::SenderAdmissions, message_queue::UnboundedQueue, RunLimits, Throughput},
+  dispatch::{mailbox::SenderAdmissions, message_queue::BoundedQueue, RunLimits, Throughput},
   executor::NoOpBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory, Weak},
@@ -224,7 +227,7 @@ impl Default for AdmissionDriver {
 
 fn fresh_mailbox() -> Arc<Mailbox<Keeper>> {
   Arc::new(Mailbox::for_actor(
-    Arc::new(UnboundedQueue::new(&SpinLockFactory)),
+    Arc::new(BoundedQueue::new(SENDERS.len(), &SpinLockFactory)),
     RunLimits::new(Throughput::new(5)),
     &SpinLockFactory,
     Weak::new(),
@@ -268,7 +271,7 @@ impl AdmissionDriver {
     let envelope = Envelope::without_recipient(Message::new(who.to_string()), self.sender.clone());
     let classified = self.mailbox.queue.classify(envelope);
     if self.mailbox.queue.enqueue_classified(classified).is_err() {
-      return Err(io::Error::other("the unbounded queue refused a message").into());
+      return Err(io::Error::other("the queue has room and refused a message").into());
     }
     self.queue.push(who.to_string());
     Self::set(&mut self.fate, who, "Queued");

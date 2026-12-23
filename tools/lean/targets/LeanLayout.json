@@ -4,11 +4,12 @@
     "tools/xtask/xtask/src/lean_layout.rs",
     "tools/xtask/specs/lean_layout.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/LeanLayout.lean",
-    "tools/lean/LeanLayout/*"
+    "tools/lean/tooling/LeanLayout.lean",
+    "tools/lean/tooling/LeanLayout/*"
   ],
-  "axioms_file": "LeanLayout/Axioms.lean",
+  "axioms_file": "tooling/LeanLayout/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
     "start_from": "crate::lean_layout::target_verdict,crate::lean_layout::file_verdict,crate::lean_layout::passes",
@@ -17,8 +18,8 @@
     "llbc_name": "LeanLayout.llbc",
     "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/LeanLayout/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/LeanLayout/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/LeanLayout/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/LeanLayout/Funs.lean"}
     ]
   }
 }

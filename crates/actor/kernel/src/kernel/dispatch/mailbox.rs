@@ -17,6 +17,7 @@
 //! The mailbox of one actor.
 
 mod acquire_cell;
+mod actor_in_slot;
 mod cell;
 mod cell_slot;
 mod close_drain;
@@ -31,10 +32,10 @@ mod run_outcome;
 mod run_report;
 mod sender_admissions;
 mod status;
-mod system_batch;
 mod system_batch_guard;
+mod system_queue;
 
-use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 use core::{mem, time::Duration};
 
 use portable_atomic::{fence, AtomicBool, Ordering};
@@ -47,14 +48,8 @@ use crate::kernel::{
     pool::PoolAttachment,
     RunLimits, SystemMessage, Throughput,
   },
-  executor::{ActorCell, TerminatedNotice, WatchKey},
-  message::{Envelope, Message},
+  message::Envelope,
   sync::{Arc, LockCell, Weak},
-};
-#[cfg(feature = "test-support")]
-use crate::kernel::{
-  actor::{supervision::SupervisorStrategy, test_support::ActorHandle},
-  dispatch::DispatcherKind,
 };
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
@@ -74,8 +69,8 @@ pub(crate) use run_outcome::RunOutcome;
 pub(crate) use run_report::RunReport;
 pub(crate) use sender_admissions::SenderAdmissions;
 pub(crate) use status::MailboxStatus;
-pub(crate) use system_batch::SystemBatch;
 use system_batch_guard::SystemBatchGuard;
+pub(crate) use system_queue::SystemQueue;
 
 #[cfg(test)]
 #[path = "mailbox_test.rs"]
@@ -108,9 +103,11 @@ mod tests;
 // It is a choice inside what Pekko allows, not a promise to users, so it is
 // written here and not in the rustdoc (docs/decisions/pekko-semantics-first.md).
 // A normal send to a mailbox with a settled queue of its own takes no gate,
-// as Pekko's `Mailbox.enqueue` takes no lock: `admissions` lets it on to the
-// queue while the mailbox is open, and `close` waits for it before draining
-// (#2325). A router's head and a queue still being built send inside it. A
+// as Pekko's `Mailbox.enqueue` takes no lock (#2325). A queue that closes on
+// its drain, as the default one does, takes the message or hands it back by
+// itself (#95). For any other, `admissions` lets the send on to the queue
+// while the mailbox is open, and `close` waits for it before draining. A
+// router's head and a queue still being built send inside the gate. A
 // mailbox with a queue of its own takes the gate and then the queue's lock;
 // nothing takes them the other way round. Nothing that runs inside the gate
 // is user code: queues classify an envelope before the gate is taken
@@ -198,7 +195,7 @@ impl<C: MailboxCell> Mailbox<C> {
       gate: LockCell::new(
         locks.new_lock(),
         "Mailbox::gate",
-        MailboxGate { system: VecDeque::new(), cell: slot, startup_enqueues: None },
+        MailboxGate { system: SystemQueue::default(), cell: slot, startup_enqueues: None },
       ),
       admissions: SenderAdmissions::new(),
       system_queued: AtomicBool::new(false),
@@ -469,11 +466,7 @@ impl<C: MailboxCell> Mailbox<C> {
     // lock (invariant I16).
     let envelope = self.queue.classify(envelope);
     if without_gate {
-      return match self.admissions.admit(envelope, |envelope| self.queue.enqueue_classified(envelope)) {
-        | Ok(Ok(())) => Offer::Accepted,
-        | Ok(Err(refused)) => Offer::Full(refused),
-        | Err(closed) => Offer::Closed(closed.into_envelope()),
-      };
+      return self.offer_without_gate(envelope);
     }
     let status = &self.status;
     let queue = &self.queue;
@@ -490,6 +483,23 @@ impl<C: MailboxCell> Mailbox<C> {
         }
       }
     })
+  }
+
+  /// Hands a classified message to a settled queue of the mailbox's own. The
+  /// close finds it on the queue, or this sender gets it back: from the queue
+  /// when that closes on its drain, and otherwise from the admissions.
+  fn offer_without_gate(&self, envelope: ClassifiedEnvelope) -> Offer {
+    let enqueue = |envelope| self.queue.enqueue_classified(envelope);
+    let enqueued =
+      if self.queue.closes_on_drain() { Ok(enqueue(envelope)) } else { self.admissions.admit(envelope, enqueue) };
+    match enqueued {
+      | Ok(Ok(())) => Offer::Accepted,
+      // The drained queue has room, so a sender told that it is full would
+      // offer again for good.
+      | Ok(Err(refused)) if self.status.is_closed() => Offer::Closed(refused),
+      | Ok(Err(refused)) => Offer::Full(refused),
+      | Err(closed) => Offer::Closed(closed.into_envelope()),
+    }
   }
 
   /// Puts a system message on the system queue and raises the "has system
@@ -552,12 +562,16 @@ impl<C: MailboxCell> Mailbox<C> {
   // Reads what the queues hold, not the flag: the flag may stay up after its
   // message has been handled, and reading it would reserve runs with nothing
   // to do. The system queue is read only when the normal queue gives no work.
-  // The status is read once, and a queue is read only when the status leaves
-  // it a say: never for a closed mailbox, and only the system queue for a
-  // suspended one.
+  // A queue is read only when the status leaves it a say: never for a closed
+  // mailbox, and only the system queue for a suspended one.
   // A set scheduled bit settles the reservation as the `fetch_or` would, as
-  // Pekko's `setAsScheduled` reads before its CAS (#2325). The fence puts a
-  // sender's enqueue-then-read and a run's clear-then-read in one order.
+  // Pekko's `setAsScheduled` reads before its CAS (#2325).
+  //
+  // The fence puts a sender's enqueue-then-read and a run's clear-then-read in
+  // one order. Nothing else does: a send to the default queue takes no lock.
+  // Without the fence each side may miss what the other has just written, and
+  // the message stays on a queue that nobody runs. The model `wake_up` of
+  // tools/kernel-loom-tests fails then.
   fn can_be_scheduled(&self) -> bool {
     fence(Ordering::SeqCst);
     self.is_started()
@@ -721,7 +735,9 @@ impl<C: MailboxCell> Mailbox<C> {
     // Draining inside the gate means that nobody sees the mailbox closed
     // with messages or a cell still in its slot, and that a second `close`
     // cannot return before the first has taken everything. Nothing is dropped
-    // inside: what was held is moved out and returned.
+    // inside: what was held is moved out and returned. Senders are admitted
+    // only to a queue that does not close on its drain, so a close waits for
+    // none on any other.
     let status = &self.status;
     let queue = &self.queue;
     let shares_queue = self.shares_queue;
@@ -860,27 +876,17 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Moves the waiting system messages into one drain, inside the gate:
   /// the flag comes down as the messages move, so a message that arrives
   /// after the move raises the flag again and waits in the queue for the
-  /// next drain. A single waiting message is taken with `pop_front`, so
-  /// the queue keeps its capacity for the next message, while the queue
-  /// holds at most eight slots: the warmed queue holds four, and one
-  /// small growth step doubles it to eight. A single message in a larger
-  /// queue moves with the queue as one batch instead, so the large
-  /// buffer is released outside the gate once the drain has handled it.
-  /// Two or more waiting messages move with the queue as one batch. A
-  /// closed mailbox hands nothing over.
-  fn take_system_batch(&self) -> SystemBatch {
-    const MAX_REUSED_CAPACITY: usize = 8;
+  /// next drain. The whole queue moves, so what it allocated for a burst is
+  /// released outside the gate once the drain has handled it. A closed
+  /// mailbox hands nothing over.
+  fn take_system_batch(&self) -> SystemQueue {
     let status = &self.status;
     self.gate.with(|gate| {
       if status.is_closed() {
-        SystemBatch::Empty
+        SystemQueue::default()
       } else {
         status.clear_system_flag();
-        let batch = match gate.system.len() {
-          | 0 => SystemBatch::Empty,
-          | 1 if gate.system.capacity() <= MAX_REUSED_CAPACITY => SystemBatch::Single(gate.system.pop_front()),
-          | _ => SystemBatch::Batch(mem::take(&mut gate.system)),
-        };
+        let batch = mem::take(&mut gate.system);
         gate.mirror_system_queue(&self.system_queued);
         batch
       }
@@ -892,7 +898,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// and raises the flag while anything waits. A mailbox that closed in
   /// the meantime takes nothing back: the tail is dropped outside the
   /// gate instead.
-  fn restore_system_batch(&self, tail: VecDeque<SystemMessage>) {
+  fn restore_system_batch(&self, tail: SystemQueue) {
     if tail.is_empty() {
       return;
     }
@@ -901,10 +907,8 @@ impl<C: MailboxCell> Mailbox<C> {
       if status.is_closed() {
         Some(tail)
       } else {
-        let mut restored = tail;
-        let mut queued = mem::take(&mut gate.system);
-        restored.append(&mut queued);
-        gate.system = restored;
+        let queued = mem::replace(&mut gate.system, tail);
+        gate.system.append(queued);
         gate.mirror_system_queue(&self.system_queued);
         status.raise_system_flag();
         None
@@ -938,9 +942,9 @@ impl<C: MailboxCell> Mailbox<C> {
       while let Some(message) = guard.batch.pop_front() {
         cell.system_invoke(env, self, message);
         if self.status.is_closed() {
-          let tail = guard.batch.take_tail();
+          let mut tail = mem::take(&mut guard.batch);
           drop(guard);
-          for message in tail {
+          while let Some(message) = tail.pop_front() {
             cell.route_closed_system_message(env, self, message);
           }
           return;
@@ -981,119 +985,5 @@ impl<C: MailboxCell> Mailbox<C> {
       }
     }
     delivered
-  }
-}
-
-/// What an actor keeps for one actor it watches: the reference and the
-/// message to send in place of `Terminated`.
-type WatchingEntry = (ActorRef, Option<Message>);
-
-// What the executor reads and changes on the actor while it is in its slot.
-// Each method answers `None` when the actor is out or closed. Values that
-// leave the slot are handed back to the caller, which drops them after the
-// gate's lock is released.
-impl Mailbox<ActorCell> {
-  /// Whether the actor in the slot has been created.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn cell_is_created(&self) -> Option<bool> {
-    self.gate.with(|gate| gate.cell().map(ActorCell::is_created))
-  }
-
-  /// The supervisor strategy of the actor in the slot.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn cell_strategy(&self) -> Option<SupervisorStrategy> {
-    self.gate.with(|gate| gate.cell().map(|cell| cell.strategy().clone()))
-  }
-
-  /// Attaches `handle` to the actor in the slot, or hands it back when the
-  /// actor is out or closed.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn attach_handle(&self, handle: ActorHandle) -> Option<ActorHandle> {
-    self.gate.with(|gate| match gate.cell_mut() {
-      | Some(cell) => {
-        cell.set_handle(handle);
-        None
-      },
-      | None => Some(handle),
-    })
-  }
-
-  /// The dispatcher kind of the handle attached to the actor in the slot.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn cell_dispatcher_kind(&self) -> Option<DispatcherKind> {
-    self.gate.with(|gate| gate.cell().and_then(ActorCell::handle).and_then(ActorHandle::dispatcher_kind))
-  }
-
-  /// Whether `cell`, whose mailbox this is, has failed and holds its instance
-  /// for its parent's decision. A failure records its perpetrator, except on
-  /// a cell marked failed fatally: a restart whose `post_restart` failed sets
-  /// that mark, no later restart clears it, and every later failure keeps it
-  /// in place of a perpetrator, as Pekko's `setFailed` keeps `FailedFatally`
-  /// (dungeon/FaultHandling.scala:79-82, 215-225). On such a cell only the
-  /// suspended mailbox tells the failure.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn awaits_failure_decision(&self, cell: &ActorCell) -> bool {
-    cell.is_created() && (cell.perpetrator().is_some() || (cell.is_failed_fatally() && self.is_suspended()))
-  }
-
-  /// Whether the actor in the slot awaits its parent's decision, as
-  /// `awaits_failure_decision` tells, and its parent.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn cell_failure_decision(&self) -> Option<(bool, Option<ActorRef>)> {
-    self.gate.with(|gate| gate.cell().map(|cell| (self.awaits_failure_decision(cell), cell.parent())))
-  }
-
-  /// Gives the actor in the slot what its queue threw, for its first
-  /// `Create` to raise, or hands it back when the actor is out or closed.
-  pub(crate) fn fail_cell_creation(&self, payload: PanicPayload) -> Option<PanicPayload> {
-    self.gate.with(|gate| match gate.cell_mut() {
-      | Some(cell) => {
-        cell.fail_creation(payload);
-        None
-      },
-      | None => Some(payload),
-    })
-  }
-
-  /// The entry the actor in the slot keeps for watching `key`.
-  pub(crate) fn watching_entry(&self, key: &WatchKey) -> Option<Option<WatchingEntry>> {
-    self.gate.with(|gate| gate.cell().map(|cell| cell.death_watch().watching_entry(key).cloned()))
-  }
-
-  /// Whether the actor in the slot watches `key`.
-  pub(crate) fn is_watching(&self, key: &WatchKey) -> Option<bool> {
-    self.gate.with(|gate| gate.cell().map(|cell| cell.death_watch().is_watching(key)))
-  }
-
-  /// Records that the actor in the slot watches `target` under `key`.
-  pub(crate) fn insert_watching(&self, key: WatchKey, target: &ActorRef) {
-    self.gate.with(|gate| {
-      if let Some(cell) = gate.cell_mut() {
-        cell.death_watch_mut().insert_watching(key, target.clone(), None);
-      }
-    });
-  }
-
-  /// Removes what the actor in the slot keeps for watching `key`: the
-  /// entry and the termination notice it has not handled yet.
-  pub(crate) fn remove_watching(&self, key: &WatchKey) -> Option<(Option<WatchingEntry>, Option<TerminatedNotice>)> {
-    self.gate.with(|gate| {
-      gate.cell_mut().map(|cell| {
-        let watching = cell.death_watch_mut().remove_watching(key);
-        let notice = cell.death_watch_mut().take_terminated(key);
-        (watching, notice)
-      })
-    })
-  }
-
-  /// Records `watcher` as watching the actor in the slot under `key`, and
-  /// returns the watcher it replaced.
-  pub(crate) fn insert_watched_by(&self, key: WatchKey, watcher: &ActorRef) -> Option<Option<ActorRef>> {
-    self.gate.with(|gate| gate.cell_mut().map(|cell| cell.death_watch_mut().insert_watched_by(key, watcher.clone())))
-  }
-
-  /// Removes the watcher recorded under `key` from the actor in the slot.
-  pub(crate) fn remove_watched_by(&self, key: &WatchKey) -> Option<Option<ActorRef>> {
-    self.gate.with(|gate| gate.cell_mut().map(|cell| cell.death_watch_mut().remove_watched_by(key)))
   }
 }

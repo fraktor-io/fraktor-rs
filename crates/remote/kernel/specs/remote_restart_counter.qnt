@@ -55,7 +55,7 @@ module remote_restart_counter {
     any { all { now < 25, advance(delta) }, all { count < 8, restart } }
   }
 
-  // Safety invariants translated to Lean 4 in `tools/lean/RemoteDomain/Proofs.lean`.
+  // Safety invariants translated to Lean 4 in `tools/lean/product/RemoteDomain/Proofs.lean`.
   val countNonNegative: bool = count >= 0
   val restartedCountPositive: bool = restarted implies count >= 1
   val deadlineAtLeastTimeout: bool = deadline >= timeout

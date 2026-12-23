@@ -95,7 +95,7 @@ impl TailChoppingReply {
     let route: Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync> =
       Box::new(move |message, recipient| Self::route_system_message(&route_pending, message, recipient));
     let route: SystemRoute = Arc::from(route);
-    ActorRef::for_temporary_reply(id, Arc::new(path), Arc::from(boundary), route)
+    ActorRef::for_temporary_reply(id, path, Arc::from(boundary), route)
   }
 
   fn route_system_message(pending: &Weak<PendingTailReply>, message: SystemMessage, recipient: ActorRef) {

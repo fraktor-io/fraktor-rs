@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# A command that fails with its own code, for tests/lean_lock.rs (#2337).
+exit 3

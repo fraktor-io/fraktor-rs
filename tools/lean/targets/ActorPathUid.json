@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/actor/actor_path_uid.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/ActorPathUid.lean",
-    "tools/lean/ActorPathUid/*"
+    "tools/lean/product/ActorPathUid.lean",
+    "tools/lean/product/ActorPathUid/*"
   ],
-  "axioms_file": "ActorPathUid/Axioms.lean",
+  "axioms_file": "product/ActorPathUid/Axioms.lean",
   "extract": null,
   "depends_on": [
     "RestartHistory"

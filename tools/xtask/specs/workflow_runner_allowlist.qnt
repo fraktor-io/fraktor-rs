@@ -2,7 +2,7 @@
 // spec-kind: boundary
 // GitHub-hosted runner allowlist for uncontracted and unrouted workflow jobs (#1814).
 // Matches `workflows_domain::runner_allowlist` and is proved in
-// `tools/lean/WorkflowRunnerAllowlist.lean`.
+// `tools/lean/tooling/WorkflowRunnerAllowlist.lean`.
 module workflow_runner_allowlist {
   type RunnerCase = {
     name: str,

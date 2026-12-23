@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in gh for tests/claude_review_prepare.rs (#2337). $MOCK holds the state of one test.
+echo "$*" >> "$MOCK/calls"
+[ -e "$MOCK/fail" ] && exit 1
+[ "$*" = 'api -H Accept: application/vnd.github.diff repos/org/project/compare/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' ] || exit 2
+printf '%s' 'diff --git a/crates/x.rs b/crates/x.rs
+'
