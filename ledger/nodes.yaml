@@ -25259,10 +25259,10 @@ nodes:
     module: remote
     class: ActorRefResolveCacheQuarantineSpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against QuarantineAssociation, which no production code constructs, so it does not show that a system restarted on the same address gets a reply once its quarantined association is gone. Not counted as ported until it runs through the real outbound path (#453)."
   needs:
     testkit: ['implicit-sender']
     premise_flags: ['thread-sleep']
@@ -25271,14 +25271,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/actor_ref_resolve_cache_quarantine_spec.rs
+    tests_not_counted:
+    - test: not_use_cached_quarantined_association
+      kind: deferred
+      reason: "#453: ActorRefResolveCacheQuarantineSpec.scala:42-66 restarts a system on the same port over the real transport; this test drives QuarantineAssociation, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/ActorsLeakSpec.scala
   name: remote:ActorsLeakSpec
   kind: test
@@ -25952,10 +25955,10 @@ nodes:
     module: remote
     class: HarmlessQuarantineSpec
     test_cases_approx: 2
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against QuarantineAssociation, which no production code constructs, so it does not show that a quarantined system is told so when a message arrives from it, nor that a harmless quarantine stays silent. Not counted as ported until it runs through the real outbound path (#453)."
   needs:
     testkit: ['test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'expect-no-message', 'test-probe']
     premise_flags: ['eventually']
@@ -25964,14 +25967,20 @@ nodes:
     coverage: approx
   cases:
     total: 2
-    ported: 2
-    passing: 2
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/harmless_quarantine_spec.rs
+    tests_not_counted:
+    - test: eliminate_quarantined_association_when_not_used_echo_test
+      kind: deferred
+      reason: "#453: HarmlessQuarantineSpec.scala:69-94 receives from a quarantined system over the real transport; this test drives QuarantineAssociation, which no production code constructs."
+    - test: eliminate_quarantined_association_when_not_used_echo_test_harmless
+      kind: deferred
+      reason: "#453: HarmlessQuarantineSpec.scala:96-128 receives from a quarantined system over the real transport; this test drives QuarantineAssociation, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/compress/HeavyHittersSpec.scala
   name: remote:HeavyHittersSpec
   kind: test
@@ -26513,10 +26522,10 @@ nodes:
     module: remote
     class: OutboundIdleShutdownSpec
     test_cases_approx: 8
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against OutboundIdleAssociation, which no production code constructs, so it does not show that a real outbound stream stops when idle or that a quarantined association is removed. Not counted as ported until it runs through the real outbound path (#453)."
   needs:
     testkit: ['test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'test-probe']
     premise_flags: ['eventually']
@@ -26525,8 +26534,8 @@ nodes:
     coverage: approx
   cases:
     total: 8
-    ported: 8
-    passing: 8
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
@@ -26538,8 +26547,31 @@ nodes:
     - test: remote_idle_shutdown_rejects_mutants
       kind: auxiliary
       reason: 'Quint MBT negative control mutant divergence assertions against OutboundIdleAssociation and ArteryTransportShutdown (#443).'
+    - test: be_stopped_when_they_are_idle
+      kind: deferred
+      reason: "#453: OutboundIdleShutdownSpec.scala:78-89 runs two systems over the real transport; this test drives OutboundIdleAssociation, which no production code constructs."
+    - test: still_be_resumable_after_they_have_been_stopped
+      kind: deferred
+      reason: "#453: OutboundIdleShutdownSpec.scala:91-111 runs two systems over the real transport; this test drives OutboundIdleAssociation, which no production code constructs."
+    - test: eliminate_quarantined_association_when_not_used
+      kind: deferred
+      reason: "#453: OutboundIdleShutdownSpec.scala:113-135 runs two systems over the real transport; this test drives OutboundIdleAssociation, which no production code constructs."
+    - test: eliminate_quarantined_association_when_not_used_harmless_true
+      kind: deferred
+      reason: "#453: OutboundIdleShutdownSpec.scala:137-155 runs two systems over the real transport; this test drives OutboundIdleAssociation, which no production code constructs."
+    - test: eliminate_quarantined_association_when_not_used_echo_test
+      kind: deferred
+      reason: "#453: OutboundIdleShutdownSpec.scala:157-182 runs two systems over the real transport; this test drives OutboundIdleAssociation, which no production code constructs."
+    - test: eliminate_quarantined_association_when_not_used_echo_test_harmless_true
+      kind: deferred
+      reason: "#453: OutboundIdleShutdownSpec.scala:184-209 runs two systems over the real transport; this test drives OutboundIdleAssociation, which no production code constructs."
+    - test: remove_inbound_compression_after_quarantine
+      kind: deferred
+      reason: "#453: OutboundIdleShutdownSpec.scala:211-228 runs two systems over the real transport; this test drives OutboundIdleAssociation, which no production code constructs."
+    - test: remove_inbound_compression_after_restart_with_same_host_port
+      kind: deferred
+      reason: "#453: OutboundIdleShutdownSpec.scala:230-273 runs two systems over the real transport; this test drives OutboundIdleAssociation, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/PeerSubjectVerifierSpec.scala
   name: remote:PeerSubjectVerifierSpec
   kind: test

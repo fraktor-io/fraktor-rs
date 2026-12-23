@@ -1,0 +1,26 @@
+category: Temporary
+topic: A lock in the mailbox, the gate
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106,199-211,354-368,500-512,
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:279-285
+current_behavior: >-
+  Pekko's Mailbox has no lock. enqueue calls the queue directly, and the status
+  and the system queue change by compare-and-set, so a queue may call back into
+  its own mailbox. In fraktor, a lock in the mailbox, the gate, guards the
+  system queue, the actor cell and the closed state. A normal message to a
+  settled queue does not take it since the first part of #95. A system message,
+  enqueue_first, drain, close, a message to the head of a router and a message
+  to a queue that is still being built take it. A custom queue that sends a
+  system message to its own actor (stop or watch) from inside enqueue_first or
+  drain needs the gate again. That call panics, or never returns on a host that
+  does not name the caller's context. This was read in the code (mailbox.rs,
+  lock_cell.rs) and not run. close also waits for every sender that is inside
+  enqueue_classified, unless the queue closes on its drain, as the default queue
+  does since #2319. Pekko does not wait. No counted case observes this
+  difference: no green spec has a queue of its own that implements MessageQueue.
+issue: '#2439'
+resolution_plan: >-
+  Remove the gate as described in #2439, after a reviewed design names what
+  guards each thing instead. No lock is then held around a call into a queue,
+  and close waits for no sender.
+status: open

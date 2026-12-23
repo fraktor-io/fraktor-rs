@@ -1,0 +1,17 @@
+category: Temporary
+topic: Default reaction to a failed journal write
+pekko_source: >-
+  persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:901-908,
+  persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/EventSourcedBehaviorImpl.scala:120,299-301,
+  docs/src/main/paradox/typed/persistence.md:609-611
+current_behavior: >-
+  Pekko stops the actor by default. A typed actor retries only when the user
+  passes a BackoffSupervisorStrategy to onPersistFailure. PersistenceConfig::new
+  sets max_write_retries to 3, so PersistentActor returns ScheduleBackoff after a
+  write whose result is uncertain and recovers again, up to three times in a row,
+  before it returns StopActor.
+issue: '#2400'
+resolution_plan: >-
+  Stop by default and keep the retry as a setting that the user selects, as
+  described in #2400.
+status: open
