@@ -757,7 +757,7 @@ impl State<Driver> for Observation {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_replays_all_runs() {
-  let runs: [(&str, usize); 16] = [
+  let runs: [(&str, usize); 17] = [
     ("directLifecycleAndDeleteTest", 9),
     ("registryConflictAndTombstoneTest", 8),
     ("staleUncheckedDeleteReconcilesTest", 7),
@@ -772,6 +772,7 @@ fn state_and_delivery_replays_all_runs() {
     ("deliveryRecoverySendsUnconfirmedTest", 9),
     ("deliveryTickDuringRecoveryTest", 6),
     ("deliverySentInRecoveryNotRepeatedTest", 4),
+    ("deliveryOverdueAgainAtRecoveryEndTest", 7),
     ("deliveryRestartWithoutSnapshotTest", 6),
     ("deliveryLoweredCapTest", 13),
   ];
@@ -781,7 +782,7 @@ fn state_and_delivery_replays_all_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_rejects_broken_traces() {
-  let mutants: [Mutant<'_>; 14] = [
+  let mutants: [Mutant<'_>; 15] = [
     Mutant {
       name: "BugLateResultApplied",
       run: "timeoutSettlementAndLateReplyTest",
@@ -916,6 +917,22 @@ fn state_and_delivery_rejects_broken_traces() {
       edits: &[("val sentAt = if (sends) delNow else DEL_NEVER_SENT", "val sentAt = delNow")],
       violates: ("recoveryEndSendsAtOnce", "completeRecovery"),
       diverges: r#"deliveryRecoverySendsUnconfirmedTest step 4 CompleteRecovery.delLastOutcome: expected "recoveryIdle", got "recoverySent""#,
+    },
+    Mutant {
+      name: "BugRecoveryEndSendsOnlyNew",
+      run: "deliveryOverdueAgainAtRecoveryEndTest",
+      edits: &[
+        (
+          "(delSentAt0 + DEL_INTERVAL <= nextNow)",
+          r#"(delSentAt0 + DEL_INTERVAL <= nextNow) and (sent != "recoverySent" or delAtt0 == 0)"#,
+        ),
+        (
+          "(delSentAt1 + DEL_INTERVAL <= nextNow)",
+          r#"(delSentAt1 + DEL_INTERVAL <= nextNow) and (sent != "recoverySent" or delAtt1 == 0)"#,
+        ),
+      ],
+      violates: ("recoveryEndSendsAtOnce", "completeRecovery"),
+      diverges: r#"deliveryOverdueAgainAtRecoveryEndTest step 6 CompleteRecovery.delLastOutcome: expected "recoveryIdle", got "recoverySent""#,
     },
     Mutant {
       name: "BugRestoreIgnoresLoweredCap",

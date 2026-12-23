@@ -1093,14 +1093,17 @@ module persistence_state_and_delivery {
     and delUnconfirmedCount == delUnconfirmedIds.length()
   val lowestOverdueIdFirst = not(delSkippedLower)
   val deliverOnlyRecordsDuringRecovery = delRecovering implies delDeliveredId == 0
-  val tickSendsOverdue =
-    (delLastOutcome == "tickIdle") implies
-      (not(delUnconfirmedCount >= 1 and delSentAt0 + DEL_INTERVAL <= delNow)
-        and not(delUnconfirmedCount >= 2 and delSentAt1 + DEL_INTERVAL <= delNow))
-  // Nothing waits for a first send when the end of the recovery sends nothing.
+  val nothingOverdue =
+    not(delUnconfirmedCount >= 1 and delSentAt0 + DEL_INTERVAL <= delNow)
+    and not(delUnconfirmedCount >= 2 and delSentAt1 + DEL_INTERVAL <= delNow)
+  val tickSendsOverdue = (delLastOutcome == "tickIdle") implies nothingOverdue
+  // When the end of the recovery sends nothing, no delivery waits for its first send, and none that
+  // a tick sent during the recovery is overdue again.
   val recoveryEndSendsAtOnce =
     (delLastOutcome == "recoveryIdle") implies
-      ((delUnconfirmedCount >= 1 implies delAtt0 > 0) and (delUnconfirmedCount >= 2 implies delAtt1 > 0))
+      (nothingOverdue
+        and (delUnconfirmedCount >= 1 implies delAtt0 > 0)
+        and (delUnconfirmedCount >= 2 implies delAtt1 > 0))
   val invariant =
     lateResultNeverMutates
     and staleGetNeverAccepted
@@ -1323,6 +1326,16 @@ module persistence_state_and_delivery {
       .then(deliverMsg)
       .then(redeliverTick(1)).expect(invariant and delRedeliveredIds == [1])
       .then(completeRecovery).expect(invariant and delLastOutcome == "recoveryIdle" and delUnconfirmedCount == 1)
+
+  // Both are sent during the recovery, and 2 is overdue again when it ends.
+  run deliveryOverdueAgainAtRecoveryEndTest =
+    init
+      .then(deliverMsg)
+      .then(deliverMsg)
+      .then(redeliverTick(1)).expect(invariant and delRedeliveredIds == [1])
+      .then(redeliverTick(1)).expect(invariant and delRedeliveredIds == [2])
+      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [1])
+      .then(completeRecovery).expect(invariant and delLastOutcome == "recoverySent" and delRedeliveredIds == [2])
 
   run deliveryRestartWithoutSnapshotTest =
     init
