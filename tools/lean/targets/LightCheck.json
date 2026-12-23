@@ -1,0 +1,23 @@
+{
+  "rust_paths": [
+    "tools/xtask/xtask-domain/src/light_check.rs",
+    "tools/xtask/specs/light_check.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/LightCheck.lean",
+    "tools/lean/LightCheck/*"
+  ],
+  "axioms_file": "LightCheck/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/xtask-domain",
+    "start_from": "crate::light_check::place,crate::light_check::reach",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "LightCheck.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/LightCheck/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/LightCheck/Funs.lean"}
+    ]
+  }
+}
