@@ -1,0 +1,18 @@
+{
+  "issue": 2068,
+  "behavior": "TokioEdgeGateway serves one edge device over real TCP connections as EdgeGatewaySession decides: it ends the connection of a device that breaks the protocol, keeps waiting messages for the next connection, lets a device come back while its earlier connection remains, hands over what arrived before the end, and sends the messages that it loses or never sent to dead letters.",
+  "spec": "crates/edge/kernel/specs/edge_gateway_session.qnt",
+  "module": "edge_gateway_session",
+  "run": "queueOutlivesTheConnectionTest",
+  "replay": "edge-tcp-gateway-session",
+  "evidence": {
+    "operation": "Drive the gateway actor inside an actor system, and a device on a TCP connection, through every action of the spec's socketStep: connect, connectOverTheOld, oldLinkEnds, openWithoutHandshake, tellSome, pingFew, deviceTell, grantSome, repeatFrame, breakOversized, breakUnexpected, writeAll, linkDies, closeLink, and stop.",
+    "observation": "The connection, the messages and pongs that reach the device, the messages that reach the receiver, and the dead letters agree with 400 random walks of the spec. Each of the twelve spec mutants whose broken rule shows at the ends of the gateway diverges only at the actions and fields listed for it.",
+    "pending": {
+      "reach": "The local tcp_gateway_matches_the_session_spec replay asserts that the walks take all fifteen actions. The run of the quint job (shard 3) is pending.",
+      "quint": "The invariants and their mutants are covered by test-2068-edge-gateway-session. socketStep only restricts the steps of that spec.",
+      "rust": "The local tcp_gateway_rejects_each_mutant replay checks every divergence of all twelve mutants against its list. The run of the quint job (shard 3) is pending.",
+      "before_fix": "The behavior is newly introduced under #2068; there is no prior implementation to run."
+    }
+  }
+}
