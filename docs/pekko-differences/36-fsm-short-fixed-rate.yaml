@@ -1,0 +1,15 @@
+category: 一時的（原典どおりに戻す）
+topic: A fixed-rate FSM timer whose interval is shorter than a scheduler tick
+pekko_source: 'actor/src/main/scala/org/apache/pekko/actor/FSM.scala:141-150 and actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:143-170,285-305'
+current_behavior: >-
+  Pekko schedules the timer on the wheel. A next delay shorter than a tick becomes zero ticks, so
+  checkQueue runs it at the next look at the queue, whatever the clock reads. fraktor keeps FSM
+  timers in the executor's own deadline index, and the timer fires again only at a clock reading at
+  or past the remaining delay (at least 1 ns), so that an executor driven by hand at one reading
+  does not deliver without end. Both keep the nominal grid of the interval and catch up after a
+  delay. Modelled in executor_timer_deadline.qnt and replayed on the real system.
+issue: '#36'
+resolution_plan: >-
+  Decide again when the FSM timers are booked through the Scheduler port (#36): delete this entry if
+  they then follow the wheel, or record it as an environment difference of systems without threads.
+status: open

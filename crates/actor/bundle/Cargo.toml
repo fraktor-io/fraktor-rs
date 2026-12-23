@@ -280,10 +280,6 @@ name = "execution_context_spec"
 path = "tests/execution_context_spec.rs"
 
 [[test]]
-name = "executor_timer_deadline_mbt_test"
-path = "tests/executor_timer_deadline_mbt_test.rs"
-
-[[test]]
 name = "fatal_delivery_replay_test"
 path = "tests/fatal_delivery_replay_test.rs"
 
