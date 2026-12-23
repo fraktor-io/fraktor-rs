@@ -10152,9 +10152,30 @@ nodes:
     - test: window_of_two_grants_no_demand_after_the_first_window_as_in_pekko
       kind: auxiliary
       reason: 'Auxiliary test added under #433 that pins the Pekko first-confirmation rule for a window of two (ConsumerControllerImpl.scala:564-584). Not an upstream case.'
+    - test: a_new_registration_outlasts_the_first_message_of_the_previous_producer
+      kind: auxiliary
+      reason: 'Regression test added under #433: a consumer that registers to a second producer before the first one sent anything still delivers the first message of the first producer and discards its later ones (ConsumerControllerImpl.scala:69-77, 383-417). Not an upstream case.'
     - test: registering_to_another_producer_discards_the_messages_of_the_previous_one
       kind: auxiliary
       reason: 'Regression test added under #433: a consumer that registers to another producer confirms the delivery in flight to the producer that sent it, discards the other messages of that producer (ConsumerControllerImpl.scala:267-388), and receives them again when it returns (ProducerControllerImpl.scala:696-711). Not an upstream case.'
+    - test: delivery_matches_quint
+      kind: auxiliary
+      reason: 'Replays typed_delivery.qnt against live controllers (#1645, #1690). Not an upstream case.'
+    - test: rejects_skipped_delivery
+      kind: auxiliary
+      reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#1645, #1690). Not an upstream case.'
+    - test: rejects_missing_restart_delivery
+      kind: auxiliary
+      reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#1645, #1690). Not an upstream case.'
+    - test: rejects_idle_restart_without_first
+      kind: auxiliary
+      reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#1645, #1690). Not an upstream case.'
+    - test: rejects_ignored_late_request
+      kind: auxiliary
+      reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#1645, #1690). Not an upstream case.'
+    - test: rejects_dropped_sequence_past_the_window
+      kind: auxiliary
+      reason: 'Negative control of delivery_matches_quint, which replays typed_delivery.qnt with one broken transition (#1645, #1690). Not an upstream case.'
   goal: null
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala
   name: actor-typed-tests:RouterSpec

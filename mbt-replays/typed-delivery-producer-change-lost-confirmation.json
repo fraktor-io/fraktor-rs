@@ -9,7 +9,7 @@
   "job": "quint",
   "step": "Typed delivery MBT",
   "role": "negative",
-  "test": "reliable_delivery_producer_change_mbt_test::rejects_confirmation_to_the_other_producer",
+  "test": "reliable_delivery_producer_change_mbt_test::rejects_confirmation_lost_while_registering",
   "target_files": [
     "crates/actor/typed-domain/src/delivery_arrival.rs",
     "crates/actor/typed-domain/src/delivery_window.rs",

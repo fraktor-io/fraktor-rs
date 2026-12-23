@@ -191,6 +191,38 @@ fn registering_to_another_producer_discards_the_messages_of_the_previous_one() {
   kit.shutdown_test_kit();
 }
 
+// ConsumerControllerImpl.scala L69-77, L383-417: the first message of a producer that the
+// consumer left before it sent anything is still delivered, and nothing after it.
+#[test]
+fn a_new_registration_outlasts_the_first_message_of_the_previous_producer() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryEarlyProducerChange");
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let consumer = kit.spawn(ConsumerController::with_window(4));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  let [(old_producer, old_requests), (new_producer, new_requests)] = ["old", "new"].map(|id| {
+    let producer = kit.spawn(ProducerController::create(id));
+    let requests = kit.create_test_probe::<RequestNext<u64>>();
+    producer.tell(ProducerController::start(requests.actor_ref().clone()));
+    consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+    (producer, requests)
+  });
+
+  for n in 1..=2 {
+    old_requests.receive_message().send_next_to.tell(n);
+  }
+  let delivery = deliveries.receive_message();
+  assert_eq!((delivery.producer_id.as_str(), delivery.message), ("old", 1));
+  delivery.confirm_to.tell(Confirmed);
+  deliveries.expect_no_message();
+  new_requests.receive_message().send_next_to.tell(100);
+  let delivery = deliveries.receive_message();
+  assert_eq!((delivery.producer_id.as_str(), delivery.message), ("new", 100));
+  kit.stop(&old_producer);
+  kit.stop(&new_producer);
+  kit.stop(&consumer);
+  kit.shutdown_test_kit();
+}
+
 // ProducerControllerImpl.scala L696-711, L768: with nothing unconfirmed the
 // replacement starts at the next sequence, which is marked first.
 #[test]

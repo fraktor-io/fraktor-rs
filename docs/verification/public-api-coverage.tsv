@@ -1910,6 +1910,7 @@ pub enum fraktor_actor_typed::props::MailboxSelector	gap-typed-runtime
 pub enum fraktor_actor_typed::props::PropsEntry	data-value
 pub enum fraktor_actor_typed::props::PropsEntryKind	data-value
 pub enum fraktor_actor_typed::timer::TimerMode	gap-typed-runtime
+pub enum fraktor_actor_typed_domain::DeliveryArrival	typed-delivery
 pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
@@ -7470,6 +7471,9 @@ pub fraktor_actor_typed::timer::TimerMode::FixedDelayModeWithInitialDelay(Durati
 pub fraktor_actor_typed::timer::TimerMode::FixedRateMode	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::FixedRateModeWithInitialDelay(Duration)	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::SingleMode	gap-typed-runtime
+pub fraktor_actor_typed_domain::DeliveryArrival::Associate	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryArrival::Discard	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryArrival::Next	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::confirmed: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::first: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::through: u64	typed-delivery

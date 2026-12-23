@@ -10,7 +10,7 @@
   "step": "Typed delivery MBT",
   "role": "positive",
   "negative_controls": [
-    "typed-delivery-producer-change-foreign-confirmation",
+    "typed-delivery-producer-change-lost-confirmation",
     "typed-delivery-producer-change-kept-stash",
     "typed-delivery-producer-change-lost-resend",
     "typed-delivery-producer-change-early-switch"
