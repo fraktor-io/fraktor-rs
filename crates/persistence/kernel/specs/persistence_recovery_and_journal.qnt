@@ -36,9 +36,10 @@ module persistence_recovery_and_journal {
     | PopStashed
     | RequestStop
     | StartPersist
-    | CommitWrite
-    | RejectWrite
+    | CommitWrite({ decisions: int })
+    | RejectWrite({ cause: str })
     | TimeoutWrite
+    | MiscountWrite({ decisions: int })
     | BackoffElapsed
     | SnapshotSavedOk({ seq: int })
     | SnapshotSavedFailed({ seq: int })
@@ -54,6 +55,8 @@ module persistence_recovery_and_journal {
   var snapshotAccepted: bool
   var journalHighest: int
   var lastSeq: int
+  // The number of the latest write since the actor last read the journal.
+  var usedSeq: int
   var replayFrom: int
   var pagesRead: int
   var page2Read: bool
@@ -83,6 +86,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = false,
     journalHighest' = 0,
     lastSeq' = 0,
+    usedSeq' = 0,
     replayFrom' = 1,
     pagesRead' = 0,
     page2Read' = false,
@@ -116,6 +120,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = false,
     journalHighest' = 0,
     lastSeq' = 0,
+    usedSeq' = 0,
     replayFrom' = 1,
     pagesRead' = 0,
     page2Read' = false,
@@ -149,6 +154,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = true,
     journalHighest' = journalHighest,
     lastSeq' = seq,
+    usedSeq' = usedSeq,
     replayFrom' = seq + 1,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -182,6 +188,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = false,
     journalHighest' = journalHighest,
     lastSeq' = 0,
+    usedSeq' = 0,
     replayFrom' = 1,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -221,6 +228,7 @@ module persistence_recovery_and_journal {
       snapshotAccepted' = snapshotAccepted,
       journalHighest' = h,
       lastSeq' = if (skipReplay) nextPos else lastSeq,
+      usedSeq' = usedSeq,
       replayFrom' = replayFrom,
       pagesRead' = pagesRead,
       page2Read' = page2Read,
@@ -263,6 +271,7 @@ module persistence_recovery_and_journal {
       snapshotAccepted' = snapshotAccepted,
       journalHighest' = journalHighest,
       lastSeq' = lastSeq,
+      usedSeq' = usedSeq,
       replayFrom' = replayFrom,
       pagesRead' = pagesRead + 1,
       page2Read' = if (page == 2) true else page2Read,
@@ -296,6 +305,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
+    usedSeq' = usedSeq,
     replayFrom' = replayFrom,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -334,6 +344,7 @@ module persistence_recovery_and_journal {
       snapshotAccepted' = snapshotAccepted,
       journalHighest' = journalHighest,
       lastSeq' = nextPos,
+      usedSeq' = usedSeq,
       replayFrom' = replayFrom,
       pagesRead' = pagesRead + 1,
       page2Read' = page2Read,
@@ -375,6 +386,7 @@ module persistence_recovery_and_journal {
       snapshotAccepted' = snapshotAccepted,
       journalHighest' = journalHighest,
       lastSeq' = if (prefixSeq > lastSeq) prefixSeq else lastSeq,
+      usedSeq' = usedSeq,
       replayFrom' = replayFrom,
       pagesRead' = pagesRead + 1,
       page2Read' = page2Read,
@@ -410,6 +422,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
+    usedSeq' = usedSeq,
     replayFrom' = replayFrom,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -443,6 +456,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
+    usedSeq' = usedSeq,
     replayFrom' = replayFrom,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -475,6 +489,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
+    usedSeq' = usedSeq,
     replayFrom' = replayFrom,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -507,6 +522,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
+    usedSeq' = lastSeq + 1,
     replayFrom' = replayFrom,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -526,8 +542,10 @@ module persistence_recovery_and_journal {
     lastOutcome' = "persistStarted",
   }
 
-  action commitWrite = all {
-    lastAction' = CommitWrite,
+  // Zero decisions stand for an empty answer: the journal stored everything
+  // (`AsyncWriteJournal.scala:264-277`, #2432).
+  action commitWrite(decisions: int): bool = all {
+    lastAction' = CommitWrite({ decisions: decisions }),
     phase == "persisting",
     val nextSeq = lastSeq + 1
     val recommends = nextSeq % 2 == 0
@@ -541,6 +559,7 @@ module persistence_recovery_and_journal {
       snapshotAccepted' = snapshotAccepted,
       journalHighest' = journalHighest,
       lastSeq' = nextSeq,
+      usedSeq' = usedSeq,
       replayFrom' = replayFrom,
       pagesRead' = pagesRead,
       page2Read' = page2Read,
@@ -561,9 +580,11 @@ module persistence_recovery_and_journal {
     }
   }
 
-  // Per-batch rejection keeps the actor alive (ready or stopping) without advancing lastSeq.
-  action rejectWrite = all {
-    lastAction' = RejectWrite,
+  // Per-batch rejection keeps the actor alive (ready or stopping), whatever its cause
+  // (`AsyncWriteJournal.scala:279-296`), and the rejected number stays used
+  // (`Eventsourced.scala:357-360, 893-900`, #2432).
+  action rejectWrite(cause: str): bool = all {
+    lastAction' = RejectWrite({ cause: cause }),
     phase == "persisting",
     phase' = if (stopPending) "stopping" else "ready",
     recoveryNone' = recoveryNone,
@@ -573,7 +594,8 @@ module persistence_recovery_and_journal {
     batchId' = batchId,
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
-    lastSeq' = lastSeq,
+    lastSeq' = lastSeq + 1,
+    usedSeq' = usedSeq,
     replayFrom' = replayFrom,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -606,6 +628,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
+    usedSeq' = usedSeq,
     replayFrom' = replayFrom,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -625,6 +648,39 @@ module persistence_recovery_and_journal {
     lastOutcome' = "writeTimeout",
   }
 
+  // An answer with a wrong number of decisions fails the write (`AsyncWriteJournal.scala:264-267`).
+  action miscountWrite(decisions: int): bool = all {
+    lastAction' = MiscountWrite({ decisions: decisions }),
+    phase == "persisting",
+    phase' = "backoff",
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId + 1,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    usedSeq' = usedSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = false,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "writeMiscount",
+  }
+
   // Backoff timer fires: restart recovery preserving sessionId monotonicity and stashed commands.
   action backoffElapsed = all {
     lastAction' = BackoffElapsed,
@@ -638,6 +694,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = false,
     journalHighest' = 0,
     lastSeq' = 0,
+    usedSeq' = 0,
     replayFrom' = 1,
     pagesRead' = 0,
     page2Read' = false,
@@ -675,6 +732,7 @@ module persistence_recovery_and_journal {
       snapshotAccepted' = snapshotAccepted,
       journalHighest' = journalHighest,
       lastSeq' = lastSeq,
+      usedSeq' = usedSeq,
       replayFrom' = replayFrom,
       pagesRead' = pagesRead,
       page2Read' = page2Read,
@@ -710,6 +768,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
+    usedSeq' = usedSeq,
     replayFrom' = replayFrom,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -743,6 +802,7 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
+    usedSeq' = usedSeq,
     replayFrom' = replayFrom,
     pagesRead' = pagesRead,
     page2Read' = page2Read,
@@ -780,9 +840,15 @@ module persistence_recovery_and_journal {
     popStashed,
     requestStop,
     startPersist,
-    commitWrite,
-    rejectWrite,
+    commitWrite(0),
+    commitWrite(1),
+    rejectWrite("rejected"),
+    rejectWrite("ioFailure"),
+    rejectWrite("invalidSequence"),
+    rejectWrite("serialization"),
+    rejectWrite("unavailable"),
     timeoutWrite,
+    miscountWrite(2),
     backoffElapsed,
     snapshotSavedOk(2),
     snapshotSavedOk(4),
@@ -805,6 +871,9 @@ module persistence_recovery_and_journal {
   val pendingStopStopsOnDone = not(phase == "ready" and stopPending)
   val rejectionKeepsAlive =
     (lastOutcome == "rejected") implies (phase == "ready" or phase == "stopping")
+  val commitKeepsAlive = (lastOutcome == "persisted") implies (phase == "ready" or phase == "stopping")
+  val wrongAnswerFailsWrite = (lastOutcome == "writeMiscount") implies phase == "backoff"
+  val numberIsNotReused = (phase == "ready") implies lastSeq >= usedSeq
   val snapshotRecommendationMatchesCoverage =
     snapshotRecommended == (lastRecommendedSeq > lastSavedSnapshotSeq)
   val invariant =
@@ -816,6 +885,9 @@ module persistence_recovery_and_journal {
       and staleNeverMutates
       and pendingStopStopsOnDone
       and rejectionKeepsAlive
+      and commitKeepsAlive
+      and wrongAnswerFailsWrite
+      and numberIsNotReused
       and snapshotRecommendationMatchesCoverage
 
   run snapshotFourReplayTest =
@@ -823,7 +895,7 @@ module persistence_recovery_and_journal {
       .then(receiveReplayPage(1)).then(ackReplayBatch)
       .then(receiveReplayPage(2)).then(ackReplayBatch)
       .then(finishReplayPage)
-      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite(1))
       .expect(
         invariant
           and lastSeq == 16
@@ -833,14 +905,28 @@ module persistence_recovery_and_journal {
 
   run snapshotEmptyJournalTest =
     init.then(start(false)).then(acceptSnapshot(4711)).then(receiveHighest(0))
-      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite(1))
       .expect(invariant and pagesRead == 0 and lastSeq == 4712 and recoveredEvents == [])
 
   run ignoredSnapshotRejectionTest =
     init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(15))
       .then(receiveReplayPage(2)).then(ackReplayBatch).then(finishReplayPage)
-      .then(startPersist).then(rejectWrite)
-      .expect(invariant and phase == "ready" and lastSeq == 15 and recoveredEvents == ["15/writer-b"])
+      .then(startPersist).then(rejectWrite("rejected"))
+      .expect(invariant and phase == "ready" and lastSeq == 16 and recoveredEvents == ["15/writer-b"])
+
+  run rejectionOfAnyCauseTest =
+    init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(0))
+      .then(startPersist).then(rejectWrite("ioFailure"))
+      .then(startPersist).then(rejectWrite("invalidSequence"))
+      .then(startPersist).then(rejectWrite("serialization"))
+      .then(startPersist).then(requestStop).then(rejectWrite("unavailable"))
+      .expect(invariant and phase == "stopping" and lastSeq == 4)
+
+  run journalAnswerSizeTest =
+    init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(0))
+      .then(startPersist).then(commitWrite(0))
+      .then(startPersist).then(miscountWrite(2))
+      .expect(invariant and phase == "backoff" and lastSeq == 1)
 
   run samePageFailureTest =
     init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(15))
@@ -860,7 +946,7 @@ module persistence_recovery_and_journal {
     init.then(start(false)).then(acceptSnapshot(4711)).then(receiveHighest(0))
       .then(startPersist).then(timeoutWrite).then(backoffElapsed)
       .then(acceptSnapshot(4711)).then(receiveHighest(0))
-      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite(1))
       .expect(invariant and phase == "ready" and sessionId == 2 and lastSeq == 4712)
 
   run recoveryNoneStartTest =
@@ -877,7 +963,7 @@ module persistence_recovery_and_journal {
     init.then(start(true)).then(receiveHighest(15))
       .then(startPersist).then(timeoutWrite).then(backoffElapsed)
       .then(receiveHighest(16))
-      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite(1))
       .expect(invariant and recoveryNone and phase == "ready" and sessionId == 2 and pagesRead == 0 and lastSeq == 17)
 
   run backoffPreservesStashTest =
@@ -890,10 +976,10 @@ module persistence_recovery_and_journal {
 
   run overlappingSnapshotRecommendationTest =
     init.then(start(true)).then(receiveHighest(0))
-      .then(startPersist).then(commitWrite)
-      .then(startPersist).then(commitWrite)
-      .then(startPersist).then(commitWrite)
-      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite(1))
+      .then(startPersist).then(commitWrite(1))
+      .then(startPersist).then(commitWrite(1))
+      .then(startPersist).then(commitWrite(1))
       .then(snapshotSavedOk(2))
       .then(snapshotSavedFailed(4))
       .then(snapshotSavedOk(4))

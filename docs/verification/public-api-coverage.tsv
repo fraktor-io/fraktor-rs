@@ -629,7 +629,6 @@ pub const fn fraktor_persistence_kernel::replay::ReplayPager::is_closed(&self) -
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::raw_offset(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::remaining_budget(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_port::durable_state::DurableStateError::is_revision_conflict(&self) -> bool	persistence-durable-state-error
-pub const fn fraktor_persistence_port::journal::JournalError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-port-batch-selection
@@ -4641,7 +4640,7 @@ pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::pop_stashed(&mut 
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::request_stop(&mut self) -> Option<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::start(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::stashed_len(&self) -> usize	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::complete(&mut self, result: WriteResult) -> Vec<(String, u64, Result<(), JournalError>)>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::complete(&mut self, result: WriteResult) -> Vec<(String, u64, WriteResult)>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::enqueue(&mut self, batch_id: u64, batch: JournalWriteBatch)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::is_in_flight(&self, persistence_id: &str) -> bool	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::new() -> Self	persistence-recovery-and-journal

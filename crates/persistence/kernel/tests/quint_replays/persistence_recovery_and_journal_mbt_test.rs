@@ -276,7 +276,18 @@ fn step_same_page_failure(driver: &mut Driver, prefix_seq: u64) -> String {
   record_replay_outcomes(driver, &outcomes)
 }
 
-fn step_write_phase(driver: &mut Driver, name: &str) -> String {
+fn journal_error(cause: &str) -> JournalError {
+  match cause {
+    | "rejected" => JournalError::Rejected("invalid payload".into()),
+    | "ioFailure" => JournalError::IoFailure("event too large".into()),
+    | "invalidSequence" => JournalError::InvalidSequence { expected_min: 1, actual: 0 },
+    | "serialization" => JournalError::Serialization("unknown type".into()),
+    | "unavailable" => JournalError::Unavailable("tag index down".into()),
+    | other => panic!("unknown cause {other}"),
+  }
+}
+
+fn step_write_phase(driver: &mut Driver, step: &Step, name: &str) -> String {
   match name {
     | "StartPersist" => {
       let cmd = actor_mut(driver).persist(vec![make_record(0, "writer-b")]).unwrap();
@@ -289,15 +300,25 @@ fn step_write_phase(driver: &mut Driver, name: &str) -> String {
     | "CommitWrite" => {
       let session = actor_mut(driver).session_id();
       let batch_id = driver.batch_id;
-      let (outcomes, _cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Ok(())]));
+      let decisions = pick::<u8>(step, "decisions").into();
+      let (outcomes, _cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Ok(()); decisions]));
       assert!(matches!(outcomes.first(), Some(PersistenceOutcome::Persisted { .. })));
       "persisted".into()
+    },
+    | "MiscountWrite" => {
+      let session = actor_mut(driver).session_id();
+      let batch_id = driver.batch_id;
+      let decisions = pick::<u8>(step, "decisions").into();
+      let (outcomes, cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Ok(()); decisions]));
+      let failed = matches!(outcomes.first(), Some(PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }));
+      driver.in_backoff = matches!(cmds.first(), Some(PersistenceCommand::ScheduleBackoff { .. }));
+      if failed { "writeMiscount".into() } else { "persisted".into() }
     },
     | "RejectWrite" => {
       let session = actor_mut(driver).session_id();
       let batch_id = driver.batch_id;
-      let rejection = JournalError::Rejected("invalid payload".into());
-      let (outcomes, _cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Err(rejection)]));
+      let cause = journal_error(&pick::<String>(step, "cause"));
+      let (outcomes, _cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Err(cause)]));
       assert!(matches!(outcomes.first(), Some(PersistenceOutcome::PersistRejected { .. })));
       "rejected".into()
     },
@@ -385,7 +406,7 @@ fn apply_action(driver: &mut Driver, step: &Step) {
     | "AckReplayBatch" => step_ack_replay_batch(driver),
     | "SamePageFailure" => step_same_page_failure(driver, pick(step, "prefixSeq")),
     | "StashCommand" | "PopStashed" | "RequestStop" => step_command_and_stop(driver, step),
-    | "StartPersist" | "CommitWrite" | "RejectWrite" | "TimeoutWrite" => step_write_phase(driver, name),
+    | "StartPersist" | "CommitWrite" | "RejectWrite" | "TimeoutWrite" | "MiscountWrite" => step_write_phase(driver, step, name),
     | "BackoffElapsed" => step_backoff_elapsed(driver),
     | "SnapshotSavedOk" => {
       let seq: u64 = pick(step, "seq");
@@ -440,6 +461,8 @@ fn persistent_actor_replays_all_runs() {
     ("snapshotFourReplayTest", 11),
     ("snapshotEmptyJournalTest", 6),
     ("ignoredSnapshotRejectionTest", 9),
+    ("rejectionOfAnyCauseTest", 13),
+    ("journalAnswerSizeTest", 8),
     ("samePageFailureTest", 5),
     ("timeoutLateCommitTest", 7),
     ("pendingStopDeferredTest", 5),
@@ -454,7 +477,7 @@ fn persistent_actor_replays_all_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistent_actor_rejects_broken_traces() {
-  let mutants: [Mutant<'_>; 8] = [
+  let mutants: [Mutant<'_>; 12] = [
     Mutant {
       name: "BugStaleAccepted",
       run: "timeoutLateCommitTest",
@@ -479,6 +502,46 @@ fn persistent_actor_rejects_broken_traces() {
     phase' = "stopped","#)],
       violates: ("rejectionKeepsAlive", "rejectWrite"),
       diverges: r#"ignoredSnapshotRejectionTest step 8 RejectWrite.phase: expected "stopped", got "ready""#,
+    },
+    Mutant {
+      name: "BugOtherCauseFailsWrite",
+      run: "rejectionOfAnyCauseTest",
+      edits: &[(r#"phase == "persisting",
+    phase' = if (stopPending) "stopping" else "ready","#, r#"phase == "persisting",
+    phase' = if (cause != "rejected") "backoff" else if (stopPending) "stopping" else "ready","#)],
+      violates: ("rejectionKeepsAlive", "rejectWrite"),
+      diverges: r#"rejectionOfAnyCauseTest step 5 RejectWrite.phase: expected "backoff", got "ready""#,
+    },
+    Mutant {
+      name: "BugReuseRejectedNumber",
+      run: "rejectionOfAnyCauseTest",
+      edits: &[(r#"lastSeq' = lastSeq + 1,
+    usedSeq' = usedSeq,"#, r#"lastSeq' = lastSeq,
+    usedSeq' = usedSeq,"#)],
+      violates: ("numberIsNotReused", "rejectWrite"),
+      diverges: "rejectionOfAnyCauseTest step 5 RejectWrite.lastSeq: expected 0, got 1",
+    },
+    Mutant {
+      name: "BugEmptyAnswerFailsWrite",
+      run: "journalAnswerSizeTest",
+      edits: &[(r#"val recommends = nextSeq % 2 == 0
+    all {
+      phase' = if (stopPending) "stopping" else "ready","#, r#"val recommends = nextSeq % 2 == 0
+    all {
+      phase' = if (decisions == 0) "backoff" else if (stopPending) "stopping" else "ready","#)],
+      violates: ("commitKeepsAlive", "commitWrite"),
+      diverges: r#"journalAnswerSizeTest step 5 CommitWrite.phase: expected "backoff", got "ready""#,
+    },
+    Mutant {
+      name: "BugWrongAnswerKeepsActor",
+      run: "journalAnswerSizeTest",
+      edits: &[(r#"lastAction' = MiscountWrite({ decisions: decisions }),
+    phase == "persisting",
+    phase' = "backoff","#, r#"lastAction' = MiscountWrite({ decisions: decisions }),
+    phase == "persisting",
+    phase' = "ready","#)],
+      violates: ("wrongAnswerFailsWrite", "miscountWrite"),
+      diverges: r#"journalAnswerSizeTest step 7 MiscountWrite.phase: expected "ready", got "backoff""#,
     },
     Mutant {
       name: "BugDroppedFinalFlush",
