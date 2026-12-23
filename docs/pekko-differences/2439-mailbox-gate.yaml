@@ -6,24 +6,28 @@ pekko_source: >-
 current_behavior: >-
   Pekko's Mailbox has no lock. enqueue calls the queue directly, and the status
   and the system queue change by compare-and-set, so a queue may call back into
-  its own mailbox. In fraktor, a lock in the mailbox, the gate, guards the
-  system queue, the actor cell and the closed state. A normal message to a
-  settled queue does not take it since the first part of #95. enqueue_first,
+  its own mailbox. In fraktor, a lock in the mailbox, the gate, guards the actor
+  cell and the closed state. A normal message to a settled queue does not take
+  it since the first part of #95, and a system message does not take it since
+  the system messages lie on a list without a lock, as in Pekko. enqueue_first,
   the drain of a close and the move of messages that waited for the start of the
-  actor call the queue outside it since #2528. A system message, the first part
-  of a close, a message to the head of a router and a message to a queue that is
-  still being built take it. The last two call enqueue_classified while they
-  hold it, and so does the end of the move, for messages that arrived meanwhile.
-  A custom queue that sends a system message to its own actor (stop or watch)
-  from one of these three calls needs the gate again. That call panics, or never
-  returns on a host that does not name the caller's context. It was run for the
-  end of the move and read in the code for the other two. close also waits for
-  an enqueue_first and a move that are inside the queue, and for a sender inside
-  enqueue_classified, unless the queue closes on its drain, as the default queue
-  does since #2319. So a stop from enqueue_classified on a calling-thread
-  dispatcher never returns: the close waits for its own thread (run, #2528).
-  Pekko does not wait. No counted case observes this difference: no green spec
-  has a queue of its own that implements MessageQueue.
+  actor call the queue outside it since #2528. The first part of a close, a
+  message to the head of a router and a message to a queue that is still being
+  built take it, and so does a run while it takes the actor out of its slot or
+  puts it back. The two messages call enqueue_classified while they hold it, and
+  so does the end of the move, for messages that arrived meanwhile. A custom
+  queue may send a system message to its own actor (stop or watch) from one of
+  these three calls. If that message started a run on the same thread, as the
+  calling-thread dispatcher does for an idle mailbox, the run would need the
+  gate again. That call would panic, or never return on a host that does not
+  name the caller's context. This was read in the code (mailbox.rs,
+  lock_cell.rs) and not run. close also waits for an enqueue_first and a move
+  that are inside the queue, and for a sender inside enqueue_classified, unless
+  the queue closes on its drain, as the default queue does since #2319. So a
+  stop from enqueue_classified on a calling-thread dispatcher never returns: the
+  close waits for its own thread (run, #2528). Pekko does not wait. No counted
+  case observes this difference: no green spec has a queue of its own that
+  implements MessageQueue.
 issue: '#2439'
 resolution_plan: >-
   Remove the gate as described in #2439, after a reviewed design names what

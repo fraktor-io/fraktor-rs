@@ -6792,7 +6792,7 @@ nodes:
     module: actor-tests
     class: SystemMessageListSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -6803,14 +6803,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor-kernel
+    test_file: crates/actor/kernel/src/kernel/sync/system_message_list_spec_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/routing/TailChoppingSpec.scala
   name: actor-tests:TailChoppingSpec
   kind: test

@@ -16,14 +16,11 @@
 
 //! What a mailbox keeps under its gate.
 
-use portable_atomic::{AtomicBool, Ordering};
+use crate::kernel::dispatch::mailbox::CellSlot;
 
-use crate::kernel::dispatch::mailbox::{CellSlot, SystemQueue};
-
-/// The state guarded by the mailbox's single gate lock: queued system messages
-/// and the actor cell slot.
+/// The state guarded by the mailbox's single gate lock: the actor cell slot
+/// and the count of a router head's startup.
 pub(crate) struct MailboxGate<C> {
-  pub(crate) system: SystemQueue,
   pub(crate) cell: CellSlot<C>,
   pub(crate) startup_enqueues: Option<u64>,
 }
@@ -50,11 +47,5 @@ impl<C> MailboxGate<C> {
     if let Some(enqueues) = &mut self.startup_enqueues {
       *enqueues = enqueues.wrapping_add(1);
     }
-  }
-
-  /// Copies whether system messages wait to `mirror`, which senders read
-  /// without the gate. Every change to the system queue ends with it.
-  pub(crate) fn mirror_system_queue(&self, mirror: &AtomicBool) {
-    mirror.store(!self.system.is_empty(), Ordering::Release);
   }
 }

@@ -282,7 +282,6 @@ pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::become_closed_won(self) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::can_be_scheduled(self, has_messages: bool, has_system_messages: bool) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::from_raw(word: u32) -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::has_system_messages(self) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::is_closed(self) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::is_scheduled(self) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::is_suspended(self) -> bool	mailbox-routing
@@ -295,9 +294,7 @@ pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::suspend_step(self) -> Option<(Self, bool)>	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::with_closed(self) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::with_scheduled(self) -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::with_system_flag(self) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::without_scheduled(self) -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::without_system_flag(self) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::draw(self) -> Self	waiting-run
@@ -1734,7 +1731,6 @@ pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::DEFAULT: Self	push
 pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::INFINITE: Self	push-timeout
 pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::ZERO: Self	push-timeout
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::CLOSED: u32	mailbox-routing
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::HAS_SYSTEM_MESSAGES: u32	mailbox-routing
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SCHEDULED: u32	mailbox-routing
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SHOULD_NOT_PROCESS: u32	mailbox-routing
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SUSPEND_UNIT: u32	mailbox-routing

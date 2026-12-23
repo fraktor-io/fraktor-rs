@@ -16,10 +16,11 @@
 //!
 //! The target is an actor or a function reference, in the same system or in
 //! another one. Both systems have locks of [`SectionLocks`], so a thread of a test
-//! can wait before every section, also of a mailbox. In the replay:
+//! can wait before and after every section. In the replay:
 //!
 //! - `note` starts a call of the owner of the reference on a thread of its own and
-//!   lets it go on until the reference's own table has changed. `send` lets it come
+//!   lets it go on until the reference's own table has changed. The thread waits as
+//!   soon as it has left that section, so it has sent nothing yet. `send` lets it come
 //!   to its end.
 //! - `askToEnd` is `ActorSystem::stop` of an actor.
 //! - `runTarget` lets the dispatcher run the actor, or stops a target that is a
@@ -190,7 +191,7 @@ fn a_target_that_ends_inside_a_watch_gives_one_notice() {
     at_every_place(|place| {
       let pair = Pair::new(kind);
       let is_inside = step_by_step(pair.call(Call::Watch)).run_around(place, pair.end());
-      assert_eq!(pair.told(), [HANDED_ON], "{kind:?}: the target ends before section {place} of the watch");
+      assert_eq!(pair.told(), [HANDED_ON], "{kind:?}: the target ends at place {place} of the watch");
       is_inside
     });
   }
@@ -202,7 +203,7 @@ fn a_watch_inside_the_end_of_its_target_gets_one_notice() {
     at_every_place(|place| {
       let pair = Pair::new(kind);
       let is_inside = step_by_step(pair.end()).run_around(place, pair.call(Call::Watch));
-      assert_eq!(pair.told(), [HANDED_ON], "{kind:?}: the watch comes before section {place} of the end");
+      assert_eq!(pair.told(), [HANDED_ON], "{kind:?}: the watch comes at place {place} of the end");
       is_inside
     });
   }
@@ -218,7 +219,7 @@ fn a_target_that_ends_after_an_unwatch_gives_no_notice() {
       pair.call(Call::Watch)();
       let is_inside = step_by_step(pair.call(Call::Unwatch)).run_around(place, pair.end());
       let (told, limit) = (pair.told().len(), usize::from(is_inside));
-      assert!(told <= limit, "{kind:?}: the target ends before section {place} of the unwatch, told {told}");
+      assert!(told <= limit, "{kind:?}: the target ends at place {place} of the unwatch, told {told}");
       is_inside
     });
   }

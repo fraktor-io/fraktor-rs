@@ -20,13 +20,16 @@
 //! The traces are random `quint run` traces of the fixed mailbox (`init`).
 //! Every change the model makes to the status word goes through a real
 //! [`MailboxStatus`]: the senders' and the run's reservations read
-//! `can_be_scheduled` and then call `set_as_scheduled`, system messages raise
-//! the flag, the run lowers it, applies `Suspend`, `Resume`, and `Terminate`,
-//! and ends with `set_as_idle`. The rest of the model (the two queues, and
-//! where each sender, controller, and worker is in its steps) is kept by the
-//! driver as the model keeps it, and it moves on the answers the status gives:
-//! whether a reservation may go on, whether its `fetch_or` won, and whether a
-//! message to the mailbox meets a closed one.
+//! `can_be_scheduled` and then call `set_as_scheduled`, the run applies
+//! `Suspend`, `Resume`, and `Terminate`, and ends with `set_as_idle`. System
+//! messages lie on the list of a real [`Mailbox`], which takes them or turns
+//! them away; the run takes them off through its [`SystemBatchGuard`], whose
+//! drop leaves the rest on the list, as it does when a run unwinds. The rest
+//! of the model (the normal queue, and where each sender, controller, and
+//! worker is in its steps) is kept by the driver as the model keeps it, and it
+//! moves on the answers the mailbox gives: whether a reservation may go on,
+//! whether its `fetch_or` won, and whether a message to the mailbox meets a
+//! closed one.
 //!
 //! After each step the driver compares the status word, the queues, the
 //! submissions, and the phase of every sender, controller, and worker with
@@ -78,7 +81,7 @@ use crate::kernel::{
   actor::actor_ref::next_actor_ref,
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    mailbox::{AcquireCell, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
+    mailbox::{AcquireCell, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next, SystemBatchGuard},
     message_queue::UnboundedQueue,
     pool::{DispatcherPool, Ticket},
     RunLimits, SystemMessage, Throughput,
@@ -118,12 +121,30 @@ enum Kind {
   Terminate,
 }
 
+impl Kind {
+  fn message(self) -> SystemMessage {
+    match self {
+      | Self::Suspend => SystemMessage::Suspend,
+      | Self::Resume => SystemMessage::Resume { cause: None },
+      | Self::Terminate => SystemMessage::Terminate,
+    }
+  }
+
+  fn of(message: &SystemMessage) -> Self {
+    match message {
+      | SystemMessage::Suspend => Self::Suspend,
+      | SystemMessage::Resume { .. } => Self::Resume,
+      | SystemMessage::Terminate => Self::Terminate,
+      | other => panic!("the model sends no {other:?}"),
+    }
+  }
+}
+
 /// The status word as the model sees it; `None` once the mailbox is closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OpenStatus {
   scheduled: bool,
   suspend_count: i64,
-  sys_flag: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,7 +187,6 @@ impl<'de> Deserialize<'de> for SchedulingState {
       closed: bool,
       scheduled: bool,
       suspend_count: i64,
-      sys_flag: bool,
       queue: i64,
       sys: Vec<SysEntry>,
       submitted: i64,
@@ -185,11 +205,7 @@ impl<'de> Deserialize<'de> for SchedulingState {
     let st = spec.st;
     Ok(Self {
       closed: st.closed,
-      open: (!st.closed).then_some(OpenStatus {
-        scheduled: st.scheduled,
-        suspend_count: st.suspend_count,
-        sys_flag: st.sys_flag,
-      }),
+      open: (!st.closed).then_some(OpenStatus { scheduled: st.scheduled, suspend_count: st.suspend_count }),
       queue: st.queue,
       sys: st.sys.into_iter().map(|entry| entry.kind).collect(),
       submitted: st.submitted,
@@ -355,7 +371,6 @@ fn probed_mailbox(pool: &Pool) -> (Arc<Mailbox<Probe>>, Arc<DropLog>) {
 struct SchedulingDriver {
   pool: Pool,
   queue: i64,
-  sys: VecDeque<Kind>,
   submitted: i64,
   senders: BTreeMap<String, String>,
   regs: BTreeMap<String, String>,
@@ -384,7 +399,6 @@ impl Default for SchedulingDriver {
     Self {
       pool,
       queue: 0,
-      sys: VecDeque::new(),
       submitted: 0,
       senders: BTreeMap::new(),
       regs: BTreeMap::new(),
@@ -408,7 +422,6 @@ fn phase_map(names: &[&str], phase: &str) -> BTreeMap<String, String> {
 impl SchedulingDriver {
   fn reset(&mut self) {
     self.queue = 0;
-    self.sys.clear();
     self.submitted = 0;
     self.senders = phase_map(&SENDERS, "SReady");
     self.regs = phase_map(&REGISTRANTS, "RIdle");
@@ -452,7 +465,8 @@ impl SchedulingDriver {
   /// `canBeScheduledForExecution`, asked of the real status, after the
   /// scheduled bit that settles a reservation without the queues (#2325).
   fn may_schedule(&self) -> bool {
-    !self.status().is_scheduled() && self.status().can_be_scheduled(|| self.queue > 0, || !self.sys.is_empty())
+    !self.status().is_scheduled()
+      && self.status().can_be_scheduled(|| self.queue > 0, || self.mailbox.has_system_messages())
   }
 
   /// The `fetch_or` of a reservation.
@@ -475,15 +489,12 @@ impl SchedulingDriver {
     map.insert(who.to_string(), phase.to_string());
   }
 
-  /// A system message from outside or from the parent: enqueued, with the
-  /// flag raised, inside the gate; a closed mailbox hands it to dead letters.
+  /// A system message from outside or from the parent: the mailbox puts it on
+  /// its list, or hands it back for dead letters once it is closed.
   fn system_send(&mut self, from: &str, kind: Kind) {
-    if self.status().is_closed() {
-      return;
+    if self.mailbox.system_enqueue(kind.message()).is_ok() {
+      Self::set(&mut self.regs, from, "RReading");
     }
-    self.sys.push_back(kind);
-    self.status().raise_system_flag();
-    Self::set(&mut self.regs, from, "RReading");
   }
 
   /// Applies one system message the run took from the queue.
@@ -504,23 +515,24 @@ impl SchedulingDriver {
   /// `Mailbox::close` turns the status word closed.
   fn close(&mut self) {
     self.queue = 0;
-    self.sys.clear();
     if let Some(cell) = self.mailbox.close().cell {
       self.owed = Some(cell);
     }
   }
 
+  /// Takes the first system message, and leaves the rest of the batch on the
+  /// list.
   fn take_system(&mut self) -> Result<Kind> {
-    self.sys.pop_front().ok_or_else(|| io::Error::other("the system queue is empty").into())
+    let mut batch = SystemBatchGuard::new(&self.mailbox);
+    batch.refill();
+    let message = batch.next_message().ok_or_else(|| io::Error::other("no system message waits"))?;
+    Ok(Kind::of(&message))
   }
 
-  /// The guard of a run that unwinds: the flag goes up again when system
-  /// messages wait, and the scheduled bit comes down.
+  /// The guard of a run that unwinds: the actor goes back and the scheduled
+  /// bit comes down.
   fn unwind(&mut self, worker: &str) {
     self.hand_back();
-    if !self.sys.is_empty() {
-      self.status().raise_system_flag();
-    }
     self.status().set_as_idle();
     Self::set(&mut self.workers, worker, "Rescheduling");
   }
@@ -534,10 +546,9 @@ impl State<SchedulingDriver> for SchedulingState {
       open: (!closed).then(|| OpenStatus {
         scheduled: driver.status().is_scheduled(),
         suspend_count: i64::try_from(driver.status().suspend_count()).expect("a small suspend count"),
-        sys_flag: driver.status().has_system_messages(),
       }),
       queue: driver.queue,
-      sys: driver.sys.iter().copied().collect(),
+      sys: driver.mailbox.queued_system_messages().iter().map(Kind::of).collect(),
       submitted: driver.submitted,
       rejected: driver.pool.rejected.load(Ordering::Relaxed),
       senders: driver.senders.clone(),
@@ -608,12 +619,17 @@ impl Driver for SchedulingDriver {
         }
         Self::set(&mut self.workers, &who("w")?, "Running");
       },
-      | "clearSysFlag" => self.status().clear_system_flag(),
+      // The run finds a message on the list, and later finds the list empty.
+      | "beginDrain" | "drainDone" => {
+        let waits = step.action_taken == "beginDrain";
+        if self.mailbox.has_system_messages() != waits {
+          return Err(io::Error::other("the run and the model differ on whether a system message waits").into());
+        }
+      },
       | "processSystem" => {
         let kind = self.take_system()?;
         self.apply(kind);
       },
-      | "drainDone" => {},
       | "startInvoke" => {
         if !self.status().should_process_message() {
           return Err(io::Error::other("the model takes a message the status refuses").into());
@@ -752,6 +768,13 @@ fn mailbox_scheduling_mbt_rejects_each_mutant() {
           differs: |model, rust| {
             (&model.senders, &model.regs, &model.workers) != (&rust.senders, &rust.regs, &rust.workers)
           },
+        },
+        // A run that unwinds and loses the rest of its batch.
+        Mutant {
+          name: "panic-loses-the-rest",
+          from: "{ ...st, sys: st.sys.tail(), sysLostToFatal: st.sysLostToFatal + 1 }",
+          to: "{ ...st, sys: [], sysLostToFatal: st.sysLostToFatal + 1 }",
+          differs: |model, rust| model.sys.is_empty() && !rust.sys.is_empty(),
         },
         // A close that drops the actor instead of handing it out of the lock.
         Mutant {

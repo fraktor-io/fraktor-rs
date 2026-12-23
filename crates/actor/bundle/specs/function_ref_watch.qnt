@@ -2,8 +2,8 @@
 // spec-kind: impl
 //
 // How a function reference watches a target that may end at the same time
-// (#2520). A step is one section of a lock, or what a target handles in one go.
-// Other threads come in between any two of them.
+// (#2520). A step is one section of a lock, one message that is sent, or what a
+// target handles in one go. Other threads come in between any two of them.
 //
 // Pekko v2.0.0:
 //

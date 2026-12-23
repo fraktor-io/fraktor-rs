@@ -15,8 +15,9 @@
 //!
 //! The system runs on a pool whose tickets the test hands out, and the actor below
 //! `/system` has a pool of its own. The locks are [`SectionLocks`], so a thread of a
-//! test can wait before every section. The tests with every place of the end also have
-//! `/user` as an actor, the guardian that a user gives to the system. In the replay:
+//! test can wait before and after every section. The tests with every place of the end
+//! also have `/user` as an actor, the guardian that a user gives to the system. In the
+//! replay:
 //!
 //! - `goOn` lets a thread go on until the system looks different, or to its end if that
 //!   was the last step of the thread (`isLast`). The thread `caller` begins the end, and
@@ -346,7 +347,7 @@ fn a_system_ends_without_another_call_whatever_begins_its_end() {
         let scene = Scene::with_actor_below(parent);
         let is_inside = step_by_step(scene.begin(begin)).run_around(place, || scene.run_all());
         scene.run_all();
-        let when = format!("{way}, an actor below {parent:?}, the pools run before section {place}");
+        let when = format!("{way}, an actor below {parent:?}, the pools run at place {place}");
         assert!(scene.system.is_terminated(), "the system waits for another call: {when}");
         is_inside
       });
@@ -369,7 +370,7 @@ fn a_function_is_refused_or_ends_with_its_system_wherever_in_the_end_it_comes() 
         });
         let is_inside = end.run_around(place, || scene.register(REGISTER, &watcher));
         scene.run_all();
-        let when = format!("{way}, an actor: {has_actor}, the function comes before section {place}");
+        let when = format!("{way}, an actor: {has_actor}, the function comes at place {place}");
         assert!(scene.system.is_terminated(), "the system waits: {when}");
         let taken: Vec<ActorRef> = scene.function.clone().flatten().into_iter().collect();
         assert_eq!(watcher.told(), taken, "whose end was told: {when}");
@@ -397,7 +398,7 @@ fn a_function_is_refused_or_ends_with_its_system_wherever_in_its_registration_th
         scene.run_pool()();
       });
       scene.run_all();
-      let when = format!("{way} before section {place} of the registration");
+      let when = format!("{way} at place {place} of the registration");
       assert!(scene.system.is_terminated(), "the system waits: {when}");
       let taken: Vec<ActorRef> = answer.lock().unwrap().take().into_iter().collect();
       taken.iter().for_each(|function| watcher.watch(function));
@@ -417,7 +418,7 @@ fn a_function_is_refused_wherever_in_the_run_of_the_last_actor_it_comes() {
       scene.run_pool()();
       let is_inside = step_by_step(scene.run_actor()).run_around(place, || scene.register(REGISTER, &watcher));
       scene.run_all();
-      let when = format!("{way}, the function comes before section {place} of the run");
+      let when = format!("{way}, the function comes at place {place} of the run");
       assert!(scene.system.is_terminated(), "the system waits: {when}");
       assert_eq!(scene.look().function, Function::Refused, "{when}");
       is_inside
@@ -443,7 +444,7 @@ fn the_system_guardian_ends_after_the_function_that_it_has_taken() {
       });
       let is_inside = end.run_around(place, scene.run_actor());
       scene.run_all();
-      let when = format!("{way}, the actor ends before section {place}");
+      let when = format!("{way}, the actor ends at place {place}");
       assert!(scene.system.is_terminated(), "the system waits: {when}");
       assert_eq!(*is_open.lock().unwrap(), [false], "whether the function was open at the end of /system: {when}");
       is_inside
@@ -467,7 +468,7 @@ fn a_guardian_decides_only_until_it_fails_or_stops() {
         });
         let is_inside = end.run_around(place, || scene.fail_actor());
         scene.run_all();
-        let when = format!("{way}, the actor below {guardian:?} fails before section {place}");
+        let when = format!("{way}, the actor below {guardian:?} fails at place {place}");
         let decisions = decisions.lock().unwrap();
         assert!(!decisions.contains(&false), "the guardian decides after its failure or its stop: {when}");
         assert!(place > 0 || *decisions == [true], "the guardian decides before that: {when}");
@@ -491,7 +492,7 @@ fn the_root_guardian_takes_nothing_from_who_has_heard_of_the_end_of_the_system_g
       scene.run_pool()();
       let is_inside = step_by_step(scene.run_actor()).run_around(place, scene.run_pool());
       scene.run_all();
-      let when = format!("{way}, the pool runs before section {place} of the last actor");
+      let when = format!("{way}, the pool runs at place {place} of the last actor");
       assert!(scene.system.is_terminated(), "the system waits: {when}");
       assert!(scene.system.inner.with(|s| s.termination_cause.is_none()), "/ fails: {when}");
       is_inside

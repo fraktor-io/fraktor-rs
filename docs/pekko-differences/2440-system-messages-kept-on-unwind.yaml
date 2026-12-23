@@ -1,0 +1,31 @@
+category: Temporary
+topic: The system messages that a run has taken when a panic leaves the run
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-272,303-347,
+  actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:490-545
+current_behavior: >-
+  Pekko's processAllSystemMessages keeps the messages it has taken in a local
+  variable. systemInvoke catches every NonFatal error, and the run goes on with
+  the next message. A fatal error leaves the run, and the messages that are
+  left in the variable are lost. fraktor behaves the same way where a panic can
+  be caught. On a host without a catcher (336-no-std-catcher.yaml), a panic of
+  user code that Pekko would treat as NonFatal unwinds through the run as well.
+  There SystemBatchGuard puts the messages that are left back on the list,
+  ahead of what has come since, and the next run handles them in order. A
+  closed mailbox drops them, as Pekko loses them. If it closes while the guard
+  has already taken what has come since, that is dropped with them, where Pekko
+  sends it to dead letters. The same goes for what has waited for an actor to
+  start, when its mailbox closes while the parent puts Create ahead of it. Only
+  the forced end of the system closes a mailbox at such a moment, and it drops
+  all that waits, so nobody can tell. So no message is lost to a panic that
+  Pekko would survive, but the messages also outlast a panic that Pekko would
+  treat as fatal. This is older than the list without a lock, which only made it
+  visible in one place. No counted case observes it.
+issue: '#2440'
+resolution_plan: >-
+  SystemBatchGuard stays only as long as one table holds all actors of a system.
+  #2440 removes both together. A run then drops what is left when a panic leaves
+  it, as in Pekko. Until then the tests of run_test.rs and
+  system_batch_guard_test.rs and the model system_message_list.qnt fix what the
+  guard does, and they change with it.
+status: open

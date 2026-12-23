@@ -34,6 +34,8 @@ Removing one of the two words is not enough. On Linux with four CPUs, four sende
 
 The queue here uses the shape of the system messages for normal messages, in both defaults. Section 8 says why it has neither of Pekko's two shapes. `docs/pekko-differences/` lists the differences: [the classic queue](../pekko-differences/2412-classic-default-queue-shape.yaml), [the typed queue](../pekko-differences/2412-typed-default-queue-shape.yaml), [the lock of the consumer](../pekko-differences/2416-default-queue-consumer-lock.yaml), [a send that meets a close](../pekko-differences/2412-late-send-to-closing-mailbox.yaml) and [`closes_on_drain`](../pekko-differences/2412-message-queue-closes-on-drain.yaml).
 
+Since #2439 the system messages of a mailbox lie on the same kind of list (`sync/atomic_list.rs`), as in Pekko. `system_message_list.qnt` describes them.
+
 ## 3. The queue
 
 `UnboundedQueue` has two parts.
@@ -65,7 +67,7 @@ A closing mailbox must not leave an envelope on a queue that nobody will read ag
 | `true`: `UnboundedQueue`, and `SingleConsumerQueue` without a bound | Hands the envelope to the queue, whatever the status says. The queue accepts it or hands it back | Closes the status inside the gate, then drains outside it. It waits for no sender |
 | `false` (the default): every other queue and every custom queue | Is admitted by the count first, as before | Seals the count inside the gate. Outside it, waits for the admitted senders and then drains |
 
-The wait and the drain are outside the gate because the queue may be the user's. From inside its drain, or from inside a call that a sender has made, it may send a system message to its own actor, and that takes the gate ([issue #2528](https://github.com/fraktor-io/fraktor-rs/issues/2528)). Pekko calls a queue outside every lock.
+The wait and the drain are outside the gate because the queue may be the user's. From inside its drain, or from inside a call that a sender has made, it may call its own mailbox again ([issue #2528](https://github.com/fraktor-io/fraktor-rs/issues/2528)). A system message has taken no gate since #2439, but a run that it starts on the same thread does. Pekko calls a queue outside every lock.
 
 An envelope that reaches the queue before the drain is in what the drain returns. A sender that comes after the drain gets its envelope back. Both go to dead letters, so no message is lost and none is delivered twice. A sender that gets its envelope back from a closed mailbox never waits for room. A drained queue has room, so a sender that waited for it would try again forever.
 

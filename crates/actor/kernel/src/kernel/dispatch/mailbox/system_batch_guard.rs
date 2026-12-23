@@ -14,30 +14,64 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The guard that keeps the unhandled system messages of a batch on unwind.
+//! The system messages that a run has taken and not handled yet.
 
 use core::mem;
 
-use super::{Mailbox, MailboxCell};
-use crate::kernel::dispatch::mailbox::SystemQueue;
+use super::Mailbox;
+use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::sync::atomic_list::EarliestFirst;
 
-// On unwind, restore the unhandled tail in FIFO order while open.
-// If closed, drop the tail outside the gate.
-pub(super) struct SystemBatchGuard<'a, C: MailboxCell> {
-  pub(super) mailbox: &'a Mailbox<C>,
-  pub(super) batch: SystemQueue,
+#[cfg(test)]
+#[path = "system_batch_guard_test.rs"]
+mod tests;
+
+/// The batch of system messages that a run holds, in the order they came.
+///
+/// Pekko keeps it in a local variable, and a fatal error that leaves
+/// `processAllSystemMessages` loses what is left of it. Here a call that
+/// unwinds puts the rest back on the list, ahead of what has come since, so
+/// that the next run goes on with it (docs/pekko-differences/2440-system-messages-kept-on-unwind.yaml).
+pub(super) struct SystemBatchGuard<'a, C> {
+  mailbox: &'a Mailbox<C>,
+  batch: EarliestFirst<SystemMessage>,
 }
 
-impl<C: MailboxCell> Drop for SystemBatchGuard<'_, C> {
-  fn drop(&mut self) {
-    let tail = mem::take(&mut self.batch);
-    if tail.is_empty() {
-      return;
+impl<'a, C> SystemBatchGuard<'a, C> {
+  pub(super) fn new(mailbox: &'a Mailbox<C>) -> Self {
+    Self { mailbox, batch: EarliestFirst::default() }
+  }
+
+  /// Takes what waits on the list, once the batch has been handled (Pekko's
+  /// `systemDrain`).
+  pub(super) fn refill(&mut self) {
+    if self.batch.is_empty() {
+      self.batch = self.mailbox.system.take().reversed();
     }
-    if self.mailbox.is_closed() {
-      drop(tail);
+  }
+
+  /// Hands out the next message, unless none is left or the mailbox has closed.
+  pub(super) fn next_message(&mut self) -> Option<SystemMessage> {
+    if self.mailbox.status.is_closed() {
+      None
     } else {
-      self.mailbox.restore_system_batch(tail);
+      self.batch.next()
+    }
+  }
+
+  /// Gives up what is left of the batch.
+  pub(super) fn into_rest(mut self) -> EarliestFirst<SystemMessage> {
+    mem::take(&mut self.batch)
+  }
+}
+
+impl<C> Drop for SystemBatchGuard<'_, C> {
+  fn drop(&mut self) {
+    let rest = mem::take(&mut self.batch);
+    if !rest.is_empty() {
+      // A closed list hands the rest back. The unwinding run has nobody left
+      // to route it, so it is dropped here, as Pekko loses it.
+      drop(self.mailbox.system.put_back(rest));
     }
   }
 }

@@ -18,6 +18,7 @@
 //! takes them off all at once.
 
 mod chain;
+mod earliest_first;
 mod latest_first;
 mod list_node;
 
@@ -29,6 +30,7 @@ use core::ops::ControlFlow;
 use portable_atomic::{AtomicUsize, Ordering};
 
 use chain::Chain;
+pub(crate) use earliest_first::EarliestFirst;
 pub(crate) use latest_first::LatestFirst;
 pub(crate) use list_node::ListNode;
 
@@ -137,6 +139,53 @@ impl<T: Send> AtomicList<T> {
     let latest = self.latest.swap(CLOSED, Ordering::AcqRel);
     // SAFETY: as for `take`.
     LatestFirst(unsafe { Chain::at(if is_node(latest) { latest } else { NONE }) })
+  }
+
+  /// Puts `rest`, which was taken off this list or belongs in front of it,
+  /// ahead of the values that are there. The caller is the only one that takes
+  /// from the list meanwhile.
+  ///
+  /// # Errors
+  ///
+  /// Hands `rest` back once the list is closed, with what it took off the list
+  /// meanwhile behind it.
+  pub(crate) fn put_back(&self, rest: EarliestFirst<T>) -> Result<(), EarliestFirst<T>> {
+    let mut rest = rest;
+    loop {
+      match self.publish_rest(self.gather(rest)) {
+        | ControlFlow::Break(outcome) => return outcome,
+        | ControlFlow::Continue(refused) => rest = refused,
+      }
+    }
+  }
+
+  /// The first step of a put-back: takes what has come since, and puts it
+  /// behind `rest`.
+  pub(crate) fn gather(&self, rest: EarliestFirst<T>) -> EarliestFirst<T> {
+    self.take().reversed().reverse_prepend(rest.reversed())
+  }
+
+  /// The second step of a put-back: makes `rest` the list if that is still
+  /// empty, and otherwise continues with `rest`. Breaks with what the put-back
+  /// comes to.
+  pub(crate) fn publish_rest(
+    &self,
+    rest: EarliestFirst<T>,
+  ) -> ControlFlow<Result<(), EarliestFirst<T>>, EarliestFirst<T>> {
+    let front = rest.reversed().0.into_first();
+    match self.latest.compare_exchange(NONE, front, Ordering::Release, Ordering::Acquire) {
+      | Ok(_) => ControlFlow::Break(Ok(())),
+      | Err(latest) => {
+        // SAFETY: `into_first` gave the nodes up just above, and the
+        // compare-and-set that failed told nobody their address.
+        let rest = LatestFirst(unsafe { Chain::at(front) }).reversed();
+        if latest == CLOSED {
+          ControlFlow::Break(Err(rest))
+        } else {
+          ControlFlow::Continue(rest)
+        }
+      },
+    }
   }
 
   /// Returns the address of the latest node, [`NONE`] or [`CLOSED`].

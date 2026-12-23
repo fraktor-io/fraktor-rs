@@ -199,7 +199,7 @@ requirements:
   - id: EARS-MBX-025
     parent: SRS-MBX-008
     pattern: unwanted
-    text: もしシステムメッセージのドレインの途中でパニックするか致死的なパニックが起きた場合、メールボックスはシステムメッセージの印を立て直して残りを処理させ、致死的なときはアクターの終了を果たさなければならない。
+    text: もしシステムメッセージのドレインの途中でパニックするか致死的なパニックが起きた場合、メールボックスは残りのシステムメッセージを後から届いたものより先に次の実行に処理させ、致死的なときはアクターの終了を果たさなければならない。
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
@@ -327,3 +327,14 @@ requirements:
       - docs/src/main/paradox/routing.md:341-353
       - actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala:73-93
       - actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala:100-124
+  - id: EARS-MBX-038
+    parent: SRS-MBX-004
+    pattern: ubiquitous
+    text: メールボックスのシステムメッセージの列は、常に、送信の途中で止まった送信者のためにほかの送信者も実行も閉鎖も待たせず、届いたシステムメッセージを届いた順に 1 度ずつ実行に渡すか dead letters の経路へ送り、閉じた後は何も受け取らず、残ったものを取り出す実行を必ず予約させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-272
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-347
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-368
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:487-527
+      - actor/src/main/scala/org/apache/pekko/dispatch/sysmsg/SystemMessage.scala:61-185

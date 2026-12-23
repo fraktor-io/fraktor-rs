@@ -20,6 +20,7 @@
 //! closes.
 
 use alloc::{boxed::Box, format};
+use core::ops::ControlFlow;
 use std::vec::Vec;
 
 use super::Mailbox;
@@ -31,7 +32,7 @@ use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::RunOutcome;
-use crate::kernel::dispatch::mailbox::SystemQueue;
+use crate::kernel::dispatch::mailbox::SystemBatchGuard;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::RunLimits;
@@ -40,6 +41,7 @@ use crate::kernel::dispatch::Throughput;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
+use crate::kernel::sync::atomic_list::ListNode;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
 use fraktor_actor_kernel_domain::actor::Address;
@@ -59,6 +61,9 @@ mod mailbox_send_admission_mbt_test;
 // The threads that these replays stop inside a call of the queue, and the queue
 // that calls its own mailbox back from there (#2528).
 mod queue_stops_test;
+
+// A queue that sends a system message to its own actor (#2439).
+mod system_send_from_queue_test;
 
 // The move of what an attached actor's mailbox kept to the queue its guardian
 // built, and the replay of specs/unstarted_queue.qnt (#95).
@@ -209,7 +214,10 @@ fn check(ops: &[Op], shared: bool) {
         }
       },
       | Op::SystemTake(member) => {
-        if members[member].gate.with(|gate| gate.system.pop_front()).is_some() {
+        // A run that handles one message and leaves the rest of its batch.
+        let mut batch = SystemBatchGuard::new(&members[member]);
+        batch.refill();
+        if batch.next_message().is_some() {
           tally.system_handled[member] += 1;
         }
       },
@@ -234,7 +242,7 @@ fn check(ops: &[Op], shared: bool) {
       assert_eq!(tally.dead, 0, "a team's queue never sends messages to dead letters: {context}");
     }
     for member in 0..2 {
-      let system_queued = members[member].gate.with(|gate| gate.system.len());
+      let system_queued = members[member].queued_system_messages().len();
       assert_eq!(
         tally.system_sent[member],
         tally.system_handled[member] + system_queued + tally.system_dead[member],
@@ -561,7 +569,7 @@ fn closing_a_mailbox_with_its_own_queue_hands_back_what_it_held() {
 }
 
 #[test]
-fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
+fn issue533_open_unwind_in_a_large_burst_leaves_its_last_message_to_the_next_run() {
   const BURST_SIZE: usize = 8_192;
 
   #[derive(Debug)]
@@ -609,8 +617,6 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   }
   mailbox.system_enqueue(SystemMessage::Create).expect("open");
   Mailbox::system_send(&mailbox, SystemMessage::Resume { cause: None }).expect("open");
-  let burst_capacity = mailbox.gate.with(|gate| gate.system.rest.capacity());
-  assert!(burst_capacity >= BURST_SIZE - 1);
 
   let mut seen = (0, 0);
   let run = ManualExecutor::pop_run(&executor).expect("the burst should be scheduled");
@@ -621,23 +627,15 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   assert_eq!(seen, (BURST_SIZE - 1, 0));
   assert!(!mailbox.is_closed());
   assert!(mailbox.has_cell());
-  assert!(mailbox.status_has_system_flag());
-  assert_eq!(mailbox.gate.with(|gate| (gate.system.len(), gate.system.rest.capacity())), (1, burst_capacity));
+  assert!(matches!(mailbox.queued_system_messages().as_slice(), [SystemMessage::Resume { cause: None }]));
 
   let run = ManualExecutor::pop_run(&executor).expect("the tail should be rescheduled");
   assert!(executor.is_empty(), "only one run should be rescheduled");
   assert!(matches!(run.run(&mut seen, None).outcome, RunOutcome::Idle));
   assert_eq!(seen, (BURST_SIZE, 1));
   assert!(!mailbox.has_system_messages());
-  assert!(!mailbox.status_has_system_flag());
   assert!(executor.is_empty());
   assert!(Mailbox::try_schedule(&mailbox).is_none());
-
-  let retained_capacity = mailbox.gate.with(|gate| gate.system.rest.capacity());
-  assert_eq!(
-    retained_capacity, 0,
-    "empty system queue retained slots after draining the tail of the {burst_capacity}-slot batch"
-  );
 }
 
 // A lock that panics when it is taken again while held, so that reaching the
@@ -696,7 +694,7 @@ fn priority_mailbox(
 fn the_priority_function_runs_outside_the_gate() {
   let (mailbox, _slot) = priority_mailbox(|slot, message| {
     let mailbox = slot.get().and_then(Weak::upgrade).expect("the mailbox");
-    assert!(!mailbox.has_system_messages());
+    assert!(mailbox.has_cell());
     MessagePriority::new(*message.downcast_ref::<u32>().expect("a u32") as i32)
   });
 
@@ -712,8 +710,7 @@ struct ReachesTheGate(Slot, Arc<atomic::AtomicBool>);
 impl Drop for ReachesTheGate {
   fn drop(&mut self) {
     if let Some(mailbox) = self.0.get().and_then(Weak::upgrade) {
-      let _ = mailbox.has_system_messages();
-      self.1.store(true, atomic::Ordering::SeqCst);
+      self.1.store(mailbox.has_cell(), atomic::Ordering::SeqCst);
     }
   }
 }
@@ -974,16 +971,6 @@ mod routed_startup_mbt_test {
 
 // The ways the tests make and read a mailbox. A mailbox of an actor is made
 // with `Mailbox::for_actor`, which names its dispatcher.
-impl SystemQueue {
-  fn iter(&self) -> impl Iterator<Item = &SystemMessage> {
-    self.first.iter().chain(&self.rest)
-  }
-
-  fn len(&self) -> usize {
-    self.iter().count()
-  }
-}
-
 impl<C: MailboxCell> Mailbox<C> {
   /// Reads the actor in its slot, or returns `None` when it is out or closed.
   /// `read` runs inside the gate's lock.
@@ -1050,19 +1037,19 @@ impl<C: MailboxCell> Mailbox<C> {
     self.waiting.last()
   }
 
-  /// Returns whether a system message is waiting.
-  pub(crate) fn has_system_messages(&self) -> bool {
-    self.has_queued_system_messages()
-  }
-
-  /// Returns the system messages that wait, in the order they arrived.
+  /// Returns copies of the system messages that wait, in the order they
+  /// arrived. It takes them off the list and puts the same nodes back, so the
+  /// front stays what it was, and nobody else may use the mailbox meanwhile.
   pub(crate) fn queued_system_messages(&self) -> Vec<SystemMessage> {
-    self.gate.with(|gate| gate.system.iter().cloned().collect())
-  }
-
-  /// Returns whether the "has system messages" flag is up.
-  pub(crate) fn status_has_system_flag(&self) -> bool {
-    self.status.has_system_messages()
+    let mut nodes: Vec<_> = self.system.take().collect();
+    nodes.reverse();
+    let put_back = |node: Box<ListNode<SystemMessage>>| {
+      let waiting = node.value.clone();
+      let published = self.system.publish(self.system.link(node));
+      assert!(matches!(published, ControlFlow::Break(Ok(()))), "somebody else uses the list");
+      waiting
+    };
+    nodes.into_iter().map(put_back).collect()
   }
 
   /// Takes the actor out of its slot, panicking when it is absent.

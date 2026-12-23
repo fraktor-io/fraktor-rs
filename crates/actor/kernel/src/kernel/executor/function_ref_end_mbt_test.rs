@@ -17,8 +17,8 @@
 //! reference `watched`, and the references `first` and `late` can watch it. Those
 //! three live in another system, which goes on. A function reference hands every
 //! notice on, so a test would see a second one. Both systems have locks of
-//! [`SectionLocks`], so a thread of a test can wait before every section. In the
-//! replay:
+//! [`SectionLocks`], so a thread of a test can wait before and after every section. In
+//! the replay:
 //!
 //! - `goOn` lets a thread go on until the reference looks different, or to its end if
 //!   that was the last step of the thread (`isLast`). The real threads take more
@@ -293,7 +293,7 @@ fn a_reference_tells_its_end_once_wherever_two_stops_meet() {
     at_every_place(|place| {
       let scene = Scene::new();
       let is_inside = step_by_step(stop(&scene)).run_around(place, second(&scene));
-      scene.assert_ended_once(&format!("{name}, the second stop comes before section {place}"));
+      scene.assert_ended_once(&format!("{name}, the second stop comes at place {place}"));
       is_inside
     });
   }
@@ -306,10 +306,10 @@ fn a_reference_tells_its_end_wherever_in_its_stop_the_system_is_asked_to_end() {
     let scene = Scene::new();
     let end_system = || {
       scene.end_system()();
-      assert!(scene.home.is_terminated(), "the system waits before section {place} of the stop");
+      assert!(scene.home.is_terminated(), "the system waits at place {place} of the stop");
     };
     let is_inside = step_by_step(scene.remove()).run_around(place, end_system);
-    scene.assert_ended_once(&format!("the system ends before section {place} of the stop"));
+    scene.assert_ended_once(&format!("the system ends at place {place} of the stop"));
     is_inside
   });
 }
@@ -319,8 +319,8 @@ fn a_reference_tells_its_end_wherever_in_the_end_of_the_system_it_is_stopped() {
   at_every_place(|place| {
     let scene = Scene::new();
     let is_inside = step_by_step(scene.end_system()).run_around(place, scene.remove());
-    assert!(scene.home.is_terminated(), "the system waits, the stop came before section {place} of its end");
-    scene.assert_ended_once(&format!("the stop comes before section {place} of the end of the system"));
+    assert!(scene.home.is_terminated(), "the system waits, the stop came at place {place} of its end");
+    scene.assert_ended_once(&format!("the stop comes at place {place} of the end of the system"));
     is_inside
   });
 }
@@ -347,7 +347,7 @@ fn a_reference_lets_go_of_all_that_it_watches_before_it_tells_anybody() {
     let is_inside = (0..place).all(|_| stop.next());
     if scene.told("first", &scene.reference.as_actor_ref()) > 0 {
       let held = [&scene.watched, &scene.late].map(|target| scene.holds(target));
-      assert_eq!(held, [false; 2], "what the reference holds before section {place} of the stop");
+      assert_eq!(held, [false; 2], "what the reference holds at place {place} of the stop");
     }
     stop.finish();
     is_inside
@@ -370,7 +370,7 @@ fn an_actor_that_comes_inside_a_stop_is_told_and_one_that_goes_is_not() {
       };
       let is_inside = step_by_step(scene.remove()).run_around(place, visit);
       scene.run_all();
-      let when = format!("before section {place} of the stop, elsewhere {is_elsewhere}");
+      let when = format!("at place {place} of the stop, elsewhere {is_elsewhere}");
       assert_eq!(*told.lock().unwrap(), [(reference, true, false)], "who comes {when}");
       assert_eq!(*not_told.lock().unwrap(), [], "who goes {when}");
       is_inside
@@ -408,7 +408,7 @@ fn one_of_two_removals_says_that_it_has_ended_the_reference() {
     let scene = Scene::new();
     let ended = Arc::new(AtomicUsize::new(0));
     let is_inside = step_by_step(scene.try_remove(&ended)).run_around(place, scene.try_remove(&ended));
-    assert_eq!(ended.load(Ordering::SeqCst), 1, "how many say so, the second one comes before section {place}");
+    assert_eq!(ended.load(Ordering::SeqCst), 1, "how many say so, the second one comes at place {place}");
     is_inside
   });
 }

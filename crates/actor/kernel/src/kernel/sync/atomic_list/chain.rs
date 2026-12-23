@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Nodes that are on no list any more.
+//! Nodes that are on no list, or on their way back to one.
 
 use alloc::boxed::Box;
 use core::marker::PhantomData;
@@ -46,6 +46,17 @@ impl<T> Chain<T> {
     Self { first, nodes: PhantomData }
   }
 
+  /// Returns a chain without nodes.
+  pub(super) const fn empty() -> Self {
+    // SAFETY: there is no node.
+    unsafe { Self::at(NONE) }
+  }
+
+  /// Gives the nodes up and returns the address of the first one.
+  pub(super) fn into_first(mut self) -> usize {
+    mem::replace(&mut self.first, NONE)
+  }
+
   pub(super) fn is_empty(&self) -> bool {
     self.first == NONE
   }
@@ -60,6 +71,21 @@ impl<T> Chain<T> {
     let node = unsafe { Box::from_raw(ptr::with_exposed_provenance_mut::<ListNode<T>>(self.first)) };
     self.first = node.link;
     Some(node)
+  }
+
+  /// Puts a node ahead of the others.
+  pub(super) fn push(&mut self, mut node: Box<ListNode<T>>) {
+    node.link = self.first;
+    self.first = Box::into_raw(node).expose_provenance();
+  }
+
+  /// Puts the nodes of this chain ahead of those of `rest`, the first of them
+  /// last (Pekko's `reverseInner`).
+  pub(super) fn reversed_onto(mut self, mut rest: Self) -> Self {
+    while let Some(node) = self.pop() {
+      rest.push(node);
+    }
+    rest
   }
 }
 

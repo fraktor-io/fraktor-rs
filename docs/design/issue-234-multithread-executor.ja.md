@@ -335,7 +335,7 @@ bounded のキューが満杯で、push の待ち時間だけ待つとき（`Blo
   （`ActorTree`）のロックを取ってよい。アクターが両方に同時に現れるようにするためである。木の区間は、ほかのロックを取らない。
 - Balancing（再レビュー L7）：門は一員ごと、通常のキューは team で共有するので、ロックが 2 つに分かれる。送るときは、
   門を見ずに共有のキューに積む（原典 `BalancingDispatcher.scala:106-109` は、止まった一員宛ても共有のキューに積む）。
-  門は、その一員の system message のキューと、閉じたかどうかを守るだけに使う。したがって、Balancing でも門と
+  門は、閉じたかどうかと、#2439 まではその一員の system message のキューを守るだけに使う。したがって、Balancing でも門と
   共有のキューのロックを同時に持つことはない
 - ロックを外してから送る。今の `EventStreamBus::publish_through`（`event_stream_bus.rs`。`state.lock().recipients_of(class)`
   で写してから送る）がこの形である。段 4 で共有の表を足すときも、これを守る。
@@ -510,7 +510,7 @@ build できることを守る。
 | 2 | 予約の印は `fetch_or` の 1 手で立て、0 から 1 にした送り手だけがプールに頼む | 入れる | 段 2 | `set_as_scheduled` を、`prev = fetch_or(SCHEDULED)` で、`prev` に scheduled も closed も無いときだけ予約する形にする。CAS の繰り返しより短く、CAS の無い target でも `portable-atomic` で書ける。suspend の数は見ない（Pekko の `setAsScheduled` も closed と scheduled の bit しか見ない）。そのため、送り手が「予約してよいか」を読んでから `fetch_or` するまでに、そのアクターが suspend されると、仕事の無い予約が 1 回起きうる（Pekko でも同じ）。その実行は何もせずに終わるので、利用者の見る振る舞いは変わらない。根拠は Pekko 2.0.0 の `Mailbox.scala` である。`setAsScheduled`（`:216`）が見るのは `shouldScheduleMask = 3`（Closed と Scheduled の 2 ビット）だけで、suspend の数（4 以上のビット）は見ない。suspend の確かめは `canBeScheduledForExecution`（`:255`）の別の読みなので、仕事の無い予約は Pekko でも起きる。今の仕様の I13 は、読みと書きを 1 手にまとめているので、この予約を禁じる。I13 を弱めるのは、意味論のずれを直すためではない（どちらの I13 も、Pekko が許す範囲の中で、利用者の見る振る舞いは同じ）。`fetch_or` の 1 手で予約するためである。弱めた I13 で Quint の検査を通したことと、強い I13 でしか捉えられない筋書きが無いことは、§3.10 にある。段 2 で、その形を仕様に入れてから実装する |
 | 3 | キューのロックをやめ、adaptor ごとに列を差し替えられるようにする（std と tokio はロックを使わない列、embassy は固定長の列）。取り出す側はまとめて取る | 入れる。ただし kernel の既定の列はロックつきのまま。#95 からは、kernel の `UnboundedQueue` の送り手は、どの adaptor でもロックを取らない（[設計](./issue-95-lock-free-default-queue.ja.md)） | 段 2（`MessageQueueFactory` の port）、段 5（std のロックを使わない列）、embassy の adaptor（固定長の列） | 列は `MessageQueueFactory` で差し替える。ロックを使わない列では、門の作り（閉じたかを見ることと積むことを分けない。I6）を別の手で得る必要がある。その形は段 5 の設計で決め、Quint で `LateEnqueue` の負の対照が破れることを確かめてから入れる。取り出す側は、1 回の実行で throughput 件までをまとめて取る |
 | 4 | メッセージを列の枠に直接入れ、1 件ごとの割り当て（`Box`）を避ける | 今は入れない | —（typed の層のゴールで考え直す） | 今の層は Pekko の classic（untyped）で、メッセージは何の型でもよい（`Message` は `Arc<dyn Any + Send + Sync>`）。型を消すために、1 件ごとの割り当ては残る。heph や ector は、アクターごとにメッセージの型が 1 つに決まる（typed）ので、列の枠に直接入れられる。typed の層を作るゴールで考え直す。`Envelope` そのものは今も `VecDeque` の枠に直接入っている |
-| 5 | 「system message がある」の印を状態の語に同居させ、1 件ごとに system message の列を見に行かない | 入れる | 段 2 | `MailboxStatus` の bit 2 を印にし、suspend の数を bit 3 から上へ移す。送り手は、system message を積んでから印を立てる。実行する側は、印を下ろしてから列を空にする。この順を逆にすると、下ろす直前に積まれたものが取り残される。段 2 で、仕様にこの印と、順を逆にした負の対照を足してから実装する |
+| 5 | 「system message がある」の印を状態の語に同居させ、1 件ごとに system message の列を見に行かない | 入れる | 段 2 | `MailboxStatus` の bit 2 を印にし、suspend の数を bit 3 から上へ移す。送り手は、system message を積んでから印を立てる。実行する側は、印を下ろしてから列を空にする。この順を逆にすると、下ろす直前に積まれたものが取り残される。段 2 で、仕様にこの印と、順を逆にした負の対照を足してから実装する。#2439 で印をなくした。Pekko と同じく、system message の列の先頭が答える。bit 2 は使わない |
 | 6 | 決まった件数（throughput）をさばいたら手放す。同じスレッドで送った相手は、次に動かす | 1 つ目はすでに入っている。2 つ目は入れる | 1 つ目は §3.5 と I7。2 つ目は段 5 | 1 回の実行で throughput 件まで処理して手放す（`throughputRespected`）。2 つ目は std のスレッドプールの最適化で、worker が `receive` の中で予約したメールボックスを、次に自分で動かす枠に置く。飢えを防ぐため、tokio と同じく続けて使うのは 3 回までにする。アクターの間の処理の順は、Pekko も約束していない（同じ送り手から同じ宛先への順だけを約束する）ので、意味論は変わらない |
 
 ### 3.9 1 回の実行で処理する件数（オーナーの訂正）と `run_one`
@@ -592,6 +592,8 @@ scratchpad の写しの仕様で確かめた（§10 の 16）。この PR の `m
   空にする。予約の 1 手目は、印ではなくキューを読む（印は、そのメッセージを処理したあとも立ったままのことがあり、印を読むと
   仕事の無い予約が増えて I13 が破れるため）
 - 負の対照 `ClearFlagAfterDrain`（列を空にしてから印を下ろす）と、不変条件 `noHiddenSystemMessage` を足した
+- #2439 で、印と、その 2 つの負の対照と、`noHiddenSystemMessage` を外した。それからは、system message はロックの無い列に
+  並ぶ。その手順は `system_message_list.qnt` に書いてある
 
 流したのは scratchpad の写しで、`init<モード>` と比べるための `invariantStrongI13`（`invariant` と強い I13）、`invariantNoI13`
 （I13 を外した形）を足しただけである。backend は rust（60 手でも落ちなかった）。正しい形は typescript の backend でも流した。
@@ -624,7 +626,7 @@ R4 を含むすべての変異とモードを捉える。
 | I8 | 受け付けたメッセージは、処理済み、キューの中、処理中、dead letters のどれかにある | I6 と、閉じるときに dead letters へ流すこと | `messagesConserved` |
 | I9 | 同じ送り手から同じ宛先への順序は保つ（FIFO のキューで）。priority のキューは優先度の順、stable なら同じ優先度の中で FIFO | キューの実装 | Quint には無い。PBT（§7.3） |
 | I10 | あるメッセージの処理で書いた値は、次のメッセージの処理から見える。次の処理が別のスレッドでも見える | scheduled の bit の操作を AcqRel、キューのロックと `ActorCell` のロックで acquire と release がつながる | Quint は逐次一貫なので扱えない。ConsistencySpec と stress テスト（§7.3） |
-| I11 | system message は、実行の始めと、通常のメッセージ 1 件ごとのあとに、届いている分をすべて処理する。system message を追い越す通常のメッセージは、多くても 1 件（直前の処理し切りのあとで system message が届き、その直後に取り出したもの） | §3.5 の 1 と 2 | `systemBeforeNormal`（`drainDone` のあとでしか `startInvoke` できない。負の対照は `MessagesBeforeSystem`）と `noSystemSinceDrain`（空を確かめたあとで system message の処理を始めたら、列が空になるのを確かめ直すまで通常のメッセージを取れない。負の対照は `PartialDrain`。Devin の指摘、PR #236）。段 2 から `noHiddenSystemMessage`（開いたメールボックスの system message は、印が立っているか、印を下ろした実行が列を空にしている途中にある。負の対照は `ClearFlagAfterDrain`。§3.8 の工夫 5） |
+| I11 | system message は、実行の始めと、通常のメッセージ 1 件ごとのあとに、届いている分をすべて処理する。system message を追い越す通常のメッセージは、多くても 1 件（直前の処理し切りのあとで system message が届き、その直後に取り出したもの） | §3.5 の 1 と 2 | `systemBeforeNormal`（`drainDone` のあとでしか `startInvoke` できない。負の対照は `MessagesBeforeSystem`）と `noSystemSinceDrain`（空を確かめたあとで system message の処理を始めたら、列が空になるのを確かめ直すまで通常のメッセージを取れない。負の対照は `PartialDrain`。Devin の指摘、PR #236）。段 2 から `noHiddenSystemMessage`（開いたメールボックスの system message は、印が立っているか、印を下ろした実行が列を空にしている途中にある。負の対照は `ClearFlagAfterDrain`。§3.8 の工夫 5）も見ていた。#2439 で印と一緒に外した |
 | I12 | system message も失われない。処理済み、キューの中、dead letters のどれかにある。閉じるときの残りと、閉じたあとに来たものは dead letters へ行く（DeathWatch のため。dead letters は Watch に DeathWatchNotification を返す） | 原典 `Mailbox.scala:318-338`、`:503-505` と同じ | `systemMessagesConserved` |
 | I13 | プールに入ったメールボックスには、その実行でできる仕事が必ずある。ただし、予約した呼び出し元が 1 手目で仕事を読み、2 手目の `fetch_or` までに仕事が無くなった場合を除く（Pekko でも起きる空の実行。§3.10）。suspend 中を通常のメッセージで予約しない | `can_be_scheduled`（キューを読む。印は読まない） | `submittedWithWorkOrStaleRead`（段 2 から。強い形の `submittedOnlyWithWork` は `invariant` の外に残し、`staleReadSubmitsARunTest` で破れることを示す） |
 | I14 | 何も進行中でない（送り手が途中にいない、実行も予約も無い、親の判断も待っていない、fatal のあとのシステムの終了も負っていない）とき、開いたメールボックスは、できる仕事をやり終えている。suspend されているのは、外からの Suspend がまだ Resume で打ち消されていないときだけ | I3 と、失敗のたびに親が Resume を返すこと | `settledMeansIdle`（幽霊の変数 `externalSuspendsPending` は、外からの Suspend で 1 増え、外からの Resume で 1 減る。再レビュー L5）。段 3 から、「何も進行中でない」に「catcher の無い panic（原典の fatal）のあとの、システムの終了が済んでいる」を含める（§11.11.7。fatal のあとに原典が約束するのはシステムの終了だけである）。catcher が捕まえた失敗は、親の判断が済むまで進行中なので、例外は無い |
@@ -721,7 +723,7 @@ suspend されている」状態で待つ（T1）。この状態はこの仕様�
 | `LateEnqueue` | closed を見るのと積むのが 2 手 | `closedHoldsNothing` | `lateEnqueueLeavesAMessageInAClosedMailboxTest`（正しい形は `sendAfterCloseIsADeadLetterTest`） |
 | `MessagesBeforeSystem` | 待っている system message を処理し切らずに、次の通常のメッセージを取る | `systemBeforeNormal` | `messagesBeforeSystemOvertakesTest`（正しい形は `systemMessageGoesBeforeTheNextMessageTest`） |
 | `PartialDrain` | 空を確かめたあとに届いた system message を処理し始めたのに、処理し切る前に通常のメッセージを取る（前の版の仕様の Fixed がこの形を許していた。Devin の指摘、PR #236） | `noSystemSinceDrain` | `partialDrainLetsAMessageOvertakeTest`（正しい形は `startedDrainIsFinishedBeforeTheNextMessageTest`） |
-| `ClearFlagAfterDrain` | 実行が system message の列を空にしてから印を下ろす（§3.8 の工夫 5 の順を逆にした形。段 2 で足した） | `noHiddenSystemMessage`、`systemBeforeNormal` | `clearFlagAfterDrainHidesASystemMessageTest`（正しい形は `systemMessageDuringTheDrainIsHandledTest`） |
+| `ClearFlagAfterDrain` | 実行が system message の列を空にしてから印を下ろす（§3.8 の工夫 5 の順を逆にした形。段 2 で足し、#2439 で印と一緒に外した） | `noHiddenSystemMessage`、`systemBeforeNormal` | `clearFlagAfterDrainHidesASystemMessageTest`（正しい形は `systemMessageDuringTheDrainIsHandledTest`） |
 | `DropSystemOnClose` | 閉じるときに残りの system message を捨て、閉じたあとの system message も捨てる。この仕様の最初の版（`e702bbe`）の誤りである（設計レビュー H2） | `systemMessagesConserved` | `dropSystemOnCloseLosesAWatchTest`（正しい形は `remainingSystemMessagesAreDeadLettersTest`、`systemMessageAfterCloseIsADeadLetterTest`） |
 | `CloseDuringRun`、`KeepQueuedRun`、`PanicKeepsScheduled`、`PanicDropsSysFlag`、`PanicAsRecoverable`、`SilentSystemFailure` | 段 3 で足した 6 つ（§11.11.7 の表） | `noInvokeAfterClose`、`submittedWithWorkOrStaleRead`、`scheduledMatchesTheRun`、`noHiddenSystemMessage`、`settledMeansIdle`、`lossOnlyWhenFatal` | §11.11.7 の表 |
 
@@ -994,7 +996,7 @@ S5〜S7 が大きいのは、今の実行器が宛先を線形に探すためで
 | | run parasitic future callbacks on the dispatcher thread completing the promise（1） | 6 | `system.dispatcher.execute` が呼んだスレッドの外で走ることを見る。段 6 の「クロージャを実行する口」で移せる |
 | | work with same-thread dispatcher plus blocking、work with same-thread dispatcher as executor with blocking（2） | 7b | 中身は CallingThread の再入と、CallingThreadDispatcher をまとめる実行器として使うこと |
 | | be instantiable、work with tasks that use blocking{} multiple times、work with tasks that block inside blocking、work with same-thread executor plus blocking（4） | — | Scala の `ExecutionContext.fromExecutor`、`blocking {}`、`ExecutionContext.parasitic`。人間の判断（`do_not_port` の候補） |
-| SystemMessageListSpec（6） | 6 ケース | — | 原典の `LatestFirstSystemMessageList` と `EarliestFirstSystemMessageList`（侵入型の連結リスト）を対象にする。この設計の system message のキューはロックつきの `VecDeque` で、同じ型を作らない。同じ型を作るか、`do_not_port` かケースの除外の候補にするかは、§9.3 の D4（`not_built` には当たらない。設計レビュー L2） |
+| SystemMessageListSpec（6） | 6 ケース | — | 原典の `LatestFirstSystemMessageList` と `EarliestFirstSystemMessageList`（侵入型の連結リスト）を対象にする。この設計の system message のキューはロックつきの `VecDeque` で、同じ型を作らなかった（§9.3 の D4）。#2439 で両方の型を作り（`sync/atomic_list/`）、6 ケースを写した（`sync/system_message_list_spec_test.rs`） |
 
 ## 9. 決めること
 
@@ -1033,7 +1035,7 @@ S5〜S7 が大きいのは、今の実行器が宛先を線形に探すためで
 | 番号 | 問い | 推奨 | 付けた条件 |
 |:---|:---|:---|:---|
 | D3 | dispatcher の Spec で人間の判断が要るケース（§8 の「—」）を、いつ上げるか | 各 Spec の移植の issue で、その場で提案として上げる | 提案の前提になる事実を今のうちに直しておく。ExecutionContextSpec の分け方（M6）、区分の取り違え（L2）、DispatcherShutdownSpec の測り方（L7）。どれも §8 に入れた |
-| D4 | SystemMessageListSpec の扱い | system message のキューは `VecDeque` にする。この Spec は、`do_not_port` かケースの除外の候補として人間に出す | `not_built` ではない（L2）。台帳の定義（`ledger-schema-draft.md` の「作らない区分」）は「原典の言語（Java、Scala）のための補助そのもの」で、SystemMessageList は Pekko の内部のデータ構造だからである。性能で要ると分かったら、原典と同じ侵入型の連結リストに替える |
+| D4 | SystemMessageListSpec の扱い | system message のキューは `VecDeque` にする。この Spec は、`do_not_port` かケースの除外の候補として人間に出す | `not_built` ではない（L2）。台帳の定義（`ledger-schema-draft.md` の「作らない区分」）は「原典の言語（Java、Scala）のための補助そのもの」で、SystemMessageList は Pekko の内部のデータ構造だからである。性能で要ると分かったら、原典と同じ侵入型の連結リストに替える。#2439 で、Pekko の実行モデルに合わせるために替え、この Spec を写した |
 | D5 | 段 1 で、ロックを取れなかったときの振る舞い | panic する（今の `RefCell` の二重借用と同じ） | 段 1 の完了条件に、再入が止まらずに panic することのテストを足す。`ActorSystem` と `WeakActorSystem` の rustdoc に、「複数スレッドで使える形になる段 5 より前は、別のスレッドから同時に使うと panic する」と書く（M3） |
 
 ## 10. 動かしたコマンドと結果
@@ -1228,7 +1230,7 @@ bot の記録 `pr236-design-rereview3.md` にある。M1 と M2 はオーナー�
 | 項目 | 決めた形 | 理由 |
 |:---|:---|:---|
 | 予約の 1 手目が読むもの | 印ではなく、通常のキューと system message のキューを読む（Pekko の `canBeScheduledForExecution` の hint は使わない） | 印や hint を読むと、仕事の無い予約が、古い読み（§3.10）より広く起きる。仕様の `register` はキューを読み、弱めた I13 はそれを前提にする。状態の語は 1 回だけ読み、閉じていればキューを読まず、suspend 中なら system message のキューだけを読む（独立レビューの低 3。scheduled の bit で読みを省くことはしない。省くと LostWakeup になる） |
-| system message の印を立てる時点 | 門のロックの中で、積んだ直後に立てる | キューを見る者は、印より先にメッセージを見ない。仕様の `control` の 1 手に当たる |
+| system message の印を立てる時点（#2439 で印をなくすまで） | 門のロックの中で、積んだ直後に立てる | キューを見る者は、印より先にメッセージを見ない。仕様の `control` の 1 手に当たる |
 | `RawLock` | `unsafe trait` にした。安全の条件は、1 回の呼び出しで区間を 1 度だけ走らせること、同じロックの区間を同時に走らせないこと（別のスレッドや割り込みだけでなく、同じスレッドの再入も入れない。再入した `lock` は panic してもよいし止まってもよいが、区間に入ってはいけない）、前の区間の書き込みを次の区間に見せること（ロックを取るのが acquire、外すのが release）、巻き戻りでロックを外すこと。毒を無視して次の区間を走らせるのは、安全の条件ではなく kernel が求める振る舞い | `LockCell` は区間の中で `&mut T` を渡すので、排他を守らない実装があると安全なコードから未定義の振る舞いになる。`lock_api` の `RawMutex` も unsafe trait である。embassy-sync の `CriticalSectionRawMutex` と `ThreadModeRawMutex`、`critical_section::with` は、同じスレッドからの再入を許す（embassy-sync の `Mutex` が健全なのは、`&T` しか渡さず、借用の検査を中の `RefCell` に任せるため）。そのため embassy の adaptor は、これらにそのまま任せず、ロックごとの「区間の中」の印などで再入を断ってから区間を走らせる（独立レビューの中 2、PR #273） |
 | `kernel::sync` の可視性 | `pub mod sync;` にした（§3.2 の「可視性なしの `mod sync;`」から変えた） | adaptor が実装する port（`RawLock`、`LockFactory`）を公開するため。原子操作の型は今までどおり再公開しない |
 | `Mailbox` が持つアクター | `Mailbox<C: MailboxCell>` の型引数にした。`MailboxCell` は `invoke` と `system_invoke`（Pekko の `ActorCell` の 2 つの入口） | 段 2 は配線しないので、`ActorCell` をまだ入れられない。段 3 で `C` を `ActorCell` にする |
@@ -1702,7 +1704,7 @@ suspend を許していた（幽霊の変数 `panickedSystemMessages`）。こ�
 | `CloseDuringRun` | 実行がセルを持っている間に、外から閉じる | `noInvokeAfterClose` | `closeDuringRunInvokesAClosedActorTest`（正しい形は `closeOutsideWaitsForTheRunTest`） |
 | `KeepQueuedRun` | 外から閉じるときに、待っている `Run` を列に残す | `submittedWithWorkOrStaleRead` | `keepQueuedRunSubmitsAClosedMailboxTest`（正しい形は `closeOutsideTakesTheWaitingRunTest`） |
 | `PanicKeepsScheduled` | 巻き戻りで、セルは戻すが bit を下ろさない（段 2 の guard） | `scheduledMatchesTheRun` | `panicKeepsTheBitAndStrandsTheMailboxTest`（正しい形は `panicInReceiveReschedulesTheRestTest`） |
-| `PanicDropsSysFlag` | system message の途中の巻き戻りで、印を立て直さない | `noHiddenSystemMessage` | `panicDropsTheFlagAndHidesASystemMessageTest`（正しい形は `panicInTheDrainRaisesTheFlagAgainTest`） |
+| `PanicDropsSysFlag`（#2439 で印と一緒に外した） | system message の途中の巻き戻りで、印を立て直さない | `noHiddenSystemMessage` | `panicDropsTheFlagAndHidesASystemMessageTest`（正しい形は `panicInTheDrainRaisesTheFlagAgainTest`） |
 | `PanicAsRecoverable` | catcher の無い panic のあとも、システムが何も無かったように続く（前の版の設計。終了を負わない） | `settledMeansIdle`、`lossOnlyWhenFatal` | `panicAsRecoverableLosesAResumeTest`（正しい形は `fatalPanicOwesTheTerminationTest`） |
 | `SilentSystemFailure` | catcher が捕まえた system message の失敗で、その 1 件を効果なしに捨て、suspend も親への通知もしない | `settledMeansIdle` | `silentSystemFailureLeavesTheActorSuspendedTest`（正しい形は `failedSystemMessageAsksTheParentTest`） |
 

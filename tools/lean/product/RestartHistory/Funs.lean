@@ -4141,7 +4141,7 @@ impl_def
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::clone]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:9-26:14
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 27:9-27:14
     Visibility: public -/
 def
   dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCloneClone.clone
@@ -4151,7 +4151,7 @@ def
   ok self
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:9-26:14 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 27:9-27:14 -/
 @[reducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCloneClone
   : core.clone.Clone dispatch.mailbox.mailbox_status_word.MailboxStatusWord
@@ -4161,7 +4161,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCloneClone
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:16-26:20 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 27:16-27:20 -/
 @[reducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreMarkerCopy
   : core.marker.Copy dispatch.mailbox.mailbox_status_word.MailboxStatusWord
@@ -4171,7 +4171,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreMarkerCopy
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord> for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::eq]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:22-26:31
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 27:22-27:31
     Visibility: public -/
 def
   dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpPartialEqMailboxStatusWord.eq
@@ -4182,7 +4182,7 @@ def
   ok (self = other)
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord> for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:22-26:31 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 27:22-27:31 -/
 @[reducible]
 impl_def
   dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpPartialEqMailboxStatusWord
@@ -4195,7 +4195,7 @@ impl_def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:22-26:31 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 27:22-27:31 -/
 @[reducible]
 def
   dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreMarkerStructuralPartialEq
@@ -4204,7 +4204,7 @@ def
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::assert_fields_are_eq]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:33-26:35
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 27:33-27:35
     Visibility: public -/
 def
   dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpEq.assert_fields_are_eq
@@ -4214,7 +4214,7 @@ def
   ok ()
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:33-26:35 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 27:33-27:35 -/
 @[reducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpEq :
   core.cmp.Eq dispatch.mailbox.mailbox_status_word.MailboxStatusWord := {
@@ -4225,30 +4225,22 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpEq :
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::CLOSED]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 32:2-32:28
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 33:2-33:28
     Visibility: public -/
 @[global_simps, irreducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.CLOSED : Std.U32 :=
   1#u32
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::SCHEDULED]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 34:2-34:31
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 35:2-35:31
     Visibility: public -/
 @[global_simps, irreducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED
   : Std.U32 :=
   2#u32
 
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::HAS_SYSTEM_MESSAGES]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 36:2-36:41
-    Visibility: public -/
-@[global_simps, irreducible]
-def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES
-  : Std.U32 :=
-  4#u32
-
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::SUSPEND_UNIT]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 38:2-38:34
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 37:2-37:34
     Visibility: public -/
 @[global_simps, irreducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT
@@ -4256,15 +4248,12 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT
   8#u32
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::SHOULD_NOT_PROCESS]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 40:2-40:85
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 40:2-40:55
     Visibility: public -/
 @[global_simps, irreducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SHOULD_NOT_PROCESS
   : Std.U32 :=
-  let i :=
-    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED |||
-      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES
-  ~~~ i
+  ~~~ dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::new]:
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 44:2-46:3
@@ -4315,20 +4304,8 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_scheduled
       dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED)
   ok (i != 0#u32)
 
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::has_system_messages]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 74:2-76:3
-    Visibility: public -/
-def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.has_system_messages
-  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
-  Result Bool
-  := do
-  let i ←
-    lift (self &&&
-      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES)
-  ok (i != 0#u32)
-
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::is_suspended]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 80:2-82:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 74:2-76:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_suspended
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
@@ -4338,7 +4315,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_suspended
     dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT)
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::suspend_count]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 86:2-88:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 80:2-82:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.suspend_count
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
@@ -4347,7 +4324,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.suspend_count
   self / dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::should_process_message]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 93:2-95:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 87:2-89:3
     Visibility: public -/
 def
   dispatch.mailbox.mailbox_status_word.MailboxStatusWord.should_process_message
@@ -4360,7 +4337,7 @@ def
   ok (i = 0#u32)
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::can_be_scheduled]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 101:2-109:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 95:2-103:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.can_be_scheduled
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord)
@@ -4381,7 +4358,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.can_be_scheduled
          else ok has_system_messages
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::set_as_scheduled_won]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 114:2-116:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 108:2-110:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.set_as_scheduled_won
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
@@ -4394,7 +4371,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.set_as_scheduled_won
   ok (i1 = 0#u32)
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::with_scheduled]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 120:2-122:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 114:2-116:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.with_scheduled
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
@@ -4406,7 +4383,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.with_scheduled
   ok i
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::without_scheduled]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 126:2-128:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 120:2-122:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.without_scheduled
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
@@ -4417,33 +4394,8 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.without_scheduled
   let i1 ← lift (self &&& i)
   ok i1
 
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::with_system_flag]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 132:2-134:3
-    Visibility: public -/
-def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.with_system_flag
-  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
-  Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord
-  := do
-  let i ←
-    lift (self |||
-      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES)
-  ok i
-
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::without_system_flag]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 138:2-140:3
-    Visibility: public -/
-def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.without_system_flag
-  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
-  Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord
-  := do
-  let i ←
-    lift (~~~
-      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES)
-  let i1 ← lift (self &&& i)
-  ok i1
-
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::become_closed_won]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 145:2-147:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 127:2-129:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.become_closed_won
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
@@ -4455,7 +4407,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.become_closed_won
   ok (i = 0#u32)
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::with_closed]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 151:2-153:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 133:2-135:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.with_closed
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
@@ -4467,7 +4419,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.with_closed
   ok i
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::suspend_step]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 158:2-166:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 140:2-148:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.suspend_step
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
@@ -4491,7 +4443,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.suspend_step
       ok (some (next, ¬ b1))
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::resume_step]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 171:2-177:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 153:2-159:3
     Visibility: public -/
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.resume_step
   (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
@@ -4514,7 +4466,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.resume_step
       dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT))
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::default::Default for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::default]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 181:2-183:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 163:2-165:3
     Visibility: public -/
 def
   dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreDefaultDefault.default
@@ -4522,7 +4474,7 @@ def
   dispatch.mailbox.mailbox_status_word.MailboxStatusWord.new
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::default::Default for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 180:0-184:1 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 162:0-166:1 -/
 @[reducible]
 def
   dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreDefaultDefault

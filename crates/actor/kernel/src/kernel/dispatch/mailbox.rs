@@ -34,7 +34,6 @@ mod run_report;
 mod sender_admissions;
 mod status;
 mod system_batch_guard;
-mod system_queue;
 mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
@@ -52,7 +51,10 @@ use crate::kernel::{
     RunLimits, SystemMessage, Throughput,
   },
   message::Envelope,
-  sync::{Arc, LockCell, Weak},
+  sync::{
+    atomic_list::{AtomicList, EarliestFirst},
+    Arc, LockCell, Weak,
+  },
 };
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::sync::LockFactory;
@@ -74,7 +76,6 @@ pub(crate) use run_report::RunReport;
 pub(crate) use sender_admissions::SenderAdmissions;
 pub(crate) use status::MailboxStatus;
 use system_batch_guard::SystemBatchGuard;
-pub(crate) use system_queue::SystemQueue;
 use waiting_run::WaitingRun;
 
 #[cfg(test)]
@@ -82,22 +83,29 @@ use waiting_run::WaitingRun;
 mod tests;
 
 /// The mailbox of one actor: its status, the gate, its queue of normal
-/// messages, its queue of system messages, and the actor itself.
+/// messages, its list of system messages, and the actor itself.
 ///
 /// Mirrors `org.apache.pekko.dispatch.Mailbox`.
 /// The behaviour of the status and of scheduling is the fixed mailbox of
 /// `specs/mailbox_scheduling.qnt`.
 ///
 /// **The gate.** The status says whether the mailbox is closed, and the gate
-/// guards the close and the queue of system messages. A queue that
-/// [closes on its drain](MessageQueue::closes_on_drain), as the default one
-/// does, knows of the close too, because only a close drains it. No other
-/// queue does. A mailbox of a balancing team shares its queue with the team:
-/// a sender puts the message on the shared queue without looking at the gate,
-/// and closing leaves the shared queue to the rest of the team (Pekko's
-/// `BalancingDispatcher.scala:75-90` and `:106-109`). Until the guardian has
-/// started an attached member, what is sent to it waits in its own mailbox and
-/// goes through the gate, as for any other actor.
+/// guards the close. A queue that [closes on its
+/// drain](MessageQueue::closes_on_drain), as the default one does, knows of the
+/// close too, because only a close drains it. No other queue does. A mailbox of
+/// a balancing team shares its queue with the team: a sender puts the message on
+/// the shared queue without looking at the gate, and closing leaves the shared
+/// queue to the rest of the team (Pekko's `BalancingDispatcher.scala:75-90` and
+/// `:106-109`). Until the guardian has started an attached member, a normal
+/// message for it waits in its own mailbox and goes through the gate, as for any
+/// other actor.
+///
+/// **System messages.** They lie on a list whose senders take no lock, and
+/// whose front says whether one waits and whether the mailbox still takes
+/// them, as in Pekko's `DefaultSystemMessageQueue` (`Mailbox.scala:487-527`).
+/// The run of the mailbox takes them all at once, and the close leaves the
+/// mark there that turns later ones away. `specs/system_message_list.qnt`
+/// describes the steps.
 ///
 /// **Scheduling.** [`try_schedule`](Self::try_schedule) reads whether a run
 /// would have work, then sets the scheduled bit with one `fetch_or`; only the
@@ -127,14 +135,15 @@ mod tests;
 // a queue takes the gate only from a call made outside it.
 //
 // A queue may be the user's, and Pekko lets it send any message to its own
-// actor from any call. A system message takes the gate, so the gate is left
-// before the queue classifies an envelope (invariant I16), puts one first, takes
-// one that waited for the actor's start, or is drained (#2528). Three calls of
-// `enqueue_classified` still run inside the gate, and a queue that sends a
-// system message to its own actor from one of them panics or never returns: a
-// send to a router's head that has not started routing, a send while the queue
-// of an attached actor is being built, and the end of
-// `UnstartedQueue::build_and_move`. #2439 removes the gate.
+// actor from any call. A system message takes no gate, but a run that it starts
+// on the same thread does, as on the calling-thread dispatcher, and so may a
+// normal message. So the gate is left before the queue classifies an envelope
+// (invariant I16), puts one first, takes one that waited for the actor's start,
+// or is drained (#2528). Three calls of `enqueue_classified` still run inside
+// the gate: a send to a router's head that has not started routing, a send
+// while the queue of an attached actor is being built, and the end of
+// `UnstartedQueue::build_and_move`. A queue that needs the gate from inside one
+// of them panics or never returns. #2439 removes the gate.
 pub(crate) struct Mailbox<C> {
   status: MailboxStatus,
   /// The run that waits for a thread of the mailbox's executor (#105).
@@ -144,8 +153,7 @@ pub(crate) struct Mailbox<C> {
   pub(crate) ctd_lock: super::calling_thread::CallingThreadLock,
   gate: LockCell<MailboxGate<C>>,
   admissions: SenderAdmissions,
-  /// Whether the gate's system queue holds a message, copied for senders.
-  system_queued: AtomicBool,
+  system: AtomicList<SystemMessage>,
   routing_head: AtomicBool,
   queue: Arc<dyn MessageQueue>,
   /// The balancing team that `queue` belongs to.
@@ -222,13 +230,9 @@ impl<C: MailboxCell> Mailbox<C> {
       processing: AtomicBool::new(false),
       started: AtomicBool::new(true),
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
-      gate: LockCell::new(
-        locks.new_lock(),
-        "Mailbox::gate",
-        MailboxGate { system: SystemQueue::default(), cell: slot, startup_enqueues: None },
-      ),
+      gate: LockCell::new(locks.new_lock(), "Mailbox::gate", MailboxGate { cell: slot, startup_enqueues: None }),
       admissions: SenderAdmissions::new(),
-      system_queued: AtomicBool::new(false),
+      system: AtomicList::new(),
       routing_head: AtomicBool::new(false),
       queue,
       team,
@@ -430,9 +434,8 @@ impl<C: MailboxCell> Mailbox<C> {
     Ok((to_route, dispatched))
   }
 
-  /// Puts a system message on the system queue and, when this send wins the
-  /// scheduled bit, hands the run to the dispatcher (Pekko's
-  /// `systemDispatch`).
+  /// Puts a system message on its list and, when this send wins the scheduled
+  /// bit, hands the run to the dispatcher (Pekko's `systemDispatch`).
   ///
   /// Returns `Ok(false)` as [`send`](Self::send) does.
   ///
@@ -465,9 +468,7 @@ impl<C: MailboxCell> Mailbox<C> {
     result
   }
 
-  /// Puts a system message on the system queue and raises the "has system
-  /// messages" flag, both inside the gate, so that nobody who looks at the
-  /// queue sees the message before the flag.
+  /// Puts a system message in front of the list, without a lock.
   ///
   /// # Errors
   ///
@@ -475,22 +476,17 @@ impl<C: MailboxCell> Mailbox<C> {
   /// to dead letters, which answer a `Watch` with a `DeathWatchNotification`
   /// (Pekko's `Mailbox.systemEnqueue`, invariant I12).
   pub(crate) fn system_enqueue(&self, message: SystemMessage) -> Result<(), SystemMessage> {
-    let status = &self.status;
+    // Counted before a run can take the message and count it down.
     let executor =
       if matches!(&message, SystemMessage::DeathWatchNotification { .. }) { self.executor() } else { None };
-    self.gate.with(|gate| {
-      if status.is_closed() {
-        Err(message)
-      } else {
-        if let Some(executor) = &executor {
-          executor.inc_pending_dwms();
-        }
-        gate.system.push_back(message);
-        gate.mirror_system_queue(&self.system_queued);
-        status.raise_system_flag();
-        Ok(())
-      }
-    })
+    if let Some(executor) = &executor {
+      executor.inc_pending_dwms();
+    }
+    let pushed = self.system.push(message);
+    if let (Err(_), Some(executor)) = (&pushed, &executor) {
+      executor.dec_pending_dwms();
+    }
+    pushed
   }
 
   /// Reserves the mailbox for a run: reads whether a run would have work, takes
@@ -537,19 +533,19 @@ impl<C: MailboxCell> Mailbox<C> {
     self.can_be_scheduled() && self.status.set_as_scheduled()
   }
 
-  // Reads what the queues hold, not the flag: the flag may stay up after its
-  // message has been handled, and reading it would reserve runs with nothing
-  // to do. The system queue is read only when the normal queue gives no work.
-  // A queue is read only when the status leaves it a say: never for a closed
-  // mailbox, and only the system queue for a suspended one.
+  // The list of system messages is read before the normal queue, as in Pekko
+  // (`Mailbox.scala:255-260`), so a sender that has just put its message there
+  // does not ask the queue, which may take a lock. Each is read only when the
+  // status leaves it a say: neither for a closed mailbox, and only the list
+  // for a suspended one.
   // A set scheduled bit settles the reservation as the `fetch_or` would, as
   // Pekko's `setAsScheduled` reads before its CAS (#2325).
   //
   // The fence puts a sender's enqueue-then-read and a run's clear-then-read in
-  // one order. Nothing else does: a send to the default queue takes no lock.
-  // Without the fence each side may miss what the other has just written, and
-  // the message stays on a queue that nobody runs. The model `wake_up` of
-  // tools/kernel-loom-tests fails then.
+  // one order. Nothing else does: neither a send to the default queue nor a
+  // system message takes a lock. Without the fence each side may miss what the
+  // other has just written, and the message stays where nobody takes it. The
+  // models `wake_up` and `system_list` of tools/kernel-loom-tests fail then.
   fn can_be_scheduled(&self) -> bool {
     fence(Ordering::SeqCst);
     self.has_run_to_make()
@@ -558,7 +554,7 @@ impl<C: MailboxCell> Mailbox<C> {
   fn has_run_to_make(&self) -> bool {
     self.is_started()
       && !self.status.is_scheduled()
-      && self.status.can_be_scheduled(|| self.queue.has_messages(), || self.has_queued_system_messages())
+      && self.status.can_be_scheduled(|| self.queue.has_messages(), || self.has_system_messages())
   }
 
   /// Returns whether the actor reference has been pointed (Pekko's `RepointableActorRef.isStarted`).
@@ -581,7 +577,7 @@ impl<C: MailboxCell> Mailbox<C> {
     self.gate.with(|gate| {
       if gate.startup_enqueues != Some(enqueues)
         || self.is_closed()
-        || !gate.system.is_empty()
+        || self.has_system_messages()
         || self.status.is_scheduled()
       {
         return false;
@@ -625,22 +621,24 @@ impl<C: MailboxCell> Mailbox<C> {
     }
   }
 
+  // Pekko makes the actor's cell, and with it `Create`, only now too, and then
+  // replays what has waited (`RepointableActorRef.scala:112-142`, `:224-250`).
+  // Nobody runs the actor yet and only its parent starts it, so nobody else
+  // takes from the list meanwhile. The mailbox can close under it only when
+  // the system is forced to end, which drops what waits here as well.
   fn point(&self) -> bool {
-    self.gate.with(|gate| {
-      if self.is_closed() || self.is_started() {
-        return false;
-      }
-      gate.system.push_front(SystemMessage::Create);
-      gate.mirror_system_queue(&self.system_queued);
-      self.status.raise_system_flag();
-      self.started.store(true, Ordering::Release);
-      true
-    })
+    if self.is_started() || self.system.put_back(EarliestFirst::one(SystemMessage::Create)).is_err() {
+      return false;
+    }
+    self.started.store(true, Ordering::Release);
+    true
   }
 
-  // A system message that arrives after the read schedules the mailbox itself.
-  fn has_queued_system_messages(&self) -> bool {
-    self.system_queued.load(Ordering::Acquire)
+  /// Returns whether a system message waits for the next run (Pekko's
+  /// `hasSystemMessages`). One that arrives after the read schedules the
+  /// mailbox itself.
+  pub(crate) fn has_system_messages(&self) -> bool {
+    self.system.holds_value()
   }
 
   /// Adds one to the suspend count and returns whether the mailbox was not
@@ -719,18 +717,19 @@ impl<C: MailboxCell> Mailbox<C> {
     if let Some(team) = &self.team {
       team.leave(self);
     }
-    // The gate decides who closes the mailbox and turns every later sender
-    // away. The queue is drained after the gate, as Pekko's `cleanUp` runs
-    // outside every lock: the drain, and a sender that is still inside the
-    // queue, may send a system message to this mailbox, which takes the gate
-    // (#2528). Until the drain is over others see a closed mailbox that still
-    // has messages, as in Pekko, and a second `close` returns at once. Nothing
-    // is dropped inside the gate: what was held is moved out and returned.
+    // The gate decides who closes the mailbox. The system messages go first,
+    // as in Pekko's `cleanUp` (`Mailbox.scala:354-368`): the closed bit is up
+    // when the mark replaces them, so whoever is turned away by the mark finds
+    // the mailbox closed. The queue is drained after the gate, as `cleanUp`
+    // runs outside every lock: the drain, and a sender that is still inside the
+    // queue, may call this mailbox back (#2528). Until the drain is over others
+    // see a closed mailbox that still has messages, as in Pekko, and a second
+    // `close` returns at once. Nothing is dropped inside the gate: what was
+    // held is moved out and returned.
     let held = self.gate.with(|gate| {
       if self.status.become_closed() {
+        let system = self.system.close();
         self.admissions.seal();
-        let system = mem::take(&mut gate.system);
-        gate.mirror_system_queue(&self.system_queued);
         let cell = match mem::replace(&mut gate.cell, CellSlot::Closed) {
           | CellSlot::Present(cell) => Some(cell),
           | CellSlot::Empty | CellSlot::Closed => None,
@@ -765,7 +764,7 @@ impl<C: MailboxCell> Mailbox<C> {
           self.queue.wake_waiting_senders();
         }
         self.detach_from_pool();
-        CloseDrain { messages, system: Vec::from(system), cell }
+        CloseDrain { messages, system: system.reversed().collect(), cell }
       },
     }
   }
@@ -861,103 +860,34 @@ impl<C: MailboxCell> Mailbox<C> {
     self.status.set_as_idle();
   }
 
-  // A run that unwinds out of the system queue has lowered the flag; raise
-  // it again while a message is left, so the next run does not skip it.
-  pub(crate) fn raise_system_flag_if_queued(&self) {
-    let status = &self.status;
-    self.gate.with(|gate| {
-      if !gate.system.is_empty() {
-        status.raise_system_flag();
-      }
-    });
-  }
-
-  /// Moves the waiting system messages into one drain, inside the gate:
-  /// the flag comes down as the messages move, so a message that arrives
-  /// after the move raises the flag again and waits in the queue for the
-  /// next drain. The whole queue moves, so what it allocated for a burst is
-  /// released outside the gate once the drain has handled it. A closed
-  /// mailbox hands nothing over.
-  fn take_system_batch(&self) -> SystemQueue {
-    let status = &self.status;
-    self.gate.with(|gate| {
-      if status.is_closed() {
-        SystemQueue::default()
-      } else {
-        status.clear_system_flag();
-        let batch = mem::take(&mut gate.system);
-        gate.mirror_system_queue(&self.system_queued);
-        batch
-      }
-    })
-  }
-
-  /// Puts an acquired batch's unhandled tail back ahead of what the queue
-  /// has gathered since the batch was taken, keeping the tail's order,
-  /// and raises the flag while anything waits. A mailbox that closed in
-  /// the meantime takes nothing back: the tail is dropped outside the
-  /// gate instead.
-  fn restore_system_batch(&self, tail: SystemQueue) {
-    if tail.is_empty() {
-      return;
-    }
-    let status = &self.status;
-    let refused = self.gate.with(|gate| {
-      if status.is_closed() {
-        Some(tail)
-      } else {
-        let queued = mem::replace(&mut gate.system, tail);
-        gate.system.append(queued);
-        gate.mirror_system_queue(&self.system_queued);
-        status.raise_system_flag();
-        None
-      }
-    });
-    drop(refused);
-  }
-
   /// Handles every waiting system message (Pekko's
-  /// `processAllSystemMessages`). One drain takes the whole queue at
-  /// once and handles its messages in order; messages sent while a drain
-  /// runs wait in the queue and form the next drain, which runs before
-  /// the next normal message. When a call in the drain closes the
-  /// mailbox, the close clean-up runs inside that call, and the drain
-  /// then hands its unhandled tail to the cell's closed route, one
-  /// message at a time and in order, instead of invoking it. A call that
-  /// unwinds out of the drain leaves its tail with the batch guard,
-  /// which restores it ahead of newer arrivals while the mailbox is
-  /// open and drops it once the mailbox has closed.
+  /// `processAllSystemMessages`, `Mailbox.scala:303-347`). The run takes the
+  /// whole list at once and handles its messages in the order they came.
+  /// Messages sent meanwhile wait on the list and form the next batch, which
+  /// the run takes before the next normal message.
+  ///
+  /// When the mailbox closes meanwhile, the close hands over what the list
+  /// holds, and the run then hands the rest of its batch to the cell's closed
+  /// route, one message at a time and in order, instead of invoking it. A call
+  /// that unwinds leaves the rest with the guard, which puts it back ahead of
+  /// newer arrivals.
   pub(crate) fn process_all_system_messages(&self, cell: &mut C, env: &mut C::Env<'_>) {
+    let mut batch = SystemBatchGuard::new(self);
     loop {
-      // Return without locking the system queue.
-      if self.status.is_closed() || !self.status.has_system_messages() {
-        return;
-      }
-      let batch = self.take_system_batch();
-      if batch.is_empty() {
-        return;
-      }
-      let mut guard = SystemBatchGuard { mailbox: self, batch };
-      while let Some(message) = guard.batch.pop_front() {
-        cell.system_invoke(env, self, message);
-        if self.status.is_closed() {
-          let mut tail = mem::take(&mut guard.batch);
-          drop(guard);
-          while let Some(message) = tail.pop_front() {
-            cell.route_closed_system_message(env, self, message);
-          }
-          return;
-        }
-      }
-      drop(guard);
+      batch.refill();
+      let Some(message) = batch.next_message() else { break };
+      cell.system_invoke(env, self, message);
+    }
+    for message in batch.into_rest() {
+      cell.route_closed_system_message(env, self, message);
     }
   }
 
   /// Hands normal messages to the actor, up to the throughput (or `budget`
   /// when one is given) and the deadline, and handles the system messages
-  /// that arrive after each one (Pekko's `processMailbox`). It looks at the
-  /// flag, not at the system queue, after each message. A message after which
-  /// the actor yields ends the run there. Returns how many messages it took.
+  /// that arrive after each one (Pekko's `processMailbox`). A message after
+  /// which the actor yields ends the run there. Returns how many messages it
+  /// took.
   pub(crate) fn process_mailbox(&self, cell: &mut C, env: &mut C::Env<'_>, budget: Option<Throughput>) -> usize {
     let mut left = budget.unwrap_or(self.limits.throughput()).messages();
     let deadline = self.limits.deadline_from_now();

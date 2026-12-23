@@ -198,7 +198,8 @@ fn waiting_system_messages_go_before_the_first_normal_message() {
 }
 
 // A system message sent while `receive` runs is handled before the next
-// normal message (invariant I11): its flag stops the run from taking one.
+// normal message (invariant I11): the run looks at the list before it takes
+// one.
 #[test]
 fn a_system_message_sent_during_receive_goes_before_the_next_message() {
   let fixture = Fixture::with_hook(
@@ -527,19 +528,17 @@ mod unwind {
     assert_eq!(*fixture.seen.lock().unwrap(), [15]);
   }
 
-  // A panic while the system queue is being emptied leaves the flag down with
-  // a message still queued; the guard raises it again, so the next run does
-  // not skip that message (invariant noHiddenSystemMessage).
+  // A panic leaves the rest of the batch that the run had taken on the list,
+  // so the next run does not skip it.
   #[test]
-  fn a_panic_among_system_messages_raises_the_flag_again() {
+  fn a_panic_among_system_messages_leaves_the_rest_to_the_next_run() {
     let fixture = Fixture::new();
     assert!(Mailbox::system_send(&fixture.mailbox, SystemMessage::Create).is_ok());
     assert!(fixture.mailbox.system_enqueue(SystemMessage::Resume { cause: None }).is_ok());
 
     fixture.run_unwinding();
 
-    assert!(fixture.mailbox.has_system_messages());
-    assert!(fixture.mailbox.status_has_system_flag(), "the flag stayed down with a message queued");
+    assert!(fixture.mailbox.has_system_messages(), "the panic lost the rest of the batch");
     let run = fixture.take_run();
     assert!(matches!(run.run(&mut (), None).outcome, RunOutcome::Idle));
     assert!(!fixture.mailbox.has_system_messages(), "the next run skipped the queued message");
@@ -566,7 +565,6 @@ mod unwind {
     assert!(!fixture.mailbox.is_closed());
     assert!(fixture.mailbox.has_cell());
     assert!(fixture.mailbox.has_system_messages());
-    assert!(fixture.mailbox.status_has_system_flag());
     fixture.mailbox.with_cell(|cell| assert_eq!(cell.system_seen, ["attempt"])).unwrap();
     let next = fixture.take_run();
     assert!(fixture.executor.is_empty(), "exactly one run was rescheduled");
@@ -647,9 +645,8 @@ mod single_system {
         | SystemMessage::Create => {
           events.push("attempt");
           assert!(!mailbox.has_system_messages());
-          assert!(!mailbox.status_has_system_flag());
           assert!(mailbox.system_enqueue(SystemMessage::Suspend).is_ok());
-          assert!(mailbox.status_has_system_flag());
+          assert!(mailbox.has_system_messages());
           assert!(mailbox.system_enqueue(SystemMessage::Resume { cause: None }).is_ok());
           assert!(!mailbox.reserve(), "the run still owns the reservation");
           if matches!(self.0, DuringInvoke::Close | DuringInvoke::UnwindClosed) {
@@ -732,7 +729,6 @@ mod single_system {
     let mut fixture = SingleRun::start(DuringInvoke::StayOpen);
     fixture.run_to_idle();
     assert_eq!(fixture.events, ["attempt", "invoke:suspend", "invoke:resume", "normal"]);
-    assert!(!fixture.mailbox.status_has_system_flag());
     fixture.assert_drained();
   }
 
@@ -754,12 +750,10 @@ mod single_system {
     assert!(!fixture.mailbox.is_closed());
     assert!(fixture.mailbox.has_cell());
     assert!(fixture.mailbox.has_system_messages());
-    assert!(fixture.mailbox.status_has_system_flag());
     assert!(Mailbox::try_schedule(&fixture.mailbox).is_none(), "the dispatcher holds the next reservation");
 
     fixture.run_to_idle();
     assert_eq!(fixture.events, ["attempt", "invoke:suspend", "invoke:resume", "normal"]);
-    assert!(!fixture.mailbox.status_has_system_flag());
     fixture.assert_drained();
   }
 
@@ -917,9 +911,11 @@ mod single_system_allocation {
     }
   }
 
+  // Pekko makes one object for a system message, which carries the link to the
+  // next (`SystemMessage.scala:202-209`). Here its node is that object.
   #[test]
   #[expect(clippy::print_stdout, reason = "phase-by-phase allocation counts diagnose mailbox regressions")]
-  fn issue533_warmed_single_message_enqueue_reuses_the_queue_allocation() {
+  fn a_system_message_takes_one_allocation_which_its_run_frees() {
     let (mailbox, setup) = measure(|| {
       let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
       Arc::new(Mailbox::new(SystemOnlyCell, queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory))
@@ -962,7 +958,8 @@ mod single_system_allocation {
     assert_eq!(empty.alloc, 0);
     assert_eq!(measured.reserve.alloc, 0);
     assert_eq!(measured.run.alloc, 0);
-    assert_eq!(measured.enqueue.alloc, 0, "warmed single-message enqueue allocations");
+    assert_eq!((measured.enqueue.alloc, measured.enqueue.dealloc), (20_000, 0), "one node for each message");
+    assert_eq!(measured.run.dealloc, 20_000, "the run frees the node of each message it handles");
   }
 }
 

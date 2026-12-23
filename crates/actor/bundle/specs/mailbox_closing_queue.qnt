@@ -18,8 +18,9 @@
 //
 // The queue may be the user's, and its drain may send a system message to its
 // own mailbox, as it does here. The mailbox is closed and turns the message
-// away, for which it takes its gate. So the drain gets an answer only if the
-// close does not hold the gate around it (#2528).
+// away. That takes no gate since #2439, but the drain may do more, and a normal
+// message to a router's head takes the gate. So the drain is sure of an answer
+// only if the close does not hold the gate around it (#2528).
 //
 // In Pekko v2.0.0 a send does not look at the status either: a closed mailbox
 // drains its queue to dead letters with `cleanUp`, outside every lock, and
