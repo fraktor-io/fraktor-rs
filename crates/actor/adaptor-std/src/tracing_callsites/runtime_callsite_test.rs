@@ -14,14 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::sync::{Arc, Barrier, PoisonError};
+use std::sync::{Arc, Barrier, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use tracing_core::metadata::Level;
 
 use super::{callsite, table, RuntimeCallsite, MAX_SHAPE_BYTES};
 
+mod runtime_callsite_mbt_test;
+
 const THREADS: usize = 8;
+
+/// Keeps the tests of this process apart, since they share one table, and
+/// empties it for the caller.
+fn own_table() -> MutexGuard<'static, ()> {
+  static TURN: Mutex<()> = Mutex::new(());
+  let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+  table().lock().unwrap_or_else(PoisonError::into_inner).clear();
+  turn
+}
 
 fn shapes_of(target: &str) -> usize {
   table().lock().unwrap_or_else(PoisonError::into_inner).keys().filter(|shape| shape.target == target).count()
@@ -29,6 +40,7 @@ fn shapes_of(target: &str) -> usize {
 
 #[test]
 fn threads_asking_for_one_shape_at_once_share_one_callsite() {
+  let _turn = own_table();
   const TARGET: &str = "tracing_callsites_test::one_shape";
   let barrier = Arc::new(Barrier::new(THREADS));
   let handles: Vec<_> = (0..THREADS)
@@ -49,6 +61,7 @@ fn threads_asking_for_one_shape_at_once_share_one_callsite() {
 
 #[test]
 fn another_level_or_field_list_is_another_shape() {
+  let _turn = own_table();
   const TARGET: &str = "tracing_callsites_test::shapes";
   let info = callsite(Level::INFO, TARGET, &["message"]).expect("the table has room");
   let debug = callsite(Level::DEBUG, TARGET, &["message"]).expect("the table has room");
@@ -63,6 +76,7 @@ fn another_level_or_field_list_is_another_shape() {
 
 #[test]
 fn a_shape_with_names_past_the_byte_limit_is_not_leaked() {
+  let _turn = own_table();
   let target = "t".repeat(MAX_SHAPE_BYTES - "message".len() + 1);
   let fitting = &target[1..];
 

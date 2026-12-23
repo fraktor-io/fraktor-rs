@@ -27,8 +27,6 @@ mod std_dispatcher_prerequisites;
 #[cfg(feature = "tokio")]
 mod tokio_boundary;
 #[cfg(feature = "tracing")]
-mod tracing_callsites;
-#[cfg(feature = "tracing")]
 mod tracing_logger;
 mod wait_driver;
 

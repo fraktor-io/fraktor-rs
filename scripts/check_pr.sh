@@ -660,7 +660,7 @@ stage "[rust 2/7] cargo clippy"
 clippy_public_docs "${packages[@]}" --all-targets -- -D warnings
 if in_scope fraktor-actor; then
   clippy_public_docs --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
-  clippy_public_docs --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+  clippy_public_docs --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
 fi
 
 # The kernel crate is one a user can depend on alone (#950); the clippy above
@@ -682,7 +682,7 @@ mbt_run check "Replay draft decisions" cargo test -j "$jobs" --locked --manifest
 mbt_run check "cargo test" cargo test -j "$jobs" --locked "${packages[@]}"
 if in_scope fraktor-actor; then
   mbt_run check "cargo test (port contracts with tokio)" cargo test -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract
-  mbt_run check "cargo test (tracing logger)" cargo test -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+  mbt_run check "cargo test (tracing logger)" cargo test -j "$jobs" --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
 fi
 if in_scope fraktor-edge; then
   cargo test -j "$jobs" --locked -p fraktor-edge --features client,gateway

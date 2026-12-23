@@ -1807,7 +1807,7 @@ mod nesting {
       Behavior, BehaviorInterceptor, Behaviors, DeathPactException, ExtensibleBehavior, PartialReceive, ReceiveTarget,
       Signal, SupervisorStrategy,
     },
-    context::ActorContext,
+    context::{ActorContext, PipedFailure},
     internal::supervision::SupervisorSignal,
     logging::LogLevel,
   };
@@ -2360,7 +2360,8 @@ mod nesting {
               let future = future::ready(Err::<String, _>(TestException::new("thrown in adapter")));
               ctx.pipe_to_self(future, |result| match result {
                 | Ok(msg) => msg,
-                | Err(exception) => panic_any(exception),
+                | Err(PipedFailure::Failed(exception)) => panic_any(exception),
+                | Err(PipedFailure::Panicked(exception)) => panic_any(exception),
               });
             } else {
               on_message.tell(msg);
