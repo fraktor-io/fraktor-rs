@@ -4,7 +4,7 @@ import MergeLine.Funs
 open Aeneas Aeneas.Std Result
 namespace merge_line_domain
 
-open check_rollup merge_state_status mergeable_state mode pull_decision pull_facts
+open check_rollup merge_state_status mergeable_state mode pull_decision pull_facts queue_removal
 open review_gate_verdict review_status snapshot_evidence stage
 
 /-- `evidence_is_complete` is total and always returns `ok b`. -/
@@ -596,6 +596,47 @@ theorem conflict_comment_idempotent
       | Parallel =>
         cases g <;> cases r <;> cases review_waiting <;> cases ejected_head <;> cases mergeable <;>
           simp [hev, hg, hr, WP.spec_ok]
+
+/-- Without a failure removal in a complete history, no head is ejected. -/
+theorem no_removal_never_ejects (first_seen : Option U64) :
+    is_head_ejected .None first_seen = ok false := by
+  unfold is_head_ejected
+  rfl
+
+/-- After a failure removal, only a head first seen strictly later is released. -/
+theorem failed_removal_ejects_iff (at1 : U64) (first_seen : Option U64) :
+    is_head_ejected (.Failed at1) first_seen = ok false ↔
+      ∃ seen, first_seen = some seen ∧ at1.val < seen.val := by
+  unfold is_head_ejected is_first_seen_after
+  cases first_seen <;> simp
+
+/-- A cut-off history releases only a head first seen after its oldest readable entry. -/
+theorem hidden_removal_ejects_iff (before : U64) (first_seen : Option U64) :
+    is_head_ejected (.Hidden before) first_seen = ok false ↔
+      ∃ seen, first_seen = some seen ∧ before.val < seen.val := by
+  unfold is_head_ejected is_first_seen_after
+  cases first_seen <;> simp
+
+/-- The removed head was seen no later than its removal, so it stays ejected whatever follows. -/
+theorem removed_head_stays_ejected (at1 seen : U64) (h : seen.val ≤ at1.val) :
+    is_head_ejected (.Failed at1) (some seen) = ok true := by
+  have hle : ¬ (seen > at1) := by scalar_tac
+  unfold is_head_ejected is_first_seen_after
+  simp [hle]
+
+/-- A failure hidden by the cut-off is no later than `before`, so its head stays ejected too. -/
+theorem hidden_removed_head_stays_ejected (before removed seen : U64)
+    (hremoved : removed.val ≤ before.val) (hseen : seen.val ≤ removed.val) :
+    is_head_ejected (.Hidden before) (some seen) = ok true := by
+  have hle : ¬ (seen > before) := by scalar_tac
+  unfold is_head_ejected is_first_seen_after
+  simp [hle]
+
+/-- A head of unknown age stays ejected after a failure removal. -/
+theorem unknown_age_stays_ejected (at1 : U64) :
+    is_head_ejected (.Failed at1) none = ok true := by
+  unfold is_head_ejected is_first_seen_after
+  simp
 
 /-- Review gate grace period: before 15 minutes (900s), an absent CodeRabbit review waits. -/
 theorem review_gate_absent_before_grace (elapsed : U64) (h : elapsed.val < 900) :

@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/merge_line_ejection.qnt",
+  "main": "merge_line_ejection",
+  "invariant": "safe",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 300
+}

@@ -2,11 +2,12 @@
 //! Evaluation and verification of required checks, review bots, and merge-queue ejections.
 use std::collections::{BTreeMap, BTreeSet};
 
-use merge_line_domain::{CheckRollup, ReviewStatus, SnapshotEvidence};
+use merge_line_domain::{is_head_ejected, CheckRollup, QueueRemoval, ReviewStatus, SnapshotEvidence};
 use serde_json::{json, Value};
 
 use super::{
   graphql::Runner,
+  time::{format_utc_rfc3339, parse_rfc3339_secs},
   types::{parse_merge_state, parse_mergeable, Pull, ReviewGate, BUG_LABEL, EJECTED_LABEL, HOLD_LABEL},
 };
 
@@ -356,55 +357,61 @@ pub(crate) fn verify_checks(
   Ok(())
 }
 
-fn timeline_kind(e: &Value) -> &'static str {
-  match e.get("__typename").and_then(Value::as_str).unwrap_or("") {
-    | "RemovedFromMergeQueueEvent" => "removed",
-    | "PullRequestCommit" | "HeadRefForcePushedEvent" => "head",
-    | _ => "",
+fn epoch_secs(node: &Value) -> Result<u64, String> {
+  let raw = node.get("createdAt").and_then(Value::as_str).ok_or("missing createdAt")?;
+  u64::try_from(parse_rfc3339_secs(raw)?).map_err(|_| format!("timestamp before 1970 `{raw}`"))
+}
+
+/// Reads the latest failure removal from a page of `RemovedFromMergeQueueEvent`, oldest first.
+///
+/// `beforeCommit` of the event is the commit of the merge group, not the removed PR head.
+fn queue_removal(history: &Value) -> Result<QueueRemoval, String> {
+  let nodes = history.get("nodes").and_then(Value::as_array).ok_or("incomplete merge queue history")?;
+  let truncated = history
+    .get("pageInfo")
+    .and_then(|p| p.get("hasPreviousPage"))
+    .and_then(Value::as_bool)
+    .ok_or("incomplete merge queue history")?;
+  let failed =
+    nodes.iter().rfind(|e| !NOT_EJECTED_REASONS.contains(&e.get("reason").and_then(Value::as_str).unwrap_or("")));
+  match (failed, truncated) {
+    | (Some(event), _) => Ok(QueueRemoval::Failed { at: epoch_secs(event)? }),
+    | (None, false) => Ok(QueueRemoval::None),
+    | (None, true) => Ok(QueueRemoval::Hidden { before: nodes.first().map_or(Ok(u64::MAX), epoch_secs)? }),
   }
 }
 
-fn timeline_oid(e: &Value) -> Option<&str> {
-  if e.get("__typename").and_then(Value::as_str) == Some("PullRequestCommit") {
-    e.get("commit").and_then(|c| c.get("oid")).and_then(Value::as_str)
-  } else {
-    e.get("afterCommit").and_then(|c| c.get("oid")).and_then(Value::as_str)
+/// Earliest check suite of the head commit, which GitHub creates when it receives the push.
+///
+/// Returns `None` when there is no suite yet or the list is cut off.
+fn first_seen(commit: &Value) -> Result<Option<u64>, String> {
+  let Some(suites) = commit.get("checkSuites").filter(|s| !s.is_null()) else {
+    return Ok(None);
+  };
+  let nodes = suites.get("nodes").and_then(Value::as_array).ok_or("incomplete check suites")?;
+  let total = suites.get("totalCount").and_then(Value::as_u64).ok_or("incomplete check suites")?;
+  if total != nodes.len() as u64 {
+    return Ok(None);
   }
+  Ok(nodes.iter().map(epoch_secs).collect::<Result<Vec<_>, _>>()?.into_iter().min())
 }
 
-/// Timestamp when the merge queue last removed `head` with a failure, or empty string.
-pub(crate) fn ejected_at(timeline: &[Value], head: &str) -> String {
-  let failed: Vec<usize> = timeline
-    .iter()
-    .enumerate()
-    .filter_map(|(i, e)| {
-      if timeline_kind(e) == "removed" {
-        let reason = e.get("reason").and_then(Value::as_str).unwrap_or("");
-        if !NOT_EJECTED_REASONS.contains(&reason) {
-          return Some(i);
-        }
-      }
-      None
-    })
-    .collect();
-  let Some(&at) = failed.last() else {
-    return String::new();
-  };
-  let before: Vec<Option<&str>> =
-    timeline[..at].iter().filter(|e| timeline_kind(e) == "head").map(timeline_oid).collect();
-  let after_any = timeline[at + 1..].iter().any(|e| timeline_kind(e) == "head");
-  let removed_head = if let Some(last) = before.last() {
-    *last
-  } else if after_any {
-    None
-  } else {
-    Some(head)
-  };
-  if removed_head == Some(head) {
-    timeline[at].get("createdAt").and_then(Value::as_str).unwrap_or("").to_owned()
-  } else {
-    String::new()
+/// Why the merge queue history blocks the head commit, or `None` when it does not.
+pub(crate) fn ejection(history: &Value, head_commit: &Value) -> Result<Option<String>, String> {
+  let removal = queue_removal(history)?;
+  if !is_head_ejected(removal, first_seen(head_commit)?) {
+    return Ok(None);
   }
+  Ok(match removal {
+    | QueueRemoval::None => None,
+    | QueueRemoval::Failed { at } => {
+      let at = i64::try_from(at).map_err(|_| "removal time out of range")?;
+      Some(format!("the merge queue removed this head with a failure at {}", format_utc_rfc3339(at)))
+    },
+    | QueueRemoval::Hidden { .. } => {
+      Some("the merge queue history is cut off and may hide a failure of this head".to_owned())
+    },
+  })
 }
 
 /// Converts a verified GraphQL PR node into a `Pull` record with attached `SnapshotEvidence`.
@@ -461,7 +468,7 @@ pub(crate) fn to_pull(
   let threads = r.get("reviewThreads").and_then(|t| t.get("nodes")).and_then(Value::as_array).unwrap_or(&empty_vec);
   let unresolved =
     threads.iter().filter(|t| t.get("isResolved").and_then(Value::as_bool) == Some(false)).count() as u32;
-  let timeline = r.get("timelineItems").and_then(|t| t.get("nodes")).and_then(Value::as_array).unwrap_or(&empty_vec);
+  let queue_history = r.get("queueRemovals").unwrap_or(&Value::Null);
   let mergeable_raw = r.get("mergeable").and_then(Value::as_str).unwrap_or("UNKNOWN").to_owned();
   let merge_state_raw = r.get("mergeStateStatus").and_then(Value::as_str).unwrap_or("UNKNOWN").to_owned();
   let auto_merge_obj = r.get("autoMergeRequest").filter(|v| !v.is_null());
@@ -488,7 +495,7 @@ pub(crate) fn to_pull(
       .get("isInMergeQueue")
       .and_then(Value::as_bool)
       .ok_or_else(|| format!("#{number} unknown merge queue membership"))?,
-    ejected_at: ejected_at(timeline, &head),
+    ejection: ejection(queue_history, head_commit).map_err(|e| format!("#{number} {e}"))?,
     ejected_label: labels.contains(EJECTED_LABEL),
     conflict_noted: false,
     review,

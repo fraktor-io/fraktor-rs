@@ -39,9 +39,9 @@ const PR_FIELDS_PREFIX: &str = "id number headRefOid createdAt additions deletio
   lastForcePush:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}}\n\
   reviews(last:100){nodes{author{login} commit{oid} submittedAt}}\n\
   labels(first:100){totalCount nodes{name}}\n\
-  timelineItems(last:100,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{\n\
-  __typename ... on RemovedFromMergeQueueEvent{createdAt reason} ... on HeadRefForcePushedEvent{afterCommit{oid}}\n\
-  ... on PullRequestCommit{commit{oid}}}}\n";
+  queueRemovals:timelineItems(last:100,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){pageInfo{hasPreviousPage}\n\
+  nodes{... on RemovedFromMergeQueueEvent{createdAt reason}}}\n\
+  commits(last:1){nodes{commit{checkSuites(first:100){totalCount nodes{createdAt}}}}}\n";
 
 const ARM_MUTATION: &str = "mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge(\
   input:{pullRequestId:$id,expectedHeadOid:$head,mergeMethod:SQUASH}){clientMutationId}}";

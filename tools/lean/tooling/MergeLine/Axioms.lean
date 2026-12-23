@@ -35,6 +35,12 @@ import MergeLine
 #print axioms merge_line_domain.label_ejected_idempotent
 #print axioms merge_line_domain.unlabel_ejected_idempotent
 #print axioms merge_line_domain.conflict_comment_idempotent
+#print axioms merge_line_domain.no_removal_never_ejects
+#print axioms merge_line_domain.failed_removal_ejects_iff
+#print axioms merge_line_domain.hidden_removal_ejects_iff
+#print axioms merge_line_domain.removed_head_stays_ejected
+#print axioms merge_line_domain.hidden_removed_head_stays_ejected
+#print axioms merge_line_domain.unknown_age_stays_ejected
 #print axioms merge_line_domain.review_gate_absent_before_grace
 #print axioms merge_line_domain.review_gate_absent_at_grace
 #print axioms merge_line_domain.review_gate_pending_override_at_cap
