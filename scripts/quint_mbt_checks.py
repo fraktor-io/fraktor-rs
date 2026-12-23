@@ -7,7 +7,7 @@ ActorSelection replays in one job exceeded the 15-minute (900 s) timeout.
 This runner splits the kernel MBT suite across SHARDS jobs via deterministic
 round-robin sharding in scripts/mbt_test_selection.py and assigns the smaller
 unsharded suites to specific shards:
-  - Shard 1: kernel-source-tests 1/3 + fraktor-testkit + fraktor-persistence-adaptor-std
+  - Shard 1: kernel-source-tests 1/3 + fraktor-testkit + fraktor-testkit-typed + fraktor-persistence-adaptor-std
   - Shard 2: kernel-source-tests 2/3 + fraktor-actor-adaptor-embassy + fraktor-actor-adaptor-std + fraktor-persistence-adaptor-tokio + fraktor-persistence + fraktor-persistence-kernel + fraktor-remote-kernel
   - Shard 3: kernel-source-tests 3/3 + fraktor-actor (actor_selection_ask_mbt)
 
@@ -59,6 +59,11 @@ KERNEL_CARGO_CMD: tuple[str, ...] = (
 
 UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     (1, "quint-connect MBT", ("cargo", "test", "-p", "fraktor-testkit", "--lib", "_mbt_test::", "--", "--ignored")),
+    (
+        1,
+        "Typed actor MBT",
+        ("cargo", "test", "-p", "fraktor-testkit-typed", "--test", "quint_replays", "--", "--ignored"),
+    ),
     (
         1,
         "Persistence std driver MBT",

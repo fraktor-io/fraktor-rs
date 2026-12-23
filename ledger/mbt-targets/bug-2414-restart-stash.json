@@ -1,0 +1,18 @@
+{
+  "issue": 2414,
+  "behavior": "Every message that waits for a supervised restart is handled, published as unhandled, or sent to the dead letters, and a failure among them signals the behavior that took the message (Pekko v2.0.0 Supervision.scala:396-423, StashBufferImpl.scala:192-257).",
+  "spec": "crates/actor/typed/specs/restart_stash.qnt",
+  "module": "restart_stash",
+  "run": "stopSendsTheRestToDeadLettersTest",
+  "replay": "typed-restart-stash",
+  "evidence": {
+    "operation": "Fail a supervised actor, send it messages during its backoff, and move the manual clock past the backoff, with a restarted behavior that runs or starts as stopped.",
+    "observation": "The handled, unhandled, and dead messages, the signals with the behavior that got them, the number of starts, and the stop agree with 400 random walks of the spec.",
+    "pending": {
+      "reach": "The local restart_stash_matches_quint_spec replay asserts that the walks take every action. The run of the quint job (shard 1) is pending.",
+      "quint": "Local quint test runs show that invariant rejects initDropsTheRest, initSilentUnhandled, initForgetsTheFailedBehavior, and initSignalsTheInnermost. A CI record is pending.",
+      "rust": "The local restart_stash_rejects_each_mutant replay checks every divergence of the five mutants against its list. The run of the quint job (shard 1) is pending.",
+      "before_fix": "The seven restart cases of restart_stash_test.rs failed locally on the implementation before the fix (main at 07d60ae24). There is no CI record."
+    }
+  }
+}
