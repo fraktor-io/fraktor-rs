@@ -41,6 +41,8 @@ const STATE_CANCELLED: u8 = 2;
 pub(crate) struct TaskHolder {
   state: AtomicU8,
   ticks: AtomicI32,
+  /// The time a task of [`due_at`](Self::due_at) is due.
+  due_nanos: Option<i64>,
   task: LockCell<Option<Arc<dyn SchedulerTask>>>,
   executor: Arc<dyn TaskExecutor>,
   runs_on_close: bool,
@@ -49,10 +51,26 @@ pub(crate) struct TaskHolder {
 impl TaskHolder {
   /// Creates a pending holder for `task` due in `ticks` ticks.
   pub(crate) fn new(task: Arc<dyn SchedulerTask>, ticks: i32, executor: Arc<dyn TaskExecutor>) -> Self {
+    Self::pending(task, ticks, None, executor)
+  }
+
+  /// Creates a pending holder for `task` due `due_nanos` after the start of
+  /// the wheel, whenever the wheel takes it in.
+  pub(crate) fn due_at(task: Arc<dyn SchedulerTask>, due_nanos: i64, executor: Arc<dyn TaskExecutor>) -> Self {
+    Self::pending(task, 0, Some(due_nanos), executor)
+  }
+
+  fn pending(
+    task: Arc<dyn SchedulerTask>,
+    ticks: i32,
+    due_nanos: Option<i64>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Self {
     let runs_on_close = task.runs_on_close();
     Self {
       state: AtomicU8::new(STATE_PENDING),
       ticks: AtomicI32::new(ticks),
+      due_nanos,
       task: LockCell::new(SpinLockFactory.new_lock(), "TaskHolder::task", Some(task)),
       executor,
       runs_on_close,
@@ -62,6 +80,12 @@ impl TaskHolder {
   /// Returns the remaining tick count for this holder.
   pub(crate) fn ticks(&self) -> i32 {
     self.ticks.load(Ordering::Acquire)
+  }
+
+  /// Returns when a task of [`due_at`](Self::due_at) is due, counted from the
+  /// start of the wheel.
+  pub(crate) fn due_nanos(&self) -> Option<i64> {
+    self.due_nanos
   }
 
   /// Updates the remaining tick count for this holder.

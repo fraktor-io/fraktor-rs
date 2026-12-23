@@ -28,6 +28,7 @@ use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
 
 use super::scheduled_tasks::ScheduledTasks;
+use super::scheduler_log_event::{failure_event, Failure};
 use super::wheel_state::WheelState;
 use super::{
   round_up, AtomicCancellable, Cancellable, NotCancellable, RepeatControl, ScheduleError, Scheduler, SchedulerLogEvent,
@@ -136,27 +137,6 @@ impl SchedulerClock {
 /// Where the scheduler logs what its driver and its `close` report.
 pub(crate) type TimerTaskLog = Arc<dyn Fn(SchedulerLogEvent) + Send + Sync>;
 
-/// Which failure a failed run reports.
-#[derive(Clone, Copy)]
-enum Failure {
-  /// A task failed.
-  Task,
-  /// The driver failed outside a task.
-  Driver,
-}
-
-/// The event that reports `outcome` as `failure`, or `None` when it did not
-/// fail.
-fn failure_event(outcome: RunOutcome, failure: Failure) -> Option<SchedulerLogEvent> {
-  let RunOutcome::Failed { message, cause_type, payload } = outcome else {
-    return None;
-  };
-  Some(match failure {
-    | Failure::Task => SchedulerLogEvent::TaskFailed { message, cause_type, payload },
-    | Failure::Driver => SchedulerLogEvent::DriverFailed { message, cause_type, payload },
-  })
-}
-
 /// Ends the background driver's tick, even when the tick unwinds, and wakes
 /// a `close` that waits for it.
 struct DriverTick<'a> {
@@ -185,6 +165,8 @@ struct SchedulerInner {
   failure_catcher: LockCell<Option<Arc<dyn FailureCatcher>>>,
   timer_task_log: LockCell<Option<TimerTaskLog>>,
   driver_wake: Once<Arc<dyn WakeSignal>>,
+  /// Which clock the background driver follows, once it starts.
+  driver: Once<TickDriver>,
   /// Raised when the background driver ends a tick; `close` waits on it.
   tick_done: Once<Arc<dyn WakeSignal>>,
   /// The background driver is in a tick. With `stopped` it forms the
@@ -219,6 +201,7 @@ impl SchedulerInner {
       failure_catcher: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::failure_catcher", failure_catcher),
       timer_task_log: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::timer_task_log", None),
       driver_wake: Once::new(),
+      driver: Once::new(),
       tick_done: Once::new(),
       in_tick: AtomicBool::new(false),
       shutdown_timeout: settings.shutdown_timeout(),
@@ -304,7 +287,12 @@ impl SchedulerInner {
 
     check_max_delay(self.tick_duration, delay).map_err(ScheduleError::DelayTooLong)?;
     let ticks = (delay.as_nanos() / self.tick_duration.as_nanos()) as i32;
-    let holder = Arc::new(TaskHolder::new(task, ticks, executor));
+    self.enqueue(TaskHolder::new(task, ticks, executor))
+  }
+
+  /// Puts a task on the queue and wakes the driver to take it in.
+  fn enqueue(&self, holder: TaskHolder) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    let holder = Arc::new(holder);
     let queued = Arc::clone(&holder);
     self.queue.with(|queue| {
       queue.push(queued);
@@ -790,6 +778,7 @@ impl LightArrayRevolverScheduler {
     let signal = Arc::clone(scheduler.inner.driver_wake.call_once(|| signal));
     let done: Arc<dyn WakeSignal> = Arc::from(done);
     scheduler.inner.tick_done.call_once(|| done);
+    scheduler.inner.driver.call_once(|| driver);
     let scheduler = Arc::downgrade(scheduler);
     threads.spawn(Box::new(move || {
       while let Some(current) = scheduler.upgrade() {
@@ -804,6 +793,17 @@ impl LightArrayRevolverScheduler {
         }
       }
     }));
+  }
+
+  /// Returns whether a thread of the scheduler moves the wheel, so that a task
+  /// runs though nobody drives the system. A driver that follows the platform
+  /// clock ends when a clock is installed.
+  pub(crate) fn drives_itself(&self) -> bool {
+    match self.inner.driver.get() {
+      | Some(TickDriver::Background) => true,
+      | Some(TickDriver::PlatformClock) => self.inner.clock_generation.load(Ordering::Acquire) == 0,
+      | Some(TickDriver::Manual) | None => false,
+    }
   }
 
   /// Installs the system's failure catcher on a wheel created by the scheduler factory.
@@ -838,6 +838,30 @@ impl LightArrayRevolverScheduler {
     let wheel_now = at_nanos as i64;
     let start = self.inner.wheel.with(|wheel| wheel.ensure_started(wheel_now));
     at_nanos - i128::from(wheel_now.wrapping_sub(start))
+  }
+
+  /// Returns the time `at` of the clock as counted from the start of the
+  /// wheel. A replaced clock does not change that count.
+  pub(crate) fn wheel_elapsed_nanos(&self, at: Duration) -> i64 {
+    let at = at.as_nanos() as i64;
+    self.inner.wheel.with(|wheel| at.wrapping_sub(wheel.ensure_started(at)))
+  }
+
+  /// Schedules `task` for the tick of `due_nanos`, a time that
+  /// [`wheel_elapsed_nanos`](Self::wheel_elapsed_nanos) returned.
+  ///
+  /// A delay counts from the next tick boundary, so it cannot name that
+  /// boundary itself once a tick has begun. A due time can.
+  pub(crate) fn schedule_at(
+    &self,
+    due_nanos: i64,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    if self.inner.is_closed() {
+      return Err(ScheduleError::SchedulerShutDown(String::from(SHUTDOWN_MESSAGE)));
+    }
+    self.inner.enqueue(TaskHolder::due_at(task, due_nanos, executor))
   }
 
   /// Installs the system clock and preserves its wheel and fixed-rate time bases.
