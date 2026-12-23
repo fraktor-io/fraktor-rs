@@ -1,11 +1,12 @@
 /-
 Pure specification of closed-mailbox system message routing, rejected-envelope
-dead-letter routing, the run that waits in its mailbox, and the messages told to a reference that
-names no actor, translated from:
+dead-letter routing, the run that waits in its mailbox, the messages told to a reference that names
+no actor, and the status word of a mailbox, translated from:
 - `crates/actor/bundle/specs/closed_mailbox_routing.qnt`
 - `crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt`
 - `crates/actor/bundle/specs/dispatcher_direct_run.qnt`
 - `crates/actor/bundle/specs/empty_ref_routing.qnt`
+- `crates/actor/bundle/specs/mailbox_scheduling.qnt`
 
 What is translated:
 
@@ -24,6 +25,14 @@ What is translated:
 | `empty_ref_routing.qnt` | `Outcome`, `Nothing`, `Answer`, `Dead`, `Suppressed` | `EmptyRef.Outcome` and its constants |
 | `empty_ref_routing.qnt` | `route` without a broken rule (`tell`, `selectNobody`) | `EmptyRef.route` |
 | `empty_ref_routing.qnt` | `invariant` and its five parts | `EmptyRef.Invariant` and its five parts |
+| `mailbox_scheduling.qnt` | `closed`, `scheduled`, `suspendCount` | `Status` |
+| `mailbox_scheduling.qnt` | `initWith` | `Status.start` |
+| `mailbox_scheduling.qnt` | `canBeScheduled` | `Status.canBeScheduled` |
+| `mailbox_scheduling.qnt` | what `canInvoke` asks of the status | `Status.takesMessages` |
+| `mailbox_scheduling.qnt` | `fetchedOrIn` | `Status.wins`, `StatusStep.reserve` |
+| `mailbox_scheduling.qnt` | `finishIdle` | `StatusStep.goIdle` |
+| `mailbox_scheduling.qnt` | `closeOutside`, `processSystem` with `Terminate` | `StatusStep.close` |
+| `mailbox_scheduling.qnt` | `processSystem` with `Suspend` and `Resume`, `failInvoke` | `Status.suspended`, `Status.resumed`, `StatusStep.suspend`, `StatusStep.resume` |
 -/
 
 namespace MailboxRouting.Spec
@@ -224,5 +233,65 @@ def Invariant (m : Sent) (o : Outcome) : Prop :=
     OthersPublished m o ∧ AtMostOne o
 
 end EmptyRef
+
+/-- What `mailbox_scheduling.qnt` keeps of one mailbox in the status word. `unused` is the bit below
+the count of suspends. The model has no such bit, and no step sets it. -/
+structure Status where
+  closed : Bool
+  scheduled : Bool
+  unused : Bool
+  suspends : Nat
+  deriving DecidableEq, Repr
+
+/-- One change of the status word. The kernel makes each with one atomic operation. -/
+inductive StatusStep where
+  | reserve
+  | goIdle
+  | close
+  | suspend
+  | resume
+  deriving DecidableEq, Repr
+
+namespace Status
+
+/-- The highest count of suspends that the word can hold. The model has no such limit. -/
+def maxSuspends : Nat := 2 ^ 29 - 1
+
+/-- `initWith`: a new mailbox is open, idle, and not suspended. -/
+def start : Status := { closed := false, scheduled := false, unused := false, suspends := 0 }
+
+/-- `canBeScheduled`: an open mailbox runs for any message, a suspended one only for a system
+message, and a closed one never. -/
+def canBeScheduled (m : Status) (messages system : Bool) : Bool :=
+  !m.closed && (if m.suspends = 0 then messages || system else system)
+
+/-- What `canInvoke` asks of the status: a normal message is taken only while the mailbox is open
+and not suspended. -/
+def takesMessages (m : Status) : Bool := !m.closed && !m.unused && decide (m.suspends = 0)
+
+/-- `fetchedOrIn`: the caller that turns the scheduled bit on in an open mailbox gets the run. -/
+def wins (m : Status) : Bool := !m.closed && !m.scheduled
+
+/-- One more suspend, and whether the mailbox was not suspended before. A closed mailbox refuses it,
+and so does a full count. -/
+def suspended (m : Status) : Option (Status × Bool) :=
+  if m.closed = true ∨ m.suspends = maxSuspends then none
+  else some ({ m with suspends := m.suspends + 1 }, decide (m.suspends = 0))
+
+/-- One suspend fewer, never below zero, and whether the mailbox is not suspended any more. A closed
+mailbox refuses it. -/
+def resumed (m : Status) : Option (Status × Bool) :=
+  if m.closed = true then none
+  else some ({ m with suspends := m.suspends - 1 }, decide (m.suspends - 1 = 0))
+
+/-- The status after one step. A suspend or a resume that is refused changes nothing. -/
+def after (m : Status) : StatusStep → Status
+  | .reserve => { m with scheduled := true }
+  | .goIdle => { m with scheduled := false }
+  | .close => { m with closed := true }
+  | .suspend => (m.suspended.map Prod.fst).getD m
+  | .resume => (m.resumed.map Prod.fst).getD m
+
+end Status
 
 end MailboxRouting.Spec
