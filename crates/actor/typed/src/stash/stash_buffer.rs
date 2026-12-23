@@ -26,8 +26,7 @@ use spin::{Mutex, MutexGuard};
 use crate::{
   behavior::{Behavior, PartialReceive},
   context::ActorContext,
-  internal::UnstashException,
-  stash::StashOverflowException,
+  stash::{StashOverflowException, UnstashException},
 };
 
 /// The messages of a buffer and the unstash it is in.
@@ -349,7 +348,7 @@ impl<T: 'static> StashBuffer<T> {
       remaining -= 1;
       let message = wrap(stashed);
       let kept = ctx.keep_behavior_on_failure(&started);
-      let result = UnstashException::wrapping(&started, || started.interpret_message(ctx, message.clone()))?;
+      let result = UnstashException::wrapping(ctx, &started, |ctx| started.interpret_message(ctx, message.clone()))?;
       if kept {
         ctx.forget_behavior_on_failure();
       }

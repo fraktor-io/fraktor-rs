@@ -38,11 +38,9 @@ use crate::{
     PreStartTarget, ReceiveTarget, RestartSupervisorStrategy, Signal, SignalTarget,
   },
   context::ActorContext,
-  internal::{
-    supervision::{FailureMatcher, StashedInput, SupervisorDecision, SupervisorSignal},
-    UnstashException,
-  },
+  internal::supervision::{FailureMatcher, StashedInput, SupervisorDecision, SupervisorSignal},
   logging::LogLevel,
+  stash::UnstashException,
 };
 
 use crate::internal::context::erased::ErasedContextView;
@@ -416,7 +414,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     while let Some(input) = inputs.pop_front() {
       let current = behavior;
       let kept = ctx.keep_behavior_on_failure(&current);
-      let next = match UnstashException::wrapping(&current, || input.interpret(ctx, &current)) {
+      let next = match UnstashException::wrapping(ctx, &current, |ctx| input.interpret(ctx, &current)) {
         | Ok(next) => next,
         | Err(error) => {
           self.restore_stash_front(inputs);

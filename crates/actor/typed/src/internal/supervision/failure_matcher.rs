@@ -21,7 +21,7 @@ use core::any::{Any, TypeId};
 
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 
-use crate::{context::ActorContext, internal::UnstashException, logging::LogLevel};
+use crate::{context::ActorContext, logging::LogLevel, stash::UnstashException};
 
 /// Matches an [`ActorError`] against a concrete Rust error type `E` or any error.
 use fraktor_actor_port::execution_host;
@@ -76,9 +76,9 @@ impl FailureMatcher {
   /// `FailureCause` preserved.
   ///
   /// Mirrors `AbstractSupervisor.log`: the message names the supervisor's
-  /// class and the text of the failure, which the logger describes when it
-  /// is a panic payload and which is the cause of an [`UnstashException`], and a backoff supervisor passes the `error_count` it
-  /// shows in brackets.
+  /// class and the text of the failure, or of the cause of an
+  /// [`UnstashException`]. The logger describes a panic payload. A backoff
+  /// supervisor passes the `error_count` it shows in brackets.
   pub(crate) fn log_failure<T: 'static>(
     ctx: &dyn ActorContext<T>,
     logging_enabled: bool,

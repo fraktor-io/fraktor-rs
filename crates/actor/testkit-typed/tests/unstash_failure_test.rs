@@ -35,7 +35,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   receptionist::{Listing, Receptionist, Registered, ServiceKey},
   routing::Routers,
-  stash::StashBuffer,
+  stash::{StashBuffer, UnstashException},
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
@@ -179,6 +179,31 @@ fn the_error_of_an_unstash_leads_to_its_cause() {
   }));
   actor.tell("boom");
   assert_eq!(seen.receive_message(), "boom");
+}
+
+#[test]
+fn a_parent_reaches_the_failure_below_the_layer_it_sees() {
+  // The payload of a panic is not an `Error`, so only `cause` leads to it.
+  let kit = describing_kit("unstash-cause");
+  let seen = kit.create_test_probe::<String>();
+  let report = seen.actor_ref().clone();
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    let (_, unstash) = UNSTASHES[0];
+    let actor = ctx.spawn_anonymous(unstash_into(unstash, unstash_into(unstash, overheating())));
+    ctx.watch(&actor);
+    actor.tell("go");
+    let report = report.clone();
+    Behaviors::receive_signal(move |_ctx, signal| {
+      if let Signal::ChildFailed(failed) = signal {
+        let below = failed.cause().with_ref(|layer: &UnstashException| {
+          format!("{}:{}:{}", layer.cause().is::<Overheated>(), layer.cause(), layer.source().is_some())
+        });
+        report.tell(below.ok().flatten().unwrap_or_else(|| "no layer".to_string()));
+      }
+      Behaviors::same()
+    })
+  }));
+  assert_eq!(seen.receive_message(), "true:overheated at 90:false");
 }
 
 /// Reports the failure of the behavior it intercepts and passes it on.

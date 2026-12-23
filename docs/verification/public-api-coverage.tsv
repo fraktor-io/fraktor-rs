@@ -4368,6 +4368,7 @@ pub fn fraktor_actor_typed::stash::StashBuffer::unstash(&self, ctx: &mut dyn Act
 pub fn fraktor_actor_typed::stash::StashBuffer::unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Behavior<T> where T: Clone	stash-buffer-fifo
 pub fn fraktor_actor_typed::stash::StashOverflowException::message(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashOverflowException::new<M>(capacity: usize) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed::stash::UnstashException::cause(&self) -> &ActorError	stash-unstash-failure
 pub fn fraktor_actor_typed::timer::TimerKey::new<K: Eq + Hash + fmt::Debug + Send + Sync + 'static>(key: K) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::cancel(&self, key: impl Into<TimerKey>)	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::cancel_all(&self)	gap-typed-runtime
@@ -9444,6 +9445,7 @@ pub struct fraktor_actor_typed::spawn_protocol::SpawnCommand	spawn-protocol
 pub struct fraktor_actor_typed::spawn_protocol::SpawnProtocol	spawn-protocol
 pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
+pub struct fraktor_actor_typed::stash::UnstashException	stash-unstash-failure
 pub struct fraktor_actor_typed::timer::TimerKey	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerScheduler<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed_domain::DeliveryWindow	typed-delivery

@@ -22,7 +22,7 @@ use core::{error::Error, fmt};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_port::execution_host;
 
-use crate::{behavior::Behavior, internal::supervision::FailureMatcher};
+use crate::{behavior::Behavior, context::ActorContext, internal::supervision::FailureMatcher};
 
 /// A failure, and the behavior that failed while an unstash handed it a
 /// message.
@@ -32,28 +32,49 @@ use crate::{behavior::Behavior, internal::supervision::FailureMatcher};
 /// below one layer only, so a failure two unstashes deep shows them the inner
 /// layer. The behavior itself stays with the actor context, which signals
 /// `PreRestart` or `PostStop` to it.
+///
+/// Pekko's class is `private[pekko]`, and `Throwable.getCause` reaches the
+/// failure below. An [`ActorError`] has no such method, so the type is public:
+/// name it in [`ActorError::downcast_ref`] or in
+/// [`FailureCause::with_ref`](fraktor_actor_kernel::kernel::actor::supervision::FailureCause::with_ref)
+/// and read [`cause`](Self::cause).
 #[derive(Debug)]
-pub(crate) struct UnstashException {
+pub struct UnstashException {
   cause: ActorError,
   behavior: String,
 }
 
 impl UnstashException {
+  /// Returns the failure below this layer, which is another
+  /// [`UnstashException`] when the behavior failed inside an unstash of its
+  /// own.
+  ///
+  /// Mirrors `UnstashException.getCause`.
+  pub fn cause(&self) -> &ActorError {
+    &self.cause
+  }
+
   /// Runs `body`, in which `behavior` handles an unstashed message, and adds
   /// one layer to its failure, also to a panic.
+  ///
+  /// The system describes a panic payload here, because the text of the layer
+  /// holds the text of its cause and the kernel does not look below a layer.
   pub(crate) fn wrapping<T: 'static, R>(
+    ctx: &mut dyn ActorContext<T>,
     behavior: &Behavior<T>,
-    body: impl FnOnce() -> Result<R, ActorError>,
+    body: impl FnOnce(&mut dyn ActorContext<T>) -> Result<R, ActorError>,
   ) -> Result<R, ActorError> {
-    FailureMatcher::run_intercepted(body)
-      .map_err(|cause| ActorError::from(Self { cause, behavior: format!("{behavior:?}") }))
+    FailureMatcher::run_intercepted(|| body(ctx)).map_err(|cause| {
+      let cause = ctx.log().describe_failure(&cause).unwrap_or(cause);
+      ActorError::from(Self { cause, behavior: format!("{behavior:?}") })
+    })
   }
 
   /// Returns the failure below one layer, or `error` when it has none.
   ///
   /// Mirrors `UnstashException.unwrap`.
   pub(crate) fn unwrap(error: &ActorError) -> &ActorError {
-    error.downcast_ref::<Self>().map_or(error, |unstash| &unstash.cause)
+    error.downcast_ref::<Self>().map_or(error, Self::cause)
   }
 
   /// Runs `body`, in which the behavior of an actor handles one input, and
@@ -68,7 +89,7 @@ impl UnstashException {
     let error = match (caught, outcome) {
       | (Ok(()), Some(Ok(value))) => return Ok(value),
       | (Ok(()), Some(Err(error))) => error,
-      | (Ok(()), None) => unreachable!("the execution host runs the body once"),
+      | (Ok(()), None) => ActorError::message("intercepted closure did not run"),
       | (Err(payload), _) => match payload.downcast::<ActorError>() {
         | Ok(error) if error.is::<Self>() => *error,
         | Ok(error) => execution_host().resume(error),
@@ -85,4 +106,10 @@ impl fmt::Display for UnstashException {
   }
 }
 
-impl Error for UnstashException {}
+impl Error for UnstashException {
+  /// Returns the [`cause`](UnstashException::cause) when it is an [`Error`]; a
+  /// panic payload is not one.
+  fn source(&self) -> Option<&(dyn Error + 'static)> {
+    self.cause.as_error().map(|cause| cause as &(dyn Error + 'static))
+  }
+}

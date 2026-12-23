@@ -54,9 +54,9 @@ use crate::{
     behavior::PartialAnyReceive,
     supervision::{FailureMatcher, SupervisorSignal, TypedActorFailedError},
     timer::{actor::ActorTimersHandle, TimerMsg},
-    UnstashException,
   },
   props::{DispatcherSelector, MailboxSelector, Props as TypedProps},
+  stash::UnstashException,
 };
 
 /// A kernel actor that lets a typed behavior handle its messages and

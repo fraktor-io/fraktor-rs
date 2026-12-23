@@ -3111,6 +3111,17 @@
     ],
     "scope": "ThreadPoolExecutorFactory::new reads back its threads, default_blocking_io_dispatcher has 16, create makes a pool that runs exactly that many tasks at once, create_pinned makes one of one thread, and create_with_settings takes a fixed-pool-size or, with no executor setting, the factory's threads. The std-thread-pool-factory MBT replays these on real pools and counts the tasks each runs at once."
   },
+  "stash-unstash-failure": {
+    "pbt": [
+      "crates/actor/testkit-typed/tests/unstash_failure_test.rs#a_described_panic_keeps_its_text_through_an_unstash",
+      "crates/actor/testkit-typed/tests/unstash_failure_test.rs#the_inner_layer_of_a_described_panic_shows_its_text"
+    ],
+    "quint": [
+      "crates/actor/typed/specs/restart_stash.qnt#invariant",
+      "crates/actor/typed/specs/restart_stash.qnt#nestedFailureTest"
+    ],
+    "scope": "Each unstash adds one layer to the failure of the message it hands out, and a supervisor and the actor adapter each look below one. The restart_stash replay names what the parent sees: the failure, or the layer of an inner unstash. The tests of unstash_failure_test.rs hand out by unstash_all and by try_unstash_all, one and two unstashes deep, and reach the failure below that layer through cause and source."
+  },
   "stored-value": {
     "exclude": "pure-dto-accessor",
     "reason": "保存した値をそのまま返す getter。委譲先の getter を含む。値を決めるコンストラクタと状態を更新する操作は個別の台帳行で扱う。"
