@@ -111,12 +111,23 @@ struct Model {
 #[derive(Clone, Debug, PartialEq)]
 struct Steps(Vec<String>);
 
+/// Where a trace first differs: the action, and the steps that the model and
+/// the cell showed for it.
+#[derive(Debug)]
+struct Difference {
+  action: String,
+  model: Steps,
+  cell: Steps,
+}
+
 /// What the traces of a model showed.
 #[derive(Debug, Default)]
 struct Log {
   actions: BTreeSet<String>,
-  /// The steps of the model and those of the cell where a trace first differs.
-  differences: Vec<(Steps, Steps)>,
+  /// The action under way.
+  action: String,
+  /// The first difference of each trace that has one.
+  differences: Vec<Difference>,
   /// The trace differs already, so the rest of it says nothing.
   differs: bool,
 }
@@ -142,7 +153,8 @@ impl PartialEq for Shown {
     let mut log = cell.log.as_ref().expect("the cell has the log").borrow_mut();
     if !log.differs && model.steps != cell.steps {
       log.differs = true;
-      log.differences.push((model.steps.clone(), cell.steps.clone()));
+      let action = log.action.clone();
+      log.differences.push(Difference { action, model: model.steps.clone(), cell: cell.steps.clone() });
     }
     true
   }
@@ -274,6 +286,7 @@ impl Driver for AutoReceiveDriver {
     let action = step.action_taken.as_str();
     let mut log = self.log.borrow_mut();
     log.actions.insert(action.into());
+    log.action = action.into();
     log.differs &= action != "init";
     if log.differs {
       return Ok(());
@@ -474,7 +487,9 @@ fn auto_receive_rejects_each_mutant() {
 
     fs::remove_dir_all(&folder).expect("the folder of the mutant is removed");
     assert!(!differences.is_empty(), "{name} does what the cell does");
-    for (model, cell) in &differences {
+    for Difference { action, model, cell } in &differences {
+      // Only a turn handles a message.
+      assert_eq!(action, "turn", "{name} differs at another action: {model:?} for {cell:?}");
       assert!(differs(model, cell), "{name} differs in another way: {model:?} for {cell:?}");
     }
   }

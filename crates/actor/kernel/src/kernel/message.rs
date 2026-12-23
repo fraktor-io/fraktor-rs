@@ -18,8 +18,10 @@
 
 mod envelope;
 mod message_envelope;
+mod message_kind;
 mod message_value;
 
 pub use envelope::Envelope;
 pub use message_envelope::MessageEnvelope;
+pub(crate) use message_kind::MessageKind;
 pub use message_value::Message;

@@ -190,6 +190,7 @@ use crate::kernel::executor::WatchKey;
 use crate::kernel::id_allocator::IdAllocator;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
+use crate::kernel::message::MessageKind;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::LockCell;
 use crate::kernel::sync::SpinLockFactory;
@@ -5447,9 +5448,12 @@ impl SharedTables {
   fn invoke(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, envelope: Envelope) -> Next {
     let (message, sender) = envelope.into_message();
     cell.set_failed_message(None);
+    let kind = MessageKind::of(&message);
     #[cfg(feature = "test-support")]
-    if let Some(control) = message.downcast_ref::<ActorControl>() {
-      return self.invoke_actor_control(cell, &message, control);
+    if kind == MessageKind::ActorControl {
+      if let Some(control) = message.downcast_ref::<ActorControl>() {
+        return self.invoke_actor_control(cell, &message, control);
+      }
     }
     // Before and after, the receive timeout looks at the message that arrived,
     // whatever `receive` gets in its place. The parent is told of a failure
@@ -5459,7 +5463,7 @@ impl SharedTables {
       return Next::Yield;
     };
     let timeout_begun = self.receive_timeout_begin(cell, arrived_type);
-    if let Some((outcome, death_pact, failed_message)) = self.receive_message(cell, mailbox, message, sender) {
+    if let Some((outcome, death_pact, failed_message)) = self.receive_message(cell, mailbox, message, kind, sender) {
       self.handle_receive_outcome(cell, mailbox, outcome, death_pact, failed_message);
     }
     self.receive_timeout_end(cell, arrived_type, timeout_begun);
@@ -5511,8 +5515,9 @@ impl SharedTables {
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
   }
 
-  /// Hands `message` to the cell itself or to its actor, once the envelope of a
-  /// timer is opened and a stale one dropped (`Timers.aroundReceive`).
+  /// Hands `message`, which is of `kind`, to the cell itself or to its actor,
+  /// once the envelope of a timer is opened and a stale one dropped
+  /// (`Timers.aroundReceive`).
   ///
   /// Returns `None` when nothing is left to do, and otherwise how the handling
   /// ended, with the record that a failure leaves in the cell.
@@ -5521,15 +5526,16 @@ impl SharedTables {
     cell: &mut ActorCell,
     mailbox: &Mailbox<ActorCell>,
     mut message: Message,
+    kind: MessageKind,
     sender: ActorRef,
   ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
-    if let Some(header) = TimerSchedulerImpl::extract_timer_msg(&message) {
-      let opened = cell.intercept_timer_msg(header)?;
+    if kind == MessageKind::TimerTick {
+      let opened = cell.intercept_timer_msg(TimerSchedulerImpl::extract_timer_msg(&message)?)?;
       if opened.is_auto_received() {
         return self.auto_receive_message(cell, mailbox, opened, Some(message), sender);
       }
       message = opened;
-    } else if message.is_auto_received() {
+    } else if kind == MessageKind::AutoReceived {
       return self.auto_receive_message(cell, mailbox, message, None, sender);
     }
     Some(cell.receive(self, message, None, sender, self.failure_catcher()))
