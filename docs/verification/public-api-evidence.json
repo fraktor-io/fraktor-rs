@@ -4260,7 +4260,8 @@
   },
   "stream-substream-flatten-concat": {
     "mbt": [
-      "stream-substream-flatten-concat"
+      "stream-substream-flatten-concat",
+      "stream-substream-flatten-concat-walks"
     ],
     "quint": [
       "crates/stream/kernel/specs/substream_flatten_concat.qnt#invariant"

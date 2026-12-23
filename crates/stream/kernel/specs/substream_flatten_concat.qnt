@@ -10,16 +10,56 @@
 //
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:49-265
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:39-150
+//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:39-340
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2802-2863, 3521-3532, 3718-3735
+//
+// Deliberate difference from Pekko: none in when an inner source is asked. The model does not have the
+// value-presented sources that Pekko reads without materializing them.
 module substream_flatten_concat {
+  // The action that led to this state. The replay reads its name, because `quint test` records no
+  // action for a run.
+  type Action =
+    | Init
+    | SelectConcatOrderMode
+    | DownstreamPull
+    | AttachSubSinkSource
+    | AddPendingFutureSource
+    | InflightFutureSuccessNullCompletesSlot
+    | EmitFromActiveSource
+    | OnUpstreamFinish
+    | StopOrFailCancelsAllInflight
+    | DropQueuedInflightOnCancel
+    | Idle
+    | BugExceedCapacity
+    | BugConcatEmitsOutOfOrder
+    | BugPushNullOnFutureNull
+    | BugStopLeaksInflight
+    | BugReentrantDoublePush
+    | EmitAndKeepSource
+    | WaitingSourceEnds
+    | BugConcatReadsAhead
+    | BugConcatAsksWaitingSource
+    | BugConcatReleasesEndedSourceEarly
+
   pure val CAPACITY = 2
 
   // Explicit FIFO slot states:
-  // 0 = Empty, 1 = SubSinkReady, 2 = PendingFuture
+  // 0 = Empty, 1 = SubSinkReady, 2 = PendingFuture,
+  // 3 = ended while it waited behind the head of FlattenConcat
   pure val SLOT_EMPTY = 0
   pure val SLOT_SUBSINK = 1
   pure val SLOT_PENDING_FUTURE = 2
+  pure val SLOT_ENDED = 3
+
+  // FlattenConcat.scala:87-115, 300-340 — the slots after a possible removal. A source that ended
+  // while it waited leaves only when downstream requests, together with one that ended behind it.
+  pure def releaseEnded(s0: int, s1: int, available: bool): (int, int) =
+    if (not(available) or s0 != SLOT_ENDED) (s0, s1)
+    else if (s1 != SLOT_ENDED) (s1, SLOT_EMPTY)
+    else (SLOT_EMPTY, SLOT_EMPTY)
+
+  // Only a source that is still running can be asked for an element.
+  pure def canBeAsked(slot: int): bool = slot == SLOT_SUBSINK or slot == SLOT_PENDING_FUTURE
 
   // Pure domain decisions (FlattenMerge / FlattenConcat):
   // StreamOfStreams.scala:51, 63, 110, 234-245 & FlattenConcat.scala:41, 75, 80
@@ -57,6 +97,15 @@ module substream_flatten_concat {
   var nullPushCount: int
   var pushWithoutDemandCount: int
 
+  // The stage has asked this source for an element, and none has arrived yet.
+  var requested0: bool
+  var requested1: bool
+  // The head of FlattenConcat came from behind and has not emitted yet.
+  var headPromoted: bool
+  // A source that ended while it waited was removed without a request from downstream.
+  var endedLeftEarly: bool
+  var lastAction: Action
+
   action init: bool = all {
     concatOrderMode' = 0,
     slot0' = SLOT_EMPTY,
@@ -72,6 +121,11 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = 0,
     nullPushCount' = 0,
     pushWithoutDemandCount' = 0,
+    requested0' = false,
+    requested1' = false,
+    headPromoted' = false,
+    endedLeftEarly' = false,
+    lastAction' = Init,
   }
 
   // Select FlattenConcat ordered mode before processing
@@ -96,6 +150,11 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = outOfOrderEmitCount,
     nullPushCount' = nullPushCount,
     pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = requested0,
+    requested1' = requested1,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = SelectConcatOrderMode,
   }
 
   // Downstream requests an element
@@ -103,23 +162,36 @@ module substream_flatten_concat {
     not(stageCompleted),
     not(stageFailed),
     not(downstreamAvailable),
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = (upstreamPulled or (not(upstreamClosed) and slotOccupancy(slot0, slot1) < CAPACITY)),
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = true,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
+    val slots = releaseEnded(slot0, slot1, true)
+    val active = slotOccupancy(slots._1, slots._2)
+    val released = active < slotOccupancy(slot0, slot1)
+    val done = released and shouldCompleteOnDrain(upstreamClosed, active)
+    all {
+      concatOrderMode' = concatOrderMode,
+      slot0' = slots._1,
+      slot1' = slots._2,
+      extraOverflowSlots' = extraOverflowSlots,
+      upstreamPulled' = (upstreamPulled or (not(upstreamClosed) and active < CAPACITY)),
+      upstreamClosed' = upstreamClosed,
+      downstreamAvailable' = not(done),
+      stageCompleted' = done,
+      stageFailed' = stageFailed,
+      droppedBeforeExecution' = droppedBeforeExecution,
+      emittedCount' = emittedCount,
+      outOfOrderEmitCount' = outOfOrderEmitCount,
+      nullPushCount' = nullPushCount,
+      pushWithoutDemandCount' = pushWithoutDemandCount,
+      requested0' = (requested0 or canBeAsked(slots._1)),
+      requested1' = (requested1 and canBeAsked(slots._2)),
+      headPromoted' = (active > 0 and (headPromoted or released)),
+      endedLeftEarly' = endedLeftEarly,
+      lastAction' = DownstreamPull,
+    }
   }
 
-  // StreamOfStreams.scala:107-111, 214-231 — enqueue SubSinkInlet into FIFO tail within capacity
+  // StreamOfStreams.scala:107-111, 214-231 — enqueue SubSinkInlet into FIFO tail within capacity.
+  // FlattenMerge asks the new source at once (:227). FlattenConcat asks it only when nothing waits
+  // before it and downstream has requested (FlattenConcat.scala:253-258).
   action attachSubSinkSource: bool = all {
     not(stageCompleted),
     not(stageFailed),
@@ -144,6 +216,11 @@ module substream_flatten_concat {
       outOfOrderEmitCount' = outOfOrderEmitCount,
       nullPushCount' = nullPushCount,
       pushWithoutDemandCount' = pushWithoutDemandCount,
+      requested0' = (requested0 or (slot0 == SLOT_EMPTY and (concatOrderMode == 0 or downstreamAvailable))),
+      requested1' = (requested1 or (slot0 != SLOT_EMPTY and concatOrderMode == 0)),
+      headPromoted' = headPromoted,
+      endedLeftEarly' = endedLeftEarly,
+      lastAction' = AttachSubSinkSource,
     }
   }
 
@@ -172,6 +249,11 @@ module substream_flatten_concat {
       outOfOrderEmitCount' = outOfOrderEmitCount,
       nullPushCount' = nullPushCount,
       pushWithoutDemandCount' = pushWithoutDemandCount,
+      requested0' = (requested0 or (slot0 == SLOT_EMPTY and (concatOrderMode == 0 or downstreamAvailable))),
+      requested1' = (requested1 or (slot0 != SLOT_EMPTY and concatOrderMode == 0)),
+      headPromoted' = headPromoted,
+      endedLeftEarly' = endedLeftEarly,
+      lastAction' = AddPendingFutureSource,
     }
   }
 
@@ -185,8 +267,10 @@ module substream_flatten_concat {
     (slot0 == SLOT_PENDING_FUTURE or (concatOrderMode == 0 and slot1 == SLOT_PENDING_FUTURE)),
     val clearHead = (slot0 == SLOT_PENDING_FUTURE)
     val activeBefore = slotOccupancy(slot0, slot1)
-    val nextS0 = if (clearHead) slot1 else slot0
-    val nextS1 = SLOT_EMPTY
+    val follower = if (clearHead) slot1 else slot0
+    val slots = releaseEnded(follower, SLOT_EMPTY, downstreamAvailable)
+    val nextS0 = slots._1
+    val nextS1 = slots._2
     val activeAfter = slotOccupancy(nextS0, nextS1)
     val resumePull = not(upstreamClosed) and shouldResumePullAfterRemove(activeBefore, CAPACITY)
     val done = shouldCompleteOnDrain(upstreamClosed, activeAfter)
@@ -197,7 +281,7 @@ module substream_flatten_concat {
       extraOverflowSlots' = extraOverflowSlots,
       upstreamPulled' = (upstreamPulled or resumePull),
       upstreamClosed' = upstreamClosed,
-      downstreamAvailable' = downstreamAvailable,
+      downstreamAvailable' = (downstreamAvailable and not(done)),
       stageCompleted' = done,
       stageFailed' = stageFailed,
       droppedBeforeExecution' = droppedBeforeExecution,
@@ -205,6 +289,12 @@ module substream_flatten_concat {
       outOfOrderEmitCount' = outOfOrderEmitCount,
       nullPushCount' = nullPushCount,
       pushWithoutDemandCount' = pushWithoutDemandCount,
+      requested0' = canBeAsked(nextS0),
+      requested1' = false,
+      headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
+      endedLeftEarly' =
+        (endedLeftEarly or (not(downstreamAvailable) and follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
+      lastAction' = InflightFutureSuccessNullCompletesSlot,
     }
   }
 
@@ -213,20 +303,24 @@ module substream_flatten_concat {
   // - In Concat mode (concatOrderMode == 1), strictly head slot0 (slot1 never overtakes slot0)
   // - In Merge mode (concatOrderMode == 0), if slot0 is pending Future and slot1 is ready SubSink,
   //   slot1 can emit immediately while slot0 remains pending
+  // The source ends with this element, so the slot is freed. FlattenConcat then asks the next source
+  // even without a request from downstream (FlattenConcat.scala:334-337).
   // Perspective 3: requires downstreamAvailable and clears it immediately so re-entry cannot double-push
   action emitFromActiveSource: bool = all {
     not(stageCompleted),
     not(stageFailed),
     downstreamAvailable,
     emittedCount < 3,
-    (slot0 != SLOT_EMPTY),
+    canBeAsked(slot0),
     val emitSlot =
       if (concatOrderMode == 1) 0
       else if (slot0 == SLOT_PENDING_FUTURE and slot1 == SLOT_SUBSINK) 1
       else 0
     val activeBefore = slotOccupancy(slot0, slot1)
-    val nextS0 = if (emitSlot == 0) slot1 else slot0
-    val nextS1 = SLOT_EMPTY
+    val follower = if (emitSlot == 0) slot1 else slot0
+    val slots = releaseEnded(follower, SLOT_EMPTY, false)
+    val nextS0 = slots._1
+    val nextS1 = slots._2
     val activeAfter = slotOccupancy(nextS0, nextS1)
     val resumePull = not(upstreamClosed) and shouldResumePullAfterRemove(activeBefore, CAPACITY)
     val done = shouldCompleteOnDrain(upstreamClosed, activeAfter)
@@ -246,7 +340,68 @@ module substream_flatten_concat {
       outOfOrderEmitCount' = if (violatedOrder) (outOfOrderEmitCount + 1) else outOfOrderEmitCount,
       nullPushCount' = nullPushCount,
       pushWithoutDemandCount' = pushWithoutDemandCount,
+      requested0' = canBeAsked(nextS0),
+      requested1' = false,
+      headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
+      endedLeftEarly' = (endedLeftEarly or (follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
+      lastAction' = EmitFromActiveSource,
     }
+  }
+
+  // StreamOfStreams.scala:216-221 & FlattenConcat.scala:229-233 — a source emits and goes on.
+  // FlattenMerge asks it again at once. FlattenConcat waits for the next request from downstream.
+  action emitAndKeepSource: bool = all {
+    not(stageCompleted),
+    not(stageFailed),
+    downstreamAvailable,
+    emittedCount < 3,
+    slot0 == SLOT_SUBSINK or (concatOrderMode == 0 and slot1 == SLOT_SUBSINK),
+    concatOrderMode' = concatOrderMode,
+    slot0' = slot0,
+    slot1' = slot1,
+    extraOverflowSlots' = extraOverflowSlots,
+    upstreamPulled' = upstreamPulled,
+    upstreamClosed' = upstreamClosed,
+    downstreamAvailable' = false,
+    stageCompleted' = stageCompleted,
+    stageFailed' = stageFailed,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount + 1,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = (requested0 and concatOrderMode == 0),
+    requested1' = requested1,
+    headPromoted' = false,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = EmitAndKeepSource,
+  }
+
+  // FlattenConcat.scala:235, 286-291 — a source that waits behind the head ends. It keeps its slot.
+  action waitingSourceEnds: bool = all {
+    not(stageCompleted),
+    not(stageFailed),
+    concatOrderMode == 1,
+    canBeAsked(slot1),
+    concatOrderMode' = concatOrderMode,
+    slot0' = slot0,
+    slot1' = SLOT_ENDED,
+    extraOverflowSlots' = extraOverflowSlots,
+    upstreamPulled' = upstreamPulled,
+    upstreamClosed' = upstreamClosed,
+    downstreamAvailable' = downstreamAvailable,
+    stageCompleted' = stageCompleted,
+    stageFailed' = stageFailed,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = requested0,
+    requested1' = requested1,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = WaitingSourceEnds,
   }
 
   // StreamOfStreams.scala:113 & FlattenConcat.scala:80 — upstream finish completes only when queue empty
@@ -262,7 +417,7 @@ module substream_flatten_concat {
       extraOverflowSlots' = extraOverflowSlots,
       upstreamPulled' = false,
       upstreamClosed' = true,
-      downstreamAvailable' = downstreamAvailable,
+      downstreamAvailable' = (downstreamAvailable and not(shouldCompleteOnDrain(true, active))),
       stageCompleted' = shouldCompleteOnDrain(true, active),
       stageFailed' = stageFailed,
       droppedBeforeExecution' = droppedBeforeExecution,
@@ -270,6 +425,11 @@ module substream_flatten_concat {
       outOfOrderEmitCount' = outOfOrderEmitCount,
       nullPushCount' = nullPushCount,
       pushWithoutDemandCount' = pushWithoutDemandCount,
+      requested0' = requested0,
+      requested1' = requested1,
+      headPromoted' = headPromoted,
+      endedLeftEarly' = endedLeftEarly,
+      lastAction' = OnUpstreamFinish,
     }
   }
 
@@ -291,6 +451,11 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = outOfOrderEmitCount,
     nullPushCount' = nullPushCount,
     pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = false,
+    requested1' = false,
+    headPromoted' = false,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = StopOrFailCancelsAllInflight,
   }
 
   // Perspective 2b: unexecuted Drop (downstream cancel / postStop while queued sources never executed)
@@ -313,6 +478,11 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = outOfOrderEmitCount,
     nullPushCount' = nullPushCount,
     pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = false,
+    requested1' = false,
+    headPromoted' = false,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = DropQueuedInflightOnCancel,
   }
 
   action idle: bool = all {
@@ -330,6 +500,11 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = outOfOrderEmitCount,
     nullPushCount' = nullPushCount,
     pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = requested0,
+    requested1' = requested1,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = Idle,
   }
 
   action step: bool = any {
@@ -339,6 +514,8 @@ module substream_flatten_concat {
     addPendingFutureSource,
     inflightFutureSuccessNullCompletesSlot,
     emitFromActiveSource,
+    emitAndKeepSource,
+    waitingSourceEnds,
     onUpstreamFinish,
     stopOrFailCancelsAllInflight,
     dropQueuedInflightOnCancel,
@@ -361,12 +538,34 @@ module substream_flatten_concat {
   val noReentrantDoublePush =
     pushWithoutDemandCount == 0
 
+  // The one source that FlattenConcat may ask is the head.
+  val concatAsksOnlyTheHead =
+    concatOrderMode == 1 implies not(requested1)
+
+  // FlattenConcat asks for a request from downstream, or once for a source that became the head.
+  val concatAsksOnRequestOrPromotion =
+    (concatOrderMode == 1 and requested0) implies (downstreamAvailable or headPromoted)
+
+  // A request from downstream always reaches a running source, so the stage cannot stall.
+  val requestReachesTheHead =
+    (downstreamAvailable and canBeAsked(slot0)) implies requested0
+
+  val endedSourceWaitsOnlyWithoutRequest =
+    slot0 == SLOT_ENDED implies not(downstreamAvailable)
+
+  val endedSourceLeavesOnRequest = not(endedLeftEarly)
+
   val invariant = and {
     activeSourcesWithinCapacity,
     concatPreservesHeadOrder,
     noNullEmittedFromFutureSource,
     stopDrainsAllInflightSources,
     noReentrantDoublePush,
+    concatAsksOnlyTheHead,
+    concatAsksOnRequestOrPromotion,
+    requestReachesTheHead,
+    endedSourceWaitsOnlyWithoutRequest,
+    endedSourceLeavesOnRequest,
   }
 
   // --- Negative-control bug actions ---
@@ -387,6 +586,11 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = outOfOrderEmitCount,
     nullPushCount' = nullPushCount,
     pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = requested0,
+    requested1' = requested1,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = BugExceedCapacity,
   }
 
   // Bug 2 (Perspective 1): FlattenConcat emits slot1 (SubSink) while slot0 (PendingFuture) is still pending
@@ -409,6 +613,11 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = outOfOrderEmitCount + 1,
     nullPushCount' = nullPushCount,
     pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = requested0,
+    requested1' = requested1,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = BugConcatEmitsOutOfOrder,
   }
 
   // Bug 3: push null on FutureSource Success(null) instead of completing slot
@@ -429,6 +638,11 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = outOfOrderEmitCount,
     nullPushCount' = nullPushCount + 1,
     pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = canBeAsked(slot1),
+    requested1' = false,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = BugPushNullOnFutureNull,
   }
 
   // Bug 4 (Perspective 2 - Drop leak): unexecuted Drop leaves queued FutureSource uncancelled
@@ -450,6 +664,11 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = outOfOrderEmitCount,
     nullPushCount' = nullPushCount,
     pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = requested0,
+    requested1' = requested1,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = BugStopLeaksInflight,
   }
 
   // Bug 5 (Perspective 3 - Re-entry): callback pushes while downstreamAvailable == false
@@ -470,6 +689,92 @@ module substream_flatten_concat {
     outOfOrderEmitCount' = outOfOrderEmitCount,
     nullPushCount' = nullPushCount,
     pushWithoutDemandCount' = pushWithoutDemandCount + 1,
+    requested0' = requested0,
+    requested1' = requested1,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = BugReentrantDoublePush,
+  }
+
+  // Bug 6: FlattenConcat asks its source again right after an element, like FlattenMerge
+  action bugConcatReadsAhead: bool = all {
+    concatOrderMode == 1,
+    slot0 == SLOT_SUBSINK,
+    downstreamAvailable,
+    concatOrderMode' = concatOrderMode,
+    slot0' = slot0,
+    slot1' = slot1,
+    extraOverflowSlots' = extraOverflowSlots,
+    upstreamPulled' = upstreamPulled,
+    upstreamClosed' = upstreamClosed,
+    downstreamAvailable' = false,
+    stageCompleted' = stageCompleted,
+    stageFailed' = stageFailed,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount + 1,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = true,
+    requested1' = requested1,
+    headPromoted' = false,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = BugConcatReadsAhead,
+  }
+
+  // Bug 7: FlattenConcat asks a source on arrival although another one is before it
+  action bugConcatAsksWaitingSource: bool = all {
+    concatOrderMode == 1,
+    slot0 != SLOT_EMPTY,
+    slot1 == SLOT_EMPTY,
+    upstreamPulled,
+    concatOrderMode' = concatOrderMode,
+    slot0' = slot0,
+    slot1' = SLOT_SUBSINK,
+    extraOverflowSlots' = extraOverflowSlots,
+    upstreamPulled' = false,
+    upstreamClosed' = upstreamClosed,
+    downstreamAvailable' = downstreamAvailable,
+    stageCompleted' = stageCompleted,
+    stageFailed' = stageFailed,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = requested0,
+    requested1' = true,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    lastAction' = BugConcatAsksWaitingSource,
+  }
+
+  // Bug 8: the head ends with its element, and a source that ended behind it leaves with it
+  action bugConcatReleasesEndedSourceEarly: bool = all {
+    concatOrderMode == 1,
+    canBeAsked(slot0),
+    slot1 == SLOT_ENDED,
+    not(upstreamClosed),
+    downstreamAvailable,
+    concatOrderMode' = concatOrderMode,
+    slot0' = SLOT_EMPTY,
+    slot1' = SLOT_EMPTY,
+    extraOverflowSlots' = extraOverflowSlots,
+    upstreamPulled' = true,
+    upstreamClosed' = upstreamClosed,
+    downstreamAvailable' = false,
+    stageCompleted' = stageCompleted,
+    stageFailed' = stageFailed,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount + 1,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = false,
+    requested1' = false,
+    headPromoted' = false,
+    endedLeftEarly' = true,
+    lastAction' = BugConcatReleasesEndedSourceEarly,
   }
 
   action mutantStep: bool = any { step, bugStopLeaksInflight }
@@ -546,6 +851,44 @@ module substream_flatten_concat {
         slotOccupancy(slot0, slot1) == 0,
       })
 
+  // One source, then the next one: each is asked once for each request, and the second one as soon
+  // as it becomes the head.
+  run flattenConcatAsksOnRequestTest =
+    init
+      .then(selectConcatOrderMode)
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(attachSubSinkSource)
+      .expect(and { invariant, requested0, not(requested1) })
+      .then(emitAndKeepSource)
+      .expect(and { invariant, not(requested0), slot0 == SLOT_SUBSINK })
+      .then(downstreamPull)
+      .expect(requested0)
+      .then(emitFromActiveSource)
+      .expect(and { invariant, requested0, not(downstreamAvailable), slot1 == SLOT_EMPTY })
+
+  run flattenMergeAsksAgainTest =
+    init
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(attachSubSinkSource)
+      .then(emitAndKeepSource)
+      .expect(and { invariant, requested0, requested1, not(downstreamAvailable) })
+
+  // The end of a waiting source counts only when downstream requests again.
+  run flattenConcatEndedWaitingSourceTest =
+    init
+      .then(selectConcatOrderMode)
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(attachSubSinkSource)
+      .then(waitingSourceEnds)
+      .then(onUpstreamFinish)
+      .then(emitFromActiveSource)
+      .expect(and { invariant, slot0 == SLOT_ENDED, not(stageCompleted) })
+      .then(downstreamPull)
+      .expect(and { invariant, stageCompleted, emittedCount == 1 })
+
   // --- Negative-control runs ---
   run bugExceedCapacityTest =
     init
@@ -588,4 +931,30 @@ module substream_flatten_concat {
       .then(emitFromActiveSource)
       .then(bugReentrantDoublePush)
       .expect(not(noReentrantDoublePush) and not(invariant))
+
+  run bugConcatReadsAheadTest =
+    init
+      .then(selectConcatOrderMode)
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(bugConcatReadsAhead)
+      .expect(not(concatAsksOnRequestOrPromotion) and not(invariant))
+
+  run bugConcatAsksWaitingSourceTest =
+    init
+      .then(selectConcatOrderMode)
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(bugConcatAsksWaitingSource)
+      .expect(not(concatAsksOnlyTheHead) and not(invariant))
+
+  run bugConcatReleasesEndedSourceEarlyTest =
+    init
+      .then(selectConcatOrderMode)
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(attachSubSinkSource)
+      .then(waitingSourceEnds)
+      .then(bugConcatReleasesEndedSourceEarly)
+      .expect(not(endedSourceLeavesOnRequest) and not(invariant))
 }

@@ -16,5 +16,6 @@
 
 //! Replays of the stream specs through `quint-connect`.
 
+mod flatten_stage_mbt_test;
 mod port_protocol_mbt_test;
 mod replay;

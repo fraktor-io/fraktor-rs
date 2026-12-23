@@ -867,8 +867,6 @@ mbt-replays/stream-std-file-channel-opener.json
 mbt-replays/stream-std-file-channel.json
 mbt-replays/stream-subgraph-attributes-mutants.json
 mbt-replays/stream-subgraph-attributes.json
-mbt-replays/stream-substream-flatten-concat-mutants.json
-mbt-replays/stream-substream-flatten-concat.json
 mbt-replays/stream-substream-groupby-split-mutants.json
 mbt-replays/stream-substream-groupby-split.json
 mbt-replays/stream-substream-lifecycle-mutants.json
