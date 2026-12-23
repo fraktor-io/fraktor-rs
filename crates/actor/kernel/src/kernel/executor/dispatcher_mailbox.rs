@@ -948,7 +948,11 @@ impl SharedTables {
   ) -> Arc<dyn MessageQueue> {
     let control_pred = || {
       let table = Arc::clone(control);
-      move |m: &Message| table.with(|t| t.contains(&m.marker_type_id()))
+      move |m: &Message| {
+        // An envelope of the user's may use the system while it answers.
+        let marker = m.marker_type_id();
+        table.with(|t| t.contains(&marker))
+      }
     };
     match kind {
       | MailboxKind::SingleConsumerOnlyUnboundedMailbox => {
