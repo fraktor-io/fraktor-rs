@@ -37,7 +37,10 @@ use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
   behavior::Behavior,
-  context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
+  context::{
+    ActorContext, AskRequest, ChildBehavior, EffectorRestartGate, ErasedMessageAdapter, PipeToSelfRequest,
+    ScheduleOncePayload,
+  },
   internal::{
     adapter::ErasedWatchMessage,
     context::erased::{ErasedActorContext, ErasedTimerSchedulerView},
@@ -373,6 +376,10 @@ impl<U: Send + 'static> ActorContext<U> for ErasedContextView<'_, U> {
     self.erased.restart_stash_capacity()
   }
 
+  fn effector_restart_gate(&mut self) -> Option<&mut EffectorRestartGate> {
+    self.erased.effector_restart_gate()
+  }
+
   fn as_erased_context(&mut self) -> Option<&mut dyn ErasedActorContext> {
     Some(self)
   }
@@ -608,6 +615,10 @@ impl<U: Send + 'static> ErasedActorContext for ErasedContextView<'_, U> {
 
   fn restart_stash_capacity(&self) -> usize {
     self.erased.restart_stash_capacity()
+  }
+
+  fn effector_restart_gate(&mut self) -> Option<&mut EffectorRestartGate> {
+    self.erased.effector_restart_gate()
   }
 }
 

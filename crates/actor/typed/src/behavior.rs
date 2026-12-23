@@ -170,7 +170,13 @@ impl<T: 'static> Behavior<T> {
     Self { kind: Kind::Failed(cause) }
   }
 
-  pub(crate) fn failed_cause(&self) -> Option<&ActorError> {
+  /// Returns the cause when a supervisor inside this behavior stopped it because of a failure.
+  ///
+  /// Not for applications. It is visible only because `fraktor-persistence-typed` keeps an
+  /// aggregate's behavior inside its own. `stopped` lets a write in flight finish, a failure ends the
+  /// aggregate at once, and [`is_alive`](Self::is_alive) answers `false` for both.
+  #[doc(hidden)]
+  pub fn failed_cause(&self) -> Option<&ActorError> {
     match &self.kind {
       | Kind::Failed(cause) => Some(cause),
       | _ => None,
@@ -545,8 +551,32 @@ impl<T: 'static> Behavior<T> {
     }
   }
 
+  /// Returns this behavior with its innermost behavior replaced by what `map` returns for it. The
+  /// interceptors around it stay.
+  ///
+  /// The innermost behavior is the first one below which no interceptor keeps the message type, so
+  /// an interceptor that changes the type counts as innermost.
+  ///
+  /// Not for applications. It is visible only because `fraktor-persistence-typed` runs the callback
+  /// of a write inside the interceptors of an aggregate, and watches what the aggregate's own signal
+  /// handler returns.
+  #[doc(hidden)]
+  pub fn map_innermost(&self, map: &mut dyn FnMut(Behavior<T>) -> Behavior<T>) -> Behavior<T> {
+    if let Kind::Intercepted(intercepted) = &self.kind {
+      if let Some(mapped) = intercepted.map_innermost(map) {
+        return mapped;
+      }
+    }
+    map(self.clone())
+  }
+
   /// Returns whether `other` is this very behavior, as Pekko's `eq` does.
-  pub(crate) fn is_instance(&self, other: &Behavior<T>) -> bool {
+  ///
+  /// Not for applications. It is visible only because `fraktor-persistence-typed` keeps an
+  /// aggregate's behavior inside its own. A stash that unstashes to `same` returns the behavior of
+  /// the whole actor, and that must not become the aggregate's behavior, which it contains.
+  #[doc(hidden)]
+  pub fn is_instance(&self, other: &Behavior<T>) -> bool {
     match (&self.kind, &other.kind) {
       | (Kind::Extensible(left), Kind::Extensible(right)) => Arc::ptr_eq(left, right),
       | (Kind::Receive(left), Kind::Receive(right)) => Arc::ptr_eq(left, right),

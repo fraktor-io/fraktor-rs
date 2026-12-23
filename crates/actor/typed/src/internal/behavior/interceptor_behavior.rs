@@ -218,6 +218,13 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     inner.map(|inner| Behavior::intercepted(Arc::new(self.replace_nested(inner))))
   }
 
+  fn map_innermost(&self, map: &mut dyn FnMut(Behavior<O>) -> Behavior<O>) -> Option<Behavior<O>> {
+    let nested: Box<dyn Any> = Box::new(self.nested.clone());
+    let mapped: Box<dyn Any> = Box::new(nested.downcast::<Behavior<O>>().ok()?.map_innermost(map));
+    let nested = mapped.downcast::<Behavior<I>>().ok()?;
+    Some(Behavior::intercepted(Arc::new(self.replace_nested(*nested))))
+  }
+
   fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(formatter, "Interceptor({:?})", self.nested)
   }

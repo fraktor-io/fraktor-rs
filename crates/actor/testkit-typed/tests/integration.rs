@@ -69,6 +69,7 @@ mod context_ask_terminated_test;
 mod deferred_spec;
 mod dispatcher_selector_spec;
 mod dispatchers_doc_spec;
+mod effector_restart_gate_spec;
 mod erased_context_access_mbt_test;
 mod erased_context_effects_mbt_test;
 mod erased_context_stack_mbt_test;

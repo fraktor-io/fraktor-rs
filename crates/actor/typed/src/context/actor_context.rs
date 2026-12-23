@@ -41,7 +41,9 @@ use crate::{
   actor_system::ActorSystemView,
   actor_system::RestartStashCapacity,
   behavior::{Behavior, PartialReceive, Signal},
-  context::{AskRequest, ChildBehavior, PipeToSelfRequest, PipedFailure, ScheduleOncePayload},
+  context::{
+    AskRequest, ChildBehavior, EffectorRestartGate, PipeToSelfRequest, PipedFailure, ScheduleOncePayload,
+  },
   internal::{
     context::{erased::ErasedActorContext, TypedScheduleOncePayload},
     supervision::SupervisorSignal,
@@ -311,6 +313,17 @@ pub trait ActorContext<T: 'static> {
   /// children to stop or backoff to elapse.
   fn restart_stash_capacity(&self) -> usize {
     RestartStashCapacity::default().get()
+  }
+
+  /// Returns the gate that every supervisor of this actor passes before it restarts.
+  ///
+  /// Only for `EventSourcedEffector` of `fraktor-persistence-typed`, and removed with #2533. It lives
+  /// on the context because a supervisor can be anywhere inside the behavior, also behind an
+  /// interceptor that changes the message type. A supervisor asks for it only when it has decided to
+  /// restart, so a message costs an ordinary actor nothing.
+  #[doc(hidden)]
+  fn effector_restart_gate(&mut self) -> Option<&mut EffectorRestartGate> {
+    None
   }
 
   /// Returns a [`TimerScheduler`] for this actor.
