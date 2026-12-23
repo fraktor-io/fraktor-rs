@@ -700,6 +700,19 @@ impl SharedTables {
     Ok(self_ref)
   }
 
+  /// Gives `actor` a parent table entry before its first start, so that its
+  /// constructor can create children. Returns whether the entry is new, or
+  /// `None` while the actor waits for its children and must not start.
+  pub(super) fn open_parent_entry(&self, actor: ActorRef) -> Option<bool> {
+    self.inner.with(|s| match s.parent_entry(&actor) {
+      | Some(entry) => (!entry.is_waiting()).then_some(false),
+      | None => {
+        s.insert_parent_entry(ParentEntry::new(actor, SupervisorStrategy::default_strategy()));
+        Some(true)
+      },
+    })
+  }
+
   /// Ensures `parent` has a parent table entry before its constructor runs so
   /// `ActorContext::actor_of` can create children during construction.
   pub(crate) fn ensure_parent_entry(&self, parent: ActorRef) {
