@@ -169,7 +169,7 @@ impl ActorTreeState {
         };
         &mut self.roots[index].1
       },
-      | Some((parent, _)) => self.node_or_new(parent).below.entry(ElementName::of(path)).or_default(),
+      | Some((parent, _)) => self.node_or_new(parent).below.entry(ElementName::of(path.clone())).or_default(),
     }
   }
 
@@ -184,7 +184,7 @@ impl ActorTreeState {
     if kind == ChildKind::Cell {
       above.cells_below += 1;
     }
-    above.below.entry(ElementName::of(&path)).or_default().register(kind, actor);
+    above.below.entry(ElementName::of(path.clone())).or_default().register(kind, actor);
   }
 
   /// Takes the oldest registration of `kind` for `actor` out of the node at
@@ -197,7 +197,7 @@ impl ActorTreeState {
       return taken;
     };
     let above = self.node_mut(parent)?;
-    let Entry::Occupied(mut node) = above.below.entry(ElementName::of(&path)) else {
+    let Entry::Occupied(mut node) = above.below.entry(ElementName::of(path.clone())) else {
       return None;
     };
     let taken = node.get_mut().unregister(kind, actor.key())?;
