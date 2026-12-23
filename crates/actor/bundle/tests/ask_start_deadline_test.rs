@@ -178,22 +178,23 @@ fn a_future_dropped_before_the_timeout_leaves_the_ask_to_end_at_it() {
   drop(system.terminate_and_run());
 }
 
-/// Replies sent around the deadline from another thread: the reply and the
-/// timeout race, and exactly one of them ends each ask.
+/// Replies sent from right after the question to well after the deadline: the
+/// reply and the timer's threads race, and exactly one of them ends each ask.
+/// The reply is handled in `tell`, so the read after it does not race with it.
 #[test]
 fn a_reply_that_meets_the_timeout_ends_the_ask_once() {
-  const ASKS: u32 = 200;
+  const ASKS: usize = 200;
   let mut system = pooled_system("ask-start-deadline-race");
   let asked = Asked::new(&mut system);
-  let timeout = Duration::from_millis(4);
+  let timeout = dilated(Duration::from_millis(10));
+  let near = Duration::from_micros(200);
+  let reply_after = [Duration::ZERO, timeout - near, timeout, timeout + near, timeout + dilated(near * 10)];
   let mut timed_out = 0;
   for index in 0..ASKS {
     let started = Instant::now();
     let future = asked.ask(timeout);
     let address = asked.address();
-    // From 200 us before the deadline to 200 us after it.
-    let reply_at = started + timeout - Duration::from_micros(200) + Duration::from_micros(u64::from(index % 5) * 100);
-    while Instant::now() < reply_at {
+    while started.elapsed() < reply_after[index % reply_after.len()] {
       hint::spin_loop();
     }
     address.tell("meets the timeout", asked.askee.clone());
@@ -208,7 +209,10 @@ fn a_reply_that_meets_the_timeout_ends_the_ask_once() {
     let again = future.try_await_result(Duration::ZERO);
     assert_eq!(first.is_ok(), again.is_ok(), "the outcome of ask {index} is final");
   }
-  assert_eq!(asked.letters(timed_out), timed_out, "a reply is a dead letter exactly when its ask timed out");
+  assert!((1..ASKS).contains(&timed_out), "both sides win some asks: {timed_out} of {ASKS} timed out");
+  assert_eq!(asked.letters(timed_out), timed_out, "a reply is a dead letter when its ask timed out");
+  thread::sleep(dilated(TIMEOUT));
+  assert_eq!(asked.letters(timed_out), timed_out, "and only then, and once");
   drop(system.terminate_and_run());
 }
 

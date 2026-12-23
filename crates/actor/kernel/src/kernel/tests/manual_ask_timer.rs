@@ -22,11 +22,12 @@
 //! cancel drops its decision at once, as the port's `DeadlineTimer` asks.
 
 use core::cell::{Cell, RefCell};
+use core::iter;
 use core::time::Duration;
 use std::boxed::Box;
 use std::vec::Vec;
 
-use fraktor_actor_port::{execution_host, DeadlineDecision};
+use fraktor_actor_port::{execution_host, DeadlineDecision, DeadlineJob};
 
 use crate::kernel::pattern::{AskDeadline, AskTimer};
 use crate::kernel::routing::AskTimeoutException;
@@ -78,25 +79,32 @@ pub(crate) fn advance_manual_clock(by: Duration) {
   NOW.with(|now| now.set(now.get().saturating_add(by)));
 }
 
+/// Takes the first decision that is due and not cancelled.
+fn take_due() -> Option<DeadlineDecision> {
+  let now = read();
+  HELD.with(|held| {
+    held
+      .borrow_mut()
+      .iter_mut()
+      .find(|held| held.due <= now && held.decide.is_some())
+      .and_then(|held| held.decide.take())
+  })
+}
+
 /// Runs the decisions that are due and not cancelled, and the deliveries they
 /// hand back, until none is left; a decision may schedule another.
 pub(crate) fn run_due_decisions() {
-  loop {
-    let now = read();
-    let due = HELD.with(|held| {
-      held
-        .borrow_mut()
-        .iter_mut()
-        .find(|held| held.due <= now && held.decide.is_some())
-        .and_then(|held| held.decide.take())
-    });
-    let Some(decide) = due else {
-      return;
-    };
+  while let Some(decide) = take_due() {
     if let Some(delivery) = decide() {
       delivery();
     }
   }
+}
+
+/// Runs the decisions that are due, and returns the deliveries they hand back
+/// without running them, as a timer whose delivery thread has not come yet.
+pub(crate) fn decide_due_decisions() -> Vec<DeadlineJob> {
+  iter::from_fn(take_due).filter_map(|decide| decide()).collect()
 }
 
 /// The decisions on this thread that are reserved: not cancelled and not run.

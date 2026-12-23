@@ -20,15 +20,21 @@
 //! timer, a reply on each side of the deadline, and every end of the ask or
 //! of its system, which leaves no reservation and nothing kept alive.
 
+use core::cell::{Cell, RefCell};
 use core::task::{Poll, Waker};
 use core::time::Duration;
 use std::boxed::Box;
 use std::panic;
 use std::string::String;
-use std::sync::Mutex;
+use std::sync::{Barrier, Mutex};
+use std::thread;
+use std::thread_local;
 use std::vec::Vec;
 
-use super::super::{AskDeadline, AskFailure, AskHandle, AskSlot, AskTimer, TimerCancel, TimerDecision};
+use super::super::{
+  AskDeadline, AskDeadlineWithSystem, AskFailure, AskHandle, AskSlot, AskTimer, SystemBoundDeadline, TimerCancel,
+  TimerDecision,
+};
 use super::{ask_held, is_timed_out_failure, recorder, system, AskSender, TIMEOUT};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
@@ -38,7 +44,7 @@ use crate::kernel::message::Message;
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{
-  advance_manual_clock, armed_decisions, manual_deadline, run_due_decisions, MANUAL_ASK_TIMER,
+  advance_manual_clock, armed_decisions, decide_due_decisions, manual_deadline, run_due_decisions, MANUAL_ASK_TIMER,
 };
 
 const TICK: Duration = Duration::from_nanos(1);
@@ -258,10 +264,15 @@ fn an_ask_whose_timer_never_runs_is_released_with_its_future() {
   assert!(slot.upgrade().is_none(), "the ask holds no way back to itself");
 }
 
+/// An ask on `timer` and a host without a wait clock.
+fn ask_without_a_clock_on(responder: &ActorRef, timer: AskTimer) -> AskHandle {
+  let deadline = AskDeadline::on_clock(None, TIMEOUT, AskTimeoutException::new(String::from("timed out")));
+  responder.start_ask_with("responder", deadline, timer, |replier| responder.tell("question", replier))
+}
+
 /// An ask on a host without a wait clock, whose timer the test runs.
 fn ask_without_a_clock(responder: &ActorRef) -> AskHandle {
-  let deadline = AskDeadline::on_clock(None, TIMEOUT, AskTimeoutException::new(String::from("timed out")));
-  responder.start_ask_with("responder", deadline, MANUAL_ASK_TIMER, |replier| responder.tell("question", replier))
+  ask_without_a_clock_on(responder, MANUAL_ASK_TIMER)
 }
 
 #[test]
@@ -291,4 +302,128 @@ fn without_a_wait_clock_a_reply_before_the_timer_completes_the_ask() {
 
   assert_eq!(armed_decisions(), 0, "the reply cancels the reservation");
   assert!(matches!(result_of(&future), Ok(reply) if reply.downcast_ref::<&str>() == Some(&"reply")));
+}
+
+#[test]
+fn a_system_that_ends_after_the_timers_decision_does_not_take_the_timeout_back() {
+  let mut system = system();
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let future = ask_without_a_clock(&responder);
+  advance_manual_clock(TIMEOUT);
+  let deliveries = decide_due_decisions();
+  assert_eq!(deliveries.len(), 1, "the timer decided that the deadline came");
+
+  drop(system.terminate_and_run());
+  for delivery in deliveries {
+    delivery();
+  }
+  assert!(matches!(result_of(&future), Err(AskFailure::AskTimedOut(_))));
+}
+
+#[test]
+fn a_reply_between_the_timers_decision_and_its_delivery_completes_the_ask() {
+  let mut system = system();
+  let sender = AskSender::default();
+  let captured = sender.clone();
+  let responder =
+    system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+  let future = ask_without_a_clock(&responder);
+  advance_manual_clock(TIMEOUT);
+  let deliveries = decide_due_decisions();
+  sender.take().tell("reply", responder);
+  for delivery in deliveries {
+    delivery();
+  }
+  assert!(matches!(result_of(&future), Ok(reply) if reply.downcast_ref::<&str>() == Some(&"reply")));
+}
+
+static PARKED: Mutex<Option<TimerDecision>> = Mutex::new(None);
+
+/// A timer of a host without a wait clock, whose decision and delivery the test
+/// runs on the threads it chooses.
+const PARKING: AskTimer = AskTimer { schedule_after: park, now: no_clock };
+
+fn no_clock() -> Duration {
+  Duration::ZERO
+}
+
+fn park(_delay: Duration, decide: TimerDecision) -> TimerCancel {
+  *PARKED.lock().unwrap() = Some(decide);
+  Box::new(|| {})
+}
+
+/// The delivery of a decided timeout and the end of the asked system run on
+/// two threads. Whichever comes first, the ask has a result.
+#[test]
+fn a_delivery_that_meets_the_end_of_the_system_leaves_the_ask_with_its_timeout() {
+  const ASKS: usize = 2_000;
+  let mut system = system();
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let (mut closed_without_a_result, mut still_pending) = (0, 0);
+  for _ in 0..ASKS {
+    let future = ask_without_a_clock_on(&responder, PARKING);
+    let decide = PARKED.lock().unwrap().take().expect("the ask reserved its deadline");
+    let delivery = decide().expect("the pending ask expires");
+    let bound = AskDeadlineWithSystem(Arc::downgrade(future.reply.as_ref().expect("the ask has a reply address")));
+    let start = Barrier::new(2);
+    thread::scope(|scope| {
+      scope.spawn(|| {
+        start.wait();
+        delivery();
+      });
+      start.wait();
+      if let Some(expire) = bound.end_with_system() {
+        expire();
+      }
+    });
+    match panic::catch_unwind(panic::AssertUnwindSafe(|| future.poll_result(Waker::noop()))) {
+      | Ok(Poll::Ready(result)) => assert!(matches!(result, Err(AskFailure::AskTimedOut(_)))),
+      | Ok(Poll::Pending) => still_pending += 1,
+      | Err(_) => closed_without_a_result += 1,
+    }
+  }
+  assert_eq!((closed_without_a_result, still_pending), (0, 0), "asks (closed without a result, still pending)");
+}
+
+thread_local! {
+  /// What happens while the timer of [`MEETS`] reserves a deadline.
+  static MEANWHILE: RefCell<Option<Box<dyn FnOnce(TimerDecision)>>> = const { RefCell::new(None) };
+  static CANCELS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// A timer whose reservation meets what the test left in `MEANWHILE`, before
+/// the ask can keep what cancels it.
+const MEETS: AskTimer = AskTimer { schedule_after: meet, now: no_clock };
+
+fn meet(_delay: Duration, decide: TimerDecision) -> TimerCancel {
+  let meanwhile = MEANWHILE.with(|meanwhile| meanwhile.borrow_mut().take()).expect("the test says what happens");
+  meanwhile(decide);
+  Box::new(|| CANCELS.with(|cancels| cancels.set(cancels.get() + 1)))
+}
+
+#[test]
+fn a_timeout_that_runs_while_it_is_reserved_ends_the_ask_and_keeps_nothing() {
+  let mut system = system();
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  MEANWHILE.with(|meanwhile| {
+    *meanwhile.borrow_mut() = Some(Box::new(|decide| decide().expect("the pending ask expires")()));
+  });
+  let future = ask_without_a_clock_on(&responder, MEETS);
+
+  assert!(matches!(result_of(&future), Err(AskFailure::AskTimedOut(_))));
+  assert_eq!(CANCELS.with(Cell::get), 1, "the ended ask lets go of its reservation");
+  assert!(future.slot.with(|state| state.temp.is_none()), "the ended ask lets go of its /temp registration");
+}
+
+#[test]
+fn a_system_that_ends_while_the_deadline_is_reserved_leaves_no_reservation() {
+  let mut system = system();
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  MEANWHILE.with(|meanwhile| {
+    *meanwhile.borrow_mut() = Some(Box::new(move |_decide| drop(system.terminate_and_run())));
+  });
+  let future = ask_without_a_clock_on(&responder, MEETS);
+
+  assert_eq!(CANCELS.with(Cell::get), 1, "the ask of the ended system cancels its reservation");
+  assert!(!future.is_completed(), "an ask pending at the termination never expires");
 }

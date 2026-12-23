@@ -68,6 +68,9 @@ pub trait DeadlineTimer: Send + Sync {
   /// drops it at once. `decide` keeps an ask alive, and an ask that got its
   /// reply is released by the stop and not at its deadline. The drop runs
   /// outside the timer's own lock, since it may release what an ask holds.
+  /// The returned job should name the decision and not hold it: an ask keeps
+  /// the job, so a job that holds the decision keeps a dropped ask alive until
+  /// its deadline is run or stopped.
   /// Dropping the returned job stops nothing.
   fn schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob;
 }
