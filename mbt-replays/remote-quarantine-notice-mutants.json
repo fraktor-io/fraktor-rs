@@ -1,0 +1,13 @@
+{
+  "spec": "crates/remote/kernel/specs/remote_quarantine_notice.qnt",
+  "source": "crates/remote/kernel/tests/remote_quarantine_notice_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-remote-kernel",
+  "target": "remote_quarantine_notice_mbt_test",
+  "test": "remote_quarantine_notice_rejects_each_mutant",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}
