@@ -189,6 +189,16 @@ fn write_coordinator_serializes_per_id_and_preserves_order_across_ids() {
 }
 
 #[test]
+fn default_stash_holds_4096_commands() {
+  let mut actor: PersistentActor<u64> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w1".into()));
+  actor.start();
+  for command in 1..=4096 {
+    assert_eq!(actor.on_command(command), PersistenceOutcome::CommandStashed, "command {command}");
+  }
+  assert_eq!(actor.on_command(4097), PersistenceOutcome::StashOverflow(4097));
+}
+
+#[test]
 fn stash_unstash_retention_and_event_adapter_work_end_to_end() {
   struct TagAdapter;
   impl EventAdapter<String> for TagAdapter {
