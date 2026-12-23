@@ -265,7 +265,7 @@ impl<T: Send + 'static> FlowStage for LogStage<T> {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("log");
     logic.set_supervision_decider(decider);
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     logic.set_in_handler(0, Box::new(LogInHandler(core.clone())));
     logic.set_out_handler(0, Box::new(LogOutHandler(core)));
     Ok((logic, NotUsed))

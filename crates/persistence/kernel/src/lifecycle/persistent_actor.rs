@@ -64,7 +64,11 @@ pub struct PersistentActor<M> {
   in_flight_write: Option<InFlightWrite>,
   write_retries: u32,
   awaiting_backoff: bool,
-  snapshot_recommended_at: Option<u64>,
+  /// Sequence number of the snapshot that retention waits for. A later one answers, too.
+  snapshot_due: Option<u64>,
+  /// Skips a period that ends before the retention of an earlier one did
+  /// (`retentionInProgress`, `BehaviorSetup.scala:201-303`).
+  retention_in_progress: bool,
 }
 
 impl<M> PersistentActor<M> {
@@ -87,7 +91,8 @@ impl<M> PersistentActor<M> {
       in_flight_write: None,
       write_retries: 0,
       awaiting_backoff: false,
-      snapshot_recommended_at: None,
+      snapshot_due: None,
+      retention_in_progress: false,
     }
   }
 
@@ -131,11 +136,15 @@ impl<M> PersistentActor<M> {
     self.stash.len()
   }
 
-  /// Returns `true` if [`RetentionCriteria`](fraktor_persistence_domain::event_sourcing::RetentionCriteria)
-  /// recommends saving a snapshot for an as-yet unsnapshotted persisted event.
+  /// Returns `true` while [`RetentionCriteria`](fraktor_persistence_domain::event_sourcing::RetentionCriteria)
+  /// asks for a snapshot. Save one of the current state, and report the result to
+  /// [`Self::on_snapshot_saved`].
+  ///
+  /// Events that complete a period ask for no snapshot while the deletions for an earlier one run. The
+  /// next period covers the skipped one (`Running.scala:816-830`).
   #[must_use]
   pub const fn snapshot_recommended(&self) -> bool {
-    self.snapshot_recommended_at.is_some()
+    self.snapshot_due.is_some()
   }
 
   /// Starts recovery, emitting initial storage commands.
@@ -406,14 +415,20 @@ impl<M> PersistentActor<M> {
     self.active_recovery_batch_id = None;
     self.filter = ReplayFilter::new(self.config.replay_filter_mode, self.config.replay_window_size, 10);
     self.in_flight_write = None;
-    self.snapshot_recommended_at = None;
+    self.snapshot_due = None;
+    self.retention_in_progress = false;
     self.start()
   }
 
   /// Handles a snapshot save completion and emits the deletion that retention asks for next.
   ///
-  /// With `delete_events_on_snapshot`, that is only [`PersistenceCommand::DeleteMessages`]. Report its
-  /// result to [`Self::on_messages_deleted`], which then deletes the older snapshots.
+  /// A snapshot that [`Self::snapshot_recommended`] did not ask for deletes nothing
+  /// (`Running.scala:918-946`). A failed save deletes nothing either, and retention waits for the next
+  /// period (`Running.scala:948-954`).
+  ///
+  /// With `delete_events_on_snapshot`, the deletion is [`PersistenceCommand::DeleteMessages`]. Report its
+  /// result to [`Self::on_messages_deleted`], which then deletes the older snapshots. Otherwise, it is
+  /// [`PersistenceCommand::DeleteSnapshots`], whose result goes to [`Self::on_snapshots_deleted`].
   pub fn on_snapshot_saved(
     &mut self,
     session_id: u64,
@@ -424,11 +439,17 @@ impl<M> PersistentActor<M> {
     if session_id == 0 || session_id > self.session_id {
       return (Vec::new(), Vec::new());
     }
+    let asked = self.snapshot_due.is_some_and(|due| sequence_nr >= due);
+    if asked {
+      self.snapshot_due = None;
+    }
     if let Err(err) = result {
+      self.retention_in_progress &= !asked;
       return (vec![PersistenceOutcome::SnapshotSaveFailed(err)], Vec::new());
     }
-    if self.snapshot_recommended_at.is_some_and(|recommended| sequence_nr >= recommended) {
-      self.snapshot_recommended_at = None;
+    let saved = vec![PersistenceOutcome::SnapshotSaved { sequence_nr }];
+    if !asked {
+      return (saved, Vec::new());
     }
     let retention = self.config.retention;
     let snapshots = retention
@@ -441,29 +462,48 @@ impl<M> PersistentActor<M> {
         to_sequence_nr: upper,
       }
     });
-    (vec![PersistenceOutcome::SnapshotSaved { sequence_nr }], snapshots.into_iter().chain(events).collect())
+    let deletions: Vec<_> = snapshots.into_iter().chain(events).collect();
+    // An answer from before a restart may have ended the wait already (`BehaviorSetup.scala:235-249`).
+    self.retention_in_progress &= !deletions.is_empty();
+    (saved, deletions)
   }
 
   /// Handles the result of [`PersistenceCommand::DeleteMessages`], and returns the deletion of the
-  /// snapshots that the remaining events do not need.
+  /// snapshots that the remaining events do not need. Report the result of that deletion to
+  /// [`Self::on_snapshots_deleted`].
   ///
   /// A failed deletion keeps every snapshot, because the events that were to go still need them. A
   /// result that arrives during recovery is ignored (`ReplayingSnapshot.scala:157-162`,
-  /// `ReplayingEvents.scala:226-227`).
+  /// `ReplayingEvents.scala:215-216, 253-257`).
   #[must_use]
   pub fn on_messages_deleted(
-    &self,
+    &mut self,
     session_id: u64,
     to_sequence_nr: u64,
     result: &Result<(), JournalError>,
     only_one_snapshot: bool,
   ) -> Option<PersistenceCommand> {
     let recovering = matches!(self.phase, EffectorPhase::Recovering { .. });
-    if recovering || session_id == 0 || session_id > self.session_id || result.is_err() {
+    if recovering || session_id == 0 || session_id > self.session_id {
       return None;
     }
-    let upper = self.config.retention.snapshots_to_delete_after_events(to_sequence_nr, only_one_snapshot)?;
-    Some(self.delete_snapshots(upper))
+    let upper = result
+      .is_ok()
+      .then(|| self.config.retention.snapshots_to_delete_after_events(to_sequence_nr, only_one_snapshot))
+      .flatten();
+    if upper.is_none() {
+      self.retention_in_progress = false;
+    }
+    upper.map(|upper| self.delete_snapshots(upper))
+  }
+
+  /// Handles the result of [`PersistenceCommand::DeleteSnapshots`], whether it succeeded or failed.
+  ///
+  /// Retention asks for no further snapshot until then (`Running.scala:1085-1093`).
+  pub fn on_snapshots_deleted(&mut self, session_id: u64) {
+    if session_id != 0 && session_id <= self.session_id {
+      self.retention_in_progress = false;
+    }
   }
 
   fn delete_snapshots(&self, max_sequence_nr: u64) -> PersistenceCommand {
@@ -602,13 +642,16 @@ impl<M> PersistentActor<M> {
       | Ok(()) => {
         self.write_retries = 0;
         let mut outcomes = Vec::with_capacity(in_flight.records.len());
+        let mut ends_period = false;
         for record in in_flight.records {
           let seq = record.sequence_nr;
           self.last_sequence_nr = SequenceNr::new(seq);
-          if self.config.retention.snapshot_when(seq) {
-            self.snapshot_recommended_at = Some(self.snapshot_recommended_at.map_or(seq, |prev| prev.max(seq)));
-          }
+          ends_period |= self.config.retention.snapshot_when(seq);
           outcomes.push(PersistenceOutcome::Persisted { sequence_nr: seq, record });
+        }
+        if ends_period && self.snapshot_due.is_none() && !self.retention_in_progress {
+          self.snapshot_due = Some(self.last_sequence_nr());
+          self.retention_in_progress = true;
         }
         let cmds = self.complete_persist_phase();
         (outcomes, cmds)

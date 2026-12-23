@@ -599,6 +599,27 @@ fn all_constructors_enable_logging_by_default() {
 }
 
 #[test]
+fn any_change_to_the_default_strategy_makes_it_another_one() {
+  let default = SupervisorStrategy::default_strategy;
+  assert!(default().is_default());
+  assert!(default().with_logging_enabled(false).with_logging_enabled(true).is_default());
+
+  let changed = [
+    ("a decider", default().with_decider(SupervisorStrategy::default_decider)),
+    ("a retry limit", default().with_max_nr_of_retries(RestartLimit::unlimited())),
+    ("a hook for the end of a child", default().with_child_terminated(|_, _, _| {})),
+    ("no log", default().with_logging_enabled(false)),
+    ("a log filter", default().with_log_filter(|_| true)),
+    ("stopping", SupervisorStrategy::stopping_strategy()),
+    ("one-for-one", SupervisorStrategy::one_for_one(3)),
+    ("all-for-one", SupervisorStrategy::all_for_one(3, RestartWindow::Unbounded)),
+  ];
+  for (change, strategy) in changed {
+    assert!(!strategy.is_default(), "{change} passes for the default strategy");
+  }
+}
+
+#[test]
 fn with_logging_enabled_toggles_and_survives_clone_and_chaining() {
   let disabled = SupervisorStrategy::one_for_one(3)
     .with_logging_enabled(false)

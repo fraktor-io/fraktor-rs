@@ -32,6 +32,7 @@ use std::{
 };
 
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
   shape::{InletId, OutletId},
@@ -142,7 +143,7 @@ impl PortDriver {
     upstream.set_out_handler(0, Box::new(Upstream(signals.clone())));
     let mut downstream = StageLogic::new(vec![0], vec![]);
     downstream.set_in_handler(0, Box::new(Downstream(signals.clone())));
-    downstream.set_cancellation_strategy(strategy);
+    downstream.set_attributes(&Attributes::cancellation_strategy(strategy));
     for stage in [&mut upstream, &mut downstream] {
       // A stage without open ports stops, and then nobody could grab the element that it holds.
       stage.set_pre_start(|cx| {

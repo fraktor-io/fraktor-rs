@@ -219,7 +219,7 @@ impl<R: Send + 'static, T: Send + 'static> SourceStage for UnfoldResourceSourceA
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), vec![out_conn]);
     logic.set_label("UnfoldResourceSourceAsync");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let decider = cx.inherited().supervision_decider();
     let core = Arc::new(ResourceCore {
       create: self.create.clone(),

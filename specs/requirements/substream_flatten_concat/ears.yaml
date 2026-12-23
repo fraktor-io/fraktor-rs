@@ -43,3 +43,20 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:78-83
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:217-224
+- id: EARS-SFC-006
+  parent: SRS-SFC-001
+  pattern: event_driven
+  text: 下流が要素を要求したとき、FlattenConcat は先頭のソースだけに要素を 1 回求め、送出した後は次の要求まで求めず、後続のソースには先頭になった時点で初めて 1 回求めなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:104-115
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:229-258
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:318-340
+- id: EARS-SFC-007
+  parent: SRS-SFC-001
+  pattern: state_driven
+  text: FlattenConcat モードで待機中に終了または失敗したソースが先頭にあり下流の要求が無い状態の間、ステージは当該ソースの除去と失敗の伝達を行わないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:235-243
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:286-340

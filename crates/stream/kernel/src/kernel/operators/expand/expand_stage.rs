@@ -336,7 +336,7 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for ExpandStage<In, Out>
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("expand");
     logic.set_supervision_decider(decider);
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     let start = core.clone();
     match self.make_initial.as_ref().map(|make| StreamError::catching(|| make())).transpose()? {
       | Some(initial) => logic.set_pre_start(move |cx| start.run(|core| core.accept(cx, initial))),

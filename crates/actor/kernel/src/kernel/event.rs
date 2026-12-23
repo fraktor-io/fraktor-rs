@@ -17,6 +17,7 @@
 //! Event buses and the event stream that carries their log events.
 
 mod actor_event_bus;
+mod actor_event_bus_mappings;
 mod dead_letter_listener;
 mod event_class;
 mod event_stream;

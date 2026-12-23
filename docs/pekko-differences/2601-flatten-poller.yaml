@@ -1,0 +1,18 @@
+category: Temporary
+topic: FlattenStage receives its inner sources as poll functions instead of SubSinkInlet
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:82-85,124-137,226-258, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-231 and stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1703-1766'
+current_behavior: >-
+  Pekko materializes each inner source into a SubSinkInlet, which the stage pulls and cancels.
+  fraktor has no materializer reachable from a running stage, so FlattenStage takes a poll function
+  (FlattenSource) that receives a SourceDemand: Asked stands for a pulled inlet, and Idle for one
+  that may only end. An element without a request fails the source. When each source is asked, and
+  when its end counts, follows Pekko and is replayed from substream_flatten_concat.qnt. Two things
+  run at another time. A source that fails while the stage holds its element fails the stage only
+  after that element, where Pekko fails at once. The stage drops its sources when it stops, without
+  a cause, where Pekko cancels each of them with the cause.
+issue: '#2601'
+resolution_plan: >-
+  After the sub-fusing materializer of #1132, receive the inner sources through SubSinkInlet, delete
+  FlattenSource and SourceDemand, keep the substream_flatten_concat.qnt replay green, and delete this
+  entry.
+status: open

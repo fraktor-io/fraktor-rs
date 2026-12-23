@@ -72,7 +72,7 @@ impl<T: Send + 'static> GraphStage for Detacher<T> {
     let logic = DetacherLogic::<T>::new(InletId::new(0), OutletId::new(0));
     let mut stage = logic.build_stage_logic(in_connections[0], out_connections[0]);
     stage.set_label("Detacher");
-    stage.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    stage.set_attributes(cx.inherited());
     Ok((stage, NotUsed))
   }
 }

@@ -191,6 +191,18 @@ impl SupervisorStrategy {
     }
   }
 
+  /// Returns whether this is [`default_strategy`](Self::default_strategy) as
+  /// it comes: no decider, no hook and no change to the log.
+  pub(crate) fn is_default(&self) -> bool {
+    let Self { policy, decider, decider_custom, child_terminated, logging_enabled, log_filter } = self;
+    matches!(policy, Policy::RestartAlways)
+      && decider.is_none()
+      && !decider_custom
+      && child_terminated.is_none()
+      && *logging_enabled
+      && log_filter.is_none()
+  }
+
   /// Returns the strategy that stops a failed child, corresponding to
   /// `SupervisorStrategy.stoppingStrategy`.
   ///

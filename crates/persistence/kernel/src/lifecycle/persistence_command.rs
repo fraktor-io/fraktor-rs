@@ -82,6 +82,10 @@ pub enum PersistenceCommand {
     record: SnapshotRecord,
   },
   /// Delete older snapshots matching `selection` for retention enforcement.
+  ///
+  /// Report the result to
+  /// [`PersistentActor::on_snapshots_deleted`](super::PersistentActor::on_snapshots_deleted), so that
+  /// retention can ask for the next snapshot.
   DeleteSnapshots {
     /// Active session identifier.
     session_id: u64,

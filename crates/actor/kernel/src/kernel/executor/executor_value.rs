@@ -149,7 +149,7 @@ use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::ReadyTask;
 use crate::kernel::dispatch::calling_thread::TicketMaker;
-use crate::kernel::dispatch::calling_thread::UserTurn;
+use crate::kernel::dispatch::calling_thread::Turn;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::AcquireCell;
 use crate::kernel::dispatch::mailbox::Mailbox;
@@ -363,6 +363,11 @@ impl ParentEntry {
   /// Returns the record of `child` to change, when the table holds it.
   fn child_record_mut(&mut self, child: &ActorRef) -> Option<&mut ChildRecord> {
     self.children.get_mut(child)
+  }
+
+  /// Returns whether the parent waits for its children, for any reason.
+  pub(super) fn is_waiting(&self) -> bool {
+    self.waiting.is_some()
   }
 
   /// Returns whether the parent stops (Pekko's `isTerminating`).
@@ -1255,9 +1260,6 @@ impl Executor {
     let arrivals = signal.map(|signal| Arc::new(ArrivalNotice::new(signal)));
     let function_refs = vec![dead_letters.as_ref().clone()];
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
-    let dispatcher_task_executor = Arc::new(DispatcherTaskExecutor::new(Arc::clone(&event_sink)));
-    let default_task_executor: Arc<dyn TaskExecutor> =
-      Arc::from(Box::new(Arc::clone(&dispatcher_task_executor)) as Box<dyn TaskExecutor>);
     let default_pool_name = format!("{}-{DEFAULT_DISPATCHER_ID}", root.root().address().system());
     let dispatcher_scheduler = custom_scheduler
       .as_ref()
@@ -1270,6 +1272,10 @@ impl Executor {
       boundary.default_dispatcher_executor_factory(),
       dispatcher_scheduler,
     ));
+    let dispatcher_task_executor =
+      Arc::new(DispatcherTaskExecutor::new(Arc::clone(&dispatcher_execution_context), Arc::clone(&event_sink)));
+    let default_task_executor: Arc<dyn TaskExecutor> =
+      Arc::from(Box::new(Arc::clone(&dispatcher_task_executor)) as Box<dyn TaskExecutor>);
     let internal_task_executor = InternalTaskExecutor::new(
       Arc::clone(&boundary),
       Arc::downgrade(&manual),
@@ -1557,7 +1563,7 @@ impl SharedTables {
 
   /// Returns whether `target` waits for its children, for any reason.
   fn is_waiting(&self, target: &ActorRef) -> bool {
-    self.inner.with(|s| s.parent_entry(target).is_some_and(|entry| entry.waiting.is_some()))
+    self.inner.with(|s| s.parent_entry(target).is_some_and(ParentEntry::is_waiting))
   }
 
   /// Sends `message` to the mailbox of `target`. A closed mailbox hands
@@ -2119,13 +2125,13 @@ impl SharedTables {
     .with_custom_scheduler(self.custom_scheduler.as_ref().map(Arc::downgrade))
   }
 
-  /// Routes an envelope that the gate of this terminated system turned away
-  /// through the dead letter rules, as a reference of a terminated Pekko
-  /// system sends what it is told to dead letters: a selection resolves to
-  /// an empty reference, and anything else is a dead letter addressed to its
-  /// recipient (#2017). The notices the event stream posts to its
+  /// Routes an envelope that the terminated system turned away or still held
+  /// through the dead letter rules on this thread, as a mailbox that has
+  /// closed sends what it holds to dead letters. A selection resolves to an empty
+  /// reference, and anything else is a dead letter addressed to its recipient
+  /// (#2017). The notices the event stream posts to its
   /// unsubscriber are the system's own bookkeeping and end with it.
-  pub(crate) fn route_after_termination(&self, envelope: Envelope) {
+  pub(crate) fn route_to_dead_letters(&self, envelope: Envelope) {
     let (recipient, message, sender) = envelope.into_parts();
     if message.downcast_ref::<UnsubscriberNotice>().is_some() {
       return;
@@ -2139,9 +2145,33 @@ impl SharedTables {
     }
   }
 
+  /// Hands `envelope` to the default dispatcher's executor, whose thread
+  /// delivers it, or returns it when that dispatcher has none and a caller
+  /// drives the system.
+  ///
+  /// The sender's thread only puts the envelope in the list and hands over a
+  /// ticket, as a send to a mailbox does. The list keeps the order of the
+  /// sends and gives each envelope to one thread. A list that has closed for
+  /// the end refuses the envelope, which then goes to dead letters, as what is
+  /// sent to a guardian that has stopped does (`Mailbox.scala:355-373`).
+  pub(crate) fn deliver_on_pool(&self, envelope: Envelope) -> Option<Envelope> {
+    if !self.delivers_on_pool() {
+      return Some(envelope);
+    }
+    if let Err(ManualTask::Envelope(refused)) = self.manual.submit_envelope(envelope) {
+      self.route_to_dead_letters(refused);
+    }
+    None
+  }
+
+  /// Returns whether an executor runs the work of no mailbox.
+  fn delivers_on_pool(&self) -> bool {
+    self.manual.pool().is_some_and(|pool| pool.default_slot().is_some())
+  }
+
   /// Creates a selection for `path` on this shard.
   ///
-  /// The selection captures the shard boundary and the dead letters handle
+  /// The selection captures the gate of the system and the dead letters handle
   /// (which carries envelopes addressed to it), so it never borrows the
   /// executor when it sends.
   pub(crate) fn actor_selection(&self, path: ActorPath) -> ActorSelection {
@@ -2446,10 +2476,13 @@ impl SharedTables {
         path.elements().join("/")
       )
     });
-    next_actor_ref(path.clone(), self.boundary.clone())
-      .with_uid(expected_uid)
-      .with_boundary_gate(self.boundary_gate())
-      .with_kind(ActorRefKind::Empty)
+    self.empty_ref(path.clone()).with_uid(expected_uid)
+  }
+
+  /// Creates the reference of a `path` that names no actor, as Pekko's
+  /// `EmptyLocalActorRef`.
+  pub(crate) fn empty_ref(&self, path: ActorPath) -> ActorRef {
+    next_actor_ref(path, self.boundary.clone()).with_boundary_gate(self.boundary_gate()).with_kind(ActorRefKind::Empty)
   }
 
   /// Returns the guardian handle for a guardian `path`, when it is one.
@@ -3115,7 +3148,6 @@ impl SharedTables {
   pub(crate) fn anchored_selection(&self, anchor: ActorRef, mut elements: Vec<String>) -> ActorSelection {
     elements.retain(|element| !element.is_empty());
     ActorSelection::new(
-      self.boundary.clone(),
       self.boundary_gate(),
       self.dead_letters.as_ref().clone(),
       anchor,
@@ -3677,15 +3709,18 @@ impl SharedTables {
 
   /// Handles `Create` (Pekko's `ActorCell.create`).
   fn handle_create(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
-    let self_ref = cell.self_ref();
-    if cell.is_created() || cell.has_failed_start() || self.is_waiting(&self_ref) {
+    if cell.is_created() || cell.has_failed_start() {
       return;
     }
-    self.create_now(cell, mailbox);
+    if let Some(entry_is_new) = self.open_parent_entry(cell.self_ref()) {
+      self.create_now(cell, mailbox, entry_is_new);
+    }
   }
 
   /// Builds the instance of `cell` and runs its `pre_start` under the catcher.
-  fn create_now(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
+  /// `entry_is_new` says that the parent table entry of the actor was made for
+  /// this start, so it still has the default strategy.
+  fn create_now(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, entry_is_new: bool) {
     let self_ref = cell.self_ref();
     let catcher = self.failure_catcher();
     let mut stack = cell.take_stack();
@@ -3700,7 +3735,7 @@ impl SharedTables {
       let mut context = ActorContext::new(&self_ref, dead_letters, self, &mut stack, &mut local);
       run_actor_hook(catcher, false, || match creation_failure.take() {
         | Some(payload) => execution_host::resume_panic(payload),
-        | None => cell.create(&mut context),
+        | None => cell.create(&mut context, entry_is_new),
       })
     };
     cell.restore_local_state(local);
@@ -3872,11 +3907,14 @@ impl SharedTables {
   ///
   /// Mirrors `ActorSystem.scala:970-979`: a top-level child (`/user/*` or
   /// `/system/*`) is stopped by its guardian, which takes a [`StopChild`] as
-  /// an ordinary message, so a message the child already holds runs first and
-  /// a guardian that has stopped answers with a `DeadLetter` instead. While
-  /// the system guardian waits for termination hooks, it leaves `StopChild`
-  /// unhandled. Every other target, the guardians themselves included, gets
-  /// `Terminate` directly, as `case _` does. A `/system/<name>` function
+  /// an ordinary message and then sends the child [`SystemMessage::Terminate`].
+  /// A mailbox handles a system message before the next ordinary one
+  /// (`Mailbox.scala:262-295`), so what the child still holds then becomes
+  /// dead letters (`Mailbox.scala:354-368`). A guardian that has stopped
+  /// answers with a `DeadLetter` instead. While the system guardian waits for
+  /// termination hooks, it leaves `StopChild` unhandled. Every other target,
+  /// the guardians themselves included, gets `Terminate` directly, as
+  /// `case _` does. A `/system/<name>` function
   /// reference has no mailbox and is closed here and now, as `stop` does.
   pub(crate) fn stop_from_system(&self, target: &ActorRef) {
     if self.inner.with(|s| s.function_refs.contains(target)) {
@@ -5127,14 +5165,16 @@ impl SharedTables {
   /// Hands the envelopes waiting at the boundary to the pool once the end
   /// of the system has been requested, so a pool thread delivers them.
   ///
-  /// The stages of the end wait for what reaches the guardians through the
-  /// boundary, as the `TerminationHookDone` a hook answers to `/system`. A
-  /// pool thread polls nothing else; without this the end would wait for a
-  /// caller to drive the system, while Pekko's dispatcher threads complete
-  /// `terminate` (`ActorSystem.scala:1120-1148`, #2337). A pool thread hands
-  /// them over where a run or a drain of the internal tasks returns, so an
-  /// envelope posted while the pool has nothing to run waits for the next
-  /// such return or for a caller's drive. A default executor that runs the
+  /// What the library sends to a guardian or a subscription goes to the pool
+  /// at once (`deliver_on_pool`, #2395), as does the `TerminationHookDone` a
+  /// hook answers to `/system`. Only an
+  /// envelope that a caller's own transport posts straight to the boundary
+  /// waits there on a system with a pool, and the end may still wait for it,
+  /// while Pekko's dispatcher threads complete `terminate`
+  /// (`ActorSystem.scala:1120-1148`, #2337). A pool thread hands such an
+  /// envelope over where a run or a drain of the internal tasks returns, so
+  /// one posted while the pool has nothing to run waits for the next such
+  /// return or for a caller's drive. A default executor that runs the
   /// work on the thread that hands it over leaves the boundary to the
   /// caller's drive, as it leaves the internal tasks (#1229).
   ///
@@ -5221,14 +5261,19 @@ impl SharedTables {
   /// an actor or delivered an envelope.
   pub(super) fn run_task(&self, taken: TakenTask<'_>, budget: Option<Throughput>) -> bool {
     let fatal = FatalOnUnwind::delivery(self);
-    let TakenTask { task: (task, user_turn), in_run } = taken;
+    let TakenTask { task: (task, turn), in_run } = taken;
     let Some(in_run) = in_run else {
-      drop(task);
+      // The routes had closed and the list had not, so the close did not find
+      // the task there.
+      match task {
+        | ManualTask::Envelope(envelope) if self.delivers_on_pool() => self.route_to_dead_letters(envelope),
+        | task => drop(task),
+      }
       fatal.disarm();
       return false;
     };
     let delivered = self.run_in_frame(task, budget);
-    let user_ready = user_turn.is_some_and(UserTurn::finish);
+    let turn_ready = turn.is_some_and(Turn::finish);
     let run_ready = in_run.finish();
     self.finish_requested_fatal_shutdown();
     fatal.disarm();
@@ -5236,7 +5281,7 @@ impl SharedTables {
     // own work, such as a watcher a guardian tells, is not a delivery that
     // escaped, and the stage's guard marks it as the drive of the end does.
     self.settle_termination();
-    if (user_ready || run_ready) && !self.is_terminated() {
+    if (turn_ready || run_ready) && !self.is_terminated() {
       self.manual.notify();
     }
     delivered
@@ -5251,13 +5296,13 @@ impl SharedTables {
   /// or the hand-over of a failure that waited for this run, marks the
   /// system fatal while the frame still counts, so no other context closes
   /// the system before the mark is complete.
-  pub(super) fn run_ticket_task(&self, mut in_run: InRunGuard<'_>, (task, user_turn): ReadyTask<ActorCell>) {
+  pub(super) fn run_ticket_task(&self, mut in_run: InRunGuard<'_>, (task, turn): ReadyTask<ActorCell>) {
     let fatal = FatalOnUnwind::delivery(self);
     self.run_in_frame(task, None);
-    let user_ready = user_turn.is_some_and(UserTurn::finish);
+    let turn_ready = turn.is_some_and(Turn::finish);
     let run_ready = in_run.leave();
     fatal.disarm();
-    if (user_ready || run_ready) && !self.is_terminated() {
+    if (turn_ready || run_ready) && !self.is_terminated() {
       self.manual.notify();
     }
   }
@@ -5394,22 +5439,16 @@ impl SharedTables {
     } else {
       cell.receive(self, message, sender, catcher)
     };
-    self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
-    self.fire_due_timers();
-    match outcome {
-      | HookOutcome::Completed => Next::Continue,
-      | HookOutcome::Failed { message, cause_type, cause, .. } => {
-        cell.set_failed_message(Some(FailedMessage {
-          sender,
-          message: failed_payload,
-          message_type: failed_type,
-          is_child_failure: false,
-        }));
-        // A stop after a reply, which the message asked for before it
-        // failed, wins: its `Terminate` is queued, and no decision applies.
-        if cell.has_deferred_replies() {
-          return Next::Continue;
-        }
+    if let HookOutcome::Failed { message, cause_type, cause, .. } = outcome {
+      cell.set_failed_message(Some(FailedMessage {
+        sender,
+        message: failed_payload,
+        message_type: failed_type,
+        is_child_failure: false,
+      }));
+      // A stop after a reply, which the message asked for before it
+      // failed, wins: its `Terminate` is queued, and no decision applies.
+      if !cell.has_deferred_replies() {
         let (kind, cause_name, message, cause_type, cause_payload) = match death_pact {
           | Some(exception) => (
             FailureKind::DeathPact,
@@ -5433,9 +5472,13 @@ impl SharedTables {
           escalation: false,
         };
         self.handle_invoke_failure(cell, mailbox, failure, &[]);
-        Next::Continue
-      },
+      }
     }
+    // The failure is reported first, as the check stands in the `finally` of
+    // Pekko's `invoke` (`ActorCell.scala:567-585`).
+    self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
+    self.fire_due_timers();
+    Next::Continue
   }
 
   /// Intercepts an internal timer envelope, discarding stale deliveries and
@@ -6167,7 +6210,7 @@ impl SharedTables {
     for entry in entries.values() {
       held.push(entry.mailbox.close());
     }
-    let tasks = self.manual.close();
+    let (undelivered, tasks) = self.close_queued_tasks();
     if let Some(pool) = self.manual.pool() {
       pool.shutdown();
     }
@@ -6227,7 +6270,8 @@ impl SharedTables {
     drop(fsm_timers);
     drop(dropped_rest);
     // The boundary's own code (`close`, `poll`, and the `Drop` of what
-    // `poll` returns) runs last: every table is already closed and released
+    // `poll` returns) and the subscribers of the dead letters below run last:
+    // every table is already closed and released
     // and the gate already turns new sends away, so an unwind out of it
     // leaves nothing half done. On such an unwind the end still completes,
     // but the boundary is not polled again: a `poll` or an envelope's `Drop`
@@ -6235,8 +6279,26 @@ impl SharedTables {
     let finish = CompleteOnUnwind { shared: self, armed: true };
     self.close_boundary_once();
     while self.boundary.poll().is_some() {}
+    self.route_undelivered(undelivered);
     finish.disarm();
     self.publish_or_complete_termination();
+  }
+
+  /// Closes the list of work and returns what it held: the envelopes a pool
+  /// had still to deliver, and the other tasks.
+  fn close_queued_tasks(&self) -> (Vec<ManualTask<ActorCell>>, Vec<ManualTask<ActorCell>>) {
+    let on_pool = self.delivers_on_pool();
+    self.manual.close().into_iter().partition(|task| on_pool && matches!(task, ManualTask::Envelope(_)))
+  }
+
+  /// Sends what a pool had still to deliver to dead letters, as a mailbox
+  /// that closes sends what it holds there (`Mailbox.scala:355-373`).
+  fn route_undelivered(&self, undelivered: Vec<ManualTask<ActorCell>>) {
+    for task in undelivered {
+      if let ManualTask::Envelope(envelope) = task {
+        self.route_to_dead_letters(envelope);
+      }
+    }
   }
 
   fn publish_or_complete_termination(&self) {
@@ -6468,11 +6530,11 @@ impl SharedTables {
   }
 
   /// Routes an unresolved selection envelope through the dead letter rules.
-  fn deliver_selection(&self, selection: ActorSelectionMessage) {
+  pub(crate) fn deliver_selection(&self, selection: ActorSelectionMessage) {
     if selection.wildcard_fan_out() {
       return;
     }
-    let empty = next_actor_ref(selection.unresolved_path(), self.boundary.clone());
+    let empty = self.empty_ref(selection.unresolved_path());
     self.dead_letters_shared.route_unresolved(
       selection.message().clone(),
       selection.sender().clone(),
@@ -7285,7 +7347,8 @@ impl SharedTables {
     cell.take_start_failure();
     mailbox.resume();
     cell.set_perpetrator(None);
-    self.create_now(cell, mailbox);
+    self.ensure_parent_entry(self_ref);
+    self.create_now(cell, mailbox, false);
   }
 
   /// Runs the first half of a restart of `cell` in its own run (Pekko's `faultRecreate`).

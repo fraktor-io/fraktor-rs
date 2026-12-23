@@ -17,7 +17,7 @@
 //! The dispatcher that runs mailboxes when a caller drives it by hand.
 
 use alloc::boxed::Box;
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::vec::Vec;
 use core::ptr;
 
@@ -36,6 +36,7 @@ use crate::kernel::dispatch::pool::DispatcherPool;
 use crate::kernel::dispatch::pool::Ticket;
 use crate::kernel::executor::SettleAttention;
 use crate::kernel::executor::SharedTables;
+use crate::kernel::message::Envelope;
 use crate::kernel::sync::LockCell;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::sync::LockFactory;
@@ -251,7 +252,23 @@ impl<C: MailboxCell> ManualExecutor<C> {
       },
       | (task, _) => task,
     };
-    self.enqueue(task, false)
+    // A task that the list does not take is dropped, and no executor refused it.
+    self.enqueue(task, false).unwrap_or(true)
+  }
+
+  /// Puts `envelope` at the end of the list, for a system whose default
+  /// dispatcher has an executor, and hands that executor a ticket for it.
+  ///
+  /// When the executor refuses the ticket twice, the envelope stays in the
+  /// list and the slot keeps the ticket. Only the refusal itself is reported
+  /// (`docs/pekko-differences/2446-rejected-send-to-guardian.yaml`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the task when the system has terminated, so the caller can send
+  /// the envelope to dead letters.
+  pub(crate) fn submit_envelope(&self, envelope: Envelope) -> Result<(), ManualTask<C>> {
+    self.enqueue(ManualTask::Envelope(envelope), false).map(|_| ())
   }
 
   /// Puts `task` at the end of the list as [`submit`](Self::submit) does,
@@ -264,7 +281,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// exception handler of the thread
   /// ([`SharedTables::report_uncaught_rejection`]).
   pub(crate) fn submit_queued(&self, task: ManualTask<C>) {
-    if self.enqueue(task, false) {
+    if self.enqueue(task, false).unwrap_or(true) {
       return;
     }
     if let Some(shared) = self.system_tables() {
@@ -276,15 +293,23 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// already waits. After the system has terminated, the task is
   /// dropped, outside the lock.
   pub(crate) fn prepend(&self, task: ManualTask<C>) {
-    self.enqueue(task, true);
+    drop(self.enqueue(task, true));
   }
 
-  /// Returns `false` when the executor of `task` refused its ticket twice.
-  fn enqueue(&self, task: ManualTask<C>, first: bool) -> bool {
+  /// Returns whether the executor of `task` took its ticket, `false` after it
+  /// refused twice.
+  ///
+  /// # Errors
+  ///
+  /// Returns `task` when the list does not take it. The caller drops it, or
+  /// sends it elsewhere, outside the lock.
+  fn enqueue(&self, task: ManualTask<C>, first: bool) -> Result<bool, ManualTask<C>> {
     let slot = self.slot_of(&task);
     let (task, named) = match (task, slot) {
       | (ManualTask::Run(run), Some(slot)) => match self.keep_in_mailbox(run) {
-        | Ok(named) => return self.dispatch(slot, Some(&named)),
+        | Ok(named) => {
+          return Ok(self.dispatch(slot, Some(&named)));
+        },
         | Err(mut run) => {
           let named = run.name();
           (ManualTask::Run(run), Some(named))
@@ -292,7 +317,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       },
       | (task, _) => (task, None),
     };
-    let refused = self.tasks.with(|tasks| match tasks {
+    let taken = self.tasks.with(|tasks| match tasks {
       | Some(_) if matches!(&task, ManualTask::Run(run) if run.mailbox_is_closed()) => Err(task),
       | Some(queue) => {
         let was_ready = slot.is_some() || self.drivable(queue);
@@ -301,18 +326,14 @@ impl<C: MailboxCell> ManualExecutor<C> {
       },
       | None => Err(task),
     });
-    match refused {
-      | Ok(became_ready) => {
-        if let Some(slot) = slot {
-          return self.dispatch(slot, named.as_ref());
-        }
-        if became_ready {
-          self.notify();
-        }
-      },
-      | Err(task) => drop(task),
+    let became_ready = taken?;
+    if let Some(slot) = slot {
+      return Ok(self.dispatch(slot, named.as_ref()));
     }
-    true
+    if became_ready {
+      self.notify();
+    }
+    Ok(true)
   }
 
   /// Leaves `run` in its mailbox and returns its name for the ticket, or
@@ -478,6 +499,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
     let slot = self.slot_of(&task);
     let refused = self.tasks.with(|tasks| match tasks {
       | Some(queue) => {
+        queue.system_guardian = Some(guardian);
         let was_ready = slot.is_some() || self.drivable(queue);
         let index = if queue.holds_envelopes_for(guardian) {
           queue.tasks.iter().position(|waiting| waiting.is_envelope_for(guardian)).unwrap_or(queue.tasks.len())
@@ -527,18 +549,28 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// `None`. A system without pools has only tasks a caller drives.
   fn pop_where(this: &Arc<Self>, slot: Option<Option<usize>>) -> Option<ReadyTask<C>> {
     let pooled = this.pool().is_some();
-    let (task, is_user_turn) = this.tasks.with(|tasks| {
+    let (task, turn) = this.tasks.with(|tasks| {
       let queue = tasks.as_mut()?;
       let index = match slot {
         | Some(slot) if pooled => queue.runnable_index_where(&|task| this.slot_of(task) == slot)?,
+        | None if pooled => queue.runnable_index_where(&|_| true)?,
         | _ => queue.runnable_index()?,
       };
       let task = queue.remove(index)?;
-      let is_user_turn = task.is_user_turn(this.user_guardian);
-      queue.user_busy |= is_user_turn;
-      Some((task, is_user_turn))
+      let turn = if task.is_user_turn(this.user_guardian) {
+        queue.user_busy = true;
+        Some(TurnOf::User)
+      } else {
+        // A caller that drives by hand takes one envelope at a time, and a
+        // nested drive goes on with the next one, as it always has.
+        queue.recipient_of(&task).filter(|_| this.slot_of(&task).is_some()).map(|recipient| {
+          queue.busy_recipients.insert(recipient);
+          TurnOf::Recipient(recipient)
+        })
+      };
+      Some((task, turn))
     })?;
-    Some((task, is_user_turn.then(|| UserTurn(Some(Arc::clone(this))))))
+    Some((task, turn.map(|of| Turn { manual: Some(Arc::clone(this)), of })))
   }
 
   /// Returns whether a task a caller can drive by hand is runnable.
@@ -566,11 +598,16 @@ impl<C: MailboxCell> ManualExecutor<C> {
     ready
   }
 
-  fn finish_user_turn(&self) -> bool {
+  fn finish_turn(&self, of: TurnOf) -> bool {
     let ready = self.tasks.with(|tasks| {
       let Some(queue) = tasks else { return false };
       let was_ready = self.drivable(queue);
-      queue.user_busy = false;
+      match of {
+        | TurnOf::User => queue.user_busy = false,
+        | TurnOf::Recipient(recipient) => {
+          queue.busy_recipients.remove(&recipient);
+        },
+      }
       !was_ready && self.drivable(queue)
     });
     self.hand_parked_tickets_over();
@@ -776,6 +813,13 @@ struct ManualQueue<C> {
   /// any task can run is known without walking a list whose front waits
   /// for a busy turn.
   user_turn_tasks: usize,
+  /// The `/system` guardian, once a child waits for it.
+  system_guardian: Option<(u64, u32)>,
+  /// The recipients, `/user` aside, to which a thread of the pool delivers
+  /// now. A second thread leaves their envelopes in the list, so a recipient
+  /// without a mailbox takes what it is sent one at a time and in order, as
+  /// an actor does (#2395).
+  busy_recipients: BTreeSet<(u64, u32)>,
 }
 
 impl<C: MailboxCell> ManualQueue<C> {
@@ -787,7 +831,36 @@ impl<C: MailboxCell> ManualQueue<C> {
       queued_envelopes: BTreeMap::new(),
       user_guardian: None,
       user_turn_tasks: 0,
+      system_guardian: None,
+      busy_recipients: BTreeSet::new(),
     }
+  }
+
+  /// Returns the recipient without a mailbox whose turn `task` is, for a task
+  /// that is not one of the `/user` guardian's.
+  fn recipient_of(&self, task: &ManualTask<C>) -> Option<(u64, u32)> {
+    match task {
+      | ManualTask::Envelope(envelope) => envelope.recipient().map(ActorRef::key),
+      | ManualTask::SystemGuardianSupervise(_) => self.system_guardian,
+      | _ => None,
+    }
+  }
+
+  /// Returns whether a thread already delivers to the recipient of `task`.
+  fn is_recipient_busy(&self, task: &ManualTask<C>) -> bool {
+    !self.busy_recipients.is_empty()
+      && self.recipient_of(task).is_some_and(|recipient| self.busy_recipients.contains(&recipient))
+  }
+
+  /// Returns whether every task of the list waits for a turn that runs now,
+  /// without walking the list.
+  fn waits_for_turns(&self) -> bool {
+    if self.busy_recipients.is_empty() {
+      return false;
+    }
+    let of_recipients: usize = self.busy_recipients.iter().filter_map(|busy| self.queued_envelopes.get(busy)).sum();
+    let of_user = if self.user_busy { self.user_turn_tasks } else { 0 };
+    self.tasks.len() <= of_recipients + of_user
   }
 
   /// Puts `task` at the front of the list when `first` holds, at the back
@@ -869,12 +942,17 @@ impl<C: MailboxCell> ManualQueue<C> {
   /// The first runnable task that `wanted` accepts: a task that is not a
   /// turn of the guardian, or the guardian's first turn when it is ready and
   /// no turn runs. The guardian's turns keep their order among themselves,
-  /// whoever runs them. The walk stops at the first match.
+  /// whoever runs them. What a busy recipient is sent waits for that delivery
+  /// to end. The walk stops at the first match.
   fn runnable_index_where(&self, wanted: &dyn Fn(&ManualTask<C>) -> bool) -> Option<usize> {
+    if self.waits_for_turns() {
+      return None;
+    }
     let mut seen_turn = false;
     for (index, task) in self.tasks.iter().enumerate() {
       let is_turn = task.is_user_turn(self.user_guardian);
-      if wanted(task) && (!is_turn || (!seen_turn && !self.user_busy && task.is_ready())) {
+      let free = if is_turn { !seen_turn && !self.user_busy && task.is_ready() } else { !self.is_recipient_busy(task) };
+      if free && wanted(task) {
         return Some(index);
       }
       seen_turn |= is_turn;
@@ -893,21 +971,34 @@ impl<C: MailboxCell> ManualQueue<C> {
   }
 }
 
-pub(crate) type ReadyTask<C> = (ManualTask<C>, Option<UserTurn<C>>);
+pub(crate) type ReadyTask<C> = (ManualTask<C>, Option<Turn<C>>);
 
-/// Keeps a nested drive from taking a second /user turn while this one runs.
-pub(crate) struct UserTurn<C: MailboxCell>(Option<Arc<ManualExecutor<C>>>);
+/// Whose turn a running task is.
+#[derive(Clone, Copy)]
+enum TurnOf {
+  /// The `/user` guardian's.
+  User,
+  /// That of another recipient without a mailbox, on a thread of the pool.
+  Recipient((u64, u32)),
+}
 
-impl<C: MailboxCell> UserTurn<C> {
+/// Keeps a nested drive from taking a second /user turn while this one runs,
+/// and a second thread of the pool from delivering to the same recipient.
+pub(crate) struct Turn<C: MailboxCell> {
+  manual: Option<Arc<ManualExecutor<C>>>,
+  of: TurnOf,
+}
+
+impl<C: MailboxCell> Turn<C> {
   pub(crate) fn finish(mut self) -> bool {
-    self.0.take().is_some_and(|manual| manual.finish_user_turn())
+    self.manual.take().is_some_and(|manual| manual.finish_turn(self.of))
   }
 }
 
-impl<C: MailboxCell> Drop for UserTurn<C> {
+impl<C: MailboxCell> Drop for Turn<C> {
   fn drop(&mut self) {
-    if let Some(manual) = self.0.take() {
-      manual.finish_user_turn();
+    if let Some(manual) = self.manual.take() {
+      manual.finish_turn(self.of);
     }
   }
 }

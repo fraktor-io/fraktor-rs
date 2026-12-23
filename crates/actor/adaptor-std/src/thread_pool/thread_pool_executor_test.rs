@@ -14,44 +14,89 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Unit tests for the fixed thread pool.
+//! Unit tests for the thread pool.
 
 use crate::tests::dilated;
 use std::cell::RefCell;
-use std::num::NonZeroUsize;
+use std::env;
+use std::io;
 use std::panic;
+use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fraktor_actor_port::{DispatcherExecutor, Runnable};
 
-use super::ThreadPoolExecutor;
+use super::{Next, Shared, ThreadPoolConfig, ThreadPoolExecutor};
 
 const WAIT: Duration = Duration::from_secs(5);
 
-fn threads(n: usize) -> NonZeroUsize {
-  NonZeroUsize::new(n).unwrap()
+/// A pool whose threads do not end while a test runs.
+fn pool_of(core: usize) -> ThreadPoolExecutor {
+  ThreadPoolExecutor::new("pool", ThreadPoolConfig::new(core))
 }
 
 fn thread_name() -> String {
   thread::current().name().unwrap_or_default().to_owned()
 }
 
-#[test]
-fn a_task_runs_on_a_thread_named_after_the_pool() {
-  let pool = ThreadPoolExecutor::new("sys-pekko.actor.default-dispatcher", threads(2));
+/// Runs a task and returns the name of the thread that ran it.
+fn run_task(pool: &ThreadPoolExecutor) -> String {
   let (sent, received) = mpsc::channel();
-
   pool.execute(Runnable::new(move || sent.send(thread_name()).unwrap())).unwrap();
+  received.recv_timeout(dilated(WAIT)).expect("the pool runs the task")
+}
 
-  let name = received.recv_timeout(dilated(WAIT)).unwrap();
-  assert!(name == "sys-pekko.actor.default-dispatcher-1" || name == "sys-pekko.actor.default-dispatcher-2", "{name}");
+/// Waits until the pool gives the answer `full`.
+fn await_full_throttle(pool: &ThreadPoolExecutor, full: bool) {
+  let deadline = Instant::now() + dilated(WAIT);
+  while pool.is_at_full_throttle() != full {
+    assert!(Instant::now() < deadline, "the pool never answered {full}");
+    thread::sleep(dilated(Duration::from_millis(1)));
+  }
+}
+
+#[test]
+fn a_new_pool_has_no_thread_and_is_full() {
+  assert!(pool_of(2).is_at_full_throttle());
+}
+
+#[test]
+fn the_first_task_runs_on_the_first_thread_named_after_the_pool() {
+  let pool = ThreadPoolExecutor::new("sys-pekko.actor.default-dispatcher", ThreadPoolConfig::new(2));
+
+  assert_eq!(run_task(&pool), "sys-pekko.actor.default-dispatcher-1");
+}
+
+#[test]
+fn a_task_gets_a_new_thread_beside_an_idle_one_until_the_core_is_there() {
+  let pool = pool_of(2);
+  assert_eq!(run_task(&pool), "pool-1");
+  await_full_throttle(&pool, false);
+
+  assert_eq!(run_task(&pool), "pool-2", "the second task took the idle thread");
+  for _ in 0..8 {
+    let name = run_task(&pool);
+    assert!(name == "pool-1" || name == "pool-2", "the pool outgrew its core with {name}");
+  }
+}
+
+#[test]
+fn a_pool_is_full_while_all_its_threads_run_a_task() {
+  let pool = pool_of(1);
+  let (gate, gate_open) = mpsc::channel::<()>();
+  pool.execute(Runnable::new(move || gate_open.recv_timeout(dilated(WAIT)).unwrap())).unwrap();
+  await_full_throttle(&pool, true);
+
+  gate.send(()).unwrap();
+
+  await_full_throttle(&pool, false);
 }
 
 #[test]
 fn the_threads_of_a_pool_run_tasks_at_the_same_time() {
-  let pool = ThreadPoolExecutor::new("pool", threads(2));
+  let pool = pool_of(2);
   let (started, starts) = mpsc::channel();
   let (release_first, first_released) = mpsc::channel::<()>();
   let (release_second, second_released) = mpsc::channel::<()>();
@@ -73,7 +118,7 @@ fn the_threads_of_a_pool_run_tasks_at_the_same_time() {
 
 #[test]
 fn a_pool_of_one_thread_runs_its_tasks_in_order_on_that_thread() {
-  let pool = ThreadPoolExecutor::new("pinned", threads(1));
+  let pool = ThreadPoolExecutor::new("pinned", ThreadPoolConfig::pinned());
   let (sent, received) = mpsc::channel();
   for i in 0..20 {
     let sent = sent.clone();
@@ -87,7 +132,7 @@ fn a_pool_of_one_thread_runs_its_tasks_in_order_on_that_thread() {
 
 #[test]
 fn a_pool_that_was_shut_down_refuses_a_task_and_hands_it_back() {
-  let pool = ThreadPoolExecutor::new("pool", threads(1));
+  let pool = pool_of(1);
   pool.shutdown();
   let (sent, received) = mpsc::channel();
 
@@ -122,7 +167,7 @@ fn gated_task_that_reports_its_thread_ending(gate: mpsc::Receiver<()>, ended: mp
 
 #[test]
 fn a_shutdown_lets_the_queued_tasks_run_and_then_ends_the_threads() {
-  let pool = ThreadPoolExecutor::new("pool", threads(1));
+  let pool = pool_of(1);
   let (gate, gate_open) = mpsc::channel::<()>();
   let (ended, thread_ended) = mpsc::channel();
   let (sent, received) = mpsc::channel();
@@ -141,8 +186,23 @@ fn a_shutdown_lets_the_queued_tasks_run_and_then_ends_the_threads() {
 }
 
 #[test]
+fn a_shutdown_ends_an_idle_thread_that_would_stay() {
+  let pool = ThreadPoolExecutor::new("pool", ThreadPoolConfig::new(1).with_allow_core_timeout(false));
+  let (gate, gate_open) = mpsc::channel::<()>();
+  let (ended, thread_ended) = mpsc::channel();
+  pool.execute(gated_task_that_reports_its_thread_ending(gate_open, ended)).unwrap();
+  await_full_throttle(&pool, true);
+  gate.send(()).unwrap();
+  await_full_throttle(&pool, false);
+
+  pool.shutdown();
+
+  thread_ended.recv_timeout(dilated(WAIT)).expect("the shutdown left the idle thread asleep");
+}
+
+#[test]
 fn a_task_that_panics_ends_its_thread_and_the_pool_starts_the_next_one() {
-  let pool = ThreadPoolExecutor::new("pool", threads(1));
+  let pool = pool_of(1);
   let (sent, received) = mpsc::channel();
 
   pool.execute(Runnable::new(|| panic!("a task panics"))).unwrap();
@@ -163,7 +223,7 @@ impl Drop for PayloadThatWaits {
 
 #[test]
 fn the_pool_hands_over_to_the_next_thread_before_it_drops_the_payload_of_a_panic() {
-  let pool = ThreadPoolExecutor::new("pool", threads(1));
+  let pool = pool_of(1);
   let (release, released) = mpsc::channel();
   let (sent, received) = mpsc::channel();
 
@@ -180,7 +240,7 @@ fn the_pool_hands_over_to_the_next_thread_before_it_drops_the_payload_of_a_panic
 
 #[test]
 fn dropping_the_pool_shuts_it_down_after_its_queued_tasks() {
-  let pool = ThreadPoolExecutor::new("pool", threads(1));
+  let pool = pool_of(1);
   let (gate, gate_open) = mpsc::channel::<()>();
   let (ended, thread_ended) = mpsc::channel();
   let (sent, received) = mpsc::channel();
@@ -192,4 +252,127 @@ fn dropping_the_pool_shuts_it_down_after_its_queued_tasks() {
 
   received.recv_timeout(dilated(WAIT)).expect("a task queued before the drop still runs");
   thread_ended.recv_timeout(dilated(WAIT)).expect("the drop asked the thread to end");
+}
+
+#[test]
+fn an_idle_thread_ends_and_the_next_task_gets_a_new_one() {
+  let config = ThreadPoolConfig::new(1).with_keep_alive_time(dilated(Duration::from_millis(20)));
+  let pool = ThreadPoolExecutor::new("pool", config);
+  let (gate, gate_open) = mpsc::channel::<()>();
+  let (ended, thread_ended) = mpsc::channel();
+  pool.execute(gated_task_that_reports_its_thread_ending(gate_open, ended)).unwrap();
+
+  gate.send(()).unwrap();
+
+  thread_ended.recv_timeout(dilated(WAIT)).expect("the thread ends after the keep-alive time");
+  assert!(pool.is_at_full_throttle(), "a pool whose threads have all ended is full");
+  assert_eq!(run_task(&pool), "pool-2");
+}
+
+#[test]
+fn the_core_stays_while_it_may_not_time_out() {
+  let keep_alive = dilated(Duration::from_millis(5));
+  let config = ThreadPoolConfig::new(1).with_keep_alive_time(keep_alive).with_allow_core_timeout(false);
+  let pool = ThreadPoolExecutor::new("pool", config);
+  assert_eq!(run_task(&pool), "pool-1");
+
+  thread::sleep(keep_alive * 20);
+
+  assert!(!pool.is_at_full_throttle(), "the thread of the core ended");
+  assert_eq!(run_task(&pool), "pool-1");
+}
+
+#[test]
+fn a_core_of_zero_runs_its_tasks_on_one_thread_that_ends_when_idle() {
+  let config = ThreadPoolConfig::new(0).with_keep_alive_time(dilated(Duration::from_millis(20)));
+  let pool = ThreadPoolExecutor::new("pool", config.with_allow_core_timeout(false));
+  let (gate, gate_open) = mpsc::channel::<()>();
+  let (ended, thread_ended) = mpsc::channel();
+  let (sent, received) = mpsc::channel();
+  pool.execute(gated_task_that_reports_its_thread_ending(gate_open, ended)).unwrap();
+  pool.execute(Runnable::new(move || sent.send(thread_name()).unwrap())).unwrap();
+
+  gate.send(()).unwrap();
+
+  assert_eq!(received.recv_timeout(dilated(WAIT)).unwrap(), "pool-1", "the pool has a second thread");
+  thread_ended.recv_timeout(dilated(WAIT)).expect("a thread beyond the core ends");
+}
+
+#[test]
+#[should_panic(expected = "needs a keep-alive time above zero")]
+fn a_core_that_times_out_needs_a_keep_alive_time() {
+  drop(ThreadPoolExecutor::new("pool", ThreadPoolConfig::new(1).with_keep_alive_time(Duration::ZERO)));
+}
+
+/// The pauses are around the keep-alive time, so that a task meets a thread that
+/// sleeps, one that is about to end, or none.
+#[test]
+fn every_task_runs_while_the_threads_come_and_go() {
+  let keep_alive = dilated(Duration::from_millis(1));
+  let pool = ThreadPoolExecutor::new("pool", ThreadPoolConfig::new(2).with_keep_alive_time(keep_alive));
+  for step in 0..400 {
+    run_task(&pool);
+    thread::sleep(keep_alive * (step % 9) / 4);
+  }
+}
+
+/// Runs the test `name` again in a process that starts no thread, because it asks
+/// for stacks that no operating system gives. There the test runs on the main
+/// thread: the test harness does that when the system refuses a thread with
+/// `WouldBlock`, as Unix systems do. Returns whether this is that process.
+fn in_a_process_without_threads(name: &str) -> bool {
+  const CHILD: &str = "FRAKTOR_TEST_THREAD_POOL_WITHOUT_THREADS";
+  if env::var_os(CHILD).is_some() {
+    return true;
+  }
+  let child = Command::new(env::current_exe().unwrap())
+    .env(CHILD, "1")
+    .env("RUST_MIN_STACK", (usize::MAX / 2).to_string())
+    .args(["--exact", &format!("thread_pool::thread_pool_executor::tests::{name}"), "--test-threads=1", "--nocapture"])
+    .output()
+    .unwrap();
+  let (stdout, stderr) = (String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+  assert!(child.status.success() && stdout.contains("1 passed"), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  false
+}
+
+#[test]
+#[cfg_attr(not(unix), ignore = "the test harness has no thread for the test in the second process")]
+fn a_task_comes_back_with_the_reason_when_no_thread_starts() {
+  if !in_a_process_without_threads("a_task_comes_back_with_the_reason_when_no_thread_starts") {
+    return;
+  }
+  let pool = pool_of(2);
+  let (sent, received) = mpsc::channel();
+
+  let refused = pool.execute(Runnable::new(move || sent.send(()).unwrap())).unwrap_err();
+
+  let cause = refused.cause().and_then(|cause| cause.downcast_ref::<io::Error>()).expect("the system gave a reason");
+  assert!(cause.to_string().starts_with("failed to start a thread of pool: "), "{cause}");
+  assert!(pool.is_at_full_throttle(), "the pool counts a thread that did not start");
+  assert!(received.try_recv().is_err(), "the pool ran a task it refused");
+  refused.into_task().run();
+  received.try_recv().expect("the refused task is the one handed in");
+}
+
+/// The main thread plays the thread whose task panicked, because the pool has none.
+#[test]
+#[cfg_attr(not(unix), ignore = "the test harness has no thread for the test in the second process")]
+fn the_panic_hook_hears_of_a_refused_thread_after_a_panic() {
+  if !in_a_process_without_threads("the_panic_hook_hears_of_a_refused_thread_after_a_panic") {
+    return;
+  }
+  let pool = pool_of(1);
+  let mut state = pool.shared.lock();
+  assert!(!state.submit(Runnable::new(|| {}), |_| Ok(())).unwrap());
+  assert!(matches!(state.begin(1), Next::Run(_)));
+  drop(state);
+  let (sent, received) = mpsc::channel();
+  panic::set_hook(Box::new(move |panicked| sent.send(panicked.to_string()).unwrap()));
+
+  assert!(Shared::replace(&pool.shared), "the thread goes on after its task panicked");
+
+  let report = received.try_recv().expect("nobody hears of the refused thread");
+  assert!(report.contains("failed to start a thread of pool: "), "{report}");
+  assert!(pool.is_at_full_throttle(), "the pool counts a thread that did not start");
 }

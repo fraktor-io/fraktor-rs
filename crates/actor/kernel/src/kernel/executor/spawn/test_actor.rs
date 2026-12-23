@@ -31,8 +31,9 @@ use super::{super::executor_value::SharedTables, validate_actor_name, Draft, Spa
 use crate::kernel::id_allocator::IdAllocator;
 use crate::kernel::{
   actor::{
+    actor_path::ActorPath,
     actor_ref::{ActorRef, ActorRefKind},
-    error::{ActorCreationError, IllegalStateException, InvalidActorNameException},
+    error::{ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException},
     supervision::SupervisorStrategy,
     test_support::ActorHandle,
     Props,
@@ -63,6 +64,16 @@ fn next_test_actor_number() -> u64 {
 }
 
 impl SharedTables {
+  /// Verifies `props` for the test actor at `path`. A test actor is no router,
+  /// also when its recipe has one, so it gets the mailbox of that recipe itself
+  /// (`TestActorRef.scala:66-71`).
+  #[cfg(feature = "test-support")]
+  fn draft_test_actor(&self, path: ActorPath, props: Props) -> Result<Draft, ConfigurationException> {
+    let verified = self.verify_configuration(&props, &path)?;
+    let mailbox = if props.has_router() { self.plan_mailbox_of(&props) } else { verified };
+    Ok(Draft { path, props, mailbox })
+  }
+
   #[cfg(feature = "test-support")]
   #[allow(clippy::too_many_arguments)]
   fn try_spawn_test_at(
@@ -75,7 +86,6 @@ impl SharedTables {
     handle: ActorHandle,
   ) -> Result<ActorRef, ActorCreationError> {
     let Draft { path, props, mailbox: plan } = draft;
-    let plan = plan.unwrap_or_else(|| self.plan_mailbox_of(&props));
     let built = self.build_spawn_mailbox(plan, origin);
     let (capacities, mailbox) = match built {
       | Ok(built) => built,
@@ -157,11 +167,11 @@ impl SharedTables {
       if name.is_some() && self.tree.has_child_name(&self.user_guardian().path(), &label) {
         return Err(InvalidActorNameException::name_taken(&label).into());
       }
-      let mailbox = self.verify_configuration(&props, &path)?;
+      let draft = self.draft_test_actor(path, props)?;
       handle.set_dispatcher_kind(dispatcher_kind);
       handle.set_dead_letters(self.dead_letters());
       return self.try_spawn_test_at(
-        Draft { path, props, mailbox },
+        draft,
         None,
         SupervisorStrategy::default_strategy(),
         SpawnOrigin::Explicit,
@@ -226,7 +236,7 @@ impl SharedTables {
       | Some(name) => parent.path().with_child(name),
       | None => parent.path().with_child("$generated"),
     };
-    let mailbox = self.verify_configuration(&props, &path)?;
+    let draft = self.draft_test_actor(path, props)?;
     handle.set_dispatcher_kind(dispatcher_kind);
     handle.set_dead_letters(self.dead_letters());
     let label = match name {
@@ -234,6 +244,6 @@ impl SharedTables {
       | None => ChildNames::test_actor_name(next_test_actor_number()),
     };
     let path = parent.path().with_child(&label);
-    self.try_spawn_test_at(Draft { path, props, mailbox }, Some(parent), strategy, origin, name.is_some(), handle)
+    self.try_spawn_test_at(Draft { path, ..draft }, Some(parent), strategy, origin, name.is_some(), handle)
   }
 }

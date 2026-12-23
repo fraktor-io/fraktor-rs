@@ -106,7 +106,7 @@ impl WheelState {
     let elapsed = now_nanos.wrapping_sub(start);
 
     for holder in pending {
-      let (from, ticks) = holder.due_nanos().map_or((elapsed, holder.ticks()), |due| (due, 0));
+      let (from, ticks) = holder.due().map_or((elapsed, holder.ticks()), |due| (due.nanos(), 0));
       if ticks == 0 && from <= elapsed {
         immediate.push(holder);
       } else {

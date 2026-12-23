@@ -1,0 +1,13 @@
+category: 一時的（原典どおりに戻す）
+topic: The settings that decide how many threads a `thread-pool-executor` keeps, and for how long
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:564-565,582-593 and
+  actor/src/main/resources/reference.conf:537-545,581
+current_behavior: >-
+  Pekko reads keep-alive-time and allow-core-timeout, and a fixed-pool-size of off leaves the size to
+  the core-pool-size keys. fraktor has no key for the first two, so every pool uses Pekko's defaults
+  (60 s, on), and a dispatcher that inherits a fixed-pool-size cannot turn it off.
+issue: '#2399'
+resolution_plan: >-
+  #2399 adds the three settings to ExecutorSettings.
+status: open

@@ -151,7 +151,7 @@ impl<A: Send + 'static, B: Send + 'static> GraphStage for Unzip<A, B> {
     let state = Arc::new(LockCell::new(UnzipState { pending_count: 2, downstream_running: 2, pending: [true; 2] }));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Unzip");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(0, Box::new(UnzipInHandler::<A, B> { state: state.clone(), _marker: PhantomData }));
     for index in [OUT0.index(), OUT1.index()] {
       logic.set_out_handler(index, Box::new(UnzipOutHandler { index, state: state.clone() }));

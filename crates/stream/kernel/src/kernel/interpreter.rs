@@ -20,6 +20,7 @@ mod connection;
 mod connection_snapshot_state;
 mod graph_interpreter;
 mod running_interpreter_snapshot;
+mod stage_error_log;
 
 pub use connection::Connection;
 pub use connection_snapshot_state::ConnectionSnapshotState;

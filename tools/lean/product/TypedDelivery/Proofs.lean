@@ -143,17 +143,17 @@ theorem first_confirmation_preserves_limit :
 theorem half_window_renews_demand :
     DeliveryWindow.confirm ⟨1#u64, 4#u64, 1#u64⟩ 2#u64 4#u32 = ok ⟨2#u64, 6#u64, 1#u64⟩ := by
   unfold DeliveryWindow.confirm
-  simp [lift, bind_ok, div_u32_4_2, cast_u64_2, cast_u64_4, sub_u64_4_2, sat_add_4_2]
+  simp [lift, bind_ok, div_u32_4_2, cast_u64_2, sub_u64_4_2, sat_add_4_2]
 
 theorem before_half_no_renewal :
     DeliveryWindow.confirm ⟨1#u64, 20#u64, 1#u64⟩ 9#u64 20#u32 = ok ⟨1#u64, 20#u64, 1#u64⟩ := by
   unfold DeliveryWindow.confirm
-  simp [lift, bind_ok, div_u32_20_2, cast_u64_10, cast_u64_20, sub_u64_20_9]
+  simp [lift, bind_ok, div_u32_20_2, cast_u64_10, sub_u64_20_9]
 
 theorem tenth_confirmation_extends_to_thirty :
     DeliveryWindow.confirm ⟨1#u64, 20#u64, 1#u64⟩ 10#u64 20#u32 = ok ⟨10#u64, 30#u64, 1#u64⟩ := by
   unfold DeliveryWindow.confirm
-  simp [lift, bind_ok, div_u32_20_2, cast_u64_10, cast_u64_20, sub_u64_20_10, sat_add_20_10]
+  simp [lift, bind_ok, div_u32_20_2, cast_u64_10, sub_u64_20_10, sat_add_20_10]
 
 theorem restarted_window_opens_at_first_unconfirmed :
     DeliveryWindow.open_at 41#u64 20#u32 = ok ⟨0#u64, 60#u64, 41#u64⟩ := by
@@ -173,7 +173,69 @@ theorem restarted_next_confirmation_preserves_limit :
 theorem restarted_half_window_renews_demand :
     DeliveryWindow.confirm ⟨41#u64, 60#u64, 41#u64⟩ 50#u64 20#u32 = ok ⟨50#u64, 70#u64, 41#u64⟩ := by
   unfold DeliveryWindow.confirm
-  simp [lift, bind_ok, div_u32_20_2, cast_u64_10, cast_u64_20, sub_u64_60_50, sub_u64_20_10, sat_add_60_10]
+  simp [lift, bind_ok, div_u32_20_2, cast_u64_10, sub_u64_60_50, sat_add_60_10]
+
+private theorem half_window (size : U32) :
+    ∃ i, (size / 2#u32 : Result U32) = ok i ∧ (UScalar.cast .U64 i).val = size.val / 2 := by
+  obtain ⟨i, hi, hv⟩ := UScalar.div_spec (x := size) (y := 2#u32) (by decide)
+  refine ⟨i, hi, ?_⟩
+  have h : i.val = size.val / 2 := by simpa using hv
+  have hb : i.val < 2 ^ 32 := by scalar_tac
+  simp only [UScalar.cast_val_eq, h] at *
+  scalar_tac
+
+private theorem sub_of_le (seq through : U64) (h : seq.val ≤ through.val) :
+    ∃ d, (through - seq : Result U64) = ok d ∧ d.val = through.val - seq.val := by
+  have hnot : ¬ through.val < seq.val := by scalar_tac
+  refine ⟨⟨BitVec.ofNat _ (through.val - seq.val)⟩, ?_, ?_⟩
+  · change UScalar.sub through seq = _
+    unfold UScalar.sub
+    simp only [hnot, ↓reduceIte]
+  · have hb : through.val < 2 ^ UScalarTy.U64.numBits := through.bv.isLt
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)
+
+private theorem saturating_add_val (x y : U64) :
+    (core.num.U64.saturating_add x y).val = min (x.val + y.val) U64.max := by
+  have hm : UScalar.max UScalarTy.U64 = U64.max := by simp [U64.max_eq]
+  have hb : U64.max < 2 ^ 64 := by simp [U64.max_eq]
+  simp only [UScalar.val, core.num.U64.saturating_add, UScalar.saturating_add, BitVec.toNat_ofNat]
+  rw [hm, Nat.min_comm]
+  apply Nat.mod_eq_of_lt
+  exact Nat.lt_of_le_of_lt (Nat.min_le_right _ _) hb
+
+/-- For every window size, the limit grows by half of the window, rounded down, exactly when
+that many messages are left after the confirmed one. The first message never raises it. -/
+theorem confirmation_raises_limit_by_half (w : DeliveryWindow) (seq : U64) (size : U32) :
+    ∃ w', w.confirm seq size = ok w' ∧ w'.first = w.first ∧
+      w'.through.val =
+        if seq ≠ w.first ∧ seq.val ≤ w.through.val ∧ w.through.val - seq.val = size.val / 2 then
+          min (w.through.val + size.val / 2) U64.max
+        else w.through.val := by
+  obtain ⟨i, hi, hh⟩ := half_window size
+  unfold DeliveryWindow.confirm
+  by_cases hs : seq.val ≤ w.through.val
+  · obtain ⟨d, hd, hv⟩ := sub_of_le seq w.through hs
+    by_cases hf : seq = w.first
+    · subst hf
+      simp [hi, lift, hs]
+    · by_cases hl : d = UScalar.cast .U64 i
+      · have hlv : w.through.val - seq.val = size.val / 2 := by rw [← hv, hl, hh]
+        simp [hi, lift, hs, hf, hd, hl, hlv, saturating_add_val, hh]
+      · have hlv : ¬ w.through.val - seq.val = size.val / 2 := by
+          intro he; exact hl (UScalar.eq_of_val_eq (by rw [hv, he, hh]))
+        simp [hi, lift, hs, hf, hd, hl, hlv]
+  · by_cases hf : seq = w.first
+    · subst hf
+      simp [hi, lift, hs]
+    · simp [hi, lift, hs, hf]
+
+/-- Half of a window of 1 is 0, so its limit never grows. -/
+theorem window_of_one_keeps_limit (w : DeliveryWindow) (seq : U64) :
+    ∃ w', w.confirm seq 1#u32 = ok w' ∧ w'.through = w.through := by
+  obtain ⟨w', h, _, ht⟩ := confirmation_raises_limit_by_half w seq 1#u32
+  refine ⟨w', h, UScalar.eq_of_val_eq ?_⟩
+  rw [ht]
+  split <;> scalar_tac
 
 private theorem add_of_le (x y : U64) (h : x.val + y.val ≤ U64.max) :
     ∃ s, (x + y : Result U64) = ok s ∧ s.val = x.val + y.val := by

@@ -34,7 +34,7 @@
 
 use std::boxed::Box;
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc as StdArc, Condvar, Mutex};
 use std::thread;
@@ -99,6 +99,9 @@ struct StageState {
   now: u64,
   /// The tasks each dispatcher was given.
   tasks: BTreeMap<usize, Vec<Runnable>>,
+  /// The tasks each dispatcher was given by a thread that is not its own,
+  /// which wait for the replay to deliver them.
+  handed: BTreeMap<usize, VecDeque<Runnable>>,
 }
 
 /// Decides which thread of the system runs.
@@ -275,7 +278,14 @@ struct StageExecutor {
 
 impl DispatcherExecutor for StageExecutor {
   fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
-    self.stage.with(|state| state.tasks.entry(self.thread).or_default().push(task));
+    let handed = THREAD.get().is_some_and(|giver| giver != self.thread);
+    self.stage.with(|state| {
+      if handed {
+        state.handed.entry(self.thread).or_default().push_back(task);
+      } else {
+        state.tasks.entry(self.thread).or_default().push(task);
+      }
+    });
     Ok(())
   }
 
@@ -344,6 +354,11 @@ impl World {
       (system.actor_of(props.with_dispatcher(DISPATCHERS[thread])), handled)
     };
     let (actors, (bystander, _)) = ([start(0), start(1)], start(BYSTANDER));
+    // A dispatcher that loses its last actor schedules its own shutdown, which
+    // would look like a booking here. One more actor stays on each.
+    for thread in [0, 1] {
+      drop(start(thread));
+    }
     system.run_until_idle();
     for thread in [0, 1, BYSTANDER] {
       stage.run(thread, false);
@@ -368,7 +383,19 @@ impl World {
         self.run(actor()?, Message::new(SetTimeout(ReceiveTimeoutSetting::Finite(delay))), true);
       },
       | "TurnOff" => self.run(actor()?, Message::new(SetTimeout(ReceiveTimeoutSetting::Undefined)), false),
-      | "StopActor" => self.run(actor()?, Message::new(StopNow), false),
+      | "StopActor" => self.run(actor()?, Message::new(StopNow), true),
+      | "Deliver" => {
+        let actor = actor()?;
+        let given = self.stage.with(|state| {
+          let task = state.handed.get_mut(&actor).and_then(VecDeque::pop_front);
+          task.map(|task| state.tasks.entry(actor).or_default().push(task)).is_some()
+        });
+        if !given {
+          return Err(io::Error::other(format!("no send waits on the dispatcher of actor {actor}")).into());
+        }
+        self.stage.run(actor, false);
+        self.stage.take_in();
+      },
       | "OtherRun" => {
         self.bystander.tell(Nothing, self.system.dead_letters());
         self.stage.run(BYSTANDER, false);
@@ -406,8 +433,11 @@ impl World {
       let queued = actor.mailbox_endpoint().map_or(0, |mailbox| mailbox.number_of_messages());
       handled.load(Ordering::SeqCst) as i64 + queued as i64
     };
-    let booking = self.stage.with(|state| state.booking.iter().map(|&thread| thread as i64).collect());
-    Observed { settled: true, sent: self.actors.iter().map(sent).collect(), booking }
+    let (booking, handed) = self.stage.with(|state| {
+      let waiting = |actor| state.handed.get(&actor).map_or(0, |tasks| tasks.len() as i64);
+      (state.booking.iter().map(|&thread| thread as i64).collect(), [waiting(0), waiting(1)].into())
+    });
+    Observed { settled: true, handed, sent: self.actors.iter().map(sent).collect(), booking }
   }
 }
 
@@ -438,6 +468,7 @@ struct Placed {
 #[derive(Deserialize)]
 struct Model {
   now: i64,
+  handed: BTreeMap<i64, i64>,
   sent: BTreeMap<i64, i64>,
   wheel: Vec<Placed>,
   phase: BTreeMap<i64, Phase>,
@@ -449,6 +480,8 @@ struct Model {
 struct Observed {
   /// Whether the model is where the real system comes to rest.
   settled: bool,
+  /// The sends that wait on the dispatcher of each actor.
+  handed: Vec<i64>,
   sent: Vec<i64>,
   /// The threads between the task they scheduled and the executor's lock.
   booking: BTreeSet<i64>,
@@ -462,6 +495,7 @@ impl From<Model> for Observed {
     let placed = model.phase.iter().filter(|(_, phase)| matches!(phase, Phase::Placed(_)));
     Self {
       settled: !task_comes && !in_flight,
+      handed: model.handed.into_values().collect(),
       sent: model.sent.into_values().collect(),
       booking: placed.map(|(&thread, _)| thread).collect(),
     }
@@ -470,7 +504,9 @@ impl From<Model> for Observed {
 
 impl PartialEq for Observed {
   fn eq(&self, other: &Self) -> bool {
-    !self.settled || !other.settled || (&self.sent, &self.booking) == (&other.sent, &other.booking)
+    !self.settled
+      || !other.settled
+      || (&self.handed, &self.sent, &self.booking) == (&other.handed, &other.sent, &other.booking)
   }
 }
 
@@ -500,7 +536,7 @@ impl Driver for BookingDriver {
   }
 }
 
-const RUNS: [&str; 9] = [
+const RUNS: [&str; 13] = [
   "idleActorTest",
   "earlierDeadlineTest",
   "laterDeadlineTest",
@@ -510,6 +546,10 @@ const RUNS: [&str; 9] = [
   "earlyLookTest",
   "adjacentDeadlinesTest",
   "otherRunTest",
+  "waitingSendTest",
+  "turnedOffAfterHandOverTest",
+  "stoppedAfterHandOverTest",
+  "stoppedActorLeavesItsLookTest",
 ];
 
 #[test]
@@ -524,6 +564,11 @@ fn receive_timeout_booking_matches_quint_spec() {
 
 fn held(observed: &Observed, thread: usize) -> bool {
   observed.booking.contains(&(thread as i64))
+}
+
+/// The timeouts that came for each actor, delivered or not.
+fn came(observed: &Observed) -> Vec<i64> {
+  observed.handed.iter().zip(&observed.sent).map(|(handed, sent)| handed + sent).collect()
 }
 
 const MUTANTS: &[RunMutant<'_, Observed>] = &[
@@ -561,7 +606,7 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
     to: "wheel: s.wheel.filter(t => t.token != s.token) }",
     run: "earlierDeadlineWhileBookingAgainTest",
     at: "Advance",
-    differs: |model, rust| model.sent == [1, 0] && rust.sent == [2, 0],
+    differs: |model, rust| came(model) == [1, 0] && came(rust) == [2, 0],
   },
   // A task that was replaced makes a look of its own.
   RunMutant {
@@ -576,10 +621,10 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   RunMutant {
     name: "sends-to-a-stopped-actor",
     from: "val left = NONE",
-    to: "val left = s.deadline.get(actor)",
+    to: "val left = st.deadline.get(actor)",
     run: "stoppedActorTest",
     at: "Look",
-    differs: |model, rust| model.sent == [1, 0] && rust.sent == [0, 0],
+    differs: |model, rust| came(model) == [1, 0] && came(rust) == [0, 0],
   },
   // A look sends deadlines that have not come.
   RunMutant {
@@ -588,7 +633,7 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
     to: "val reading = s.now + 100",
     run: "earlyLookTest",
     at: "Look",
-    differs: |model, rust| model.sent == [0, 1] && rust.sent == [0, 0],
+    differs: |model, rust| came(model) == [0, 1] && came(rust) == [0, 0],
   },
   // A look between two boundaries does not reach the very next one, as a delay
   // would not.
@@ -598,7 +643,43 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
     to: "pure def placedAt(at: int, now: int): int = if (at > boundary(now) + TICK) at else boundary(now) + TICK",
     run: "adjacentDeadlinesTest",
     at: "Advance",
-    differs: |model, rust| model.sent == [1, 0] && rust.sent == [1, 1],
+    differs: |model, rust| came(model) == [1, 0] && came(rust) == [1, 1],
+  },
+  // The scheduler's thread puts the message in the mailbox itself.
+  RunMutant {
+    name: "no-hand-over",
+    from: "      handed: Actors.mapBy(a => st.handed.get(a) + (if (due.contains(a)) 1 else 0)),",
+    to: "      sent: Actors.mapBy(a => st.sent.get(a) + (if (due.contains(a)) 1 else 0)),",
+    run: "idleActorTest",
+    at: "Look",
+    differs: |model, rust| model.sent == [1, 0] && rust.sent == [0, 0] && rust.handed == [1, 0],
+  },
+  // Turning the timeout off takes back a send that was handed over.
+  RunMutant {
+    name: "turn-off-takes-the-send-back",
+    from: "setting: s.setting.set(actor, NONE), deadline: s.deadline.set(actor, NONE) },\n    last' = TurnOff",
+    to: "setting: s.setting.set(actor, NONE), handed: s.handed.set(actor, 0) },\n    last' = TurnOff",
+    run: "turnedOffAfterHandOverTest",
+    at: "TurnOff",
+    differs: |model, rust| model.handed == [0, 0] && rust.handed == [1, 0],
+  },
+  // A send that comes after the stop still reaches the actor.
+  RunMutant {
+    name: "stopped-actor-gets-the-send",
+    from: "val arrives = s.alive.get(actor)",
+    to: "val arrives = true",
+    run: "stoppedAfterHandOverTest",
+    at: "Deliver",
+    differs: |model, rust| model.sent == [1, 0] && rust.sent == [0, 0],
+  },
+  // An actor that stops while its timeout is on its way does not book again.
+  RunMutant {
+    name: "stop-books-nothing",
+    from: "val checked = if (timeout == NONE) s",
+    to: "val checked = if (true) s",
+    run: "stoppedAfterHandOverTest",
+    at: "StopActor",
+    differs: |model, rust| !held(model, 0) && held(rust, 0),
   },
 ];
 

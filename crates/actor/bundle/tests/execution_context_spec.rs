@@ -27,7 +27,7 @@ use std::{
   time::Instant,
 };
 
-use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor;
+use fraktor_actor_adaptor_std::thread_pool::{ThreadPoolConfig, ThreadPoolExecutor};
 use fraktor_actor_kernel::kernel::{
   actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext,
 };
@@ -49,9 +49,8 @@ impl TaskExecutor for PoolContext {
 }
 
 fn context(threads: usize) -> Arc<PoolContext> {
-  let threads = NonZeroUsize::new(threads).expect("at least one thread");
   Arc::new(PoolContext {
-    pool: ThreadPoolExecutor::new("execution-context-spec", threads),
+    pool: ThreadPoolExecutor::new("execution-context-spec", ThreadPoolConfig::new(threads)),
     submissions: AtomicUsize::new(0),
   })
 }

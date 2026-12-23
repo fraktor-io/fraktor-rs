@@ -44,7 +44,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutor};
+use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolConfig, ThreadPoolExecutor};
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, RunnableVTable};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -429,7 +429,7 @@ impl Driver for PoolDriver {
 }
 
 fn thread_pool() -> Box<dyn DispatcherExecutor> {
-  Box::new(ThreadPoolExecutor::new("runnable-mbt", NonZeroUsize::MIN))
+  Box::new(ThreadPoolExecutor::new("runnable-mbt", ThreadPoolConfig::new(1)))
 }
 
 fn fork_join_pool() -> Box<dyn DispatcherExecutor> {

@@ -127,11 +127,12 @@ impl Entity {
           .drive_journal(&mut self.plugins, None, |journal| journal.delete_messages_to_erased(PID, to_sequence_nr));
         self.actor.on_messages_deleted(session_id, to_sequence_nr, &deleted.expect("driver"), false)
       },
-      | PersistenceCommand::DeleteSnapshots { selection, .. } => {
+      | PersistenceCommand::DeleteSnapshots { session_id, selection, .. } => {
         let deleted = self
           .driver
           .drive_snapshot_store(&mut self.plugins, None, |store| store.delete_snapshots_erased(PID, selection));
         deleted.expect("driver").expect("deleted");
+        self.actor.on_snapshots_deleted(session_id);
         None
       },
       | other => panic!("expected a deletion, got {other:?}"),

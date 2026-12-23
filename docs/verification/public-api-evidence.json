@@ -1044,6 +1044,26 @@
     ],
     "scope": "Verify EmbassyTimeClock::new and EmbassyExecutionHost::install_embassy_time_clock read monotonic embassy_time::Instant ticks across MockDriver advances."
   },
+  "empty-reference-routing": {
+    "lean": [
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_tell_refines",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_select_nobody_refines",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_route_keeps_invariant",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_invariant",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_identify_answered",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_dead_letter_not_published_again",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_suppressed_published",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_others_published",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_at_most_one"
+    ],
+    "mbt": [
+      "empty-ref-routing"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/empty_ref_routing.qnt#invariant"
+    ],
+    "scope": "What a reference that names no actor does with a message (#2395): it answers an Identify unless a selection that spread carries it, never publishes a DeadLetter again, and publishes every other message once. Lean proves the decision for every case, and the empty-ref-routing MBT replays it on a real system."
+  },
   "erased-actor-context-effects": {
     "mbt": [
       "erased-context-effects"
@@ -3155,6 +3175,16 @@
     ],
     "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
   },
+  "std-executor-throttle": {
+    "lean": [
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#full_is_the_formula_of_pekko"
+    ],
+    "mbt": [
+      "std-fork-join-executor",
+      "std-thread-pool"
+    ],
+    "scope": "DispatcherExecutor::is_at_full_throttle compares the active threads of a ForkJoinExecutor with its parallelism, and those of a ThreadPoolExecutor with the threads it has, as the two atFullThrottle of Pekko do. A fork-join pool without a thread is therefore not full, and a thread pool without one is. The std-fork-join-executor and the std-thread-pool MBT compare the answers of real pools with their models after every step, also while tasks end, panic, and after shutdown. Their negative controls reject a fork-join pool that counts an ended worker as active, one that is full with one busy worker, a thread pool that is not full without a thread, and one that counts the thread of a panicked task as busy. The default answer of the trait is not covered."
+  },
   "std-fork-join-executor": {
     "lean": [
       "tools/lean/product/ForkJoinDecision/Proofs.lean#wakes_peer_spec",
@@ -3172,12 +3202,6 @@
       "std-fork-join-executor"
     ],
     "scope": "ForkJoinExecutorFactory::new reads back its threads, and create makes a ForkJoinExecutor of that many threads. The std-fork-join-executor MBT makes its two-thread pool this way, and its replayed states tell how many tasks run at once."
-  },
-  "std-fork-join-throttle": {
-    "mbt": [
-      "std-fork-join-executor"
-    ],
-    "scope": "DispatcherExecutor::is_at_full_throttle of a ForkJoinExecutor is true exactly while no worker is free, as Pekko's atFullThrottle compares the active threads with the parallelism. The std-fork-join-executor MBT compares the answer of a real pool of two threads with the model after every step, also while tasks end, panic, and after shutdown. Its negative controls reject a pool that counts an ended worker as active and one that is full with one busy worker. The default answer, and the thread pool that still gives it, are not covered (#2399)."
   },
   "std-out-logger-format": {
     "pbt": [
@@ -3222,10 +3246,17 @@
     "scope": "scaled_pool_size returns the number of processors times the multiplier, rounded up, then at least the floor, then at most the ceiling, as Pekko's ThreadPoolConfig.scaledPoolSize does. The PBTs compare it with that rule in exact integer arithmetic for every processor count from 1 to 128 and for the processors of the running machine, across floors, quarter-step multipliers, and ceilings."
   },
   "std-thread-pool-executor": {
+    "lean": [
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#starts_thread_spec",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#may_expire_spec",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#reachable_is_sound",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#a_waiting_task_has_a_thread",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#a_timeout_keeps_the_core"
+    ],
     "mbt": [
       "std-thread-pool"
     ],
-    "scope": "ThreadPoolExecutor queues tasks first in first out until shutdown and then rejects them, runs the tasks already queued after shutdown or drop, and replaces a thread that a panicking task ends with the next numbered thread. The std-thread-pool MBT replays these steps against a real one-thread pool and StdThreadFactory."
+    "scope": "ThreadPoolExecutor has no thread when it is made. It starts one for each task until its core is there, and then queues the tasks, first in first out. A thread that stays idle for the keep-alive time of the ThreadPoolConfig ends, one of the core only while the core may time out, and the next task starts one again. Shutdown and drop refuse new tasks and let the tasks already taken run, and the next numbered thread takes the place of one that a panicking task ends. The std-thread-pool MBT replays these steps against real pools with a core of 0, 1, and 2, with and without the timeout of the core, and against StdThreadFactory. The Lean proofs cover the counts of the threads for any number of threads and tasks."
   },
   "std-thread-pool-factory": {
     "mbt": [
@@ -4272,6 +4303,15 @@
     ],
     "scope": "StageActor の再取得と振る舞いの切り替えは同じ参照を保つ。停止済みの相手を watch した場合も Terminated を一度だけ振る舞いに渡す。lazy の最初の tell がドレインを選び、ドレインは保留中のポートイベントを処理してから次の tell を配送する。終了時に FunctionRef を外す。"
   },
+  "stream-stage-error-log": {
+    "mbt": [
+      "stage-error-log"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/stage_error_log.qnt#invariant"
+    ],
+    "scope": "The logs of a stage that fails in preStart, in a port event or in postStop: whether each error is logged, and at the failure level of the LogLevels attribute that StageLogic::set_attributes stored, with the cause that LogPublisher::warning_with_cause carries at Warning. The cancellation strategy that set_attributes derives is outside this scope."
+  },
   "stream-std-blocking-byte-sink": {
     "mbt": [
       "stream-std-blocking-byte-sink"
@@ -4310,7 +4350,8 @@
   },
   "stream-substream-flatten-concat": {
     "mbt": [
-      "stream-substream-flatten-concat"
+      "stream-substream-flatten-concat",
+      "stream-substream-flatten-concat-walks"
     ],
     "quint": [
       "crates/stream/kernel/specs/substream_flatten_concat.qnt#invariant"
@@ -4853,6 +4894,8 @@
       "tools/lean/product/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
       "tools/lean/product/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#half_window_renews_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#confirmation_raises_limit_by_half",
+      "tools/lean/product/TypedDelivery/Proofs.lean#window_of_one_keeps_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_window_opens_at_first_unconfirmed",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_first_confirmation_acknowledges",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",

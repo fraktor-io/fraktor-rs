@@ -971,12 +971,13 @@ impl EventStream {
     Ok(self.bus.subscribers())
   }
 
-  /// Posts the registration notice for `subscriber` to the boundary.
+  /// Posts the registration notice for `subscriber` through the gate of the
+  /// system: to the pool when the default dispatcher has an executor, and to
+  /// the boundary otherwise.
   ///
   /// Posting never borrows the executor, so a subscription made from
   /// inside an actor or from another thread cannot panic on the
-  /// borrow. A boundary that is already closed discards the notice,
-  /// and a stream without a boundary posts nothing.
+  /// borrow. A stream without a boundary posts nothing.
   fn notify_unsubscriber(&self, unsubscriber: ActorRef, subscriber: &ActorRef, register: bool) {
     let Some(boundary) = &self.boundary else {
       return;

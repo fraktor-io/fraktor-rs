@@ -34,6 +34,8 @@ use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
+#[cfg(not(feature = "blocking-api"))]
+use fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Dropped;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
@@ -195,8 +197,9 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     }));
 
     let scheduler = self.classic.scheduler();
-    let executor = self.classic.default_task_executor();
-    match scheduler.schedule_once(timeout, timeout_task, executor) {
+    // Pekko completes the promise on the scheduler's thread, through
+    // `ExecutionContext.parasitic` (`AskSupport.scala:727-728`).
+    match scheduler.schedule_once(timeout, timeout_task, Arc::new(InlineTaskExecutor::new())) {
       | Ok(cancellable) => {
         let cancel_now = slot.lock().set_cancellable(cancellable);
         if let Some(c) = cancel_now {
@@ -306,12 +309,8 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     match &self.state.timers {
       | Some(timers) => Arc::clone(timers),
       | None => {
-        let timers = Arc::new(ActorTimers::new(
-          self.classic.self_ref(),
-          self.classic.dead_letters(),
-          self.classic.scheduler(),
-          self.classic.default_task_executor(),
-        ));
+        let timers =
+          Arc::new(ActorTimers::new(self.classic.self_ref(), self.classic.dead_letters(), self.classic.scheduler()));
         self.state.timers = Some(Arc::clone(&timers));
         timers
       },

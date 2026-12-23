@@ -19,7 +19,9 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::iter;
+use core::time::Duration;
 
+use super::super::wheel::WheelDue;
 use super::super::{InlineTaskExecutor, SchedulerTask, TaskExecutor, TaskHolder};
 use super::WheelState;
 use crate::kernel::sync::Arc;
@@ -77,10 +79,11 @@ fn a_task_filed_behind_the_wheel_goes_into_the_next_bucket() {
   assert_eq!(wheel.advance_bucket().len(), 1, "tick 2 has passed, so tick 5 takes the task");
 }
 
-fn holder_due_at(due_nanos: i64) -> Arc<TaskHolder> {
+fn holder_due_at(due_nanos: u64) -> Arc<TaskHolder> {
   let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(Nothing) as Box<dyn SchedulerTask>);
   let executor: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
-  Arc::new(TaskHolder::due_at(task, due_nanos, executor))
+  let due = WheelDue::after(0, Duration::from_nanos(due_nanos), Duration::from_nanos(10)).expect("a near time");
+  Arc::new(TaskHolder::due_at(task, due, executor))
 }
 
 /// The number of ticks until the wheel gives `task` out, filed at 12 ns in a

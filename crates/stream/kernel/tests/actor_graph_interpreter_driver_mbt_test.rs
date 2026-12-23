@@ -1183,7 +1183,10 @@ fn after_delay_graph(m: &Arc<Metrics>) -> GraphInterpreter {
   count_stop(&mut src, None, m.clone());
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(0, Box::new(Discard));
-  sink.set_cancellation_strategy(CancellationStrategy::after_delay(TIMER_DELAY, CancellationStrategy::CompleteStage));
+  sink.set_attributes(&Attributes::cancellation_strategy(CancellationStrategy::after_delay(
+    TIMER_DELAY,
+    CancellationStrategy::CompleteStage,
+  )));
   let metrics = m.clone();
   sink.set_pre_start(move |cx| {
     cx.cancel(IN0, None);
@@ -1386,7 +1389,10 @@ fn delayed_with_post_stop(stopped: &Arc<AtomicBool>) -> GraphInterpreter {
   src.set_out_handler(0, Box::new(TestOut(None, Arc::new(Metrics::default()))));
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(0, Box::new(Discard));
-  sink.set_cancellation_strategy(CancellationStrategy::after_delay(TIMER_DELAY, CancellationStrategy::CompleteStage));
+  sink.set_attributes(&Attributes::cancellation_strategy(CancellationStrategy::after_delay(
+    TIMER_DELAY,
+    CancellationStrategy::CompleteStage,
+  )));
   sink.set_pre_start(|cx| {
     cx.set_keep_going(true);
     Ok(())

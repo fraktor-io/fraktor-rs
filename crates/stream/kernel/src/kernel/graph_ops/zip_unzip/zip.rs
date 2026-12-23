@@ -148,7 +148,7 @@ impl<A: Send + 'static, B: Send + 'static> GraphStage for Zip<A, B> {
     let state = Arc::new(LockCell::new(ZipState { pending: 0, will_shut_down: false }));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Zip");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_pre_start(|cx| {
       pull_inlet(cx, IN0)?;
       pull_inlet(cx, IN1)
