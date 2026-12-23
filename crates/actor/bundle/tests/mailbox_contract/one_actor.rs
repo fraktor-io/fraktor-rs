@@ -1,4 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
 
 //! Replays `mailbox_contract.qnt` against one actor with a parent, two senders and a watcher.
 
@@ -18,12 +32,12 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use quint_connect::Result;
+use quint_connect::{runner::run_test, Result};
 use serde::Deserialize;
 
 use crate::{
   cast::{Command, Decision, Event, House, Note, Pool, Reports, Work, Worker, GENEROUS, SHORT},
-  replay::{assert_each_is_caught, Broken, Observation, Picks, Place, Stage, Walks},
+  replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Place, Replay, SharedLog, Stage, Walks},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
@@ -214,7 +228,7 @@ impl Family {
         seen.handled.push(item);
         self.control = Some(control);
       },
-      | Event::Ended { .. } => {
+      | Event::Ended => {
         seen.running.clear();
         self.control = None;
       },
@@ -257,7 +271,7 @@ impl Stage for OneActor {
     let family = self.family.as_mut().expect("a walk starts with `init`");
     let seen = &mut self.seen;
     let began = |event: &Event| matches!(event, Event::Began { .. });
-    let ended = |event: &Event| matches!(event, Event::Ended { .. });
+    let ended = |event: &Event| matches!(event, Event::Ended);
     let stopped = |event: &Event| matches!(event, Event::Stopped { .. });
     match action {
       | "messageBegins"
@@ -309,6 +323,12 @@ impl Stage for OneActor {
 
 const WALKS: Walks = Walks { spec: "mailbox_contract", init: "init", step: "settledStep", count: 150, steps: 25 };
 
+fn replay(stage: OneActor, walks: Walks) -> Outcome {
+  let log = SharedLog::default();
+  let replayed = run_test(Replay::new(stage, &log), walks.config());
+  Outcome::new(walks, replayed, &log)
+}
+
 fn assert_the_contract_holds(pool: Pool) {
   let actions = [
     "init",
@@ -325,7 +345,7 @@ fn assert_the_contract_holds(pool: Pool) {
     "parentFails",
     "parentResumes",
   ];
-  WALKS.assert_agreement(OneActor::new(pool, GENEROUS), &actions);
+  replay(OneActor::new(pool, GENEROUS), WALKS).assert_agreement(&actions);
 }
 
 #[test]
@@ -363,7 +383,14 @@ const BROKEN: [Broken; 13] = [
     &[("messageBegins", &["running", "handled"]), ("messageBegins", &["running", "handled", "deadLetters", "stopped"])],
   ),
   broken("any { settledStep, restartBugHandsOverAgain }", &[("messageBegins", &["running", "handled"])]),
-  broken("any { settledStep, restartBugEmptiesMailbox }", &[("messageBegins", &["running", "handled"])]),
+  broken(
+    "any { settledStep, restartBugEmptiesMailbox }",
+    &[
+      ("messageBegins", &["running", "handled"]),
+      ("actorStops", &["deadLetters"]),
+      ("actorStops", &["running", "handled", "stopped"]),
+    ],
+  ),
   broken(
     "any { settledStep, resumeBugStaysAsleep }",
     &[("actorStops", &["running", "handled", "deadLetters", "stopped"])],
@@ -382,8 +409,8 @@ const BROKEN: [Broken; 13] = [
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn one_actor_differs_from_each_broken_contract() {
-  let walks = Walks { count: 60, steps: 14, ..WALKS };
-  assert_each_is_caught(walks, &BROKEN, || OneActor::new(Pool::ForkJoin, SHORT));
+  let walks = Walks { count: 600, steps: 14, ..WALKS };
+  assert_each_is_caught(walks, &BROKEN, |walks| replay(OneActor::new(Pool::ForkJoin, SHORT), walks));
 }
 
 /// Shows that a send returns while the receiver is held: the replay has the only means to let the

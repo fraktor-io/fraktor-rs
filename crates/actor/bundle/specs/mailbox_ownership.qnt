@@ -41,6 +41,19 @@
 // actor and returns, as one step. A send to a stopped actor is left to
 // mailbox_dead_letter_routing.qnt. A failure of a parent suspends its children, and a parent that
 // stops takes them along; the actors here are no relatives.
+//
+// The replays are separate_mailboxes.rs and balancing_team.rs in
+// crates/actor/bundle/tests/mailbox_contract/. They run `settledStep` and `oneBusyMemberStep` on
+// systems with a fork-join pool or a thread pool, which nothing else drives.
+//
+// Where fraktor differs today:
+//
+// - The members of a BalancingPool have a mailbox each, so a free member leaves the message of a busy
+//   one. This is a defect (#19, #70). `settledTeamStep` states the promise, and the test
+//   `known_defect_70_a_free_member_leaves_the_message_of_a_busy_one` shows the difference.
+// - The built-in guardians have no mailbox or cell of their own; the executor does their work. A
+//   guardian that the user supplies is an ordinary actor. This describes the code as it is now and is
+//   no decision to keep it.
 module mailbox_ownership {
   // The `nth` message sent to `recipient`.
   type Message = { recipient: str, nth: int }

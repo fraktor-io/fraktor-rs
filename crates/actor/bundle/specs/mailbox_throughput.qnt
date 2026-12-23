@@ -21,6 +21,10 @@
 //
 // Changed on purpose: nothing. The order and the fate of the messages of one actor are stated in
 // mailbox_contract.qnt, so this model only counts them.
+//
+// The replay is crates/actor/bundle/tests/mailbox_contract/shared_thread.rs. It runs `settledStep` on
+// systems with a dispatcher of one thread, from a fork-join pool or a thread pool, that nothing else
+// drives. A system without a pool is not replayed: there the caller drives the actors.
 module mailbox_throughput {
   type State = {
     waiting: str -> int,

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/mailbox_ownership.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "test": "separate_mailboxes::two_actors_differ_from_actors_that_share_a_mailbox",
+  "job": "quint",
+  "step": "ActorSelection ask and resolve_one MBT"
+}

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/mailbox_ownership.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/balancing_team.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "mailbox-ownership-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "test": "balancing_team::a_balancing_team_on_a_thread_pool_agrees_while_one_member_is_busy",
+  "job": "quint",
+  "step": "ActorSelection ask and resolve_one MBT"
+}

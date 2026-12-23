@@ -1,4 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
 
 //! Replays the ordinary actors of `mailbox_ownership.qnt`: two actors with bounded mailboxes on one
 //! dispatcher, each below a supervisor of its own.
@@ -14,12 +28,12 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use quint_connect::Result;
+use quint_connect::{runner::run_test, Result};
 use serde::Deserialize;
 
 use crate::{
   cast::{Command, Event, House, Note, Pool, Reports, Work, Worker, GENEROUS, SHORT},
-  replay::{assert_each_is_caught, Broken, Observation, Picks, Stage, Walks},
+  replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks},
 };
 
 const BOUNDED: &str = "bounded-for-one";
@@ -176,16 +190,22 @@ impl Stage for SeparateMailboxes {
 const WALKS: Walks = Walks { spec: "mailbox_ownership", init: "init", step: "settledStep", count: 150, steps: 25 };
 const ACTIONS: [&str; 7] = ["init", "beginMessage", "sendTo", "returnFrom", "failIn", "resumeActor", "stopIn"];
 
+fn replay(stage: SeparateMailboxes, walks: Walks) -> Outcome {
+  let log = SharedLog::default();
+  let replayed = run_test(Replay::new(stage, &log), walks.config());
+  Outcome::new(walks, replayed, &log)
+}
+
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_on_a_fork_join_pool_have_mailboxes_of_their_own() {
-  WALKS.assert_agreement(SeparateMailboxes::new(Pool::ForkJoin, GENEROUS), &ACTIONS);
+  replay(SeparateMailboxes::new(Pool::ForkJoin, GENEROUS), WALKS).assert_agreement(&ACTIONS);
 }
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_on_a_thread_pool_have_mailboxes_of_their_own() {
-  WALKS.assert_agreement(SeparateMailboxes::new(Pool::ThreadPool, GENEROUS), &ACTIONS);
+  replay(SeparateMailboxes::new(Pool::ThreadPool, GENEROUS), WALKS).assert_agreement(&ACTIONS);
 }
 
 const SHARED: Broken = Broken {
@@ -197,5 +217,7 @@ const SHARED: Broken = Broken {
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_differ_from_actors_that_share_a_mailbox() {
-  assert_each_is_caught(Walks { count: 60, ..WALKS }, &[SHARED], || SeparateMailboxes::new(Pool::ForkJoin, SHORT));
+  assert_each_is_caught(Walks { count: 60, ..WALKS }, &[SHARED], |walks| {
+    replay(SeparateMailboxes::new(Pool::ForkJoin, SHORT), walks)
+  });
 }

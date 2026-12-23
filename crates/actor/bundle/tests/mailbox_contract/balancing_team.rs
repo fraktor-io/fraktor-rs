@@ -1,4 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
 
 //! Replays the team of `mailbox_ownership.qnt` against the two members of a `BalancingPool`.
 
@@ -17,11 +31,11 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use quint_connect::Result;
+use quint_connect::{runner::run_test, Result};
 
 use crate::{
   cast::{Command, Event, House, Note, Pool, Work, Worker, GENEROUS},
-  replay::{Picks, Stage, Walks},
+  replay::{Outcome, Picks, Replay, SharedLog, Stage, Walks},
   separate_mailboxes::{Item, Seen},
 };
 
@@ -147,16 +161,22 @@ const WALKS: Walks =
   Walks { spec: "mailbox_ownership", init: "init", step: "oneBusyMemberStep", count: 150, steps: 25 };
 const ACTIONS: [&str; 7] = ["init", "beginMessage", "sendTo", "returnFrom", "failIn", "resumeActor", "stopIn"];
 
+fn replay(stage: BalancingTeam, walks: Walks) -> Outcome {
+  let log = SharedLog::default();
+  let replayed = run_test(Replay::new(stage, &log), walks.config());
+  Outcome::new(walks, replayed, &log)
+}
+
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_balancing_team_on_a_fork_join_pool_agrees_while_one_member_is_busy() {
-  WALKS.assert_agreement(BalancingTeam::new(Pool::ForkJoin, GENEROUS), &ACTIONS);
+  replay(BalancingTeam::new(Pool::ForkJoin, GENEROUS), WALKS).assert_agreement(&ACTIONS);
 }
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_balancing_team_on_a_thread_pool_agrees_while_one_member_is_busy() {
-  WALKS.assert_agreement(BalancingTeam::new(Pool::ThreadPool, GENEROUS), &ACTIONS);
+  replay(BalancingTeam::new(Pool::ThreadPool, GENEROUS), WALKS).assert_agreement(&ACTIONS);
 }
 
 /// Shows a known defect, not wanted behaviour. In Pekko the members of a `BalancingPool` share one

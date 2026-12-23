@@ -65,6 +65,21 @@
 // - how many messages one actor handles before another gets the thread: mailbox_throughput.qnt;
 // - what a parent that is stopped or restarted does to its children. That is supervision; here it
 //   is one more way to ask for the stop.
+//
+// The replay is crates/actor/bundle/tests/mailbox_contract/one_actor.rs. It runs `settledStep` on
+// systems whose default dispatcher is a fork-join pool or a thread pool. Nothing in it drives the
+// system: it waits on channels of the standard library. The rest of `step` has more than one possible
+// outcome, so only the model states it.
+//
+// Where fraktor differs today:
+//
+// - A system without a pool handles a message only when its caller drives it, so the promise of
+//   handling without a driver does not hold there (caller_driven_system.rs beside the replay, #1229,
+//   docs/pekko-differences/item-2226-terminate-progress.yaml). Every Pekko dispatcher has threads.
+// - The built-in guardians have no mailbox or cell of their own; the executor does their work
+//   (crates/actor/kernel/src/kernel/executor/executor_value.rs). A guardian that the user supplies is
+//   an ordinary actor. So this contract is not claimed for the built-in guardians. This describes
+//   the code as it is now and is no decision to keep it.
 
 // What is observed. A model of an implementation can import this module and compare.
 module mailbox_observation {

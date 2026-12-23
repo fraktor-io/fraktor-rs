@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/mailbox_contract.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/one_actor.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "test": "one_actor::one_actor_differs_from_each_broken_contract",
+  "job": "quint",
+  "step": "ActorSelection ask and resolve_one MBT"
+}

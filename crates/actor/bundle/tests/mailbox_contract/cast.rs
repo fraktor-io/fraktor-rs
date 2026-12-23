@@ -1,4 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
 
 //! Actors that report what they see over channels and do what a replay tells them.
 
@@ -84,7 +98,7 @@ pub(crate) enum Event {
   /// A handler has begun. It waits for `control`, and returns when that is dropped.
   Began { actor: ActorRef, work: Work, control: Sender<Command> },
   /// A handler is about to return or to fail.
-  Ended { actor: ActorRef },
+  Ended,
   /// A dead letter has been published.
   Letter { recipient: ActorRef, work: Work },
   /// The watcher has been told that `actor` stopped.
@@ -157,11 +171,11 @@ impl Actor for Worker {
     loop {
       match commands.recv() {
         | Ok(Command::Return) => {
-          self.0.event(Event::Ended { actor });
+          self.0.event(Event::Ended);
           return Ok(());
         },
         | Ok(Command::Fail) => {
-          self.0.event(Event::Ended { actor });
+          self.0.event(Event::Ended);
           return Err(ActorError::message("the replay lets this handler fail"));
         },
         | Ok(Command::StopItself) => {

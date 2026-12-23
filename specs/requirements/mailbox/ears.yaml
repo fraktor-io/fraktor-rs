@@ -252,3 +252,70 @@ requirements:
     sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:677-690
+  - id: EARS-MBX-031
+    parent: SRS-MBX-011
+    pattern: ubiquitous
+    text: アクターは、常にメッセージを 1 度に 1 つずつ処理し、同じ送り手が直接送ったメッセージを送った順に、既定のメールボックスではすべての送り手のメッセージを送信の順に処理しなければならない。
+    status: reverse-draft
+    sources:
+      - docs/src/main/paradox/general/actors.md:58-62
+      - docs/src/main/paradox/general/actors.md:129-139
+      - docs/src/main/paradox/general/message-delivery-reliability.md:108-131
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:412-420
+  - id: EARS-MBX-032
+    parent: SRS-MBX-011
+    pattern: ubiquitous
+    text: 有界の待ちを持たないメールボックスへの送信は、常に受け手が休んでいるか、処理中か、失敗して一時停止中か、停止を求められたか、停止したかによらずに戻り、処理について送り手に何も知らせないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - docs/src/main/paradox/typed/interaction-patterns.md:26-30
+      - docs/src/main/paradox/actors.md:652-655
+      - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:80-84
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-73
+  - id: EARS-MBX-033
+    parent: SRS-MBX-011
+    pattern: event_driven
+    text: アクターかその親が失敗したとき、システムは失敗のそれぞれの理由が終わるまで次のメッセージを処理させず、再開と再起動のあとは失敗したメッセージを渡し直さずに待っていたメッセージを自分から処理しなければならない。
+    status: reverse-draft
+    sources:
+      - docs/src/main/paradox/general/supervision.md:125-133
+      - docs/src/main/paradox/actors.md:489-494
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:120-153
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-234
+      - actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:328-332
+  - id: EARS-MBX-034
+    parent: SRS-MBX-011
+    pattern: event_driven
+    text: 処理中のアクターに停止が求められたとき、システムは次のメッセージを始めさせず、待っているメッセージを送信の順に dead letters へ送ってから監視者に終了を知らせなければならない。
+    status: reverse-draft
+    sources:
+      - docs/src/main/paradox/actors.md:937-945
+      - actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:279-285
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:283-292
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:259-266
+  - id: EARS-MBX-035
+    parent: SRS-MBX-011
+    pattern: state_driven
+    text: 複数のアクターが 1 つのスレッドを分け合う状態の間、dispatcher は待っているアクターへ、ほかのアクターが throughput の件数を処理するまでに順番を渡さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-294
+  - id: EARS-MBX-036
+    parent: SRS-MBX-011
+    pattern: ubiquitous
+    text: 普通のアクターのメールボックスは、常にそのアクターだけのものとし、滞留・一時停止・あふれ・停止がほかのアクターのメッセージに影響しないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - docs/src/main/paradox/general/actors.md:128-130
+      - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:123-125
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:681-682
+  - id: EARS-MBX-037
+    parent: SRS-MBX-011
+    pattern: state_driven
+    text: BalancingPool の仲間が 1 つのメールボックスを分け合う状態の間、システムは仲間のだれか 1 つにメッセージを 1 度だけ処理させ、仲間が停止しても待っているメッセージを残りの仲間に残さなければならない。
+    status: reverse-draft
+    sources:
+      - docs/src/main/paradox/routing.md:341-353
+      - actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala:73-93
+      - actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala:100-124
