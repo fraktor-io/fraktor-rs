@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What the timer wheel of [`LightArrayRevolverScheduler`](super::LightArrayRevolverScheduler) files its tasks by.
+//! Parts of the timer wheel of [`LightArrayRevolverScheduler`](super::LightArrayRevolverScheduler).
 
+mod hand_drive;
 mod tick_context;
 mod tick_driver;
 mod wheel_due;

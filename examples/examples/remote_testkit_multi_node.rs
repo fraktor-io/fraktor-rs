@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_examples::run_example;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::{EnvelopeError, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, HandshakeSettings},
@@ -163,7 +163,12 @@ impl PeerLink {
     let dropped = &mut self.dropped_envelopes;
     self
       .inbound
-      .receive(bytes, &mut self.association, OwnControlLane, |_, msg| delivered.push(msg), |err| dropped.push(err))
+      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message: msg, .. } => delivered.push(msg),
+        | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
+        | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
+      })
       .map_err(|err| io::Error::other(format!("{} framing error: {err:?}", self.name)))
   }
 

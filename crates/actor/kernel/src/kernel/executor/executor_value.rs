@@ -6225,10 +6225,6 @@ impl SharedTables {
     for lane in &mut lanes {
       unsent.push(lane.recipients.with(|recipients| mem::replace(recipients, vec::Vec::new().into_iter())));
     }
-    if let Some(scheduler) = &self.custom_scheduler {
-      scheduler.close();
-    }
-    self.scheduler.close();
     for reference in fn_refs.iter().filter(|reference| *reference != self.dead_letters.as_ref()) {
       if let Some(boundary) = reference.boundary() {
         boundary.close();
@@ -6239,10 +6235,6 @@ impl SharedTables {
       held.push(entry.mailbox.close());
     }
     let (undelivered, tasks) = self.close_queued_tasks();
-    if let Some(pool) = self.manual.pool() {
-      pool.shutdown();
-    }
-    self.dispatcher_execution_context.shutdown();
     drop(pending);
     drop(waiting_fn);
     drop(fn_refs);
@@ -6392,11 +6384,58 @@ impl SharedTables {
     }
   }
 
-  /// Arms completion of the system's termination future, publishing once the
-  /// last active mailbox reservation drops.
+  /// Closes the scheduler, once, after the last termination callback and
+  /// before the end completes, and then shuts the dispatchers' executors down.
+  ///
+  /// Pekko registers `stopScheduler()` as the first termination callback, so
+  /// it runs last (`ActorSystem.scala:1093`, `:1335-1363`), and its
+  /// dispatchers live until the scheduler runs or refuses their shutdown
+  /// action (`AbstractDispatcher.scala:245-259`, `:287-305`). It is a step of
+  /// its own here because a fatal end drops the callbacks.
+  fn stop_scheduler(&self) {
+    if !self.inner.with(|s| s.lifecycle.claim_scheduler_stop()) {
+      return;
+    }
+    if let Some(scheduler) = &self.custom_scheduler {
+      self.report_unwind(|| scheduler.close());
+    }
+    self.report_unwind(|| self.scheduler.close());
+    self.report_unwind(|| {
+      if let Some(pool) = self.manual.pool() {
+        pool.shutdown();
+      }
+    });
+    self.report_unwind(|| self.dispatcher_execution_context.shutdown());
+  }
+
+  /// Runs `step`, and reports a panic as the default dispatcher reports a
+  /// termination callback that throws (`ActorSystem.scala:1354`). It never
+  /// unwinds, so the end may run it while its caller's thread unwinds.
+  fn report_unwind(&self, step: impl FnOnce()) {
+    let Err(payload) = catch_unwind(step) else {
+      return;
+    };
+    execution_host::ignore_unwind(|| {
+      let (cause_type, message) = execution_host::describe_panic_payload(payload.as_ref());
+      let error = Error::with_cause_and_message(
+        String::from(cause_type),
+        message.clone(),
+        String::from(DISPATCHER_LOG_SOURCE),
+        ACTOR_LOG_CLASS,
+        message.as_deref(),
+      );
+      self.report_dispatch_failure(error.with_captured_cause(ErrorCause::from_payload(payload)));
+    });
+  }
+
+  /// Stops the scheduler and arms completion of the system's termination
+  /// future, publishing once the last active mailbox reservation drops.
   fn complete_termination(&self) {
     let outcome = self.termination_outcome();
-    self.reservations.arm_completion(self.termination.clone(), outcome);
+    drop(FinishOnDrop {
+      shared: self,
+      pending: Some((Arc::clone(&self.reservations), self.termination.clone(), outcome)),
+    });
   }
 
   fn termination_outcome(&self) -> TerminationOutcome {
@@ -8028,7 +8067,7 @@ impl Executor {
     let has_deferred = pending_completion.is_some() || !callbacks.is_empty();
     let deferred_completion =
       has_deferred.then(|| (executor.enter_deferred_completion(), executor.enter_teardown_context()));
-    let finish_on_drop = FinishOnDrop { pending: pending_completion };
+    let finish_on_drop = FinishOnDrop { shared: executor, pending: pending_completion };
     let run_callbacks = || executor.run_system_termination_callbacks(callbacks);
     let result = match result {
       | Ok(value) => {
@@ -8367,15 +8406,31 @@ impl Drop for FatalOnUnwind<'_> {
   }
 }
 
-// Completes the system's termination future on both normal return and unwind
-// from `register_on_termination` callbacks.
-struct FinishOnDrop {
-  pending: Option<(Arc<ReservationTracker>, TerminationFuture, TerminationOutcome)>,
+type PendingCompletion = (Arc<ReservationTracker>, TerminationFuture, TerminationOutcome);
+
+// Stops the scheduler and completes the system's termination future on both
+// normal return and unwind from `register_on_termination` callbacks.
+struct FinishOnDrop<'a> {
+  shared: &'a SharedTables,
+  pending: Option<PendingCompletion>,
 }
 
-impl Drop for FinishOnDrop {
+impl Drop for FinishOnDrop<'_> {
   fn drop(&mut self) {
-    if let Some((reservations, termination, outcome)) = self.pending.take() {
+    let completion = CompleteOnDrop(self.pending.take());
+    if completion.0.is_some() {
+      self.shared.stop_scheduler();
+    }
+  }
+}
+
+// Completes the end also when the scheduler of a user panics while it closes
+// on a host that cannot catch the panic.
+struct CompleteOnDrop(Option<PendingCompletion>);
+
+impl Drop for CompleteOnDrop {
+  fn drop(&mut self) {
+    if let Some((reservations, termination, outcome)) = self.0.take() {
       reservations.arm_completion(termination, outcome);
     }
   }

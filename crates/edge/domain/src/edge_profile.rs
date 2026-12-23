@@ -11,6 +11,7 @@ pub struct EdgeProfile {
   initial_credits: u16,
   max_outbound_queue: u16,
   max_offline_queue: u16,
+  max_waiting_connections: u16,
   connect_timeout_millis: u32,
   min_backoff_millis: u32,
   max_backoff_millis: u32,
@@ -25,6 +26,7 @@ impl EdgeProfile {
       initial_credits: 8,
       max_outbound_queue: 8,
       max_offline_queue: 8,
+      max_waiting_connections: 4,
       connect_timeout_millis: 10_000,
       min_backoff_millis: 500,
       max_backoff_millis: 30_000,
@@ -39,6 +41,7 @@ impl EdgeProfile {
       initial_credits: 64,
       max_outbound_queue: 64,
       max_offline_queue: 256,
+      max_waiting_connections: 16,
       connect_timeout_millis: 10_000,
       min_backoff_millis: 500,
       max_backoff_millis: 30_000,
@@ -68,6 +71,20 @@ impl EdgeProfile {
   #[must_use]
   pub const fn max_offline_queue(&self) -> u16 {
     self.max_offline_queue
+  }
+
+  /// Returns the maximum number of connections that a gateway keeps before they are offered to its
+  /// session.
+  #[must_use]
+  pub const fn max_waiting_connections(&self) -> u16 {
+    self.max_waiting_connections
+  }
+
+  /// Tells whether a gateway keeps another connection while `waiting` connections have not been
+  /// offered to its session. Otherwise it closes the new one.
+  #[must_use]
+  pub const fn admits_connection(&self, waiting: u16) -> bool {
+    waiting < self.max_waiting_connections
   }
 
   /// Returns how long a connection attempt may take, from its start to the accepted handshake.

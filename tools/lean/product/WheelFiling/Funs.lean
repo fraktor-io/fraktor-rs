@@ -21,6 +21,22 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_kernel_domain
 
+/-- [fraktor_actor_kernel_domain::actor::idle_ticks::idle_ticks]:
+    Source: 'crates/actor/kernel-domain/src/actor/idle_ticks.rs', lines 39:0-47:1
+    Visibility: public -/
+def actor.idle_ticks.idle_ticks
+  (behind : Std.U64) (turn : Std.U64) (soonest : Option Std.U64) :
+  Result Std.U64
+  := do
+  match soonest with
+  | none => ok behind
+  | some soonest1 =>
+    let idle ← if soonest1 < behind
+                 then ok soonest1
+                 else ok behind
+    let i ← idle % turn
+    idle - i
+
 /-- [fraktor_actor_kernel_domain::actor::sleep_before_tick::sleep_before_tick]:
     Source: 'crates/actor/kernel-domain/src/actor/sleep_before_tick.rs', lines 30:0-38:1
     Visibility: public -/

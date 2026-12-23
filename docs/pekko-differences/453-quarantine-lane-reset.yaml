@@ -1,0 +1,15 @@
+category: Temporary
+topic: What a quarantine does to the outbound streams
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-606,660-690'
+current_behavior: >-
+  Pekko leaves the outbound streams running after a quarantine. It aborts them
+  once `stop-quarantined-after-idle` has passed, and a second quarantine of the
+  same UID does nothing. `ArteryAssociation::quarantine_peer` resets a running
+  lane at once, also the second time: messages that wait in it are dropped, and
+  the next pull sends a new `HandshakeReq`.
+issue: '#453'
+resolution_plan: >-
+  Keep the lane running and stop it after the idle time when the remote provider
+  owns the outbound streams and their timers. This changes `remote_handshake.qnt`,
+  whose replay moves from recorded traces to quint-connect in the same change.
+status: open

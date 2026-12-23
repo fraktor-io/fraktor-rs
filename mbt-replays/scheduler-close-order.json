@@ -1,0 +1,17 @@
+{
+  "spec": "crates/actor/bundle/specs/scheduler_close_order.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/actor_system/scheduler_close_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "scheduler-close-order-mutants",
+    "scheduler-close-tasks-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::actor_system::actor_system_value::tests::scheduler_close_order_mbt_test::the_scheduler_closes_where_the_model_closes_it"
+}

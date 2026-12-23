@@ -531,8 +531,6 @@ mbt-replays/remote-idle-shutdown-mutants.json
 mbt-replays/remote-idle-shutdown.json
 mbt-replays/remote-inbound-connection-mutants.json
 mbt-replays/remote-inbound-connection.json
-mbt-replays/remote-inbound-deserialization-mutants.json
-mbt-replays/remote-inbound-deserialization.json
 mbt-replays/remote-outbound-framing-mutants.json
 mbt-replays/remote-outbound-framing.json
 mbt-replays/remote-quarantine-mutants.json
@@ -857,8 +855,6 @@ mbt-replays/stream-std-file-channel-opener.json
 mbt-replays/stream-std-file-channel.json
 mbt-replays/stream-subgraph-attributes-mutants.json
 mbt-replays/stream-subgraph-attributes.json
-mbt-replays/stream-substream-groupby-split-mutants.json
-mbt-replays/stream-substream-groupby-split.json
 mbt-replays/stream-substream-lifecycle-mutants.json
 mbt-replays/stream-substream-lifecycle.json
 mbt-replays/stream-substream-prefix-tail-mutants.json

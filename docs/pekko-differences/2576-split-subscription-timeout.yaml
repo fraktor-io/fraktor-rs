@@ -1,0 +1,14 @@
+category: Temporary
+topic: The substreams of splitWhen and splitAfter have no subscription timeout and are not handed out as a SubSource
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:677-683,706-707,933-937,970'
+current_behavior: >-
+  SplitStage in crates/stream/kernel/src/kernel/substream/split_stage.rs does not read StreamSubscriptionTimeout
+  and starts no timeout when it hands out a substream, so an unused substream makes the stage wait for its first
+  pull forever. Pekko times such a substream out, and a later use of it fails with SubscriptionTimeoutException.
+  SplitStage and EagerFutureSink also hand out a SubstreamHandle instead of a SubSource, so no cancellation
+  reaches the stage when the consumer drops the handle.
+issue: '#2576'
+resolution_plan: >-
+  Add the timeout to SplitStage, and hand out a SubSource from SplitStage and EagerFutureSink, as described in
+  #2576.
+status: open

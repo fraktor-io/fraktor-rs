@@ -15,3 +15,8 @@ import WheelFiling.Proofs
 #print axioms WheelFiling.Proofs.bucket_within_the_wheel
 #print axioms WheelFiling.Proofs.files_exactly_the_noted_tasks
 #print axioms WheelFiling.Proofs.sleeps_at_most_a_tick
+#print axioms WheelFiling.Proofs.count_after_turns
+#print axioms WheelFiling.Proofs.idle_ticks_are_whole_turns
+#print axioms WheelFiling.Proofs.idle_ticks_equal_the_steps
+#print axioms WheelFiling.Proofs.idle_ticks_reach_the_clock_or_a_task
+#print axioms WheelFiling.Proofs.idle_ticks_of_an_empty_wheel
