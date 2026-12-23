@@ -385,9 +385,12 @@ fn a_delivery_that_meets_the_end_of_the_system_leaves_the_ask_with_its_timeout()
   assert_eq!((closed_without_a_result, still_pending), (0, 0), "asks (closed without a result, still pending)");
 }
 
+/// What a test lets happen while its ask reserves its deadline.
+type Meanwhile = Box<dyn FnOnce(TimerDecision)>;
+
 thread_local! {
   /// What happens while the timer of [`MEETS`] reserves a deadline.
-  static MEANWHILE: RefCell<Option<Box<dyn FnOnce(TimerDecision)>>> = const { RefCell::new(None) };
+  static MEANWHILE: RefCell<Option<Meanwhile>> = const { RefCell::new(None) };
   static CANCELS: Cell<usize> = const { Cell::new(0) };
 }
 

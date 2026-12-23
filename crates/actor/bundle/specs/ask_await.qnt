@@ -302,13 +302,14 @@ module ask_await {
     }
   }
 
-  // The timeout arrives, and settles the ask unless something else did.
+  // The timeout arrives, and settles the ask unless something else did. With
+  // no timeout on its way nothing runs.
   action deliverTimer: bool = all {
-    delivering,
+    clockPassed,
     decided' = decided,
     delivering' = false,
     change(
-      if (due(knownPassed, discarded, outcome)) settled(s, awaiter, TimedOut) else (s, awaiter, outcome),
+      if (delivering and due(knownPassed, discarded, outcome)) settled(s, awaiter, TimedOut) else (s, awaiter, outcome),
       clockPassed,
       discarded,
       lastWaker,
@@ -396,7 +397,7 @@ module ask_await {
 
   // Once the timer has decided and delivered, the ask has settled, even if
   // nobody ever looked at it and whatever came between the two.
-  val expiresUnseen: bool = (clockPassed and lastAction == DeliverTimer) implies outcome != Pending
+  val expiresUnseen: bool = (decided and lastAction == DeliverTimer) implies outcome != Pending
 
   // An ask whose timer decided keeps that deadline: nothing discards it.
   val decisionHolds: bool = not(decided and discarded)
