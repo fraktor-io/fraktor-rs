@@ -65,9 +65,10 @@ impl SharedTables {
   }
 
   /// Publishes `received AutoReceiveMessage Envelope(<message>,<sender>)` from
-  /// the actor of `cell` when `pekko.actor.debug.autoreceive` is on and the cell
-  /// receives `message` itself (Pekko's `ActorCell.autoReceiveMessage`). The
-  /// cell's handle is cloned only when the event is published.
+  /// the actor of `cell`, which receives `message` itself, when
+  /// `pekko.actor.debug.autoreceive` is on (Pekko's
+  /// `ActorCell.autoReceiveMessage`). The cell's handle is cloned only when the
+  /// event is published.
   ///
   /// The cell is out of its mailbox here, so the event is published inside a
   /// frame of the actor: a subscriber that resolves the actor's path while the
@@ -86,9 +87,7 @@ impl SharedTables {
     message: &Message,
     sender: &ActorRef,
   ) {
-    let auto_received =
-      message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Identify>() || message.is::<Terminated>();
-    if auto_received && self.debug_settings().autoreceive() {
+    if self.debug_settings().autoreceive() {
       let text = Self::auto_receive_text(message);
       let envelope = format!("received AutoReceiveMessage Envelope({text},{sender})");
       let (_scope, recipient) = recipient();

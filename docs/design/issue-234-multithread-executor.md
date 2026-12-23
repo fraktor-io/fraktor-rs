@@ -4527,7 +4527,7 @@ impl Setup for GuardianSupervisorStrategy {}
 | T7 | `one_for_one(1)` `/user` strategy, 2 failures | 1st restarts, 2nd stops | Verified | Missing config | #335 |
 | T7b | Windowed `/user` strategy (i) without `set_clock`, (ii) with `set_clock` | (i) `try_actor_of` panics `a finite restart window needs a monotonic clock` (not system creation); (ii) succeeds | (i) Match | Missing config | #335 |
 | T8 | `spawn_child(&user_guardian, …, stopping_strategy())` vs escalating `/user` | Former stops `x` only (Rule 3(d)); latter terminates system | Match | Latter resumes | #335 |
-| T9 (guard) | Function-ref parent decider panic | `Resume { caused_by_failure: true }` (`a_child_of_a_function_reference_whose_decider_panics_is_resumed`) | Passes | Passes | Stays green |
+| T9 (guard) | Decider panic of a parent without a mailbox (the `/system` guardian; a function ref before #2508) | `Resume { caused_by_failure: true }` (`a_child_of_the_system_guardian_whose_decider_panics_is_resumed`) | Passes | Passes | Stays green |
 | T10 | `all_for_one(1, Unbounded)` `/user` with `a`, `c`, unnamed `spawn_child` `e`; `a` fails then `e` fails | 1st restarts all 3; 2nd stops all 3, system stays alive | Match | Missing config (`:3778` panics) | #335 |
 | T11 | T6 setup + 2nd `Kill` or `PoisonPill` to `/user` | Stays 2 `Error`s, terminates after `b`/`a` `post_stop`; 2nd `PoisonPill` emits `SuppressedDeadLetter` addressed to dead letters (`Actor.scala:47`, `ActorRef.scala:694-695`); do not assert `Kill` dead-letter class until #411 | 2 `Error`s, terminates | False | #335 |
 | T12 | Escalating `/user`: `t` spawns failing `x` via `try_spawn_test_actor` then panics | 0 `ActorInitializationException`, 1 `guardian failed`, `x` stops, system terminates | Match | — | #335 |

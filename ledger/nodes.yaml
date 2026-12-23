@@ -1886,7 +1886,7 @@ nodes:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/backoff_on_restart_supervisor_spec.rs
     tests_not_counted:
-    - test: parent_is_the_creator_when_two_function_refs_share_a_path
+    - test: parent_is_the_creator_when_a_function_ref_shares_its_path
       kind: auxiliary
       reason: "#1748 の PR #2401 のレビューで足した、ActorContext::parent が同じパスの関数参照でなく作成元を返すことの回帰試験（ActorCell.parent）。原典のケースではない。"
     - test: the_backoff_strategy_keeps_the_log_filter_and_the_child_terminated_hook

@@ -37,12 +37,9 @@ use super::super::ShardBoundary;
 use super::ClockGeneration;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
+  actor::fsm::{FsmTimerMark, FsmTimerMode, StateTimeout},
   actor::scheduler::{
     fixed_rate_next_deadline, wheel_deadline_rounded, Cancellable, RepeatControl, Scheduler, SchedulerTask,
-  },
-  actor::{
-    fsm::{FsmTimerMark, FsmTimerMode, StateTimeout},
-    Identify, Kill, PoisonPill,
   },
   message::Message,
   sync::{Arc, Weak},
@@ -249,23 +246,9 @@ impl SharedTables {
     };
     if delay == Duration::ZERO {
       let target = self.inner.with(|s| s.actors.get(&key).map(|entry| entry.self_ref.clone()));
-      let Some(target) = target else {
-        return Ok(());
-      };
-      if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Identify>() {
-        let sender = self.dead_letters();
-        target.send_message(message, sender);
-        return Ok(());
+      if let Some(target) = target {
+        self.deliver_fsm_timer(&slot, target, message, instance_id, generation);
       }
-      let mark = match slot.timer_name() {
-        | None => FsmTimerMark::StateTimeout { instance_id, generation },
-        | Some(name) => FsmTimerMark::Named { instance_id, name: String::from(name), generation },
-      };
-      let sender = match slot.timer_name() {
-        | None => target.clone(),
-        | Some(_) => self.dead_letters(),
-      };
-      target.send_message(Message::new(mark), sender);
       return Ok(());
     }
     let base_time = started_at.unwrap_or(now);
@@ -474,6 +457,9 @@ impl SharedTables {
     true
   }
 
+  /// Sends the mark of a timer, or the message itself when the cell handles
+  /// it instead of the FSM, as Pekko's `Timer.schedule` does
+  /// (`FSM.scala:141-145`).
   fn deliver_fsm_timer(
     &self,
     slot: &FsmTimerSlot,
@@ -482,15 +468,14 @@ impl SharedTables {
     instance_id: u64,
     generation: u64,
   ) {
+    if message.is_auto_received() {
+      target.send_message(message, self.dead_letters());
+      return;
+    }
     let mark = match slot.timer_name() {
       | None => FsmTimerMark::StateTimeout { instance_id, generation },
       | Some(name) => FsmTimerMark::Named { instance_id, name: String::from(name), generation },
     };
-    if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Identify>() {
-      let sender = self.dead_letters();
-      target.send_message(message, sender);
-      return;
-    }
     let sender = match slot.timer_name() {
       | None => target.clone(),
       | Some(_) => self.dead_letters(),

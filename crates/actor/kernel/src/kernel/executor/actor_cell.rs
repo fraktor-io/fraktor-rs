@@ -490,10 +490,13 @@ impl ActorCell {
   }
 
   /// Hands one message from `sender` to the current behaviour, under
-  /// `catcher` when there is one, and returns how it ended with the sender
-  /// and the copy of the message kept for `pre_restart` when the actor asks
-  /// for one. The delivery's frame covers asking the actor too, so the actor
-  /// reads as running while it answers.
+  /// `catcher` when there is one, and returns how it ended with the record a
+  /// failure leaves, which holds a copy of the message for `pre_restart` when
+  /// the actor asks for one. The delivery's frame covers asking the actor too,
+  /// so the actor reads as running while it answers.
+  ///
+  /// `current` is the current message when it is not `message` itself: what
+  /// `stash` puts aside and `pre_restart` gets (Pekko's `currentMessage`).
   ///
   /// The context borrows the cell's own handle and behaviour stack, so the
   /// delivery copies neither, and a failure or panic that unwinds out of it
@@ -502,18 +505,21 @@ impl ActorCell {
     &mut self,
     shared: &SharedTables,
     message: Message,
+    current: Option<Message>,
     sender: ActorRef,
     catcher: Option<&dyn FailureCatcher>,
-  ) -> (HookOutcome, ActorRef, Option<DeathPactException>, Option<Message>) {
+  ) -> (HookOutcome, Option<DeathPactException>, FailedMessage) {
     let Self { behavior, stack, self_ref, local, activity, .. } = self;
     let _frame = CellFrame::enter(&**activity);
-    let retained = Self::retains_message(behavior.as_deref()).then(|| message.clone());
+    let retained_from = current.as_ref().unwrap_or(&message);
+    let message_type = retained_from.payload_type_name();
+    let retained = Self::retains_message(behavior.as_deref()).then(|| retained_from.clone());
     let mut context = ActorContext::new(self_ref, sender, shared, stack, local);
     let outcome = match behavior.as_mut() {
       | Some(behavior) => {
-        let mut message = Some(message);
+        let mut message = Some((message, current));
         run_actor_hook(catcher, false, || match message.take() {
-          | Some(message) => context.run_behavior(behavior.as_mut(), message),
+          | Some((message, current)) => context.run_behavior(behavior.as_mut(), message, current),
           | None => Ok(()),
         })
       },
@@ -523,7 +529,7 @@ impl ActorCell {
       behavior.leave_delivery(DeliveryToken::new());
     }
     let (sender, death_pact) = context.into_outcome_parts();
-    (outcome, sender, death_pact, retained)
+    (outcome, death_pact, FailedMessage { sender, message: retained, message_type, is_child_failure: false })
   }
 
   /// Runs `pre_restart` on the current behaviour.
@@ -649,10 +655,6 @@ impl ActorCell {
 
   /// Returns whether the cell's current actor asks the kernel to retain a
   /// clone of the message while `receive` runs.
-  pub(crate) fn retains_message_during_receive(&self) -> bool {
-    Self::retains_message(self.behavior.as_deref())
-  }
-
   fn retains_message(behavior: Option<&dyn Actor>) -> bool {
     behavior.is_none_or(|behavior| behavior.retains_message_during_receive())
   }

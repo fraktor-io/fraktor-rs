@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef as ClassicActorRef,
     actor_system::coordinated_shutdown::CoordinatedShutdownSettings,
     setup::ActorSystemSetup,
-    supervision::{ActorError, SupervisorStrategy},
+    supervision::ActorError,
     system_guardian::{RegisterTerminationHook, TerminationHookDone},
     Actor, ActorContext as ClassicActorContext, Props as ClassicProps,
   },
@@ -199,14 +199,8 @@ impl Replay {
   fn hold_hook(&mut self) {
     let system = self.system.classic().downgrade();
     let guardian = system.resolve_actor_ref(&system.dead_letters().path().parent().with_child("system"));
-    let holder = system.function_ref("hook-holder", |_: Option<&ClassicActorRef>, _: Message| {});
     let hook = system
-      .try_spawn_child(
-        &holder,
-        ClassicProps::new(move || HeldHook { system_guardian: guardian.clone() }),
-        Some("held-hook"),
-        SupervisorStrategy::default_strategy(),
-      )
+      .system_actor_of(ClassicProps::new(move || HeldHook { system_guardian: guardian.clone() }), "held-hook")
       .expect("the running system takes the hook");
     self.system.run_until_idle();
     self.hook = Some(hook);

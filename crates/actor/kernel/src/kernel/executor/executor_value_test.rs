@@ -4093,6 +4093,14 @@ mod stage4a {
     assert_eq!(stops, ["a:post_stop", "b:post_stop"]);
   }
 
+  // The `/system` guardian with `strategy` for its children. It has no
+  // mailbox, so it decides a failure in the run of the child that failed.
+  fn system_guardian_deciding_with(executor: &Executor, strategy: SupervisorStrategy) -> ActorRef {
+    let guardian = executor.system_guardian.clone();
+    executor.register_parent_strategy(guardian.clone(), strategy);
+    guardian
+  }
+
   // A strategy whose decider panics, and counts how often it was asked.
   fn panicking_decider(asked: &Arc<AtomicUsize>) -> SupervisorStrategy {
     let asked = Arc::clone(asked);
@@ -5010,24 +5018,20 @@ mod stage4a {
   }
 
   #[test]
-  fn a_child_of_a_function_reference_whose_decider_panics_is_resumed() {
-    let mut system = with_catcher("Stage4aFunctionRefDecider");
+  fn a_child_of_the_system_guardian_whose_decider_panics_is_resumed() {
+    let mut system = with_catcher("Stage4aSystemGuardianDecider");
     let log = new_log();
     let asked = Arc::new(AtomicUsize::new(0));
-    let parent = system.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
-    let child = system.downgrade().spawn_child(
-      &parent,
-      Node::new("c", &log).failing_on("boom").props(),
-      Some("c"),
-      panicking_decider(&asked),
-    );
+    let guardian = system_guardian_deciding_with(system.executor_for_test(), panicking_decider(&asked));
+    let child =
+      spawn(&system, &guardian, &Node::new("c", &log).failing_on("boom"), SupervisorStrategy::default_strategy());
     system.run_until_idle();
 
     child.tell("boom", child.clone());
     child.tell("ping", child.clone());
     system.run_until_idle();
 
-    // A function reference cannot fail in its turn, so nothing restarts it
+    // The `/system` guardian does not fail in its turn, so nothing restarts it
     // to resume the child: the child is resumed at once, as in stage 3.
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     assert_eq!(entries(&log), ["c:pre_start", "c:ping"]);
@@ -5104,17 +5108,17 @@ mod stage4a {
         panic!("inline decider panicked");
       }
     });
-    let parent = system.function_ref("inline-parent", |_: Option<&ActorRef>, _: Message| {});
+    let guardian = system_guardian_deciding_with(system.executor_for_test(), strategy);
     let instances = AtomicUsize::new(0);
     let recorded = Arc::clone(&log);
     let child = system.downgrade().spawn_child(
-      &parent,
+      &guardian,
       Props::new(move || InlineResumeLeaf {
         instance: instances.fetch_add(1, Ordering::SeqCst) + 1,
         log: Arc::clone(&recorded),
       }),
       Some("child"),
-      strategy,
+      SupervisorStrategy::default_strategy(),
     );
     child.tell("ping", child.clone());
     system.run_until_idle();
@@ -5151,15 +5155,15 @@ mod stage4a {
     let recorded = Arc::clone(&log);
     let attempts = AtomicUsize::new(0);
     let asked = Arc::new(AtomicUsize::new(0));
-    let parent = system.function_ref("inline-parent", |_: Option<&ActorRef>, _: Message| {});
+    let guardian = system_guardian_deciding_with(system.executor_for_test(), panicking_decider(&asked));
     let child = system.downgrade().spawn_child(
-      &parent,
+      &guardian,
       Props::new(move || {
         assert!(attempts.fetch_add(1, Ordering::SeqCst) != 0, "child construction failed before creating an instance");
         Node::new("retried", &recorded)
       }),
       Some("child"),
-      panicking_decider(&asked),
+      SupervisorStrategy::default_strategy(),
     );
 
     arm_observation(system.executor_for_test());
@@ -5171,12 +5175,8 @@ mod stage4a {
       .any(|(target, message)| target == &child && matches!(message, SystemMessage::Resume { .. })));
     assert!(!system.is_actor_terminated(&child));
 
-    let live = system.downgrade().spawn_child(
-      &parent,
-      Node::new("live", &log).failing_on("boom").props(),
-      Some("live"),
-      panicking_decider(&asked),
-    );
+    let live =
+      spawn(&system, &guardian, &Node::new("live", &log).failing_on("boom"), SupervisorStrategy::default_strategy());
     system.run_until_idle();
     live.tell("boom", live.clone());
     live.tell("ping", live.clone());
@@ -5214,8 +5214,8 @@ mod stage4a {
     // `dungeon/Children.scala:216-222`,
     // `child.resume(if (perp == child) causedByFailure else null)`).
     // `k`'s decider panics on `x`'s failure, so `k` fails with `x` as the
-    // perpetrator; `k`'s parent is a function reference, whose decider for
-    // `k` panics too, so `k` is resumed with the cause (11.13.7: the one
+    // perpetrator; `k`'s parent is the `/system` guardian, whose decider
+    // panics too, so `k` is resumed with the cause (11.13.7: the one
     // place a `Resume` is sent). The runs are taken one at a time, and the
     // `Resume`s `k` sends are read from its children's mailboxes before
     // either child runs: `x` is given the cause, `y` is not.
@@ -5223,12 +5223,12 @@ mod stage4a {
     let log = new_log();
     let asked_for_k = Arc::new(AtomicUsize::new(0));
     let asked_for_x = Arc::new(AtomicUsize::new(0));
-    let parent = executor.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
+    let guardian = system_guardian_deciding_with(&executor, panicking_decider(&asked_for_k));
     let k = executor.spawn_child(
-      &parent,
+      &guardian,
       Node::new("k", &log).supervising_with(panicking_decider(&asked_for_x)).props(),
       Some("k"),
-      panicking_decider(&asked_for_k),
+      SupervisorStrategy::default_strategy(),
     );
     executor.run_until_idle();
     let x = executor.spawn_named_child(&k, Node::new("x", &log).failing_on("boom").props(), "x").expect("`x`");
@@ -5246,7 +5246,7 @@ mod stage4a {
       assert!(runs <= 2, "`k` was not resumed in the runs of `x` and `k`");
     }
     assert_eq!(asked_for_x.load(Ordering::SeqCst), 1, "`k`'s decider was not asked once for `x`");
-    assert_eq!(asked_for_k.load(Ordering::SeqCst), 1, "the function reference's decider was not asked once for `k`");
+    assert_eq!(asked_for_k.load(Ordering::SeqCst), 1, "the guardian's decider was not asked once for `k`");
 
     let resumes_of = |executor: &super::Executor, child: &ActorRef| -> Vec<Option<super::RestartCause>> {
       let mailbox = executor.mailbox_of(child).expect("the child is in the table");
@@ -5272,14 +5272,14 @@ mod stage4a {
   fn issue301_resume_forwards_the_parent_failure_payload_to_only_the_child_that_caused_it() {
     let mut system = with_catcher("ForwardResumeFailurePayload");
     let log = new_log();
-    let parent = system.function_ref("inline-parent", |_: Option<&ActorRef>, _: Message| {});
     let ancestor_decider = SupervisorStrategy::one_for_one(3).with_decider(|_, _| panic!("outer decider panic"));
+    let guardian = system_guardian_deciding_with(system.executor_for_test(), ancestor_decider);
     let parent_decider = SupervisorStrategy::one_for_one(3).with_decider(|_, _| panic!("direct parent's own failure"));
-    let k = system.downgrade().spawn_child(
-      &parent,
-      Node::new("k", &log).supervising_with(parent_decider).props(),
-      Some("k"),
-      ancestor_decider,
+    let k = spawn(
+      &system,
+      &guardian,
+      &Node::new("k", &log).supervising_with(parent_decider),
+      SupervisorStrategy::default_strategy(),
     );
     system.run_until_idle();
     let (x, y) = {
@@ -8391,11 +8391,13 @@ mod actor_creation_configuration {
 
   fn assert_weak_anonymous_configuration_refusal(id: &str, configure: fn(Props, &str) -> Props) {
     let mut system = ActorSystem::new("WeakAnonymousConfigurationRefusal", Arc::new(ChannelBoundary::new()));
-    let parent = system.function_ref("parent", |_, _| {});
+    let parent = system.actor_of(Props::empty());
+    // Once the parent has started nothing waits to run, so a run that the
+    // refusal leaves behind shows.
+    system.run_until_idle();
     let weak = system.downgrade();
     let (actor_count, top_level_name_count) = Executor::lend(system.executor_for_test(), |executor| {
       let user = executor.user_guardian().path();
-      assert!(!executor.has_parent_entry(&parent));
       assert!(executor.manual.is_empty());
       (executor.actor_count(), executor.tree.children_of(&user).len())
     });
@@ -8414,7 +8416,9 @@ mod actor_creation_configuration {
 
     Executor::lend(system.executor_for_test(), |executor| {
       let user = executor.user_guardian().path();
-      assert!(!executor.has_parent_entry(&parent), "refusal registered the parent or reserved a child name");
+      let childless = executor.with_parent_entry(&parent, |entry| entry.children.is_empty());
+      assert_eq!(childless, Some(true), "refusal registered a child");
+      assert!(executor.children_of(&parent).is_empty(), "refusal reserved a child name");
       assert_eq!(executor.tree.children_of(&user).len(), top_level_name_count, "refusal reserved a top-level name");
       assert_no_actor_scheduled(executor, actor_count);
     });
@@ -8429,7 +8433,7 @@ mod actor_creation_configuration {
     assert!(accepted.path().name().starts_with('$'));
     Executor::lend(system.executor_for_test(), |executor| {
       assert_eq!(executor.children_of(&parent).as_slice(), core::slice::from_ref(&accepted));
-      assert!(executor.mailbox_of(&accepted).unwrap().has_system_messages(), "success must queue Create");
+      assert!(!executor.manual.is_empty(), "success must schedule the parent, whose run starts the child");
     });
 
     system.run_until_idle();
@@ -8504,13 +8508,12 @@ mod actor_creation_configuration {
     ];
     for entry in entries {
       let mut system = system_with_dispatch_settings(settings.clone());
-      let parent = if entry == Entry::ContextNamed {
-        let parent = system.actor_of(Props::empty());
+      let parent = system.actor_of(Props::empty());
+      // A weak handle also takes a parent that has yet to process Create, whose
+      // entry a refusal must not insert.
+      if !matches!(entry, Entry::WeakNamed | Entry::WeakNone) {
         system.run_until_idle();
-        parent
-      } else {
-        system.function_ref("parent", |_, _| {})
-      };
+      }
       let snapshot = |executor: &Executor| {
         let user = executor.user_guardian().path();
         (
@@ -8924,7 +8927,8 @@ mod actor_creation_configuration {
     let mut settings = router_capacity_settings();
     settings.alias_dispatcher("", "head").alias_dispatcher(DEFAULT_DISPATCHER_ID, "missing-default");
     let mut system = system_with_dispatch_settings(settings);
-    let parent = system.function_ref("parent", |_, _| {});
+    let parent = system.actor_of(Props::empty().with_dispatcher("head"));
+    system.run_until_idle();
     let handle = ActorHandle::new();
     let actor = system
       .downgrade()

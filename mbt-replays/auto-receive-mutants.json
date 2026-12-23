@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/auto_receive.qnt",
+  "source": "crates/actor/bundle/tests/auto_receive/auto_receive_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "auto_receive",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "negative",
+  "test": "auto_receive_mbt_test::auto_receive_rejects_each_mutant"
+}

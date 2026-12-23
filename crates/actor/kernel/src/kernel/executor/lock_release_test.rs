@@ -43,7 +43,7 @@ use crate::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 
 use crate::kernel::actor::dispatch_settings::PushTimeout;
-use crate::kernel::actor::supervision::FailureKind;
+use crate::kernel::actor::supervision::{FailureKind, RestartWindow};
 /// Runs `scenario` and fails when it does not finish within 20 seconds:
 /// `released` re-entered the lock it was released under.
 use core::any;
@@ -234,9 +234,11 @@ fn an_explicit_decider_runs_and_releases_its_capture_outside_the_executor_locks(
     let parent = executor.spawn_child(&top, Props::empty(), Some("parent"), SupervisorStrategy::default_strategy());
     executor.run_until_idle();
 
-    let function_parent = executor.function_ref("function-parent", |_, _| {});
-    executor.register_parent_strategy(function_parent.clone(), SupervisorStrategy::default_strategy());
-    for parent in [parent, function_parent] {
+    // A guardian asks the strategy given at the spawn for every failure only
+    // when it is all-for-one.
+    let guardian = executor.system_guardian.clone();
+    let all_for_one = SupervisorStrategy::all_for_one(10, RestartWindow::Unbounded);
+    for (parent, strategy) in [(parent, SupervisorStrategy::default_strategy()), (guardian, all_for_one)] {
       let reentered = Arc::new(AtomicBool::new(false));
       let locks = Locks::new();
       locks.of_executor(&executor);
@@ -246,7 +248,7 @@ fn an_explicit_decider_runs_and_releases_its_capture_outside_the_executor_locks(
       let weak_capture = Arc::downgrade(&capture);
       let calls = Arc::new(AtomicUsize::new(0));
       let called = Arc::clone(&calls);
-      let strategy = SupervisorStrategy::default_strategy().with_decider(move |child, cause| {
+      let strategy = strategy.with_decider(move |child, cause| {
         assert!(capture.locks.enter().is_some());
         assert_eq!(cause.kind(), FailureKind::Killed);
         assert!(capture.locks.tables().unwrap().has_entry(child));

@@ -2935,7 +2935,9 @@ impl SharedTables {
     }
     // The guardian is an actor in Pekko, whose cell logs what it receives
     // itself; the port's guardian has no cell, so it logs here.
-    self.publish_auto_receive_from(|| ((), guardian.clone()), &message, &sender);
+    if message.is_auto_received() {
+      self.publish_auto_receive_from(|| ((), guardian.clone()), &message, &sender);
+    }
     if message.is::<Kill>() {
       self.record_user_guardian_receive_failure(started_with, &sender);
       self.guardian_failed(guardian, ACTOR_KILLED_CAUSE, Some(ACTOR_KILLED_MESSAGE), None);
@@ -3295,7 +3297,7 @@ impl SharedTables {
     }
     let catcher = self.failure_catcher();
     let frame = self.enter_frame(target);
-    let (outcome, _sender, death_pact, _) = cell.receive(self, message, sender, catcher);
+    let (outcome, death_pact, _) = cell.receive(self, message, None, sender, catcher);
     let outcome = match (outcome, death_pact) {
       | (HookOutcome::Failed { .. }, Some(exception)) => RunOutcome::Failed {
         message: Some(String::from(exception.message())),
@@ -5454,115 +5456,126 @@ impl SharedTables {
   fn invoke(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, envelope: Envelope) -> Next {
     let (message, sender) = envelope.into_message();
     cell.set_failed_message(None);
-    let arrived_terminated = message.is::<Terminated>();
-    // A `Terminated` is logged as it arrives, before a `watch_with` message
-    // replaces it or a notice for an actor no longer watched drops it, as
-    // `autoReceiveMessage` logs before `receivedTerminated`.
-    if arrived_terminated {
-      self.publish_auto_receive(cell, &message, &sender);
-    }
-    let Some(message) = self.prepare_terminated_message(cell, message) else {
-      return Next::Continue;
-    };
-    let Some((message, sender)) = self.prepare_timer_message(cell, message, sender) else {
-      return Next::Continue;
-    };
     #[cfg(feature = "test-support")]
     if let Some(control) = message.downcast_ref::<ActorControl>() {
       return self.invoke_actor_control(cell, &message, control);
     }
-    // A message a timer carried is logged once it is unwrapped, as Pekko's
-    // `Timers.aroundReceive` hands an auto-received one to `autoReceiveMessage`.
-    if !arrived_terminated {
-      self.publish_auto_receive(cell, &message, &sender);
-    }
-    if message.is::<Kill>() {
-      return self.invoke_kill(cell, mailbox, message, sender);
-    }
-    if message.is::<PoisonPill>() {
-      return self.invoke_poison_pill(cell, mailbox);
-    }
-    let Ok((message, payload_type)) = self.receive_timeout_type(cell, message) else {
+    // Before and after, the receive timeout looks at the message that arrived,
+    // whatever `receive` gets in its place. The parent is told of a failure
+    // before the timeout is scheduled again (`ActorCell.scala:570-584`).
+    let Ok((message, arrived_type)) = self.receive_timeout_type(cell, message) else {
       // The exception ends the run of Pekko's mailbox (`Mailbox.scala:262-293`).
       return Next::Yield;
     };
-    let timeout_begun = self.receive_timeout_begin(cell, payload_type);
-    let catcher = self.failure_catcher();
-    let failed_type = message.payload_type_name();
-    let (outcome, sender, death_pact, failed_payload) = if let Some(identify) = message.downcast_ref::<Identify>() {
-      let _frame = CellFrame::enter(cell.activity());
-      let failed_payload = cell.retains_message_during_receive().then(|| message.clone());
-      let (outcome, sender, death_pact) = Self::invoke_identify(cell, identify, sender, catcher);
-      (outcome, sender, death_pact, failed_payload)
-    } else {
-      cell.receive(self, message, sender, catcher)
-    };
-    if let HookOutcome::Failed { message, cause_type, cause, .. } = outcome {
-      cell.set_failed_message(Some(FailedMessage {
-        sender,
-        message: failed_payload,
-        message_type: failed_type,
-        is_child_failure: false,
-      }));
-      // A stop after a reply, which the message asked for before it
-      // failed, wins: its `Terminate` is queued, and no decision applies.
-      if !cell.has_deferred_replies() {
-        let (kind, cause_name, message, cause_type, cause_payload) = match death_pact {
-          | Some(exception) => (
-            FailureKind::DeathPact,
-            DEATH_PACT_CAUSE,
-            Some(String::from(exception.message())),
-            any::type_name::<DeathPactException>(),
-            Some(ErrorCause::from_payload(Box::new(exception))),
-          ),
-          | None => (FailureKind::MessageHandling, cause_type, message, cause_type, cause),
-        };
-        let failure = Failure {
-          child: cell.self_ref(),
-          kind,
-          cause_name,
-          message,
-          cause_type,
-          cause_payload,
-          original_actor: None,
-          initialization_path: None,
-          restart_cause: None,
-          escalation: false,
-        };
-        self.handle_invoke_failure(cell, mailbox, failure, &[]);
-      }
+    let timeout_begun = self.receive_timeout_begin(cell, arrived_type);
+    if let Some((outcome, death_pact, failed_message)) = self.receive_message(cell, mailbox, message, sender) {
+      self.handle_receive_outcome(cell, mailbox, outcome, death_pact, failed_message);
     }
-    // The failure is reported first, as the check stands in the `finally` of
-    // Pekko's `invoke` (`ActorCell.scala:567-585`).
-    self.receive_timeout_end(cell, payload_type, timeout_begun);
+    self.receive_timeout_end(cell, arrived_type, timeout_begun);
     self.fire_due_timers();
     Next::Continue
   }
 
-  /// Intercepts an internal timer envelope, discarding stale deliveries and
-  /// unwrapping valid ones (re-targeting `sender` to `self` for auto-received
-  /// messages as in Pekko's `Timers.aroundReceive`).
-  fn prepare_timer_message(
+  /// Tells the parent of `cell` when handling a message failed, and leaves
+  /// `failed_message` for the restart.
+  fn handle_receive_outcome(
     &self,
     cell: &mut ActorCell,
-    message: Message,
-    mut sender: ActorRef,
-  ) -> Option<(Message, ActorRef)> {
-    let Some(header) = TimerSchedulerImpl::extract_timer_msg(&message).cloned() else {
-      return Some((message, sender));
+    mailbox: &Mailbox<ActorCell>,
+    outcome: HookOutcome,
+    death_pact: Option<DeathPactException>,
+    failed_message: FailedMessage,
+  ) {
+    let HookOutcome::Failed { message, cause_type, cause, .. } = outcome else {
+      return;
     };
-    let Some(unwrapped) = cell.intercept_timer_msg(&header) else {
-      let (message, payload_type) = self.receive_timeout_type(cell, message).ok()?;
-      drop(message);
-      let timeout_begun = self.receive_timeout_begin(cell, payload_type);
-      self.receive_timeout_end(cell, payload_type, timeout_begun);
-      self.fire_due_timers();
-      return None;
-    };
-    if unwrapped.is::<PoisonPill>() || unwrapped.is::<Kill>() {
-      sender = cell.self_ref();
+    cell.set_failed_message(Some(failed_message));
+    // A stop after a reply, which the message asked for before it failed,
+    // wins: its `Terminate` is queued, and no decision applies.
+    if cell.has_deferred_replies() {
+      return;
     }
-    Some((unwrapped, sender))
+    let (kind, cause_name, message, cause_type, cause_payload) = match death_pact {
+      | Some(exception) => (
+        FailureKind::DeathPact,
+        DEATH_PACT_CAUSE,
+        Some(String::from(exception.message())),
+        any::type_name::<DeathPactException>(),
+        Some(ErrorCause::from_payload(Box::new(exception))),
+      ),
+      | None => (FailureKind::MessageHandling, cause_type, message, cause_type, cause),
+    };
+    let failure = Failure {
+      child: cell.self_ref(),
+      kind,
+      cause_name,
+      message,
+      cause_type,
+      cause_payload,
+      original_actor: None,
+      initialization_path: None,
+      restart_cause: None,
+      escalation: false,
+    };
+    self.handle_invoke_failure(cell, mailbox, failure, &[]);
+  }
+
+  /// Hands `message` to the cell itself or to its actor, once the envelope of a
+  /// timer is opened and a stale one dropped (`Timers.aroundReceive`).
+  ///
+  /// Returns `None` when nothing is left to do, and otherwise how the handling
+  /// ended, with the record that a failure leaves in the cell.
+  fn receive_message(
+    &self,
+    cell: &mut ActorCell,
+    mailbox: &Mailbox<ActorCell>,
+    mut message: Message,
+    sender: ActorRef,
+  ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
+    if let Some(header) = TimerSchedulerImpl::extract_timer_msg(&message) {
+      let opened = cell.intercept_timer_msg(header)?;
+      if opened.is_auto_received() {
+        return self.auto_receive_message(cell, mailbox, opened, Some(message), sender);
+      }
+      message = opened;
+    } else if message.is_auto_received() {
+      return self.auto_receive_message(cell, mailbox, message, None, sender);
+    }
+    Some(cell.receive(self, message, None, sender, self.failure_catcher()))
+  }
+
+  /// Handles a message that the cell receives itself (Pekko's
+  /// `ActorCell.autoReceiveMessage`), and returns what
+  /// [`receive_message`](Self::receive_message) does.
+  ///
+  /// `timer_msg` is the envelope of the timer that brought `message`. The log
+  /// then names the actor itself as the sender, but the envelope stays the
+  /// current message, and an `Identify` is answered to its sender
+  /// (`Timers.scala:55-56`).
+  fn auto_receive_message(
+    &self,
+    cell: &mut ActorCell,
+    mailbox: &Mailbox<ActorCell>,
+    message: Message,
+    timer_msg: Option<Message>,
+    sender: ActorRef,
+  ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
+    let from_itself = timer_msg.is_some().then(|| cell.self_ref());
+    self.publish_auto_receive(cell, &message, from_itself.as_ref().unwrap_or(&sender));
+    if message.is::<Terminated>() {
+      let (message, current) = self.prepare_terminated_message(cell, message, timer_msg)?;
+      return Some(cell.receive(self, message, current, sender, self.failure_catcher()));
+    }
+    if let Some(identify) = message.downcast_ref::<Identify>() {
+      let outcome = Self::invoke_identify(cell, identify, &sender, self.failure_catcher());
+      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message))));
+    }
+    if message.is::<PoisonPill>() {
+      mailbox.system_enqueue(SystemMessage::Terminate).ok();
+    } else if message.is::<Kill>() {
+      self.invoke_kill(cell, mailbox, FailedMessage::new(sender, timer_msg.unwrap_or(message)));
+    }
+    None
   }
 
   /// Takes the snapshot `cell`'s instance publishes for a test's read,
@@ -5599,21 +5612,8 @@ impl SharedTables {
     Next::Continue
   }
 
-  fn invoke_kill(
-    &self,
-    cell: &mut ActorCell,
-    mailbox: &Mailbox<ActorCell>,
-    message: Message,
-    sender: ActorRef,
-  ) -> Next {
-    let timeout_begun = self.receive_timeout_begin(cell, None);
-    let message_type = message.payload_type_name();
-    cell.set_failed_message(Some(FailedMessage {
-      sender,
-      message: Some(message),
-      message_type,
-      is_child_failure: false,
-    }));
+  fn invoke_kill(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, failed_message: FailedMessage) {
+    cell.set_failed_message(Some(failed_message));
     let failure = Failure {
       child: cell.self_ref(),
       kind: FailureKind::Killed,
@@ -5627,59 +5627,47 @@ impl SharedTables {
       escalation: false,
     };
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
-    self.receive_timeout_end(cell, None, timeout_begun);
-    self.fire_due_timers();
-    Next::Continue
-  }
-
-  fn invoke_poison_pill(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) -> Next {
-    let timeout_begun = self.receive_timeout_begin(cell, None);
-    mailbox.system_enqueue(SystemMessage::Terminate).ok();
-    self.receive_timeout_end(cell, None, timeout_begun);
-    self.fire_due_timers();
-    Next::Continue
   }
 
   fn invoke_identify(
     cell: &ActorCell,
     identify: &Identify,
-    sender: ActorRef,
+    sender: &ActorRef,
     catcher: Option<&dyn FailureCatcher>,
-  ) -> (HookOutcome, ActorRef, Option<DeathPactException>) {
+  ) -> HookOutcome {
     // Pekko's `autoReceiveMessage` answers `Identify` before the
     // behaviour sees it, and `NotInfluenceReceiveTimeout` keeps the
     // deadline as it was.
+    let _frame = CellFrame::enter(cell.activity());
     let target = cell.self_ref();
     let mut identity =
       Some(Message::new(ActorIdentity::from_message(identify.message_id().clone(), Some(target.clone()))));
-    let outcome = run_actor_hook(catcher, false, || {
+    run_actor_hook(catcher, false, || {
       if let Some(identity) = identity.take() {
         sender.send_message(identity, target.clone());
       }
       Ok(())
-    });
-    (outcome, sender, None)
+    })
   }
 
-  /// Resolves an incoming `Terminated` against the cell's queued death-watch
-  /// notices, returning `None` when the notice is dropped.
-  fn prepare_terminated_message(&self, cell: &mut ActorCell, message: Message) -> Option<Message> {
-    let Some(notice) = message.downcast_ref::<Terminated>() else {
-      return Some(message);
-    };
-    let watch_key = notice.target().watch_key();
-    let timeout_begun = self.receive_timeout_begin(cell, None);
-    match cell.death_watch_mut().take_terminated(&watch_key) {
-      | None => {
-        self.receive_timeout_end(cell, None, timeout_begun);
-        self.fire_due_timers();
-        None
-      },
-      | Some(notice) => {
-        self.account_for_removed_notice(Some(&notice));
-        Some(notice.into_custom().unwrap_or(message))
-      },
-    }
+  /// Takes the queued notice of an arrived `Terminated`, and returns the
+  /// message for `receive` with the one that is current meanwhile, if that is
+  /// another (Pekko's `receivedTerminated`). A `watch_with` message takes the
+  /// place of the `Terminated` in both, so the cell never acts on it. Returns
+  /// `None` when no notice is queued, which drops the message.
+  fn prepare_terminated_message(
+    &self,
+    cell: &mut ActorCell,
+    message: Message,
+    timer_msg: Option<Message>,
+  ) -> Option<(Message, Option<Message>)> {
+    let watch_key = message.downcast_ref::<Terminated>()?.target().watch_key();
+    let notice = cell.death_watch_mut().take_terminated(&watch_key)?;
+    self.account_for_removed_notice(Some(&notice));
+    Some(match notice.into_custom() {
+      | Some(custom) => (custom, None),
+      | None => (message, timer_msg),
+    })
   }
 
   /// Waits at most `max` for work: a mailbox to run, an envelope at the
