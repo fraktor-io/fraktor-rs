@@ -13,6 +13,7 @@
 // at the repository root.
 //
 // This file has been modified from the Apache Pekko original.
+
 //! The thread that the scheduler's own ticks run on.
 
 use portable_atomic::{AtomicUsize, Ordering};
