@@ -21,6 +21,7 @@ extern crate std;
 use alloc::{boxed::Box, vec::Vec};
 use core::{
   cell::RefCell,
+  ptr,
   sync::atomic::{AtomicUsize, Ordering},
   time::Duration,
 };
@@ -30,6 +31,7 @@ use std::{
     Mutex,
   },
   thread::{self, JoinHandle},
+  thread_local,
 };
 
 use fraktor_actor_port::sync::{LockFactory, RawLock};
@@ -117,7 +119,7 @@ impl Sections {
 
   fn await_turn(&self) {
     GATE.with_borrow(|gate| {
-      if let Some(gate) = gate.as_ref().filter(|gate| core::ptr::eq(&*gate.sections, self)) {
+      if let Some(gate) = gate.as_ref().filter(|gate| ptr::eq(&*gate.sections, self)) {
         // A test that has let go of the steps lets the work run on.
         if gate.arrive.send(()).is_ok() {
           gate.turn.recv().ok();
@@ -127,7 +129,7 @@ impl Sections {
   }
 }
 
-std::thread_local! {
+thread_local! {
   /// Where the work of this thread waits, if a test takes it step by step.
   static GATE: RefCell<Option<Gate>> = const { RefCell::new(None) };
 }
