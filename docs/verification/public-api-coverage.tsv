@@ -2487,6 +2487,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_ac
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_initialized(&self) -> bool	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::on_termination<F>(&self, callback: F) where F: Fn(&ActorRef) + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_failed_directly(&self, target: &ActorRef) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_setup<R>(&self, read: impl FnOnce(&ActorSystemSetup) -> R) -> Option<R>	restart-stash-capacity-setting
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_then<E: ExtensionId, S: Send + 'static>(&self, id: &E, state: S, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>, on_complete: impl FnOnce(S, ExtensionOutcome<E>) + Send + 'static) -> Option<(S, ExtensionOutcome<E>)>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_with<E: ExtensionId>(&self, id: &E, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
@@ -2498,7 +2499,6 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_o
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_until_idle(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::scheduler_tick_duration(&self) -> Duration	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::setup(&self) -> Option<ActorSystemSetup>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::spawn_child(&self, parent: &ActorRef, props: Props, name: Option<&str>, strategy: SupervisorStrategy) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::stop(&self, target: &ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::stop_through_guardian(&self, target: &ActorRef) -> bool	gap-actor-executor
@@ -3913,7 +3913,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystemView::receptionist(&self) -
 pub fn fraktor_actor_typed::actor_system::Settings::classic_settings(&self) -> &ClassicSettings	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::name(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::new(classic_settings: ClassicSettings) -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed::actor_system::Settings::restart_stash_capacity(&self) -> usize	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::Settings::restart_stash_capacity(&self) -> usize	restart-stash-capacity-setting
 pub fn fraktor_actor_typed::actor_system::Settings::setup(&self) -> &ActorSystemSetup	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::ClassicSchedulerOps::to_typed(&self) -> Arc<dyn Scheduler>	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::PropsAdapter::props<T: Clone + Send + Sync + 'static>(behavior: Behavior<T>, deploy: &Props) -> ClassicProps	gap-typed-runtime

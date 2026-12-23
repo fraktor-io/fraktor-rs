@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The default capacity of the restart stash (`pekko.actor.typed.restart-stash-capacity`,
-//! `ActorSystem.scala:352-353`, read at `Supervision.scala:368-371`).
+//! `ActorSystem.scala:352-353`, read at `Supervision.scala:369-371`).
 //! `SupervisionSpec.scala` sets it only through the strategy.
 
 use std::time::Duration;
@@ -67,8 +67,10 @@ fn backoff() -> BackoffSupervisorStrategy {
 
 #[test]
 fn the_setup_of_the_system_limits_the_restart_stash() {
-  let setup = ManualTime::config().with_setup(RestartStashCapacity::new(2));
-  assert_eq!(handled(setup, backoff(), 4), [1, 2]);
+  for capacity in 0..=3 {
+    let setup = ManualTime::config().with_setup(RestartStashCapacity::new(capacity));
+    assert_eq!(handled(setup, backoff(), 4), (1..=capacity).collect::<Vec<_>>());
+  }
 }
 
 #[test]
@@ -84,11 +86,11 @@ fn a_restart_stash_holds_1000_messages_without_a_setup() {
 
 #[test]
 fn the_settings_of_the_system_name_the_capacity_of_its_setup() {
-  let configured = ActorTestKit::with_setup(
-    "restart-stash-settings",
-    ActorSystemSetup::empty().with_setup(RestartStashCapacity::new(7)),
-  );
-  assert_eq!(configured.system().settings().restart_stash_capacity(), 7);
+  for capacity in [0, 7, 1000, usize::MAX] {
+    let setup = ActorSystemSetup::empty().with_setup(RestartStashCapacity::new(capacity));
+    let configured = ActorTestKit::with_setup("restart-stash-settings", setup);
+    assert_eq!(configured.system().settings().restart_stash_capacity(), capacity);
+  }
   let default = ActorTestKit::new("restart-stash-settings-default");
   assert_eq!(default.system().settings().restart_stash_capacity(), 1000);
 }

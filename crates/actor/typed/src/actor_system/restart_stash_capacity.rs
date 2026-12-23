@@ -16,7 +16,7 @@
 
 //! The default capacity of the stash of a restarting actor.
 
-use fraktor_actor_kernel::kernel::actor::setup::Setup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
 
 /// How many messages and signals a supervised actor stashes while it waits for
 /// its restart, unless its strategy names a capacity itself.
@@ -41,6 +41,11 @@ impl RestartStashCapacity {
   #[must_use]
   pub const fn get(self) -> usize {
     self.0
+  }
+
+  /// Returns the capacity that `setup` names, or the default.
+  pub(crate) fn of(setup: &ActorSystemSetup) -> Self {
+    setup.get::<Self>().copied().unwrap_or_default()
   }
 }
 

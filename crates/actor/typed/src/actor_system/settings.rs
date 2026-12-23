@@ -54,7 +54,7 @@ impl Settings {
   /// Mirrors `Settings.RestartStashCapacity` (`ActorSystem.scala:352-353`).
   #[must_use]
   pub fn restart_stash_capacity(&self) -> usize {
-    self.setup().get::<RestartStashCapacity>().copied().unwrap_or_default().get()
+    RestartStashCapacity::of(self.setup()).get()
   }
 
   /// Returns the settings of the classic system behind the typed one.

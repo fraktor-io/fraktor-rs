@@ -45,7 +45,7 @@ FIXTURE = Fixture(
             "omits_zero_request",
             (("zeroRequests' = zeroRequests + 1,", "zeroRequests' = zeroRequests,"),),
             runs=("askReplyTimeoutAndImmediateFailuresTest",),
-            violates=("zeroTimeoutStillSends", "askZeroTimeout"),
+            violates=("failedAsksStillSend", "askZeroTimeout"),
         ),
         # A broken registration that keeps the first adapter instead of replacing it.
         Mutant(

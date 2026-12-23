@@ -592,8 +592,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   }
 
   fn restart_stash_capacity(&self) -> usize {
-    let setup = self.classic.system().setup().unwrap_or_default();
-    setup.get::<RestartStashCapacity>().copied().unwrap_or_default().get()
+    self.classic.system().read_setup(RestartStashCapacity::of).unwrap_or_default().get()
   }
 
   fn schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable> {

@@ -130,7 +130,7 @@ impl WeakActorSystem {
     self.upgrade().system_uid()
   }
 
-  /// Returns the setup the system was created with, or `None` when the
+  /// Calls `read` with the setup the system was created with, or returns `None` when the
   /// [`ActorSystem`](crate::kernel::actor::actor_system::ActorSystem) has been
   /// dropped.
   ///
@@ -140,8 +140,8 @@ impl WeakActorSystem {
   /// # Panics
   ///
   /// Panics when nothing of the system is left.
-  pub fn setup(&self) -> Option<ActorSystemSetup> {
-    self.upgrade().extension_registry().map(|extensions| extensions.setup().clone())
+  pub fn read_setup<R>(&self, read: impl FnOnce(&ActorSystemSetup) -> R) -> Option<R> {
+    self.upgrade().extension_registry().map(|extensions| read(extensions.setup()))
   }
 
   /// Returns `error` with the type name and the text that the system's
