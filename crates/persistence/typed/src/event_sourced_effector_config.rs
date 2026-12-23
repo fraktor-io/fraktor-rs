@@ -34,6 +34,7 @@ type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// events `E`.
 pub struct EventSourcedEffectorConfig<S, E> {
   pub(crate) persistence: PersistenceConfig,
+  pub(crate) writer_id: String,
   pub(crate) initial_state: InitialState<S>,
   pub(crate) apply_event: ApplyEvent<S, E>,
   pub(crate) adapter: Arc<dyn EventAdapter<E>>,
@@ -55,15 +56,15 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
     plugins: impl Fn() -> R + Send + Sync + 'static,
   ) -> Self {
     let persistence_id = persistence_id.into();
-    let mut persistence = PersistenceConfig::new(persistence_id.clone(), persistence_id);
+    let mut persistence = PersistenceConfig::new(persistence_id.clone());
     persistence.recovery = Recovery::Custom {
       from_snapshot: SnapshotSelectionCriteria::NONE,
       to_sequence_nr: u64::MAX,
       replay_max: u64::MAX,
     };
-    persistence.max_write_retries = 0;
     Self {
       persistence,
+      writer_id: persistence_id,
       initial_state: Arc::new(initial_state),
       apply_event: Arc::new(apply_event),
       adapter: Arc::new(adapter),
@@ -79,7 +80,7 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
   /// persistence id.
   #[must_use]
   pub fn with_writer_id(mut self, writer_id: impl Into<String>) -> Self {
-    self.persistence.writer_uuid = writer_id.into();
+    self.writer_id = writer_id.into();
     self
   }
 

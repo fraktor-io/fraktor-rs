@@ -41,7 +41,7 @@ use fraktor_persistence_kernel::{
   resolve_journal,
 };
 use fraktor_persistence_port::{
-  journal::{JournalRecord, ReplayFailure, ReplayRead},
+  journal::{JournalRecord, ReplayFailure, ReplayRead, WriterUuid},
   PersistencePluginRegistry, PortFuture,
 };
 use spin::Mutex;
@@ -83,11 +83,11 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
           system.extension(&SerializationExtension).map(|serialization| (serialization, system.uid()))
         })
         .ok_or_else(|| ActorError::message("the event store needs a running actor system"))??;
-      let mut persistence = config.persistence.clone();
       // Actor uids start again in each process. The system draws its uid at random.
-      persistence.writer_uuid = format!("{}/{system_uid:016x}/{}", persistence.writer_uuid, ctx.self_ref().uid());
+      let writer = WriterUuid::new(format!("{}/{system_uid:016x}/{}", config.writer_id, ctx.self_ref().uid()))
+        .ok_or_else(|| ActorError::message("the event store needs a writer"))?;
       let mut state = StoreState {
-        actor: PersistentActor::new(persistence),
+        actor: PersistentActor::new(config.persistence.clone(), writer),
         recovering: Some((config.initial_state)()),
         in_flight: Vec::new(),
         plugins: Some((config.plugins)()),
