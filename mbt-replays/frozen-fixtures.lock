@@ -541,14 +541,8 @@ mbt-replays/remote-reliable-delivery-mutants.json
 mbt-replays/remote-reliable-delivery.json
 mbt-replays/remote-restart-counter-mutants.json
 mbt-replays/remote-restart-counter.json
-mbt-replays/remote-subscriptions-mutants.json
-mbt-replays/remote-subscriptions.json
-mbt-replays/remote-system-message-mutants.json
-mbt-replays/remote-system-message.json
 mbt-replays/remote-tcp-magic-settings-mutants.json
 mbt-replays/remote-tcp-magic-settings.json
-mbt-replays/remote-watcher-mutants.json
-mbt-replays/remote-watcher.json
 mbt-replays/repeating-message-scheduler-retained-handle-mutant.json
 mbt-replays/repeating-message-scheduler.json
 mbt-replays/resizable-pool-clears-refused-flag.json
@@ -664,10 +658,8 @@ mbt-replays/std-shutdown-hooks-signal.json
 mbt-replays/std-shutdown-hooks.json
 mbt-replays/std-thread-context-controls.json
 mbt-replays/std-thread-context.json
-mbt-replays/std-thread-pool-controls.json
 mbt-replays/std-thread-pool-factory-controls.json
 mbt-replays/std-thread-pool-factory.json
-mbt-replays/std-thread-pool.json
 mbt-replays/stdout-logger-mutants.json
 mbt-replays/stdout-logger.json
 mbt-replays/stopped-mailbox-tell.json

@@ -41,6 +41,7 @@ mod claude_review;
 mod draft_ready;
 mod heavy_dispatch;
 mod parity;
+mod publisher_queue;
 mod python_debt;
 mod quint_job;
 mod quint_net;
@@ -465,6 +466,7 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
       claude_review::other_workflow(name, &text)?;
     }
     if name == "ci.yml" {
+      publisher_queue::check(name, ci)?;
       main_push_concurrency(name, ci)?;
       continue;
     }
@@ -473,6 +475,7 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
       ignored_tests(&doc)?;
     }
     ready_job(name, &doc)?;
+    publisher_queue::check(name, &doc)?;
     main_push_concurrency(name, &doc)?;
     if name == "quint-net.yml" {
       quint_net::check(&doc)?;

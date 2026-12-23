@@ -3,7 +3,7 @@ language: en-US
 early_access: false
 enable_free_tier: true
 tone_instructions: >-
-  Review concisely and concretely in English. Prioritize Pekko v2.0.0 compatibility, formal verification, no_std safety, clean ownership and port/kernel/adaptor boundaries, and zero GPL/OpenJDK code. Skip rustfmt/clippy/syn-check/aislop nits.
+  Review concisely in English. Prioritize Pekko v2.0.0 API and execution model parity, formal verification, no_std safety, clean ownership, port/kernel/adaptor boundaries, and zero GPL/OpenJDK code. Skip rustfmt/clippy/syn-check/aislop nits.
 
 reviews:
   profile: assertive
@@ -61,7 +61,9 @@ reviews:
         - Verify that PR titles, PR bodies, comments, review thread replies, and commit messages are 100% English, and that commit messages follow Conventional Commits (`type(scope): subject`). Review thread replies must follow the fix/explanation keyword format in `AGENTS.md`.
     - path: "crates/**/src/**/*.rs"
       instructions: |-
-        - Verify Apache Pekko v2.0.0 semantic and boundary-condition compatibility as the highest priority.
+        - Verify the public API, execution model, implementation semantics, and edge cases against the Apache Pekko `v2.0.0` implementation source. Cite verified upstream file paths and line numbers in findings and request citations if the pull request lacks them.
+        - Flag divergences even when public API signatures match. Look for global actor or mailbox tables replacing per-actor ownership, kernel code bypassing synchronization ports with direct locks or `spin::Once`, and differences in actor hierarchy, dispatcher-to-executor handoff, scheduling, default executor behavior, supervision, stopping, or error handling.
+        - Require fixes for divergences even if they improve performance or simplify the implementation. Retain a divergence only for an unavoidable Rust or `no_std` platform constraint with approval and a record in `docs/pekko-differences/` giving the rationale and removal conditions.
         - In non-test `kernel` production code (excluding `*_test.rs`, `tests/`, and `#[cfg(test)]`), maintain `no_std` (`thumbv7em-none-eabihf`) compatibility and forbid direct `std` dependencies or adding `parking_lot`.
         - Forbid `syn-check: allow` (or any `syn-check:`) suppression comments, backwards-compatibility shims, and unrelated convenience re-exports.
         - Enforce error-representation discipline: panic on unrecoverable programmer bugs or invariant violations, return `Result` for recoverable errors, and use `Option` for nullable absence of values.

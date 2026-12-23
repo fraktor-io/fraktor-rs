@@ -12,6 +12,7 @@
   "test": "rejects_dropped_sequence_past_the_window",
   "target_files": [
     "crates/actor/typed-domain/src/delivery_arrival.rs",
+    "crates/actor/typed-domain/src/delivery_demand.rs",
     "crates/actor/typed-domain/src/delivery_window.rs",
     "crates/actor/typed/src/delivery.rs",
     "crates/actor/typed/src/delivery/confirmed.rs",
@@ -20,6 +21,7 @@
     "crates/actor/typed/src/delivery/consumer_controller.rs",
     "crates/actor/typed/src/delivery/producer.rs",
     "crates/actor/typed/src/delivery/producer_command.rs",
+    "crates/actor/typed/src/delivery/producer_connection.rs",
     "crates/actor/typed/src/delivery/producer_controller.rs",
     "crates/actor/typed/src/delivery/request_next.rs",
     "crates/actor/typed/src/delivery/sequenced_message.rs"

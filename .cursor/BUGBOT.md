@@ -8,6 +8,12 @@ Write all reviews in English. The authoritative repository rules live in `AGENTS
 - Commit messages must follow English Conventional Commits (`type(scope): subject`) with no AI signatures or `Co-Authored-By` trailers.
 - Markdown documentation (`*.md`) must be written in English by default, with Japanese translations placed in `*.ja.md` counterparts.
 
+## Apache Pekko v2.0.0 Compatibility
+
+- Verify the public API, execution model, and implementation semantics against the Apache Pekko `v2.0.0` implementation source. Cite verified upstream file paths and line numbers in findings and request citations if the pull request lacks them.
+- Flag divergences even when public API signatures match. Look for global actor or mailbox tables replacing per-actor ownership, kernel code bypassing synchronization ports with direct locks or `spin::Once`, and differences in actor hierarchy, dispatcher-to-executor handoff, scheduling, default executor behavior, supervision, stopping, or error handling.
+- Require fixes for divergences even if they improve performance or simplify the implementation. Retain a divergence only for an unavoidable Rust or `no_std` platform constraint with approval and a record in `docs/pekko-differences/` giving the rationale and removal conditions.
+
 ## Clean-Room and GPL / OpenJDK Prohibition
 
 Criteria: `docs/guides/porting-and-design.md` §9 and `docs/guides/coding-rules.md`.

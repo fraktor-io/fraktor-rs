@@ -63,7 +63,7 @@ fn user_guardian_watch_does_not_deliver_a_duplicate_or_stale_ticket() {
   executor.stop(&old);
   // Finish the old cell and leave the ordinary notice on the boundary.
   let task = ManualExecutor::pop(&executor.manual).unwrap();
-  executor.run_task(task, None);
+  run_popped_task(&executor, task);
   let old_delivery = executor.boundary.poll().unwrap();
   let duplicate = old_delivery.message().downcast_ref::<UserGuardianWatchDelivery>().unwrap();
   assert_eq!(duplicate.notice.target(), &old);

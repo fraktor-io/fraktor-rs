@@ -40,7 +40,7 @@ use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
   behavior::{Behavior, PartialReceive, Signal},
-  context::{AskRequest, ChildBehavior, PipeToSelfRequest, ScheduleOncePayload},
+  context::{AskRequest, ChildBehavior, PipeToSelfRequest, PipedFailure, ScheduleOncePayload},
   internal::{
     context::{erased::ErasedActorContext, TypedScheduleOncePayload},
     supervision::SupervisorSignal,
@@ -681,6 +681,10 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// under its supervision. A result that arrives after the actor stopped
   /// goes to dead letters, and `map_result` does not run.
   ///
+  /// A `future` that panics does not fail this actor: whichever poll panics,
+  /// `map_result` gets [`PipedFailure::Panicked`] with the panic, and other
+  /// piped futures go on.
+  ///
   /// The future and `map_result` are kept while the future is pending and
   /// something holds its waker or a poll it handed over, and dropped once its
   /// result is sent, its last waker and poll are dropped, or the system that
@@ -702,7 +706,7 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   pub fn pipe_to_self<V: Send + 'static, E: Send + 'static>(
     &mut self,
     future: impl Future<Output = Result<V, E>> + Send + 'static,
-    map_result: impl FnOnce(Result<V, E>) -> T + Send + 'static,
+    map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T + Send + 'static,
   ) {
     self.pipe_to_self_erased(PipeToSelfRequest::new(future, map_result));
   }

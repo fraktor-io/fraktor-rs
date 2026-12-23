@@ -183,3 +183,12 @@ requirements:
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-351
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:298-301
+- id: EARS-LC-023
+  parent: SRS-LC-012
+  pattern: state_driven
+  text: アクターのメールボックスが閉じるまでの間、アクターカーネルはそのアクターがメッセージの処理中でも2つのメッセージの間でもpostStopの中でもisTerminatedの問い合わせにfalseを返し、閉じた後は知らせを受けた監視者にも常にtrueを返さなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+  - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-292
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276

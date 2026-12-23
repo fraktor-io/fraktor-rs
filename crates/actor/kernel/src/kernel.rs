@@ -20,6 +20,7 @@ pub mod actor;
 pub mod bytes;
 pub mod collections;
 
+mod draw_count;
 mod execution_host;
 #[cfg(not(target_has_atomic = "64"))]
 mod id_allocator;

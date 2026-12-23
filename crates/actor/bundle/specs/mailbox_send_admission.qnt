@@ -1,21 +1,40 @@
 // spec-kind: impl
-// #2325: a sender of a normal message puts it on the queue of a mailbox
+// #2325, #2528: a sender of a normal message puts it on the queue of a mailbox
 // without the mailbox's gate, and a close drains what the queue holds.
 //
 // This is how a mailbox treats a queue that would still take a message after
-// its drain. The default queue closes on its drain, and mailbox_closing_queue
-// is the model of a send to that one (#95).
+// its drain, as a queue of the user does. The default queue closes on its
+// drain, and mailbox_closing_queue is the model of a send to that one (#95).
 //
-// Pekko v2.0.0's `Mailbox.enqueue` takes no lock
-// (actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106); a
-// closed mailbox turns a message away, and what was queued before the close
-// goes to dead letters with `cleanUp` (Mailbox.scala:199-, :354-). Here one
-// word holds the seal and the count of admitted senders. A sender is
+// One word holds the seal and the count of admitted senders. A sender is
 // admitted by one compare-and-set only while the word is unsealed (announce),
 // puts its message on the queue, and retires. A sender that comes after the
-// seal is turned away without being counted. A close seals the word, waits
-// until the senders admitted before the seal have retired, and then drains
-// the queue.
+// seal is turned away without being counted. A close seals the word inside the
+// gate, leaves the gate, waits until the senders admitted before the seal have
+// retired, and then drains the queue.
+//
+// s1 sends (Mailbox::enqueue). s2 is the actor, which puts a stashed message
+// ahead of the others (Mailbox::enqueue_first). The actor does so inside a run.
+// The model does not tie s2 to the run, so it allows more orders than the code.
+//
+// The queue here sends a system message to its own mailbox whenever a message
+// is put on it and whenever it is drained. The mailbox takes the message, or
+// turns it away once closed, inside its gate. So the queue gets an answer only
+// if nobody holds the gate around the call, and if a close does not hold it
+// while it waits for the sender that is inside the queue (#2528).
+//
+// Pekko v2.0.0 calls the queue outside every lock:
+// - `Mailbox.enqueue` (actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106)
+// - `StashSupport.enqueueFirst` (actor/src/main/scala/org/apache/pekko/actor/Stash.scala:270-277)
+// - `Mailbox.becomeClosed` and `cleanUp` (Mailbox.scala:199-211, :354-370): a
+//   closed mailbox turns a message away, and what was queued before the close
+//   goes to dead letters.
+// - `systemEnqueue` (Mailbox.scala:500-512) puts a system message on a list with
+//   a compare-and-set.
+//
+// Changed on purpose: the count and the wait. Pekko's close waits for nobody,
+// and a message that reaches the queue after `cleanUp` is garbage. Here it has
+// to reach dead letters. The gate has no counterpart in Pekko; #2439 removes it.
 //
 // After each send the sender reserves the mailbox: it reads whether a run
 // would have work and sets the scheduled bit, and only the reservation that
@@ -63,6 +82,17 @@ module mailbox_send_admission {
   pure val KeepQueue: Mode = 4
   pure val SkipReschedule: Mode = 5
   pure val DoubleReserve: Mode = 6
+  pure val WaitInsideTheGate: Mode = 7
+  pure val PutFirstInsideTheGate: Mode = 8
+
+  // What the mailbox said to the last system message of its own queue.
+  type Answer = int
+  pure val NotAsked: Answer = 0
+  pure val Taken: Answer = 1
+  pure val TurnedAway: Answer = 2
+  // The queue waits for a gate that somebody holds until it is done.
+  pure val NoAnswer: Answer = 3
+
   type Action =
     | Init
     | Announce({ s: str })
@@ -96,6 +126,7 @@ module mailbox_send_admission {
   // Runs handed out and not yet started.
   var pendingRuns: int
   var runner: RunnerPhase
+  var answer: Answer
 
   pure def senderId(s: str): int = if (s == "s1") 1 else 2
   pure def senderName(id: int): str = if (id == 1) "s1" else "s2"
@@ -125,6 +156,7 @@ module mailbox_send_admission {
     scheduled' = false,
     pendingRuns' = 0,
     runner' = Waiting,
+    answer' = NotAsked,
   }
 
   action unchangedRun = all { scheduled' = scheduled, pendingRuns' = pendingRuns, runner' = runner }
@@ -147,6 +179,7 @@ module mailbox_send_admission {
     all {
       curPhase == Idle,
       lastAction' = Announce({ s: sender }),
+      answer' = answer,
       announced' = if (closed) (if (mode == CountRefusal and announced == 0) announced + 1 else announced)
         else (if (mode == SkipCount) announced else announced + 1),
       s1Phase' = if (isS1) nextPhase else s1Phase,
@@ -157,7 +190,9 @@ module mailbox_send_admission {
     }
   }
 
-  action push(sender: str): bool = {
+  // s2 puts its message ahead of what is queued.
+  action push(sender: str, mode: Mode): bool = {
+    val stuck = (mode == WaitInsideTheGate and closed) or (mode == PutFirstInsideTheGate and sender == "s2")
     val isS1 = sender == "s1"
     val curPhase = if (isS1) s1Phase else s2Phase
     val id = senderId(sender)
@@ -165,8 +200,9 @@ module mailbox_send_admission {
       curPhase == Admitted,
       lastAction' = Push({ s: sender }),
       qLen' = qLen + 1,
-      q0' = if (qLen == 0) id else q0,
-      q1' = if (qLen == 1) id else q1,
+      q0' = if (qLen == 0 or not(isS1)) id else q0,
+      q1' = if (qLen == 1) (if (isS1) id else q0) else q1,
+      answer' = if (stuck) NoAnswer else if (closed) TurnedAway else Taken,
       s1Fate' = if (isS1) Queued else s1Fate,
       s2Fate' = if (isS1) s2Fate else Queued,
       s1Phase' = if (isS1) Pushed else s1Phase,
@@ -182,6 +218,7 @@ module mailbox_send_admission {
     all {
       curPhase == Pushed,
       lastAction' = Retire({ s: sender }),
+      answer' = answer,
       announced' = announced - 1,
       s1Phase' = if (isS1) Reserving else s1Phase,
       s2Phase' = if (isS1) s2Phase else Reserving,
@@ -200,6 +237,7 @@ module mailbox_send_admission {
     all {
       curPhase == Reserving,
       lastAction' = Reserve({ s: sender }),
+      answer' = answer,
       s1Phase' = if (isS1) Done else s1Phase,
       s2Phase' = if (isS1) s2Phase else Done,
       scheduled' = if (handsOut) true else scheduled,
@@ -216,6 +254,7 @@ module mailbox_send_admission {
     runner == Waiting,
     pendingRuns > 0,
     lastAction' = StartRun,
+    answer' = answer,
     runner' = Running,
     pendingRuns' = pendingRuns - 1,
     scheduled' = scheduled,
@@ -228,6 +267,7 @@ module mailbox_send_admission {
     not(closed),
     qLen > 0,
     lastAction' = TakeMessage,
+    answer' = answer,
     s1Fate' = if (q0 == 1) Handled else s1Fate,
     s2Fate' = if (q0 == 2) Handled else s2Fate,
     qLen' = qLen - 1,
@@ -241,6 +281,7 @@ module mailbox_send_admission {
   action endRun = all {
     runner == Running,
     lastAction' = EndRun,
+    answer' = answer,
     runner' = Rescheduling,
     scheduled' = false,
     pendingRuns' = pendingRuns,
@@ -255,6 +296,7 @@ module mailbox_send_admission {
     all {
       runner == Rescheduling,
       lastAction' = RescheduleRun,
+      answer' = answer,
       runner' = Waiting,
       scheduled' = if (handsOut) true else scheduled,
       pendingRuns' = if (handsOut) pendingRuns + 1 else pendingRuns,
@@ -268,6 +310,7 @@ module mailbox_send_admission {
   action seal = all {
     closer == Open,
     lastAction' = Seal,
+    answer' = answer,
     closed' = true,
     closer' = Sealed,
     sealedAt' = announced,
@@ -282,6 +325,7 @@ module mailbox_send_admission {
       closer == Sealed,
       announced == 0 or (mode == DrainEarly and announced == 1),
       lastAction' = Drain,
+      answer' = TurnedAway,
       closer' = Drained,
       s1Fate' = if (not(keep) and s1Fate == Queued) DrainedOut else s1Fate,
       s2Fate' = if (not(keep) and s2Fate == Queued) DrainedOut else s2Fate,
@@ -301,7 +345,7 @@ module mailbox_send_admission {
       nondet sender = SENDERS.oneOf()
       val phase = phaseOf(sender)
       if (phase == Idle) announce(sender, replayMode)
-      else if (phase == Admitted) push(sender)
+      else if (phase == Admitted) push(sender, replayMode)
       else if (phase == Pushed) retire(sender)
       else reserve(sender, replayMode)
     },
@@ -364,6 +408,9 @@ module mailbox_send_admission {
     (not(closed) and qLen > 0 and pendingRuns == 0 and runner == Waiting) implies
       (willReserve(s1Phase) or willReserve(s2Phase))
 
+  // The mailbox answers its own queue, whoever called the queue.
+  val theQueueGetsAnAnswer = answer != NoAnswer
+
   val invariant = all {
     announcedCounted,
     noAdmissionAfterSeal,
@@ -373,6 +420,7 @@ module mailbox_send_admission {
     refusedOnlyWhenClosed,
     oneRunAtATime,
     noStrandedMessage,
+    theQueueGetsAnAnswer,
   }
 
   // ---- runs ---------------------------------------------------------------
@@ -384,7 +432,7 @@ module mailbox_send_admission {
       .then(drain(Normal)).fail()
 
   run drainTakesTheMessageOfAnAdmittedSenderTest =
-    init.then(announce("s1", Normal)).then(seal).then(push("s1")).then(retire("s1")).then(drain(Normal))
+    init.then(announce("s1", Normal)).then(seal).then(push("s1", Normal)).then(retire("s1")).then(drain(Normal))
       .expect(fate.get("s1") == DrainedOut and queue.length() == 0 and invariant)
 
   // A sender after the close is turned away uncounted, so the close waits for
@@ -393,41 +441,60 @@ module mailbox_send_admission {
     init.then(announce("s1", Normal)).then(seal).then(announce("s2", Normal))
       .expect(fate.get("s2") == DeadLetter and announced == 1 and sealedAt == 1 and invariant)
 
+  // The queue calls its mailbox back while the close waits for the sender that
+  // is inside the queue, and is turned away.
+  run aQueueCallsBackWhileTheCloseWaitsTest =
+    init.then(announce("s1", Normal)).then(seal).then(push("s1", Normal))
+      .expect(answer == TurnedAway and invariant)
+      .then(retire("s1")).then(drain(Normal)).expect(fate.get("s1") == DrainedOut and invariant)
+
+  // The actor puts a message ahead of the queued one, and the queue calls the
+  // mailbox back meanwhile.
+  run theActorPutsItsMessageFirstTest =
+    init.then(announce("s1", Normal)).then(push("s1", Normal)).then(retire("s1"))
+      .then(announce("s2", Normal)).then(push("s2", Normal))
+      .expect(answer == Taken and queue == List("s2", "s1") and invariant)
+
+  run theDrainTakesWhatTheActorPutFirstTest =
+    init.then(announce("s2", Normal)).then(seal).then(push("s2", Normal)).then(retire("s2")).then(drain(Normal))
+      .then(announce("s1", Normal))
+      .expect(fate.get("s2") == DrainedOut and fate.get("s1") == DeadLetter and invariant)
+
   // Two senders race to reserve; one run is handed out.
   run racingSendersHandOutOneRunTest =
-    init.then(announce("s1", Normal)).then(push("s1")).then(retire("s1"))
-      .then(announce("s2", Normal)).then(push("s2")).then(retire("s2"))
+    init.then(announce("s1", Normal)).then(push("s1", Normal)).then(retire("s1"))
+      .then(announce("s2", Normal)).then(push("s2", Normal)).then(retire("s2"))
       .then(reserve("s1", Normal)).then(reserve("s2", Normal))
       .expect(pendingRuns == 1 and scheduled and invariant)
 
   // The run takes the messages in the order they reached the queue.
   run theRunTakesMessagesInOrderTest =
-    init.then(announce("s1", Normal)).then(push("s1")).then(retire("s1")).then(reserve("s1", Normal))
-      .then(announce("s2", Normal)).then(push("s2")).then(retire("s2"))
+    init.then(announce("s2", Normal)).then(push("s2", Normal)).then(retire("s2")).then(reserve("s2", Normal))
+      .then(announce("s1", Normal)).then(push("s1", Normal)).then(retire("s1"))
       .then(startRun).then(takeMessage)
-      .expect(fate.get("s1") == Handled and queue == List("s2") and invariant)
+      .expect(fate.get("s2") == Handled and queue == List("s1") and invariant)
 
   // A message that arrives while the run still holds the bit is picked up by
   // the run's own reservation after it ends (review of PR #2366).
   run theEndOfARunReservesForTheRestTest =
-    init.then(announce("s1", Normal)).then(push("s1")).then(retire("s1")).then(reserve("s1", Normal))
+    init.then(announce("s1", Normal)).then(push("s1", Normal)).then(retire("s1")).then(reserve("s1", Normal))
       .then(startRun).then(takeMessage)
-      .then(announce("s2", Normal)).then(push("s2")).then(retire("s2")).then(reserve("s2", Normal))
+      .then(announce("s2", Normal)).then(push("s2", Normal)).then(retire("s2")).then(reserve("s2", Normal))
       .then(endRun).then(rescheduleRun(Normal))
       .expect(scheduled and pendingRuns == 1 and queue == List("s2") and invariant)
 
   // A sender that reserves between the end of the run and its reservation
   // takes the run itself, and the run's own reservation loses.
   run aSenderBetweenTheEndAndTheReservationTakesTheRunTest =
-    init.then(announce("s1", Normal)).then(push("s1")).then(retire("s1")).then(reserve("s1", Normal))
+    init.then(announce("s1", Normal)).then(push("s1", Normal)).then(retire("s1")).then(reserve("s1", Normal))
       .then(startRun).then(takeMessage)
-      .then(announce("s2", Normal)).then(push("s2")).then(retire("s2"))
+      .then(announce("s2", Normal)).then(push("s2", Normal)).then(retire("s2"))
       .then(endRun).then(reserve("s2", Normal)).then(rescheduleRun(Normal))
       .expect(scheduled and pendingRuns == 1 and runner == Waiting and invariant)
 
   // A closed mailbox hands its run nothing; the queued message is drained.
   run aClosedMailboxHandsTheRunNothingTest =
-    init.then(announce("s1", Normal)).then(push("s1")).then(retire("s1")).then(reserve("s1", Normal))
+    init.then(announce("s1", Normal)).then(push("s1", Normal)).then(retire("s1")).then(reserve("s1", Normal))
       .then(seal).then(startRun).then(takeMessage).fail()
 
   run drainEarlyTest =
@@ -444,20 +511,30 @@ module mailbox_send_admission {
       .expect(not(noAdmissionAfterSeal) and announced == 1 and senders.get("s1") == Refused)
 
   run keepQueueTest =
-    init.then(announce("s1", Normal)).then(push("s1")).then(retire("s1")).then(seal).expect(invariant)
+    init.then(announce("s1", Normal)).then(push("s1", Normal)).then(retire("s1")).then(seal).expect(invariant)
       .then(drain(KeepQueue))
       .expect(not(nothingQueuedAfterDrain) and queue == List("s1"))
 
   run skipRescheduleTest =
-    init.then(announce("s1", Normal)).then(push("s1")).then(retire("s1")).then(reserve("s1", Normal))
+    init.then(announce("s1", Normal)).then(push("s1", Normal)).then(retire("s1")).then(reserve("s1", Normal))
       .then(startRun).then(takeMessage)
-      .then(announce("s2", Normal)).then(push("s2")).then(retire("s2")).then(reserve("s2", Normal))
+      .then(announce("s2", Normal)).then(push("s2", Normal)).then(retire("s2")).then(reserve("s2", Normal))
       .then(endRun).expect(invariant).then(rescheduleRun(SkipReschedule))
       .expect(not(noStrandedMessage) and not(scheduled) and pendingRuns == 0 and queue == List("s2"))
 
   run doubleReserveTest =
-    init.then(announce("s1", Normal)).then(push("s1")).then(retire("s1"))
-      .then(announce("s2", Normal)).then(push("s2")).then(retire("s2"))
+    init.then(announce("s1", Normal)).then(push("s1", Normal)).then(retire("s1"))
+      .then(announce("s2", Normal)).then(push("s2", Normal)).then(retire("s2"))
       .then(reserve("s1", Normal)).expect(invariant).then(reserve("s2", DoubleReserve))
       .expect(not(oneRunAtATime) and scheduled and pendingRuns == 2)
+
+  // The close waited inside the gate before #2528.
+  run waitInsideTheGateTest =
+    init.then(announce("s1", Normal)).then(seal).expect(invariant).then(push("s1", WaitInsideTheGate))
+      .expect(not(theQueueGetsAnAnswer) and announced == 1)
+
+  // enqueue_first ran inside the gate before #2528.
+  run putFirstInsideTheGateTest =
+    init.then(announce("s2", Normal)).expect(invariant).then(push("s2", PutFirstInsideTheGate))
+      .expect(not(theQueueGetsAnAnswer) and queue == List("s2"))
 }

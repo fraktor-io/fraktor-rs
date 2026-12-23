@@ -62,8 +62,10 @@ A closing mailbox must not leave an envelope on a queue that nobody will read ag
 
 | `closes_on_drain` | A send without the gate | A close |
 |:---|:---|:---|
-| `true`: `UnboundedQueue`, and `SingleConsumerQueue` without a bound | Hands the envelope to the queue, whatever the status says. The queue accepts it or hands it back | Closes the status, then drains. It waits for no sender |
-| `false` (the default): every other queue and every custom queue | Is admitted by the count first, as before | Seals the count, waits for the admitted senders, then drains, as before |
+| `true`: `UnboundedQueue`, and `SingleConsumerQueue` without a bound | Hands the envelope to the queue, whatever the status says. The queue accepts it or hands it back | Closes the status inside the gate, then drains outside it. It waits for no sender |
+| `false` (the default): every other queue and every custom queue | Is admitted by the count first, as before | Seals the count inside the gate. Outside it, waits for the admitted senders and then drains |
+
+The wait and the drain are outside the gate because the queue may be the user's. From inside its drain, or from inside a call that a sender has made, it may send a system message to its own actor, and that takes the gate ([issue #2528](https://github.com/fraktor-io/fraktor-rs/issues/2528)). Pekko calls a queue outside every lock.
 
 An envelope that reaches the queue before the drain is in what the drain returns. A sender that comes after the drain gets its envelope back. Both go to dead letters, so no message is lost and none is delivered twice. A sender that gets its envelope back from a closed mailbox never waits for room. A drained queue has room, so a sender that waited for it would try again forever.
 
@@ -78,7 +80,7 @@ The mailbox cannot check what a queue answers. A queue that says `true` and stil
 Three mailboxes need more than this rule:
 
 - **A balancing team.** The team shares one queue, and a member that closes does not drain it. So the queue stays open for the other members.
-- **An attached actor.** `UnstartedQueue` keeps what is sent until the guardian builds the real queue. The mailbox can close before that, and then nobody drains the real queue. `UnstartedQueue` therefore drains the real queue before it takes over, if the mailbox has closed. A queue that closes on its drain then takes over closed.
+- **An attached actor.** `UnstartedQueue` keeps what is sent until the guardian builds the real queue. The mailbox can close before or during the move, and then the drain may be over before the real queue takes over. So the move of a closed mailbox never ends: every send goes on taking the gate, where the status turns it away, and nothing reaches the real queue.
 - **A router's head.** Its normal sends stay inside the gate, as before.
 
 ## 5. Abnormal situations
@@ -135,8 +137,8 @@ Rust can have this shape too. The only consumer frees a node only after it has f
 | What | Where |
 |:---|:---|
 | Model of the queue, with a stopped sender and reused addresses: the order, no envelope lost, closed for good. A look at whether the queue holds an envelope takes two steps, as in the code, and says no only if the queue was empty at some moment of it. Seven negative controls | `crates/actor/bundle/specs/unbounded_queue.qnt` |
-| Model of the mailbox around it: sends during a close, the drain, a run that looks at the status and then takes a message, the reservation at the end of a run, a queue built late. Seven negative controls | `crates/actor/bundle/specs/mailbox_closing_queue.qnt` |
-| Model of the move to a queue that the guardian has just built, with sends and a close between its steps. Three negative controls | `crates/actor/bundle/specs/unstarted_queue.qnt` |
+| Model of the mailbox around it: sends during a close, the drain, a run that looks at the status and then takes a message, the reservation at the end of a run, a queue built late. Eight negative controls | `crates/actor/bundle/specs/mailbox_closing_queue.qnt` |
+| Model of the move to a queue that the guardian has just built, with sends and the steps of a close between its steps. Four negative controls | `crates/actor/bundle/specs/unstarted_queue.qnt` |
 | Replays of the three models on the real queue and the real mailbox | `unbounded_queue_mbt_test.rs`, `mailbox_closing_queue_mbt_test.rs`, `unstarted_queue_mbt_test.rs` |
 | Replays of the count, now on a bounded queue | `mailbox_send_admission_mbt_test.rs` |
 | The memory orders. loom runs the real queue and the real mailbox through every order of a send against a take, a count, a close and the end of a run, with the older values that a load may return. It finds a failure when the fence, every `Acquire` or every `Release` is left out | `tools/kernel-loom-tests` (`default_queue.rs`, `wake_up.rs`), in the job `check` of CI |

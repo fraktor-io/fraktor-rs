@@ -890,13 +890,12 @@ impl<'a> ActorContext<'a> {
     })
   }
 
-  /// Returns whether `target` no longer has a running actor behind it.
+  /// Returns whether the actor behind `target` has ended.
   ///
-  /// Mirrors `ActorRef.isTerminated` from inside an actor: a handle reports
-  /// false while its actor runs and true once the actor has stopped. A handle
-  /// to a restarted actor keeps reporting false after the restart. A handle of
-  /// another system, or the reply address of an `ask`, has no cell here and
-  /// reports true, the same limit `watch` documents.
+  /// Mirrors `ActorRef.isTerminated` from inside an actor, and answers as
+  /// [`ActorSystem::is_actor_terminated`](crate::kernel::actor::actor_system::ActorSystem::is_actor_terminated)
+  /// does, with the same limits: false until the mailbox of the actor is
+  /// closed, whatever the actor does, also after a restart.
   pub fn is_terminated(&self, target: &ActorRef) -> bool {
     self.shared.is_actor_terminated(target)
   }

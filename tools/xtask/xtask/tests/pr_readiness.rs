@@ -98,8 +98,13 @@ impl Run {
   }
 
   fn exit_code_of(&self, command: &str, name: &str, event: Value) -> i32 {
+    self.command(command, name, event).status().unwrap().code().expect("reconcile terminated by signal")
+  }
+
+  fn command(&self, command: &str, name: &str, event: Value) -> Command {
     self.set("event", event);
-    Command::new(env!("CARGO_BIN_EXE_pr-readiness"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_pr-readiness"));
+    process
       .arg(command)
       .current_dir(&self.0)
       .env_clear()
@@ -109,11 +114,8 @@ impl Run {
       .env("GITHUB_EVENT_NAME", name)
       .env("GITHUB_EVENT_PATH", "event")
       .stdout(fs::File::create(self.0.join("stdout")).unwrap())
-      .stderr(fs::File::create(self.0.join("stderr")).unwrap())
-      .status()
-      .unwrap()
-      .code()
-      .expect("reconcile terminated by signal")
+      .stderr(fs::File::create(self.0.join("stderr")).unwrap());
+    process
   }
 
   fn sweep(&self) -> bool {
@@ -703,6 +705,8 @@ fn selection() {
 mod ci_success;
 #[path = "pr_readiness/protection_pin.rs"]
 mod protection_pin;
+#[path = "pr_readiness/publisher_queue.rs"]
+mod publisher_queue;
 mod replay {
   use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
   use std::{cell::Cell, collections::BTreeSet, fs, rc::Rc, thread};
