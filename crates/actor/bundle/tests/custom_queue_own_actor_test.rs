@@ -1,4 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
 
 //! A custom queue that sends `stop` or `watch` to its own actor from one of
 //! its methods, on the library's own host.
@@ -125,10 +139,10 @@ impl MessageQueueFactory for Factory {
   }
 }
 
-type Events = Arc<Mutex<mpsc::Sender<&'static str>>>;
+type Reports = Arc<Mutex<mpsc::Sender<&'static str>>>;
 
 /// The actor behind the queue.
-struct Child(Events);
+struct Child(Reports);
 
 impl Actor for Child {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
@@ -143,7 +157,7 @@ impl Actor for Child {
 
 /// Starts the child, watches it, and stops it when a message says so.
 struct Parent {
-  events: Events,
+  events: Reports,
   children: Arc<Mutex<mpsc::Sender<ActorRef>>>,
   child: Option<ActorRef>,
 }
@@ -180,7 +194,7 @@ impl Actor for Bystander {
 struct Stage {
   system: ActorSystem,
   plan: Arc<Plan>,
-  events: Events,
+  events: Reports,
   seen: mpsc::Receiver<&'static str>,
 }
 
