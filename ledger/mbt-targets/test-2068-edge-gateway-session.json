@@ -10,7 +10,7 @@
     "observation": "The state, credits, queue length, connection, and the received, delivered, dropped, and dead-lettered messages agree with 400 random walks of the spec, and each of the fourteen spec mutants diverges only at the actions and fields listed for it.",
     "pending": {
       "reach": "The local edge_gateway_session_matches_quint_spec replay asserts that the walks take all fifteen actions. The run of the quint job (shard 2) is pending.",
-      "quint": "Local quint runs report a violation of each of the six invariants for at least one mutant, and quint verify reports no violation within 4 steps. A CI verification job is pending.",
+      "quint": "Local quint runs report a violation of each of the six invariants for at least one mutant, and quint verify reports no violation within 3 steps. A CI verification job is pending.",
       "rust": "The local edge_gateway_session_rejects_each_mutant replay checks every divergence of all fourteen mutants against its list. The run of the quint job (shard 2) is pending.",
       "before_fix": "The behavior is newly introduced under #2068; there is no prior implementation to run."
     }
