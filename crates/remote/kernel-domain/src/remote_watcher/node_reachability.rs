@@ -22,11 +22,8 @@
 pub enum NodeReachability {
   /// The node is currently considered reachable (or has not yet missed heartbeats).
   Reachable,
-  /// The failure detector marked the node unreachable and `AddressTerminated` was emitted,
-  /// while quarantine has not yet sealed recovery.
+  /// The failure detector marked the node unreachable and `AddressTerminated` was emitted.
   Unreachable,
-  /// The node has been quarantined; re-reachable recovery and heartbeats are blocked.
-  Quarantined,
 }
 
 impl NodeReachability {
@@ -36,15 +33,9 @@ impl NodeReachability {
     matches!(self, Self::Reachable)
   }
 
-  /// Returns `true` when the node is unreachable and not yet quarantined.
+  /// Returns `true` when the node is unreachable.
   #[must_use]
   pub const fn is_unreachable(&self) -> bool {
     matches!(self, Self::Unreachable)
-  }
-
-  /// Returns `true` when the node has been quarantined.
-  #[must_use]
-  pub const fn is_quarantined(&self) -> bool {
-    matches!(self, Self::Quarantined)
   }
 }

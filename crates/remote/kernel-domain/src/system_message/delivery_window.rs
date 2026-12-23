@@ -116,7 +116,7 @@ impl DeliveryWindow {
   /// Returns `true` when a `ClearSystemMessageDelivery(announced_incarnation)` notice
   /// should clear a stage whose last observed incarnation is `observed_incarnation`.
   #[must_use]
-  pub const fn should_clear_for_incarnation(observed_incarnation: u64, announced_incarnation: u64) -> bool {
+  pub const fn should_clear_for_incarnation(observed_incarnation: u32, announced_incarnation: u32) -> bool {
     announced_incarnation <= observed_incarnation
   }
 
