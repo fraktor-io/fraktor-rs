@@ -11,8 +11,8 @@
     "pending": {
       "reach": "The positive replay asserts that the walks take every action. Its first run is pending.",
       "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",
-      "rust": "The negative replay names every divergence of each mutant. The run of the quint job (shard 1) is pending.",
-      "before_fix": "On main at 3a75c2129 the actor heard nothing of a panic of a later poll: a local run of the tests of the first version of this change, which waited for the actor to fail, timed out there. There is no CI record."
+      "rust": "The negative replay names every divergence of each mutant. The set it expects is what the 400 walks of the fixed seed 0x2065 reach with the pinned Quint version, not every divergence the spec allows: another seed or version may reach others, and the set then has to be read again. The run of the quint job (shard 1) is pending.",
+      "before_fix": "A local run of the present tests at e4845226f, which has them but not the fix, failed in a_piped_future_that_panics_at_a_later_poll_gives_the_function_a_failure and a_piped_future_that_panics_at_its_first_poll_gives_the_function_a_failure of pipe_to_self_panic_test. There is no CI record."
     }
   }
 }

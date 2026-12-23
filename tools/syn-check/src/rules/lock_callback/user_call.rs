@@ -14,6 +14,17 @@ const COMPARE_METHODS: [(&str, &[&str]); 3] = [
   ("Ord", &["cmp", "binary_search"]),
 ];
 
+/// The questions about the type of a message that a `MessageEnvelope` answers,
+/// which a user may implement: the kernel's two and the trait's own.
+const ENVELOPE_METHODS: [&str; 3] = ["marker_type_id", "message_type_id", "receive_timeout_type_id"];
+
+/// The question of [`ENVELOPE_METHODS`] that `call` asks.
+pub(super) fn envelope_question(call: &ExprMethodCall) -> Option<String> {
+  let name = call.method.to_string();
+  (ENVELOPE_METHODS.contains(&name.as_str()) && call.args.is_empty())
+    .then(|| format!("`{name}`（`MessageEnvelope` の実装）"))
+}
+
 /// What a method call under a live guard runs, when it runs code the caller
 /// does not own.
 ///
@@ -24,6 +35,9 @@ pub(super) fn method(call: &ExprMethodCall, cx: &FnContext<'_>) -> Option<String
   let name = call.method.to_string();
   if (name == "wake" || name == "wake_by_ref") && call.args.is_empty() {
     return Some(format!("`Waker::{name}`"));
+  }
+  if let Some(question) = envelope_question(call) {
+    return Some(question);
   }
   if CLONE_METHODS.contains(&name.as_str()) && clones_bound_generic(&call.receiver, cx) {
     return Some(format!("`{name}`（`Clone` の実装）"));
