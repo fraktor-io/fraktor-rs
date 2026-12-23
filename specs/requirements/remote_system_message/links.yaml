@@ -167,6 +167,8 @@ scenarios:
     - send
     - takeMessage
     - resendTick
+    - takeDeadLetters
+    - restart
     - requestClear
     - newIncarnation
     mbt_replays:
@@ -174,6 +176,7 @@ scenarios:
     rust_tests:
     - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::stopped_stage_does_not_reopen_on_new_incarnation
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::dead_letters_are_handed_over_once_and_not_kept_over_a_restart
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-138
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156

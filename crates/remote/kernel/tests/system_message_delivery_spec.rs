@@ -701,3 +701,19 @@ fn a_quarantine_before_the_handshake_is_ignored() {
   assert!(delivery.complete_handshake(ADDRESS_B_UID));
   assert_eq!(delivery.send("m1".to_owned()), Ok(()));
 }
+
+/// Pekko sends each payload to the dead letters once (`SystemMessageDelivery.scala:268-273,311-315`).
+#[test]
+fn dead_letters_are_handed_over_once_and_not_kept_over_a_restart() {
+  let mut delivery =
+    SystemMessageDelivery::new(Some(ADDRESS_B_UID), MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS);
+  for round in 1..=3 {
+    let (sent, queued) = (format!("sent {round}"), format!("queued {round}"));
+    assert!(matches!(send_and_take(&mut delivery, sent.clone()), Some(TakeOutcome::Sent(_))));
+    assert_eq!(delivery.send(queued.clone()), Ok(()));
+    assert!(delivery.stop());
+    assert_eq!(delivery.take_dead_letters(), [sent, queued], "only what this stage left");
+    assert!(delivery.dead_letters().is_empty());
+    assert!(delivery.restart());
+  }
+}

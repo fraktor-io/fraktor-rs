@@ -5129,6 +5129,7 @@ pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDel
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::retry_head(&self) -> Option<SeqNo>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::send(&mut self, payload: T) -> Result<(), (SendRefusal, T)>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::stop(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::take_dead_letters(&mut self) -> Vec<T>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::take_next(&mut self) -> Option<TakeOutcome<T>> where T: Clone	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::upstream_finished(&mut self) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::wait_without_ack(&mut self) -> bool	remote-system-message-runtime

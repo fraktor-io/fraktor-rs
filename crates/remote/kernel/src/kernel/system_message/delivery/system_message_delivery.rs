@@ -21,6 +21,7 @@ use alloc::{
   collections::{BTreeSet, VecDeque},
   vec::Vec,
 };
+use core::mem;
 
 use fraktor_remote_kernel_domain::{
   association_state::AssociationIncarnation,
@@ -151,10 +152,18 @@ impl<T> SystemMessageDelivery<T> {
   }
 
   /// Payloads routed to dead letters on overflow, incarnation change, clear, expiration, or
-  /// the end of the stage or its control queue.
+  /// the end of the stage or its control queue, and not taken yet with [`Self::take_dead_letters`].
   #[must_use]
   pub fn dead_letters(&self) -> &[T] {
     &self.dead_letters
+  }
+
+  /// Hands over the payloads routed to dead letters, oldest first, and keeps none of them. Pekko sends
+  /// them to the dead letters at once (`SystemMessageDelivery.scala:268-273,311-315`), so the caller takes
+  /// them after every call that can route some. They do not pile up over the restarts of the stage then.
+  #[must_use = "the payloads are gone from the stage"]
+  pub fn take_dead_letters(&mut self) -> Vec<T> {
+    mem::take(&mut self.dead_letters)
   }
 
   /// Whether the caller has to quarantine the peer because system messages were still unacknowledged or

@@ -117,6 +117,17 @@ impl Harness {
     harness
   }
 
+  /// The state of `initPastDeadline`: message 1 waited for a reply until the deadline, and message 2 is queued.
+  fn past_deadline() -> Self {
+    let mut harness = Self::new(1);
+    harness.send_and_take(1);
+    for _ in 0..2 {
+      assert!(harness.delivery.wait_without_ack());
+    }
+    harness.send();
+    harness
+  }
+
   fn send_and_take(&mut self, count: usize) {
     for _ in 0..count {
       self.send();
@@ -199,6 +210,7 @@ impl Replayed for Harness {
       | "init" => *self = Self::new(picks.get("firstUid")),
       | "initForAckThree" => *self = Self::with_ack_three(),
       | "initForRetry" => *self = Self::with_retry(),
+      | "initPastDeadline" => *self = Self::past_deadline(),
       | "send" | "sendToQuarantined" | "fullQueueKeepsPeer" | "quarantineUnknown" => self.send(),
       | "takeMessage" | "takeClear" | "pullInput" | "forgetInFlight" | "overflow" | "skipOfferDeadline"
       | "clearByUid" | "clearJumps" | "takeInResend" => self.take_next(),
@@ -229,6 +241,10 @@ impl Replayed for Harness {
       | "upstreamFinished" | "keepQueue" => assert!(self.delivery.upstream_finished()),
       | "waitWithoutAck" => assert!(self.delivery.wait_without_ack()),
       | "stopStage" | "keepOnStop" => self.stop(),
+      | "takeDeadLetters" | "keepDeadLetters" => {
+        let waiting = self.delivery.dead_letters().to_vec();
+        assert_eq!(self.delivery.take_dead_letters(), waiting);
+      },
       | "restart" | "restartForgetsQuarantine" => assert!(self.delivery.restart()),
       | "requestClear" => self.request_clear(picks.get("uid")),
       | "forgetRepeatedClear" => self.request_clear(3 - self.peer()),
@@ -337,6 +353,7 @@ fn remote_system_message_matches_quint_spec() {
     "send",
     "stopStage",
     "takeClear",
+    "takeDeadLetters",
     "takeMessage",
     "untrustedReply",
     "upstreamFinished",
@@ -389,8 +406,8 @@ fn remote_system_message_rejects_each_mutant() {
     ("initForRetry", "mutantForgetQuarantineStep", "forgetQuarantine", &["delivery.peerQuarantined"]),
     ("initForRetry", "mutantDropTakenStep", "dropTaken", &["wire"]),
     ("init", "mutantKeepOnStopStep", "keepOnStop", &ended),
-    ("init", "mutantSkipOfferDeadlineStep", "skipOfferDeadline", &ended),
-    ("init", "mutantSkipRetryDeadlineStep", "skipRetryDeadline", &ended),
+    ("initPastDeadline", "mutantSkipOfferDeadlineStep", "skipOfferDeadline", &ended),
+    ("initPastDeadline", "mutantSkipRetryDeadlineStep", "skipRetryDeadline", &ended),
     ("init", "mutantClearByUidStep", "clearByUid", &cleared),
     ("init", "mutantClearJumpsStep", "clearJumps", &taken),
     (
@@ -399,6 +416,7 @@ fn remote_system_message_rejects_each_mutant() {
       "keepQueue",
       &["delivery.deadLetters", "delivery.quarantineOnStop", "delivery.queue"],
     ),
+    ("init", "mutantKeepDeadLettersStep", "keepDeadLetters", &["delivery.deadLetters"]),
     ("init", "mutantForgetRepeatedClearStep", "forgetRepeatedClear", &["delivery.queue"]),
     ("initForRetry", "mutantTakeInResendStep", "takeInResend", &taken),
     ("init", "mutantSendToQuarantinedStep", "sendToQuarantined", &["delivery.queue"]),

@@ -34,7 +34,9 @@
 //   ended (Association.scala:965-1000). Here the caller does that with `restart`.
 // - Time is counted in ticks (`ackAge`), not nanoseconds. Pekko starts its resend timer again with every
 //   message (261); here the caller has the timer and calls `resend_tick`, and a tick may come at any time.
-// - `decision`, `reception`, `deadLetters`, and `last` exist only to observe the walk. Pekko has no such state.
+// - `deadLetters` counts what waits for the caller, which takes it with `takeDeadLetters`. Pekko sends each
+//   message to the dead letters at once (268-273,311-315).
+// - `decision`, `reception`, and `last` exist only to observe the walk. Pekko has no such state.
 //
 // Actions and the production code they replay on: every action of `step` calls the method of the same
 // name on `SystemMessageDelivery`, except `takeMessage`, `takeClear`, and `pullInput` (`take_next`),
@@ -434,6 +436,12 @@ module remote_system_message {
 
   action restart = restartWith(true)
 
+  action takeDeadLetters = all {
+    delivery.deadLetters != 0,
+    delivery' = { ...delivery, deadLetters: 0 },
+    wire' = wire, last' = last,
+  }
+
   action step = {
     nondet uid = Set(1, 2).oneOf()
     nondet seq = sequenceNumbers.oneOf()
@@ -442,7 +450,7 @@ module remote_system_message {
       send, takeMessage, takeClear, pullInput, loseCopy(seq), receive(uid, seq), acceptReply,
       untrustedReply({ kind: kind, uid: uid, seq: seq }), applyReply,
       resendTick, resend, idleTransport, resumeTransport, upstreamFinished,
-      waitWithoutAck, stopStage, restart, requestClear(uid), completeHandshake(uid), newIncarnation,
+      waitWithoutAck, stopStage, restart, takeDeadLetters, requestClear(uid), completeHandshake(uid), newIncarnation,
     }
   }
 
@@ -552,6 +560,7 @@ module remote_system_message {
   action takeInResend = all { not(mayTake(delivery, true)), takeMessageWith(true, true, true, false) }
   action sendToQuarantined = all { delivery.peerQuarantined and not(queueFull(delivery)), sendWith(false, true) }
   action restartForgetsQuarantine = all { delivery.peerQuarantined, restartWith(false) }
+  action keepDeadLetters = all { delivery.deadLetters != 0, delivery' = delivery, wire' = wire, last' = last }
   action keepQueue = all { delivery.queue != List(), upstreamFinishedWith(false) }
   action limitReplies = all {
     delivery.waitingReplies.length() == 2,
@@ -577,6 +586,7 @@ module remote_system_message {
   action mutantSkipRetryDeadlineStep = any { step, skipRetryDeadline }
   action mutantClearByUidStep = any { step, clearByUid }
   action mutantClearJumpsStep = any { step, clearJumps }
+  action mutantKeepDeadLettersStep = any { step, keepDeadLetters }
   action mutantKeepQueueStep = any { step, keepQueue }
   action mutantForgetRepeatedClearStep = any { step, forgetRepeatedClear }
   action mutantTakeInResendStep = any { step, takeInResend }
@@ -613,6 +623,13 @@ module remote_system_message {
 
   // repliesAndTheResendTest reaches this state through the ordinary actions.
   action initForRetry = all { delivery' = replyWaitsInResend, wire' = Set(1, 2), last' = nothingYet }
+
+  pure val sendPastDeadline = {
+    ...fresh(1), highest: 1, pending: Set(1), ackAge: giveUpAge, demand: false, queue: List(System),
+  }
+
+  // bugOfferAfterDeadlineTest reaches this state through the ordinary actions.
+  action initPastDeadline = all { delivery' = sendPastDeadline, wire' = Set(1), last' = nothingYet }
 
   run inFlightAndCumulativeAckTest =
     offerTwo.expect(delivery.pending == Set(1, 2) and wire == Set(1, 2))
@@ -770,7 +787,7 @@ module remote_system_message {
     start.then(offer).then(stopStage).expect(delivery.quarantineOnStop)
       .then(newIncarnation).expect(delivery.phase == Stopped and delivery.peer == 2 and delivery.incarnation == 1)
       .then(requestClear(2)).expect(delivery.peerQuarantined and delivery.queue == List())
-      .then(newIncarnation).then(restart)
+      .then(newIncarnation).then(takeDeadLetters).then(restart).expect(delivery.deadLetters == 0)
       .expect(delivery.phase == Open and delivery.incarnation == 3 and delivery.quarantined == Set(2))
       .then(offer).expect(delivery.pending == Set(1) and wire == Set(1))
 
@@ -822,7 +839,7 @@ module remote_system_message {
   run bugKeepUnexecutedOnStopTest = twoWaitingReplies.then(stopWith(false)).expect(not(stoppedStageClean))
 
   run bugOfferAfterDeadlineTest =
-    pastDeadline.then(send).then(skipOfferDeadline).expect(not(expiredEventEndsDelivery))
+    pastDeadline.then(send).expect(delivery == sendPastDeadline and wire == Set(1)).then(skipOfferDeadline).expect(not(expiredEventEndsDelivery))
 
   run bugRetryAfterDeadlineTest = pastDeadline.then(resendTickWith(false)).expect(not(expiredEventEndsDelivery))
 
