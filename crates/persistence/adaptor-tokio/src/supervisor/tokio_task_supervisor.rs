@@ -298,10 +298,11 @@ async fn execute_request<R: PersistencePluginRegistry>(
   registry: Arc<Mutex<R>>,
   request: TokioPersistenceRequest,
 ) -> TokioPersistenceResponse {
-  let mut guard = registry.lock().await;
+  let guard = registry.lock().await;
+  let registry = &*guard;
   match request {
     | TokioPersistenceRequest::WriteMessages { plugin_id, batches } => {
-      exec_write(&mut *guard, plugin_id.as_ref(), batches).await
+      exec_write(registry, plugin_id.as_ref(), batches).await
     },
     | TokioPersistenceRequest::ReplayMessages {
       plugin_id,
@@ -322,40 +323,40 @@ async fn execute_request<R: PersistencePluginRegistry>(
         raw_offset,
         max,
       };
-      exec_replay(&mut *guard, plugin_id.as_ref(), read).await
+      exec_replay(registry, plugin_id.as_ref(), read).await
     },
     | TokioPersistenceRequest::DeleteMessagesTo { plugin_id, persistence_id, to_sequence_nr } => {
-      exec_delete_messages(&mut *guard, plugin_id.as_ref(), &persistence_id, to_sequence_nr).await
+      exec_delete_messages(registry, plugin_id.as_ref(), &persistence_id, to_sequence_nr).await
     },
     | TokioPersistenceRequest::ReadHighestSequenceNr { plugin_id, persistence_id, from_sequence_nr } => {
-      exec_read_highest(&mut *guard, plugin_id.as_ref(), &persistence_id, from_sequence_nr).await
+      exec_read_highest(registry, plugin_id.as_ref(), &persistence_id, from_sequence_nr).await
     },
     | TokioPersistenceRequest::LoadSnapshot { plugin_id, persistence_id, selection } => {
-      exec_load_snapshot(&mut *guard, plugin_id.as_ref(), &persistence_id, selection).await
+      exec_load_snapshot(registry, plugin_id.as_ref(), &persistence_id, selection).await
     },
     | TokioPersistenceRequest::SaveSnapshot { plugin_id, snapshot } => {
-      exec_save_snapshot(&mut *guard, plugin_id.as_ref(), snapshot).await
+      exec_save_snapshot(registry, plugin_id.as_ref(), snapshot).await
     },
     | TokioPersistenceRequest::DeleteSnapshot { plugin_id, persistence_id, sequence_nr, timestamp_millis } => {
-      exec_delete_snapshot(&mut *guard, plugin_id.as_ref(), &persistence_id, sequence_nr, timestamp_millis).await
+      exec_delete_snapshot(registry, plugin_id.as_ref(), &persistence_id, sequence_nr, timestamp_millis).await
     },
     | TokioPersistenceRequest::DeleteSnapshots { plugin_id, persistence_id, selection } => {
-      exec_delete_snapshots(&mut *guard, plugin_id.as_ref(), &persistence_id, selection).await
+      exec_delete_snapshots(registry, plugin_id.as_ref(), &persistence_id, selection).await
     },
     | TokioPersistenceRequest::GetObject { plugin_id, persistence_id } => {
-      exec_get_object(&mut *guard, plugin_id.as_ref(), &persistence_id).await
+      exec_get_object(registry, plugin_id.as_ref(), &persistence_id).await
     },
     | TokioPersistenceRequest::UpsertObject { plugin_id, record } => {
-      exec_upsert_object(&mut *guard, plugin_id.as_ref(), record).await
+      exec_upsert_object(registry, plugin_id.as_ref(), record).await
     },
     | TokioPersistenceRequest::DeleteObject { plugin_id, persistence_id, expected_revision } => {
-      exec_delete_object(&mut *guard, plugin_id.as_ref(), &persistence_id, expected_revision).await
+      exec_delete_object(registry, plugin_id.as_ref(), &persistence_id, expected_revision).await
     },
   }
 }
 
 async fn exec_write<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   batches: Vec<JournalWriteBatch>,
 ) -> TokioPersistenceResponse {
@@ -366,7 +367,7 @@ async fn exec_write<R: PersistencePluginRegistry>(
 }
 
 async fn exec_replay<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   read: ReplayRead<'_>,
 ) -> TokioPersistenceResponse {
@@ -377,7 +378,7 @@ async fn exec_replay<R: PersistencePluginRegistry>(
 }
 
 async fn exec_delete_messages<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   to_sequence_nr: u64,
@@ -391,7 +392,7 @@ async fn exec_delete_messages<R: PersistencePluginRegistry>(
 }
 
 async fn exec_read_highest<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   from_sequence_nr: u64,
@@ -405,7 +406,7 @@ async fn exec_read_highest<R: PersistencePluginRegistry>(
 }
 
 async fn exec_load_snapshot<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   selection: SnapshotSelection,
@@ -417,7 +418,7 @@ async fn exec_load_snapshot<R: PersistencePluginRegistry>(
 }
 
 async fn exec_save_snapshot<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   snapshot: SnapshotRecord,
 ) -> TokioPersistenceResponse {
@@ -428,7 +429,7 @@ async fn exec_save_snapshot<R: PersistencePluginRegistry>(
 }
 
 async fn exec_delete_snapshot<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   sequence_nr: u64,
@@ -443,7 +444,7 @@ async fn exec_delete_snapshot<R: PersistencePluginRegistry>(
 }
 
 async fn exec_delete_snapshots<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   selection: SnapshotSelection,
@@ -457,7 +458,7 @@ async fn exec_delete_snapshots<R: PersistencePluginRegistry>(
 }
 
 async fn exec_get_object<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
 ) -> TokioPersistenceResponse {
@@ -468,7 +469,7 @@ async fn exec_get_object<R: PersistencePluginRegistry>(
 }
 
 async fn exec_upsert_object<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   record: DurableStateRecord,
 ) -> TokioPersistenceResponse {
@@ -479,7 +480,7 @@ async fn exec_upsert_object<R: PersistencePluginRegistry>(
 }
 
 async fn exec_delete_object<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   expected_revision: Option<u64>,

@@ -44,7 +44,7 @@ impl JournalPort for ReadyJournal {
   type ReplayFuture<'a> = Ready<ReplayResult>;
   type WriteFuture<'a> = Ready<WriteResult>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     ready(Ok(vec![Ok(()); batches.len()]))
   }
 
@@ -52,7 +52,7 @@ impl JournalPort for ReadyJournal {
     ready(Ok(Vec::new()))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, _persistence_id: &'a str, _to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, _persistence_id: &'a str, _to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
   }
 

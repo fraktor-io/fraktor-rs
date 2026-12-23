@@ -54,7 +54,7 @@ impl JournalPort for OpenJournal {
   type ReplayFuture<'a> = Ready<ReplayResult>;
   type WriteFuture<'a> = Pin<Box<dyn Future<Output = WriteResult> + Send + 'a>>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let mut answers = self.0.clone();
     Box::pin(async move {
       answers.wait_for(|answer| *answer).await.expect("the test keeps the sender");
@@ -66,7 +66,7 @@ impl JournalPort for OpenJournal {
     ready(Ok(Vec::new()))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
   }
 

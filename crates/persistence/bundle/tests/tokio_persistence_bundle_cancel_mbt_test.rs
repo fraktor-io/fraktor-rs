@@ -125,7 +125,7 @@ impl JournalPort for ControllableJournal {
   type ReplayFuture<'a> = ToggleFuture<ReplayResult>;
   type WriteFuture<'a> = ToggleFuture<WriteResult>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     if self.flags.stall_write.load(Ordering::SeqCst) {
       return ToggleFuture::Pending;
     }
@@ -144,7 +144,7 @@ impl JournalPort for ControllableJournal {
     ToggleFuture::Ready(Some(out))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
     let out = StdPersistenceBundle::sync_driver()
       .drive(self.inner.delete_messages_to(persistence_id, to_sequence_nr))
       .expect("in-memory delete");
@@ -193,14 +193,14 @@ impl SnapshotStorePort for ControllableSnapshotStore {
     ToggleFuture::Ready(Some(out))
   }
 
-  fn save_snapshot(&mut self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+  fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
     let out =
       StdPersistenceBundle::sync_driver().drive(self.inner.save_snapshot(snapshot)).expect("in-memory snapshot save");
     ToggleFuture::Ready(Some(out))
   }
 
   fn delete_snapshot<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     sequence_nr: u64,
     timestamp_millis: Option<u64>,
@@ -212,7 +212,7 @@ impl SnapshotStorePort for ControllableSnapshotStore {
   }
 
   fn delete_snapshots<'a>(
-    &'a mut self,
+    &'a self,
     persistence_id: &'a str,
     criteria: SnapshotSelection,
   ) -> Self::DeleteManyFuture<'a> {
@@ -347,7 +347,7 @@ impl TokioBundleCancelMbt {
     self.flags.clear_all();
     self
       .runtime
-      .block_on(TokioPersistenceBundle::recover_actor(&self.driver, &mut self.registry, &self.config, &mut self.actor))
+      .block_on(TokioPersistenceBundle::recover_actor(&self.driver, &self.registry, &self.config, &mut self.actor))
       .expect("recover_actor should succeed");
     self.awaiting_backoff = false;
   }
@@ -361,7 +361,7 @@ impl TokioBundleCancelMbt {
     }
     let old_session = self.actor.session_id();
     let driver = &self.driver;
-    let registry = &mut self.registry;
+    let registry = &self.registry;
     let config = &self.config;
     let actor = &mut self.actor;
     self.runtime.block_on(async {
@@ -391,7 +391,7 @@ impl TokioBundleCancelMbt {
       .runtime
       .block_on(TokioPersistenceBundle::persist_events(
         &self.driver,
-        &mut self.registry,
+        &self.registry,
         &self.config,
         &mut self.actor,
         vec![event_rec(b"ok")],
@@ -412,7 +412,7 @@ impl TokioBundleCancelMbt {
     }
     let old_session = self.actor.session_id();
     let driver = &self.driver;
-    let registry = &mut self.registry;
+    let registry = &self.registry;
     let config = &self.config;
     let actor = &mut self.actor;
     self.runtime.block_on(async {
@@ -461,7 +461,7 @@ impl TokioBundleCancelMbt {
       .runtime
       .block_on(TokioPersistenceBundle::persist_events(
         &self.driver,
-        &mut self.registry,
+        &self.registry,
         &self.config,
         &mut self.actor,
         vec![event_rec(b"rejected")],

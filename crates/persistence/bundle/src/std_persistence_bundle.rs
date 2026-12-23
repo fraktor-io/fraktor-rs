@@ -93,7 +93,7 @@ impl StdPersistenceBundle {
   /// Returns [`DriverError`] if any storage wait is interrupted by timeout or shutdown.
   pub fn recover_actor<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &SyncDriver,
-    registry: &mut R,
+    registry: &R,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
   ) -> Result<Vec<PersistenceOutcome<M>>, DriverError> {
@@ -116,7 +116,7 @@ impl StdPersistenceBundle {
   /// Returns [`DriverError`] if awaiting the write is interrupted by timeout or shutdown.
   pub fn persist_events<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &SyncDriver,
-    registry: &mut R,
+    registry: &R,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     events: Vec<JournalRecord>,
@@ -145,7 +145,7 @@ impl StdPersistenceBundle {
 
 struct StdRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized> {
   driver: &'a SyncDriver,
-  registry: &'a mut R,
+  registry: &'a R,
   config: &'a PersistenceConfig,
   actor: &'a mut PersistentActor<M>,
   outcomes: Vec<PersistenceOutcome<M>>,

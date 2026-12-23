@@ -261,19 +261,19 @@ impl SnapshotStorePort for LocalSnapshotStore {
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_load(&pid, criteria))
   }
 
-  fn save_snapshot(&mut self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+  fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
     let core = Arc::clone(&self.core);
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_save(snapshot))
   }
 
-  fn delete_snapshot<'a>(&'a mut self, pid: &'a str, seq: u64, ts: Option<u64>) -> Self::DeleteFuture<'a> {
+  fn delete_snapshot<'a>(&'a self, pid: &'a str, seq: u64, ts: Option<u64>) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(Arc::clone(&self.executor), move || {
       core.delete_matching(&pid, |s, t| s == seq && ts.is_none_or(|target| t == target))
     })
   }
 
-  fn delete_snapshots<'a>(&'a mut self, pid: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+  fn delete_snapshots<'a>(&'a self, pid: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(Arc::clone(&self.executor), move || {
       core.delete_matching(&pid, |s, t| criteria.matches(s, t))

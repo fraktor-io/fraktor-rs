@@ -91,7 +91,7 @@ impl TokioPersistenceBundle {
   /// Returns [`TokioDriverError`] if awaiting any storage operation is interrupted.
   pub async fn recover_actor<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &TokioDriver,
-    registry: &mut R,
+    registry: &R,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
   ) -> Result<Vec<PersistenceOutcome<M>>, TokioDriverError> {
@@ -116,7 +116,7 @@ impl TokioPersistenceBundle {
   /// Returns [`TokioDriverError`] if awaiting the write is interrupted.
   pub async fn persist_events<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &TokioDriver,
-    registry: &mut R,
+    registry: &R,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     events: Vec<JournalRecord>,
@@ -181,7 +181,7 @@ impl<M> Drop for InFlightCancelGuard<'_, M> {
 
 struct TokioRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized> {
   driver: &'a TokioDriver,
-  registry: &'a mut R,
+  registry: &'a R,
   config: &'a PersistenceConfig,
   actor: &'a mut PersistentActor<M>,
   outcomes: Vec<PersistenceOutcome<M>>,

@@ -129,13 +129,13 @@ impl SyncDriver {
   /// Returns [`DriverError`] if the wait is interrupted by shutdown or timeout.
   pub fn drive_journal<R, T, F>(
     &self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     op: F,
   ) -> Result<Result<T, JournalError>, DriverError>
   where
     R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>,
+    F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>,
   {
     let journal = match resolve_journal(registry, plugin_id) {
       | Ok(journal) => journal,
@@ -151,13 +151,13 @@ impl SyncDriver {
   /// Returns [`DriverError`] if the wait is interrupted by shutdown or timeout.
   pub fn drive_journal_replay<R, F>(
     &self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     op: F,
   ) -> Result<ReplayResult, DriverError>
   where
     R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>,
+    F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>,
   {
     let journal = match resolve_journal(registry, plugin_id) {
       | Ok(journal) => journal,
@@ -173,13 +173,13 @@ impl SyncDriver {
   /// Returns [`DriverError`] if the wait is interrupted by shutdown or timeout.
   pub fn drive_snapshot_store<R, T, F>(
     &self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     op: F,
   ) -> Result<Result<T, SnapshotError>, DriverError>
   where
     R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a mut dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>,
+    F: for<'a> FnOnce(&'a dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>,
   {
     let store = match resolve_snapshot_store(registry, plugin_id) {
       | Ok(store) => store,
@@ -195,13 +195,13 @@ impl SyncDriver {
   /// Returns [`DriverError`] if the wait is interrupted by shutdown or timeout.
   pub fn drive_durable_state_store<R, T, F>(
     &self,
-    registry: &mut R,
+    registry: &R,
     plugin_id: Option<&PersistencePluginId>,
     op: F,
   ) -> Result<Result<T, DurableStateError>, DriverError>
   where
     R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a mut dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>,
+    F: for<'a> FnOnce(&'a dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>,
   {
     let store = match resolve_durable_state_store(registry, plugin_id) {
       | Ok(store) => store,
