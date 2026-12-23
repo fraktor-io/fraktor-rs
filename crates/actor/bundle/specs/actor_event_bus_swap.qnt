@@ -46,7 +46,8 @@
 //     atomic step, and the kernel also runs on targets without an atomic
 //     swap. A section only copies or replaces the pointer, so `Read` stands
 //     for `mappings.get` and `Swap` for `compareAndSet`. A thread that finds
-//     the lock held waits.
+//     the lock held waits. docs/pekko-differences/2454-event-bus-pointer-lock.yaml
+//     says when the lock can go.
 //   - Each thread keeps the state it saw last (`seen`) and takes the lock to
 //     read only when the current state lies at another address. The bus is used
 //     by one thread at a time, so most calls find their state current, and
@@ -64,11 +65,12 @@
 //     The question is in the step of the swap: an end that comes between the two
 //     is found by both, as one is that comes just before the swap.
 //   - The callback ends no watch after the lines of its removals. An
-//     `Unregister` that follows `Terminated` does, and by the comment in :69-70
+//     `Unregister` that follows `Terminated` does, and by the comment in :70-71
 //     that can do no harm. It can when another thread subscribes the actor again
 //     while the unsubscriber takes out its pairs: the new watch goes, or the
 //     `Terminated` that it has brought (DeathWatch.scala:76, :83), and the new
-//     pair stays for good. Here it goes.
+//     pair stays for good. Here it goes, until one place does the work of the
+//     unsubscriber (#2524).
 //   - Pekko's unsubscriber publishes all lines, in the order of the sequence
 //     numbers. Here each thread publishes the lines of its own changes, so the
 //     lines of two threads may mix (#2524). The end of a subscriber that was not
@@ -81,7 +83,7 @@
 // is its own classifier: Pekko then refuses other subscribers
 // (EventBus.scala:319-320), and the bus does not yet (#2523). Pekko goes through
 // the classifiers in the order of its map. The bus takes the order of
-// `ActorRef::compare_to`, which is that of the numbers here.
+// `ActorRef::compare_to`, which is that of the numbers here (#2524).
 //
 // Assumed: an actor answers that it has ended before its end is told, so `ends`
 // comes before `tells`. Not modelled: a function reference that has children

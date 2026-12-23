@@ -2,7 +2,8 @@ category: Temporary
 topic: The debug events, the watches and the failures of an `ActorEventBus`, which has no unsubscriber actor
 pekko_source: >-
   actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35,44-72,
-  actor/src/main/scala/org/apache/pekko/event/EventBus.scala:419-430,
+  actor/src/main/scala/org/apache/pekko/event/EventBus.scala:343-357,419-430,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:76,82-84,
   actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:286
 current_behavior: >-
   In Pekko each bus has an unsubscriber, an actor of its own. subscribe and
@@ -28,15 +29,24 @@ current_behavior: >-
   fraktor does not lose the number. It watches such an actor and takes it out of
   the table when it stops. As long as no listener panics, the subscriptions, the
   answers of the calls and the deliveries are those that Pekko can have, apart
-  from #2523 and #2598. One outcome of Pekko does not occur here. An actor that
-  stops while another thread subscribes it again can stay in Pekko's table for
-  good, because an Unregister of its end also ends the new watch. fraktor takes
-  it out. This was read in the code of Pekko and not run.
+  from #2523, #2598 and the order below. One outcome of Pekko does not occur
+  here. An actor that stops while another thread subscribes it again can stay in
+  Pekko's table for good, because an Unregister of its end also ends the new
+  watch. fraktor takes it out, because the thread that tells an end calls no
+  unwatch after a removal. This was read in the code of Pekko and not run. The
+  order differs as well. An actor that stops leaves its classifiers one by one,
+  here in the order of ActorRef::compare_to, and in Pekko in that of a Scala map,
+  which keeps up to four keys in the order in which they came. Only a publish
+  between two of these removals can tell.
 issue: '#2524'
 resolution_plan: >-
   Design one place that does the work of the unsubscriber in the order of the
   numbers, and build it after the owner has approved the design (related to
   #2446). A listener that panics then has the same effect as in Pekko, also on
-  the subscriptions that follow. Add the numbers and broken versions of their
-  order to crates/actor/bundle/specs/actor_event_bus_swap.qnt.
+  the subscriptions that follow. An Unregister that follows an end then ends the
+  watch again, so the outcome that is missing here can occur. An actor that stops
+  then leaves its classifiers in the order of Pekko's map, as far as Scala fixes
+  it. Add the numbers and broken versions of their order to
+  crates/actor/bundle/specs/actor_event_bus_swap.qnt. Its broken versions in
+  which a removal ends a new watch then show the right behavior, so change them.
 status: open

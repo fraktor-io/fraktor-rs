@@ -1,0 +1,35 @@
+category: >-
+  Environment difference (Rust has no garbage collector that keeps a state alive
+  for a thread that has only read the pointer to it)
+topic: A lock on the pointer to the subscriptions of an `ActorEventBus`
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/event/EventBus.scala:299-300,309-330,
+  332-383,395-400
+current_behavior: >-
+  In Pekko the subscriptions of a bus are one immutable state in an
+  AtomicReference. get and compareAndSet take no lock, and no thread waits for
+  another one. In fraktor a lock guards the pointer to that state
+  (SharedMappings in actor_event_bus_mappings.rs). A section copies the pointer,
+  or compares it and replaces it. The next state is computed before the section,
+  the old one is dropped after it, and no code of a user runs inside. A thread
+  that finds the lock held waits for these few instructions. Each thread also
+  keeps the state that it saw last. It takes the lock to read only when the
+  current state lies at another address, so publish on a bus that nobody else
+  has changed costs one atomic load, like mappings.get. The lock changes no step
+  of a call, no answer and no delivery. Only the time of a call that meets
+  another one differs. No counted case observes this, because none measures that
+  time. The lock has steps of its own in
+  crates/actor/bundle/specs/actor_event_bus_swap.qnt.
+issue: '#2454'
+resolution_plan: >-
+  It stays, for this reason. A pointer that counts its holders cannot be read
+  and counted in one atomic step. Without a lock, an old state may be freed
+  between the two, so something has to free old states late. The garbage
+  collector does that for Pekko. core and alloc have nothing for it, and the
+  kernel takes no crate for it. A target without an atomic swap, such as
+  thumbv6m, needs a lock or masked interrupts in any case. The reason ends when
+  core or alloc has a counted pointer with an atomic compare-and-exchange for
+  the targets of the kernel, or when the kernel has its own way to free a shared
+  state late. SharedMappings then replaces its pointer without a lock, and this
+  entry is deleted.
+status: —
