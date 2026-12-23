@@ -3975,13 +3975,24 @@
     "scope": "GraphTerminalSource::completed and ::failed signal once at startup or on the first lazy pull. The replay checks error messages, graph completion and the entire probe log across idle execution, demand and cancellation before demand."
   },
   "stream-hub": {
+    "lean": [
+      "tools/lean/product/StreamHub/Proofs.lean#threshold_is_half_rounded_up",
+      "tools/lean/product/StreamHub/Proofs.lean#empty_buffer_is_rejected",
+      "tools/lean/product/StreamHub/Proofs.lean#new_demand_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#take_one_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#take_one_refuses_only_without_demand",
+      "tools/lean/product/StreamHub/Proofs.lean#on_read_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#on_read_returns_demand_in_batches",
+      "tools/lean/product/StreamHub/Proofs.lean#unread_never_exceeds_the_buffer",
+      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read"
+    ],
     "mbt": [
       "stream-hub"
     ],
     "quint": [
       "crates/stream/kernel/specs/hub.qnt#invariant"
     ],
-    "scope": "MergeHub admission, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
+    "scope": "MergeHub admission, demand of each producer, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
   },
   "stream-io-byte-cursor": {
     "mbt": [
