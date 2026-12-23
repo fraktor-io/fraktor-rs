@@ -85,15 +85,36 @@ const SUPERVISORS: [Supervisor; 4] = [Supervisor::Resume, Supervisor::Restart, S
 /// The text and the name of the type of a failure.
 type Description = (Option<String>, Option<String>);
 
-/// What the system logs and what the parent's `ChildFailed` carries.
+/// What the parent's `ChildFailed` carries: the text, the name of the type if
+/// it has one, and the type of the value, which `case _: T` would match.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Failed {
+  text: Option<String>,
+  named: Option<String>,
+  is: Option<&'static str>,
+}
+
+impl Failed {
+  fn of(cause: &FailureCause) -> Self {
+    let types = [
+      (cause.is::<Listed>(), type_name::<Listed>()),
+      (cause.is::<Unlisted>(), type_name::<Unlisted>()),
+      (cause.is::<Box<dyn StdError + Send + Sync>>(), type_name::<Box<dyn StdError + Send + Sync>>()),
+      (cause.is::<&'static str>(), type_name::<&'static str>()),
+    ];
+    Self {
+      text: cause.message().map(str::to_owned),
+      named: cause.cause_type().map(str::to_owned),
+      is: types.into_iter().find_map(|(is, name)| is.then_some(name)),
+    }
+  }
+}
+
+/// What the system logs and what the parent gets.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Reported {
   logged: Vec<Description>,
-  child_failed: Vec<Description>,
-}
-
-fn description(cause: &FailureCause) -> Description {
-  (cause.message().map(str::to_owned), cause.cause_type().map(str::to_owned))
+  child_failed: Vec<Failed>,
 }
 
 fn failing(hook: Hook, raise: fn()) -> Behavior<()> {
@@ -180,7 +201,7 @@ fn report(hook: Hook, supervisor: Option<Supervisor>, raise: fn()) -> Reported {
       },
       move |_ctx, signal| {
         if let Signal::ChildFailed(failed) = signal {
-          record.lock().expect("record").child_failed.push(description(failed.cause()));
+          record.lock().expect("record").child_failed.push(Failed::of(failed.cause()));
         }
         Behaviors::same()
       },
@@ -214,7 +235,8 @@ fn changed_by_a_supervisor(raise: fn()) -> Vec<String> {
 fn a_listed_panic_keeps_its_text_and_type_through_a_supervisor_of_another_type() {
   let own = (Some(String::from("listed")), Some(type_name::<Listed>().to_owned()));
   let reported = report(Hook::Message, Some(Supervisor::Restart), || panic_any(Listed));
-  assert_eq!(reported, Reported { logged: vec![own.clone()], child_failed: vec![own] });
+  let failed = Failed { text: Some(String::from("listed")), named: None, is: Some(type_name::<Listed>()) };
+  assert_eq!(reported, Reported { logged: vec![own], child_failed: vec![failed] });
   assert_eq!(changed_by_a_supervisor(|| panic_any(Listed)), Vec::<String>::new());
 }
 
@@ -222,7 +244,8 @@ fn a_listed_panic_keeps_its_text_and_type_through_a_supervisor_of_another_type()
 fn an_unlisted_panic_has_no_text_through_a_supervisor_of_another_type() {
   let erased = (None, Some(type_name::<Box<dyn Any + Send>>().to_owned()));
   let reported = report(Hook::Message, Some(Supervisor::Restart), || panic_any(Unlisted));
-  assert_eq!(reported, Reported { logged: vec![erased.clone()], child_failed: vec![erased] });
+  let failed = Failed { is: Some(type_name::<Unlisted>()), ..Failed::default() };
+  assert_eq!(reported, Reported { logged: vec![erased], child_failed: vec![failed] });
   assert_eq!(changed_by_a_supervisor(|| panic_any(Unlisted)), Vec::<String>::new());
 }
 
