@@ -17,12 +17,10 @@
 //   `PostStop` goes to the behavior of that exception, the outermost one when an
 //   unstash fails inside another.
 //
-// Difference to remove (#2441):
-// - Pekko wraps a failure once per unstash, and a supervisor unwraps it once.
-//   When a message that the supervisor hands out fails inside an unstash of its
-//   own, a supervisor of a named type no longer sees the type and gives up. Here
-//   it sees the type at any depth, because fraktor carries the failure itself
-//   (`docs/pekko-differences/2441-nested-unstash-failure-type.yaml`).
+// - `StashBufferImpl.scala:211`, `Supervision.scala:78-79,105`,
+//   `ActorAdapter.scala:156-166`: each unstash adds one layer to a failure, also
+//   the hand-out of a restart. The supervisor and the adapter look below one
+//   layer, so two layers hide the type from both.
 //
 // Deliberate differences:
 // - A restart takes one step here. fraktor and Pekko both hand the stash out in
@@ -36,11 +34,11 @@ module restart_stash {
 
   type Input = { id: int, kind: str }
   // `to` counts the behaviors of one start from 1; 0 is the behavior that a
-  // behavior hands its own stash to.
+  // behavior hands its own stash to, and -1 the one that 0 hands it to.
   type Sent = { name: str, to: int }
   type Turn = {
     behavior: int, outcome: str, handled: List[int], unhandled: List[int], dead: List[int],
-    signals: List[Sent], asPekko: bool, rest: List[Input], lost: int,
+    signals: List[Sent], asPekko: bool, rest: List[Input], lost: int, cause: str,
   }
 
   var rule: str
@@ -55,12 +53,16 @@ module restart_stash {
   var unhandled: List[int]
   var dead: List[int]
   var signals: List[Sent]
-  // Whether every turn so far sent the signals of Pekko, no more and no fewer.
-  var signalsAsPekko: bool
+  // Whether every turn so far sent the signals of Pekko, no more and no fewer,
+  // and gave the parent its cause.
+  var asPekkoSoFar: bool
   // Messages that nothing accounts for.
   var lost: int
   // Whether a failure went past the supervisor.
   var escaped: bool
+  // What the parent sees as the cause: "none", "failure" for the failure of the
+  // behavior, "unstash" for the layer of an unstash, or "text".
+  var cause: str
 
   action initWith(broken: str): bool = all {
     rule' = broken,
@@ -74,9 +76,10 @@ module restart_stash {
     unhandled' = [],
     dead' = [],
     signals' = [],
-    signalsAsPekko' = true,
+    asPekkoSoFar' = true,
     lost' = 0,
     escaped' = false,
+    cause' = "none",
   }
 
   action init = initWith("pekko")
@@ -85,10 +88,12 @@ module restart_stash {
   action initForgetsTheFailedBehavior = initWith("forgetsTheFailedBehavior")
   action initSignalsTheInnermost = initWith("signalsTheInnermost")
   action initLosesTheType = initWith("losesTheType")
+  action initSeesEveryLayer = initWith("seesEveryLayer")
+  action initKeepsTheLayer = initWith("keepsTheLayer")
 
   def startTurn(first: int, outcome: str): Turn = {
     behavior: first, outcome: outcome, handled: handled, unhandled: unhandled, dead: dead,
-    signals: signals, asPekko: signalsAsPekko, rest: [], lost: lost,
+    signals: signals, asPekko: asPekkoSoFar, rest: [], lost: lost, cause: cause,
   }
 
   // One input, from the mailbox or, when `replayed`, from the stash.
@@ -104,35 +109,51 @@ module restart_stash {
     val deadLetter = turn.outcome == "stopped" and rule != "dropsTheRest"
     val waits = turn.outcome == "failed"
     val losesTheType = kind == "nested" and rule == "losesTheType"
+    // The supervisor names the type of every failure but that of "escape".
+    val named = Set("fail", "nested", "deep").contains(kind)
+    val ownUnstash = kind == "nested" or kind == "deep"
+    val layers = (if (kind == "deep") 2 else if (kind == "nested") 1 else 0) + (if (replayed) 1 else 0)
+    val hidden = layers > 1 and rule != "seesEveryLayer"
+    val pekkoHandles = named and layers <= 1
+    val handles = named and not(hidden) and not(losesTheType)
     // What Pekko signals. The actor's own behavior is the placeholder of the
     // restart while the stash is handed out, so a stop then signals no one.
-    val ends = taken and (Set("fail", "escape", "nested").contains(kind) or (kind == "stop" and not(replayed)))
+    val ends = taken and (named or kind == "escape" or (kind == "stop" and not(replayed)))
     val pekko = {
-      name: if (kind == "stop" or kind == "escape") "PostStop" else "PreRestart",
-      to: if (kind == "nested" and not(replayed)) 0 else current,
+      name: if (pekkoHandles) "PreRestart" else "PostStop",
+      to: if (ownUnstash and not(replayed)) 0 else current,
     }
     // What `rule` makes of it.
     val signalled = ends and not(kind == "escape" and replayed and rule == "forgetsTheFailedBehavior")
     val told = {
-      name: if (losesTheType) "PostStop" else pekko.name,
-      to: if (kind == "nested" and rule == "signalsTheInnermost") 0 else pekko.to,
+      name: if (handles) "PreRestart" else "PostStop",
+      to:
+        if (ownUnstash and rule == "signalsTheInnermost") (if (kind == "deep") -1 else 0)
+        else pekko.to,
     }
+    val escapes = taken and (named or kind == "escape") and not(handles)
+    val seen =
+      if (losesTheType) "text"
+      else if (hidden or (layers == 1 and rule == "keepsTheLayer")) "unstash"
+      else "failure"
+    val asPekko = (not(ends) or (signalled and told == pekko)) and (not(escapes) or (seen == "unstash") == (layers > 1))
     {
       behavior: if (taken and kind == "become") current + 1 else current,
       // "failed" is a failure under the supervisor, "escaped" one past it.
       outcome:
         if (not(taken)) turn.outcome
         else if (kind == "stop") "stopped"
-        else if (kind == "escape" or losesTheType) "escaped"
-        else if (kind == "fail" or kind == "nested") "failed"
+        else if (escapes) "escaped"
+        else if (handles) "failed"
         else "alive",
       handled: if (taken) turn.handled.append(input.id) else turn.handled,
       unhandled: if (published) turn.unhandled.append(input.id) else turn.unhandled,
       dead: if (deadLetter) turn.dead.append(input.id) else turn.dead,
       signals: if (signalled) turn.signals.append(told) else turn.signals,
-      asPekko: turn.asPekko and (not(ends) or (signalled and told == pekko)),
+      asPekko: turn.asPekko and asPekko,
       rest: if (waits) turn.rest.append(input) else turn.rest,
       lost: if (taken or published or deadLetter or waits) turn.lost else turn.lost + 1,
+      cause: if (escapes) seen else turn.cause,
     }
 
   action finish(turn: Turn): bool = all {
@@ -146,8 +167,9 @@ module restart_stash {
     unhandled' = turn.unhandled,
     dead' = turn.dead,
     signals' = turn.signals,
-    signalsAsPekko' = turn.asPekko,
+    asPekkoSoFar' = turn.asPekko,
     lost' = turn.lost,
+    cause' = turn.cause,
   }
 
   action tell(kind: str): bool = all {
@@ -159,8 +181,8 @@ module restart_stash {
     if (waiting) all {
       stash' = stash.append(input),
       rule' = rule, behavior' = behavior, waiting' = waiting, stopped' = stopped, escaped' = escaped,
-      handled' = handled, unhandled' = unhandled, dead' = dead, signals' = signals, signalsAsPekko' = signalsAsPekko,
-      lost' = lost,
+      handled' = handled, unhandled' = unhandled, dead' = dead, signals' = signals, asPekkoSoFar' = asPekkoSoFar,
+      lost' = lost, cause' = cause,
     } else finish(take(startTurn(behavior, "alive"), input, false)),
   }
 
@@ -175,6 +197,8 @@ module restart_stash {
   action tellEscape = tell("escape")
   // Unstashes into a behavior that fails with the type the supervisor handles.
   action tellNested = tell("nested")
+  // Unstashes into a behavior that does the same.
+  action tellDeep = tell("deep")
 
   action restartInto(outcome: str): bool = all {
     waiting,
@@ -195,6 +219,7 @@ module restart_stash {
     tellFail,
     tellEscape,
     tellNested,
+    tellDeep,
     restart,
     restartStopped,
   }
@@ -206,7 +231,7 @@ module restart_stash {
   // supervisor: nothing unstashes it then.
   val lostOnlyPastTheSupervisor = lost == 0 or escaped
   val stashOnlyWhileWaiting = waiting or stash.length() == 0
-  val invariant = everyMessageAccounted and lostOnlyPastTheSupervisor and stashOnlyWhileWaiting and signalsAsPekko
+  val invariant = everyMessageAccounted and lostOnlyPastTheSupervisor and stashOnlyWhileWaiting and asPekkoSoFar
 
   // `StashSpec.scala:688-710` "deal with stop", for a restart.
   run stopSendsTheRestToDeadLettersTest =
@@ -239,7 +264,15 @@ module restart_stash {
     init.then(tellNested)
       .expect(waiting and signals == [{ name: "PreRestart", to: 0 }] and invariant)
       .then(tellBecome).then(tellNested).then(restart)
-      .expect(waiting and signals[1] == { name: "PreRestart", to: 2 } and invariant)
+      .expect(stopped and cause == "unstash" and signals[1] == { name: "PostStop", to: 2 } and invariant)
+
+  // The supervisor of a named type gives up on a failure two unstashes deep.
+  run deepFailureTest =
+    init.then(tellDeep)
+      .expect(stopped and cause == "unstash" and signals == [{ name: "PostStop", to: 0 }] and invariant)
+
+  run oneLayerShowsTheParentTheFailureTest =
+    init.then(tellFail).then(tellEscape).then(restart).expect(stopped and cause == "failure" and invariant)
 
   // Negative controls: `invariant` rejects each broken rule.
   // Before the fix, a stop dropped the rest of the stash.
@@ -259,15 +292,24 @@ module restart_stash {
   // Before the fix, the failed behavior got no `PostStop`.
   run brokenForgetsTheFailedBehaviorTest =
     initForgetsTheFailedBehavior.then(tellFail).then(tellEscape).then(restart)
-      .expect(signals.length() == 1 and not(signalsAsPekko) and not(invariant))
+      .expect(signals.length() == 1 and not(asPekkoSoFar) and not(invariant))
 
   // Before the fix, the behavior of the inner unstash got `PreRestart`.
   run brokenSignalsTheInnermostTest =
     initSignalsTheInnermost.then(tellFail).then(tellNested).then(restart)
-      .expect(signals[1] == { name: "PreRestart", to: 0 } and not(signalsAsPekko) and not(invariant))
+      .expect(signals[1] == { name: "PostStop", to: 0 } and not(asPekkoSoFar) and not(invariant))
 
   // Before the fix, `unstash_all` turned the failure into text.
   run brokenLosesTheTypeTest =
     initLosesTheType.then(tellNested)
-      .expect(stopped and not(signalsAsPekko) and not(invariant))
+      .expect(stopped and cause == "text" and not(asPekkoSoFar) and not(invariant))
+
+  // Before #2441, the supervisor saw the type of a failure at any depth.
+  run brokenSeesEveryLayerTest =
+    initSeesEveryLayer.then(tellDeep).expect(waiting and not(asPekkoSoFar) and not(invariant))
+
+  // The adapter hands the layer of a single unstash on to the parent.
+  run brokenKeepsTheLayerTest =
+    initKeepsTheLayer.then(tellFail).then(tellEscape).then(restart)
+      .expect(cause == "unstash" and not(asPekkoSoFar) and not(invariant))
 }

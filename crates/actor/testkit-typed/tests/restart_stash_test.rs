@@ -424,3 +424,114 @@ fn a_parent_sees_the_type_of_a_failure_inside_an_unstash() {
     assert_eq!(seen.receive_message(), "true:boom", "{name}");
   }
 }
+
+/// Reports each start, and hands `inner` a stashed message on `unstash`.
+fn unstash_into(inner: Behavior<&'static str>, seen: ActorRef<String>) -> Behavior<&'static str> {
+  let starts = Arc::new(AtomicUsize::new(0));
+  Behaviors::with_stash(4, move |stash| {
+    seen.tell(format!("start-{}", starts.fetch_add(1, Ordering::SeqCst) + 1));
+    let inner = inner.clone();
+    Behaviors::receive(move |ctx, message: &'static str| match message {
+      | "unstash" => {
+        stash.stash("unstash");
+        stash.unstash_all(ctx, inner.clone())
+      },
+      | _ => Behaviors::same(),
+    })
+  })
+}
+
+/// Fails two unstashes deep: with an error of the behavior, or with a panic.
+fn two_unstashes_deep(panics: bool, seen: ActorRef<String>) -> Behavior<&'static str> {
+  let fails = Behaviors::try_receive(move |_ctx: &mut dyn ActorContext<&'static str>, _message| {
+    if panics {
+      std::panic::panic_any(MyError("boom"));
+    }
+    Err(ActorError::from(MyError("boom")))
+  });
+  unstash_into(unstash_into(fails, seen.clone()), seen)
+}
+
+/// Runs `child` under a parent that reports the cause it sees, and sends it
+/// `messages`.
+fn spawn_reporting(
+  kit: &ActorTestKit,
+  child: Behavior<&'static str>,
+  messages: &'static [&'static str],
+  seen: ActorRef<String>,
+) {
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    let actor = ctx.spawn_anonymous(child.clone());
+    ctx.watch(&actor);
+    for message in messages {
+      actor.tell(message);
+    }
+    let seen = seen.clone();
+    Behaviors::receive_signal(move |_ctx, signal| {
+      if let Signal::ChildFailed(failed) = signal {
+        seen.tell(format!("{}:{}", failed.cause().is::<MyError>(), failed.cause().message().unwrap_or_default()));
+      }
+      Behaviors::same()
+    })
+  }));
+}
+
+/// The text of a failure with `MyError("boom")` inside the layer of an unstash.
+fn assert_shows_the_inner_layer(report: &str, name: &str) {
+  assert!(report.starts_with("false:[") && report.contains("] when unstashing in ["), "{name}: {report}");
+}
+
+#[test]
+fn a_supervisor_and_the_parent_see_the_inner_layer_of_a_failure_two_unstashes_deep() {
+  // Each unstash adds an `UnstashException` (`StashBufferImpl.scala:204-211`);
+  // `Supervision.scala:78-79` and `ActorAdapter.scala:156-166` look below one.
+  for (name, panics) in [("error", false), ("panic", true)] {
+    let kit = ActorTestKit::new(&format!("nested-unstash-{name}"));
+    let seen = kit.create_test_probe::<String>();
+    let child = two_unstashes_deep(panics, seen.actor_ref().clone());
+    spawn_reporting(
+      &kit,
+      child.on_failure::<MyError>(SupervisorStrategy::restart()),
+      &["unstash"],
+      seen.actor_ref().clone(),
+    );
+    seen.expect_message("start-1".to_string());
+    seen.expect_message("start-1".to_string());
+    assert_shows_the_inner_layer(&seen.receive_message(), name);
+  }
+}
+
+#[test]
+fn a_supervisor_of_every_failure_restarts_after_one_two_unstashes_deep() {
+  let kit = ActorTestKit::new("nested-unstash-any");
+  let seen = kit.create_test_probe::<String>();
+  let actor =
+    kit.spawn(two_unstashes_deep(false, seen.actor_ref().clone()).on_failure_any(SupervisorStrategy::restart()));
+  seen.expect_message("start-1".to_string());
+  actor.tell("unstash");
+  seen.expect_message("start-1".to_string());
+  seen.expect_message("start-2".to_string());
+}
+
+#[test]
+fn a_stashed_message_that_fails_in_its_own_unstash_during_a_restart_hides_its_type() {
+  // The hand-out of the restart is an unstash as well (`Supervision.scala:407-416`).
+  let (kit, time) = manual_kit("restart-stash-hidden-type");
+  let seen = kit.create_test_probe::<String>();
+  let child = Behaviors::with_stash(4, |stash| {
+    Behaviors::try_receive(move |ctx: &mut dyn ActorContext<&'static str>, message: &'static str| {
+      if message == "fail" {
+        return Err(ActorError::from(MyError("boom")));
+      }
+      stash.stash("boom");
+      let fails = Behaviors::try_receive(|_ctx: &mut dyn ActorContext<&'static str>, message| {
+        Err(ActorError::from(MyError(message)))
+      });
+      Ok(stash.unstash_all(ctx, fails))
+    })
+  });
+  spawn_reporting(&kit, child.on_failure::<MyError>(backoff()), &["fail", "unstash"], seen.actor_ref().clone());
+  time.time_passes(Duration::ZERO);
+  time.time_passes(BACKOFF);
+  assert_shows_the_inner_layer(&seen.receive_message(), "restart");
+}
