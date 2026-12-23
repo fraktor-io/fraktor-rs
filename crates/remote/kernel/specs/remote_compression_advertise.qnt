@@ -25,6 +25,8 @@
 //   `Decoder` stage serves every known origin UID.
 // - `used` is Pekko's `alive`. It also covers that Pekko creates the counter on the first hit or
 //   lookup.
+// - Only the peer whose handshake is complete is counted. In Pekko a lookup before the handshake creates
+//   the counter too. See docs/pekko-differences/451-lookup-before-handshake.yaml.
 // - `seen` is a set. Pekko counts frequencies; which manifests win belongs to
 //   remote_heavy_hitters.qnt and the frequency sketch.
 // - Every frame is counted. Pekko samples above 1000 messages per second. See

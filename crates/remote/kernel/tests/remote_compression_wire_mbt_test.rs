@@ -345,7 +345,7 @@ fn inbound_state(receiver: &System, kind: TableKind) -> (TableVersion, bool) {
 }
 
 // The decoders of the two streams have no tables (`NoInboundCompressions`,
-// `ArteryTcpTransport.scala:398`, `ArteryTransport.scala:977-979`).
+// `ArteryTcpTransport.scala:397`, `ArteryTransport.scala:977-979`).
 #[test]
 fn an_id_is_resolved_on_the_ordinary_stream_only() {
   for (kind, unknown) in
