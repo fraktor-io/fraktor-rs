@@ -5176,6 +5176,18 @@ impl SharedTables {
     }
   }
 
+  /// Lets a thread of the pool go on with the end of the system, once
+  /// something that a stage of it may have waited for has ended (#2370).
+  ///
+  /// A run goes on with the end where it returns, but a call into the system
+  /// does so only before its own work. Without a pool the end is left to the
+  /// caller's drive, as in [`begin_termination`](Self::begin_termination).
+  pub(super) fn hand_end_to_pool(&self) {
+    if self.settle_attention.needs_settle() && self.manual.pool().is_some() && !self.has_own_active_run() {
+      self.internal_task_executor.execute(Box::new(|| {}));
+    }
+  }
+
   /// Takes the next of `tasks` off the run list and enters its run frame.
   ///
   /// Both happen in one section of the executor's lock. Another context that

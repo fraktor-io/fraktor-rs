@@ -275,7 +275,8 @@ impl SharedTables {
 
   /// Tells the end of a function reference that
   /// [`ExecutorState::take_ended_function_ref`] gave to the caller, and then
-  /// ends its owner if the owner waited for nothing else.
+  /// ends its owner if the owner waited for nothing else. The end of the system
+  /// goes on if it waited for the reference.
   pub(super) fn finish_function_ref(&self, ended: EndedFunctionRef) {
     let EndedFunctionRef { reference: target, watched_by } = ended;
     self.tell_non_cell_watchers(&target, watched_by, true, false);
@@ -293,6 +294,7 @@ impl SharedTables {
       self.finish_function_ref(owner);
     }
     self.check_guardian_branch_progress();
+    self.hand_end_to_pool();
   }
 
   /// Closes the registration table of `parent` and ends every function
