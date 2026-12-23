@@ -16,6 +16,7 @@
 
 use alloc::boxed::Box;
 use core::cell::Cell;
+use core::slice;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fraktor_actor_port::sync::{LockFactory, RawLock};
@@ -148,7 +149,7 @@ fn a_state_that_is_still_current_is_not_read_again() {
   assert_eq!(taken_by(associates), 1, "a change on the current state only swaps");
   assert_eq!(taken_by(&mut || mappings.refresh(&mut seen)), 1, "the state was replaced");
   assert_eq!(taken_by(&mut || mappings.refresh(&mut seen)), 0);
-  assert_eq!(seen.subscribers_of(&classifier), [subscriber.clone()]);
+  assert_eq!(seen.subscribers_of(&classifier), slice::from_ref(&subscriber));
 }
 
 /// Stops an actor when it is dropped, as code of a user may do.

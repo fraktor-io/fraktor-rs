@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use std::slice;
 use std::sync::{mpsc, Arc};
 
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -71,7 +72,7 @@ fn an_expired_stream_leaves_the_subscriptions_unchanged_on_termination() {
   // independently of theirs.
   let mappings = Arc::clone(&bus.mappings);
   let before = mappings.get();
-  assert_eq!(before.subscribers_of(&classifier), [subscriber.clone()]);
+  assert_eq!(before.subscribers_of(&classifier), slice::from_ref(&subscriber));
   assert!(before.watches(&subscriber));
   assert!(stream_weak.upgrade().is_some());
 

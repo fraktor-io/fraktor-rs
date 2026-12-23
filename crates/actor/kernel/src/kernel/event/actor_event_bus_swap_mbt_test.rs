@@ -197,14 +197,14 @@ type Callback = Box<dyn Fn(&ActorRef) + Send>;
 struct Version {
   lock: fn(GatedLock) -> Box<dyn RawLock>,
   subscribe: fn(&mut ActorEventBus<i64>, &ActorRef, &ActorRef) -> bool,
-  publish: fn(&mut ActorEventBus<i64>, &i64),
+  publish: fn(&mut ActorEventBus<i64>, i64),
   callback: fn(&Arc<SharedMappings>, &EventStream, &[ActorRef]) -> Callback,
 }
 
 const REAL: Version = Version {
   lock: |lock| Box::new(lock),
   subscribe: |bus, subscriber, to| bus.subscribe(subscriber.clone(), to.clone()),
-  publish: |bus, event| bus.publish(event),
+  publish: |bus, event| bus.publish(&event),
   callback: |mappings, event_stream, _| Box::new(termination_callback(mappings, event_stream, BUS_NAME, true)),
 };
 
@@ -388,7 +388,7 @@ impl SwapDriver {
             true
           },
           | _ => {
-            (version.publish)(&mut bus, &c);
+            (version.publish)(&mut bus, c);
             true
           },
         }

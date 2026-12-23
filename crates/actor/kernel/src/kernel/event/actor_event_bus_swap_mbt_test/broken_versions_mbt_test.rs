@@ -190,9 +190,9 @@ fn subscribe_that_compares_the_pairs(bus: &mut ActorEventBus<i64>, subscriber: &
 
 /// [`ActorEventBus::publish`], except that it does not look whether the state
 /// it saw last has been replaced.
-fn publish_without_looking(bus: &mut ActorEventBus<i64>, event: &i64) {
-  for recipient in bus.seen.subscribers_of(&(bus.classify)(event)) {
-    recipient.tell(Message::new(*event), recipient.no_sender());
+fn publish_without_looking(bus: &mut ActorEventBus<i64>, event: i64) {
+  for recipient in bus.seen.subscribers_of(&(bus.classify)(&event)) {
+    recipient.tell(Message::new(event), recipient.no_sender());
   }
 }
 
