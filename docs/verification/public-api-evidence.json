@@ -3193,7 +3193,7 @@
       "crates/stream/kernel/specs/actor_ref_sink.qnt#targetSendsSelectedAck",
       "crates/stream/kernel/specs/actor_ref_sink.qnt#matchesAcknowledgement"
     ],
-    "scope": "Classic の背圧付き actorRef Sink は、指定した異型 ACK の値が一致したときに配送と完了を進める。指定外の利用者型を無視する範囲はオーナー承認 で承認されている。docs/pekko-differences/1898-sink-ack-types.yaml"
+    "scope": "Classic の背圧付き actorRef Sink は、指定した異型 ACK の値が一致したときに配送と完了を進める。指定外の利用者型を無視する範囲はオーナー承認 で承認されている。docs/pekko-differences/78-sink-ack-types.yaml"
   },
   "stream-actor-ref-source": {
     "lean": [

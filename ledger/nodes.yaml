@@ -29974,10 +29974,10 @@ nodes:
       reason: "#1898 の回帰試験。別個体の同型 ACK を、設定値を比較の左辺にして1回ずつ照合する。"
     - test: explicit_ack_reply_type_compares_from_the_configured_value_once
       kind: auxiliary
-      reason: "#1898・オーナー承認 の代替試験。公開 Sink で異型の両方向・同型・設定型と指定型の重なりを照合する。docs/pekko-differences/1898-sink-ack-types.yaml"
+      reason: "#78・オーナー承認 の代替試験。公開 Sink で異型の両方向・同型・設定型と指定型の重なりを照合する。docs/pekko-differences/78-sink-ack-types.yaml"
     - test: explicit_ack_type_with_no_value_accepts_every_reply
       kind: auxiliary
-      reason: "#1898 の回帰試験。型指定入口で ACK を指定しない場合、等値比較を呼ばずに配送を進める。docs/pekko-differences/1898-sink-ack-types.yaml"
+      reason: "#78 の回帰試験。型指定入口で ACK を指定しない場合、等値比較を呼ばずに配送を進める。docs/pekko-differences/78-sink-ack-types.yaml"
     - test: nan_acks_never_advance_the_sink
       kind: auxiliary
       reason: "#1898 の数値 ACK の補助試験。同型・異型の NaN の返信では配送も完了も進めず、後の有限値の一致では進めることを確かめる。"
