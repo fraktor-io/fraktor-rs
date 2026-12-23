@@ -43,6 +43,8 @@ To test callbacks in isolation, construct a standalone scheduler via `ManualSche
 - **Component or system**:
   - Count a case that Pekko runs on the component alone when the port runs it on the component alone too.
   - Count a case that Pekko runs through an actor system, a real transport or the real scheduler only when the port goes through that part too. It does not when the test does the part's work by hand, for example carries a handshake message from one side to the other or calls a timer's callback. A virtual clock behind the scheduler of the running system is allowed.
+  - "That part" is the part whose behavior the case checks. A timer that a component owns belongs to the component: when Pekko runs the component alone, the test may fire that timer or move a virtual clock. When the case checks a component that belongs to a running system, the system is the part.
+  - A system that the test drives by hand (`run_until_idle`) is still a system for this rule. Which threads run it is covered by "Replay on a multi-thread system" below.
   - This applies to new and changed ports, and to existing ports when someone finds such a case.
   - Source: follows from the owner's decision to keep Pekko's execution model and semantics (2026-12-23).
 - **`kind: fixture` criteria**:
