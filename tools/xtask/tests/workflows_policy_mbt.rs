@@ -658,11 +658,11 @@ fn declared_fixture_routes() {
   );
 
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-  for (event, base, input, part) in [
-    ("pull_request", "main", Some("quint-fixtures/stream_byte_reader_le.json"), "mbt"),
-    ("pull_request", "main", Some("tools/xtask/xtask/src/quint_fixtures.rs"), "mbt"),
-    ("schedule", "", None, "fixtures"),
-    ("workflow_dispatch", "", None, "fixtures"),
+  for (event, base, input, part, count) in [
+    ("pull_request", "main", Some("quint-fixtures/stream_byte_reader_le.json"), "mbt", 6),
+    ("pull_request", "main", Some("tools/xtask/xtask/src/quint_fixtures.rs"), "mbt", 6),
+    ("schedule", "", None, "fixtures", 3),
+    ("workflow_dispatch", "", None, "fixtures", 3),
   ] {
     if let Some(path) = input {
       let selected =
@@ -678,7 +678,8 @@ fn declared_fixture_routes() {
       .filter(|entry| entry["part"] == part)
       .map(|entry| (entry["shard"].as_u64().unwrap(), entry["shards"].as_u64().unwrap()))
       .collect();
-    assert_eq!(shards, [(1, 3), (2, 3), (3, 3)], "{event} {input:?} must check every {part} shard once");
+    let every: Vec<_> = (1..=count).map(|shard| (shard, count)).collect();
+    assert_eq!(shards, every, "{event} {input:?} must check every {part} shard once");
     eprintln!("{event} {input:?}: {part} {shards:?}");
   }
 }
