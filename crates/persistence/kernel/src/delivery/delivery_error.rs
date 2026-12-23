@@ -28,7 +28,7 @@ pub enum DeliveryError {
   },
   /// Monotonic 64-bit delivery identifiers are exhausted.
   DeliveryIdExhausted,
-  /// A delivery snapshot violated delivery-id bounds, uniqueness, or the unconfirmed cap.
+  /// A delivery snapshot violated delivery-id bounds or uniqueness.
   InvalidSnapshot,
 }
 

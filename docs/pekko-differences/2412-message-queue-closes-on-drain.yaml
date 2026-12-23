@@ -1,0 +1,20 @@
+category: Compatible extension (the default is Pekko's contract)
+topic: '`MessageQueue::closes_on_drain`, and a default queue that closes on its drain'
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:371-410`
+  (`MessageQueue`), `:422-428` and `:542-550` (`cleanUp` of the two default queues)
+current_behavior: >-
+  Only somebody who writes or wraps a queue can see this difference. Pekko's
+  `cleanUp` empties a queue and leaves it open, so a later `enqueue` succeeds.
+  fraktor's `MessageQueue` has the additional method `closes_on_drain`. A queue
+  that returns `true` hands back every envelope that comes after its `drain`,
+  and the mailbox then closes without waiting for the senders on their way.
+  `UnboundedQueue` returns `true`. The method returns `false` unless a queue
+  overrides it, so a queue written for Pekko's contract needs no change.
+issue: '#2412'
+resolution_plan: >-
+  None. With it, a close loses no message (see
+  `2412-late-send-to-closing-mailbox.yaml`), and the senders of the default
+  queue write no count. See section 4 of
+  `docs/design/issue-95-lock-free-default-queue.md`.
+status: —

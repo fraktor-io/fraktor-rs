@@ -96,11 +96,11 @@ crates/config/domain/src/
 |---|---|---|---|
 | `CharClass` | 符号位置を HOCON の空白、改行（0x0A だけ）、引用なしの文字列に使えない文字（`$ " { } [ ] : = , + # \` ^ ? ! @ * & \\`）、普通の文字に分ける。空白は `HOCON.md` の "Whitespace" が挙げるものに限る。Unicode の `Zs`、`Zl`、`Zp`（0x00A0、0x2007、0x202F を含む）、バイト順マーク 0xFEFF、0x09〜0x0D、0x1C〜0x1F である。`core` に一般カテゴリの API が無いので、Unicode の分は固定の表で持つ。 | `ConfigPath` | 使えない文字は、引用なしの文字列を始めることも続けることもない。分類は全域で互いに素である。 |
 | `PathExpr` | パス式を `&[u8]` の上で確保せずに走査し、入力の中の区間を返す。引用した区間は点を保つ。空の区間、先頭や末尾の点、`MAX_PATH_DEPTH` より深いパスを拒む | `ConfigPath` | 区間は順に並び、重ならず、入力の中にある。区間の数は点の数に 1 を足したもの以下で、`MAX_PATH_DEPTH` 以下である。引用の中の点は区切りにならない。 |
-| `NumberShape` | `&[u8]` の上で JSON の数の文法を走査し、整数、小数、数でないものを、読んだ長さとともに返す。数字か `-` で始まるトークンは数か誤りで、引用なしの文字列にはならない | `ConfigLiteral` | 先頭の余分な 0 と単独の `.` を拒む。読んだ長さは入力を超えない。 |
+| `NumberShape` | `&[u8]` の上で JSON の数の文法を走査し、整数、小数、数でないものを、読んだ長さとともに返す。トークナイザは、先頭の数字か `-` から続く、数に使う文字の最も長い並びを取る。JSON の数でない並びは `1.0.0` や `-verbose` のように文字列になり、`+` を含むときは誤りになる | `ConfigLiteral` | 先頭の余分な 0 と単独の `.` を拒む。読んだ長さは入力を超えない。 |
 | `EscapeDecoding` | 引用した文字列の JSON のエスケープを、`\\uXXXX` とサロゲートの対も含めて復号する | `ConfigLiteral` | 対になっていないサロゲートを拒む。対は 1 つのスカラー値にまとまる。 |
 | `KeywordPrefix`, `UnquotedRule` | `true`、`false`、`null` をトークンの先頭でだけ認め、引用なしの文字列を使えない文字か `//` で止める（`HOCON.md` の "Unquoted strings"） | `ConfigLiteral` | `truefoo` は `true` と `foo` になる。`footrue` は 1 つの文字列のまま。`//` は必ず引用なしの文字列を終える。 |
 | `FieldSeparator`, `BoolWord`, `QuoteDecision` | 改行を暗黙のカンマとし、`{` を暗黙の区切りとする判定、真偽の語 `true`、`yes`、`on`、`false`、`no`、`off`、出力のときにキーや文字列を引用すべきかの判定 | `ConfigLiteral` | 判定は全域である。引用せずに出力した文字列は、読み直すと同じ 1 つのトークンになる。 |
-| `ConcatKind`, `ConcatDecision` | 値の連結の結果の種類：文字列は間の空白を保って結ぶ、リストはつなげる、オブジェクトはマージする、それ以外の組み合わせは誤り（`HOCON.md` の "Value concatenation"） | `ConfigConcat` | 種類の混ざった連結は拒む。空白が残るのは文字列の間だけである。 |
+| `ConcatKind`, `ConcatDecision` | 値の連結の結果の種類：文字列は間の空白を保って結ぶ、リストはつなげる、オブジェクトはマージする、番号のキーを持つオブジェクトはリストの隣ではリストとして扱う、それ以外の組み合わせは誤り（`HOCON.md` の "Value concatenation"） | `ConfigConcat` | 種類の混ざった連結は拒む。空白が残るのは文字列の間だけである。 |
 | `IndexKey` | オブジェクトのキーが 0 以上の整数の添字かを判定し、そうしたキーを数の順に並べる。数で添字づけたオブジェクトをリストとして読むために使う | `ConfigConcat` | 当てはまるのは 0 以上の整数だけ。順は文字の順ではなく数の順である。 |
 | `NestingBudget` | 構文解析の入れ子の深さ、文書のバイト数、トークン数に上限を設ける。`enter`、`leave`、`consume` は、再帰する代わりに上限で `Err` を返す | `ConfigPath` | 深さは上限を超えない。`enter` のあと `leave` すると元に戻る。消費は単調に増える。 |
 | `DurationUnit` | `ns`、`nano`、`nanos`、`nanosecond`、`nanoseconds` と、`us`、`ms`、`s`、`m`、`h`、`d` の系列を、`HOCON.md` の "Duration format" が挙げるとおり大文字小文字を区別して引く。単位の無い数はミリ秒とする | `ConfigUnits` | 文書にある綴りの上で単射で、大文字を含むほかの綴りはすべて拒む。 |
@@ -209,7 +209,7 @@ pub struct Config { root: ConfigObject }   // the query surface
 | `entries`, `root` | 葉のパスの反復 | `entrySet`, `root` |
 | `render` | `RenderOptions` に従う `String` | `root().render(...)` |
 
-キーがすべて 0 以上の整数のオブジェクトは、リストを求められたときリストに変わる（`HOCON.md` の "Conversion of numerically-indexed objects to arrays"）。`CONFIG_FORCE_items_0=a` はこれに頼る。
+0 以上の整数のキーを 1 つ以上持つオブジェクトは、リストを求められたときと、連結でリストと隣り合ったときに、リストに変わる。ほかのキーは無視し、番号の抜けは詰める（`HOCON.md` の "Conversion of numerically-indexed objects to arrays"）。`CONFIG_FORCE_items_0=a` はこれに頼る。
 
 ### 5.5 誤りの形
 
@@ -223,6 +223,8 @@ pub enum ConfigError {
   Env { reason },
 }
 ```
+
+種類の混ざった連結は、原典と同じく、その値のパスを付けた `WrongType` で読み取りに失敗する。
 
 各列挙子の rustdoc は、原典で対応するものを "Upstream analogue: Lightbend config `ConfigException.Missing`" のように書く。この系の rustdoc では "Mirrors"、"Ported from"、"the original"、"corresponding to" の語句を使わない。ライセンスヘッダーの出どころの分類器はこれらを Pekko 由来の証拠として読むが、これらのファイルは独自に書いたものだからである。出どころの行がある誤りは、すべてその行を持つ（`ConfParserTest.lineNumbersInErrors`）。
 

@@ -76,6 +76,15 @@ inductive mergeable_state.MergeableState where
 | Conflicting : mergeable_state.MergeableState
 | Unknown : mergeable_state.MergeableState
 
+/-- [merge_line_domain::queue_removal::QueueRemoval]
+    Source: 'merge-line-domain/src/queue_removal.rs', lines 6:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive queue_removal.QueueRemoval where
+| None : queue_removal.QueueRemoval
+| Failed : Std.U64 → queue_removal.QueueRemoval
+| Hidden : Std.U64 → queue_removal.QueueRemoval
+
 /-- [merge_line_domain::stage::Stage]
     Source: 'merge-line-domain/src/stage.rs', lines 7:0-14:1
     Visibility: public -/

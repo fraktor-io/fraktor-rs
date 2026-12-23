@@ -653,6 +653,7 @@ dependencies = [
  "fraktor-stream-port",
  "portable-atomic",
  "portable-atomic-util",
+ "quint-connect",
  "serde",
  "serde_json",
  "spin",

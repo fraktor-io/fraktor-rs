@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/lock_take_release.qnt",
+  "source": "crates/actor/kernel/src/kernel/sync/lock_take_release_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::sync::lock_cell::tests::lock_take_release_mbt_test::lock_take_release_mbt_rejects_each_broken_cell"
+}

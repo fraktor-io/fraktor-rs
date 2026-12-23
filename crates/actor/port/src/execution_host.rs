@@ -151,9 +151,12 @@ extern "Rust" {
 
   // The host's `context_id`, called on the host's own type rather than
   // through `dyn ExecutionHost`, so the kernel's locks name their holder
-  // with one direct call (#2324).
-  #[link_name = "__fraktor_actor_port_context_id_v0_2_0"]
-  fn linked_context_id() -> Option<usize>;
+  // with one direct call (#2324). It answers with one number, `usize::MAX`
+  // for no context, so the answer fits in one register (#2379). The name
+  // ends in `_number` because an earlier commit of the same version returned
+  // an `Option`.
+  #[link_name = "__fraktor_actor_port_context_id_v0_2_0_number"]
+  fn linked_context_id() -> usize;
 }
 
 /// Returns the host the final binary links.
@@ -171,13 +174,15 @@ pub fn execution_host() -> &'static dyn ExecutionHost {
 
 /// Names the caller's execution context as the linked host's
 /// [`ExecutionHost::context_id`] does, without going through
-/// [`execution_host`] and its `dyn ExecutionHost`.
+/// [`execution_host`] and its `dyn ExecutionHost`. Never returns
+/// `Some(usize::MAX)`: a host that answers with it names no context.
 #[inline]
 #[must_use]
 pub fn execution_context_id() -> Option<usize> {
   // SAFETY: the symbol is defined only by `define_execution_host!`, which
   // gives it this signature under the same name.
-  unsafe { linked_context_id() }
+  let context = unsafe { linked_context_id() };
+  (context != usize::MAX).then_some(context)
 }
 
 /// Returns the marker of the invocation of `define_execution_host!` that
@@ -348,9 +353,9 @@ macro_rules! define_execution_host {
         (&PROVIDER, &$host)
       }
 
-      #[export_name = "__fraktor_actor_port_context_id_v0_2_0"]
-      fn linked_context_id() -> Option<usize> {
-        $crate::ExecutionHost::context_id(&$host)
+      #[export_name = "__fraktor_actor_port_context_id_v0_2_0_number"]
+      fn linked_context_id() -> usize {
+        $crate::ExecutionHost::context_id(&$host).unwrap_or(usize::MAX)
       }
 
       $($deadline)*

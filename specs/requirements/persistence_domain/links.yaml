@@ -7,7 +7,8 @@ quint:
     invariant_root: invariant
     step_action: step
     # No EARS in this domain states the durable-state read, wake, timeout and incarnation behavior,
-    # the delivery snapshots, or the order among overdue deliveries, so these names stay internal.
+    # the delivery snapshots, the recovery phase of a delivery sender, or the order among overdue
+    # deliveries, so these names stay internal.
     # The trace reads no action from the one-line nondet branches of step (startUpsert, startDelete,
     # settleTimedOutWrite, confirmMsg, redeliverTick). The runs linked below execute the ones they need.
     model_internal:
@@ -24,6 +25,8 @@ quint:
     - lateReplyOldIncarnation
     - saveDeliverySnapshot
     - restoreDeliverySnapshot
+    - completeRecovery
+    - restartDelivery
     - lateResultNeverMutates
     - staleGetNeverAccepted
     - wakeIsNotSuccess
@@ -32,7 +35,9 @@ quint:
     - coordNeverRegresses
     - deleteEmitsActualMetadata
     - missingIsZeroAndTombstoneRetainsRev
-    - noOverdueStarvation
+    - lowestOverdueIdFirst
+    - deliverOnlyRecordsDuringRecovery
+    - recoveryEndSendsAtOnce
     - wakeBeforeFinishTest
     - staleUncheckedDeleteStepTest
     - staleUncheckedDeleteReconcilesTest
@@ -43,9 +48,14 @@ quint:
     - lateWriteCallbackPreservesNewerStateTest
     - staleGetAfterWriteTest
     - staleGetFencingTest
-    - deliveryFairRedeliveryStepTest
-    - deliveryFairRedeliveryNoStarvationTest
+    - deliveryLowestIdFirstStepTest
+    - deliveryLowestIdFirstTest
     - deliverySnapshotRestoreTest
+    - deliveryConfirmedInReplayTest
+    - deliveryRecoverySendsUnconfirmedTest
+    - deliverySentInRecoveryNotRepeatedTest
+    - deliveryOverdueAgainAtRecoveryEndTest
+    - deliveryRestartWithoutSnapshotTest
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -111,6 +121,7 @@ scenarios:
     # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant.
     quint_runs:
     - persistence_state_and_delivery::deliveryCapConfirmRedeliverTest
+    - persistence_state_and_delivery::deliveryLoweredCapTest
     quint_invariants:
     - persistence_state_and_delivery::deliveryWindowInvariant
     quint_actions:
@@ -128,6 +139,9 @@ scenarios:
     # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean redelivery_policy_spec.
     quint_runs:
     - persistence_state_and_delivery::deliveryCapConfirmRedeliverTest
+    - persistence_state_and_delivery::deliveryTickDuringRecoveryTest
+    quint_invariants:
+    - persistence_state_and_delivery::tickSendsOverdue
     mbt_replays:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:

@@ -19,7 +19,7 @@
 
 use core::mem;
 
-use alloc::{string::String, vec::Vec};
+use alloc::vec::Vec;
 
 use fraktor_remote_kernel_domain::{
   envelope_header::ControlManifest,
@@ -29,17 +29,16 @@ use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort
 
 use super::{ConnectionError, ReplyRoute};
 use crate::kernel::{
-  compression::InboundCompression,
   control::ControlCodec,
-  envelope::{EnvelopeDecoder, EnvelopeError, InboundEnvelope},
+  envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, InboundEnvelope},
   framing::{ChunkOutcome, TcpFramingDecoder},
   handshake::{ArteryAssociation, HandshakeOutlet},
   quarantine::{InboundQuarantinedHandler, ThisActorSystemQuarantinedEvent},
 };
 
 /// Cuts frames from one inbound connection, decodes their envelopes, runs the inbound handshake
-/// of the association, dispatches inbound `Quarantined` control notices to
-/// [`InboundQuarantinedHandler`], and delivers the user envelopes of its known peer.
+/// of the association, and hands the `Quarantined` control notices of its known peer to
+/// [`InboundQuarantinedHandler`] and its user envelopes to the caller.
 #[derive(Debug)]
 pub struct InboundConnection<S> {
   serializer: S,
@@ -62,6 +61,8 @@ impl<S> InboundConnection<S> {
 
   /// Takes all [`ThisActorSystemQuarantinedEvent`] notices published by inbound `Quarantined`
   /// control frames since the last call (`ArteryTransport.scala:591-599`).
+  ///
+  /// Pekko publishes each event at once: take and publish them after every [`Self::receive`].
   #[must_use]
   pub fn take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent> {
     mem::take(&mut self.quarantined_events)
@@ -108,9 +109,9 @@ impl<S> InboundConnection<S> {
       let Some(frame) = self.framing.poll_frame().map_err(ConnectionError::Framing)? else {
         return Ok(());
       };
-      let control = frame.stream == StreamId::Control;
+      let stream = frame.stream;
       let buffer: Vec<u8> = frame.bytes.to_vec();
-      if let Err(error) = self.dispatch(buffer, control, association, &mut reply, &mut deliver) {
+      if let Err(error) = self.dispatch(buffer, stream, association, &mut reply, &mut deliver) {
         dropped(error);
       }
       self.framing.consume_frame().map_err(ConnectionError::Framing)?;
@@ -128,7 +129,7 @@ impl<S> InboundConnection<S> {
   fn dispatch<M, O, T, C>(
     &mut self,
     buffer: Vec<u8>,
-    control: bool,
+    stream: StreamId,
     association: &mut ArteryAssociation<M, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
     deliver: &mut impl FnMut(&InboundEnvelope, M),
@@ -147,12 +148,12 @@ impl<S> InboundConnection<S> {
     let handled = decoded.and_then(|envelope| {
       Self::handle(
         envelope,
-        control,
+        stream,
         association,
         reply,
         |event| quarantined_events.push(event),
-        |user, manifests| {
-          let message = user.deserialize(&self.serializer, manifests)?;
+        |user, manifest| {
+          let message = user.deserialize(&self.serializer, manifest)?;
           deliver(user, message);
           Ok(())
         },
@@ -165,17 +166,26 @@ impl<S> InboundConnection<S> {
 
   fn handle<M, O, T, C>(
     envelope: &InboundEnvelope,
-    control: bool,
+    stream: StreamId,
     association: &mut ArteryAssociation<M, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
     on_quarantined: impl FnOnce(ThisActorSystemQuarantinedEvent),
-    deliver: impl FnOnce(&InboundEnvelope, &mut InboundCompression<String>) -> Result<(), EnvelopeError>,
+    deliver: impl FnOnce(&InboundEnvelope, &str) -> Result<(), EnvelopeError>,
   ) -> Result<(), EnvelopeError>
   where
     O: HandshakeOutlet<M>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
+    let control = stream == StreamId::Control;
+    let header = envelope.header();
+    let user = header.serializer != ControlManifest::ARTERY_SERIALIZER;
+    if let (false, StreamId::Ordinary, HeaderRef::Literal(manifest)) = (user, stream, &header.manifest) {
+      // The decoder counts before the handshake stage sees the frame (`Codecs.scala:488-503`).
+      if let Some(compression) = association.admitted_compression(header.origin_uid) {
+        compression.hit_manifest(manifest);
+      }
+    }
     match ControlCodec::decode(envelope)? {
       | Some(message) => {
         if association.receive_handshake(message, control) {
@@ -189,8 +199,12 @@ impl<S> InboundConnection<S> {
       | None => {
         if control {
           if let Some(quarantined) = ControlCodec::decode_quarantined(envelope)? {
-            let handler = InboundQuarantinedHandler::new(association.local().clone());
-            handler.handle_with(&quarantined, on_quarantined);
+            // The origin is checked after decoding and before the observer
+            // (`ArteryTransport.scala:981-992`).
+            if association.admit_user(envelope.header().origin_uid) {
+              let handler = InboundQuarantinedHandler::new(association.local().clone());
+              handler.handle_with(&quarantined, on_quarantined);
+            }
             return Ok(());
           }
           if let Some(message) = ControlCodec::decode_compression(envelope)? {
@@ -200,9 +214,14 @@ impl<S> InboundConnection<S> {
             return Ok(());
           }
         }
-        if envelope.header().serializer != ControlManifest::ARTERY_SERIALIZER {
-          if let Some(compression) = association.admitted_compression(envelope.header().origin_uid) {
-            deliver(envelope, compression.manifests_mut().inbound_mut())?;
+        if user {
+          if let Some(compression) = association.admitted_compression(header.origin_uid) {
+            let manifest = envelope.resolve_manifest(compression.manifests_mut().inbound_mut())?;
+            // Only the ordinary stream decodes with tables that count (`ArteryTcpTransport.scala:398-429`).
+            if stream == StreamId::Ordinary {
+              compression.hit_manifest(&manifest);
+            }
+            deliver(envelope, &manifest)?;
           }
         }
       },

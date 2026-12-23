@@ -8,13 +8,18 @@ use alloc::{
   vec,
   vec::{IntoIter as VecIntoIter, Vec},
 };
+use core::ops::Range;
 
-use fraktor_config_domain::{literal::FieldSeparator, text::NestingBudget};
+use fraktor_config_domain::{
+  concat::{ConcatDecision, ConcatKind, IndexKey},
+  literal::FieldSeparator,
+  text::NestingBudget,
+};
 
 use crate::{
   config_error::ConfigError,
   parse::tokenizer::{Token, TokenKind, Tokenizer},
-  value::{ConfigObject, ConfigPath, ConfigValue, Origin},
+  value::{indexed_values, render_path_segments, ConfigObject, ConfigPath, ConfigValue, Origin},
 };
 
 struct ParsedObject {
@@ -29,9 +34,44 @@ enum ParsedValue {
   Object(ParsedObject),
 }
 
+impl ParsedValue {
+  /// Kind of this value in a concatenation with `other`. Keys are scanned only next to a list, the
+  /// one place where an indexed object differs from other objects.
+  fn concat_kind(&self, other: &Self) -> ConcatKind {
+    match self {
+      | Self::Scalar(_) => ConcatKind::Simple,
+      | Self::List(..) => ConcatKind::List,
+      | Self::Object(object) if matches!(other, Self::List(..)) && object.has_index_key() => ConcatKind::IndexedObject,
+      | Self::Object(_) => ConcatKind::Object,
+    }
+  }
+}
+
+impl ParsedObject {
+  fn has_index_key(&self) -> bool {
+    self.entries.keys().any(|key| IndexKey::parse(key.as_bytes()).is_some())
+  }
+}
+
+/// Field value or array element that later values on the same line may still extend.
+struct OpenValue {
+  value: ParsedValue,
+  span: Range<usize>,
+}
+
 enum Frame {
-  Object { origin: Origin, entries: BTreeMap<String, ParsedValue>, pending: Option<(ConfigPath, usize)>, braced: bool },
-  Array { origin: Origin, items: Vec<ParsedValue> },
+  Object {
+    origin: Origin,
+    entries: BTreeMap<String, ParsedValue>,
+    pending: Option<(ConfigPath, usize)>,
+    open: Option<OpenValue>,
+    braced: bool,
+  },
+  Array {
+    origin: Origin,
+    items: Vec<ParsedValue>,
+    open: Option<OpenValue>,
+  },
 }
 
 enum State {
@@ -134,14 +174,14 @@ impl HoconParser<'_> {
   fn open_object(&mut self, line: usize, braced: bool) -> Result<State, ConfigError> {
     self.tokenizer.step_depth(line, true)?;
     let origin = self.tokenizer.origin_at(line);
-    self.stack.push(Frame::Object { origin, entries: BTreeMap::new(), pending: None, braced });
+    self.stack.push(Frame::Object { origin, entries: BTreeMap::new(), pending: None, open: None, braced });
     Ok(State::ObjectKeyOrEnd)
   }
 
   fn open_array(&mut self, line: usize) -> Result<State, ConfigError> {
     self.tokenizer.step_depth(line, true)?;
     let origin = self.tokenizer.origin_at(line);
-    self.stack.push(Frame::Array { origin, items: Vec::new() });
+    self.stack.push(Frame::Array { origin, items: Vec::new(), open: None });
     Ok(State::ArrayValueOrEnd)
   }
 
@@ -207,11 +247,15 @@ impl HoconParser<'_> {
       | TokenKind::String(s) | TokenKind::Unquoted(s) => ParsedValue::Scalar(ConfigValue::String(s, origin)),
       | _ => return Err(self.err(tok.line, "expected HOCON value")),
     };
-    self.attach(val)?;
+    self.extend_open_value(val)?;
     Ok(State::AfterValue)
   }
 
   fn step_after(&mut self) -> Result<State, ConfigError> {
+    if self.tokenizer.value_continues()? {
+      return Ok(State::ExpectValue);
+    }
+    self.close_open_value()?;
     let (saw_comma, saw_newline, next) = self.tokenizer.consume_item_separator()?;
     match (self.stack.last(), next) {
       | (Some(Frame::Object { braced: false, .. }), None) => self.close_top(self.tokenizer.line()),
@@ -252,15 +296,90 @@ impl HoconParser<'_> {
       | Some(Frame::Object { origin, entries, .. }) => {
         ParsedValue::Object(ParsedObject { entries, origin, replaced: false })
       },
-      | Some(Frame::Array { origin, items }) => ParsedValue::List(items, origin),
+      | Some(Frame::Array { origin, items, .. }) => ParsedValue::List(items, origin),
       | None => return Err(self.err(line, "mismatched closing delimiter")),
     };
     if self.stack.is_empty() {
       self.completed = Some(value);
     } else {
-      self.attach(value)?;
+      self.extend_open_value(value)?;
     }
     Ok(State::AfterValue)
+  }
+
+  fn open_value_mut(&mut self) -> Option<&mut Option<OpenValue>> {
+    self.stack.last_mut().map(|frame| match frame {
+      | Frame::Object { open, .. } | Frame::Array { open, .. } => open,
+    })
+  }
+
+  fn extend_open_value(&mut self, value: ParsedValue) -> Result<(), ConfigError> {
+    let span = self.tokenizer.token_span();
+    let value = match self.open_value_mut().and_then(Option::take) {
+      | Some(left) => self.concat(left, value, &span)?,
+      | None => value,
+    };
+    if let Some(open) = self.open_value_mut() {
+      *open = Some(OpenValue { value, span });
+    }
+    Ok(())
+  }
+
+  fn concat(&self, left: OpenValue, right: ParsedValue, span: &Range<usize>) -> Result<ParsedValue, ConfigError> {
+    let (left_kind, right_kind) = (left.value.concat_kind(&right), right.concat_kind(&left.value));
+    let decision = ConcatDecision::decide(left_kind, right_kind);
+    let gap = if decision.keeps_whitespace() { self.tokenizer.source(left.span.end..span.start) } else { "" };
+    match (decision, left.value, right) {
+      | (ConcatDecision::JoinStrings, ParsedValue::Scalar(first), ParsedValue::Scalar(second)) => {
+        let origin = first.origin().clone();
+        let mut text = scalar_text(first, self.tokenizer.source(left.span));
+        text.push_str(gap);
+        text.push_str(&scalar_text(second, self.tokenizer.source(span.clone())));
+        Ok(ParsedValue::Scalar(ConfigValue::String(text, origin)))
+      },
+      | (ConcatDecision::AppendLists, ParsedValue::List(mut items, origin), ParsedValue::List(more, _)) => {
+        items.extend(more);
+        Ok(ParsedValue::List(items, origin))
+      },
+      | (ConcatDecision::AppendLists, ParsedValue::List(mut items, origin), ParsedValue::Object(more)) => {
+        items.extend(indexed_values(more.entries));
+        Ok(ParsedValue::List(items, origin))
+      },
+      | (ConcatDecision::AppendLists, ParsedValue::Object(first), ParsedValue::List(more, _)) => {
+        let mut items = indexed_values(first.entries);
+        items.extend(more);
+        Ok(ParsedValue::List(items, first.origin))
+      },
+      | (ConcatDecision::MergeObjects, ParsedValue::Object(first), ParsedValue::Object(second)) => {
+        Ok(ParsedValue::Object(merge_objects_iter(first, second)))
+      },
+      | _ => Err(ConfigError::WrongType {
+        path: self.current_path(),
+        expected: concat_kind_name(left_kind),
+        actual: concat_kind_name(right_kind),
+      }),
+    }
+  }
+
+  fn current_path(&self) -> String {
+    let segments: Vec<String> = self
+      .stack
+      .iter()
+      .filter_map(|frame| match frame {
+        | Frame::Object { pending: Some((path, _)), .. } => Some(path.segments()),
+        | _ => None,
+      })
+      .flatten()
+      .cloned()
+      .collect();
+    render_path_segments(&segments)
+  }
+
+  fn close_open_value(&mut self) -> Result<(), ConfigError> {
+    match self.open_value_mut().and_then(Option::take) {
+      | Some(open) => self.attach(open.value),
+      | None => Ok(()),
+    }
   }
 
   fn attach(&mut self, value: ParsedValue) -> Result<(), ConfigError> {
@@ -298,6 +417,21 @@ impl HoconParser<'_> {
 
   fn err(&self, line: usize, reason: &str) -> ConfigError {
     ConfigError::Parse { origin: self.tokenizer.origin_at(line), reason: reason.to_string() }
+  }
+}
+
+fn scalar_text(value: ConfigValue, source: &str) -> String {
+  match value {
+    | ConfigValue::String(text, _) => text,
+    | _ => source.to_string(),
+  }
+}
+
+fn concat_kind_name(kind: ConcatKind) -> &'static str {
+  match kind {
+    | ConcatKind::Simple => "string",
+    | ConcatKind::List => "list",
+    | ConcatKind::Object | ConcatKind::IndexedObject => "object",
   }
 }
 

@@ -1,8 +1,9 @@
 /-
-Pure specification of closed-mailbox system message routing and rejected-envelope
-dead-letter routing, translated from:
+Pure specification of closed-mailbox system message routing, rejected-envelope
+dead-letter routing, and the run that waits in its mailbox, translated from:
 - `crates/actor/bundle/specs/closed_mailbox_routing.qnt`
 - `crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt`
+- `crates/actor/bundle/specs/dispatcher_direct_run.qnt`
 
 What is translated:
 
@@ -13,6 +14,10 @@ What is translated:
 | `closed_mailbox_routing.qnt` | `expectedLetter` | `expectedLetter` |
 | `closed_mailbox_routing.qnt` | `watchClosed`, `unwatchClosed`, `stopClosed`, `resumeClosed`, `recreateClosed` | `ClosedSystemOutcome`, `routeClosedSystem` |
 | `mailbox_dead_letter_routing.qnt` | `tellAccepted`, `tellOverflow`, `tellOverflowSuppressed`, `tellStopped`, `tellStoppedSuppressed` | `UserPayload`, `EnqueueOutcome`, `routeUserEnqueue` |
+| `dispatcher_direct_run.qnt` | `last`, `waiting`, `table` of one mailbox | `WaitingRun` |
+| `dispatcher_direct_run.qnt` | `start`, `commit` | `WaitingRun.start`, `WaitingRun.committed` |
+| `dispatcher_direct_run.qnt` | `kept`, the number that `enlisted` draws | `WaitingRun.kept`, `WaitingRun.drawn` |
+| `dispatcher_direct_run.qnt` | the number leaves: `claims`, `submits`, `takesBack`, `closesOne`, `stops`, `moveRun` | `WaitingRun.emptied` |
 -/
 
 namespace MailboxRouting.Spec
@@ -105,5 +110,37 @@ def EnqueueInvariant (closed : Bool) (queueFull : Bool) (payload : UserPayload) 
     out = .published true (payload == .suppressed)
   else
     out = .accepted
+
+/-- What `dispatcher_direct_run.qnt` keeps of one mailbox: the last number drawn, the number of the
+run that waits in the mailbox (the model writes `0` for none), and whether the actor is in the table. -/
+structure WaitingRun where
+  last : Nat
+  waiting : Option Nat
+  inTable : Bool
+  deriving DecidableEq, Repr
+
+namespace WaitingRun
+
+/-- `start`: a new mailbox, whose actor is not in the table yet. -/
+def start : WaitingRun := { last := 0, waiting := none, inTable := false }
+
+/-- `commit`: the actor comes into the table. -/
+def committed (m : WaitingRun) : WaitingRun := { m with inTable := true }
+
+/-- The number that `enlisted` draws for a run that goes to the list. -/
+def drawn (m : WaitingRun) : WaitingRun := { m with last := m.last + 1 }
+
+/-- `kept`: the holder of the scheduled bit leaves its run in the mailbox under the next number.
+It cannot while the actor is not in the table. -/
+def kept (m : WaitingRun) : Option WaitingRun :=
+  if m.inTable then some { m with last := m.last + 1, waiting := some (m.last + 1) } else none
+
+/-- The waiting run leaves the mailbox, whoever takes it. -/
+def emptied (m : WaitingRun) : WaitingRun := { m with waiting := none }
+
+/-- A waiting run has the last number drawn, and its actor is in the table. -/
+def Valid (m : WaitingRun) : Prop := ∀ n, m.waiting = some n → n = m.last ∧ m.inTable = true
+
+end WaitingRun
 
 end MailboxRouting.Spec

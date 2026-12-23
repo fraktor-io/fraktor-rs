@@ -40,10 +40,10 @@ use fraktor_actor_port::{
 
 use super::{
   actor_cell::ActorCell,
-  executor_value::{Executor, ExecutorState, SharedTables, ACTOR_LOG_CLASS, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
+  executor_value::{Executor, ExecutorState, SharedTables, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
   spawn::SpawnOrigin,
 };
-use crate::kernel::dispatch::calling_thread::ManualExecutor;
+use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
 use crate::kernel::message::Message;
 use crate::kernel::{
   actor::{
@@ -55,17 +55,16 @@ use crate::kernel::{
       DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
     },
     error::ConfigurationException,
-    logging::Error,
     supervision::ErrorCause,
     Props,
   },
   dispatch::{
-    mailbox::Mailbox,
+    mailbox::{Mailbox, RunRef},
     message_queue::{
       BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, LoggerQueue, MessageQueue,
       UnboundedQueue, UnstartedQueue,
     },
-    pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor, Ticket},
+    pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor},
     DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
     DEFAULT_DISPATCHER_ID,
   },
@@ -406,7 +405,7 @@ impl SharedTables {
       if pool.has_default_executor() {
         self.dispatcher_execution_context.mark_pool_backed();
       }
-      self.manual.install_pool(pool);
+      self.manual.install_pool(pool, Executor::ticket_maker(self.self_handle.clone()));
     }
   }
 
@@ -494,57 +493,35 @@ impl SharedTables {
           if bootstrap_context { prior_default_factory.clone() } else { Some(Arc::clone(&registration.factory)) };
         (Arc::clone(&registration.factory), registration.throughput, pinned_factory)
       });
-    let ticket_gate = gate.clone();
-    let ticket = Box::new(move |slot: usize| -> Ticket {
-      let gate = ticket_gate.clone();
-      Box::new(move || {
-        if let Some(gate) = gate.upgrade() {
-          Executor::run_pooled_ticket(&gate, slot);
-        }
-      })
-    });
     let rejected = Box::new(move || {
       if let Some(gate) = gate.upgrade() {
-        Executor::lend(&gate, |executor| {
-          if let Some(pool) = executor.manual.pool() {
-            pool.publish_once(executor.effective_context_id(), || executor.publish_rejected_registration());
-          }
-        });
+        Executor::lend(&gate, |executor| executor.publish_rejected_registration());
       }
     });
-    let pool = DispatcherPool::with_dispatchers(executors, default_slot, pinned_default, ticket, rejected);
+    let pool = DispatcherPool::with_dispatchers(executors, default_slot, pinned_default, rejected);
     Some((pool, slots, pinned, default_fallback))
   }
 
-  /// Runs the first runnable task of the executor `slot` of the pools, on a
+  /// Runs the run `named` if it still waits in its mailbox, and else the first
+  /// runnable task of the executor `slot` of the pools in the list, on a
   /// thread of that executor (#256), in the one run frame of the ticket (#94).
-  pub(super) fn run_ticket(&self, slot: usize) {
+  ///
+  /// The frame comes before the run is taken: in between, a decision about
+  /// the end of the system would see neither a waiting run nor a running one
+  /// (#105). A system that has closed lets no frame in, and no run waits in a
+  /// mailbox then, because the close has moved them into the list.
+  pub(super) fn run_ticket(&self, slot: usize, named: Option<RunRef<ActorCell>>) {
     let Some(in_run) = super::executor_value::InRunGuard::try_enter(self) else {
       return;
     };
     self.fire_due_timers();
-    match ManualExecutor::pop_for(&self.manual, slot) {
+    let claimed = named.and_then(|run| run.claim().ok()).map(|run| (ManualTask::Run(run), None));
+    match claimed.or_else(|| ManualExecutor::pop_for(&self.manual, slot)) {
       | Some(task) => self.run_ticket_task(in_run, task),
-      | None => self.manual.park_ticket(slot),
-    }
-  }
-
-  /// Publishes that an executor refused a mailbox twice, as Pekko's
-  /// `Dispatcher.registerForExecution` publishes
-  /// `Error(e, getClass.getName, getClass, "registerForExecution was rejected twice!")`.
-  fn publish_rejected_registration(&self) {
-    let error = Error::new(
-      String::from("org.apache.pekko.dispatch.Dispatcher"),
-      ACTOR_LOG_CLASS,
-      "registerForExecution was rejected twice!",
-    );
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
+      | None => {
+        self.manual.park_ticket(slot);
+        in_run.finish();
+      },
     }
   }
 
@@ -948,7 +925,11 @@ impl SharedTables {
   ) -> Arc<dyn MessageQueue> {
     let control_pred = || {
       let table = Arc::clone(control);
-      move |m: &Message| table.with(|t| t.contains(&m.payload_type_id()))
+      move |m: &Message| {
+        // An envelope of the user's may use the system while it answers.
+        let marker = m.marker_type_id();
+        table.with(|t| t.contains(&marker))
+      }
     };
     match kind {
       | MailboxKind::SingleConsumerOnlyUnboundedMailbox => {

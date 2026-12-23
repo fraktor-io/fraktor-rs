@@ -163,7 +163,7 @@ fn oversized_python(before: bool) {
   db.write("scripts/oversized.py", &"x = 1\n".repeat(445));
   db.commit();
 
-  let (out, log) = db.run_script("scripts/check_pr.sh", &[], 60.0);
+  let (out, log) = db.run_script("scripts/check_pr.sh", &["--full"], 60.0);
   let output = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
   let gates = if before { "ledger" } else { r#""ledger aislop""# };
   let call = format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates {gates}");

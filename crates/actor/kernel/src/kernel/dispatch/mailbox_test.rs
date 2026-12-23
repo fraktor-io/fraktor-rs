@@ -790,7 +790,7 @@ mod routed_startup_mbt_test {
         self.buffering.store(false, Ordering::Release);
         Ok(Some(envelope))
       } else {
-        Mailbox::send_for_routing(&self.head, &self.buffering, envelope)
+        Mailbox::send_for_routing(&self.head, &self.buffering, envelope).map(|(to_route, _)| to_route)
       };
       self.record(outcome)
     }
@@ -807,9 +807,9 @@ mod routed_startup_mbt_test {
     fn finish_send(&mut self) -> Result<()> {
       let envelope = self.pending.take().expect("a sender has reached the buffering path");
       let outcome = if self.mode == Mode::StaleBufferChoice {
-        Mailbox::send(&self.head, envelope).map(|()| None)
+        Mailbox::send(&self.head, envelope).map(|_| None)
       } else {
-        Mailbox::send_after_routing_check(&self.head, &self.buffering, envelope)
+        Mailbox::send_after_routing_check(&self.head, &self.buffering, envelope).map(|(to_route, _)| to_route)
       };
       self.record(outcome)
     }
@@ -1002,6 +1002,12 @@ impl<C: MailboxCell> Mailbox<C> {
   /// step by step (`mailbox/scheduling_mbt_test.rs`).
   pub(crate) fn status_for_replay(&self) -> &super::MailboxStatus {
     &self.status
+  }
+
+  /// Returns the number of the last run that drew one, and whether that run
+  /// waits in the mailbox, for a replay that compares both with its model.
+  pub(crate) fn last_run_for_replay(&self) -> (u64, bool) {
+    self.waiting.last()
   }
 
   /// Returns whether a system message is waiting.

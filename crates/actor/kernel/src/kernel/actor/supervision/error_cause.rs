@@ -84,8 +84,13 @@ impl ErrorCause {
   }
 
   /// Keeps `payload`, sharing it when its concrete type is one the logger can
-  /// share and giving it a slot otherwise.
+  /// share and giving it a slot otherwise. A raised [`ActorError`] gives the
+  /// failure it carries, as when a hook returns it.
   pub(crate) fn from_payload(payload: Payload) -> Self {
+    let payload = match payload.downcast::<ActorError>() {
+      | Ok(error) => return Self::from_actor_error(*error),
+      | Err(other) => other,
+    };
     if let Some(text) = payload.downcast_ref::<&'static str>().copied() {
       return Self::Shared(Arc::from(Box::new(text) as Box<dyn Any + Send + Sync>));
     }

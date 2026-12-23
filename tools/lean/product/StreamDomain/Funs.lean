@@ -1537,7 +1537,8 @@ def port.port_state.PortState.pull_in
     Visibility: public -/
 def port.port_chase_state.PortChaseState.pull_in_chased
   (self : port.port_chase_state.PortChaseState) :
-  Result (core.result.Result port.transitions.port_chase_transition.PortChaseTransition
+  Result (core.result.Result
+    port.transitions.port_chase_transition.PortChaseTransition
     port.port_protocol_error.PortProtocolError)
   := do
   let r ← port.port_state.PortState.pull_in self.port
@@ -1562,11 +1563,12 @@ def port.port_chase_state.PortChaseState.pull_in_chased
         })
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      port.transitions.port_chase_transition.PortChaseTransition (core.convert.FromSame
-      port.port_protocol_error.PortProtocolError) residual
+      port.transitions.port_chase_transition.PortChaseTransition
+      (core.convert.FromSame port.port_protocol_error.PortProtocolError)
+      residual
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::push_out]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 58:2-70:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 61:2-70:3
     Visibility: public -/
 def port.port_state.PortState.push_out
   (self : port.port_state.PortState) :
@@ -1587,24 +1589,20 @@ def port.port_state.PortState.push_out
       ok (core.result.Result.Err
         port.port_protocol_error.PortProtocolError.CannotPushWithoutPull)
     else
-      if self.in_closed
-      then
-        ok (core.result.Result.Ok
-          { state := self, enqueue := false, closed_port := false })
-      else
-        ok (core.result.Result.Ok
-          {
-            state := { self with phase := port.port_phase.PortPhase.Pushing },
-            enqueue := true,
-            closed_port := false
-          })
+      ok (core.result.Result.Ok
+        {
+          state := { self with phase := port.port_phase.PortPhase.Pushing },
+          enqueue := (¬ self.in_closed),
+          closed_port := false
+        })
 
 /-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::push_out_chased]:
     Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 57:2-66:3
     Visibility: public -/
 def port.port_chase_state.PortChaseState.push_out_chased
   (self : port.port_chase_state.PortChaseState) :
-  Result (core.result.Result port.transitions.port_chase_transition.PortChaseTransition
+  Result (core.result.Result
+    port.transitions.port_chase_transition.PortChaseTransition
     port.port_protocol_error.PortProtocolError)
   := do
   let r ← port.port_state.PortState.push_out self.port
@@ -1629,20 +1627,24 @@ def port.port_chase_state.PortChaseState.push_out_chased
         })
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      port.transitions.port_chase_transition.PortChaseTransition (core.convert.FromSame
-      port.port_protocol_error.PortProtocolError) residual
+      port.transitions.port_chase_transition.PortChaseTransition
+      (core.convert.FromSame port.port_protocol_error.PortProtocolError)
+      residual
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::complete_out]:
     Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 74:2-82:3
     Visibility: public -/
 def port.port_state.PortState.complete_out
-  (self : port.port_state.PortState) : Result port.transitions.port_transition.PortTransition := do
+  (self : port.port_state.PortState) :
+  Result port.transitions.port_transition.PortTransition
+  := do
   if self.out_closed
   then ok { state := self, enqueue := false, closed_port := false }
   else
     let (pp, enqueue) ←
       match self.phase with
-      | port.port_phase.PortPhase.InReady => ok (port.port_phase.PortPhase.InReady, true)
+      | port.port_phase.PortPhase.InReady =>
+        ok (port.port_phase.PortPhase.InReady, true)
       | port.port_phase.PortPhase.Pulling =>
         ok (port.port_phase.PortPhase.Pulling, false)
       | port.port_phase.PortPhase.OutReady =>
@@ -1693,13 +1695,16 @@ def port.port_chase_state.PortChaseState.complete_out_with_chase
     Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 86:2-98:3
     Visibility: public -/
 def port.port_state.PortState.fail_out
-  (self : port.port_state.PortState) : Result port.transitions.port_transition.PortTransition := do
+  (self : port.port_state.PortState) :
+  Result port.transitions.port_transition.PortTransition
+  := do
   if self.out_closed
   then ok { state := self, enqueue := false, closed_port := false }
   else
     let (pp, idle_phase) ←
       match self.phase with
-      | port.port_phase.PortPhase.InReady => ok (port.port_phase.PortPhase.InReady, true)
+      | port.port_phase.PortPhase.InReady =>
+        ok (port.port_phase.PortPhase.InReady, true)
       | port.port_phase.PortPhase.Pulling =>
         ok (port.port_phase.PortPhase.Pulling, false)
       | port.port_phase.PortPhase.OutReady =>
@@ -1760,13 +1765,16 @@ def port.port_chase_state.PortChaseState.fail_out_with_chase
     Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 102:2-110:3
     Visibility: public -/
 def port.port_state.PortState.cancel_in
-  (self : port.port_state.PortState) : Result port.transitions.port_transition.PortTransition := do
+  (self : port.port_state.PortState) :
+  Result port.transitions.port_transition.PortTransition
+  := do
   if self.in_closed
   then ok { state := self, enqueue := false, closed_port := false }
   else
     let (pp, enqueue) ←
       match self.phase with
-      | port.port_phase.PortPhase.InReady => ok (port.port_phase.PortPhase.InReady, true)
+      | port.port_phase.PortPhase.InReady =>
+        ok (port.port_phase.PortPhase.InReady, true)
       | port.port_phase.PortPhase.Pulling =>
         ok (port.port_phase.PortPhase.Pulling, false)
       | port.port_phase.PortPhase.OutReady =>
@@ -1822,8 +1830,15 @@ def port.port_chase_state.PortChaseState.cancel_in_with_chase
         closed_port := tr.closed_port
       }
 
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::cancel_discards_element]:
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 118:2-120:3
+    Visibility: public -/
+def port.port_state.PortState.cancel_discards_element
+  (self : port.port_state.PortState) : Result Bool := do
+  ok (¬ self.out_closed)
+
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::decode_event]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 114:2-132:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 124:2-142:3
     Visibility: public -/
 def port.port_state.PortState.decode_event
   (self : port.port_state.PortState) : Result port.port_event.PortEvent := do
@@ -1835,8 +1850,8 @@ def port.port_state.PortState.decode_event
     if self.in_closed
     then
       let b1 ←
-        port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
-          port.port_phase.PortPhase.Pulling
+        port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq 
+          self.phase port.port_phase.PortPhase.Pulling
       if b1
       then
         if self.in_closed
@@ -1940,8 +1955,8 @@ def port.port_state.PortState.decode_event
       if self.out_closed
       then
         let b1 ←
-          port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
-            port.port_phase.PortPhase.Pulling
+          port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq
+            self.phase port.port_phase.PortPhase.Pulling
         if b1
         then
           if self.in_closed
@@ -2147,10 +2162,12 @@ def port.port_state.PortState.decode_event
         else ok port.port_event.PortEvent.NoEvent
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_pull]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 136:2-142:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 146:2-152:3
     Visibility: public -/
 def port.port_state.PortState.deliver_pull
-  (self : port.port_state.PortState) : Result (Option port.port_state.PortState) := do
+  (self : port.port_state.PortState) :
+  Result (Option port.port_state.PortState)
+  := do
   let b ←
     port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
       port.port_phase.PortPhase.Pulling
@@ -2165,7 +2182,7 @@ def port.port_state.PortState.deliver_pull
   else ok none
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_push]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 146:2-153:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 156:2-163:3
     Visibility: public -/
 def port.port_state.PortState.deliver_push
   (self : port.port_state.PortState) :
@@ -2188,7 +2205,7 @@ def port.port_state.PortState.deliver_push
   else ok none
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_cancel]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 157:2-164:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 167:2-174:3
     Visibility: public -/
 def port.port_state.PortState.deliver_cancel
   (self : port.port_state.PortState) :
@@ -2208,7 +2225,7 @@ def port.port_state.PortState.deliver_cancel
   else ok none
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_complete_or_fail]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 169:2-176:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 179:2-186:3
     Visibility: public -/
 def port.port_state.PortState.deliver_complete_or_fail
   (self : port.port_state.PortState) :

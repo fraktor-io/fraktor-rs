@@ -17,7 +17,7 @@
 //! A type-erased timer payload shared across outer and inner behavior types.
 
 use alloc::{boxed::Box, sync::Arc};
-use core::any::Any;
+use core::any::{Any, TypeId};
 
 /// Holds a scheduled timer message with its cloning function so one
 /// [`ActorTimers`](crate::internal::timer::actor::ActorTimers) instance can serve
@@ -34,6 +34,11 @@ impl ErasedTimerPayload {
     clone_message: fn(&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>,
   ) -> Self {
     Self { message, clone_message }
+  }
+
+  /// Returns the type of the scheduled message.
+  pub(crate) fn message_type_id(&self) -> TypeId {
+    (*self.message).type_id()
   }
 
   /// Produces an owned boxed copy of the scheduled message for delivery.

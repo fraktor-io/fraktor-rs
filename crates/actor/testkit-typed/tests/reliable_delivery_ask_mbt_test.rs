@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `typed_delivery_ask.qnt` against live controllers: asked messages are
-//! acknowledged and replied to, also after one consumer replacement.
+//! acknowledged and replied to, also after one consumer replacement, and a
+//! message without demand fails the producer controller.
 
 use std::{cell::RefCell, collections::BTreeSet, fs, io, mem, rc::Rc};
 
@@ -38,6 +39,7 @@ struct Observation {
   acknowledged: u64,
   delivered: u64,
   replied: BTreeSet<u64>,
+  failed: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +64,7 @@ struct Divergence {
   actual_replied: Vec<u64>,
   same_delivery: bool,
   same_demand: bool,
+  same_failure: bool,
 }
 
 impl PartialEq for Snapshot {
@@ -78,6 +81,7 @@ impl PartialEq for Snapshot {
         same_delivery: model.state.delivered == actual.state.delivered,
         same_demand: model.state.requested == actual.state.requested
           && model.state.acknowledged == actual.state.acknowledged,
+        same_failure: model.state.failed == actual.state.failed,
       });
     }
     false
@@ -92,6 +96,7 @@ struct Session {
   replies: TestProbe<u64>,
   retired: Vec<TestProbe<Delivery<u64>>>,
   request: Option<RequestNext<u64>>,
+  send_to: ActorRef<u64>,
   delivery: Option<Delivery<u64>>,
   sent: u64,
   acknowledged: u64,
@@ -101,6 +106,7 @@ struct Session {
   window: u64,
   asked: BTreeSet<u64>,
   replied: BTreeSet<u64>,
+  failed: bool,
 }
 
 impl Session {
@@ -114,7 +120,8 @@ impl Session {
     consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     producer.tell(ProducerController::start(requests.actor_ref().clone()));
-    let request = Some(requests.receive_message());
+    let request = requests.receive_message();
+    let send_to = request.send_next_to.clone();
     Self {
       kit,
       producer,
@@ -122,7 +129,8 @@ impl Session {
       deliveries,
       replies,
       retired: Vec::new(),
-      request,
+      request: Some(request),
+      send_to,
       delivery: None,
       sent: 0,
       acknowledged: 0,
@@ -132,6 +140,7 @@ impl Session {
       window: 0,
       asked: BTreeSet::new(),
       replied: BTreeSet::new(),
+      failed: false,
     }
   }
 
@@ -181,12 +190,14 @@ impl Session {
     delivery.confirm_to.tell(Confirmed);
     let n = delivery.seq_nr;
     let extend = self.window.checked_sub(n) == Some(2);
-    if n == self.first || extend || self.asked.contains(&n) {
+    if !self.failed && (n == self.first || extend || self.asked.contains(&n)) {
       self.advertised = self.advertised.max(n);
     }
     if extend {
       self.window += 2;
-      self.limit = self.limit.max(self.window);
+      if !self.failed {
+        self.limit = self.limit.max(self.window);
+      }
     }
     if n < self.sent {
       self.delivery = Some(self.deliveries.receive_message());
@@ -195,6 +206,13 @@ impl Session {
     }
     self.observe_renewal();
     self.observe_replies();
+  }
+
+  fn overrun(&mut self) {
+    self.send_to.tell(self.sent + 1);
+    self.replies.expect_terminated(&self.producer);
+    self.failed = true;
+    self.deliveries.expect_no_message();
   }
 
   fn restart(&mut self) {
@@ -237,6 +255,7 @@ impl Driver for Replay {
       | "ask" => self.session.as_mut().expect("init before ask").send(true),
       | "confirm" => self.session.as_mut().expect("init before confirm").confirm(),
       | "restart" => self.session.as_mut().expect("init before restart").restart(),
+      | "overrun" => self.session.as_mut().expect("init before overrun").overrun(),
       | action => return Err(io::Error::other(format!("unknown delivery action {action}")).into()),
     }
     Ok(())
@@ -255,17 +274,18 @@ impl State<Replay> for Snapshot {
       acknowledged: session.acknowledged,
       delivered,
       replied: session.replied.clone(),
+      failed: session.failed,
     };
     Ok(Self { state, runtime: Some((driver.action.clone(), Rc::clone(&driver.mismatch))) })
   }
 }
 
-fn run_mbt(test_name: &str, spec: &str, seed: &str, steps: usize, driver: Replay) -> Result {
+fn run_mbt(test_name: &str, spec: &str, step: &str, seed: &str, steps: usize, driver: Replay) -> Result {
   let gen_config = RunConfig {
     spec: spec.to_owned(),
     main: None,
     init: None,
-    step: None,
+    step: Some(step.to_owned()),
     max_samples: Some(1),
     max_steps: Some(steps),
     seed: seed.to_owned(),
@@ -273,19 +293,28 @@ fn run_mbt(test_name: &str, spec: &str, seed: &str, steps: usize, driver: Replay
   run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
 }
 
-fn assert_rejects_mutants(spec: &str, from: &str, to: &str, seed: &str, steps: usize, driver: Replay) -> Result {
+fn assert_rejects_mutants(
+  spec: &str,
+  step: &str,
+  from: &str,
+  to: &str,
+  seed: &str,
+  steps: usize,
+  driver: Replay,
+) -> Result {
   let source = fs::read_to_string(spec).expect("read ask model");
   assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
   let dir = tempfile::tempdir().expect("isolate the ask mutant");
   let path = dir.path().join("typed_delivery_ask.qnt");
   fs::write(&path, source.replace(from, to)).expect("write ask mutant");
-  run_mbt("typed_delivery_ask_mutant", path.to_str().expect("UTF-8 mutant path"), seed, steps, driver)
+  run_mbt("typed_delivery_ask_mutant", path.to_str().expect("UTF-8 mutant path"), step, seed, steps, driver)
 }
 
-fn assert_mutant_diverges(from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {
+fn assert_mutant_diverges(from: &str, to: &str, step: &str, seed: &str, steps: usize, expected: Divergence) {
   let driver = Replay::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error = assert_rejects_mutants(SPEC, from, to, seed, steps, driver).expect_err("the replay rejects the mutant");
+  let error =
+    assert_rejects_mutants(SPEC, step, from, to, seed, steps, driver).expect_err("the replay rejects the mutant");
   assert_eq!(error.to_string(), "State invariant failed", "{} state divergence", expected.action);
   assert_eq!(mismatch.take(), Some(expected), "the replay names the diverging step");
 }
@@ -293,7 +322,9 @@ fn assert_mutant_diverges(from: &str, to: &str, seed: &str, steps: usize, expect
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn ask_matches_quint() {
-  run_mbt("typed_delivery_ask", SPEC, "0x44d", 16, Replay::default()).expect("asked messages follow the trace");
+  for (step, seed) in [("demandStep", "0x44d"), ("step", "0x20e5b5a3e7491ee1")] {
+    run_mbt("typed_delivery_ask", SPEC, step, seed, 16, Replay::default()).expect("asked messages follow the trace");
+  }
 }
 
 // ConsumerControllerImpl.scala L585-590: a confirmation that sends no Request
@@ -302,8 +333,9 @@ fn ask_matches_quint() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_unacknowledged_ask() {
   assert_mutant_diverges(
-    "val adv = if (n == first or extend or acked)",
-    "val adv = if (n == first or extend)",
+    "val adv = if (not(failed) and (n == first or extend or acked))",
+    "val adv = if (not(failed) and (n == first or extend))",
+    "demandStep",
     "0x44d",
     16,
     Divergence {
@@ -312,6 +344,7 @@ fn rejects_unacknowledged_ask() {
       actual_replied: vec![1, 3],
       same_delivery: true,
       same_demand: true,
+      same_failure: true,
     },
   );
 }
@@ -324,6 +357,7 @@ fn rejects_reply_before_confirmation() {
   assert_mutant_diverges(
     "first' = first, asked' = if (ack) asked.union(Set(seq)) else asked, replied' = replied,",
     "first' = first, asked' = if (ack) asked.union(Set(seq)) else asked, replied' = if (ack) replied.union(Set(seq)) else replied,",
+    "demandStep",
     "0x44d",
     16,
     Divergence {
@@ -332,6 +366,7 @@ fn rejects_reply_before_confirmation() {
       actual_replied: vec![],
       same_delivery: true,
       same_demand: true,
+      same_failure: true,
     },
   );
 }
@@ -342,8 +377,9 @@ fn rejects_reply_before_confirmation() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_resend_without_ack_flag() {
   assert_mutant_diverges(
-    "      asked' = asked, replied' = replied, restarted' = true,",
-    "      asked' = asked.filter(s => s <= advertised), replied' = replied, restarted' = true,",
+    "      asked' = asked, replied' = replied, restarted' = true, failed' = failed,",
+    "      asked' = asked.filter(s => s <= advertised), replied' = replied, restarted' = true, failed' = failed,",
+    "demandStep",
     "0x44d",
     16,
     Divergence {
@@ -352,6 +388,29 @@ fn rejects_resend_without_ack_flag() {
       actual_replied: vec![1],
       same_delivery: true,
       same_demand: true,
+      same_failure: true,
+    },
+  );
+}
+
+// ProducerControllerImpl.scala L449-455: a message without demand fails the
+// producer controller, so its sender learns that the message is lost.
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_message_dropped_without_demand() {
+  assert_mutant_diverges(
+    "failed' = true,",
+    "failed' = failed,",
+    "step",
+    "0x20e5b5a3e7491ee1",
+    16,
+    Divergence {
+      action: "overrun".into(),
+      model_replied: vec![1, 2, 3],
+      actual_replied: vec![1, 2, 3],
+      same_delivery: true,
+      same_demand: true,
+      same_failure: false,
     },
   );
 }

@@ -14,18 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Policy controlling how [`crate::replay::ReplayFilter`] handles overlapping writers.
+//! Policy controlling how [`crate::replay::ReplayFilter`] handles overlapping writers and
+//! sequence numbers that go back.
 
-/// Policy for handling overlapping or out-of-order writers detected during event replay.
+/// Policy for handling invalid records detected during event replay: records of a writer that a
+/// newer one has replaced, and sequence numbers that go back within one writer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReplayFilterMode {
-  /// Discard conflicting events from the older writer and continue recovery (Pekko default).
+  /// Discard invalid records, count a warning for each, and continue recovery (Pekko default).
   #[default]
   RepairByDiscardOld,
-  /// Clear the filter buffer and fail recovery at the conflicting record.
+  /// Clear the filter buffer and fail recovery at the first invalid record.
   Fail,
-  /// Record a warning and emit all events unchanged.
+  /// Count a warning for each invalid record and emit all records unchanged.
   Warn,
-  /// Disable writer filtering completely.
+  /// Disable filtering completely.
   Off,
 }

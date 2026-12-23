@@ -67,33 +67,29 @@ impl SharedTables {
     shared: Arc<DeadLettersShared>,
     owner: Arc<spin::Once<Weak<SharedTables>>>,
   ) -> ActorRef {
+    let id = next_actor_id();
     let path = root.with_child("deadLetters");
+    let path_in_handler = path.clone();
     // The handler routes through the shared state, which the executor fills
     // with the event stream's table once the system is built. The routing
     // rules name the handle itself as the processing reference, so the
-    // handler rebuilds it from the identifier, the path, and the boundary.
-    // The boundary is held weakly: a strong slot would cycle handle ->
+    // handler rebuilds it from the identifier, the path, and the endpoint.
+    // The endpoint is held weakly: a strong link would cycle handle ->
     // boundary -> handler -> handle, and dropping a system would leak the
-    // boundary, the handler, and the shared routing state with it. The
-    // slot is filled in once, here, so it sits in a `spin::Once` that the
-    // handler reads without a lock, and a path shares its elements, so
-    // rebuilding the handle for one message copies no text.
-    type HandleParts = (u64, ActorPath, Weak<DeadLettersEndpoint>);
-    let slot: Arc<spin::Once<HandleParts>> = Arc::new(spin::Once::new());
-    let slot_in_handler = slot.clone();
-    let handler = Arc::from(Box::new(move |sender: &ActorRef, message: Message| {
-      if let Some((id, path, endpoint)) = slot_in_handler.get() {
-        if let Some(endpoint) = endpoint.upgrade() {
-          let dead_letters = ActorRef::for_dead_letters(*id, path.clone(), endpoint);
+    // boundary, the handler, and the shared routing state with it. A path
+    // shares its elements, so rebuilding the handle for one message copies
+    // no text.
+    let endpoint = Arc::new_cyclic(|this: &Weak<DeadLettersEndpoint>| {
+      let this = this.clone();
+      let handler = Arc::from(Box::new(move |sender: &ActorRef, message: Message| {
+        if let Some(endpoint) = this.upgrade() {
+          let dead_letters = ActorRef::for_dead_letters(id, path_in_handler.clone(), endpoint);
           shared.route_at_dead_letters(message, sender.clone(), &dead_letters);
         }
-      }
-    }) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>);
-    let boundary: Arc<dyn executor::ShardBoundary> =
-      Arc::from(Box::new(executor::FunctionBoundary::new(handler)) as Box<dyn executor::ShardBoundary>);
-    let endpoint = Arc::new(DeadLettersEndpoint { boundary, owner });
-    let id = next_actor_id();
-    slot.call_once(|| (id, path.clone(), Arc::downgrade(&endpoint)));
+      }) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>);
+      let boundary = Arc::from(Box::new(executor::FunctionBoundary::new(handler)) as Box<dyn executor::ShardBoundary>);
+      DeadLettersEndpoint { boundary, owner }
+    });
     ActorRef::for_dead_letters(id, path, endpoint)
   }
 

@@ -38,3 +38,27 @@ fn a_left_over_signal_under_way_serves_the_next_submission() {
 
   assert!(!state.enqueue(None, Box::new(|| {})));
 }
+
+#[test]
+fn a_pool_is_full_only_while_no_worker_is_free() {
+  let mut state = ForkJoinState::new(2);
+  assert!(!state.is_at_full_throttle(), "no thread has come for a task yet");
+  state.arrive(0);
+  assert!(!state.is_at_full_throttle(), "one thread has not come yet");
+  state.arrive(1);
+  state.arrive(1);
+  assert!(state.is_at_full_throttle(), "both workers are awake");
+
+  state.fall_asleep(1);
+  assert!(!state.is_at_full_throttle(), "a worker sleeps");
+  assert!(state.enqueue(None, Box::new(|| {})));
+  assert!(state.is_at_full_throttle(), "the signalled worker is on its way to the task");
+  state.wake_up();
+  assert!(state.is_at_full_throttle());
+
+  state.shut_down();
+  state.leave(1);
+  assert!(!state.is_at_full_throttle(), "a thread has ended");
+  state.arrive(1);
+  assert!(state.is_at_full_throttle(), "another thread has come for the worker");
+}

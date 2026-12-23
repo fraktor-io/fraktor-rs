@@ -194,7 +194,7 @@ Atomics, `Arc`, and locks used by the kernel follow 3 rules (decided by owner, 2
 | ID | Rule | Details |
 |:---|:---|:---|
 | C1 | Route atomics through `portable-atomic` | The API matches `core`, compiling down to `core` instructions on targets that support atomics of that width. On `thumbv7em` in Stage 0, reentering the spinlock used for 64-bit updates from an interrupt could deadlock (§3.7, [Issue #263](https://github.com/fraktor-io/fraktor-rs/issues/263)). On targets without 64-bit atomics, `ActorRef` IDs (`NEXT_ID`), anonymous child names (`NEXT_SPAWN`), and `DoubleLinkedList` IDs (`NEXT_LIST`) are allocated inside a critical section provided by the execution environment (interrupt masking and restoration on single-core targets is described in §3.7). Targets with 64-bit atomics use `portable-atomic` for these 3 counters as well. `MailboxStatus` uses `portable-atomic`; on targets without CAS, `critical-section` backs it with an implementation provided by the adaptor (`embassy` or HAL). Each file imports `portable_atomic` directly and does not re-export it from `kernel::sync` (post-Stage-0 fix, §11.9). The switch's `AtomicBool` stays on `core` in Stage 0 and is replaced for non-CAS targets in Stage 0b ([Issue #243](https://github.com/fraktor-io/fraktor-rs/issues/243)) |
-| C2 | Route locks through a kernel-owned port | Uses a closed-interval callback shape ("Lock port" below). Matches `embassy-sync` locks (`CriticalSectionRawMutex`, `ThreadModeRawMutex`) and can also be implemented with `std::sync::Mutex`, `parking_lot`, or `spin`. Because `embassy-sync` locks allow same-thread reentrancy, implementations built on them add a reentrancy-rejection flag (`RawLock` in §11.10). System-wide tables also use this port (re-review L6's "keep on `spin`" was withdrawn) |
+| C2 | Route locks through a kernel-owned port | Uses a closed-interval callback shape, with two optional calls for a lock that can be taken and released apart ("Lock port" below, #2379). Matches `embassy-sync` locks (`CriticalSectionRawMutex`, `ThreadModeRawMutex`) and can also be implemented with `std::sync::Mutex`, `parking_lot`, or `spin`. Because `embassy-sync` locks allow same-thread reentrancy, implementations built on them add a reentrancy-rejection flag (`RawLock` in §11.10). System-wide tables also use this port (re-review L6's "keep on `spin`" was withdrawn) |
 | C3 | Use the kernel alias `kernel::sync::Arc` for `Arc` | `alloc::sync::Arc` when `cfg(target_has_atomic = "ptr")`, otherwise `portable_atomic_util::Arc`. Because selection uses a target `cfg`, it does not violate the rule forbidding `feature = "std"` in the kernel (`syn-check` `cfg-std-forbid`). References to "Arc" in the ownership model decision document include this alias. Non-CAS targets (`thumbv6m`, RP2040) are in scope, though making them build happens in Stage 0b (#243) and includes how `Arc<dyn …>` is constructed and changes to public APIs using `self: Arc<Self>` |
 
 | Location | Type (Tentative Name) | Details |
@@ -262,6 +262,17 @@ single-core embedded target, if a thread holds a lock when an interrupt fires an
 `std::sync::Mutex` ignore poisoning and extract the inner value, matching `ChannelBoundary`'s
 `unwrap_or_else(|poisoned| poisoned.into_inner())`. Because closures only move values (per the `Drop` rule below), unwinding
 cannot leave the inner value half-updated.
+
+A closed section goes through `dyn`, so everything a closure captures and returns passes through memory on every acquisition.
+`RawLock` therefore also has `try_acquire` and `release` (#2379). When a lock writes them, `LockCell::with` takes a free lock with
+`try_acquire`, runs the closure in the caller's frame, and releases from a guard, also on unwind. A held lock is waited for in
+`lock`, as before. Both calls have defaults: `try_acquire` takes nothing, and `release` panics, because there is nothing to
+release. A lock that can only run closed sections, such as one on `critical_section::with`, keeps them. `lock` may put its
+caller to sleep, so the kernel calls it only for a lock that was found held, and `try_acquire` says why it took nothing. After
+`Held` the kernel waits in `lock` at once. After `SectionsOnly`, the answer of the default, it asks `try_lock` first, as it did
+for every lock before the two calls existed. A take of such a lock costs a little more than it did then, by the call of
+`try_acquire`. What a lock that masks interrupts must keep when it writes the two calls is in the documentation of `RawLock`. The
+kernel's side is specified in `crates/actor/bundle/specs/lock_take_release.qnt`.
 
 **Never run user code while holding a lock (§4.1 I16)**: Closures passed to `LockCell::with` touch nothing except the
 `&mut T` they receive. They never call `receive`, lifecycle hooks such as `pre_start`, function ref handlers, or `tell`.
@@ -1545,7 +1556,7 @@ Ownership model revision conditions (§3.4):
 
 | Condition | Stage 3 Shape | Verification |
 |:---|:---|:---|
-| 1 | Counts in "Condition 1 counts" below: satisfied on delivered paths, exceeded on rejected paths (closed or bounded full) | "Condition 1 counting" below |
+| 1 | Counts in "Condition 1 counts" below: satisfied on delivered paths, except that a send that wins scheduling through a pool exceeds it by one (#2480), and exceeded on rejected paths (closed or bounded full) | "Condition 1 counting" below |
 | 2 | Only the single `Weak<ManualExecutor<C>>` in 11.11.4 | Inspected in types |
 | 3 | Drain what `close` returns to dead letters on stop in 11.11.5 | Existing stash and dead-letter tests plus 11.11.5 (b) |
 | 4 | 11.11.5 | 11.11.5 (a) and (b) |
@@ -1565,19 +1576,32 @@ decrements match the baseline 4-for-4 and are omitted from comparison).
 | Current (`main`), all paths | 2 | 2 | — | — | 4 | 4 |
 | Delivered, sender does not win scheduling (recipient running or scheduled: S1 batch send, S2/S3 self-send) | 2 | 0 | 0 | 0 | 2 | 2 |
 | Delivered, sender wins scheduling (recipient idle: S4 ping-pong, testkit external 1-msg + `run_one`) | 2 | 0 | 1 | 1 | 3 | 4 |
-| End-of-run re-reservation (`RunOutcome::Again`) | — | — | 0 (moves `MailboxRun`) | 0 (driver holds `ManualExecutor`) | 0 | 0 |
+| Delivered through a pool, sender wins scheduling | 2 | 0 | 2 (`MailboxRun` and its ticket) | 1 | 4 | 5 |
+| End-of-run re-reservation (`RunOutcome::Again`), driven by hand | — | — | 0 (moves `MailboxRun`) | 0 (driver holds `ManualExecutor`) | 0 | 0 |
+| End-of-run re-reservation (`RunOutcome::Again`) on a pool, once per run | — | — | 1 (moves `MailboxRun` and clones the handle for its ticket) | 0 (driver holds `ManualExecutor`) | 1 | 1 |
 | Rejected (closed or bounded full) | 2 | 2 (`Envelope` forwarded to executor needs recipient) | 0 | 1 | 4 | 5 |
 
-Effect of driving mode: counts depend on whether the sender wins scheduling, not on `run_until_idle` vs `run_one`. Under
-either mode, end-of-run re-reservation moves `MailboxRun` without cloning. An actor continuously sending to itself under
-`run_one` (throughput 1, S3) costs 2 per message; testkit sending 1 external message then calling `run_one` finds the
-recipient idle every time and costs 4 atomic ops. Condition 1-1 ("do not clone mailbox `Arc` per message") holds because the
-sender winning scheduling corresponds to "once per reservation."
+Effect of driving mode: counts depend on whether the sender wins scheduling, not on `run_until_idle` vs `run_one`. In a
+system driven by hand, end-of-run re-reservation moves `MailboxRun` without cloning under either of the two. An actor
+continuously sending to itself under `run_one` (throughput 1, S3) costs 2 per message; testkit sending 1 external message
+then calling `run_one` finds the recipient idle every time and costs 4 atomic ops. Condition 1-1 ("do not clone mailbox
+`Arc` per message") holds because the sender winning scheduling corresponds to "once per reservation."
+
+On a pool, end-of-run re-reservation clones the mailbox handle once, for the ticket of the next run. That is once per
+reservation, so 1-1 holds. A run delivers up to the throughput of the dispatcher, so in a long batch a message costs
+2 + 1/throughput clones on average and as many atomic ops, 2.2 at the default throughput of 5.
 
 Verdict:
 
-- Delivered paths satisfy Condition 1: at most 3 `Arc` clones (matching §3.4 "totaling 3") and at most 4 atomic ops (within
-  current 4)
+- Delivered paths satisfy Condition 1, except the one below: at most 3 `Arc` clones (matching §3.4 "totaling 3") and at
+  most 4 atomic ops (within current 4)
+- A send that wins scheduling through a pool exceeds Condition 1 by one clone: 4 `Arc` clones and 5 atomic ops. The ticket
+  owns a handle of the mailbox, and the sender keeps its own until the executor has answered, so that it can take a refused
+  run back. The excess is older than #105. The way through the shared list cloned the handle for the same reason and made
+  the same 4 and 5, but no test counted them. #105 does not change these numbers and counts them for the first time. It
+  lowers the locks of such a message from 12 to 10, because the run no longer goes in and out of the list. The owner
+  accepted the excess on 2026-12-23 until #2480 hands the mailbox itself to the executor, as Pekko does
+  (`Dispatcher.scala:146-171`), without a ticket and without a number
 - Rejected paths do not satisfy Condition 1: 4 `Arc` clones (cloning recipient handle clones mailbox `Arc` per message,
   violating 1-1) and 5 atomic ops (exceeding current 4 by 1, violating 1-2). Reason: keeping dead-letter delivery timing
   identical to today (11.11.1) attaches the recipient and forwards to the executor, which requires `upgrade` on the `Weak`
@@ -1603,15 +1627,21 @@ Verdict:
 built-in clone counter, and reading `strong_count` misses temporary clones dropped beforehand. Without placing test counters
 in production code (#985), Rust verifies via 2 mechanisms while Quint maintains the table upper bounds:
 
-- Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, and `ActorEntry`; permit
-  clones only in manual `Endpoint::clone` (1 line per variant) and `Mailbox::try_schedule` (1 scheduling site). Creation
-  clones (into map and `ActorRef`) happen outside the send/receive window
+- Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, `RunRef`, and
+  `ActorEntry`; permit clones only in manual `Endpoint::clone` (1 line per variant), in `Mailbox::try_schedule`
+  (1 scheduling site), and where a run on a pool is named or taken out of its mailbox (`RunRef::clone`,
+  `MailboxRun::name`, `Mailbox::take_waiting_run`; #105). Creation clones (into map and `ActorRef`) happen outside the
+  send/receive window
+- The counts are those of the sites listed here, not of every atomic operation. They leave out what a ticket holds besides
+  the mailbox (the `Weak` handle of the system, which the worker upgrades, and the handles of the slot and of its
+  executor), and the mailbox handle of a run on the calling-thread dispatcher (`run_on_calling_thread`)
 - Rust (per-message counts): `scripts/condition_one_coverage.py` runs kernel tests (`kernel/tests/ownership.rs`) built with
   `-C instrument-coverage` at N = 1,000 and N = 2,000 and divides the execution-count delta by 1,000 (setup/teardown cancels
   out). Counts (a) `path` clone in `ActorRef::clone` (1 `Arc` clone, since an `ActorPath` is 1 shared pointer), (b)
-  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`), (c) `MailboxRun` clone on scheduling, and (d)
-  back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions (`LockCell::with`) are reported for visibility only,
-  not gated. Run in CI job `condition-one-coverage` against the table above, capturing temporary clones too
+  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`), (c) `MailboxRun` clone on scheduling, (d)
+  the clone in the ticket of a pool (#105), and (e) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
+  (`LockCell::with`) are reported for visibility only, not gated. Run in CI job `condition-one-coverage` against the
+  table above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued
   envelopes carry no recipient, an active run holds 1 mailbox ref, and no clones leak
 - Quint: `crates/actor/bundle/specs/condition_one_clones.qnt` models per-path steps (lose scheduling, win scheduling,
@@ -1619,7 +1649,8 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
   mutations (extra temp clone, retained recipient, double back-ref `upgrade`) produce counterexamples in CI `quint` specs;
   the model checks table bounds while the Rust coverage test ties them to code
 - Test rows cover S1 (batch external send + `run_until_idle`), S3 (self-send + `run_one`), testkit (1 external send per
-  `run_one`), S4 (2-actor ping-pong), rejected (N sends to stopped actor), and rejected to default dead-letter listener
+  `run_one`), S4 (2-actor ping-pong), a pool (1 external send per ticket), a batch through a pool (N external sends, then
+  every ticket), rejected (N sends to stopped actor), and rejected to default dead-letter listener
 
 In Stage 3, I1 is upheld by single-threaded execution and the coarse lock, panicking if cell cannot be taken. I16 is upheld
 by taking the cell before `receive` and dropping outside locks. I9 is verified by P5 below.
@@ -5546,6 +5577,8 @@ Two fixes to `await_envelope` sleeping (PR #1376 review):
 | kernel `setup` | `BootstrapSetup` (`with_default_execution_context`) | `BootstrapSetup.defaultExecutionContext`. When supplied, the default dispatcher drives mailboxes with it (never rejects; throughput is 5 from `reference.conf`) |
 | kernel `dispatch` | `DispatcherPool` (placed in `ManualExecutor`) | "Tickets" below |
 
+> Changed by [#105](issue-105-direct-hand-over.md): while the system runs, the run of a mailbox waits in the mailbox and its ticket names it. Only work of no mailbox, hand-driven systems, and the end of the system still use the queue described here.
+
 **Driving with tickets**: Upstream passes the mailbox itself to the executor (`Dispatcher.registerForExecution`). Because 5a keeps the permit, tasks remain in `ManualExecutor`'s queue, preserving all existing queue-ordering rules (`/user` turns, `UserGuardianFailure`'s `after_run`, `prioritize_run`, `take_runs_of` for closed mailboxes, `close` on shutdown, `is_empty` for reserved termination). A caller pushing a task to the queue submits one "ticket" to that task's dispatcher executor. A ticket holds a `Weak` reference to the system gate, waits for and acquires the permit, and runs the first runnable task belonging to that dispatcher. A ticket that finds no runnable task is a no-op. When the queue transitions from "not runnable" to "runnable" (such as when a `/user` turn finishes), tickets are re-submitted to each dispatcher with remaining work. Extra tickets are harmless.
 
 - Run tasks belong to the mailbox's dispatcher; all other tasks (envelopes from boundaries, etc.) belong to the default dispatcher. In systems where the default dispatcher has no executor, non-Run tasks are driven manually as today
@@ -5566,7 +5599,10 @@ Rules added during 5a-2b review (PR #1508):
 - Addressed envelopes arriving from a boundary dispatch their run to the recipient mailbox's executor if it has one, rather than running on the caller's thread
 - Capacity-configured internal actors (the default dead letter listener) also run on the default dispatcher's executor
 - When `BootstrapSetup`'s execution context runs tasks synchronously on the caller's thread, a run submitting the next run from inside would deepen the call stack, so submissions are drained iteratively in a single loop (corresponding to upstream's `ExecutionContexts.parasitic` batching)
-- If the same rejection occurs while reporting a rejection, report it only once (reentrancy guard in `DispatcherPool::report_rejection`)
+- A rejection met while another one is being reported on the same context goes to the standard output instead of the event stream (reentrancy guard in `DispatcherPool::publish_once`, corresponding to upstream's `DispatchFailureReporting`, #2398)
+- When the rejected ticket was for a message or a system message sent to an actor, a second `Error` (`"swallowing exception during message send"`) names the receiving actor, as upstream's `Dispatch.handleException` does. (#2398)
+- When the rejected ticket was for the run reserved at the end of another run, the second `Error` is `"Uncaught error from thread [<thread name>]"` from the log source of the system. No sender waits there, so in upstream the rejection leaves `Mailbox.run` (`Mailbox.scala:262-272`) and reaches the uncaught exception handler of the thread (`ForkJoinExecutorConfigurator.scala:82-96`, `ActorSystem.scala:875-880`). The brackets are empty on a host that cannot name its threads (#2398)
+- When the rejected ticket was for the start of an actor, only the first `Error` is published. Upstream also fails the code that starts the actor: the caller of `context.actorOf`, or the guardian after `system.actorOf`. This is not done yet (#2483)
 - Pinned executors are created with 1 thread (`DispatcherExecutorFactory::create_pinned`, corresponding to upstream's `PinnedDispatcher` setting `corePoolSize` and `maxPoolSize` to 1). Also stop the executor on failure before mailbox creation and for discarded routee mailboxes that are never registered in the table
 
 #### 11.14.9 Shutdown Scheduling and Executor Recreation ([Issue #1513](https://github.com/fraktor-io/fraktor-rs/issues/1513), 2026-12-10)

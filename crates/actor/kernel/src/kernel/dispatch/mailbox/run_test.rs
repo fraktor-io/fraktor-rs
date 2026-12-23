@@ -47,10 +47,20 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord;
 use fraktor_actor_port::Clock;
 
 use core::mem;
 use std::sync::TryLockError;
+
+impl<C> super::MailboxRun<C> {
+  /// Returns the number of the run, for a replay that compares it with its
+  /// model.
+  pub(crate) fn number_for_replay(&self) -> Option<u64> {
+    self.number.map(|number| WaitingRunWord::waiting(number).raw() / WaitingRunWord::NUMBER_UNIT)
+  }
+}
+
 type Hook = Box<dyn FnMut(&Mailbox<Recorder>, u32) + Send>;
 
 // Records what it handles. A Resume resumes the mailbox and a Terminate

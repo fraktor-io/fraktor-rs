@@ -88,6 +88,9 @@ impl WheelState {
   /// Moves all tasks from `pending` into the wheel buckets and returns any
   /// tasks whose `ticks == 0` for immediate execution outside the lock.
   ///
+  /// A task with a due time of its own goes to the tick of that time. It is
+  /// returned at once when the time has come.
+  ///
   /// Another thread may have moved the wheel since `now_nanos` was read. A
   /// task due at a tick the wheel has passed goes into the next bucket
   /// ([`WheelSlot`]). From there it waits for at most a tick, not for a turn
@@ -103,11 +106,11 @@ impl WheelState {
     let elapsed = now_nanos.wrapping_sub(start);
 
     for holder in pending {
-      let ticks = holder.ticks();
-      if ticks == 0 {
+      let (from, ticks) = holder.due_nanos().map_or((elapsed, holder.ticks()), |due| (due, 0));
+      if ticks == 0 && from <= elapsed {
         immediate.push(holder);
       } else {
-        let slot = WheelSlot::for_task(elapsed, self.tick_nanos, ticks, self.tick, self.wheel_mask);
+        let slot = WheelSlot::for_task(from, self.tick_nanos, ticks, self.tick, self.wheel_mask);
         holder.set_ticks(slot.offset());
         self.wheel[slot.bucket()].push_back(holder);
         self.held += 1;

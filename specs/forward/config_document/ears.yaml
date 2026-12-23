@@ -125,7 +125,7 @@ requirements:
   - id: EARS-CDOC-021
     parent: SRS-CDOC-008
     pattern: unwanted
-    text: If arbitrary or malformed bytes are fed to the HOCON parser under NestingBudget, then config_parse and fuzz_regressions_test shall end in Ok or ConfigError::Parse without panicking.
+    text: If arbitrary or malformed bytes are fed to the HOCON parser under NestingBudget, then config_parse and fuzz_regressions_test shall end in Ok, ConfigError::Parse, or ConfigError::WrongType without panicking.
     status: forward-draft
     sources: []
   - id: EARS-CDOC-022
@@ -152,3 +152,39 @@ requirements:
     text: "Config::get_object shall return nested ConfigObject values and Config::entries shall enumerate non-null non-object leaf path-value pairs (excluding empty objects) in deterministic order with quoted path expressions that resolve back via get_value."
     status: forward-draft
     sources: [ConfigTest.scala::test01EntrySet@v1.4.9, PublicApiTest.scala::splitAndJoinPath@v1.4.9]
+  - id: EARS-CDOC-026
+    parent: SRS-CDOC-006
+    pattern: event_driven
+    text: "When simple values are separated only by non-newline whitespace in a field value, list element, or key, the parser shall join them into one string, keep the whitespace between them, and keep numbers as written, including malformed numbers without a plus sign."
+    status: forward-draft
+    sources: [HOCON.md#value-concatenation@v1.4.9, HOCON.md#string-value-concatenation@v1.4.9, ConcatenationTest.scala::stringConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::stringNonConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::stringConcatsAreKeys@v1.4.9]
+  - id: EARS-CDOC-027
+    parent: SRS-CDOC-006
+    pattern: event_driven
+    text: "When two lists or two objects are separated only by non-newline whitespace, the parser shall append the lists or merge the objects with the right side winning, convert an object with index keys next to a list, and a newline between them shall end the value."
+    status: forward-draft
+    sources: [HOCON.md#array-and-object-concatenation@v1.4.9, HOCON.md#note-arrays-without-commas-or-newlines@v1.4.9, ConcatenationTest.scala::noSubstitutionsListConcat@v1.4.9, ConcatenationTest.scala::noSubstitutionsListConcatCannotSpanLines@v1.4.9, ConcatenationTest.scala::listConcatCanSpanLinesInsideBrackets@v1.4.9, ConcatenationTest.scala::listConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::listNonConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::noSubstitutionsObjectConcat@v1.4.9, ConcatenationTest.scala::objectConcatMergeOrder@v1.4.9, ConcatenationTest.scala::noSubstitutionsObjectConcatCannotSpanLines@v1.4.9, ConcatenationTest.scala::objectConcatCanSpanLinesInsideBraces@v1.4.9, ConcatenationTest.scala::objectConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::objectNonConcatInsideArrayValue@v1.4.9]
+  - id: EARS-CDOC-028
+    parent: SRS-CDOC-006
+    pattern: unwanted
+    text: "If a concatenation mixes simple values, lists, and objects, then the parser shall return ConfigError::WrongType with the path of the value, and a list or an object used as a key shall return ConfigError::Parse."
+    status: forward-draft
+    sources: [HOCON.md#value-concatenation@v1.4.9, HOCON.md#array-and-object-concatenation@v1.4.9, ConcatenationTest.scala::noObjectsInStringConcat@v1.4.9, ConcatenationTest.scala::noObjectConcatWithNull@v1.4.9, ConcatenationTest.scala::noArraysInStringConcat@v1.4.9, ConcatenationTest.scala::objectsAreNotKeys@v1.4.9, ConcatenationTest.scala::arraysAreNotKeys@v1.4.9]
+  - id: EARS-CDOC-029
+    parent: SRS-CDOC-013
+    pattern: event_driven
+    text: "When an application requests a list, Config shall return the elements of a list, or the values under the non-negative integer keys of an object in numeric order while ignoring its other keys."
+    status: forward-draft
+    sources: [HOCON.md#conversion-of-numerically-indexed-objects-to-arrays@v1.4.9, PropertiesTest.scala::makeListWithNumericKeys@v1.4.9, PropertiesTest.scala::makeListWithNumericKeysWithGaps@v1.4.9, PropertiesTest.scala::makeListWithNumericKeysWithNoise@v1.4.9, ConfigValueTest.scala::configObjectUnwraps@v1.4.9, ConfigValueTest.scala::configObjectImplementsMap@v1.4.9, ConfigValueTest.scala::configListImplementsList@v1.4.9]
+  - id: EARS-CDOC-030
+    parent: SRS-CDOC-013
+    pattern: unwanted
+    text: "If the value is neither a list nor an object with a non-negative integer key, or if an element does not convert, then the list getter shall return ConfigError::WrongType."
+    status: forward-draft
+    sources: [HOCON.md#conversion-of-numerically-indexed-objects-to-arrays@v1.4.9, PropertiesTest.scala::noNumericKeysAsListFails@v1.4.9]
+  - id: EARS-CDOC-031
+    parent: SRS-CDOC-006
+    pattern: ubiquitous
+    text: "The parser shall produce equal trees for documents that spell the same data with different HOCON syntax."
+    status: forward-draft
+    sources: [EquivalentsTest.scala::testEquivalents@v1.4.9]

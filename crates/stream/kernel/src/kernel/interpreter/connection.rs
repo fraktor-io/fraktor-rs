@@ -145,14 +145,9 @@ impl Connection {
     self.delivered_slot.take()
   }
 
-  /// Clears any ungrabbed delivered element (e.g. on `pull`, `GraphInterpreterPortsSpec:98-110`).
+  /// Clears any ungrabbed delivered element (on `pull`, `GraphInterpreterPortsSpec:98-110`, and on
+  /// the cancellation of an open upstream, `:685-715`).
   pub fn clear_delivered_slot(&mut self) {
-    self.delivered_slot = None;
-  }
-
-  /// Clears any pending or ungrabbed element from the connection.
-  pub fn clear_slot(&mut self) {
-    self.slot = None;
     self.delivered_slot = None;
   }
 

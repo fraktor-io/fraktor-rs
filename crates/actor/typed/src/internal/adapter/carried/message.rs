@@ -22,7 +22,7 @@ use core::{
   hint, mem, ptr,
 };
 
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::message::{Message, MessageEnvelope};
 use spin::Mutex;
 
 use crate::internal::adapter::{carried::CarriedSlot, carried::LentMessage};
@@ -56,9 +56,9 @@ pub(crate) struct CarriedMessage<T> {
 }
 
 impl<T: Send + 'static> CarriedMessage<T> {
-  /// Gives the kernel the envelope with the enclosed type for dead letter logs.
+  /// Gives the kernel the envelope, which has the markers of its message.
   pub(crate) fn into_message(self) -> Message {
-    Message::with_unwrapped_type::<_, T>(self)
+    Message::from_envelope(self)
   }
 }
 
@@ -89,6 +89,14 @@ impl<T: 'static> CarriedMessage<T> {
       | Some(boxed) => (**boxed).type_id(),
       | None => TypeId::of::<T>(),
     }
+  }
+}
+
+impl<T: Send + 'static> MessageEnvelope for CarriedMessage<T> {
+  type Message = T;
+
+  fn message_type_id(&self) -> TypeId {
+    self.message_type
   }
 }
 

@@ -10,6 +10,8 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.delete_upper_never_beyond_snapshot
 #print axioms PersistenceDomain.Proofs.events_to_delete_never_beyond_snapshot
 #print axioms PersistenceDomain.Proofs.events_deleted_only_on_request
+#print axioms PersistenceDomain.Proofs.snapshots_after_save_spec
+#print axioms PersistenceDomain.Proofs.snapshots_after_events_spec
 #print axioms PersistenceDomain.Proofs.revision_accepts_only_successor
 #print axioms PersistenceDomain.Proofs.revision_rejects_stale
 #print axioms PersistenceDomain.Proofs.revision_next_is_accepted

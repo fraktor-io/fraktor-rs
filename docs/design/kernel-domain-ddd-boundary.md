@@ -363,7 +363,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/timer/entry.rs:24` | `TimerEntry` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/timer/mode.rs:23` | `TimerMode` | VO (no decision) | Keep in kernel | — | — | — | Time enum without decision logic. Consuming logic is embedded in runtime timer (`timer_scheduler_impl.rs`). Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/actor/timer/msg_header.rs:25` | `TimerMsgHeader` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `timer::owner_id` |
-| `crates/actor/kernel/src/kernel/actor/timer/owner_id.rs:27` | `TimerOwnerId` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
+| `crates/actor/kernel/src/kernel/actor/timer/owner_id.rs:28` | `TimerOwnerId` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc) |
 | `crates/actor/kernel/src/kernel/actor/timer/scheduler.rs:29` | `TimerScheduler` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/timer/scheduler_impl.rs:38` | `NotInfluenceCheck`, `TimerSchedulerImpl` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/transition.rs:25` | `Transition` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |

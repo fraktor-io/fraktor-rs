@@ -119,15 +119,13 @@ struct Slots {
 /// one task of the dispatcher it was handed for.
 pub(crate) type Ticket = Box<dyn FnOnce() + Send>;
 
-/// The executors of a system's dispatchers, by slot, and how to make the
-/// work each of them runs (#256, stage 5a of #234).
+/// The executors of a system's dispatchers, by slot (#256, stage 5a of #234).
 ///
-/// The tasks stay in the system's [`ManualExecutor`](crate::kernel::dispatch::calling_thread::ManualExecutor),
-/// which keeps their order; each executor is handed a ticket per task, and
-/// the ticket runs the first runnable task of its dispatcher under the
-/// system's permit. Pekko hands the mailbox itself to the executor
-/// (`Dispatcher.registerForExecution`); 5a keeps the permit, so the order of
-/// the queue still decides which task runs next.
+/// The system's [`ManualExecutor`](crate::kernel::dispatch::calling_thread::ManualExecutor)
+/// makes the tickets and hands them over here, one for each task. A ticket
+/// names the run of a mailbox, as Pekko hands the mailbox itself to the
+/// executor (`Dispatcher.registerForExecution`, #105), or it runs the first
+/// runnable task of its dispatcher in the system's list.
 ///
 /// A slot is never given to a second executor: a pinned actor's executor
 /// leaves the table when the actor stops, and the next pinned actor gets a
@@ -160,7 +158,6 @@ pub(crate) struct DispatcherPool {
   /// are running inline inside its outer `execute` loop on the calling thread
   /// while still allowing async execution contexts to run off-thread (#1229).
   default_execution_context: LockCell<Option<Arc<ExecutionContextExecutor>>>,
-  ticket: Box<dyn Fn(usize) -> Ticket + Send + Sync>,
   rejected: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -174,7 +171,6 @@ impl DispatcherPool {
     dispatchers: Vec<Arc<LazyDispatcherExecutor>>,
     default_slot: Option<usize>,
     pinned_default: Option<Arc<dyn DispatcherExecutor>>,
-    ticket: Box<dyn Fn(usize) -> Ticket + Send + Sync>,
     rejected: Box<dyn Fn() + Send + Sync>,
   ) -> Self {
     let mut slots: Vec<PoolSlot> = dispatchers.into_iter().map(PoolSlot::Lazy).collect();
@@ -183,15 +179,10 @@ impl DispatcherPool {
       slots.push(PoolSlot::Fixed(pinned_default?));
       Some(slot)
     });
-    Self::from_slots(slots, default_slot, ticket, rejected)
+    Self::from_slots(slots, default_slot, rejected)
   }
 
-  fn from_slots(
-    slots: Vec<PoolSlot>,
-    default_slot: Option<usize>,
-    ticket: Box<dyn Fn(usize) -> Ticket + Send + Sync>,
-    rejected: Box<dyn Fn() + Send + Sync>,
-  ) -> Self {
+  fn from_slots(slots: Vec<PoolSlot>, default_slot: Option<usize>, rejected: Box<dyn Fn() + Send + Sync>) -> Self {
     let system_attached = match default_slot.and_then(|slot| slots.get(slot)) {
       | Some(PoolSlot::Lazy(dispatcher)) => {
         dispatcher.attach();
@@ -213,7 +204,6 @@ impl DispatcherPool {
         "DispatcherPool::default_execution_context",
         None,
       ),
-      ticket,
       rejected,
     }
   }
@@ -225,17 +215,17 @@ impl DispatcherPool {
   }
 
   /// Runs `publish` unless a report of a refusal is being published already
-  /// on `context` (#1564, C6).
+  /// on `context` (#1564, C6), and returns whether it ran.
   ///
   /// Keyed per execution context ID (mirroring `DispatchFailureReporting`), so
   /// a nested refusal on the same context is suppressed while an independent
   /// refusal on another thread/context is still reported. Callers resolve the
   /// effective context ID from the execution host with fallback to the
   /// boundary's reentry context ID.
-  pub(crate) fn publish_once(&self, context: Option<usize>, publish: impl FnOnce()) {
+  pub(crate) fn publish_once(&self, context: Option<usize>, publish: impl FnOnce()) -> bool {
     let Some(context) = context.filter(|context| *context != NO_CONTEXT) else {
       publish();
-      return;
+      return true;
     };
     let entered = self.reporting.with(|reporting| {
       if reporting.contains(&context) {
@@ -245,10 +235,11 @@ impl DispatcherPool {
       true
     });
     if !entered {
-      return;
+      return false;
     }
     let _done = ReportDone { reporting: &self.reporting, context };
     publish();
+    true
   }
 
   /// Keeps a ticket of `slot` that found nothing it could run.
@@ -339,17 +330,17 @@ impl DispatcherPool {
     }
   }
 
-  /// Hands the executor of `slot` a ticket, and tries once more when it
+  /// Hands `ticket` to the executor of `slot`, and tries once more when it
   /// refuses it, as `Dispatcher.registerForExecution` does. Returns `false`
   /// when it refused both, or `slot` has no executor.
-  pub(crate) fn dispatch(&self, slot: usize) -> bool {
+  pub(crate) fn dispatch(&self, slot: usize, ticket: Ticket) -> bool {
     let entry = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
     let Some(executor) = entry.as_ref().and_then(PoolSlot::executor) else {
       return false;
     };
     // The retry reads the slot's executor again, as Pekko's reads
     // `executorService` again (`Dispatcher.registerForExecution`).
-    match executor.execute((self.ticket)(slot)) {
+    match executor.execute(ticket) {
       | Ok(()) => true,
       | Err(refused) => match entry.as_ref().and_then(PoolSlot::executor) {
         | Some(again) => again.execute(refused.into_task()).is_ok(),

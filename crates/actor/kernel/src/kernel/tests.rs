@@ -27,14 +27,14 @@ pub(crate) use condvar_signal::CondvarSignal;
 pub(crate) use deadline::finishes_within;
 #[cfg(feature = "blocking-api")]
 pub(crate) use manual_ask_timer::{
-  advance_manual_clock, armed_decisions, manual_deadline, retire_manual_decisions, run_due_decisions,
-  sync_manual_clock_to_host, MANUAL_ASK_TIMER,
+  advance_manual_clock, armed_decisions, decide_due_decisions, manual_deadline, retire_manual_decisions,
+  run_due_decisions, sync_manual_clock_to_host, MANUAL_ASK_TIMER,
 };
 pub(crate) use mbt_support_test::{
   assert_all_rejected, assert_rejects_mutants, assert_rejects_mutants_at, assert_rejects_mutants_at_with_start,
   assert_rejects_mutants_with_start, assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_enum, pick_i64,
-  pick_value, rejected_as_named, rejected_as_named_with_start, replay_mbt, run_mbt, run_mbt_with_step, ModelEntry,
-  RunMutant, TraceMutant,
+  pick_value, rejected_as_named, rejected_as_named_with_start, replay_mbt, resolve_seed, run_mbt, run_mbt_with_step,
+  ModelEntry, RunMutant, TraceMutant,
 };
 pub(crate) use sender_thread_trampoline::SenderThreadTrampoline;
 pub(crate) use std_lock_factory::StdLockFactory;

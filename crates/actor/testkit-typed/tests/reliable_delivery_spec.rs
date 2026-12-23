@@ -19,7 +19,9 @@
 //! and of the producer.
 
 mod reliable_delivery_ask_mbt_test;
+mod reliable_delivery_consumer_test;
 mod reliable_delivery_producer_change_mbt_test;
+mod reliable_delivery_producer_test;
 
 use std::{
   cell::RefCell,
@@ -106,11 +108,13 @@ fn allows_replacement_of_destination() {
 
   let second_end = kit.create_test_probe::<Vec<u64>>();
   let second_controller = kit.spawn(ConsumerController::with_window(20));
-  let second_destination = kit.spawn(collecting_destination(second_end.actor_ref().clone(), 42));
+  let second_destination = kit.spawn(collecting_destination(second_end.actor_ref().clone(), 43));
   second_controller.tell(ConsumerController::start(second_destination));
   second_controller.tell(ConsumerController::register_to_producer_controller(producer.clone()));
 
-  assert_eq!(second_end.receive_message(), vec![41, 42]);
+  // The first controller acknowledged 42 when it stopped (ConsumerControllerImpl.scala L737-741).
+  requests.receive_message().send_next_to.tell(43);
+  assert_eq!(second_end.receive_message(), vec![43]);
   second_end.expect_terminated(&second_controller);
 
   kit.stop(&producer);
@@ -710,6 +714,7 @@ impl PartialEq for Snapshot {
 struct Session {
   kit: ActorTestKit,
   producer: ActorRef<ProducerController<u64>>,
+  consumer: ActorRef<ConsumerController<u64>>,
   requests: TestProbe<RequestNext<u64>>,
   deliveries: TestProbe<Delivery<u64>>,
   retired: Vec<TestProbe<Delivery<u64>>>,
@@ -740,6 +745,7 @@ impl Session {
     Self {
       kit,
       producer,
+      consumer,
       requests,
       deliveries,
       retired: Vec::new(),
@@ -822,6 +828,19 @@ impl Session {
         None
       }
     });
+    self.replace();
+  }
+
+  /// The consumer stops and acknowledges its last confirmation before it is replaced.
+  fn stop(&mut self) {
+    self.kit.stop(&self.consumer);
+    self.stale = None;
+    self.delivery = None;
+    self.advertised = self.advertised.max(self.confirmed);
+    self.replace();
+  }
+
+  fn replace(&mut self) {
     let resend = self.sent > self.advertised;
     self.confirmed = self.advertised;
     if resend {
@@ -836,6 +855,7 @@ impl Session {
     let consumer = self.kit.spawn(ConsumerController::with_window(4));
     consumer.tell(ConsumerController::register_to_producer_controller(self.producer.clone()));
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+    self.consumer = consumer;
     let old_deliveries = mem::replace(&mut self.deliveries, deliveries);
     self.retired.push(old_deliveries);
     if resend {
@@ -844,6 +864,15 @@ impl Session {
       self.deliveries.expect_no_message();
     }
     self.observe_renewal();
+  }
+
+  /// The destination starts again and receives the delivery in flight again.
+  fn start(&mut self) {
+    let deliveries = self.kit.create_test_probe::<Delivery<u64>>();
+    self.consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+    self.delivery = Some(deliveries.receive_message());
+    self.retired.push(mem::replace(&mut self.deliveries, deliveries));
+    self.requests.expect_no_message();
   }
 
   fn replaced(&mut self) {
@@ -878,6 +907,8 @@ impl Driver for Replay {
       | "send" => self.session.as_mut().expect("init before send").send(),
       | "confirm" => self.session.as_mut().expect("init before confirm").confirm(),
       | "restart" => self.session.as_mut().expect("init before restart").restart(),
+      | "stop" => self.session.as_mut().expect("init before stop").stop(),
+      | "start" => self.session.as_mut().expect("init before start").start(),
       | "replaced" => self.session.as_mut().expect("init before replaced").replaced(),
       | action => return Err(io::Error::other(format!("unknown delivery action {action}")).into()),
     }
@@ -901,12 +932,12 @@ impl State<Replay> for Snapshot {
   }
 }
 
-fn run_mbt(test_name: &str, spec: &str, seed: &str, steps: usize, driver: Replay) -> Result {
+fn run_mbt(test_name: &str, spec: &str, step: &str, seed: &str, steps: usize, driver: Replay) -> Result {
   let gen_config = RunConfig {
     spec: spec.to_owned(),
     main: None,
     init: None,
-    step: None,
+    step: Some(step.to_owned()),
     max_samples: Some(1),
     max_steps: Some(steps),
     seed: seed.to_owned(),
@@ -914,28 +945,39 @@ fn run_mbt(test_name: &str, spec: &str, seed: &str, steps: usize, driver: Replay
   run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
 }
 
-fn assert_rejects_mutants(spec: &str, from: &str, to: &str, seed: &str, steps: usize, driver: Replay) -> Result {
+fn assert_rejects_mutants(
+  spec: &str,
+  step: &str,
+  from: &str,
+  to: &str,
+  seed: &str,
+  steps: usize,
+  driver: Replay,
+) -> Result {
   let source = fs::read_to_string(spec).expect("read delivery model");
   assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
   let dir = tempfile::tempdir().expect("isolate the delivery mutant");
   let path = dir.path().join("typed_delivery.qnt");
   fs::write(&path, source.replace(from, to)).expect("write delivery mutant");
-  run_mbt("typed_delivery_mutant", path.to_str().expect("UTF-8 mutant path"), seed, steps, driver)
+  run_mbt("typed_delivery_mutant", path.to_str().expect("UTF-8 mutant path"), step, seed, steps, driver)
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_matches_quint() {
-  run_mbt("typed_delivery", SPEC, "0x5f0", 20, Replay::default())
+  run_mbt("typed_delivery", SPEC, "replacementStep", "0x5f0", 20, Replay::default())
     .expect("idle restarts and late requests follow the trace");
-  run_mbt("typed_delivery", SPEC, "0x5d2", 20, Replay::default())
+  run_mbt("typed_delivery", SPEC, "replacementStep", "0x5d2", 20, Replay::default())
     .expect("sequences past the current window follow the trace");
+  run_mbt("typed_delivery", SPEC, "step", "0x191", 20, Replay::default())
+    .expect("consumers that start again or stop follow the trace");
 }
 
-fn assert_mutant_diverges(from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {
+fn assert_mutant_diverges(step: &str, from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {
   let driver = Replay::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error = assert_rejects_mutants(SPEC, from, to, seed, steps, driver).expect_err("the replay rejects the mutant");
+  let error =
+    assert_rejects_mutants(SPEC, step, from, to, seed, steps, driver).expect_err("the replay rejects the mutant");
   assert_eq!(error.to_string(), "State invariant failed", "{} state divergence: {error:#}", expected.action);
   assert_eq!(mismatch.take(), Some(expected), "the replay names the diverging step");
 }
@@ -944,6 +986,7 @@ fn assert_mutant_diverges(from: &str, to: &str, seed: &str, steps: usize, expect
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_skipped_delivery() {
   assert_mutant_diverges(
+    "replacementStep",
     "if (n < received) n + 1",
     "if (n < received) n + 2",
     "0x431",
@@ -956,7 +999,8 @@ fn rejects_skipped_delivery() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_missing_restart_delivery() {
   assert_mutant_diverges(
-    "if (resend) advertised + 1 else 0",
+    "replacementStep",
+    "if (resend) reported + 1 else 0",
     "if (resend) delivered else 0",
     "0x4b6",
     7,
@@ -968,6 +1012,7 @@ fn rejects_missing_restart_delivery() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_idle_restart_without_first() {
   assert_mutant_diverges(
+    "replacementStep",
     "else sent + 1,",
     "else first,",
     "0x433",
@@ -980,6 +1025,7 @@ fn rejects_idle_restart_without_first() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_ignored_late_request() {
   assert_mutant_diverges(
+    "replacementStep",
     "max(limit, staleThrough)",
     "limit",
     "0x61c",
@@ -992,10 +1038,40 @@ fn rejects_ignored_late_request() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_dropped_sequence_past_the_window() {
   assert_mutant_diverges(
+    "replacementStep",
     "val accepted = opens or not(fresh)",
     "val accepted = opens or (not(fresh) and seq <= window)",
     "0x9fa",
     14,
     Divergence { action: "confirm".into(), model: 0, actual: 6, same_demand: true },
+  );
+}
+
+// ConsumerControllerImpl.scala L635-637: the delivery in flight comes again.
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_delivery_lost_when_the_consumer_starts_again() {
+  assert_mutant_diverges(
+    "step",
+    "delivered' = delivered,\n    sent'",
+    "delivered' = 0,\n    sent'",
+    "0x5",
+    2,
+    Divergence { action: "start".into(), model: 0, actual: 1, same_demand: true },
+  );
+}
+
+// ConsumerControllerImpl.scala L737-741: a consumer that stops acknowledges its last
+// confirmation, so its replacement does not receive a confirmed message again.
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_stop_without_the_last_confirmation() {
+  assert_mutant_diverges(
+    "step",
+    "replace(max(advertised, confirmed), 0, 0)",
+    "replace(advertised, 0, 0)",
+    "0x13",
+    14,
+    Divergence { action: "stop".into(), model: 3, actual: 0, same_demand: true },
   );
 }

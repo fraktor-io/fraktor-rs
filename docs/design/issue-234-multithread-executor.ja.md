@@ -197,7 +197,7 @@ kernel が使う原子操作、Arc、ロックは、次の 3 つの決まりで�
 | 番号 | 決まり | 中身 |
 |:---|:---|:---|
 | C1 | 原子操作は `portable-atomic` 越しにする | API は core と同じで、その型の幅に対応する原子操作がある target では core の命令になる。段 0 の thumbv7em では、64 ビットの更新に使うスピンロックに割り込みから再入すると止まる問題があった（§3.7、[Issue #263](https://github.com/fraktor-io/fraktor-rs/issues/263)）。64 ビットの原子操作がない target では、ActorRef の ID（`NEXT_ID`）、無名の子の名前（`NEXT_SPAWN`）、`DoubleLinkedList` の ID（`NEXT_LIST`）を critical section 内で採番する。排他実装は実行環境が提供する（単一コアでの割り込みマスクと復元は §3.7）。64 ビットの原子操作がある target では、この 3 用途も `portable-atomic` を使う。`MailboxStatus` は `portable-atomic` を使う。CAS の無い target では critical-section で代わりに行い、その実装は adaptor（embassy や HAL）が渡す。各ファイルが `portable_atomic` を直接 import し、`kernel::sync` からは再公開しない（段 0 のあとの直し。§11.9）。switch の `AtomicBool` は段 0 では core のままにし、CAS の無い target 向けの置き換えは段 0b（[Issue #243](https://github.com/fraktor-io/fraktor-rs/issues/243)）で行う |
-| C2 | ロックは kernel が持つ port 越しにする | 閉じた区間を渡す形にする（下の「ロックの port」）。embassy-sync のロック（`CriticalSectionRawMutex`、`ThreadModeRawMutex`）と同じ形で、std の `Mutex`、`parking_lot`、`spin` でも作れる。ただし embassy-sync のロックは同じスレッドからの再入を許すので、それで作るときは再入を断る印を足す（§11.10 の `RawLock`）。システム全体の表も、この port を使う（再レビュー L6 の「spin のまま」は取りやめた） |
+| C2 | ロックは kernel が持つ port 越しにする | 閉じた区間を渡す形にする。取ることと放すことを別々にできるロックのために、書いても書かなくてもよい呼び出しを 2 つ足した（下の「ロックの port」、#2379）。embassy-sync のロック（`CriticalSectionRawMutex`、`ThreadModeRawMutex`）と同じ形で、std の `Mutex`、`parking_lot`、`spin` でも作れる。ただし embassy-sync のロックは同じスレッドからの再入を許すので、それで作るときは再入を断る印を足す（§11.10 の `RawLock`）。システム全体の表も、この port を使う（再レビュー L6 の「spin のまま」は取りやめた） |
 | C3 | Arc は kernel の中の別名 `kernel::sync::Arc` を使う | `cfg(target_has_atomic = "ptr")` なら `alloc::sync::Arc`、無ければ `portable_atomic_util::Arc`。target の cfg で選ぶので、kernel に `feature = "std"` を置かない決まり（syn-check の `cfg-std-forbid`）には触れない。所有権モデルの決定文書の「Arc」は、この別名を含む。CAS の無い target（thumbv6m、RP2040）も対象に入れる。ただし、その target で build できるようにするのは段 0b（#243）で、`Arc<dyn …>` の作り方と、`self: Arc<Self>` を使う公開 API の変更を含む |
 
 | 置き場所 | 型（名前は案） | 中身 |
@@ -264,6 +264,17 @@ bounded のキューが満杯で、push の待ち時間だけ待つとき（`Blo
 `RawLock` の実装は、closure が panic で巻き戻っても、ロックを外す（再レビュー 3 の L4）。std の `Mutex` を使う実装は、毒
 （poison）を無視して中身を取り出す。今の `ChannelBoundary` の `unwrap_or_else(|poisoned| poisoned.into_inner())` と同じ扱いで
 ある。closure の中では値を移すだけ（上の `Drop` の決まり）なので、巻き戻りで中身が半端になることは無い。
+
+閉じた区間は dyn 越しに走るので、closure が捕まえた値と返す値は、取るたびにメモリを通る。そこで `RawLock` に
+`try_acquire` と `release` も置いた（#2379）。ロックがこの 2 つを書いていれば、`LockCell::with` は空いているロックを
+`try_acquire` で取り、closure を呼んだ側の関数の中でそのまま走らせ、巻き戻るときも含めてガードから放す。塞がっている
+ロックは、今までどおり `lock` で待つ。2 つとも既定の実装がある。既定の `try_acquire` は何も取らず、既定の `release` は、放す
+ものが無いので panic する。`critical_section::with` の上のロックのように閉じた区間しか走らせないものは、既定のままにする。
+`lock` は呼んだ側を眠らせることがあるので、kernel は、塞がっていると分かったロックにだけ `lock` を呼ぶ。そのために
+`try_acquire` は、取らなかった理由を返す。`Held`（塞がっている）なら、kernel はすぐに `lock` で待つ。既定の答えである
+`SectionsOnly`（閉じた区間しか走らせない）なら、この 2 つを置く前と同じように、先に `try_lock` で取ってみる。このロックの
+1 回の費用は、`try_acquire` を呼ぶ分だけ、置く前より少し増える。割り込みを止めるロックがこの 2 つを書くときに守ることは、
+`RawLock` の説明に書いた。kernel の側の手順は `crates/actor/bundle/specs/lock_take_release.qnt` で仕様にした。
 
 **ロックの中で利用者のコードを走らせない（§4.1 の I16）**：`LockCell::with` の closure は、受け取った `&mut T` のほかに
 触れない。closure の中で、`receive`、`pre_start` などのライフサイクルのフック、function ref の handler、`tell` を呼ばない。
@@ -1534,7 +1545,7 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
 
 | 条件 | 段 3 の形 | 確かめ方 |
 |:---|:---|:---|
-| 1 | 下の「条件 1 の数」。届く経路では満たし、断られる経路（閉じている、bounded が満杯）では満たさない | 下の「条件 1 の数え方」 |
+| 1 | 下の「条件 1 の数」。届く経路では満たす。ただし、プールを通り、送り手が予約に勝つ送信だけは、1 つ超える（#2480）。断られる経路（閉じている、bounded が満杯）では満たさない | 下の「条件 1 の数え方」 |
 | 2 | 11.11.4 の `Weak<ManualExecutor<C>>` の 1 本だけ | 型で見る |
 | 3 | 11.11.5 の停止で、`close` が返したものを dead letters へ流す | 既存の stash と dead letters のテストと、11.11.5 の (b) |
 | 4 | 11.11.5 | 11.11.5 の (a) と (b) |
@@ -1553,18 +1564,31 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
 | 今（main）、どの経路も | 2 | 2 | — | — | 4 | 4 |
 | 届く。送り手は予約に勝たない（宛先が実行中か予約済み。S1 のまとめ送り、S2・S3 の自分への送信） | 2 | 0 | 0 | 0 | 2 | 2 |
 | 届く。送り手が予約に勝つ（宛先が idle。S4 の往復、testkit の「外から 1 件送って `run_one`」） | 2 | 0 | 1 | 1 | 3 | 4 |
-| 実行の終わりの予約し直し（`RunOutcome::Again`） | — | — | 0（`MailboxRun` を動かす） | 0（回す側が `ManualExecutor` を持つ） | 0 | 0 |
+| プールを通って届く。送り手が予約に勝つ | 2 | 0 | 2（`MailboxRun` とその切符） | 1 | 4 | 5 |
+| 実行の終わりの予約し直し（`RunOutcome::Again`）。手で回すとき | — | — | 0（`MailboxRun` を動かす） | 0（回す側が `ManualExecutor` を持つ） | 0 | 0 |
+| 実行の終わりの予約し直し（`RunOutcome::Again`）。プールのとき、実行 1 回につき | — | — | 1（`MailboxRun` を動かし、切符のためにハンドルを複製する） | 0（回す側が `ManualExecutor` を持つ） | 1 | 1 |
 | 断られる（閉じている、bounded が満杯） | 2 | 2（実行器へ回す `Envelope` に宛先が要る） | 0 | 1 | 4 | 5 |
 
-回し方による違い：数を決めるのは、送り手が予約に勝つかどうかで、`run_until_idle` か `run_one` かではない。どちらの
-回し方でも、実行の終わりの予約し直しは `MailboxRun` を動かすので、複製は起きない。`run_one`（throughput 1）で自分へ
-送り続けるアクター（S3）は 1 件 2 つ、testkit のように外から 1 件送るたびに `run_one` で回す形は、宛先が毎回 idle なので
-1 件 4 つ（原子操作）になる。§3.4 の 1 項（メールボックスの Arc は 1 件さばくごとには複製しない）は、予約に勝つ
-送り手の複製が「予約のたびに 1 つ」に当たるので、この形でも満たす。
+回し方による違い：数を決めるのは、送り手が予約に勝つかどうかで、`run_until_idle` か `run_one` かではない。手で回す
+システムでは、この 2 つのどちらで回しても、実行の終わりの予約し直しは `MailboxRun` を動かすので、複製は起きない。
+`run_one`（throughput 1）で自分へ送り続けるアクター（S3）は 1 件 2 つ、testkit のように外から 1 件送るたびに `run_one`
+で回す形は、宛先が毎回 idle なので 1 件 4 つ（原子操作）になる。§3.4 の 1 項（メールボックスの Arc は 1 件さばくごとには
+複製しない）は、予約に勝つ送り手の複製が「予約のたびに 1 つ」に当たるので、この形でも満たす。
+
+プールでは、実行の終わりの予約し直しが、次の実行の切符のために、メールボックスのハンドルを 1 つ複製する。予約のたびに
+1 つなので、1-1 を満たす。1 回の実行は dispatcher の throughput の数まで配る。このため、多くの数をまとめて送ると、
+1 件あたりの平均は、複製も原子操作も 2 + 1/throughput になる。既定の throughput 5 では 2.2 である。
 
 判定：
 
-- 届く経路は、条件 1 を満たす。Arc の複製は最悪 3 で、§3.4 の「計 3 つ」と同じ。原子操作は最悪 4 で、今の 4 を超えない
+- 届く経路は、次の項の 1 つを除いて、条件 1 を満たす。Arc の複製は最悪 3 で、§3.4 の「計 3 つ」と同じ。原子操作は最悪 4
+  で、今の 4 を超えない
+- プールを通り、送り手が予約に勝つ送信は、条件 1 を複製 1 つ分だけ超える。Arc の複製は 4、原子操作は 5 である。切符は
+  メールボックスのハンドルを持つ。送り手も、断られた実行を取り戻せるように、実行器が答えるまで自分のハンドルを持つ。
+  この超過は #105 より前からある。共通の列を通る道も、同じ理由でハンドルを複製し、同じ 4 と 5 だったが、数える試験が
+  無かった。#105 はこの 2 つの数を変えず、初めて数えた。#105 で減るのはロックで、1 通あたり 12 回から 10 回になる。
+  実行が共通の列を出入りしなくなるためである。オーナーは 2026-12-23 に、この超過を #2480 まで認めた。#2480 では、原典
+  （`Dispatcher.scala:146-171`）と同じく、メールボックスそのものを実行器へ渡し、切符と番号をなくす
 - 断られる経路は、条件 1 を満たさない。1 件あたり、Arc の複製は 4（宛先のハンドルの複製で、メールボックスの Arc を
   1 件ごとに 1 つ複製する。1-1 に反する）、原子操作は 5（今の 4 を 1 超える。1-2 に反する）。理由は、届けられなかった
   封筒を dead letters へ流す時点を今と同じにするため（11.11.1）に、宛先を付けて実行器へ回すことと、実行器へは戻りの
@@ -1589,15 +1613,20 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
 複製の回数を数える仕掛けが無い。`strong_count` を見るだけでは、見る前に捨てられた複製を数えられない。製品のコードに
 試験のための数え上げは置かず（#985）、Rust の側は次の 2 つで確かめ、Quint の側で上限を仕様として保つ。
 
-- 複製が起きる場所を限る。`Arc<Mailbox<ActorCell>>` は、`Endpoint`、`MailboxRun`、`ActorEntry` の外へ見せない（フィールドを
-  private にする）。複製を書いてよいのは、`Endpoint` の `Clone`（種類ごとに 1 行の手書き）と、`Mailbox::try_schedule` の
-  予約の 1 か所だけにする。生成のときの複製（表と `ActorRef` へ）は 1 件ごとではないので、送受信の区間の外で起きる
+- 複製が起きる場所を限る。`Arc<Mailbox<ActorCell>>` は、`Endpoint`、`MailboxRun`、`RunRef`、`ActorEntry` の外へ見せない
+  （フィールドを private にする）。複製を書いてよいのは、`Endpoint` の `Clone`（種類ごとに 1 行の手書き）、
+  `Mailbox::try_schedule` の予約、プールで動く実行に名前を付ける所と取り出す所（`RunRef` の `Clone`、`MailboxRun::name`、
+  `Mailbox::take_waiting_run`。#105）だけにする。生成のときの複製（表と `ActorRef` へ）は 1 件ごとではないので、送受信の
+  区間の外で起きる
+- 数は、ここに挙げた場所の数であり、すべての原子操作の数ではない。切符がメールボックスのほかに持つもの（回す側が
+  `upgrade` する、システムの `Weak` のハンドルと、枠とその実行器のハンドル）と、calling-thread dispatcher で動く実行の
+  メールボックスのハンドル（`run_on_calling_thread`）は、数に入れない
 - Rust（1 件あたりの数）：`scripts/condition_one_coverage.py` が、`-C instrument-coverage` で組んだ kernel の試験
   （`kernel/tests/ownership.rs`）を、N=1000 と N=2000 で流し、複製の箇所の実行回数の差を 1000 で割る。準備と後始末は両方で
   同じ回数なので、差から消える。数えるのは (a) `ActorRef` の `Clone` での path の複製
   （`ActorPath` は共有ポインター 1 つなので、`Arc` の複製 1 回分）、(b) `Endpoint` の `Clone`
-  （`Mailbox`、`Boundary` の系統、`Routed` を分ける）、(c) 予約の `MailboxRun` の複製、(d) 戻りの辺の `upgrade`
-  （`Mailbox::executor` の 1 か所）である。ロックの取得（`LockCell::with`）の回数は報告だけで、判定には使わない。CI の
+  （`Mailbox`、`Boundary` の系統、`Routed` を分ける）、(c) 予約の `MailboxRun` の複製、(d) プールへ渡す切符の複製
+  （#105）、(e) 戻りの辺の `upgrade`（`Mailbox::executor` の 1 か所）である。ロックの取得（`LockCell::with`）の回数は報告だけで、判定には使わない。CI の
   `condition-one-coverage` のジョブで流し、期待する数は上の表である。呼び出しの中で作って捨てる複製も数に入る
 - Rust（残る参照）：同じ試験が、送ったあと・受信の中・idle になったあとに `strong_count` を読み、待ち行列の封筒が宛先を
   持たないこと、実行が持つメールボックスの参照が 1 つであること、漏れた複製が無いことを確かめる
@@ -1607,7 +1636,8 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
   たどる、の 3 つの変異に反例が出ることを確かめる（CI の quint の specs）。モデルが確かめるのは表の上限であり、コードとの
   対応は上の Rust の数が受け持つ
 - 試験の行は、S1 の形（外から N 件まとめて送って `run_until_idle`）、S3 の形（自分へ送るアクターを `run_one` で回す）、
-  testkit の形（外から 1 件送るたびに `run_one`）、S4 の形（2 つのアクターの往復）、断られる形（止めたアクターへ N 件）と、
+  testkit の形（外から 1 件送るたびに `run_one`）、S4 の形（2 つのアクターの往復）、プールの形（外から 1 件送るたびに切符を
+  1 枚動かす）、プールへまとめて送る形（外から N 件送ってから、すべての切符を動かす）、断られる形（止めたアクターへ N 件）と、
   既定の dead letter listener へ断られる形である
 
 I1 は、段 3 では 1 スレッドと大きなロックで守られ、セルを取り出せなければ panic する（今と同じ）。I16 は、セルを
@@ -6954,6 +6984,8 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 | kernel `setup` | `BootstrapSetup`（`with_default_execution_context`） | `BootstrapSetup.defaultExecutionContext`。与えると既定の dispatcher がそれで mailbox を回す（断らない。throughput は `reference.conf` の 5） |
 | kernel `dispatch` | `DispatcherPool`（`ManualExecutor` に入れる） | 下の「切符」 |
 
+> [#105](issue-105-direct-hand-over.md) で変わった。系が動いている間、mailbox の run は mailbox の中で待ち、切符がその run を名指しする。ここに書いた列を使うのは、mailbox の無い仕事、手で回す系、系の終了だけである。
+
 **切符で回す**：原典は mailbox そのものを実行器に渡す（`Dispatcher.registerForExecution`）。5a は permit を残すので、仕事は今の
 `ManualExecutor` の列に置いたままにし、列の順序の決まり（`/user` の番、`UserGuardianFailure` の `after_run`、`prioritize_run`、
 閉じた mailbox の `take_runs_of`、終了の `close`、予約された終了の `is_empty`）をそのまま使う。仕事を列に積んだ呼び手は、その
@@ -6988,7 +7020,10 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 - 容量を指定して作る内部のアクター（既定の dead letter listener）も、既定の dispatcher の実行器で回す
 - `BootstrapSetup` の実行の場所が呼び手のスレッドで仕事を走らせるとき、run が次の run を中から渡すと呼び出しが深くなるので、
   渡しを 1 つの輪で順に行う（原典の `ExecutionContexts.parasitic` の batching に当たる）
-- 断りの報告の中で同じ断りが起きても、報告は 1 回にする（`DispatcherPool::report_rejection` の再入の印）
+- 断りの報告の中で、同じ場所で断りがまた起きたら、event stream ではなく標準出力に出す（`DispatcherPool::publish_once` の再入の印。原典の `DispatchFailureReporting` に当たる、#2398）
+- 断られた切符がアクター宛てのメッセージか system message の送信のものなら、2 つ目の `Error`（`"swallowing exception during message send"`）で受け手のアクターを知らせる（原典の `Dispatch.handleException`、#2398）
+- 断られた切符が、run の終わりに予約した次の run のものなら、2 つ目は `"Uncaught error from thread [<スレッドの名前>]"` の `Error` で、出どころは系のログである。ここには送り手がいないので、原典では断りが `Mailbox.run` の外へ出て（`Mailbox.scala:262-272`）、スレッドの未処理例外の受け手に届く（`ForkJoinExecutorConfigurator.scala:82-96`、`ActorSystem.scala:875-880`）。スレッドの名前が分からない環境では、かっこの中を空にする（#2398）
+- 断られた切符がアクターの開始のものなら、1 つ目だけを出す。原典では、開始した側（`context.actorOf` の呼び手か、`system.actorOf` のあとのガーディアン）も失敗する。これはまだ行わない（#2483）
 - Pinned の実行器は、作るときに 1 本のスレッドにする（`DispatcherExecutorFactory::create_pinned`。原典の `PinnedDispatcher` が
   `corePoolSize` と `maxPoolSize` を 1 にするのに当たる）。mailbox ができる前の失敗と、表に載らずに捨てる routee の mailbox でも、
   その実行器を止める

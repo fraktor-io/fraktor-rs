@@ -13,6 +13,7 @@ mod mergeable_state;
 mod mode;
 mod pull_decision;
 mod pull_facts;
+mod queue_removal;
 mod review_gate_verdict;
 mod review_status;
 mod snapshot_evidence;
@@ -27,6 +28,7 @@ pub use mergeable_state::MergeableState;
 pub use mode::Mode;
 pub use pull_decision::PullDecision;
 pub use pull_facts::PullFacts;
+pub use queue_removal::QueueRemoval;
 pub use review_gate_verdict::ReviewGateVerdict;
 pub use review_status::ReviewStatus;
 pub use snapshot_evidence::SnapshotEvidence;
@@ -100,6 +102,26 @@ pub const fn owner_must_act(
     || unresolved_threads > 0
     || matches!(mergeable, MergeableState::Conflicting)
     || hold_label
+}
+
+const fn is_first_seen_after(first_seen: Option<u64>, event: u64) -> bool {
+  match first_seen {
+    | Some(seen) => seen > event,
+    | None => false,
+  }
+}
+
+/// Returns `true` unless the current head is proven not to be the head that the queue removed.
+///
+/// `first_seen` is when GitHub first saw the head commit, in Unix epoch seconds. The removed head
+/// was on GitHub before its removal, so a head first seen after the removal is a new one (#2331).
+/// An unknown time, or one in the same second as the removal, keeps the head ejected.
+pub const fn is_head_ejected(removal: QueueRemoval, first_seen: Option<u64>) -> bool {
+  match removal {
+    | QueueRemoval::None => false,
+    | QueueRemoval::Failed { at } => !is_first_seen_after(first_seen, at),
+    | QueueRemoval::Hidden { before } => !is_first_seen_after(first_seen, before),
+  }
 }
 
 /// Returns `true` when Stage 2 skips the PR because its current head was ejected with a failure.

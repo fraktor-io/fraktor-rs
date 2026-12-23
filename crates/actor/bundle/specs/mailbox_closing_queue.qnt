@@ -20,6 +20,11 @@
 // drains its queue to dead letters with `cleanUp`, and later sends go to the
 // dead letter mailbox
 // (actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106, :354-370).
+// The model is stricter than Pekko on purpose for a sender that read the
+// mailbox before the close. In Pekko its message can reach the old queue after
+// the drain, and then nobody reads it (AbstractDispatcher.scala:279-285,
+// Dispatcher.scala:80-84). Here the sender gets it back
+// (docs/pekko-differences/2412-late-send-to-closing-mailbox.yaml).
 //
 // After each send the sender reserves the mailbox: it reads whether a run
 // would have work and sets the scheduled bit, and only the reservation that

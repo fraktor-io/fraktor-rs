@@ -198,10 +198,9 @@ fn not_starve_tasks_arriving_from_external_dispatchers_under_high_internal_traff
   assert_eq!(threads.names(), pool_threads());
 }
 
-// Not in the original. The kernel keeps the runs of mailboxes in one list, and
-// the executor only gets a ticket for the next of them, so the case above
-// holds whatever the executor prefers. A task handed to the dispatcher itself
-// waits in the executor, behind the tickets the busy actors submit.
+// Not in the original. A task handed to the dispatcher itself waits in the
+// executor as the run of a mailbox does, behind the tickets the busy actors
+// submit.
 #[test]
 fn not_starve_tasks_handed_to_the_dispatcher_under_high_internal_traffic() {
   let (kit, threads) = busy_kit();

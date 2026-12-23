@@ -18,16 +18,18 @@
 //! deadline that one task awaits through `.await` (#2449).
 //!
 //! The ask's clock and deadline timer are the manual ones, so
-//! `PassDeadline` moves the clock past the deadline, `FireTimer` runs the
-//! timer's armed decisions, and no step depends on how long the others take.
+//! `PassDeadline` moves the clock past the deadline, `DecideTimer` runs the
+//! timer's reserved decisions, `DeliverTimer` the timeouts they handed back,
+//! and no step depends on how long the others take. `StartWithoutClock` starts
+//! an ask whose deadline has no reading of the wait clock.
 //! The task polls the future with one of two counting wakers. The copies of a
 //! waker the ask keeps are read from its reference count, and a waker that is
 //! woken polls the future again from inside its wake, which finds it ready
 //! only if the wake comes after the ask recorded its result and released its
 //! lock. A wake from inside the task's own poll cannot poll again, as the task
 //! holds the future, and is only counted. Nothing else looks at the ask: a
-//! look expires it on the looking thread, which would hide whether a poll arms
-//! the deadline.
+//! look expires it on the looking thread, which would hide whether the ask's
+//! start reserved the deadline (#2408).
 //!
 //! The second waker panics after it polls again, as an executor's waker
 //! may: a run that wakes it checks that the panic stops neither the ask nor
@@ -55,7 +57,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  DeadlineJob, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
 };
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
@@ -71,17 +73,18 @@ use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::message::Message;
-use crate::kernel::pattern::AskError;
+use crate::kernel::pattern::{AskDeadline, AskError};
+use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::tests::{
-  advance_manual_clock, armed_decisions, assert_rejects_run_mutants, manual_deadline, retire_manual_decisions,
-  run_due_decisions, ChannelBoundary, RunMutant, MANUAL_ASK_TIMER,
+  advance_manual_clock, armed_decisions, assert_rejects_run_mutants, decide_due_decisions, manual_deadline,
+  retire_manual_decisions, ChannelBoundary, RunMutant, MANUAL_ASK_TIMER,
 };
 
 use super::super::AskFuture;
 
 const SPEC: &str = "../../crates/actor/bundle/specs/ask_await.qnt";
 const SEED: &str = "0x2449";
-const RUNS: [&str; 14] = [
+const RUNS: [&str; 21] = [
   "awaitReplyTest",
   "awaitFailTest",
   "awaitExpiryTest",
@@ -91,11 +94,18 @@ const RUNS: [&str; 14] = [
   "dropWhileWaitingTest",
   "dropThenExpiryTest",
   "replyBeforePollTest",
+  "unseenExpiryTest",
+  "dropUnseenThenExpiryTest",
   "lateLookTest",
   "lateReplyTest",
   "terminateWhileWaitingTest",
   "terminateThenPollTest",
   "expiryThenTerminateTest",
+  "replyBeforeDeliveryTest",
+  "noClockLookTest",
+  "noClockExpiryTest",
+  "noClockTerminateBeforeDeliveryTest",
+  "noClockTerminateBeforeTimerTest",
 ];
 /// The ask's timeout on the manual clock.
 const TIMEOUT: Duration = Duration::from_secs(1);
@@ -233,11 +243,13 @@ struct Fixture {
   future: HeldFuture,
   first: Arc<Probe>,
   second: Arc<Probe>,
+  /// The timeouts the timer decided and has not delivered.
+  deliveries: Vec<DeadlineJob>,
   ready: Outcome,
 }
 
 impl Fixture {
-  fn start() -> Self {
+  fn start(has_clock: bool) -> Self {
     retire_manual_decisions();
     let mut system = ActorSystem::new("AskAwaitMBT", Arc::new(ChannelBoundary::new()));
     let dispatcher = QueuedDispatcher::default();
@@ -256,7 +268,15 @@ impl Fixture {
     let responder = system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| {
       *captured.lock() = sender.cloned();
     });
-    let deadline = manual_deadline(TIMEOUT, &responder, type_name::<&str>());
+    let deadline = if has_clock {
+      manual_deadline(TIMEOUT, &responder, type_name::<&str>())
+    } else {
+      AskDeadline::on_clock(
+        None,
+        TIMEOUT,
+        AskTimeoutException::timed_out(&responder, TIMEOUT, type_name::<&str>(), None),
+      )
+    };
     let ask_future = AskFuture::new(
       responder.start_ask_with("responder", deadline, MANUAL_ASK_TIMER, |replier| responder.tell("question", replier)),
     );
@@ -276,6 +296,7 @@ impl Fixture {
       future,
       first,
       second,
+      deliveries: Vec::new(),
       ready: Outcome::Pending,
     }
   }
@@ -325,7 +346,12 @@ impl Fixture {
       | "Reply" => self.answer(Message::new("reply"))?,
       | "Fail" => self.answer(Message::new(Status::failure(IllegalStateException::new("failed".into()))))?,
       | "PassDeadline" => advance_manual_clock(TIMEOUT),
-      | "FireTimer" => run_due_decisions(),
+      | "DecideTimer" => self.deliveries.extend(decide_due_decisions()),
+      | "DeliverTimer" => {
+        for deliver in self.deliveries.drain(..) {
+          deliver();
+        }
+      },
       | "Terminate" => drop(self.system.terminate()),
       | "DropFuture" => {
         let dropped = self.future.lock().take();
@@ -380,8 +406,8 @@ impl Driver for AwaitDriver {
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Start" {
-      self.0 = Some(Fixture::start());
+    if matches!(step.action_taken.as_str(), "Start" | "StartWithoutClock") {
+      self.0 = Some(Fixture::start(step.action_taken == "Start"));
       return Ok(());
     }
     self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(&step.action_taken)
@@ -444,7 +470,7 @@ fn an_awaited_ask_rejects_each_mutant_of_its_model() {
   let ready: fn(&AwaitState, &AwaitState) -> bool = |model, rust| model.ready != rust.ready;
   let observer: fn(&AwaitState, &AwaitState) -> bool =
     |model, rust| model.observer_deliveries != rust.observer_deliveries;
-  let mutants: [RunMutant<'_, AwaitState>; 10] = [
+  let mutants: [RunMutant<'_, AwaitState>; 13] = [
     // The ask settles without waking the task that waits, which keeps its waker.
     RunMutant {
       name: "settle-keeps-waker",
@@ -472,13 +498,23 @@ fn an_awaited_ask_rejects_each_mutant_of_its_model() {
       at: "DropFuture",
       differs: registered,
     },
-    // A pending poll does not arm the deadline.
+    // #2408: the start of the ask reserves no deadline, which only a look
+    // would.
     RunMutant {
-      name: "poll-leaves-deadline",
-      from: "ready: Pending, armed: if (gone) 0 else 1 }",
-      to: "ready: Pending, armed: r.armed }",
-      run: "awaitReplyTest",
-      at: "PollFirst",
+      name: "start-reserves-nothing",
+      from: "ready: Pending,\n      armed: 1,",
+      to: "ready: Pending,\n      armed: 0,",
+      run: "unseenExpiryTest",
+      at: "Start",
+      differs: armed,
+    },
+    // An ask that settles forgets to cancel its reservation.
+    RunMutant {
+      name: "settle-forgets-reservation",
+      from: "(probes({ ...r, armed: 0 }, woken._1, woken._2), woken._1, result)",
+      to: "(probes(r, woken._1, woken._2), woken._1, result)",
+      run: "replyBeforePollTest",
+      at: "Reply",
       differs: armed,
     },
     // The waker is woken before the result is readable.
@@ -528,6 +564,26 @@ fn an_awaited_ask_rejects_each_mutant_of_its_model() {
       run: "terminateWhileWaitingTest",
       at: "Terminate",
       differs: armed,
+    },
+    // The end of the system asks only the clock, and discards a deadline that
+    // the timer has decided on a host without a clock.
+    RunMutant {
+      name: "termination-forgets-decision",
+      from: "if (due(knownPassed, discarded, outcome))\n        transition(settled(ended",
+      to: "if (due(hasClock and clockPassed, discarded, outcome))\n        transition(settled(ended",
+      run: "noClockTerminateBeforeDeliveryTest",
+      at: "Terminate",
+      differs: wakes,
+    },
+    // A look takes a clock that the host does not have for one that passed the
+    // deadline.
+    RunMutant {
+      name: "missing-clock-passes-deadline",
+      from: "decided or (hasClock and clockPassed)",
+      to: "decided or clockPassed",
+      run: "noClockLookTest",
+      at: "PollFirst",
+      differs: ready,
     },
     // #164: a poll that settles a timed-out ask delivers pipe_to synchronously
     // on the polling thread instead of dispatching asynchronously.

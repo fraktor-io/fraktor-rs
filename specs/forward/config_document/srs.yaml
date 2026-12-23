@@ -38,6 +38,12 @@ requirements:
     description: "Unquoted strings never start with an ASCII digit, hyphen, keyword prefix (true, false, null), forbidden character, whitespace, or //, stop at // or any forbidden character while preserving internal horizontal whitespace, and triple-quoted strings take content literally across lines with extra trailing quotes folded into content and accurate following origin lines."
     status: forward-draft
     sources: [HOCON.md#unquoted-strings@v1.4.9, HOCON.md#multi-line-strings@v1.4.9, HOCON.md#comments@v1.4.9, ConfParserTest.scala::valuesAfterMultilineStringHaveCorrectOriginLine@v1.4.9, TokenizerTest.scala::tokenizeTrueAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeFalseAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeNullAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingRoundBrace@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingTrue@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSpaceTrue@v1.4.9, TokenizerTest.scala::tokenizeTrueAndSpaceAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSlash@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsSpaces@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsInternalSpaces@v1.4.9, TokenizerTest.scala::tokenizeMixedUnquotedQuoted@v1.4.9, TokenizerTest.scala::tokenizerReturnsProblemOnInvalidStrings@v1.4.9, TokenizerTest.scala::tokenizerEmptyTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrivialTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNoEscapesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrailingQuotesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNewlineInTripleQuoted@v1.4.9]
+  - id: SRS-CDOC-006
+    parent: SRS-CDOC-000
+    title: Value concatenation
+    description: "Values separated only by non-newline whitespace combine: simple values join into a string with the whitespace between them and numbers as written, lists append (an object with index keys counts as a list next to one), objects merge with the right side winning, and mixed kinds return WrongType with the path of the value."
+    status: forward-draft
+    sources: [HOCON.md#value-concatenation@v1.4.9, HOCON.md#string-value-concatenation@v1.4.9, HOCON.md#array-and-object-concatenation@v1.4.9, HOCON.md#note-arrays-without-commas-or-newlines@v1.4.9, ConcatenationTest.scala::stringConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::stringNonConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::stringConcatsAreKeys@v1.4.9, ConcatenationTest.scala::noSubstitutionsListConcat@v1.4.9, ConcatenationTest.scala::noSubstitutionsListConcatCannotSpanLines@v1.4.9, ConcatenationTest.scala::listConcatCanSpanLinesInsideBrackets@v1.4.9, ConcatenationTest.scala::listConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::listNonConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::noSubstitutionsObjectConcat@v1.4.9, ConcatenationTest.scala::objectConcatMergeOrder@v1.4.9, ConcatenationTest.scala::noSubstitutionsObjectConcatCannotSpanLines@v1.4.9, ConcatenationTest.scala::objectConcatCanSpanLinesInsideBraces@v1.4.9, ConcatenationTest.scala::objectConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::objectNonConcatInsideArrayValue@v1.4.9, ConcatenationTest.scala::noObjectsInStringConcat@v1.4.9, ConcatenationTest.scala::noObjectConcatWithNull@v1.4.9, ConcatenationTest.scala::noArraysInStringConcat@v1.4.9, ConcatenationTest.scala::objectsAreNotKeys@v1.4.9, ConcatenationTest.scala::arraysAreNotKeys@v1.4.9]
   - id: SRS-CDOC-007
     parent: SRS-CDOC-000
     title: Path expressions and segment scanning
@@ -74,6 +80,12 @@ requirements:
     description: Absent paths yield Missing, explicit null values yield Null on typed getters while remaining readable through get_value and get_is_null, and has_path distinguishes non-null presence from has_path_or_null.
     status: forward-draft
     sources: [ConfigTest.scala::test01Exceptions@v1.4.9, ConfigValueTest.scala::hasPathWorks@v1.4.9, PublicApiTest.scala::hasPathOrNullWorks@v1.4.9, PublicApiTest.scala::getIsNullWorks@v1.4.9]
+  - id: SRS-CDOC-013
+    parent: SRS-CDOC-000
+    title: Lists
+    description: "List getters return the elements of a list, each converted as the matching single-value getter does. An object with keys that are non-negative integers converts to the values of those keys in numeric order, and its other keys are ignored."
+    status: forward-draft
+    sources: [HOCON.md#conversion-of-numerically-indexed-objects-to-arrays@v1.4.9, PropertiesTest.scala::makeListWithNumericKeys@v1.4.9, PropertiesTest.scala::makeListWithNumericKeysWithGaps@v1.4.9, PropertiesTest.scala::makeListWithNumericKeysWithNoise@v1.4.9, PropertiesTest.scala::noNumericKeysAsListFails@v1.4.9, ConfigValueTest.scala::configObjectUnwraps@v1.4.9, ConfigValueTest.scala::configObjectImplementsMap@v1.4.9, ConfigValueTest.scala::configListImplementsList@v1.4.9]
   - id: SRS-CDOC-014
     parent: SRS-CDOC-000
     title: Sub-configs and entries

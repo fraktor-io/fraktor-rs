@@ -10,13 +10,13 @@ use fraktor_config_kernel::{value::ConfigValue, Config, ConfigError};
 fn assert_parse_oracle(name: &str, text: &str, budget: NestingBudget) {
   match Config::parse_str_with_budget(text, budget) {
     | Ok(cfg) => assert!(cfg.to_string().starts_with('{'), "{name}: invalid JSON render"),
-    | Err(ConfigError::Parse { .. }) => {},
-    | Err(other) => panic!("{name}: unexpected non-Parse error: {other:?}"),
+    | Err(ConfigError::Parse { .. } | ConfigError::WrongType { .. }) => {},
+    | Err(other) => panic!("{name}: unexpected error kind: {other:?}"),
   }
   match ConfigValue::parse_str_with_budget(text, budget) {
     | Ok(val) => assert!(!val.render_json().is_empty(), "{name}: empty JSON render"),
-    | Err(ConfigError::Parse { .. }) => {},
-    | Err(other) => panic!("{name}: unexpected non-Parse error: {other:?}"),
+    | Err(ConfigError::Parse { .. } | ConfigError::WrongType { .. }) => {},
+    | Err(other) => panic!("{name}: unexpected error kind: {other:?}"),
   }
 }
 
@@ -38,6 +38,7 @@ fn replay_all_fuzz_regressions_on_stable_rust() {
   }
   for sample in [
     &b"a.b.c.d.e.f { g.h.i { j = [1, 2, 3] } }"[..],
+    &b"a = 1 x \"y\" -z\nb = [1] [{} {c = 2}]\nd = {} [1]"[..],
     &b"\"\"\"unclosed\n\"a\\uD800\" = $ ! @ #\na..b = 01\n\xff\xfe\xc0\x80"[..],
   ] {
     let lossy = String::from_utf8_lossy(sample);

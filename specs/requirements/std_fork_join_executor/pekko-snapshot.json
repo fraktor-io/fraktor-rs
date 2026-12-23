@@ -12,6 +12,9 @@
     },
     "actor/src/main/resources/reference.conf": {
       "lines": 1495
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala": {
+      "lines": 189
     }
   },
   "ref": "v2.0.0"

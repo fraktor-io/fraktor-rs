@@ -41,7 +41,7 @@ requirements:
     ackMessage を指定しなければどのメッセージも ack として扱い（型や送信元を問わず、対象外の利用者型を含めて比較せず受理する）、
     指定した場合は設定値を比較の左辺に置いて一致しないメッセージを無視し、
     Scala のプリミティブ数値型と文字型に対応する値は Scala の数値昇格規則で照合し、
-    ackMessage を指定した場合に限り、Rust の Classic 入口では docs/pekko-differences/1898-sink-ack-types.yaml に記載のとおり、
+    ackMessage を指定した場合に限り、Rust の Classic 入口では docs/pekko-differences/78-sink-ack-types.yaml に記載のとおり、
     利用者定義 ACK の設定型または明示指定した返信型の値を照合し、対象外の利用者型のメッセージは比較せず無視しなければならない。
   status: reverse-draft
   sources:

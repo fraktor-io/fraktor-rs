@@ -52,12 +52,14 @@ impl DeliveryWindow {
     self.max_unconfirmed
   }
 
-  /// Restores a window from a delivery snapshot, preserving the window invariant.
+  /// Restores a window from a delivery snapshot (`AtLeastOnceDelivery.scala:371-377`).
   ///
-  /// Returns `None` when `unconfirmed` exceeds `max_unconfirmed` or `last_delivery_id`.
+  /// `unconfirmed` may exceed `max_unconfirmed`, as after the maximum was lowered; [`Self::deliver`]
+  /// then refuses until enough deliveries are confirmed. Returns `None` when `unconfirmed` exceeds
+  /// `last_delivery_id`.
   #[must_use]
   pub const fn restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Option<Self> {
-    if unconfirmed <= max_unconfirmed && unconfirmed <= last_delivery_id {
+    if unconfirmed <= last_delivery_id {
       Some(Self { last_delivery_id, unconfirmed, max_unconfirmed })
     } else {
       None

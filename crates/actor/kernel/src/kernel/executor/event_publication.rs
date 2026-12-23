@@ -28,11 +28,13 @@ use alloc::{
 };
 use core::any::Any;
 
+use fraktor_actor_port::supervision::RunOutcome;
+
 use super::executor_value::{SharedTables, ACTOR_LOG_CLASS};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
-    logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, Warning},
+    logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, LogEvent, Warning},
     UnhandledMessage,
   },
   dispatch::DispatchFailureReporting,
@@ -42,6 +44,7 @@ use crate::kernel::{
 };
 
 mod debug;
+mod rejection;
 mod scheduler;
 
 impl SharedTables {
@@ -114,6 +117,45 @@ impl SharedTables {
     let debug = Debug::new(source.path().to_string(), ACTOR_LOG_CLASS, message)
       .with_diagnostics(empty_mdc(), self.actor_log_class(source));
     self.publish_as_cell(debug);
+  }
+
+  /// Publishes a log `event` of an actor cell or of a supervisor strategy to
+  /// the system's event stream and to an installed sink.
+  ///
+  /// Mirrors `ActorCell.publish` (ActorCell.scala:747-750) and
+  /// `SupervisorStrategy.publish` (FaultHandling.scala:424-427), which drop
+  /// what the event stream throws: a subscriber called on the spot that
+  /// fails fails neither the actor that logs nor the system, and the
+  /// subscribers after it miss the event, as `EventBus.publish` stops at the
+  /// one that threw. Without a failure catcher the kernel cannot catch, and
+  /// the failure unwinds as any actor's does. A log event Pekko publishes
+  /// straight to `system.eventStream` goes through
+  /// [`Self::publish_failure_event`] instead, which drops nothing.
+  pub(super) fn publish_as_cell<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: E) {
+    let stream = self.inner.with(|s| s.event_stream.clone());
+    let catcher = self.failure_catcher();
+    if let Some(stream) = stream {
+      match catcher {
+        | Some(catcher) => {
+          let mut pending = Some(event.clone());
+          let outcome = catcher.run(&mut || {
+            if let Some(pending) = pending.take() {
+              stream.publish(pending);
+            }
+          });
+          // The failure is dropped outside every lock, its payload under the
+          // catcher, so a value whose `Drop` panics does not unwind either.
+          if let RunOutcome::Failed { payload: Some(payload), .. } = outcome {
+            Self::drop_caught(payload, catcher);
+          }
+        },
+        | None => stream.publish(event.clone()),
+      }
+    }
+    let sink = self.event_sink.with(|sink| sink.clone());
+    if let Some(sink) = sink {
+      sink.publish(&event);
+    }
   }
 
   /// Returns the class of the actor `source` names, while it has an entry.

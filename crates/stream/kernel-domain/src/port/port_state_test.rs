@@ -170,11 +170,16 @@ fn cancelling_with_a_queued_push_discards_the_element_without_duplicate_enqueue(
 }
 
 #[test]
-fn pushing_to_a_cancelled_inlet_leaves_the_pending_cancel_for_delivery() {
+fn pushing_to_a_cancelled_inlet_uses_up_the_demand_and_leaves_the_pending_cancel_for_delivery() {
   let cancelled = outlet_with_demand().cancel_in().state;
+  let ignored = cancelled.push_out().unwrap();
 
-  assert_eq!(cancelled.push_out(), Ok(PortTransition { state: cancelled, enqueue: false, closed_port: false }));
-  assert_eq!(cancelled.decode_event(), PortEvent::Cancel);
+  let state = PortState { phase: PortPhase::Pushing, ..cancelled };
+  assert_eq!(ignored, PortTransition { state, enqueue: false, closed_port: false });
+  assert_eq!(state.push_out(), Err(PortProtocolError::CannotPushWithoutPull));
+  assert_eq!(state.decode_event(), PortEvent::Cancel);
+  assert_eq!(state.deliver_push(), None);
+  assert!(state.deliver_cancel().unwrap().closed_port);
 }
 
 #[test]
@@ -203,4 +208,16 @@ fn a_closed_connection_cannot_close_again_or_deliver_another_event() {
   assert_eq!(state.deliver_push(), None);
   assert_eq!(state.deliver_cancel(), None);
   assert_eq!(state.deliver_complete_or_fail(), None);
+}
+
+#[test]
+fn a_cancellation_discards_the_element_only_while_it_still_reaches_the_upstream() {
+  let open = outlet_with_demand();
+  assert!(open.cancel_discards_element());
+  assert!(open.cancel_in().state.cancel_discards_element(), "a second cancellation before delivery");
+
+  for ended in [open.complete_out().state, open.fail_out().state] {
+    assert!(!ended.cancel_discards_element());
+    assert_eq!(ended.cancel_in().state.decode_event(), PortEvent::NoEvent);
+  }
 }

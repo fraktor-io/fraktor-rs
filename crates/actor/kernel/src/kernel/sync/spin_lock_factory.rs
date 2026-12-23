@@ -17,9 +17,9 @@
 //! The kernel's default lock: a spin lock.
 
 use alloc::boxed::Box;
+use core::mem;
 
-use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::sync::RawLock;
+use fraktor_actor_port::sync::{AcquireRefusal, LockFactory, RawLock};
 
 #[cfg(test)]
 #[path = "spin_lock_factory_test.rs"]
@@ -52,7 +52,9 @@ impl SpinRawLock {
 // SAFETY: `spin::Mutex` lets one guard live at a time and runs `section` once
 // under it. Taking it is an acquire and dropping the guard a release. Taking it again
 // on the same thread spins forever and never enters, and trying it there fails. The guard is dropped when `section` unwinds, which unlocks, and a
-// spin lock has no poisoning.
+// spin lock has no poisoning. `try_acquire` takes the same mutex and forgets
+// the guard, so the mutex stays locked until `release` unlocks it, as
+// dropping the guard would.
 unsafe impl RawLock for SpinRawLock {
   fn lock(&self, section: &mut dyn FnMut()) {
     let _guard = self.0.lock();
@@ -65,5 +67,18 @@ unsafe impl RawLock for SpinRawLock {
     };
     section();
     true
+  }
+
+  #[inline]
+  fn try_acquire(&self) -> Result<(), AcquireRefusal> {
+    self.0.try_lock().map(mem::forget).ok_or(AcquireRefusal::Held)
+  }
+
+  #[inline]
+  unsafe fn release(&self) {
+    // SAFETY: the caller took the lock with `try_acquire`, which forgot the
+    // guard, and has not released it since, so the mutex is locked and no
+    // guard of it lives.
+    unsafe { self.0.force_unlock() };
   }
 }

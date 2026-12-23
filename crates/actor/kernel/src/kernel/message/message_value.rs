@@ -21,8 +21,8 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use core::any::{self, Any, TypeId};
 use core::fmt;
-use core::marker::PhantomData;
 
+use crate::kernel::message::MessageEnvelope;
 use crate::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
 use crate::kernel::sync::{arc_dyn, Arc};
 
@@ -33,6 +33,12 @@ mod tests;
 /// A type-erased payload that retains its Rust type name for diagnostics.
 trait Payload: Any + Send + Sync {
   fn payload_type_id(&self) -> TypeId;
+  fn marker_type_id(&self) -> TypeId {
+    self.payload_type_id()
+  }
+  fn receive_timeout_type_id(&self) -> TypeId {
+    self.payload_type_id()
+  }
   fn type_name(&self) -> &'static str;
   fn unwrapped_type_name(&self) -> &'static str {
     self.type_name()
@@ -47,11 +53,10 @@ trait Payload: Any + Send + Sync {
   }
 }
 
-/// A payload without `Display` text. `T` names the type meant for logs
-/// when `M` is a transport envelope.
-struct PlainPayload<M, T>(Option<M>, PhantomData<fn() -> T>);
+/// A payload without `Display` text.
+struct PlainPayload<M>(Option<M>);
 
-impl<M: Any + Send + Sync, T: 'static> Payload for PlainPayload<M, T> {
+impl<M: Any + Send + Sync> Payload for PlainPayload<M> {
   fn payload_type_id(&self) -> TypeId {
     TypeId::of::<M>()
   }
@@ -60,8 +65,52 @@ impl<M: Any + Send + Sync, T: 'static> Payload for PlainPayload<M, T> {
     any::type_name::<M>()
   }
 
+  fn as_any(&self) -> Option<&dyn Any> {
+    self.0.as_ref().map(|value| value as &dyn Any)
+  }
+
+  fn take_into(&mut self, slot: &mut dyn Any) {
+    if let Some(target) = slot.downcast_mut::<Option<M>>() {
+      *target = self.0.take();
+    }
+  }
+
+  fn take_erased(&mut self) -> Box<dyn Any + Send> {
+    Box::new(self.0.take().expect("owned message has a payload"))
+  }
+
+  fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
+    None
+  }
+
+  fn has_display(&self) -> bool {
+    false
+  }
+}
+
+/// The wrapper [`Message::from_envelope`] uses: the kernel reads the markers
+/// off the message inside, and logs name its type.
+struct EnvelopePayload<M: MessageEnvelope>(Option<M>);
+
+impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
+  fn payload_type_id(&self) -> TypeId {
+    TypeId::of::<M>()
+  }
+
+  fn marker_type_id(&self) -> TypeId {
+    self.0.as_ref().map_or_else(TypeId::of::<M>, MessageEnvelope::message_type_id)
+  }
+
+  fn receive_timeout_type_id(&self) -> TypeId {
+    self.0.as_ref().map_or_else(TypeId::of::<M>, MessageEnvelope::receive_timeout_type_id)
+  }
+
+  fn type_name(&self) -> &'static str {
+    any::type_name::<M>()
+  }
+
   fn unwrapped_type_name(&self) -> &'static str {
-    any::type_name::<T>()
+    any::type_name::<M::Message>()
   }
 
   fn as_any(&self) -> Option<&dyn Any> {
@@ -202,16 +251,17 @@ impl Message {
   pub fn new<M: Any + Send + Sync>(payload: M) -> Self {
     match (&payload as &dyn Any).downcast_ref::<Self>() {
       | Some(inner) => inner.clone(),
-      | None => Self::with_unwrapped_type::<M, M>(payload),
+      | None => Self { payload: arc_dyn::<_, dyn Payload>(PlainPayload(Some(payload)), |pointer| pointer) },
     }
   }
 
-  /// Wraps `payload` and records the type `T` it encloses for dead letter logs.
+  /// Wraps an envelope, whose markers and logged type are those of the
+  /// message inside.
   ///
-  /// The payload itself stays available as `M` for routing and downcasting.
+  /// The envelope itself stays available as `M` for routing and downcasting.
   #[doc(hidden)]
-  pub fn with_unwrapped_type<M: Any + Send + Sync, T: 'static>(payload: M) -> Self {
-    Self { payload: arc_dyn::<_, dyn Payload>(PlainPayload::<M, T>(Some(payload), PhantomData), |pointer| pointer) }
+  pub fn from_envelope<M: MessageEnvelope>(envelope: M) -> Self {
+    Self { payload: arc_dyn::<_, dyn Payload>(EnvelopePayload(Some(envelope)), |pointer| pointer) }
   }
 
   /// Wraps a value as a message, keeping its `Display` text.
@@ -365,6 +415,19 @@ impl Message {
   /// subscribers of `event.getClass`.
   pub(crate) fn payload_type_id(&self) -> TypeId {
     self.payload.payload_type_id()
+  }
+
+  /// Returns the type whose `DeadLetterSuppression` and `ControlMessage`
+  /// markers this message has: that of the message inside an envelope, or of
+  /// the payload.
+  pub(crate) fn marker_type_id(&self) -> TypeId {
+    self.payload.marker_type_id()
+  }
+
+  /// Returns the type whose `NotInfluenceReceiveTimeout` marker this message
+  /// has.
+  pub(crate) fn receive_timeout_type_id(&self) -> TypeId {
+    self.payload.receive_timeout_type_id()
   }
 
   /// Returns the name of the type of the payload it carries.

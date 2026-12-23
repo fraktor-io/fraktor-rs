@@ -12,7 +12,7 @@ use merge_line_domain::{CheckRollup, MergeStateStatus, MergeableState, Mode, Sna
 use serde_json::{json, Value};
 
 use super::{
-  checks::{ejected_at, required_checks, to_pull},
+  checks::{ejection, required_checks, to_pull},
   graphql::{apply, armed_files, conflict_noted, read_line, required_names, GhRunner, RetryingRunner, Runner},
   parse_args, run_with_runner,
   time::{format_utc_rfc3339, parse_rfc3339_secs},
@@ -71,7 +71,7 @@ fn pr(n: u64) -> Pull {
     auto_merge: false,
     armed_at: String::new(),
     in_queue: false,
-    ejected_at: String::new(),
+    ejection: None,
     ejected_label: false,
     conflict_noted: false,
     review: ReviewGate::default(),
@@ -138,15 +138,16 @@ fn status_at(state: &str, created: &str) -> Value {
 }
 
 fn removed(at: &str, reason: &str) -> Value {
-  json!({ "__typename": "RemovedFromMergeQueueEvent", "createdAt": at, "reason": reason })
+  json!({ "createdAt": at, "reason": reason })
 }
 
-fn committed(oid: &str) -> Value {
-  json!({ "__typename": "PullRequestCommit", "commit": { "oid": oid } })
+fn queue_history(truncated: bool, removals: &[Value]) -> Value {
+  json!({ "pageInfo": { "hasPreviousPage": truncated }, "nodes": removals })
 }
 
-fn force_pushed(oid: &str) -> Value {
-  json!({ "__typename": "HeadRefForcePushedEvent", "afterCommit": { "oid": oid } })
+fn commit_with_suites(created: &[&str]) -> Value {
+  let nodes: Vec<Value> = created.iter().map(|at| json!({ "createdAt": at })).collect();
+  json!({ "checkSuites": { "totalCount": nodes.len(), "nodes": nodes } })
 }
 
 fn pr_node(
@@ -192,7 +193,7 @@ fn pr_node(
       "nodes": thread_nodes,
       "pageInfo": { "hasNextPage": false, "endCursor": Value::Null }
     },
-    "timelineItems": { "nodes": [committed(&head_sha(n))] },
+    "queueRemovals": queue_history(false, &[]),
     "ready": { "nodes": [] },
     "commits": {
       "nodes": [{
@@ -581,7 +582,7 @@ fn parallel_stage_ejection_overlaps_and_idempotency() {
   assert!(acts(&[noted], Stage::Parallel).is_empty());
 
   let mut ej = pr(1);
-  ej.ejected_at = EJECTED_AT.into();
+  ej.ejection = Some(format!("the merge queue removed this head with a failure at {EJECTED_AT}"));
   let d = decide(&[ej.clone(), pr(2)], &[], Stage::Parallel);
   assert_eq!(
     d.actions.iter().map(|a| (a.kind, a.pr)).collect::<Vec<_>>(),
@@ -1040,35 +1041,58 @@ fn rejects_unreadable_labels_and_unknown_queue_membership() {
 }
 
 #[test]
-fn ejection_timeline_conflict_comments_overlaps_and_head_revalidation() {
-  let h = head_sha(1);
-  let old = "a".repeat(40);
-  assert_eq!(
-    ejected_at(
-      &[
-        committed(&h),
-        removed("2026-12-15T04:00:00Z", "failed_checks"),
-        removed("2026-12-15T06:00:00Z", "failed_checks"),
-        removed("2026-12-15T07:00:00Z", "manual")
-      ],
-      &h
-    ),
-    "2026-12-15T06:00:00Z"
-  );
-  assert_eq!(
-    ejected_at(&[committed(&old), force_pushed(&h), removed("2026-12-15T06:00:00Z", "failed_checks")], &h),
-    "2026-12-15T06:00:00Z"
-  );
-  assert_eq!(ejected_at(&[committed(&old), removed("2026-12-15T06:00:00Z", "failed_checks"), committed(&h)], &h), "");
-  assert_eq!(ejected_at(&[removed("2026-12-15T06:00:00Z", "failed_checks")], &h), "2026-12-15T06:00:00Z");
-  assert_eq!(
-    ejected_at(
-      &[committed(&h), removed("2026-12-15T06:00:00Z", "merged"), removed("2026-12-15T06:30:00Z", "manual")],
-      &h
-    ),
-    ""
-  );
+fn ejection_holds_the_removed_head_and_releases_a_later_push() {
+  const REMOVED_AT: &str = "2026-12-22T21:10:57Z";
+  let failed = queue_history(false, &[removed(REMOVED_AT, "merge_conflict")]);
+  let blocked = Some("the merge queue removed this head with a failure at 2026-12-22T21:10:57+00:00".to_owned());
 
+  // #2300: committed at 21:05:53Z, removed at 21:10:57Z, pushed at 21:14:51Z.
+  let mut new_head = commit_with_suites(&["2026-12-22T21:14:51Z"]);
+  new_head["committedDate"] = json!("2026-12-22T21:05:53Z");
+  assert_eq!(ejection(&failed, &new_head), Ok(None));
+
+  let removed_head = commit_with_suites(&["2026-12-22T20:26:31Z"]);
+  assert_eq!(ejection(&failed, &removed_head), Ok(blocked.clone()));
+  let rerun = commit_with_suites(&["2026-12-22T22:00:00Z", "2026-12-22T20:26:31Z"]);
+  assert_eq!(ejection(&failed, &rerun), Ok(blocked.clone()), "a new suite must not release the removed head");
+  assert_eq!(ejection(&failed, &commit_with_suites(&[REMOVED_AT])), Ok(blocked.clone()));
+
+  for unknown in [json!({}), json!({ "checkSuites": null }), commit_with_suites(&[])] {
+    assert_eq!(ejection(&failed, &unknown), Ok(blocked.clone()), "{unknown}");
+  }
+  let mut cut_off = commit_with_suites(&["2026-12-22T21:14:51Z"]);
+  cut_off["checkSuites"]["totalCount"] = json!(101);
+  assert_eq!(ejection(&failed, &cut_off), Ok(blocked));
+}
+
+#[test]
+fn ejection_reads_the_last_failure_and_a_truncated_history() {
+  let head = commit_with_suites(&["2026-12-15T05:00:00Z"]);
+  let history = queue_history(false, &[
+    removed("2026-12-15T04:00:00Z", "failed_checks"),
+    removed("2026-12-15T06:00:00Z", "failed_checks"),
+    removed("2026-12-15T07:00:00Z", "manual"),
+  ]);
+  assert_eq!(
+    ejection(&history, &head),
+    Ok(Some("the merge queue removed this head with a failure at 2026-12-15T06:00:00+00:00".into()))
+  );
+  let harmless = [removed("2026-12-15T06:00:00Z", "merged"), removed("2026-12-15T06:30:00Z", "manual")];
+  assert_eq!(ejection(&queue_history(false, &harmless), &head), Ok(None));
+
+  let hidden = Ok(Some("the merge queue history is cut off and may hide a failure of this head".to_owned()));
+  assert_eq!(ejection(&queue_history(true, &harmless), &head), hidden);
+  assert_eq!(ejection(&queue_history(true, &[]), &head), hidden);
+  let newer = commit_with_suites(&["2026-12-15T06:00:01Z"]);
+  assert_eq!(ejection(&queue_history(true, &harmless), &newer), Ok(None));
+  let failure_visible = queue_history(true, &[removed("2026-12-15T04:00:00Z", "failed_checks")]);
+  assert_eq!(ejection(&failure_visible, &head), Ok(None));
+
+  assert_eq!(ejection(&Value::Null, &head), Err("incomplete merge queue history".into()));
+}
+
+#[test]
+fn conflict_comments_overlaps_and_head_revalidation() {
   let mut cf = FakeGh::new(vec![("issues/1/comments", RouteVal::Raw("987\n".into()))]);
   assert!(conflict_noted(&mut cf, REPO, 1, &"c".repeat(40)).unwrap());
   assert!(cf.calls[0].contains(&"--paginate".to_owned()));

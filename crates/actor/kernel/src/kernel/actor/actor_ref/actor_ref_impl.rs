@@ -534,8 +534,9 @@ impl ActorRef {
     match &self.endpoint {
       | Endpoint::Mailbox(mailbox) => {
         mailbox.observer.dispatch(self);
-        if let Err(refused) = Mailbox::send(mailbox, Envelope::without_recipient(message, sender)) {
-          mailbox.route_refused(refused.with_recipient(self.clone()));
+        match Mailbox::send(mailbox, Envelope::without_recipient(message, sender)) {
+          | Ok(dispatched) => self.report_unless(dispatched, mailbox),
+          | Err(refused) => mailbox.route_refused(refused.with_recipient(self.clone())),
         }
       },
       | Endpoint::Boundary(boundary) => boundary.post(Envelope::new(self.clone(), message, sender)),
@@ -545,6 +546,19 @@ impl ActorRef {
       | Endpoint::RoutedBoundary(routed) => routed.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::DeadLetters(dead_letters) => dead_letters.boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::Routed(routed) => routed.send_message(self, message, sender),
+    }
+  }
+
+  /// Reports that a message sent to this actor through `mailbox` was queued
+  /// but not `dispatched`, because the executor refused the run twice, as
+  /// Pekko's cell catches the rejection of its own sends
+  /// (`actor/dungeon/Dispatch.scala:136-179`).
+  pub(crate) fn report_unless(&self, dispatched: bool, mailbox: &Mailbox<ActorCell>) {
+    if dispatched {
+      return;
+    }
+    if let Some(shared) = mailbox.executor().and_then(|executor| executor.system_tables()) {
+      shared.report_rejected_send(self);
     }
   }
 
@@ -559,14 +573,20 @@ impl ActorRef {
   pub(crate) fn send_system_message(&self, message: SystemMessage) -> Result<bool, SystemMessage> {
     match &self.endpoint {
       | Endpoint::Mailbox(mailbox) => match Mailbox::system_send(mailbox, message) {
-        | Ok(()) => Ok(true),
+        | Ok(dispatched) => {
+          self.report_unless(dispatched, mailbox);
+          Ok(true)
+        },
         | Err(refused) => {
           mailbox.route_refused_system(refused, self.clone());
           Ok(false)
         },
       },
       | Endpoint::Routed(routed) => match Mailbox::system_send(routed.head_mailbox(), message) {
-        | Ok(()) => Ok(true),
+        | Ok(dispatched) => {
+          self.report_unless(dispatched, routed.head_mailbox());
+          Ok(true)
+        },
         | Err(refused) => {
           routed.head_mailbox().route_refused_system(refused, self.clone());
           Ok(false)

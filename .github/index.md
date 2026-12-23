@@ -41,4 +41,4 @@ For the full 40-workflow catalog, architecture diagram, and design rationale, re
 - [Pre-PR verification and enforcement](../docs/guides/enforcement.md): local commands that mirror CI fast gates and full PR checks.
 - [`scripts/check_workflows.py`](../scripts/check_workflows.py): static linter enforcing workflow trigger, concurrency, Windows shell, `needs` skip propagation, `rust-cache` save policy, `check_pr.sh` parity, and no-checkout-on-`pull_request_target` rules.
 - [`scripts/detect_docs_ci_changes.py`](../scripts/detect_docs_ci_changes.py) selects Docs CI jobs by changed path.
-- [`scripts/check_fast_gates.sh`](../scripts/check_fast_gates.sh) and [`scripts/check_pr.sh`](../scripts/check_pr.sh): local entry points matching CI verification gates.
+- [`scripts/check_fast_gates.sh`](../scripts/check_fast_gates.sh) and [`scripts/check_pr.sh`](../scripts/check_pr.sh): local entry points. `check_pr.sh` runs a light set by default and the CI checks with `--full`.

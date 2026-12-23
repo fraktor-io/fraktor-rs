@@ -29,11 +29,13 @@ mod processing_guard;
 mod reservation_tracker;
 mod run;
 mod run_outcome;
+mod run_ref;
 mod run_report;
 mod sender_admissions;
 mod status;
 mod system_batch_guard;
 mod system_queue;
+mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
 use core::{mem, time::Duration};
@@ -43,7 +45,7 @@ use portable_atomic::{fence, AtomicBool, Ordering};
 use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
-    calling_thread::{ManualExecutor, ManualTask},
+    calling_thread::ManualExecutor,
     message_queue::{ClassifiedEnvelope, MessageQueue, UnstartedQueue},
     pool::PoolAttachment,
     RunLimits, SystemMessage, Throughput,
@@ -66,11 +68,13 @@ use processing_guard::ProcessingGuard;
 pub(crate) use reservation_tracker::ReservationTracker;
 pub(crate) use run::MailboxRun;
 pub(crate) use run_outcome::RunOutcome;
+pub(crate) use run_ref::RunRef;
 pub(crate) use run_report::RunReport;
 pub(crate) use sender_admissions::SenderAdmissions;
 pub(crate) use status::MailboxStatus;
 use system_batch_guard::SystemBatchGuard;
 pub(crate) use system_queue::SystemQueue;
+use waiting_run::WaitingRun;
 
 #[cfg(test)]
 #[path = "mailbox_test.rs"]
@@ -83,11 +87,13 @@ mod tests;
 /// The behaviour of the status and of scheduling is the fixed mailbox of
 /// `specs/mailbox_scheduling.qnt`.
 ///
-/// **The gate.** The mailbox, not its queue, knows whether it is closed, and
-/// its gate also guards the queue of system messages. A mailbox of a
-/// balancing team shares its queue with the team: a sender puts the message
-/// on the shared queue without looking at the gate, and closing leaves the
-/// shared queue to the rest of the team (Pekko's
+/// **The gate.** The status says whether the mailbox is closed, and the gate
+/// guards the close and the queue of system messages. A queue that
+/// [closes on its drain](MessageQueue::closes_on_drain), as the default one
+/// does, knows of the close too, because only a close drains it. No other
+/// queue does. A mailbox of a balancing team shares its queue with the team:
+/// a sender puts the message on the shared queue without looking at the gate,
+/// and closing leaves the shared queue to the rest of the team (Pekko's
 /// `BalancingDispatcher.scala:75-89` and `:106-109`).
 ///
 /// **Scheduling.** [`try_schedule`](Self::try_schedule) reads whether a run
@@ -96,12 +102,19 @@ mod tests;
 /// Every path reserves this way: a sender, a sender of a system message, and
 /// the end of a run.
 ///
+/// **The waiting run.** A run of a mailbox with an executor waits in the
+/// mailbox itself, and its ticket names it (#105). Whoever takes it there
+/// owns it. The end of the system looks for these runs in its actor table, so
+/// a mailbox outside the table keeps none, and once the end has been asked
+/// for every run waits in the list of the system.
+///
 /// **The way back.** A mailbox of an actor knows the dispatcher that runs it
 /// only through a `Weak`, the one edge out of the mailbox.
-// The gate keeps a closed mailbox from accepting new messages while allowing a
-// shared queue to outlive one mailbox.
-// It is a choice inside what Pekko allows, not a promise to users, so it is
-// written here and not in the rustdoc (docs/decisions/pekko-semantics-first.md).
+// A closed mailbox accepts no new message, but a shared queue may outlive it.
+// Pekko promises less: a message that meets the close can vanish
+// (docs/pekko-differences/2412-late-send-to-closing-mailbox.yaml). So this is
+// no promise to users, and it is written here and not in the rustdoc
+// (docs/guides/porting-rules.md).
 // A normal send to a mailbox with a settled queue of its own takes no gate,
 // as Pekko's `Mailbox.enqueue` takes no lock (#2325). A queue that closes on
 // its drain, as the default one does, takes the message or hands it back by
@@ -114,6 +127,8 @@ mod tests;
 // (invariant I16).
 pub(crate) struct Mailbox<C> {
   status: MailboxStatus,
+  /// The run that waits for a thread of the mailbox's executor (#105).
+  waiting: WaitingRun,
   processing: AtomicBool,
   started: AtomicBool,
   pub(crate) ctd_lock: super::calling_thread::CallingThreadLock,
@@ -189,6 +204,7 @@ impl<C: MailboxCell> Mailbox<C> {
     };
     Self {
       status: MailboxStatus::new(),
+      waiting: WaitingRun::new(),
       processing: AtomicBool::new(false),
       started: AtomicBool::new(true),
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
@@ -302,26 +318,30 @@ impl<C: MailboxCell> Mailbox<C> {
   /// scheduled bit, hands the run to the dispatcher (Pekko's
   /// `dispatcher.dispatch`: `enqueue` then `registerForExecution`).
   ///
+  /// Returns `Ok(false)` when the message is queued but the executor refused
+  /// the ticket of this send twice ([`hand_over`](Self::hand_over)).
+  ///
   /// # Errors
   ///
   /// Hands the envelope back when [`enqueue`](Self::enqueue) does.
-  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<(), Envelope> {
+  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Envelope> {
     mailbox.enqueue(envelope)?;
-    Self::schedule(mailbox);
-    Ok(())
+    Ok(Self::schedule(mailbox))
   }
 
   /// Queues a normal router message during startup, or returns it for direct
-  /// routing once the head has drained its startup work.
+  /// routing once the head has drained its startup work. The flag beside it
+  /// is `false` when the message is queued but the executor refused the ticket
+  /// of this send twice ([`hand_over`](Self::hand_over)).
   pub(crate) fn send_for_routing(
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
     envelope: Envelope,
-  ) -> Result<Option<Envelope>, Envelope> {
+  ) -> Result<(Option<Envelope>, bool), Envelope> {
     if !buffering.load(Ordering::Acquire)
       || mailbox.empty_routing_queue_at(buffering).is_some_and(|enqueues| mailbox.open_routing_at(buffering, enqueues))
     {
-      return if mailbox.is_closed() { Err(envelope) } else { Ok(Some(envelope)) };
+      return if mailbox.is_closed() { Err(envelope) } else { Ok((Some(envelope), true)) };
     }
     Self::send_after_routing_check(mailbox, buffering, envelope)
   }
@@ -330,7 +350,7 @@ impl<C: MailboxCell> Mailbox<C> {
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
     envelope: Envelope,
-  ) -> Result<Option<Envelope>, Envelope> {
+  ) -> Result<(Option<Envelope>, bool), Envelope> {
     let mut envelope = envelope;
     let to_route = loop {
       let pointed_before = mailbox.is_pointed();
@@ -352,24 +372,23 @@ impl<C: MailboxCell> Mailbox<C> {
         | Err(again) => envelope = again,
       }
     };
-    if to_route.is_none() {
-      Self::schedule(mailbox);
-    }
-    Ok(to_route)
+    let dispatched = to_route.is_some() || Self::schedule(mailbox);
+    Ok((to_route, dispatched))
   }
 
   /// Puts a system message on the system queue and, when this send wins the
   /// scheduled bit, hands the run to the dispatcher (Pekko's
   /// `systemDispatch`).
   ///
+  /// Returns `Ok(false)` as [`send`](Self::send) does.
+  ///
   /// # Errors
   ///
   /// Hands the message back when [`system_enqueue`](Self::system_enqueue)
   /// does.
-  pub(crate) fn system_send(mailbox: &Arc<Self>, message: SystemMessage) -> Result<(), SystemMessage> {
+  pub(crate) fn system_send(mailbox: &Arc<Self>, message: SystemMessage) -> Result<bool, SystemMessage> {
     mailbox.system_enqueue(message)?;
-    Self::schedule(mailbox);
-    Ok(())
+    Ok(Self::schedule(mailbox))
   }
 
   /// Puts `envelopes` ahead of every queued message, keeping their order, and
@@ -399,28 +418,6 @@ impl<C: MailboxCell> Mailbox<C> {
       Self::schedule(mailbox);
     }
     result
-  }
-
-  /// Reserves the mailbox and, when this call wins, hands the run to the
-  /// dispatcher.
-  pub(crate) fn schedule(mailbox: &Arc<Self>) {
-    if let Some(run) = Self::try_schedule(mailbox) {
-      mailbox.hand_over(ManualTask::Run(run));
-    }
-  }
-
-  /// Hands `task` to the dispatcher of this mailbox. Without one (the system
-  /// is gone), the task is dropped here, outside every lock.
-  pub(crate) fn hand_over(&self, task: ManualTask<C>) {
-    if let Some(executor) = self.executor() {
-      executor.submit(task);
-    }
-  }
-
-  /// Returns the dispatcher of this mailbox, while its system is alive. The
-  /// only place that follows the way back.
-  pub(crate) fn executor(&self) -> Option<Arc<ManualExecutor<C>>> {
-    self.executor.upgrade()
   }
 
   /// Puts a normal message on the queue. When a bounded queue is full and
@@ -760,6 +757,11 @@ impl<C: MailboxCell> Mailbox<C> {
     match held {
       | None => CloseDrain::empty(),
       | Some((messages, system, cell)) => {
+        // The run goes after the closed bit is up, so a sender that leaves
+        // one later finds the mailbox closed and takes it back.
+        if self.waiting.take_any().is_some() {
+          self.release_reservation();
+        }
         // Senders waiting for room in the drained queue are woken outside
         // the gate, and each finds the mailbox closed.
         if !shares_queue {

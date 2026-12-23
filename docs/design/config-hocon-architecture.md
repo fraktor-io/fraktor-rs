@@ -96,11 +96,11 @@ The largest directory holds 7 leaves (`literal/`), and no prefix repeats more th
 |---|---|---|---|
 | `CharClass` | Classifies a code point as HOCON whitespace, newline (0x0A only), forbidden-in-unquoted (`$ " { } [ ] : = , + # \` ^ ? ! @ * & \\`), or ordinary. Whitespace is exactly what `HOCON.md` "Whitespace" lists: Unicode `Zs`, `Zl`, and `Zp` (including 0x00A0, 0x2007, and 0x202F), the byte-order mark 0xFEFF, 0x09 to 0x0D, and 0x1C to 0x1F. The Unicode members are a fixed table, because `core` has no general-category API. | `ConfigPath` | Forbidden characters never start or continue unquoted text. Classification is total and disjoint. |
 | `PathExpr` | Scans a path expression over `&[u8]` without allocating. Returns segment spans into the input. Quoted segments keep dots. Rejects empty segments, leading or trailing dots, and paths deeper than `MAX_PATH_DEPTH` | `ConfigPath` | Spans are ordered, disjoint, and inside the input. Segment count is at most dots plus one and at most `MAX_PATH_DEPTH`. A dot inside quotes is never a separator. |
-| `NumberShape` | Scans the JSON number grammar over `&[u8]` and reports integer, decimal, or no number, with the consumed length. A token that starts with a digit or `-` is a number or an error, never unquoted text | `ConfigLiteral` | Leading zeros and a bare `.` are rejected. The consumed length never exceeds the input. |
+| `NumberShape` | Scans the JSON number grammar over `&[u8]` and reports integer, decimal, or no number, with the consumed length. The tokenizer takes the longest run of number characters after a leading digit or `-`. A run that is not a JSON number is string text, as in `1.0.0` or `-verbose`, and is an error when it contains `+` | `ConfigLiteral` | Leading zeros and a bare `.` are rejected. The consumed length never exceeds the input. |
 | `EscapeDecoding` | Decodes the JSON escapes of a quoted string, including `\\uXXXX` and surrogate pairs | `ConfigLiteral` | A lone surrogate is rejected. A pair combines to one scalar value. |
 | `KeywordPrefix`, `UnquotedRule` | Recognizes `true`, `false`, and `null` only at the start of a token, and stops unquoted text at a forbidden character or `//` (`HOCON.md` "Unquoted strings") | `ConfigLiteral` | `truefoo` is `true` then `foo`. `footrue` stays one string. `//` always ends unquoted text. |
 | `FieldSeparator`, `BoolWord`, `QuoteDecision` | Newline as an implied comma and `{` as an implied separator; the boolean words `true`, `yes`, `on`, `false`, `no`, `off`; whether a key or string must be quoted when rendered | `ConfigLiteral` | The decisions are total. A string rendered without quotes scans back as the same single token. |
-| `ConcatKind`, `ConcatDecision` | The result kind of value concatenation: strings join with the whitespace between them kept, lists append, objects merge, any other mix is an error (`HOCON.md` "Value concatenation") | `ConfigConcat` | Mixed kinds are rejected. Whitespace survives only between strings. |
+| `ConcatKind`, `ConcatDecision` | The result kind of value concatenation: strings join with the whitespace between them kept, lists append, objects merge, an object with index keys counts as a list next to a list, any other mix is an error (`HOCON.md` "Value concatenation") | `ConfigConcat` | Mixed kinds are rejected. Whitespace survives only between strings. |
 | `IndexKey` | Decides whether an object key is a non-negative integer index and orders such keys numerically, for numerically indexed objects read as lists | `ConfigConcat` | Only non-negative integers qualify. Order is numeric, not lexical. |
 | `NestingBudget` | Bounds parser nesting depth, document bytes, and token count. `enter`, `leave`, and `consume` return `Err` at the bound instead of recursing | `ConfigPath` | Depth never exceeds the maximum. `enter` then `leave` restores the state. Consumption is monotone. |
 | `DurationUnit` | Case-sensitive lookup of `ns`, `nano`, `nanos`, `nanosecond`, `nanoseconds`, and the `us`, `ms`, `s`, `m`, `h`, `d` families exactly as `HOCON.md` "Duration format" lists them. Bare numbers default to milliseconds | `ConfigUnits` | Lookup is injective on the documented spellings and rejects all others, including uppercase. |
@@ -209,7 +209,7 @@ Getters take a path expression and return `Result<_, ConfigError>`.
 | `entries`, `root` | iteration over leaf paths | `entrySet`, `root` |
 | `render` | `String` with `RenderOptions` | `root().render(...)` |
 
-An object whose keys are all non-negative integers converts to a list when a list is requested (`HOCON.md` "Conversion of numerically-indexed objects to arrays"). `CONFIG_FORCE_items_0=a` depends on this.
+An object with at least one non-negative integer key converts to a list when a list is requested, or when it stands next to a list in a concatenation. Other keys are ignored, and gaps between the numbers are closed (`HOCON.md` "Conversion of numerically-indexed objects to arrays"). `CONFIG_FORCE_items_0=a` depends on this.
 
 ### 5.5 Error model
 
@@ -223,6 +223,8 @@ pub enum ConfigError {
   Env { reason },
 }
 ```
+
+A concatenation that mixes kinds fails the parse with `WrongType` for the path of the value, as upstream does.
 
 Each variant's rustdoc names its upstream analogue as "Upstream analogue: Lightbend config `ConfigException.Missing`" and so on. Rustdoc in this family avoids the phrases "Mirrors", "Ported from", "the original", and "corresponding to". The license-header origin classifier reads those phrases as evidence of Pekko origin, and these files are original work. Every error carries the origin line where one exists (`ConfParserTest.lineNumbersInErrors`).
 

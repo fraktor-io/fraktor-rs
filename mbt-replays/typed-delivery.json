@@ -14,7 +14,9 @@
     "typed-delivery-restart",
     "typed-delivery-idle-restart",
     "typed-delivery-stale-request",
-    "typed-delivery-past-window"
+    "typed-delivery-past-window",
+    "typed-delivery-start-again",
+    "typed-delivery-stop-ack"
   ],
   "test": "delivery_matches_quint",
   "target_files": [

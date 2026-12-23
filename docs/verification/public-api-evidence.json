@@ -468,6 +468,18 @@
     ],
     "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
   },
+  "config-concat-domain": {
+    "lean": [
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_strings_is_string",
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_lists_is_list",
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_objects_merges",
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_mixed_rejected",
+      "tools/lean/product/ConfigConcat/Proofs.lean#whitespace_kept_between_strings_only",
+      "tools/lean/product/ConfigConcat/Proofs.lean#index_key_non_negative_only",
+      "tools/lean/product/ConfigConcat/Proofs.lean#index_order_numeric"
+    ],
+    "scope": "HOCON 1.0 value concatenation kinds and decisions, and list index keys (#1009)."
+  },
   "config-kernel-json": {
     "lean": [
       "tools/lean/product/ConfigPath/Proofs.lean#char_class_total",
@@ -493,9 +505,15 @@
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_multiline_triple_quoted_strings_and_following_origin_lines",
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_automatic_type_conversions_and_boolean_words",
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls",
+      "crates/config/kernel/tests/config_concat_test.rs#any_simple_values_join_to_their_texts_and_gaps",
+      "crates/config/kernel/tests/config_concat_test.rs#any_split_of_a_list_appends_back_to_the_whole_list",
+      "crates/config/kernel/tests/config_concat_test.rs#any_objects_merge_to_the_last_value_of_each_leaf",
+      "crates/config/kernel/tests/config_concat_test.rs#any_two_values_concatenate_only_when_their_kinds_match",
+      "crates/config/kernel/tests/config_list_test.rs#any_list_getter_agrees_with_its_single_value_getter",
+      "crates/config/kernel/tests/config_list_test.rs#any_index_keys_read_back_in_numeric_order",
       "crates/config/kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path reads with automatic conversions reusing ConfigPath and ConfigLiteral (#1006, #1007, #1008)."
+    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path and list reads with automatic conversions reusing ConfigPath, ConfigLiteral, and ConfigConcat (#1006, #1007, #1008, #1009)."
   },
   "config-literal-domain": {
     "lean": [
@@ -1650,9 +1668,10 @@
     "pbt": [
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs",
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix",
-      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors"
+      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors",
+      "crates/persistence/adaptor-std/src/storage/local_snapshot_store_test.rs#load_tries_as_many_snapshots_as_the_store_was_opened_with"
     ],
-    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, and direct/registry operations."
+    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, damaged snapshots, and direct/registry operations."
   },
   "persistence-adaptor-tokio-driver": {
     "mbt": [
@@ -1702,7 +1721,7 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_is_idempotent",
       "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_preserves_invariant"
     ],
-    "scope": "Issue consecutive delivery ids under the unconfirmed cap, restore valid delivery snapshots preserving the window invariant, and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
+    "scope": "Issue consecutive delivery ids under the unconfirmed cap, restore delivery snapshots even above a lowered cap, never deliver over the cap, and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
   },
   "persistence-durable-state-error": {
     "mbt": [
@@ -1823,15 +1842,41 @@
     ],
     "scope": "Select overdue deliveries for redelivery up to the burst limit and warn at the configured attempt, in the persistence domain value object and Lean 4."
   },
+  "persistence-replay-filter": {
+    "mbt": [
+      "persistence-replay-filter"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_replay_filter.qnt#invariant"
+    ],
+    "scope": "ReplayFilter handles replaced writers and sequence numbers that go back as Pekko does in the repair, warn, and fail modes, keeps every event of a correct history, and reports every event it drops."
+  },
+  "persistence-replay-warnings": {
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#recovery_discards_every_sequence_number_that_goes_back_and_counts_it"
+    ],
+    "scope": "After a recovery that repaired one replayed page, PersistentActor::replay_warnings returns the number of records that the replay filter discarded."
+  },
   "persistence-retention": {
     "lean": [
       "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_every_rejects_zero",
       "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_when_spec",
       "tools/lean/product/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
       "tools/lean/product/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_save_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_events_spec"
     ],
-    "scope": "Decide automatic snapshots and the event deletion bound of snapshot-count retention, never beyond the saved snapshot, in the persistence domain value object and Lean 4."
+    "scope": "Decide automatic snapshots, the event deletion bound of snapshot-count retention, never beyond the saved snapshot, and the snapshot deletion bounds after a save and after an event deletion, in the persistence domain value object and Lean 4."
+  },
+  "persistence-retention-deletions": {
+    "mbt": [
+      "persistence-retention"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_retention.qnt#invariant"
+    ],
+    "scope": "PersistentActor deletes old events after a snapshot was saved, and old snapshots only after that deletion succeeded, so that every remaining event keeps the snapshot it is replayed on."
   },
   "persistence-sequence-nr": {
     "lean": [
@@ -1863,7 +1908,7 @@
     "quint": [
       "crates/persistence/kernel/specs/persistence_state_and_delivery.qnt#invariant"
     ],
-    "scope": "Verify DurableStateCoordinator over direct (&self / &mut self) and registry (&mut dyn ErasedDurableStateStore) calls (missing (None, 0), tombstone (None, revision), optimistic CAS conflicts, tagged change emission, wake-is-not-success, timeout settlement, incarnation fencing) and AtLeastOnceDelivery (max-unconfirmed cap, idempotent confirmation, redelivery burst/warnings, snapshot/restore continuity)."
+    "scope": "Verify DurableStateCoordinator over direct (&self / &mut self) and registry (&mut dyn ErasedDurableStateStore) calls (missing (None, 0), tombstone (None, revision), optimistic CAS conflicts, tagged change emission, wake-is-not-success, timeout settlement, incarnation fencing) and AtLeastOnceDelivery (max-unconfirmed cap, idempotent confirmation, redelivery burst/warnings, snapshot/restore continuity, recovery phase that records deliveries and sends the unconfirmed ones at its end)."
   },
   "persistence-testkit": {
     "pbt": [
@@ -1935,6 +1980,15 @@
       "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#infinite_is_infinite"
     ],
     "scope": "符号付きナノ秒と Duration の変換、明示の設定・既定・有界容量の優先順位、3 変種の即時判定と ZERO・INFINITE の値を証明する。正の Duration は値を保ったまま有限待機になる。"
+  },
+  "raw-lock-take-release": {
+    "mbt": [
+      "lock-take-release"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/lock_take_release.qnt#invariant"
+    ],
+    "scope": "A lock that writes try_acquire and release is held from the take until the release, which LockCell makes once on every way out of a section, and a lock that keeps the defaults takes nothing and is never released. A lock is waited for only when it was found held."
   },
   "recency-list": {
     "mbt": [
@@ -2034,6 +2088,17 @@
       "crates/remote/kernel/specs/remote_framing.qnt#endDrainsCompleteFrames"
     ],
     "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
+  },
+  "remote-compression-advertise": {
+    "mbt": [
+      "remote-compression-advertise"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_compression_advertise.qnt#idlePeerGetsNoTable",
+      "crates/remote/kernel/specs/remote_compression_advertise.qnt#offerHoldsCountedManifests",
+      "crates/remote/kernel/specs/remote_compression_advertise.qnt#resendsAreBounded"
+    ],
+    "scope": "通常ストリームで受けたクラス名を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
   },
   "remote-compression-bucket": {
     "lean": [
@@ -3090,6 +3155,12 @@
     ],
     "scope": "ForkJoinExecutorFactory::new reads back its threads, and create makes a ForkJoinExecutor of that many threads. The std-fork-join-executor MBT makes its two-thread pool this way, and its replayed states tell how many tasks run at once."
   },
+  "std-fork-join-throttle": {
+    "mbt": [
+      "std-fork-join-executor"
+    ],
+    "scope": "DispatcherExecutor::is_at_full_throttle of a ForkJoinExecutor is true exactly while no worker is free, as Pekko's atFullThrottle compares the active threads with the parallelism. The std-fork-join-executor MBT compares the answer of a real pool of two threads with the model after every step, also while tasks end, panic, and after shutdown. Its negative controls reject a pool that counts an ended worker as active and one that is full with one busy worker. The default answer, and the thread pool that still gives it, are not covered (#2399)."
+  },
   "std-out-logger-format": {
     "pbt": [
       "crates/actor/bundle/tests/std_out_logger_property_test.rs#std_out_logger_prints_the_line_of_pekko_for_random_events",
@@ -3179,7 +3250,7 @@
       "crates/stream/kernel/specs/actor_ref_sink.qnt#targetSendsSelectedAck",
       "crates/stream/kernel/specs/actor_ref_sink.qnt#matchesAcknowledgement"
     ],
-    "scope": "Classic の背圧付き actorRef Sink は、指定した異型 ACK の値が一致したときに配送と完了を進める。指定外の利用者型を無視する範囲はオーナー承認 で承認されている。docs/pekko-differences/1898-sink-ack-types.yaml"
+    "scope": "Classic の背圧付き actorRef Sink は、指定した異型 ACK の値が一致したときに配送と完了を進める。指定外の利用者型を無視する範囲はオーナー承認 で承認されている。docs/pekko-differences/78-sink-ack-types.yaml"
   },
   "stream-actor-ref-source": {
     "lean": [
@@ -4016,6 +4087,13 @@
     ],
     "scope": "出力しない解析を設定上限で止め、再入の pull を現在の解析が戻るまで遅らせる。"
   },
+  "stream-port-cancel-discards": {
+    "lean": [
+      "tools/lean/product/StreamDomain/Proofs.lean#cancel_discards_element_iff_upstream_open",
+      "tools/lean/product/StreamDomain/Proofs.lean#cancel_discards_element_iff_cancel_reaches_upstream"
+    ],
+    "scope": "取り消しが未取得の要素を捨てるのは、上流がまだ開いていて取り消しが届くときだけであることを、全状態で証明する。"
+  },
   "stream-port-decode-event": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#decode_never_push_after_cancel",
@@ -4031,7 +4109,8 @@
   },
   "stream-port-protocol": {
     "mbt": [
-      "stream-port-protocol"
+      "stream-port-protocol",
+      "stream-port-protocol-walks"
     ],
     "quint": [
       "crates/stream/kernel/specs/port_protocol.qnt#invariant"
@@ -4046,7 +4125,8 @@
   },
   "stream-port-push-out": {
     "lean": [
-      "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready"
+      "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready",
+      "tools/lean/product/StreamDomain/Proofs.lean#push_uses_demand_and_enqueues_iff_open"
     ],
     "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
   },
@@ -5169,6 +5249,26 @@
       "tools/lean/product/UtcTimeOfDay/Proofs.lean#from_epoch_millis_neg_bounds"
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
+  },
+  "waiting-run": {
+    "lean": [
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_start_valid",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_steps_keep_valid",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_enter_table_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_draw_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_leave_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_taken_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_waiting_refines",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_claim_takes_exactly_its_run",
+      "tools/lean/product/MailboxRouting/WaitingRun.lean#waiting_run_old_number_claims_nothing"
+    ],
+    "mbt": [
+      "dispatcher-direct-run"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/dispatcher_direct_run.qnt#invariant"
+    ],
+    "scope": "The word that holds the waiting run of a mailbox (#105): which run waits, whether the actor is in the table, and the number of the last run. Lean proves each query and each step against the abstract word, that a new number is never one drawn before, and that a claim takes exactly the run it names while an old number takes nothing. The dispatcher-direct-run MBT replays dispatcher_direct_run.qnt on a real system and compares the waiting number of each mailbox after every step."
   },
   "wasm-browser-host-adapter": {
     "mbt": [

@@ -14,31 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The standard library's deadline timer: the real-time timer an `ask` keeps
-//! its watchers' deadline with, and the threads that deliver what a deadline
-//! ends (#948 plan C', moved here for #931 S10, A2).
+//! The standard library's deadline timer: the real-time timer every `ask`
+//! with a timeout reserves its deadline with, and the threads that deliver
+//! what a deadline ends (#948 plan C', moved here for #931 S10, A2, #2408).
 //!
 //! Pekko keeps an ask's deadline on a scheduler that runs on its own thread in
-//! real time (`AskSupport.scala:725-742`), so a watcher of the ask's temporary
-//! reply handle gets its notice at the deadline whether or not anyone drives
-//! the system. This timer does the same without the kernel's scheduler: it
-//! reads `Instant`, never a boundary's clock, and runs each decision on its
-//! own thread; the deliveries a decision hands back, which may call user
-//! code, go to the delivery threads, so a watcher that blocks does not delay
-//! another ask's deadline.
+//! real time (`AskSupport.scala:725-742`), so an ask ends at its deadline
+//! whether or not anyone looks at it or drives the system. This timer does the
+//! same without the kernel's scheduler: it reads `Instant`, never a boundary's
+//! clock, and runs each decision on its own thread; the deliveries a decision
+//! hands back, which may call user code, go to the delivery threads, so a
+//! watcher that blocks does not delay another ask's deadline.
+//!
+//! Most asks get their reply, so most reservations are cancelled long before
+//! their time. A cancel removes the reservation at once, and a reservation
+//! wakes the timer thread only when it comes before what the thread sleeps
+//! for ([`DeadlineQueue`]), so a replied ask costs no switch of threads.
 
-use alloc::{
-  boxed::Box,
-  collections::{BinaryHeap, VecDeque},
-  string::String,
-  sync::Arc,
-};
-use core::{
-  cmp::{Ordering, Reverse},
-  mem::ManuallyDrop,
-  sync::atomic::{AtomicU64, AtomicU8},
-  time::Duration,
-};
+use alloc::{boxed::Box, collections::VecDeque, string::String, sync::Arc};
+use core::{mem::ManuallyDrop, time::Duration};
 use std::{
   sync::{Condvar, Mutex, MutexGuard, OnceLock},
   time::Instant,
@@ -46,6 +40,7 @@ use std::{
 
 use fraktor_actor_port::{DeadlineDecision, DeadlineJob, DeadlineTimer};
 
+use crate::deadline_queue::{DeadlineKey, DeadlineQueue, Turn};
 use crate::delivery_pool_decision::DeliveryPoolDecision;
 use crate::StdExecutionHost;
 
@@ -53,16 +48,9 @@ use crate::StdExecutionHost;
 #[path = "deadline_test.rs"]
 mod tests;
 
-/// A decision that neither ran nor was cancelled yet.
-use core::sync::atomic;
 use std::io;
 use std::panic;
 use std::thread;
-const PENDING: u8 = 0;
-/// A decision that a stop cancelled before it ran.
-const CANCELLED: u8 = 1;
-/// A decision the timer claimed and ran.
-const RAN: u8 = 2;
 
 /// How many warm delivery threads the pool keeps alive once spawned.
 const MIN_DELIVERY_THREADS: usize = 2;
@@ -71,21 +59,27 @@ const DELIVERY_IDLE_KEEP_ALIVE: Duration = Duration::from_secs(30);
 
 impl DeadlineTimer for StdExecutionHost {
   fn schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob {
-    let handle = schedule_cancellable(delay, decide);
+    let key = schedule(delay, decide);
     Box::new(move || {
-      handle.cancel();
+      cancel(key);
     })
   }
 }
 
-/// Runs `decide` once, `delay` from now, and returns the handle that stops
-/// it. A delay too long for `Instant` never comes.
-fn schedule_cancellable(delay: Duration, decide: DeadlineDecision) -> TimerCancel {
-  let state = Arc::new(AtomicU8::new(PENDING));
-  if let Some(at) = Instant::now().checked_add(delay) {
-    timer().push(at, Arc::clone(&state), decide);
-  }
-  TimerCancel { state }
+/// Runs `decide` once, `delay` from now, and returns the key that cancels it.
+/// A delay too long for `Instant` never comes: it drops `decide`, and there is
+/// nothing to cancel.
+fn schedule(delay: Duration, decide: DeadlineDecision) -> Option<DeadlineKey> {
+  let at = Instant::now().checked_add(delay)?;
+  Some(timer().push(at, decide))
+}
+
+/// Cancels the decision of `key` unless it has run, and returns whether this
+/// call did. The cancelled decision is dropped here, outside the queue's lock,
+/// since its drop may release an ask.
+fn cancel(key: Option<DeadlineKey>) -> bool {
+  let cancelled = key.and_then(|key| lock(&timer().queue).cancel(key));
+  cancelled.is_some()
 }
 
 /// Runs `job` soon on a delivery thread, where it may call user code.
@@ -219,8 +213,7 @@ impl DeliveryPool {
 fn timer() -> &'static Timer {
   static TIMER: OnceLock<Arc<Timer>> = OnceLock::new();
   TIMER.get_or_init(|| {
-    let timer =
-      Arc::new(Timer { queue: Mutex::new(BinaryHeap::new()), next: AtomicU64::new(0), arrival: Condvar::new() });
+    let timer = Arc::new(Timer { queue: Mutex::new(DeadlineQueue::new()), arrival: Condvar::new() });
     let running = Arc::clone(&timer);
     thread::Builder::new()
       .name(String::from("fraktor-ask-timer"))
@@ -251,96 +244,45 @@ fn run_isolated<T, F: FnOnce() -> T>(f: F) -> Option<T> {
   }
 }
 
-/// The decisions waiting for their time, earliest first.
+/// The decisions waiting for their time, and the signal for a decision that
+/// comes before what the timer thread sleeps for.
 struct Timer {
-  queue: Mutex<BinaryHeap<Reverse<Entry>>>,
-  next: AtomicU64,
+  queue: Mutex<DeadlineQueue<DeadlineDecision>>,
   arrival: Condvar,
 }
 
 impl Timer {
-  fn push(&self, at: Instant, state: Arc<AtomicU8>, decide: DeadlineDecision) {
-    let order = self.next.fetch_add(1, atomic::Ordering::Relaxed);
-    lock(&self.queue).push(Reverse(Entry { at, order, state, decide }));
-    self.arrival.notify_one();
+  fn push(&self, at: Instant, decide: DeadlineDecision) -> DeadlineKey {
+    let (key, wakes) = lock(&self.queue).push(at, decide);
+    if wakes {
+      self.arrival.notify_one();
+    }
+    key
   }
 
   /// Sleeps until the earliest decision is due and runs it, without holding
   /// the queue, so a decision may schedule the next one. What it hands back
   /// goes to the delivery threads.
+  ///
+  /// Taking a decision out of the queue and cancelling it exclude each other:
+  /// a cancel that finds the decision stops it and its delivery, and one that
+  /// comes later finds nothing.
   fn run(&self) -> ! {
     let mut queue = lock(&self.queue);
     loop {
-      let Some(Reverse(earliest)) = queue.peek() else {
-        queue = self.arrival.wait(queue).unwrap_or_else(|poisoned| poisoned.into_inner());
-        continue;
+      queue = match queue.turn(Instant::now()) {
+        | Turn::Run(decide) => {
+          drop(queue);
+          if let Some(delivery) = run_isolated(decide).flatten() {
+            deliver(delivery);
+          }
+          lock(&self.queue)
+        },
+        | Turn::Sleep(Some(left)) => {
+          self.arrival.wait_timeout(queue, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0
+        },
+        | Turn::Sleep(None) => self.arrival.wait(queue).unwrap_or_else(|poisoned| poisoned.into_inner()),
       };
-      let now = Instant::now();
-      if earliest.at > now {
-        let left = earliest.at - now;
-        queue = self.arrival.wait_timeout(queue, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
-        continue;
-      }
-      let Some(Reverse(due)) = queue.pop() else {
-        continue;
-      };
-      drop(queue);
-      // Claiming the decision and `cancel` race on one transition from
-      // pending, so exactly one of them wins: a cancel that returns `true`
-      // stops the decision and its delivery, and a decision that runs makes a
-      // later cancel return `false`.
-      if claim(&due.state, RAN) {
-        if let Some(delivery) = run_isolated(due.decide).flatten() {
-          deliver(delivery);
-        }
-      }
-      queue = lock(&self.queue);
     }
-  }
-}
-
-/// Moves a pending decision to `to`, and returns whether this call did.
-fn claim(state: &AtomicU8, to: u8) -> bool {
-  state.compare_exchange(PENDING, to, atomic::Ordering::SeqCst, atomic::Ordering::SeqCst).is_ok()
-}
-
-/// A decision and its time; decisions for the same instant keep their order.
-struct Entry {
-  at: Instant,
-  order: u64,
-  state: Arc<AtomicU8>,
-  decide: DeadlineDecision,
-}
-
-impl PartialEq for Entry {
-  fn eq(&self, other: &Self) -> bool {
-    self.cmp(other) == Ordering::Equal
-  }
-}
-
-impl Eq for Entry {}
-
-impl PartialOrd for Entry {
-  fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-    Some(self.cmp(other))
-  }
-}
-
-impl Ord for Entry {
-  fn cmp(&self, other: &Self) -> Ordering {
-    (self.at, self.order).cmp(&(other.at, other.order))
-  }
-}
-
-/// Stops a decision that has not run yet. Cancelling and running exclude
-/// each other: once the timer claimed the decision, a cancel returns `false`.
-struct TimerCancel {
-  state: Arc<AtomicU8>,
-}
-
-impl TimerCancel {
-  /// Stops the decision if it has not run, and returns whether this call did.
-  fn cancel(&self) -> bool {
-    claim(&self.state, CANCELLED)
   }
 }

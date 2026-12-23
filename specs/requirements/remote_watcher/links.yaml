@@ -198,8 +198,8 @@ source_cases:
   - SCN-RWT-007
 gaps:
 - id: GAP-RWT-001
-  issue: '#464'
-  reason: RemoteDeathWatch delivery of Terminated and ActorIdentity is checked by the RemoteDeathWatchSpec port and runtime tests only. The Stage 8c multi-node DeathWatch specs in #464 check it end to end over real associations.
+  issue: '#453'
+  reason: 'RemoteDeathWatchSpec drives RemoteDeathWatch, which no production code constructs, so its cases are not counted as ported. Runtime tests check the delivery of Terminated and ActorIdentity on that type only. #453 runs the spec through the provider, and the multi-node DeathWatch specs of #464 check it over real associations.'
   ears_ids:
   - EARS-RWT-006
   - EARS-RWT-007

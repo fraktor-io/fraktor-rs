@@ -17,11 +17,15 @@
 //! Configuration for a [`crate::lifecycle::PersistentActor`].
 
 use alloc::string::String;
+use core::num::NonZeroU64;
 
 use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
 use fraktor_persistence_port::PersistencePluginId;
 
 use crate::replay::ReplayFilterMode;
+
+/// `stash-capacity` in the `reference.conf:29` of Pekko's `persistence-typed`.
+const DEFAULT_STASH_CAPACITY: NonZeroU64 = NonZeroU64::new(4096).expect("not zero");
 
 /// Configuration governing recovery, replay filtering, stashing, retention, and write backoff.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,8 +38,10 @@ pub struct PersistenceConfig {
   pub recovery: Recovery,
   /// Automatic snapshot and deletion retention policy.
   pub retention: RetentionCriteria,
-  /// Maximum number of commands stashed during recovery or persistence.
-  pub stash_capacity: u64,
+  /// Maximum number of commands stashed during recovery or persistence, `4096` by default.
+  ///
+  /// Never zero, which would refuse each of these commands (`EventSourcedSettings.scala:64-65`).
+  pub stash_capacity: NonZeroU64,
   /// Policy for overlapping writers detected during replay.
   pub replay_filter_mode: ReplayFilterMode,
   /// Sliding window size for [`crate::replay::ReplayFilter`].
@@ -63,7 +69,7 @@ impl PersistenceConfig {
       writer_uuid,
       recovery: Recovery::Default,
       retention: RetentionCriteria::Disabled,
-      stash_capacity: 1024,
+      stash_capacity: DEFAULT_STASH_CAPACITY,
       replay_filter_mode: ReplayFilterMode::RepairByDiscardOld,
       replay_window_size: 100,
       replay_page_size: 128,

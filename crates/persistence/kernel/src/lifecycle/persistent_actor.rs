@@ -29,7 +29,7 @@ use fraktor_persistence_port::{
 
 use crate::replay::{ReplayFilter, ReplayPager};
 
-use super::{PersistenceCommand, PersistenceConfig, PersistenceOutcome};
+use super::{write_decisions::decisions_per_batch, PersistenceCommand, PersistenceConfig, PersistenceOutcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RecoveryStage {
@@ -107,6 +107,16 @@ impl<M> PersistentActor<M> {
   #[must_use]
   pub const fn journal_highest_sequence_nr(&self) -> u64 {
     self.journal_highest
+  }
+
+  /// Returns the number of invalid replayed records found in the latest recovery.
+  ///
+  /// Report a non-zero count to the operator: records are missing from the recovered state in
+  /// [`ReplayFilterMode::RepairByDiscardOld`](crate::replay::ReplayFilterMode::RepairByDiscardOld),
+  /// and are applied out of order in [`ReplayFilterMode::Warn`](crate::replay::ReplayFilterMode::Warn).
+  #[must_use]
+  pub const fn replay_warnings(&self) -> u64 {
+    self.filter.warnings()
   }
 
   /// Returns the active session identifier used to reject stale replies.
@@ -286,7 +296,7 @@ impl<M> PersistentActor<M> {
 
   /// Routes an incoming command according to [`EffectorPhase::on_command`].
   pub fn on_command(&mut self, command: M) -> PersistenceOutcome<M> {
-    match self.phase.on_command(self.stash.len() as u64, self.config.stash_capacity) {
+    match self.phase.on_command(self.stash.len() as u64, self.config.stash_capacity.get()) {
       | CommandDecision::Handle => PersistenceOutcome::CommandReady(command),
       | CommandDecision::Stash => {
         self.stash.push_back(command);
@@ -352,7 +362,10 @@ impl<M> PersistentActor<M> {
       return (Vec::new(), Vec::new());
     };
     match result {
-      | Ok(decisions) => self.handle_write_decisions(in_flight, decisions),
+      | Ok(decisions) => match decisions_per_batch(decisions, 1) {
+        | Ok(decisions) => self.handle_write_decision(in_flight, decisions.into_iter().collect()),
+        | Err(cause) => self.handle_uncertain_write_failure(cause),
+      },
       | Err(cause) => self.handle_uncertain_write_failure(cause),
     }
   }
@@ -397,7 +410,10 @@ impl<M> PersistentActor<M> {
     self.start()
   }
 
-  /// Handles a snapshot save completion and emits retention deletion commands when configured.
+  /// Handles a snapshot save completion and emits the deletion that retention asks for next.
+  ///
+  /// With `delete_events_on_snapshot`, that is only [`PersistenceCommand::DeleteMessages`]. Report its
+  /// result to [`Self::on_messages_deleted`], which then deletes the older snapshots.
   pub fn on_snapshot_saved(
     &mut self,
     session_id: u64,
@@ -408,36 +424,59 @@ impl<M> PersistentActor<M> {
     if session_id == 0 || session_id > self.session_id {
       return (Vec::new(), Vec::new());
     }
-    let Err(err) = result else {
-      if self.snapshot_recommended_at.is_some_and(|recommended| sequence_nr >= recommended) {
-        self.snapshot_recommended_at = None;
+    if let Err(err) = result {
+      return (vec![PersistenceOutcome::SnapshotSaveFailed(err)], Vec::new());
+    }
+    if self.snapshot_recommended_at.is_some_and(|recommended| sequence_nr >= recommended) {
+      self.snapshot_recommended_at = None;
+    }
+    let retention = self.config.retention;
+    let snapshots = retention
+      .snapshots_to_delete_after_save(sequence_nr, only_one_snapshot)
+      .map(|upper| self.delete_snapshots(upper));
+    let events = retention.events_to_delete(sequence_nr, only_one_snapshot).filter(|upper| *upper > 0).map(|upper| {
+      PersistenceCommand::DeleteMessages {
+        session_id: self.session_id,
+        persistence_id: self.config.persistence_id.clone(),
+        to_sequence_nr: upper,
       }
-      let mut cmds = Vec::new();
-      let snap_upper = self.config.retention.delete_upper_sequence_nr(sequence_nr);
-      if snap_upper > 0 {
-        cmds.push(PersistenceCommand::DeleteSnapshots {
-          session_id: self.session_id,
-          persistence_id: self.config.persistence_id.clone(),
-          selection: SnapshotSelection {
-            min_sequence_nr: 0,
-            max_sequence_nr: snap_upper,
-            min_timestamp_millis: 0,
-            max_timestamp_millis: u64::MAX,
-          },
-        });
-      }
-      if let Some(event_upper) = self.config.retention.events_to_delete(sequence_nr, only_one_snapshot) {
-        if event_upper > 0 {
-          cmds.push(PersistenceCommand::DeleteMessages {
-            session_id: self.session_id,
-            persistence_id: self.config.persistence_id.clone(),
-            to_sequence_nr: event_upper,
-          });
-        }
-      }
-      return (vec![PersistenceOutcome::SnapshotSaved { sequence_nr }], cmds);
-    };
-    (vec![PersistenceOutcome::SnapshotSaveFailed(err)], Vec::new())
+    });
+    (vec![PersistenceOutcome::SnapshotSaved { sequence_nr }], snapshots.into_iter().chain(events).collect())
+  }
+
+  /// Handles the result of [`PersistenceCommand::DeleteMessages`], and returns the deletion of the
+  /// snapshots that the remaining events do not need.
+  ///
+  /// A failed deletion keeps every snapshot, because the events that were to go still need them. A
+  /// result that arrives during recovery is ignored (`ReplayingSnapshot.scala:157-162`,
+  /// `ReplayingEvents.scala:226-227`).
+  #[must_use]
+  pub fn on_messages_deleted(
+    &self,
+    session_id: u64,
+    to_sequence_nr: u64,
+    result: &Result<(), JournalError>,
+    only_one_snapshot: bool,
+  ) -> Option<PersistenceCommand> {
+    let recovering = matches!(self.phase, EffectorPhase::Recovering { .. });
+    if recovering || session_id == 0 || session_id > self.session_id || result.is_err() {
+      return None;
+    }
+    let upper = self.config.retention.snapshots_to_delete_after_events(to_sequence_nr, only_one_snapshot)?;
+    Some(self.delete_snapshots(upper))
+  }
+
+  fn delete_snapshots(&self, max_sequence_nr: u64) -> PersistenceCommand {
+    PersistenceCommand::DeleteSnapshots {
+      session_id: self.session_id,
+      persistence_id: self.config.persistence_id.clone(),
+      selection: SnapshotSelection {
+        min_sequence_nr: 0,
+        max_sequence_nr,
+        min_timestamp_millis: 0,
+        max_timestamp_millis: u64::MAX,
+      },
+    }
   }
 
   /// Requests graceful stop, deferring [`PersistenceCommand::StopActor`] while recovery or persistence is in flight.
@@ -554,13 +593,13 @@ impl<M> PersistentActor<M> {
     (vec![PersistenceOutcome::RecoveryFailed(err)], vec![PersistenceCommand::StopActor])
   }
 
-  fn handle_write_decisions(
+  fn handle_write_decision(
     &mut self,
     in_flight: InFlightWrite,
-    decisions: Vec<Result<(), JournalError>>,
+    decision: Result<(), JournalError>,
   ) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>) {
-    match decisions.into_iter().next() {
-      | Some(Ok(())) => {
+    match decision {
+      | Ok(()) => {
         self.write_retries = 0;
         let mut outcomes = Vec::with_capacity(in_flight.records.len());
         for record in in_flight.records {
@@ -574,13 +613,15 @@ impl<M> PersistentActor<M> {
         let cmds = self.complete_persist_phase();
         (outcomes, cmds)
       },
-      | Some(Err(reason)) if reason.is_rejected() => {
+      | Err(reason) => {
         let seq = in_flight.records.first().map_or(0, |r| r.sequence_nr);
+        // The next write must not reuse a rejected number (`Eventsourced.scala:357-360, 893-900`).
+        if let Some(last) = in_flight.records.last() {
+          self.last_sequence_nr = SequenceNr::new(last.sequence_nr);
+        }
         let cmds = self.complete_persist_phase();
         (vec![PersistenceOutcome::PersistRejected { sequence_nr: seq, reason }], cmds)
       },
-      | Some(Err(cause)) => self.handle_uncertain_write_failure(cause),
-      | None => self.handle_uncertain_write_failure(JournalError::Unavailable("missing journal write decision".into())),
     }
   }
 

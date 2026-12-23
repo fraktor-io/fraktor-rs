@@ -22,7 +22,8 @@
 
 //! Ports of Pekko v2.0.0
 //! `actor-tests/src/test/scala/org/apache/pekko/dispatch/DispatchFailureReportingSpec.scala`,
-//! the cases of "DispatchFailureReporting" that call the report directly.
+//! and what a send reports when the executor rejects its mailbox twice
+//! (`Dispatcher.scala:146-171`, `actor/dungeon/Dispatch.scala:136-179`, #2398).
 //!
 //! The original swaps `Console.out` inside each reporting thread to read
 //! what the report printed. Rust has no standard output scoped to a thread,
@@ -31,19 +32,30 @@
 //! see in-process are checked in the child.
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use std::num::NonZeroUsize;
 use std::panic::{self, AssertUnwindSafe};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::logging::Error;
-use fraktor_actor_kernel::kernel::dispatch::DispatchFailureReporting;
+use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::LoggingSettings, ActorSystem};
+use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LogLevel, LoggerSpec, LoggersSetup};
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::{
+  ActorError, Directive, FailureCause, GuardianSupervisorStrategy, SupervisorStrategy,
+};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::dispatch::{
+  DispatchFailureReporting, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+};
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
 
 use std::env;
 const CHILD_ENV: &str = "FRAKTOR_DISPATCH_FAILURE_REPORTING_SPEC_CHILD";
@@ -239,4 +251,395 @@ fn keep_concurrent_reports_and_their_nested_stdout_output_isolated() {
       assert_eq!(nested.iter().filter(|line| line.ends_with(&own)).count(), 1, "{own} in {stdout}");
     }
   }
+}
+
+const REJECTED_TWICE: &str = "registerForExecution was rejected twice!";
+const SWALLOWING: &str = "swallowing exception during message send";
+const UNCAUGHT: &str = "Uncaught error from thread";
+const DISPATCHER: &str = "org.apache.pekko.dispatch.Dispatcher";
+/// The path of the second top-level actor, which the first upstream case logs to.
+const LOGGER: &str = "fraktor://DispatchFailureReportingSpec/user/$b";
+const REJECTING_DISPATCHER: &str = "rejecting-dispatcher";
+
+/// The switch and the count of the original's `RejectingExecutorConfigurator`.
+#[derive(Clone, Default)]
+struct Rejecting {
+  rejecting: Arc<AtomicBool>,
+  pending_tasks: Arc<AtomicUsize>,
+}
+
+impl Rejecting {
+  fn set(&self, rejecting: bool) {
+    self.rejecting.store(rejecting, Ordering::SeqCst);
+  }
+
+  /// Waits until the executor has finished every task, after which the
+  /// mailboxes it ran are idle.
+  fn await_idle(&self) {
+    assert!(wait_until(|| self.pending_tasks.load(Ordering::SeqCst) == 0), "the executor finishes its tasks");
+  }
+}
+
+/// A pool that can be switched into rejecting every task.
+struct RejectingExecutor {
+  underlying: Box<dyn DispatcherExecutor>,
+  switch: Rejecting,
+}
+
+impl DispatcherExecutor for RejectingExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    if self.switch.rejecting.load(Ordering::SeqCst) {
+      return Err(RejectedExecution::new(task));
+    }
+    self.switch.pending_tasks.fetch_add(1, Ordering::SeqCst);
+    let pending = PendingTask(Arc::clone(&self.switch.pending_tasks));
+    self.underlying.execute(Box::new(move || {
+      let _pending = pending;
+      task();
+    }))
+  }
+
+  fn shutdown(&self) {
+    self.underlying.shutdown();
+  }
+}
+
+/// One accepted task, counted until it ends, unwinds, or is dropped.
+struct PendingTask(Arc<AtomicUsize>);
+
+impl Drop for PendingTask {
+  fn drop(&mut self) {
+    self.0.fetch_sub(1, Ordering::SeqCst);
+  }
+}
+
+impl DispatcherExecutorFactory for Rejecting {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    let underlying = pool(4).create(name);
+    Box::new(RejectingExecutor { underlying, switch: self.clone() })
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+fn pool(threads: usize) -> ThreadPoolExecutorFactory {
+  ThreadPoolExecutorFactory::new(NonZeroUsize::new(threads).expect("a pool has threads"))
+}
+
+/// A system on `dispatchers` whose only logger is the standard output one.
+/// It prints what the event stream publishes on the spot. The default logger
+/// is an actor, whose own dispatch would be rejected and reported too.
+fn pooled_system(dispatchers: Dispatchers, failed: Directive) -> ActorSystem {
+  pooled_system_with(dispatchers, failed, LoggingSettings::defaults())
+}
+
+fn pooled_system_with(dispatchers: Dispatchers, failed: Directive, logging: LoggingSettings) -> ActorSystem {
+  let setup = ActorSystemSetup::empty()
+    .with_setup(logging)
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+    .with_setup(GuardianSupervisorStrategy::new(move || {
+      SupervisorStrategy::one_for_one(10).with_decider(move |_, _| failed)
+    }))
+    .with_setup(dispatchers);
+  ActorSystem::with_setup("DispatchFailureReportingSpec", Arc::new(ChannelBoundary::new()), setup)
+}
+
+/// The system of the original: its default dispatcher can reject.
+fn rejecting_system(rejecting: &Rejecting) -> ActorSystem {
+  let factory = Arc::new(rejecting.clone());
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
+  pooled_system(dispatchers, Directive::Restart)
+}
+
+/// Counts the messages it receives.
+struct Counting {
+  received: Arc<AtomicUsize>,
+}
+
+impl Actor for Counting {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.received.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+/// Starts an actor that counts its messages, as the original's `echoActor`:
+/// it has handled a first message, and its mailbox is idle.
+fn echo_actor(system: &mut ActorSystem, rejecting: &Rejecting) -> (ActorRef, Arc<AtomicUsize>) {
+  let received = Arc::new(AtomicUsize::new(0));
+  let props = {
+    let received = Arc::clone(&received);
+    Props::new(move || Counting { received: Arc::clone(&received) })
+  };
+  let actor = system.actor_of(props);
+  actor.tell("warmup", system.dead_letters());
+  assert!(wait_until(|| received.load(Ordering::SeqCst) == 1), "the actor handles the first message");
+  rejecting.await_idle();
+  (actor, received)
+}
+
+type Reports = Arc<Mutex<Vec<(String, String)>>>;
+
+/// Records the source and the message of each dispatch failure published to
+/// the event stream of `system`, in order.
+fn record_reports(system: &mut ActorSystem) -> Reports {
+  let reports = Reports::default();
+  let recorder = {
+    let reports = Arc::clone(&reports);
+    system.function_ref("recorder", move |_, message| {
+      let Some(error) = message.downcast_ref::<Error>() else { return };
+      let reported = |text: &&str| [REJECTED_TWICE, SWALLOWING, UNCAUGHT].iter().any(|report| text.starts_with(report));
+      let Some(text) = error.message().filter(reported) else { return };
+      reports.lock().unwrap().push((error.log_source().to_string(), text.to_string()));
+    })
+  };
+  subscribe(&system.event_stream(), &recorder);
+  reports
+}
+
+/// The two reports of one rejected send to `receiver`, in Pekko's order.
+fn rejected_send(receiver: &ActorRef) -> [(String, String); 2] {
+  [(String::from(DISPATCHER), String::from(REJECTED_TWICE)), (receiver.path().to_string(), String::from(SWALLOWING))]
+}
+
+// Original L128-160 ("not recurse into a StackOverflowError"). The report
+// names the logger whose own dispatch was rejected too, so the test also
+// checks that line.
+#[test]
+fn not_recurse_into_a_stack_overflow_error() {
+  let stdout = standard_out_of("not_recurse_into_a_stack_overflow_error", || {
+    let rejecting = Rejecting::default();
+    let mut system = rejecting_system(&rejecting);
+    let (actor, _) = echo_actor(&mut system, &rejecting);
+    let (logger, _) = echo_actor(&mut system, &rejecting);
+    let published = Arc::new(AtomicUsize::new(0));
+    let counter = {
+      let (published, sender) = (Arc::clone(&published), system.dead_letters());
+      let logger = logger.clone();
+      error_subscriber(&mut system, "errorSubscriber", move || {
+        published.fetch_add(1, Ordering::SeqCst);
+        logger.tell("log error", sender.clone());
+      })
+    };
+    subscribe(&system.event_stream(), &counter);
+    rejecting.await_idle();
+
+    rejecting.set(true);
+    actor.tell("hello", system.dead_letters());
+    rejecting.set(false);
+    unsubscribe(&system.event_stream(), &counter);
+
+    assert_eq!(published.load(Ordering::SeqCst), 2, "the two reports of the send reach the event stream");
+    assert_eq!(logger.path().to_string(), LOGGER);
+  });
+  if let Some(stdout) = stdout {
+    let rejected = stdout.lines().filter(|line| line.contains(REJECTED_TWICE)).count();
+    let nested = stdout.lines().filter(|line| line.contains(SWALLOWING) && line.contains(LOGGER)).count();
+    assert_eq!(rejected, 3, "the send's own report and one nested in each of its two reports: {stdout}");
+    assert_eq!(nested, 2, "each nested rejection names the logger {LOGGER}: {stdout}");
+  }
+}
+
+// Original L162-180 ("still dispatch normally once the executor accepts
+// again").
+#[test]
+fn still_dispatch_normally_once_the_executor_accepts_again() {
+  let rejecting = Rejecting::default();
+  let mut system = rejecting_system(&rejecting);
+  let (rejected, _) = echo_actor(&mut system, &rejecting);
+
+  rejecting.set(true);
+  rejected.tell("hello", system.dead_letters());
+  rejecting.set(false);
+
+  // `echo_actor` waits until the fresh actor has handled a message.
+  echo_actor(&mut system, &rejecting);
+}
+
+/// A message whose mailbox is rejected twice publishes the dispatcher's
+/// report and then one that names the receiving actor
+/// (`Dispatch.scala:136-149`, `:172-179`).
+#[test]
+fn a_rejected_message_names_its_receiver_after_the_dispatcher() {
+  let rejecting = Rejecting::default();
+  let mut system = rejecting_system(&rejecting);
+  let reports = record_reports(&mut system);
+  let (actor, _) = echo_actor(&mut system, &rejecting);
+
+  rejecting.set(true);
+  actor.tell("hello", system.dead_letters());
+  rejecting.set(false);
+
+  assert_eq!(*reports.lock().unwrap(), rejected_send(&actor));
+}
+
+/// Holds its first message until the test lets it go, and names the thread it
+/// ran on.
+struct Holding {
+  held_on: Arc<Mutex<Option<String>>>,
+  release: Arc<AtomicBool>,
+  received: Arc<AtomicUsize>,
+}
+
+impl Actor for Holding {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    if self.received.fetch_add(1, Ordering::SeqCst) == 0 {
+      *self.held_on.lock().unwrap() = thread::current().name().map(ToString::to_string);
+      assert!(wait_until(|| self.release.load(Ordering::SeqCst)), "the test releases the actor");
+    }
+    Ok(())
+  }
+}
+
+/// The next run that an actor reserves at the end of a run has no sender. Its
+/// rejection reaches the uncaught exception handler of the thread, which logs
+/// it for the system (`Mailbox.scala:262-272`,
+/// `ForkJoinExecutorConfigurator.scala:82-96`, `ActorSystem.scala:875-880`).
+/// The mailbox is idle again, and a later message runs both.
+#[test]
+fn a_rejection_at_the_end_of_a_run_is_logged_as_uncaught_on_its_thread() {
+  let (reports, thread) = reports_of_a_rejected_next_run(LogLevel::Error);
+  let expected = [
+    (String::from(DISPATCHER), String::from(REJECTED_TWICE)),
+    (
+      String::from("org.apache.pekko.actor.ActorSystemImpl(DispatchFailureReportingSpec)"),
+      format!("{UNCAUGHT} [{thread}]"),
+    ),
+  ];
+  assert_eq!(reports, expected);
+}
+
+/// The system logs the uncaught rejection through its filter
+/// (`ActorSystem.scala:880`, `Logging.scala:1247, 2036`), while the report of
+/// the dispatcher goes to the event stream without it.
+#[test]
+fn a_rejection_at_the_end_of_a_run_is_not_logged_as_uncaught_with_the_log_level_off() {
+  let (reports, _) = reports_of_a_rejected_next_run(LogLevel::Off);
+  assert_eq!(reports, [(String::from(DISPATCHER), String::from(REJECTED_TWICE))]);
+}
+
+/// Rejects the run that an actor reserves at the end of a run, on a system
+/// with the log level `level`. Returns the reports and the name of the thread
+/// of the run.
+fn reports_of_a_rejected_next_run(level: LogLevel) -> (Vec<(String, String)>, String) {
+  let rejecting = Rejecting::default();
+  let one_message_a_run = Throughput::new(1);
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(rejecting.clone()), one_message_a_run);
+  let mut system =
+    pooled_system_with(dispatchers, Directive::Restart, LoggingSettings::defaults().with_log_level(level));
+  let reports = record_reports(&mut system);
+  let (held_on, release, received) =
+    (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+  let actor = {
+    let (held_on, release, received) = (Arc::clone(&held_on), Arc::clone(&release), Arc::clone(&received));
+    system.actor_of(Props::new(move || Holding {
+      held_on: Arc::clone(&held_on),
+      release: Arc::clone(&release),
+      received: Arc::clone(&received),
+    }))
+  };
+  actor.tell("held", system.dead_letters());
+  assert!(wait_until(|| held_on.lock().unwrap().is_some()), "the actor holds the first message");
+  actor.tell("left for the next run", system.dead_letters());
+
+  rejecting.set(true);
+  release.store(true, Ordering::SeqCst);
+  rejecting.await_idle();
+  rejecting.set(false);
+
+  let thread = held_on.lock().unwrap().clone().expect("the thread of the run has a name");
+  assert_eq!(received.load(Ordering::SeqCst), 1, "the second message waits in the idle mailbox");
+  actor.tell("schedules the mailbox", system.dead_letters());
+  assert!(wait_until(|| received.load(Ordering::SeqCst) == 3), "the next message runs the mailbox again");
+  let reports = reports.lock().unwrap().clone();
+  (reports, thread)
+}
+
+/// Starts one child on the dispatcher that can reject, and keeps it across a
+/// restart, so that the child is restarted too.
+struct Parent {
+  child: Arc<Mutex<Option<ActorRef>>>,
+}
+
+impl Actor for Parent {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let received = Arc::new(AtomicUsize::new(0));
+    let props = Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
+    *self.child.lock().unwrap() = Some(context.actor_of(props, "child").expect("the parent starts its child"));
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.downcast_ref::<&'static str>() == Some(&"stop child") {
+      let child = self.child.lock().unwrap().clone().expect("the parent has a child");
+      context.stop(&child);
+      return Ok(());
+    }
+    Err(ActorError::message("the parent fails"))
+  }
+
+  fn pre_restart(
+    &mut self,
+    _context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// Sends `message` to a parent whose failure the guardian answers with
+/// `failed`, while the dispatcher of its child rejects, and expects the two
+/// reports of each of the `sends` system messages the child is sent.
+fn assert_rejected_system_messages(failed: Directive, message: &'static str, sends: usize) {
+  let rejecting = Rejecting::default();
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, failed);
+  let reports = record_reports(&mut system);
+  let slot = Arc::new(Mutex::new(None));
+  let parent = {
+    let slot = Arc::clone(&slot);
+    system.actor_of(Props::new(move || Parent { child: Arc::clone(&slot) }))
+  };
+  assert!(wait_until(|| slot.lock().unwrap().is_some()), "the parent starts its child");
+  let child = slot.lock().unwrap().clone().expect("the child has started");
+  rejecting.await_idle();
+
+  rejecting.set(true);
+  parent.tell(message, system.dead_letters());
+  let expected: Vec<_> = (0..sends).flat_map(|_| rejected_send(&child)).collect();
+  let all_reported = wait_until(|| reports.lock().unwrap().len() >= expected.len());
+  rejecting.set(false);
+
+  assert_eq!(*reports.lock().unwrap(), expected, "all reported: {all_reported}");
+}
+
+/// `Dispatch.scala:166-170` (`stop`).
+#[test]
+fn a_rejected_stop_names_its_receiver_after_the_dispatcher() {
+  assert_rejected_system_messages(Directive::Restart, "stop child", 1);
+}
+
+/// `Dispatch.scala:150-158` (`suspend`, then `resume`): a parent that fails
+/// suspends its children, and one that resumes resumes them.
+#[test]
+fn a_rejected_suspend_and_resume_name_their_receiver_after_the_dispatcher() {
+  assert_rejected_system_messages(Directive::Resume, "fail", 2);
+}
+
+/// `Dispatch.scala:160-163` (`restart`): a parent that keeps its children
+/// across its own restart suspends them and then restarts them.
+#[test]
+fn a_rejected_suspend_and_restart_name_their_receiver_after_the_dispatcher() {
+  assert_rejected_system_messages(Directive::Restart, "fail", 2);
 }

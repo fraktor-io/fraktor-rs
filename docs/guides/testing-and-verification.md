@@ -40,6 +40,13 @@ To test callbacks in isolation, construct a standalone scheduler via `ManualSche
   - **Case count (per case)**: Only cases observing a behavioral divergence from upstream and cases still marked `#[ignore]` are excluded from the ported case count.
   - **Node `green` status (per node)**: Any node with even one diverging case, one remaining `#[ignore]` case, or a temporary divergence in the feature itself must not be marked `green`.
   - Source: Owner (2026-12-06, #1609, `docs/pekko-differences/README.md`).
+- **Component or system**:
+  - Count a case that Pekko runs on the component alone when the port runs it on the component alone too.
+  - Count a case that Pekko runs through an actor system, a real transport or the real scheduler only when the port goes through that part too. It does not when the test does the part's work by hand, for example carries a handshake message from one side to the other or calls a timer's callback. A virtual clock behind the scheduler of the running system is allowed.
+  - "That part" is the part whose behavior the case checks. A timer that a component owns belongs to the component: when Pekko runs the component alone, the test may fire that timer or move a virtual clock. When the case checks a component that belongs to a running system, the system is the part.
+  - A system that the test drives by hand (`run_until_idle`) is still a system for this rule. Which threads run it is covered by "Replay on a multi-thread system" below.
+  - This applies to new and changed ports, and to existing ports when someone finds such a case.
+  - Source: follows from the owner's decision to keep Pekko's execution model and semantics (2026-12-23).
 - **`kind: fixture` criteria**:
   - Nodes with 0 cases in upstream v2.0.0 that exist purely as shared test bases (base classes, traits, helpers inherited by other tests) may be excluded from the denominator as `kind: fixture` (does not apply to TCKs, files containing test definitions, `CompileOnly`, docs, or Java APIs).
   - Because this changes the pass-rate denominator, obtain human approval before marking any node `kind: fixture` ([docs/decisions/ledger-schema-draft.md](../decisions/ledger-schema-draft.md)), verifying each node individually and documenting the evidence in the PR.
@@ -55,6 +62,11 @@ The authoritative reference for per-layer MBT definitions (Plan B), acceptance c
 - **1:1 mapping between `.qnt` and MBT**:
   - Every executable `.qnt` must connect 1:1 to a corresponding Rust MBT replay. Spec libraries and checker-only inputs follow the definition criteria linked above.
   - Source: Owner (2026-12-03, 2026-12-04).
+- **Replay on a multi-thread system**:
+  - When the behavior depends on a dispatcher starting the work, for example on a mailbox being scheduled after a message arrives, at least one replay runs on a multi-thread system and never drives it by hand (`run_until_idle`, `run_one`). A hand-driven run also does work that nobody would schedule in production, so a forgotten wake-up stays hidden.
+  - This replay comes in addition to the virtual-time replay. For a `no_std` kernel, it goes into the tests of an adaptor or bundle crate that supplies the threads, such as `crates/actor/adaptor-std/tests/` or `crates/actor/bundle/tests/`.
+  - This applies to new replays and to replays that a change edits. Existing replays need no sweep.
+  - Source: follows from the owner's decision to keep Pekko's execution model and semantics (2026-12-23).
 - **`.qnt` authoring principles**:
   - Encode the behavior promised by Apache Pekko v2.0.0 tests and docs in Quint. Even when modifying or adding behavior without state transitions or ordering, capture the corresponding values or decisions in `.qnt`.
   - Record upstream-case-to-Quint links in `specs/requirements/<domain>/links.yaml`, identifying upstream cases by `ledger/nodes.yaml` node ID and case name. When excluding a case or recording an environment difference, record the reason and approval evidence.
@@ -131,6 +143,7 @@ Use `enhancement` (combined with `ci`, `area:formal-verification`, or `security`
 - When filing a bug in Quint-modeled behavior, test a mutation reproducing the failure against the target `.qnt` and record the result in the issue. If no invariant breaks or no spec exists, add the missing spec coverage to the acceptance criteria, and include a negative control proving the invariant catches the failure in the fix PR.
 - Stateless text/value-only fixes without state transitions or decision logic are exempt from the 4-category feedback loop and verified with normal regression tests. Bugs outside Quint and Lean follow Principle 3 in §4.1; `unsafe` synchronization bugs are verified with Miri.
 - Every PR closing a `bug` issue must identify the earliest stage that could have caught the bug (design, spec, Quint, static analysis, test strength, review, or CI/ops) and add a check at that stage in the same PR or file a follow-up issue rather than merely patching the symptom.
+- When fixing a bug, look once for other entry points with the same cause, and name in the PR body what was looked at. Source: comparison with Pekko (2026-12-23).
 - Place a `## Shift-Left Analysis` section in the PR body. For each closed bug `#N`, write a `Stage #N:` line naming exactly one stage (`Design`, `Spec`, `Quint`, `Static Analysis`, `Test Strength`, `Review`, or `CI/Ops`), and on a separate line write `Added check #N:` with the backtick-quoted file path from the PR diff or a follow-up issue number (or `Reason not added #N:` with the rationale if no check is added). See [scripts/bug_pr_shift_left.py](../../scripts/bug_pr_shift_left.py).
   - Source: Owner (2026-12-06).
 

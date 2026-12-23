@@ -15,8 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The future that an `ask` completes and the `ask` that creates it, on top
-//! of the kernel's ask protocol (`ask_protocol`). The protocol keeps its
-//! watchers' deadline on the deadline timer the final binary links
+//! of the kernel's ask protocol (`ask_protocol`). The protocol reserves
+//! each ask's deadline on the deadline timer the final binary links
 //! (`AskTimer::LINKED`, #931 S10, A2), so the kernel builds the asks without
 //! the standard library (#950).
 
@@ -57,13 +57,24 @@ mod tests;
 /// Awaiting it resolves to the ask's own result: the reply,
 /// [`AskError::Failed`], or [`AskError::AskTimedOut`] once its deadline has
 /// passed, with no thread blocked for it. The task is woken when the ask
-/// settles, and the ask's deadline is kept by the timer the final binary
-/// links, as for [`pipe_to`](Self::pipe_to). An ask without a deadline, made
+/// settles. An ask without a deadline, made
 /// with [`ActorRef::ask`], stays pending until a reply; bound the await with
 /// the runtime's timer when that is not wanted. Awaiting drives no actor
 /// system: a system that runs only inside the blocking waits of its callers
 /// must be run by something else while a task awaits its ask. Dropping the
 /// future does not cancel the ask.
+///
+/// The deadline of an ask with a timeout is reserved when the ask starts, on
+/// the timer the final binary links, as Pekko's `PromiseActorRef.apply` calls
+/// `scheduleOnce` (`AskSupport.scala` L728). The ask times out there whether
+/// or not anyone looks at this future, and a reply that comes later goes to
+/// dead letters. A look at the future, by any of its methods or an await, also
+/// times the ask out when the execution host's wait clock says that the
+/// deadline has passed, without waiting for a late timer. On a host without a
+/// wait clock (`ExecutionHost::wait_time` is `None`) only the timer ends the
+/// ask. The reply, the timeout, and the end of the asked actor's system
+/// release the reservation; until then it keeps the ask, even one whose future
+/// was dropped.
 pub struct AskFuture {
   handle: AskHandle,
 }

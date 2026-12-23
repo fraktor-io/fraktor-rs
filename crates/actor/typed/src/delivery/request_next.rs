@@ -22,6 +22,9 @@ use super::MessageWithConfirmation;
 use crate::actor_ref::ActorRef;
 
 /// Permission to send exactly one message to the producer controller.
+///
+/// Another message for the same request may arrive when no demand is left, and then fails the
+/// producer controller.
 #[derive(Clone, Debug)]
 pub struct RequestNext<T> {
   /// Stable identifier of the producer.

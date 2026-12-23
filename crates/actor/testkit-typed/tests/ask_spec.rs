@@ -21,7 +21,7 @@
 //! (`AskSpec.scala:103-107`, `AskPattern.Askable.?`) has no Rust equivalent
 //! because `?` is a reserved language operator.
 
-use std::time::Duration;
+use std::{thread, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::{supervision::ActorError, Actor, ActorContext as ClassicActorContext, Props as ClassicProps, Status},
@@ -388,4 +388,27 @@ fn zero_timeout_fails_at_once_but_still_sends_the_request_with_a_dead_letters_re
     },
     | other => panic!("expected Foo, got {other:?}"),
   }
+}
+
+// Not an AskSpec case: AskSpec watches the reply address of the ask that times out (AskSpec.scala:177-202), which is
+// already a look at the ask. Here nobody looks at it before its reply comes late (#2408).
+#[test]
+fn an_ask_nobody_looks_at_times_out_before_its_late_reply() {
+  let kit = ActorTestKit::new("AskSpec-unseen-timeout");
+  let scheduler = kit.system().scheduler();
+  let timeout = dilated(Duration::from_millis(100));
+  let dead_letter_probe = kit.create_dead_letter_probe();
+  let target = kit.create_test_probe::<Msg>();
+  let answer = ask_foo(target.actor_ref(), timeout, scheduler.as_ref(), "late");
+  let (payload, reply_to) = match target.receive_message() {
+    | Msg::Foo { s, reply_to } => (s, reply_to),
+    | other => panic!("expected Foo, got {other:?}"),
+  };
+
+  thread::sleep(timeout * 5);
+  reply_to.tell(payload);
+
+  let dead_letter = dead_letter_probe.receive_message();
+  assert_eq!(dead_letter.with_message::<String, _>(|s| s == "late"), Some(true));
+  assert_timed_out(answer.try_await_result(Duration::ZERO).expect_err("must time out"), "Ask timed out on", true);
 }
