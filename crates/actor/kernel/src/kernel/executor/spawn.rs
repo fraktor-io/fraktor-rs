@@ -814,37 +814,12 @@ impl SharedTables {
         self.require_restart_clock(&guardian_strategy);
       }
     }
-    let parent_check = self.inner.with(|s| match s.parent_entry(parent) {
-      | Some(entry) => {
-        if entry.is_terminating() {
-          Some(Err(IllegalStateException::terminating().into()))
-        } else if let Some(name) = name {
-          if entry.children.has_name(name) {
-            Some(Err(InvalidActorNameException::name_taken(name).into()))
-          } else {
-            Some(Ok(()))
-          }
-        } else {
-          Some(Ok(()))
-        }
-      },
-      | None => None,
-    });
-    match parent_check {
-      | Some(Err(error)) => return Err(error),
-      | Some(Ok(())) => {},
-      | None => {
-        if !self.is_live(parent) && !self.is_guardian(parent) {
-          return Err(IllegalStateException::terminating().into());
-        }
-      },
-    }
-    if parent == self.user_guardian() || parent == &self.system_guardian {
-      if let Some(name) = name {
-        if self.tree.has_child_name(&parent.path(), name) {
-          return Err(InvalidActorNameException::name_taken(name).into());
-        }
-      }
+    let refuses = match self.inner.with(|s| s.parent_entry(parent).map(ParentEntry::is_terminating)) {
+      | Some(terminating) => terminating,
+      | None => !self.is_live(parent) && !self.is_guardian(parent),
+    };
+    if refuses {
+      return Err(IllegalStateException::terminating().into());
     }
     // A guardian without a cell attaches the child as `attachChild` does
     // (`async = true`, `dungeon/Children.scala:63-66`): the handle returns at
@@ -856,13 +831,13 @@ impl SharedTables {
     };
     let origin = if attached_to.is_some() { SpawnOrigin::Attach } else { SpawnOrigin::External };
     let path = match name {
-      | Some(name) => parent.path().with_child(name),
+      | Some(name) => {
+        self.check_named_child(parent, name, true)?;
+        parent.path().with_child(name)
+      },
       | None => self.next_child_path(parent),
     };
     let draft = self.draft(path, props, Some(parent))?;
-    if let Some(name) = name {
-      self.check_named_child(parent, name, true)?;
-    }
     let child = self.spawn_child_at(parent, draft, strategy, origin, name.is_some())?;
     if let Some(guardian) = attached_to {
       if guardian == self.system_guardian {

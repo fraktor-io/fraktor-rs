@@ -33,6 +33,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 use std::panic::catch_unwind;
 
 type Create = fn(&SharedTables, &ActorRef, SupervisorStrategy) -> ActorRef;
+type CreateNamed = fn(&SharedTables, &ActorRef, Props, &str) -> Result<ActorRef, ActorCreationError>;
 type MakeParent = fn() -> (Executor, ActorRef);
 
 const UNNAMED: (&str, Create) =
@@ -56,11 +57,16 @@ fn refusal(executor: &Executor, parent: &ActorRef, create: Create, strategy: Sup
   payload.downcast_ref::<String>().cloned().or_else(|| payload.downcast_ref::<&str>().map(ToString::to_string))
 }
 
-fn stopping_actor() -> (Executor, ActorRef) {
+fn actor_with_a_child() -> (Executor, ActorRef) {
   let executor = executor_on(Arc::new(ChannelBoundary::new()));
   let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
   executor.spawn_child(&parent, Props::empty(), Some("child"), SupervisorStrategy::default_strategy());
   executor.run_until_idle();
+  (executor, parent)
+}
+
+fn stopping_actor() -> (Executor, ActorRef) {
+  let (executor, parent) = actor_with_a_child();
   executor.stop(&parent);
   // The parent takes its `Terminate` and waits for the child, which has not run.
   run_popped_task(&executor, ManualExecutor::pop(&executor.manual).unwrap());
@@ -99,6 +105,35 @@ fn a_parent_that_ends_refuses_every_child() {
       let (executor, parent) = make_parent();
       let refusal = refusal(&executor, &parent, create, SupervisorStrategy::default_strategy());
       assert_eq!(refusal.as_deref(), Some(TERMINATED_MESSAGE), "{parent_name}, {child_name} child");
+    }
+  }
+}
+
+/// `makeChild` asks whether the parent ends, reserves the name, and lets the
+/// provider verify the recipe last (`Children.scala:313-329`).
+#[test]
+fn a_named_child_is_refused_for_its_parent_then_its_name_then_its_recipe() {
+  let creators: [(&str, CreateNamed); 2] = [
+    ("the parent", |tables, parent, props, name| tables.spawn_named_child(parent, props, name)),
+    ("another thread", |tables, parent, props, name| {
+      tables.try_spawn_child_from_weak(parent, props, Some(name), SupervisorStrategy::default_strategy())
+    }),
+  ];
+  let refusals: [(MakeParent, &str, &str); 3] = [
+    (stopping_actor, "child", "cannot create children while terminating or terminated"),
+    (actor_with_a_child, "child", "actor name [child] is not unique!"),
+    (
+      actor_with_a_child,
+      "other",
+      "Dispatcher [undefined] not configured for path pekko://ChildCreation/user/parent/other",
+    ),
+  ];
+  for (creator, create) in creators {
+    for (make_parent, name, reason) in refusals {
+      let (executor, parent) = make_parent();
+      let refused = create(&executor, &parent, Props::empty().with_dispatcher("undefined"), name);
+      let refusal = refused.err().map(|error| error.to_string());
+      assert_eq!(refusal.as_deref(), Some(reason), "{name} created by {creator}");
     }
   }
 }
