@@ -117,6 +117,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "--lib",
             "--test",
             "std_fork_join_executor_mbt_test",
+            "--test",
+            "std_thread_pool_mbt_test",
             "--",
             "--ignored",
         ),

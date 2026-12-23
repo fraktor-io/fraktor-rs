@@ -664,10 +664,8 @@ mbt-replays/std-shutdown-hooks-signal.json
 mbt-replays/std-shutdown-hooks.json
 mbt-replays/std-thread-context-controls.json
 mbt-replays/std-thread-context.json
-mbt-replays/std-thread-pool-controls.json
 mbt-replays/std-thread-pool-factory-controls.json
 mbt-replays/std-thread-pool-factory.json
-mbt-replays/std-thread-pool.json
 mbt-replays/stdout-logger-mutants.json
 mbt-replays/stdout-logger.json
 mbt-replays/stopped-mailbox-tell.json

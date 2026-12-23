@@ -1,9 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 // Clean-room boundary specification for `ThreadPoolExecutor`
-// (`crates/actor/adaptor-std/src/thread_pool/executor.rs`) with one
+// (`crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs`) with one
 // thread, and `StdThreadFactory`
 // (`crates/actor/adaptor-std/src/std_thread_factory.rs`) (#2176).
+//
+// Pekko v2.0.0, actor/src/main/scala/org/apache/pekko:
+//   - dispatch/AbstractDispatcher.scala:513-549 makes the pool of a dispatcher.
+//     The order of the queue, the end of the threads after a shutdown, and the
+//     thread that follows one a task's exception ended are left to that pool.
+//   - dispatch/Dispatcher.scala:135-139 shuts the pool down, and
+//     dispatch/ThreadPoolBuilder.scala:316-321 refuses a task after that.
+//   - dispatch/ThreadPoolBuilder.scala:235-253 names the threads, and
+//     actor/ActorSystem.scala:926-927 makes the thread factory of a system.
+//
+// Not yet as in Pekko (#2399, recorded in `docs/pekko-differences/`):
+//   - The thread starts with the pool and stays while it is idle. Pekko's pool
+//     starts a thread for a task, and ends one that is idle for too long.
+//   - Each pool and each thread factory counts its threads from 1. In Pekko the
+//     pools and the thread factory of one system share a counter.
+//
+// Pekko has no counterpart for `Drop`, which closes a pool as `shutdown` does.
 //
 // Contract (from the ports `DispatcherExecutor` and `ThreadFactory`):
 //   - `execute` queues a task, first in first out, until the pool shuts down;
@@ -187,6 +204,23 @@ module std_thread_pool {
     shutdownPool,
     factorySpawn,
     idle,
+  }
+
+  // The replay walks through every action. A re-entering task needs a handle, so
+  // the last one goes only when no such task is left.
+  action dropLastHandle = all {
+    TASKS.forall(t => s.kind.get(t) == Reenters implies s.done.contains(t) or s.rejected.contains(t)),
+    dropPool,
+  }
+
+  action replayStep = any {
+    nondet k = oneOf(Set(Plain, Panics, Reenters))
+    execute(k),
+    release,
+    shutdownPool,
+    dropLastHandle,
+    factorySpawn,
+    factorySpawnNested,
   }
 
   val queuedTasks = s.queue.foldl(Set(), (acc, t) => acc.union(Set(t)))
