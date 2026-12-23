@@ -38,7 +38,7 @@ mod spin_lock_factory;
 pub mod switch;
 
 #[cfg(not(target_has_atomic = "64"))]
-pub(crate) use critical_u64::CriticalU64;
+pub use critical_u64::CriticalU64;
 pub(crate) use lock_cell::{LockCell, StaticLockCell};
 pub(crate) use owner_record::OwnerRecord;
 pub(crate) use reentrant_cell::{Entered, ReentrantCell, Suspended};
@@ -69,12 +69,12 @@ pub type Arc<T> = portable_atomic_util::Arc<T>;
 /// must not come back, or one whose public type is that wide. Everything else
 /// fits a pointer-wide atomic, which every target has.
 #[cfg(target_has_atomic = "64")]
-pub(crate) type SharedU64 = portable_atomic::AtomicU64;
+pub type SharedU64 = portable_atomic::AtomicU64;
 
 /// A 64-bit value that several contexts update, on targets without 64-bit
 /// atomics.
 #[cfg(not(target_has_atomic = "64"))]
-pub(crate) type SharedU64 = CriticalU64;
+pub type SharedU64 = CriticalU64;
 
 #[cfg(target_has_atomic = "ptr")]
 pub(crate) type Weak<T> = sync::Weak<T>;
