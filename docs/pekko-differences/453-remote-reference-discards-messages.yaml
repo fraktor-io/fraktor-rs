@@ -1,14 +1,26 @@
 category: Temporary
-topic: Messages and watches sent to a deserialized remote reference
+topic: Messages and watches sent to a remote reference, remote heartbeats and system messages
 pekko_source: >-
-  remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:573-627,785-813,
+  remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:318-322,573-627,785-813,
+  remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:152-161,305-319,
+  remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-161,215-236,243-268,
+  remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:878-883,
   actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:636-645
 current_behavior: >-
   Pekko's RemoteActorRef sends the message and passes a watch to RemoteWatcher.
-  A provider without remoting resolves a foreign path to deadLetters. In fraktor,
-  the Artery serializer returns ActorRef::for_remote_path for a foreign path. A
-  message to that reference is discarded without a send, a dead letter or a log
-  entry, and a watch on it never yields Terminated.
+  A provider without remoting resolves a foreign path to deadLetters. In
+  fraktor, the Artery serializer returns ActorRef::for_remote_path for a foreign
+  path. A message to that reference is discarded without a send, a dead letter
+  or a log entry, and a watch on it never yields Terminated. In Pekko the
+  provider starts a RemoteWatcher that sends heartbeats to each watched system,
+  and the control stream resends a system message until it is acknowledged. In
+  fraktor, no production code does either: RemoteDeathWatch, RemoteWatcher and
+  SystemMessageDelivery hold the logic, but no production code uses them.
+  RemoteDeathWatchSpec and RemoteWatcherSpec, and the four cases of
+  SystemMessageDeliverySpec that run two systems in Pekko, drive these types and
+  are not counted as ported. The other six cases of SystemMessageDeliverySpec
+  run on the stages alone in Pekko too and stay counted. See "Component or
+  system" in docs/guides/testing-and-verification.md.
 issue: '#453'
 resolution_plan: >-
   Send through RemoteActorRefProvider and watch through the remote watcher.

@@ -25794,10 +25794,10 @@ nodes:
     module: remote
     class: FlushOnShutdownSpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against FlushOnShutdownCoordinator, which no production code constructs, so it does not show that a terminating system flushes its remote messages. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['expect-msg', 'test-probe']
     premise_flags: []
@@ -25806,8 +25806,8 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
@@ -25819,8 +25819,10 @@ nodes:
     - test: remote_flush_and_large_stream_rejects_mutants
       kind: auxiliary
       reason: 'Quint MBT negative control mutant divergence assertions against FlushOnShutdownCoordinator and LargeMessageRouter (#443).'
+    - test: flush_messages_enqueued_before_shutdown
+      kind: deferred
+      reason: "#453: FlushOnShutdownSpec.scala:29-60 sends between two systems over the real transport; this test drives FlushOnShutdownCoordinator, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/transport/GenericTransportSpec.scala
   name: remote:GenericTransportSpec
   kind: test
@@ -25854,10 +25856,10 @@ nodes:
     module: remote
     class: HandshakeDenySpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against AssociationRegistry, which production code hands out. But the test carries the handshake messages by hand instead of running two systems, so it does not show that the timed-out Identify is answered and the second system logs a warning. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'event-filter']
     premise_flags: []
@@ -25866,14 +25868,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/handshake_deny_spec.rs
+    tests_not_counted:
+    - test: be_denied_when_originating_address_is_unknown
+      kind: deferred
+      reason: "#453: HandshakeDenySpec.scala:41-54 sends an Identify to a second system and waits for the ActorIdentity and the warning of that system; this test carries HandshakeReq between two AssociationRegistry values by hand and builds the ActorIdentity itself."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/HandshakeFailureSpec.scala
   name: remote:HandshakeFailureSpec
   kind: test
@@ -25881,10 +25886,10 @@ nodes:
     module: remote
     class: HandshakeFailureSpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against AssociationRegistry, which production code hands out. But the test carries the handshake messages by hand instead of running two systems, so it does not show that an actor of a system that starts after the handshake timeout can be reached. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'within', 'await-assert']
     premise_flags: []
@@ -25893,14 +25898,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/handshake_failure_spec.rs
+    tests_not_counted:
+    - test: allow_for_timeout_and_later_connect
+      kind: deferred
+      reason: "#453: HandshakeFailureSpec.scala:41-63 sends to an echo actor of a second system that starts after the handshake timeout; this test carries HandshakeReq and HandshakeRsp between two AssociationRegistry values by hand."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/HandshakeRetrySpec.scala
   name: remote:HandshakeRetrySpec
   kind: test
@@ -25908,10 +25916,10 @@ nodes:
     module: remote
     class: HandshakeRetrySpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against AssociationRegistry, which production code hands out. But the test carries the handshake messages by hand instead of running two systems, so it does not show that a message sent before the second system starts reaches its actor. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'expect-no-message']
     premise_flags: []
@@ -25920,14 +25928,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/handshake_retry_spec.rs
+    tests_not_counted:
+    - test: be_retried_during_handshake_timeout_without_message_loss
+      kind: deferred
+      reason: "#453: HandshakeRetrySpec.scala:39-58 sends to an echo actor of a second system that starts during the handshake timeout; this test carries HandshakeReq and HandshakeRsp between two AssociationRegistry values by hand."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/compress/HandshakeShouldDropCompressionTableSpec.scala
   name: remote:HandshakeShouldDropCompressionTableSpec
   kind: test
@@ -26151,10 +26162,10 @@ nodes:
     module: remote
     class: LargeMessagesStreamSpec
     test_cases_approx: 4
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against LargeMessageRouter, which no production code constructs, so it does not show that a message to a large-message destination takes its own stream. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['expect-msg', 'test-probe', 'await-assert']
     premise_flags: ['thread-sleep']
@@ -26163,14 +26174,26 @@ nodes:
     coverage: approx
   cases:
     total: 4
-    ported: 4
-    passing: 4
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/large_messages_stream_spec.rs
+    tests_not_counted:
+    - test: not_affect_regular_communication
+      kind: deferred
+      reason: "#453: LargeMessagesStreamSpec.scala:52-69 sends between two systems over the real transport; this test drives LargeMessageRouter, which no production code constructs."
+    - test: pass_small_regular_messages_over_the_large_message_stream
+      kind: deferred
+      reason: "#453: LargeMessagesStreamSpec.scala:71-90 sends between two systems over the real transport; this test drives LargeMessageRouter, which no production code constructs."
+    - test: accept_wildcard_suffixes_in_actor_path
+      kind: deferred
+      reason: "#453: LargeMessagesStreamSpec.scala:92-110 sends between two systems over the real transport; this test drives LargeMessageRouter, which no production code constructs."
+    - test: allow_for_normal_communication_while_simultaneously_sending_large_messages
+      kind: deferred
+      reason: "#453: LargeMessagesStreamSpec.scala:112-151 sends between two systems over the real transport; this test drives LargeMessageRouter, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/LateConnectSpec.scala
   name: remote:LateConnectSpec
   kind: test
@@ -26178,10 +26201,10 @@ nodes:
     module: remote
     class: LateConnectSpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against AssociationRegistry, which production code hands out. But the test carries the handshake messages by hand instead of running two systems, so it does not show that two systems reach each other after the outbound streams have restarted. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'test-probe']
     premise_flags: ['thread-sleep']
@@ -26190,14 +26213,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/late_connect_spec.rs
+    tests_not_counted:
+    - test: be_established_after_initial_lazy_restart
+      kind: deferred
+      reason: "#453: LateConnectSpec.scala:44-67 lets echo actors of two systems answer each other after the outbound streams have restarted; this test carries HandshakeReq and HandshakeRsp between two AssociationRegistry values by hand."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/LogSourceSpec.scala
   name: remote:LogSourceSpec
   kind: test
@@ -26898,10 +26924,10 @@ nodes:
     module: remote
     class: RemoteDeathWatchSpec
     test_cases_approx: 3
-  status: green
+  status: red
   triage:
-    kind: ported
-    reason: null
+    kind: pending
+    reason: "The port runs against RemoteDeathWatch, which no production code constructs, so it does not show that a watch or an Identify on an unreachable remote actor is answered. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'test-probe', 'event-filter']
     premise_flags: []
@@ -26910,14 +26936,23 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 3
-    passing: 3
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/remote_death_watch_spec.rs
+    tests_not_counted:
+    - test: receive_terminated_when_system_of_deserialized_actor_ref_is_not_running
+      kind: deferred
+      reason: "#453: RemoteDeathWatchSpec.scala:70-94 watches an unreachable address through a system with the real transport; this test drives RemoteDeathWatch, which no production code constructs."
+    - test: receive_terminated_when_watched_node_is_unknown_host
+      kind: deferred
+      reason: "#453: RemoteDeathWatchSpec.scala:96-110 watches an unreachable address through a system with the real transport; this test drives RemoteDeathWatch, which no production code constructs."
+    - test: receive_actor_identity_none_when_identified_node_is_unknown_host
+      kind: deferred
+      reason: "#453: RemoteDeathWatchSpec.scala:112-120 identifies an unreachable address through a system with the real transport; this test drives RemoteDeathWatch, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/RemoteDeathWatchSpec.scala
   name: remote:RemoteDeathWatchSpec
   kind: test
@@ -27315,10 +27350,10 @@ nodes:
     module: remote
     class: RemoteWatcherSpec
     test_cases_approx: 3
-  status: green
+  status: red
   triage:
-    kind: ported
-    reason: null
+    kind: pending
+    reason: "The port runs against RemoteWatcher, which only RemoteDeathWatch constructs and no production code uses, so it does not show that heartbeats reach a second system. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['test-actor', 'implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'within', 'await-assert']
     premise_flags: []
@@ -27327,14 +27362,26 @@ nodes:
     coverage: approx
   cases:
     total: 4
-    ported: 4
-    passing: 4
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/remote_watcher_spec.rs
+    tests_not_counted:
+    - test: have_correct_interaction_when_watching
+      kind: deferred
+      reason: "#453: RemoteWatcherSpec.scala:111-168 sends the heartbeats of a watcher actor to a second system over the real transport; this test drives RemoteWatcher, which no production code constructs."
+    - test: generate_address_terminated_when_missing_heartbeats
+      kind: deferred
+      reason: "#453: RemoteWatcherSpec.scala:170-205 sends the heartbeats of a watcher actor to a second system over the real transport; this test drives RemoteWatcher, which no production code constructs."
+    - test: generate_address_terminated_when_missing_first_heartbeat
+      kind: deferred
+      reason: "#453: RemoteWatcherSpec.scala:207-240 sends the heartbeats of a watcher actor to a second system over the real transport; this test drives RemoteWatcher, which no production code constructs."
+    - test: generate_address_terminated_for_new_watch_after_broken_connection_reestablished_and_broken_again
+      kind: deferred
+      reason: "#453: RemoteWatcherSpec.scala:242-323 sends the heartbeats of a watcher actor to a second system over the real transport; this test drives RemoteWatcher, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/RemoteWatcherSpec.scala
   name: remote:RemoteWatcherSpec
   kind: test
@@ -27713,10 +27760,10 @@ nodes:
     module: remote
     class: SystemMessageDeliverySpec
     test_cases_approx: 10
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "Six of the ten cases run the delivery and acknowledgement stages alone in Pekko too and are counted. The other four run two systems with real actors; their ports drive the same stages alone and are not counted until they run through the real path (#453)."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated', 'event-filter', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -27725,14 +27772,26 @@ nodes:
     coverage: approx
   cases:
     total: 10
-    ported: 10
-    passing: 10
+    ported: 6
+    passing: 6
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/system_message_delivery_spec.rs
+    tests_not_counted:
+    - test: be_delivered_with_real_actors
+      kind: deferred
+      reason: "#453: SystemMessageDeliverySpec.scala:128-139 runs two systems with real actors over the real transport; this test drives SystemMessageDelivery, which no production code constructs."
+    - test: be_delivered_when_concurrent_idle_stopping
+      kind: deferred
+      reason: "#453: SystemMessageDeliverySpec.scala:141-169 runs two systems with real actors over the real transport; this test drives SystemMessageDelivery, which no production code constructs."
+    - test: be_flushed_on_shutdown
+      kind: deferred
+      reason: "#453: SystemMessageDeliverySpec.scala:171-194 runs two systems with real actors over the real transport; this test drives SystemMessageDelivery, which no production code constructs."
+    - test: not_be_delivered_when_concurrent_idle_stopping
+      kind: deferred
+      reason: "#453: SystemMessageDeliverySpec.scala:376-401 runs two systems with real actors over the real transport; this test drives SystemMessageDelivery, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/transport/SystemMessageDeliveryStressTest.scala
   name: remote:SystemMessageDeliveryStressTest
   kind: test
@@ -28334,10 +28393,10 @@ nodes:
     module: remote
     class: ArteryTransportShutdownSpec
     test_cases_approx: 2
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against ArteryTransportShutdown, which no production code constructs, so it does not show that a transport shuts down when a stream does not complete. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -28346,14 +28405,20 @@ nodes:
     coverage: approx
   cases:
     total: 2
-    ported: 2
-    passing: 2
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/artery_transport_shutdown_spec.rs
+    tests_not_counted:
+    - test: proceed_with_transport_shutdown_when_stream_completion_times_out
+      kind: deferred
+      reason: "#453: ArteryTransportShutdownSpec.scala:41-43 shuts down an ArteryTransport of a running system, with only the lowest transport layer replaced, and waits for the scheduler of the system; this test calls the timeout by hand and drives ArteryTransportShutdown, which no production code constructs."
+    - test: proceed_with_transport_shutdown_when_the_system_scheduler_is_unavailable
+      kind: deferred
+      reason: "#453: ArteryTransportShutdownSpec.scala:45-47 shuts down an ArteryTransport of a running system, with only the lowest transport layer replaced; this test drives ArteryTransportShutdown, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/SystemUidSpec.scala
   name: remote:SystemUidSpec
   kind: test
@@ -28361,10 +28426,10 @@ nodes:
     module: remote
     class: SystemUidSpec
     test_cases_approx: 5
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The port runs against the SystemUid of the remote crate, which no production code constructs. An actor system draws its own uid in the actor kernel, and the handshake sends the uid that the caller puts into UniqueAddress. Not counted as ported until the spec reads the uid of a system and of its transport (#453)."
   needs:
     testkit: ['test-kit']
     premise_flags: []
@@ -28373,14 +28438,29 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 5
-    passing: 5
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/system_uid_spec.rs
+    tests_not_counted:
+    - test: be_the_uid_of_the_transport_local_address
+      kind: deferred
+      reason: "#453: SystemUidSpec.scala:33-38 reads the uid of a running actor system; this test drives the SystemUid of the remote crate, which no production code constructs."
+    - test: be_stable
+      kind: deferred
+      reason: "#453: SystemUidSpec.scala:40-42 reads the uid of a running actor system; this test drives the SystemUid of the remote crate, which no production code constructs."
+    - test: be_different_for_different_systems
+      kind: deferred
+      reason: "#453: SystemUidSpec.scala:44-47 reads the uid of a running actor system; this test drives the SystemUid of the remote crate, which no production code constructs."
+    - test: use_the_test_only_uid_when_defined
+      kind: deferred
+      reason: "#453: SystemUidSpec.scala:49-52 reads the uid of a running actor system; this test drives the SystemUid of the remote crate, which no production code constructs."
+    - test: be_stable_without_remoting
+      kind: deferred
+      reason: "#453: SystemUidSpec.scala:57-64 reads the uid of a running actor system; this test drives the SystemUid of the remote crate, which no production code constructs."
   goal: null
-  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ArteryConfigSSLEngineProviderSpec.scala
   name: remote:ArteryConfigSSLEngineProviderSpec
   kind: test
@@ -28530,10 +28610,10 @@ nodes:
     module: remote-tests
     class: ArteryFailedToBindSpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
-    kind: ported
-    reason: null
+    kind: pending
+    reason: "The case checks that the start of a second system fails when the port is taken; the port checks the error of the listener. Not counted as ported until the start of a system binds the transport (#453)."
   needs:
     testkit: ['test-kit']
     premise_flags: []
@@ -28542,14 +28622,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-adaptor-std
     test_file: crates/remote/adaptor-std/tests/artery_failed_to_bind_spec.rs
+    tests_not_counted:
+    - test: does_not_start_if_port_is_taken
+      kind: deferred
+      reason: "#453: ArteryFailedToBindSpec.scala:31-69 checks that the start of a second system fails when the port is taken; this test checks the error of StdTcpListener::bind."
   goal: null
-  verified_against: v2.0.0
 - id: remote-tests/src/test/scala/org/apache/pekko/remote/testconductor/BarrierSpec.scala
   name: remote-tests:BarrierSpec
   kind: test
