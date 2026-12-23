@@ -17,6 +17,7 @@
 //! What an event-sourced aggregate needs to recover and persist.
 
 use alloc::{boxed::Box, string::String, sync::Arc};
+use core::num::NonZeroU64;
 
 use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
 use fraktor_persistence_kernel::lifecycle::PersistenceConfig;
@@ -85,7 +86,7 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
   /// Limits the commands that wait during recovery or a write. The default is the one of
   /// [`PersistenceConfig::new`](fraktor_persistence_kernel::lifecycle::PersistenceConfig::new).
   #[must_use]
-  pub const fn with_stash_capacity(mut self, capacity: u64) -> Self {
+  pub const fn with_stash_capacity(mut self, capacity: NonZeroU64) -> Self {
     self.persistence.stash_capacity = capacity;
     self
   }

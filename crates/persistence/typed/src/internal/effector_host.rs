@@ -30,7 +30,8 @@ use spin::Mutex;
 
 use crate::{
   internal::{
-    failure_text, ContinuationBehavior, EffectorCell, Input, SignalGuard, StoreAnswer, StoreReply, StoredContinuation,
+    failure_text, ContinuationBehavior, DroppedCommand, EffectorCell, Input, SignalGuard, StoreAnswer, StoreReply,
+    StoredContinuation,
   },
   EffectorError, EventSourcedEffector,
 };
@@ -280,7 +281,7 @@ where
   /// stream.
   fn drop_input(ctx: &mut dyn ActorContext<M>, input: Input<M>, reason: &str) {
     let message = match input {
-      | Input::Command(command) => Message::with_unwrapped_type::<_, M>(Mutex::new(command)),
+      | Input::Command(command) => Message::from_envelope(DroppedCommand::new(command)),
       | Input::Erased(message) => Message::new(Mutex::new(message)),
       | Input::Signal(_) | Input::Stop(_) => return,
     };
@@ -338,7 +339,16 @@ where
   M: Send + 'static,
 {
   fn receive(&self, ctx: &mut dyn ActorContext<M>, message: M) -> Result<Behavior<M>, ActorError> {
-    self.run(ctx, |ctx| self.admit(ctx, Input::Command(message)))
+    let mut message = Some(message);
+    // An aggregate of `Box<dyn Any + Send>` gets the answer of its store as a command.
+    let erased = (&mut message as &mut dyn Any).downcast_mut::<Option<Box<dyn Any + Send>>>();
+    if let Some(answer) = erased.and_then(|message| message.take_if(|message| message.is::<StoreAnswer<S, E>>())) {
+      return self.receive_any(ctx, answer);
+    }
+    match message {
+      | Some(command) => self.run(ctx, |ctx| self.admit(ctx, Input::Command(command))),
+      | None => Ok(Behaviors::same()),
+    }
   }
 
   fn receive_any(

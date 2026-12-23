@@ -144,7 +144,10 @@ fn should_go_on_with_the_behavior_of_the_aggregate_inside_transform_messages() {
     let shop = Shop::new("CurrentBehaviorTransformed");
     let aggregate = shop.recover(shop.aggregate(resuming).transform_messages(|Outer(order)| Some(order)));
     aggregate.tell(Outer(order));
-    shop.settle();
+    run_until_idle(&shop.kit);
+    if order == Order::Persist {
+      shop.settle();
+    }
     let before = shop.counted();
     aggregate.tell(Outer(Order::Count));
     run_until_idle(&shop.kit);
@@ -188,7 +191,8 @@ impl BehaviorInterceptor<Box<dyn Any + Send>> for Sieve {
 }
 
 /// The effector runs the callback itself when an interceptor keeps it back. The interceptor must stay
-/// around the behavior once.
+/// around the behavior once. The aggregate of `Box<dyn Any + Send>` also has to tell the answers of
+/// its store from its commands, or its recovery would not end.
 #[test]
 fn should_keep_one_interceptor_when_it_keeps_the_callback_back() {
   let shop = Shop::new("CurrentBehaviorKeptBack");

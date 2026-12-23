@@ -18,6 +18,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_persistence_port::{
   journal::{JournalError, ReplayResult, WriteResult},
   PersistencePluginRegistry,
@@ -33,6 +34,6 @@ pub(crate) enum StoreMessage<E> {
   PageRead { plugins: Box<dyn PersistencePluginRegistry>, session_id: u64, batch_id: u64, result: ReplayResult },
   /// The journal answered a write.
   Written { plugins: Box<dyn PersistencePluginRegistry>, session_id: u64, batch_id: u64, result: WriteResult },
-  /// A journal call ended without an answer.
-  CallLost,
+  /// A journal call panicked.
+  CallPanicked(ActorError),
 }

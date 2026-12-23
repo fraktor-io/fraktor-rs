@@ -667,7 +667,7 @@ pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::none() -> Se
 pub const fn fraktor_persistence_testkit::tck::TckMode::all() -> [Self; 4]	persistence-testkit
 pub const fn fraktor_persistence_testkit::tck::TckMode::uses_async_await(self) -> bool	persistence-testkit
 pub const fn fraktor_persistence_testkit::tck::TckMode::uses_registry(self) -> bool	persistence-testkit
-pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_stash_capacity(mut self, capacity: u64) -> Self	persistence-typed-effector
+pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_stash_capacity(mut self, capacity: NonZeroU64) -> Self	persistence-typed-effector
 pub const fn fraktor_remote_adaptor_std::TracingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::as_str(self) -> &'static str	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::is_tls(self) -> bool	remote-adaptor-std-tcp

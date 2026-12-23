@@ -21,6 +21,7 @@ use std::{
   fmt,
   future::{poll_fn, ready, Future, Ready},
   marker::PhantomData,
+  num::NonZeroU64,
   pin::Pin,
   sync::{Arc, Mutex},
   task::{Poll, Waker},
@@ -424,7 +425,7 @@ pub(crate) fn config(journal: &HeldJournal) -> EventSourcedEffectorConfig<State,
     state
   };
   EventSourcedEffectorConfig::new("orders", || State(Vec::new(), PhantomData), apply, IdAdapter, plugins)
-    .with_stash_capacity(3)
+    .with_stash_capacity(NonZeroU64::new(3).expect("not zero"))
 }
 
 /// Starts one actor for each of `reactions`. It stops at the first message.

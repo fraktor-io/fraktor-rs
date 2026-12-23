@@ -33,7 +33,7 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorContextOps,
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
-  context::ActorContext,
+  context::{ActorContext, PipedFailure},
 };
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
@@ -47,7 +47,7 @@ use fraktor_persistence_port::{
 use spin::Mutex;
 
 use crate::{
-  internal::{JournalCall, JournalCallGuard, StoreAnswer, StoreMessage, StoreReply},
+  internal::{failure_text, JournalCall, StoreAnswer, StoreMessage, StoreReply},
   EffectorError, EventSourcedEffectorConfig,
 };
 
@@ -127,8 +127,8 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
         state.plugins = Some(plugins);
         state.actor.on_write_result(session_id, batch_id, result)
       },
-      | StoreMessage::CallLost => {
-        return Err(EffectorError::StoreTerminated("a journal call ended without an answer".to_string()));
+      | StoreMessage::CallPanicked(panic) => {
+        return Err(EffectorError::StoreTerminated(format!("a journal call panicked: {}", failure_text(ctx, &panic))));
       },
     };
     self.report(ctx, state, outcomes)?;
@@ -230,22 +230,16 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
     Ok(())
   }
 
-  /// Sends the message of `call` to this actor, or [`StoreMessage::CallLost`] when a panic ends it:
-  /// the runtime logs such a panic and answers nothing.
+  /// Sends the message of `call` to this actor, or [`StoreMessage::CallPanicked`] when a panic ends it.
   fn pipe(ctx: &mut dyn ActorContext<StoreMessage<E>>, call: impl PortFuture<Output = StoreMessage<E>> + 'static) {
-    let guard = JournalCallGuard::new(ctx.self_ref());
-    let guarded = async move {
-      let message = call.await;
-      guard.disarm();
-      Ok(message)
-    };
-    ctx.pipe_to_self(JournalCall::new(guarded), Self::unwrap);
+    ctx.pipe_to_self(JournalCall::new(async move { Ok(call.await) }), Self::unwrap);
   }
 
-  fn unwrap(answer: Result<StoreMessage<E>, Infallible>) -> StoreMessage<E> {
+  fn unwrap(answer: Result<StoreMessage<E>, PipedFailure<Infallible>>) -> StoreMessage<E> {
     match answer {
       | Ok(message) => message,
-      | Err(never) => match never {},
+      | Err(PipedFailure::Panicked(panic)) => StoreMessage::CallPanicked(panic),
+      | Err(PipedFailure::Failed(never)) => match never {},
     }
   }
 

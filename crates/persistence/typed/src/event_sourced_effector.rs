@@ -184,7 +184,7 @@ where
       let reply_to = ctx.self_ref().unsafe_upcast();
       let store = ctx.spawn_anonymous(EventSourcedStoreActor::behavior(config.clone(), reply_to));
       ctx.watch(&store);
-      let cell = Arc::new(EffectorCell::new(config.persistence.stash_capacity));
+      let cell = Arc::new(EffectorCell::new(config.persistence.stash_capacity.get()));
       let effector = Self { cell: Arc::downgrade(&cell), store, _state: PhantomData };
       Behavior::from_extensible(Arc::new(EffectorHost::new(cell, effector, on_recovered.clone())))
     })
