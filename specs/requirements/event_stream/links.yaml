@@ -20,7 +20,16 @@ quint:
     - spec: crates/actor/bundle/specs/actor_event_bus_order.qnt
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/actor_event_bus_swap.qnt
-      model_internal: [init, initWith, step]
+      model_internal:
+        - init
+        - initWith
+        - step
+        # What the proof by induction needs besides the promises of the bus.
+        - threadsAreInPlace
+        - callsAreAboutTheirPair
+        - watchesBeginAfterTheLine
+        - endsAreToldOfTheEnded
+        - nextStatesLieApart
     - spec: crates/actor/bundle/specs/event_bus_classification.qnt
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/event_bus_cleanup.qnt

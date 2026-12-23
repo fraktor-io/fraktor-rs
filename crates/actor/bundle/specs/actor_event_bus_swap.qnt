@@ -14,6 +14,10 @@
 // from the one it saw last and swaps it in, unless another thread was first:
 // then it reads the new state and computes again.
 //
+// `invariant` is proved by induction (actor_event_bus_swap_induction, below): each
+// step from a state in which it holds leads to one in which it holds. So it holds
+// after any number of steps, and not only as far as a checker can follow them.
+//
 // Pekko v2.0.0, in actor/src/main/scala/org/apache/pekko/event/:
 //   EventBus.scala:277-300, the immutable mappings in an `AtomicReference`.
 //   EventBus.scala:309-330, `associate`: `mappings.get` (:310), the next state
@@ -137,6 +141,7 @@ module actor_event_bus_swap {
   type Move = { thread: Thread, outcome: Outcome }
 
   pure val Subscribers = Set(1, 2)
+  pure val Classifiers = Set(2, 3)
   pure val Pairs = Set((2, 1), (3, 1), (3, 2))
 
   // The thread that uses the bus, and the one that is told an end.
@@ -468,8 +473,8 @@ module actor_event_bus_swap {
   }
 
   // A thread that meets nobody in the lock may come in and leave in one step.
-  // That leads to no new state, and a check with a bound on the steps gets
-  // further with it. The seen state is held, so its address is not free.
+  // That leads to no new state, and a trace of a given length gets further with
+  // it. The seen state is held, so its address is not free.
   action leaves(name: str, address: int): bool = all {
     threads.get(name).at == Inside or mayEnter(name),
     isFree(address),
@@ -505,42 +510,60 @@ module actor_event_bus_swap {
     }
   }
 
-  // The bus is at work for the actor.
-  def isBusyWith(actor: int): bool = threads.get(Bus).at != Idle and threads.get(Bus).subscriber == actor
-
-  // A call that has returned has done what it says, whatever the other thread
-  // did meanwhile: no pair of live actors is lost, and none comes back.
-  val callsTakeEffect = Pairs.forall(p => not(isBusyWith(p._1) or isBusyWith(p._2)) implies and {
-    wanted.contains(p) implies or { table.pairs.contains(p), ended.contains(p._1), ended.contains(p._2) },
-    table.pairs.contains(p) implies wanted.contains(p),
-  })
-
-  // The bus has added a pair and is about to watch its subscriber.
-  def isRegistering(s: int): bool =
-    threads.get(Bus).subscriber == s and Set(Associate, Watch).contains(threads.get(Bus).change)
-
-  // The thread will take the pair out, or see that it is gone.
+  // The thread has yet to take the pair out, or to see that it is gone.
   def takesOut(name: str, p: (int, int)): bool = {
     val t = threads.get(name)
     and {
       t.subscriber == p._2,
-      or { t.change == End, t.change == DissociateClassifier, t.change == DissociatePair and t.left.contains(p._1) },
+      or { t.at == Terminated, t.change == DissociateClassifier, t.change == DissociatePair and t.left.contains(p._1) },
     }
   }
 
-  // The end of a subscriber whose end is heard will find it watched, or someone
-  // takes the pair out already.
-  val membersAreWatched = heard.forall(p => or {
-    table.watched.contains(p._2),
-    isRegistering(p._2),
-    Threads.exists(name => takesOut(name, p)),
+  // The call has yet to add the pair, or to take it out.
+  def callAdds(p: (int, int)): bool = {
+    val t = threads.get(Bus)
+    and { t.call == Subscribe, t.change == Associate, t.at != Registered, p == (t.classifier, t.subscriber) }
+  }
+
+  def callTakesOut(p: (int, int)): bool = {
+    val t = threads.get(Bus)
+    and {
+      t.call == Unsubscribe or t.call == UnsubscribeAll,
+      takesOut(Bus, p) or (t.change == DissociateClassifier and t.subscriber == p._1),
+    }
+  }
+
+  // A call does what it says, whatever the other thread does meanwhile: no pair
+  // of live actors is lost, and none comes back.
+  val callsTakeEffect = Pairs.forall(p => and {
+    table.pairs.contains(p) implies (wanted.contains(p) or callTakesOut(p)),
+    wanted.contains(p) implies or {
+      table.pairs.contains(p), ended.contains(p._1), ended.contains(p._2), callAdds(p),
+    },
+  })
+
+  // The bus has logged the registration, or is about to.
+  def isRegistering(s: int): bool =
+    threads.get(Bus).subscriber == s and (threads.get(Bus).at == Registered or threads.get(Bus).change == Watch)
+
+  // A pair whose end is heard is in the table. The end will find the subscriber
+  // watched, or someone takes the pair out already.
+  val membersAreWatched = heard.forall(p => and {
+    table.pairs.contains(p),
+    or {
+      table.watched.contains(p._2),
+      isRegistering(p._2),
+      Threads.exists(name => takesOut(name, p)),
+    },
   })
 
   // The watch of a subscriber that has ended stays only while someone is left
   // who ends it.
   val endsTakeEffect = table.watched.intersect(ended).forall(s => or {
     untold.contains(s),
-    Threads.exists(name => threads.get(name).subscriber == s and threads.get(name).change == End),
+    Threads.exists(name => and {
+      threads.get(name).subscriber == s, threads.get(name).change == End, threads.get(name).at != Terminated,
+    }),
   })
 
   // The swap that ends the watch logs the end, and nothing else does. So an end
@@ -568,6 +591,99 @@ module actor_event_bus_swap {
   val sameAddressSameState = Threads.forall(name =>
     (threads.get(name).seen.address == table.address) implies (threads.get(name).seen == table))
 
+  // The invariants up to here are what the bus promises. Those that follow say
+  // where a thread may stand and how its states fit the table. The induction needs
+  // them: a state that breaks one of them may lead to one that breaks a promise.
+
+  pure def changesOf(call: str): Set[str] =
+    if (call == Subscribe) Set(Associate, Watch, End, DissociateClassifier, DissociatePair, Unwatch)
+    else if (call == Unsubscribe) Set(DissociatePair, Unwatch)
+    else if (call == UnsubscribeAll) Set(DissociateClassifier, DissociatePair, Unwatch)
+    else if (call == Told) Set(End, DissociateClassifier, DissociatePair)
+    else Set(NoChange)
+
+  // A swap changes something, and puts in what follows from the seen state.
+  pure def swapsWhatFollows(t: Thread): bool = and {
+    if (t.change == DissociatePair) and { t.left != Set(), t.left.subseteq(classifiersOf(t.seen, t.subscriber)) }
+    else not(changesNothing(t)),
+    t.next == follows(t, t.next.address),
+    Addresses.contains(t.next.address),
+  }
+
+  // Each thread stands where its call can bring it.
+  val threadsAreInPlace = Threads.forall(name => {
+    val t = threads.get(name)
+    and {
+      if (t.at == Idle) t.change == NoChange
+      else and {
+        if (name == Bus) Calls.contains(t.call) else t.call == Told,
+        changesOf(t.call).contains(t.change),
+      },
+      if (t.at == Lock or t.at == Waits or t.at == Inside) t.section == Read or t.section == Swap
+      else t.section == NoSection,
+      if (t.section == Swap) t.change != NoChange and swapsWhatFollows(t) else t.next == NoTable,
+      t.at == Registered implies t.change == Associate,
+      t.at == Terminated implies t.change == End,
+      t.at == Unregistered implies t.left == Set() and (t.change == DissociatePair or t.change == Unwatch),
+      // Only the removals of pairs leave something to remove, and lines to log. A
+      // subscriber has two classifiers at most.
+      t.change == DissociatePair or t.left == Set(),
+      t.change == DissociatePair or t.change == Unwatch or t.unregisters == 0,
+      t.unregisters + t.left.size() <= 2,
+    }
+  })
+
+  // The call is about a pair of the model, and takes out only what is not wanted.
+  val callsAreAboutTheirPair = {
+    val t = threads.get(Bus)
+    val pair = (t.classifier, t.subscriber)
+    t.at != Idle implies and {
+      t.call == Subscribe or t.call == Unsubscribe implies Pairs.contains(pair),
+      t.call == UnsubscribeAll implies Subscribers.contains(t.subscriber),
+      t.call == Subscribe implies wanted.contains(pair),
+      t.call == Unsubscribe implies t.left.subseteq(Set(t.classifier)),
+      Pairs.forall(p => callTakesOut(p) implies not(wanted.contains(p))),
+      // The answer so far says whether the call has changed its pair.
+      t.call == Subscribe or t.call == Unsubscribe implies (t.answer iff changed.contains(pair)),
+      t.call == Subscribe and (t.change != Associate or t.at == Registered) implies t.answer,
+    }
+  }
+
+  // Only the bus begins a watch, and does so after the line of the registration.
+  val watchesBeginAfterTheLine = {
+    val t = threads.get(Bus)
+    and {
+      t.change == Associate implies table.watched.subseteq(watchedAtCall),
+      // The call has found that its subscriber has ended.
+      t.call == Subscribe and Set(End, DissociateClassifier, DissociatePair, Unwatch).contains(t.change) implies and {
+        ended.contains(t.subscriber),
+        t.change == End and t.at != Terminated or not(table.watched.contains(t.subscriber)),
+      },
+      // The call has logged a removal, so nobody will hear of the end.
+      and {
+        t.call == Unsubscribe or t.call == UnsubscribeAll,
+        t.at == Unregistered or t.change == Unwatch,
+      } implies heard.forall(p => p._2 != t.subscriber),
+    }
+  }
+
+  val endsAreToldOfTheEnded = and {
+    untold.subseteq(ended),
+    threads.get(Callback).at != Idle implies ended.contains(threads.get(Callback).subscriber),
+  }
+
+  // A state that is not in the table yet lies where no other one does.
+  val nextStatesLieApart = and {
+    Addresses.contains(table.address),
+    Threads.forall(name => threads.get(name).section == Swap implies and {
+      threads.get(name).next.address != table.address,
+      Threads.exclude(Set(name)).forall(other => and {
+        threads.get(other).seen.address != threads.get(name).next.address,
+        threads.get(other).next.address != threads.get(name).next.address,
+      }),
+    }),
+  }
+
   val invariant = all {
     callsTakeEffect,
     membersAreWatched,
@@ -577,6 +693,63 @@ module actor_event_bus_swap {
     eventsReachTheCurrentMembers,
     answersAreTrue,
     sameAddressSameState,
+    threadsAreInPlace,
+    callsAreAboutTheirPair,
+    watchesBeginAfterTheLine,
+    endsAreToldOfTheEnded,
+    nextStatesLieApart,
+  }
+
+  // Any state, also one that no trace reaches. A thread that is to swap has a next
+  // state that follows from the seen one, as `threadsAreInPlace` asks. `outcome`
+  // and `watchedBefore` tell of the last step only, and no step reads them.
+  action initAnywhere = {
+    val bools = Set(true, false)
+    val tables = Set(Bus, Callback, "table")
+    nondet address = tables.setOfMaps(Addresses.union(Set(-1))).oneOf()
+    nondet pairs = tables.setOfMaps(Pairs.powerset()).oneOf()
+    nondet watched = tables.setOfMaps(Subscribers.powerset()).oneOf()
+    nondet heldKeys = tables.setOfMaps(Classifiers.powerset()).oneOf()
+    nondet blocked = tables.setOfMaps(bools).oneOf()
+    nondet at = Threads.setOfMaps(Set(Idle, Lock, Waits, Inside).union(Lines)).oneOf()
+    nondet call = Threads.setOfMaps(Calls.union(Set(Told, ""))).oneOf()
+    nondet subscriber = Threads.setOfMaps(0.to(2)).oneOf()
+    nondet classifier = Threads.setOfMaps(Set(0, 2, 3)).oneOf()
+    nondet answer = Threads.setOfMaps(bools).oneOf()
+    nondet change = Threads.setOfMaps(changesOf(Subscribe).union(Set(NoChange))).oneOf()
+    nondet section = Threads.setOfMaps(Set(Read, Swap, NoSection)).oneOf()
+    nondet left = Threads.setOfMaps(Classifiers.powerset()).oneOf()
+    nondet unregisters = Threads.setOfMaps(0.to(2)).oneOf()
+    nondet nextAddress = Threads.setOfMaps(Addresses).oneOf()
+    nondet gone = Subscribers.powerset().oneOf()
+    nondet goneUntold = Subscribers.powerset().oneOf()
+    nondet wantedPairs = Pairs.powerset().oneOf()
+    nondet heardPairs = Pairs.powerset().oneOf()
+    nondet changedPairs = Pairs.powerset().oneOf()
+    nondet watchedThen = Subscribers.powerset().oneOf()
+    def tableOf(name: str): Table = {
+      address: address.get(name), pairs: pairs.get(name), watched: watched.get(name), keys: heldKeys.get(name),
+      blocked: blocked.get(name),
+    }
+    all {
+      table' = tableOf("table"),
+      threads' = Threads.mapBy(name => {
+        val t = {
+          at: at.get(name), call: call.get(name), subscriber: subscriber.get(name), classifier: classifier.get(name),
+          answer: answer.get(name), change: change.get(name), section: section.get(name), left: left.get(name),
+          unregisters: unregisters.get(name), seen: tableOf(name), next: NoTable,
+        }
+        { ...t, next: if (t.section == Swap) follows(t, nextAddress.get(name)) else NoTable }
+      }),
+      ended' = gone,
+      untold' = goneUntold,
+      outcome' = Nothing,
+      wanted' = wantedPairs,
+      heard' = heardPairs,
+      watchedAtCall' = watchedThen,
+      watchedBefore' = Set(),
+      changed' = changedPairs,
+    }
   }
 
   // `pairs` are in the table with all their subscribers watched, and the bus has
@@ -1025,4 +1198,25 @@ module actor_event_bus_swap {
       .then(goes(Callback))
       .then(all { assert(not(sameAddressSameState) and not(invariant)), isCalled(Publish, (3, 1)) })
       .expect(not(eventsReachTheCurrentMembers) and not(invariant))
+}
+
+// The proof by induction. A trace starts in `init`, or in any state at all. From
+// the latter it takes one step if the invariant holds there. When no such trace
+// breaks the invariant, no trace of `actor_event_bus_swap` does, however long.
+module actor_event_bus_swap_induction {
+  import actor_event_bus_swap as bus
+
+  // The trace has started in any state, and has not taken its step.
+  var isAnywhere: bool
+
+  action init = any {
+    all { isAnywhere' = false, bus::init },
+    all { isAnywhere' = true, bus::initAnywhere },
+  }
+
+  action step = all { isAnywhere, bus::invariant, isAnywhere' = false, bus::step }
+
+  // `isAnywhere or bus::invariant`. The checker takes the parts of a `forall` one
+  // by one, which is quicker.
+  val invariant = (if (isAnywhere) Set() else Set(true)).forall(_ => bus::invariant)
 }
