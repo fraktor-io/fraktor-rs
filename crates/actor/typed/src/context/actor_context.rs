@@ -39,6 +39,7 @@ use fraktor_actor_port::execution_host;
 use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
+  actor_system::RestartStashCapacity,
   behavior::{Behavior, PartialReceive, Signal},
   context::{AskRequest, ChildBehavior, PipeToSelfRequest, ScheduleOncePayload},
   internal::{
@@ -309,7 +310,7 @@ pub trait ActorContext<T: 'static> {
   /// Returns the default stash capacity used while a supervisor waits for
   /// children to stop or backoff to elapse.
   fn restart_stash_capacity(&self) -> usize {
-    1000
+    RestartStashCapacity::default().get()
   }
 
   /// Returns a [`TimerScheduler`] for this actor.

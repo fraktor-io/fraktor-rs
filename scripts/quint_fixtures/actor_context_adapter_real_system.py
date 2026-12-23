@@ -116,7 +116,7 @@ FIXTURE = Fixture(
                     "      immediateFailures' = immediateFailures,\n"
                     "      ignoredLateCompletions' = ignoredLateCompletions,\n"
                     "      zeroRequests' = zeroRequests,\n"
-                    "      terminatedFailures' = terminatedFailures,\n"
+                    "      terminatedRequests' = terminatedRequests,\n"
                     '      lastClass\' = "",\n'
                     "      lastAskId' = id,\n"
                     "      keepAdapters,\n"
@@ -134,7 +134,7 @@ FIXTURE = Fixture(
                     "    immediateFailures' = immediateFailures + 1,\n"
                     "    ignoredLateCompletions' = ignoredLateCompletions,\n"
                     "    zeroRequests' = zeroRequests,\n"
-                    "    terminatedFailures' = terminatedFailures,\n"
+                    "    terminatedRequests' = terminatedRequests,\n"
                     '    lastClass\' = "",\n'
                     "    lastAskId' = 0,\n"
                     "    keepAdapters,\n"

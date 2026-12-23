@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/typed/specs/context_ask_start.qnt",
+  "main": "context_ask_start",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 7,
+  "full_timeout_sec": 120
+}
