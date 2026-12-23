@@ -59,6 +59,7 @@ mod debug_subscriber_failure_mbt_test;
 mod direct_run_mbt_test;
 mod failure_cause_chain_test;
 mod fatal_stop_unwind_mbt_test;
+mod function_ref_end_mbt_test;
 // The traces send from noSender, which only the blocking waits' build offers.
 #[cfg(feature = "blocking-api")]
 mod function_ref_mbt_test;

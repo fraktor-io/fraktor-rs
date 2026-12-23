@@ -58,6 +58,7 @@ use super::{
   dispatcher_task_executor::DispatcherTaskExecutor,
   end_stage::{EndStage, SystemDown},
   executor_id::ExecutorId,
+  function_ref::WaitingFunctionRef,
   guardian::{
     Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder, UserGuardianSenderGeneration,
     UserGuardianWatchDelivery,
@@ -367,6 +368,11 @@ impl ParentEntry {
   /// Returns whether the parent stops (Pekko's `isTerminating`).
   pub(super) fn is_terminating(&self) -> bool {
     matches!(self.waiting, Some(WaitReason::Termination))
+  }
+
+  /// Returns whether a child that was asked to stop has not ended.
+  pub(super) fn has_dying_children(&self) -> bool {
+    !self.dying.is_empty()
   }
 
   /// Returns whether the parent waits for its children (Pekko's
@@ -837,7 +843,7 @@ pub(super) struct ExecutorState {
   debug_lanes: Vec<DebugLane>,
   unsubscriber_deaths: Vec<UnsubscriberDeaths>,
   termination_hooks: Vec<ActorRef>,
-  pub(super) waiting_function_refs: Vec<ActorRef>,
+  pub(super) waiting_function_refs: Vec<WaitingFunctionRef>,
   /// The numbers of the parents without an entry of their own: the built-in
   /// guardians, the function references, and a pool head until it is
   /// registered.
@@ -1054,6 +1060,11 @@ impl ExecutorState {
   /// actor table, for the caller to drop outside the lock.
   pub(super) fn take_ref_parents(&mut self, parent: &ActorRef) -> Vec<ParentEntry> {
     self.ref_parents.extract_if(.., |entry| &entry.parent == parent).collect()
+  }
+
+  /// Takes out who watches `target`, which has no cell, for the caller to tell.
+  pub(super) fn take_non_cell_watchers(&mut self, target: &ActorRef) -> Vec<(ActorRef, ActorRef)> {
+    self.non_cell_watched_by.extract_if(.., |(held, _)| SharedTables::same_watch_target(held, target)).collect()
   }
 }
 
@@ -1681,7 +1692,7 @@ impl SharedTables {
       return;
     }
     let answer_dwn = self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target) || s.waiting_function_refs.contains(target);
+      let live_function = s.has_function_ref(target);
       let untold_guardian = (self.builtin_user_guardian() == Some(target) && !s.lifecycle.is_told(Guardian::User))
         || (target == &self.system_guardian && !s.lifecycle.is_told(Guardian::System))
         || (target == &self.root_guardian && !s.lifecycle.is_told(Guardian::Root));
@@ -1712,7 +1723,7 @@ impl SharedTables {
   /// every other target ignores the message.
   fn non_cell_rem_watcher(&self, target: &ActorRef, watchee: ActorRef, watcher: ActorRef) {
     let removed: Vec<(ActorRef, ActorRef)> = self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target) || s.waiting_function_refs.contains(target);
+      let live_function = s.has_function_ref(target);
       let untold_guardian = (self.builtin_user_guardian() == Some(target) && !s.lifecycle.is_told(Guardian::User))
         || (target == &self.system_guardian && !s.lifecycle.is_told(Guardian::System))
         || (target == &self.root_guardian && !s.lifecycle.is_told(Guardian::Root));
@@ -1751,7 +1762,7 @@ impl SharedTables {
       return;
     }
     let (is_live_function, through_function_table, registration) = self.inner.with(|s| {
-      let is_live_function = s.function_refs.contains(target) || s.waiting_function_refs.contains(target);
+      let is_live_function = s.has_function_ref(target);
       let through_function_table =
         s.function_watching.iter().any(|(held, watched)| held == target && Self::same_watch_target(watched, actor));
       let position = s
@@ -3752,6 +3763,7 @@ impl SharedTables {
   /// Asks every child of `parent` to stop and records the wait for started children.
   pub(super) fn stop_children_and_wait(&self, parent: &ActorRef, reason: WaitReason) -> bool {
     let (children, waits, displaced) = self.inner.with(|s| {
+      s.note_children_asked(parent);
       let Some(entry) = s.parent_entry(parent) else {
         return (Vec::new(), false, None);
       };
@@ -4035,28 +4047,17 @@ impl SharedTables {
     self.check_guardian_branch_progress();
   }
 
-  /// Frees the name of `child` under `parent`, a parent without a mailbox.
+  /// Frees the name of `child` under `parent`, a parent without a mailbox, and
+  /// ends `parent` if it is a function reference that waited for nothing else.
   fn child_ended_under(&self, parent: &ActorRef, child: &ActorRef) {
-    let (removed, is_waiting_fn) = self.inner.with(|s| {
+    let (removed, ended) = self.inner.with(|s| {
       let removed = s.parent_entry_mut(parent).and_then(|entry| entry.remove_child(child));
-      (removed, s.waiting_function_refs.contains(parent))
+      (removed, s.take_ended_function_ref(parent))
     });
     self.tree.remove_cell(child);
-    let ended = removed.and_then(|(_, reason)| reason);
-    if matches!(ended, Some(WaitReason::Termination)) {
-      if is_waiting_fn {
-        if !self.owned_refs_pending(parent) {
-          self.finish_function_ref(parent);
-        }
-        return;
-      }
-      self.notify_non_cell_watchers(parent, true, false);
-      self.run_termination_callbacks(parent);
-      let dropped = self.inner.with(|s| {
-        s.hook_child_creation_refused.remove(&parent.key());
-        s.take_ref_parents(parent)
-      });
-      drop(dropped);
+    drop(removed);
+    if let Some(reference) = ended {
+      self.finish_function_ref(reference);
     }
   }
 
@@ -4669,7 +4670,7 @@ impl SharedTables {
       return true;
     }
     self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target) || s.waiting_function_refs.contains(target);
+      let live_function = s.has_function_ref(target);
       let untold_guardian = [
         (self.user_guardian(), s.lifecycle.is_told(Guardian::User) || self.has_provided_user_guardian()),
         (&self.system_guardian, s.lifecycle.is_told(Guardian::System)),
@@ -4808,7 +4809,7 @@ impl SharedTables {
       return;
     }
     let (handled, dropped) = self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target) || s.waiting_function_refs.contains(target);
+      let live_function = s.has_function_ref(target);
       let untold_guardian = [
         (self.user_guardian(), s.lifecycle.is_told(Guardian::User) || self.has_provided_user_guardian()),
         (&self.system_guardian, s.lifecycle.is_told(Guardian::System)),
@@ -5170,6 +5171,18 @@ impl SharedTables {
     // Yield the worker after one finite batch so a 1-worker pool can run the
     // submitted tickets, scheduling a follow-up ticket if more envelopes wait.
     if self.boundary.has_pending() {
+      self.internal_task_executor.execute(Box::new(|| {}));
+    }
+  }
+
+  /// Lets a thread of the pool go on with the end of the system, once
+  /// something that a stage of it may have waited for has ended (#2370).
+  ///
+  /// A run goes on with the end where it returns, but a call into the system
+  /// does so only before its own work. Without a pool the end is left to the
+  /// caller's drive, as in [`begin_termination`](Self::begin_termination).
+  pub(super) fn hand_end_to_pool(&self) {
+    if self.settle_attention.needs_settle() && self.manual.pool().is_some() && !self.has_own_active_run() {
       self.internal_task_executor.execute(Box::new(|| {}));
     }
   }
@@ -6043,36 +6056,21 @@ impl SharedTables {
     self.stop_branch_references(guardian);
   }
 
-  /// Asks every function reference below `guardian`, and the children of
-  /// those that wait for them, to stop.
+  /// Asks every function reference below `guardian` to stop.
   fn stop_branch_references(&self, guardian: &ActorRef) {
     self.stop_function_refs_of(guardian);
     // The dead letters reference lives under the root guardian but is not
     // stopped with it: Pekko's `deadLetters` is the provider's, and goes on
     // publishing after the system has terminated (#2017).
-    let (references, waiting): (Vec<ActorRef>, Vec<ActorRef>) = self.inner.with(|s| {
-      let references = s
-        .function_refs
+    let references: Vec<ActorRef> = self.inner.with(|s| {
+      s.function_refs
         .iter()
         .filter(|reference| reference.path().parent() == guardian.path() && *reference != self.dead_letters.as_ref())
         .cloned()
-        .collect();
-      let waiting = s
-        .waiting_function_refs
-        .iter()
-        .filter(|reference| Self::path_under(&reference.path(), guardian))
-        .cloned()
-        .collect();
-      (references, waiting)
+        .collect()
     });
     for reference in &references {
       self.stop(reference);
-    }
-    for reference in &waiting {
-      // A child that already waits for its own children has been asked.
-      for child in self.children_of(reference).iter().filter(|child| !self.is_terminating(child)) {
-        self.stop(child);
-      }
     }
   }
 
@@ -6089,7 +6087,7 @@ impl SharedTables {
       {
         return false;
       }
-      if s.waiting_function_refs.iter().any(|reference| Self::path_under(&reference.path(), guardian)) {
+      if s.waiting_function_refs.iter().any(|waiting| Self::path_under(&waiting.reference.path(), guardian)) {
         return false;
       }
       if s
@@ -6487,8 +6485,7 @@ impl SharedTables {
   pub(super) fn is_live(&self, target: &ActorRef) -> bool {
     self.inner.with(|s| {
       s.has_live_actor(target.key())
-        || s.function_refs.contains(target)
-        || s.waiting_function_refs.contains(target)
+        || s.has_function_ref(target)
         || s.ref_parents.iter().any(|entry| &entry.parent == target && entry.is_terminating())
     })
   }
@@ -7835,24 +7832,21 @@ impl SharedTables {
     existence_confirmed: bool,
     address_terminated: bool,
   ) {
+    let watched_by = self.inner.with(|s| s.take_non_cell_watchers(target));
+    self.tell_non_cell_watchers(target, watched_by, existence_confirmed, address_terminated);
+  }
+
+  /// Tells the end of `target` to the function references that watch it and to
+  /// `watched_by`, whom the caller took from its watchers.
+  pub(super) fn tell_non_cell_watchers(
+    &self,
+    target: &ActorRef,
+    watched_by: Vec<(ActorRef, ActorRef)>,
+    existence_confirmed: bool,
+    address_terminated: bool,
+  ) {
     let told = self.notify_function_watchers(target, existence_confirmed, address_terminated);
-    let (watchers, dropped) = self.inner.with(|s| {
-      let mut kept = Vec::with_capacity(s.non_cell_watched_by.len());
-      let mut watchers = Vec::new();
-      let mut dropped = Vec::new();
-      for pair in mem::take(&mut s.non_cell_watched_by) {
-        if Self::same_watch_target(&pair.0, target) {
-          watchers.push(pair.1.clone());
-          dropped.push(pair);
-        } else {
-          kept.push(pair);
-        }
-      }
-      s.non_cell_watched_by = kept;
-      (watchers, dropped)
-    });
-    drop(dropped);
-    for watcher in watchers {
+    for (_, watcher) in watched_by {
       if told.contains(&watcher) {
         self.remove_non_cell_watch_of(&watcher, target);
         continue;
