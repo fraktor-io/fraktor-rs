@@ -35803,7 +35803,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で原典 27 件のうち 26 件を retry_flow_spec.rs に移植し通過。原典の `in new ConstructBench {` 形式の 15 件を requirements-trace の静的な数え（pekko-snapshot.json、12 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。未移植は work with a buffer in the inner flow の 1 件で、FlowWithContext.fromTuples に buffer を含むフローを渡せないため #75 で追跡する。"
+    reason: "段 6B-1（#1893）で原典 27 件のうち 26 件を retry_flow_spec.rs に移植し通過。原典の `in new ConstructBench {` 形式の 15 件を requirements-trace の静的な数え（pekko-snapshot.json、12 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。未移植は work with a buffer in the inner flow の 1 件で、FlowWithContext.fromTuples に buffer を含むフローを渡せないため #2375 で追跡する。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['nano-time']
@@ -35821,7 +35821,7 @@ nodes:
     tests_not_counted:
     - test: retry_flow_with_backoff_and_context_should_work_with_a_buffer_in_the_inner_flow
       kind: auxiliary
-      reason: "buffer を持つ専用の StageLogic を内側に置く補助試験。buffer と failEvenValuesFlow をつないだフローを FlowWithContext.fromTuples に渡す原典のケース（RetryFlowSpec.scala:219-232）は、FlowWithContext が任意のフローを受け取れず未移植で、#75 で追跡する。"
+      reason: "buffer を持つ専用の StageLogic を内側に置く補助試験。buffer と failEvenValuesFlow をつないだフローを FlowWithContext.fromTuples に渡す原典のケース（RetryFlowSpec.scala:219-232）は、FlowWithContext が任意のフローを受け取れず未移植で、#2375 で追跡する。"
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/RetryFlowTest.java
   name: stream-tests:RetryFlowTest
