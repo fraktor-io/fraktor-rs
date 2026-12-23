@@ -520,6 +520,9 @@ fn resume_does_not_consume_restart_budget_or_read_clock() {
   assert_eq!(clock_reads.load(Ordering::SeqCst), 0);
   assert!(!clockless_system.is_actor_terminated(&child_windowed));
   assert_eq!(ask_usize(&child_windowed, "inc"), 2);
+  // The end of the system puts the deadline of each shutdown phase on the
+  // scheduler, which reads the clock.
+  armed.store(false, Ordering::SeqCst);
   clockless_system.terminate();
 }
 

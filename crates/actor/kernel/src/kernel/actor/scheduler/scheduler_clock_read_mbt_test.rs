@@ -20,13 +20,16 @@
 //!
 //! `readClock(t)` starts `next_tick` on a thread of its own and returns once
 //! that thread holds the time it read; `lockStep(t)` lets it go on to the
-//! wheel lock and waits for it to end. After every step the replay compares
-//! the number of queued tasks, the tasks that ran with the time they ran at,
-//! and how long the step sleeps. Every step is observed when it happens.
+//! wheel lock and waits for it to end. `call(t, delay)` and `fileCall(t)` hold
+//! a `schedule_once` in the same way, on the wheel of a system without a
+//! thread (`byHand`). After every step the replay compares the number of queued
+//! tasks, the tasks that ran with the time they ran at, and how long the step
+//! sleeps. Every step is observed when it happens.
 //!
 //! The controls replay the spec's broken steps. The scheduler leaves a task
 //! scheduled after the read in the queue (`queued`), runs a task the wheel
-//! passed at the next tick (`fired`), and sleeps at most one tick (`slept`).
+//! passed at the next tick (`fired`), and sleeps at most one tick (`slept`). A
+//! call files its own task, and leaves one scheduled after its read (`queued`).
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
@@ -46,14 +49,16 @@ use super::stale_clock_read_test::{PausedStep, PausingClock};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::{assert_all_rejected, pick_i64, rejected_as_named, run_mbt_with_step};
+use crate::kernel::tests::{
+  assert_all_rejected, pick_bool, pick_i64, rejected_as_named, run_mbt_with_step, ChannelBoundary,
+};
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;
 
 const SPEC: &str = "../../crates/actor/bundle/specs/scheduler_clock_read.qnt";
 const SEED: &str = "0x2276";
 const SAMPLES: usize = 200;
-const STEPS: usize = 14;
+const STEPS: usize = 20;
 const TICK: Duration = Duration::from_millis(10);
 /// `WHEEL_SIZE` of the spec.
 const WHEEL_SIZE: u32 = 4;
@@ -79,7 +84,8 @@ fn size_of<'de, D: Deserializer<'de>>(deserializer: D) -> result::Result<usize, 
 struct World {
   clock: Arc<PausingClock>,
   scheduler: Arc<LightArrayRevolverScheduler>,
-  paused: BTreeMap<i64, PausedStep<TickOutcome>>,
+  /// The held steps, and the held calls, which have no outcome.
+  paused: BTreeMap<i64, PausedStep<Option<TickOutcome>>>,
   scheduled: i64,
   fired: Arc<Mutex<BTreeSet<(i64, i64)>>>,
   slept: i64,
@@ -90,11 +96,20 @@ fn in_ticks(duration: Duration) -> i64 {
 }
 
 impl World {
-  /// The spec starts with a wheel that has caught up with the clock.
-  fn new() -> Self {
+  /// The spec starts with a wheel that has caught up with the clock. The wheel
+  /// of a system that has not started a thread is moved by hand. A wheel of its
+  /// own leaves the queue to its steps, as one with a thread does.
+  fn new(by_hand: bool) -> Self {
     let clock = Arc::new(PausingClock::new());
+    let installed = Arc::clone(&clock) as Arc<dyn Clock>;
     let settings = SchedulerSettings::new(TICK).with_ticks_per_wheel(WHEEL_SIZE);
-    let scheduler = Arc::new(LightArrayRevolverScheduler::new(settings, Arc::clone(&clock) as Arc<dyn Clock>));
+    let scheduler = Arc::new(if by_hand {
+      let scheduler = LightArrayRevolverScheduler::new_with_catcher(settings, Arc::new(ChannelBoundary::new()), None);
+      scheduler.replace_clock(installed, Duration::ZERO, Duration::ZERO);
+      scheduler
+    } else {
+      LightArrayRevolverScheduler::new(settings, installed)
+    });
     while scheduler.next_tick() == TickOutcome::Advanced {}
     Self {
       clock,
@@ -106,7 +121,8 @@ impl World {
     }
   }
 
-  fn schedule(&mut self, delay: i64) -> Result {
+  /// Returns the scheduling call of the next task.
+  fn next_call(&mut self, delay: i64) -> Result<impl FnOnce(&LightArrayRevolverScheduler) + Send + 'static> {
     self.scheduled += 1;
     let id = self.scheduled;
     let fired = Arc::clone(&self.fired);
@@ -114,24 +130,24 @@ impl World {
     let task = FnSchedulerTask::new(move || {
       fired.lock().insert((id, in_ticks(clock.monotonic())));
     });
-    self
-      .scheduler
-      .schedule_once(TICK * u32::try_from(delay)?, Arc::new(task), Arc::new(InlineTaskExecutor::new()))
-      .map_err(|error| io::Error::other(format!("schedule: {error:?}")))?;
-    Ok(())
+    let delay = TICK * u32::try_from(delay)?;
+    Ok(move |scheduler: &LightArrayRevolverScheduler| {
+      scheduler.schedule_once(delay, Arc::new(task), Arc::new(InlineTaskExecutor::new())).expect("schedule a task");
+    })
   }
 
-  fn read_clock(&mut self, t: i64) {
-    let step = PausedStep::start(&self.clock, &self.scheduler, 0, LightArrayRevolverScheduler::next_tick);
-    self.paused.insert(t, step);
+  fn hold(&mut self, t: i64, step: impl FnOnce(&LightArrayRevolverScheduler) -> Option<TickOutcome> + Send + 'static) {
+    let held = PausedStep::start(&self.clock, &self.scheduler, 0, step);
+    self.paused.insert(t, held);
   }
 
-  fn lock_step(&mut self, t: i64) -> Result {
+  /// Lets the step or the call of thread `t` go on to the wheel lock.
+  fn release(&mut self, t: i64) -> Result {
     let step = self.paused.remove(&t).ok_or_else(|| io::Error::other(format!("thread {t} has not read the clock")))?;
     self.slept = match step.finish() {
-      | TickOutcome::Advanced => 0,
-      | TickOutcome::Sleep(duration) => in_ticks(duration),
-      | TickOutcome::Stopped => return Err(io::Error::other("the scheduler stopped").into()),
+      | Some(TickOutcome::Advanced) | None => 0,
+      | Some(TickOutcome::Sleep(duration)) => in_ticks(duration),
+      | Some(TickOutcome::Stopped) => return Err(io::Error::other("the scheduler stopped").into()),
     };
     Ok(())
   }
@@ -164,22 +180,34 @@ impl Driver for ClockReadDriver {
 
   fn step(&mut self, step: &Step) -> Result {
     if step.action_taken == "init" {
-      self.world = Some(World::new());
+      self.world = Some(World::new(pick_bool(step, "hand")?));
       return Ok(());
     }
     let world = self.world()?;
     world.slept = 0;
     match step.action_taken.as_str() {
-      | "schedule" => world.schedule(pick_i64(step, "delay")?),
+      | "schedule" => {
+        world.next_call(pick_i64(step, "delay")?)?(&world.scheduler);
+        Ok(())
+      },
+      | "call" => {
+        let call = world.next_call(pick_i64(step, "delay")?)?;
+        world.hold(pick_i64(step, "t")?, move |scheduler| {
+          call(scheduler);
+          None
+        });
+        Ok(())
+      },
       | "elapse" => {
         world.clock.advance(TICK * u32::try_from(pick_i64(step, "ticks")?)?);
         Ok(())
       },
       | "readClock" => {
-        world.read_clock(pick_i64(step, "t")?);
+        world.hold(pick_i64(step, "t")?, |scheduler| Some(scheduler.next_tick()));
         Ok(())
       },
-      | "lockStep" | "bugFilesUnseen" | "bugFilesBehind" | "bugSleepsLong" => world.lock_step(pick_i64(step, "t")?),
+      | "lockStep" | "bugFilesUnseen" | "bugFilesBehind" | "bugSleepsLong" | "fileCall" | "bugCallOnlyQueues"
+      | "bugCallFilesUnseen" => world.release(pick_i64(step, "t")?),
       | other => Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
   }
@@ -224,4 +252,16 @@ fn rust_rejects_traces_that_file_a_task_behind_the_wheel() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_sleep_from_a_stale_time() {
   rejects("stepBugSleepsLong", "bugSleepsLong", |model, rust| model.slept > rust.slept);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rust_rejects_traces_that_leave_the_task_of_a_call_to_the_next_drive() {
+  rejects("stepBugCallOnlyQueues", "bugCallOnlyQueues", |model, rust| model.queued > rust.queued);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rust_rejects_traces_in_which_a_call_files_a_task_scheduled_after_its_read() {
+  rejects("stepBugCallFilesUnseen", "bugCallFilesUnseen", |model, rust| model.queued < rust.queued);
 }

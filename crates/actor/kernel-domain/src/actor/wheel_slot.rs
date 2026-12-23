@@ -67,6 +67,17 @@ impl WheelSlot {
     (tick as usize) & wheel_mask
   }
 
+  /// Returns whether [`for_task`](Self::for_task) has a slot for a task whose
+  /// delay of `delay_ticks` starts while the wheel is `behind` ticks behind
+  /// the clock.
+  ///
+  /// The offset of the task then covers the ticks behind as well. It is an
+  /// `i32`, which the longest delay of a task fills on its own.
+  #[must_use]
+  pub const fn reaches(behind: u64, delay_ticks: i32) -> bool {
+    behind <= (i32::MAX as i64 - delay_ticks as i64) as u64
+  }
+
   /// Returns how many ticks the wheel steps before the tick that runs the
   /// task.
   #[must_use]
