@@ -53,11 +53,14 @@ impl RecountSource for LiveRecounts<'_> {
 }
 
 /// Recounts read from `--recounts-file`, the offline counterpart of `--runners-file`: a JSON array
-/// of `{ "elapsed_secs": <u32>, "runners": <runners payload> }`. The recording is the clock.
+/// of `{ "elapsed_secs": <u32>, "ended_secs": <u32>, "runners": <runners payload> }`. The recording
+/// is the clock: a count starts at `elapsed_secs` and its answer is complete at `ended_secs`, which
+/// is optional and defaults to `elapsed_secs`.
 pub(super) struct RecordedRecounts<'a> {
   label: &'a str,
   recounts: Vec<Value>,
   taken: usize,
+  now: u32,
 }
 
 impl<'a> RecordedRecounts<'a> {
@@ -70,11 +73,12 @@ impl<'a> RecordedRecounts<'a> {
       | None => Vec::new(),
     };
     for (idx, recount) in recounts.iter().enumerate() {
-      if recount["elapsed_secs"].as_u64().is_none_or(|secs| u32::try_from(secs).is_err()) {
-        return Err(format!("recounts[{idx}] missing u32 elapsed_secs"));
+      let started = u32_field(recount, "elapsed_secs").ok_or(format!("recounts[{idx}] missing u32 elapsed_secs"))?;
+      if !recount["ended_secs"].is_null() && u32_field(recount, "ended_secs").is_none_or(|ended| ended < started) {
+        return Err(format!("recounts[{idx}] ended_secs must be a u32 that is not before elapsed_secs"));
       }
     }
-    Ok(Self { label: &opts.runner_label, recounts, taken: 0 })
+    Ok(Self { label: &opts.runner_label, recounts, taken: 0, now: 0 })
   }
 
   fn latest(&self) -> Option<&Value> {
@@ -85,23 +89,35 @@ impl<'a> RecordedRecounts<'a> {
 impl RecountSource for RecordedRecounts<'_> {
   fn wait(&mut self, _secs: u32) {
     self.taken += 1;
+    self.now = self.latest().and_then(|recount| u32_field(recount, "elapsed_secs")).unwrap_or(self.now);
   }
 
   fn elapsed_secs(&mut self) -> u32 {
-    self.latest().and_then(|r| r["elapsed_secs"].as_u64()).and_then(|secs| u32::try_from(secs).ok()).unwrap_or(0)
+    self.now
   }
 
   fn count_online(&mut self, _limit_secs: u32) -> Result<u32, String> {
     let recount = self.latest().ok_or("the recording has no further count")?;
-    count_online_runners(&recount["runners"], self.label)
+    let ended = u32_field(recount, "ended_secs");
+    let online = count_online_runners(&recount["runners"], self.label);
+    self.now = ended.unwrap_or(self.now);
+    online
   }
 }
 
-/// Waits, then counts the runners once more. Fails once recounting has taken `RECOUNT_LIMIT_SECS`.
+fn u32_field(recount: &Value, name: &str) -> Option<u32> {
+  recount[name].as_u64().and_then(|secs| u32::try_from(secs).ok())
+}
+
+/// Waits, then counts the runners once more. Fails when that cannot end within `RECOUNT_LIMIT_SECS`
+/// of the first count, and does not start a wait that would reach the limit.
 pub(super) fn count_again(count: RunnerCount, source: &mut dyn RecountSource) -> Result<RunnerCount, String> {
+  let over_limit = || format!("no decision within {RECOUNT_LIMIT_SECS} seconds");
+  if source.elapsed_secs().saturating_add(RECOUNT_INTERVAL_SECS) >= RECOUNT_LIMIT_SECS {
+    return Err(over_limit());
+  }
   source.wait(RECOUNT_INTERVAL_SECS);
   let started_at = source.elapsed_secs();
-  let over_limit = || format!("counting again took longer than {RECOUNT_LIMIT_SECS} seconds");
   let remaining = RECOUNT_LIMIT_SECS.checked_sub(started_at).filter(|secs| *secs > 0).ok_or_else(over_limit)?;
   let online = source.count_online(remaining)?;
   if source.elapsed_secs() > RECOUNT_LIMIT_SECS {
@@ -111,6 +127,9 @@ pub(super) fn count_again(count: RunnerCount, source: &mut dyn RecountSource) ->
 }
 
 /// Runs `command` and kills it when it has not ended within `limit`.
+///
+/// The limit covers `command` itself and not processes that it starts: one that outlives `command`
+/// and keeps its output open delays the return past `limit`. `gh api` starts none.
 pub(super) fn output_within(mut command: Command, limit: Duration) -> Result<Output, String> {
   let started = Instant::now();
   let mut child = command

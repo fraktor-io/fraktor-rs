@@ -23,6 +23,8 @@
     "mq-concurrency-lowers-to-latest-count",
     "mq-concurrency-raises-during-recount",
     "mq-concurrency-failed-recount-lowers",
+    "mq-concurrency-waits-past-limit",
+    "mq-concurrency-late-answer-counts",
     "mq-concurrency-premature-scale-up",
     "mq-concurrency-mutates-unrelated-fields",
     "mq-concurrency-shadow-mutates-ruleset",

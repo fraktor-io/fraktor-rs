@@ -19,7 +19,7 @@ use std::{
 
 use mq_concurrency_domain::{
   can_advance_scale_up, compute_desired, evaluate_cycle, evaluate_with_schedule, Action, Cycle, PolicyConfig, RunnerCount,
-  RECOUNT_WINDOW_SECS,
+  RECOUNT_INTERVAL_SECS, RECOUNT_LIMIT_SECS, RECOUNT_WINDOW_SECS,
 };
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -43,15 +43,27 @@ fn spec_path() -> String {
 struct Recount {
   online:       u32,
   elapsed_secs: u32,
+  ended_secs:   u32,
   ok:           bool,
 }
 
+impl Recount {
+  /// Whether the answer counts: it was read, and it started before the limit and ended by it.
+  const fn usable(&self) -> bool {
+    self.ok && self.elapsed_secs < RECOUNT_LIMIT_SECS && self.ended_secs <= RECOUNT_LIMIT_SECS
+  }
+}
+
+const fn slow_at(elapsed_secs: u32, ended_secs: u32, online: u32) -> Recount {
+  Recount { online, elapsed_secs, ended_secs, ok: true }
+}
+
 const fn at(elapsed_secs: u32, online: u32) -> Recount {
-  Recount { online, elapsed_secs, ok: true }
+  slow_at(elapsed_secs, elapsed_secs, online)
 }
 
 const fn failed_at(elapsed_secs: u32) -> Recount {
-  Recount { online: 0, elapsed_secs, ok: false }
+  Recount { online: 0, elapsed_secs, ended_secs: elapsed_secs, ok: false }
 }
 
 const FIVE_UNTIL_WINDOW: &[Recount] = &[
@@ -113,7 +125,7 @@ const fn recounting(first: CaseInput, recounts: &'static [Recount]) -> CaseInput
   CaseInput { recounts, ..first }
 }
 
-const CASES: [CaseInput; 22] = [
+const CASES: [CaseInput; 27] = [
   mk(4, 2, 0, "act", "schedule", 0),
   mk(8, 2, 0, "act", "schedule", 0),
   mk(8, 2, 1, "act", "schedule", 0),
@@ -136,6 +148,11 @@ const CASES: [CaseInput; 22] = [
   recounting(mk(3, 4, 0, "act", "schedule", 0), &[at(90, 6), at(180, 4)]),
   recounting(mk(5, 3, 2, "act", "schedule", 0), &[at(15, 5), at(30, 8)]),
   recounting(mk(5, 3, 2, "act", "schedule", 0), &[at(15, 5), failed_at(30)]),
+  recounting(mk(5, 3, 2, "act", "schedule", 0), &[at(90, 5), failed_at(180)]),
+  recounting(mk(5, 3, 2, "act", "schedule", 0), &[slow_at(15, 285, 5)]),
+  recounting(mk(5, 3, 2, "act", "schedule", 0), &[slow_at(15, 284, 5), slow_at(299, 300, 5)]),
+  recounting(mk(5, 3, 2, "act", "schedule", 0), &[slow_at(15, 284, 5), slow_at(299, 301, 5)]),
+  recounting(mk(5, 3, 2, "act", "schedule", 0), &[at(90, 5), at(300, 5)]),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -192,6 +209,8 @@ struct StateView {
   peak:        u32,
   enough_once: bool,
   waited_secs: u32,
+  ended_secs:  u32,
+  read_failed: bool,
   result:      VerdictView,
 }
 
@@ -204,6 +223,8 @@ enum Mutant {
   LowersToLatestCount,
   RaisesDuringRecount,
   FailedRecountLowers,
+  WaitsPastLimit,
+  LateAnswerCounts,
   PrematureScaleUp,
   MutatesUnrelatedFields,
   ShadowMutatesRuleset,
@@ -373,7 +394,9 @@ fn observe_cli(input: CliInput<'_>) -> std::result::Result<VerdictView, String> 
     .recounts
     .iter()
     .map(|r| match r.ok {
-      | true => json!({ "elapsed_secs": r.elapsed_secs, "runners": runners_fixture(r.online) }),
+      | true => {
+        json!({ "elapsed_secs": r.elapsed_secs, "ended_secs": r.ended_secs, "runners": runners_fixture(r.online) })
+      },
       | false => json!({ "elapsed_secs": r.elapsed_secs }),
     })
     .collect();
@@ -462,6 +485,8 @@ fn observe_cli(input: CliInput<'_>) -> std::result::Result<VerdictView, String> 
 struct Counted {
   counts:      Vec<u32>,
   waited_secs: u32,
+  ended_secs:  u32,
+  read_failed: bool,
 }
 
 fn apply_mutant(mutant: Mutant, input: CaseInput, counted: &Counted, verdict: &mut VerdictView) {
@@ -517,6 +542,16 @@ fn apply_mutant(mutant: Mutant, input: CaseInput, counted: &Counted, verdict: &m
     },
     | Mutant::FailedRecountLowers => {
       if verdict.decision == "recount_failed" {
+        lower_to(verdict.desired, verdict);
+      }
+    },
+    | Mutant::WaitsPastLimit => {
+      if verdict.decision == "recount_failed" && !counted.read_failed && counted.waited_secs < RECOUNT_WINDOW_SECS {
+        verdict.decision = "recount".into();
+      }
+    },
+    | Mutant::LateAnswerCounts => {
+      if verdict.decision == "recount_failed" && !counted.read_failed && counted.ended_secs > RECOUNT_LIMIT_SECS {
         lower_to(verdict.desired, verdict);
       }
     },
@@ -601,14 +636,20 @@ impl Driver for Replay {
     let index = self.index;
     let input = CASES[index];
     let taken = &input.recounts[..self.taken];
-    let read_failed = taken.last().is_some_and(|r| !r.ok);
+    let last = taken.last();
+    let read_failed = last.is_some_and(|r| !r.ok);
     let mut count = RunnerCount::First { online: input.online_runners };
     let mut counts = vec![input.online_runners];
-    for r in taken.iter().filter(|r| r.ok) {
+    for r in taken.iter().filter(|r| r.usable()) {
       count = count.recounted(r.online, r.elapsed_secs);
       counts.push(r.online);
     }
-    let counted = Counted { counts, waited_secs: taken.last().map_or(0, |r| r.elapsed_secs) };
+    let counted = Counted {
+      counts,
+      waited_secs: last.map_or(0, |r| r.elapsed_secs),
+      ended_secs: last.map_or(0, |r| r.ended_secs),
+      read_failed,
+    };
     let cfg = PolicyConfig {
       slots_per_entry:    input.slots_per_entry,
       min_concurrency:    input.min_concurrency,
@@ -657,20 +698,22 @@ impl Driver for Replay {
         verdict
       },
       | (Cycle::Recount, Err(stderr)) => {
-        // The recording ends here. The CLI either fails on its last, broken entry or asks for one more.
-        let (decision, message) = if read_failed {
-          ("recount_failed", format!("recount {} failed, so the concurrency stays at {current}: runners payload", taken.len()))
+        // The recording ends here. The CLI fails on its last entry, or it needs one more count, for
+        // which it has no time or finds no entry.
+        let no_time = last.is_some_and(|r| r.ended_secs + RECOUNT_INTERVAL_SECS >= RECOUNT_LIMIT_SECS);
+        let limit = format!("no decision within {RECOUNT_LIMIT_SECS} seconds");
+        let (decision, number, reason) = if read_failed {
+          ("recount_failed", taken.len(), "runners payload".to_owned())
+        } else if last.is_some_and(|r| !r.usable()) {
+          ("recount_failed", taken.len(), limit)
+        } else if no_time {
+          ("recount_failed", taken.len() + 1, limit)
         } else {
-          (
-            "recount",
-            format!(
-              "recount {} failed, so the concurrency stays at {current}: the recording has no further count",
-              taken.len() + 1
-            ),
-          )
+          ("recount", taken.len() + 1, "the recording has no further count".to_owned())
         };
+        let message = format!("recount {number} failed, so the concurrency stays at {current}: {reason}");
         assert!(stderr.contains(&message), "case {index}: expected `{message}` in: {stderr}");
-        self.recounting = !read_failed;
+        self.recounting = decision == "recount";
         VerdictView {
           desired:             compute_desired(
             count.peak_online(),
@@ -702,6 +745,8 @@ impl Driver for Replay {
       peak: count.peak_online(),
       enough_once: counted.counts.iter().any(enough),
       waited_secs: counted.waited_secs,
+      ended_secs: counted.ended_secs,
+      read_failed,
       result: verdict,
     };
     self.observations.borrow_mut().push(Observation { action: step.action_taken.clone(), state });
@@ -763,7 +808,7 @@ fn replays_mq_concurrency_trace() {
   let (result, observations) = replay(None);
   result.unwrap();
   let observations = observations.borrow();
-  assert_eq!(observations.len(), trace_len(), "every count of all 22 mq_concurrency cases must be replayed");
+  assert_eq!(observations.len(), trace_len(), "every count of all 27 mq_concurrency cases must be replayed");
   assert_eq!(observations.last().unwrap().state.index, CASES.len() - 1);
 }
 
@@ -813,6 +858,20 @@ fn raises_during_recount_diverges() {
 fn failed_recount_lowers_diverges() {
   assert_mutant_diverges(Mutant::FailedRecountLowers, 21, 2, |v| {
     assert_eq!(v.decision, "scale_down", "case 21 must report scale_down after a failed read instead of recount_failed");
+  });
+}
+
+#[test]
+fn waits_past_limit_diverges() {
+  assert_mutant_diverges(Mutant::WaitsPastLimit, 23, 1, |v| {
+    assert_eq!(v.decision, "recount", "case 23 must report recount after an answer at 285 seconds instead of recount_failed");
+  });
+}
+
+#[test]
+fn late_answer_counts_diverges() {
+  assert_mutant_diverges(Mutant::LateAnswerCounts, 25, 2, |v| {
+    assert_eq!(v.decision, "scale_down", "case 25 must report scale_down for an answer at 301 seconds instead of recount_failed");
   });
 }
 

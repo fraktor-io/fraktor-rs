@@ -10,9 +10,11 @@ run-name: ${{ format('Merge Queue Concurrency ({0}, {1})', vars.MQ_CONCURRENCY_M
 #   keeps the concurrency as soon as one count is enough. It lowers the concurrency only when a
 #   count that started at least 180 seconds after the first one is still too low, to the value for
 #   the highest count of the run and never below `min_concurrency >= 2`. This applies to every
-#   trigger. A run that counted again never raises the concurrency or the streak. A failed count, or
-#   300 seconds without a decision, fails the run and writes nothing. Only such a run takes longer;
-#   the 15-minute timeout covers the build, the 300 seconds and the writes.
+#   trigger. A run that counted again never raises the concurrency or the streak. A failed recount
+#   fails the run without a write. So does the lack of a decision within 300 seconds: the run starts
+#   no wait that would reach that limit and kills a recount that does not answer by then. The limit
+#   covers only the recounts. Every other `gh` call (the first count, the ruleset, the variable and
+#   the writes) has no limit of its own and is ended by the 15-minute timeout of the job.
 # - Slow / damped scale-up stepping by `+1` after `scale_up_threshold` consecutive observations
 #   when `desired > current`, eligible on `schedule` ticks and on non-scheduled runs once at least
 #   `scale_up_cooldown_secs` (default 240s) have elapsed since the last `MQ_CONCURRENCY_UP_STREAK`

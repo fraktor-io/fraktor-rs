@@ -958,6 +958,7 @@ fn streak_read_failure_keeps_scale_up_and_noop_fail_closed() {
 struct FakeRunners<F: FnMut(u32) -> Result<u32, String>> {
   now: u32,
   latency: u32,
+  waits: usize,
   counts_at: Vec<u32>,
   limits: Vec<u32>,
   online_at: F,
@@ -965,13 +966,14 @@ struct FakeRunners<F: FnMut(u32) -> Result<u32, String>> {
 
 impl<F: FnMut(u32) -> Result<u32, String>> FakeRunners<F> {
   fn new(latency: u32, online_at: F) -> Self {
-    Self { now: 0, latency, counts_at: Vec::new(), limits: Vec::new(), online_at }
+    Self { now: 0, latency, waits: 0, counts_at: Vec::new(), limits: Vec::new(), online_at }
   }
 }
 
 impl<F: FnMut(u32) -> Result<u32, String>> RecountSource for FakeRunners<F> {
   fn wait(&mut self, secs: u32) {
     self.now += secs;
+    self.waits += 1;
   }
 
   fn elapsed_secs(&mut self) -> u32 {
@@ -1045,6 +1047,21 @@ fn a_returned_runner_ends_the_cycle_without_touching_the_ruleset() {
 }
 
 #[test]
+fn a_returned_runner_resets_a_pending_scale_up_streak() {
+  // `act_cycle` starts from streak 2. Enough runners for the current concurrency and no more is a
+  // steady run, with or without a recount, and a steady run writes 0.
+  for (first, recounts) in [(6, 0), (5, 1)] {
+    let dir = tempdir().unwrap();
+    let mut source = FakeRunners::new(0, |_| Ok(6));
+    let report = act_cycle(dir.path(), first, 3, &mut source).unwrap();
+    assert_eq!((&report["action"], &report["recounts"]), (&json!("noop"), &json!(recounts)));
+    assert_eq!((&report["up_streak"], &report["next_up_streak"]), (&json!(2), &json!(0)));
+    assert_eq!(fs::read_to_string(dir.path().join("out_streak.txt")).unwrap(), "0\n");
+    assert!(!dir.path().join("out_ruleset.json").exists());
+  }
+}
+
+#[test]
 fn more_runners_during_a_recount_neither_raise_nor_advance_the_streak() {
   // `act_cycle` starts from streak 2 on a scheduled run, so a first count of 8 would raise 3 -> 4.
   let dir = tempdir().unwrap();
@@ -1084,15 +1101,23 @@ fn a_slow_api_neither_shortens_the_window_nor_passes_the_limit() {
   assert_eq!(source.limits, vec![285, 210, 135, 60]);
   assert_eq!((&report["action"], &report["recount_secs"]), (&json!("scale_down"), &json!(240)));
 
-  // An answer after the limit does not count, and no count starts at or after it.
-  for (latency, counts_at) in [(286, vec![15]), (284, vec![15]), (140, vec![15, 170])] {
+  // An answer after the limit does not count, and no wait starts that would reach the limit: the
+  // counts that end at 299 and at 285 are the last thing the run does.
+  for (latency, counts_at, ended) in [(286, vec![15], 301), (284, vec![15], 299), (270, vec![15], 285), (140, vec![15, 170], 310)] {
     let dir = tempdir().unwrap();
     let mut source = FakeRunners::new(latency, |_| Ok(5));
     let err = act_cycle(dir.path(), 5, 3, &mut source).unwrap_err();
-    assert!(err.contains("the concurrency stays at 3: counting again took longer than 300 seconds"), "{latency}: {err}");
+    assert!(err.contains("the concurrency stays at 3: no decision within 300 seconds"), "{latency}: {err}");
+    assert_eq!((source.now, source.waits), (ended, counts_at.len()), "latency {latency}");
     assert_eq!(source.counts_at, counts_at, "latency {latency}");
     assert!(!dir.path().join("out_ruleset.json").exists());
   }
+
+  // One second earlier there is room for one more count, and it may end exactly at the limit.
+  let dir = tempdir().unwrap();
+  let mut source = FakeRunners::new(269, |_| Ok(5));
+  act_cycle(dir.path(), 5, 3, &mut source).unwrap_err();
+  assert_eq!((source.counts_at, source.limits), (vec![15, 299], vec![285, 1]));
 }
 
 #[test]
@@ -1137,9 +1162,12 @@ fn recordings_are_validated_and_need_a_runners_file() {
   let path = dir.path().join("recounts.json");
   let path = path.to_str().unwrap();
   let opts = parse_args(&["--runners-file", path, "--recounts-file", path].map(str::to_owned)).unwrap();
-  for (recording, expected) in
-    [(json!({}), "must be a JSON array"), (json!([{ "elapsed_secs": -1 }]), "recounts[0] missing u32 elapsed_secs")]
-  {
+  for (recording, expected) in [
+    (json!({}), "must be a JSON array"),
+    (json!([{ "elapsed_secs": -1 }]), "recounts[0] missing u32 elapsed_secs"),
+    (json!([{ "elapsed_secs": 15, "ended_secs": 14 }]), "recounts[0] ended_secs must be a u32 that is not before"),
+    (json!([{ "elapsed_secs": 15, "ended_secs": "20" }]), "recounts[0] ended_secs must be a u32 that is not before"),
+  ] {
     fs::write(path, serde_json::to_vec(&recording).unwrap()).unwrap();
     let err = RecordedRecounts::load(&opts).err().expect("invalid recording");
     assert!(err.contains(expected), "unexpected error: {err}");
