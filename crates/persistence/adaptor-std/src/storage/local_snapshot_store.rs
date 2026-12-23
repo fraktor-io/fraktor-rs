@@ -94,12 +94,17 @@ impl LocalSnapshotStore {
   ///
   /// # Errors
   ///
-  /// Returns an [`io::Error`] in the same cases as [`Self::open`].
+  /// Returns an [`io::Error`] of kind [`io::ErrorKind::InvalidInput`] if `max_load_attempts` is less
+  /// than 2, as Pekko's store refuses to start (`LocalSnapshotStore.scala:45`). Otherwise returns an
+  /// [`io::Error`] in the same cases as [`Self::open`].
   pub fn open_with(
     root: impl AsRef<Path>,
     max_load_attempts: NonZeroUsize,
     on_load_failure: impl Fn(&SnapshotLoadFailure<'_>) + Send + Sync + 'static,
   ) -> io::Result<Self> {
+    if max_load_attempts.get() < 2 {
+      return Err(io::Error::new(io::ErrorKind::InvalidInput, "max_load_attempts must be at least 2"));
+    }
     let root_lock = RootLock::acquire(root.as_ref())?;
     let canonical = root_lock.canonical_root();
     cleanup_temp_files(canonical)?;

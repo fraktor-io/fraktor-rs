@@ -297,7 +297,7 @@ fn store_with(
 ) -> (LocalSnapshotStore, Reports) {
   let reports = Reports::default();
   let (sink, root) = (Arc::clone(&reports), dir.path().to_path_buf());
-  let attempts = NonZeroUsize::new(max_load_attempts).expect("at least one attempt");
+  let attempts = NonZeroUsize::new(max_load_attempts).expect("not zero");
   let mut store = LocalSnapshotStore::open_with(dir.path(), attempts, move |failure| {
     assert_eq!((failure.persistence_id, failure.timestamp_millis), ("orders", failure.sequence_nr));
     let report = (failure.sequence_nr, failure.error.to_string(), failure.remaining_attempts);
@@ -356,7 +356,7 @@ fn load_tries_the_newest_snapshots_and_reports_each_failure() {
 
 #[test]
 fn load_tries_as_many_snapshots_as_the_store_was_opened_with() {
-  for attempts in 1..=4 {
+  for attempts in 2..=4 {
     for damaged in 0..=4 {
       let (loaded, reports) = load_with_damaged(attempts, 5, damaged as u64);
       assert_eq!(loaded.ok(), (damaged < attempts).then_some(Some(5 - damaged as u64)), "{attempts}, {damaged}");
@@ -365,6 +365,16 @@ fn load_tries_as_many_snapshots_as_the_store_was_opened_with() {
       assert_eq!(left, expected, "{attempts}, {damaged}");
     }
   }
+}
+
+#[test]
+fn a_store_does_not_open_with_a_single_load_attempt() {
+  let dir = TempDir::new("single-attempt");
+  let refused = LocalSnapshotStore::open_with(dir.path(), NonZeroUsize::MIN, |_| ()).err().expect("one attempt");
+  assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
+  assert_eq!(refused.to_string(), "max_load_attempts must be at least 2");
+  // The refused call holds no lock on the directory.
+  LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
 }
 
 #[test]
@@ -392,7 +402,7 @@ fn load_lists_the_files_again_when_the_last_snapshot_tried_was_deleted() {
 #[test]
 fn a_snapshot_of_another_entity_is_no_attempt() {
   let dir = TempDir::new("other-entity");
-  let attempts = NonZeroUsize::MIN;
+  let attempts = NonZeroUsize::new(2).expect("not zero");
   let mut store = LocalSnapshotStore::open_with(dir.path(), attempts, |failure| panic!("{failure}")).expect("open");
   let (pid, other) = ("a".repeat(65), "b".repeat(65));
   for record in [snapshot(&pid, 1, 1), snapshot(&other, 2, 2), snapshot(&other, 3, 3)] {
