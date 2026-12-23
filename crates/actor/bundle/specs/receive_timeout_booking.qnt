@@ -73,8 +73,6 @@ module receive_timeout_booking {
     kept: int,
     wheel: Set[Task],
     phase: int -> Phase,
-    // Whether time passed while a thread was between the lock and the scheduler.
-    delayed: bool,
     sentEarly: bool,
     sentToStopped: bool,
   }
@@ -138,7 +136,7 @@ module receive_timeout_booking {
       at: NONE, token: 0, kept: NONE,
       wheel: Set(),
       phase: Threads.mapBy(_ => Idle),
-      delayed: false, sentEarly: false, sentToStopped: false,
+      sentEarly: false, sentToStopped: false,
     },
     last' = Init,
   }
@@ -239,7 +237,7 @@ module receive_timeout_booking {
   // The scheduler's thread does not fall behind while it is free.
   action advance(by: int): bool = all {
     not(taskIsDue) or s.phase.get(SCHEDULER) != Idle,
-    s' = { ...s, now: s.now + by, delayed: s.delayed or Threads.exists(t => s.phase.get(t) != Idle) },
+    s' = { ...s, now: s.now + by },
     last' = Advance({ by: by }),
   }
 
@@ -330,15 +328,20 @@ module receive_timeout_booking {
     }),
   })
 
-  // Unless a thread was held up, the task comes at the tick of the deadline.
-  val onTime = or {
-    s.delayed,
-    Threads.exists(t => s.phase.get(t) != Idle),
-    Actors.forall(a => or {
-      s.deadline.get(a) == NONE,
-      s.wheel.exists(t => t.token == s.token and t.due <= s.deadline.get(a)),
-    }),
-  }
+  // The look at a deadline comes at the tick of the deadline, however long a
+  // thread stands between the lock and the scheduler.
+  val onTime = Actors.forall(a => {
+    val deadline = s.deadline.get(a)
+    or {
+      deadline == NONE,
+      s.phase.get(SCHEDULER) == Looking,
+      s.wheel.exists(t => t.token == s.token and t.due <= deadline),
+      Threads.exists(thread => match s.phase.get(thread) {
+        | Noted(look) => look.token == s.token and look.at <= deadline
+        | _ => false
+      }),
+    }
+  })
 
   val invariant = and {
     everyDeadlineIsCovered,
