@@ -24,7 +24,7 @@
 //! - `check(e)`: reads the gate. A closed one makes the whole send, which goes
 //!   through `BoundaryGate::post`.
 //! - `submit(e)`: the whole send through `BoundaryGate::post` while the gate is
-//!   open. When the system has closed since the `check`, what that send does
+//!   open. When the routes have closed since the `check`, what that send does
 //!   past the gate it read open (`SharedTables::deliver_on_pool`).
 //! - `takeTicket(t)`: the first half of `SharedTables::run_ticket`, which takes
 //!   the first task that can run (`ManualExecutor::pop_for`) or keeps the
@@ -32,8 +32,10 @@
 //! - `finish(t)`: the second half, `SharedTables::run_ticket_task`.
 //! - `takeForEnd`, `runForEnd`: the two halves of the drive of a caller that
 //!   finishes the end itself (`SharedTables::run_end_until_idle`),
-//!   `ManualExecutor::pop_any` and `SharedTables::run_task`.
-//! - `close`: `SharedTables::finish_termination`.
+//!   `SharedTables::take_task` and `SharedTables::run_task`.
+//! - `closeRoutes`: the section of `SharedTables::finish_if_ready` that closes
+//!   the routes, which needs that no run is active.
+//! - `closeList`: `SharedTables::finish_termination`, which follows it.
 //!
 //! What becomes of an envelope is read from the event stream: both guardians
 //! leave the message unhandled when it is delivered, and a dead letter carries
@@ -46,6 +48,7 @@
 //! threads, is checked by `crates/actor/bundle/tests/pooled_boundary_delivery_test.rs`.
 
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
+use core::mem;
 
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
@@ -57,7 +60,9 @@ use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask, ReadyTask};
 use crate::kernel::event::{EventClass, EventStream};
-use crate::kernel::executor::executor_value::{ActorCell, ActorRef, Executor, InRunGuard, Message};
+use crate::kernel::executor::executor_value::{
+  ActorCell, ActorRef, DrivenTasks, Executor, InRunGuard, Message, TakenTask,
+};
 use crate::kernel::executor::{FunctionBoundary, ShardBoundary};
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
@@ -89,6 +94,14 @@ struct Number(i64);
 /// What the event stream said of each envelope.
 type Outcomes = Arc<Mutex<BTreeMap<i64, Vec<&'static str>>>>;
 
+/// What the caller that finishes the end has taken, and the context of the run
+/// it entered with it. The run stays active in the executor meanwhile.
+struct TakenForEnd {
+  number: i64,
+  ready: ReadyTask<ActorCell>,
+  run_of: Option<usize>,
+}
+
 struct PooledBoundaryDeliveryDriver {
   executor: Arc<Executor>,
   boundary: Arc<ChannelBoundary>,
@@ -96,7 +109,7 @@ struct PooledBoundaryDeliveryDriver {
   outcomes: Outcomes,
   sent: BTreeMap<i64, &'static str>,
   holding: BTreeMap<i64, (i64, ReadyTask<ActorCell>)>,
-  for_end: Option<(i64, ReadyTask<ActorCell>)>,
+  for_end: Option<TakenForEnd>,
   last_action: &'static str,
 }
 
@@ -218,15 +231,28 @@ impl PooledBoundaryDeliveryDriver {
   /// Finding nothing that can run leaves `for_end` empty, so a caller that
   /// ignored the turns, in the model or in the executor, shows in the state.
   fn take_for_end(&mut self) -> Result<()> {
-    if let Some(ready) = ManualExecutor::pop_any(&self.executor.manual) {
-      self.for_end = Some((number_of(&ready)?, ready));
+    if let Some(TakenTask { task: ready, in_run }) = self.executor.take_task(DrivenTasks::All) {
+      let run_of = in_run.map(|guard| {
+        let context = guard.context;
+        // The run goes on until `run_for_end` leaves it.
+        mem::forget(guard);
+        context
+      });
+      self.for_end = Some(TakenForEnd { number: number_of(&ready)?, ready, run_of });
     }
     Ok(())
   }
 
   fn run_for_end(&mut self) -> Result<()> {
-    let (_, ready) = self.for_end.take().ok_or_else(|| io::Error::other("the caller has taken nothing"))?;
-    self.executor.run_task(ready, None);
+    let taken = self.for_end.take().ok_or_else(|| io::Error::other("the caller has taken nothing"))?;
+    let in_run = taken.run_of.map(|context| InRunGuard { shared: &self.executor, context, left: false });
+    self.executor.run_task(TakenTask { task: taken.ready, in_run }, None);
+    Ok(())
+  }
+
+  fn close_routes(&self) -> Result<()> {
+    let refused = self.executor.inner.with(|s| (s.active_runs == 0).then(|| self.executor.close_routes(s)));
+    drop(refused.ok_or_else(|| io::Error::other("a run is active"))?);
     Ok(())
   }
 
@@ -236,10 +262,10 @@ impl PooledBoundaryDeliveryDriver {
     let place = match outcomes.as_slice() {
       | [outcome] => *outcome,
       | [] if self.holding.values().any(|(held, _)| *held == number) => "delivering",
-      | [] if self.for_end.as_ref().is_some_and(|(held, _)| *held == number) => "taken",
+      | [] if self.for_end.as_ref().is_some_and(|taken| taken.number == number) => "taken",
       | [] if self.sent[&number] != "submitted" => self.sent[&number],
       | [] if self.boundary.has_pending() => "boundary",
-      | [] if self.executor.is_terminated() => "lost",
+      | [] if self.executor.manual.is_empty() => "lost",
       | [] => "list",
       | _ => "delivered twice",
     };
@@ -280,9 +306,13 @@ impl Driver for PooledBoundaryDeliveryDriver {
         self.run_for_end()?;
         "runForEnd"
       },
-      | "close" => {
+      | "closeRoutes" => {
+        self.close_routes()?;
+        "closeRoutes"
+      },
+      | "closeList" => {
         self.executor.finish_termination();
-        "close"
+        "closeList"
       },
       | "stutter" => "stutter",
       | action => {
@@ -300,11 +330,11 @@ impl State<PooledBoundaryDeliveryDriver> for PooledBoundaryDeliveryState {
     let parked = driver.executor.manual.pool().map_or(0, |pool| pool.parked_counts().iter().map(|(_, n)| n).sum());
     Ok(Self {
       at: (1..=3).map(|number| (number, driver.place(number))).collect(),
-      // The tickets left after the close find a closed list.
+      // The tickets left after the routes have closed do nothing.
       tickets: if closed { 0 } else { count(driver.pool.held()) },
       parked: if closed { 0 } else { count(parked) },
       holding: (1..=2).map(|thread| (thread, driver.holding.get(&thread).map_or(0, |(number, _)| *number))).collect(),
-      for_end: driver.for_end.as_ref().map_or(0, |(number, _)| *number),
+      for_end: driver.for_end.as_ref().map_or(0, |taken| taken.number),
       closed,
       last_action: String::from(driver.last_action),
     })
@@ -348,7 +378,11 @@ fn pooled_boundary_delivery_rejects_each_mutant() {
         from: FIXED,
         to: "action init = initWith(\"leaveAtBoundary\")",
         differs: |model, rust| {
-          model.last_action == "submit" && placed((model, rust), "boundary", "list") && rust.tickets > model.tickets
+          // Once the routes have closed, the list still takes the envelope,
+          // but no ticket counts.
+          model.last_action == "submit"
+            && placed((model, rust), "boundary", "list")
+            && (model.closed || rust.tickets > model.tickets)
         },
       },
       Mutant {
@@ -375,7 +409,7 @@ fn pooled_boundary_delivery_rejects_each_mutant() {
         name: "drop-at-close",
         from: FIXED,
         to: "action init = initWith(\"dropAtClose\")",
-        differs: |model, rust| model.last_action == "close" && placed((model, rust), "lost", "dead"),
+        differs: |model, rust| model.last_action == "closeList" && placed((model, rust), "lost", "dead"),
       },
       Mutant {
         name: "drop-refused",
