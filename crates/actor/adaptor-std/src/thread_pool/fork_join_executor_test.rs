@@ -18,14 +18,15 @@ use crate::tests::dilated;
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::panic;
+use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fraktor_actor_port::DispatcherExecutor;
 
-use super::ForkJoinExecutor;
+use super::{ForkJoinExecutor, ForkJoinState, Shared};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -230,4 +231,30 @@ fn every_task_of_concurrent_bursts_runs_once() {
   let mut ran: Vec<_> = (0..8_000).map(|_| next(&received)).collect();
   ran.sort_unstable();
   assert_eq!(ran, (0..8_000).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
+  let shared = Arc::new(Shared {
+    id: u64::MAX,
+    name: "late".to_owned(),
+    state: Mutex::new(ForkJoinState::new(1)),
+    available: Condvar::new(),
+    started: AtomicU64::new(0),
+  });
+  let (sent, received) = channel();
+  shared.lock().enqueue(Some(0), Box::new(move || sent.send(thread_name()).unwrap()));
+
+  assert!(shared.needs_a_worker());
+  shared.lock().shut_down();
+  Shared::start_thread(&shared, 0).unwrap();
+
+  assert_eq!(next(&received), "late-1");
+  // A thread that ends lets its pool go.
+  let deadline = Instant::now() + dilated(WAIT);
+  while Arc::strong_count(&shared) > 1 {
+    assert!(Instant::now() < deadline, "the replacement does not end");
+    thread::yield_now();
+  }
+  assert!(!shared.needs_a_worker());
 }
