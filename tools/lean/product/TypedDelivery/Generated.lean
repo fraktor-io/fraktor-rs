@@ -159,10 +159,8 @@ def delivery_window.DeliveryWindow.confirm
         let i1 ← self.through - seq
         if i1 = half
         then
-          let i2 ← lift (UScalar.cast .U64 size)
-          let i3 ← i2 - half
-          let i4 ← lift (core.num.U64.saturating_add self.through i3)
-          ok { self with confirmed := seq, through := i4 }
+          let i2 ← lift (core.num.U64.saturating_add self.through half)
+          ok { self with confirmed := seq, through := i2 }
         else ok self
       else ok self
   else
@@ -171,10 +169,8 @@ def delivery_window.DeliveryWindow.confirm
       let i1 ← self.through - seq
       if i1 = half
       then
-        let i2 ← lift (UScalar.cast .U64 size)
-        let i3 ← i2 - half
-        let i4 ← lift (core.num.U64.saturating_add self.through i3)
-        ok { self with confirmed := seq, through := i4 }
+        let i2 ← lift (core.num.U64.saturating_add self.through half)
+        ok { self with confirmed := seq, through := i2 }
       else ok self
     else ok self
 

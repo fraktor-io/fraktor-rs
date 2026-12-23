@@ -35,6 +35,10 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
 
   /// Creates a controller with a bounded number of outstanding messages.
   ///
+  /// The controller requests half of the window, rounded down, whenever that many messages are
+  /// left. Use a window of 3 or more. With a window of 1 or 2 the producer is never asked for a
+  /// second message, so the delivery stops after the first one, as in Pekko.
+  ///
   /// # Panics
   ///
   /// Panics if the window is zero.

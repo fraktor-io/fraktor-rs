@@ -10171,9 +10171,15 @@ nodes:
     - test: late_request_from_replaced_consumer_keeps_delivery_in_order
       kind: auxiliary
       reason: 'Regression test added under #433: a late Request from a replaced consumer raises demand past the new consumer window (ProducerControllerImpl.scala:463-522), and the new consumer still receives every sequence in order (ConsumerControllerImpl.scala:296-330). Not an upstream case.'
-    - test: window_of_two_asks_for_one_message_as_in_pekko
+    - test: a_window_of_one_or_two_stops_after_one_message_as_in_pekko
       kind: auxiliary
-      reason: 'Auxiliary test added under #433 that pins the Pekko first-confirmation rule for a window of two (ConsumerControllerImpl.scala:564-584, ProducerControllerImpl.scala:499-512). Not an upstream case.'
+      reason: 'Auxiliary test (#433, #2518) that pins the Pekko demand rule for the two smallest windows (ProducerControllerImpl.scala:499-512, ConsumerControllerImpl.scala:564-584). Not an upstream case.'
+    - test: a_window_of_three_keeps_delivering_one_message_at_a_time
+      kind: auxiliary
+      reason: 'Auxiliary test (#2518) for the smallest window that keeps asking the producer (ConsumerControllerImpl.scala:575-576). Not an upstream case.'
+    - test: an_odd_window_requests_half_of_it_rounded_down
+      kind: auxiliary
+      reason: 'Regression test (#2518) for the half of an odd window (ConsumerControllerImpl.scala:575-576). Not an upstream case.'
     - test: a_new_registration_outlasts_the_first_message_of_the_previous_producer
       kind: auxiliary
       reason: 'Regression test added under #433: a consumer that registers to a second producer before the first one sent anything still delivers the first message of the first producer and discards its later ones (ConsumerControllerImpl.scala:69-77, 383-417). Not an upstream case.'
