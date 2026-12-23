@@ -953,10 +953,10 @@ pub const fn fraktor_remote_kernel::kernel::system_message::delivery::AdmittedRe
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::AdmittedReply::reply(&self) -> SystemMessageReply	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::ack_age(&self) -> u32	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::callback(&self) -> DeliveryCallback	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::clear_notices(&self) -> &BTreeSet<u64>	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::clear_notices(&self) -> &BTreeSet<u32>	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::decision(&self) -> DeliveryDecision	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::in_callback(&self) -> bool	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::incarnation(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::incarnation(&self) -> u32	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::is_idle(&self) -> bool	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::new(peer: u64, capacity: u64, reply_capacity: usize, give_up_age: u32) -> Self	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::peer(&self) -> u64	remote-system-message-runtime
@@ -1051,17 +1051,13 @@ pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nan
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::evaluate(address_matches: bool, local_uid: u64, target_uid: u64) -> Self	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::should_publish(self) -> bool	remote-quarantine-admission
-pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_quarantined(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::cleared_unreachable(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::applies_immediately(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::evaluate(watcher_stopped: bool, publishing_address_terminated: bool) -> Self	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::is_deferred(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::emits_address_terminated(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::triggers_quarantine(&self) -> bool	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_quarantined(&self) -> Self	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_reachable(&self) -> (Self, RecoveryDecision)	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_unreachable(&self, has_known_uid: bool) -> (Self, UnreachableDecision)	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::new() -> Self	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::reachability(&self) -> NodeReachability	remote-watcher-domain
@@ -1083,7 +1079,7 @@ pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::is_em
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::is_full(&self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::is_reply_uid_valid(peer_uid: u64, reply_uid: u64) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::new(capacity: u64) -> Self	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::should_clear_for_incarnation(observed_incarnation: u64, announced_incarnation: u64) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::should_clear_for_incarnation(observed_incarnation: u32, announced_incarnation: u32) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::try_allocate(self) -> Option<(Self, SeqNo)>	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::unacknowledged_count(&self) -> u64	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::delivered(&self) -> bool	stored-value
@@ -2029,7 +2025,7 @@ pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_sup
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent	remote-death-watch-replies
-pub enum fraktor_remote_kernel::kernel::remote_watcher::WatchCommand	remote-subscriptions
+pub enum fraktor_remote_kernel::kernel::remote_watcher::WatchCommand	remote-watcher-runtime
 pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	death-watch-heartbeat
 pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase	remote-idle-shutdown
@@ -2054,7 +2050,6 @@ pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handsh
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision	data-value
 pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
-pub enum fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
@@ -5080,11 +5075,9 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::emitted_add
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::finish_address_terminated_publication(&mut self) -> Vec<WatchCommand>	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::heartbeat_tick(&mut self) -> Vec<WatcherEffect>	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::node_state(&self, address: &Address) -> WatchedNodeState	remote-watcher-runtime
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::quarantine_node(&mut self, address: &Address)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::reap_node_unreachable(&mut self, address: &Address, known_uid: Option<u64>) -> Option<(UnreachableDecision, Vec<WatcherEffect>)>	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::reap_unreachable(&mut self) -> Vec<WatcherEffect>	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::receive_heartbeat_rsp(&mut self, from: &Address, uid: u64) -> Vec<WatcherEffect>	remote-death-watch
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::recover_reachable(&mut self, address: &Address) -> Option<RecoveryDecision>	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stats(&self) -> WatcherStats	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stop(&mut self)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool, address_terminated: bool) -> Vec<WatcherEffect>	watcher-termination
@@ -5136,14 +5129,14 @@ pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker:
 pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::receive(&mut self, origin_uid: u64, seq_no: SeqNo) -> Option<SystemMessageReceipt>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::reset(&mut self)	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::begin_reply(&mut self) -> Option<AdmittedReply>	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::clear_delivery(&mut self, incarnation: u64) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::clear_delivery(&mut self, incarnation: u32) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::complete_reply(&mut self) -> Option<DeliveryDecision>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::dead_letters(&self) -> &[T]	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::defer_reply(&mut self, reply: SystemMessageReply) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::idle_transport(&mut self) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::new_incarnation(&mut self, next_peer: u64) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::offer(&mut self, payload: T) -> OfferOutcome<T> where T: Clone	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::request_clear(&mut self, incarnation: u64) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::request_clear(&mut self, uid: u64) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::resend(&mut self) -> Option<SystemMessageEnvelope<T>>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::resend_tick(&mut self) -> bool where T: Clone	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::resume_transport(&mut self) -> bool	remote-system-message-runtime
@@ -8099,8 +8092,8 @@ pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnre
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::QuarantineIgnoredUnknownUid { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Terminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-death-watch-replies
-pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Unwatch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-subscriptions
-pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Watch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-subscriptions
+pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Unwatch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-runtime
+pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Watch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-runtime
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::NotifyTerminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-death-watch-replies
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::PublishAddressTerminated { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::Quarantine { address: Address, uid: Option<u64>, harmless: bool }	remote-death-watch
@@ -8200,16 +8193,11 @@ pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-v
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::Ignore	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::Publish	data-value
-pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Quarantined	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain
-pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::AlreadyReachable	remote-watcher-domain
-pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::BlockedByQuarantine	remote-watcher-domain
-pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::Recovered	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::ApplyImmediately	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::DeferDuringPublication	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::RejectStopped	remote-watcher-domain
-pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyQuarantined	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::EmitAddressTerminated { trigger_quarantine: bool }	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::IgnoredUnwatched	remote-watcher-domain

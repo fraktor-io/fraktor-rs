@@ -22,7 +22,7 @@ requirements:
 - id: SRS-RWT-002
   parent: SRS-RWT-000
   title: Unreachable detection and quarantine
-  description: A watched node that the failure detector reports unavailable is quarantined when its UID is known and announced as AddressTerminated once until it recovers. A quarantined node stays sealed.
+  description: A watched node that the failure detector reports unavailable is quarantined when its UID is known and announced as AddressTerminated once. It stays unreachable until it is watched again after its last watch was removed.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218

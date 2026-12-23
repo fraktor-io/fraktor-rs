@@ -1,268 +1,282 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
+//
+// Which nodes a remote watcher monitors, and when it gives one up (#444).
+//
+// A node with watched actors gets heartbeats until its failure detector gives up. The watcher then
+// reports the node once and leaves it alone. Only the first watch after all watches of the node were
+// removed starts over; neither a quarantine nor a late heartbeat does anything to it.
+//
+// Pekko v2.0.0 sources (remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala):
+// - 227-247         -> `watch`
+// - 249-288         -> `unwatch`
+// - 305-318         -> `heartbeatTick`
+// - 195-202         -> `reap`
+// - 146-150         -> `stop`
+//
+// Deliberate differences from Pekko:
+// - `publishing` spans the publication of `AddressTerminated`. The watcher returns the event to its
+//   caller, who publishes it, and watches and unwatches wait until then (`deferred`). In Pekko the
+//   publication is a call inside one message of the actor, so nothing can happen in between.
+//   `finishPublication` is the end of that call, and the caller sends the waiting commands again.
+// - `reap` looks at one node. Pekko goes through all of them on each tick.
+// - `watched` counts pairs of a watcher and its watchee. Pekko holds the pairs in two maps.
+// - A stopped watcher refuses commands (`rejectStopped`). A stopped actor gets none.
+// - `mutant`, `emitted`, `heartbeats`, `decision`, `quarantines`, `removedLast`, `firstWatchOf`,
+//   and `forgot` exist only to observe the walk. Pekko has no such state.
+//
+// Actions and the production code they replay on:
+// - `watch`             -> `RemoteWatcher::watch_remote`
+// - `unwatch`           -> `RemoteWatcher::unwatch_remote`
+// - `heartbeatTick`     -> `RemoteWatcher::heartbeat_tick`
+// - `reap`              -> `RemoteWatcher::reap_node_unreachable`
+// - `finishPublication` -> `RemoteWatcher::finish_address_terminated_publication`
+// - `stop`              -> `RemoteWatcher::stop`
+//
+// Model bounds: two nodes with at most two watches each, and two deferred commands.
 module remote_watcher {
-  // Pure RemoteWatcher node-tracking, unreachability, recovery, quarantine, and
-  // callback-reentrancy model (`RemoteWatcher.scala:60-61,152-288`).
-  val NODES = Set(1, 2)
+  pure val NODES = Set(1, 2)
 
-  var watched1: int
-  var watched2: int
-  var reach1: str
-  var reach2: str
-  var everQuar1: bool
-  var everQuar2: bool
-  var emitted1: int
-  var emitted2: int
+  // Rule that this walk breaks, or "none". Only the `init` actions below choose it.
+  var mutant: str
+  var watched: int -> int
+  var unreachable: Set[int]
+  // Reports of each node since it was last reachable.
+  var emitted: int -> int
   var stopped: bool
   var publishing: bool
-  var deferredOps: int
-  var lastOp: str
-  var lastNode: int
-  var lastHasUid: bool
-  var lastHeartbeatSent: bool
-  var lastUnreachableDec: str
-  var lastRecoveryDec: str
-  var lastReentrancyDec: str
-  var lastRemovedLast: bool
-  var lastTriggeredQuarantine: bool
+  var deferred: int
+  // What the last action led to.
+  var heartbeats: Set[int]
+  var decision: str
+  var quarantines: Set[int]
+  var removedLast: bool
+  // The node that the last action watched for the first time, or 0, and whether it forgot a node.
+  var firstWatchOf: int
+  var forgot: bool
 
-  pure def watchedOf(n: int, w1: int, w2: int): int = if (n == 1) w1 else w2
-  pure def reachOf(n: int, r1: str, r2: str): str = if (n == 1) r1 else r2
-  pure def emittedOf(n: int, e1: int, e2: int): int = if (n == 1) e1 else e2
+  action initWith(broken: str): bool = all {
+    mutant' = broken,
+    watched' = NODES.mapBy(_ => 0),
+    unreachable' = Set(),
+    emitted' = NODES.mapBy(_ => 0),
+    stopped' = false,
+    publishing' = false,
+    deferred' = 0,
+    heartbeats' = Set(),
+    decision' = "none",
+    quarantines' = Set(),
+    removedLast' = false,
+    firstWatchOf' = 0,
+    forgot' = false,
+  }
 
-  pure def evalReentrancyWith(isStopped: bool, isPub: bool, allowReentrant: bool, allowStopped: bool): str =
-    if (isStopped and not(allowStopped)) "reject_stopped"
-    else if (isPub and not(allowReentrant)) "defer"
+  action init = initWith("none")
+  action initNeverForgetsUnreachable = initWith("neverForgetsUnreachable")
+  action initForgetsOnLastUnwatch = initWith("forgetsOnLastUnwatch")
+  action initForgetsOnAnyWatch = initWith("forgetsOnAnyWatch")
+  action initHeartbeatsUnwatched = initWith("heartbeatsUnwatched")
+  action initHeartbeatsUnreachable = initWith("heartbeatsUnreachable")
+  action initReportsTwice = initWith("reportsTwice")
+  action initAppliesDuringPublication = initWith("appliesDuringPublication")
+  action initAppliesAfterStop = initWith("appliesAfterStop")
+
+  action observe(what: str, beats: Set[int], reported: Set[int], last: bool): bool = all {
+    mutant' = mutant,
+    decision' = what,
+    heartbeats' = beats,
+    quarantines' = reported,
+    removedLast' = last,
+  }
+
+  action noteWatch(node: int, forgets: bool): bool = all { firstWatchOf' = node, forgot' = forgets }
+
+  action setNodes(counts: int -> int, givenUpNodes: Set[int], reports: int -> int): bool = all {
+    watched' = counts,
+    unreachable' = givenUpNodes,
+    emitted' = reports,
+  }
+
+  action keepNodes = setNodes(watched, unreachable, emitted)
+
+  action setPhase(isStopped: bool, isPublishing: bool, waiting: int): bool = all {
+    stopped' = isStopped,
+    publishing' = isPublishing,
+    deferred' = waiting,
+  }
+
+  def admission: str =
+    if (stopped and mutant != "appliesAfterStop") "rejectStopped"
+    else if (publishing and mutant != "appliesDuringPublication") "defer"
     else "apply"
 
-  pure def evalReentrancy(isStopped: bool, isPub: bool, allowReentrant: bool): str =
-    evalReentrancyWith(isStopped, isPub, allowReentrant, false)
+  action command: bool =
+    setPhase(stopped, publishing, if (admission == "defer") deferred + 1 else deferred)
 
-  action init: bool = all {
-    watched1' = 0, watched2' = 0, reach1' = "reachable", reach2' = "reachable",
-    everQuar1' = false, everQuar2' = false, emitted1' = 0, emitted2' = 0,
-    stopped' = false, publishing' = false, deferredOps' = 0,
-    lastOp' = "init", lastNode' = 0, lastHasUid' = false, lastHeartbeatSent' = false,
-    lastUnreachableDec' = "none", lastRecoveryDec' = "none", lastReentrancyDec' = "none",
-    lastRemovedLast' = false, lastTriggeredQuarantine' = false,
-  }
-
-  action watchGuarded(node: int, allowReentrant: bool, allowStopped: bool): bool = {
-    val dec = evalReentrancyWith(stopped, publishing, allowReentrant, allowStopped)
-    val nextW = if (dec == "apply") watchedOf(node, watched1, watched2) + 1 else watchedOf(node, watched1, watched2)
+  action watchNode(node: int): bool = {
+    val applies = admission == "apply"
+    val forgets = applies and or {
+      watched.get(node) == 0 and mutant != "neverForgetsUnreachable",
+      mutant == "forgetsOnAnyWatch",
+    }
     all {
-      node.in(NODES),
-      watched1' = if (node == 1) nextW else watched1, watched2' = if (node == 2) nextW else watched2,
-      reach1' = reach1, reach2' = reach2, everQuar1' = everQuar1, everQuar2' = everQuar2,
-      emitted1' = emitted1, emitted2' = emitted2, stopped' = stopped, publishing' = publishing,
-      deferredOps' = if (dec == "defer") deferredOps + 1 else deferredOps,
-      lastOp' = "watch", lastNode' = node, lastHasUid' = false, lastHeartbeatSent' = false,
-      lastUnreachableDec' = "none", lastRecoveryDec' = "none", lastReentrancyDec' = dec,
-      lastRemovedLast' = false, lastTriggeredQuarantine' = false,
+      if (not(applies)) keepNodes
+      else setNodes(
+        watched.setBy(node, count => count + 1),
+        if (forgets) unreachable.exclude(Set(node)) else unreachable,
+        if (forgets and unreachable.contains(node)) emitted.set(node, 0) else emitted,
+      ),
+      command,
+      observe(admission, Set(), Set(), false),
+      noteWatch(if (applies and watched.get(node) == 0) node else 0, forgets and unreachable.contains(node)),
     }
   }
 
-  action watchWith(node: int, allowReentrant: bool): bool = watchGuarded(node, allowReentrant, false)
-
-  action watch(node: int): bool = watchWith(node, false)
-
-  action unwatchWith(node: int, allowReentrant: bool): bool = {
-    val dec = evalReentrancy(stopped, publishing, allowReentrant)
-    val applied = dec == "apply"
-    val w = watchedOf(node, watched1, watched2)
-    val r = reachOf(node, reach1, reach2)
-    val e = emittedOf(node, emitted1, emitted2)
-    val removedLast = applied and w == 1
-    val nextW = if (applied and w > 0) w - 1 else w
-    val nextR = if (removedLast and r != "quarantined") "reachable" else r
-    val nextE = if (removedLast and r != "quarantined") 0 else e
+  action unwatchNode(node: int): bool = {
+    val applies = admission == "apply" and watched.get(node) > 0
+    val last = applies and watched.get(node) == 1
     all {
-      node.in(NODES),
-      watched1' = if (node == 1) nextW else watched1, watched2' = if (node == 2) nextW else watched2,
-      reach1' = if (node == 1) nextR else reach1, reach2' = if (node == 2) nextR else reach2,
-      everQuar1' = everQuar1, everQuar2' = everQuar2,
-      emitted1' = if (node == 1) nextE else emitted1, emitted2' = if (node == 2) nextE else emitted2,
-      stopped' = stopped, publishing' = publishing,
-      deferredOps' = if (dec == "defer") deferredOps + 1 else deferredOps,
-      lastOp' = "unwatch", lastNode' = node, lastHasUid' = false, lastHeartbeatSent' = false,
-      lastUnreachableDec' = "none", lastRecoveryDec' = "none", lastReentrancyDec' = dec,
-      lastRemovedLast' = removedLast, lastTriggeredQuarantine' = false,
+      if (not(applies)) keepNodes
+      else setNodes(
+        watched.setBy(node, count => count - 1),
+        if (last and mutant == "forgetsOnLastUnwatch") unreachable.exclude(Set(node)) else unreachable,
+        emitted,
+      ),
+      command,
+      observe(admission, Set(), Set(), last),
+      noteWatch(0, last and mutant == "forgetsOnLastUnwatch" and unreachable.contains(node)),
     }
   }
 
-  action unwatch(node: int): bool = unwatchWith(node, false)
+  action heartbeatTick = all {
+    keepNodes,
+    setPhase(stopped, publishing, deferred),
+    observe("none", if (stopped or publishing) Set() else NODES.filter(node => and {
+      watched.get(node) > 0 or mutant == "heartbeatsUnwatched",
+      not(unreachable.contains(node)) or mutant == "heartbeatsUnreachable",
+    }), Set(), false),
+    noteWatch(0, false),
+  }
 
-  action heartbeatTickWith(node: int, allowUnwatched: bool): bool = {
-    val w = watchedOf(node, watched1, watched2)
-    val r = reachOf(node, reach1, reach2)
-    val sent = not(stopped) and not(publishing) and (w > 0 or allowUnwatched) and r == "reachable"
+  action reapNode(node: int, hasUid: bool): bool = {
+    val reports = watched.get(node) > 0 and (not(unreachable.contains(node)) or mutant == "reportsTwice")
     all {
-      node.in(NODES), watched1' = watched1, watched2' = watched2, reach1' = reach1, reach2' = reach2,
-      everQuar1' = everQuar1, everQuar2' = everQuar2, emitted1' = emitted1, emitted2' = emitted2,
-      stopped' = stopped, publishing' = publishing, deferredOps' = deferredOps,
-      lastOp' = "heartbeat_tick", lastNode' = node, lastHasUid' = false, lastHeartbeatSent' = sent,
-      lastUnreachableDec' = "none", lastRecoveryDec' = "none", lastReentrancyDec' = "none",
-      lastRemovedLast' = false, lastTriggeredQuarantine' = false,
+      not(stopped),
+      not(publishing),
+      if (reports) setNodes(watched, unreachable.union(Set(node)), emitted.setBy(node, count => count + 1))
+      else keepNodes,
+      setPhase(stopped, reports, deferred),
+      observe(
+        if (watched.get(node) == 0) "unwatched" else if (reports) "report" else "alreadyUnreachable",
+        Set(),
+        if (reports and hasUid) Set(node) else Set(),
+        false,
+      ),
+      noteWatch(0, false),
     }
   }
 
-  action heartbeatTick(node: int): bool = heartbeatTickWith(node, false)
-
-  action reapUnreachableWith(node: int, hasUid: bool, allowDuplicate: bool): bool = {
-    val w = watchedOf(node, watched1, watched2)
-    val r = reachOf(node, reach1, reach2)
-    val e = emittedOf(node, emitted1, emitted2)
-    val dec =
-      if (w == 0) "ignored_unwatched"
-      else if (r == "reachable") "emit_address_terminated"
-      else if (r == "unreachable") (if (allowDuplicate) "emit_address_terminated" else "already_unreachable")
-      else "already_quarantined"
-    val emits = dec == "emit_address_terminated"
-    val nextR = if (emits) "unreachable" else r
-    val nextE = if (emits) e + 1 else e
-    all {
-      node.in(NODES), not(stopped), not(publishing), watched1' = watched1, watched2' = watched2,
-      reach1' = if (node == 1) nextR else reach1, reach2' = if (node == 2) nextR else reach2,
-      everQuar1' = everQuar1, everQuar2' = everQuar2,
-      emitted1' = if (node == 1) nextE else emitted1, emitted2' = if (node == 2) nextE else emitted2,
-      stopped' = stopped, publishing' = if (emits) true else publishing, deferredOps' = deferredOps,
-      lastOp' = "reap_unreachable", lastNode' = node, lastHasUid' = hasUid, lastHeartbeatSent' = false,
-      lastUnreachableDec' = dec, lastRecoveryDec' = "none", lastReentrancyDec' = "none",
-      lastRemovedLast' = false, lastTriggeredQuarantine' = (emits and hasUid),
-    }
+  action finishPublication = all {
+    publishing,
+    keepNodes,
+    setPhase(stopped, false, 0),
+    observe("none", Set(), Set(), false),
+    noteWatch(0, false),
   }
 
-  action reapUnreachable(node: int, hasUid: bool): bool = reapUnreachableWith(node, hasUid, false)
-
-  action finishPublication: bool = all {
-    publishing, watched1' = watched1, watched2' = watched2, reach1' = reach1, reach2' = reach2,
-    everQuar1' = everQuar1, everQuar2' = everQuar2, emitted1' = emitted1, emitted2' = emitted2,
-    stopped' = stopped, publishing' = false, deferredOps' = 0,
-    lastOp' = "finish_publication", lastNode' = 0, lastHasUid' = false, lastHeartbeatSent' = false,
-    lastUnreachableDec' = "none", lastRecoveryDec' = "none", lastReentrancyDec' = "none",
-    lastRemovedLast' = false, lastTriggeredQuarantine' = false,
+  action stop = all {
+    not(stopped),
+    keepNodes,
+    setPhase(true, false, 0),
+    observe("none", Set(), Set(), false),
+    noteWatch(0, false),
   }
 
-  action quarantineNode(node: int): bool = all {
-    node.in(NODES), not(stopped), watched1' = watched1, watched2' = watched2,
-    reach1' = if (node == 1) "quarantined" else reach1, reach2' = if (node == 2) "quarantined" else reach2,
-    everQuar1' = if (node == 1) true else everQuar1, everQuar2' = if (node == 2) true else everQuar2,
-    emitted1' = emitted1, emitted2' = emitted2, stopped' = stopped, publishing' = publishing,
-    deferredOps' = deferredOps, lastOp' = "quarantine", lastNode' = node, lastHasUid' = false,
-    lastHeartbeatSent' = false, lastUnreachableDec' = "none", lastRecoveryDec' = "none",
-    lastReentrancyDec' = "none", lastRemovedLast' = false, lastTriggeredQuarantine' = false,
+  action watch = {
+    nondet watchedNode = NODES.oneOf()
+    all { watched.get(watchedNode) < 2, deferred < 2, watchNode(watchedNode) }
   }
 
-  action recoverReachableWith(node: int, allowQuarantined: bool): bool = {
-    val r = reachOf(node, reach1, reach2)
-    val e = emittedOf(node, emitted1, emitted2)
-    val dec =
-      if (r == "reachable") "already_reachable"
-      else if (r == "unreachable") "recovered"
-      else if (allowQuarantined) "recovered"
-      else "blocked_by_quarantine"
-    val nextR = if (dec == "recovered") "reachable" else r
-    val nextE = if (dec == "recovered") 0 else e
-    all {
-      node.in(NODES), not(stopped), watched1' = watched1, watched2' = watched2,
-      reach1' = if (node == 1) nextR else reach1, reach2' = if (node == 2) nextR else reach2,
-      everQuar1' = everQuar1, everQuar2' = everQuar2,
-      emitted1' = if (node == 1) nextE else emitted1, emitted2' = if (node == 2) nextE else emitted2,
-      stopped' = stopped, publishing' = publishing, deferredOps' = deferredOps,
-      lastOp' = "recover_reachable", lastNode' = node, lastHasUid' = false, lastHeartbeatSent' = false,
-      lastUnreachableDec' = "none", lastRecoveryDec' = dec, lastReentrancyDec' = "none",
-      lastRemovedLast' = false, lastTriggeredQuarantine' = false,
-    }
+  action unwatch = {
+    nondet unwatchedNode = NODES.oneOf()
+    all { deferred < 2, unwatchNode(unwatchedNode) }
   }
 
-  action recoverReachable(node: int): bool = recoverReachableWith(node, false)
-
-  action stopWatcher: bool = all {
-    not(stopped), watched1' = watched1, watched2' = watched2, reach1' = reach1, reach2' = reach2,
-    everQuar1' = everQuar1, everQuar2' = everQuar2, emitted1' = emitted1, emitted2' = emitted2,
-    stopped' = true, publishing' = false, deferredOps' = 0,
-    lastOp' = "stop", lastNode' = 0, lastHasUid' = false, lastHeartbeatSent' = false,
-    lastUnreachableDec' = "none", lastRecoveryDec' = "none", lastReentrancyDec' = "none",
-    lastRemovedLast' = false, lastTriggeredQuarantine' = false,
+  action reap = {
+    nondet reapedNode = NODES.oneOf()
+    nondet knownUid = Set(false, true).oneOf()
+    reapNode(reapedNode, knownUid)
   }
 
-  action step: bool = {
-    nondet n = NODES.oneOf()
-    nondet uid = Set(false, true).oneOf()
-    any {
-      all { watched1 < 2, watched2 < 2, watch(n) }, unwatch(n), heartbeatTick(n),
-      reapUnreachable(n, uid), finishPublication, quarantineNode(n), recoverReachable(n), stopWatcher,
-    }
+  action step = any { watch, unwatch, heartbeatTick, reap, finishPublication, stop }
+
+  val monitorsOnlyLiveNodes = heartbeats.forall(node =>
+    watched.get(node) > 0 and not(unreachable.contains(node)) and not(stopped) and not(publishing))
+  val reportsOnce = NODES.forall(node => emitted.get(node) <= 1)
+  // A node was reported exactly if the watcher gave it up and has not started over.
+  val givesUpWhatItReported = NODES.forall(node => (emitted.get(node) == 1) iff unreachable.contains(node))
+  // The first watch of a node starts over, and nothing else does.
+  val onlyFirstWatchForgets = and {
+    not(unreachable.contains(firstWatchOf)),
+    forgot implies firstWatchOf != 0,
+  }
+  val publicationSerialized = publishing implies decision != "apply"
+  val stoppedRejectsCommands = stopped implies not(Set("apply", "defer").contains(decision))
+  val invariant = and {
+    monitorsOnlyLiveNodes,
+    reportsOnce,
+    givesUpWhatItReported,
+    onlyFirstWatchForgets,
+    publicationSerialized,
+    stoppedRejectsCommands,
   }
 
-  val countsNonNegative: bool = watched1 >= 0 and watched2 >= 0 and deferredOps >= 0
-  val zeroWatchedExcludedFromHeartbeats: bool =
-    (lastOp == "heartbeat_tick" and lastHeartbeatSent) implies (
-      watchedOf(lastNode, watched1, watched2) > 0 and reachOf(lastNode, reach1, reach2) == "reachable" and
-      not(stopped) and not(publishing)
-    )
-  val singleAddressTerminated: bool = emitted1 <= 1 and emitted2 <= 1
-  val quarantineBlocksRecovery: bool =
-    (everQuar1 implies reach1 == "quarantined") and (everQuar2 implies reach2 == "quarantined")
-  val publicationSerialized: bool =
-    ((lastOp == "watch" or lastOp == "unwatch") and publishing) implies (lastReentrancyDec != "apply")
-  val stoppedRejectsCommands: bool =
-    ((lastOp == "watch" or lastOp == "unwatch") and stopped) implies (lastReentrancyDec == "reject_stopped")
-  val invariant: bool = and {
-    countsNonNegative, zeroWatchedExcludedFromHeartbeats, singleAddressTerminated,
-    quarantineBlocksRecovery, publicationSerialized, stoppedRejectsCommands,
-  }
+  // Node 1 was watched and given up, with its UID known.
+  action givenUp(broken: str): bool = initWith(broken)
+    .then(watchNode(1)).then(reapNode(1, true)).then(finishPublication)
 
-  run zeroWatchedExcludedFromHeartbeatsTest =
-    init.then(heartbeatTick(1)).expect(not(lastHeartbeatSent))
-      .then(watch(1)).expect(watched1 == 1 and lastReentrancyDec == "apply")
-      .then(heartbeatTick(1)).expect(lastHeartbeatSent)
-      .then(unwatch(1)).expect(watched1 == 0 and lastRemovedLast)
-      .then(heartbeatTick(1)).expect(not(lastHeartbeatSent))
+  run unwatchedNodeGetsNoHeartbeatTest = init
+    .then(heartbeatTick).expect(heartbeats == Set())
+    .then(watchNode(1)).then(heartbeatTick).expect(heartbeats == Set(1))
+    .then(unwatchNode(1)).expect(removedLast)
+    .then(heartbeatTick).expect(heartbeats == Set())
 
-  run singleAddressTerminatedAndQuarantineTriggerTest =
-    init.then(reapUnreachable(1, true)).expect(lastUnreachableDec == "ignored_unwatched" and emitted1 == 0)
-      .then(watch(1)).then(reapUnreachable(1, true))
-      .expect(lastUnreachableDec == "emit_address_terminated" and lastTriggeredQuarantine and emitted1 == 1 and publishing)
-      .then(finishPublication).expect(not(publishing))
-      .then(reapUnreachable(1, true)).expect(lastUnreachableDec == "already_unreachable" and emitted1 == 1)
+  run nodeIsReportedOnceTest = init
+    .then(reapNode(1, true)).expect(decision == "unwatched")
+    .then(watchNode(1)).then(reapNode(1, true))
+    .expect(decision == "report" and quarantines == Set(1) and publishing)
+    .then(finishPublication).then(reapNode(1, true)).expect(decision == "alreadyUnreachable" and quarantines == Set())
+    .then(heartbeatTick).expect(heartbeats == Set())
 
-  run reReachableRecoveryBeforeQuarantineTest =
-    init.then(watch(1)).then(reapUnreachable(1, false))
-      .expect(lastUnreachableDec == "emit_address_terminated" and not(lastTriggeredQuarantine))
-      .then(finishPublication).then(recoverReachable(1))
-      .expect(lastRecoveryDec == "recovered" and reach1 == "reachable" and emitted1 == 0)
-      .then(heartbeatTick(1)).expect(lastHeartbeatSent)
+  run firstWatchAfterTheLastUnwatchStartsOverTest = givenUp("none")
+    .then(watchNode(1)).expect(unreachable == Set(1))
+    .then(unwatchNode(1)).then(unwatchNode(1)).expect(removedLast and unreachable == Set(1))
+    .then(watchNode(1)).expect(unreachable == Set() and emitted.get(1) == 0)
+    .then(heartbeatTick).expect(heartbeats == Set(1))
+    .then(reapNode(1, false)).expect(decision == "report" and quarantines == Set())
 
-  run quarantineBlocksRecoveryTest =
-    init.then(watch(1)).then(reapUnreachable(1, true)).then(finishPublication)
-      .then(quarantineNode(1)).expect(reach1 == "quarantined")
-      .then(recoverReachable(1)).expect(lastRecoveryDec == "blocked_by_quarantine" and reach1 == "quarantined")
-      .then(heartbeatTick(1)).expect(not(lastHeartbeatSent))
-      .then(reapUnreachable(1, true)).expect(lastUnreachableDec == "already_quarantined")
+  run commandsWaitForThePublicationTest = init
+    .then(watchNode(1)).then(reapNode(1, false))
+    .then(watchNode(2)).expect(decision == "defer" and watched.get(2) == 0 and deferred == 1)
+    .then(unwatchNode(1)).expect(decision == "defer" and watched.get(1) == 1 and deferred == 2)
+    .then(finishPublication).expect(deferred == 0)
+    .then(watchNode(2)).expect(decision == "apply" and watched.get(2) == 1)
+    .then(stop).then(watchNode(1)).expect(decision == "rejectStopped")
+    .then(heartbeatTick).expect(heartbeats == Set())
 
-  run reentrantWatchDeferredDuringPublicationAndStopRejectsTest =
-    init.then(watch(1)).then(reapUnreachable(1, false)).expect(publishing)
-      .then(watch(2)).expect(lastReentrancyDec == "defer" and watched2 == 0 and deferredOps == 1)
-      .then(unwatch(1)).expect(lastReentrancyDec == "defer" and watched1 == 1 and deferredOps == 2)
-      .then(finishPublication).expect(not(publishing) and deferredOps == 0)
-      .then(watch(2)).expect(lastReentrancyDec == "apply" and watched2 == 1)
-      .then(stopWatcher).expect(stopped).then(watch(1)).expect(lastReentrancyDec == "reject_stopped")
-      .then(heartbeatTick(2)).expect(not(lastHeartbeatSent))
-
-  run bugHeartbeatUnwatchedTest = init.then(heartbeatTickWith(1, true)).expect(not(zeroWatchedExcludedFromHeartbeats))
-
-  run bugDuplicateAddressTerminatedTest =
-    init.then(watch(1)).then(reapUnreachable(1, true)).then(finishPublication)
-      .then(reapUnreachableWith(1, true, true)).expect(not(singleAddressTerminated))
-
-  run bugRecoverQuarantinedTest =
-    init.then(watch(1)).then(reapUnreachable(1, true)).then(finishPublication).then(quarantineNode(1))
-      .then(recoverReachableWith(1, true)).expect(not(quarantineBlocksRecovery))
-
-  run bugWatchAppliedDuringPublicationTest =
-    init.then(watch(1)).then(reapUnreachable(1, false)).then(watchWith(2, true)).expect(not(publicationSerialized))
-
-  run bugWatchAppliedAfterStopTest =
-    init.then(stopWatcher).then(watchGuarded(1, false, true)).expect(not(stoppedRejectsCommands))
+  run bugNeverForgetsUnreachableTest = givenUp("neverForgetsUnreachable")
+    .then(unwatchNode(1)).then(watchNode(1)).expect(not(onlyFirstWatchForgets))
+  run bugForgetsOnLastUnwatchTest =
+    givenUp("forgetsOnLastUnwatch").then(unwatchNode(1)).expect(not(onlyFirstWatchForgets))
+  run bugForgetsOnAnyWatchTest =
+    givenUp("forgetsOnAnyWatch").then(watchNode(1)).expect(not(onlyFirstWatchForgets))
+  run bugHeartbeatsUnwatchedTest =
+    initHeartbeatsUnwatched.then(heartbeatTick).expect(not(monitorsOnlyLiveNodes))
+  run bugHeartbeatsUnreachableTest =
+    givenUp("heartbeatsUnreachable").then(heartbeatTick).expect(not(monitorsOnlyLiveNodes))
+  run bugReportsTwiceTest = givenUp("reportsTwice").then(reapNode(1, true)).expect(not(reportsOnce))
+  run bugAppliesDuringPublicationTest = initAppliesDuringPublication
+    .then(watchNode(1)).then(reapNode(1, false)).then(watchNode(2)).expect(not(publicationSerialized))
+  run bugAppliesAfterStopTest =
+    initAppliesAfterStop.then(stop).then(watchNode(1)).expect(not(stoppedRejectsCommands))
 }

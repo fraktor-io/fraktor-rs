@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{NodeReachability, RecoveryDecision, ReentrancyDecision, UnreachableDecision, WatchedNodeState};
+use super::{NodeReachability, ReentrancyDecision, UnreachableDecision, WatchedNodeState};
 
 #[test]
 fn zero_watched_node_is_excluded_from_heartbeats() {
@@ -48,28 +48,15 @@ fn unreachable_emits_address_terminated_at_most_once_and_ignores_unwatched() {
 }
 
 #[test]
-fn recovery_clears_unreachable_unless_quarantined() {
-  let watched = WatchedNodeState::new().register_watch();
-  let (already, dec0) = watched.mark_reachable();
-  assert_eq!((already, dec0), (watched, RecoveryDecision::AlreadyReachable));
-  assert!(!dec0.cleared_unreachable());
-  let (unreach, dec_u) = watched.mark_unreachable(false);
-  assert!(dec_u.emits_address_terminated() && !dec_u.triggers_quarantine());
-  let (recovered, dec_r) = unreach.mark_reachable();
-  assert!(
-    dec_r.cleared_unreachable()
-      && recovered.reachability().is_reachable()
-      && recovered.should_send_heartbeat(false, false)
-  );
-  let quarantined = recovered.mark_unreachable(true).0.mark_quarantined();
-  assert!(quarantined.reachability().is_quarantined() && !quarantined.should_send_heartbeat(false, false));
-  let (still_q, dec_q) = quarantined.mark_reachable();
-  assert_eq!((still_q, dec_q), (quarantined, RecoveryDecision::BlockedByQuarantine));
-  assert!(
-    !dec_q.cleared_unreachable() && quarantined.mark_unreachable(true).1 == UnreachableDecision::AlreadyQuarantined
-  );
-  let (zero_q, removed_last) = quarantined.unregister_watch();
-  assert!(removed_last && zero_q.watched_count() == 0 && zero_q.reachability().is_quarantined());
+fn only_the_first_watch_forgets_that_a_node_was_unreachable() {
+  let (unreachable, decision) = WatchedNodeState::new().register_watch().mark_unreachable(false);
+  assert!(decision.emits_address_terminated() && !decision.triggers_quarantine());
+  assert!(unreachable.register_watch().reachability().is_unreachable(), "the node is still watched");
+  let (unwatched, removed_last) = unreachable.unregister_watch();
+  assert!(removed_last && unwatched.reachability().is_unreachable());
+  let watched = unwatched.register_watch();
+  assert_eq!((watched.watched_count(), watched.reachability()), (1, NodeReachability::Reachable));
+  assert!(watched.should_send_heartbeat(false, false));
 }
 
 #[test]

@@ -512,3 +512,34 @@ fn not_be_delivered_when_concurrent_idle_stopping() {
   assert!(harness.reply_probe.is_empty());
   assert!(harness.delivery.unacknowledged().is_empty());
 }
+
+/// Handles the notice that `request_clear` queued.
+fn clear_after_notice(delivery: &mut SystemMessageDelivery<String>, uid: u64) {
+  assert!(delivery.request_clear(uid));
+  let notice = *delivery.clear_notices().first().expect("a queued notice");
+  assert!(delivery.clear_delivery(notice));
+}
+
+// `SystemMessageDelivery.scala:278-283` compares incarnation numbers, so the UIDs may have any order.
+#[test]
+fn a_clear_for_an_incarnation_the_stage_has_not_seen_keeps_the_messages() {
+  for (first, second) in [(100, 500), (500, 100)] {
+    let mut delivery = SystemMessageDelivery::new(first, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS);
+    assert!(matches!(delivery.offer("m1".to_owned()), OfferOutcome::Sent(_)));
+    assert!(delivery.new_incarnation(second));
+    clear_after_notice(&mut delivery, second);
+    assert_eq!(delivery.dead_letters(), &[] as &[String], "UID {first} was followed by {second}");
+  }
+}
+
+#[test]
+fn a_clear_for_the_earlier_incarnation_applies_after_the_stage_moved_on() {
+  for (first, second) in [(100, 500), (500, 100)] {
+    let mut delivery = SystemMessageDelivery::new(first, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS);
+    assert!(delivery.new_incarnation(second));
+    assert!(matches!(delivery.offer("m1".to_owned()), OfferOutcome::Sent(_)));
+    assert!(matches!(delivery.offer("m2".to_owned()), OfferOutcome::Sent(_)));
+    clear_after_notice(&mut delivery, first);
+    assert_eq!(delivery.dead_letters(), &["m1", "m2"], "UID {first} was followed by {second}");
+  }
+}

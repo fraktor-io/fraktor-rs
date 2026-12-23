@@ -2683,10 +2683,11 @@
       "remote-subscriptions"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_subscriptions.qnt#subscriptionEffects",
-      "crates/remote/kernel/specs/remote_subscriptions.qnt#serialized"
+      "crates/remote/kernel/specs/remote_subscriptions.qnt#onlyFirstAndLastAreSent",
+      "crates/remote/kernel/specs/remote_subscriptions.qnt#everyWatcherIsTold",
+      "crates/remote/kernel/specs/remote_subscriptions.qnt#watchedNodeIsMonitored"
     ],
-    "scope": "RemoteDeathWatch subscriptions on two peers, first and last watcher effects, duplicate commands, and the ordered WatchCommand queue drained by RemoteWatcher after address termination publication."
+    "scope": "RemoteDeathWatch subscriptions on two peers, first and last watcher effects, duplicate commands, and Terminated for every watcher of an unreachable node."
   },
   "remote-system-message-domain": {
     "lean": [
@@ -2722,7 +2723,8 @@
       "crates/remote/kernel/specs/remote_system_message.qnt#checksUidAtReceipt",
       "crates/remote/kernel/specs/remote_system_message.qnt#retryWaitsForCallback",
       "crates/remote/kernel/specs/remote_system_message.qnt#stoppedStageClean",
-      "crates/remote/kernel/specs/remote_system_message.qnt#expiredEventEndsDelivery"
+      "crates/remote/kernel/specs/remote_system_message.qnt#expiredEventEndsDelivery",
+      "crates/remote/kernel/specs/remote_system_message.qnt#clearsOnlyNoticedIncarnation"
     ],
     "scope": "Sans-IO SystemMessageDelivery and SystemMessageAcker state machines covering sequence allocation, cumulative ACK/NACK release, ordered resend, overflow quarantine, give-up expiry, idle transport preservation, incarnation clear notices, and callback isolation."
   },
@@ -2755,37 +2757,36 @@
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_heartbeat_eligibility_iff",
       "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_unreachable_emits_once",
-      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_recovery_clears_unreachable_unless_quarantined",
-      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_register_and_unregister_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_quarantine_blocks_heartbeat_and_recovery",
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_first_watch_starts_over",
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_unregister_keeps_reachability",
       "tools/lean/product/RemoteDomain/Proofs.lean#reentrancy_decision_spec"
     ],
     "mbt": [
       "remote-watcher"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_watcher.qnt#countsNonNegative",
-      "crates/remote/kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
-      "crates/remote/kernel/specs/remote_watcher.qnt#singleAddressTerminated",
-      "crates/remote/kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
+      "crates/remote/kernel/specs/remote_watcher.qnt#monitorsOnlyLiveNodes",
+      "crates/remote/kernel/specs/remote_watcher.qnt#reportsOnce",
+      "crates/remote/kernel/specs/remote_watcher.qnt#givesUpWhatItReported",
+      "crates/remote/kernel/specs/remote_watcher.qnt#onlyFirstWatchForgets",
       "crates/remote/kernel/specs/remote_watcher.qnt#publicationSerialized",
       "crates/remote/kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
     ],
-    "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, re-reachable recovery before quarantine, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and 1:1 MBT with negative controls."
+    "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, starting over on the first watch after the last unwatch, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and MBT with negative controls."
   },
   "remote-watcher-runtime": {
     "mbt": [
       "remote-watcher"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_watcher.qnt#countsNonNegative",
-      "crates/remote/kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
-      "crates/remote/kernel/specs/remote_watcher.qnt#singleAddressTerminated",
-      "crates/remote/kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
+      "crates/remote/kernel/specs/remote_watcher.qnt#monitorsOnlyLiveNodes",
+      "crates/remote/kernel/specs/remote_watcher.qnt#reportsOnce",
+      "crates/remote/kernel/specs/remote_watcher.qnt#givesUpWhatItReported",
+      "crates/remote/kernel/specs/remote_watcher.qnt#onlyFirstWatchForgets",
       "crates/remote/kernel/specs/remote_watcher.qnt#publicationSerialized",
       "crates/remote/kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
     ],
-    "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, quarantine, recovery, and stop replayed 1:1 against remote_watcher.qnt through the runtime, with negative controls naming step, action, field, expected, and actual values."
+    "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, and stop replayed against remote_watcher.qnt through the runtime, with negative controls naming the action and the fields that differ."
   },
   "resizer-variant-view": {
     "exclude": "pure-dto-accessor",

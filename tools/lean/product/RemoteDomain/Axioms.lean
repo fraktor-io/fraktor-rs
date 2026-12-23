@@ -91,9 +91,8 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.heavy_hitter_next_slot_in_bounds
 #print axioms RemoteDomain.Proofs.watched_node_heartbeat_eligibility_iff
 #print axioms RemoteDomain.Proofs.watched_node_unreachable_emits_once
-#print axioms RemoteDomain.Proofs.watched_node_recovery_clears_unreachable_unless_quarantined
-#print axioms RemoteDomain.Proofs.watched_node_register_and_unregister_spec
-#print axioms RemoteDomain.Proofs.watched_node_quarantine_blocks_heartbeat_and_recovery
+#print axioms RemoteDomain.Proofs.watched_node_first_watch_starts_over
+#print axioms RemoteDomain.Proofs.watched_node_unregister_keeps_reachability
 #print axioms RemoteDomain.Proofs.reentrancy_decision_spec
 #print axioms RemoteDomain.Proofs.tcp_magic_setting_rejects_short
 #print axioms RemoteDomain.Proofs.tcp_magic_setting_takes_first_four

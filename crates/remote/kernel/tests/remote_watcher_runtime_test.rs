@@ -147,7 +147,7 @@ fn death_watch_completes_identify_once_and_never_answers_it_again_as_unknown_hos
 }
 
 #[test]
-fn watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model() {
+fn watcher_ignores_reap_when_disabled_by_the_model() {
   let clock = ManualClock(Rc::new(Cell::new(1_000_000)));
   let mut watcher = RemoteWatcher::new(registry(&clock));
   let (node1, node2) = (
@@ -163,8 +163,6 @@ fn watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model() {
   watcher.finish_address_terminated_publication();
   watcher.stop();
   assert!(watcher.reap_node_unreachable(node2.address(), Some(6)).is_none());
-  assert_eq!(watcher.recover_reachable(node1.address()), None);
-  watcher.quarantine_node(node1.address());
   assert!(watcher.node_state(node1.address()).reachability().is_unreachable());
 }
 
@@ -258,4 +256,25 @@ fn death_watch_heartbeat_rejects_mutants() {
     let error = replay_heartbeats(json).expect_err("mutated heartbeat effects must diverge");
     assert!(error.starts_with(&format!("{divergence} heartbeat effects")), "{error}");
   }
+}
+
+// `RemoteWatcher.scala:239-247`: the first watch of a node forgets that it was unreachable.
+#[test]
+fn a_node_that_was_quarantined_is_monitored_again_after_a_new_watch() {
+  let clock = ManualClock(Rc::new(Cell::new(1_000_000)));
+  let mut watcher = RemoteWatcher::new(registry(&clock));
+  let node = remote_addr();
+  let heartbeat = WatcherEffect::SendHeartbeat { address: node.clone() };
+  watcher.watch_remote(remote("b", 11), local("w", 1));
+  let (_, effects) = watcher.reap_node_unreachable(&node, Some(5)).expect("the watcher runs");
+  assert!(effects.contains(&WatcherEffect::Quarantine { address: node.clone(), uid: Some(5), harmless: false }));
+  watcher.finish_address_terminated_publication();
+  watcher.watch_remote(remote("c", 12), local("w", 1));
+  assert!(!watcher.heartbeat_tick().contains(&heartbeat), "another watch while the node is watched changes nothing");
+  watcher.terminated(&remote("b", 11), true, true);
+  watcher.terminated(&remote("c", 12), true, true);
+  assert!(watcher.node_state(&node).reachability().is_unreachable(), "only a new watch forgets it");
+
+  watcher.watch_remote(remote("d", 13), local("w", 1));
+  assert!(watcher.heartbeat_tick().contains(&heartbeat));
 }

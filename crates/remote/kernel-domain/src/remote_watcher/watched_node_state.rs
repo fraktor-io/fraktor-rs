@@ -17,7 +17,7 @@
 //! Pure per-node watched-count and reachability state machine for `RemoteWatcher`
 //! (`RemoteWatcher.scala:60-61,152-288`).
 
-use super::{NodeReachability, RecoveryDecision, UnreachableDecision};
+use super::{NodeReachability, UnreachableDecision};
 
 /// Pure value object tracking watched-actor count and reachability status for one remote node.
 ///
@@ -25,10 +25,8 @@ use super::{NodeReachability, RecoveryDecision, UnreachableDecision};
 /// - Nodes with `watched_count == 0` are excluded from heartbeats.
 /// - Transitioning a watched node from `Reachable` to `Unreachable` emits `AddressTerminated`
 ///   exactly once and optionally triggers quarantine when a peer UID is known.
-/// - Re-reachable recovery clears `Unreachable` back to `Reachable` unless the node is
-///   already `Quarantined`.
-/// - Removing the last watch clears transient `Unreachable` status while preserving
-///   `Quarantined`.
+/// - An `Unreachable` node stays so, even after its last watch is removed, until the first watch
+///   that follows (`watchNode`, `RemoteWatcher.scala:239-247`). Nothing else makes it `Reachable`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WatchedNodeState {
   watched_count: u32,
@@ -56,8 +54,8 @@ impl WatchedNodeState {
 
   /// Returns `true` iff this node should receive a heartbeat tick.
   ///
-  /// Zero-watched nodes, unreachable or quarantined nodes, stopped watchers, and
-  /// watchers currently publishing `AddressTerminated` are excluded.
+  /// Zero-watched nodes, unreachable nodes, stopped watchers, and watchers currently publishing
+  /// `AddressTerminated` are excluded.
   #[must_use]
   pub const fn should_send_heartbeat(&self, watcher_stopped: bool, publishing_address_terminated: bool) -> bool {
     !watcher_stopped
@@ -67,27 +65,24 @@ impl WatchedNodeState {
   }
 
   /// Registers a watch on a remote actor hosted on this node.
+  ///
+  /// The first watch forgets that the node was unreachable; a further one does not.
   #[must_use]
   pub const fn register_watch(&self) -> Self {
-    Self { watched_count: self.watched_count.saturating_add(1), reachability: self.reachability }
+    let reachability = if self.watched_count == 0 { NodeReachability::Reachable } else { self.reachability };
+    Self { watched_count: self.watched_count.saturating_add(1), reachability }
   }
 
   /// Removes a watch on a remote actor hosted on this node.
   ///
-  /// Returns `(next_state, removed_last_watch)`. Removing the last watch clears a
-  /// non-quarantined `Unreachable` state so future watches start fresh.
+  /// Returns `(next_state, removed_last_watch)`. The reachability does not change.
   #[must_use]
   pub const fn unregister_watch(&self) -> (Self, bool) {
     if self.watched_count == 0 {
       (*self, false)
-    } else if self.watched_count == 1 {
-      let next_reachability = match self.reachability {
-        | NodeReachability::Quarantined => NodeReachability::Quarantined,
-        | NodeReachability::Reachable | NodeReachability::Unreachable => NodeReachability::Reachable,
-      };
-      (Self { watched_count: 0, reachability: next_reachability }, true)
     } else {
-      (Self { watched_count: self.watched_count - 1, reachability: self.reachability }, false)
+      let watched_count = self.watched_count - 1;
+      (Self { watched_count, reachability: self.reachability }, watched_count == 0)
     }
   }
 
@@ -105,28 +100,6 @@ impl WatchedNodeState {
         UnreachableDecision::EmitAddressTerminated { trigger_quarantine: has_known_uid },
       ),
       | NodeReachability::Unreachable => (*self, UnreachableDecision::AlreadyUnreachable),
-      | NodeReachability::Quarantined => (*self, UnreachableDecision::AlreadyQuarantined),
-    }
-  }
-
-  /// Seals this node as quarantined, blocking re-reachable recovery and heartbeats.
-  #[must_use]
-  pub const fn mark_quarantined(&self) -> Self {
-    Self { watched_count: self.watched_count, reachability: NodeReachability::Quarantined }
-  }
-
-  /// Evaluates a re-reachable heartbeat recovery observation.
-  ///
-  /// Clears `Unreachable` back to `Reachable` when the node has not been quarantined.
-  #[must_use]
-  pub const fn mark_reachable(&self) -> (Self, RecoveryDecision) {
-    match self.reachability {
-      | NodeReachability::Reachable => (*self, RecoveryDecision::AlreadyReachable),
-      | NodeReachability::Unreachable => (
-        Self { watched_count: self.watched_count, reachability: NodeReachability::Reachable },
-        RecoveryDecision::Recovered,
-      ),
-      | NodeReachability::Quarantined => (*self, RecoveryDecision::BlockedByQuarantine),
     }
   }
 }

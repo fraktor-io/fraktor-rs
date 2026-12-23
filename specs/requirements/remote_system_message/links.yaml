@@ -33,7 +33,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     - crates/remote/kernel/tests/system_message_acker_spec.rs::send_ack_for_expected_message
     - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_delivered_with_real_actors
     pekko_sources:
@@ -54,7 +54,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     - crates/remote/kernel/tests/system_message_acker_spec.rs::send_ack_for_duplicate_message
     - crates/remote/kernel/tests/system_message_acker_spec.rs::send_nack_for_unexpected_message
     - crates/remote/kernel/tests/system_message_acker_spec.rs::send_nack_for_unexpected_first_message
@@ -81,7 +81,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_flushed_on_shutdown
     - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_resent_when_some_in_the_middle_are_lost
     - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_resent_when_first_is_lost
@@ -107,7 +107,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_ignored_when_ack_is_from_stale_remote_incarnation
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:114-118
@@ -130,7 +130,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-199
@@ -149,7 +149,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-283
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-315
@@ -172,7 +172,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::stopped_stage_does_not_reopen_on_new_incarnation
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-138
@@ -195,7 +195,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_delivered_when_concurrent_idle_stopping
     - crates/remote/kernel/tests/system_message_delivery_spec.rs::not_be_delivered_when_concurrent_idle_stopping
     pekko_sources:
@@ -220,7 +220,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:114-118
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
@@ -243,7 +243,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-606
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-283
@@ -251,15 +251,20 @@ scenarios:
   SCN-RSM-011:
     quint_runs:
     - stageChecksAnnouncedIncarnationTest
+    - clearComparesIncarnationsNotUidsTest
     quint_invariants:
     - retainsUnacknowledged
+    - clearsOnlyNoticedIncarnation
     quint_actions:
     - requestClear
     - clearDelivery
+    - newIncarnation
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::a_clear_for_an_incarnation_the_stage_has_not_seen_keeps_the_messages
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::a_clear_for_the_earlier_incarnation_applies_after_the_stage_moved_on
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-594
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:278-283
@@ -280,7 +285,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:140-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-235
@@ -363,6 +368,16 @@ negative_control_runs:
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-235
+  bugClearByUidTest:
+    ears_ids:
+    - EARS-RSM-011
+    breaks:
+    - clearsOnlyNoticedIncarnation
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:278-283
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-606
   bugKeepUnexecutedOnStopTest:
     ears_ids:
     - EARS-RSM-008
@@ -461,11 +476,10 @@ source_cases:
 gaps:
 - id: GAP-RSM-001
   issue: '#1'
-  reason: EARS-RSM-009〜012（アイドル停止・世代交代・ClearSystemMessageDelivery 世代判定・応答待ち行列）の負の対照 Quint run は後続のフォーマル検証拡充で追加する。
+  reason: EARS-RSM-009・010・012（アイドル停止・世代交代・応答待ち行列）の負の対照 Quint run は後続のフォーマル検証拡充で追加する。
   ears_ids:
   - EARS-RSM-009
   - EARS-RSM-010
-  - EARS-RSM-011
   - EARS-RSM-012
 - id: GAP-RSM-002
   issue: '#1'

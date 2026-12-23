@@ -20,7 +20,7 @@
 //! Sans-IO `RemoteWatcher` state machine (`RemoteWatcher.scala:103-342`).
 //!
 //! Pure node-tracking, heartbeat-exclusion, single `AddressTerminated` emission,
-//! quarantine, recovery, and callback-reentrancy judgments are delegated to
+//! reachability, and callback-reentrancy judgments are delegated to
 //! `fraktor_remote_kernel_domain::remote_watcher`.
 
 mod death_watch_event;
@@ -43,9 +43,7 @@ use alloc::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::remote_watcher::{
-  NodeReachability, RecoveryDecision, ReentrancyDecision, UnreachableDecision, WatchedNodeState,
-};
+use fraktor_remote_kernel_domain::remote_watcher::{ReentrancyDecision, UnreachableDecision, WatchedNodeState};
 
 use crate::kernel::failure_detector::{FailureDetector, FailureDetectorRegistry};
 
@@ -104,14 +102,10 @@ where
     }
 
     let addr = watchee.address().clone();
-    if !self.watchee_by_nodes.contains_key(&addr) {
-      let current = self.node_state(&addr);
-      if current.reachability() == NodeReachability::Unreachable {
-        let (recovered, _) = current.mark_reachable();
-        self.node_states.insert(addr.clone(), recovered);
-        self.failure_detector.remove(&addr);
-        self.emitted_address_terminated.remove(&addr);
-      }
+    if !self.watchee_by_nodes.contains_key(&addr) && self.node_state(&addr).reachability().is_unreachable() {
+      // The first watch after the node was unreachable: `register_watch` below makes it reachable.
+      self.failure_detector.remove(&addr);
+      self.emitted_address_terminated.remove(&addr);
     }
 
     let first_watcher_for_watchee = !self.watching.contains_key(&watchee);
@@ -166,11 +160,10 @@ where
       }
     }
 
-    let prev = self.node_state(&addr);
-    let (next_state, removed_last) = prev.unregister_watch();
+    let (next_state, removed_last) = self.node_state(&addr).unregister_watch();
     self.node_states.insert(addr.clone(), next_state);
     if removed_last {
-      self.cleanup_unwatched_node(&addr, prev.reachability());
+      self.cleanup_unwatched_node(&addr);
     }
     (decision, removed_last, effects)
   }
@@ -279,33 +272,6 @@ where
     self.deferred_commands.drain(..).collect()
   }
 
-  /// Seals `address` as quarantined, blocking future recovery and heartbeats.
-  ///
-  /// Does nothing once stopped.
-  pub fn quarantine_node(&mut self, address: &Address) {
-    if self.stopped {
-      return;
-    }
-    let next_state = self.node_state(address).mark_quarantined();
-    self.node_states.insert(address.clone(), next_state);
-  }
-
-  /// Marks `address` reachable again if it has not been quarantined.
-  ///
-  /// Returns `None` without changing state once stopped.
-  pub fn recover_reachable(&mut self, address: &Address) -> Option<RecoveryDecision> {
-    if self.stopped {
-      return None;
-    }
-    let (next_state, decision) = self.node_state(address).mark_reachable();
-    self.node_states.insert(address.clone(), next_state);
-    if decision.cleared_unreachable() {
-      self.emitted_address_terminated.remove(address);
-      self.failure_detector.remove(address);
-    }
-    Some(decision)
-  }
-
   /// Handles `Terminated(watchee)` (`RemoteWatcher.scala:290-303`).
   pub fn terminated(
     &mut self,
@@ -335,7 +301,6 @@ where
     }
 
     let mut removed_last_any = false;
-    let prev_reach = self.node_state(&addr).reachability();
     let mut state = self.node_state(&addr);
     for _ in 0..removed_watchers.len() {
       let (next, removed_last) = state.unregister_watch();
@@ -344,7 +309,7 @@ where
     }
     self.node_states.insert(addr.clone(), state);
     if removed_last_any {
-      self.cleanup_unwatched_node(&addr, prev_reach);
+      self.cleanup_unwatched_node(&addr);
     }
     effects
   }
@@ -387,18 +352,15 @@ where
     self.deferred_commands.len()
   }
 
-  /// Number of `AddressTerminated` events currently recorded for `address`.
+  /// Number of `AddressTerminated` events recorded for `address` since it was last made reachable.
   #[must_use]
   pub fn emitted_address_terminated_count(&self, address: &Address) -> u32 {
     self.emitted_address_terminated.get(address).copied().unwrap_or(0)
   }
 
-  fn cleanup_unwatched_node(&mut self, addr: &Address, prev_reachability: NodeReachability) {
+  fn cleanup_unwatched_node(&mut self, addr: &Address) {
     self.watchee_by_nodes.remove(addr);
     self.address_uids.remove(addr);
     self.failure_detector.remove(addr);
-    if !prev_reachability.is_quarantined() {
-      self.emitted_address_terminated.remove(addr);
-    }
   }
 }

@@ -18,10 +18,9 @@ ledger:
 scenarios:
   SCN-RWT-001:
     quint_runs:
-    - zeroWatchedExcludedFromHeartbeatsTest
+    - unwatchedNodeGetsNoHeartbeatTest
     quint_invariants:
-    - zeroWatchedExcludedFromHeartbeats
-    - countsNonNegative
+    - monitorsOnlyLiveNodes
     quint_actions:
     - heartbeatTick
     - watch
@@ -29,24 +28,24 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_matches_quint_spec
     - crates/remote/kernel/tests/remote_watcher_spec.rs::have_correct_interaction_when_watching
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:284-318
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:111-168
   SCN-RWT-002:
     quint_runs:
-    - singleAddressTerminatedAndQuarantineTriggerTest
+    - nodeIsReportedOnceTest
     quint_invariants:
-    - singleAddressTerminated
+    - reportsOnce
     quint_actions:
     - watch
-    - reapUnreachable
+    - reap
     - finishPublication
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_matches_quint_spec
     - crates/remote/kernel/tests/remote_watcher_spec.rs::generate_address_terminated_when_missing_heartbeats
     - crates/remote/kernel/tests/remote_watcher_spec.rs::generate_address_terminated_when_missing_first_heartbeat
     pekko_sources:
@@ -54,42 +53,44 @@ scenarios:
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:170-240
   SCN-RWT-003:
     quint_runs:
-    - reReachableRecoveryBeforeQuarantineTest
+    - firstWatchAfterTheLastUnwatchStartsOverTest
     quint_invariants:
-    - singleAddressTerminated
+    - givesUpWhatItReported
     quint_actions:
     - watch
-    - reapUnreachable
+    - unwatch
+    - reap
     - finishPublication
-    - recoverReachable
     - heartbeatTick
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_matches_quint_spec
     - crates/remote/kernel/tests/remote_watcher_spec.rs::generate_address_terminated_for_new_watch_after_broken_connection_reestablished_and_broken_again
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-247
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:242-320
   SCN-RWT-004:
     quint_runs:
-    - quarantineBlocksRecoveryTest
+    - firstWatchAfterTheLastUnwatchStartsOverTest
     quint_invariants:
-    - quarantineBlocksRecovery
+    - onlyFirstWatchForgets
+    - monitorsOnlyLiveNodes
     quint_actions:
-    - quarantineNode
-    - recoverReachable
+    - watch
+    - unwatch
     - heartbeatTick
-    - reapUnreachable
+    - reap
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_matches_quint_spec
+    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::a_node_that_was_quarantined_is_monitored_again_after_a_new_watch
     pekko_sources:
-    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-288
   SCN-RWT-005:
     quint_runs:
-    - reentrantWatchDeferredDuringPublicationAndStopRejectsTest
+    - commandsWaitForThePublicationTest
     quint_invariants:
     - publicationSerialized
     - stoppedRejectsCommands
@@ -97,12 +98,12 @@ scenarios:
     - watch
     - unwatch
     - finishPublication
-    - stopWatcher
+    - stop
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
-    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_matches_quint_spec
+    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::watcher_ignores_reap_when_disabled_by_the_model
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-161
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
@@ -123,34 +124,61 @@ scenarios:
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala:112-121
 negative_control_runs:
-  bugHeartbeatUnwatchedTest:
+  bugHeartbeatsUnwatchedTest:
     ears_ids:
     - EARS-RWT-001
     breaks:
-    - zeroWatchedExcludedFromHeartbeats
+    - monitorsOnlyLiveNodes
     mbt_replays:
     - mbt-replays/remote-watcher-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-318
-  bugDuplicateAddressTerminatedTest:
+  bugReportsTwiceTest:
     ears_ids:
     - EARS-RWT-002
     breaks:
-    - singleAddressTerminated
+    - reportsOnce
     mbt_replays:
     - mbt-replays/remote-watcher-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-203
-  bugRecoverQuarantinedTest:
+  bugNeverForgetsUnreachableTest:
     ears_ids:
     - EARS-RWT-003
     breaks:
-    - quarantineBlocksRecovery
+    - onlyFirstWatchForgets
     mbt_replays:
     - mbt-replays/remote-watcher-mutants.json
     pekko_sources:
-    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
-  bugWatchAppliedDuringPublicationTest:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-247
+  bugForgetsOnLastUnwatchTest:
+    ears_ids:
+    - EARS-RWT-003
+    breaks:
+    - onlyFirstWatchForgets
+    mbt_replays:
+    - mbt-replays/remote-watcher-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:284-288
+  bugForgetsOnAnyWatchTest:
+    ears_ids:
+    - EARS-RWT-003
+    breaks:
+    - onlyFirstWatchForgets
+    mbt_replays:
+    - mbt-replays/remote-watcher-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-247
+  bugHeartbeatsUnreachableTest:
+    ears_ids:
+    - EARS-RWT-003
+    breaks:
+    - monitorsOnlyLiveNodes
+    mbt_replays:
+    - mbt-replays/remote-watcher-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-318
+  bugAppliesDuringPublicationTest:
     ears_ids:
     - EARS-RWT-004
     breaks:
@@ -159,12 +187,13 @@ negative_control_runs:
     - mbt-replays/remote-watcher-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
-  bugWatchAppliedAfterStopTest:
+  bugAppliesAfterStopTest:
     ears_ids:
     - EARS-RWT-005
     breaks:
     - stoppedRejectsCommands
-    mbt_excluded_reason: The runtime has no switch that accepts commands after stop. remote_watcher_runtime_test.rs::watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model and the reject_stopped step of the positive replay check the stopped guard instead.
+    mbt_replays:
+    - mbt-replays/remote-watcher-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-150
 source_cases:

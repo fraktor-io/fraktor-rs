@@ -14,13 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/remote/kernel/specs/remote_system_message.qnt` against
-//! `SystemMessageDelivery` and `SystemMessageAcker` (#441).
+//! Replay of `specs/remote_system_message.qnt` on `SystemMessageDelivery` and `SystemMessageAcker`
+//! (#441).
 
 mod support {
-  mod remote_mbt;
+  mod quint_replay;
 
-  pub(super) use remote_mbt::{call, load, mismatch};
+  pub(super) use quint_replay::{drive, Picks, Replayed};
 }
 
 use std::collections::BTreeSet;
@@ -31,15 +31,16 @@ use fraktor_remote_kernel::kernel::system_message::{
   SystemMessageReply,
 };
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
+use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};
-use support::{call, load, mismatch};
+use support::{drive, Picks, Replayed};
 
 fn unit(tag: &str) -> Value {
-  json!({ "tag": tag, "value": { "#tup": [] } })
+  json!({ "tag": tag, "value": null })
 }
 
 fn set_value(items: impl IntoIterator<Item = u64>) -> Value {
-  json!({ "#set": items.into_iter().collect::<Vec<_>>() })
+  json!(items.into_iter().collect::<BTreeSet<_>>())
 }
 
 fn reply_kind_json(kind: ReplyKind) -> Value {
@@ -57,17 +58,13 @@ fn admitted_reply_json(admitted: AdmittedReply) -> Value {
   })
 }
 
-fn parse_reply(expr: &str) -> SystemMessageReply {
-  let (name, args) = call(expr);
-  assert_eq!(name, "reply", "unexpected reply expression {expr}");
-  let kind = match args[0] {
-    | "Ack" => ReplyKind::Ack,
-    | "Nack" => ReplyKind::Nack,
-    | other => panic!("unexpected reply kind {other}"),
+fn picked_reply(picks: &Picks<'_>) -> SystemMessageReply {
+  let kind = match picks.get::<Value>("kind")["tag"].as_str() {
+    | Some("Ack") => ReplyKind::Ack,
+    | Some("Nack") => ReplyKind::Nack,
+    | other => panic!("unexpected reply kind {other:?}"),
   };
-  let uid: u64 = args[1].parse().expect("reply uid");
-  let seq: u64 = args[2].parse().expect("reply seq");
-  SystemMessageReply::new(kind, uid, SeqNo::new(seq))
+  SystemMessageReply::new(kind, picks.get("uid"), SeqNo::new(picks.get("seq")))
 }
 
 struct Harness {
@@ -78,98 +75,94 @@ struct Harness {
 }
 
 impl Harness {
-  fn new() -> Self {
+  fn new(peer: u64) -> Self {
     Self {
-      delivery: SystemMessageDelivery::new(1, 2, 2, 2),
+      delivery: SystemMessageDelivery::new(peer, 2, 2, 2),
       acker: SystemMessageAcker::new(),
       wire: BTreeSet::new(),
       next_payload: 1,
     }
   }
 
-  fn apply(&mut self, action: &str) -> Value {
-    let (name, args) = call(action);
-    match name {
-      | "init" => *self = Self::new(),
-      | "offer" | "offerWith" => {
-        let payload = self.next_payload;
-        self.next_payload += 1;
-        match self.delivery.offer(payload) {
-          | OfferOutcome::Sent(env) => {
-            self.wire.insert(env.seq_no().raw());
-          },
-          | OfferOutcome::Expired => self.wire.clear(),
-          | OfferOutcome::Buffered(_) | OfferOutcome::OverflowQuarantined | OfferOutcome::Rejected => {},
-        }
+  fn offer(&mut self) {
+    let payload = self.next_payload;
+    self.next_payload += 1;
+    match self.delivery.offer(payload) {
+      | OfferOutcome::Sent(env) => {
+        self.wire.insert(env.seq_no().raw());
       },
-      | "loseCopy" => {
-        let seq: u64 = args[0].parse().expect("seq");
-        assert!(self.wire.remove(&seq), "wire must contain {seq}");
-      },
-      | "receive" | "receiveWith" => {
-        let from: u64 = args[0].parse().expect("from");
-        let seq: u64 = args[1].parse().expect("seq");
-        assert!(self.acker.receive(from, SeqNo::new(seq)).is_some());
-      },
+      | OfferOutcome::Expired => self.wire.clear(),
+      | OfferOutcome::Buffered(_) | OfferOutcome::OverflowQuarantined | OfferOutcome::Rejected => {},
+    }
+  }
+
+  fn resend_tick(&mut self) {
+    assert!(self.delivery.resend_tick());
+    if self.delivery.decision() == DeliveryDecision::Expired {
+      self.wire.clear();
+    }
+  }
+
+  fn resend(&mut self) {
+    if let Some(env) = self.delivery.resend() {
+      self.wire.insert(env.seq_no().raw());
+    }
+  }
+
+  fn stop(&mut self) {
+    assert!(self.delivery.stop());
+    self.wire.clear();
+  }
+
+  fn receive(&mut self, from: u64, seq: u64) {
+    assert!(self.acker.receive(from, SeqNo::new(seq)).is_some());
+  }
+}
+
+impl Replayed for Harness {
+  fn apply(&mut self, action: &str, picks: &Picks<'_>) {
+    match action {
+      | "init" => *self = Self::new(picks.get("firstUid")),
+      | "offer" | "forgetInFlight" | "overflow" | "skipOfferDeadline" => self.offer(),
+      | "loseCopy" => assert!(self.wire.remove(&picks.get("seq")), "the wire holds the copy"),
+      | "receive" => self.receive(picks.get("uid"), picks.get("seq")),
+      | "duplicate" | "sharedSequence" => self.receive(2, 1),
       | "acceptReply" => {
         let receipt = self.acker.last_receipt().expect("receipt exists");
         assert_eq!(receipt.origin_uid(), 1);
         let reply = SystemMessageReply::new(receipt.reply_kind(), self.delivery.peer(), receipt.reply_seq());
         assert!(self.delivery.defer_reply(reply));
       },
-      | "untrustedReply" | "deferReplyWith" => {
-        let _admitted = self.delivery.defer_reply(parse_reply(args[0]));
+      | "untrustedReply" => {
+        let reply = picked_reply(picks);
+        assert_eq!(self.delivery.defer_reply(reply), reply.uid() == self.delivery.peer());
       },
-      | "beginReply" => {
-        assert!(self.delivery.begin_reply().is_some());
+      | "staleReply" => {
+        let reply = SystemMessageReply::new(ReplyKind::Ack, 3 - self.delivery.peer(), SeqNo::FIRST);
+        assert!(!self.delivery.defer_reply(reply));
       },
-      | "completeReply" | "completeReplyWith" => {
-        assert!(self.delivery.complete_reply().is_some());
-      },
-      | "resendTick" | "resendTickWith" => {
-        assert!(self.delivery.resend_tick());
-        if self.delivery.decision() == DeliveryDecision::Expired {
-          self.wire.clear();
-        }
-      },
-      | "resend" | "resendWith" | "reentrantResend" => {
-        if let Some(env) = self.delivery.resend() {
-          self.wire.insert(env.seq_no().raw());
-        }
-      },
+      | "beginReply" => assert!(self.delivery.begin_reply().is_some()),
+      | "completeReply" | "futureReply" | "skipAckThree" => assert!(self.delivery.complete_reply().is_some()),
+      | "resendTick" | "skipRetryDeadline" => self.resend_tick(),
+      | "resend" | "resendInAck" | "reentrantResend" => self.resend(),
       | "idleTransport" => {
         assert!(self.delivery.idle_transport());
         self.wire.clear();
       },
-      | "resumeTransport" => {
-        assert!(self.delivery.resume_transport());
-      },
-      | "upstreamFinished" => {
-        assert!(self.delivery.upstream_finished());
-      },
-      | "waitWithoutAck" => {
-        assert!(self.delivery.wait_without_ack());
-      },
-      | "stopStage" | "stopWith" => {
-        assert!(self.delivery.stop());
-        self.wire.clear();
-      },
-      | "requestClear" => {
-        let inc: u64 = args[0].parse().expect("incarnation");
-        assert!(self.delivery.request_clear(inc));
-      },
-      | "clearDelivery" => {
-        let inc: u64 = args[0].parse().expect("incarnation");
-        assert!(self.delivery.clear_delivery(inc));
-      },
+      | "resumeTransport" => assert!(self.delivery.resume_transport()),
+      | "upstreamFinished" => assert!(self.delivery.upstream_finished()),
+      | "waitWithoutAck" => assert!(self.delivery.wait_without_ack()),
+      | "stopStage" | "keepOnStop" => self.stop(),
+      | "requestClear" => assert!(self.delivery.request_clear(picks.get("uid"))),
+      | "clearDelivery" => assert!(self.delivery.clear_delivery(picks.get("incarnation"))),
+      | "clearByUid" => assert!(self.delivery.clear_delivery(picks.get("notice"))),
       | "newIncarnation" => {
-        assert!(self.delivery.new_incarnation(2));
+        assert!(self.delivery.new_incarnation(3 - self.delivery.peer()));
         self.acker.reset();
         self.wire.clear();
       },
       | other => panic!("unexpected Quint action: {other}"),
     }
-    self.observe()
   }
 
   fn observe(&self) -> Value {
@@ -214,7 +207,7 @@ impl Harness {
         "ackAge": self.delivery.ack_age(),
         "acked": self.delivery.window().acked().raw(),
         "callback": callback,
-        "clearNotices": set_value(self.delivery.clear_notices().iter().copied()),
+        "clearNotices": set_value(self.delivery.clear_notices().iter().copied().map(u64::from)),
         "deadLetters": self.delivery.dead_letters().len(),
         "decision": decision,
         "firstSender": self.acker.last_received(1).raw(),
@@ -236,58 +229,88 @@ impl Harness {
   }
 }
 
-#[test]
-fn remote_system_message_runs_replay() {
-  let runs = load::<Value>(include_str!("remote_system_message_traces.json"));
-  assert_eq!(runs.len(), 11);
-  for (run, rows) in runs {
-    let mut harness = Harness::new();
-    let diff = mismatch(&rows, |action| harness.apply(action));
-    assert!(diff.is_none(), "{run}: {diff:#?}");
+fn config(step: &str, samples: usize) -> Config<RunConfig> {
+  Config {
+    test_name: format!("remote_system_message {step}"),
+    gen_config: RunConfig {
+      spec: "specs/remote_system_message.qnt".into(),
+      main: None,
+      init: Some("init".to_owned()),
+      step: Some(step.to_owned()),
+      max_samples: Some(samples),
+      max_steps: Some(25),
+      seed: "0x444".to_owned(),
+    },
   }
 }
 
 #[test]
-fn remote_system_message_rejects_each_mutant() {
-  let traces = load::<Value>(include_str!("remote_system_message_bug_runs_traces.json"));
-  assert_eq!(traces.len(), 11);
-  let (s1, s0, s12, s123) = (set_value([1]), set_value([]), set_value([1, 2]), set_value([1, 2, 3]));
-  let cases = [
-    ("bugForgetSentBeforeAckTest", 1, "offerWith(true, false, true)", "/pending", &s1, &s0),
-    ("bugOverflowWithoutQuarantineTest", 3, "offerWith(false, true, true)", "/pending", &s12, &s123),
-    (
-      "bugDeliverDuplicateTest",
-      2,
-      "receiveWith(2, 1, false, true)",
-      "/reception/value/delivered",
-      &json!(false),
-      &json!(true),
-    ),
-    ("bugShareSequenceAcrossSendersTest", 3, "receiveWith(2, 1, true, false)", "/otherSender", &json!(1), &json!(0)),
-    (
-      "bugAcceptOldUidReplyTest",
-      2,
-      "deferReplyWith(reply(Ack, 2, 1), false)",
-      "/waitingReplies",
-      &json!([]),
-      &json!([{ "peerAtReceipt": 1, "reply": { "kind": unit("Ack"), "seq": 1, "uid": 2 } }]),
-    ),
-    ("bugAcceptFutureReplyTest", 4, "completeReplyWith(TrustFuture)", "/acked", &json!(0), &json!(1)),
-    ("bugSkipAckThreeTest", 12, "completeReplyWith(SkipAckThree)", "/acked", &json!(3), &json!(1)),
-    ("bugRetryInsideAckCallbackTest", 7, "resendWith(true)", "/retryHead", &json!(1), &json!(2)),
-    ("bugKeepUnexecutedOnStopTest", 7, "stopWith(false)", "/pending", &s0, &s12),
-    ("bugOfferAfterDeadlineTest", 4, "offerWith(true, true, false)", "/phase/tag", &json!("Stopped"), &json!("Open")),
-    ("bugRetryAfterDeadlineTest", 4, "resendTickWith(false)", "/phase/tag", &json!("Stopped"), &json!("Open")),
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_system_message_matches_quint_spec() {
+  let expected = [
+    "acceptReply",
+    "beginReply",
+    "clearDelivery",
+    "completeReply",
+    "idleTransport",
+    "init",
+    "loseCopy",
+    "newIncarnation",
+    "offer",
+    "receive",
+    "reentrantResend",
+    "requestClear",
+    "resend",
+    "resendTick",
+    "resumeTransport",
+    "stopStage",
+    "untrustedReply",
+    "upstreamFinished",
+    "waitWithoutAck",
   ];
-  for (run, exp_step, exp_act, ptr, exp_actual, exp_mutant) in cases {
-    let mut harness = Harness::new();
-    let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("mutant must diverge");
-    assert_eq!((diff.step, diff.action.as_str()), (exp_step, exp_act), "{run}");
-    assert_eq!(
-      (diff.actual["delivery"].pointer(ptr), diff.expected["delivery"].pointer(ptr)),
-      (Some(exp_actual), Some(exp_mutant)),
-      "{run}"
-    );
+  let (driver, log) = drive("step", Harness::new(1));
+  assert_eq!(log.assert_followed(run_test(driver, config("step", 400))), expected.map(str::to_owned).into());
+}
+
+/// Every walk below also takes one broken action. The replay must stop there, and only on what the
+/// broken rule governs.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_system_message_rejects_each_mutant() {
+  let cleared = [
+    "delivery.acked",
+    "delivery.ackAge",
+    "delivery.deadLetters",
+    "delivery.decision",
+    "delivery.highest",
+    "delivery.incarnation",
+    "delivery.pending",
+    "delivery.retryHead",
+  ];
+  let ended = [
+    &cleared[..],
+    &["delivery.phase", "delivery.quarantineOnStop", "wire"],
+    &["delivery.callback", "delivery.clearNotices", "delivery.waitingReplies"],
+  ]
+  .concat();
+  let replied = ["delivery.acked", "delivery.pending", "delivery.phase", "delivery.retryHead"];
+  let received = ["delivery.firstSender", "delivery.otherSender", "delivery.reception"];
+  for (step, action, governed) in [
+    ("mutantForgetInFlightStep", "forgetInFlight", ["delivery.pending"].as_slice()),
+    ("mutantOverflowStep", "overflow", &[&ended[..], &["delivery.peerQuarantined"]].concat()),
+    ("mutantDuplicateStep", "duplicate", &received),
+    ("mutantSharedSequenceStep", "sharedSequence", &received),
+    ("mutantStaleReplyStep", "staleReply", &["delivery.waitingReplies"]),
+    ("mutantFutureReplyStep", "futureReply", &ended),
+    ("mutantSkipAckThreeStep", "skipAckThree", &replied),
+    ("mutantResendInAckStep", "resendInAck", &[&cleared[..], &["wire"]].concat()),
+    ("mutantKeepOnStopStep", "keepOnStop", &ended),
+    ("mutantSkipOfferDeadlineStep", "skipOfferDeadline", &ended),
+    ("mutantSkipRetryDeadlineStep", "skipRetryDeadline", &ended),
+    ("mutantClearByUidStep", "clearByUid", &cleared),
+  ] {
+    let (driver, log) = drive(step, Harness::new(1));
+    log.assert_rejected(run_test(driver, config(step, 4000)), &[action], governed);
   }
 }
 
@@ -307,10 +330,10 @@ fn request_clear_accepts_non_adjacent_prior_peer_uid() {
   assert!(matches!(delivery.offer(10_u64), OfferOutcome::Sent(_)));
   assert!(matches!(delivery.offer(20_u64), OfferOutcome::Sent(_)));
   assert!(delivery.new_incarnation(500));
-  assert!(!delivery.request_clear(499));
   assert!(delivery.request_clear(100));
-  assert!(delivery.clear_delivery(100));
+  assert!(!delivery.request_clear(499), "the notice for the incarnation before UID 500 waits already");
+  assert!(delivery.clear_delivery(1));
   assert!(delivery.window().is_empty());
-  assert_eq!(delivery.incarnation(), 500);
+  assert_eq!(delivery.incarnation(), 2);
   assert_eq!(delivery.dead_letters(), &[10, 20]);
 }

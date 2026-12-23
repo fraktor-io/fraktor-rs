@@ -22,7 +22,10 @@ use alloc::{
   vec::Vec,
 };
 
-use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, DeliveryWindow, ReplyKind, SeqNo};
+use fraktor_remote_kernel_domain::{
+  association_state::AssociationIncarnation,
+  system_message::{DeliveryPhase, DeliveryWindow, ReplyKind, SeqNo},
+};
 
 use super::{AdmittedReply, DeliveryCallback, DeliveryDecision, OfferOutcome};
 use crate::kernel::system_message::{SystemMessageEnvelope, SystemMessageReply};
@@ -36,9 +39,9 @@ use crate::kernel::system_message::{SystemMessageEnvelope, SystemMessageReply};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemMessageDelivery<T> {
   peer: u64,
-  prior_peer: Option<u64>,
+  peer_incarnation: u32,
   peer_quarantined: bool,
-  incarnation: u64,
+  incarnation: u32,
   phase: DeliveryPhase,
   window: DeliveryWindow,
   unacknowledged: VecDeque<SystemMessageEnvelope<T>>,
@@ -52,7 +55,7 @@ pub struct SystemMessageDelivery<T> {
   waiting_replies: VecDeque<AdmittedReply>,
   reply_capacity: usize,
   callback: DeliveryCallback,
-  clear_notices: BTreeSet<u64>,
+  clear_notices: BTreeSet<u32>,
 }
 
 impl<T> SystemMessageDelivery<T> {
@@ -62,9 +65,9 @@ impl<T> SystemMessageDelivery<T> {
   pub const fn new(peer: u64, capacity: u64, reply_capacity: usize, give_up_age: u32) -> Self {
     Self {
       peer,
-      prior_peer: None,
+      peer_incarnation: AssociationIncarnation::INITIAL_INCARNATION,
       peer_quarantined: false,
-      incarnation: peer,
+      incarnation: AssociationIncarnation::INITIAL_INCARNATION,
       phase: DeliveryPhase::Open,
       window: DeliveryWindow::new(capacity),
       unacknowledged: VecDeque::new(),
@@ -94,9 +97,10 @@ impl<T> SystemMessageDelivery<T> {
     self.peer_quarantined
   }
 
-  /// Last peer incarnation observed by this delivery stage.
+  /// Number of the peer incarnation this stage observed last. The first one is
+  /// [`AssociationIncarnation::INITIAL_INCARNATION`], and each new peer UID adds one.
   #[must_use]
-  pub const fn incarnation(&self) -> u64 {
+  pub const fn incarnation(&self) -> u32 {
     self.incarnation
   }
 
@@ -168,7 +172,7 @@ impl<T> SystemMessageDelivery<T> {
 
   /// Pending `ClearSystemMessageDelivery(incarnation)` notices awaiting [`Self::clear_delivery`].
   #[must_use]
-  pub const fn clear_notices(&self) -> &BTreeSet<u64> {
+  pub const fn clear_notices(&self) -> &BTreeSet<u32> {
     &self.clear_notices
   }
 
@@ -191,7 +195,7 @@ impl<T> SystemMessageDelivery<T> {
       self.dead_letters.push(payload);
       return OfferOutcome::OverflowQuarantined;
     }
-    if self.incarnation != self.peer {
+    if self.incarnation != self.peer_incarnation {
       self.clear_queues();
     }
     if self.is_deadline_expired() {
@@ -299,7 +303,7 @@ impl<T> SystemMessageDelivery<T> {
     if !self.phase.is_running() || self.idle || self.in_callback() || self.resend_queue.is_empty() {
       return None;
     }
-    if self.incarnation != self.peer {
+    if self.incarnation != self.peer_incarnation {
       self.clear_queues();
       return None;
     }
@@ -359,29 +363,26 @@ impl<T> SystemMessageDelivery<T> {
     true
   }
 
-  /// Enqueues a `ClearSystemMessageDelivery(incarnation)` notice for the current or immediately prior
-  /// peer incarnation (`Association.scala:584-606`).
-  pub fn request_clear(&mut self, incarnation: u64) -> bool {
-    if self.phase.is_stopped() || self.clear_notices.contains(&incarnation) {
+  /// Enqueues a `ClearSystemMessageDelivery` notice because `uid` was quarantined
+  /// (`Association.scala:554-606`): for the current incarnation if `uid` is the current peer, and for
+  /// the one before it otherwise.
+  ///
+  /// Returns `false` when stopped, when the current peer is quarantined already, or when the same
+  /// notice still waits.
+  pub fn request_clear(&mut self, uid: u64) -> bool {
+    if self.phase.is_stopped() || (uid == self.peer && self.peer_quarantined) {
       return false;
     }
-    if incarnation == self.peer {
-      if self.peer_quarantined {
-        return false;
-      }
+    if uid == self.peer {
       self.quarantine_peer();
-      true
-    } else if self.prior_peer == Some(incarnation) {
-      self.clear_notices.insert(incarnation);
-      true
-    } else {
-      false
+      return true;
     }
+    self.clear_notices.insert(self.peer_incarnation - 1)
   }
 
   /// Processes a pending `ClearSystemMessageDelivery(incarnation)` notice, clearing queues only when
   /// `incarnation <= self.incarnation` (`SystemMessageDelivery.scala:278-283`).
-  pub fn clear_delivery(&mut self, incarnation: u64) -> bool {
+  pub fn clear_delivery(&mut self, incarnation: u32) -> bool {
     if self.phase.is_stopped() || self.in_callback() || !self.clear_notices.remove(&incarnation) {
       return false;
     }
@@ -391,7 +392,7 @@ impl<T> SystemMessageDelivery<T> {
     true
   }
 
-  /// Records that the association transitioned to a new peer incarnation `next_peer`.
+  /// Records that the association transitioned to a new peer incarnation with the UID `next_peer`.
   ///
   /// The stage preserves queued replies and detects the incarnation change lazily on the next
   /// `offer` or `resend`.
@@ -399,8 +400,8 @@ impl<T> SystemMessageDelivery<T> {
     if self.phase.is_stopped() || next_peer == self.peer {
       return false;
     }
-    self.prior_peer = Some(self.peer);
     self.peer = next_peer;
+    self.peer_incarnation = self.peer_incarnation.saturating_add(1);
     self.peer_quarantined = false;
     self.idle = false;
     self.decision = DeliveryDecision::None;
@@ -418,7 +419,7 @@ impl<T> SystemMessageDelivery<T> {
     self.resend_queue.clear();
     let (cleared, _discarded) = self.window.clear();
     self.window = cleared;
-    self.incarnation = self.peer;
+    self.incarnation = self.peer_incarnation;
     self.ack_age = 0;
     self.decision = DeliveryDecision::None;
   }
@@ -440,7 +441,7 @@ impl<T> SystemMessageDelivery<T> {
 
   fn quarantine_peer(&mut self) {
     if !self.peer_quarantined {
-      self.clear_notices.insert(self.peer);
+      self.clear_notices.insert(self.peer_incarnation);
       self.peer_quarantined = true;
     }
   }
