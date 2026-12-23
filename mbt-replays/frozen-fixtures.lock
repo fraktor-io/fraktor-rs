@@ -531,8 +531,6 @@ mbt-replays/remote-idle-shutdown-mutants.json
 mbt-replays/remote-idle-shutdown.json
 mbt-replays/remote-inbound-connection-mutants.json
 mbt-replays/remote-inbound-connection.json
-mbt-replays/remote-inbound-deserialization-mutants.json
-mbt-replays/remote-inbound-deserialization.json
 mbt-replays/remote-outbound-framing-mutants.json
 mbt-replays/remote-outbound-framing.json
 mbt-replays/remote-quarantine-mutants.json

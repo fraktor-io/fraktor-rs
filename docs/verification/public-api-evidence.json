@@ -2606,10 +2606,14 @@
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#two_systems_complete_the_handshake_over_bytes"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#singleDelivery",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#deliversOnlyAdmitted",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#handedOverOnce",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#idsNeedAnAdmittedOrigin",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#readsEveryFrame",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#refusesForTheRightReason",
       "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#rejectsUndecodable"
     ],
-    "scope": "Resolve admitted user frames with literal or compressed manifests. Pass the serializer ID, resolved manifest and payload to the port. Deliver each decoded message once and continue after an unknown manifest or rejected payload."
+    "scope": "Resolve user frames with literal or compressed manifests and pass the serializer ID, resolved manifest and payload to the port before the origin is checked, as in Pekko. Hand each decoded message over once: delivered from an admitted origin, and refused with the reason from any other. Continue after an unknown manifest or rejected payload."
   },
   "remote-instrument-entry": {
     "lean": [
@@ -2709,6 +2713,16 @@
       "crates/remote/kernel/specs/remote_quarantine.qnt#removedInstanceParksNoInbound"
     ],
     "scope": "A removed association parks no new inbound envelope; a live association parks one only into an empty slot."
+  },
+  "remote-quarantine-notice": {
+    "mbt": [
+      "remote-quarantine-notice"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_quarantine_notice.qnt#onlyFromThePeer",
+      "crates/remote/kernel/specs/remote_quarantine_notice.qnt#refusesForTheRightReason"
+    ],
+    "scope": "Decode control messages before their origin is checked, hand those of an unknown or quarantined origin to the caller with the reason, and show the others to the observer of the control stream only."
   },
   "remote-quarantine-runtime": {
     "mbt": [

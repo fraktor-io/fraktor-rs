@@ -13,14 +13,14 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::OutboundEnvelope,
   failure_detector::{
     phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},
     FailureDetectorRegistry,
   },
-  handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
+  handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings, RefusedOrigin},
   quarantine::association::{QuarantineAssociation, QuarantineSendOutcome},
   remote_watcher::{DeathWatchEvent, RemoteActorRefId, RemoteDeathWatch, WatcherEffect},
   shutdown::{ArteryTransportShutdown, TransportShutdownPhase},
@@ -97,6 +97,7 @@ struct TcpPeer {
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
   magic: [u8; 4],
   header_sent: bool,
+  refused: Vec<RefusedOrigin>,
 }
 
 impl TcpPeer {
@@ -134,6 +135,7 @@ impl TcpPeer {
       reader: Some(reader),
       magic: magic.bytes(),
       header_sent: false,
+      refused: Vec::new(),
     }
   }
 
@@ -149,13 +151,12 @@ impl TcpPeer {
     let mut out = Vec::new();
     self
       .inbound
-      .receive(
-        &wire,
-        &mut self.assoc,
-        OwnControlLane,
-        |env, msg| out.push((env.header().origin_uid, msg)),
-        |err| panic!("unexpected drop: {err:?}"),
-      )
+      .receive(&wire, &mut self.assoc, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { envelope: env, message: msg } => out.push((env.header().origin_uid, msg)),
+        | InboundEvent::Refused { origin, .. } => self.refused.push(origin),
+        | InboundEvent::Dropped(err) => panic!("unexpected drop: {err:?}"),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("inbound receive");
     out
   }
@@ -294,6 +295,7 @@ fn tcp_peer_reincarnation_and_transport_driven_shutdown_enforce_quarantine() {
   alpha.assoc.quarantine_peer();
   beta.send("late-from-202");
   assert!(alpha.recv(timeout).is_empty(), "late frame from quarantined UID 202 must be dropped");
+  assert_eq!(alpha.refused, [RefusedOrigin::Quarantined]);
   assert!(!alpha.assoc.admit_user(202));
 
   // Tear down old TCP pair and reconnect with a replacement TCP peer (UID 303).
@@ -313,6 +315,7 @@ fn tcp_peer_reincarnation_and_transport_driven_shutdown_enforce_quarantine() {
   assert!(alpha2.assoc.admit_user(303), "reincarnated UID 303 must be admitted");
   beta_reborn.send("hello-from-303");
   assert_eq!(alpha2.recv(timeout), vec![(303, "hello-from-303".to_owned())]);
+  assert!(alpha2.refused.is_empty() && beta_reborn.refused.is_empty());
 
   // Drive ArteryTransportShutdown in lockstep with real TCP closure events.
   let mut shutdown = ArteryTransportShutdown::new();

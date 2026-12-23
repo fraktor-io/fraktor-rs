@@ -36,5 +36,11 @@ pub trait RemoteSerializerPort<M> {
   fn serialize(&self, message: &M, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error>;
 
   /// Rebuilds a message from its serializer, manifest, and bytes; `None` when it cannot.
+  ///
+  /// The arguments come from the network, also from a peer that has not completed its handshake or is
+  /// quarantined, so an implementation returns `None` for any input it cannot read and does not
+  /// panic. Pekko catches what its serializers throw and drops the message
+  /// (`Codecs.scala:693-705`). The kernel catches nothing: a panic leaves the call that passed in the
+  /// received bytes.
   fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>;
 }

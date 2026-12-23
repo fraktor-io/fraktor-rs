@@ -2019,6 +2019,8 @@ pub enum fraktor_remote_kernel::kernel::compress::HeavyHittersError	remote-heavy
 pub enum fraktor_remote_kernel::kernel::compression::CompressionMessage	data-value
 pub enum fraktor_remote_kernel::kernel::compression::TableKind	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
+pub enum fraktor_remote_kernel::kernel::connection::InboundEvent<'a, M>	remote-quarantine-notice
+pub enum fraktor_remote_kernel::kernel::connection::InboundMessage<M>	remote-quarantine-notice
 pub enum fraktor_remote_kernel::kernel::control::ControlPayload<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::control_junction::InboundControlAction<M>	remote-control-junction
 pub enum fraktor_remote_kernel::kernel::control_junction::JunctionMessage<M>	remote-control-junction
@@ -2035,6 +2037,7 @@ pub enum fraktor_remote_kernel::kernel::framing::FramingError	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingPhase	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::HandshakeMessage	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::OutboundItem<M>	data-value
+pub enum fraktor_remote_kernel::kernel::handshake::RefusedOrigin	remote-inbound-deserialization
 pub enum fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::large_message::LargeMessageError	remote-flush-and-large-stream
 pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice	data-value
@@ -4937,8 +4940,7 @@ pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incar
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::send_quarantined(&mut self, notice: &Quarantined)	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, U, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<U, O, T, C>, mut reply: impl ReplyRoute<O>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<U>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, U, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<U, O, T, C>, mut reply: impl ReplyRoute<O>, mut events: impl FnMut(InboundEvent<'_, M>)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<U>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send_compression(&mut self, outlet: &mut O, message: &CompressionMessage)	remote-compression-wire
@@ -7999,6 +8001,13 @@ pub fraktor_remote_kernel::kernel::compression::TableKind::Manifest	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::allocated: usize	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::index: u16	data-value
 pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingError)	data-value
+pub fraktor_remote_kernel::kernel::connection::InboundEvent::Delivered { envelope: &'a InboundEnvelope, message: M }	remote-inbound-deserialization
+pub fraktor_remote_kernel::kernel::connection::InboundEvent::Dropped(EnvelopeError)	remote-inbound-deserialization
+pub fraktor_remote_kernel::kernel::connection::InboundEvent::Refused { envelope: &'a InboundEnvelope, message: InboundMessage<M>, origin: RefusedOrigin }	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundEvent::ThisActorSystemQuarantined(ThisActorSystemQuarantinedEvent)	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundMessage::Compression(CompressionMessage)	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundMessage::Quarantined(Quarantined)	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundMessage::User(M)	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Embedded { parent: &'a ControlPayload<'a>, number: u32 }	data-value
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Message(&'a [u8])	data-value
 pub fraktor_remote_kernel::kernel::control_junction::InboundControlAction::Dropped(JunctionMessage<M>)	remote-control-junction
@@ -8077,6 +8086,8 @@ pub fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::inject
 pub fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::quarantine_idle_outbound_after: Duration	data-value
 pub fraktor_remote_kernel::kernel::handshake::OutboundItem::HandshakeReq(HandshakeReq)	data-value
 pub fraktor_remote_kernel::kernel::handshake::OutboundItem::User(M)	data-value
+pub fraktor_remote_kernel::kernel::handshake::RefusedOrigin::Quarantined	remote-inbound-deserialization
+pub fraktor_remote_kernel::kernel::handshake::RefusedOrigin::Unknown	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::Malformed	data-value
 pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::NoData(InstrumentId)	data-value
 pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::NoLocalInstruments(MetadataEntries<'a>)	data-value

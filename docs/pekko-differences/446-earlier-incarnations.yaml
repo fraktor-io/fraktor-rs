@@ -1,0 +1,20 @@
+category: Temporary
+topic: User messages and Quarantined of an earlier incarnation of the peer
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335; Association.scala:1178-1204,1240-1265; Codecs.scala:428'
+current_behavior: >-
+  Pekko knows an association by every UID that its peer has had, until the
+  association is removed. It accepts a user message or a control message such as
+  `Quarantined` from an earlier UID, unless that UID is quarantined or the
+  message needs a compression table that was closed. InboundConnection knows
+  only the current UID and hands such a message to the caller as refused
+  (`RefusedOrigin::Unknown`).
+issue: '#2497'
+resolution_plan: >-
+  Keep the earlier UIDs of a peer in AssociationState and admit user and control
+  messages by the same decision. It is not done here because how long a UID is
+  kept depends on the association registry, which removes idle associations.
+  `knownOriginTest` and `onlyFromThePeer` of `remote_quarantine_notice.qnt`
+  expect the current behavior and change with it. Merge
+  `HandshakeAcceptance::delivers` and `InboundDeliveryDecision` into one
+  decision there.
+status: open
