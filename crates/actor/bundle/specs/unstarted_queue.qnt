@@ -1,31 +1,51 @@
 // spec-kind: impl
-// #95: the mailbox of an attached actor moves what it kept to the queue that
-// its guardian has built, when that queue closes on its drain, as the default
-// one does (unbounded_queue.qnt).
+// #95, #2528: the mailbox of an attached actor moves what it kept to the queue
+// that its guardian has built, while senders send and the mailbox may close.
 //
 // Until the guardian takes its turn, the mailbox keeps what it is sent. The
 // guardian builds the real queue and moves the kept messages there
-// (UnstartedQueue::build_and_move). Each part holds the mailbox's gate:
+// (UnstartedQueue::build_and_move):
 //
 //   beginMove : takes all that was kept, and lets the real queue take over.
-//               What is sent from here on waits behind the move.
-//   offer     : puts the first message in hand on the real queue, or hands it
-//               to dead letters when the mailbox has closed.
-//   endMove   : puts what waits behind the move on the real queue.
+//               What is sent from here on waits behind the move. Inside the
+//               mailbox's gate.
+//   admit     : asks the admissions to let the first message in hand on to the
+//               real queue. A closing mailbox has sealed them, and the message
+//               goes to dead letters.
+//   putOnTheQueue : the real queue takes the message. Nobody holds the gate.
+//   endMove   : puts what waits behind the move on the real queue, and lets the
+//               sends go there without the gate, unless the mailbox has closed.
+//               Inside the gate.
 //
-// Between them the gate is free, because the real queue classifies each message
-// outside every lock, where a function of the user may run. Pekko v2.0.0 moves
-// in one step, under a lock that a sender waits for: `UnstartedCell.replaceWith`
-// (actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250)
-// and `sendMessage` (:267-290).
+// Until the move has ended a send takes the gate too, so it is one step here. A
+// close is two steps: it turns the status closed inside the gate, and drains
+// the queue after it has left the gate and no message is between admit and
+// putOnTheQueue. The guardian and a sender may take their steps in between.
+// What follows the move, when a send takes no gate, is in mailbox_closing_queue.qnt.
 //
-// Until the move has ended, a send and a close take the gate too, so each is
-// one step here. A close drains the queue that takes the sends, which closes
-// it, and takes what waits behind the move. The guardian keeps what it has in
-// hand, and finds the mailbox closed at its next offer. When the close came
-// first, nobody drains the real queue later, so the guardian closes it before
-// it takes over. What follows the move, when a send takes no gate, is in
-// mailbox_closing_queue.qnt.
+// The real queue may be the user's, and it may send a system message to its own
+// mailbox from any call. The queue here does so whenever the guardian puts a
+// message on it and whenever it is drained. The mailbox takes a system message
+// inside its gate, so the queue gets an answer only if nobody holds the gate
+// around the call (#2528).
+//
+// Pekko v2.0.0:
+// - `UnstartedCell.replaceWith` moves the kept messages in one step
+//   (actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250),
+//   under a lock that `sendMessage` (:267-290) and `sendSystemMessage`
+//   (:292-303) wait for. The lock is reentrant (:214), so a queue that sends a
+//   system message from inside `enqueue` gets through, and the move takes the
+//   message along (:244-245).
+// - `Mailbox.cleanUp` drains a closed mailbox outside every lock
+//   (actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370).
+//
+// Changed on purpose: the kernel has no reentrant lock, so the move leaves the
+// gate for each message, and what is sent meanwhile waits behind the move. The
+// admissions, which the close waits for, have no counterpart in Pekko.
+//
+// Not as in Pekko yet: endMove calls the real queue inside the gate, so a queue
+// that sends a system message to its own mailbox there gets no answer. The queue
+// here stays silent in that step. #2439 removes the gate.
 //
 // The messages are sent in the order of their numbers: the gate puts the sends
 // of several senders in a row.
@@ -53,20 +73,37 @@ module unstarted_queue {
   pure val Moving: Guardian = 1
   pure val Done: Guardian = 2
 
+  type Closer = int
+  pure val Open: Closer = 0
+  // The status is closed and the queue is not drained yet.
+  pure val Closing: Closer = 1
+  pure val Closed: Closer = 2
+
+  // What the mailbox said to the last system message of its own queue.
+  type Answer = int
+  pure val NotAsked: Answer = 0
+  pure val Taken: Answer = 1
+  pure val TurnedAway: Answer = 2
+  // The queue waits for a gate that its caller holds.
+  pure val NoAnswer: Answer = 3
+
   type Mode = int
   pure val Normal: Mode = 0
   pure val OvertakeTheMove: Mode = 1
   pure val ForgetWhatWaits: Mode = 2
-  pure val TakeOverOpen: Mode = 3
+  pure val SettleOnceClosed: Mode = 3
+  pure val PutInsideTheGate: Mode = 4
   pure val replayMode = Normal
 
   type Action =
     | Init
     | Send({ m: int })
     | BeginMove
-    | Offer
+    | Admit
+    | Put
     | EndMove
     | Close
+    | Drain
     | Take
 
   var lastAction: Action
@@ -74,9 +111,14 @@ module unstarted_queue {
   var m2: Message
   var m3: Message
   var guardian: Guardian
-  // The mailbox's status, and whether the queue that takes the sends is closed.
-  var closed: bool
+  // Whether the guardian is about to put the first message in hand on the queue.
+  var admitted: bool
+  // Whether a send goes straight to the real queue, without the gate.
+  var settled: bool
+  var closer: Closer
+  // Whether the queue that takes the sends has been drained, which closes it.
   var queueClosed: bool
+  var answer: Answer
 
   def howMany(stage: Stage): int =
     (if (m1.stage == stage) 1 else 0) + (if (m2.stage == stage) 1 else 0) + (if (m3.stage == stage) 1 else 0)
@@ -92,19 +134,23 @@ module unstarted_queue {
     m2' = unsent,
     m3' = unsent,
     guardian' = Waiting,
-    closed' = false,
+    admitted' = false,
+    settled' = false,
+    closer' = Open,
     queueClosed' = false,
+    answer' = NotAsked,
   }
 
   action messagesAre(e1: Message, e2: Message, e3: Message): bool = all { m1' = e1, m2' = e2, m3' = e3 }
-  action guardianIs(phase: Guardian): bool = all { guardian' = phase, closed' = closed }
+  action guardianIs(phase: Guardian): bool = all { guardian' = phase, settled' = settled }
+  action closerKeeps = all { closer' = closer, queueClosed' = queueClosed }
 
   // ---- a sender ------------------------------------------------------------
 
   // Until the move has ended the status turns a sender away, and afterwards
-  // only the queue does.
+  // only the drained queue does.
   action send(m: int, mode: Mode): bool = {
-    val refuses = if (guardian == Done) queueClosed else closed
+    val refuses = if (settled) queueClosed else closer != Open
     val sent =
       if (refuses) refused
       else if (guardian == Moving and mode != OvertakeTheMove) behind(BehindTheMove)
@@ -116,7 +162,9 @@ module unstarted_queue {
       lastAction' = Send({ m: m }),
       messagesAre(if (m == 1) sent else m1, if (m == 2) sent else m2, if (m == 3) sent else m3),
       guardianIs(guardian),
-      queueClosed' = queueClosed,
+      admitted' = admitted,
+      answer' = answer,
+      closerKeeps,
     }
   }
 
@@ -124,56 +172,101 @@ module unstarted_queue {
 
   pure def inHand(e: Message): Message = if (e.stage == Queued) { ...e, stage: InHand } else e
 
-  action beginMove(mode: Mode): bool = all {
+  action beginMove = all {
     guardian == Waiting,
     lastAction' = BeginMove,
     messagesAre(inHand(m1), inHand(m2), inHand(m3)),
     guardianIs(Moving),
-    queueClosed' = (queueClosed and mode != TakeOverOpen),
+    admitted' = admitted,
+    answer' = answer,
+    closer' = closer,
+    queueClosed' = false,
   }
 
-  def offered(e: Message): Message =
+  // The first message in hand becomes `first`, and the others move up.
+  pure def handsOver(e: Message, first: Message): Message =
     if (e.stage != InHand) e
     else if (e.place > 1) { ...e, place: e.place - 1 }
-    else if (closed) refused
-    else behind(Queued)
+    else first
 
-  action offer = all {
+  action admit = all {
     guardian == Moving,
     howMany(InHand) > 0,
-    lastAction' = Offer,
-    messagesAre(offered(m1), offered(m2), offered(m3)),
+    not(admitted),
+    lastAction' = Admit,
+    admitted' = (closer == Open),
+    if (closer == Open) messagesAre(m1, m2, m3)
+    else messagesAre(handsOver(m1, refused), handsOver(m2, refused), handsOver(m3, refused)),
     guardianIs(Moving),
-    queueClosed' = queueClosed,
+    answer' = answer,
+    closerKeeps,
+  }
+
+  action putOnTheQueue(mode: Mode): bool = {
+    val last = behind(Queued)
+    all {
+      admitted,
+      lastAction' = Put,
+      admitted' = false,
+      messagesAre(handsOver(m1, last), handsOver(m2, last), handsOver(m3, last)),
+      answer' = if (mode == PutInsideTheGate) NoAnswer else if (closer == Open) Taken else TurnedAway,
+      guardianIs(Moving),
+      closerKeeps,
+    }
   }
 
   def putBehind(e: Message, mode: Mode): Message =
     if (e.stage != BehindTheMove or mode == ForgetWhatWaits) e
     else { stage: Queued, place: howMany(Queued) + e.place }
 
-  action endMove(mode: Mode): bool = all {
-    guardian == Moving,
-    howMany(InHand) == 0,
-    lastAction' = EndMove,
-    messagesAre(putBehind(m1, mode), putBehind(m2, mode), putBehind(m3, mode)),
-    guardianIs(Done),
-    queueClosed' = queueClosed,
+  // Once the status is closed, the drain takes what waits behind the move, and
+  // the status goes on turning the senders away: the drain may be over, and
+  // nobody would look at the real queue again.
+  action endMove(mode: Mode): bool = {
+    val settles = closer == Open or mode == SettleOnceClosed
+    all {
+      guardian == Moving,
+      howMany(InHand) == 0,
+      lastAction' = EndMove,
+      if (settles) messagesAre(putBehind(m1, mode), putBehind(m2, mode), putBehind(m3, mode))
+      else messagesAre(m1, m2, m3),
+      guardian' = Done,
+      settled' = settles,
+      admitted' = admitted,
+      answer' = answer,
+      closerKeeps,
+    }
   }
 
   // ---- the close and the run -----------------------------------------------
+
+  action close = all {
+    closer == Open,
+    lastAction' = Close,
+    closer' = Closing,
+    queueClosed' = queueClosed,
+    messagesAre(m1, m2, m3),
+    guardianIs(guardian),
+    admitted' = admitted,
+    answer' = answer,
+  }
 
   def drained(e: Message): Message =
     if (e.stage == Queued) { ...e, stage: Drained }
     else if (e.stage == BehindTheMove) { stage: Drained, place: howMany(Queued) + e.place }
     else e
 
-  action close = all {
-    not(closed),
-    lastAction' = Close,
-    messagesAre(drained(m1), drained(m2), drained(m3)),
-    guardian' = guardian,
-    closed' = true,
+  // The drain waits for an admitted message to reach the queue.
+  action drain = all {
+    closer == Closing,
+    not(admitted),
+    lastAction' = Drain,
+    closer' = Closed,
     queueClosed' = true,
+    messagesAre(drained(m1), drained(m2), drained(m3)),
+    guardianIs(guardian),
+    admitted' = admitted,
+    answer' = TurnedAway,
   }
 
   def taken(e: Message): Message =
@@ -188,7 +281,9 @@ module unstarted_queue {
     lastAction' = Take,
     messagesAre(taken(m1), taken(m2), taken(m3)),
     guardianIs(guardian),
-    queueClosed' = queueClosed,
+    admitted' = admitted,
+    answer' = answer,
+    closerKeeps,
   }
 
   action step = any {
@@ -198,11 +293,12 @@ module unstarted_queue {
     },
     {
       val left = howMany(InHand)
-      if (guardian == Waiting) beginMove(replayMode)
-      else if (left > 0) offer
+      if (guardian == Waiting) beginMove
+      else if (admitted) putOnTheQueue(replayMode)
+      else if (left > 0) admit
       else endMove(replayMode)
     },
-    close,
+    if (closer == Open) close else drain,
     takeFirst,
   }
 
@@ -221,19 +317,20 @@ module unstarted_queue {
   // Nobody looks behind the move once it has ended, and nobody drains the queue
   // once more after the close.
   val nothingLeftBehind = and {
-    guardian == Done implies howMany(BehindTheMove) == 0,
-    closed implies howMany(Queued) == 0 and howMany(BehindTheMove) == 0,
+    settled implies howMany(BehindTheMove) == 0,
+    closer == Closed implies howMany(Queued) == 0 and howMany(BehindTheMove) == 0,
   }
 
-  val refusedOnlyOnceClosed = howMany(Refused) > 0 implies closed
+  val refusedOnlyOnceClosed = howMany(Refused) > 0 implies closer != Open
 
-  val theQueueClosesWithTheMailbox = queueClosed iff closed
+  // The mailbox answers its own queue, whoever called the queue.
+  val theQueueGetsAnAnswer = answer != NoAnswer
 
   val invariant = all {
     firstInFirstOut,
     nothingLeftBehind,
     refusedOnlyOnceClosed,
-    theQueueClosesWithTheMailbox,
+    theQueueGetsAnAnswer,
   }
 
   // ---- runs ----------------------------------------------------------------
@@ -242,43 +339,69 @@ module unstarted_queue {
 
   // What was kept comes first, and what was sent during the move comes behind.
   run aSendDuringTheMoveWaitsBehindItTest =
-    init.then(send(1, Normal)).then(send(2, Normal)).then(beginMove(Normal)).then(offer)
+    init.then(send(1, Normal)).then(send(2, Normal)).then(beginMove).then(admit).then(putOnTheQueue(Normal))
       .then(send(3, Normal))
       .expect(isAt(m1, Queued, 1) and isAt(m2, InHand, 1) and isAt(m3, BehindTheMove, 1) and invariant)
-      .then(offer).then(endMove(Normal))
+      .then(admit).then(putOnTheQueue(Normal)).then(endMove(Normal))
       .expect(isAt(m1, Queued, 1) and isAt(m2, Queued, 2) and isAt(m3, Queued, 3) and invariant)
       .then(takeFirst).then(takeFirst).then(takeFirst).expect(isAt(m3, Handled, 3) and invariant)
 
-  // The close takes what the real queue has and what waits behind the move, and
+  // The drain takes what the real queue has and what waits behind the move, and
   // the guardian hands the rest to dead letters.
   run aCloseDuringTheMoveTakesWhatWaitsTest =
-    init.then(send(1, Normal)).then(send(2, Normal)).then(beginMove(Normal)).then(offer)
-      .then(send(3, Normal)).then(close)
+    init.then(send(1, Normal)).then(send(2, Normal)).then(beginMove).then(admit).then(putOnTheQueue(Normal))
+      .then(send(3, Normal)).then(close).then(drain)
       .expect(isAt(m1, Drained, 1) and isAt(m2, InHand, 1) and isAt(m3, Drained, 2) and invariant)
-      .then(offer).then(endMove(Normal)).expect(m2.stage == Refused and invariant)
+      .then(admit).then(endMove(Normal)).expect(m2.stage == Refused and invariant)
+
+  // The move ends between the two steps of a close, and leaves what waits
+  // behind it to the drain.
+  run aMoveThatEndsDuringTheCloseTest =
+    init.then(beginMove).then(send(1, Normal)).then(close).then(endMove(Normal))
+      .expect(isAt(m1, BehindTheMove, 1) and not(settled) and invariant)
+      .then(send(2, Normal)).then(drain).expect(isAt(m1, Drained, 1) and m2.stage == Refused and invariant)
 
   run aSendAfterACloseDuringTheMoveIsRefusedTest =
-    init.then(send(1, Normal)).then(beginMove(Normal)).then(close).then(send(2, Normal))
+    init.then(send(1, Normal)).then(beginMove).then(close).then(send(2, Normal))
       .expect(m2.stage == Refused and invariant)
-      .then(offer).then(endMove(Normal)).then(send(3, Normal))
+      .then(admit).then(drain).then(endMove(Normal)).then(send(3, Normal))
       .expect(m1.stage == Refused and m3.stage == Refused and invariant)
 
-  // The mailbox closed before its queue was built, which takes over closed.
+  // The drain waits for a message on its way to the real queue, and the queue
+  // that calls its mailbox back meanwhile is turned away.
+  run aCloseWaitsForAnAdmittedMessageTest =
+    init.then(send(1, Normal)).then(beginMove).then(admit).then(close).then(putOnTheQueue(Normal))
+      .expect(answer == TurnedAway and isAt(m1, Queued, 1) and invariant)
+      .then(drain).expect(isAt(m1, Drained, 1) and invariant)
+
+  run theDrainPassesNoAdmittedMessageTest =
+    init.then(send(1, Normal)).then(beginMove).then(admit).then(close).then(drain).fail()
+
+  // The mailbox closed before its queue was built, which never takes over.
   run aCloseBeforeTheMoveLeavesNothingTest =
-    init.then(send(1, Normal)).then(close).then(beginMove(Normal)).then(endMove(Normal)).then(send(2, Normal))
+    init.then(send(1, Normal)).then(close).then(drain).then(beginMove).then(endMove(Normal)).then(send(2, Normal))
       .expect(isAt(m1, Drained, 1) and m2.stage == Refused and invariant)
 
+  // The guardian takes what was kept before the drain does.
+  run aMoveThatBeginsDuringTheCloseTest =
+    init.then(send(1, Normal)).then(close).then(beginMove).then(drain).then(admit).then(endMove(Normal))
+      .then(send(2, Normal)).expect(m1.stage == Refused and m2.stage == Refused and invariant)
+
   run overtakeTheMoveTest =
-    init.then(send(1, Normal)).then(beginMove(Normal)).expect(invariant).then(send(2, OvertakeTheMove))
+    init.then(send(1, Normal)).then(beginMove).expect(invariant).then(send(2, OvertakeTheMove))
       .expect(not(firstInFirstOut) and isAt(m1, InHand, 1) and isAt(m2, Queued, 1))
 
   run forgetWhatWaitsTest =
-    init.then(beginMove(Normal)).then(send(1, Normal)).expect(invariant).then(endMove(ForgetWhatWaits))
+    init.then(beginMove).then(send(1, Normal)).expect(invariant).then(endMove(ForgetWhatWaits))
       .expect(not(nothingLeftBehind) and isAt(m1, BehindTheMove, 1))
 
   // Nobody drains the queue of a closed mailbox again.
-  run takeOverOpenTest =
-    init.then(close).expect(invariant).then(beginMove(TakeOverOpen)).expect(not(theQueueClosesWithTheMailbox))
-      .then(endMove(Normal)).then(send(1, Normal))
-      .expect(not(nothingLeftBehind) and isAt(m1, Queued, 1))
+  run settleOnceClosedTest =
+    init.then(close).then(drain).then(beginMove).then(endMove(SettleOnceClosed)).expect(invariant)
+      .then(send(1, Normal)).expect(not(nothingLeftBehind) and isAt(m1, Queued, 1))
+
+  // The guardian held the gate around the queue before #2528.
+  run putInsideTheGateTest =
+    init.then(send(1, Normal)).then(beginMove).then(admit).expect(invariant).then(putOnTheQueue(PutInsideTheGate))
+      .expect(not(theQueueGetsAnAnswer) and isAt(m1, Queued, 1))
 }
