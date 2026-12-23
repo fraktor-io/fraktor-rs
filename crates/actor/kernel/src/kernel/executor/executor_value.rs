@@ -986,6 +986,15 @@ impl ExecutorState {
     self.actors.get(&target.key()).map(|entry| Arc::clone(&entry.mailbox))
   }
 
+  /// Returns whether the actor of `key` has not ended. It ends when its
+  /// mailbox closes (`isTerminated`, `actor/dungeon/Dispatch.scala:71`),
+  /// whatever it does until then: a run has the cell out of the mailbox also
+  /// between two messages. An actor whose mailbox a fatal end closed under it
+  /// lives until its last frame returns.
+  fn has_live_actor(&self, key: ActorKey) -> bool {
+    self.actors.get(&key).is_some_and(|entry| !entry.mailbox.is_closed()) || self.runs_frame(key)
+  }
+
   /// Returns whether the actor of `key` runs a frame: a hook or a message
   /// delivery has its cell out of the mailbox.
   fn runs_frame(&self, key: ActorKey) -> bool {
@@ -1514,12 +1523,6 @@ impl SharedTables {
   /// Returns the mailbox of `target`, while the actor has not stopped.
   pub(super) fn mailbox_of(&self, target: &ActorRef) -> Option<Arc<Mailbox<ActorCell>>> {
     self.inner.with(|s| s.mailbox_of(target))
-  }
-
-  /// Returns whether the cell of `target` is in its mailbox: the actor has
-  /// not stopped, and neither a run nor the executor has the cell out.
-  fn has_cell(&self, target: &ActorRef) -> bool {
-    self.mailbox_of(target).is_some_and(|mailbox| mailbox.has_cell())
   }
 
   /// Returns every child in the table of `parent`, by name, from its
@@ -6443,7 +6446,7 @@ impl SharedTables {
     self.termination.clone()
   }
 
-  /// Returns whether `target` no longer has a running actor behind it.
+  /// Returns whether the actor behind `target` has ended.
   pub(crate) fn is_actor_terminated(&self, target: &ActorRef) -> bool {
     !self.is_live(target)
   }
@@ -6483,29 +6486,20 @@ impl SharedTables {
 
   /// Returns whether `target` can still be watched for its end.
   pub(super) fn is_live(&self, target: &ActorRef) -> bool {
-    if self.has_cell(target) {
-      return true;
-    }
-    let key = target.key();
     self.inner.with(|s| {
-      s.function_refs.contains(target)
+      s.has_live_actor(target.key())
+        || s.function_refs.contains(target)
         || s.waiting_function_refs.contains(target)
-        || s.runs_frame(key)
         || s.ref_parents.iter().any(|entry| &entry.parent == target && entry.is_terminating())
     })
   }
 
-  /// Returns the handle of the live actor at `path`, counting the one that
-  /// runs a frame.
+  /// Returns the handle of the live actor at `path`.
   fn live_actor_at(&self, path: &ActorPath) -> Option<ActorRef> {
-    let candidates: Vec<(ActorRef, Arc<Mailbox<ActorCell>>, bool)> = self.inner.with(|s| {
-      s.actors
-        .values()
-        .filter(|entry| entry.self_ref.has_path(path))
-        .map(|entry| (entry.self_ref.clone(), Arc::clone(&entry.mailbox), s.runs_frame(entry.self_ref.key())))
-        .collect()
-    });
-    candidates.into_iter().find(|(_, mailbox, running)| *running || mailbox.has_cell()).map(|(self_ref, _, _)| self_ref)
+    self.inner.with(|s| {
+      let mut at_path = s.actors.values().map(|entry| &entry.self_ref).filter(|self_ref| self_ref.has_path(path));
+      at_path.find(|self_ref| s.has_live_actor(self_ref.key())).cloned()
+    })
   }
 
   /// Returns whether `target` is one of the system's guardians.
