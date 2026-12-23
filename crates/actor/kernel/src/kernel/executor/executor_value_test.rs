@@ -47,6 +47,7 @@ mod bounded_death_watch_mbt_test;
 mod bounded_stash_mbt_test;
 #[cfg(feature = "test-support")]
 mod child_announcement_mbt_test;
+mod child_creation_test;
 #[cfg(feature = "test-support")]
 mod child_name_reservation_mbt_test;
 mod clock_switch_mbt_test;
@@ -61,6 +62,7 @@ mod fatal_stop_unwind_mbt_test;
 #[cfg(feature = "blocking-api")]
 mod function_ref_mbt_test;
 mod lock_release_test;
+mod mailbox_place_test;
 mod non_user_guardian_failure_test;
 mod pool_drain_idle_mbt_test;
 mod pooled_ticket_test;
