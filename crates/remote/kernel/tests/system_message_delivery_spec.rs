@@ -614,6 +614,31 @@ fn a_full_control_queue_quarantines_the_peer() {
   assert_eq!(delivery.send("m3".to_owned()), Err((SendRefusal::Quarantined, "m3".to_owned())));
 }
 
+/// The unacknowledged messages (`SystemMessageDelivery.scala:247-273`) and the control queue
+/// (`Association.scala:382-385`) each have their own limit, and each quarantines the peer by itself.
+#[test]
+fn the_buffer_and_the_control_queue_are_limited_separately() {
+  let mut buffer_full = SystemMessageDelivery::new(ADDRESS_B_UID, 3, 1, GIVE_UP_TICKS);
+  for n in 1..=3 {
+    assert!(matches!(send_and_take(&mut buffer_full, format!("m{n}")), Some(TakeOutcome::Sent(_))));
+  }
+  assert!(!buffer_full.peer_quarantined(), "three messages wait for an Ack, and a queue of one was never full");
+  assert_eq!(send_and_take(&mut buffer_full, "m4".to_owned()), Some(TakeOutcome::OverflowQuarantined));
+  assert!(buffer_full.peer_quarantined());
+  assert_eq!(buffer_full.unacknowledged().len(), 3);
+  assert_eq!(buffer_full.dead_letters(), ["m4"]);
+
+  let mut queue_full = SystemMessageDelivery::new(ADDRESS_B_UID, 1, 3, GIVE_UP_TICKS);
+  for n in 1..=3 {
+    assert_eq!(queue_full.send(format!("m{n}")), Ok(()));
+  }
+  assert!(!queue_full.peer_quarantined(), "three messages wait in the queue, and a buffer of one is still empty");
+  assert_eq!(queue_full.send("m4".to_owned()), Err((SendRefusal::QueueFull, "m4".to_owned())));
+  assert!(queue_full.peer_quarantined());
+  assert!(queue_full.unacknowledged().is_empty());
+  assert_eq!(queue_full.control_queue().len(), 3);
+}
+
 /// The callbacks of a Pekko stage have no limit, so no reply is dropped however many wait.
 #[test]
 fn every_reply_of_the_peer_is_queued() {
