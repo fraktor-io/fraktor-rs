@@ -106,6 +106,9 @@ fn an_idle_actor_of_a_pool_beside_a_hand_driven_default_dispatcher_gets_its_rece
   let mut system = system("ReceiveTimeoutPoolNamed", POOL);
   let (props, received) = idle();
   let _actor = system.actor_of(props.with_dispatcher(POOL));
+  // The parent of the actor starts it on the default dispatcher, which is
+  // driven here once. Nobody drives the system from then on.
+  system.run_until_idle();
 
   assert_eq!(next(&received), Some(TIMEOUT));
 }
@@ -119,10 +122,14 @@ struct SetTimeout(ReceiveTimeoutSetting);
 /// A message that only resets the receive timeout.
 struct Touch;
 
+/// Stops the actor that handles it.
+struct StopNow;
+
 /// Reports every receive timeout with the time it was handled at, and changes
 /// its own only when it is told to.
 struct Told {
   timeouts: Sender<(Duration, Instant)>,
+  stopped: Sender<()>,
 }
 
 impl Actor for Told {
@@ -132,14 +139,28 @@ impl Actor for Told {
     } else if let Some(timeout) = message.downcast_ref::<ReceiveTimeout>() {
       context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
       self.timeouts.send((timeout.timeout(), Instant::now())).unwrap_or(());
+    } else if message.is::<StopNow>() {
+      let own = context.self_ref().clone();
+      context.stop(&own);
     }
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.stopped.send(()).unwrap_or(());
     Ok(())
   }
 }
 
 fn told(system: &mut ActorSystem) -> (ActorRef, Receiver<(Duration, Instant)>) {
-  let (timeouts, received) = channel();
-  (system.actor_of(Props::new(move || Told { timeouts: timeouts.clone() })), received)
+  let (actor, received, _) = told_until_stopped(system);
+  (actor, received)
+}
+
+fn told_until_stopped(system: &mut ActorSystem) -> (ActorRef, Receiver<(Duration, Instant)>, Receiver<()>) {
+  let ((timeouts, received), (stopped, ended)) = (channel(), channel());
+  let props = Props::new(move || Told { timeouts: timeouts.clone(), stopped: stopped.clone() });
+  (system.actor_of(props), received, ended)
 }
 
 fn set(system: &ActorSystem, actor: &ActorRef, timeout: Duration) {
@@ -237,10 +258,11 @@ fn a_stopped_actor_gets_no_receive_timeout() {
   let (dead, dead_received) = channel();
   let listener = system.actor_of(Props::new(move || DeadTimeouts(dead.clone())));
   system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
-  let (actor, received) = told(&mut system);
+  let (actor, received, stopped) = told_until_stopped(&mut system);
   set(&system, &actor, TIMEOUT * 2);
-  system.stop(&actor);
+  actor.tell(StopNow, system.dead_letters());
 
+  stopped.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the actor stops by itself");
   assert!(stays_quiet(&received));
   assert!(dead_received.try_recv().is_err());
 }

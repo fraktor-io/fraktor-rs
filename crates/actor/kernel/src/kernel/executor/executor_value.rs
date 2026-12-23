@@ -68,8 +68,8 @@ use super::{
   spawn::SpawnOrigin,
   timer_floor::TimerFloor,
   timing::{
-    ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
-    ScatterGatherTimeout,
+    ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex,
+    ReceiveTimeoutIndexed, ScatterGatherTimeout,
   },
 };
 use crate::kernel::actor::actor_path::ActorPath;
@@ -851,6 +851,7 @@ pub(super) struct ExecutorState {
   pub(super) receive_timeouts: BTreeMap<ActorKey, ReceiveTimeoutState>,
   pub(super) receive_timeout_index: ReceiveTimeoutIndex,
   pub(super) receive_timeout_indexed: ReceiveTimeoutIndexed,
+  pub(super) receive_timeout_booking: ReceiveTimeoutBooking,
   pub(super) receive_timeout_tasks: BTreeMap<ActorKey, (u64, Option<Arc<dyn Cancellable>>)>,
   pub(super) fsm_timers: BTreeMap<(ActorKey, FsmTimerSlot), FsmScheduledTimer>,
   pub(super) fsm_timer_index: BTreeMap<(Duration, u64), (ActorKey, FsmTimerSlot)>,
@@ -1303,6 +1304,7 @@ impl Executor {
       receive_timeouts: BTreeMap::new(),
       receive_timeout_index: BTreeMap::new(),
       receive_timeout_indexed: BTreeMap::new(),
+      receive_timeout_booking: ReceiveTimeoutBooking::default(),
       receive_timeout_tasks: BTreeMap::new(),
       fsm_timers: Default::default(),
       fsm_timer_index: BTreeMap::new(),

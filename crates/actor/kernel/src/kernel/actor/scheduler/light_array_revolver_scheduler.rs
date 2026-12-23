@@ -185,6 +185,8 @@ struct SchedulerInner {
   failure_catcher: LockCell<Option<Arc<dyn FailureCatcher>>>,
   timer_task_log: LockCell<Option<TimerTaskLog>>,
   driver_wake: Once<Arc<dyn WakeSignal>>,
+  /// Which clock the background driver follows, once it starts.
+  driver: Once<TickDriver>,
   /// Raised when the background driver ends a tick; `close` waits on it.
   tick_done: Once<Arc<dyn WakeSignal>>,
   /// The background driver is in a tick. With `stopped` it forms the
@@ -219,6 +221,7 @@ impl SchedulerInner {
       failure_catcher: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::failure_catcher", failure_catcher),
       timer_task_log: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::timer_task_log", None),
       driver_wake: Once::new(),
+      driver: Once::new(),
       tick_done: Once::new(),
       in_tick: AtomicBool::new(false),
       shutdown_timeout: settings.shutdown_timeout(),
@@ -790,6 +793,7 @@ impl LightArrayRevolverScheduler {
     let signal = Arc::clone(scheduler.inner.driver_wake.call_once(|| signal));
     let done: Arc<dyn WakeSignal> = Arc::from(done);
     scheduler.inner.tick_done.call_once(|| done);
+    scheduler.inner.driver.call_once(|| driver);
     let scheduler = Arc::downgrade(scheduler);
     threads.spawn(Box::new(move || {
       while let Some(current) = scheduler.upgrade() {
@@ -804,6 +808,17 @@ impl LightArrayRevolverScheduler {
         }
       }
     }));
+  }
+
+  /// Returns whether a thread of the scheduler moves the wheel, so that a task
+  /// runs though nobody drives the system. A driver that follows the platform
+  /// clock ends when a clock is installed.
+  pub(crate) fn drives_itself(&self) -> bool {
+    match self.inner.driver.get() {
+      | Some(TickDriver::Background) => true,
+      | Some(TickDriver::PlatformClock) => self.inner.clock_generation.load(Ordering::Acquire) == 0,
+      | Some(TickDriver::Manual) | None => false,
+    }
   }
 
   /// Installs the system's failure catcher on a wheel created by the scheduler factory.
