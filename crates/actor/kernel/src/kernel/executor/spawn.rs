@@ -267,7 +267,7 @@ impl SharedTables {
     self.assert_running();
     let inherits = strategy.is_none();
     let drafted = self.inner.with(|s| {
-      if parent == self.user_guardian() && s.lifecycle.is_down(Guardian::User) {
+      if s.lifecycle.is_down(Guardian::User) && self.builtin_user_guardian() == Some(parent) {
         return None;
       }
       let key = parent.key();
@@ -345,7 +345,7 @@ impl SharedTables {
   fn assert_can_spawn_under(&self, parent: &ActorRef) {
     assert!(!self.is_terminating(parent), "{TERMINATED_MESSAGE}");
     assert!(
-      !(parent == self.user_guardian() && self.inner.with(|s| s.lifecycle.is_down(Guardian::User))),
+      !(self.builtin_user_guardian() == Some(parent) && self.inner.with(|s| s.lifecycle.is_down(Guardian::User))),
       "{TERMINATED_MESSAGE}"
     );
     self.assert_running();

@@ -19,7 +19,7 @@
 //! actor gets when its recipe has a router, and when an actor that was created
 //! does not start.
 
-use super::pooled_ticket_test::Counter;
+use super::pooled_ticket_test::{executor_under, Counter};
 use super::router_mailbox_selection_mbt_test::ThrowingQueues;
 use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
@@ -28,8 +28,10 @@ use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::{RestartLimit, RestartWindow};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
+use crate::kernel::dispatch::Dispatchers;
 use crate::kernel::executor::noop_boundary::NoOpBoundary;
 use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
+use crate::kernel::tests::StdLockFactory;
 use core::error::Error;
 use fraktor_actor_kernel_domain::actor::Address;
 use std::panic::catch_unwind;
@@ -108,6 +110,26 @@ fn a_parent_that_ends_refuses_every_child() {
       let refusal = refusal(&executor, &parent, create, SupervisorStrategy::default_strategy());
       assert_eq!(refusal.as_deref(), Some(TERMINATED_MESSAGE), "{parent_name}, {child_name} child");
     }
+  }
+}
+
+/// A guardian of the user is an actor. It takes children until it handles its
+/// `Terminate` (`dungeon/Children.scala:313-314`), however long the system has been ending.
+#[test]
+fn a_guardian_of_the_user_takes_every_child_until_it_handles_its_stop() {
+  for (child_name, create) in [UNNAMED, NAMED, ANONYMOUS] {
+    let (boundary, locks) = (Arc::new(ChannelBoundary::new()), Arc::new(StdLockFactory));
+    let executor = executor_under(Some(Props::empty()), "Own", &boundary, Dispatchers::with_defaults(), locks);
+    executor.run_until_idle();
+    let user = executor.user_guardian().clone();
+    executor.stop_user_guardian();
+    assert!(executor.guardian_is_down(&user) && !executor.is_actor_terminated(&user));
+
+    let child = create(&executor, &user, SupervisorStrategy::default_strategy());
+
+    settle_now(&executor);
+    assert!(executor.is_actor_terminated(&child), "the {child_name} child outlives its parent");
+    assert!(executor.is_terminated(), "the system waits, {child_name} child");
   }
 }
 

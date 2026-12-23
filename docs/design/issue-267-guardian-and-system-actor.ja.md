@@ -117,8 +117,8 @@ MBT：`system_termination.qnt` の `systemChild` は、`/system` の子の終わ
 | `Identify` | executor が答える | cell の普通の `Identify` の扱い |
 | watch の配達（`UserGuardianWatchDelivery`） | executor が guardian の hook を走らせる | 使わない。cell の death watch が扱う |
 | guardian の watcher への通知 | `/user` の枝が終わったときに executor が知らせる | cell が終わるときに知らせる。`/user` の枝の終わりでは知らせ直さない |
-| `user_guardian_*` の旗 | 使う | 使わない |
-| `stop_user_guardian` | トップレベルの actor を止め、空なら終了を予約する | 同じ（トップレベルの actor は cell の子）。cell 自身は、`terminate` が `/user` の枝を止めるときに止まる |
+| `user_guardian_*` の旗 | 使う | 系の終わりのためだけに使う。子を拒むかは cell 自身が知っていて、自分の停止を処理するまでは子を作る（`dungeon/Children.scala:313-314`） |
+| `stop_user_guardian` | トップレベルの actor を止め、空なら終了を予約する | cell だけに停止を頼む（`dungeon/FaultHandling.scala:188`）。cell は子を止めてから止まり、その終わりが終了を予約する。cell が終わった後なら `/user` の下に何も残っていないので、すぐに終了を予約する |
 | guardian の終わり | executor が `guardian_stopped` を呼ぶ | cell の終わり（`finish_terminate`）で `guardian_stopped` を呼び、終了を予約する |
 | トップレベルの子の終わりの hook | executor が guardian の hook を走らせる | 走らせない。cell の `ChildTerminated` が扱う |
 | `ManualExecutor` の `/user` の番 | guardian 宛ての封筒を順に並べる | `/user` 宛ては mailbox に入るので、封筒の番は使われない |
@@ -145,15 +145,18 @@ MBT：`system_termination.qnt` の `systemChild` は、`/system` の子の終わ
 - `terminate()`：`/user` の cell を止める。cell は子を止めてから止まる。cell の終わりで `/user` を下ろしたとみなし、`/system` の終了の段へ進む。順は既定の系と同じ（`/user` の枝、`/system` の枝、root）。
 - guardian が自分で止まる（`context.stop(self)`・`PoisonPill`）：原典では `/system` が `Terminated(/user)` を受けて終了の段に入る。fraktor では、cell の終わりの処理で `/user` の cell だったときに終了を予約する。
 - guardian の失敗：親の root の strategy は Stop。fraktor の root は擬似の guardian で、cell の親が root のときの失敗は、Stop として扱う。`when_terminated` は `Ok` で終わる。
+- `/system` か `/` から始まる終わり（停止・`PoisonPill`・`Kill`、#2686）：原典の root は `/system` を watch していて、その後に止まる（`ActorRefProvider.scala:327`、`:625`）。止まる actor は、自分の子のそれぞれに停止を頼む（`dungeon/FaultHandling.scala:188`）。だから cell にも停止を頼む。fraktor では `system_guardian_ended` が、root を止まるものとして記し、`/system` の watcher に知らせ、`stop_user_guardian` を呼ぶ。メッセージを処理している cell は、それを終えてから止まり、その間は子も作れる。その子は cell とともに止まる。
+- `when_terminated` がエラーで終わるのは、root 自身が失敗したときだけである。原典の `whenTerminated` は、このとき完了しない。失敗の後は、root の終わりの知らせを誰も受け取らないためである（`ActorRefProvider.scala:462`、`:482-491`）。この差は #2688 でなくす。`/system` が終わった後の root は止まっているので、その後の `Kill` は受けず（dead letter になる）、失敗の判断もしない（`dungeon/FaultHandling.scala:200-203`）。
 
 ### 4.6 MBT
 
 モデルは `crates/actor/bundle/specs/custom_guardian.qnt` である。`system_termination.qnt` は既定の系の終了の段（hook、`/system` の段、失敗の順）を細かく表していて、guardian を与えた系の入力を足すと model が二重になるので、別にした。
 
-- 入力：外からの生成、guardian へのメッセージ、guardian が自分で止まる、`PoisonPill`、guardian の失敗、`terminate`。
-- 不変条件：外からの生成はいつも拒まれる。系の終わりは guardian の終わりと同時で、post stop の順は子、guardian、`/system` の actor。root guardian は失敗しない（`when_terminated` は `Ok`）。
-- 再生：`crates/actor/bundle/tests/custom_guardian_mbt_test.rs` が、`with_guardian` で作った系で model を `quint-connect` でたどり、各段で model と比べる。手で動かす系と、誰も動かさないスレッドの系の2つで行う。
-- 負の対照：壊した段は model の中にある（`brokenStep`）。再生がそれぞれを、変えた段で退けることを確かめる。
+- 入力：外からの生成、guardian へのメッセージ、guardian を処理中のままにするメッセージ、その間に作る子、そのメッセージからの戻りか失敗、guardian が自分で止まる、`PoisonPill`、guardian の失敗、`terminate`、そして `/system` と root それぞれへの停止・`PoisonPill`・`Kill`。
+- 不変条件：外からの生成はいつも拒まれる。guardian が頼んだ子はすべて作られる。系の終わりは guardian の終わりと同時で、処理中の guardian のほかには何も待たない。guardian が動き続ける間に止まる子は無い。post stop の順は、`/user` が先に終わるなら子、guardian、`/system` の actor で、`/system` が先に終わるなら `/system` の actor、子、guardian である。`when_terminated` がエラーになるのは root が失敗したときだけである。
+- 再生：`crates/actor/bundle/tests/custom_guardian_mbt_test.rs` が、`with_guardian` で作った系で model を `quint-connect` でたどり、各段で model と比べる。guardian が処理中にならない手で動かす系と、誰も動かさないスレッドの系の2つで行う。
+- 負の対照：壊した段は model の中にある（`brokenStep` と `bug…Test` の run）。再生がそれぞれを、変えた段で退けることを確かめる。
+- 決めないこと：root を止めるか `Kill` したとき、原典は `/system` と `/user` に同時に停止を頼む。だから model は、そのときの post stop の順で `/system` の actor がどこに来るかを決めない。
 
 ケース 19 の試験は `crates/actor/bundle/tests/actor_system_spec.rs` に移す（原典 `ActorSystemSpec.scala:394-411`）。振る舞いの試験は `crates/actor/bundle/tests/custom_guardian_test.rs` に置く。
 

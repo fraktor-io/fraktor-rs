@@ -7898,6 +7898,9 @@ nodes:
     - test: close_method_awaits_the_stop_of_actors_on_a_pinned_dispatcher
       kind: auxiliary
       reason: 'Regression test that ActorSystem::close returns after children on a pinned dispatcher have stopped (#425).'
+    - test: guardian_stops_with_its_children_after_the_end_of_the_system_guardian
+      kind: auxiliary
+      reason: 'Regression test that the guardian of a typed system stops with its children once /system has stopped (#2686, docs/design/issue-267-guardian-and-system-actor.md).'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/ActorSystemSpec.scala
