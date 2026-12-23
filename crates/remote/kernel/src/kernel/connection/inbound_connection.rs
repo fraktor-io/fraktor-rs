@@ -235,6 +235,9 @@ impl<S> InboundConnection<S> {
     // The control and large streams decode with `NoInboundCompressions`: they neither resolve ids nor
     // count hits (`InboundCompressions.scala:615-633`).
     let mut compression = (stream == StreamId::Ordinary).then_some(compression);
+    if let Some(tables) = &mut compression {
+      tables.look_up(envelope.header());
+    }
     // Both tables are read before the message is dropped, as each may switch on its first use.
     let actor_refs =
       envelope.resolve_actor_refs(compression.as_deref_mut().map(|tables| tables.actor_refs_mut().inbound_mut()));

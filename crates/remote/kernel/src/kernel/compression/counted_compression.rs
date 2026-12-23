@@ -24,7 +24,7 @@ use crate::kernel::{compress::HitCounter, serialization::CompressionLimits};
 /// The tables of one kind that an association shares with its peer, and which entries the peer uses.
 pub(super) struct CountedCompression {
   pub(super) tables: PeerCompression<String>,
-  /// Created by the first hit, so a silent peer is offered no table.
+  /// Created by the first hit or lookup, so a silent peer is offered no table.
   hits: Option<HitCounter>,
 }
 

@@ -24,7 +24,7 @@ use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, CompressionTable, InboundCompression, TableKind},
   connection::{InboundConnection, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
-  envelope::{EnvelopeHeader, HeaderRef},
+  envelope::{EnvelopeError, EnvelopeHeader, HeaderRef},
   handshake::{
     ArteryAssociation, AssociationState, ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply,
     HandshakeTransportSettings, OutboundItem,
@@ -132,14 +132,21 @@ impl Receiver {
   }
 
   fn receive(&mut self, stream: StreamId, bytes: &[u8]) {
+    assert_eq!(self.dropped(stream, bytes), None);
+  }
+
+  /// Receives `bytes` and returns why a frame of them was dropped.
+  fn dropped(&mut self, stream: StreamId, bytes: &[u8]) -> Option<EnvelopeError> {
+    let mut dropped = None;
     let connection = match stream {
       | StreamId::Control => &mut self.control,
       | StreamId::Ordinary => &mut self.ordinary,
       | StreamId::Large => &mut self.large,
     };
     connection
-      .receive(bytes, &mut self.association, OwnControlLane, |_, _| {}, |error| panic!("the frame decodes: {error:?}"))
+      .receive(bytes, &mut self.association, OwnControlLane, |_, _| {}, |error| dropped = Some(error))
       .expect("well-formed framing");
+    dropped
   }
 
   fn handshake(&mut self, stream: StreamId) {
@@ -160,24 +167,50 @@ impl Receiver {
     self.receive(stream, &frame);
   }
 
-  /// A message from the actor at `sender` to the one at `recipient`.
-  fn between(&mut self, stream: StreamId, sender: Option<&str>, recipient: Option<&str>) {
-    let reference = |path: &str| HeaderRef::Literal(path.to_owned());
-    let header = EnvelopeHeader {
+  /// The header of a message of `origin_uid` with manifest `m`, whose ids are of a table that was never
+  /// offered.
+  fn header(origin_uid: u64, sender: Option<HeaderRef>, recipient: Option<HeaderRef>) -> EnvelopeHeader {
+    EnvelopeHeader {
       version: FixedHeader::HIGHEST_VERSION,
-      actor_ref_table_version: 0,
-      manifest_table_version: 0,
-      origin_uid: self.peer,
+      actor_ref_table_version: 100,
+      manifest_table_version: 100,
+      origin_uid,
       serializer: 99,
-      sender: sender.map(reference),
-      recipient: recipient.map(reference),
-      manifest: reference("m"),
+      sender,
+      recipient,
+      manifest: HeaderRef::Literal("m".to_owned()),
       metadata: None,
-    };
+    }
+  }
+
+  fn frame(header: &EnvelopeHeader) -> Vec<u8> {
     let mut body = Vec::new();
     header.encode(&mut body).expect("an encodable header");
     let size = u32::try_from(body.len()).expect("a frame size");
-    self.receive(stream, &[FrameLength::encode_header(size).as_slice(), &body].concat());
+    [FrameLength::encode_header(size).as_slice(), &body].concat()
+  }
+
+  /// A message from the actor at `sender` to the one at `recipient`.
+  fn between(&mut self, stream: StreamId, sender: Option<&str>, recipient: Option<&str>) {
+    let reference = |path: &str| HeaderRef::Literal(path.to_owned());
+    let header = Self::header(self.peer, sender.map(reference), recipient.map(reference));
+    self.receive(stream, &Self::frame(&header));
+  }
+
+  /// A message with an unknown id of `kind`.
+  fn unknown_id(&mut self, kind: TableKind) {
+    let mut header = Self::header(self.peer, None, None);
+    let unknown = match kind {
+      | TableKind::ActorRef => {
+        header.sender = Some(HeaderRef::Compressed(0));
+        EnvelopeError::UnknownActorRef
+      },
+      | TableKind::Manifest => {
+        header.manifest = HeaderRef::Compressed(0);
+        EnvelopeError::UnknownManifest
+      },
+    };
+    assert_eq!(self.dropped(StreamId::Ordinary, &Self::frame(&header)), Some(unknown));
   }
 
   fn acknowledge(&mut self, kind: TableKind) {
@@ -290,6 +323,29 @@ fn the_paths_of_lasting_actors_are_counted() {
   }
   let table = receiver.tick_of(TableKind::ActorRef).expect("a table");
   assert_eq!(entries(&table), BTreeSet::from([from.to_owned(), to.to_owned()]));
+}
+
+// The lookup creates the counter (`InboundCompressions.scala:129-130,140-141,145-146,178-179`), which starts in use.
+#[test]
+fn a_frame_with_an_unknown_id_is_answered_with_one_empty_table() {
+  for (kind, other) in [(TableKind::ActorRef, TableKind::Manifest), (TableKind::Manifest, TableKind::ActorRef)] {
+    let mut receiver = Receiver::new();
+    receiver.unknown_id(kind);
+    assert_eq!(receiver.tick_of(other), None, "nothing of the other kind was looked up");
+    assert_eq!(entries(&receiver.tick_of(kind).expect("a table")), BTreeSet::new());
+    receiver.acknowledge(kind);
+    receiver.unknown_id(kind);
+    assert_eq!(receiver.tick_of(kind), None, "{kind:?}: the message was dropped and counts for nothing");
+  }
+}
+
+// `Association.scala:296-298` does nothing when the UID is the one it knows.
+#[test]
+fn a_repeated_handshake_keeps_the_counts() {
+  let mut receiver = Receiver::new();
+  receiver.user(StreamId::Ordinary, "a");
+  receiver.handshake(StreamId::Control);
+  assert_eq!(entries(&receiver.tick().expect("a table")), BTreeSet::from(["a".to_owned()]));
 }
 
 #[test]
@@ -423,6 +479,7 @@ impl Driver for AdvertiseDriver {
           | TableKind::Manifest => self.receiver.user(StreamId::Ordinary, &entry),
         }
       },
+      | "receiveUnknownId" => self.receiver.unknown_id(self.kind),
       | "receiveAck" => self.receiver.acknowledge(self.kind),
       | "tick" => self.sent = self.receiver.tick_of(self.kind),
       | "stopLane" => self.receiver.association.cancel(),
@@ -461,7 +518,8 @@ fn remote_compression_advertise_matches_quint_spec() {
     if let Err(error) = outcome {
       panic!("{kind:?}: `{}` diverges on {:?}: {error:#}", log.action.borrow(), log.differing.borrow());
     }
-    let expected = ["init", "receiveAck", "receiveFrame", "replacePeer", "startLane", "stopLane", "tick"];
+    let expected =
+      ["init", "receiveAck", "receiveFrame", "receiveUnknownId", "replacePeer", "startLane", "stopLane", "tick"];
     assert_eq!(*log.actions.borrow(), expected.map(str::to_owned).into());
   }
 }
@@ -479,7 +537,7 @@ fn remote_compression_advertise_rejects_each_mutant() {
     ("initCountsEmptyManifest", &["offered"]),
     ("initOffersWithoutLane", offer),
     ("initKeepsCountsOfEarlierPeer", offer),
-    ("initKeepsCountsOfEarlierPeer", offer),
+    ("initIgnoresUnknownId", offer),
   ] {
     for kind in [TableKind::ActorRef, TableKind::Manifest] {
       let (outcome, log) = replay(kind, mutant);
