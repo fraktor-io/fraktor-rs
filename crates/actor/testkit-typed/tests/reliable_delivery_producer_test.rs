@@ -21,6 +21,7 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
   delivery::{Confirmed, ConsumerController, Delivery, MessageWithConfirmation, ProducerController, RequestNext},
+  eventstream::UnhandledMessage,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 
@@ -119,13 +120,73 @@ fn a_restarted_producer_controller_leaves_messages_unhandled_until_it_is_connect
   LoggingTestKit::error_cause::<IllegalStateException>().expect(pair.kit.system(), || {
     pair.last.send_next_to.tell(50);
     pair.last.send_next_to.tell(60);
-    unhandled.receive_message();
+    assert_eq!(described(&unhandled.receive_message()), "ProducerController(Send(60))");
     pair.last.ask_next_to.tell(MessageWithConfirmation { message: 70, reply_to: pair.kit.system().dead_letters() });
-    unhandled.receive_message();
+    let asked = described(&unhandled.receive_message());
+    assert!(asked.contains("SendWithConfirmation") && asked.contains("message: 70"), "unhandled message: {asked}");
   });
 
   pair.producer.tell(ProducerController::start(pair.requests.actor_ref().clone()));
   let consumer = pair.kit.spawn(ConsumerController::with_window(4));
   consumer.tell(ConsumerController::register_to_producer_controller(pair.producer.clone()));
   assert_eq!(pair.requests.receive_message().current_seq_nr, 1, "the restarted controller starts again");
+}
+
+fn described(unhandled: &UnhandledMessage) -> String {
+  unhandled.with_message::<ProducerController<u64>, _>(|message| format!("{message:?}")).expect("a producer message")
+}
+
+// ProducerControllerImpl.scala L427-437, L449-455 and L499-512: the first Request of a window of
+// two raises the limit to 2 without asking for 2, so that message fails the controller.
+#[test]
+fn a_message_within_the_limit_that_was_not_requested_fails_the_producer_controller() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryNotRequested");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let producer = kit.spawn(ProducerController::create("p"));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  let consumer = kit.spawn(ConsumerController::with_window(2));
+  consumer.tell(ConsumerController::start(kit.create_test_probe().actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+  let request = requests.receive_message();
+  request.send_next_to.tell(10);
+  requests.expect_no_message();
+  LoggingTestKit::error_cause::<IllegalStateException>()
+    .with_message_contains("requested false, requestedSeqNr 2, currentSeqNr 2")
+    .expect(kit.system(), || {
+      request.send_next_to.tell(20);
+      requests.expect_terminated(&producer);
+    });
+  kit.shutdown_test_kit();
+}
+
+// ProducerControllerImpl.scala L499-512 and ConsumerControllerImpl.scala L381: a RequestNext that
+// follows a Request carries the confirmation of that Request, which is 0 for a new consumer.
+#[test]
+fn a_request_of_a_new_consumer_asks_again_with_its_own_confirmation() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryRequestConfirmation");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let producer = kit.spawn(ProducerController::create("p"));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  let connect = || {
+    let deliveries = kit.create_test_probe::<Delivery<u64>>();
+    let consumer = kit.spawn(ConsumerController::with_window(20));
+    consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+    consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+    (consumer, deliveries)
+  };
+  let (first, deliveries) = connect();
+  for seq_nr in 1..=20 {
+    requests.receive_message().send_next_to.tell(seq_nr);
+  }
+  for _ in 1..=9 {
+    deliveries.receive_message().confirm_to.tell(Confirmed);
+  }
+  requests.expect_no_message();
+  kit.stop(&first);
+
+  let (_second, resent) = connect();
+  assert_eq!(resent.receive_message().seq_nr, 10, "the first message without a confirmation");
+  let request = requests.receive_message();
+  assert_eq!((request.current_seq_nr, request.confirmed_seq_nr), (21, 0), "the limit is 29");
+  kit.shutdown_test_kit();
 }

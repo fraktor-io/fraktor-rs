@@ -144,8 +144,15 @@ impl Session {
     }
   }
 
-  fn observe_renewal(&mut self) {
-    if self.request.is_none() && self.sent < self.limit {
+  /// Applies the limit of a Request and tells whether the producer is asked again.
+  fn raise(&mut self, through: u64) -> bool {
+    let renewed = self.request.is_none() && through > self.limit && through > self.sent + 1;
+    self.limit = self.limit.max(through);
+    renewed
+  }
+
+  fn observe_renewal(&mut self, expected: bool) {
+    if expected {
       let request = self.requests.receive_message();
       self.acknowledged = request.confirmed_seq_nr;
       self.request = Some(request);
@@ -165,9 +172,10 @@ impl Session {
   fn send(&mut self, ack: bool) {
     let request = self.request.take().expect("send requires demand");
     self.sent += 1;
+    let mut expected = self.sent < self.limit;
     if self.sent == 1 {
       self.window = 4;
-      self.limit = self.limit.max(self.window);
+      expected |= self.raise(self.window);
     }
     if ack {
       self.asked.insert(self.sent);
@@ -181,7 +189,7 @@ impl Session {
     } else {
       self.deliveries.expect_no_message();
     }
-    self.observe_renewal();
+    self.observe_renewal(expected);
     self.observe_replies();
   }
 
@@ -193,18 +201,17 @@ impl Session {
     if !self.failed && (n == self.first || extend || self.asked.contains(&n)) {
       self.advertised = self.advertised.max(n);
     }
+    let mut expected = false;
     if extend {
       self.window += 2;
-      if !self.failed {
-        self.limit = self.limit.max(self.window);
-      }
+      expected = !self.failed && self.raise(self.window);
     }
     if n < self.sent {
       self.delivery = Some(self.deliveries.receive_message());
     } else {
       self.deliveries.expect_no_message();
     }
-    self.observe_renewal();
+    self.observe_renewal(expected);
     self.observe_replies();
   }
 
@@ -219,7 +226,7 @@ impl Session {
     self.delivery = None;
     self.first = self.advertised + 1;
     self.window = self.advertised + 4;
-    self.limit = self.limit.max(self.window);
+    let expected = self.raise(self.window);
     let deliveries = self.kit.create_test_probe::<Delivery<u64>>();
     let consumer = self.kit.spawn(ConsumerController::with_window(4));
     consumer.tell(ConsumerController::register_to_producer_controller(self.producer.clone()));
@@ -227,7 +234,7 @@ impl Session {
     let old_deliveries = mem::replace(&mut self.deliveries, deliveries);
     self.retired.push(old_deliveries);
     self.delivery = Some(self.deliveries.receive_message());
-    self.observe_renewal();
+    self.observe_renewal(expected);
   }
 }
 
