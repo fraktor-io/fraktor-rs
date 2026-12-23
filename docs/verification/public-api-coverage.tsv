@@ -38,6 +38,9 @@ pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::ticks_per_wheel(&sel
 pub const fn fraktor_actor_adaptor_embassy::EmbassyTimeClock::new() -> Self	embassy-time-clock
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::new(threads: NonZeroUsize) -> Self	std-fork-join-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::threads(&self) -> NonZeroUsize	std-fork-join-factory
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::new(core: usize) -> Self	std-thread-pool-executor
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::with_allow_core_timeout(mut self, allow_core_timeout: bool) -> Self	std-thread-pool-executor
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::with_keep_alive_time(mut self, keep_alive_time: Duration) -> Self	std-thread-pool-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
@@ -2217,7 +2220,7 @@ pub fn fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks::shared() -> 
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-fork-join-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::default_dispatcher() -> Self	std-scaled-dispatcher-factories
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::internal_dispatcher() -> Self	std-scaled-dispatcher-factories
-pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-thread-pool-executor
+pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, config: ThreadPoolConfig) -> Self	std-thread-pool-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	std-scaled-pool-size
 pub fn fraktor_actor_adaptor_std::tracing_callsites::RuntimeCallsite::dispatch(&'static self, values: &[& str])	std-runtime-callsites
 pub fn fraktor_actor_adaptor_std::tracing_callsites::callsite(level: Level, target: &str, fields: &[& str]) -> Option<&'static RuntimeCallsite>	std-runtime-callsites
@@ -3823,7 +3826,7 @@ pub fn fraktor_actor_port::CompletionSignal::wait(&self)	typed-extension-initial
 pub fn fraktor_actor_port::DeadLetterTrampoline::run(&self, job: DeadLetterJob)	gap-ports
 pub fn fraktor_actor_port::DeadlineTimer::schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutor::execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution>	gap-ports
-pub fn fraktor_actor_port::DispatcherExecutor::is_at_full_throttle(&self) -> bool	std-fork-join-throttle
+pub fn fraktor_actor_port::DispatcherExecutor::is_at_full_throttle(&self) -> bool	std-executor-throttle
 pub fn fraktor_actor_port::DispatcherExecutor::shutdown(&self)	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
@@ -9119,6 +9122,7 @@ pub struct fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError	gap-
 pub struct fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks	coordinated-shutdown-hooks
 pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor	std-fork-join-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory	std-fork-join-factory
+pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig	std-thread-pool-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor	std-thread-pool-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory	std-thread-pool-factory
 pub struct fraktor_actor_adaptor_std::tracing_callsites::RuntimeCallsite	std-runtime-callsites

@@ -154,7 +154,8 @@ impl Shared {
     let worker = Arc::clone(shared);
     let work = move || {
       WORKER.set(Some((worker.id, slot)));
-      run_tasks(|| worker.take(slot), || worker.needs_a_worker() && Self::start_thread(&worker, slot).is_ok());
+      let first = worker.take(slot);
+      run_tasks(first, || worker.take(slot), || worker.needs_a_worker() && Self::start_thread(&worker, slot).is_ok());
     };
     thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
   }

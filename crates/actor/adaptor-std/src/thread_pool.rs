@@ -23,12 +23,16 @@ mod fork_join_decision;
 mod fork_join_executor;
 mod fork_join_executor_factory;
 mod fork_join_state;
+mod thread_pool_config;
+mod thread_pool_decision;
 mod thread_pool_executor;
 mod thread_pool_executor_factory;
+mod thread_pool_state;
 mod worker_loop;
 
 pub use config::scaled_pool_size;
 pub use fork_join_executor::ForkJoinExecutor;
 pub use fork_join_executor_factory::ForkJoinExecutorFactory;
+pub use thread_pool_config::ThreadPoolConfig;
 pub use thread_pool_executor::ThreadPoolExecutor;
 pub use thread_pool_executor_factory::ThreadPoolExecutorFactory;

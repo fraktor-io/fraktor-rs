@@ -1,0 +1,28 @@
+{
+  "rust_paths": [
+    "crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ThreadPoolDecision.lean",
+    "tools/lean/product/ThreadPoolDecision/*"
+  ],
+  "axioms_file": "product/ThreadPoolDecision/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/adaptor-std",
+    "start_from": "crate::thread_pool::thread_pool_decision::ThreadCount::NONE,crate::thread_pool::thread_pool_decision::ThreadCount::added,crate::thread_pool::thread_pool_decision::ThreadCount::occupied,crate::thread_pool::thread_pool_decision::ThreadCount::vacated,crate::thread_pool::thread_pool_decision::ThreadCount::removed,crate::thread_pool::thread_pool_decision::ThreadCount::is_full,crate::thread_pool::thread_pool_decision::ThreadCount::starts_thread,crate::thread_pool::thread_pool_decision::ThreadCount::may_expire",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "-p",
+      "fraktor-actor-adaptor-std"
+    ],
+    "llbc_name": "Generated.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "Generated.lean",
+        "committed": "tools/lean/product/ThreadPoolDecision/Generated.lean"
+      }
+    ]
+  }
+}
