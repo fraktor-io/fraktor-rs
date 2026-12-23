@@ -55,6 +55,8 @@ module pipe_to_self_panic {
   action initSilentLaterPanic = initWith("silentLaterPanic")
   // Before the fix: the panic of the first poll unwound into the actor.
   action initFirstPanicFailsTheActor = initWith("firstPanicFailsTheActor")
+  // The panic of a later poll raises itself in the actor instead of the function.
+  action initLaterPanicFailsTheActor = initWith("laterPanicFailsTheActor")
   // The poller gives up every future with the one that panicked.
   action initPollerGivesUp = initWith("pollerGivesUp")
 
@@ -100,15 +102,17 @@ module pipe_to_self_panic {
   action panic(number: int): bool = all {
     pending.contains(number),
     val heard = not(abandoned.contains(number)) and rule != "silentLaterPanic"
+    val fails = rule == "laterPanicFailsTheActor"
     val others = pending.exclude(Set(number))
     all {
-      handled' = if (heard and not(stopped)) handled.append(-number) else handled,
+      handled' = if (heard and not(stopped) and not(fails)) handled.append(-number) else handled,
+      starts' = if (not(stopped) and fails) starts + 1 else starts,
       dead' = if (heard and stopped) dead + 1 else dead,
       pending' = others,
       abandoned' = if (rule == "pollerGivesUp") others else Set(),
     },
     panics' = panics + 1,
-    rule' = rule, piped' = piped, starts' = starts, stopped' = stopped, completed' = completed,
+    rule' = rule, piped' = piped, stopped' = stopped, completed' = completed,
   }
 
   // The pending future piped first or, unless `oldest`, last; 0 without one.
@@ -168,6 +172,10 @@ module pipe_to_self_panic {
 
   run brokenFirstPanicFailsTheActorTest =
     initFirstPanicFailsTheActor.then(pipePanicking)
+      .expect(starts == 2 and handled == [] and not(everyEndIsHeard) and not(actorDoesNotFail) and not(invariant))
+
+  run brokenLaterPanicFailsTheActorTest =
+    initLaterPanicFailsTheActor.then(pipePending).then(panicOldest)
       .expect(starts == 2 and handled == [] and not(everyEndIsHeard) and not(actorDoesNotFail) and not(invariant))
 
   run brokenPollerGivesUpTest =

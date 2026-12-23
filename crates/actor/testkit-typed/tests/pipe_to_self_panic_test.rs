@@ -20,7 +20,9 @@
 //! (`scala.concurrent.Future`), which `pipeToSelf` hands to the function of
 //! the actor (`ActorContextImpl.scala:281-283`). The actor does not fail. A
 //! Rust future that panics gives that function a failure too, whichever poll
-//! panics.
+//! panics. `ActorContextPipeToSelfSpec.scala:47` ("handle failure") covers a
+//! future that has failed, and is ported in
+//! `actor_context_pipe_to_self_spec.rs`.
 
 use std::{
   panic::panic_any,
@@ -28,6 +30,7 @@ use std::{
     atomic::{AtomicUsize, Ordering},
     Arc,
   },
+  time::Duration,
 };
 
 use fraktor_actor_typed::{
@@ -35,7 +38,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::{ActorContext, PipedFailure},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
 
 use crate::support::Promise;
 
@@ -127,4 +130,48 @@ fn a_function_that_raises_the_panic_of_its_future_fails_the_actor_with_it() {
 
   actor.tell("pipe".to_owned());
   seen.expect_message("start".to_owned());
+}
+
+// The failure waits with the other messages of an actor that waits for its
+// restart (`Supervision.scala:282-296`).
+#[test]
+fn the_panic_of_a_future_that_ends_during_a_backoff_reaches_the_restarted_actor() {
+  let backoff = Duration::from_millis(100);
+  let kit = ActorTestKit::with_setup("pipe-panic-backoff", ManualTime::config());
+  let time = ManualTime::from_system(kit.system());
+  let seen = kit.create_test_probe::<String>();
+  let (gate, report, starts) = (Piped::new(), seen.actor_ref().clone(), AtomicUsize::new(0));
+  let piped = gate.clone();
+  let behavior = Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
+    let start = starts.fetch_add(1, Ordering::SeqCst) + 1;
+    if start == 1 {
+      let piped = piped.clone();
+      let panics = async move {
+        let value = piped.await;
+        assert!(value.is_err(), "the future panics");
+        value
+      };
+      ctx.pipe_to_self(panics, |result| format!("panicking: {result:?}"));
+    }
+    let report = report.clone();
+    Behaviors::receive_message(move |message: String| {
+      if message == "fail" {
+        panic_any(TestException::new("the actor fails"));
+      }
+      report.tell(format!("{start} {message}"));
+      Behaviors::same()
+    })
+  });
+  let actor =
+    kit.spawn(behavior.on_failure::<TestException>(SupervisorStrategy::restart_with_backoff(backoff, backoff, 0.0)));
+
+  actor.tell("fail".to_owned());
+  time.time_passes(Duration::ZERO);
+  gate.complete(Ok("go"));
+  time.time_passes(Duration::ZERO);
+  seen.expect_no_message();
+
+  time.time_passes(backoff);
+  let message = seen.receive_message();
+  assert_panic_is_a_failure(message.strip_prefix("2 ").expect("the restarted actor handles the failure"));
 }

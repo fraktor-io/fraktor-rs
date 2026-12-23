@@ -245,6 +245,10 @@ fn pipe_to_self_panic_rejects_each_mutant() {
   // The actor starts once and handles the panic; the mutant restarts it.
   let unwinds = BTreeSet::from([("pipePanicking".to_owned(), vec!["handled".to_owned(), "starts".to_owned()])]);
   assert_eq!(replay("initFirstPanicFailsTheActor").divergences, unwinds, "`initFirstPanicFailsTheActor`");
+  let fails =
+    ["panicOldest", "panicNewest"].map(|action| (action.to_owned(), vec!["handled".to_owned(), "starts".to_owned()]));
+  let diverged = replay("initLaterPanicFailsTheActor").divergences;
+  assert_eq!(diverged, BTreeSet::from(fails), "`initLaterPanicFailsTheActor`");
   // Only the actor hears of the other future: its result, or its panic.
   let gives_up = [("completeOldest", "handled"), ("completeNewest", "handled")];
   let gives_up = [&gives_up[..], &[("completeOldest", "dead"), ("completeNewest", "dead")], &silent].concat();
