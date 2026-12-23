@@ -17,6 +17,7 @@
 //! Owned sans-IO commands emitted by [`crate::lifecycle::PersistentActor`].
 
 use alloc::{string::String, vec::Vec};
+use core::time::Duration;
 
 use fraktor_persistence_port::{
   journal::JournalWriteBatch,
@@ -107,13 +108,15 @@ pub enum PersistenceCommand {
     /// Inclusive upper sequence number to delete.
     to_sequence_nr: u64,
   },
-  /// Schedule a supervised restart/backoff after an uncertain write failure.
+  /// Call [`crate::lifecycle::PersistentActor::restart`] after `delay`, following an uncertain write failure.
   ScheduleBackoff {
     /// 1-based retry attempt number.
     attempt: u32,
-    /// Delay in milliseconds before restarting.
-    delay_millis: u64,
+    /// Time to wait before restarting.
+    delay: Duration,
   },
   /// Stop the persistent actor.
+  ///
+  /// Take the commands it still holds with [`crate::lifecycle::PersistentActor::take_unhandled`].
   StopActor,
 }

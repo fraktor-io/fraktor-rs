@@ -30,12 +30,22 @@ use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria, Sn
 use fraktor_persistence_kernel::lifecycle::{
   PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
 };
-use fraktor_persistence_port::{journal::JournalRecord, snapshot::SnapshotRecord, PersistencePluginId};
+use fraktor_persistence_port::{
+  journal::{JournalRecord, WriterUuid},
+  snapshot::SnapshotRecord,
+  PersistencePluginId,
+};
 use fraktor_persistence_testkit::dilated;
 
 const PID: &str = "orders";
 
 static NEXT_DIR_ID: AtomicU64 = AtomicU64::new(1);
+
+/// A writer for one incarnation of the actor.
+fn new_writer() -> WriterUuid {
+  static WRITERS: AtomicU64 = AtomicU64::new(1);
+  WriterUuid::new(format!("w-{}", WRITERS.fetch_add(1, Ordering::Relaxed))).expect("not empty")
+}
 
 struct TempDir(PathBuf);
 
@@ -87,9 +97,9 @@ impl Entity {
     let dir = TempDir::new();
     let id = |name| PersistencePluginId::new(name).expect("a plugin id");
     let plugins = StdPersistenceBundle::file_plugin_registry(&dir.0, id("journal"), id("snapshot"), id("state"));
-    let mut config = PersistenceConfig::new(PID.into(), "writer".into());
+    let mut config = PersistenceConfig::new(PID.into());
     config.retention = retention.expect("valid retention");
-    let actor = StdPersistenceBundle::persistent_actor(config.clone());
+    let actor = StdPersistenceBundle::persistent_actor(config.clone(), new_writer());
     let driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_secs(5)));
     let mut entity = Self { dir, driver, plugins: plugins.expect("file plugins"), config, actor };
     entity.recover(Recovery::Default).expect("an empty store recovers");
@@ -140,7 +150,7 @@ impl Entity {
   /// Recovers in a new actor, and returns the offered snapshot and the replayed events.
   fn recover(&mut self, recovery: Recovery) -> Result<(Option<u64>, Vec<u64>), String> {
     self.config.recovery = recovery;
-    self.actor = StdPersistenceBundle::persistent_actor(self.config.clone());
+    self.actor = StdPersistenceBundle::persistent_actor(self.config.clone(), new_writer());
     let Self { driver, plugins, config, actor, .. } = self;
     let outcomes = StdPersistenceBundle::recover_actor(driver, plugins, config, actor).expect("driver");
     let (mut offered, mut replayed) = (None, Vec::new());

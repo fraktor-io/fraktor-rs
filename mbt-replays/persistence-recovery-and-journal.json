@@ -27,7 +27,7 @@
       "persist",
       "on_write_result",
       "on_timeout",
-      "on_backoff_elapsed",
+      "restart",
       "on_snapshot_saved",
       "snapshot_recommended"
     ],

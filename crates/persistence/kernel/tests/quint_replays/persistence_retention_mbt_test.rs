@@ -16,15 +16,17 @@
 
 //! Replays the snapshots and deletions that retention asks for (#2429, #2423).
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Duration};
 
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria},
 };
-use fraktor_persistence_kernel::lifecycle::{PersistenceCommand, PersistenceConfig, PersistentActor};
+use fraktor_persistence_kernel::lifecycle::{
+  JournalFailureBackoff, JournalFailurePolicy, PersistenceCommand, PersistenceConfig, PersistentActor,
+};
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalRecord},
+  journal::{JournalError, JournalRecord, WriterUuid},
   snapshot::SnapshotError,
 };
 use quint_connect::{Config, Driver, Result, State, Step};
@@ -63,10 +65,12 @@ struct Retention {
 
 impl Retention {
   fn configure(&mut self, criteria: RetentionCriteria, only_one: bool) {
-    let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+    let mut config = PersistenceConfig::new("p1".into());
     config.recovery = Recovery::None;
     config.retention = criteria;
-    let mut actor = PersistentActor::new(config);
+    let backoff = JournalFailureBackoff::new(Duration::from_millis(1), Duration::from_millis(1));
+    config.journal_failure_policy = JournalFailurePolicy::RestartWithBackoff(backoff.expect("valid delays"));
+    let mut actor = PersistentActor::new(config, WriterUuid::new("w1").expect("not empty"));
     actor.start();
     actor.on_highest_sequence_nr(actor.session_id(), Ok(0));
     self.actor = Some(actor);
@@ -95,7 +99,8 @@ impl Retention {
       panic!("a batch to write");
     };
     actor.on_timeout(session_id, batch_id);
-    actor.on_backoff_elapsed();
+    let next_writer = WriterUuid::new(format!("w{}", actor.session_id())).expect("not empty");
+    actor.restart(next_writer).expect("a pending restart");
   }
 
   fn recovered(&mut self) {
