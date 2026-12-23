@@ -145,9 +145,30 @@ pub fn set_tree_writable(dir: &Path, writable: bool) -> std::io::Result<()> {
   Ok(())
 }
 
+/// Takes write permission from every file under `dir`. The directories stay writable, so the owner
+/// can still delete the tree.
+#[cfg(unix)]
+fn protect_files(dir: &Path) -> std::io::Result<()> {
+  for entry in fs::read_dir(dir)? {
+    let entry = entry?;
+    let kind = entry.file_type()?;
+    if kind.is_dir() {
+      protect_files(&entry.path())?;
+    } else if kind.is_file() {
+      set_tree_writable(&entry.path(), false)?;
+    }
+  }
+  Ok(())
+}
+
 /// Seeding and sealing run on Unix hosts only.
 #[cfg(not(unix))]
 pub fn set_tree_writable(_dir: &Path, _writable: bool) -> std::io::Result<()> {
+  Ok(())
+}
+
+#[cfg(not(unix))]
+fn protect_files(_dir: &Path) -> std::io::Result<()> {
   Ok(())
 }
 
@@ -428,8 +449,10 @@ fn refresh_package_indexes(packages: &Path) -> Res<()> {
 }
 
 /// Seals `staging` into `<store>/<key>` with `DIGEST` and `KEY`, atomically renames it, and only
-/// then takes write permission from the whole tree. A seal that fails before the rename leaves a
-/// staging tree that its owner can delete; `probe_store` finishes one that stops after it.
+/// then takes write permission from the whole tree. The files of the packages lose it before the
+/// index refresh, because git also reads the time of a permission change, which would make a fresh
+/// index old again. A seal that fails before the rename leaves a staging tree that its owner can
+/// delete; `probe_store` finishes one that stops after it.
 pub fn seal(root: &Path, store: &Path, staging: &Path) -> Res<(String, String)> {
   let computed_key = key(root)?;
   let target = store.join(&computed_key);
@@ -441,7 +464,9 @@ pub fn seal(root: &Path, store: &Path, staging: &Path) -> Res<(String, String)> 
       return Err(format!("{} lacks {tree}", staging.display()).into());
     }
   }
-  refresh_package_indexes(&staging.join("packages"))?;
+  let packages = staging.join("packages");
+  protect_files(&packages)?;
+  refresh_package_indexes(&packages)?;
   let digest = tree_digest(staging, &computed_key)?;
   fs::write(staging.join("DIGEST"), format!("{digest}\n"))?;
   fs::write(staging.join("KEY"), format!("{computed_key}\n"))?;

@@ -5,7 +5,7 @@
 
 use std::{
   fs,
-  os::unix::fs::{symlink, PermissionsExt},
+  os::unix::fs::{symlink, MetadataExt, PermissionsExt},
   path::{Path, PathBuf},
   process::{Command, Output},
 };
@@ -257,7 +257,9 @@ fn seed_layer1_dry_run_and_idempotent_already_seeded() {
 
 fn git(dir: &Path, args: &[&str]) -> Output {
   let identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"];
-  Command::new("git").args(identity).args(args).current_dir(dir).output().unwrap()
+  // `git commit` starts maintenance in the background, whose lock file comes and goes in the tree.
+  let quiet = ["-c", "maintenance.auto=false"];
+  Command::new("git").args(identity).args(quiet).args(args).current_dir(dir).output().unwrap()
 }
 
 /// A staging tree whose `mathlib` package is a git repository with an index that is out of date, as
@@ -287,8 +289,13 @@ fn a_sealed_store_survives_the_git_diff_that_lake_runs() {
   for path in [&sealed, &package, &package.join(".git/index"), &sealed.join("DIGEST")] {
     assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o222, 0, "{} is writable", path.display());
   }
-  // With write permission back, only the fresh index protects the tree.
-  lean_layer1::set_tree_writable(&sealed, true).unwrap();
+  // git reads the change time of a file. When it is newer than the index, `git diff` writes the
+  // index back wherever it may, as root can.
+  let source = fs::metadata(package.join("Mathlib.lean")).unwrap();
+  let index = fs::metadata(package.join(".git/index")).unwrap();
+  let (changed, refreshed) = ((source.ctime(), source.ctime_nsec()), (index.mtime(), index.mtime_nsec()));
+  assert!(changed <= refreshed, "the seal made its own index old: {changed:?} > {refreshed:?}");
+  lean_layer1::set_tree_writable(&package.join(".git"), true).unwrap();
   assert!(git(&package, &["diff", "--exit-code", "HEAD"]).status.success());
   assert_eq!(lean_layer1::tree_digest(&sealed, &key).unwrap(), digest, "git diff changed the sealed tree");
 
@@ -297,23 +304,27 @@ fn a_sealed_store_survives_the_git_diff_that_lake_runs() {
   assert_eq!(probe.decision, lean_layer1::Decision::DigestMismatch, "the digest covers the index");
 }
 
-fn writable_entries(dir: &Path) -> usize {
-  let out = Command::new("find").arg(dir).args(["!", "-type", "l", "-perm", "-200"]).output().unwrap();
+fn find(dir: &Path, tests: &[&str]) -> usize {
+  let out = Command::new("find").arg(dir).args(tests).output().unwrap();
   assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
   String::from_utf8(out.stdout).unwrap().lines().count()
 }
 
+fn writable_entries(dir: &Path) -> usize {
+  find(dir, &["!", "-type", "l", "-perm", "-200"])
+}
+
 /// The host-side writer cleans up as an ordinary user, so a failed seal must leave a tree that can
-/// be deleted.
+/// be deleted. Deleting needs write permission on the directories only.
 #[test]
 fn a_seal_that_fails_before_the_rename_leaves_a_removable_staging_tree() {
   let repo = MockRepo::new(CLEAN_PROOF);
   let staging = staging_with_git_package(&repo);
-  // git makes its objects read-only, so compare with the state before the seal.
-  let before = writable_entries(&staging);
+  let writable_dirs = || find(&staging, &["-type", "d", "-perm", "-200"]);
+  let before = writable_dirs();
   lean_layer1::seal(&repo.root, &repo.root.join("no-such-store"), &staging).unwrap_err();
   assert!(staging.join("DIGEST").is_file() && staging.join("KEY").is_file(), "the seal stops at the rename");
-  assert_eq!(writable_entries(&staging), before + 2, "DIGEST and KEY are the only new entries");
+  assert_eq!(writable_dirs(), before, "every directory stays writable");
   fs::remove_dir_all(&staging).unwrap();
 }
 
