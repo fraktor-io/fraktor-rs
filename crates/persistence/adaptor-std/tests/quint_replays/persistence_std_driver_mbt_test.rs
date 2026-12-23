@@ -177,8 +177,8 @@ impl Future for ScriptedFuture {
   }
 }
 
-/// Runs the driver once over `actions` and gives the state after the last one. The operation ends
-/// without a record when no action is left, or times out when nothing wakes it.
+/// Runs the driver once over `actions` and gives the state after the last one. When no action is
+/// left, the operation must complete without a record, or time out if nothing has woken it.
 fn observe(route: Route, actions: &[String]) -> Frame {
   let frames = Arc::new(Mutex::new(vec![Frame { phase: "pollable".into(), ..Frame::default() }]));
   let parked = Arc::new(AtomicBool::new(false));
@@ -204,9 +204,17 @@ fn observe(route: Route, actions: &[String]) -> Frame {
   if let Some(handle) = trigger {
     handle.join().expect("join shutdown trigger");
   }
-  let ended = frames.lock().expect("frames lock").len() == actions.len();
+  let last = {
+    let log = frames.lock().expect("frames lock");
+    (log.len() == actions.len()).then(|| log.last().cloned().expect("a record"))
+  };
   match outcome {
-    | _ if ended => {},
+    // Every action is recorded before the driver waits, so its result is the only sign of a lost wake.
+    | outcome if last.is_some() => {
+      let parked = last.is_some_and(|f| matches!(f.phase.as_str(), "pending" | "waiting") && !f.notified);
+      let expected = if parked { Err(DriverError::TimedOut) } else { Ok(()) };
+      assert_eq!(outcome, expected, "{route:?}: the result of the driver after {actions:?}");
+    },
     | Ok(()) => {},
     | Err(DriverError::TimedOut) => {
       push_frame(&frames, |f| (f.phase, f.notified, f.wake_issued) = ("timeout".into(), false, false));
