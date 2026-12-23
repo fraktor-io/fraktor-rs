@@ -23,6 +23,7 @@
 use std::{
   collections::BTreeSet,
   io,
+  result::Result as StdResult,
   sync::{Arc, Mutex, MutexGuard},
   time::Duration,
 };
@@ -132,7 +133,7 @@ fn name_of(reply_to: &ActorRef<u32>, nobody: &ActorRef<u32>) -> String {
   if reply_to == nobody { "nobody" } else { "asker" }.to_owned()
 }
 
-fn outcome(result: std::result::Result<u32, TimeoutException>) -> ToAsker {
+fn outcome(result: StdResult<u32, TimeoutException>) -> ToAsker {
   let outcome = match &result {
     | Ok(_) => "reply",
     | Err(error) if error.message().contains("had already been terminated") => "recipientEnded",
