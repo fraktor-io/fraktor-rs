@@ -326,9 +326,17 @@ impl<'a> ActorContext<'a> {
   /// so it may call `change_behavior`, `push_behavior`, or `pop_behavior` on
   /// the same stack through this context, and the stack it leaves behind is the
   /// one Pekko holds after the same calls.
-  pub(crate) fn run_behavior(&mut self, initial: &mut dyn Actor, message: Message) -> Result<(), ActorError> {
+  ///
+  /// `current` is what `stash` puts aside when that is not `message` itself.
+  pub(crate) fn run_behavior(
+    &mut self,
+    initial: &mut dyn Actor,
+    message: Message,
+    current: Option<Message>,
+  ) -> Result<(), ActorError> {
     if initial.retains_message_during_receive() {
-      self.current_message = Some((message.clone(), self.shared.next_delivery_id()));
+      let current = current.unwrap_or_else(|| message.clone());
+      self.current_message = Some((current, self.shared.next_delivery_id()));
     }
     if let Err(error) = initial.enter_delivery(self, &message, DeliveryToken::new()) {
       self.current_message = None;
@@ -756,6 +764,10 @@ impl<'a> ActorContext<'a> {
   /// the notice instead of the plain [`Terminated`](crate::kernel::actor::Terminated).
   ///
   /// Mirrors `ActorContext.watchWith(ref, message)`, which returns `ref`.
+  /// `receive` gets `message` whatever it is, so a
+  /// [`PoisonPill`](crate::kernel::actor::PoisonPill) does not stop this actor.
+  /// Once stashed and unstashed, it is a message like any other: that
+  /// `PoisonPill` stops the actor.
   /// One (watcher, target) pair carries one notice: calling `watch_with`
   /// with a different message for a target this actor already watches,
   /// or calling [`watch`](Self::watch) for a target watched with a

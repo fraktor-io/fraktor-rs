@@ -38,3 +38,10 @@ pub(crate) struct FailedMessage {
   /// Whether the retained envelope came from a child's system failure.
   pub(crate) is_child_failure: bool,
 }
+
+impl FailedMessage {
+  /// Records `message` from `sender`, which the cell itself handled.
+  pub(crate) fn new(sender: ActorRef, message: Message) -> Self {
+    Self { sender, message_type: message.payload_type_name(), message: Some(message), is_child_failure: false }
+  }
+}

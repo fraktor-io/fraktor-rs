@@ -1,0 +1,14 @@
+category: Temporary (to be brought back to upstream)
+topic: '`pre_restart` and `post_stop` do not decide about the stash, and cannot stash the message that failed'
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/Stash.scala:88-101`, `:181-189`, `actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585`, `:737-740`, `actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-118`, `:247-276`'
+current_behavior: >-
+  In Pekko the stash trait returns the stash to the mailbox in its own `preRestart` and `postStop`, so an override
+  decides whether that happens, and when. The message that failed is still the current one in both hooks, so `stash()`
+  puts it aside there. fraktor-rs returns the stash to the mailbox before `pre_restart`, and sends it to dead letters
+  after `post_stop`, whatever the hook does. `ActorContext::stash` panics in both hooks with
+  `Can't stash outside of message handling`.
+issue: '#2569'
+resolution_plan: >-
+  #2569 lets both hooks decide about the stash, and keeps the message that failed as the current one there.
+  The PR of #2569 deletes this entry.
+status: open

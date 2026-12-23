@@ -98,6 +98,11 @@ path = "tests/port_contract/main.rs"
 required-features = ["std"]
 
 [[test]]
+name = "auto_receive"
+path = "tests/auto_receive/main.rs"
+required-features = ["std"]
+
+[[test]]
 name = "integration"
 path = "tests/integration.rs"
 required-features = ["std"]
