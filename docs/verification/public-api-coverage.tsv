@@ -9634,6 +9634,7 @@ pub struct fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor<M: 
 pub struct fraktor_actor_typed::context::AskRequest<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::context::ChildBehavior	gap-typed-runtime
 pub struct fraktor_actor_typed::context::EffectorScope	persistence-typed-effector
+pub struct fraktor_actor_typed::context::EffectorTurn	persistence-typed-effector
 pub struct fraktor_actor_typed::context::PipeHandle	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::PipeToSelfRequest<T: 'static>	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::PipedRun	typed-pipe-to-self

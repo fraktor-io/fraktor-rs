@@ -30,6 +30,10 @@ use spin::Mutex;
 
 use crate::{internal::Input, EffectorError};
 
+#[cfg(test)]
+#[path = "effector_cell_test.rs"]
+mod tests;
+
 type Continuation<E, M> = Box<dyn FnOnce(&mut dyn ActorContext<M>, Vec<E>) -> Result<Behavior<M>, ActorError> + Send>;
 
 struct CellState<E, M: 'static> {
@@ -162,10 +166,13 @@ impl<E, M: 'static> EffectorCell<E, M> {
 
   /// Takes every waiting input of an aggregate that ends.
   pub(crate) fn take_waiting(&self) -> VecDeque<Input<M>> {
-    let mut state = self.state.lock();
-    state.stashed = 0;
-    state.signals.clear();
-    mem::take(&mut state.waiting)
+    let (signals, waiting) = {
+      let mut state = self.state.lock();
+      state.stashed = 0;
+      (mem::take(&mut state.signals), mem::take(&mut state.waiting))
+    };
+    drop(signals);
+    waiting
   }
 
   pub(crate) fn ensure_ready(&self) -> Result<(), EffectorError> {

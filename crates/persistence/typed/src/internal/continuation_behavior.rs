@@ -16,14 +16,14 @@
 
 //! The behavior that runs the callback of a write inside the aggregate's interceptors.
 
-use alloc::{boxed::Box, sync::Arc};
+use alloc::{boxed::Box, string::ToString, sync::Arc};
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
-  context::{ActorContext, EffectorScope},
+  context::{ActorContext, EffectorScope, EffectorTurn},
 };
 use spin::Mutex;
 
@@ -32,9 +32,6 @@ use crate::{internal::failure_text, EffectorError};
 /// The callback of a write with its events.
 pub(crate) type StoredContinuation<M> =
   Box<dyn FnOnce(&mut dyn ActorContext<M>) -> Result<Behavior<M>, ActorError> + Send>;
-
-/// The message that starts the callback.
-struct Stored;
 
 /// A callback that waits to run, and how it failed.
 struct Callback<M: 'static> {
@@ -57,7 +54,8 @@ impl<M: Send + 'static> ContinuationBehavior<M> {
   ///
   /// # Errors
   ///
-  /// Returns [`EffectorError::CallbackFailed`] when a supervisor resumes after the callback failed.
+  /// Returns [`EffectorError::CallbackFailed`] when a supervisor resumes after the callback failed, or an
+  /// interceptor does not pass the turn on.
   /// `current` does not know the stored events, whereas Pekko applies them to the state before it runs
   /// a side effect (`Running.scala:797-833, 1009-1041`).
   pub(crate) fn run(
@@ -68,40 +66,18 @@ impl<M: Send + 'static> ContinuationBehavior<M> {
     let callback = Arc::new(Mutex::new(Callback { continuation: Some(continuation), failure: None }));
     let due = current
       .map_innermost(&mut |inner| Behavior::from_extensible(Arc::new(Self { inner, callback: callback.clone() })));
-    let next = due.interpret_any_message(ctx, Box::new(Stored))?.canonicalize(current, ctx)?;
+    let next = due.interpret_any_message(ctx, Box::new(EffectorTurn))?.canonicalize(current, ctx)?;
     let (kept_back, failure) = {
       let mut callback = callback.lock();
       (callback.continuation.take(), callback.failure.take())
     };
-    match (kept_back, failure) {
-      | (Some(continuation), _) => Self::run_kept_back(ctx, next, continuation),
-      | (None, Some(failure)) if next.is_alive() => {
-        Err(EffectorError::CallbackFailed(failure_text(ctx, &failure)).into())
-      },
-      | (None, _) => Ok(next),
+    if kept_back.is_some() {
+      return Err(EffectorError::CallbackFailed("an interceptor kept it back".to_string()).into());
     }
-  }
-
-  /// Runs a callback that an interceptor kept back. The events are stored, so the callback still has
-  /// to run once.
-  fn run_kept_back(
-    ctx: &mut dyn ActorContext<M>,
-    current: Behavior<M>,
-    continuation: StoredContinuation<M>,
-  ) -> Result<Behavior<M>, ActorError> {
-    let mut innermost = Behaviors::same();
-    current.map_innermost(&mut |inner| {
-      innermost = inner.clone();
-      inner
-    });
-    let next = EffectorScope::with_current(ctx, &innermost, |ctx| continuation(ctx)?.start(ctx))?;
-    if next.is_same() || next.is_unhandled() {
-      return Ok(current);
+    match failure {
+      | Some(failure) if next.is_alive() => Err(EffectorError::CallbackFailed(failure_text(ctx, &failure)).into()),
+      | _ => Ok(next),
     }
-    if !next.is_alive() {
-      return Ok(next);
-    }
-    Ok(current.map_innermost(&mut |_| next.clone()))
   }
 
   fn fire(&self, ctx: &mut dyn ActorContext<M>) -> Option<Result<Behavior<M>, ActorError>> {

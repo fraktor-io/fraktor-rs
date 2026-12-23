@@ -16,7 +16,7 @@
 
 //! An aggregate that also keeps commands in a `StashBuffer` of its own.
 
-use std::marker::PhantomData;
+use std::{any::Any, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
@@ -373,6 +373,25 @@ fn should_wrap_a_message_once_when_the_stash_is_opened_again_before_it_left() {
     // The outer unstash asked for two messages, and the inner one for one of the rest.
     assert_eq!(entries(&log), expected, "in an effector: {in_effector}");
   }
+}
+
+/// A transformer of `Box<dyn Any + Send>` gets every command, but not the turn of a message that leaves
+/// the stash.
+#[test]
+fn should_unstash_inside_a_transformer_of_every_message() {
+  let (kit, journal, log) = (ActorTestKit::new("UnstashAnyMessage"), HeldJournal::default(), Log::default());
+  let inner = log.clone();
+  let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, _| {
+    let to_number = |message: Box<dyn Any + Send>| message.downcast::<u64>().ok().map(|number| *number);
+    Ok(opening_again(inner.clone(), 2).transform_messages(to_number))
+  }));
+  run_until_idle(&kit);
+  journal.answer(Answer::Accept);
+  for number in [2_u64, 3, 0] {
+    aggregate.tell(Box::new(number));
+  }
+  run_until_idle(&kit);
+  assert_eq!(entries(&log), ["handled 12", "left 3", "handled 13"]);
 }
 
 #[derive(Clone)]

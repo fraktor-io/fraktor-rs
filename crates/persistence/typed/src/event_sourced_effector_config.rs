@@ -48,6 +48,11 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
   /// Recovery folds the stored events over `initial_state` with `apply_event`. `plugins` is called
   /// once for each start of the aggregate, and the hidden store actor owns the registry it returns;
   /// the journals of those registries must share their storage. A failed write is not retried.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `persistence_id` is empty or only white space, as Pekko does
+  /// (`PersistenceId.scala:159-160`).
   pub fn new<R: PersistencePluginRegistry>(
     persistence_id: impl Into<String>,
     initial_state: impl Fn() -> S + Send + Sync + 'static,
@@ -56,6 +61,7 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
     plugins: impl Fn() -> R + Send + Sync + 'static,
   ) -> Self {
     let persistence_id = persistence_id.into();
+    assert!(!persistence_id.trim().is_empty(), "persistenceId must not be empty");
     let mut persistence = PersistenceConfig::new(persistence_id.clone());
     persistence.recovery = Recovery::Custom {
       from_snapshot: SnapshotSelectionCriteria::NONE,

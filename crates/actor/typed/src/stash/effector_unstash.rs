@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, Signal},
-  context::{ActorContext, EffectorScope},
+  context::{ActorContext, EffectorScope, EffectorTurn},
   internal::context::erased::{ErasedActorContext, ErasedContextView},
   stash::StashBuffer,
 };
@@ -108,7 +108,7 @@ impl EffectorUnstash {
       led.unwrap_or_else(|other| other)
     });
     if is_reachable {
-      let next = due.interpret_any_message(ctx, Box::new(Turn))?;
+      let next = due.interpret_any_message(ctx, Box::new(EffectorTurn))?;
       if taken.load(Ordering::Relaxed) {
         return Ok(next);
       }
@@ -170,9 +170,6 @@ impl<T: Clone + Send + 'static> Source for Wrapped<T> {
   }
 }
 
-/// The message that starts a turn. No interceptor intercepts its type.
-struct Turn;
-
 /// Stands for a behavior while it handles the oldest message of a stash.
 struct StashTurn<T: 'static> {
   inner: Behavior<T>,
@@ -191,7 +188,7 @@ impl<T: Clone + Send + 'static> ExtensibleBehavior<T> for StashTurn<T> {
     ctx: &mut dyn ActorContext<T>,
     message: Box<dyn Any + Send>,
   ) -> Result<Behavior<T>, ActorError> {
-    if message.is::<Turn>() && !self.taken.swap(true, Ordering::Relaxed) {
+    if message.is::<EffectorTurn>() && !self.taken.swap(true, Ordering::Relaxed) {
       return EffectorScope::with_current(ctx, &self.inner, |ctx| {
         self.buffer.hand_head_to(ctx, &self.inner, self.wrap.as_ref())
       });

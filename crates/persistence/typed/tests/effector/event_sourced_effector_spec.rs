@@ -21,18 +21,24 @@ use std::{
   env,
   io::{self, Write},
   marker::PhantomData,
+  panic,
   process::Command as Process,
   sync::Arc,
 };
 
-use fraktor_actor_typed::behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_typed::{
+  behavior::{poison_pill::PoisonPill, Behaviors, Signal, SupervisorStrategy},
+  context::ActorContext,
+};
 use fraktor_persistence_port::PersistencePluginId;
-use fraktor_persistence_typed::{EffectorError, EventSourcedEffector};
+use fraktor_persistence_testkit::memory::InMemoryPluginRegistry;
+use fraktor_persistence_typed::{EffectorError, EventSourcedEffector, EventSourcedEffectorConfig};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::aggregate_fixture::{
-  aggregate, config, lost_commands, note, recovering, run_until_idle, Answer, Fixture, HeldJournal, Kind, Log,
-  MoveOnly, Tools,
+  aggregate, config, lost_commands, note, recovering, run_until_idle, Answer, Event, Fixture, HeldJournal, IdAdapter,
+  Kind, Log, MoveOnly, Tools,
 };
 
 #[test]
@@ -91,6 +97,52 @@ fn should_store_what_the_configuration_and_the_adapter_name() {
   }
 }
 
+/// As `PersistenceId.scala:159-160`.
+#[test]
+fn should_refuse_a_blank_persistence_id() {
+  for (id, is_valid) in [("", false), (" \t\n", false), (" orders ", true)] {
+    let created = panic::catch_unwind(|| {
+      EventSourcedEffectorConfig::new(id, || (), |(), _: &Event| (), IdAdapter, InMemoryPluginRegistry::new)
+    });
+    assert_eq!(created.is_ok(), is_valid, "{id:?}");
+  }
+}
+
+/// A `PostStop` or `PreRestart` handler cannot persist, because the store ends with the aggregate.
+#[test]
+fn should_not_be_ready_while_the_aggregate_ends() {
+  let (kit, journal, log) = (ActorTestKit::new("NotReadyAtTheEnd"), HeldJournal::default(), Log::default());
+  let notes = log.clone();
+  let recovering = EventSourcedEffector::behavior(config(&journal), move |_, _, effector| {
+    let notes = notes.clone();
+    Ok(Behaviors::try_receive_with_signal(
+      |_: &mut dyn ActorContext<bool>, fails: bool| match fails {
+        | true => Err(ActorError::message("a failing handler")),
+        | false => Ok(Behaviors::stopped()),
+      },
+      move |ctx: &mut dyn ActorContext<bool>, signal: &Signal| {
+        for events in [vec![], vec![Event(1, PhantomData)]] {
+          let refused = effector.persist_events(ctx, events, |_, _| Ok(Behaviors::same())).err();
+          let is_not_ready = refused.is_some_and(|error| error.downcast_ref() == Some(&EffectorError::NotReady));
+          note(&notes, &format!("{signal:?}"), u64::from(is_not_ready));
+        }
+        Ok(Behaviors::same())
+      },
+    ))
+  });
+  let aggregate = kit.spawn(Behaviors::supervise(recovering).on_failure_any(SupervisorStrategy::restart()));
+  for fails in [true, false] {
+    run_until_idle(&kit);
+    journal.answer(Answer::Accept);
+    aggregate.tell(fails);
+    run_until_idle(&kit);
+  }
+  let seen: Vec<_> = log.entries.lock().expect("log").iter().map(|entry| (entry.what.clone(), entry.id)).collect();
+  let expected = ["PreRestart", "PreRestart", "PostStop", "PostStop"].map(|signal| (signal.to_string(), 1));
+  assert_eq!(seen, expected);
+  assert!(journal.rows().is_empty());
+}
+
 #[test]
 fn should_run_the_callback_at_once_without_events() {
   let fixture = Fixture::new("NoEvents");
@@ -104,7 +156,14 @@ fn should_run_the_callback_at_once_without_events() {
 
 #[test]
 fn should_recover_again_when_a_failure_restarts_the_aggregate() {
-  for answer in [Answer::Reject, Answer::Fail, Answer::Panic] {
+  let ends = [
+    (Answer::Reject, &["recovered 1"] as &[&str]),
+    (Answer::Fail, &["recovered 1"]),
+    // The outcome of a failed write is uncertain: the event is there, but its continuation never ran.
+    (Answer::FailStored, &["recovered 1", "recovered 2"]),
+    (Answer::Panic, &["recovered 1"]),
+  ];
+  for (answer, recovered) in ends {
     let fixture = Fixture::new("RestartAfterFailure");
     let lost = lost_commands(&fixture.kit);
     let aggregate = fixture.spawn();
@@ -116,7 +175,7 @@ fn should_recover_again_when_a_failure_restarts_the_aggregate() {
     fixture.answer(answer);
     fixture.answer(Answer::Accept);
     fixture.send(&aggregate, Kind::Read, 4);
-    let expected = ["handled 1", "fired 1", "handled 2", "recovered 1", "handled 4"];
+    let expected = [&["handled 1", "fired 1", "handled 2"], recovered, &["handled 4"]].concat();
     assert_eq!(fixture.take_log(), expected, "{answer:?}");
     assert!(lost.lock().expect("lost").is_empty(), "{answer:?}");
   }

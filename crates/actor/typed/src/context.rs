@@ -20,6 +20,7 @@ mod actor_context;
 mod ask_request;
 mod child_behavior;
 mod effector_scope;
+mod effector_turn;
 mod pipe_handle;
 mod pipe_to_self_request;
 mod piped_failure;
@@ -32,6 +33,8 @@ pub use ask_request::{AskRequest, ErasedAskRequestSender, ErasedAskResponseMappe
 pub use child_behavior::ChildBehavior;
 #[doc(hidden)]
 pub use effector_scope::EffectorScope;
+#[doc(hidden)]
+pub use effector_turn::EffectorTurn;
 pub use pipe_handle::PipeHandle;
 pub use pipe_to_self_request::{PipeToSelfRequest, PipedAdaptation};
 pub use piped_failure::PipedFailure;

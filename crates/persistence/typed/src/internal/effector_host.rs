@@ -111,9 +111,6 @@ where
         if changed {
           return Err(EffectorError::ChangedBySignal.into());
         }
-        if matches!(signal, Signal::PoisonPill) && next.is_unhandled() {
-          return Ok(Behaviors::stopped());
-        }
         next
       },
       | Input::Stop(stopped) => return Ok(stopped),
@@ -214,9 +211,8 @@ where
     current: Behavior<M>,
     signal: Signal,
   ) -> Result<Behavior<M>, ActorError> {
-    let is_poison_pill = matches!(signal, Signal::PoisonPill);
     let next = Self::interpret(ctx, &current, Input::Signal(signal))?;
-    if is_poison_pill || next.is_alive() || next.failed_cause().is_some() || !self.cell.has_unfinished() {
+    if next.is_alive() || next.failed_cause().is_some() || !self.cell.has_unfinished() {
       return Ok(next);
     }
     self.cell.stop_after_waiting(Input::Stop(next));
@@ -289,16 +285,18 @@ where
   }
 
   /// The behavior handles a signal at once, also during a write (`Running.scala:882-890`). Before the
-  /// recovery ends there is no behavior, so a signal waits. A `PoisonPill` comes after everything that
-  /// the aggregate still has to handle (`Running.scala:288-290, 883-886`).
+  /// recovery ends there is no behavior, so a signal waits.
+  ///
+  /// A `PoisonPill` stops the aggregate after everything that it still has to handle, and its handler
+  /// does not see it (`Running.scala:287-294, 882-886`).
   fn on_signal(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
     match (signal, self.cell.current()) {
       | (Signal::PreRestart | Signal::PostStop, _) => self.end(ctx, signal),
       | (Signal::PoisonPill, Some(current)) if self.cell.has_unfinished() && !self.cell.awaits_stop() => {
-        self.cell.stop_after_waiting(Input::Signal(Signal::PoisonPill));
+        self.cell.stop_after_waiting(Input::Stop(Behaviors::stopped()));
         self.advance(ctx, current)
       },
-      | (Signal::PoisonPill, _) => self.admit(ctx, Input::Signal(Signal::PoisonPill)),
+      | (Signal::PoisonPill, _) => self.admit(ctx, Input::Stop(Behaviors::stopped())),
       | (Signal::Supervisor(owned), Some(current)) => {
         let next = EffectorScope::with_current(ctx, &current, |ctx| {
           current.interpret_supervisor_signal(ctx, *owned)?.canonicalize(&current, ctx)?.start(ctx)
@@ -318,10 +316,12 @@ where
 
   /// Hands `signal` to the aggregate's behavior now, whatever the phase is.
   ///
-  /// The store stops here, because a supervisor can leave the children of a restarted actor alive.
+  /// The store stops here, because a supervisor can leave the children of a restarted actor alive. So
+  /// the handler of `signal` gets [`EffectorError::NotReady`] when it persists events.
   fn end(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
     ctx.unwatch(self.effector.store());
     ctx.stop(self.effector.store());
+    self.cell.fail();
     drop(self.cell.take_waiting());
     drop(self.cell.take_unstashes());
     match self.cell.current() {

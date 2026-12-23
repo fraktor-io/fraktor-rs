@@ -18,13 +18,19 @@
 //!
 //! Pekko hands a signal to the handler at once, also during a write (`Running.scala:882-890`).
 
+use std::marker::PhantomData;
+
 use fraktor_actor_typed::{
-  behavior::{poison_pill::PoisonPill, Behaviors},
+  adapter::typed::TypedActorRefOps,
+  behavior::{poison_pill::PoisonPill, Behaviors, Signal},
   context::ActorContext,
 };
+use fraktor_persistence_typed::EventSourcedEffector;
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::aggregate_fixture::{
-  lost_commands, plain, recovering, resuming, run_until_idle, stopping, Answer, Command, Fixture, Kind, Reaction, Wrap,
+  config, lost_commands, note, plain, recovering, resuming, run_until_idle, stopping, Answer, Command, Event, Fixture,
+  HeldJournal, Kind, Log, Reaction, Wrap,
 };
 
 #[test]
@@ -66,6 +72,44 @@ fn should_react_to_a_signal_while_a_poison_pill_waits() {
   fixture.answer(Answer::Accept);
   assert_eq!(fixture.take_log(), ["fired 1"]);
   assert!(fixture.has_stopped(&aggregate));
+}
+
+/// Pekko keeps a `PoisonPill` from the signal handler (`Running.scala:287-294, 882-886`).
+#[test]
+fn should_stop_at_a_poison_pill_whatever_the_signal_handler_returns() {
+  for during_write in [false, true] {
+    let (kit, journal, log) = (ActorTestKit::new("PoisonPillHandler"), HeldJournal::default(), Log::default());
+    let notes = log.clone();
+    let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, effector| {
+      let notes = notes.clone();
+      Ok(Behaviors::try_receive_with_signal(
+        move |ctx: &mut dyn ActorContext<()>, ()| {
+          effector.persist_event(ctx, Event(1, PhantomData), |_, _| Ok(Behaviors::same()))
+        },
+        move |_: &mut dyn ActorContext<()>, signal: &Signal| {
+          note(&notes, &format!("{signal:?}"), 0);
+          Ok(Behaviors::same())
+        },
+      ))
+    }));
+    run_until_idle(&kit);
+    journal.answer(Answer::Accept);
+    if during_write {
+      aggregate.tell(());
+    }
+    run_until_idle(&kit);
+    aggregate.unsafe_upcast::<PoisonPill>().tell(PoisonPill);
+    run_until_idle(&kit);
+    if during_write {
+      journal.answer(Answer::Accept);
+      run_until_idle(&kit);
+    }
+    let classic = aggregate.to_classic().expect("a classic reference");
+    assert!(kit.system().classic().is_actor_terminated(&classic), "during a write: {during_write}");
+    let seen: Vec<_> = log.entries.lock().expect("log").iter().map(|entry| entry.what.clone()).collect();
+    assert_eq!(seen, ["PostStop"], "during a write: {during_write}");
+    assert_eq!(journal.stored_ids().len(), usize::from(during_write));
+  }
 }
 
 #[test]

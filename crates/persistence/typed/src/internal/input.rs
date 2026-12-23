@@ -27,10 +27,10 @@ pub(crate) enum Input<M: 'static> {
   Command(M),
   /// A message of another type, for an interceptor inside the aggregate's behavior.
   Erased(Box<dyn Any + Send>),
-  /// A signal. Only a `PoisonPill` waits with the commands, and it never overflows the stash.
+  /// A signal, never a `PoisonPill`.
   Signal(Signal),
-  /// The stopped behavior that a signal returned during a write. It follows the write and the
-  /// commands that waited then, as a `PoisonPill` does.
+  /// The stopped behavior of a `PoisonPill`, or the one that a signal returned during a write. It
+  /// follows the write and the commands that waited then, and never overflows the stash.
   Stop(Behavior<M>),
 }
 
@@ -42,6 +42,6 @@ impl<M: 'static> Input<M> {
 
   /// Returns whether the aggregate stops once it reaches this input.
   pub(crate) const fn requests_stop(&self) -> bool {
-    matches!(self, Self::Signal(Signal::PoisonPill) | Self::Stop(_))
+    matches!(self, Self::Stop(_))
   }
 }

@@ -27,7 +27,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   stash::StashBuffer,
 };
-use fraktor_persistence_typed::EventSourcedEffector;
+use fraktor_persistence_typed::{EffectorError, EventSourcedEffector};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::aggregate_fixture::{config, note, run_until_idle, Answer, Event, HeldJournal, Log, State};
@@ -171,8 +171,7 @@ fn should_not_grow_with_each_turn() {
   }
 }
 
-/// Takes every message itself except an [`Order`], also the one that carries the callback of a write.
-/// Notes each order that passes.
+/// Takes every message itself except an [`Order`]. Notes each order that passes.
 struct Sieve(Log);
 
 impl BehaviorInterceptor<Box<dyn Any + Send>> for Sieve {
@@ -190,12 +189,12 @@ impl BehaviorInterceptor<Box<dyn Any + Send>> for Sieve {
   }
 }
 
-/// The effector runs the callback itself when an interceptor keeps it back. The interceptor must stay
-/// around the behavior once. The aggregate of `Box<dyn Any + Send>` also has to tell the answers of
+/// An interceptor of every message does not see the callback of a write, and stays around the behavior
+/// once. The aggregate of `Box<dyn Any + Send>` also has to tell the answers of
 /// its store from its commands, or its recovery would not end.
 #[test]
-fn should_keep_one_interceptor_when_it_keeps_the_callback_back() {
-  let shop = Shop::new("CurrentBehaviorKeptBack");
+fn should_keep_one_interceptor_that_takes_every_message() {
+  let shop = Shop::new("CurrentBehaviorSieve");
   let log = shop.log.clone();
   let aggregate = shop.recover(EventSourcedEffector::behavior(config(&shop.journal), move |_, _, effector| {
     let persisting = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Box<dyn Any + Send>>, order| match *order
@@ -216,6 +215,30 @@ fn should_keep_one_interceptor_when_it_keeps_the_callback_back() {
   aggregate.tell(Box::new(Order::Count));
   run_until_idle(&shop.kit);
   assert_eq!((before, shop.counted()), (2, 3));
+}
+
+/// The supervisor inside such an interceptor still handles the failure of a callback. It resumes, so the
+/// aggregate fails with an [`EffectorError`] instead of the failure.
+#[test]
+fn should_give_the_failure_of_a_callback_to_a_supervisor_inside_an_interceptor_of_every_message() {
+  let shop = Shop::new("SieveAroundSupervisor");
+  let log = shop.log.clone();
+  let recovering = EventSourcedEffector::behavior(config(&shop.journal), move |_, _: State, effector| {
+    let persisting = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Box<dyn Any + Send>>, _| {
+      effector.persist_event(ctx, Event(1, PhantomData), |_, _| Err(ActorError::message("a failing callback")))
+    });
+    let resuming: Behavior<Box<dyn Any + Send>> =
+      Behaviors::supervise(persisting).on_failure_any(SupervisorStrategy::resume());
+    let sieve = log.clone();
+    Ok(Behaviors::intercept(move || Sieve(sieve.clone()), resuming))
+  });
+  // Any other error stops the aggregate.
+  let aggregate =
+    shop.recover(Behaviors::supervise(recovering).on_failure::<EffectorError>(SupervisorStrategy::resume()));
+  aggregate.tell(Box::new(Order::Persist));
+  shop.settle();
+  let classic = aggregate.to_classic().expect("a classic reference");
+  assert!(!shop.kit.system().classic().is_actor_terminated(&classic));
 }
 
 /// No behavior runs before the recovery ends, so `current_behavior` is `same`, which cannot be the

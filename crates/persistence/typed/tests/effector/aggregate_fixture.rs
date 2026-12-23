@@ -284,7 +284,7 @@ fn handle(
   }
 }
 
-struct IdAdapter;
+pub(crate) struct IdAdapter;
 
 impl EventAdapter<Event> for IdAdapter {
   fn adapt_to_journal(&self, event: &Event) -> Message {
@@ -309,6 +309,8 @@ pub(crate) enum Answer {
   Accept,
   Reject,
   Fail,
+  /// Stores the events of a write, and fails all the same.
+  FailStored,
   Panic,
 }
 
@@ -335,6 +337,11 @@ impl HeldJournal {
       held.waker.take()
     };
     waker.expect("a journal call is waiting").wake();
+  }
+
+  /// Returns whether a call waits for [`Self::answer`].
+  pub(crate) fn is_waiting(&self) -> bool {
+    self.held.lock().expect("held").waker.is_some()
   }
 
   pub(crate) fn rows(&self) -> Vec<JournalRecord> {
@@ -387,6 +394,10 @@ impl JournalPort for HeldJournal {
       },
       | Answer::Reject => Ok(vec![Err(JournalError::Rejected("refused".into()))]),
       | Answer::Fail => Err(JournalError::IoFailure("disk".into())),
+      | Answer::FailStored => {
+        rows.lock().expect("rows").extend(batches.into_iter().flat_map(JournalWriteBatch::into_records));
+        Err(JournalError::IoFailure("the answer was lost".into()))
+      },
       | Answer::Panic => panic!("the journal crashed"),
     })
   }
