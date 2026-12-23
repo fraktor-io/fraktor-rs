@@ -1,0 +1,8 @@
+{
+  "issue": 2370,
+  "behavior": "A function reference that has an actor or another function reference below it ends wherever in its stop the last of them ends. Each watcher gets one notice of the end, after everything below has ended, so the system can terminate",
+  "spec": "crates/actor/bundle/specs/function_ref_end.qnt",
+  "module": "function_ref_end",
+  "run": "lastActorLeavesInsideTheStopTest",
+  "replay": "function-ref-end"
+}

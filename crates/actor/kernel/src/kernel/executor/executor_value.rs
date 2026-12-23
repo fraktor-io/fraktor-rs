@@ -369,6 +369,11 @@ impl ParentEntry {
     matches!(self.waiting, Some(WaitReason::Termination))
   }
 
+  /// Returns whether the parent stops and every child it waited for has ended.
+  pub(super) fn has_stopped_children(&self) -> bool {
+    self.is_terminating() && self.dying.is_empty()
+  }
+
   /// Returns whether the parent waits for its children (Pekko's
   /// `waitingForChildrenOrNull`, `dungeon/Children.scala:203-206`).
   /// `WaitingForChildren` is `Creation` and `Recreation` only; an actor
@@ -4036,28 +4041,17 @@ impl SharedTables {
     self.check_guardian_branch_progress();
   }
 
-  /// Frees the name of `child` under `parent`, a parent without a mailbox.
+  /// Frees the name of `child` under `parent`, a parent without a mailbox, and
+  /// ends `parent` if it is a function reference that waited for nothing else.
   fn child_ended_under(&self, parent: &ActorRef, child: &ActorRef) {
-    let (removed, is_waiting_fn) = self.inner.with(|s| {
+    let (removed, ended) = self.inner.with(|s| {
       let removed = s.parent_entry_mut(parent).and_then(|entry| entry.remove_child(child));
-      (removed, s.waiting_function_refs.contains(parent))
+      (removed, s.take_ended_function_ref(parent))
     });
     self.tree.remove_cell(child);
-    let ended = removed.and_then(|(_, reason)| reason);
-    if matches!(ended, Some(WaitReason::Termination)) {
-      if is_waiting_fn {
-        if !self.owned_refs_pending(parent) {
-          self.finish_function_ref(parent);
-        }
-        return;
-      }
-      self.notify_non_cell_watchers(parent, true, false);
-      self.run_termination_callbacks(parent);
-      let dropped = self.inner.with(|s| {
-        s.hook_child_creation_refused.remove(&parent.key());
-        s.take_ref_parents(parent)
-      });
-      drop(dropped);
+    drop(removed);
+    if let Some(reference) = ended {
+      self.finish_function_ref(&reference);
     }
   }
 

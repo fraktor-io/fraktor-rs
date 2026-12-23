@@ -23,64 +23,12 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
-use crate::kernel::tests::{CondvarSignal, StdLockFactory, UnwindCatcher};
+use crate::kernel::tests::{CondvarSignal, SectionLocks, StdLockFactory, UnwindCatcher};
 use alloc::boxed::Box;
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::sync::RawLock;
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
 };
-
-/// Makes locks that count their sections.
-#[derive(Default)]
-pub(super) struct CountingLocks {
-  counts: Mutex<Vec<Arc<AtomicUsize>>>,
-}
-
-impl CountingLocks {
-  fn sections(&self) -> Vec<usize> {
-    self.counts.lock().unwrap().iter().map(|count| count.load(Ordering::SeqCst)).collect()
-  }
-
-  /// Returns the count of the one lock that `section` takes.
-  pub(super) fn count_of(&self, section: impl FnOnce()) -> Arc<AtomicUsize> {
-    let before = self.sections();
-    section();
-    let after = self.sections();
-    let taken: Vec<usize> = (0..before.len()).filter(|&lock| after[lock] != before[lock]).collect();
-    assert_eq!(taken.len(), 1, "the section takes one lock");
-    Arc::clone(&self.counts.lock().unwrap()[taken[0]])
-  }
-}
-
-impl LockFactory for CountingLocks {
-  fn new_lock(&self) -> Box<dyn RawLock> {
-    let sections = Arc::new(AtomicUsize::new(0));
-    self.counts.lock().unwrap().push(Arc::clone(&sections));
-    Box::new(CountingLock { lock: StdLockFactory.new_lock(), sections })
-  }
-}
-
-struct CountingLock {
-  lock: Box<dyn RawLock>,
-  sections: Arc<AtomicUsize>,
-}
-
-// SAFETY: `lock` keeps the contract; the count never touches the section.
-unsafe impl RawLock for CountingLock {
-  fn lock(&self, section: &mut dyn FnMut()) {
-    self.sections.fetch_add(1, Ordering::SeqCst);
-    self.lock.lock(section);
-  }
-
-  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    let ran = self.lock.try_lock(section);
-    if ran {
-      self.sections.fetch_add(1, Ordering::SeqCst);
-    }
-    ran
-  }
-}
 
 type Tasks = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
 
@@ -104,6 +52,11 @@ impl HeldPool {
   pub(super) fn run_next(&self) -> bool {
     let task = self.tasks.lock().unwrap().pop_front();
     task.map(|task| task()).is_some()
+  }
+
+  /// The thread that hands the next ticket over runs it itself.
+  pub(super) fn run_next_at_once(&self) {
+    self.next.lock().unwrap().push_back(Handling::RunAtOnce);
   }
 }
 
@@ -168,8 +121,17 @@ pub(super) fn executor_on(
   throughput: Throughput,
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {
-  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks);
   let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, throughput);
+  executor_with(name, boundary, dispatchers, locks)
+}
+
+pub(super) fn executor_with(
+  name: &str,
+  boundary: &Arc<ChannelBoundary>,
+  dispatchers: Dispatchers,
+  locks: Arc<dyn LockFactory>,
+) -> Arc<Executor> {
+  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks);
   let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers);
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let shard = Arc::clone(boundary) as Arc<dyn ShardBoundary>;
@@ -185,21 +147,21 @@ pub(super) fn executor_on(
 /// message takes the lock of the tables to enter its run frame and to leave it.
 #[test]
 fn a_ticket_takes_the_lock_of_the_tables_only_for_its_run_frame() {
-  let (pool, locks) = (HeldPool::default(), Arc::new(CountingLocks::default()));
+  let (pool, locks) = (HeldPool::default(), Arc::new(SectionLocks::default()));
   let factory = Arc::clone(&locks) as Arc<dyn LockFactory>;
   let executor = pooled_executor("TicketLocks", &Arc::new(ChannelBoundary::new()), &pool, factory);
   let received = Arc::new(AtomicUsize::new(0));
   let counter = Arc::clone(&received);
   let actor = executor.try_spawn_user(Props::new(move || Counter(Arc::clone(&counter))), None).unwrap();
   while pool.run_next() {}
-  let tables = locks.count_of(|| executor.inner.with(|_| ()));
+  let tables = locks.taken_by(|| executor.inner.with(|_| ()));
 
   actor.tell("message", actor.no_sender());
-  let before = tables.load(Ordering::SeqCst);
+  let before = tables.count();
   assert!(pool.run_next(), "the message hands the pool a ticket");
 
   assert_eq!(received.load(Ordering::SeqCst), 1, "the ticket delivers the message");
-  assert_eq!(tables.load(Ordering::SeqCst) - before, 2, "one section enters the run frame and one leaves it");
+  assert_eq!(tables.count() - before, 2, "one section enters the run frame and one leaves it");
 }
 
 /// Asks for the end of its system inside its run, as an actor that calls
