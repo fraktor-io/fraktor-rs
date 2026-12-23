@@ -16,6 +16,10 @@
 
 //! The message a typed timer sends to its own actor.
 
+use core::any::TypeId;
+
+use fraktor_actor_kernel::kernel::message::{Message, MessageEnvelope};
+
 use crate::timer::TimerKey;
 
 /// What a timer sends to its actor when it fires.
@@ -23,19 +27,28 @@ use crate::timer::TimerKey;
 /// Mirrors `TimerSchedulerImpl.TimerMsg`: the actor hands the behavior the
 /// timer's message only when `key` still names a timer of `generation` that
 /// the timers of `owner` hold, so a message a cancelled or replaced timer left
-/// in the mailbox is dropped.
+/// in the mailbox is dropped. It influences the receive timeout as the timer's
+/// message does, and has no other marker of it
+/// (`TimerSchedulerImpl.scala:120-123`).
 #[derive(Clone, Debug)]
 pub(crate) struct TimerMsg {
   key: TimerKey,
   generation: u64,
   owner: usize,
+  message_type: TypeId,
 }
 
 impl TimerMsg {
   /// The message of the timer `key` of `generation`, started by the timers of
-  /// `owner`.
-  pub(crate) const fn new(key: TimerKey, generation: u64, owner: usize) -> Self {
-    Self { key, generation, owner }
+  /// `owner`, which hands over a message of the type `message_type`.
+  pub(crate) const fn new(key: TimerKey, generation: u64, owner: usize, message_type: TypeId) -> Self {
+    Self { key, generation, owner, message_type }
+  }
+
+  /// Gives the kernel the message, with the receive timeout marker of the
+  /// timer's own.
+  pub(crate) fn into_message(self) -> Message {
+    Message::from_envelope(self)
   }
 
   /// Returns the key of the timer.
@@ -51,5 +64,17 @@ impl TimerMsg {
   /// Returns the timers that started the timer.
   pub(crate) const fn owner(&self) -> usize {
     self.owner
+  }
+}
+
+impl MessageEnvelope for TimerMsg {
+  type Message = Self;
+
+  fn message_type_id(&self) -> TypeId {
+    TypeId::of::<Self>()
+  }
+
+  fn receive_timeout_type_id(&self) -> TypeId {
+    self.message_type
   }
 }

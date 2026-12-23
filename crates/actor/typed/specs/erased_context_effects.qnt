@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // DeathWatch.scala checkWatchingSame keeps the first equal message.
-// A deferred signal sent to a terminated recipient goes to dead letters.
+// A deferred signal sent to a terminated recipient goes to dead letters
+// ("deadRestart", "deadReset"). Both signals have DeadLetterSuppression
+// (Supervision.scala:202-207), so each is a SuppressedDeadLetter
+// (ActorRef.scala:688-690) and never a DeadLetter, which the log would show.
 module erased_context_effects {
   var events: List[str]
 

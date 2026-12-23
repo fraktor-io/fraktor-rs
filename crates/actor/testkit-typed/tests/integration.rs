@@ -95,6 +95,7 @@ mod mailbox_selector_spec;
 mod manual_time_spec;
 mod manual_timer_example_spec;
 mod message_adapter_spec;
+mod message_marker_test;
 mod monitor_spec;
 mod on_signal_spec;
 mod or_else_spec;

@@ -28,7 +28,7 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
-use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter as ClassicLetter;
+use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter as ClassicLetter, SuppressedDeadLetter};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
@@ -95,6 +95,21 @@ fn same_notice(left: &(dyn Any + Send), right: &(dyn Any + Send)) -> bool {
     },
     | _ => false,
   }
+}
+
+/// Names a suppressed dead letter of a signal, which names dead letters as its
+/// recipient (`ActorRef.scala:694-696`).
+fn suppressed(letter: &SuppressedDeadLetter, dead_letters: &ClassicActorRef) -> Option<&'static str> {
+  let signal = letter.message().downcast_ref::<SupervisorSignal>()?;
+  Some(if letter.recipient() != dead_letters {
+    "unexpectedRecipient"
+  } else if *signal == RESTART {
+    "deadRestart"
+  } else if *signal == RESET {
+    "deadReset"
+  } else {
+    "unexpectedSignal"
+  })
 }
 
 fn watcher(events: Events) -> Behavior<Command> {
@@ -172,15 +187,20 @@ impl World {
     let recipient = watcher.classic_ref().unwrap();
     let log = events.clone();
     let weak = system.classic().downgrade();
+    let dead_letters = system.classic().dead_letters();
     let listener = weak.function_ref("letters", move |_: Option<&ClassicActorRef>, msg: Message| {
+      if let Some(letter) = msg.downcast_ref::<SuppressedDeadLetter>() {
+        if let Some(event) = suppressed(letter, &dead_letters) {
+          record(&log, event);
+        }
+        return;
+      }
       let letter = msg.downcast_ref::<ClassicLetter>().unwrap();
       if letter.recipient() != &recipient {
         return;
       }
-      if letter.message().downcast_ref::<SupervisorSignal>() == Some(&RESTART) {
-        record(&log, "deadRestart");
-      } else if letter.message().downcast_ref::<SupervisorSignal>() == Some(&RESET) {
-        record(&log, "deadReset");
+      if letter.message().is::<SupervisorSignal>() {
+        record(&log, "reportedSignal");
       } else if letter.sender() == &recipient {
         let typed = DeadLetter::from_classic(letter.clone());
         record(&log, &typed.with_message::<String, _>(Clone::clone).unwrap_or_default());
@@ -188,7 +208,9 @@ impl World {
         record(&log, "unexpectedSender");
       }
     });
-    system.classic().event_stream().subscribe(Some(listener), EventClass::of::<ClassicLetter>());
+    for class in [EventClass::of::<ClassicLetter>(), EventClass::of::<SuppressedDeadLetter>()] {
+      assert!(system.classic().event_stream().subscribe(Some(listener.clone()), class));
+    }
     Self { system, watcher, target, events, clock }
   }
 
