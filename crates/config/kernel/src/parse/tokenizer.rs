@@ -3,7 +3,7 @@
 //! HOCON/JSON tokenizer delegating lexical decisions to `fraktor-config-domain`.
 
 use alloc::string::{String, ToString};
-use core::iter::repeat_n;
+use core::{iter::repeat_n, ops::Range};
 
 use fraktor_config_domain::{
   literal::{FieldSeparator, KeywordPrefix, NumberShape, UnquotedRule},
@@ -42,6 +42,7 @@ pub(crate) struct Token {
 pub(crate) struct Tokenizer<'a> {
   input: &'a str,
   pos: usize,
+  token_start: usize,
   line: usize,
   origin: Origin,
   budget: NestingBudget,
@@ -49,7 +50,7 @@ pub(crate) struct Tokenizer<'a> {
 
 impl<'a> Tokenizer<'a> {
   pub(crate) fn new(input: &'a str, origin: Origin, budget: NestingBudget) -> Self {
-    Self { input, pos: 0, line: 1, origin, budget }
+    Self { input, pos: 0, token_start: 0, line: 1, origin, budget }
   }
 
   pub(crate) fn origin_at(&self, line: usize) -> Origin {
@@ -58,6 +59,21 @@ impl<'a> Tokenizer<'a> {
 
   pub(crate) fn line(&self) -> usize {
     self.line
+  }
+
+  /// Byte range of the last scanned token in the document.
+  pub(crate) fn token_span(&self) -> Range<usize> {
+    self.token_start..self.pos
+  }
+
+  pub(crate) fn source(&self, span: Range<usize>) -> &str {
+    &self.input[span]
+  }
+
+  /// Skips whitespace on the current line and returns `true` when another value follows on it.
+  pub(crate) fn value_continues(&mut self) -> Result<bool, ConfigError> {
+    self.skip_ws_and_comments(false)?;
+    Ok(!matches!(self.input.as_bytes().get(self.pos), None | Some(b'\n' | b',' | b'}' | b']' | b':' | b'=')))
   }
 
   pub(crate) fn step_depth(&mut self, line: usize, enter: bool) -> Result<(), ConfigError> {
@@ -135,6 +151,7 @@ impl<'a> Tokenizer<'a> {
 
   pub(crate) fn next_token(&mut self) -> Result<Token, ConfigError> {
     self.skip_ws_and_comments(true)?;
+    self.token_start = self.pos;
     if self.pos >= self.input.len() {
       return Ok(Token { kind: TokenKind::Eof, line: self.line });
     }
@@ -273,26 +290,18 @@ impl<'a> Tokenizer<'a> {
   }
 
   fn scan_number(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
-    let (rest_str, remaining) = (&self.input[self.pos..], self.remaining_bytes());
-    let mut delim_pos = 0;
-    while delim_pos < rest_str.len() && !is_value_delim(&rest_str[delim_pos..]) {
-      let ch = rest_str[delim_pos..].chars().next().unwrap_or('\0');
-      delim_pos += ch.len_utf8();
-      if delim_pos > remaining {
-        return Err(self.budget_err(line, BudgetError::BytesExceeded));
-      }
+    let (input, start) = (self.input, self.pos);
+    while input.as_bytes().get(self.pos).copied().is_some_and(is_number_byte) {
+      self.consume_budget(1, 0, line)?;
+      self.pos += 1;
     }
-    let (len, is_int) = match NumberShape::scan(&rest_str.as_bytes()[..delim_pos]) {
-      | NumberShape::Integer(n) => (n, true),
-      | NumberShape::Decimal(n) => (n, false),
-      | _ => return Err(self.err(line, "invalid JSON number")),
+    let slice = &input[start..self.pos];
+    let is_int = match NumberShape::scan(slice.as_bytes()) {
+      | NumberShape::Integer(n) if n == slice.len() => true,
+      | NumberShape::Decimal(n) if n == slice.len() => false,
+      | _ if slice.contains('+') => return Err(self.err(line, "invalid JSON number")),
+      | _ => return Ok(TokenKind::Unquoted(slice.to_string())),
     };
-    if len != delim_pos {
-      return Err(self.err(line, "unexpected character after JSON number"));
-    }
-    self.consume_budget(len as u64, 0, line)?;
-    let slice = &self.input[self.pos..self.pos + len];
-    self.pos += len;
     if is_int {
       if let Ok(v) = slice.parse::<i64>() {
         return Ok(TokenKind::Int(v));
@@ -444,15 +453,6 @@ fn decode_char_at(input: &str, pos: usize) -> (u32, usize) {
   }
 }
 
-fn is_value_delim(rest: &str) -> bool {
-  let bytes = rest.as_bytes();
-  if bytes.is_empty() {
-    return true;
-  }
-  let b = bytes[0];
-  if matches!(b, b',' | b']' | b'}' | b'#') || (b == b'/' && bytes.get(1) == Some(&b'/')) {
-    return true;
-  }
-  let cp = if b < 0x80 { b as u32 } else { rest.chars().next().unwrap_or('\0') as u32 };
-  CharClass::classify(cp).is_hocon_whitespace()
+fn is_number_byte(byte: u8) -> bool {
+  matches!(byte, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E')
 }
