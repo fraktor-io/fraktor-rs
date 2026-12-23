@@ -125,6 +125,21 @@ Before writing code, audit these three areas and record the findings in the PR's
 
 The four rules at the top of [docs/pekko-differences/README.md](../pekko-differences/README.md) are authoritative.
 
+- Record a difference in structure as well, even when no user can observe it, if it does one of the following:
+  - adds a point that several actors or the whole system share, such as a lock, a queue, or a table;
+  - runs something at another time or in another order, because of a structure that Pekko does not have or has elsewhere;
+  - changes where a failure or a message to a closed mailbox goes;
+  - replaces an actor with another mechanism, or the reverse;
+  - moves the owner of a state;
+  - replaces a message with a direct write, or the reverse.
+
+  Write the entry in the [file format](../pekko-differences/README.md#file-format). If the difference is planned to go away, it is `Temporary` and `open`, with the issue that removes it. If it stays, the entry gives the reason and the condition under which that reason ends, and `category` gives the owner's approval with its date. Without that approval, the last rule of this section applies.
+
+  An internal structure is not a feature that a node tests, so its entry does not keep a node from being green unless a case observes the difference.
+
+  This applies to new and changed code, and to existing code when someone finds such a difference. Existing code needs no sweep.
+
+  Source: follows from the owner's decision to keep Pekko's execution model and semantics (2026-12-23).
 - Any PR adding a temporary entry in `docs/pekko-differences/<issue>-<slug>.yaml` must specify the path back to upstream parity (either within the same PR or via an immediate follow-up issue number) in both the PR body and the YAML file. Never add a temporary divergence without a remediation path.
 - Resolving temporary divergences carries the same priority as bug fixes and takes precedence over new porting work.
 - Once behavior matches upstream, delete the corresponding `docs/pekko-differences/<file>.yaml` in the same PR without leaving `status: closed` (Git preserves history; see `AGENTS.md`).
