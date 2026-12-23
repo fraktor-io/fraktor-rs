@@ -88,6 +88,10 @@ impl TokioPersistenceBundle {
   /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends a wait for the storage, with
   /// the outcomes and commands of `actor`, which has stopped. Returns
   /// [`BundleError::RestartPending`] or [`BundleError::Stopped`] if `actor` cannot recover any more.
+  ///
+  /// An error of the storage is not an `Err`: the last outcome is then
+  /// [`PersistenceOutcome::RecoveryFailed`] or [`PersistenceOutcome::SnapshotLoadFailed`], and `actor`
+  /// has stopped.
   pub async fn recover_actor<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &TokioDriver,
     registry: &R,
@@ -109,7 +113,7 @@ impl TokioPersistenceBundle {
   /// # Errors
   ///
   /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends a wait for the storage. The
-  /// inner [`RestartOutcome`] says that `actor` cannot restart.
+  /// inner [`RestartOutcome`] is an `Err` if `actor` cannot restart.
   pub async fn restart_actor<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &TokioDriver,
     registry: &R,
