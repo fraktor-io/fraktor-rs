@@ -35,7 +35,6 @@ use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::{tcp::TcpTransportError, RecordingFlightRecorder};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::{ControlCodec, UniqueAddress},
   envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef},
@@ -159,7 +158,6 @@ struct EnvelopeNode {
   association: ArteryAssociation<DomainMessage, OutboundLane, FakeTimer, FakeClock>,
   transport: SharedTransport,
   inbound: InboundConnection<DomainSerializerRegistry>,
-  manifests: InboundCompression<String>,
   received: Vec<RecordedEnvelope>,
   dropped_inbound: Vec<EnvelopeError>,
 }
@@ -183,14 +181,7 @@ impl EnvelopeNode {
     );
     let inbound =
       InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), DomainSerializerRegistry);
-    Self {
-      association,
-      transport,
-      inbound,
-      manifests: InboundCompression::new(0),
-      received: Vec::new(),
-      dropped_inbound: Vec::new(),
-    }
+    Self { association, transport, inbound, received: Vec::new(), dropped_inbound: Vec::new() }
   }
 
   fn send(&mut self, message: DomainMessage) -> io::Result<()> {
@@ -212,7 +203,6 @@ impl EnvelopeNode {
         bytes,
         &mut self.association,
         OwnControlLane,
-        &mut self.manifests,
         |envelope, message| {
           let manifest = match &envelope.header().manifest {
             | HeaderRef::Literal(text) => text.clone(),

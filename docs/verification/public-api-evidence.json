@@ -2044,6 +2044,17 @@
     ],
     "scope": "Count-Min のハッシュ値を指定した幅内のバケット添字に変換する。"
   },
+  "remote-compression-drop": {
+    "mbt": [
+      "remote-compression-drop"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_compression_drop.qnt#noTablesWithoutLivePeer",
+      "crates/remote/kernel/specs/remote_compression_drop.qnt#peerPutsItsTableInUse",
+      "crates/remote/kernel/specs/remote_compression_drop.qnt#tablesBelongToPeer"
+    ],
+    "scope": "別の UID のハンドシェイクと隔離で両方向の表を捨て、レーンの再起動では送信の表だけを捨てる。前の世代の確認応答は、いまのピアの広告を確定しない。"
+  },
   "remote-compression-inbound-versions": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#promote_keeps_window",

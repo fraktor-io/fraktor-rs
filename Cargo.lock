@@ -571,6 +571,7 @@ dependencies = [
  "fraktor-remote-kernel-domain",
  "fraktor-remote-port",
  "fraktor-remote-testkit",
+ "quint-connect",
  "serde",
  "serde_json",
 ]

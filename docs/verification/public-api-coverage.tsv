@@ -698,6 +698,10 @@ pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::relative_e
 pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::size(&self) -> i64	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::width(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compress::HeavyHitters::max(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs(&self) -> &PeerCompression<String>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs_mut(&mut self) -> &mut PeerCompression<String>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests(&self) -> &PeerCompression<String>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests_mut(&mut self) -> &mut PeerCompression<String>	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::origin_uid(&self) -> u64	stored-value
@@ -769,6 +773,8 @@ pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::owns_fra
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::phase(&self) -> FramingPhase	remote-framing-decoder
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::stream(&self) -> Option<u8>	remote-framing-decoder
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::clock(&self) -> &C	stored-value
+pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::compression(&self) -> Option<&AssociationCompression>	remote-compression-drop
+pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::compression_mut(&mut self) -> Option<&mut AssociationCompression>	remote-compression-drop
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::deferred(&self) -> Option<&HandshakeMessage>	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::has_demand(&self) -> bool	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::has_offer(&self) -> bool	remote-handshake-runtime
@@ -4856,11 +4862,12 @@ pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::begin_in
 pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::compress(&self, entry: &T) -> (TableVersion, Option<u32>)	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::finish_install(&mut self) -> Option<TableVersion>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement(&mut self, from_uid: u64, table: CompressionTable<T>, local_uid: u64) -> bool	remote-compression-runtime
+pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement_ack(&mut self, from_uid: u64, version: TableVersion)	remote-compression-drop
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incarnation(&mut self, peer_uid: u64)	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::send_quarantined(&mut self, notice: &Quarantined)	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<M, O, T, C>, mut reply: impl ReplyRoute<O>, manifests: &mut InboundCompression<String>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<M>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<M, O, T, C>, mut reply: impl ReplyRoute<O>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<M>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
@@ -9554,6 +9561,7 @@ pub struct fraktor_remote_kernel::kernel::association::RemoteAssociation<M>	remo
 pub struct fraktor_remote_kernel::kernel::association::TickOutcome<M>	remote-association-state
 pub struct fraktor_remote_kernel::kernel::compress::CountMinSketch	remote-heavy-hitters
 pub struct fraktor_remote_kernel::kernel::compress::HeavyHitters<T>	remote-heavy-hitters
+pub struct fraktor_remote_kernel::kernel::compression::AssociationCompression	remote-compression-drop
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::InboundCompression<T>	remote-compression-runtime

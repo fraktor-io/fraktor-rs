@@ -33,7 +33,6 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
@@ -200,7 +199,6 @@ type SelectionAssoc = ArteryAssociation<
 struct SelectionPeer {
   assoc: SelectionAssoc,
   inbound: InboundConnection<TestSelectionSerializer>,
-  manifests: InboundCompression<String>,
   rx: FrameReceiver,
   reader: Option<ReaderJoin>,
   magic: [u8; 4],
@@ -237,7 +235,6 @@ impl SelectionPeer {
     Self {
       assoc,
       inbound: InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TestSelectionSerializer),
-      manifests: InboundCompression::new(0),
       rx,
       reader: Some(reader),
       magic: magic.bytes(),
@@ -267,7 +264,6 @@ impl SelectionPeer {
         &wire,
         &mut self.assoc,
         OwnControlLane,
-        &mut self.manifests,
         |env, m| out.push((env.header().origin_uid, m)),
         |e| panic!("dropped envelope: {e:?}"),
       )

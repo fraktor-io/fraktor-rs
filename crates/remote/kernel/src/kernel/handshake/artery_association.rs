@@ -24,7 +24,10 @@ use fraktor_remote_kernel_domain::handshake::{
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
 use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem};
-use crate::kernel::control::{HandshakeReq, HandshakeRsp, UniqueAddress};
+use crate::kernel::{
+  compression::AssociationCompression,
+  control::{HandshakeReq, HandshakeRsp, UniqueAddress},
+};
 
 /// The sans-IO association between the local system and one remote address.
 ///
@@ -39,6 +42,7 @@ pub struct ArteryAssociation<M, O, T, C> {
   remote: Address,
   settings: HandshakeSettings,
   state: AssociationState,
+  compression: Option<AssociationCompression>,
   phase: HandshakePhase,
   demand: bool,
   offered: Option<M>,
@@ -71,11 +75,13 @@ where
     timers: T,
     clock: C,
   ) -> Self {
+    let compression = state.peer_uid().map(AssociationCompression::new);
     let mut association = Self {
       local,
       remote,
       settings,
       state,
+      compression,
       phase: HandshakePhase::Start,
       demand: false,
       offered: None,
@@ -215,7 +221,7 @@ where
   /// registers any admitted peer UID and answers requests, while `admit_user` still drops user
   /// messages from retired UIDs (`Association.scala:289-330`, `Handshake.scala:282-289`,
   /// `InboundQuarantineCheck.scala:43-76`). Replacing an existing UID records use for the new
-  /// incarnation. Returns the reply to a request, which the caller sends on the control stream
+  /// incarnation and drops the compression tables of the earlier one. Returns the reply to a request, which the caller sends on the control stream
   /// before the lane pulls again (`Handshake.scala:278-285`).
   #[must_use]
   pub fn complete_handshake(&mut self) -> Option<HandshakeReply> {
@@ -226,7 +232,7 @@ where
       | HandshakeMessage::Response(response) => (response.from(), false),
     };
     let renews = self.state.is_replaced_by(from.uid());
-    self.state.register(from.uid());
+    self.register_peer(from.uid());
     self.in_callback = lane_running;
     if renews {
       self.state.touch(self.clock.now_nanos());
@@ -265,20 +271,28 @@ where
     }
   }
 
-  /// Restarts a lane that timed out or stopped; the association keeps its peer and retired UIDs.
+  /// Restarts a lane that timed out or stopped; the association keeps its peer, retired UIDs, and
+  /// inbound compression tables, and drops the outbound ones.
   pub fn restart_lane(&mut self) {
     if !self.phase.is_running() {
+      if let Some(compression) = &mut self.compression {
+        compression.on_lane_restart();
+      }
       self.reset_lane();
     }
   }
 
   /// Quarantines the peer: its UID is marked retired while `peer_uid` stays set
-  /// (`newQuarantined`, `ArteryTransport.scala:211-221`), and the lane resets.
+  /// (`newQuarantined`, `ArteryTransport.scala:211-221`), its compression tables are dropped, and the
+  /// lane resets.
   pub fn quarantine_peer(&mut self) {
     if self.in_callback || !self.phase.is_running() || self.state.peer_uid().is_none() {
       return;
     }
     self.state.retire_peer();
+    if let Some(compression) = &mut self.compression {
+      compression.on_quarantine();
+    }
     self.shut_down(HandshakePhase::Stopped);
     self.reset_lane();
   }
@@ -299,6 +313,27 @@ where
   #[must_use]
   pub const fn state(&self) -> &AssociationState {
     &self.state
+  }
+
+  /// The compression tables shared with the peer; `None` until a handshake completed.
+  #[must_use]
+  pub const fn compression(&self) -> Option<&AssociationCompression> {
+    self.compression.as_ref()
+  }
+
+  /// The compression tables shared with the peer, mutably; `None` until a handshake completed.
+  pub const fn compression_mut(&mut self) -> Option<&mut AssociationCompression> {
+    self.compression.as_mut()
+  }
+
+  /// The tables for a user message from `origin_uid`; `None` when it is not admitted
+  /// ([`Self::admit_user`]).
+  pub(crate) fn admitted_compression(&mut self, origin_uid: u64) -> Option<&mut AssociationCompression> {
+    if self.admit_user(origin_uid) {
+      self.compression.as_mut()
+    } else {
+      None
+    }
   }
 
   /// Whether downstream pulled and nothing was pushed since.
@@ -365,6 +400,14 @@ where
   #[must_use]
   pub const fn clock(&self) -> &C {
     &self.clock
+  }
+
+  fn register_peer(&mut self, uid: u64) {
+    self.state.register(uid);
+    match &mut self.compression {
+      | Some(compression) => compression.on_handshake(uid),
+      | None => self.compression = Some(AssociationCompression::new(uid)),
+    }
   }
 
   fn start_lane(&mut self) {

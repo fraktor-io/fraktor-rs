@@ -27,7 +27,6 @@ use std::{
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::InboundCompression,
   connection::{ConnectionError, ControlConnection, InboundConnection, OutboundConnection, OwnControlLane},
   control::{ControlCodec, ControlPayload, HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
   envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef},
@@ -116,7 +115,6 @@ struct System {
   association: ArteryAssociation<String, Outbound, NoTimers, Epoch>,
   socket: Socket,
   inbound: InboundConnection<Strings<'static>>,
-  manifests: InboundCompression<String>,
   delivered: Vec<String>,
   dropped: Vec<EnvelopeError>,
 }
@@ -135,8 +133,7 @@ impl System {
       Epoch,
     );
     let inbound = InboundConnection::new(&[TcpMagic::DEFAULT, TcpMagic::LEGACY], FrameLimits::DEFAULT, Strings("s"));
-    let manifests = InboundCompression::new(0);
-    Self { association, socket, inbound, manifests, delivered: Vec::new(), dropped: Vec::new() }
+    Self { association, socket, inbound, delivered: Vec::new(), dropped: Vec::new() }
   }
 
   fn receive(&mut self, bytes: &[u8]) {
@@ -149,7 +146,6 @@ impl System {
       bytes,
       &mut self.association,
       OwnControlLane,
-      &mut self.manifests,
       |_, message| delivered.push(message),
       |error| dropped.push(error),
     )
@@ -285,7 +281,6 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
       &lane_a.drain(),
       &mut b.association,
       &mut b_control,
-      &mut b.manifests,
       |_, _| panic!("handshake is not a user message"),
       |error| panic!("the envelope decodes: {error:?}"),
     )
@@ -303,7 +298,6 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
       &answer,
       &mut a,
       &mut a_control,
-      &mut InboundCompression::new(address_b.uid()),
       |_, _| panic!("handshake is not a user message"),
       |error| panic!("the envelope decodes: {error:?}"),
     )
@@ -330,7 +324,6 @@ fn an_oversize_handshake_response_keeps_registration_and_the_control_connection(
       &a.socket.drain(),
       &mut b.association,
       &mut control,
-      &mut b.manifests,
       |_, _| panic!("the request is a control message"),
       |error| panic!("the request decodes: {error:?}"),
     )
@@ -584,7 +577,6 @@ fn dispatches_the_complete_frame_before_rejecting_the_next_length() {
       &bytes,
       &mut system.association,
       OwnControlLane,
-      &mut system.manifests,
       |_, _| panic!("handshake is not a user message"),
       |error| panic!("the envelope decodes: {error:?}"),
     );

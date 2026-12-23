@@ -42,7 +42,6 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
@@ -103,7 +102,6 @@ struct RemoteNode {
   system: ActorSystem,
   association: NodeAssociation,
   inbound: InboundConnection<TextSerializer>,
-  manifests: InboundCompression<String>,
   rx: mpsc::Receiver<(u8, Vec<u8>)>,
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
   listener: Option<StdTcpListener>,
@@ -165,7 +163,6 @@ impl RemoteNode {
       system: bound.system,
       association,
       inbound,
-      manifests: InboundCompression::new(0),
       rx,
       reader: Some(reader),
       listener: Some(bound.listener),
@@ -196,14 +193,7 @@ impl RemoteNode {
     let mut dropped = Vec::new();
     self
       .inbound
-      .receive(
-        &wire,
-        &mut self.association,
-        OwnControlLane,
-        &mut self.manifests,
-        |_, msg| batch.push(msg),
-        |err| dropped.push(err),
-      )
+      .receive(&wire, &mut self.association, OwnControlLane, |_, msg| batch.push(msg), |err| dropped.push(err))
       .map_err(|err| io::Error::other(format!("inbound receive failed: {err:?}")))?;
     if !dropped.is_empty() {
       return Err(io::Error::other(format!("unexpected dropped envelopes: {dropped:?}")));

@@ -27,7 +27,6 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OutboundConnection},
   control::{ControlCodec, HandshakeReq, ProtoWriter, UniqueAddress},
   envelope::{EnvelopeError, EnvelopeHeader, HeaderRef},
@@ -147,7 +146,6 @@ struct Harness {
   ordinary_wire: Wire,
   inbound: InboundConnection<TextSerializer>,
   serializer: TextSerializer,
-  manifests: InboundCompression<String>,
   active_lane: Option<StreamId>,
   closed: bool,
   delivered: usize,
@@ -181,9 +179,6 @@ impl Harness {
     let serializer = TextSerializer::default();
     let inbound =
       InboundConnection::new(&[TcpMagic::DEFAULT, TcpMagic::LEGACY], FrameLimits::DEFAULT, serializer.clone());
-    let mut manifests = InboundCompression::new(peer.uid());
-    let version = manifests.advertise(vec!["other".to_owned(), "s".to_owned()]).expect("initial advertisement");
-    manifests.confirm(version);
     Self {
       peer,
       local,
@@ -193,7 +188,6 @@ impl Harness {
       ordinary_wire,
       inbound,
       serializer,
-      manifests,
       active_lane: None,
       closed: false,
       delivered: 0,
@@ -207,7 +201,6 @@ impl Harness {
       bytes,
       &mut self.association,
       &mut self.control_outbound,
-      &mut self.manifests,
       |_, _| *delivered += 1,
       |error| dropped.push(error),
     );
@@ -443,7 +436,6 @@ impl Harness {
         &bytes,
         &mut self.association,
         &mut self.control_outbound,
-        &mut self.manifests,
         |envelope, message| {
           assert_eq!(envelope.header().origin_uid, self.peer.uid(), "delivery origin");
           delivered.push(message);
@@ -456,6 +448,12 @@ impl Harness {
       )
       .expect("well-formed framing");
     assert_eq!(self.association.state().peer_uid(), Some(self.peer.uid()), "admitted sender");
+    if action == "init" {
+      let compression = self.association.compression_mut().expect("the handshake completed");
+      let manifests = compression.manifests_mut().inbound_mut();
+      let version = manifests.advertise(vec!["other".to_owned(), "s".to_owned()]).expect("initial advertisement");
+      manifests.confirm(version);
+    }
     let calls = self.serializer.0.take();
     DeliveryState { observation: Observation { calls, dropped, delivered } }
   }

@@ -47,7 +47,6 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
@@ -235,7 +234,6 @@ struct NodeEndpoint {
   system: ActorSystem,
   association: Assoc,
   inbound: InboundConnection<WireSerializer>,
-  manifests: InboundCompression<String>,
   rx: mpsc::Receiver<(u8, Vec<u8>)>,
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
   listener: Option<StdTcpListener>,
@@ -290,7 +288,6 @@ impl NodeEndpoint {
       system: bound.system,
       association,
       inbound,
-      manifests: InboundCompression::new(0),
       rx,
       reader: Some(reader),
       listener: Some(bound.listener),
@@ -324,7 +321,6 @@ impl NodeEndpoint {
         &wire,
         &mut self.association,
         OwnControlLane,
-        &mut self.manifests,
         |envelope, msg| delivered.push((envelope.header().origin_uid, msg)),
         |err| dropped.push(err),
       )
