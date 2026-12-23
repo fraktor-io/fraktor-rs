@@ -33,7 +33,7 @@ use fraktor_actor_port::{
 
 /// Makes locks that count their sections.
 #[derive(Default)]
-struct CountingLocks {
+pub(super) struct CountingLocks {
   counts: Mutex<Vec<Arc<AtomicUsize>>>,
 }
 
@@ -43,7 +43,7 @@ impl CountingLocks {
   }
 
   /// Returns the count of the one lock that `section` takes.
-  fn count_of(&self, section: impl FnOnce()) -> Arc<AtomicUsize> {
+  pub(super) fn count_of(&self, section: impl FnOnce()) -> Arc<AtomicUsize> {
     let before = self.sections();
     section();
     let after = self.sections();
@@ -85,21 +85,23 @@ unsafe impl RawLock for CountingLock {
 type Tasks = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
 
 /// What a [`HeldPool`] does with a ticket it does not keep.
-enum Handling {
+pub(super) enum Handling {
+  Refuse,
   RunAtOnce,
-  Unwind,
+  /// Drops the ticket and calls the test back.
+  Call(Box<dyn FnOnce() + Send>),
 }
 
 /// A pool without threads: it keeps each ticket until the test runs it,
 /// except the next ones when the test says what to do with them.
 #[derive(Clone, Default)]
 pub(super) struct HeldPool {
-  tasks: Tasks,
-  next: Arc<Mutex<VecDeque<Handling>>>,
+  pub(super) tasks: Tasks,
+  pub(super) next: Arc<Mutex<VecDeque<Handling>>>,
 }
 
 impl HeldPool {
-  fn run_next(&self) -> bool {
+  pub(super) fn run_next(&self) -> bool {
     let task = self.tasks.lock().unwrap().pop_front();
     task.map(|task| task()).is_some()
   }
@@ -110,8 +112,9 @@ impl DispatcherExecutor for HeldPool {
     let handling = self.next.lock().unwrap().pop_front();
     match handling {
       | None => self.tasks.lock().unwrap().push_back(task),
+      | Some(Handling::Refuse) => return Err(RejectedExecution::new(task)),
       | Some(Handling::RunAtOnce) => task(),
-      | Some(Handling::Unwind) => panic!("the pool fails"),
+      | Some(Handling::Call(call)) => call(),
     }
     Ok(())
   }
@@ -137,7 +140,7 @@ impl WakeSignalFactory for CondvarSignals {
   }
 }
 
-struct Counter(Arc<AtomicUsize>);
+pub(super) struct Counter(pub(super) Arc<AtomicUsize>);
 
 impl Actor for Counter {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
@@ -153,9 +156,20 @@ pub(super) fn pooled_executor(
   pool: &HeldPool,
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {
+  executor_on(name, boundary, Arc::new(pool.clone()), Throughput::new(5), locks)
+}
+
+/// An executor whose default dispatcher runs on the pools `factory` makes and
+/// handles `throughput` messages in one run.
+pub(super) fn executor_on(
+  name: &str,
+  boundary: &Arc<ChannelBoundary>,
+  factory: Arc<dyn DispatcherExecutorFactory>,
+  throughput: Throughput,
+  locks: Arc<dyn LockFactory>,
+) -> Arc<Executor> {
   let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks);
-  let dispatchers =
-    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, throughput);
   let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers);
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let shard = Arc::clone(boundary) as Arc<dyn ShardBoundary>;
@@ -236,10 +250,18 @@ fn a_hand_over_that_unwinds_at_the_end_of_a_run_ends_the_system() {
   while pool.run_next() {}
 
   actor.tell("fail", actor.no_sender());
-  pool.next.lock().unwrap().extend([Handling::RunAtOnce, Handling::Unwind]);
+  let mailbox = executor.mailbox_of(&actor).unwrap();
+  let run_is_over = Arc::new(AtomicBool::new(false));
+  let seen = Arc::clone(&run_is_over);
+  let unwind = Handling::Call(Box::new(move || {
+    seen.store(mailbox.has_cell(), Ordering::SeqCst);
+    panic!("the pool fails (expected)");
+  }));
+  pool.next.lock().unwrap().extend([Handling::RunAtOnce, unwind]);
   let escaped = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| pool.run_next()));
   while pool.run_next() {}
 
+  assert!(run_is_over.load(Ordering::SeqCst), "the pool gets one ticket inside the run and fails on the next one");
   assert!(escaped.is_err(), "the failure of the pool reaches its thread");
   assert!(executor.is_terminated(), "the system ends");
 }

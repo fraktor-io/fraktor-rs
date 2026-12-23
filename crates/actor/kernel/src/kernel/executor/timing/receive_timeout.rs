@@ -89,6 +89,18 @@ impl ExecutorState {
         self.sync_receive_timeout_index(key);
       }
     }
+    self.receive_timeout_booking.move_clock(previous_now, installed_now);
+  }
+
+  /// Takes the row of a receive timeout that has come, and returns its actor
+  /// and the timeout to send, or `None` when the row is out of date.
+  pub(super) fn take_receive_timeout(&mut self, (deadline, seq): (Duration, u64)) -> Option<(ActorRef, Duration)> {
+    let (key, version) = self.receive_timeout_index.remove(&(deadline, seq))?;
+    self.receive_timeout_indexed.remove(&key);
+    let state = self.receive_timeouts.get_mut(&key)?;
+    let (_, timeout) = state.scheduled().filter(|&(at, _)| at == deadline && state.version() == version)?;
+    state.mark_fired();
+    self.actors.get(&key).map(|entry| (entry.self_ref.clone(), timeout))
   }
 }
 
@@ -327,7 +339,7 @@ impl SharedTables {
     } else {
       Duration::ZERO
     };
-    self.inner.with(|s| {
+    let request = self.inner.with(|s| {
       let mut rejection = None;
       let mut scheduled_timeout = None;
       let tick_duration = s.scheduler_tick_duration;
@@ -357,8 +369,12 @@ impl SharedTables {
         state.check(reschedule, deadline);
       }
       s.sync_receive_timeout_index(key);
-      Ok(())
-    })
+      Ok(self.request_look_for(s, key))
+    })?;
+    if let Some(request) = request {
+      self.book_look(request);
+    }
+    Ok(())
   }
 
   /// Reports a receive timeout the scheduler rejected after `cell` handled
@@ -485,33 +501,22 @@ impl SharedTables {
       if s.clock_generation != generation {
         return None;
       }
-      let (&(deadline, seq), &(key, version)) = s.receive_timeout_index.iter().next()?;
-      if deadline > now {
-        return None;
-      }
-      s.receive_timeout_index.remove(&(deadline, seq));
-      s.receive_timeout_indexed.remove(&key);
-      let fired = match s.receive_timeouts.get_mut(&key) {
-        | Some(state) => match state.scheduled() {
-          | Some((scheduled_deadline, timeout)) if scheduled_deadline == deadline && state.version() == version => {
-            state.mark_fired();
-            Some(timeout)
-          },
-          | _ => None,
-        },
-        | None => None,
-      };
-      let send = fired.and_then(|timeout| s.actors.get(&key).map(|entry| (entry.self_ref.clone(), timeout)));
-      Some(send)
+      let (&row, _) = s.receive_timeout_index.iter().next()?;
+      (row.0 <= now).then(|| s.take_receive_timeout(row))
     });
-    let Some(send) = outcome else {
+    let Some(timeout) = outcome else {
       return false;
     };
-    if let Some((target, timeout)) = send {
+    self.send_receive_timeout(timeout);
+    true
+  }
+
+  /// Sends the `ReceiveTimeout` of a deadline that has come, from no sender.
+  pub(super) fn send_receive_timeout(&self, timeout: Option<(ActorRef, Duration)>) {
+    if let Some((target, timeout)) = timeout {
       let sender = self.dead_letters();
       target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
     }
-    true
   }
 }
 

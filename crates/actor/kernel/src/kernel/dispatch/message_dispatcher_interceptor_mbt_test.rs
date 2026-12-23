@@ -397,15 +397,9 @@ fn divergence_drop_unclosed_mailbox(states: &[State]) -> Option<Divergence> {
     WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor)),
   );
-  let pool = DispatcherPool::with_dispatchers(
-    vec![Arc::clone(&lazy)],
-    None,
-    None,
-    Box::new(|_| Box::new(|| {})),
-    Box::new(|| {}),
-  );
+  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|| {}));
   let mut manual = Some(Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory)));
-  manual.as_ref().expect("manual").install_pool(pool);
+  manual.as_ref().expect("manual").install_pool(pool, Box::new(|_, _| Box::new(|| {})));
   let mut actor: Option<ActorRef> = None;
   let mut mailbox: Option<Arc<Mailbox<ActorCell>>> = None;
 
@@ -487,15 +481,9 @@ fn divergence_close_before_register(states: &[State]) -> Option<Divergence> {
     WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor)),
   );
-  let pool = DispatcherPool::with_dispatchers(
-    vec![Arc::clone(&lazy)],
-    None,
-    None,
-    Box::new(|_| Box::new(|| {})),
-    Box::new(|| {}),
-  );
+  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|| {}));
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
-  manual.install_pool(pool);
+  manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
   let mut actor: Option<ActorRef> = None;
   let mut mailbox: Option<Arc<Mailbox<ActorCell>>> = None;
   let mut reg_thread: Option<thread::JoinHandle<()>> = None;
