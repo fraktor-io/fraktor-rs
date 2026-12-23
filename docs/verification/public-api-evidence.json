@@ -2124,6 +2124,17 @@
     ],
     "scope": "すべての 1 バイトの入力について、圧縮表の版 0〜127 を受け付け、無効値を拒む。"
   },
+  "remote-compression-wire": {
+    "mbt": [
+      "remote-compression-wire"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_compression_wire.qnt#everyManifestResolves",
+      "crates/remote/kernel/specs/remote_compression_wire.qnt#sentTableIsKnown",
+      "crates/remote/kernel/specs/remote_compression_wire.qnt#tableInUseIsInstalled"
+    ],
+    "scope": "クラス名の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名を取り違えも取り落としもしない。"
+  },
   "remote-connection-close": {
     "pbt": [
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#outbound_drops_an_unencodable_message_and_sends_the_next"

@@ -22,6 +22,7 @@ use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 
 use super::OutboundConnection;
 use crate::kernel::{
+  compression::CompressionMessage,
   handshake::{ControlSender, HandshakeOutlet, HandshakeReply, OutboundItem},
   quarantine::Quarantined,
 };
@@ -99,5 +100,9 @@ where
 {
   fn send_control(&mut self, reply: HandshakeReply) {
     self.connection.send_response(reply.into_response());
+  }
+
+  fn send_compression(&mut self, message: &CompressionMessage) {
+    self.connection.send_compression(message);
   }
 }
