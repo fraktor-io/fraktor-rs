@@ -115,6 +115,8 @@ impl StageNode {
     let defaults = env.defaults().map_or_else(Attributes::none, Clone::clone);
     let effective = defaults.and(inherited).and(&self.attributes);
     let cx = CreateContext::new(&effective, env);
-    (self.factory)(in_connections, out_connections, &cx)
+    let (mut logic, mat) = (self.factory)(in_connections, out_connections, &cx)?;
+    logic.take_error_log_level(&effective);
+    Ok((logic, mat))
   }
 }

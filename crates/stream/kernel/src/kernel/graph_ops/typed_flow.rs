@@ -79,6 +79,9 @@ impl<S: TypedFlowStage> GraphStage for TypedFlow<S> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let effective = cx.inherited().and(&self.attributes);
     let inner_cx = cx.with_inherited(&effective);
-    self.stage.create_logic_and_materialized_value(in_connections[0], out_connections[0], &inner_cx)
+    let (mut logic, mat) =
+      self.stage.create_logic_and_materialized_value(in_connections[0], out_connections[0], &inner_cx)?;
+    logic.take_error_log_level(&effective);
+    Ok((logic, mat))
   }
 }

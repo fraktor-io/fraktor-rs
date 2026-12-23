@@ -20,7 +20,15 @@ extern crate fraktor_actor;
 
 mod compare_test;
 mod flatten_stage_mbt_test;
+#[expect(dead_code, reason = "shared test support modules expose helpers used by sibling specs")]
+#[path = "../support/log_probe.rs"]
+mod log_probe;
 mod map_async_user_panic_mbt_test;
 mod mbt_support_test;
 mod port_protocol_mbt_test;
 mod replay;
+mod stage_error_log_mbt_test;
+#[path = "../support/test_system.rs"]
+mod test_system;
+#[path = "../support/test_time.rs"]
+mod test_time;

@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The logs of what goes wrong in a stage: `GraphInterpreter.scala:369`, `:454-471` and `:866`,
+//! with the upstream tests `ActorGraphInterpreterSpec.scala:225-247` and
+//! `GraphInterpreterFailureModesSpec.scala:112-123`.
+
+extern crate fraktor_actor;
+
+#[expect(dead_code, reason = "shared test support modules expose helpers used by sibling specs")]
+mod support {
+  mod log_probe;
+  mod test_system;
+  mod test_time;
+
+  pub(super) use log_probe::{CapturedLog, LogProbe};
+  pub(super) use test_system::TestSystem;
+}
+
+use std::{error::Error, fmt, sync::Arc};
+
+use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel};
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  boundary::{Subscriber, Subscription},
+  dsl::{Sink, Source},
+  error::StreamError,
+  graph_ops::{GraphDsl, GraphStage},
+  materializer::StreamMaterializer,
+  operators::{FlowStage, TypedFlowStage},
+  shape::{Inlet, InletId, Outlet, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
+};
+use support::{CapturedLog, LogProbe, TestSystem};
+
+type Handler = fn(&mut StageContext<'_>) -> Result<(), StreamError>;
+
+/// A source that runs these functions as its `preStart`, `onPull` and `postStop`.
+#[derive(Clone, Copy)]
+struct FailingSource {
+  pre_start: Handler,
+  on_pull: Handler,
+  post_stop: fn() -> Result<(), StreamError>,
+}
+
+impl FailingSource {
+  /// Completes at the first pull.
+  const QUIET: Self = Self {
+    pre_start: |_cx| Ok(()),
+    on_pull: |cx| {
+      cx.complete_stage();
+      Ok(())
+    },
+    post_stop: || Ok(()),
+  };
+
+  const fn on_pull(on_pull: Handler) -> Self {
+    Self { on_pull, ..Self::QUIET }
+  }
+}
+
+fn boom(_cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+  Err(StreamError::from_message("boom"))
+}
+
+struct FailingOut(Handler);
+
+impl OutHandler for FailingOut {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    (self.0)(cx)
+  }
+}
+
+impl GraphStage for FailingSource {
+  type Shape = Outlet<i32>;
+  type Mat = NotUsed;
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _ins: Vec<usize>,
+    outs: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(Vec::new(), outs);
+    logic.set_label("failing");
+    logic.set_pre_start(self.pre_start);
+    logic.set_out_handler(0, Box::new(FailingOut(self.on_pull)));
+    logic.set_post_stop_fallible(self.post_stop);
+    Ok((logic, NotUsed))
+  }
+}
+
+struct PullingSink;
+
+struct Ignore;
+
+impl InHandler for Ignore {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.grab::<i32>(InletId::new(0)).map(drop)
+  }
+}
+
+impl GraphStage for PullingSink {
+  type Shape = Inlet<i32>;
+  type Mat = NotUsed;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    ins: Vec<usize>,
+    _outs: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(ins, Vec::new());
+    logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    logic.set_in_handler(0, Box::new(Ignore));
+    Ok((logic, NotUsed))
+  }
+}
+
+/// Runs `source` in an actor system under `attributes` and returns what was logged, waiting for
+/// `expected` logs.
+fn logs_of(name: &str, attributes: Attributes, source: FailingSource, expected: usize) -> Vec<CapturedLog> {
+  let (mut system, supervisor): (ActorSystem, _) = TestSystem::start(name);
+  let probe = LogProbe::attach(&mut system);
+  let mut dsl = GraphDsl::new();
+  let source = dsl.add_with_attributes(source, attributes);
+  let sink = dsl.add(PullingSink);
+  dsl.connect(source, sink).expect("wire");
+  let (interpreter, _) = dsl.build_closed().expect("graph").materialize(&MaterializationEnv::empty()).expect("stages");
+  let mut interpreter = interpreter.with_supervisor(supervisor);
+  interpreter.init();
+  interpreter.execute(100);
+  assert!(interpreter.is_completed());
+  probe.wait_for(expected)
+}
+
+fn on_failure(level: LogLevel) -> Attributes {
+  Attributes::log_levels(LogLevel::Off, LogLevel::Off, level)
+}
+
+/// The level, the message and the cause of each log.
+fn summary(logs: &[CapturedLog]) -> Vec<(LogLevel, &str, Option<&str>)> {
+  logs.iter().map(|log| (log.level, log.message.as_str(), log.cause_message.as_deref())).collect()
+}
+
+#[test]
+fn an_error_returned_by_a_handler_is_logged_with_its_cause() {
+  let logs = logs_of("StageErrorLog-1", Attributes::none(), FailingSource::on_pull(boom), 1);
+  assert_eq!(summary(&logs), [(LogLevel::Error, "Error in stage [failing]: boom", Some("boom"))]);
+}
+
+#[test]
+fn a_panic_of_a_handler_is_logged() {
+  let logs = logs_of("StageErrorLog-2", Attributes::none(), FailingSource::on_pull(|_cx| panic!("kaboom")), 1);
+  assert_eq!(summary(&logs), [(LogLevel::Error, "Error in stage [failing]: kaboom", Some("kaboom"))]);
+}
+
+// ActorGraphInterpreter must: be able to properly report errors if an error happens for an already
+// completed stage
+#[test]
+fn be_able_to_properly_report_errors_if_an_error_happens_for_an_already_completed_stage() {
+  let push_after_completion: Handler = |cx| {
+    cx.complete_stage();
+    cx.push(OutletId::new(0), -1).map_err(StreamError::from_protocol)
+  };
+  let logs = logs_of("StageErrorLog-3", Attributes::none(), FailingSource::on_pull(push_after_completion), 1);
+  let [log] = logs.as_slice() else { panic!("one log, got {logs:?}") };
+  assert_eq!(log.level, LogLevel::Error);
+  assert!(log.message.starts_with("Error in stage [failing]: port protocol violation"), "{}", log.message);
+}
+
+// GraphInterpreter must: handle failure in postStop (`Error during postStop in [stage]`)
+#[test]
+fn handle_failure_in_post_stop() {
+  // `onFailure` is for the errors of port events: the start and the stop are logged as errors.
+  let failing = FailingSource { post_stop: || Err(StreamError::from_message("late")), ..FailingSource::QUIET };
+  let logs = logs_of("StageErrorLog-4", on_failure(LogLevel::Off), failing, 1);
+  assert_eq!(summary(&logs), [(LogLevel::Error, "Error during postStop in [failing]: late", Some("late"))]);
+  let panicking = FailingSource { post_stop: || panic!("late panic"), ..FailingSource::QUIET };
+  let logs = logs_of("StageErrorLog-5", Attributes::none(), panicking, 1);
+  assert_eq!(summary(&logs), [(LogLevel::Error, "Error during postStop in [failing]: late panic", Some("late panic"))]);
+}
+
+#[test]
+fn a_failure_in_pre_start_is_logged_as_an_error() {
+  let failing = FailingSource { pre_start: boom, ..FailingSource::QUIET };
+  let logs = logs_of("StageErrorLog-6", on_failure(LogLevel::Off), failing, 1);
+  assert_eq!(summary(&logs), [(LogLevel::Error, "Error during preStart in [failing]: boom", Some("boom"))]);
+}
+
+#[test]
+fn the_on_failure_level_of_the_stage_applies() {
+  for level in [LogLevel::Warning, LogLevel::Info, LogLevel::Debug] {
+    let name = format!("StageErrorLog-{level:?}");
+    let logs = logs_of(&name, on_failure(level), FailingSource::on_pull(boom), 1);
+    assert_eq!(summary(&logs), [(level, "Error in stage [failing]: boom", None)]);
+  }
+  let logs = logs_of("StageErrorLog-Off", on_failure(LogLevel::Off), FailingSource::on_pull(boom), 0);
+  assert_eq!(summary(&logs), []);
+}
+
+/// A stage that calls `failStage` itself reports nothing: only an uncaught error is logged.
+#[test]
+fn fail_stage_logs_nothing() {
+  let failing: Handler = |cx| {
+    cx.fail_stage(StreamError::from_message("expected"));
+    Ok(())
+  };
+  let logs = logs_of("StageErrorLog-7", Attributes::none(), FailingSource::on_pull(failing), 0);
+  assert_eq!(summary(&logs), []);
+}
+
+#[derive(Debug)]
+struct Unprintable;
+
+impl fmt::Display for Unprintable {
+  fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    panic!("no text")
+  }
+}
+
+impl Error for Unprintable {}
+
+/// `logs_of` checks that the stage failed although its error cannot be formatted.
+#[test]
+fn an_error_that_cannot_be_formatted_still_fails_the_stage() {
+  let failing = FailingSource::on_pull(|_cx| Err(StreamError::from_error(Unprintable)));
+  let logs = logs_of("StageErrorLog-8", Attributes::none(), failing, 0);
+  assert_eq!(summary(&logs), []);
+}
+
+/// Fails at its first pull.
+#[derive(Clone)]
+struct FailingFlow;
+
+struct NeverPushed;
+
+impl InHandler for NeverPushed {
+  fn on_push(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+impl TypedFlowStage for FailingFlow {
+  type In = i32;
+  type Out = i32;
+}
+
+impl FlowStage for FailingFlow {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    logic.set_label("failing");
+    logic.set_in_handler(0, Box::new(NeverPushed));
+    logic.set_out_handler(0, Box::new(FailingOut(boom)));
+    Ok((logic, NotUsed))
+  }
+}
+
+/// Requests everything and ignores the signals.
+struct Greedy;
+
+impl Subscriber<i32> for Greedy {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    subscription.request(i64::MAX);
+  }
+
+  fn on_next(&self, _element: i32) {}
+
+  fn on_error(&self, _error: StreamError) {}
+
+  fn on_complete(&self) {}
+}
+
+/// `Source::via_stage` runs its stage in an interpreter of its own, which no supervisor hosts.
+#[test]
+fn a_stage_attached_by_via_stage_logs_at_its_level() {
+  for (level, cause) in [(LogLevel::Error, Some("boom")), (LogLevel::Info, None)] {
+    let (mut system, supervisor) = TestSystem::start("StageErrorLog-Via");
+    let probe = LogProbe::attach(&mut system);
+    let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    let source = Source::from_vec(vec![1]).via_stage(FailingFlow).with_attributes(on_failure(level));
+    let () = source.run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+    assert_eq!(summary(&probe.wait_for(1)), [(level, "Error in stage [failing]: boom", cause)]);
+  }
+}

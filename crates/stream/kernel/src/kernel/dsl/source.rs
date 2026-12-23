@@ -706,7 +706,7 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
     let mut up_stage = StageLogic::new(vec![], vec![0]);
     up_stage.set_label("source-bridge");
     up_stage.set_out_handler(0, Box::new(BridgeOutHandler { up_actions: up_actions.clone() }));
-    let (mid_stage, _mat) =
+    let (mut mid_stage, _mat) =
       match self.stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(&self.attrs, &self.env)) {
         | Ok(pair) => pair,
         | Err(error) => {
@@ -714,6 +714,7 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
           return;
         },
       };
+    mid_stage.take_error_log_level(&self.attrs);
     let mut down_stage = StageLogic::new(vec![1], vec![]);
     down_stage.set_label("sink-bridge");
     down_stage
@@ -722,6 +723,9 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
       vec![up_stage, mid_stage, down_stage],
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
     );
+    if let Some(supervisor) = self.env.supervisor() {
+      interpreter = interpreter.with_error_log_of(supervisor);
+    }
     let shared = Arc::new(LockCell::new(StageBridgeState { pending: VecDeque::new(), idle: None }));
     let weak = Arc::downgrade(&shared);
     let wake: Box<dyn Fn() + Send + Sync> = Box::new(move || {
