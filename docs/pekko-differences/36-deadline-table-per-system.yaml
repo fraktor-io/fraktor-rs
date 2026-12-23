@@ -22,9 +22,9 @@ current_behavior: >-
   go before a task of the wheel that was due earlier. First, a system with pools whose wheel no thread
   moves fires the table's deadlines without a drive, because its actors run although nobody drives it.
   Second, a task may run an actor on the calling thread, and the end of that run looks at the table
-  before the other tasks of the same tick have run. Third, a deadline that comes due while the mailboxes
-  are run until nothing is left (in run_until_idle, at the start of a system and at its end) fires at
-  once, and a task of the wheel that comes due there waits for the next drive.
+  before the other tasks of the same tick have run. Third, while the end of a system runs its mailboxes,
+  a deadline that comes due fires at once, and a task of the wheel that comes due there waits until the
+  mailboxes have run.
 issue: '#36'
 resolution_plan: >-
   Ask the scheduler for each of them as Pekko does. The FSM timers go first (#2486), then the receive

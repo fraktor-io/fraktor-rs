@@ -2371,13 +2371,6 @@ impl SharedTables {
     self.fire_timers_due_by(&|now| (self.manual.pool().is_some() || !self.scheduler.needs_drive()).then_some(now));
   }
 
-  /// [`fire_due_timers`](Self::fire_due_timers) for a call that runs mailboxes
-  /// until nothing is left. A timer that comes due meanwhile fires even while a
-  /// task of the wheel waits, because nobody may drive the system again soon.
-  fn fire_due_timers_in_drain(&self) {
-    self.fire_timers_due_by(&Some);
-  }
-
   /// [`fire_due_timers`](Self::fire_due_timers), but up to the moment `latest`
   /// answers for the time that was read. `latest` is asked only when a timer
   /// may be due by that time.
@@ -4983,10 +4976,11 @@ impl SharedTables {
   }
 
   /// Runs every mailbox that has work, and delivers every envelope that is
-  /// waiting at the boundary, until nothing is left.
+  /// waiting at the boundary, until nothing is left or a task of the wheel has
+  /// come due, which the caller runs without the system's permit.
   pub(crate) fn run_until_idle(&self) {
-    loop {
-      self.fire_due_timers_in_drain();
+    while !self.scheduler.needs_drive() {
+      self.fire_due_timers();
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
@@ -5018,7 +5012,8 @@ impl SharedTables {
   /// A caller in no run goes round without a task while `waits` holds.
   fn drive_end_while(&self, waits: fn(&Self) -> bool) {
     loop {
-      self.fire_due_timers_in_drain();
+      // The end of the system waits for no drive.
+      self.fire_timers_due_by(&Some);
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.

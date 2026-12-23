@@ -210,8 +210,7 @@ impl ClockSwitchWorld {
 
   /// Fires every reservation that is due by the installed clock.
   pub(super) fn drive(&self) {
-    self.executor.fire_due_tasks();
-    self.executor.fire_due_timers();
+    self.executor.fire_due_tasks_around(|| self.executor.fire_due_timers());
     let Some(key) = self.armed else {
       return;
     };

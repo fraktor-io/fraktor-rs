@@ -17,10 +17,10 @@
 //! #938, #36: replays `crates/actor/bundle/specs/system_scheduler_drive.qnt`
 //! traces on a real system that its caller drives, via `quint-connect`.
 //!
-//! One actor notes each payload it handles, and starts a timer of its own or
-//! sets its receive timeout when a message asks for that. It notes the timeout
-//! as payload 0. A drive or a wait is one call here and several steps in the
-//! spec. The whole call runs at the step that begins it, and the replay
+//! One actor notes each payload it handles, and starts a timer of its own, sets
+//! its receive timeout or lets time pass when a message asks for that. It notes
+//! the timeout as payload 0. A drive or a wait is one call here and several steps
+//! in the spec. The whole call runs at the step that begins it, and the replay
 //! compares again once the spec has come to the end of the call: the payloads
 //! in the order they were handled, the time, and what `run_one` or
 //! `await_envelope` answered. The time a wait asks for passes on the clock of
@@ -28,9 +28,10 @@
 //!
 //! The controls replay the spec's broken steps. A drive of the system fires the
 //! due work, fires it before it delivers, and fires it in the order of its
-//! deadlines and, within a tick, of the calls that scheduled it. The receive
-//! timeout takes its place in that order. A wait ends for a due task and leaves
-//! the timeout behind it to the next drive.
+//! deadlines and, within a tick, of the calls that scheduled it. A drain also
+//! fires what comes due in it. The receive timeout takes its place in that
+//! order. A wait ends for a due task and leaves the timeout behind it to the
+//! next drive.
 
 use alloc::format;
 use alloc::string::String;
@@ -54,12 +55,14 @@ use crate::kernel::actor::receive_timeout::{NotInfluenceReceiveTimeout, ReceiveT
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::dispatch::{Dispatchers, DEFAULT_DISPATCHER_ID};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{
   assert_all_rejected, pick_enum, pick_i64, rejected_as_named, run_mbt_with_step, ChannelBoundary,
 };
+use fraktor_actor_port::executor::ExecutorSettings;
 use fraktor_actor_port::{Clock, WakeSignal};
 
 const SPEC: &str = "../../crates/actor/bundle/specs/system_scheduler_drive.qnt";
@@ -206,22 +209,35 @@ struct StartTimer {
 
 struct StartTimeout(Duration);
 
+/// Handling this payload takes time.
+struct Work {
+  id: i64,
+  time: Duration,
+}
+
 // Only the actor itself sets and ends the timeout.
 impl NotInfluenceReceiveTimeout for Payload {}
 impl NotInfluenceReceiveTimeout for StartTimer {}
+impl NotInfluenceReceiveTimeout for Work {}
 
-struct Noting(Arc<Mutex<Vec<i64>>>);
+struct Noting {
+  delivered: Arc<Mutex<Vec<i64>>>,
+  clock: Arc<ControlledClock>,
+}
 
 impl Actor for Noting {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if let Some(Payload(id)) = message.downcast_ref() {
-      self.0.lock().push(*id);
+      self.delivered.lock().push(*id);
+    } else if let Some(Work { id, time }) = message.downcast_ref() {
+      self.clock.pass(*time);
+      self.delivered.lock().push(*id);
     } else if let Some(StartTimer { id, delay }) = message.downcast_ref() {
       context.timers().start_single_timer(&format!("timer {id}"), Message::new(Payload(*id)), *delay);
     } else if let Some(StartTimeout(delay)) = message.downcast_ref() {
       context.set_receive_timeout(ReceiveTimeoutSetting::Finite(*delay));
     } else if message.is::<ReceiveTimeout>() {
-      self.0.lock().push(TIMEOUT);
+      self.delivered.lock().push(TIMEOUT);
       context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
     }
     Ok(())
@@ -246,14 +262,20 @@ impl World {
   fn new(waiting: Waiting) -> Self {
     let clock = Arc::new(ControlledClock::default());
     let boundary = PassingTime { transport: ChannelBoundary::new(), clock: Arc::clone(&clock), waiting };
-    let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK));
+    // The dispatcher runs a mailbox for one message at a time, as in the spec.
+    let one_message = ExecutorSettings::empty().with_throughput(1);
+    let setup = ActorSystemSetup::empty()
+      .with_setup(SchedulerSettings::new(TICK))
+      .with_setup(Dispatchers::with_defaults().with_executor_settings(DEFAULT_DISPATCHER_ID, one_message));
     let mut system = ActorSystem::with_setup("SystemSchedulerDrive", Arc::new(boundary), setup);
     system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     system.register_not_influence_receive_timeout::<Payload>();
     system.register_not_influence_receive_timeout::<StartTimer>();
+    system.register_not_influence_receive_timeout::<Work>();
     let delivered = Arc::new(Mutex::new(Vec::new()));
-    let noted = Arc::clone(&delivered);
-    let actor = system.actor_of(Props::new(move || Noting(Arc::clone(&noted))));
+    let (noted, passing) = (Arc::clone(&delivered), Arc::clone(&clock));
+    let actor =
+      system.actor_of(Props::new(move || Noting { delivered: Arc::clone(&noted), clock: Arc::clone(&passing) }));
     system.run_until_idle();
     Self { system, clock, actor, delivered, asked: 0, in_a_call: false, returned: false }
   }
@@ -295,10 +317,10 @@ impl World {
   fn take(&mut self, step: &Step) -> Result {
     let action = step.action_taken.as_str();
     match action {
-      | "fire" | "deliver" | "deliverFirst" | "fireInWait" | "sleep" => return Ok(()),
+      | "fire" | "deliver" | "deliverFirst" | "fireTimeout" | "sleep" => return Ok(()),
       | "bugFiresInCallOrder" | "bugFiresTickBackwards" | "bugFiresWheelFirst" => return Ok(()),
-      | "bugFiresTableInWait" | "bugSleepsOn" => return Ok(()),
-      | "finish" | "endWait" | "bugSkipsWheel" | "bugFiresLast" | "bugGivesUp" => {
+      | "bugFiresWhatWasDue" | "bugDeliversOn" | "bugFiresTableInWait" | "bugSleepsOn" => return Ok(()),
+      | "finish" | "endWait" | "bugSkipsWheel" | "bugFiresLast" | "bugFinishesDrain" | "bugGivesUp" => {
         self.in_a_call = false;
         return Ok(());
       },
@@ -317,6 +339,10 @@ impl World {
       | "tellStartTimeout" => {
         self.next_id();
         self.actor.tell(StartTimeout(ticks(step)?), self.system.dead_letters());
+      },
+      | "tellWork" => {
+        let work = Work { id: self.next_id(), time: ticks(step)? };
+        self.actor.tell(work, self.system.dead_letters());
       },
       | "elapse" => self.clock.pass(ticks(step)?),
       | "runOne" => {
@@ -457,6 +483,7 @@ fn rust_rejects_the_drives_of_the_broken_steps() {
     rejected("stepBugSkipsWheel", Some("bugSkipsWheel"), handles_more),
     // The task it leaves for the next drive can also show at a later `finish`.
     rejected("stepBugFiresLast", None, handles_earlier),
+    rejected("stepBugFiresOnce", Some("bugFinishesDrain"), handles_more),
     rejected("stepBugFiresInCallOrder", Some("finish"), handles_in_another_order),
     rejected("stepBugFiresTickBackwards", Some("finish"), handles_in_another_order),
     rejected("stepBugFiresWheelFirst", Some("finish"), handles_the_timeout_earlier),

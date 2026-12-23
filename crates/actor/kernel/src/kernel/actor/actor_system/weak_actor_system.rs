@@ -864,19 +864,20 @@ impl WeakActorSystem {
   /// It first runs the work of the system's scheduler whose time has come,
   /// such as the timers of `ActorContext::timers()`, without holding the
   /// system's permit, so the messages that work sends are among those the call
-  /// delivers (#938).
+  /// delivers (#938). It does so again when more work comes due before
+  /// nothing is left. So the call does not end while the handling of a
+  /// repeating timer's message takes longer than the period of the timer.
   pub fn run_until_idle(&self) {
     // The upgraded executor is held for the whole call: a drain can
     // leave an unsubscriber debug event waiting, and its publication
     // can outlive the strong system handle, which the publisher is
     // allowed to drop from a subscriber's handler.
     let executor = self.upgrade();
-    executor.fire_due_tasks();
     let drain = |executor: &Executor| {
       executor.run_until_idle();
       executor.take_unsubscriber_debug()
     };
-    loop {
+    executor.fire_due_tasks_around(|| loop {
       executor.drain_internal_tasks();
       let mut pending = Executor::lend(&executor, drain);
       while let Some(publication) = pending {
@@ -889,7 +890,7 @@ impl WeakActorSystem {
       if !executor.has_internal_tasks() {
         return;
       }
-    }
+    });
   }
 
   /// Delivers at most one message of the manually driven dispatcher and

@@ -44,6 +44,18 @@ impl SharedTables {
     self.scheduler.fire_due_tasks_in_turn(&|| self.fire_timers_before_next_tick());
   }
 
+  /// Runs the due tasks of the wheel and then `drain`, and starts over when
+  /// another task has come due by the end of it.
+  pub(crate) fn fire_due_tasks_around(&self, drain: impl Fn()) {
+    loop {
+      self.fire_due_tasks();
+      drain();
+      if !self.scheduler.needs_drive() {
+        return;
+      }
+    }
+  }
+
   fn fire_timers_before_next_tick(&self) {
     self.fire_timers_due_by(&|now| self.scheduler.moment_before_due_tick(now));
   }
