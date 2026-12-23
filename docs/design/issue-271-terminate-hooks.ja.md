@@ -74,8 +74,8 @@ function ref の閉鎖と所有関係の解消には二つの時点がある。E
 | --- | --- |
 | 親 P と子 A・B を起動し、各 post_stop が系外の記録に個体名を追記する。terminate、もう一度 terminate、Drop。 | 最初の呼び出しから戻った時点で A,B,P または B,A,P。各一回、その後の追記はゼロ。現行の一括破棄では空になる。明示終了を省いた Drop でも同じ。 |
 | 最初の拡張がアクターを起動し、pre_start の記録を確認してから次の拡張の初期化が失敗する。 | with_extensions が元の原因で Err を返すまでに一回記録する。extension_spec.rs:211–217,235–241 の原因検査に観測を足す。 |
-| system 直属の function ref に実セルの子を作る。user と三 guardian を観測し、個別 stop 済みの子も混ぜる。 | user 配下の最終 hook → user 完了 → system 配下の生存セルの hook → system 完了 → root 完了。個別停止済みの hook は増えず、function ref が閉じた後は handler を呼べない。通知順は送信点か同一の受け手で観測する。 |
-| system 直属の function ref の子を開始し、その参照だけを個別 stop する。子が停止を処理する前に系を terminate する。 | 個別 stop 直後は配送不能でも所有者と子の待ちは残る。子の post_stop 一回 → system 完了。生存表から外しただけで system を完了させる実装を検出する。 |
+| system 直属の実セルの子と、その隣の function ref を作る。user と三 guardian を観測し、個別 stop 済みの子も混ぜる。 | user 配下の最終 hook → user 完了 → system 配下の生存セルの hook → system 完了 → root 完了。個別停止済みの hook は増えず、function ref が閉じた後は handler を呼べない。通知順は送信点か同一の受け手で観測する。 |
+| system 直属のアクターとその子を開始し、そのアクターだけを個別 stop する。停止を処理する前に系を terminate する。 | 子の post_stop 一回 → アクターの post_stop 一回 → system 完了。停止を頼んだだけで system を完了させる実装を検出する。（#2508 まではこの行は function ref で書いていた。いまの function ref は子を持たない。） |
 | pre_start で既存の function ref を作り、外部にもハンドルを残す。post_stop は開始を記録し、その参照に一通 tell してから復帰を記録する。個別 stop と明示 terminate の二つの系で試し、それぞれ停止完了後に同じ参照へもう一通送る。 | 両方で記録は厳密に [post_stop 開始, handler, post_stop 復帰]。後から送った一通で記録は増えない。現行の個別停止では handler が抜け、系の終了ではフック自体が抜ける。フック内で新設した参照の閉鎖は既存の function_ref_created_in_post_stop_ends_with_its_parent でも確認する。 |
 | #472 の system_start.rs:462–510 の guardian_subscription_lasts_until_guardian_termination と guardian_watch_made_while_its_child_stops_is_answered_after_the_child を統合後も実行する。後者と同じく PoisonPill を run_one し、生きた最後の子と user を watch してから明示 terminate する例も加える。 | 途中の登録ではまだ通知がなく、system 配下の生存中の observer が受け取る列は [child, user] 各一回。予約点で送った事実だけでは合格にしない。system と root は各枝の最後の子の hook が済んだ時点以降に、この順で各一回送信されたことを送信点で別に確認する。 |
 | 親が ask を受信し、送信元へ stop_and_reply_after_termination で done を予約する。実セルの子を持たせ、親が子の終了待ちに入ったところで明示 terminate する。比較用に同じ入力を個別停止だけで最後まで駆動する。 | どちらも待ちの間は応答なし、子 hook → 親 hook → done 一通。系を終了した後も AskFuture から done を取得できる。応答先の一時境界は E2576–2582 の flush_deferred_replies が送るまで有効に保つ。タイムアウトや二重送信は失敗とする。 |
@@ -92,7 +92,7 @@ function ref の閉鎖と所有関係の解消には二つの時点がある。E
 - (a) 一時コピーで各ガードを一つずつ外した（seed 0x1、最大12手）。子の待ちを外すと user に先んじて systemChild が完了し、一回限りの条件を外すと leaf が二度完了した。フックを待たずに closeRef できる変異では、個別停止要求の直後に closeRef が現れた。いずれも invariant 違反。閉鎖の前に handler の観測を求める条件は、closeRef のガードと独立にログを読む。
 - (b) 同じ seed、12手、100本で pending は100本、系の終了 complete は43本、individualComplete は57本、siblingFirst は22本。両入口を指定した ordinaryTest と individualTest も成功した。
 - (c) Individual は個別の Executor::stop、System は terminate_system からの停止要求を表す。postStop は E2695 のフックと FunctionBoundary の配送、closeRef はフック後の E2549 に対応する。leaf は閉鎖後の finish、user/system/root は各 guardian の通知点。子の待ちや watch の配送は Rust の §5 の試験で確かめる。
-- (d) 初期化済みの有限木、停止要求一回、登録済み system hook ゼロを仮定する。フック内で新設・明示削除した参照、同時送信、再起動、panic、閉じた参照の子の所有関係、ask、台帳はモデルの外に置く。型検査、両テスト、サンプル100本で違反は観測されなかった。進行性の一般的な証明は含まない。
+- (d) 初期化済みの有限木、停止要求一回、登録済み system hook ゼロを仮定する。フック内で新設・明示削除した参照、同時送信、再起動、panic、ask、台帳はモデルの外に置く。型検査、両テスト、サンプル100本で違反は観測されなかった。進行性の一般的な証明は含まない。
 
 ## 7. 差の一覧
 

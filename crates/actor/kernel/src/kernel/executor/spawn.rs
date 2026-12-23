@@ -663,9 +663,7 @@ impl SharedTables {
             #[cfg(not(feature = "test-support"))]
             let allow_live_unregistered_parent = deferred;
             if !allow_live_unregistered_parent
-              || (!s.actors.contains_key(&parent_ref.key())
-                && !s.function_refs.contains(parent_ref)
-                && !self.is_guardian(parent_ref))
+              || (!s.actors.contains_key(&parent_ref.key()) && !self.is_guardian(parent_ref))
             {
               return Err(IllegalStateException::terminating());
             }
@@ -769,7 +767,12 @@ impl SharedTables {
   }
 
   /// Makes the checks shared by every named entry.
-  fn check_named_child(&self, parent: &ActorRef, name: &str, deferred: bool) -> Result<(), ActorCreationError> {
+  pub(super) fn check_named_child(
+    &self,
+    parent: &ActorRef,
+    name: &str,
+    deferred: bool,
+  ) -> Result<(), ActorCreationError> {
     let (has_entry, parent_terminating, name_taken_in_parent) = self.inner.with(|s| match s.parent_entry(parent) {
       | Some(entry) => (true, entry.is_terminating(), entry.children.has_name(name)),
       | None => (false, false, false),
@@ -788,6 +791,27 @@ impl SharedTables {
       return Err(InvalidActorNameException::name_taken(name).into());
     }
     Ok(())
+  }
+
+  /// Checks that `parent` takes a new child.
+  ///
+  /// Only an actor has children, as only `ActorCell` has Pekko's `actorOf`
+  /// (`dungeon/Children.scala:59-66`). A function reference has no cell
+  /// (`ActorRef.scala:858-862`).
+  pub(super) fn check_new_child(&self, parent: &ActorRef) -> Result<(), ActorCreationError> {
+    let checked = self.inner.with(|s| match s.parent_entry(parent) {
+      | Some(entry) if entry.is_terminating() => Some(Err(IllegalStateException::terminating().into())),
+      | Some(_) => Some(Ok(())),
+      | None => s.function_refs.contains(parent).then(|| {
+        let refusal = format!("{} is not an actor, so it cannot have children", parent.path());
+        Err(IllegalStateException::new(refusal).into())
+      }),
+    });
+    match checked {
+      | Some(checked) => checked,
+      | None if self.is_live(parent) || self.is_guardian(parent) => Ok(()),
+      | None => Err(IllegalStateException::terminating().into()),
+    }
   }
 
   /// Starts a child for a caller that only holds a non-owning handle and
@@ -814,13 +838,7 @@ impl SharedTables {
         self.require_restart_clock(&guardian_strategy);
       }
     }
-    let refuses = match self.inner.with(|s| s.parent_entry(parent).map(ParentEntry::is_terminating)) {
-      | Some(terminating) => terminating,
-      | None => !self.is_live(parent) && !self.is_guardian(parent),
-    };
-    if refuses {
-      return Err(IllegalStateException::terminating().into());
-    }
+    self.check_new_child(parent)?;
     // A guardian without a cell attaches the child as `attachChild` does
     // (`async = true`, `dungeon/Children.scala:63-66`): the handle returns at
     // once and the guardian starts the child in its own turn.
@@ -946,21 +964,10 @@ impl SharedTables {
   /// Returns the path for the next unnamed child of `parent`, under the name
   /// Pekko's `randomName` gives it.
   pub(super) fn next_child_path(&self, parent: &ActorRef) -> ActorPath {
-    parent.path().child(self.draw_child_name(parent, ChildNames::next_child))
-  }
-
-  /// Returns the name for the next function reference of `parent`, drawn
-  /// from the numbers of its children.
-  pub(super) fn next_function_ref_name(&self, parent: &ActorRef) -> String {
-    self.draw_child_name(parent, ChildNames::next_function_ref)
-  }
-
-  /// Draws a name from the numbers of `parent`, which its entry keeps, or
-  /// the table of parents without one.
-  fn draw_child_name(&self, parent: &ActorRef, draw: fn(&mut ChildNames) -> String) -> String {
-    self.inner.with(|s| match s.actors.get_mut(&parent.key()) {
-      | Some(entry) => draw(&mut entry.child_names),
-      | None => draw(s.entryless_child_names.entry(parent.key()).or_default()),
-    })
+    let name = self.inner.with(|s| match s.actors.get_mut(&parent.key()) {
+      | Some(entry) => entry.child_names.next_child(),
+      | None => s.entryless_child_names.entry(parent.key()).or_default().next_child(),
+    });
+    parent.path().child(name)
   }
 }

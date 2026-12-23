@@ -172,24 +172,29 @@ impl WeakActorSystem {
     self.executor.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
   }
 
-  /// Starts a child of `parent`.
+  /// Starts a child of `parent`, an actor or a guardian of this system.
   ///
-  /// Mirrors `ActorContext.actorOf` reached through a non-owning handle. A
+  /// Mirrors `ActorContext.actorOf` reached through a non-owning handle.
+  /// Nothing else has children, as in Pekko, so a function reference, an ask
+  /// reply address and the dead letters are refused as `parent`. A
   /// named request goes through the same registry as
   /// [`ActorSystem::actor_of`](crate::kernel::actor::actor_system::ActorSystem) and a
   /// name a live child uses is refused with
   /// [`InvalidActorNameException`](crate::kernel::actor::error::InvalidActorNameException).
-  /// The handle cannot return an error to its caller, so a refused name ends the
-  /// call with the message Pekko throws from `attachChild`.
   ///
   /// For an actor parent, `strategy` follows the precedence documented on
   /// [`ActorContext::actor_of_with_strategy`](crate::kernel::actor::ActorContext::actor_of_with_strategy).
-  /// Under a function reference, the supplied strategy alone decides.
   /// When `parent` is the user guardian, the top-level parent's order
   /// applies with the guardian's configured strategy as the parent strategy.
   /// Below the system guardian, that order applies with the default strategy.
   /// Ordinary top-level creation through the actor system supplies no child
   /// strategy, so the user guardian alone decides that actor's failure.
+  ///
+  /// # Panics
+  ///
+  /// Panics with the text of the refusal that
+  /// [`try_spawn_child`](Self::try_spawn_child) returns. The handle cannot
+  /// return an error to its caller, and Pekko's `attachChild` throws.
   pub fn spawn_child(
     &self,
     parent: &ActorRef,
@@ -209,11 +214,12 @@ impl WeakActorSystem {
   /// The supplied strategy has the same precedence as in [`spawn_child`](Self::spawn_child).
   ///
   /// The checks are the ones a top-level creation runs: the name, that
-  /// the system and the parent still take children, that the name is
-  /// free, and the configuration of the recipe. A caller that can report
-  /// a refusal, such as a test handle that starts a child under a
-  /// supervisor it was given, uses this entry; [`spawn_child`](Self::spawn_child)
-  /// is this call with the refusal thrown, as Pekko throws it.
+  /// `parent` is an actor or a guardian, that the system and the parent
+  /// still take children, that the name is free, and the configuration of
+  /// the recipe. A caller that can report a refusal, such as a test handle
+  /// that starts a child under a supervisor it was given, uses this entry;
+  /// [`spawn_child`](Self::spawn_child) is this call with the refusal thrown,
+  /// as Pekko throws it.
   ///
   /// This entry and [`ActorContext::actor_of`](crate::kernel::actor::ActorContext::actor_of)
   /// run the same configuration verification, so the same recipe is
@@ -221,7 +227,7 @@ impl WeakActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`] when the name, the parent's state,
+  /// Returns [`ActorCreationError`] when the name, the parent or its state,
   /// or the configuration is refused.
   pub fn try_spawn_child(
     &self,

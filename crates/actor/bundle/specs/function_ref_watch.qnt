@@ -36,8 +36,8 @@
 // - `ActorSystem::watch` can make a reference watch a target from outside. Pekko
 //   only logs a warning (979-984).
 //
-// The last two are to go, and the model leaves them out (#2508,
-// `docs/pekko-differences/2508-function-ref-children.yaml`).
+// The last two are to go, and the model leaves them out (#2624,
+// `docs/pekko-differences/2624-function-ref-watches.yaml`).
 //
 // The owner of the reference makes one call after the other. The model leaves out
 // an actor that waits for its children before it ends. Until then such an actor
@@ -115,7 +115,7 @@ module function_ref_watch {
     if (state.ended and state.listed) state.with("owes", state.owes + 1).with("listed", false) else state
 
   // The section of the reference's own table: `function_ref_watch_here`,
-  // `function_ref_unwatch_here`, and `unwatch_non_cell` for a stop.
+  // `function_ref_unwatch_here`, and `stop_function_ref` for a stop.
   action note = {
     val call = calls.head()
     all {
@@ -179,8 +179,8 @@ module function_ref_watch {
   }
 
   // An actor runs and handles what waits, until it has closed its mailbox if it
-  // was asked to end. A function reference is stopped, and
-  // `take_ended_function_ref` takes its table.
+  // was asked to end. A function reference is stopped, and `stop_function_ref`
+  // takes its table.
   action runTarget = {
     val messages = if (isReference) [Terminate] else queue
     all {

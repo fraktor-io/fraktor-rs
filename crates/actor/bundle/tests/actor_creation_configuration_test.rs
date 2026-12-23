@@ -873,34 +873,28 @@ fn explicit_strategy_precedence_depends_on_the_parent_for_each_child_entry() {
 }
 
 #[test]
-fn weak_child_entries_apply_the_guardian_strategy_and_use_the_explicit_strategy_under_a_function_ref() {
+fn weak_child_entries_apply_the_guardian_strategy_under_the_user_guardian() {
   for fallible in [false, true] {
-    for under_guardian in [false, true] {
-      let setup = ActorSystemSetup::empty().with_setup(GuardianSupervisorStrategy::new(|| {
-        SupervisorStrategy::one_for_one(3).with_decider(|_, _| Directive::Stop)
-      }));
-      let mut system = ActorSystem::with_setup("WeakChildStrategies", Arc::new(ChannelBoundary::new()), setup);
-      let parent = if under_guardian {
-        let top = system.actor_of_named(Props::empty(), "top").unwrap();
-        system.resolve_actor_ref(&top.path().parent())
-      } else {
-        system.function_ref("parent", |_, _| {})
-      };
-      let starts = Arc::new(AtomicUsize::new(0));
-      let weak = system.downgrade();
-      let explicit = SupervisorStrategy::one_for_one(3).with_decider(|_, _| Directive::Restart);
-      let props = counting_props(&starts);
-      let child = if fallible {
-        weak.try_spawn_child(&parent, props, Some("child"), explicit).unwrap()
-      } else {
-        weak.spawn_child(&parent, props, Some("child"), explicit)
-      };
-      system.run_until_idle();
-      child.tell(Kill, parent);
-      system.run_until_idle();
-      assert_eq!(system.is_actor_terminated(&child), under_guardian);
-      assert_eq!(starts.load(Ordering::SeqCst), if under_guardian { 1 } else { 2 });
-    }
+    let setup = ActorSystemSetup::empty().with_setup(GuardianSupervisorStrategy::new(|| {
+      SupervisorStrategy::one_for_one(3).with_decider(|_, _| Directive::Stop)
+    }));
+    let mut system = ActorSystem::with_setup("WeakChildStrategies", Arc::new(ChannelBoundary::new()), setup);
+    let top = system.actor_of_named(Props::empty(), "top").unwrap();
+    let guardian = system.resolve_actor_ref(&top.path().parent());
+    let starts = Arc::new(AtomicUsize::new(0));
+    let weak = system.downgrade();
+    let explicit = SupervisorStrategy::one_for_one(3).with_decider(|_, _| Directive::Restart);
+    let props = counting_props(&starts);
+    let child = if fallible {
+      weak.try_spawn_child(&guardian, props, Some("child"), explicit).unwrap()
+    } else {
+      weak.spawn_child(&guardian, props, Some("child"), explicit)
+    };
+    system.run_until_idle();
+    child.tell(Kill, guardian);
+    system.run_until_idle();
+    assert!(system.is_actor_terminated(&child), "the guardian stops it, fallible={fallible}");
+    assert_eq!(starts.load(Ordering::SeqCst), 1, "fallible={fallible}");
   }
 }
 

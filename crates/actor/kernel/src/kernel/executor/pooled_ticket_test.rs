@@ -66,11 +66,6 @@ impl HeldPool {
     let task = self.tasks.lock().unwrap().pop_front();
     task.map(|task| task()).is_some()
   }
-
-  /// The thread that hands the next ticket over runs it itself.
-  pub(super) fn run_next_at_once(&self) {
-    self.next.lock().unwrap().push_back(Handling::RunAtOnce);
-  }
 }
 
 impl DispatcherExecutor for HeldPool {

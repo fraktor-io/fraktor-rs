@@ -4066,6 +4066,12 @@ nodes:
     - test: removed_function_ref_subscribed_to_dead_letters_does_not_loop
       kind: auxiliary
       reason: "#192 で追加した FunctionRef の補助テスト。"
+    - test: function_ref_takes_no_child
+      kind: auxiliary
+      reason: "#2508 で追加した FunctionRef の補助テスト。"
+    - test: stopped_function_ref_confirms_its_existence_to_a_late_watcher
+      kind: auxiliary
+      reason: "#2508 で追加した FunctionRef の補助テスト。"
   goal: G0issue192
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/dataflow/Future2Actor.scala

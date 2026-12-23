@@ -75,6 +75,8 @@ pub(crate) enum ActorRefKind {
   NoSender,
   /// An unresolved remote actor reference identified by its remote path and UID.
   Remote,
+  /// A function that an actor registered on its cell, as Pekko's `FunctionRef`.
+  FunctionRef,
   Unclassified,
 }
 
@@ -90,7 +92,9 @@ impl ActorRefKind {
       | Self::RouterHead => -5,
       #[cfg(feature = "test-support")]
       | Self::TestActor => -6,
-      | Self::TemporaryReply | Self::NoSender | Self::Empty | Self::Remote | Self::Unclassified => 0,
+      | Self::TemporaryReply | Self::NoSender | Self::Empty | Self::Remote | Self::FunctionRef | Self::Unclassified => {
+        0
+      },
     }
   }
 }
@@ -198,6 +202,13 @@ impl ActorRef {
   /// Returns whether this handle is an ask reply address with its own stop route.
   pub(crate) fn is_temporary_reply(&self) -> bool {
     self.kind == ActorRefKind::TemporaryReply
+  }
+
+  /// Returns whether this handle names a function that an actor registered on
+  /// its cell. A function below `/system` stands in for an actor of the system
+  /// and is not one of them.
+  pub(crate) fn is_function_ref(&self) -> bool {
+    self.kind == ActorRefKind::FunctionRef
   }
 
   pub(crate) fn dead_letters_owner(&self) -> Option<&Weak<SharedTables>> {

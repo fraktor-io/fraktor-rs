@@ -298,51 +298,45 @@ fn terminate_notifies_each_guardian_after_its_branch_hooks() {
   assert_eq!(log.entries(), expected);
 }
 
-/// Starts a system function reference with one child, then stops the reference
-/// alone and leaves the child's stop waiting to run.
-fn stop_function_ref_before_its_child_stops(system: &mut ActorSystem, holder: &ActorRef, child: &ActorRef, log: &Log) {
-  system.stop(holder);
-  holder.tell("late", system.dead_letters());
-  assert!(!system.is_actor_terminated(child), "the child has not handled its stop");
-  assert!(log.entries().is_empty(), "the stopped function ref takes nothing: {:?}", log.entries());
+/// Starts an actor with one child below `/system`, and stops the actor alone. Its
+/// stop still waits to run.
+fn stop_a_system_actor_alone(system: &mut ActorSystem, log: &Log) {
+  let holder = start_below(system, &system_guardian(system), "holder", log);
+  start_below(system, &holder, "orphan", log);
+  system.run_until_idle();
+  system.stop(&holder);
+  assert!(!system.is_actor_terminated(&holder), "the actor has not handled its stop");
+  assert!(log.entries().is_empty(), "nobody has stopped yet: {:?}", log.entries());
 }
 
-// Section 5, row 4: the child of a function ref that was stopped alone still
-// stops the ordinary way when the system ends.
+// Section 5, row 4: an actor that was stopped alone, and its child, still stop
+// the ordinary way when the system ends.
 #[test]
-fn terminate_runs_the_post_stop_of_the_child_left_by_a_stopped_function_ref() {
+fn terminate_runs_the_post_stop_of_an_actor_stopped_alone_and_of_its_child() {
   let log = Log::default();
   let mut system = new_system("OrphanHook");
-  let holder = system_function_ref(&mut system, &log);
-  let orphan = start_below(&system, &holder, "orphan", &log);
-  system.run_until_idle();
-  stop_function_ref_before_its_child_stops(&mut system, &holder, &orphan, &log);
+  stop_a_system_actor_alone(&mut system, &log);
 
   system.terminate_and_run();
 
-  assert_eq!(log.entries(), ["post_stop:orphan"]);
+  assert_eq!(log.entries(), ["post_stop:orphan", "post_stop:holder"]);
 }
 
 // Section 5, row 4, with the system guardian watched (needs #431/#441): the
-// system guardian ends only after that child, although the reference has left
-// the live references.
+// system guardian ends only after both.
 #[test]
-fn system_guardian_waits_for_the_child_left_by_a_stopped_function_ref() {
+fn system_guardian_waits_for_an_actor_stopped_alone_and_for_its_child() {
   let log = Log::default();
   let mut system = new_system("OrphanOrder");
-  let holder = system_function_ref(&mut system, &log);
-  let orphan = start_below(&system, &holder, "orphan", &log);
-  system.run_until_idle();
   let (system_guardian, label) = guardians(&system).swap_remove(1);
   let mut outside = new_system("Outside");
   let watcher = recorder(&mut outside, &log, vec![(system_guardian.clone(), label)]);
   system.watch(&watcher, &system_guardian);
-  assert!(log.entries().is_empty(), "a running guardian sends no notice yet: {:?}", log.entries());
-  stop_function_ref_before_its_child_stops(&mut system, &holder, &orphan, &log);
+  stop_a_system_actor_alone(&mut system, &log);
 
   system.terminate_and_run();
 
-  assert_eq!(log.entries(), ["post_stop:orphan", "terminated:system"]);
+  assert_eq!(log.entries(), ["post_stop:orphan", "post_stop:holder", "terminated:system"]);
 }
 
 type HeldRef = Arc<Mutex<Option<FunctionRef>>>;
