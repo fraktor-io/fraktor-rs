@@ -10,9 +10,10 @@ use std::{
 };
 
 use super::{
-  gate_task::{order_lpt, parse_tasks, GateTask},
+  gate_task::{order_lpt, parse_tasks, task_resource, GateTask},
   run_tasks_stdio_with,
   scheduler::{resolve_jobs, run_tasks_with, DEFAULT_MAX_JOBS},
+  split_light,
   task_result::{execute_task, report_result, TaskResult},
 };
 
@@ -404,6 +405,17 @@ fn passing_task_forwards_structured_warnings_without_ordinary_chatter() {
 }
 
 #[test]
+fn a_task_that_starts_xtask_runs_alone_where_cargo_run_replaces_the_binary() {
+  for program in ["cargo", "makers"] {
+    assert_eq!(task_resource("xtask veil check", program, true), Some("cargo"));
+    assert_eq!(task_resource("xtask veil check", program, false), None);
+  }
+  assert_eq!(task_resource("scripts/check_mbt_gate.py", "uv", true), Some("cargo"));
+  assert_eq!(task_resource("scripts/check_mbt_gate.py", "uv", false), None);
+  assert_eq!(task_resource("scripts/check_ignored_tests.py", "uv", true), None);
+}
+
+#[test]
 fn parse_tasks_assigns_cargo_resource_to_mbt_replay_policy() {
   let manifest = "mbt\txtask mbt-replay-policy\tcargo\trun\t--locked\t--manifest-path\ttools/xtask/Cargo.toml\t-p\txtask\t--\tmbt-replay-policy\n";
   let parsed = parse_tasks(manifest).unwrap();
@@ -466,4 +478,17 @@ fn failing_replay_policy_preserves_violations_warnings_and_gha_annotations() {
   assert!(stderr.contains("[FAIL] (mbt) xtask mbt-replay-policy (exit=1,"), "{stderr}");
   assert!(stderr.contains("[UNAPPROVED_FIXTURE] mbt-replays/new.json: forbidden\n"), "{stderr}");
   assert!(stderr.contains("warning[legacy-fixture-compat]: mbt-replays/a.json: frozen\n"), "{stderr}");
+}
+
+#[test]
+fn a_light_run_keeps_checks_and_named_python_tests() {
+  let tasks = parse_tasks(
+    "hygiene\tscripts/check_ignored_tests.py\tx\npython\tscripts/a_test.py\tx\npython\tscripts/b_test.py\tx\n\
+     python\t.github/tests/test_c.py\tx\npublic-api\txtask public-api-coverage\tx\nmbt\txtask md-links\tx\n",
+  )
+  .unwrap();
+  let (kept, left) = split_light(tasks, &["scripts/a.py".to_owned()]);
+  let labels = |tasks: Vec<GateTask>| tasks.into_iter().map(|task| task.label).collect::<Vec<_>>();
+  assert_eq!(labels(kept), ["scripts/check_ignored_tests.py", "scripts/a_test.py", "xtask md-links"]);
+  assert_eq!(labels(left), ["scripts/b_test.py", ".github/tests/test_c.py", "xtask public-api-coverage"]);
 }

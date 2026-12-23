@@ -87,7 +87,7 @@ class CheckPrFormalGateTest(unittest.TestCase):
             **extra,
         }
         return subprocess.run(
-            ["bash", str(self.repo / "scripts" / "check_pr.sh"), *args],
+            ["bash", str(self.repo / "scripts" / "check_pr.sh"), "--full", *args],
             cwd=self.repo,
             env=env,
             capture_output=True,
@@ -290,7 +290,7 @@ class DiffPathNegativeControlTest(unittest.TestCase):
             "FRAKTOR_CHECK_PR_LOG_DIR": str(self.root / "logs"),
         }
         return subprocess.run(
-            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            ["bash", str(self.repo / "scripts" / "check_pr.sh"), "--full"],
             cwd=self.repo,
             env=env,
             capture_output=True,

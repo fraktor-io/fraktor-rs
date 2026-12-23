@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/receive_timeout_booking.qnt",
+  "main": "receive_timeout_booking",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 7,
+  "full_timeout_sec": 240
+}

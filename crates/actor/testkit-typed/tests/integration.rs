@@ -104,6 +104,7 @@ mod props_adapter_spec;
 mod props_spec;
 mod receive_partial_spec;
 mod receptionist_api_spec;
+mod restart_stash_test;
 mod routers_spec;
 mod routing_logic_spec;
 mod scaladsl_mailbox_selector_spec;

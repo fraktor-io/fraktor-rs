@@ -260,7 +260,8 @@ where
     }
   }
 
-  /// Whether a user message from `origin_uid` is delivered (`isKnownOrigin`); others are dropped.
+  /// Whether a message from `origin_uid`, other than a handshake, is delivered (`isKnownOrigin`);
+  /// others are dropped.
   #[must_use]
   pub fn admit_user(&self, origin_uid: u64) -> bool {
     self.state.is_known_origin(origin_uid)
