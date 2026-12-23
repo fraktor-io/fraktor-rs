@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Real-path `quint-connect` replay of `tools/xtask/specs/workflow_routing.qnt` (#1319).
 use std::{
+  cell::RefCell,
   fs,
   os::unix::fs::symlink,
   path::{Path, PathBuf},
   process::{Command, Output},
+  rc::Rc,
   sync::OnceLock,
 };
 
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, State, Step,
+};
+use serde::Deserialize;
 use serde_json::Value;
 use workflows_domain::{
   holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
@@ -31,60 +39,109 @@ fn xtask(root: &Path, args: &[String]) -> Output {
   Command::new(binary).args(args).current_dir(root).output().unwrap()
 }
 
-#[derive(Debug, PartialEq)]
-struct Divergence {
-  step:     usize,
-  action:   &'static str,
-  field:    &'static str,
-  expected: String,
-  actual:   String,
+fn spec_path() -> String {
+  let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let direct = manifest_dir.join("specs/workflow_routing.qnt");
+  let path = if direct.is_file() { direct } else { manifest_dir.join("../specs/workflow_routing.qnt") };
+  path.to_string_lossy().into_owned()
 }
 
-const FIELDS: [&str; 8] = ["event", "draft", "origin", "phase", "dispatch", "os", "hourly", "job"];
+/// One run of one job, in the spelling of the model and of the `workflow-route` command.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+struct Case {
+  event:    String,
+  draft:    String,
+  origin:   String,
+  phase:    String,
+  dispatch: String,
+  os:       String,
+  hourly:   String,
+  job:      String,
+}
 
-fn pick<T: Copy>(names: &[(&str, T)], value: &Value) -> T {
-  let value = value.as_str().unwrap();
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+struct View {
+  index:   usize,
+  current: Case,
+  runner:  String,
+}
+
+/// `event`, `draft`, `origin`, `phase`, `dispatch` and `hourly` of the model's event payloads, in
+/// its order.
+const PAYLOADS: [[&str; 6]; 14] = [
+  ["pull_request", "draft", "same-repository", "before-ready", "ubuntu-latest", "none"],
+  ["pull_request", "draft", "same-repository", "after-ready", "ubuntu-latest", "none"],
+  ["pull_request", "draft", "fork", "before-ready", "ubuntu-latest", "none"],
+  ["pull_request", "draft", "fork", "after-ready", "ubuntu-latest", "none"],
+  ["pull_request", "ready", "same-repository", "before-ready", "ubuntu-latest", "none"],
+  ["pull_request", "ready", "same-repository", "after-ready", "ubuntu-latest", "none"],
+  ["pull_request", "ready", "fork", "before-ready", "ubuntu-latest", "none"],
+  ["pull_request", "ready", "fork", "after-ready", "ubuntu-latest", "none"],
+  ["merge_group", "ready", "same-repository", "after-ready", "ubuntu-latest", "none"],
+  ["push", "ready", "same-repository", "after-ready", "ubuntu-latest", "none"],
+  ["schedule", "ready", "same-repository", "after-ready", "ubuntu-latest", "none"],
+  ["workflow_dispatch", "ready", "same-repository", "after-ready", "ubuntu-latest", "none"],
+  ["workflow_dispatch", "ready", "same-repository", "after-ready", "fraktor", "none"],
+  ["workflow_dispatch", "ready", "same-repository", "after-ready", "ubuntu-latest", "trusted"],
+];
+/// The model's job rows, `job` and `os`, in its order.
+const ROWS: [[&str; 2]; 9] = [
+  ["entry", "linux"],
+  ["gate", "linux"],
+  ["fast-gates", "linux"],
+  ["heavy", "linux"],
+  ["quint", "linux"],
+  ["host-link", "linux"],
+  ["host-link", "macos"],
+  ["quint-full", "linux"],
+  ["lean-proofs", "linux"],
+];
+const CASES: usize = PAYLOADS.len() * ROWS.len();
+
+fn case(index: usize) -> Case {
+  let [event, draft, origin, phase, dispatch, hourly] = PAYLOADS[index / ROWS.len()].map(str::to_owned);
+  let [job, os] = ROWS[index % ROWS.len()].map(str::to_owned);
+  Case { event, draft, origin, phase, dispatch, os, hourly, job }
+}
+
+fn pick<T: Copy>(names: &[(&str, T)], value: &str) -> T {
   names.iter().find(|(name, _)| *name == value).map(|(_, v)| *v).unwrap_or_else(|| panic!("unknown value {value}"))
 }
 
-/// The runner `workflows_domain::route` chooses for the run of one trace state, in the trace's
-/// spelling.
-fn decide(state: &Value) -> &'static str {
-  let run = &state["current"];
-  let chosen = route(
-    Run {
-      event:    pick(
-        &[
-          ("pull_request", Event::PullRequest),
-          ("merge_group", Event::MergeGroup),
-          ("push", Event::Push),
-          ("schedule", Event::Schedule),
-          ("workflow_dispatch", Event::Dispatch),
-        ],
-        &run["event"],
-      ),
-      draft:    pick(&[("draft", Draft::Draft), ("ready", Draft::Ready)], &run["draft"]),
-      origin:   pick(&[("same-repository", Origin::SameRepository), ("fork", Origin::Fork)], &run["origin"]),
-      phase:    pick(&[("before-ready", Phase::BeforeReady), ("after-ready", Phase::AfterReady)], &run["phase"]),
-      dispatch: pick(&[("ubuntu-latest", DispatchRunner::Hosted), ("fraktor", DispatchRunner::Pool)], &run["dispatch"]),
-      os:       pick(&[("linux", Os::Linux), ("macos", Os::Macos)], &run["os"]),
-      hourly:   pick(&[("none", Hourly::Absent), ("trusted", Hourly::Trusted)], &run["hourly"]),
-    },
-    pick(
+/// The runner `decide` chooses for `case`, in the model's spelling.
+fn chosen(decide: fn(Run, Job) -> Runner, case: &Case) -> &'static str {
+  let run = Run {
+    event:    pick(
       &[
-        ("entry", Job::Entry),
-        ("gate", Job::Gate),
-        ("fast-gates", Job::FastGates),
-        ("heavy", Job::Heavy),
-        ("quint", Job::Quint),
-        ("host-link", Job::HostLink),
-        ("quint-full", Job::QuintFull),
-        ("lean-proofs", Job::LeanProofs),
+        ("pull_request", Event::PullRequest),
+        ("merge_group", Event::MergeGroup),
+        ("push", Event::Push),
+        ("schedule", Event::Schedule),
+        ("workflow_dispatch", Event::Dispatch),
       ],
-      &run["job"],
+      &case.event,
     ),
+    draft:    pick(&[("draft", Draft::Draft), ("ready", Draft::Ready)], &case.draft),
+    origin:   pick(&[("same-repository", Origin::SameRepository), ("fork", Origin::Fork)], &case.origin),
+    phase:    pick(&[("before-ready", Phase::BeforeReady), ("after-ready", Phase::AfterReady)], &case.phase),
+    dispatch: pick(&[("ubuntu-latest", DispatchRunner::Hosted), ("fraktor", DispatchRunner::Pool)], &case.dispatch),
+    os:       pick(&[("linux", Os::Linux), ("macos", Os::Macos)], &case.os),
+    hourly:   pick(&[("none", Hourly::Absent), ("trusted", Hourly::Trusted)], &case.hourly),
+  };
+  let job = pick(
+    &[
+      ("entry", Job::Entry),
+      ("gate", Job::Gate),
+      ("fast-gates", Job::FastGates),
+      ("heavy", Job::Heavy),
+      ("quint", Job::Quint),
+      ("host-link", Job::HostLink),
+      ("quint-full", Job::QuintFull),
+      ("lean-proofs", Job::LeanProofs),
+    ],
+    &case.job,
   );
-  match chosen {
+  match decide(run, job) {
     | Runner::UbuntuLatest => "ubuntu-latest",
     | Runner::Ubuntu2404 => "ubuntu-24.04",
     | Runner::MatrixOs => "matrix.os",
@@ -95,38 +152,71 @@ fn decide(state: &Value) -> &'static str {
   }
 }
 
-fn replay() -> Result<(), Divergence> {
-  let trace: Value = serde_json::from_str(include_str!("data/workflow_routing.json")).unwrap();
-  let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 126);
-  for (step, state) in states.iter().enumerate() {
-    let action = if step == 0 { "init" } else { "step" };
-    let expected = state["runner"].as_str().unwrap();
-    let domain = decide(state);
-    if domain != expected {
-      return Err(Divergence {
-        step,
-        action,
-        field: "domain",
-        expected: expected.to_owned(),
-        actual: domain.to_owned(),
-      });
-    }
-    let mut args = vec!["workflow-route".to_owned()];
-    args.extend(FIELDS.iter().map(|field| format!("{field}={}", state["current"][*field].as_str().unwrap())));
-    let output = xtask(Path::new("."), &args);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let actual = String::from_utf8(output.stdout).unwrap().trim().to_owned();
-    if actual != expected {
-      return Err(Divergence { step, action, field: "runner", expected: expected.to_owned(), actual });
-    }
+struct Replay {
+  decide: fn(Run, Job) -> Runner,
+  views:  Rc<RefCell<Vec<View>>>,
+}
+
+impl State<Replay> for View {
+  fn from_driver(driver: &Replay) -> quint_connect::Result<Self> {
+    Ok(driver.views.borrow().last().unwrap().clone())
   }
-  Ok(())
+}
+
+impl Driver for Replay {
+  type State = View;
+
+  fn step(&mut self, _step: &Step) -> quint_connect::Result<()> {
+    let index = self.views.borrow().len();
+    let current = case(index);
+    let runner = chosen(self.decide, &current).to_owned();
+    self.views.borrow_mut().push(View { index, current, runner });
+    Ok(())
+  }
+}
+
+/// Replays every case of the model through `decide` and stops at the first case where they differ,
+/// which is then the last view.
+fn replay(decide: fn(Run, Job) -> Runner) -> (quint_connect::Result<()>, Vec<View>) {
+  let views = Rc::<RefCell<Vec<View>>>::default();
+  let result = run_test(Replay { decide, views: Rc::clone(&views) }, Config {
+    test_name:  "workflow routing".into(),
+    gen_config: RunConfig {
+      spec:        spec_path(),
+      main:        None,
+      init:        None,
+      step:        None,
+      max_samples: Some(1),
+      max_steps:   Some(CASES - 1),
+      seed:        "0x1319".into(),
+    },
+  });
+  let views = views.borrow().clone();
+  (result, views)
 }
 
 #[test]
 fn replays_workflow_routing_trace() {
-  assert_eq!(replay(), Ok(()));
+  let (result, views) = replay(route);
+  result.unwrap_or_else(|error| panic!("the route diverges from the model at {:?}: {error:#}", views.last()));
+  assert_eq!(views.len(), CASES, "every case of the model is replayed");
+  for View { index, current, runner } in &views {
+    let Case { event, draft, origin, phase, dispatch, os, hourly, job } = current;
+    let args = [
+      "workflow-route".to_owned(),
+      format!("event={event}"),
+      format!("draft={draft}"),
+      format!("origin={origin}"),
+      format!("phase={phase}"),
+      format!("dispatch={dispatch}"),
+      format!("os={os}"),
+      format!("hourly={hourly}"),
+      format!("job={job}"),
+    ];
+    let output = xtask(Path::new("."), &args);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), runner, "case {index} {current:?}: printed runner");
+  }
 }
 
 /// Runs `check-workflows` on a copy of the repository's workflows in which `edit` rewrote the
@@ -168,34 +258,21 @@ fn reject(file: &str, job: &str, edit: impl Fn(&str) -> String) -> (Option<i32>,
   (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or("").to_owned())
 }
 
+/// The runner the model expects for the first case that `wanted` accepts.
+fn model_runner(wanted: impl Fn(&Case) -> bool) -> String {
+  let (result, views) = replay(route);
+  result.unwrap_or_else(|error| panic!("the route diverges from the model at {:?}: {error:#}", views.last()));
+  views.into_iter().find(|view| wanted(&view.current)).expect("the model has the case").runner
+}
+
 /// The runner the Quint trace expects for the first pull request state with these inputs.
 fn trace_runner(draft: &str, origin: &str, job: &str) -> String {
-  let trace: Value = serde_json::from_str(include_str!("data/workflow_routing.json")).unwrap();
-  let state = trace["states"]
-    .as_array()
-    .unwrap()
-    .iter()
-    .find(|state| {
-      let run = &state["current"];
-      run["event"] == "pull_request" && run["draft"] == draft && run["origin"] == origin && run["job"] == job
-    })
-    .unwrap_or_else(|| panic!("no trace state for {draft} {origin} {job}"));
-  state["runner"].as_str().unwrap().to_owned()
+  model_runner(|run| run.event == "pull_request" && run.draft == draft && run.origin == origin && run.job == job)
 }
 
 /// The runner the Quint trace expects for a heavy job of the manual run with this `hourly`.
 fn trace_dispatch_runner(hourly: &str) -> String {
-  let trace: Value = serde_json::from_str(include_str!("data/workflow_routing.json")).unwrap();
-  let state = trace["states"]
-    .as_array()
-    .unwrap()
-    .iter()
-    .find(|state| {
-      let run = &state["current"];
-      run["event"] == "workflow_dispatch" && run["hourly"] == hourly && run["job"] == "heavy"
-    })
-    .unwrap_or_else(|| panic!("no trace state for a {hourly} dispatch"));
-  state["runner"].as_str().unwrap().to_owned()
+  model_runner(|run| run.event == "workflow_dispatch" && run.hourly == hourly && run.job == "heavy")
 }
 
 // A person can set `inputs.hourly` on main, so the route also asks who started the run.

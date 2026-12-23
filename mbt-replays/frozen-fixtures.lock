@@ -1233,13 +1233,6 @@ mbt-replays/workflow-review-gate-negative.json
 mbt-replays/workflow-review-gate.json
 mbt-replays/workflow-review-scan-negative.json
 mbt-replays/workflow-review-scan.json
-mbt-replays/workflow-routing-draft-heavy.json
-mbt-replays/workflow-routing-fork.json
-mbt-replays/workflow-routing-hosted-heavy.json
-mbt-replays/workflow-routing-hourly-actor.json
-mbt-replays/workflow-routing-hourly-ref.json
-mbt-replays/workflow-routing-pooled-entry.json
-mbt-replays/workflow-routing.json
 mbt-replays/workflow-runner-allowlist-accept-fraktor-mq.json
 mbt-replays/workflow-runner-allowlist-accept-fraktor-pr.json
 mbt-replays/workflow-runner-allowlist-accept-label-array.json
