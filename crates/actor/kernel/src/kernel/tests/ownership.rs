@@ -214,9 +214,11 @@ fn testkit_a_send_that_wins_the_reservation_releases_its_run() {
   assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
 }
 
+type Ticket = Box<dyn FnOnce() + Send>;
+
 /// An executor without threads. It keeps each ticket until the test runs it.
 #[derive(Clone, Default)]
-struct HeldTickets(Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>);
+struct HeldTickets(Arc<Mutex<VecDeque<Ticket>>>);
 
 impl HeldTickets {
   fn run_next(&self) -> bool {
@@ -226,7 +228,7 @@ impl HeldTickets {
 }
 
 impl DispatcherExecutor for HeldTickets {
-  fn execute(&self, ticket: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Ticket) -> Result<(), RejectedExecution> {
     self.0.lock().unwrap().push_back(ticket);
     Ok(())
   }
