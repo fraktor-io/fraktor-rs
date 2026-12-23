@@ -8392,15 +8392,15 @@ mod actor_creation_configuration {
   fn assert_weak_anonymous_configuration_refusal(id: &str, configure: fn(Props, &str) -> Props) {
     let mut system = ActorSystem::new("WeakAnonymousConfigurationRefusal", Arc::new(ChannelBoundary::new()));
     let parent = system.actor_of(Props::empty());
+    // Once the parent has started nothing waits to run, so a run that the
+    // refusal leaves behind shows.
+    system.run_until_idle();
     let weak = system.downgrade();
-    let state = |executor: &Executor| {
+    let (actor_count, top_level_name_count) = Executor::lend(system.executor_for_test(), |executor| {
       let user = executor.user_guardian().path();
-      let queued =
-        executor.inner.with(|s| s.actors.values().filter(|actor| actor.mailbox.has_system_messages()).count());
-      (executor.has_parent_entry(&parent), executor.tree.children_of(&user).len(), executor.actor_count(), queued)
-    };
-    let before = Executor::lend(system.executor_for_test(), state);
-    assert!(!before.0, "the parent has yet to process Create");
+      assert!(executor.manual.is_empty());
+      (executor.actor_count(), executor.tree.children_of(&user).len())
+    });
 
     let rejected_starts = Arc::new(Mutex::new(0));
     let invalid = configure(
@@ -8414,8 +8414,14 @@ mod actor_creation_configuration {
     // Inspect the refusal and run the valid control even if the call unwinds.
     let rejected = catch_unwind(std_panic::AssertUnwindSafe(|| spawn(invalid)));
 
-    let after = Executor::lend(system.executor_for_test(), state);
-    assert_eq!(after, before, "refusal registered the parent, reserved a name, or scheduled an actor");
+    Executor::lend(system.executor_for_test(), |executor| {
+      let user = executor.user_guardian().path();
+      let childless = executor.with_parent_entry(&parent, |entry| entry.children.is_empty());
+      assert_eq!(childless, Some(true), "refusal registered a child");
+      assert!(executor.children_of(&parent).is_empty(), "refusal reserved a child name");
+      assert_eq!(executor.tree.children_of(&user).len(), top_level_name_count, "refusal reserved a top-level name");
+      assert_no_actor_scheduled(executor, actor_count);
+    });
 
     let accepted_starts = Arc::new(Mutex::new(0));
     let accepted = spawn(Props::new({
@@ -8427,9 +8433,9 @@ mod actor_creation_configuration {
     assert!(accepted.path().name().starts_with('$'));
     Executor::lend(system.executor_for_test(), |executor| {
       assert_eq!(executor.children_of(&parent).as_slice(), core::slice::from_ref(&accepted));
+      assert!(!executor.manual.is_empty(), "success must schedule the parent, whose run starts the child");
     });
 
-    // The run of the parent starts the child it is told of.
     system.run_until_idle();
     assert_eq!(*rejected_starts.lock().unwrap(), 0);
     assert_eq!(*accepted_starts.lock().unwrap(), 1);

@@ -63,7 +63,9 @@
 // decider resumes a child with an instance and leaves a child whose start
 // failed as it is (stage 4a's rule, which #335 changed for /user only; Pekko
 // gives /system the default strategy, whose decider does not fail,
-// ActorRefProvider.scala:539). A slot is one name, and a later incarnation reuses it
+// ActorRefProvider.scala:539). What that default decider escalates, a cause
+// that is not an Exception, stops /system as it stops /user (:525-529).
+// A slot is one name, and a later incarnation reuses it
 // once the name is free again. p watches c1, and an outside watcher watches
 // every actor. p's strategy is one-for-one or all-for-one (`afo`, chosen at
 // the start); the others are one-for-one.
@@ -466,8 +468,8 @@ module actor_termination_core {
   // the ChildTerminated its parent was sent (or, under the guardian, the
   // release of its name). Both count, so a notice sent twice shows.
   // fnRoot: ROOT is the /system guardian instead of the /user
-  // guardian. guardianDown: the /user guardian failed or was stopped
-  // (Pekko's /user is terminating; the executor's mark that /user stops).
+  // guardian. guardianDown: that guardian failed or was stopped (in Pekko
+  // it is terminating; the executor's mark that it stops).
   type World = {
     actors: str -> Actor, rootChildren: Set[str], notices: Ref -> int, parentNotices: Ref -> int, afo: bool,
     fnRoot: bool, guardianDown: bool,
@@ -660,7 +662,9 @@ module actor_termination_core {
   // goes down. Under the /system guardian (fnRoot), the failing decider
   // resumes a child that has an instance and leaves a child whose start
   // failed as it is (stage 4a's rule), as GuardianIgnoresFailure does for
-  // the guardian.
+  // the guardian. Only a decider that fails does so (`rd` is DEscalate). The
+  // default decider does not fail: it escalates a cause that is not an
+  // Exception, and /system then goes down as /user does.
   //
   // Once the guardian is down, it decides nothing more: Pekko's /user is
   // suspended (its own failure and its terminate, dungeon/FaultHandling.scala
@@ -682,8 +686,8 @@ module actor_termination_core {
     else sendSys(x, n, SupervisorStop(parent))
 
   pure def rootDecide(md: Mode, x: World, n: str, kind: FailureKind, rd: Directive): World =
-    if (x.guardianDown and not(x.fnRoot) and md != GuardianIgnoresFailure and md != DecideUnderADownGuardian) x
-    else rootDecideNow(md, if (x.guardianDown and not(x.fnRoot)) { ...x, g: { ...x.g, flags: x.g.flags.union(Set(F_DECIDED_UNDER_A_DOWN_GUARDIAN)) } } else x,
+    if (x.guardianDown and md != GuardianIgnoresFailure and md != DecideUnderADownGuardian) x
+    else rootDecideNow(md, if (x.guardianDown) { ...x, g: { ...x.g, flags: x.g.flags.union(Set(F_DECIDED_UNDER_A_DOWN_GUARDIAN)) } } else x,
       n, kind, rd)
 
   pure def rootDecideNow(md: Mode, x0: World, n: str, kind: FailureKind, rd: Directive): World = {
@@ -695,11 +699,13 @@ module actor_termination_core {
     | DStop => supervisionStop(md, x, n, ROOT, kind)
     | DResume => sendSys(x, n, Resume(true))
     | DDefault => x
-    | DEscalate =>
-      if (x.fnRoot or md == GuardianIgnoresFailure) {
-        val x1 = if (x.fnRoot) x else { ...x, guardianDown: true, g: { ...x.g, guardianDowns: x.g.guardianDowns + 1 } }
+    | DEscalate => {
+      val systemGoesOn = x.fnRoot and rd == DEscalate
+      if (systemGoesOn or md == GuardianIgnoresFailure) {
+        val x1 = if (systemGoesOn) x else { ...x, guardianDown: true, g: { ...x.g, guardianDowns: x.g.guardianDowns + 1 } }
         if (not(act(x1, n).inst)) x1 else sendSys(x1, n, Resume(true))
       } else stopGuardian(md, x)
+    }
     }
   }
 
@@ -1501,9 +1507,10 @@ module actor_termination_core {
   // (:200-210). Measured in Pekko v2.0.0: stopping the stuck parent again,
   // its parent, or /user ends both (design 11.13.24).
   val aStopAfterAnUndoEnds = settled implies ACTORS.forall(n => not(undid(n) and act(w, n).stoppedSinceUndo))
-  // Once the /user guardian has gone down and nothing is in progress, no
-  // actor is open: every one below the guardian has stopped, and none
-  // started after (#335; ActorSystemSpec.scala:331-337, 376-392).
+  // Once the guardian (/user, or /system under fnRoot) has gone down and
+  // nothing is in progress, no actor is open: every one below the guardian
+  // has stopped, and none started after (#335; ActorSystemSpec.scala:331-337,
+  // 376-392).
   // Left out (#348): the line of an actor whose stop a retried start undid
   // (inAnUndoneLine), which stays open; the stop of /user waits for it. The
   // stop of /user reaches the actor created again only when /user went down

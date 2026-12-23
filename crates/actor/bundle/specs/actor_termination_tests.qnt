@@ -1065,6 +1065,27 @@ module actor_termination_tests {
       .expect(act(w, "c1").suspend == 0 and act(w, "c1").failed == "" and act(w, "p").sys == []
         and not(sysFailureReachesTheSupervisor) and not(invariant))
 
+  // aNonExceptionFailureEscalatesByDefaultTest below /system (fnRoot), whose
+  // default decider escalates the AssertionError as well: /system goes down
+  // (ActorRefProvider.scala:539, :525-529) and every actor below it ends. A
+  // decider that fails does not do that
+  // (aTopLevelActorTellsTheGuardianWhenItsDeciderFailsTest). c1 receives
+  // nothing between p's failure and its restart: fraktor's /system decides
+  // inside p's run, which goes on to the Recreate.
+  run aNonExceptionFailureTakesTheSystemGuardianDownTest =
+    initWith(Fixed, false).then(rootIsAFunctionRef).then(spawn("p")).then(sysStep("p", true)).then(spawn("c1")).then(sysStep("c1", true))
+      .then(spawn("c2")).then(sysStep("c2", true))
+      .then(send("c1")).then(receive("c1", true, DRestart))
+      .then(sysStep("p", true)).then(sysStep("c1", true))
+      .then(stop("c2")).then(sysStep("c2", true)).then(tellRest("c2"))
+      .then(runSysWith("p", true, DRestart, DRestart, false, false))
+      .then(sysStep("p", true)).then(sysStep("c1", true)).then(unwind("c1", DRestart))
+      .then(runSys("p", true, DDefault, DDefault, false))
+      .expect(w.fnRoot and w.guardianDown and w.g.guardianDowns == 1 and act(w, "p").failed == "c1"
+        and act(w, "p").sys == [Terminate] and act(w, "p").suspend == 1 and invariant)
+      .then(sysStep("p", true)).then(sysStep("c1", true)).then(tellRest("c1")).then(sysStep("p", true)).then(tellRest("p"))
+      .expect(not(isOpen(w, "p")) and not(isOpen(w, "c1")) and act(w, "c1").restarts == 1 and invariant)
+
   // ResumeSiblings: aResumeAnswersOnlyTheFailedChildTest, where p's Resume
   // for c1 also wakes c2, whose own failure still waits for p. The Recreate
   // that answers c2's failure then reaches an unsuspended c2, whose
