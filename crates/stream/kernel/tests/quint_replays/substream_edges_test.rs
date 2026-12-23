@@ -102,6 +102,23 @@ fn a_dropped_substream_that_nobody_used_ends_by_its_timeout() {
   assert!(probe.observe().stage_completed);
 }
 
+/// A stage that opens substreams again and again keeps nothing of the ones that ended.
+#[test]
+fn group_by_releases_a_cancelled_substream_while_it_runs() {
+  let mut probe = SubstreamProbe::new(Stage::GroupBy { recreation: true });
+  let running = probe.push_open(Item::Key(0));
+  probe.pull(&running);
+  let held = probe.held_keys();
+  for _ in 0..3 {
+    let ended = probe.push_open(Item::Key(1));
+    probe.pull(&ended);
+    assert!(probe.held_keys() > held, "the stage holds the key of an open substream");
+    probe.cancel(&ended);
+    assert_eq!(probe.held_keys(), held);
+  }
+  assert!(!probe.observe().stage_completed);
+}
+
 /// The stage forgets the substream but keeps its element, so another key does not get through, and a
 /// late consumer still gets every element (`onTimer`, `:511-520`; `onPull`, `:544-556`).
 #[test]

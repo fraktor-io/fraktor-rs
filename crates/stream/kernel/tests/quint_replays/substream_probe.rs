@@ -165,6 +165,8 @@ pub(crate) struct SubstreamProbe {
   slots: [Slot; 2],
   held_by: Option<usize>,
   next_key: u8,
+  /// Every key that the `groupBy` stage holds has a clone of this.
+  alive: Arc<()>,
 }
 
 fn splits(item: &Item) -> Result<bool, StreamError> {
@@ -193,7 +195,7 @@ fn decide(error: &StreamError) -> SupervisionDirective {
   }
 }
 
-fn build(stage: Stage, registry: &StageTimerRegistry) -> StageLogic {
+fn build(stage: Stage, registry: &StageTimerRegistry, alive: &Arc<()>) -> StageLogic {
   let timeout = u64::try_from(TIMEOUT.as_millis()).expect("millis");
   let attributes =
     Attributes::from_attribute(SubscriptionTimeoutAttribute::new(SubscriptionTimeoutMode::Cancel, timeout))
@@ -202,7 +204,9 @@ fn build(stage: Stage, registry: &StageTimerRegistry) -> StageLogic {
   let cx = CreateContext::new(&attributes, &env);
   let split = match stage {
     | Stage::GroupBy { recreation } => {
-      return GroupByStage::new(NonZeroUsize::new(2).expect("positive"), key_of)
+      let alive = Arc::downgrade(alive);
+      let key = move |item: &Item| Ok((key_of(item)?, alive.upgrade().expect("a running probe")));
+      return GroupByStage::new(NonZeroUsize::new(2).expect("positive"), key)
         .with_allow_closed_substream_recreation(recreation)
         .build_stage_logic(STAGE, 0, 1, registry, &attributes)
         .expect("groupBy");
@@ -217,7 +221,8 @@ impl SubstreamProbe {
   pub(crate) fn new(stage: Stage) -> Self {
     let clock = Arc::new(ManualClock::new(Duration::ZERO));
     let registry = StageTimerRegistry::new(SharedClock::new(clock.clone()));
-    let logic = build(stage, &registry);
+    let alive = Arc::default();
+    let logic = build(stage, &registry, &alive);
     let log: Arc<Mutex<IoLog>> = Arc::default();
     let mut source = StageLogic::new(vec![], vec![0]);
     source.set_out_handler(0, Box::new(Io(log.clone(), stage)));
@@ -229,7 +234,7 @@ impl SubstreamProbe {
     );
     graph.init();
     let slots = [Slot::Closed, Slot::Closed];
-    Self { graph, registry, clock, log, stage, slots, held_by: None, next_key: 0 }
+    Self { graph, registry, clock, log, stage, slots, held_by: None, next_key: 0, alive }
   }
 
   fn settle(&mut self) {
@@ -419,6 +424,11 @@ impl SubstreamProbe {
 
   pub(crate) fn wait_long(&mut self) {
     self.advance(TIMEOUT * 2);
+  }
+
+  /// How many keys the `groupBy` stage holds.
+  pub(crate) fn held_keys(&self) -> usize {
+    Arc::strong_count(&self.alive) - 1
   }
 
   /// How many timers are booked.
