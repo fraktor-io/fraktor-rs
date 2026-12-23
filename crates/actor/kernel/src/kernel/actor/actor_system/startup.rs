@@ -331,6 +331,7 @@ impl ActorSystem {
     if let Some(threads) = system.platform.thread_factory().filter(|_| signals.is_some() || system.platform.has_clock())
     {
       LightArrayRevolverScheduler::start_background(&system.scheduler, threads.as_ref(), signals);
+      Executor::lend(&system.executor, |executor| executor.look_at_receive_timeouts());
     }
     Ok(system)
   }

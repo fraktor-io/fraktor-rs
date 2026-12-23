@@ -38,8 +38,8 @@ use crate::kernel::{
 };
 
 /// Cuts frames from one inbound connection, decodes their envelopes, runs the inbound handshake
-/// of the association, dispatches inbound `Quarantined` control notices to
-/// [`InboundQuarantinedHandler`], and delivers the user envelopes of its known peer.
+/// of the association, and hands the `Quarantined` control notices of its known peer to
+/// [`InboundQuarantinedHandler`] and its user envelopes to the caller.
 #[derive(Debug)]
 pub struct InboundConnection<S> {
   serializer: S,
@@ -62,6 +62,8 @@ impl<S> InboundConnection<S> {
 
   /// Takes all [`ThisActorSystemQuarantinedEvent`] notices published by inbound `Quarantined`
   /// control frames since the last call (`ArteryTransport.scala:591-599`).
+  ///
+  /// Pekko publishes each event at once: take and publish them after every [`Self::receive`].
   #[must_use]
   pub fn take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent> {
     mem::take(&mut self.quarantined_events)
@@ -189,8 +191,12 @@ impl<S> InboundConnection<S> {
       | None => {
         if control {
           if let Some(quarantined) = ControlCodec::decode_quarantined(envelope)? {
-            let handler = InboundQuarantinedHandler::new(association.local().clone());
-            handler.handle_with(&quarantined, on_quarantined);
+            // The origin is checked after decoding and before the observer
+            // (`ArteryTransport.scala:981-992`).
+            if association.admit_user(envelope.header().origin_uid) {
+              let handler = InboundQuarantinedHandler::new(association.local().clone());
+              handler.handle_with(&quarantined, on_quarantined);
+            }
             return Ok(());
           }
           if let Some(message) = ControlCodec::decode_compression(envelope)? {

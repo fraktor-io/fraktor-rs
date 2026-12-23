@@ -16,27 +16,31 @@
 
 //! Sliding-window writer filter preserving Apache Pekko v2.0.0 `ReplayFilter` semantics.
 
-use alloc::{
-  collections::{BTreeSet, VecDeque},
-  string::String,
-  vec,
-  vec::Vec,
-};
+use alloc::{collections::VecDeque, string::String, vec, vec::Vec};
+use core::mem;
 
 use fraktor_persistence_port::journal::{JournalError, JournalRecord};
 
 use super::ReplayFilterMode;
 
-/// Detects and resolves overlapping writers across replay pages and batch markers.
+/// Detects and resolves overlapping writers and sequence numbers that go back, across replay
+/// pages and batch markers.
+///
+/// A record is invalid when it comes from a writer that a newer one has replaced, or when its
+/// sequence number is lower than the last one of the same writer. When a new writer starts at or
+/// below the number of a buffered record, that buffered record is the invalid one.
 #[derive(Clone, Debug)]
 pub struct ReplayFilter {
   mode: ReplayFilterMode,
   window_size: usize,
   max_old_writers: usize,
   buffer: VecDeque<JournalRecord>,
-  old_writers: BTreeSet<String>,
-  current_writer: Option<String>,
-  highest_seq_nr: u64,
+  /// Replaced writers, the one seen first at the front.
+  old_writers: VecDeque<String>,
+  /// Empty before the first record and while records carry no writer.
+  current_writer: String,
+  /// Last valid sequence number of the current writer.
+  current_seq_nr: u64,
   warnings: u64,
   failed: bool,
 }
@@ -50,15 +54,16 @@ impl ReplayFilter {
       window_size: window_size.max(1),
       max_old_writers: max_old_writers.max(1),
       buffer: VecDeque::new(),
-      old_writers: BTreeSet::new(),
-      current_writer: None,
-      highest_seq_nr: 0,
+      old_writers: VecDeque::new(),
+      current_writer: String::new(),
+      current_seq_nr: 0,
       warnings: 0,
       failed: false,
     }
   }
 
-  /// Returns the number of writer-overlap warnings observed in [`ReplayFilterMode::Warn`].
+  /// Returns the number of invalid records that [`ReplayFilterMode::RepairByDiscardOld`] discarded
+  /// or [`ReplayFilterMode::Warn`] kept.
   #[must_use]
   pub const fn warnings(&self) -> u64 {
     self.warnings
@@ -74,35 +79,31 @@ impl ReplayFilter {
   ///
   /// # Errors
   ///
-  /// Returns [`JournalError::InvalidSequence`] in [`ReplayFilterMode::Fail`] when overlapping
-  /// or stale writers are detected, clearing the internal buffer and cancelling the filter.
+  /// Returns [`JournalError::InvalidSequence`] in [`ReplayFilterMode::Fail`] when a record is
+  /// invalid, clearing the internal buffer and cancelling the filter.
   pub fn push(&mut self, record: JournalRecord) -> Result<Vec<JournalRecord>, JournalError> {
     if self.failed {
       return Err(JournalError::InvalidSequence {
-        expected_min: self.highest_seq_nr.saturating_add(1),
+        expected_min: self.current_seq_nr.saturating_add(1),
         actual: record.sequence_nr,
       });
     }
     if self.mode == ReplayFilterMode::Off {
-      self.highest_seq_nr = self.highest_seq_nr.max(record.sequence_nr);
       return Ok(vec![record]);
     }
-    if self.old_writers.contains(&record.writer_uuid) {
-      return self.handle_old_writer(record);
-    }
-    if let Some(ref current) = self.current_writer {
-      if *current != record.writer_uuid {
-        let previous = current.clone();
-        if record.sequence_nr <= self.highest_seq_nr {
-          return self.handle_overlap(record, previous);
-        }
-        self.record_old_writer(previous);
+    if record.writer_uuid == self.current_writer {
+      if record.sequence_nr < self.current_seq_nr {
+        self.handle_invalid(record, self.current_seq_nr)?;
+      } else {
+        self.current_seq_nr = record.sequence_nr;
+        self.buffer.push_back(record);
       }
+    } else if self.old_writers.contains(&record.writer_uuid) {
+      self.handle_invalid(record, self.current_seq_nr.saturating_add(1))?;
+    } else {
+      self.switch_writer(record)?;
     }
-    self.current_writer = Some(record.writer_uuid.clone());
-    self.highest_seq_nr = self.highest_seq_nr.max(record.sequence_nr);
-    self.buffer.push_back(record);
-    Ok(self.drain_overflow())
+    Ok(self.release_full_window())
   }
 
   /// Flushes all surviving buffered records in replay order.
@@ -117,74 +118,53 @@ impl ReplayFilter {
     self.buffer.drain(..).collect()
   }
 
-  fn handle_old_writer(&mut self, record: JournalRecord) -> Result<Vec<JournalRecord>, JournalError> {
-    match self.mode {
-      | ReplayFilterMode::Fail => {
-        self.cancel();
-        Err(JournalError::InvalidSequence {
-          expected_min: self.highest_seq_nr.saturating_add(1),
-          actual: record.sequence_nr,
-        })
-      },
-      | ReplayFilterMode::RepairByDiscardOld => Ok(Vec::new()),
-      | ReplayFilterMode::Warn => {
-        self.warnings = self.warnings.saturating_add(1);
-        self.buffer.push_back(record);
-        Ok(self.drain_overflow())
-      },
-      | ReplayFilterMode::Off => Ok(vec![record]),
+  fn handle_invalid(&mut self, record: JournalRecord, expected_min: u64) -> Result<(), JournalError> {
+    if self.mode == ReplayFilterMode::Fail {
+      return Err(self.cancel(expected_min, record.sequence_nr));
+    }
+    self.warnings = self.warnings.saturating_add(1);
+    if self.mode == ReplayFilterMode::Warn {
+      self.buffer.push_back(record);
+    }
+    Ok(())
+  }
+
+  fn switch_writer(&mut self, record: JournalRecord) -> Result<(), JournalError> {
+    let replaced = self.buffer.iter().filter(|entry| entry.sequence_nr >= record.sequence_nr);
+    let (count, highest) =
+      replaced.fold((0_u64, 0), |(count, highest), entry| (count + 1, entry.sequence_nr.max(highest)));
+    if count > 0 && self.mode == ReplayFilterMode::Fail {
+      return Err(self.cancel(highest.saturating_add(1), record.sequence_nr));
+    }
+    if self.mode == ReplayFilterMode::RepairByDiscardOld {
+      self.buffer.retain(|entry| entry.sequence_nr < record.sequence_nr);
+    }
+    self.warnings = self.warnings.saturating_add(count);
+    let previous = mem::replace(&mut self.current_writer, record.writer_uuid.clone());
+    self.remember_old_writer(previous);
+    self.current_seq_nr = record.sequence_nr;
+    self.buffer.push_back(record);
+    Ok(())
+  }
+
+  fn remember_old_writer(&mut self, writer: String) {
+    if writer.is_empty() || self.old_writers.contains(&writer) {
+      return;
+    }
+    self.old_writers.push_back(writer);
+    if self.old_writers.len() > self.max_old_writers {
+      self.old_writers.pop_front();
     }
   }
 
-  fn handle_overlap(&mut self, record: JournalRecord, previous: String) -> Result<Vec<JournalRecord>, JournalError> {
-    match self.mode {
-      | ReplayFilterMode::Fail => {
-        self.cancel();
-        Err(JournalError::InvalidSequence {
-          expected_min: self.highest_seq_nr.saturating_add(1),
-          actual: record.sequence_nr,
-        })
-      },
-      | ReplayFilterMode::RepairByDiscardOld => {
-        self.record_old_writer(previous);
-        let incoming_seq = record.sequence_nr;
-        let incoming_writer = record.writer_uuid.clone();
-        self.buffer.retain(|entry| entry.sequence_nr < incoming_seq || entry.writer_uuid == incoming_writer);
-        self.current_writer = Some(incoming_writer);
-        self.highest_seq_nr = incoming_seq;
-        self.buffer.push_back(record);
-        Ok(self.drain_overflow())
-      },
-      | ReplayFilterMode::Warn => {
-        self.warnings = self.warnings.saturating_add(1);
-        self.current_writer = Some(record.writer_uuid.clone());
-        self.highest_seq_nr = self.highest_seq_nr.max(record.sequence_nr);
-        self.buffer.push_back(record);
-        Ok(self.drain_overflow())
-      },
-      | ReplayFilterMode::Off => Ok(vec![record]),
-    }
+  fn release_full_window(&mut self) -> Vec<JournalRecord> {
+    let excess = (self.buffer.len() + 1).saturating_sub(self.window_size);
+    self.buffer.drain(..excess).collect()
   }
 
-  fn record_old_writer(&mut self, writer: String) {
-    if self.old_writers.len() >= self.max_old_writers && !self.old_writers.contains(&writer) {
-      self.old_writers.pop_first();
-    }
-    self.old_writers.insert(writer);
-  }
-
-  fn drain_overflow(&mut self) -> Vec<JournalRecord> {
-    let mut ready = Vec::new();
-    while self.buffer.len() > self.window_size {
-      if let Some(front) = self.buffer.pop_front() {
-        ready.push(front);
-      }
-    }
-    ready
-  }
-
-  fn cancel(&mut self) {
+  fn cancel(&mut self, expected_min: u64, actual: u64) -> JournalError {
     self.buffer.clear();
     self.failed = true;
+    JournalError::InvalidSequence { expected_min, actual }
   }
 }
