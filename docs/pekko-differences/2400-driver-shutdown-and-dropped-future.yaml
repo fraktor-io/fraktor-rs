@@ -1,0 +1,7 @@
+category: Environment difference (synchronous drivers and Rust futures)
+topic: Shutdown of a persistence driver and dropped futures of `TokioPersistenceBundle`
+pekko_source: ''
+current_behavior: Pekko v2.0.0 has no counterpart. Its storage plugins are actors, and no caller waits for them on a thread or on a future. In fraktor, a caller can shut the driver down or drop the future of `TokioPersistenceBundle` while the actor waits for the storage. The actor handles both as a timeout, so it stops, or waits for a restart if the configuration selects one. After a shutdown, the caller receives `BundleError::Interrupted`. After a drop, nobody receives the result, and the next call to recover or to persist returns `BundleError::Stopped` or `BundleError::RestartPending`.
+issue: '#2400'
+resolution_plan: 'Keep while a caller drives the actor through a bundle. Delete this entry when an actor of an `ActorSystem` runs the `PersistentActor`, so that no caller waits for the storage.'
+status: —
