@@ -21,6 +21,8 @@ use std::time::Instant;
 
 use super::{DeadlineQueue, Turn};
 
+mod deadline_queue_mbt_test;
+
 const MS: Duration = Duration::from_millis(1);
 
 /// What a turn says, with `Ok` for a decision to run and `Err` for a sleep.

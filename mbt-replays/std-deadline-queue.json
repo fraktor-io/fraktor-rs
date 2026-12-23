@@ -15,5 +15,5 @@
   "target": "fraktor_actor_adaptor_std",
   "job": "quint",
   "step": "Std adaptor MBT",
-  "test": "deadline_queue::deadline_queue_mbt_test::the_deadline_queue_follows_its_model"
+  "test": "deadline_queue::tests::deadline_queue_mbt_test::the_deadline_queue_follows_its_model"
 }

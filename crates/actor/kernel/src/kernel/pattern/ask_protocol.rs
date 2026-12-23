@@ -621,12 +621,11 @@ fn keep_until_end(slot: &AskSlot, temp: Option<TempActorRegistration>, reservati
     if state.lifecycle.is_completed() {
       return (temp, reservation);
     }
-    state.temp = temp;
+    let replaced = mem::replace(&mut state.temp, temp);
     if !state.lifecycle.can_expire() {
-      return (None, reservation);
+      return (replaced, reservation);
     }
-    state.reservation = reservation;
-    (None, None)
+    (replaced, mem::replace(&mut state.reservation, reservation))
   });
   if let Some(temp) = temp {
     temp.release();

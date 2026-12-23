@@ -24,10 +24,6 @@ use std::time::Instant;
 #[path = "deadline_queue_test.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "deadline_queue_mbt_test.rs"]
-mod deadline_queue_mbt_test;
-
 /// Names one reservation: its time, and its place among those of the same
 /// instant, which keep their order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
