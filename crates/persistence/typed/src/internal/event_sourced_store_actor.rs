@@ -23,7 +23,7 @@ use alloc::{
   sync::Arc,
   vec::Vec,
 };
-use core::{convert::Infallible, future::Future, mem};
+use core::{convert::Infallible, mem};
 
 use fraktor_actor_kernel::kernel::{
   actor::supervision::ActorError,
@@ -42,12 +42,12 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_persistence_port::{
   journal::{JournalRecord, ReplayFailure, ReplayRead},
-  PersistencePluginRegistry,
+  PersistencePluginRegistry, PortFuture,
 };
 use spin::Mutex;
 
 use crate::{
-  internal::{JournalCallGuard, StoreAnswer, StoreMessage, StoreReply},
+  internal::{JournalCall, JournalCallGuard, StoreAnswer, StoreMessage, StoreReply},
   EffectorError, EventSourcedEffectorConfig,
 };
 
@@ -232,14 +232,14 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
 
   /// Sends the message of `call` to this actor, or [`StoreMessage::CallLost`] when a panic ends it:
   /// the runtime logs such a panic and answers nothing.
-  fn pipe(ctx: &mut dyn ActorContext<StoreMessage<E>>, call: impl Future<Output = StoreMessage<E>> + Send + 'static) {
+  fn pipe(ctx: &mut dyn ActorContext<StoreMessage<E>>, call: impl PortFuture<Output = StoreMessage<E>> + 'static) {
     let guard = JournalCallGuard::new(ctx.self_ref());
     let guarded = async move {
       let message = call.await;
       guard.disarm();
       Ok(message)
     };
-    ctx.pipe_to_self(guarded, Self::unwrap);
+    ctx.pipe_to_self(JournalCall::new(guarded), Self::unwrap);
   }
 
   fn unwrap(answer: Result<StoreMessage<E>, Infallible>) -> StoreMessage<E> {
