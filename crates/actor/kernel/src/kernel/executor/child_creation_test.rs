@@ -15,8 +15,10 @@
 // This file has been modified from the Apache Pekko original.
 
 //! What a parent refuses when it creates a child, whether the child is named
-//! or not (`Children.makeChild` checks both the same way).
+//! or not (`Children.makeChild` checks both the same way), and when a child
+//! that was created does not start.
 
+use super::pooled_ticket_test::Counter;
 use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::supervision::{RestartLimit, RestartWindow};
@@ -105,4 +107,27 @@ fn a_finite_restart_window_needs_a_clock_for_every_child() {
     let refusal = refusal(&executor, &parent, create, windowed);
     assert_eq!(refusal.as_deref(), Some("a finite restart window needs a monotonic clock"), "{child_name} child");
   }
+}
+
+/// Another thread can stop an actor after its registration and before its
+/// `Create` is queued, and an outside caller can have made a child below it by
+/// then. The actor waits for that child when `Create` comes, so it never starts.
+#[test]
+fn an_actor_that_already_waits_for_its_children_does_not_start() {
+  let executor = executor_on(Arc::new(ChannelBoundary::new()));
+  let parent = executor.try_spawn_user(Props::empty(), None).unwrap();
+  let starts = Arc::new(AtomicUsize::new(0));
+  let counted = Arc::clone(&starts);
+  let props = Props::new(move || {
+    counted.fetch_add(1, Ordering::SeqCst);
+    Counter(Arc::clone(&counted))
+  });
+  let actor = executor.spawn_child(&parent, props, None, SupervisorStrategy::default_strategy());
+  executor.spawn_child(&actor, Props::empty(), None, SupervisorStrategy::default_strategy());
+
+  assert!(executor.stop_children_and_wait(&actor, WaitReason::Termination));
+  executor.run_until_idle();
+
+  assert_eq!(starts.load(Ordering::SeqCst), 0, "the actor started while it waited");
+  assert!(executor.is_actor_terminated(&actor), "the actor did not end after its child");
 }
