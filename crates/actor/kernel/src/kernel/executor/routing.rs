@@ -45,7 +45,7 @@ use crate::kernel::actor::actor_ref::ActorRefKind;
 use crate::kernel::actor::deploy::GroupKind;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::ConfigurationException;
-use crate::kernel::actor::scheduler::ScheduleError;
+use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::supervision::SupervisorStrategy;
 use crate::kernel::actor::ActorContext;
@@ -66,7 +66,7 @@ use crate::kernel::routing::routed_endpoint::Resize;
 use crate::kernel::routing::routed_endpoint::RoutedEndpoint;
 use crate::kernel::routing::router_config::PoolKind;
 use crate::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic;
-use crate::kernel::routing::tail_chopping::TailChoppingRoutingLogic;
+use crate::kernel::routing::tail_chopping::{DispatchedTailChoppingRoutingLogic, TailChoppingRoutingLogic};
 use crate::kernel::routing::BalancingRoutingLogic;
 use crate::kernel::routing::BroadcastRoutingLogic;
 use crate::kernel::routing::RandomRoutingLogic;
@@ -327,7 +327,11 @@ impl Actor for RouterHeadActor {
 }
 
 /// Builds the [`RoutingLogic`] for a pool router.
-fn routing_logic_for_pool(pool: &PoolKind, hash_mapping: Option<&ConsistentHashMapping>) -> Arc<dyn RoutingLogic> {
+fn routing_logic_for_pool(
+  pool: &PoolKind,
+  hash_mapping: Option<&ConsistentHashMapping>,
+  router_context: impl FnOnce() -> Option<Arc<dyn TaskExecutor>>,
+) -> Arc<dyn RoutingLogic> {
   match pool {
     | PoolKind::Broadcast => Arc::from(Box::new(BroadcastRoutingLogic::new()) as Box<dyn RoutingLogic>),
     | PoolKind::RoundRobin => Arc::from(Box::new(RoundRobinRoutingLogic::new()) as Box<dyn RoutingLogic>),
@@ -341,14 +345,31 @@ fn routing_logic_for_pool(pool: &PoolKind, hash_mapping: Option<&ConsistentHashM
       let mapping = hash_mapping.cloned().unwrap_or_else(ConsistentHashMapping::empty);
       Arc::from(Box::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping)) as Box<dyn RoutingLogic>)
     },
-    | PoolKind::TailChopping { within, interval } => {
-      Arc::from(Box::new(TailChoppingRoutingLogic::new(*within, *interval)) as Box<dyn RoutingLogic>)
+    | PoolKind::TailChopping { within, interval } => tail_chopping_logic(*within, *interval, router_context()),
+  }
+}
+
+/// Builds the logic of a tail-chopping router whose dispatcher is `context`.
+fn tail_chopping_logic(
+  within: Duration,
+  interval: Duration,
+  context: Option<Arc<dyn TaskExecutor>>,
+) -> Arc<dyn RoutingLogic> {
+  let logic = TailChoppingRoutingLogic::new(within, interval);
+  match context {
+    | Some(context) => {
+      Arc::from(Box::new(DispatchedTailChoppingRoutingLogic::new(logic, context)) as Box<dyn RoutingLogic>)
     },
+    | None => Arc::from(Box::new(logic) as Box<dyn RoutingLogic>),
   }
 }
 
 /// Builds the [`RoutingLogic`] for a group router.
-fn routing_logic_for_group(kind: &GroupKind, hash_mapping: Option<&ConsistentHashMapping>) -> Arc<dyn RoutingLogic> {
+fn routing_logic_for_group(
+  kind: &GroupKind,
+  hash_mapping: Option<&ConsistentHashMapping>,
+  router_context: impl FnOnce() -> Option<Arc<dyn TaskExecutor>>,
+) -> Arc<dyn RoutingLogic> {
   match kind {
     | GroupKind::Broadcast => Arc::from(Box::new(BroadcastRoutingLogic::new()) as Box<dyn RoutingLogic>),
     | GroupKind::RoundRobin => Arc::from(Box::new(RoundRobinRoutingLogic::new()) as Box<dyn RoutingLogic>),
@@ -356,9 +377,7 @@ fn routing_logic_for_group(kind: &GroupKind, hash_mapping: Option<&ConsistentHas
     | GroupKind::ScatterGatherFirstCompleted { within } => {
       Arc::from(Box::new(ScatterGatherFirstCompletedRoutingLogic::new(*within)) as Box<dyn RoutingLogic>)
     },
-    | GroupKind::TailChopping { within, interval } => {
-      Arc::from(Box::new(TailChoppingRoutingLogic::new(*within, *interval)) as Box<dyn RoutingLogic>)
-    },
+    | GroupKind::TailChopping { within, interval } => tail_chopping_logic(*within, *interval, router_context()),
     | GroupKind::ConsistentHashing { virtual_nodes_factor } => {
       let mapping = hash_mapping.cloned().unwrap_or_else(ConsistentHashMapping::empty);
       Arc::from(Box::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping)) as Box<dyn RoutingLogic>)
@@ -367,6 +386,13 @@ fn routing_logic_for_group(kind: &GroupKind, hash_mapping: Option<&ConsistentHas
 }
 
 impl SharedTables {
+  /// Looks up the execution context of a router whose head runs on
+  /// `dispatcher`, once for the router (`TailChopping.scala:202-204, 296-298`).
+  /// None stands for the default one, also when the dispatcher has no threads.
+  fn router_context(&self, dispatcher: Option<&str>) -> Option<Arc<dyn TaskExecutor>> {
+    dispatcher.and_then(|id| self.execution_context_of(id).ok())
+  }
+
   /// Builds the message of the router branch of
   /// `ActorRefProvider.scala:754-761` for a creation at `path`.
   pub(super) fn router_problem(path: &ActorPath, head: Option<&str>, routee: Option<&str>, mailbox: &str) -> String {
@@ -465,7 +491,10 @@ impl SharedTables {
     let head = if let Some(group_config) = draft.props.group_router() {
       let head_dispatcher =
         group_config.router_dispatcher.clone().unwrap_or_else(|| String::from(DEFAULT_DISPATCHER_ID));
-      let router = Router::new(routing_logic_for_group(&group_config.kind, group_config.hash_mapping()), Vec::new());
+      let dispatcher = group_config.router_dispatcher.as_deref();
+      let logic =
+        routing_logic_for_group(&group_config.kind, group_config.hash_mapping(), || self.router_context(dispatcher));
+      let router = Router::new(logic, Vec::new());
       Some((head_dispatcher, router, group_config.paths.clone()))
     } else if let Some(custom) = draft.props.custom_router() {
       // The original creates the router in `RoutedActorCell.start`, inside the
@@ -527,7 +556,9 @@ impl SharedTables {
       router_config.enrich_with_pool_dispatcher(props.without_router(), &path)
     };
     let routee_strategy = router_config.routee_supervisor_strategy();
-    let logic = routing_logic_for_pool(&router_config.pool, router_config.hash_mapping());
+    let logic = routing_logic_for_pool(&router_config.pool, router_config.hash_mapping(), || {
+      self.router_context(router_config.router_dispatcher.as_deref())
+    });
     let (capacities, mailbox) = match self.build_spawn_mailbox(plan, origin) {
       | Ok(built) => built,
       | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
