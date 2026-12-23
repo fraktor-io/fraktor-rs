@@ -31,7 +31,8 @@
 // The delivery part follows Apache Pekko v2.0.0
 // persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:
 // deliver 271-288, confirm 309-316, redelivery 323-341, send 343-347, snapshot
-// 361-377, end of recovery 395-401. Deliberate differences:
+// 361-377, end of recovery 395-401, which Eventsourced.scala:788-806 runs before the
+// actor handles RecoveryCompleted. Deliberate differences:
 // - A tick picks the delivery that has waited longest, not the lowest id, so that
 //   later ids do not starve (docs/pekko-differences/2427-redelivery-order.yaml).
 // - A tick during recovery sends nothing. Pekko stops the timer at a restart, but

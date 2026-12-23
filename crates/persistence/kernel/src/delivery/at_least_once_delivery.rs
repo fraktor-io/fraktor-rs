@@ -140,6 +140,10 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
 
   /// Ends the recovery phase at timestamp `now` and returns the first recorded deliveries to send,
   /// up to `burst_limit`; later ticks send the rest (`AtLeastOnceDelivery.scala:395-401`).
+  ///
+  /// Call it after the last replayed event and before the actor handles the end of its recovery, so
+  /// that a delivery made there is sent (`Eventsourced.scala:788-806`). Do not call it when the
+  /// recovery failed.
   pub fn complete_recovery(&mut self, now: u64) -> RedeliveryTick<D, M>
   where
     D: Clone,
