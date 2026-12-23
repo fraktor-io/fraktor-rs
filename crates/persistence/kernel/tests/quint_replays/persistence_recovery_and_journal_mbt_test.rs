@@ -525,40 +525,52 @@ fn persistent_actor_rejects_broken_traces() {
     Mutant {
       name: "BugOtherCauseFailsWrite",
       run: "rejectionOfIoFailureTest",
-      edits: &[(r#"phase == "persisting",
-    phase' = if (stopPending) "stopping" else "ready","#, r#"phase == "persisting",
-    phase' = if (cause != "rejected") "backoff" else if (stopPending) "stopping" else "ready","#)],
+      edits: &[(
+        r#"phase == "persisting",
+    phase' = if (stopPending) "stopping" else "ready","#,
+        r#"phase == "persisting",
+    phase' = if (cause != "rejected") "backoff" else if (stopPending) "stopping" else "ready","#,
+      )],
       violates: ("rejectionKeepsAlive", "rejectWrite"),
       diverges: r#"rejectionOfIoFailureTest step 5 RejectWrite.phase: expected "backoff", got "ready""#,
     },
     Mutant {
       name: "BugReuseRejectedNumber",
       run: "rejectionOfAnyCauseTest",
-      edits: &[(r#"lastSeq' = lastSeq + 1,
-    usedSeq' = usedSeq,"#, r#"lastSeq' = lastSeq,
-    usedSeq' = usedSeq,"#)],
+      edits: &[(
+        r#"lastSeq' = lastSeq + 1,
+    usedSeq' = usedSeq,"#,
+        r#"lastSeq' = lastSeq,
+    usedSeq' = usedSeq,"#,
+      )],
       violates: ("numberIsNotReused", "rejectWrite"),
       diverges: "rejectionOfAnyCauseTest step 5 RejectWrite.lastSeq: expected 0, got 1",
     },
     Mutant {
       name: "BugEmptyAnswerFailsWrite",
       run: "emptyAnswerTest",
-      edits: &[(r#"val recommends = nextSeq % 2 == 0
+      edits: &[(
+        r#"val recommends = nextSeq % 2 == 0 and lastRecommendedSeq == 0
     all {
-      phase' = if (stopPending) "stopping" else "ready","#, r#"val recommends = nextSeq % 2 == 0
+      phase' = if (stopPending) "stopping" else "ready","#,
+        r#"val recommends = nextSeq % 2 == 0 and lastRecommendedSeq == 0
     all {
-      phase' = if (decisions == 0) "backoff" else if (stopPending) "stopping" else "ready","#)],
+      phase' = if (decisions == 0) "backoff" else if (stopPending) "stopping" else "ready","#,
+      )],
       violates: ("commitKeepsAlive", "commitWrite"),
       diverges: r#"emptyAnswerTest step 5 CommitWrite.phase: expected "backoff", got "ready""#,
     },
     Mutant {
       name: "BugWrongAnswerKeepsActor",
       run: "journalAnswerSizeTest",
-      edits: &[(r#"lastAction' = MiscountWrite({ decisions: decisions }),
+      edits: &[(
+        r#"lastAction' = MiscountWrite({ decisions: decisions }),
     phase == "persisting",
-    phase' = "backoff","#, r#"lastAction' = MiscountWrite({ decisions: decisions }),
+    phase' = "backoff","#,
+        r#"lastAction' = MiscountWrite({ decisions: decisions }),
     phase == "persisting",
-    phase' = "ready","#)],
+    phase' = "ready","#,
+      )],
       violates: ("wrongAnswerFailsWrite", "miscountWrite"),
       diverges: r#"journalAnswerSizeTest step 7 MiscountWrite.phase: expected "ready", got "backoff""#,
     },
