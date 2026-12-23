@@ -25,6 +25,10 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
+#[cfg(test)]
+#[path = "broadcast_hub_test.rs"]
+mod tests;
+
 /// Producer side of a `BroadcastHub`, at most `buffer_size` elements ahead of its slowest consumer.
 ///
 /// Dropping the hub stops it like [`stop`](Self::stop), also while consumers still have elements to
@@ -226,7 +230,3 @@ impl<T> BroadcastHubState<T> {
     self.peers[id].status.clone()
   }
 }
-
-#[cfg(test)]
-#[path = "broadcast_hub_test.rs"]
-mod tests;

@@ -26,6 +26,10 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
+#[cfg(test)]
+#[path = "merge_hub_test.rs"]
+mod tests;
+
 /// Consumer side of a `MergeHub`, draining the elements of the [`producer`](Self::producer)s.
 ///
 /// Dropping the hub shuts it down like [`cancel`](Self::cancel).
@@ -197,7 +201,3 @@ impl<T> MergeHubState<T> {
     take(&mut self.elements)
   }
 }
-
-#[cfg(test)]
-#[path = "merge_hub_test.rs"]
-mod tests;

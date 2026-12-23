@@ -28,6 +28,10 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
+#[cfg(test)]
+#[path = "partition_hub_test.rs"]
+mod tests;
+
 type Partitioner<T> = Box<dyn FnMut(&[usize], &T) -> Option<usize> + Send>;
 
 /// Producer side of a `PartitionHub`: consumers share one buffer of `buffer_size` elements.
@@ -336,7 +340,3 @@ impl<T> PartitionHubState<T> {
     self.peers[id].queue.len()
   }
 }
-
-#[cfg(test)]
-#[path = "partition_hub_test.rs"]
-mod tests;
