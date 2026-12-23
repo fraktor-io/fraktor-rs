@@ -26,7 +26,7 @@ use spin::{Mutex, MutexGuard};
 use crate::{
   behavior::{Behavior, PartialReceive},
   context::ActorContext,
-  stash::StashOverflowException,
+  stash::{StashOverflowException, UnstashException},
 };
 
 /// The messages of a buffer and the unstash it is in.
@@ -249,10 +249,11 @@ impl<T: 'static> StashBuffer<T> {
   /// # Panics
   ///
   /// Panics when `behavior` starts as `unhandled`, and with the panic of a
-  /// behavior that fails. When a behavior returns an [`ActorError`], the panic
-  /// carries that error, so a supervisor and the parent see the type of the
-  /// failure, as Pekko unwraps the `UnstashException`
-  /// (`Supervision.scala:78-79`). From just before it hands a behavior a message
+  /// behavior that fails. The failure of a behavior that handles a message gets
+  /// one layer, as Pekko's `UnstashException`. A supervisor and the parent see
+  /// the type below one layer (`Supervision.scala:78-79`,
+  /// `ActorAdapter.scala:156-166`), so not that of a failure inside an unstash
+  /// that another unstash started. From just before it hands a behavior a message
   /// until that behavior returns, the call keeps the behavior with the actor,
   /// unless an unstash further out already keeps one. If the actor instance
   /// is later sent `PreRestart` or `PostStop`, the kept behavior gets it, as
@@ -347,7 +348,7 @@ impl<T: 'static> StashBuffer<T> {
       remaining -= 1;
       let message = wrap(stashed);
       let kept = ctx.keep_behavior_on_failure(&started);
-      let result = started.interpret_message(ctx, message.clone())?;
+      let result = UnstashException::wrapping(ctx, &started, |ctx| started.interpret_message(ctx, message.clone()))?;
       if kept {
         ctx.forget_behavior_on_failure();
       }
@@ -509,7 +510,8 @@ impl<T: 'static> Drop for StashLoan<'_, T> {
   }
 }
 
-/// Raises `error` through the execution host, which keeps its type.
+/// Raises `error` through the execution host, which keeps its type and its
+/// layers.
 fn raise(error: ActorError) -> ! {
   execution_host().resume(Box::new(error))
 }

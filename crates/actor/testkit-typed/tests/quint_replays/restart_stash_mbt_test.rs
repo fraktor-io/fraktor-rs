@@ -55,6 +55,7 @@ use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 const SPEC: &str = "../typed/specs/restart_stash.qnt";
 const STEPS: usize = 8;
 const BACKOFF: Duration = Duration::from_millis(100);
+const OTHER_FAILURE: &str = "a failure the supervisor does not name";
 
 /// A signal, and the behavior that got it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -63,8 +64,43 @@ struct Sent {
   to: i64,
 }
 
-/// Fields of the spec's state that the actor and its system show.
+/// Where a message ended, as the spec lists it.
+#[derive(Deserialize)]
+struct End {
+  id: i64,
+  at: String,
+}
+
+/// The variables of the spec that the actor and its system show.
+#[derive(Deserialize)]
+struct Variables {
+  ends: Vec<End>,
+  signals: Vec<Sent>,
+  starts: i64,
+  stopped: bool,
+  cause: String,
+}
+
+impl From<Variables> for Observed {
+  /// Reads `ends` as the spec's `handled`, `unhandled` and `dead` do.
+  fn from(variables: Variables) -> Self {
+    let Variables { ends, signals, starts, stopped, cause } = variables;
+    let ended_at = |place| ends.iter().filter(|end| end.at == place).map(|end| end.id).collect();
+    Self {
+      handled: ended_at("handled"),
+      unhandled: ended_at("unhandled"),
+      dead: ended_at("dead"),
+      signals,
+      starts,
+      stopped,
+      cause,
+    }
+  }
+}
+
+/// What the actor and its system show, and the spec's state says.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "Variables")]
 struct Observed {
   handled: Vec<i64>,
   unhandled: Vec<i64>,
@@ -72,6 +108,7 @@ struct Observed {
   signals: Vec<Sent>,
   starts: i64,
   stopped: bool,
+  cause: String,
 }
 
 #[derive(Clone, Debug)]
@@ -118,7 +155,7 @@ impl SharedRecord {
   }
 
   /// The behavior `number` of one start; 0 is the one that takes the messages
-  /// a behavior unstashes itself.
+  /// a behavior unstashes itself, and -1 the one that 0 unstashes into.
   fn behavior(&self, number: i64, stash: StashBuffer<Input>) -> Behavior<Input> {
     let (record, signalled) = (self.clone(), self.clone());
     Behaviors::try_receive_with_signal(
@@ -146,7 +183,7 @@ impl SharedRecord {
       self.lock().declined.push(input.id);
       return Ok(Behaviors::unhandled());
     }
-    if number != 0 {
+    if number > 0 {
       self.lock().observed.handled.push(input.id);
     }
     match input.kind {
@@ -154,11 +191,12 @@ impl SharedRecord {
       | "become" => Ok(self.behavior(number + 1, stash.clone())),
       | "stop" => Ok(Behaviors::stopped()),
       | "fail" => Err(ActorError::from(TestException::new("fail"))),
-      | "nested" => {
-        stash.stash(Input { id: input.id, kind: "fail" });
-        Ok(stash.unstash_all(ctx, self.behavior(0, stash.clone())))
+      | "nested" | "deep" => {
+        let kind = if input.kind == "deep" { "nested" } else { "fail" };
+        stash.stash(Input { id: input.id, kind });
+        Ok(stash.unstash_all(ctx, self.behavior(if number > 0 { 0 } else { number - 1 }, stash.clone())))
       },
-      | _ => Err(ActorError::custom("a failure the supervisor does not name")),
+      | _ => Err(ActorError::custom(OTHER_FAILURE)),
     }
   }
 
@@ -190,23 +228,44 @@ impl SharedRecord {
     );
   }
 
-  fn watcher(&self, actor: ActorRef<Input>) -> Behavior<()> {
+  /// Spawns and watches the supervised actor, and passes every message on.
+  fn parent(&self) -> Behavior<Input> {
     let record = self.clone();
-    Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    Behaviors::setup(move |ctx: &mut dyn ActorContext<Input>| {
+      let actor = ctx.spawn(record.supervised(), "supervised");
       ctx.watch(&actor);
       let record = record.clone();
-      Behaviors::receive_signal(move |_ctx, signal| {
-        record.lock().observed.stopped |= signal.terminated().is_some();
-        Behaviors::same()
-      })
+      Behaviors::receive_with_signal(
+        move |_ctx, input: Input| {
+          actor.tell(input);
+          Behaviors::same()
+        },
+        move |_ctx, signal: &Signal| {
+          let mut record = record.lock();
+          record.observed.stopped |= signal.terminated().is_some();
+          if let Signal::ChildFailed(failed) = signal {
+            record.observed.cause = cause_of(&failed.cause().message().unwrap_or_default()).to_owned();
+          }
+          Behaviors::same()
+        },
+      )
     })
+  }
+}
+
+/// Names the cause that the parent sees, as the spec does.
+fn cause_of(text: &str) -> &'static str {
+  match text {
+    | "fail" | OTHER_FAILURE => "failure",
+    | layer if layer.starts_with('[') && layer.contains("] when unstashing in [") => "unstash",
+    | _ => "text",
   }
 }
 
 struct Run {
   _kit: ActorTestKit,
   time: ManualTime,
-  actor: ActorRef<Input>,
+  parent: ActorRef<Input>,
   record: SharedRecord,
   sent: i64,
 }
@@ -216,10 +275,10 @@ impl Run {
     let kit = ActorTestKit::with_setup("RestartStashReplay", ManualTime::config());
     let time = ManualTime::from_system(kit.system());
     let record = SharedRecord::default();
+    record.lock().observed.cause = "none".to_owned();
     record.listen(kit.system().classic());
-    let actor = kit.spawn(record.supervised());
-    kit.spawn(record.watcher(actor.clone()));
-    let run = Self { _kit: kit, time, actor, record, sent: 0 };
+    let parent = kit.spawn(record.parent());
+    let run = Self { _kit: kit, time, parent, record, sent: 0 };
     run.settle(Duration::ZERO);
     run
   }
@@ -232,7 +291,7 @@ impl Run {
 
   fn tell(&mut self, kind: &'static str) {
     self.sent += 1;
-    self.actor.tell(Input { id: self.sent, kind });
+    self.parent.tell(Input { id: self.sent, kind });
     self.settle(Duration::ZERO);
   }
 
@@ -263,6 +322,7 @@ impl Driver for RestartStash {
       | "tellFail" => run.tell("fail"),
       | "tellEscape" => run.tell("escape"),
       | "tellNested" => run.tell("nested"),
+      | "tellDeep" => run.tell("deep"),
       | "restart" => run.restart(false),
       | "restartStopped" => run.restart(true),
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
@@ -305,6 +365,7 @@ fn restart_stash_matches_quint_spec() {
     "restartStopped",
     "tellBecome",
     "tellDecline",
+    "tellDeep",
     "tellEscape",
     "tellFail",
     "tellNested",
@@ -320,18 +381,25 @@ fn restart_stash_matches_quint_spec() {
 fn restart_stash_rejects_each_mutant() {
   // The action, and the fields that differ after it.
   type Way = (&'static str, &'static [&'static str]);
-  let expected: [(&str, &[Way]); 5] = [
+  let expected: [(&str, &[Way]); 7] = [
     // Only the actor sends the rest of the stash to the dead letters.
     ("initDropsTheRest", &[("restart", &["dead"]), ("restartStopped", &["dead"])]),
     // Only the actor publishes the message that it leaves unhandled.
     ("initSilentUnhandled", &[("restart", &["unhandled"])]),
     // Only the actor sends `PostStop` to the behavior that failed.
     ("initForgetsTheFailedBehavior", &[("restart", &["signals"])]),
-    // The model sends `PreRestart` to the behavior of the inner unstash.
-    ("initSignalsTheInnermost", &[("restart", &["signals"])]),
+    // The model sends the signal to the behavior of the innermost unstash.
+    ("initSignalsTheInnermost", &[("tellDeep", &["signals"]), ("restart", &["signals"])]),
     // Only the actor restarts after a failure inside its own unstash. In a
-    // restart, the model also loses the messages behind that one.
-    ("initLosesTheType", &[("tellNested", &["signals", "stopped"]), ("restart", &["signals", "stopped"])]),
+    // restart both give up, and the model shows the parent a text.
+    ("initLosesTheType", &[("tellNested", &["cause", "signals", "stopped"]), ("restart", &["cause"])]),
+    // Only the model restarts after a failure two unstashes deep.
+    (
+      "initSeesEveryLayer",
+      &[("tellDeep", &["cause", "signals", "stopped"]), ("restart", &["cause", "signals", "stopped"])],
+    ),
+    // The model shows the parent the layer of a single unstash.
+    ("initKeepsTheLayer", &[("restart", &["cause"])]),
   ];
   for (mutant, ways) in expected {
     let found = replay(mutant).divergences;

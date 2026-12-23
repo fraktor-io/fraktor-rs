@@ -159,13 +159,18 @@ module supervisor_signal_order {
     entered' = entered + 1,
   }
 
-  // Sends a message that waits until the next action that runs the actor.
-  action queue(kind: str): bool = all {
-    broken' = broken,
-    actor' = actor,
-    mailbox' = mailbox.append(message(kind, sent + 1, entered + 1)),
-    sent' = sent + 1,
-    entered' = entered + 1,
+  // Sends a message that waits until the next action that runs the actor. The
+  // sender itself hands a message for a stopped actor to the dead letters
+  // (`Mailboxes.scala:54-55`).
+  action queue(kind: str): bool = {
+    val input = message(kind, sent + 1, entered + 1)
+    all {
+      broken' = broken,
+      actor' = if (actor.stopped) take(broken, actor, input) else actor,
+      mailbox' = if (actor.stopped) mailbox else mailbox.append(input),
+      sent' = sent + 1,
+      entered' = entered + 1,
+    }
   }
 
   action tellWork = tell("work")
@@ -231,6 +236,9 @@ module supervisor_signal_order {
   run aStopDuringTheBackoffLeavesBothSignalsTest =
     init.then(tellFail).then(tick).then(tellFail).then(stop).then(tick)
       .expect(actor.suppressed == 2 and invariant)
+
+  run aStoppedActorQueuesNothingTest =
+    init.then(stop).then(queueWork).expect(actor.dead == List(1) and mailbox == List() and invariant)
 
   run signalsFirstBreaksTheOrderTest =
     initSignalsFirst.then(tellFail).then(tellWork).then(queueWork).then(tick)
