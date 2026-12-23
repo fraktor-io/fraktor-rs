@@ -556,13 +556,18 @@ impl SharedTables {
   /// does on the thread of the executor
   /// (`dispatch/ForkJoinExecutorConfigurator.scala:82-96`,
   /// `ActorSystem.scala:875-880`). The system's own log publishes it, without
-  /// the guard of a dispatch failure report.
+  /// the guard of a dispatch failure report, and only when its filter lets an
+  /// error of the system through (`event/Logging.scala:1247, 2036`).
   ///
   /// Every Java thread has a name. On a host that cannot name one, such as a
   /// target without threads, the brackets stay empty, as they do in the lines
   /// of [`StandardOutLogger`], so the text can still be searched for.
   pub(crate) fn report_uncaught_rejection(&self) {
     let source = system_log_source(self.root.root().address().system());
+    let stream = self.inner.with(|s| s.event_stream.clone());
+    if stream.is_some_and(|stream| !stream.logging_filter().is_error_enabled(None, &source)) {
+      return;
+    }
     let thread = execution_host::current_thread_name().unwrap_or_default();
     let error = Self::rejection(source, SYSTEM_LOG_CLASS, &format!("Uncaught error from thread [{thread}]"));
     self.publish_event(error.clone());

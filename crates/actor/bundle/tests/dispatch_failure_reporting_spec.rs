@@ -43,8 +43,8 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LoggerSpec, LoggersSetup};
+use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::LoggingSettings, ActorSystem};
+use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LogLevel, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{
   ActorError, Directive, FailureCause, GuardianSupervisorStrategy, SupervisorStrategy,
@@ -332,7 +332,12 @@ fn pool(threads: usize) -> ThreadPoolExecutorFactory {
 /// It prints what the event stream publishes on the spot. The default logger
 /// is an actor, whose own dispatch would be rejected and reported too.
 fn pooled_system(dispatchers: Dispatchers, failed: Directive) -> ActorSystem {
+  pooled_system_with(dispatchers, failed, LoggingSettings::defaults())
+}
+
+fn pooled_system_with(dispatchers: Dispatchers, failed: Directive, logging: LoggingSettings) -> ActorSystem {
   let setup = ActorSystemSetup::empty()
+    .with_setup(logging)
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
     .with_setup(GuardianSupervisorStrategy::new(move || {
@@ -496,11 +501,36 @@ impl Actor for Holding {
 /// The mailbox is idle again, and a later message runs both.
 #[test]
 fn a_rejection_at_the_end_of_a_run_is_logged_as_uncaught_on_its_thread() {
+  let (reports, thread) = reports_of_a_rejected_next_run(LogLevel::Error);
+  let expected = [
+    (String::from(DISPATCHER), String::from(REJECTED_TWICE)),
+    (
+      String::from("org.apache.pekko.actor.ActorSystemImpl(DispatchFailureReportingSpec)"),
+      format!("{UNCAUGHT} [{thread}]"),
+    ),
+  ];
+  assert_eq!(reports, expected);
+}
+
+/// The system logs the uncaught rejection through its filter
+/// (`ActorSystem.scala:880`, `Logging.scala:1247, 2036`), while the report of
+/// the dispatcher goes to the event stream without it.
+#[test]
+fn a_rejection_at_the_end_of_a_run_is_not_logged_as_uncaught_with_the_log_level_off() {
+  let (reports, _) = reports_of_a_rejected_next_run(LogLevel::Off);
+  assert_eq!(reports, [(String::from(DISPATCHER), String::from(REJECTED_TWICE))]);
+}
+
+/// Rejects the run that an actor reserves at the end of a run, on a system
+/// with the log level `level`. Returns the reports and the name of the thread
+/// of the run.
+fn reports_of_a_rejected_next_run(level: LogLevel) -> (Vec<(String, String)>, String) {
   let rejecting = Rejecting::default();
   let one_message_a_run = Throughput::new(1);
   let dispatchers =
     Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(rejecting.clone()), one_message_a_run);
-  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let mut system =
+    pooled_system_with(dispatchers, Directive::Restart, LoggingSettings::defaults().with_log_level(level));
   let reports = record_reports(&mut system);
   let (held_on, release, received) =
     (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
@@ -522,17 +552,11 @@ fn a_rejection_at_the_end_of_a_run_is_logged_as_uncaught_on_its_thread() {
   rejecting.set(false);
 
   let thread = held_on.lock().unwrap().clone().expect("the thread of the run has a name");
-  let expected = [
-    (String::from(DISPATCHER), String::from(REJECTED_TWICE)),
-    (
-      String::from("org.apache.pekko.actor.ActorSystemImpl(DispatchFailureReportingSpec)"),
-      format!("{UNCAUGHT} [{thread}]"),
-    ),
-  ];
-  assert_eq!(*reports.lock().unwrap(), expected);
   assert_eq!(received.load(Ordering::SeqCst), 1, "the second message waits in the idle mailbox");
   actor.tell("schedules the mailbox", system.dead_letters());
   assert!(wait_until(|| received.load(Ordering::SeqCst) == 3), "the next message runs the mailbox again");
+  let reports = reports.lock().unwrap().clone();
+  (reports, thread)
 }
 
 /// Starts one child on the dispatcher that can reject, and keeps it across a

@@ -3103,6 +3103,9 @@ nodes:
     - test: a_rejection_at_the_end_of_a_run_is_logged_as_uncaught_on_its_thread
       kind: auxiliary
       reason: "#2398 で追加した、run の終わりの再登録を断られたときに、1 つ目の報告のあとで系のログが未処理の例外としてスレッドの名前とともに出すことを確かめる補助試験（Mailbox.scala:262-272、ActorSystem.scala:875-880）。原典のケースではない。"
+    - test: a_rejection_at_the_end_of_a_run_is_not_logged_as_uncaught_with_the_log_level_off
+      kind: auxiliary
+      reason: "#2398 で追加した、loglevel が OFF の系では、run の終わりの断りの 1 つ目の報告だけが event stream に出ることを確かめる補助試験（ActorSystem.scala:880、Logging.scala:1247・2036）。原典のケースではない。"
   goal: null
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dungeon/DispatchSpec.scala
   name: actor-tests:DispatchSpec
