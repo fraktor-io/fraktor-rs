@@ -37,6 +37,7 @@ use crate::kernel::dispatch::{
   mailbox::AcquireCell,
   message_queue::{BoundedQueue, MessageQueue},
 };
+use crate::kernel::executor::spawn::Draft;
 use crate::kernel::executor::timing::FsmTimerRequest;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
@@ -9558,8 +9559,7 @@ mod stage4c2_tests {
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
     let dup_result = executor.try_spawn_at(
-      props,
-      parent.path().with_child("dup"),
+      Draft { path: parent.path().with_child("dup"), props, mailbox: None },
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9586,8 +9586,7 @@ mod stage4c2_tests {
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
     let rejected = executor.try_spawn_at(
-      props,
-      parent.path().with_child("after-stop"),
+      Draft { path: parent.path().with_child("after-stop"), props, mailbox: None },
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9614,8 +9613,7 @@ mod stage4c2_tests {
     assert!(!executor.has_parent_entry(&parent));
 
     let result = executor.try_spawn_at(
-      Props::empty(),
-      parent.path().with_child("orphan"),
+      Draft { path: parent.path().with_child("orphan"), props: Props::empty(), mailbox: None },
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,

@@ -3,7 +3,7 @@
 // Lazy fallback executor allocation and own-settings precedence for config-only
 // dispatchers and deployment `pool-dispatcher` sections (#1753, #1754, #88;
 // crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs,
-// `SharedTables::resolve_dispatcher_id_in`, `build_placed_mailbox`,
+// `SharedTables::resolve_dispatcher_id_in`, `build_mailbox`,
 // `ensure_fallback_pool`, `effective_executor_settings`,
 // `fallback_throughput`).
 //

@@ -54,7 +54,7 @@ use super::{
   cell::{AllForOneChildren, CellActivity, CellFrame, ChildRecord, ChildTable, SupervisionSends},
   child_names::ChildNames,
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
-  dispatcher_mailbox::{DefaultExecutorFallback, DispatcherLookup},
+  dispatcher_mailbox::{ConfiguredDispatcher, DefaultExecutorFallback, DispatcherLookup},
   dispatcher_task_executor::DispatcherTaskExecutor,
   end_stage::{EndStage, SystemDown},
   executor_id::ExecutorId,
@@ -2161,11 +2161,10 @@ impl SharedTables {
       "Mailbox Type [{}] not configured",
       mailbox.unwrap_or_default()
     );
-    let (capacities, mailbox) =
-      match self.build_actor_mailbox(props.dispatcher(), props.mailbox(), props.mailbox_requirement(), true) {
-        | Ok(built) => built,
-        | Err(payload) => execution_host::resume_panic(payload),
-      };
+    let (capacities, mailbox) = match self.build_mailbox(self.plan_mailbox_of(&props), true, false) {
+      | Ok(built) => built,
+      | Err(payload) => execution_host::resume_panic(payload),
+    };
     let guardian = ActorRef::for_mailbox(next_actor_id(), path, Arc::clone(&mailbox))
       .with_kind(ActorRefKind::Child)
       .with_parent(&self.root_guardian);
@@ -3116,7 +3115,7 @@ impl SharedTables {
   /// dispatcher is `Pinned` (#1566), or `None` when a caller drives it by hand.
   pub(super) fn default_place(&self) -> Option<(usize, Throughput, bool)> {
     let (pool_slot, pinned) = self.inner.with(|s| match Self::lookup_dispatcher_in(s, None) {
-      | DispatcherLookup::Configured(terminal) => {
+      | DispatcherLookup::Configured(ConfiguredDispatcher { id: terminal, .. }) => {
         let pool_slot = s.pool_slots.get(terminal).map(|(slot, throughput)| (*slot, *throughput, false));
         let kind = s.dispatchers.kind_of(terminal);
         let pinned = pool_slot

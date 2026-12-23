@@ -32,12 +32,13 @@ use alloc::{
 };
 
 use fraktor_actor_kernel_domain::routing::effective_pool_size_change;
+use fraktor_actor_port::PanicPayload;
 
 use super::{
   child_names::ChildNames,
   dispatcher_mailbox::{BuiltMailbox, DispatcherLookup},
   executor_value::{ExecutorState, SharedTables, CONFIGURATION_CAUSE},
-  spawn::SpawnOrigin,
+  spawn::{Draft, SpawnOrigin},
 };
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -413,7 +414,7 @@ impl SharedTables {
     path: &ActorPath,
   ) -> Result<(), ConfigurationException> {
     let resolved = match Self::lookup_dispatcher_in(state, head) {
-      | DispatcherLookup::Configured(resolved) => resolved,
+      | DispatcherLookup::Configured(dispatcher) => dispatcher.id,
       | DispatcherLookup::Undefined => {
         let routee_dispatcher = Self::effective_dispatcher(routee);
         return Err(ConfigurationException::new(format!(
@@ -443,46 +444,47 @@ impl SharedTables {
   /// Starts a routee of the pool `head`, or returns the configuration
   /// problem that refuses it.
   fn try_spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ConfigurationException> {
-    self.assert_can_spawn_under(head);
-    let path = self.next_child_path(head);
-    let props = self.resolve_deployed_props(props, &path, Some(head));
-    self.verify_configuration(&props, &path)?;
-    match self.spawn_child_at(head, props, path, SupervisorStrategy::default_strategy(), SpawnOrigin::Inherited) {
+    let (draft, strategy) = self.draft_unnamed_child(head, props, Some(SupervisorStrategy::default_strategy()))?;
+    match self.spawn_child_at(head, draft, strategy, SpawnOrigin::Inherited, false) {
       | Ok(routee) => Ok(routee),
       | Err(ActorCreationError::Configuration(error)) => Err(error),
       | Err(error) => panic!("spawn cannot conflict on child name: {error:?}"),
     }
   }
 
+  /// Starts the actor `draft` describes: a router with its routees, or a plain
+  /// actor.
   pub(super) fn try_spawn_router(
     &self,
-    props: Props,
-    path: ActorPath,
+    draft: Draft,
     parent: Option<ActorRef>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
     require_unique_name: bool,
   ) -> Result<ActorRef, ActorCreationError> {
     let deferred = origin.is_deferred();
-    let head = if let Some(group_config) = props.group_router() {
+    let head = if let Some(group_config) = draft.props.group_router() {
       let head_dispatcher =
         group_config.router_dispatcher.clone().unwrap_or_else(|| String::from(DEFAULT_DISPATCHER_ID));
       let router = Router::new(routing_logic_for_group(&group_config.kind, group_config.hash_mapping()), Vec::new());
       Some((head_dispatcher, router, group_config.paths.clone()))
-    } else if let Some(custom) = props.custom_router() {
+    } else if let Some(custom) = draft.props.custom_router() {
       // The original creates the router in `RoutedActorCell.start`, inside the
       // `try` of `ActorRefProvider.scala:745-762`, so a throw refuses the creation.
       let router = match catch_unwind(|| custom.create_router()) {
         | Ok(router) => router,
-        | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
+        | Err(payload) => {
+          return Err(Self::refuse_queue(Self::router_queue_problem(&draft.path, &draft.props), payload).into());
+        },
       };
       Some((String::from(DEFAULT_DISPATCHER_ID), router, Vec::new()))
     } else {
       None
     };
     if let Some((head_dispatcher, router, paths)) = head {
+      let Draft { path, props, .. } = draft;
       let head_dispatcher = head_dispatcher.as_str();
-      let (capacities, mailbox) = match self.build_spawn_mailbox(Some(head_dispatcher), props.mailbox(), None, origin) {
+      let (capacities, mailbox) = match self.build_head_mailbox(head_dispatcher, &props, origin) {
         | Ok(built) => built,
         | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
       };
@@ -513,10 +515,11 @@ impl SharedTables {
       return Ok(head_ref);
     }
 
-    let Some(router_config) = props.router().cloned() else {
+    let Some(router_config) = draft.props.router().cloned() else {
       let kind = if parent.is_some() { ActorRefKind::Child } else { ActorRefKind::TopLevel };
-      return self.try_spawn_at(props, path, parent, strategy, origin, kind, require_unique_name);
+      return self.try_spawn_at(draft, parent, strategy, origin, kind, require_unique_name);
     };
+    let Draft { path, props, .. } = draft;
     let head_dispatcher = router_config.router_dispatcher.as_deref().unwrap_or(DEFAULT_DISPATCHER_ID);
     let routee_props = if matches!(router_config.pool, PoolKind::Balancing) {
       let dispatcher_id = self.ensure_balancing_pool_dispatcher(&path);
@@ -526,7 +529,7 @@ impl SharedTables {
     };
     let routee_strategy = router_config.routee_supervisor_strategy();
     let logic = routing_logic_for_pool(&router_config.pool, router_config.hash_mapping());
-    let (capacities, mailbox) = match self.build_spawn_mailbox(Some(head_dispatcher), props.mailbox(), None, origin) {
+    let (capacities, mailbox) = match self.build_head_mailbox(head_dispatcher, &props, origin) {
       | Ok(built) => built,
       | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
     };
@@ -617,6 +620,17 @@ impl SharedTables {
     Ok(head_ref)
   }
 
+  /// Builds the mailbox of a router head created through `origin`: the one its
+  /// recipe names, on the dispatcher of the head.
+  fn build_head_mailbox(
+    &self,
+    dispatcher: &str,
+    props: &Props,
+    origin: SpawnOrigin,
+  ) -> Result<BuiltMailbox, PanicPayload> {
+    self.build_spawn_mailbox(self.plan_mailbox(Some(dispatcher), props.mailbox(), None), origin)
+  }
+
   /// Dynamically registers `BalancingPool-<deployPath>` when not already
   /// present, reading `pekko.actor.deployment.<deployPath>.pool-dispatcher`
   /// (exact path) if configured or falling back to an empty config that
@@ -659,9 +673,10 @@ impl SharedTables {
         self.resolve_deployed_props_with_parent_dispatcher(routee_props.clone(), &path, Some(head_dispatcher));
       self
         .verify_configuration(&deployed, &path)
-        .and_then(|()| {
+        .and_then(|plan| {
+          let plan = plan.unwrap_or_else(|| self.plan_mailbox_of(&deployed));
           self
-            .build_actor_mailbox(deployed.dispatcher(), deployed.mailbox(), deployed.mailbox_requirement(), false)
+            .build_mailbox(plan, false, false)
             .map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &deployed), payload))
         })
         .map(|mailbox| PreparedRoutee { path, props: deployed, mailbox })
