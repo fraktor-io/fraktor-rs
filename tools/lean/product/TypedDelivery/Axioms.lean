@@ -1,7 +1,5 @@
 import TypedDelivery.Proofs
 
-#print axioms TypedDelivery.Proofs.exhausted_has_no_demand
-#print axioms TypedDelivery.Proofs.initial_request
 #print axioms TypedDelivery.Proofs.first_delivery_opens_window
 #print axioms TypedDelivery.Proofs.first_confirmation_preserves_limit
 #print axioms TypedDelivery.Proofs.half_window_renews_demand
@@ -11,12 +9,12 @@ import TypedDelivery.Proofs
 #print axioms TypedDelivery.Proofs.restarted_first_confirmation_acknowledges
 #print axioms TypedDelivery.Proofs.restarted_next_confirmation_preserves_limit
 #print axioms TypedDelivery.Proofs.restarted_half_window_renews_demand
-#print axioms TypedDelivery.Proofs.request_keeps_latest_confirmation
-#print axioms TypedDelivery.Proofs.request_advances_confirmation
-#print axioms TypedDelivery.Proofs.late_request_raises_limit
-#print axioms TypedDelivery.Proofs.lower_request_keeps_limit
+#print axioms TypedDelivery.Proofs.unrequested_message_is_refused
+#print axioms TypedDelivery.Proofs.exhausted_has_no_demand
+#print axioms TypedDelivery.Proofs.send_asks_again_below_the_limit
 #print axioms TypedDelivery.Proofs.acknowledgement_confirms_highest
 #print axioms TypedDelivery.Proofs.acknowledgement_keeps_demand
+#print axioms TypedDelivery.Proofs.request_opens_iff_room_for_two
 #print axioms TypedDelivery.Proofs.arrival_associates_iff
 #print axioms TypedDelivery.Proofs.arrival_is_next_iff
 #print axioms TypedDelivery.Proofs.arrival_discards_otherwise

@@ -4821,15 +4821,15 @@
   "typed-delivery": {
     "lean": [
       "tools/lean/product/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
-      "tools/lean/product/TypedDelivery/Proofs.lean#initial_request",
       "tools/lean/product/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#half_window_renews_demand",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_window_opens_at_first_unconfirmed",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_first_confirmation_acknowledges",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_half_window_renews_demand",
-      "tools/lean/product/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
-      "tools/lean/product/TypedDelivery/Proofs.lean#request_advances_confirmation",
+      "tools/lean/product/TypedDelivery/Proofs.lean#request_opens_iff_room_for_two",
+      "tools/lean/product/TypedDelivery/Proofs.lean#send_asks_again_below_the_limit",
+      "tools/lean/product/TypedDelivery/Proofs.lean#unrequested_message_is_refused",
       "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_confirms_highest",
       "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand",
       "tools/lean/product/TypedDelivery/Proofs.lean#arrival_associates_iff",

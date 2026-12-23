@@ -1,6 +1,7 @@
 {
   "rust_paths": [
     "crates/actor/typed-domain/src/delivery_arrival.rs",
+    "crates/actor/typed-domain/src/delivery_demand.rs",
     "crates/actor/typed-domain/src/delivery_window.rs",
     "crates/actor/typed/src/delivery/producer.rs",
     "crates/actor/typed/src/delivery/consumer.rs"
@@ -13,7 +14,7 @@
   "axioms_file": "product/TypedDelivery/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed-domain",
-    "start_from": "crate::delivery_arrival::DeliveryArrival::decide,crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::next,crate::delivery_window::DeliveryWindow::confirm,crate::delivery_window::DeliveryWindow::apply_request,crate::delivery_window::DeliveryWindow::acknowledge",
+    "start_from": "crate::delivery_arrival::DeliveryArrival::decide,crate::delivery_demand::DeliveryDemand::send,crate::delivery_demand::DeliveryDemand::request,crate::delivery_demand::DeliveryDemand::acknowledge,crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::confirm",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "TypedDelivery.llbc",

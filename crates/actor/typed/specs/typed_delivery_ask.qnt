@@ -45,6 +45,10 @@ module typed_delivery_ask {
   var failed: bool
 
   pure def max(a: int, b: int): int = if (a > b) a else b
+  // ProducerControllerImpl L499-512: a Request asks the producer again only when it raises the
+  // limit past the next sequence.
+  pure def renews(asked: int, last: int, before: int, after: int): bool =
+    asked == 0 and after > before and after > last + 1
   pure def repliesUpTo(a: Set[int], adv: int): Set[int] = a.filter(s => s <= adv)
 
   action init = all {
@@ -58,10 +62,12 @@ module typed_delivery_ask {
     val seq = sent + 1
     val w = if (seq == 1) 4 else window
     val end = max(limit, w)
+    val room = seq < limit
+    val renewed = not(room) and renews(0, seq, limit, end)
     all {
       sent' = seq, window' = w, limit' = end, advertised' = advertised,
-      requested' = if (seq < end) seq + 1 else 0,
-      acknowledged' = if (seq < end) advertised else acknowledged,
+      requested' = if (room or renewed) seq + 1 else 0,
+      acknowledged' = if (room) advertised else if (renewed) 0 else acknowledged,
       delivered' = if (delivered == 0) seq else delivered,
       first' = first, asked' = if (ack) asked.union(Set(seq)) else asked, replied' = replied,
       restarted' = restarted, failed' = failed,
@@ -80,11 +86,11 @@ module typed_delivery_ask {
     val end = if (failed) limit else max(limit, w)
     val acked = asked.contains(n)
     val adv = if (not(failed) and (n == first or extend or acked)) max(advertised, n) else advertised
-    val renewed = not(failed) and requested == 0 and sent < end
+    val renewed = not(failed) and renews(requested, sent, limit, end)
     all {
       sent' = sent, window' = w, limit' = end, advertised' = adv,
       requested' = if (renewed) sent + 1 else requested,
-      acknowledged' = if (renewed) adv else acknowledged,
+      acknowledged' = if (renewed) n else acknowledged,
       delivered' = if (n < sent) n + 1 else 0,
       first' = first, asked' = asked, replied' = repliesUpTo(asked, adv), restarted' = restarted,
       failed' = failed,
@@ -97,11 +103,11 @@ module typed_delivery_ask {
     not(failed), not(restarted), sent > advertised,
     val w = advertised + 4
     val end = max(limit, w)
-    val renewed = requested == 0 and sent < end
+    val renewed = renews(requested, sent, limit, end)
     all {
       sent' = sent, window' = w, limit' = end, advertised' = advertised,
       requested' = if (renewed) sent + 1 else requested,
-      acknowledged' = if (renewed) advertised else acknowledged,
+      acknowledged' = if (renewed) 0 else acknowledged,
       delivered' = advertised + 1, first' = advertised + 1,
       asked' = asked, replied' = replied, restarted' = true, failed' = failed,
     },
@@ -120,7 +126,8 @@ module typed_delivery_ask {
   val windowBounds = and {
     delivered <= sent, delivered == 0 or delivered > advertised,
     sent <= limit, failed or window <= limit, limit <= advertised + 4,
-    requested == (if (sent < limit) sent + 1 else 0),
+    requested == 0 or (requested == sent + 1 and sent < limit),
+    sent + 1 < limit implies requested > 0,
     acknowledged <= advertised,
     first <= advertised + 1,
     asked.forall(s => 1 <= s and s <= sent),
@@ -154,9 +161,9 @@ module typed_delivery_ask {
   run restartAckTest = init.then(ask).then(ask).then(ask).then(ask)
     .expect(sent == 4 and requested == 0 and delivered == 1)
     .then(confirm).expect(advertised == 1 and replied == Set(1))
-    .then(restart).expect(first == 2 and delivered == 2 and window == 5 and requested == 5 and acknowledged == 1)
+    .then(restart).expect(first == 2 and delivered == 2 and window == 5 and requested == 0 and acknowledged == 0)
     .then(confirm).expect(advertised == 2 and replied == Set(1, 2))
-    .then(confirm).expect(advertised == 3 and window == 7)
+    .then(confirm).expect(advertised == 3 and window == 7 and requested == 5 and acknowledged == 3)
     .then(confirm).expect(advertised == 4 and replied == Set(1, 2, 3, 4) and delivered == 0)
 
   // Four messages use up the demand, so another one fails the producer controller. The consumer
