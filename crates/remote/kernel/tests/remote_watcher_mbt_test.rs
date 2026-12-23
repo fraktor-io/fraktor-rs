@@ -22,14 +22,14 @@ mod support {
   pub(super) use quint_replay::{drive, Picks, Replayed};
 }
 
-use std::{collections::BTreeSet, mem::take};
+use std::collections::BTreeSet;
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   failure_detector::{FailureDetector, FailureDetectorRegistry},
-  remote_watcher::{RemoteActorRefId, RemoteWatcher, WatchCommand, WatcherEffect},
+  remote_watcher::{RemoteActorRefId, RemoteWatcher, WatcherEffect},
 };
-use fraktor_remote_kernel_domain::remote_watcher::{ReentrancyDecision, UnreachableDecision};
+use fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision;
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};
 use support::{drive, Picks, Replayed};
@@ -78,8 +78,6 @@ struct Harness {
   /// The watchees of each node, in the order of their watches.
   watchees: [Vec<RemoteActorRefId>; 2],
   next_uid: u64,
-  /// The commands that wait for the end of the publication, in the order they came.
-  deferred: Vec<WatchCommand>,
   outcome: Outcome,
 }
 
@@ -90,50 +88,25 @@ impl Harness {
       watcher: RemoteWatcher::new(FailureDetectorRegistry::new(factory)),
       watchees: [Vec::new(), Vec::new()],
       next_uid: 1,
-      deferred: Vec::new(),
       outcome: Outcome::default(),
     }
-  }
-
-  const fn label(decision: ReentrancyDecision) -> Option<&'static str> {
-    Some(match decision {
-      | ReentrancyDecision::ApplyImmediately => "apply",
-      | ReentrancyDecision::DeferDuringPublication => "defer",
-      | ReentrancyDecision::RejectStopped => "rejectStopped",
-    })
   }
 
   fn watch(&mut self, number: usize) {
     let watchee = RemoteActorRefId::new(node(number), format!("/user/a{}", self.next_uid), self.next_uid);
     self.next_uid += 1;
-    let (decision, _) = self.watcher.watch_remote(watchee.clone(), local_watcher());
-    match decision {
-      | ReentrancyDecision::ApplyImmediately => self.watchees[number - 1].push(watchee),
-      | ReentrancyDecision::DeferDuringPublication => {
-        self.deferred.push(WatchCommand::Watch { watchee, watcher: local_watcher() });
-      },
-      | ReentrancyDecision::RejectStopped => {},
-    }
-    self.outcome.decision = Self::label(decision);
+    self.watcher.watch_remote(watchee.clone(), local_watcher());
+    self.watchees[number - 1].push(watchee);
   }
 
   fn unwatch(&mut self, number: usize) {
     let absent = RemoteActorRefId::new(node(number), "/user/absent", 0);
-    let watchee = self.watchees[number - 1].last().cloned().unwrap_or(absent);
-    let (decision, removed_last, _) = self.watcher.unwatch_remote(&watchee, &local_watcher());
-    match decision {
-      | ReentrancyDecision::ApplyImmediately => drop(self.watchees[number - 1].pop()),
-      | ReentrancyDecision::DeferDuringPublication => {
-        self.deferred.push(WatchCommand::Unwatch { watchee, watcher: local_watcher() });
-      },
-      | ReentrancyDecision::RejectStopped => {},
-    }
-    self.outcome.decision = Self::label(decision);
-    self.outcome.removed_last = removed_last;
+    let watchee = self.watchees[number - 1].pop().unwrap_or(absent);
+    self.outcome.removed_last = self.watcher.unwatch_remote(&watchee, &local_watcher()).0;
   }
 
   fn reap(&mut self, number: usize, uid: Option<u64>) {
-    let (decision, effects) = self.watcher.reap_node_unreachable(&node(number), uid).expect("the watcher is idle");
+    let (decision, effects) = self.watcher.reap_node_unreachable(&node(number), uid);
     self.outcome.decision = Some(match decision {
       | UnreachableDecision::IgnoredUnwatched => "unwatched",
       | UnreachableDecision::EmitAddressTerminated { .. } => "report",
@@ -161,14 +134,6 @@ impl Replayed for Harness {
         });
       },
       | "reap" => self.reap(picks.get("reapedNode"), picks.get::<bool>("knownUid").then_some(7)),
-      | "finishPublication" => {
-        // The caller sends the commands again; in the model they are later steps.
-        assert_eq!(self.watcher.finish_address_terminated_publication(), take(&mut self.deferred));
-      },
-      | "stop" => {
-        self.watcher.stop();
-        self.deferred.clear();
-      },
       | other => panic!("the driver does not know the action `{other}`"),
     }
   }
@@ -182,9 +147,6 @@ impl Replayed for Harness {
       "watched": per_node(&|address| self.watcher.node_state(address).watched_count()),
       "unreachable": NODES.into_iter().filter(unreachable).collect::<BTreeSet<_>>(),
       "emitted": per_node(&|address| self.watcher.emitted_address_terminated_count(address)),
-      "stopped": self.watcher.is_stopped(),
-      "publishing": self.watcher.is_publishing_address_terminated(),
-      "deferred": self.watcher.deferred_command_count(),
       "heartbeats": self.outcome.heartbeats,
       "decision": self.outcome.decision.unwrap_or("none"),
       "quarantines": self.outcome.quarantines,
@@ -211,7 +173,7 @@ fn config(init: &str) -> Config<RunConfig> {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_watcher_matches_quint_spec() {
-  let expected = ["finishPublication", "heartbeatTick", "init", "reap", "stop", "unwatch", "watch"];
+  let expected = ["heartbeatTick", "init", "reap", "unwatch", "watch"];
   let (driver, log) = drive("init", Harness::new());
   assert_eq!(log.assert_followed(run_test(driver, config("init"))), expected.map(str::to_owned).into());
 }
@@ -227,15 +189,9 @@ fn remote_watcher_rejects_each_mutant() {
     ("initForgetsOnAnyWatch", "watch", &["emitted", "unreachable"]),
     ("initHeartbeatsUnwatched", "heartbeatTick", &["heartbeats"]),
     ("initHeartbeatsUnreachable", "heartbeatTick", &["heartbeats"]),
-    ("initReportsTwice", "reap", &["decision", "emitted", "publishing", "quarantines"]),
+    ("initReportsTwice", "reap", &["decision", "emitted", "quarantines"]),
   ] {
     let (driver, log) = drive(init, Harness::new());
     log.assert_rejected(run_test(driver, config(init)), &[action], governed);
-  }
-  for init in ["initAppliesDuringPublication", "initAppliesAfterStop"] {
-    let (driver, log) = drive(init, Harness::new());
-    let governed = ["decision", "deferred", "emitted", "removedLast", "unreachable", "watched"];
-    log.assert_rejected(run_test(driver, config(init)), &["unwatch", "watch"], &governed);
-    assert!(log.differing.borrow().contains("decision"), "`{init}` diverges on {:?}", log.differing.borrow());
   }
 }

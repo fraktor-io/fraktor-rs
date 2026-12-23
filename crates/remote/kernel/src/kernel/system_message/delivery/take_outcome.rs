@@ -14,15 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Outcome of offering a new system message to `SystemMessageDelivery`.
+//! Outcome of taking one entry from the control queue of `SystemMessageDelivery`.
 
 use fraktor_remote_kernel_domain::system_message::SeqNo;
 
 use crate::kernel::system_message::SystemMessageEnvelope;
 
-/// Result of offering a system message to [`super::SystemMessageDelivery::offer`].
+/// Result of [`super::SystemMessageDelivery::take_next`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum OfferOutcome<T> {
+pub enum TakeOutcome<T> {
   /// Envelope was allocated, retained, and emitted immediately onto the wire.
   Sent(SystemMessageEnvelope<T>),
   /// Envelope was allocated and retained, but deferred until transport resumes or resends finish.
@@ -31,6 +31,9 @@ pub enum OfferOutcome<T> {
   OverflowQuarantined,
   /// Unacknowledged messages exceeded the give-up deadline; stage stopped and requested quarantine.
   Expired,
-  /// Stage was not accepting offers (draining, stopped, in callback, or sequence exhausted).
-  Rejected,
+  /// A clear notice was handled. It cleared the stage if it named an incarnation that the stage knew.
+  ClearHandled {
+    /// Whether the unacknowledged messages and the numbering were dropped.
+    cleared: bool,
+  },
 }

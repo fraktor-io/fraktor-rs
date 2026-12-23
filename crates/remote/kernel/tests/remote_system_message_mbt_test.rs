@@ -27,7 +27,9 @@ use std::collections::BTreeSet;
 
 use fraktor_remote_kernel::kernel::system_message::{
   acker::SystemMessageAcker,
-  delivery::{AdmittedReply, DeliveryCallback, DeliveryDecision, OfferOutcome, SystemMessageDelivery},
+  delivery::{
+    AdmittedReply, DeliveryCallback, DeliveryDecision, QueuedControl, SendRefusal, SystemMessageDelivery, TakeOutcome,
+  },
   SystemMessageReply,
 };
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
@@ -58,6 +60,13 @@ fn admitted_reply_json(admitted: AdmittedReply) -> Value {
   })
 }
 
+fn queued_json(entry: &QueuedControl<u64>) -> Value {
+  match entry {
+    | QueuedControl::System(_) => unit("System"),
+    | QueuedControl::Clear(incarnation) => json!({ "tag": "Clear", "value": incarnation }),
+  }
+}
+
 fn picked_reply(picks: &Picks<'_>) -> SystemMessageReply {
   let kind = match picks.get::<Value>("kind")["tag"].as_str() {
     | Some("Ack") => ReplyKind::Ack,
@@ -84,16 +93,77 @@ impl Harness {
     }
   }
 
-  fn offer(&mut self) {
+  /// The state of `initForAckThree`: message 1 is acknowledged, 2 and 3 are not, and the reply to 3 is
+  /// being applied.
+  fn with_ack_three() -> Self {
+    let mut harness = Self::new(1);
+    harness.send_and_take(2);
+    harness.receive(1, 1);
+    harness.accept_reply();
+    harness.delivery.begin_reply();
+    harness.delivery.complete_reply();
+    harness.send_and_take(1);
+    harness.receive(1, 2);
+    harness.receive(1, 3);
+    harness.accept_reply();
+    harness.delivery.begin_reply();
+    harness
+  }
+
+  /// The state of `initForRetry`: a resend is running, and the reply to message 1 is being applied.
+  fn with_retry() -> Self {
+    let mut harness = Self::new(1);
+    harness.send_and_take(2);
+    harness.resend_tick();
+    harness.receive(1, 1);
+    harness.accept_reply();
+    harness.delivery.begin_reply();
+    harness
+  }
+
+  fn send_and_take(&mut self, count: usize) {
+    for _ in 0..count {
+      self.send();
+      self.take_next();
+    }
+  }
+
+  /// A refused message comes back to the caller with the reason.
+  fn send(&mut self) {
     let payload = self.next_payload;
     self.next_payload += 1;
-    match self.delivery.offer(payload) {
-      | OfferOutcome::Sent(env) => {
+    let quarantined = self.delivery.peer_quarantined();
+    let queued = self.delivery.control_queue().len();
+    let expected = match (quarantined, queued) {
+      | (true, _) => Err((SendRefusal::Quarantined, payload)),
+      | (false, 2..) => Err((SendRefusal::QueueFull, payload)),
+      | (false, _) => Ok(()),
+    };
+    assert_eq!(self.delivery.send(payload), expected);
+  }
+
+  fn take_next(&mut self) {
+    match self.delivery.take_next() {
+      | Some(TakeOutcome::Sent(env)) => {
         self.wire.insert(env.seq_no().raw());
       },
-      | OfferOutcome::Expired => self.wire.clear(),
-      | OfferOutcome::Buffered(_) | OfferOutcome::OverflowQuarantined | OfferOutcome::Rejected => {},
+      | Some(TakeOutcome::Expired) => self.wire.clear(),
+      | Some(TakeOutcome::Buffered(_) | TakeOutcome::OverflowQuarantined | TakeOutcome::ClearHandled { .. }) | None => {
+      },
     }
+  }
+
+  fn request_clear(&mut self, uid: u64) {
+    let before = self.delivery.control_queue().len();
+    let queued = self.delivery.request_clear(uid);
+    assert_eq!(self.delivery.control_queue().len(), before + usize::from(queued));
+  }
+
+  fn accept_reply(&mut self) {
+    let receipt = self.acker.last_receipt().expect("receipt exists");
+    assert_eq!(receipt.origin_uid(), 1);
+    let reply = SystemMessageReply::new(receipt.reply_kind(), self.delivery.peer(), receipt.reply_seq());
+    assert!(self.delivery.defer_reply(reply));
   }
 
   fn resend_tick(&mut self) {
@@ -123,14 +193,17 @@ impl Replayed for Harness {
   fn apply(&mut self, action: &str, picks: &Picks<'_>) {
     match action {
       | "init" => *self = Self::new(picks.get("firstUid")),
-      | "offer" | "forgetInFlight" | "overflow" | "skipOfferDeadline" => self.offer(),
+      | "initForAckThree" => *self = Self::with_ack_three(),
+      | "initForRetry" => *self = Self::with_retry(),
+      | "send" | "sendToQuarantined" => self.send(),
+      | "takeMessage" | "takeClear" | "pullInput" | "forgetInFlight" | "overflow" | "skipOfferDeadline"
+      | "clearByUid" | "clearJumps" | "takeInResend" => self.take_next(),
       | "loseCopy" => assert!(self.wire.remove(&picks.get("seq")), "the wire holds the copy"),
       | "receive" => self.receive(picks.get("uid"), picks.get("seq")),
       | "duplicate" | "sharedSequence" => self.receive(2, 1),
-      | "acceptReply" => {
-        let receipt = self.acker.last_receipt().expect("receipt exists");
-        assert_eq!(receipt.origin_uid(), 1);
-        let reply = SystemMessageReply::new(receipt.reply_kind(), self.delivery.peer(), receipt.reply_seq());
+      | "acceptReply" => self.accept_reply(),
+      | "limitReplies" => {
+        let reply = SystemMessageReply::new(ReplyKind::Ack, self.delivery.peer(), SeqNo::FIRST);
         assert!(self.delivery.defer_reply(reply));
       },
       | "untrustedReply" => {
@@ -153,9 +226,9 @@ impl Replayed for Harness {
       | "upstreamFinished" => assert!(self.delivery.upstream_finished()),
       | "waitWithoutAck" => assert!(self.delivery.wait_without_ack()),
       | "stopStage" | "keepOnStop" => self.stop(),
-      | "requestClear" => assert!(self.delivery.request_clear(picks.get("uid"))),
-      | "clearDelivery" => assert!(self.delivery.clear_delivery(picks.get("incarnation"))),
-      | "clearByUid" => assert!(self.delivery.clear_delivery(picks.get("notice"))),
+      | "restart" | "restartForgetsQuarantine" => assert!(self.delivery.restart()),
+      | "requestClear" => self.request_clear(picks.get("uid")),
+      | "forgetRepeatedClear" => self.request_clear(3 - self.delivery.peer()),
       | "newIncarnation" | "forgetQuarantine" => {
         assert!(self.delivery.new_incarnation(3 - self.delivery.peer()));
         self.acker.reset();
@@ -207,9 +280,9 @@ impl Replayed for Harness {
         "ackAge": self.delivery.ack_age(),
         "acked": self.delivery.window().acked().raw(),
         "callback": callback,
-        "clearNotices": set_value(self.delivery.clear_notices().iter().copied().map(u64::from)),
         "deadLetters": self.delivery.dead_letters().len(),
         "decision": decision,
+        "demand": self.delivery.has_demand(),
         "firstSender": self.acker.last_received(1).raw(),
         "highest": self.delivery.window().highest().raw(),
         "idle": self.delivery.is_idle(),
@@ -219,6 +292,7 @@ impl Replayed for Harness {
         "peerQuarantined": self.delivery.peer_quarantined(),
         "pending": set_value(pending),
         "phase": phase,
+        "queue": self.delivery.control_queue().iter().map(queued_json).collect::<Vec<_>>(),
         "quarantineOnStop": self.delivery.quarantine_on_stop(),
         "reception": reception,
         "retryHead": self.delivery.retry_head().map_or(0, SeqNo::raw),
@@ -229,13 +303,13 @@ impl Replayed for Harness {
   }
 }
 
-fn config(step: &str, samples: usize) -> Config<RunConfig> {
+fn config(init: &str, step: &str, samples: usize) -> Config<RunConfig> {
   Config {
-    test_name: format!("remote_system_message {step}"),
+    test_name: format!("remote_system_message {init} {step}"),
     gen_config: RunConfig {
       spec: "specs/remote_system_message.qnt".into(),
       main: None,
-      init: Some("init".to_owned()),
+      init: Some(init.to_owned()),
       step: Some(step.to_owned()),
       max_samples: Some(samples),
       max_steps: Some(25),
@@ -250,26 +324,35 @@ fn remote_system_message_matches_quint_spec() {
   let expected = [
     "acceptReply",
     "beginReply",
-    "clearDelivery",
     "completeReply",
     "idleTransport",
     "init",
+    "initForAckThree",
+    "initForRetry",
     "loseCopy",
     "newIncarnation",
-    "offer",
+    "pullInput",
     "receive",
     "reentrantResend",
     "requestClear",
     "resend",
     "resendTick",
+    "restart",
     "resumeTransport",
+    "send",
     "stopStage",
+    "takeClear",
+    "takeMessage",
     "untrustedReply",
     "upstreamFinished",
     "waitWithoutAck",
   ];
-  let (driver, log) = drive("step", Harness::new(1));
-  assert_eq!(log.assert_followed(run_test(driver, config("step", 400))), expected.map(str::to_owned).into());
+  let mut followed = BTreeSet::new();
+  for init in ["init", "initForAckThree", "initForRetry"] {
+    let (driver, log) = drive(init, Harness::new(1));
+    followed.extend(log.assert_followed(run_test(driver, config(init, "step", 400))));
+  }
+  assert_eq!(followed, expected.map(str::to_owned).into());
 }
 
 /// Every walk below also takes one broken action. The replay must stop there, and only on what the
@@ -290,40 +373,71 @@ fn remote_system_message_rejects_each_mutant() {
   let ended = [
     &cleared[..],
     &["delivery.phase", "delivery.quarantineOnStop", "wire"],
-    &["delivery.callback", "delivery.clearNotices", "delivery.waitingReplies"],
+    &["delivery.callback", "delivery.demand", "delivery.queue", "delivery.waitingReplies"],
   ]
   .concat();
   let replied = ["delivery.acked", "delivery.pending", "delivery.phase", "delivery.retryHead"];
   let received = ["delivery.firstSender", "delivery.otherSender", "delivery.reception"];
-  for (step, action, governed) in [
-    ("mutantForgetInFlightStep", "forgetInFlight", ["delivery.pending"].as_slice()),
-    ("mutantOverflowStep", "overflow", &[&ended[..], &["delivery.peerQuarantined"]].concat()),
-    ("mutantDuplicateStep", "duplicate", &received),
-    ("mutantSharedSequenceStep", "sharedSequence", &received),
-    ("mutantStaleReplyStep", "staleReply", &["delivery.waitingReplies"]),
-    ("mutantFutureReplyStep", "futureReply", &ended),
-    ("mutantSkipAckThreeStep", "skipAckThree", &replied),
-    ("mutantResendInAckStep", "resendInAck", &[&cleared[..], &["wire"]].concat()),
-    ("mutantForgetQuarantineStep", "forgetQuarantine", &["delivery.peerQuarantined"]),
-    ("mutantDropTakenStep", "dropTaken", &["wire"]),
-    ("mutantKeepOnStopStep", "keepOnStop", &ended),
-    ("mutantSkipOfferDeadlineStep", "skipOfferDeadline", &ended),
-    ("mutantSkipRetryDeadlineStep", "skipRetryDeadline", &ended),
-    ("mutantClearByUidStep", "clearByUid", &cleared),
+  let taken = [&ended[..], &["delivery.peerQuarantined"]].concat();
+  for (init, step, action, governed) in [
+    ("init", "mutantForgetInFlightStep", "forgetInFlight", ["delivery.pending"].as_slice()),
+    ("init", "mutantOverflowStep", "overflow", &taken),
+    ("init", "mutantDuplicateStep", "duplicate", &received),
+    ("init", "mutantSharedSequenceStep", "sharedSequence", &received),
+    ("init", "mutantStaleReplyStep", "staleReply", &["delivery.waitingReplies"]),
+    ("initForAckThree", "mutantFutureReplyStep", "futureReply", &ended),
+    ("initForAckThree", "mutantSkipAckThreeStep", "skipAckThree", &replied),
+    ("initForRetry", "mutantResendInAckStep", "resendInAck", &[&cleared[..], &["wire"]].concat()),
+    ("initForRetry", "mutantForgetQuarantineStep", "forgetQuarantine", &["delivery.peerQuarantined"]),
+    ("initForRetry", "mutantDropTakenStep", "dropTaken", &["wire"]),
+    ("init", "mutantKeepOnStopStep", "keepOnStop", &ended),
+    ("init", "mutantSkipOfferDeadlineStep", "skipOfferDeadline", &ended),
+    ("init", "mutantSkipRetryDeadlineStep", "skipRetryDeadline", &ended),
+    ("init", "mutantClearByUidStep", "clearByUid", &cleared),
+    ("init", "mutantClearJumpsStep", "clearJumps", &taken),
+    ("init", "mutantForgetRepeatedClearStep", "forgetRepeatedClear", &["delivery.queue"]),
+    ("initForRetry", "mutantTakeInResendStep", "takeInResend", &taken),
+    ("init", "mutantSendToQuarantinedStep", "sendToQuarantined", &["delivery.queue"]),
+    ("init", "mutantRestartForgetsQuarantineStep", "restartForgetsQuarantine", &["delivery.peerQuarantined"]),
+    ("init", "mutantLimitRepliesStep", "limitReplies", &["delivery.waitingReplies"]),
   ] {
     let (driver, log) = drive(step, Harness::new(1));
-    log.assert_rejected(run_test(driver, config(step, 4000)), &[action], governed);
+    log.assert_rejected(run_test(driver, config(init, step, 1000)), &[action], governed);
   }
+}
+
+/// Sends `payload` to an empty control queue and takes it at once.
+fn offer(delivery: &mut SystemMessageDelivery<u64>, payload: u64) -> Option<TakeOutcome<u64>> {
+  assert_eq!(delivery.send(payload), Ok(()));
+  delivery.take_next()
 }
 
 #[test]
 fn stopped_stage_does_not_reopen_on_new_incarnation() {
   let mut delivery = SystemMessageDelivery::new(1, 2, 2, 2);
-  assert!(matches!(delivery.offer(10_u64), OfferOutcome::Sent(_)));
+  assert!(matches!(offer(&mut delivery, 10), Some(TakeOutcome::Sent(_))));
   assert!(delivery.stop());
   assert!(delivery.quarantine_on_stop());
-  assert!(!delivery.new_incarnation(2));
+  assert!(delivery.new_incarnation(2));
   assert_eq!(delivery.phase(), DeliveryPhase::Stopped);
+  assert_eq!(delivery.send(20), Err((SendRefusal::Ended, 20)));
+}
+
+/// The association keeps its state when a new control stream replaces the stopped one
+/// (`Association.scala:965-1000`).
+#[test]
+fn a_restarted_stage_still_knows_the_quarantined_peer() {
+  let mut delivery = SystemMessageDelivery::new(1, 2, 2, 2);
+  assert!(!delivery.restart(), "the stage still runs");
+  assert!(matches!(offer(&mut delivery, 10), Some(TakeOutcome::Sent(_))));
+  assert!(delivery.stop());
+  assert!(!delivery.request_clear(1), "no stream is left to clear");
+  assert!(delivery.restart());
+  assert_eq!(delivery.send(20), Err((SendRefusal::Quarantined, 20)));
+
+  assert!(delivery.new_incarnation(2));
+  let Some(TakeOutcome::Sent(env)) = offer(&mut delivery, 30) else { panic!("the new peer gets messages") };
+  assert_eq!(env.seq_no(), SeqNo::FIRST);
 }
 
 #[test]
@@ -337,16 +451,20 @@ fn a_quarantined_uid_that_comes_back_is_still_quarantined() {
   assert!(!delivery.request_clear(100), "the UID is quarantined already");
 }
 
+/// `Association.scala:595-606` sends the notice every time, also for a UID it does not know.
 #[test]
-fn request_clear_accepts_non_adjacent_prior_peer_uid() {
+fn a_notice_for_another_uid_is_queued_every_time() {
   let mut delivery = SystemMessageDelivery::new(100, 2, 2, 2);
-  assert!(matches!(delivery.offer(10_u64), OfferOutcome::Sent(_)));
-  assert!(matches!(delivery.offer(20_u64), OfferOutcome::Sent(_)));
+  for payload in [10, 20] {
+    assert!(matches!(offer(&mut delivery, payload), Some(TakeOutcome::Sent(_))));
+  }
   assert!(delivery.new_incarnation(500));
   assert!(delivery.request_clear(100));
-  assert!(!delivery.request_clear(499), "the notice for the incarnation before UID 500 waits already");
-  assert!(delivery.clear_delivery(1));
+  assert!(delivery.request_clear(499));
+  assert_eq!(delivery.control_queue(), &[QueuedControl::Clear(1), QueuedControl::Clear(1)]);
+  assert_eq!(delivery.take_next(), Some(TakeOutcome::ClearHandled { cleared: true }));
+  assert_eq!(delivery.dead_letters(), &[10, 20]);
+  assert_eq!(delivery.take_next(), Some(TakeOutcome::ClearHandled { cleared: true }));
   assert!(delivery.window().is_empty());
   assert_eq!(delivery.incarnation(), 2);
-  assert_eq!(delivery.dead_letters(), &[10, 20]);
 }

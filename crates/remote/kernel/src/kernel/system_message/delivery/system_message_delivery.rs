@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Sans-IO outbound reliable system-message delivery stage (`SystemMessageDelivery`)
-//! (`SystemMessageDelivery.scala:51-326`, `Association.scala:584-606,709-735`).
+//! (`SystemMessageDelivery.scala:51-326`, `Association.scala:395-470,554-606,709-735,793-798`).
 
 use alloc::{
   collections::{BTreeSet, VecDeque},
@@ -27,10 +27,14 @@ use fraktor_remote_kernel_domain::{
   system_message::{DeliveryPhase, DeliveryWindow, ReplyKind, SeqNo},
 };
 
-use super::{AdmittedReply, DeliveryCallback, DeliveryDecision, OfferOutcome};
+use super::{AdmittedReply, DeliveryCallback, DeliveryDecision, QueuedControl, SendRefusal, TakeOutcome};
 use crate::kernel::system_message::{SystemMessageEnvelope, SystemMessageReply};
 
 /// Sans-IO outbound state machine for Artery reliable system-message delivery.
+///
+/// System messages and clear notices wait in one control queue and are handled in their order, as on the
+/// control stream of an `Association`. The stage takes an entry when the transport can take an envelope
+/// and no resend is running ([`Self::take_next`]).
 ///
 /// Allocates monotonic incarnation-scoped sequence numbers via [`DeliveryWindow`], retains
 /// unacknowledged envelopes until released by cumulative `Ack`/`Nack` replies, schedules
@@ -53,16 +57,17 @@ pub struct SystemMessageDelivery<T> {
   quarantine_on_stop: bool,
   decision: DeliveryDecision,
   waiting_replies: VecDeque<AdmittedReply>,
-  reply_capacity: usize,
   callback: DeliveryCallback,
-  clear_notices: BTreeSet<u32>,
+  control_queue: VecDeque<QueuedControl<T>>,
+  queue_capacity: usize,
+  demand: bool,
 }
 
 impl<T> SystemMessageDelivery<T> {
-  /// Creates an open delivery stage for `peer` with the given buffer capacity, reply queue capacity,
-  /// and give-up tick threshold.
+  /// Creates an open delivery stage for `peer` with the given buffer capacity (`system-message-buffer-size`),
+  /// control queue capacity (`outbound-control-queue-size`), and give-up tick threshold.
   #[must_use]
-  pub const fn new(peer: u64, capacity: u64, reply_capacity: usize, give_up_age: u32) -> Self {
+  pub const fn new(peer: u64, capacity: u64, queue_capacity: usize, give_up_age: u32) -> Self {
     Self {
       peer,
       peer_incarnation: AssociationIncarnation::INITIAL_INCARNATION,
@@ -79,9 +84,10 @@ impl<T> SystemMessageDelivery<T> {
       quarantine_on_stop: false,
       decision: DeliveryDecision::None,
       waiting_replies: VecDeque::new(),
-      reply_capacity,
       callback: DeliveryCallback::None,
-      clear_notices: BTreeSet::new(),
+      control_queue: VecDeque::new(),
+      queue_capacity,
+      demand: true,
     }
   }
 
@@ -142,13 +148,15 @@ impl<T> SystemMessageDelivery<T> {
     self.ack_age
   }
 
-  /// Payloads routed to dead letters on overflow, incarnation change, clear, expiration, or stop.
+  /// Payloads routed to dead letters on overflow, incarnation change, clear, expiration, or
+  /// the end of the stage or its control queue.
   #[must_use]
   pub fn dead_letters(&self) -> &[T] {
     &self.dead_letters
   }
 
-  /// Whether stopping this stage required quarantining the peer because unacknowledged messages remained.
+  /// Whether the caller has to quarantine the peer because system messages were still unacknowledged or
+  /// in the control queue when the stage or its queue ended.
   #[must_use]
   pub const fn quarantine_on_stop(&self) -> bool {
     self.quarantine_on_stop
@@ -172,10 +180,17 @@ impl<T> SystemMessageDelivery<T> {
     self.callback
   }
 
-  /// Pending `ClearSystemMessageDelivery(incarnation)` notices awaiting [`Self::clear_delivery`].
+  /// System messages and clear notices that [`Self::take_next`] has not handled yet, oldest first.
   #[must_use]
-  pub const fn clear_notices(&self) -> &BTreeSet<u32> {
-    &self.clear_notices
+  pub const fn control_queue(&self) -> &VecDeque<QueuedControl<T>> {
+    &self.control_queue
+  }
+
+  /// Whether the stage has asked for the next entry of the control queue already. It then takes one
+  /// even while a resend is running or the transport is idle.
+  #[must_use]
+  pub const fn has_demand(&self) -> bool {
+    self.demand
   }
 
   /// Returns `true` while an async reply callback is currently executing.
@@ -184,31 +199,78 @@ impl<T> SystemMessageDelivery<T> {
     !matches!(self.callback, DeliveryCallback::None)
   }
 
-  /// Offers a new system message payload to the delivery stage.
-  pub fn offer(&mut self, payload: T) -> OfferOutcome<T>
+  /// Puts a system message at the end of the control queue (`Association.scala:395-452`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the reason with `payload` when the peer is quarantined, the control stream has ended, or
+  /// the queue is full. A full queue quarantines the peer.
+  pub fn send(&mut self, payload: T) -> Result<(), (SendRefusal, T)> {
+    if self.peer_quarantined() {
+      return Err((SendRefusal::Quarantined, payload));
+    }
+    if !self.phase.accepts_offers() {
+      return Err((SendRefusal::Ended, payload));
+    }
+    if self.control_queue.len() >= self.queue_capacity {
+      self.quarantine_peer();
+      return Err((SendRefusal::QueueFull, payload));
+    }
+    self.control_queue.push_back(QueuedControl::System(payload));
+    Ok(())
+  }
+
+  /// Handles the oldest entry of the control queue (`onPush`, `SystemMessageDelivery.scala:243-293`).
+  /// Call it when the transport can take an envelope, and when an entry arrives.
+  ///
+  /// Returns `None` without taking an entry while the stage may not ask for one: in a reply callback,
+  /// after the upstream finished, or while a resend or the idle transport holds the outlet
+  /// (`onPull`, `SystemMessageDelivery.scala:319-326`). The stage asks again at once after a clear notice
+  /// or an overflow, so the entry behind one does not wait for the outlet. Also returns `None` when the
+  /// queue is empty; the stage then takes the next entry when it comes.
+  pub fn take_next(&mut self) -> Option<TakeOutcome<T>>
   where
     T: Clone,
   {
     if !self.phase.accepts_offers() || self.in_callback() {
-      return OfferOutcome::Rejected;
+      return None;
     }
+    if !self.demand && (self.idle || !self.resend_queue.is_empty()) {
+      return None;
+    }
+    self.demand = true;
+    Some(match self.control_queue.pop_front()? {
+      | QueuedControl::System(payload) => self.push_system(payload),
+      | QueuedControl::Clear(incarnation) => {
+        let cleared = DeliveryWindow::should_clear_for_incarnation(self.incarnation, incarnation);
+        if cleared {
+          self.clear_queues();
+        }
+        TakeOutcome::ClearHandled { cleared }
+      },
+    })
+  }
+
+  fn push_system(&mut self, payload: T) -> TakeOutcome<T>
+  where
+    T: Clone,
+  {
     if self.window.is_full() {
-      self.quarantine_peer();
-      self.dead_letters.push(payload);
-      return OfferOutcome::OverflowQuarantined;
+      return self.overflow(payload);
     }
+    self.demand = false;
     if self.incarnation != self.peer_incarnation {
       self.clear_queues();
     }
     if self.is_deadline_expired() {
       self.discard_and_stop();
       self.decision = DeliveryDecision::Expired;
-      return OfferOutcome::Expired;
+      return TakeOutcome::Expired;
     }
     let was_empty = self.window.is_empty();
     let send_now = !self.idle && self.resend_queue.is_empty();
     let Some((next_window, seq)) = self.window.try_allocate() else {
-      return OfferOutcome::Rejected;
+      return self.overflow(payload);
     };
     self.window = next_window;
     let envelope = SystemMessageEnvelope::new(seq, payload);
@@ -217,19 +279,27 @@ impl<T> SystemMessageDelivery<T> {
       self.ack_age = 0;
     }
     if send_now {
-      OfferOutcome::Sent(envelope)
+      TakeOutcome::Sent(envelope)
     } else {
       self.resend_queue.push_back(envelope);
-      OfferOutcome::Buffered(seq)
+      TakeOutcome::Buffered(seq)
     }
   }
 
-  /// Admits an inbound `Ack` or `Nack` into the bounded callback queue if its UID matches the current peer.
+  fn overflow(&mut self, payload: T) -> TakeOutcome<T> {
+    self.demand = true;
+    self.quarantine_peer();
+    self.dead_letters.push(payload);
+    TakeOutcome::OverflowQuarantined
+  }
+
+  /// Admits an inbound `Ack` or `Nack` into the callback queue if its UID matches the current peer. The queue
+  /// has no limit, like the asynchronous callbacks of a Pekko stage.
   ///
   /// Returns `true` when the reply was accepted into `waiting_replies`, or `false` when the stage is
-  /// stopped, the reply queue is full, or the reply UID does not match `self.peer`.
+  /// stopped or the reply UID does not match `self.peer`.
   pub fn defer_reply(&mut self, reply: SystemMessageReply) -> bool {
-    if self.phase.is_stopped() || self.waiting_replies.len() >= self.reply_capacity {
+    if self.phase.is_stopped() {
       return false;
     }
     if !DeliveryWindow::is_reply_uid_valid(self.peer, reply.uid()) {
@@ -331,7 +401,9 @@ impl<T> SystemMessageDelivery<T> {
     true
   }
 
-  /// Notifies the stage that its upstream source completed normally.
+  /// Notifies the stage that its upstream source completed normally. The control queue ends with it:
+  /// system messages that still wait there go to the dead letters, and the caller has to quarantine the
+  /// peer for them (`SendQueue.scala:112-125`, `Association.scala:793-798`).
   pub fn upstream_finished(&mut self) -> bool {
     if self.in_callback() {
       return false;
@@ -339,6 +411,7 @@ impl<T> SystemMessageDelivery<T> {
     let Some(next_phase) = self.phase.on_upstream_finished(!self.window.is_empty()) else {
       return false;
     };
+    self.end_control_queue();
     if next_phase.is_stopped() {
       self.stop_stage_clean();
     } else {
@@ -366,41 +439,45 @@ impl<T> SystemMessageDelivery<T> {
     true
   }
 
-  /// Enqueues a `ClearSystemMessageDelivery` notice because `uid` was quarantined
-  /// (`Association.scala:554-606`): for the current incarnation if `uid` is the current peer, and for
-  /// the one before it otherwise.
+  /// Starts a new stage after this one stopped, as Pekko does for the next message that the association
+  /// gets (`Association.scala:965-1000`). Numbering starts over, and what the association knows about the
+  /// peer stays: its incarnation and the quarantined UIDs.
   ///
-  /// Returns `false` when stopped, when the current peer is quarantined already, or when the same
-  /// notice still waits.
-  pub fn request_clear(&mut self, uid: u64) -> bool {
-    if self.phase.is_stopped() || (uid == self.peer && self.peer_quarantined()) {
+  /// Returns `false` without changing anything while the stage still runs.
+  pub fn restart(&mut self) -> bool {
+    if !self.phase.is_stopped() {
       return false;
     }
-    if uid == self.peer {
-      self.quarantine_peer();
-      return true;
-    }
-    self.clear_notices.insert(self.peer_incarnation - 1)
+    self.clear_queues();
+    self.phase = DeliveryPhase::Open;
+    self.idle = false;
+    self.demand = true;
+    self.quarantine_on_stop = false;
+    true
   }
 
-  /// Processes a pending `ClearSystemMessageDelivery(incarnation)` notice, clearing queues only when
-  /// `incarnation <= self.incarnation` (`SystemMessageDelivery.scala:278-283`).
-  pub fn clear_delivery(&mut self, incarnation: u32) -> bool {
-    if self.phase.is_stopped() || self.in_callback() || !self.clear_notices.remove(&incarnation) {
-      return false;
+  /// Puts a `ClearSystemMessageDelivery` notice at the end of the control queue because `uid` was
+  /// quarantined (`Association.scala:554-606`): for the current incarnation if `uid` is the current peer,
+  /// and for the one before it otherwise. A notice for an earlier UID is queued every time.
+  ///
+  /// Returns whether the notice was queued. It is not when the control stream has ended, when the
+  /// queue is full, or when the current peer is quarantined already. The quarantine of the current peer
+  /// is recorded in any case.
+  pub fn request_clear(&mut self, uid: u64) -> bool {
+    if uid == self.peer {
+      self.quarantine_peer()
+    } else {
+      self.queue_clear(self.peer_incarnation - 1)
     }
-    if DeliveryWindow::should_clear_for_incarnation(self.incarnation, incarnation) {
-      self.clear_queues();
-    }
-    true
   }
 
   /// Records that the association transitioned to a new peer incarnation with the UID `next_peer`.
   ///
-  /// The stage preserves queued replies and detects the incarnation change lazily on the next
-  /// `offer` or `resend`.
+  /// This is state of the association, so a stopped stage takes it too and stays stopped. The stage
+  /// preserves queued replies and detects the incarnation change lazily on the next
+  /// `take_next` or `resend`.
   pub fn new_incarnation(&mut self, next_peer: u64) -> bool {
-    if self.phase.is_stopped() || next_peer == self.peer {
+    if next_peer == self.peer {
       return false;
     }
     self.peer = next_peer;
@@ -431,19 +508,34 @@ impl<T> SystemMessageDelivery<T> {
     self.resend_queue.clear();
     self.waiting_replies.clear();
     self.callback = DeliveryCallback::None;
-    self.clear_notices.clear();
   }
 
   fn discard_and_stop(&mut self) {
     let had_pending = !self.window.is_empty();
     self.clear_queues();
+    self.end_control_queue();
     self.stop_stage_clean();
-    self.quarantine_on_stop = had_pending;
+    self.quarantine_on_stop |= had_pending;
   }
 
-  fn quarantine_peer(&mut self) {
-    if self.quarantined.insert(self.peer) {
-      self.clear_notices.insert(self.peer_incarnation);
+  fn end_control_queue(&mut self) {
+    for entry in self.control_queue.drain(..) {
+      if let QueuedControl::System(payload) = entry {
+        self.dead_letters.push(payload);
+        self.quarantine_on_stop = true;
+      }
     }
+  }
+
+  fn quarantine_peer(&mut self) -> bool {
+    self.quarantined.insert(self.peer) && self.queue_clear(self.peer_incarnation)
+  }
+
+  fn queue_clear(&mut self, incarnation: u32) -> bool {
+    let queued = self.phase.accepts_offers() && self.control_queue.len() < self.queue_capacity;
+    if queued {
+      self.control_queue.push_back(QueuedControl::Clear(incarnation));
+    }
+    queued
   }
 }

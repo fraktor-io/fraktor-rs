@@ -2055,23 +2055,6 @@ def
   | quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.Ignore =>
     ok false
 
-/-- [fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::{fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::ReentrancyDecision}::evaluate]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 38:2-46:3
-    Visibility: public -/
-def remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate
-  (watcher_stopped : Bool) (publishing_address_terminated : Bool) :
-  Result remote_watcher.reentrancy_decision.ReentrancyDecision
-  := do
-  if watcher_stopped
-  then ok remote_watcher.reentrancy_decision.ReentrancyDecision.RejectStopped
-  else
-    if publishing_address_terminated
-    then
-      ok
-        remote_watcher.reentrancy_decision.ReentrancyDecision.DeferDuringPublication
-    else
-      ok remote_watcher.reentrancy_decision.ReentrancyDecision.ApplyImmediately
-
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::new]:
     Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 39:2-41:3
     Visibility: public -/
@@ -2085,30 +2068,21 @@ def remote_watcher.watched_node_state.WatchedNodeState.new
     }
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::should_send_heartbeat]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 60:2-65:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 59:2-61:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
-  (self : remote_watcher.watched_node_state.WatchedNodeState)
-  (watcher_stopped : Bool) (publishing_address_terminated : Bool) :
+  (self : remote_watcher.watched_node_state.WatchedNodeState) :
   Result Bool
   := do
-  if watcher_stopped
-  then ok false
-  else
-    if publishing_address_terminated
-    then ok false
-    else
-      if self.watched_count > 0#u32
-      then
-        match self.reachability with
-        | remote_watcher.node_reachability.NodeReachability.Reachable =>
-          ok true
-        | remote_watcher.node_reachability.NodeReachability.Unreachable =>
-          ok false
-      else ok false
+  if self.watched_count > 0#u32
+  then
+    match self.reachability with
+    | remote_watcher.node_reachability.NodeReachability.Reachable => ok true
+    | remote_watcher.node_reachability.NodeReachability.Unreachable => ok false
+  else ok false
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::register_watch]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 71:2-74:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 67:2-70:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.register_watch
   (self : remote_watcher.watched_node_state.WatchedNodeState) :
@@ -2122,7 +2096,7 @@ def remote_watcher.watched_node_state.WatchedNodeState.register_watch
   ok { watched_count := i, reachability }
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::unregister_watch]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 80:2-87:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 76:2-83:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
   (self : remote_watcher.watched_node_state.WatchedNodeState) :
@@ -2135,7 +2109,7 @@ def remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
     ok ({ self with watched_count }, watched_count = 0#u32)
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::mark_unreachable]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 93:2-104:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 89:2-100:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable
   (self : remote_watcher.watched_node_state.WatchedNodeState)

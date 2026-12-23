@@ -27,14 +27,6 @@ requirements:
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
   - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-247
-- id: SRS-RWT-003
-  parent: SRS-RWT-000
-  title: Serialized publication and stop
-  description: Watch commands never change node state in the middle of an AddressTerminated publication, and a stopped watcher accepts no commands.
-  status: reverse-draft
-  sources:
-  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-161
-  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
 - id: SRS-RWT-004
   parent: SRS-RWT-000
   title: Death watch delivery for unreachable or unknown nodes

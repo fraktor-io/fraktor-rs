@@ -305,16 +305,6 @@ inductive remote_watcher.node_reachability.NodeReachability where
 | Reachable : remote_watcher.node_reachability.NodeReachability
 | Unreachable : remote_watcher.node_reachability.NodeReachability
 
-/-- [fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::ReentrancyDecision]
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 23:0-30:1
-    Visibility: public -/
-@[discriminant isize]
-inductive remote_watcher.reentrancy_decision.ReentrancyDecision where
-| ApplyImmediately : remote_watcher.reentrancy_decision.ReentrancyDecision
-| DeferDuringPublication :
-  remote_watcher.reentrancy_decision.ReentrancyDecision
-| RejectStopped : remote_watcher.reentrancy_decision.ReentrancyDecision
-
 /-- [fraktor_remote_kernel_domain::remote_watcher::unreachable_decision::UnreachableDecision]
     Source: 'crates/remote/kernel-domain/src/remote_watcher/unreachable_decision.rs', lines 22:0-33:1
     Visibility: public -/

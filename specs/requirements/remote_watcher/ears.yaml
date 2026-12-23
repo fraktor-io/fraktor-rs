@@ -27,21 +27,6 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-193
   - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-247
   - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:284-288
-- id: EARS-RWT-004
-  parent: SRS-RWT-003
-  pattern: state_driven
-  text: While AddressTerminated is being published, the remote watcher shall defer watch and unwatch commands instead of applying them.
-  status: reverse-draft
-  sources:
-  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:152-161
-  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
-- id: EARS-RWT-005
-  parent: SRS-RWT-003
-  pattern: state_driven
-  text: While the remote watcher is stopped, the remote watcher shall reject watch and unwatch commands.
-  status: reverse-draft
-  sources:
-  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-150
 - id: EARS-RWT-006
   parent: SRS-RWT-004
   pattern: event_driven

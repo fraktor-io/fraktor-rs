@@ -100,7 +100,6 @@ fn death_watch_keeps_heartbeating_node_and_quarantines_known_uid_when_it_stops()
       DeathWatchEvent::Terminated { watcher, watchee, existence_confirmed: false, address_terminated: true },
     ]
   );
-  assert!(!dw.watcher().is_publishing_address_terminated());
 }
 
 #[test]
@@ -146,8 +145,10 @@ fn death_watch_completes_identify_once_and_never_answers_it_again_as_unknown_hos
   );
 }
 
+/// `reapUnreachable` finishes one node before it looks at the next (`RemoteWatcher.scala:195-203`), and
+/// the actor takes the next message right after it.
 #[test]
-fn watcher_ignores_reap_when_disabled_by_the_model() {
+fn the_watcher_takes_every_command_right_after_a_reap() {
   let clock = ManualClock(Rc::new(Cell::new(1_000_000)));
   let mut watcher = RemoteWatcher::new(registry(&clock));
   let (node1, node2) = (
@@ -156,14 +157,22 @@ fn watcher_ignores_reap_when_disabled_by_the_model() {
   );
   watcher.watch_remote(node1.clone(), local("w", 1));
   watcher.watch_remote(node2.clone(), local("w", 1));
-  assert!(watcher.reap_node_unreachable(node1.address(), Some(5)).is_some());
-  assert!(watcher.reap_node_unreachable(node2.address(), Some(6)).is_none(), "reap is disabled while publishing");
-  assert!(watcher.node_state(node2.address()).reachability().is_reachable());
-
-  watcher.finish_address_terminated_publication();
-  watcher.stop();
-  assert!(watcher.reap_node_unreachable(node2.address(), Some(6)).is_none());
-  assert!(watcher.node_state(node1.address()).reachability().is_unreachable());
+  for (node, uid) in [(&node1, 5), (&node2, 6)] {
+    let (_, effects) = watcher.reap_node_unreachable(node.address(), Some(uid));
+    let address = node.address().clone();
+    assert_eq!(
+      effects,
+      [
+        WatcherEffect::Quarantine { address: address.clone(), uid: Some(uid), harmless: false },
+        WatcherEffect::PublishAddressTerminated { address },
+      ]
+    );
+  }
+  assert_eq!(
+    watcher.unwatch_remote(&node2, &local("w", 1)),
+    (true, vec![WatcherEffect::SendUnwatch { watchee: node2.clone() }])
+  );
+  assert_eq!(watcher.watch_remote(node2.clone(), local("w", 1)), [WatcherEffect::SendWatch { watchee: node2 }]);
 }
 
 #[derive(Deserialize)]
@@ -266,9 +275,8 @@ fn a_node_that_was_quarantined_is_monitored_again_after_a_new_watch() {
   let node = remote_addr();
   let heartbeat = WatcherEffect::SendHeartbeat { address: node.clone() };
   watcher.watch_remote(remote("b", 11), local("w", 1));
-  let (_, effects) = watcher.reap_node_unreachable(&node, Some(5)).expect("the watcher runs");
+  let (_, effects) = watcher.reap_node_unreachable(&node, Some(5));
   assert!(effects.contains(&WatcherEffect::Quarantine { address: node.clone(), uid: Some(5), harmless: false }));
-  watcher.finish_address_terminated_publication();
   watcher.watch_remote(remote("c", 12), local("w", 1));
   assert!(!watcher.heartbeat_tick().contains(&heartbeat), "another watch while the node is watched changes nothing");
   watcher.terminated(&remote("b", 11), true, true);

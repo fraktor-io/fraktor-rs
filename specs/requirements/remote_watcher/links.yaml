@@ -41,7 +41,6 @@ scenarios:
     quint_actions:
     - watch
     - reap
-    - finishPublication
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
@@ -60,7 +59,6 @@ scenarios:
     - watch
     - unwatch
     - reap
-    - finishPublication
     - heartbeatTick
     mbt_replays:
     - mbt-replays/remote-watcher.json
@@ -88,25 +86,6 @@ scenarios:
     - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::a_node_that_was_quarantined_is_monitored_again_after_a_new_watch
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-288
-  SCN-RWT-005:
-    quint_runs:
-    - commandsWaitForThePublicationTest
-    quint_invariants:
-    - publicationSerialized
-    - stoppedRejectsCommands
-    quint_actions:
-    - watch
-    - unwatch
-    - finishPublication
-    - stop
-    mbt_replays:
-    - mbt-replays/remote-watcher.json
-    rust_tests:
-    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_matches_quint_spec
-    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::watcher_ignores_reap_when_disabled_by_the_model
-    pekko_sources:
-    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-161
-    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
   SCN-RWT-006:
     quint_excluded_reason: remote_watcher.qnt models one watcher and its nodes, not the fan-out to local watchers. GAP-RWT-001 tracks the end-to-end check.
     rust_tests:
@@ -178,24 +157,6 @@ negative_control_runs:
     - mbt-replays/remote-watcher-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-318
-  bugAppliesDuringPublicationTest:
-    ears_ids:
-    - EARS-RWT-004
-    breaks:
-    - publicationSerialized
-    mbt_replays:
-    - mbt-replays/remote-watcher-mutants.json
-    pekko_sources:
-    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
-  bugAppliesAfterStopTest:
-    ears_ids:
-    - EARS-RWT-005
-    breaks:
-    - stoppedRejectsCommands
-    mbt_replays:
-    - mbt-replays/remote-watcher-mutants.json
-    pekko_sources:
-    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-150
 source_cases:
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
   case: have correct interaction when watching

@@ -1806,33 +1806,24 @@ theorem heavy_hitter_next_slot_in_bounds (c : HeavyHitterCapacity) (slot : U32) 
 
 open remote_watcher.node_reachability
 open remote_watcher.unreachable_decision
-open remote_watcher.reentrancy_decision
 open remote_watcher.watched_node_state
 
 /- Informal: `should_send_heartbeat` returns `false` whenever `watched_count = 0`, and returns
-`true` iff the watcher is active, not publishing `AddressTerminated`, watches at least one actor,
-and the node is `Reachable` (`remote_watcher.qnt`: `monitorsOnlyLiveNodes`). -/
-theorem watched_node_heartbeat_eligibility_iff
-    (s : WatchedNodeState) (stopped publishing : Bool) :
-    remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
-      s stopped publishing ⦃ b =>
+`true` iff the node watches at least one actor and is `Reachable` (`remote_watcher.qnt`:
+`monitorsOnlyLiveNodes`). -/
+theorem watched_node_heartbeat_eligibility_iff (s : WatchedNodeState) :
+    remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat s ⦃ b =>
       (s.watched_count = 0#u32 → b = false) ∧
-      (b = true ↔
-        (stopped = false ∧ publishing = false ∧
-         0 < s.watched_count.val ∧ s.reachability = NodeReachability.Reachable)) ⦄ := by
+      (b = true ↔ (0 < s.watched_count.val ∧ s.reachability = NodeReachability.Reachable)) ⦄ := by
   unfold remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
-  cases stopped <;> cases publishing
-  · by_cases hpos : s.watched_count > 0#u32
-    · cases hr : s.reachability <;> simp only [hpos, ↓reduceIte]
-      · refine (WP.spec_ok _).2 ⟨fun h0 => by rw [h0] at hpos; scalar_tac,
-          ⟨fun _ => ⟨trivial, trivial, by scalar_tac, trivial⟩, fun _ => rfl⟩⟩
-      · refine (WP.spec_ok _).2 ⟨fun _ => rfl,
-          ⟨fun h => Bool.noConfusion h, fun ⟨_, _, _, hc⟩ => NodeReachability.noConfusion hc⟩⟩
-    · simp only [hpos, ↓reduceIte]
-      exact (WP.spec_ok _).2 ⟨fun _ => rfl, ⟨fun h => Bool.noConfusion h, fun ⟨_, _, hgt, _⟩ => by scalar_tac⟩⟩
-  · simp [WP.spec_ok]
-  · simp [WP.spec_ok]
-  · simp [WP.spec_ok]
+  by_cases hpos : s.watched_count > 0#u32
+  · cases hr : s.reachability <;> simp only [hpos, ↓reduceIte]
+    · refine (WP.spec_ok _).2 ⟨fun h0 => by rw [h0] at hpos; scalar_tac,
+        ⟨fun _ => ⟨by scalar_tac, trivial⟩, fun _ => rfl⟩⟩
+    · refine (WP.spec_ok _).2 ⟨fun _ => rfl,
+        ⟨fun h => Bool.noConfusion h, fun ⟨_, hc⟩ => NodeReachability.noConfusion hc⟩⟩
+  · simp only [hpos, ↓reduceIte]
+    exact (WP.spec_ok _).2 ⟨fun _ => rfl, ⟨fun h => Bool.noConfusion h, fun ⟨hgt, _⟩ => by scalar_tac⟩⟩
 
 /- Informal: `mark_unreachable` ignores unwatched nodes, emits `AddressTerminated` once on the
 `Reachable -> Unreachable` transition (triggering quarantine iff `has_known_uid`), and suppresses
@@ -1899,16 +1890,5 @@ theorem watched_node_unregister_keeps_reachability (s : WatchedNodeState) :
     refine ⟨by scalar_tac, ?_⟩
     rw [decide_eq_true_iff]
     constructor <;> intro h <;> scalar_tac
-
-/- Informal: `ReentrancyDecision.evaluate` rejects commands when stopped, defers reentrant
-watch/unwatch during `AddressTerminated` publication, and applies immediately otherwise
-(`remote_watcher.qnt`: `publicationSerialized`). -/
-theorem reentrancy_decision_spec (stopped publishing : Bool) :
-    remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate stopped publishing ⦃ d =>
-      (stopped = true → d = ReentrancyDecision.RejectStopped) ∧
-      (stopped = false → publishing = true → d = ReentrancyDecision.DeferDuringPublication) ∧
-      (stopped = false → publishing = false → d = ReentrancyDecision.ApplyImmediately) ⦄ := by
-  unfold remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate
-  cases stopped <;> cases publishing <;> simp [WP.spec_ok]
 
 end RemoteDomain.Proofs

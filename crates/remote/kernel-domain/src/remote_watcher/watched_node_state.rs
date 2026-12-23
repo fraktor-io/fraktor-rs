@@ -54,14 +54,10 @@ impl WatchedNodeState {
 
   /// Returns `true` iff this node should receive a heartbeat tick.
   ///
-  /// Zero-watched nodes, unreachable nodes, stopped watchers, and watchers currently publishing
-  /// `AddressTerminated` are excluded.
+  /// Zero-watched nodes and unreachable nodes are excluded.
   #[must_use]
-  pub const fn should_send_heartbeat(&self, watcher_stopped: bool, publishing_address_terminated: bool) -> bool {
-    !watcher_stopped
-      && !publishing_address_terminated
-      && self.watched_count > 0
-      && matches!(self.reachability, NodeReachability::Reachable)
+  pub const fn should_send_heartbeat(&self) -> bool {
+    self.watched_count > 0 && matches!(self.reachability, NodeReachability::Reachable)
   }
 
   /// Registers a watch on a remote actor hosted on this node.

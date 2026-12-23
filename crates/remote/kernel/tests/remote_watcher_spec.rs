@@ -110,7 +110,7 @@ fn have_correct_interaction_when_watching() {
   assert_eq!(monitor.stats(), WatcherStats::counts(1, 1));
   assert!(monitor.heartbeat_tick().contains(&WatcherEffect::SendHeartbeat { address: remote_addr.clone() }));
 
-  let (_, removed_last, _) = monitor.unwatch_remote(&b2, &a1);
+  let (removed_last, _) = monitor.unwatch_remote(&b2, &a1);
   assert!(removed_last);
   assert_eq!(monitor.stats(), WatcherStats::EMPTY);
   assert!(monitor.heartbeat_tick().is_empty());
@@ -192,7 +192,6 @@ fn generate_address_terminated_for_new_watch_after_broken_connection_reestablish
     uid: Some(remote_uid),
     harmless: false,
   }));
-  let _ = monitor.finish_address_terminated_publication();
 
   // Simulate remote actor termination clearing watches on that address.
   let _ = monitor.terminated(&b, true, true);

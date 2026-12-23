@@ -14,16 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Sans-IO outbound reliable system-message delivery stage and its offer, callback, and decision state (`SystemMessageDelivery.scala:51-326`).
+//! Sans-IO outbound reliable system-message delivery stage and its control queue, callback, and decision state (`SystemMessageDelivery.scala:51-326`).
 
 mod admitted_reply;
 mod delivery_callback;
 mod delivery_decision;
-mod offer_outcome;
+mod queued_control;
+mod send_refusal;
 mod system_message_delivery;
+mod take_outcome;
 
 pub use admitted_reply::AdmittedReply;
 pub use delivery_callback::DeliveryCallback;
 pub use delivery_decision::DeliveryDecision;
-pub use offer_outcome::OfferOutcome;
+pub use queued_control::QueuedControl;
+pub use send_refusal::SendRefusal;
 pub use system_message_delivery::SystemMessageDelivery;
+pub use take_outcome::TakeOutcome;

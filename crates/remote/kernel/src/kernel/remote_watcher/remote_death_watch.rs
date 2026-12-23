@@ -65,7 +65,7 @@ where
         self.local_watches.remove(addr);
       }
     }
-    self.watcher.unwatch_remote(watchee, watcher).2
+    self.watcher.unwatch_remote(watchee, watcher).1
   }
 
   /// Runs [`RemoteWatcher::receive_heartbeat_rsp`].
@@ -104,8 +104,7 @@ where
   pub fn watch(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> Vec<WatcherEffect> {
     let addr = watchee.address().clone();
     self.local_watches.entry(addr).or_default().insert((watcher.clone(), watchee.clone()));
-    let (_, effects) = self.watcher.watch_remote(watchee, watcher);
-    effects
+    self.watcher.watch_remote(watchee, watcher)
   }
 
   /// Records a pending `Identify(correlation_id)` sent toward `target`.
@@ -154,10 +153,6 @@ where
         | _ => {},
       }
     }
-    // Publication starts and ends inside this call and the watcher is only reachable through
-    // `&mut self`, so no watch or unwatch can be deferred while it is in progress.
-    let deferred = self.watcher.finish_address_terminated_publication();
-    debug_assert!(deferred.is_empty(), "RemoteDeathWatch never defers watch commands");
     events
   }
 

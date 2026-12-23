@@ -21,7 +21,7 @@ use std::{collections::VecDeque, time::Duration};
 
 use fraktor_remote_kernel::kernel::system_message::{
   acker::SystemMessageAcker,
-  delivery::{OfferOutcome, SystemMessageDelivery},
+  delivery::{QueuedControl, SendRefusal, SystemMessageDelivery, TakeOutcome},
   SystemMessageEnvelope, SystemMessageReply,
 };
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
@@ -30,8 +30,14 @@ use fraktor_remote_testkit::FakeClock;
 const ADDRESS_A_UID: u64 = 1;
 const ADDRESS_B_UID: u64 = 2;
 const MAX_BUFFER_SIZE: u64 = 1000;
-const REPLY_CAPACITY: usize = 64;
+const CONTROL_QUEUE_SIZE: usize = 20_000;
 const GIVE_UP_TICKS: u32 = 10_000;
+
+/// Sends `payload` and lets the stage take the next entry of the control queue.
+fn send_and_take(delivery: &mut SystemMessageDelivery<String>, payload: String) -> Option<TakeOutcome<String>> {
+  assert_eq!(delivery.send(payload), Ok(()));
+  delivery.take_next()
+}
 
 struct DropFilter {
   drop_once: Vec<u64>,
@@ -87,7 +93,7 @@ struct DeliveryHarness {
 impl DeliveryHarness {
   fn new(drop_seq_numbers: &[u64]) -> Self {
     Self {
-      delivery: SystemMessageDelivery::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS),
+      delivery: SystemMessageDelivery::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS),
       acker: SystemMessageAcker::new(),
       drop_filter: DropFilter::new(drop_seq_numbers),
       delivered: Vec::new(),
@@ -97,10 +103,18 @@ impl DeliveryHarness {
   }
 
   fn offer_and_transmit(&mut self, payload: String) {
-    match self.delivery.offer(payload) {
-      | OfferOutcome::Sent(env) => self.transmit_to_acker(env),
-      | OfferOutcome::Buffered(_) => {},
-      | other => panic!("unexpected offer outcome: {other:?}"),
+    assert_eq!(self.delivery.send(payload), Ok(()));
+    self.take_queued();
+  }
+
+  /// Lets the stage take what it may from the control queue.
+  fn take_queued(&mut self) {
+    while let Some(outcome) = self.delivery.take_next() {
+      match outcome {
+        | TakeOutcome::Sent(env) => self.transmit_to_acker(env),
+        | TakeOutcome::Buffered(_) => {},
+        | other => panic!("unexpected outcome: {other:?}"),
+      }
     }
   }
 
@@ -156,7 +170,8 @@ impl DeliveryHarness {
 #[test]
 fn be_delivered_with_real_actors() {
   let mut a_to_b = DeliveryHarness::new(&[]);
-  let mut b_to_a = SystemMessageDelivery::<String>::new(ADDRESS_A_UID, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS);
+  let mut b_to_a =
+    SystemMessageDelivery::<String>::new(ADDRESS_A_UID, MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS);
   let mut acker_a = SystemMessageAcker::new();
 
   a_to_b.offer_and_transmit("Watch(echo)".to_string());
@@ -165,7 +180,7 @@ fn be_delivered_with_real_actors() {
   a_to_b.deliver_last_reply();
   assert!(a_to_b.delivery.unacknowledged().is_empty());
 
-  let OfferOutcome::Sent(terminated_env) = b_to_a.offer("Terminated(echo)".to_string()) else {
+  let Some(TakeOutcome::Sent(terminated_env)) = send_and_take(&mut b_to_a, "Terminated(echo)".to_string()) else {
     panic!("Terminated system message must be sent immediately");
   };
   let receipt = acker_a.receive(ADDRESS_B_UID, terminated_env.seq_no()).expect("Terminated seq must be valid");
@@ -203,6 +218,7 @@ fn be_delivered_when_concurrent_idle_stopping() {
     assert!(harness.delivery.resume_transport());
     assert!(!harness.delivery.is_idle());
     harness.drain_resends();
+    harness.take_queued();
     harness.deliver_last_reply();
     assert!(harness.delivery.unacknowledged().is_empty());
   }
@@ -232,7 +248,8 @@ fn be_flushed_on_shutdown() {
 
   assert!(harness.delivery.upstream_finished());
   assert_eq!(harness.delivery.phase(), DeliveryPhase::Draining);
-  assert_eq!(harness.delivery.offer("RejectedAfterShutdown".to_string()), OfferOutcome::Rejected);
+  let rejected = "RejectedAfterShutdown".to_string();
+  assert_eq!(harness.delivery.send(rejected.clone()), Err((SendRefusal::Ended, rejected)));
 
   harness.trigger_resend();
   assert_eq!(harness.delivered, vec!["Watch(echo)", "DeathWatchNotification(echo)"]);
@@ -391,14 +408,14 @@ fn drain_wire_replies(delivery: &mut SystemMessageDelivery<String>, wire_replies
 fn deliver_all_during_stress_and_random_dropping() {
   const TOTAL: usize = 500;
   let mut delivery =
-    SystemMessageDelivery::<String>::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS);
+    SystemMessageDelivery::<String>::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS);
   let mut acker = SystemMessageAcker::new();
   let mut rng = XorShift64::new(0x5EED_0441_CAFE_BABE);
   let mut delivered = Vec::with_capacity(TOTAL);
   let mut wire_replies = VecDeque::new();
 
   for n in 1..=TOTAL {
-    if let OfferOutcome::Sent(env) = delivery.offer(format!("msg-{n}")) {
+    if let Some(TakeOutcome::Sent(env)) = send_and_take(&mut delivery, format!("msg-{n}")) {
       forward_with_random_drop(env, &mut acker, &mut rng, &mut delivered, &mut wire_replies);
     }
   }
@@ -432,29 +449,27 @@ fn deliver_all_during_throttling_and_random_dropping() {
   let clock = FakeClock::new(0);
   let mut next_resend_nanos = RESEND_INTERVAL_NANOS;
   let mut delivery =
-    SystemMessageDelivery::<String>::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS);
+    SystemMessageDelivery::<String>::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS);
   let mut acker = SystemMessageAcker::new();
   let mut rng = XorShift64::new(0x0441_7420_771E_0001);
   let mut delivered = Vec::with_capacity(TOTAL);
   let mut wire_replies = VecDeque::new();
-  let mut next_offer = 1usize;
+  for n in 1..=TOTAL {
+    assert_eq!(delivery.send(format!("msg-{n}")), Ok(()));
+  }
 
   let mut ticks = 0usize;
   while delivery.phase() != DeliveryPhase::Stopped {
     ticks += 1;
     assert!(ticks < 10_000, "throttled delivery must converge");
 
-    let mut sent_this_tick = 0usize;
-    while next_offer <= TOTAL && sent_this_tick < BURST_LIMIT {
-      let payload = format!("msg-{next_offer}");
-      next_offer += 1;
-      if let OfferOutcome::Sent(env) = delivery.offer(payload) {
-        sent_this_tick += 1;
+    for _ in 0..BURST_LIMIT {
+      if let Some(TakeOutcome::Sent(env)) = delivery.take_next() {
         forward_with_random_drop(env, &mut acker, &mut rng, &mut delivered, &mut wire_replies);
       }
-      if next_offer > TOTAL {
-        assert!(delivery.upstream_finished());
-      }
+    }
+    if delivery.phase() == DeliveryPhase::Open && delivery.control_queue().is_empty() {
+      assert!(delivery.upstream_finished());
     }
 
     drain_wire_replies(&mut delivery, &mut wire_replies);
@@ -489,24 +504,23 @@ fn not_be_delivered_when_concurrent_idle_stopping() {
   let mut harness = DeliveryHarness::new(&[]);
   assert!(harness.delivery.idle_transport());
 
+  // The stage takes the message it had asked for before the transport stopped. The others wait.
   for round in 1..=5 {
-    let watch_seq = SeqNo::new((round * 2 - 1) as u64);
-    let unwatch_seq = SeqNo::new((round * 2) as u64);
-    assert_eq!(harness.delivery.offer(format!("Watch({round})")), OfferOutcome::Buffered(watch_seq));
-    assert_eq!(harness.delivery.offer(format!("Unwatch({round})")), OfferOutcome::Buffered(unwatch_seq));
+    harness.offer_and_transmit(format!("Watch({round})"));
+    harness.offer_and_transmit(format!("Unwatch({round})"));
     assert!(harness.delivery.resend().is_none());
   }
-
   assert!(harness.delivered.is_empty());
   assert!(harness.reply_probe.is_empty());
-  assert_eq!(harness.delivery.unacknowledged().len(), 10);
+  assert_eq!((harness.delivery.unacknowledged().len(), harness.delivery.control_queue().len()), (1, 9));
 
   assert!(harness.delivery.stop());
   assert_eq!(harness.delivery.phase(), DeliveryPhase::Stopped);
   assert!(harness.delivery.quarantine_on_stop());
   assert_eq!(harness.delivery.dead_letters().len(), 10);
-  assert_eq!(harness.delivery.offer("Watch(echo)".to_string()), OfferOutcome::Rejected);
-  assert_eq!(harness.delivery.offer("Terminated(echo)".to_string()), OfferOutcome::Rejected);
+  for late in ["Watch(echo)", "Terminated(echo)"] {
+    assert_eq!(harness.delivery.send(late.to_string()), Err((SendRefusal::Ended, late.to_string())));
+  }
 
   assert!(harness.delivered.is_empty());
   assert!(harness.reply_probe.is_empty());
@@ -516,16 +530,15 @@ fn not_be_delivered_when_concurrent_idle_stopping() {
 /// Handles the notice that `request_clear` queued.
 fn clear_after_notice(delivery: &mut SystemMessageDelivery<String>, uid: u64) {
   assert!(delivery.request_clear(uid));
-  let notice = *delivery.clear_notices().first().expect("a queued notice");
-  assert!(delivery.clear_delivery(notice));
+  assert!(matches!(delivery.take_next(), Some(TakeOutcome::ClearHandled { .. })));
 }
 
 // `SystemMessageDelivery.scala:278-283` compares incarnation numbers, so the UIDs may have any order.
 #[test]
 fn a_clear_for_an_incarnation_the_stage_has_not_seen_keeps_the_messages() {
   for (first, second) in [(100, 500), (500, 100)] {
-    let mut delivery = SystemMessageDelivery::new(first, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS);
-    assert!(matches!(delivery.offer("m1".to_owned()), OfferOutcome::Sent(_)));
+    let mut delivery = SystemMessageDelivery::new(first, MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS);
+    assert!(matches!(send_and_take(&mut delivery, "m1".to_owned()), Some(TakeOutcome::Sent(_))));
     assert!(delivery.new_incarnation(second));
     clear_after_notice(&mut delivery, second);
     assert_eq!(delivery.dead_letters(), &[] as &[String], "UID {first} was followed by {second}");
@@ -535,10 +548,10 @@ fn a_clear_for_an_incarnation_the_stage_has_not_seen_keeps_the_messages() {
 #[test]
 fn a_clear_for_the_earlier_incarnation_applies_after_the_stage_moved_on() {
   for (first, second) in [(100, 500), (500, 100)] {
-    let mut delivery = SystemMessageDelivery::new(first, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS);
+    let mut delivery = SystemMessageDelivery::new(first, MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS);
     assert!(delivery.new_incarnation(second));
-    assert!(matches!(delivery.offer("m1".to_owned()), OfferOutcome::Sent(_)));
-    assert!(matches!(delivery.offer("m2".to_owned()), OfferOutcome::Sent(_)));
+    assert!(matches!(send_and_take(&mut delivery, "m1".to_owned()), Some(TakeOutcome::Sent(_))));
+    assert!(matches!(send_and_take(&mut delivery, "m2".to_owned()), Some(TakeOutcome::Sent(_))));
     clear_after_notice(&mut delivery, first);
     assert_eq!(delivery.dead_letters(), &["m1", "m2"], "UID {first} was followed by {second}");
   }
@@ -548,9 +561,9 @@ fn a_clear_for_the_earlier_incarnation_applies_after_the_stage_moved_on() {
 /// (`SystemMessageDelivery.scala:215-236,302-309`).
 #[test]
 fn a_resend_that_notices_a_new_incarnation_sends_the_message_it_took() {
-  let mut delivery = SystemMessageDelivery::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS);
-  assert!(matches!(delivery.offer("m1".to_owned()), OfferOutcome::Sent(_)));
-  assert!(matches!(delivery.offer("m2".to_owned()), OfferOutcome::Sent(_)));
+  let mut delivery = SystemMessageDelivery::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS);
+  assert!(matches!(send_and_take(&mut delivery, "m1".to_owned()), Some(TakeOutcome::Sent(_))));
+  assert!(matches!(send_and_take(&mut delivery, "m2".to_owned()), Some(TakeOutcome::Sent(_))));
   assert!(delivery.resend_tick());
   assert!(delivery.new_incarnation(ADDRESS_B_UID + 1));
 
@@ -560,8 +573,59 @@ fn a_resend_that_notices_a_new_incarnation_sends_the_message_it_took() {
   assert!(delivery.unacknowledged().is_empty());
   assert!(delivery.resend().is_none(), "the rest of the queue is gone");
 
-  let OfferOutcome::Sent(next) = delivery.offer("m3".to_owned()) else {
+  let Some(TakeOutcome::Sent(next)) = send_and_take(&mut delivery, "m3".to_owned()) else {
     panic!("the new incarnation accepts messages");
   };
   assert_eq!(next.seq_no(), SeqNo::new(1), "numbering starts over");
+}
+
+/// Every entry goes through one queue (`Association.scala:588,449-452`), so a notice is handled before the
+/// messages that were sent after it.
+#[test]
+fn a_clear_notice_is_handled_before_the_messages_sent_after_it() {
+  let mut delivery = SystemMessageDelivery::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS);
+  assert!(matches!(send_and_take(&mut delivery, "m1".to_owned()), Some(TakeOutcome::Sent(_))));
+  assert!(delivery.new_incarnation(ADDRESS_B_UID + 1));
+  assert_eq!(delivery.send("m2".to_owned()), Ok(()));
+  assert!(delivery.request_clear(ADDRESS_B_UID));
+  assert_eq!(delivery.send("m3".to_owned()), Ok(()));
+
+  let mut sent = Vec::new();
+  while let Some(outcome) = delivery.take_next() {
+    match outcome {
+      | TakeOutcome::Sent(env) => sent.push((env.payload().clone(), env.seq_no().raw())),
+      | TakeOutcome::ClearHandled { cleared } => assert!(cleared),
+      | other => panic!("unexpected outcome: {other:?}"),
+    }
+  }
+  assert_eq!(sent, [("m2".to_owned(), 1), ("m3".to_owned(), 1)], "the notice cleared `m2`, and not `m3`");
+  assert_eq!(delivery.dead_letters(), ["m1", "m2"]);
+}
+
+/// A full control queue quarantines the peer, and the notice is lost with it (`Association.scala:447-452`).
+#[test]
+fn a_full_control_queue_quarantines_the_peer() {
+  let mut delivery = SystemMessageDelivery::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, 1, GIVE_UP_TICKS);
+  assert_eq!(delivery.send("m1".to_owned()), Ok(()));
+  assert_eq!(delivery.send("m2".to_owned()), Err((SendRefusal::QueueFull, "m2".to_owned())));
+  assert!(delivery.peer_quarantined());
+  assert_eq!(delivery.control_queue(), &[QueuedControl::System("m1".to_owned())]);
+  assert!(matches!(delivery.take_next(), Some(TakeOutcome::Sent(_))));
+  assert_eq!(delivery.send("m3".to_owned()), Err((SendRefusal::Quarantined, "m3".to_owned())));
+}
+
+/// The callbacks of a Pekko stage have no limit, so no reply is dropped however many wait.
+#[test]
+fn every_reply_of_the_peer_is_queued() {
+  let mut delivery = SystemMessageDelivery::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, CONTROL_QUEUE_SIZE, GIVE_UP_TICKS);
+  for n in 1..=1000 {
+    assert!(matches!(send_and_take(&mut delivery, format!("m{n}")), Some(TakeOutcome::Sent(_))));
+  }
+  for seq in 1..=1000 {
+    assert!(delivery.defer_reply(SystemMessageReply::new(ReplyKind::Ack, ADDRESS_B_UID, SeqNo::new(seq))));
+  }
+  while delivery.begin_reply().is_some() {
+    assert!(delivery.complete_reply().is_some());
+  }
+  assert!(delivery.unacknowledged().is_empty());
 }

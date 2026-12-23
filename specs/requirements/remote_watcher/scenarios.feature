@@ -26,12 +26,6 @@ Feature: Remote watching of nodes with watched actors
     When the node is reported reachable again
     Then the node stays quarantined, receives no heartbeat, and is not announced again
 
-  @SCN-RWT-005 @EARS-RWT-004 @EARS-RWT-005 @status:reverse-draft
-  Scenario: Commands are deferred during publication and rejected after stop
-    Given an AddressTerminated publication in progress
-    When actors are watched and unwatched, the publication finishes, and the watcher is stopped
-    Then commands during the publication are deferred, commands afterwards apply, and commands after stop are rejected
-
   @SCN-RWT-006 @EARS-RWT-006 @status:reverse-draft
   Scenario: Local watchers learn that an unreachable or unknown node terminated
     Given local actors that watch actors on a node that never answers or whose host cannot be resolved

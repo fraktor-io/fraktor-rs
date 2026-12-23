@@ -93,7 +93,6 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.watched_node_unreachable_emits_once
 #print axioms RemoteDomain.Proofs.watched_node_first_watch_starts_over
 #print axioms RemoteDomain.Proofs.watched_node_unregister_keeps_reachability
-#print axioms RemoteDomain.Proofs.reentrancy_decision_spec
 #print axioms RemoteDomain.Proofs.tcp_magic_setting_rejects_short
 #print axioms RemoteDomain.Proofs.tcp_magic_setting_takes_first_four
 #print axioms RemoteDomain.Proofs.first_occurrence_loop_spec

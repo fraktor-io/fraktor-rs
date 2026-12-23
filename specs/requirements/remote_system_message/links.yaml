@@ -25,7 +25,8 @@ scenarios:
     - receiptIsInOrder
     - checksUidAtReceipt
     quint_actions:
-    - offer
+    - send
+    - takeMessage
     - receive
     - acceptReply
     - beginReply
@@ -143,8 +144,9 @@ scenarios:
     - withinCapacity
     - retainsUnacknowledged
     quint_actions:
-    - offer
-    - clearDelivery
+    - send
+    - takeMessage
+    - takeClear
     - newIncarnation
     mbt_replays:
     - mbt-replays/remote-system-message.json
@@ -165,7 +167,8 @@ scenarios:
     quint_actions:
     - waitWithoutAck
     - stopStage
-    - offer
+    - send
+    - takeMessage
     - resendTick
     - requestClear
     - newIncarnation
@@ -212,7 +215,8 @@ scenarios:
     quint_actions:
     - acceptReply
     - newIncarnation
-    - offer
+    - send
+    - takeMessage
     - resendTick
     - resend
     - beginReply
@@ -236,9 +240,10 @@ scenarios:
     - withinCapacity
     - retainsUnacknowledged
     quint_actions:
-    - offer
+    - send
+    - takeMessage
     - requestClear
-    - clearDelivery
+    - takeClear
     - newIncarnation
     mbt_replays:
     - mbt-replays/remote-system-message.json
@@ -257,7 +262,7 @@ scenarios:
     - clearsOnlyNoticedIncarnation
     quint_actions:
     - requestClear
-    - clearDelivery
+    - takeClear
     - newIncarnation
     mbt_replays:
     - mbt-replays/remote-system-message.json
