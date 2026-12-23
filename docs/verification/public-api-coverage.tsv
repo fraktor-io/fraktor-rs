@@ -3805,6 +3805,7 @@ pub fn fraktor_actor_port::CompletionSignal::wait(&self)	typed-extension-initial
 pub fn fraktor_actor_port::DeadLetterTrampoline::run(&self, job: DeadLetterJob)	gap-ports
 pub fn fraktor_actor_port::DeadlineTimer::schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutor::execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution>	gap-ports
+pub fn fraktor_actor_port::DispatcherExecutor::is_at_full_throttle(&self) -> bool	std-fork-join-throttle
 pub fn fraktor_actor_port::DispatcherExecutor::shutdown(&self)	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports

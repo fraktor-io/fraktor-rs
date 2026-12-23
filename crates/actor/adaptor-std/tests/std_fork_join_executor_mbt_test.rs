@@ -34,6 +34,9 @@
 //! - Not observable: a signal for a task that has one already
 //!   (`DuplicateWake`). It wakes a worker for nothing and changes no result, so
 //!   `quint test`, Apalache, and the Lean proof of `wakesPeer` cover it.
+//! - Not observable: that a signalled worker counts as active before it takes
+//!   its task, because each step ends once the signals are answered. The unit
+//!   test `a_pool_is_full_only_while_no_worker_is_free` covers it.
 
 use std::{
   cell::RefCell,

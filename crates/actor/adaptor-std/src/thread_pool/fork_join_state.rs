@@ -100,8 +100,10 @@ impl ForkJoinState {
     }
   }
 
-  /// Counts a worker whose thread ends after the shutdown as absent.
-  pub(super) const fn leave(&mut self) {
+  /// Counts the worker `slot`, whose thread ends after the shutdown, as absent
+  /// until another thread arrives for it.
+  pub(super) fn leave(&mut self, slot: usize) {
+    self.slots[slot].arrived = false;
     self.absent += 1;
   }
 

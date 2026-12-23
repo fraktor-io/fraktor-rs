@@ -57,6 +57,8 @@ fn a_pool_is_full_only_while_no_worker_is_free() {
   assert!(state.is_at_full_throttle());
 
   state.shut_down();
-  state.leave();
+  state.leave(1);
   assert!(!state.is_at_full_throttle(), "a thread has ended");
+  state.arrive(1);
+  assert!(state.is_at_full_throttle(), "another thread has come for the worker");
 }

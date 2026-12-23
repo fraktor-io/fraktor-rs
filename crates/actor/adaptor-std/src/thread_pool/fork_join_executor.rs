@@ -176,7 +176,7 @@ impl Shared {
         return Some(task);
       }
       if state.is_shutdown() {
-        state.leave();
+        state.leave(slot);
         return None;
       }
       state.fall_asleep(slot);

@@ -41,8 +41,16 @@ pub trait DispatcherExecutor: Send + Sync {
   /// task would only wait. The answer can be out of date once it arrives.
   ///
   /// Mirrors `LoadMetrics.atFullThrottle` (`AbstractDispatcher.scala:69-71`).
-  /// An executor that makes its threads on demand counts those it has, so it
-  /// answers `true` before it has made one (`AbstractDispatcher.scala:535`).
+  /// Each executor of Pekko compares its active threads with a number of its
+  /// own. The fork-join pool takes its configured parallelism, so it is not
+  /// full before it has a thread (`ForkJoinExecutorConfigurator.scala:72`).
+  /// The thread pool takes the threads that exist, so it is full while it has
+  /// none (`AbstractDispatcher.scala:535`).
+  ///
+  /// A sender asks this on its own thread, once for each member it looks at
+  /// (`BalancingDispatcher.scala:114-120`), so the answer must be cheap and
+  /// must not wait for a thread to become free.
+  ///
   /// An executor that cannot tell answers `false`, as `BalancingDispatcher`
   /// treats one without `LoadMetrics` (`BalancingDispatcher.scala:116-119`).
   fn is_at_full_throttle(&self) -> bool {

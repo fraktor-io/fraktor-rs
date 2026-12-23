@@ -11,7 +11,10 @@
 // thread after an unwind are Rust-specific paths with no upstream counterpart.
 // `isAtFullThrottle` is `PekkoForkJoinPool.atFullThrottle`
 // (`ForkJoinExecutorConfigurator.scala:72`): as many active threads as the
-// pool has. A worker on its way to a task is active, and an ended one is not.
+// configured parallelism, here two. An ended worker is not active. Pekko's code
+// does not settle whether a signalled worker is active before it takes its
+// task. Here it is, as one more task would wait. `Asleep` also stands for a
+// worker whose thread has not come yet.
 //
 // Two workers. Each owns a local queue, which takes what its own callback
 // submits; `outside` takes every other submission. A task's id is its place in
