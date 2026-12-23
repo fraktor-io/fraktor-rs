@@ -37471,6 +37471,10 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/fanout_publisher_behavior_spec.rs
+    tests_not_counted:
+    - test: subscription_timeout_counts_from_the_latest_time_the_materializer_was_given
+      kind: auxiliary
+      reason: "Auxiliary test of the materializer's subscription clock: a time that goes back does not move it, and derived materializers share it (#2535). It is not a case of FanoutPublisherBehaviorSpec.scala."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InstrumentationPointsSpec.scala
