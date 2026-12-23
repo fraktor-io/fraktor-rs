@@ -46,10 +46,12 @@ impl<T> Clone for SubSourceOutlet<T> {
 }
 impl<T: Send + 'static> SubSourceOutlet<T> {
   /// Creates an outlet of the running stage of `cx` whose demand runs `handler`.
+  ///
+  /// The stage releases `handler` after the outlet has closed, not only when the stage stops.
   pub fn new(cx: &mut StageContext<'_>, mut handler: impl SubSourceOutletHandler<T> + 'static) -> Self {
     let slot = Arc::new(LockCell::new(None::<Self>));
     let shared = slot.clone();
-    let dispatcher = cx.async_callback(move |cx, command: SubSinkCommand| {
+    let dispatch = move |cx: &mut StageContext<'_>, command: SubSinkCommand| {
       let Some(outlet) = shared.with(|slot| slot.clone()) else {
         return Ok(());
       };
@@ -63,16 +65,21 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
         }
         true
       });
-      match command {
+      let outcome = match command {
         | _ if !open => Ok(()),
         | SubSinkCommand::RequestOne => handler.on_pull(cx, &outlet),
         | SubSinkCommand::Cancel(cause) => handler.on_downstream_finish(cx, &outlet, cause),
+      };
+      if outlet.is_closed() {
+        cx.release_closed_substreams();
       }
-    });
-    let outlet = Self { flags: Arc::new(LockCell::new(Flags::default())), source: SubSource::new(dispatcher) };
-    slot.with(|slot| *slot = Some(outlet.clone()));
-    cx.own_substream(Box::new(outlet.clone()));
-    outlet
+      outcome
+    };
+    cx.substream(Box::new(dispatch), |callback| {
+      let outlet = Self { flags: Arc::new(LockCell::new(Flags::default())), source: SubSource::new(callback) };
+      slot.with(|slot| *slot = Some(outlet.clone()));
+      outlet
+    })
   }
 
   /// Returns the source this outlet feeds; materialize it once.

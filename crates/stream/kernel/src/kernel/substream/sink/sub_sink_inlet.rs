@@ -45,10 +45,12 @@ impl<T> Clone for SubSinkInlet<T> {
 }
 impl<T: Send + 'static> SubSinkInlet<T> {
   /// Creates an inlet of the running stage of `cx` whose events run `handler`.
+  ///
+  /// The stage releases `handler` after the inlet has closed, not only when the stage stops.
   pub fn new(cx: &mut StageContext<'_>, mut handler: impl SubSinkInletHandler<T> + 'static) -> Self {
     let slot = Arc::new(LockCell::new(None::<Self>));
     let shared = slot.clone();
-    let dispatcher = cx.async_callback(move |cx, event: SubstreamEvent<T>| {
+    let dispatch = move |cx: &mut StageContext<'_>, event: SubstreamEvent<T>| {
       let Some(inlet) = shared.with(|slot| slot.clone()) else {
         return Ok(());
       };
@@ -72,7 +74,7 @@ impl<T: Send + 'static> SubSinkInlet<T> {
           },
         }
       });
-      match delivered {
+      let outcome = match delivered {
         | Err(dropped) => {
           drop(dropped);
           Ok(())
@@ -80,13 +82,18 @@ impl<T: Send + 'static> SubSinkInlet<T> {
         | Ok(None) => handler.on_push(cx, &inlet),
         | Ok(Some(None)) => handler.on_upstream_finish(cx, &inlet),
         | Ok(Some(Some(error))) => handler.on_upstream_failure(cx, &inlet, error),
+      };
+      if inlet.is_closed() {
+        cx.release_closed_substreams();
       }
-    });
-    let flags = Flags { element: None, pulled: false, closed: false };
-    let inlet = Self { flags: Arc::new(LockCell::new(flags)), sink: SubSink::new(dispatcher) };
-    slot.with(|slot| *slot = Some(inlet.clone()));
-    cx.own_substream(Box::new(inlet.clone()));
-    inlet
+      outcome
+    };
+    cx.substream(Box::new(dispatch), |callback| {
+      let flags = Flags { element: None, pulled: false, closed: false };
+      let inlet = Self { flags: Arc::new(LockCell::new(flags)), sink: SubSink::new(callback) };
+      slot.with(|slot| *slot = Some(inlet.clone()));
+      inlet
+    })
   }
 
   /// Returns the sink this inlet drains; materialize it once.

@@ -6175,6 +6175,7 @@ pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_remote_stre
 pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_timer(&mut self, timer: StreamRefTimer) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver::resolve(&self, serialized: &str) -> Option<ActorPath>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver::to_serialization_format(&self, partner: &ActorPath) -> String	stream-ref-pairing
+pub fn fraktor_stream_kernel::kernel::substream::GroupByStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry, inherited: &Attributes) -> Result<StageLogic, StreamError>	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::GroupByStage::new(max_substreams: NonZeroUsize, key_for: impl Fn(&T) -> Result<K, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SplitStage::after(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SplitStage::when(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
