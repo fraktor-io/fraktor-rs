@@ -512,7 +512,7 @@ impl SharedTables {
     if let Some((head_dispatcher, router, paths)) = head {
       let Draft { path, props, mailbox: plan } = draft;
       let head_dispatcher = head_dispatcher.as_str();
-      let (capacities, mailbox) = match self.build_spawn_mailbox(plan, origin) {
+      let (setup, mailbox) = match self.build_spawn_mailbox(plan, origin) {
         | Ok(built) => built,
         | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
       };
@@ -533,7 +533,7 @@ impl SharedTables {
         origin,
         ActorRefKind::RouterHead,
         require_unique_name,
-        capacities,
+        setup,
       )?;
       let group_routees = paths
         .iter()
@@ -559,7 +559,7 @@ impl SharedTables {
     let logic = routing_logic_for_pool(&router_config.pool, router_config.hash_mapping(), || {
       self.router_context(router_config.router_dispatcher.as_deref())
     });
-    let (capacities, mailbox) = match self.build_spawn_mailbox(plan, origin) {
+    let (setup, mailbox) = match self.build_spawn_mailbox(plan, origin) {
       | Ok(built) => built,
       | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
     };
@@ -609,7 +609,7 @@ impl SharedTables {
       origin,
       ActorRefKind::RouterHead,
       require_unique_name,
-      capacities,
+      setup,
     );
     let head_ref = match installed {
       | Ok(head_ref) => head_ref,
@@ -748,7 +748,7 @@ impl SharedTables {
   /// its endpoint holds what is sent to the pool.
   fn start_held_pool_routees(&self, head: &ActorRef, pool: PoolRoutees) -> Result<(), ConfigurationException> {
     let mut initial_routees = Vec::with_capacity(pool.routees.len());
-    for PreparedRoutee { path, props, mailbox: (capacities, mailbox) } in pool.routees {
+    for PreparedRoutee { path, props, mailbox: (setup, mailbox) } in pool.routees {
       let routee_ref =
         ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox));
       let result = self.install_actor(
@@ -761,7 +761,7 @@ impl SharedTables {
         SpawnOrigin::Inherited,
         ActorRefKind::Child,
         false,
-        capacities,
+        setup,
       );
       let Ok(routee_ref) = result else {
         pool.endpoint.set_routees(initial_routees);

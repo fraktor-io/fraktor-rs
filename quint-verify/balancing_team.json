@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/balancing_team.qnt",
+  "main": "balancing_team",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 90,
+  "full_max_steps": 3,
+  "full_timeout_sec": 600
+}

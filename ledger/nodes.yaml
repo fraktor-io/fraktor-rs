@@ -1933,14 +1933,12 @@ nodes:
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/BalancingDispatcherSpec.scala
   name: actor-tests:BalancingDispatcherSpec
-  # Balancing の dispatcher（#258）待ち。mailbox.rs は名前の一致で、仕事を分け合う実装は無い（#1268）。
-  # 2026-12-06 の確認（main 0bd2eee）：Dispatchers は DispatcherKind::Balancing を登録できるが、共有のキューと仕事の盗みは無く、原典 L63 の have fast actor stealing work from slow actor は書けない。
   kind: test
   pekko:
     module: actor-tests
     class: BalancingDispatcherSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -1951,14 +1949,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/balancing_dispatcher_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/routing/BalancingSpec.scala
   name: actor-tests:BalancingSpec
   kind: test
@@ -1966,7 +1965,7 @@ nodes:
     module: actor-tests
     class: BalancingSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -1977,14 +1976,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/balancing_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala
   name: actor-tests:BoundedBlockingQueueSpec
   kind: test
@@ -3091,6 +3091,12 @@ nodes:
     - test: a_rejected_message_names_its_receiver_after_the_dispatcher
       kind: auxiliary
       reason: "#2398 で追加した、メッセージを断られたときの 2 つの報告の順と受け手のパスを確かめる補助試験（Dispatch.scala:136-149、:172-179）。原典のケースではない。"
+    - test: a_rejected_run_of_a_teammate_names_the_addressee_after_the_dispatcher
+      kind: auxiliary
+      reason: "#70 で追加した、balancing の dispatcher が忙しい宛先の代わりに起こす仲間の実行を断られたとき、報告が宛先を名指しすることを確かめる補助試験（BalancingDispatcher.scala:106-124、Dispatch.scala:172-179）。原典のケースではない。"
+    - test: a_rejected_run_for_a_kept_message_names_the_starting_member_after_the_dispatcher
+      kind: auxiliary
+      reason: "#70 で追加した、開始の前に送られた通が balancing の仲間を起こし、その実行を断られたとき、報告が開始するアクターを名指しすることを確かめる補助試験（RepointableActorRef.scala:242-243、Dispatch.scala:172-179）。原典のケースではない。"
     - test: a_rejected_stop_names_its_receiver_after_the_dispatcher
       kind: auxiliary
       reason: "#2398 で追加した、stop を断られたときの 2 つの報告を確かめる補助試験（Dispatch.scala:166-170）。原典のケースではない。"

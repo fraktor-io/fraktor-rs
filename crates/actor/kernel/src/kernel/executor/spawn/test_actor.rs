@@ -87,7 +87,7 @@ impl SharedTables {
   ) -> Result<ActorRef, ActorCreationError> {
     let Draft { path, props, mailbox: plan } = draft;
     let built = self.build_spawn_mailbox(plan, origin);
-    let (capacities, mailbox) = match built {
+    let (setup, mailbox) = match built {
       | Ok(built) => built,
       | Err(payload) => {
         let problem = Self::queue_problem(&path, &props);
@@ -105,7 +105,7 @@ impl SharedTables {
       origin,
       ActorRefKind::TestActor,
       require_unique_name,
-      capacities,
+      setup,
       Some(handle),
     )
   }

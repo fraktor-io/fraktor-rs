@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/balancing_team.qnt",
+  "source": "crates/actor/bundle/tests/balancing_team_pool_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "balancing-team-pool-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "balancing_team_pool_mbt",
+  "test": "the_pool_shares_the_messages_as_the_model_does",
+  "job": "quint",
+  "step": "ActorSelection ask and resolve_one MBT"
+}
