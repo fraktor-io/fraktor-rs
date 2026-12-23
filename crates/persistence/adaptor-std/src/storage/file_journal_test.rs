@@ -697,7 +697,7 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
 #[test]
 fn highest_sequence_nr_waits_for_a_write_that_the_driver_gave_up() {
   let dir = TempDir::new("late-write");
-  let mut journal = FileJournal::open(dir.path()).expect("open");
+  let journal = FileJournal::open(dir.path()).expect("open");
   let hasty = SyncDriver::new().with_timeout(dilated(Duration::from_millis(50)));
   let (release, held) = mpsc::channel::<()>();
   journal.executor.submit(Box::new(move || held.recv().expect("released")));
