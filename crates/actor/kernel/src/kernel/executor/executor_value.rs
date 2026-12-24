@@ -1515,6 +1515,13 @@ impl Executor {
     self.shared.initialized.load(Ordering::Acquire)
   }
 
+  /// Returns whether the default dispatcher runs on a thread pool rather than
+  /// the caller-driven manual list.
+  #[cfg(feature = "blocking-api")]
+  pub(crate) fn has_default_pool(&self) -> bool {
+    self.shared.dispatcher_execution_context.has_default_pool()
+  }
+
   /// Notes that the system has been told to end, as `terminate()` does first
   /// (`ActorSystem.scala:1121`).
   pub(crate) fn mark_told_to_end(&self) {

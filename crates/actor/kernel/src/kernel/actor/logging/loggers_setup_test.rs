@@ -356,3 +356,97 @@ fn with_setup_and_failure_catcher_catches_panicking_configured_logger_during_sta
   assert!(caught.load(Ordering::SeqCst), "explicit failure_catcher must be active before configured loggers start");
   assert!(outcome.is_err(), "system startup must fail when the configured logger panics during initialization");
 }
+
+/// #2770: In a mixed-dispatcher system where some dispatchers have threads
+/// and `pekko.actor.default-dispatcher` is caller-driven, waiting for a
+/// configured logger during startup must keep driving pending work on the
+/// caller-driven list until the logger replies or the startup timeout elapses.
+#[cfg(feature = "blocking-api")]
+#[test]
+fn mixed_dispatcher_startup_drives_caller_driven_work_while_waiting_for_logger() {
+  use alloc::boxed::Box;
+  use core::result::Result as CoreResult;
+  use fraktor_actor_port::{
+    DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  };
+  use std::thread;
+
+  use crate::kernel::actor::actor_ref::ActorRef;
+  use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+  use crate::kernel::tests::{dilated, CondvarSignal};
+
+  struct CondvarSignals;
+  impl WakeSignalFactory for CondvarSignals {
+    fn new_signal(&self) -> Box<dyn WakeSignal> {
+      Box::new(CondvarSignal::new())
+    }
+  }
+
+  struct ThreadPerTask;
+  impl DispatcherExecutor for ThreadPerTask {
+    fn execute(&self, runnable: Runnable) -> CoreResult<(), RejectedExecution> {
+      thread::spawn(move || runnable.run());
+      Ok(())
+    }
+
+    fn shutdown(&self) {}
+  }
+
+  struct ThreadPerTaskFactory;
+  impl DispatcherExecutorFactory for ThreadPerTaskFactory {
+    fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+      Box::new(ThreadPerTask)
+    }
+
+    fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+      Box::new(ThreadPerTask)
+    }
+  }
+
+  struct CallerDrivenReplier;
+  impl Actor for CallerDrivenReplier {
+    fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if let Some(reply_to) = message.downcast_ref::<ActorRef>() {
+        context.tell(reply_to, LoggerInitialized);
+      }
+      Ok(())
+    }
+  }
+
+  struct PooledDelegatingLogger;
+  impl Actor for PooledDelegatingLogger {
+    fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if message.is::<InitializeLogger>() {
+        let reply_to = context.sender();
+        // Yield briefly on the worker thread so the startup thread observes an
+        // initially empty caller-driven list before this logger queues work on
+        // the caller-driven default dispatcher.
+        thread::sleep(dilated(Duration::from_millis(15)));
+        let helper = context
+          .actor_of(Props::new(|| CallerDrivenReplier).with_dispatcher(DEFAULT_DISPATCHER_ID), "reply-helper")
+          .expect("caller-driven helper must be created");
+        context.tell(&helper, reply_to);
+      }
+      Ok(())
+    }
+  }
+
+  let dispatchers = Dispatchers::with_defaults().with_executor(
+    "logger-pool",
+    Arc::from(Box::new(ThreadPerTaskFactory) as Box<dyn DispatcherExecutorFactory>),
+    Throughput::new(1),
+  );
+  let setup = ActorSystemSetup::empty()
+    .and(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
+    .and(dispatchers)
+    .and(LoggingSettings::defaults().with_logger_startup_timeout(dilated(Duration::from_millis(400))))
+    .and(
+      LoggersSetup::defaults()
+        .with_loggers_dispatcher("logger-pool")
+        .with_loggers(vec![LoggerSpec::new("PooledDelegating", Props::new(|| PooledDelegatingLogger))]),
+    );
+
+  let system = ActorSystem::try_with_setup("MixedDispatcherLoggerBoot", Arc::new(ChannelBoundary::new()), setup)
+    .expect("mixed-dispatcher startup must drive caller-driven work while waiting for loggers");
+  drop(system.terminate());
+}
