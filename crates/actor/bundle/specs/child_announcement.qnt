@@ -17,7 +17,7 @@
 //
 // The kernel announces the child only to a parent that logs it or that has
 // closed, before the parent has the child among its children
-// (`SharedTables::queue_before_messages`), as upstream does
+// (`SharedTables::queue_create`), as upstream does
 // (`dungeon/Children.scala:321, 348`). `pekko` follows the same history with
 // every parent told. The invariant states that the two never differ, so leaving
 // the announcement out is not seen.

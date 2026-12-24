@@ -18,23 +18,27 @@
 //! child on a thread of its own.
 //!
 //! The creator's thread stops where the creation calls code of the user, and
-//! the replay lets it go on, or throw, as the next step says:
+//! before it shows a child that has asked for its first run. The replay lets it
+//! go on, or throw, as the next step says:
 //!
 //! | step | where the creator's call is after it |
 //! |---|---|
 //! | `Reserve` | in the factory that makes the queue of the child, or it has returned an error |
 //! | `Refuse` | the factory has thrown, and the call has returned an error |
-//! | `Show` | in `register` of the dispatcher's interceptor, or it has returned an error |
+//! | `Enter` | between two locks: the child has asked for its first run and has no name yet; or the call has returned an error |
+//! | `Show` | in `register` of the dispatcher's interceptor, or it has returned the child or an error |
 //! | `Start` | it has returned the child |
 //! | `Throw` | `register` has thrown, and the call has unwound |
 //!
 //! The replay's own thread does the rest: another creation asks for the name,
-//! somebody sends to the child or stops `/user`, and the pool runs its ticket.
+//! somebody sends to the child or stops its parent, and the pools of the child
+//! and of its parent run their tickets (`Run`, `RunParent`).
 //!
 //! After each step the replay compares how far the creator is, who has the
-//! name, what waits in the child's mailbox, and what became of the parent. A
-//! child that somebody can find must have all it needs by then, so the replay
-//! looks at it as soon as the creator, which has shown it, holds no lock.
+//! name, what waits in the mailboxes of the child and of its parent, and what
+//! became of the parent. A child that is shown in the section that gives it its
+//! entry must have its `Create` by then, so the replay looks at it as soon as
+//! the creator holds no lock.
 
 use core::cell::RefCell;
 use core::result;
@@ -56,7 +60,7 @@ use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::dispatch::message_queue::{MessageQueue, MessageQueueFactory, UnboundedQueue};
 use crate::kernel::dispatch::{Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::tests::{
-  assert_all_rejected, assert_rejects_mutants_at, named_mbt_config, pick_bool, rejected_as_named, run_mbt, Rival,
+  assert_all_rejected, assert_rejects_mutants_at, named_mbt_config, pick_i64, rejected_as_named, run_mbt, Rival,
   RivalLocks, TraceMutant,
 };
 use alloc::boxed::Box;
@@ -64,17 +68,31 @@ use alloc::boxed::Box;
 const SPEC: &str = "../../crates/actor/bundle/specs/actor_creation.qnt";
 const SEED: &str = "0x2439";
 const SAMPLES: usize = 500;
-const STEPS: usize = 9;
+const STEPS: usize = 11;
 const CHILD: &str = "child";
 /// The mailbox of the child.
 const STOPS_THE_CREATOR: &str = "stops-the-creator";
+/// The dispatcher of a parent that is an ordinary actor.
+const PARENTS: &str = "parents";
 /// How long the creator gets to its next stop.
 const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Who creates the child, and who starts it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+  /// `/user` creates it, and starts it at once.
+  AtOnce,
+  /// A suspended parent creates it, and starts it at once.
+  BelowASuspendedParent,
+  /// Somebody outside of the parent creates it, and the parent starts it.
+  Later,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Creator {
   Begins,
   Builds,
+  Asks,
   Registers,
   Done,
   Refused,
@@ -94,6 +112,16 @@ enum Parent {
   Lives,
   WaitsForTheChild,
   Ended,
+}
+
+/// What waits in the mailbox of a parent that starts the child later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mail {
+  Nothing,
+  Supervise,
+  Stop,
+  SuperviseThenStop,
+  StopThenSupervise,
 }
 
 /// What the other creation got.
@@ -118,6 +146,7 @@ struct CreationState {
   name: Name,
   in_table: bool,
   parent: Parent,
+  mail: Mail,
   other: Answer,
   create: Stage,
   suspends: Stage,
@@ -135,6 +164,7 @@ impl<'de> Deserialize<'de> for CreationState {
       name: usize,
       in_table: bool,
       parent: usize,
+      mail: usize,
       other: usize,
       create: usize,
       suspends: usize,
@@ -142,14 +172,16 @@ impl<'de> Deserialize<'de> for CreationState {
       stop: usize,
       scheduled: bool,
     }
-    use Creator::{Begins, Builds, Done, Refused, Registers, Threw};
+    use Creator::{Asks, Begins, Builds, Done, Refused, Registers, Threw};
+    use Mail::{Nothing, Stop, StopThenSupervise, Supervise, SuperviseThenStop};
     let spec = Spec::deserialize(deserializer)?;
     let stage = |stage: usize| [Stage::NotQueued, Stage::Queued, Stage::Handled, Stage::Lost][stage];
     Ok(Self {
-      creator: [Begins, Builds, Registers, Done, Refused, Threw][spec.creator],
+      creator: [Begins, Builds, Asks, Registers, Done, Refused, Threw][spec.creator],
       name: [Name::Free, Name::Reserved, Name::TheChild, Name::AnotherChild][spec.name],
       in_table: spec.in_table,
       parent: [Parent::Lives, Parent::WaitsForTheChild, Parent::Ended][spec.parent],
+      mail: [Nothing, Supervise, Stop, SuperviseThenStop, StopThenSupervise][spec.mail],
       other: [Answer::NotAsked, Answer::TheName, Answer::ARefusal][spec.other],
       create: stage(spec.create),
       suspends: stage(spec.suspends),
@@ -163,6 +195,8 @@ impl<'de> Deserialize<'de> for CreationState {
 /// Where the creator is.
 enum Report {
   Builds,
+  /// This child has asked for its first run, and its name is still reserved.
+  Asks(ActorRef),
   /// Its dispatcher registers this child.
   Registers(ActorRef),
   /// The creator's call is over, and has left the creator there.
@@ -271,7 +305,7 @@ impl CreatorThread {
 
   /// Lets the creator go on to its next stop, or throw.
   fn reply(&mut self, next: Next) -> Result {
-    let is_stopped = matches!(self.is_at, Creator::Builds | Creator::Registers);
+    let is_stopped = matches!(self.is_at, Creator::Builds | Creator::Asks | Creator::Registers);
     if is_stopped && self.replies.as_ref().is_some_and(|replies| replies.send(next).is_ok()) {
       self.wait()
     } else {
@@ -283,6 +317,10 @@ impl CreatorThread {
     let report = self.reports.recv_timeout(dilated(PATIENCE)).map_err(|_| mismatch("the creator gets to no stop"))?;
     self.is_at = match report {
       | Report::Builds => Creator::Builds,
+      | Report::Asks(child) => {
+        self.child = Some(child);
+        Creator::Asks
+      },
       | Report::Registers(child) => {
         self.child = Some(child);
         Creator::Registers
@@ -307,15 +345,74 @@ impl Drop for CreatorThread {
 /// A system in which a parent gets a child in the trace.
 struct Creation {
   executor: Arc<Executor>,
+  /// Runs the child.
   pool: HeldPool,
+  /// Runs its parent, unless that is `/user`.
+  parents: HeldPool,
   parent: ActorRef,
-  suspended: bool,
+  kind: Kind,
   creator: Option<CreatorThread>,
   records: Recorder,
   has_sent: bool,
   other: Answer,
   /// Set when somebody could find a child that was not complete.
   shown_too_early: Arc<AtomicBool>,
+}
+
+/// Creates a child of `parent` named [`CHILD`], the way `kind` says.
+fn create(
+  executor: &Executor,
+  parent: &ActorRef,
+  kind: Kind,
+  props: Props,
+) -> result::Result<ActorRef, ActorCreationError> {
+  match kind {
+    | Kind::AtOnce => executor.try_spawn_user(props, Some(CHILD)),
+    | Kind::BelowASuspendedParent => executor.spawn_named_child(parent, props, CHILD),
+    | Kind::Later => {
+      executor.try_spawn_child_from_weak(parent, props, Some(CHILD), SupervisorStrategy::default_strategy())
+    },
+  }
+}
+
+/// Follows the creator of a child of `parent` from lock to lock.
+struct Follower {
+  system: Weak<Executor>,
+  /// Has the ticket of the first run that the child asks for: its own, or the
+  /// one of a parent that starts it.
+  asked: HeldPool,
+  parent: ActorRef,
+  kind: Kind,
+  shown_too_early: Arc<AtomicBool>,
+}
+
+impl Follower {
+  /// Stops the creator before it shows a child that has asked for its first run,
+  /// and looks at a child that it has shown. Returns whether it is done.
+  fn look(&self) -> bool {
+    if SEAT.with_borrow(Option::is_none) {
+      return false;
+    }
+    let system = self.system.upgrade().expect("whoever takes a lock holds the system");
+    if let Some(child) = system.child_of(&self.parent, CHILD) {
+      let is_created = is_queued(&child, |message| matches!(message, SystemMessage::Create));
+      let is_complete = self.kind == Kind::AtOnce && is_created && system.has_entry(&child);
+      self.shown_too_early.store(!is_complete, Ordering::SeqCst);
+      return true;
+    }
+    let Some(child) = system.live_actor_at(&self.parent.path().with_child(CHILD)) else { return false };
+    let has_asked = match self.kind {
+      | Kind::AtOnce => false,
+      | Kind::BelowASuspendedParent => is_queued(&child, |message| matches!(message, SystemMessage::Suspend)),
+      | Kind::Later => is_queued(&self.parent, |message| matches!(message, SystemMessage::Supervise { .. })),
+    };
+    // The message comes first, and then the ticket.
+    let stops_here = has_asked && self.asked.held() > 0;
+    if stops_here {
+      stop_the_creator(Report::Asks(child));
+    }
+    stops_here
+  }
 }
 
 fn mismatch(what: &str) -> io::Error {
@@ -327,52 +424,46 @@ fn is_queued(at: &ActorRef, message: fn(&SystemMessage) -> bool) -> bool {
 }
 
 impl Creation {
-  fn new(suspended: bool) -> Self {
-    let (rival, pool) = (Rival::default(), HeldPool::default());
+  fn new(kind: Kind) -> Self {
+    let (rival, pool, parents) = (Rival::default(), HeldPool::default(), HeldPool::default());
     let dispatchers = Dispatchers::with_defaults()
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
-      .with_interceptor(DEFAULT_DISPATCHER_ID, Arc::new(StopsTheCreator));
+      .with_interceptor(DEFAULT_DISPATCHER_ID, Arc::new(StopsTheCreator))
+      .with_executor(PARENTS, Arc::new(parents.clone()), Throughput::new(5));
     let mut settings = DispatchSettings::new();
     let mailbox = MailboxKind::Custom(Arc::new(StopsTheCreator), MailboxSemantics::Unbounded);
     settings.set_mailbox_kind(STOPS_THE_CREATOR, mailbox);
     let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(settings);
     let locks = Arc::new(RivalLocks(Arc::clone(&rival)));
     let executor = executor_set_up(None, "ActorCreation", &Arc::new(ChannelBoundary::new()), setup, locks);
-    let parent = if suspended {
-      executor.try_spawn_user(Props::new(Recorder::default), None).unwrap()
-    } else {
+    let parent = if kind == Kind::AtOnce {
       executor.user_guardian().clone()
+    } else {
+      executor.try_spawn_user(Props::new(Recorder::default).with_dispatcher(PARENTS), None).unwrap()
     };
-    while pool.run_next() {}
-    if suspended {
+    while parents.run_next() {}
+    if kind == Kind::BelowASuspendedParent {
       executor.mailbox_of(&parent).unwrap().suspend();
     }
     let shown_too_early = Arc::new(AtomicBool::new(false));
-    let (system, creator, too_early) = (Arc::downgrade(&executor), parent.clone(), Arc::clone(&shown_too_early));
-    *rival.lock().unwrap() = Some(Box::new(move || {
-      let system = system.upgrade().expect("whoever takes a lock holds the system");
-      let Some(child) = system.child_of(&creator, CHILD) else { return false };
-      let is_complete = system.has_entry(&child)
-        && is_queued(&child, |message| matches!(message, SystemMessage::Create))
-        && (!suspended || is_queued(&child, |message| matches!(message, SystemMessage::Suspend)));
-      too_early.store(!is_complete, Ordering::SeqCst);
-      true
-    }));
+    let follower = Follower {
+      system: Arc::downgrade(&executor),
+      asked: if kind == Kind::Later { parents.clone() } else { pool.clone() },
+      parent: parent.clone(),
+      kind,
+      shown_too_early: Arc::clone(&shown_too_early),
+    };
+    *rival.lock().unwrap() = Some(Box::new(move || follower.look()));
     let (records, other) = (Recorder::default(), Answer::NotAsked);
-    Self { executor, pool, parent, suspended, creator: None, records, has_sent: false, other, shown_too_early }
+    Self { executor, pool, parents, parent, kind, creator: None, records, has_sent: false, other, shown_too_early }
   }
 
   fn reserve(&mut self) -> Result {
     let (executor, parent) = (Arc::clone(&self.executor), self.parent.clone());
-    let (records, suspended) = (self.records.clone(), self.suspended);
+    let (records, kind) = (self.records.clone(), self.kind);
     self.creator = Some(CreatorThread::start(move || {
       let props = Props::new(move || records.clone()).with_mailbox(STOPS_THE_CREATOR);
-      let created = if suspended {
-        executor.spawn_named_child(&parent, props, CHILD)
-      } else {
-        executor.try_spawn_user(props, Some(CHILD))
-      };
-      created.is_ok()
+      create(&executor, &parent, kind, props).is_ok()
     })?);
     Ok(())
   }
@@ -381,15 +472,15 @@ impl Creation {
   fn creator_goes(&mut self, next: Next) -> Result {
     self.creator.as_mut().ok_or_else(|| mismatch("the creator has not begun"))?.reply(next)?;
     if self.shown_too_early.load(Ordering::SeqCst) {
-      return Err(mismatch("others find a child without its `Create`, its suspends or its entry").into());
+      return Err(mismatch("others find a child that has not got all it needs yet").into());
     }
     Ok(())
   }
 
   fn ask(&mut self) {
-    if self.executor.try_spawn_user(Props::new(Recorder::default), Some(CHILD)).is_ok() {
+    if create(&self.executor, &self.parent, self.kind, Props::new(Recorder::default)).is_ok() {
       self.other = Answer::TheName;
-      while self.pool.run_next() {}
+      while self.parents.run_next() || self.pool.run_next() {}
     } else {
       self.other = Answer::ARefusal;
     }
@@ -402,12 +493,24 @@ impl Creation {
     Ok(())
   }
 
-  fn run(&self) -> Result {
-    if self.pool.run_next() {
+  /// Runs the parent once.
+  fn run_parent(&self) -> Result {
+    if self.parents.run_next() {
       Ok(())
     } else {
-      Err(mismatch("no run of the child waits for a thread").into())
+      Err(mismatch("no run of the parent waits for a thread").into())
     }
+  }
+
+  /// Runs the child once. A parent that waits for its end hears of it.
+  fn run(&self) -> Result {
+    if !self.pool.run_next() {
+      return Err(mismatch("no run of the child waits for a thread").into());
+    }
+    if self.records.stopped.load(Ordering::SeqCst) {
+      while self.parents.run_next() {}
+    }
+    Ok(())
   }
 
   fn child(&self) -> Option<&ActorRef> {
@@ -427,6 +530,13 @@ impl Creation {
   /// Tells what became of the parent. The end of `/user` brings the one of the
   /// system.
   fn state_of_the_parent(&self) -> Parent {
+    if self.kind != Kind::AtOnce {
+      return match self.executor.is_terminating(&self.parent) {
+        | true => Parent::WaitsForTheChild,
+        | false if self.executor.has_entry(&self.parent) => Parent::Lives,
+        | false => Parent::Ended,
+      };
+    }
     let (is_stopping, brings_the_end) = self
       .executor
       .inner
@@ -437,6 +547,22 @@ impl Creation {
       Parent::WaitsForTheChild
     } else {
       Parent::Lives
+    }
+  }
+
+  /// Tells what a parent that starts the child later has still to handle.
+  fn mail_of_the_parent(&self) -> Result<Mail> {
+    if self.kind != Kind::Later {
+      return Ok(Mail::Nothing);
+    }
+    let mail = self.parent.mailbox_endpoint().map(|mailbox| mailbox.queued_system_messages()).unwrap_or_default();
+    match mail.as_slice() {
+      | [] => Ok(Mail::Nothing),
+      | [SystemMessage::Supervise { .. }] => Ok(Mail::Supervise),
+      | [SystemMessage::Terminate] => Ok(Mail::Stop),
+      | [SystemMessage::Supervise { .. }, SystemMessage::Terminate] => Ok(Mail::SuperviseThenStop),
+      | [SystemMessage::Terminate, SystemMessage::Supervise { .. }] => Ok(Mail::StopThenSupervise),
+      | other => Err(mismatch(&format!("the parent has got {other:?}")).into()),
     }
   }
 
@@ -475,6 +601,7 @@ impl State<CreationDriver> for CreationState {
       name: creation.who_has_the_name(),
       in_table: creation.child().is_some_and(|child| creation.executor.has_entry(child)),
       parent: creation.state_of_the_parent(),
+      mail: creation.mail_of_the_parent()?,
       other: creation.other,
       create: creation.stage_of(|message| matches!(message, SystemMessage::Create), has_started.load(Ordering::SeqCst)),
       suspends: creation.stage_of(|message| matches!(message, SystemMessage::Suspend), is_suspended),
@@ -498,13 +625,14 @@ impl Driver for CreationDriver {
 
   fn step(&mut self, step: &Step) -> Result {
     if step.action_taken == "Init" {
-      self.0 = Some(Creation::new(pick_bool(step, "suspended")?));
+      let kinds = [Kind::AtOnce, Kind::BelowASuspendedParent, Kind::Later];
+      self.0 = Some(Creation::new(kinds[usize::try_from(pick_i64(step, "kind")?)?]));
       return Ok(());
     }
     let creation = self.0.as_mut().ok_or_else(|| mismatch("the trace has not begun"))?;
     match step.action_taken.as_str() {
       | "Reserve" => creation.reserve(),
-      | "Show" | "Start" => creation.creator_goes(Next::GoOn),
+      | "Enter" | "Show" | "Start" => creation.creator_goes(Next::GoOn),
       | "Refuse" | "Throw" => creation.creator_goes(Next::Throw),
       | "Ask" => {
         creation.ask();
@@ -515,6 +643,7 @@ impl Driver for CreationDriver {
         creation.executor.stop(&creation.parent);
         Ok(())
       },
+      | "RunParent" => creation.run_parent(),
       | "Run" => creation.run(),
       | other => Err(mismatch(&format!("unexpected action `{other}` of the creation")).into()),
     }
@@ -528,6 +657,7 @@ fn actor_creation_mbt() {
     "anEarlyMessageWaitsForTheStartTest",
     "aMessageAfterTheStartGetsARunTest",
     "aChildOfASuspendedParentTakesNoMessageTest",
+    "aChildOfASuspendedParentMayRunBeforeItIsShownTest",
     "aChildThatFailsToRegisterStartsWithTheNextMessageTest",
     "aSuspendStartsAChildThatFailsToRegisterTest",
     "aReservedNameIsRefusedTest",
@@ -535,6 +665,12 @@ fn actor_creation_mbt() {
     "aNameThatIsTakenIsRefusedTest",
     "aParentThatStopsDoesNotWaitForAReservationTest",
     "aParentThatStopsTakesAChildWithItThatHasNotStartedTest",
+    "aParentStartsAChildInItsOwnTurnTest",
+    "aParentMayShowTheChildFirstTest",
+    "aChildThatIsFoundStartsBeforeItsParentStopsTest",
+    "aParentThatIsStoppedFirstStartsNoChildTest",
+    "aParentThatHasEndedRefusesTheChildTest",
+    "aCreatorThatComesLateShowsNothingTest",
   ] {
     run_test(CreationDriver::default(), named_mbt_config(SPEC, run, SEED))
       .unwrap_or_else(|err| panic!("{run}: {err:#}"));
@@ -560,7 +696,7 @@ fn actor_creation_mbt_rejects_each_mutant() {
       mutant("showBeforeSuspendsTest", "pure val replayMode = ShowBeforeSuspends", |model, rust| {
         (model.suspends, rust.suspends) == (Stage::NotQueued, Stage::Queued)
       }),
-      "Show",
+      "Enter",
     ),
     (
       mutant("showBeforeTheTableTest", "pure val replayMode = ShowBeforeTheTable", |model, rust| {
@@ -578,7 +714,7 @@ fn actor_creation_mbt_rejects_each_mutant() {
       mutant("suspendsBringNoRunTest", "pure val replayMode = SuspendsBringNoRun", |model, rust| {
         (model.scheduled, rust.scheduled) == (false, true)
       }),
-      "Show",
+      "Enter",
     ),
     (
       mutant("startBringsNoRunTest", "pure val replayMode = StartBringsNoRun", |model, rust| {
@@ -609,6 +745,36 @@ fn actor_creation_mbt_rejects_each_mutant() {
         (model.parent, rust.parent) == (Parent::WaitsForTheChild, Parent::Ended)
       }),
       "StopParent",
+    ),
+    (
+      mutant("showBeforeSuperviseTest", "pure val replayMode = ShowBeforeSupervise", |model, rust| {
+        matches!((model.mail, rust.mail), (Mail::Nothing, Mail::Supervise) | (Mail::Stop, Mail::StopThenSupervise))
+      }),
+      "Enter",
+    ),
+    (
+      mutant("askBeforeTheTableTest", "pure val replayMode = AskBeforeTheTable", |model, rust| {
+        (model.in_table, rust.in_table) == (false, true)
+      }),
+      "Enter",
+    ),
+    (
+      mutant("startWithoutAPlaceTest", "pure val replayMode = StartWithoutAPlace", |model, rust| {
+        (model.name, rust.name) == (Name::Reserved, Name::TheChild)
+      }),
+      "RunParent",
+    ),
+    (
+      mutant("leaveTheUnstartedTest", "pure val replayMode = LeaveTheUnstarted", |model, rust| {
+        (model.in_table, rust.in_table) == (true, false)
+      }),
+      "RunParent",
+    ),
+    (
+      mutant("showWhatHasEndedTest", "pure val replayMode = ShowWhatHasEnded", |model, rust| {
+        (model.name, rust.name) == (Name::TheChild, Name::Free)
+      }),
+      "Show",
     ),
   ];
   assert_all_rejected(controls.iter().map(|(control, at)| {

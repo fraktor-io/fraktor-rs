@@ -82,6 +82,25 @@ pub(crate) enum ActorRefKind {
 }
 
 impl ActorRefKind {
+  /// Returns whether a test wraps the actor.
+  pub(crate) const fn is_test_actor(self) -> bool {
+    match self {
+      #[cfg(feature = "test-support")]
+      | Self::TestActor => true,
+      | Self::DeadLetters
+      | Self::TopLevel
+      | Self::Child
+      | Self::RootGuardian
+      | Self::RouterHead
+      | Self::TemporaryReply
+      | Self::Empty
+      | Self::NoSender
+      | Self::Remote
+      | Self::FunctionRef
+      | Self::Unclassified => false,
+    }
+  }
+
   /// Returns the log class the unhandled-message forwarder publishes
   /// for a recipient of this kind.
   pub(crate) fn log_class(self) -> i32 {

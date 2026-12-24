@@ -2249,24 +2249,17 @@ impl SharedTables {
       "Mailbox Type [{}] not configured",
       mailbox.unwrap_or_default()
     );
-    let (setup, mailbox) = match self.build_mailbox(self.plan_mailbox_of(&props), true, false) {
+    let mailbox = match self.build_mailbox(self.plan_mailbox_of(&props), true, false) {
       | Ok(built) => built,
       | Err(payload) => execution_host::resume_panic(payload),
     };
-    let guardian = ActorRef::for_mailbox(next_actor_id(), path, Arc::clone(&mailbox))
+    let guardian = ActorRef::for_mailbox(next_actor_id(), path, Arc::clone(&mailbox.1))
       .with_kind(ActorRefKind::Child)
       .with_parent(&self.root_guardian);
     self.user_guardian = guardian.clone();
     let root_strategy = SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Stop);
-    self.install_system_actor(
-      guardian,
-      mailbox,
-      self.root_guardian.clone(),
-      root_strategy,
-      SpawnOrigin::External,
-      props,
-      setup,
-    );
+    let root = self.root_guardian.clone();
+    self.install_system_actor(guardian, mailbox, root, root_strategy, SpawnOrigin::External, props);
   }
 
   /// Starts the guardian the system was given: its `Create` is queued, so the
@@ -3729,10 +3722,8 @@ impl SharedTables {
     let Some(mut entry) = entry else {
       return;
     };
-    if let Some(DeferredPool::Prepared(pool, _)) = entry.deferred_pool.take() {
-      for routee in pool.routees {
-        drop(routee.mailbox.1.close());
-      }
+    if let Some(pool) = entry.deferred_pool.take() {
+      pool.abandon();
     }
     let child = &entry.self_ref;
     let mut drain = entry.mailbox.close();

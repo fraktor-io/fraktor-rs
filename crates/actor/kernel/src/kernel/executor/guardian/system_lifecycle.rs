@@ -184,6 +184,13 @@ impl SystemLifecycle {
     }
   }
 
+  /// Returns whether `guardian` takes no new child any more: it is down, or
+  /// has been asked to stop (Pekko's `isTerminating`). The system guardian goes
+  /// down when it is asked to stop.
+  pub(in super::super) const fn refuses_children(&self, guardian: Guardian) -> bool {
+    self.is_down(guardian) || (matches!(guardian, Guardian::User) && self.user_guardian_stopping)
+  }
+
   /// Returns whether the user guardian has been asked to stop.
   pub(in super::super) const fn is_user_guardian_stopping(&self) -> bool {
     self.user_guardian_stopping
