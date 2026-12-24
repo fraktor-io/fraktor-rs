@@ -1,0 +1,9 @@
+{
+  "spec": "crates/persistence/bundle/specs/persistence_journal_plugin_contract.qnt",
+  "main": "persistence_journal_plugin_contract",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 180,
+  "full_max_steps": 2,
+  "full_timeout_sec": 600
+}

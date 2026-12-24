@@ -27,7 +27,7 @@ use std::{
 };
 
 use quint_connect::{
-  runner::{run_test, Config as Replay, TestConfig},
+  runner::{run_test, Config as Replay, RunConfig, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
@@ -148,12 +148,46 @@ where
     gen_config: TestConfig { spec: spec.into(), main: None, test: run.into(), max_samples: Some(1), seed: SEED.into() },
   };
   let result = run_test(Observed { driver, progress: Rc::clone(&progress) }, config);
-  let divergence = progress.divergence.take();
-  match (result, divergence) {
+  verdict(run, &progress, result)
+}
+
+fn verdict(run: &str, progress: &Progress, result: QuintResult) -> Result<usize, String> {
+  match (result, progress.divergence.take()) {
     | (Ok(()), None) => Ok(progress.steps.get()),
     | (Err(_), Some(divergence)) => Err(format!("{run} {divergence}")),
     | (result, _) => panic!("{run}: the replay stopped without a divergence: {result:?}"),
   }
+}
+
+/// Random walks through one step relation of a spec, from its `init`.
+pub(crate) struct Walks<'a> {
+  /// An action, or an expression of actions.
+  pub(crate) step: &'a str,
+  pub(crate) count: usize,
+  pub(crate) steps: usize,
+}
+
+/// Replays `walks` over `driver` and returns their number of states, or the first divergence.
+pub(crate) fn run_mbt<D>(spec: &str, walks: &Walks<'_>, driver: D) -> Result<usize, String>
+where
+  D: Driver,
+  D::State: Serialize + DeserializeOwned,
+{
+  let progress = Rc::new(Progress::default());
+  let config = Replay {
+    test_name: walks.step.into(),
+    gen_config: RunConfig {
+      spec: spec.into(),
+      main: None,
+      init: None,
+      step: Some(walks.step.into()),
+      max_samples: Some(walks.count),
+      max_steps: Some(walks.steps),
+      seed: SEED.into(),
+    },
+  };
+  let result = run_test(Observed { driver, progress: Rc::clone(&progress) }, config);
+  verdict(walks.step, &progress, result)
 }
 
 /// Asserts that the production code follows each run, given with its number of states.
