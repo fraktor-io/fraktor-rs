@@ -19,7 +19,7 @@
 
 use std::{
   collections::HashMap,
-  io,
+  io, result,
   sync::{Arc, Condvar, Mutex, MutexGuard},
   thread::{self, ThreadId},
   time::Duration,
@@ -179,11 +179,11 @@ struct CountingExecutor {
 }
 
 impl DispatcherExecutor for CountingExecutor {
-  fn execute(&self, task: Runnable) -> std::result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
     self.executor.execute(self.runs.count(task))
   }
 
-  fn offer(&self, task: Runnable) -> std::result::Result<Option<Runnable>, RejectedExecution> {
+  fn offer(&self, task: Runnable) -> result::Result<Option<Runnable>, RejectedExecution> {
     self.executor.offer(self.runs.count(task))
   }
 
