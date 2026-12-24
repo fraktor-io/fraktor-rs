@@ -945,7 +945,7 @@ fn live_chained_restart_setup_unstash_failure_signals_pre_restart() {
             },
           );
           stash.stash(());
-          return stash.unstash_all(ctx, inner);
+          return stash.try_unstash_all(ctx, inner);
         }
         if generation == 3 {
           reply.tell("recovered");

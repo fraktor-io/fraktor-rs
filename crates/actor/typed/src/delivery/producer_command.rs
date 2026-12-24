@@ -27,6 +27,8 @@ pub(super) enum ProducerCommand<T> {
   Register(ActorRef<ConsumerController<T>>),
   Send(T),
   SendWithConfirmation(MessageWithConfirmation<T>),
-  Request(DeliveryWindow),
+  Request { window: DeliveryWindow, via_timeout: bool },
   Ack(u64),
+  Resend(u64),
+  ResendFirst,
 }

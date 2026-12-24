@@ -30,13 +30,20 @@ use crate::{
   behavior::{Behavior, Behaviors},
 };
 
+const RESEND_FIRST_TIMER_KEY: &str = "ResendFirst";
+
 #[derive(Clone)]
-pub(super) struct Producer<T> {
+pub(super) struct Producer<T: 'static> {
   connection: ProducerConnection<T>,
   producer: ActorRef<RequestNext<T>>,
   consumer: ActorRef<ConsumerController<T>>,
   demand: DeliveryDemand,
   first_seq_nr: u64,
+  /// True after a new consumer controller registered while unconfirmed messages
+  /// existed, until that consumer confirms `first_seq_nr`. Late confirmations
+  /// from a replaced consumer must not drop unconfirmed messages before the
+  /// new consumer receives them (#2394).
+  holding_for_replacement: bool,
   unconfirmed: VecDeque<(u64, T, bool)>,
   replies: VecDeque<(u64, ActorRef<u64>)>,
 }
@@ -54,6 +61,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       consumer,
       demand: DeliveryDemand::INITIAL,
       first_seq_nr: 1,
+      holding_for_replacement: false,
       unconfirmed: VecDeque::new(),
       replies: VecDeque::new(),
     };
@@ -75,23 +83,41 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
         | ProducerCommand::Register(consumer) => {
           state.consumer = consumer;
           state.first_seq_nr = state.unconfirmed.front().map_or(state.demand.sent + 1, |(seq_nr, ..)| *seq_nr);
-          state.resend_unconfirmed();
+          state.holding_for_replacement = !state.unconfirmed.is_empty();
+          if state.holding_for_replacement {
+            state.start_resend_first_timer();
+            state.resend_first();
+          } else {
+            state.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
+          }
         },
         | ProducerCommand::Send(message) => state.send(message, None)?,
         | ProducerCommand::SendWithConfirmation(MessageWithConfirmation { message, reply_to }) => {
           state.send(message, Some(reply_to))?;
         },
-        | ProducerCommand::Request(window) => {
+        | ProducerCommand::Request { window, via_timeout } => {
           let requested = state.demand.requested;
           state.demand = state.demand.request(window.confirmed, window.through);
-          state.on_confirmed();
+          state.on_confirmed(window.confirmed);
+          if via_timeout || window.confirmed == state.first_seq_nr {
+            state.resend_unconfirmed();
+          }
           if state.demand.requested && !requested {
             state.request_next(window.confirmed);
           }
         },
         | ProducerCommand::Ack(seq_nr) => {
           state.demand = state.demand.acknowledge(seq_nr);
-          state.on_confirmed();
+          state.on_confirmed(seq_nr);
+          if seq_nr == state.first_seq_nr && !state.unconfirmed.is_empty() {
+            state.resend_unconfirmed();
+          }
+        },
+        | ProducerCommand::Resend(from_seq_nr) => {
+          state.resend_from(from_seq_nr);
+        },
+        | ProducerCommand::ResendFirst => {
+          state.resend_first();
         },
       }
       Ok(state.behavior())
@@ -121,12 +147,23 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       self.replies.push_back((seq_nr, reply_to));
     }
     self.unconfirmed.push_back((seq_nr, message.clone(), ack));
+    if seq_nr == self.first_seq_nr {
+      self.start_resend_first_timer();
+    }
     self.consumer.tell(self.sequenced(seq_nr, message, ack));
     self.demand = demand;
     if demand.requested {
       self.request_next(demand.confirmed);
     }
     Ok(())
+  }
+
+  fn start_resend_first_timer(&self) {
+    self.connection.timers.start_timer_with_fixed_delay(
+      RESEND_FIRST_TIMER_KEY,
+      ProducerController(ProducerCommand::ResendFirst),
+      self.connection.resend_first_interval,
+    );
   }
 
   fn without_demand(&self) -> IllegalStateException {
@@ -136,6 +173,31 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       self.demand.through,
       self.demand.sent + 1
     ))
+  }
+
+  fn resend_first(&self) {
+    if let Some((seq_nr, message, ack)) = self.unconfirmed.front() {
+      if *seq_nr == self.first_seq_nr {
+        self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *ack));
+        return;
+      }
+    }
+    if self.demand.sent >= self.first_seq_nr {
+      self.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
+    }
+  }
+
+  fn resend_from(&mut self, from_seq_nr: u64) {
+    for (seq_nr, message, ack) in &self.unconfirmed {
+      if *seq_nr >= from_seq_nr {
+        self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *ack));
+      }
+    }
+    if from_seq_nr == 0 {
+      if let Some((head_seq_nr, ..)) = self.unconfirmed.front() {
+        self.first_seq_nr = *head_seq_nr;
+      }
+    }
   }
 
   fn resend_unconfirmed(&self) {
@@ -155,13 +217,23 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     }))
   }
 
-  fn on_confirmed(&mut self) {
-    let confirmed = self.demand.confirmed;
-    while let Some((seq_nr, reply_to)) = self.replies.pop_front_if(|(seq_nr, _)| *seq_nr <= confirmed) {
+  fn on_confirmed(&mut self, new_confirmed_seq_nr: u64) {
+    while let Some((seq_nr, reply_to)) = self.replies.pop_front_if(|(seq_nr, _)| *seq_nr <= new_confirmed_seq_nr) {
       reply_to.tell(seq_nr);
     }
-    while self.unconfirmed.front().is_some_and(|(seq_nr, ..)| *seq_nr <= confirmed) {
-      self.unconfirmed.pop_front();
+    if new_confirmed_seq_nr == self.first_seq_nr {
+      self.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
+      self.holding_for_replacement = false;
+      while self.unconfirmed.front().is_some_and(|(seq_nr, ..)| *seq_nr <= new_confirmed_seq_nr) {
+        self.unconfirmed.pop_front();
+      }
+    } else if !self.holding_for_replacement {
+      if new_confirmed_seq_nr >= self.first_seq_nr {
+        self.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
+      }
+      while self.unconfirmed.front().is_some_and(|(seq_nr, ..)| *seq_nr <= new_confirmed_seq_nr) {
+        self.unconfirmed.pop_front();
+      }
     }
   }
 }
