@@ -52,7 +52,7 @@ use crate::kernel::{
   executor::NoOpBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory},
-  tests::dilated,
+  tests::{dilated, finishes_within},
 };
 
 // The replay of specs/balancing_team.qnt.
@@ -398,6 +398,32 @@ fn an_attached_member_that_closes_early_leaves_the_team_its_queue() {
   send(&member, 3);
   send(&mailbox, 4);
   assert_eq!(run_until_idle(bench.run_of(&member).expect("the open member")), [1, 3, 4]);
+}
+
+#[test]
+fn an_attached_member_that_closes_early_on_non_blocking_host_refuses_pre_build_sends() {
+  finishes_within(dilated(Duration::from_secs(2)), "early-closed non-blocking balancing member send", || {
+    let bench = Bench::unbounded();
+    let member = bench.member();
+    let unstarted =
+      Arc::new(UnstartedQueue::shared(Arc::clone(bench.team.queue()), &SpinLockFactory).without_blocking_host());
+    let mailbox = Arc::new(
+      bench.mailbox(Arc::new(Arc::clone(&unstarted))).with_unstarted_queue(unstarted).with_deferred_start(true),
+    );
+    send(&member, 1);
+    send(&mailbox, 2);
+
+    assert_eq!(numbers(&mailbox.close().messages), [2], "only what it kept itself");
+
+    let refused = Mailbox::send(&mailbox, envelope(3)).expect_err("pre-build send to early-closed member is refused");
+    assert_eq!(numbers(&refused.into_vec()), [3]);
+
+    assert!(mailbox.build_unstarted_queue(|_| {}, || panic!("no executor refuses a run")).is_none());
+
+    send(&member, 4);
+    send(&mailbox, 5);
+    assert_eq!(run_until_idle(bench.run_of(&member).expect("the open member")), [1, 4, 5]);
+  });
 }
 
 #[test]

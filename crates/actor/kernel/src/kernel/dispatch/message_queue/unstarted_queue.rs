@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
+use core::mem;
 use core::time::Duration;
 
 use fraktor_actor_port::execution_host;
@@ -27,7 +28,6 @@ use fraktor_actor_port::PanicPayload;
 use portable_atomic::{fence, AtomicBool, Ordering};
 
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
-use crate::kernel::dispatch::message_queue::MessagePriority;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::message_queue::UnstartedOffer;
@@ -75,6 +75,8 @@ pub(crate) struct UnstartedQueue {
   build: Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>,
   /// Whether others take from the real queue too (a balancing team).
   shares_real: bool,
+  /// Whether the execution host supports context-aware blocking waits.
+  can_block: bool,
   real: SetOnce<Arc<dyn MessageQueue>>,
   /// Set while a non-blocking move is running (`!host_can_block()`).
   moving: AtomicBool,
@@ -111,6 +113,7 @@ impl UnstartedQueue {
       move_lock: ReentrantCell::new(locks.new_lock(), "UnstartedQueue::move_lock", ()),
       build,
       shares_real,
+      can_block: host_can_block(),
       real: SetOnce::new(),
       moving: AtomicBool::new(false),
       settled: AtomicBool::new(false),
@@ -159,7 +162,7 @@ impl UnstartedQueue {
     if self.is_settled() {
       return Self::after_settled(envelope, pointed_before);
     }
-    if host_can_block() {
+    if self.can_block {
       self.enqueue_blocking(envelope, pointed_before)
     } else {
       self.enqueue_non_blocking(envelope, pointed_before)
@@ -199,24 +202,38 @@ impl UnstartedQueue {
       if self.is_closed_for_owner() {
         return UnstartedOffer::Closed(envelope.into_envelope());
       }
-      if self.moving.load(Ordering::Acquire) {
-        match self.try_enqueue_late(envelope) {
-          | Ok(offer) => return offer,
-          | Err(again) => {
-            envelope = again;
-            continue;
-          },
-        }
-      }
-      match self.buffer.enqueue_classified(envelope) {
-        | Ok(()) => return UnstartedOffer::Accepted,
-        | Err(refused) => {
-          // `buffer` was drained by either a concurrent `close` or a
-          // non-blocking `build_and_move`; loop to observe which happened.
-          envelope = ClassifiedEnvelope::new(refused, MessagePriority::new(0));
-        },
+      let attempt = if self.moving.load(Ordering::Acquire) {
+        self.try_enqueue_late(envelope)
+      } else {
+        self.try_enqueue_buffer(envelope, pointed_before)
+      };
+      match attempt {
+        | Ok(offer) => return offer,
+        | Err(again) => envelope = again,
       }
     }
+  }
+
+  fn try_enqueue_buffer(
+    &self,
+    envelope: ClassifiedEnvelope,
+    pointed_before: bool,
+  ) -> Result<UnstartedOffer, ClassifiedEnvelope> {
+    let priority = envelope.priority();
+    let Err(refused) = self.buffer.enqueue_classified(envelope) else {
+      return Ok(UnstartedOffer::Accepted);
+    };
+    // `buffer` was drained by either `drain()` or `move_non_blocking`. Read
+    // `moving` before `settled`: the move sets `moving = true` before draining
+    // `buffer`, and writes `settled` or `closed` before clearing `moving` with
+    // `Release`.
+    if self.moving.load(Ordering::Acquire) {
+      return Err(ClassifiedEnvelope::new(refused, priority));
+    }
+    if self.is_settled() {
+      return Ok(Self::after_settled(ClassifiedEnvelope::new(refused, priority), pointed_before));
+    }
+    Ok(UnstartedOffer::Closed(refused))
   }
 
   fn try_enqueue_late(&self, envelope: ClassifiedEnvelope) -> Result<UnstartedOffer, ClassifiedEnvelope> {
@@ -282,7 +299,7 @@ impl UnstartedQueue {
     }
     let (real, failure) = self.build();
     let mut refusals = Vec::new();
-    if host_can_block() {
+    if self.can_block {
       self.move_blocking(&real, &mailbox_is_closed, &mailbox_is_drained, &put, &mut refusals);
     } else {
       self.move_non_blocking(&real, &mailbox_is_closed, &mailbox_is_drained, &put, &mut refusals);
@@ -302,22 +319,25 @@ impl UnstartedQueue {
     let _entered = self.move_lock.enter();
     drop(self.real.set(Box::new(Arc::clone(real))));
     fence(Ordering::SeqCst);
+    let mut guard = MoveFinishGuard { queue: self, mailbox_is_closed, refusals, non_blocking: false, completed: false };
     loop {
       if !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
         self.closed.store(true, Ordering::Release);
-        refusals.extend(self.buffer.drain());
+        guard.refusals.extend(self.buffer.drain());
+        guard.completed = true;
         break;
       }
       let Some(envelope) = self.buffer.dequeue() else {
         if !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
           self.closed.store(true, Ordering::Release);
-          refusals.extend(self.buffer.drain());
+          guard.refusals.extend(self.buffer.drain());
         } else {
           self.settled.store(true, Ordering::Release);
         }
+        guard.completed = true;
         break;
       };
-      self.move_one(real, envelope, mailbox_is_closed, mailbox_is_drained, put, refusals);
+      self.move_one(real, envelope, mailbox_is_closed, mailbox_is_drained, put, guard.refusals);
     }
   }
 
@@ -329,29 +349,34 @@ impl UnstartedQueue {
     put: &impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
     refusals: &mut Vec<Envelope>,
   ) {
-    self.moving.store(true, Ordering::SeqCst);
     drop(self.real.set(Box::new(Arc::clone(real))));
+    self.moving.store(true, Ordering::SeqCst);
     fence(Ordering::SeqCst);
-    let mut batch = self.buffer.drain();
+    let mut batch = VecDeque::from(self.buffer.drain());
+    let mut guard = MoveFinishGuard { queue: self, mailbox_is_closed, refusals, non_blocking: true, completed: false };
     loop {
-      for envelope in batch {
-        self.move_one(real, envelope, mailbox_is_closed, mailbox_is_drained, put, refusals);
+      while let Some(envelope) = batch.pop_front() {
+        self.move_one(real, envelope, mailbox_is_closed, mailbox_is_drained, put, guard.refusals);
       }
       let closed_before = !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed());
-      batch = self.late.with(|late| {
+      let (next_batch, closed_late) = self.late.with(|late| {
         if closed_before || (!self.shares_real && self.closed.load(Ordering::SeqCst)) {
+          let drained = mem::take(late);
           self.closed.store(true, Ordering::Release);
-          refusals.extend(late.drain(..));
           self.moving.store(false, Ordering::Release);
-          return Vec::new();
+          guard.completed = true;
+          return (VecDeque::new(), drained);
         }
         if late.is_empty() {
           self.settled.store(true, Ordering::Release);
           self.moving.store(false, Ordering::Release);
-          return Vec::new();
+          guard.completed = true;
+          return (VecDeque::new(), VecDeque::new());
         }
-        late.drain(..).collect()
+        (mem::take(late), VecDeque::new())
       });
+      guard.refusals.extend(closed_late);
+      batch = next_batch;
       if batch.is_empty() {
         break;
       }
@@ -426,5 +451,43 @@ impl MessageQueue for UnstartedQueue {
       return Err(envelopes);
     }
     self.current().enqueue_first(envelopes)
+  }
+}
+
+/// Completes settling or closing an [`UnstartedQueue`] if `put` unwinds during
+/// a move, matching Pekko's `UnstartedCell.replaceWith` `finally` swap
+/// (`RepointableActorRef.scala:247-249`).
+struct MoveFinishGuard<'a, F: Fn() -> bool> {
+  queue: &'a UnstartedQueue,
+  mailbox_is_closed: &'a F,
+  refusals: &'a mut Vec<Envelope>,
+  non_blocking: bool,
+  completed: bool,
+}
+
+impl<F: Fn() -> bool> Drop for MoveFinishGuard<'_, F> {
+  fn drop(&mut self) {
+    if self.completed {
+      return;
+    }
+    self.refusals.extend(self.queue.buffer.drain());
+    let closed = !self.queue.shares_real && (self.queue.closed.load(Ordering::SeqCst) || (self.mailbox_is_closed)());
+    if self.non_blocking {
+      let drained_late = self.queue.late.with(|late| {
+        let drained = mem::take(late);
+        if closed || (!self.queue.shares_real && self.queue.closed.load(Ordering::SeqCst)) {
+          self.queue.closed.store(true, Ordering::Release);
+        } else {
+          self.queue.settled.store(true, Ordering::Release);
+        }
+        self.queue.moving.store(false, Ordering::Release);
+        drained
+      });
+      self.refusals.extend(drained_late);
+    } else if closed {
+      self.queue.closed.store(true, Ordering::Release);
+    } else {
+      self.queue.settled.store(true, Ordering::Release);
+    }
   }
 }

@@ -18,23 +18,33 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use core::time::Duration;
+use core::{hint, time::Duration};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{mpsc, Mutex};
 use std::thread;
+
+use portable_atomic::{AtomicBool, Ordering};
 
 use super::UnstartedQueue;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
-use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue, UnstartedOffer};
+use crate::kernel::dispatch::message_queue::{
+  ClassifiedEnvelope, MessagePriority, MessageQueue, UnboundedQueue, UnstartedOffer,
+};
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
-use crate::kernel::tests::dilated;
+use crate::kernel::tests::{dilated, finishes_within};
 use fraktor_actor_kernel_domain::actor::Address;
 
 impl UnstartedQueue {
   pub(crate) fn with_push_timeout(mut self, timeout: Duration) -> Self {
     self.push_timeout = timeout;
+    self
+  }
+
+  pub(crate) fn without_blocking_host(mut self) -> Self {
+    self.can_block = false;
     self
   }
 }
@@ -121,4 +131,277 @@ fn external_sender_times_out_while_move_holds_reentrant_lock() {
 
   release_tx.send(()).unwrap();
   mover.join().unwrap();
+}
+
+struct PanickingReal {
+  inner: UnboundedQueue,
+  panic_once: AtomicBool,
+  entered: Mutex<Option<mpsc::Sender<()>>>,
+  release: Mutex<Option<mpsc::Receiver<()>>>,
+  close_before_panic: Option<Arc<AtomicBool>>,
+}
+
+impl PanickingReal {
+  fn new(entered: Option<mpsc::Sender<()>>, release: Option<mpsc::Receiver<()>>) -> Self {
+    Self {
+      inner: UnboundedQueue::new(&SpinLockFactory),
+      panic_once: AtomicBool::new(true),
+      entered: Mutex::new(entered),
+      release: Mutex::new(release),
+      close_before_panic: None,
+    }
+  }
+}
+
+impl MessageQueue for PanickingReal {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    if self.panic_once.swap(false, Ordering::AcqRel) {
+      if let Some(tx) = self.entered.lock().unwrap().take() {
+        tx.send(()).expect("signal move entered put");
+      }
+      if let Some(rx) = self.release.lock().unwrap().take() {
+        rx.recv().expect("wait for test release");
+      }
+      if let Some(closed) = &self.close_before_panic {
+        closed.store(true, Ordering::SeqCst);
+      }
+      panic!("simulated custom queue enqueue unwind");
+    }
+    self.inner.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.inner.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.inner.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.inner.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.inner.drain()
+  }
+
+  fn closes_on_drain(&self) -> bool {
+    true
+  }
+}
+
+#[test]
+fn non_blocking_shared_early_drain_refuses_send_without_spinning() {
+  finishes_within(dilated(Duration::from_secs(2)), "early-drained shared non-blocking enqueue", || {
+    let team_queue: Arc<dyn MessageQueue> = Arc::new(UnboundedQueue::new(&SpinLockFactory));
+    let unstarted = UnstartedQueue::shared(Arc::clone(&team_queue), &SpinLockFactory).without_blocking_host();
+    assert!(unstarted.enqueue(envelope(1)).is_ok());
+
+    let drained = unstarted.drain();
+    assert_eq!(drained.iter().map(number).collect::<Vec<_>>(), [1]);
+
+    let offer = unstarted.enqueue_while_unstarted(unstarted.classify(envelope(2)), false);
+    let UnstartedOffer::Closed(refused) = offer else {
+      panic!("early-drained shared queue must refuse sends before build_and_move");
+    };
+    assert_eq!(number(&refused), 2);
+
+    assert!(unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}).is_none());
+    assert!(unstarted.is_settled());
+
+    let after = unstarted.enqueue_while_unstarted(unstarted.classify(envelope(3)), true);
+    let UnstartedOffer::Settled(classified) = after else {
+      panic!("shared queue must settle onto team queue once build_and_move finishes");
+    };
+    assert_eq!(number(&classified.into_envelope()), 3);
+  });
+}
+
+#[test]
+fn non_blocking_move_drains_late_sends_in_order_and_settles() {
+  let (entered_tx, entered_rx) = mpsc::channel();
+  let (release_tx, release_rx) = mpsc::channel();
+  let real: Arc<dyn MessageQueue> = Arc::new(BlockingReal {
+    inner: UnboundedQueue::new(&SpinLockFactory),
+    entered: Mutex::new(Some(entered_tx)),
+    release: Mutex::new(release_rx),
+  });
+  let built = Arc::clone(&real);
+  let unstarted =
+    Arc::new(UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory).without_blocking_host());
+  assert!(unstarted.enqueue(envelope(1)).is_ok());
+
+  let mover = {
+    let unstarted = Arc::clone(&unstarted);
+    thread::spawn(move || {
+      unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {});
+    })
+  };
+  entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered real queue");
+
+  assert!(matches!(unstarted.enqueue_while_unstarted(unstarted.classify(envelope(2)), true), UnstartedOffer::Accepted));
+  assert!(matches!(unstarted.enqueue_while_unstarted(unstarted.classify(envelope(3)), true), UnstartedOffer::Accepted));
+
+  release_tx.send(()).unwrap();
+  mover.join().unwrap();
+
+  assert!(unstarted.is_settled());
+  assert!(!unstarted.moving.load(Ordering::Acquire));
+  assert_eq!(real.drain().iter().map(number).collect::<Vec<_>>(), [1, 2, 3]);
+  let after = unstarted.enqueue_while_unstarted(unstarted.classify(envelope(4)), true);
+  let UnstartedOffer::Settled(classified) = after else {
+    panic!("settled non-blocking queue must forward straight to real queue");
+  };
+  assert_eq!(number(&classified.into_envelope()), 4);
+}
+
+#[test]
+fn non_blocking_enqueue_preserves_priority_when_racing_move_settle() {
+  let expected_priority = MessagePriority::new(7);
+  for _ in 0..2_000 {
+    let real: Arc<dyn MessageQueue> = Arc::new(UnboundedQueue::new(&SpinLockFactory));
+    let built = Arc::clone(&real);
+    let unstarted =
+      Arc::new(UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory).without_blocking_host());
+    let ready = Arc::new(AtomicBool::new(false));
+    let go = Arc::new(AtomicBool::new(false));
+
+    let sender = {
+      let unstarted = Arc::clone(&unstarted);
+      let ready = Arc::clone(&ready);
+      let go = Arc::clone(&go);
+      thread::spawn(move || {
+        ready.store(true, Ordering::Release);
+        while !go.load(Ordering::Acquire) {
+          hint::spin_loop();
+        }
+        loop {
+          match unstarted.enqueue_while_unstarted(ClassifiedEnvelope::new(envelope(42), expected_priority), true) {
+            | UnstartedOffer::Accepted => {},
+            | UnstartedOffer::Settled(classified) => {
+              assert_eq!(classified.priority(), expected_priority, "real-queue priority must survive buffer retry");
+              break;
+            },
+            | UnstartedOffer::Closed(_) => panic!("open non-blocking queue must not refuse sends"),
+            | UnstartedOffer::Repointed(_) => panic!("pointed_before=true must not request repoint"),
+          }
+        }
+      })
+    };
+
+    while !ready.load(Ordering::Acquire) {
+      hint::spin_loop();
+    }
+    go.store(true, Ordering::Release);
+    unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {});
+    sender.join().unwrap();
+  }
+}
+
+#[test]
+fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
+  let (entered_tx, entered_rx) = mpsc::channel();
+  let (release_tx, release_rx) = mpsc::channel();
+  let real: Arc<dyn MessageQueue> = Arc::new(PanickingReal::new(Some(entered_tx), Some(release_rx)));
+  let built = Arc::clone(&real);
+  let unstarted = Arc::new(
+    UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory)
+      .with_push_timeout(dilated(Duration::from_secs(5))),
+  );
+  assert!(unstarted.enqueue(envelope(1)).is_ok());
+  assert!(unstarted.enqueue(envelope(2)).is_ok());
+
+  let mover = {
+    let unstarted = Arc::clone(&unstarted);
+    thread::spawn(move || {
+      catch_unwind(AssertUnwindSafe(|| {
+        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {});
+      }))
+    })
+  };
+  entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered put");
+
+  let external = {
+    let unstarted = Arc::clone(&unstarted);
+    thread::spawn(move || unstarted.enqueue_while_unstarted(unstarted.classify(envelope(3)), false))
+  };
+
+  release_tx.send(()).unwrap();
+  assert!(mover.join().unwrap().is_err(), "put unwind must propagate");
+  assert!(unstarted.is_settled(), "unwind in put must still settle onto real queue");
+  assert_eq!(unstarted.number_of_messages(), 0, "leftover buffered envelopes must not stay stranded");
+
+  let UnstartedOffer::Repointed(repointed) = external.join().unwrap() else {
+    panic!("external sender must wake and repoint onto settled real queue");
+  };
+  assert_eq!(number(&repointed), 3);
+
+  assert!(unstarted.enqueue(envelope(4)).is_ok());
+  assert_eq!(real.dequeue().map(|env| number(&env)), Some(4));
+}
+
+#[test]
+fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
+  let (entered_tx, entered_rx) = mpsc::channel();
+  let (release_tx, release_rx) = mpsc::channel();
+  let real: Arc<dyn MessageQueue> = Arc::new(PanickingReal::new(Some(entered_tx), Some(release_rx)));
+  let built = Arc::clone(&real);
+  let unstarted =
+    Arc::new(UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory).without_blocking_host());
+  assert!(unstarted.enqueue(envelope(1)).is_ok());
+  assert!(unstarted.enqueue(envelope(2)).is_ok());
+
+  let mover = {
+    let unstarted = Arc::clone(&unstarted);
+    thread::spawn(move || {
+      catch_unwind(AssertUnwindSafe(|| {
+        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {});
+      }))
+    })
+  };
+  entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered put");
+
+  assert!(matches!(unstarted.enqueue_while_unstarted(unstarted.classify(envelope(3)), true), UnstartedOffer::Accepted));
+
+  release_tx.send(()).unwrap();
+  assert!(mover.join().unwrap().is_err(), "put unwind must propagate");
+  assert!(unstarted.is_settled(), "non-blocking unwind in put must still settle");
+  assert!(!unstarted.moving.load(Ordering::Acquire), "non-blocking unwind must clear moving flag");
+  assert_eq!(unstarted.number_of_messages(), 0, "leftover buffer and late envelopes must not stay stranded");
+
+  assert!(unstarted.enqueue(envelope(4)).is_ok());
+  assert_eq!(real.dequeue().map(|env| number(&env)), Some(4));
+}
+
+#[test]
+fn move_unwind_while_closed_marks_closed_without_settling() {
+  for blocking in [true, false] {
+    let mailbox_closed = Arc::new(AtomicBool::new(false));
+    let mut panicking = PanickingReal::new(None, None);
+    panicking.close_before_panic = Some(Arc::clone(&mailbox_closed));
+    let real: Arc<dyn MessageQueue> = Arc::new(panicking);
+    let built = Arc::clone(&real);
+    let mut queue = UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory);
+    if !blocking {
+      queue = queue.without_blocking_host();
+    }
+    assert!(queue.enqueue(envelope(1)).is_ok());
+    assert!(queue.enqueue(envelope(2)).is_ok());
+
+    let unwound = catch_unwind(AssertUnwindSafe(|| {
+      queue.build_and_move(|| mailbox_closed.load(Ordering::SeqCst), || false, |q, e| q.enqueue_classified(e), |_| {});
+    }));
+    assert!(unwound.is_err());
+    assert!(!queue.is_settled(), "closed mailbox must not settle on unwind (blocking={blocking})");
+    assert!(queue.is_closed_for_owner(), "closed mailbox must mark closed on unwind (blocking={blocking})");
+    assert!(!queue.moving.load(Ordering::Acquire), "moving flag must clear on unwind (blocking={blocking})");
+    assert_eq!(queue.number_of_messages(), 0, "no envelope may remain after closed unwind (blocking={blocking})");
+
+    let offer = queue.enqueue_while_unstarted(queue.classify(envelope(3)), true);
+    let UnstartedOffer::Closed(refused) = offer else {
+      panic!("closed queue must refuse sends after unwind (blocking={blocking})");
+    };
+    assert_eq!(number(&refused), 3);
+  }
 }
