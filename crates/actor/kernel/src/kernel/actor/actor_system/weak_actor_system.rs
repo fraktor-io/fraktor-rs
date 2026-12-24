@@ -961,13 +961,6 @@ impl WeakActorSystem {
     Self::drive_one(&executor)
   }
 
-  /// Returns whether the default dispatcher runs on a thread pool rather than
-  /// the caller-driven manual list.
-  #[cfg(feature = "blocking-api")]
-  pub(crate) fn has_default_pool(&self) -> bool {
-    self.upgrade().has_default_pool()
-  }
-
   /// Like [`Self::run_one`], without firing due scheduler tasks on the
   /// caller's thread. On a system without pools, a receive timeout that is
   /// due waits as long as such a task does.

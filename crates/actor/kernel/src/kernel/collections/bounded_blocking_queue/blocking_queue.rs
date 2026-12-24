@@ -314,7 +314,21 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
     E: PartialEq,
   {
     let held = self.hold();
-    if held.borrow().remove_first(&mut |tagged| tagged.element() == target) {
+    let mut matched = None;
+    if !held.borrow_ref().any(&mut |tagged| {
+      if tagged.element() == target {
+        matched = Some(tagged.serial());
+        true
+      } else {
+        false
+      }
+    }) {
+      return false;
+    }
+    let Some(serial) = matched else {
+      return false;
+    };
+    if held.borrow().remove_first(&mut |tagged| tagged.serial() == serial) {
       self.not_full.signal();
       true
     } else {
@@ -433,13 +447,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   where
     E: PartialEq,
   {
-    let held = self.hold();
-    if !held.borrow().retain_where(&mut |tagged| !items.contains(tagged.element())) {
-      return false;
-    }
-    let size = held.borrow_ref().size();
-    self.signal_after_bulk_removal(size);
-    true
+    self.remove_matching(|element| items.contains(element))
   }
 
   /// Removes every element equal to none of `items`, and returns whether it
@@ -449,8 +457,24 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   where
     E: PartialEq,
   {
+    self.remove_matching(|element| !items.contains(element))
+  }
+
+  fn remove_matching(&self, mut should_remove: impl FnMut(&E) -> bool) -> bool {
     let held = self.hold();
-    if !held.borrow().retain_where(&mut |tagged| items.contains(tagged.element())) {
+    let mut to_remove = Vec::new();
+    let matched_any = held.borrow_ref().any(&mut |tagged| {
+      if should_remove(tagged.element()) {
+        to_remove.push(tagged.serial());
+      }
+      false
+    });
+    debug_assert!(!matched_any);
+    if to_remove.is_empty() {
+      return false;
+    }
+    to_remove.sort_unstable();
+    if !held.borrow().retain_where(&mut |tagged| to_remove.binary_search(&tagged.serial()).is_err()) {
       return false;
     }
     let size = held.borrow_ref().size();

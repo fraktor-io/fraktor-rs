@@ -1199,6 +1199,9 @@ nodes:
     - test: queue_types_are_told_apart
       kind: auxiliary
       reason: "#196 で追加した、キューの型の観測（あふれ・Control の先行・deque 要件の受理）がそれぞれ外れうることを確かめる補助試験。"
+    - test: named_dispatcher_inherits_default_dispatcher_mailbox_requirement_and_kind
+      kind: auxiliary
+      reason: "#2847 で追加した、既定 dispatcher の mailbox-requirement と mailbox-type を名前付き dispatcher が引き継ぐことを確かめる補助試験。"
   goal: G0issue196
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala

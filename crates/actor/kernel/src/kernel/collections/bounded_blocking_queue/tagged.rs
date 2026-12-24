@@ -68,6 +68,12 @@ impl<E> Tagged<E> {
   pub const fn is_same_as(&self, other: &Self) -> bool {
     self.serial == other.serial
   }
+
+  /// Returns the insert serial of this tagged element.
+  #[must_use]
+  pub(crate) const fn serial(&self) -> u64 {
+    self.serial
+  }
 }
 
 impl<E: PartialEq> PartialEq for Tagged<E> {
