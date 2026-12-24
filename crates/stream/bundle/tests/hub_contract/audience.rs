@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The users of a hub with one producer and many consumers, as a BroadcastHub has them.
+//! The users of a hub with one producer and many consumers, as BroadcastHub and PartitionHub have them.
 
 use std::collections::BTreeSet;
 
@@ -41,9 +41,37 @@ struct Delivery {
   element: i64,
 }
 
+/// A consumer as the partitioner of a PartitionHub sees it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Shown {
+  pub(crate) id: usize,
+  pub(crate) queue_size: usize,
+}
+
+/// The last call of the partitioner.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub(crate) struct Call {
+  pub(crate) element: i64,
+  pub(crate) consumers: BTreeSet<Shown>,
+  pub(crate) ascending: bool,
+}
+
+impl Default for Call {
+  fn default() -> Self {
+    Self { element: -1, consumers: BTreeSet::new(), ascending: true }
+  }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(crate) struct Seen {
   pub(crate) producer: Signal,
+  /// Only a PartitionHub calls anybody.
+  #[serde(default)]
+  pub(crate) call: Call,
+  /// The partitioner is called although the spec is at rest. So the spec never shows this.
+  #[serde(skip)]
+  pub(crate) called_at_rest: bool,
   received: BTreeSet<Delivery>,
   completed: BTreeSet<usize>,
   failed: BTreeSet<usize>,
@@ -54,6 +82,7 @@ impl Observation for Seen {
   fn differences(&self, other: &Self) -> Vec<&'static str> {
     let parts = [
       ("producer", self.producer != other.producer),
+      ("call", self.call != other.call || self.called_at_rest != other.called_at_rest),
       ("received", self.received != other.received),
       ("completed", self.completed != other.completed),
       ("failed", self.failed != other.failed),
@@ -109,6 +138,8 @@ impl<H: Hub> Audience<H> {
   pub(crate) fn new(hub: H, start_after: usize, picks: Picks<'_>) -> Self {
     let seen = Seen {
       producer: Signal::NotAsked,
+      call: Call::default(),
+      called_at_rest: false,
       received: BTreeSet::new(),
       completed: BTreeSet::new(),
       failed: BTreeSet::new(),

@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: partition_hub_contract
+domain_code: SPH
+requirements:
+- id: EARS-SPH-001
+  parent: SRS-SPH-000
+  pattern: event_driven
+  text: When an element waits and startAfterNrOfConsumers consumers have been attached once and one still is, the PartitionHub shall call the partitioner once with that element, the attached consumers in ascending order, and the number of elements that wait for each.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/stream/stream-dynamic.md:239-240
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1033-1037
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1102-1115
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1314-1315
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1348-1359
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1404-1418
+- id: EARS-SPH-002
+  parent: SRS-SPH-000
+  pattern: ubiquitous
+  text: The PartitionHub shall give each element once and in order to the consumer that the partitioner has chosen, and to nobody else.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:998-999
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1031-1033
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1068-1069
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1348-1359
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1425
+- id: EARS-SPH-003
+  parent: SRS-SPH-000
+  pattern: state_driven
+  text: While a consumer has asked for more elements than it has got, the PartitionHub shall give it the oldest one that waits for it, and none that it has not asked for.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1361-1368
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1391-1398
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1567
+- id: EARS-SPH-004
+  parent: SRS-SPH-000
+  pattern: ubiquitous
+  text: The PartitionHub shall ask its producer only while fewer than bufferSize elements wait in total, not before startAfterNrOfConsumers consumers have been attached once, and again whenever it finds room.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/stream/stream-dynamic.md:208-210
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1038-1039
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1335-1346
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1386
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1391-1429
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1479-1484
+- id: EARS-SPH-005
+  parent: SRS-SPH-000
+  pattern: event_driven
+  text: When a consumer joins before the hub has ended, the PartitionHub shall attach it together with everybody who has joined by then, also one that has left before the hub answered.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/stream/stream-dynamic.md:208
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1000-1001
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1409
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1511-1515
+- id: EARS-SPH-006
+  parent: SRS-SPH-000
+  pattern: event_driven
+  text: When a consumer that it has answered cancels, fails, or has completed, the PartitionHub shall remove it and shall not cancel its producer.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1022-1023
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1429
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1511-1515
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
+- id: EARS-SPH-007
+  parent: SRS-SPH-000
+  pattern: event_driven
+  text: When its producer completes or fails or its own stream is stopped, the PartitionHub shall end every consumer that is attached at that moment accordingly, after a completion only behind its last element, and also a consumer that joins after the hub has ended.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1019-1022
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1477
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1521-1531
+- id: EARS-SPH-008
+  parent: SRS-SPH-000
+  pattern: unwanted
+  text: If the partitioner throws or names a consumer that is not attached, then the PartitionHub shall cancel its producer and complete every consumer.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1210-1233
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1477

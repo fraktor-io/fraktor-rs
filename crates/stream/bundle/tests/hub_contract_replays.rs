@@ -21,9 +21,16 @@
 
 extern crate fraktor_actor;
 
+mod support {
+  mod test_time;
+
+  pub(super) use test_time::TestTime;
+}
+
 mod hub_contract {
   mod audience;
   mod broadcast_hub;
   mod merge_hub;
+  mod partition_hub;
   mod replay;
 }
