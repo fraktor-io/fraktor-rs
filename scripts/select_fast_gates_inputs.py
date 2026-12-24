@@ -157,7 +157,6 @@ GATE_INPUTS = {
         "scripts/retry_backoff*.py",
         "scripts/quint_fsm_timing_*.py",
         "scripts/quint_time_margin.py",
-        "scripts/review_ci_sync*.py",
         "scripts/check_test_files_run*.py",
         "scripts/workspace_crates.py",
         "scripts/check_examples_output*.py",
