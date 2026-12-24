@@ -297,6 +297,8 @@ fn root_guardian(system: &ActorSystem) -> ActorRef {
 // `/` watches `/system` and stops with it (`ActorRefProvider.scala:327`, `:625`). It asks its
 // own children to stop (`dungeon/FaultHandling.scala:188`), so it asks the guardian, and the
 // guardian asks its child. Nobody asked the guardian, and the system never ended (#2686).
+// After a failure of `/` everybody stops too, but nothing completes the termination
+// (`ActorRefProvider.scala:462-468`, `:483-490`).
 #[test]
 fn the_guardian_stops_with_the_other_guardians() {
   let ends: [(&str, End); 6] = [
@@ -323,12 +325,13 @@ fn the_guardian_stops_with_the_other_guardians() {
       system.run_until_idle();
 
       let when = format!("{way}, an actor below /system: {has_service}");
-      assert!(system.is_terminated(), "the system waits: {when}");
+      let completes = way != "Kill to /";
+      assert_eq!(system.is_terminated(), completes, "{when}");
       let (service, branch): (Vec<_>, Vec<_>) =
         post_stops(&log).into_iter().partition(|entry| entry.starts_with("service"));
       assert_eq!(branch, ["child:post_stop", "guardian:post_stop"], "{when}");
       assert_eq!(service.len(), usize::from(has_service), "{when}");
-      assert_eq!(outcome.result().expect("completed").is_err(), way == "Kill to /", "{when}");
+      assert_eq!(outcome.result().map(|outcome| outcome.is_ok()), completes.then_some(true), "{when}");
     }
   }
 }

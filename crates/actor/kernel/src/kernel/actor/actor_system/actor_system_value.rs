@@ -590,12 +590,12 @@ impl ActorSystem {
 
   /// Returns the end of the system, completing when it terminates.
   ///
-  /// Mirrors `ActorSystem.whenTerminated` (`ActorSystem.scala:710`): a normal
-  /// end answers `Ok` with the root guardian's [`Terminated`], and a failure
-  /// of the root guardian answers `Err` with its
-  /// [`TerminationFailure`](crate::kernel::actor::actor_system::termination::TerminationFailure).
-  /// A failure of `/user` or `/system` ends the system normally, as the
-  /// original's root guardian strategy stops it without a failure of its own.
+  /// Mirrors `ActorSystem.whenTerminated` (`ActorSystem.scala:710`): it
+  /// completes with the root guardian's [`Terminated`]. A failure of `/user` or
+  /// `/system` ends the system normally, as the original's root guardian
+  /// strategy stops it without a failure of its own. After a failure of the root
+  /// guardian itself, such as a `Kill` for it, every actor stops, and the future
+  /// never completes (`ActorRefProvider.scala:462`, `:483-491`).
   ///
   /// The call only copies a handle: it does not borrow the executor, so it
   /// can be taken from inside `receive` or after the system has been dropped.
@@ -663,6 +663,11 @@ impl ActorSystem {
   /// callback may still schedule work. What waits when the scheduler closes
   /// does not run, unless its task asks to run on close.
   ///
+  /// After a failure of the root guardian no callback runs and the scheduler
+  /// goes on, because Pekko runs them when `whenTerminated` completes
+  /// (`ActorSystem.scala:1340-1342`), and it never does. The drop of the system
+  /// drops the callbacks.
+  ///
   /// # Errors
   ///
   /// Returns [`RejectedExecutionException`] when the system has already
@@ -708,16 +713,20 @@ impl Drop for ActorSystem {
     // nothing drives the system after the drop, so the drop then terminates
     // the system directly. Such a task may still run on another thread and
     // need what the caller holds, so the drop goes once the end is complete.
+    // After a failure of `/` the end never completes. `abandon` lets such a
+    // system close once no actor is left.
     let executor = Arc::clone(&self.executor);
     execution_host::settle_unwind(
       || {
         self.terminate();
         self.final_terminate();
+        self.executor.abandon();
         self.executor.clear_pending_internal_tasks();
         self.wait_for_the_end(|| self.when_terminated.is_completed());
         self.executor.release_waiting_work();
       },
       || {
+        executor.abandon();
         Executor::lend(&executor, |_| ());
         executor.release_waiting_work();
       },

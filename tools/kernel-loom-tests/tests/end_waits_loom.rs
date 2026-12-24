@@ -29,6 +29,11 @@ const A_CALL_ENDS_BESIDE_THE_LAST_WORK: Model =
   ("a_call_ends_beside_the_last_work", Some(4), end_waits::a_call_ends_beside_the_last_work);
 const THE_END_COMPLETES_BESIDE_THE_LAST_WORK: Model =
   ("the_end_completes_beside_the_last_work", Some(4), end_waits::the_end_completes_beside_the_last_work);
+const THE_END_CLOSES_WITHOUT_A_COMPLETION_BESIDE_THE_LAST_WORK: Model = (
+  "the_end_closes_without_a_completion_beside_the_last_work",
+  Some(4),
+  end_waits::the_end_closes_without_a_completion_beside_the_last_work,
+);
 const A_RUN_ENDS_BESIDE_A_DRIVE: Model = ("a_run_ends_beside_a_drive", None, end_waits::a_run_ends_beside_a_drive);
 const A_SENDER_GIVES_ITS_PLACE_BACK_BESIDE_A_DRIVE: Model =
   ("a_sender_gives_its_place_back_beside_a_drive", None, end_waits::a_sender_gives_its_place_back_beside_a_drive);
@@ -46,6 +51,7 @@ fn a_caller_that_goes_to_sleep_hears_of_every_change() {
     A_POST_REACHES_THE_BOUNDARY,
     A_CALL_ENDS_BESIDE_THE_LAST_WORK,
     THE_END_COMPLETES_BESIDE_THE_LAST_WORK,
+    THE_END_CLOSES_WITHOUT_A_COMPLETION_BESIDE_THE_LAST_WORK,
   ] {
     assert_eq!(failure_of(model, LeftOut::Nothing), None, "{}", model.0);
   }

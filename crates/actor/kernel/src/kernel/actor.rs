@@ -21,6 +21,7 @@ mod actor_context;
 mod actor_identity;
 pub mod actor_path;
 pub mod actor_ref;
+pub(crate) mod actor_ref_provider;
 pub mod actor_selection;
 pub mod actor_system;
 pub mod address;

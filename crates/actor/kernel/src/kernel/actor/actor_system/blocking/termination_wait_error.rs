@@ -28,10 +28,9 @@ mod tests;
 ///
 /// Mirrors the blocking read a caller of `ActorSystem.getWhenTerminated`
 /// makes through the `CompletionStage` bridge (`ActorSystem.scala:1034`).
-/// It only covers the caller's waiting limit. A system that ended because
-/// its root guardian failed answers `Err(TerminationFailure)` as the
-/// outcome of the wait, not as this error, so a caller can tell "the system
-/// has not ended yet" from "the system ended badly".
+/// It only covers the caller's waiting limit. After a failure of the root
+/// guardian the system never terminates, so every wait for its end comes to this
+/// limit. The error that the failure logs tells the two cases apart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TerminationWaitError {
   /// The caller's waiting limit elapsed before the system terminated.

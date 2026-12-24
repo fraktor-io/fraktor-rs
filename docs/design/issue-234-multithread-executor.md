@@ -4192,9 +4192,13 @@ Links point to public `main` `74ebe2fcd` (2026-12-03).
 [Pekko differences table](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/docs/pekko-differences.md#L91-L94)
 
 - `ActorSystem::when_terminated()` and `terminate()` return a `TerminationFuture` backed by the same **termination result**:
-  `Ok(Terminated)` pointing to root (`existence_confirmed = true`, `address_terminated = true`) for normal shutdown and
-  `/user`/`/system` failure/stop, and `Err(TerminationFailure)` for root failure (`ActorKilledException` / `"Kill"` on root
-  `Kill`), preserved across subsequent `terminate()` calls. Normal shutdown completes the future after termination callbacks.
+  `Terminated` pointing to root (`existence_confirmed = true`, `address_terminated = true`) for normal shutdown and
+  `/user`/`/system` failure/stop. Normal shutdown completes the future after termination callbacks. After a failure of root,
+  such as a `Kill` for it, the future never completes and no termination callback runs, as in Pekko: the failure breaks
+  `causeOfTermination`, and the bubble walker ignores the end of root that follows (`ActorRefProvider.scala:462`,
+  `:483-491`). `system_termination.qnt` states this. Up to
+  [#2688](https://github.com/fraktor-io/fraktor-rs/issues/2688), so also at the revision linked here, the future completed
+  with the failure.
   [#408](https://github.com/fraktor-io/fraktor-rs/issues/408)
   [Public API](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/crates/fraktor-actor/src/kernel/actor_system/actor_system_value.rs#L820-L867)
   [Building termination result](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/crates/fraktor-actor/src/kernel/executor/executor_value.rs#L6524-L6537)
@@ -4318,7 +4322,8 @@ disposition below).
    extra `Error`, restart, or 2nd `guardian failed`); 2nd `Kill` etc. drain to dead letters (`Mailbox.scala:354-369`); failed
    top-level actors stop via `Terminate`
 7. **`Kill`/`PoisonPill` to root and `/system`**: root failure hits bubble walker → logs `guardian {} failed, shutting down!`
-   (`Actor[pekko://<name>/]`, `ActorRefProvider.scala:485-488`, `ActorRef.scala:186-188`) and fails `whenTerminated` (`:487`);
+   (`Actor[pekko://<name>/]`, `ActorRefProvider.scala:485-488`, `ActorRef.scala:186-188`) and breaks `causeOfTermination`
+   (`:487`), so `whenTerminated` never completes (`:462`, `:483`);
    `/system` failure emits 2 `Error`s (2nd source `/system`), stops root → stops `/user`; `PoisonPill` stops with 0 errors.
    Root and `/system` are not suspended while `/user` stops
 8. **Spawning under stopping `/user`**: `IllegalStateException("cannot create children while terminating or terminated")`

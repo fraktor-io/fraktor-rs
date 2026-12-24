@@ -17,14 +17,19 @@
 //! The count of a system's live work, and the callers that sleep until the
 //! last of it is gone.
 
+use alloc::boxed::Box;
 use core::time::Duration;
 
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::WakeSignal;
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::ReservationTracker;
-use crate::kernel::actor::actor_system::termination::{TerminationFailure, TerminationFuture, TerminationOutcome};
-use crate::kernel::executor::SettleAttention;
+use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
+use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::actor::actor_system::termination::{TerminationFuture, TerminationOutcome};
+use crate::kernel::actor::Terminated;
+use crate::kernel::executor::{NoOpBoundary, SettleAttention, ShardBoundary};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 
 /// Counts how often it is raised, and keeps whether `end` was complete then.
@@ -67,7 +72,9 @@ fn register(tracker: &ReservationTracker, raised: &Arc<Raised>) {
 }
 
 fn outcome() -> TerminationOutcome {
-  Err(TerminationFailure::new("RootGuardianFailed", None))
+  let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "Home")));
+  let root = next_actor_ref(root, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>));
+  Ok(Terminated::new(root, true, true))
 }
 
 #[test]
@@ -117,7 +124,7 @@ fn the_last_piece_of_work_completes_the_end_before_it_wakes_a_caller() {
   assert!(tracker.try_acquire());
   let raised = sleeper(&tracker, &end);
 
-  tracker.arm_completion(end.clone(), outcome());
+  tracker.arm_completion(Some((end.clone(), outcome())));
   assert!(!end.is_completed() && raised.times() == 0, "a piece of work is left");
   assert!(!tracker.try_acquire(), "the end waits for no new work");
   assert_eq!(tracker.live(), 1, "refused work does not count");
@@ -133,7 +140,25 @@ fn an_end_without_live_work_completes_at_once_before_it_wakes_a_caller() {
   let end = TerminationFuture::new();
   let raised = sleeper(&tracker, &end);
 
-  tracker.arm_completion(end, outcome());
+  tracker.arm_completion(Some((end, outcome())));
   assert_eq!(raised.times(), 1);
   assert!(raised.after_the_end.load(Ordering::SeqCst), "the caller finds the end complete when it wakes");
+}
+
+/// A system whose `/` has failed closes like this (#2688).
+#[test]
+fn a_close_without_a_completion_wakes_a_caller_once_the_last_piece_of_work_has_ended() {
+  let tracker = tracker();
+  let end = TerminationFuture::new();
+  assert!(tracker.try_acquire());
+  let raised = sleeper(&tracker, &end);
+
+  tracker.arm_completion(None);
+  assert!(!tracker.is_closed() && raised.times() == 0, "a piece of work is left");
+  assert!(!tracker.try_acquire(), "the end waits for no new work");
+
+  tracker.release();
+  assert!(tracker.is_closed(), "nothing more comes");
+  assert_eq!(raised.times(), 1, "the caller looks again");
+  assert!(!end.is_completed());
 }

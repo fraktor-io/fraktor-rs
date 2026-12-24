@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/bubble_walker.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/bubble_walker_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::bubble_walker_mbt_test::bubble_walker_rejects_each_mutant"
+}

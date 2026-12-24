@@ -133,19 +133,27 @@ impl ReservationTracker {
     self.live() == 0 && self.attention.is_end_raised()
   }
 
-  /// Arms terminal completion publication. Publishes immediately (outside
-  /// locks) when no reservation is active; otherwise defers publication until
-  /// the last active reservation calls [`release`](Self::release).
-  pub(crate) fn arm_completion(&self, termination: TerminationFuture, outcome: TerminationOutcome) {
-    let unused = self.end.with(|end| match &end.completion {
-      | None => {
-        end.completion = Some((termination, outcome));
+  /// Returns whether the system has closed and no work is live, so that
+  /// nothing more comes of it.
+  pub(crate) fn is_closed(&self) -> bool {
+    self.state.load(Ordering::SeqCst) == FATAL_ARMED
+  }
+
+  /// Arms terminal completion publication, and turns every later reservation
+  /// away. Publishes immediately (outside locks) when no reservation is active;
+  /// otherwise defers publication until the last active reservation calls
+  /// [`release`](Self::release). A system whose `/` has failed closes without a
+  /// `completion`, because its termination never completes.
+  pub(crate) fn arm_completion(&self, completion: Option<(TerminationFuture, TerminationOutcome)>) {
+    let unused = self.end.with(|end| match (&end.completion, completion) {
+      | (None, completion) => {
+        end.completion = completion;
         None
       },
-      | Some(_) => Some((termination, outcome)),
+      | (Some(_), unused) => unused,
     });
     drop(unused);
-    let prev = self.state.fetch_or(FATAL_ARMED, Ordering::AcqRel);
+    let prev = self.state.fetch_or(FATAL_ARMED, Ordering::SeqCst);
     if prev & COUNT_MASK == 0 {
       self.publish_pending();
       self.wake();

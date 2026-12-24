@@ -4645,10 +4645,13 @@ PR の本文に入れる文：
 [Pekko との差異表](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/docs/pekko-differences.md#L91-L94)
 
 - `ActorSystem::when_terminated()` と `terminate()` は、同じ**終了結果**を参照する `TerminationFuture` を返す。
-  通常終了と `/user`・`/system` 自身の失敗や停止では、root を指す `Terminated` を `Ok` で返す。
-  この `Terminated` の `existence_confirmed` と `address_terminated` はともに真である。root 自身の失敗は
-  `Err(TerminationFailure)` で完了し、root 宛ての `Kill` では原因名 `ActorKilledException` と文面 `Kill` を持つ。
-  後続の `terminate()` も同じ失敗を返す。通常の終了処理では、系の終了コールバックの実行後に Future が完了する。
+  通常終了と `/user`・`/system` 自身の失敗や停止では、root を指す `Terminated` で完了する。
+  この `Terminated` の `existence_confirmed` と `address_terminated` はともに真である。
+  通常の終了処理では、系の終了コールバックの実行後に Future が完了する。
+  root 自身が失敗したあと（root 宛ての `Kill` など）は、Pekko と同じく、Future は完了せず、終了コールバックも走らない。
+  失敗が `causeOfTermination` を失敗で終わらせ、そのあとに来る root の終わりを bubble walker が無視するためである
+  （`ActorRefProvider.scala:462`、`:483-491`）。この動作は `system_termination.qnt` が表す。
+  [#2688](https://github.com/fraktor-io/fraktor-rs/issues/2688) より前は、ここにリンクした版も含めて、Future が失敗で完了していた。
   [#408](https://github.com/fraktor-io/fraktor-rs/issues/408) [公開 API](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/crates/fraktor-actor/src/kernel/actor_system/actor_system_value.rs#L820-L867)
   [終了結果の組み立て](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/crates/fraktor-actor/src/kernel/executor/executor_value.rs#L6524-L6537)
   [終了コールバックと完了処理](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/crates/fraktor-actor/src/kernel/executor/executor_value.rs#L7791-L7810)
@@ -4790,10 +4793,11 @@ M6 で実行したのは `lend` 経由である。`try_lend` もロックを取�
    まま、`/user` の止めの `Terminate` で止まる（system message は suspend されていても処理される）
 7. **root と `/system` 宛の `Kill`・`PoisonPill`**：root の失敗は bubble walker が受け、`log.error(ex, "guardian {} failed, shutting
    down!", child)` を出して root を止める（`ActorRefProvider.scala:485-488`。`{}` は `ActorRef.toString` で、root の uid は未定義
-   なので `Actor[pekko://<name>/]`。`ActorRef.scala:186-188`）。`whenTerminated` は失敗で満たされる（`:487`）。`/system` の失敗は
+   なので `Actor[pekko://<name>/]`。`ActorRef.scala:186-188`）。`causeOfTermination` が失敗で終わる（`:487`）ので、
+   `whenTerminated` は完了しない（`:462`、`:483`）。`/system` の失敗は
    root の戦略が止め（上の 3 と同じ 2 件。2 件目の source は `/system`）、root が `Terminated(systemGuardian)` で止まり、その子の
-   `/user` も止まる。root と `/system` 宛の `PoisonPill` は、イベントを出さずに止まる（`ActorCell.scala:595`）。どれも系が終わる
-   （`ActorSystemSpec` に、このケースは無い）。root と `/system` は `/user` が止まる途中も suspend されていない
+   `/user` も止まる。root と `/system` 宛の `PoisonPill` は、イベントを出さずに止まる（`ActorCell.scala:595`）。どれも、すべての
+   アクターが止まる（`ActorSystemSpec` に、このケースは無い）。root と `/system` は `/user` が止まる途中も suspend されていない
 8. **止まる途中の `/user` の下の生成**：`cannot create children while terminating or terminated` の `IllegalStateException`
    （`dungeon/Children.scala:313-314`）
 

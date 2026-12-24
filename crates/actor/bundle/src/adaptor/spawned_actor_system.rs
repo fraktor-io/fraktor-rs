@@ -48,10 +48,13 @@ impl SpawnedActorSystem {
 
   /// Requests termination and waits for the driver to finish on its runtime.
   ///
+  /// After a failure of the root guardian the system never terminates, as in
+  /// Pekko. The driver and this wait then go on for as long as the runtime runs,
+  /// so give the wait a limit, such as `tokio::time::timeout`.
+  ///
   /// # Errors
   ///
   /// Returns a join error if the runtime cancelled the driver or it panicked.
-  /// A reported root guardian failure is the inner termination result.
   pub async fn shutdown(mut self) -> Result<Result<Terminated, TerminationFailure>, JoinError> {
     self.control.request_shutdown();
     (&mut self.task).await?

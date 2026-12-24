@@ -46,9 +46,8 @@ impl ActorSystem {
   /// [`CoordinatedShutdownSettings`] of the system's setup, 60 seconds by
   /// default, and measured on the execution host's wait clock. Once it
   /// returns `Ok`, the future of [`when_terminated`](ActorSystem::when_terminated)
-  /// is complete. A system that ended because its root guardian failed has
-  /// ended too, so `close` answers `Ok` for it, as the original's
-  /// `whenTerminated` completes in either case.
+  /// is complete. After a failure of the root guardian that future never
+  /// completes, so `close` waits for the whole limit and fails.
   ///
   /// The original's dispatcher threads finish the termination while `close`
   /// waits. Here the wait drives the system itself, one message at a time, so

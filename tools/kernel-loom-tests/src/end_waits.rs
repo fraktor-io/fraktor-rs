@@ -17,13 +17,17 @@
 
 use core::time::Duration;
 
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::WakeSignal;
 use loom::thread;
 
 use crate::atomics::{AtomicBool, AtomicUsize, Ordering};
-use crate::kernel::actor::actor_system::termination::{TerminationFailure, TerminationFuture};
+use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
+use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::actor::actor_system::termination::TerminationFuture;
+use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
-use crate::kernel::executor::SettleAttention;
+use crate::kernel::executor::{NoOpBoundary, SettleAttention};
 use crate::kernel::sync::Arc;
 use crate::loom_lock_factory::LoomLockFactory;
 use crate::loom_wait_signal::LoomWaitSignal;
@@ -100,11 +104,11 @@ pub fn a_call_ends_beside_the_last_work() {
 pub fn the_end_completes_beside_the_last_work() {
   let system = System::with_work(1);
   let completion = TerminationFuture::new();
+  let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "loom")));
+  let end = Terminated::new(next_actor_ref(root, Arc::new(NoOpBoundary)), true, true);
   let closer = {
     let (system, completion) = (system.clone(), completion.clone());
-    thread::spawn(move || {
-      system.reservations.arm_completion(completion, Err(TerminationFailure::new("RootGuardianFailed", None)));
-    })
+    thread::spawn(move || system.reservations.arm_completion(Some((completion, Ok(end)))))
   };
   let worker = {
     let system = system.clone();
@@ -112,6 +116,27 @@ pub fn the_end_completes_beside_the_last_work() {
   };
 
   system.wait_until(|| completion.is_completed());
+
+  closer.join().expect("the closer");
+  worker.join().expect("the worker");
+  assert!(!system.reservations.try_acquire(), "no work comes after the end");
+}
+
+/// One thread closes a system whose `/` has failed, while the last piece of work
+/// ends on a third thread. Nothing completes, and the caller waits for the close
+/// (#2688).
+pub fn the_end_closes_without_a_completion_beside_the_last_work() {
+  let system = System::with_work(1);
+  let closer = {
+    let system = system.clone();
+    thread::spawn(move || system.reservations.arm_completion(None))
+  };
+  let worker = {
+    let system = system.clone();
+    thread::spawn(move || system.reservations.release())
+  };
+
+  system.wait_until(|| system.reservations.is_closed());
 
   closer.join().expect("the closer");
   worker.join().expect("the worker");

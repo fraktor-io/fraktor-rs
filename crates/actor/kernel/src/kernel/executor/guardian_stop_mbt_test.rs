@@ -195,6 +195,15 @@ impl Scene {
     while self.pool.run_next() || self.actor_pool.run_next() {}
   }
 
+  /// Returns whether the end has come as far as it can. The system has closed then,
+  /// but not after a failure of `/`: Pekko never completes the termination of such a
+  /// system, and its scheduler and dispatchers go on (`ActorRefProvider.scala:483-488`).
+  fn is_at_its_end(&self) -> bool {
+    let nothing_is_left =
+      self.system.inner.with(|s| s.lifecycle.end().is_some_and(|end| end.stage == EndStage::Finish));
+    nothing_is_left && self.system.is_terminated() != self.system.bubble_walker.has_failed()
+  }
+
   /// What a thread outside the system does to begin the end.
   fn begin(&self, work: Work) -> impl FnOnce() + Send + 'static {
     let system = Arc::clone(&self.system);
@@ -227,14 +236,16 @@ impl Scene {
     let (system, decisions) = (Arc::downgrade(&self.system), Arc::new(Mutex::new(Vec::new())));
     let log = Arc::clone(&decisions);
     let strategy = SupervisorStrategy::one_for_one(1).with_decider(move |_, _| {
+      let system = system.upgrade().unwrap();
+      let root_has_failed = system.bubble_walker.has_failed();
       let is_up = |s: &mut ExecutorState| {
         let has_failed = match guardian {
-          | Guardian::Root => s.root_guardian_failure_claimed,
+          | Guardian::Root => root_has_failed,
           | _ => s.system_guardian_failure_claimed,
         };
         !has_failed && !s.lifecycle.is_down(guardian) && !s.lifecycle.is_told(Guardian::System)
       };
-      log.lock().unwrap().push(system.upgrade().unwrap().inner.with(is_up));
+      log.lock().unwrap().push(system.inner.with(is_up));
       Directive::Stop
     });
     let parent = match guardian {
@@ -348,7 +359,7 @@ fn a_system_ends_without_another_call_whatever_begins_its_end() {
         let is_inside = step_by_step(scene.begin(begin)).run_around(place, || scene.run_all());
         scene.run_all();
         let when = format!("{way}, an actor below {parent:?}, the pools run at place {place}");
-        assert!(scene.system.is_terminated(), "the system waits for another call: {when}");
+        assert!(scene.is_at_its_end(), "the system waits for another call: {when}");
         is_inside
       });
     }
@@ -371,7 +382,7 @@ fn a_function_is_refused_or_ends_with_its_system_wherever_in_the_end_it_comes() 
         let is_inside = end.run_around(place, || scene.register(REGISTER, &watcher));
         scene.run_all();
         let when = format!("{way}, an actor: {has_actor}, the function comes at place {place}");
-        assert!(scene.system.is_terminated(), "the system waits: {when}");
+        assert!(scene.is_at_its_end(), "the system waits: {when}");
         let taken: Vec<ActorRef> = scene.function.clone().flatten().into_iter().collect();
         assert_eq!(watcher.told(), taken, "whose end was told: {when}");
         is_inside
@@ -399,7 +410,7 @@ fn a_function_is_refused_or_ends_with_its_system_wherever_in_its_registration_th
       });
       scene.run_all();
       let when = format!("{way} at place {place} of the registration");
-      assert!(scene.system.is_terminated(), "the system waits: {when}");
+      assert!(scene.is_at_its_end(), "the system waits: {when}");
       let taken: Vec<ActorRef> = answer.lock().unwrap().take().into_iter().collect();
       taken.iter().for_each(|function| watcher.watch(function));
       assert_eq!(watcher.told(), taken, "whose end was told: {when}");
@@ -419,7 +430,7 @@ fn a_function_is_refused_wherever_in_the_run_of_the_last_actor_it_comes() {
       let is_inside = step_by_step(scene.run_actor()).run_around(place, || scene.register(REGISTER, &watcher));
       scene.run_all();
       let when = format!("{way}, the function comes at place {place} of the run");
-      assert!(scene.system.is_terminated(), "the system waits: {when}");
+      assert!(scene.is_at_its_end(), "the system waits: {when}");
       assert_eq!(scene.look().function, Function::Refused, "{when}");
       is_inside
     });
@@ -445,7 +456,7 @@ fn the_system_guardian_ends_after_the_function_that_it_has_taken() {
       let is_inside = end.run_around(place, scene.run_actor());
       scene.run_all();
       let when = format!("{way}, the actor ends at place {place}");
-      assert!(scene.system.is_terminated(), "the system waits: {when}");
+      assert!(scene.is_at_its_end(), "the system waits: {when}");
       assert_eq!(*is_open.lock().unwrap(), [false], "whether the function was open at the end of /system: {when}");
       is_inside
     });
@@ -472,7 +483,7 @@ fn a_guardian_decides_only_until_it_fails_or_stops() {
         let decisions = decisions.lock().unwrap();
         assert!(!decisions.contains(&false), "the guardian decides after its failure or its stop: {when}");
         assert!(place > 0 || *decisions == [true], "the guardian decides before that: {when}");
-        assert!(scene.system.is_terminated(), "the system waits: {when}");
+        assert!(scene.is_at_its_end(), "the system waits: {when}");
         is_inside
       });
     }
@@ -493,8 +504,8 @@ fn the_root_guardian_takes_nothing_from_who_has_heard_of_the_end_of_the_system_g
       let is_inside = step_by_step(scene.run_actor()).run_around(place, scene.run_pool());
       scene.run_all();
       let when = format!("{way}, the pool runs at place {place} of the last actor");
-      assert!(scene.system.is_terminated(), "the system waits: {when}");
-      assert!(scene.system.inner.with(|s| s.termination_cause.is_none()), "/ fails: {when}");
+      assert!(scene.is_at_its_end(), "the system waits: {when}");
+      assert!(!scene.system.bubble_walker.has_failed(), "/ fails: {when}");
       is_inside
     });
   }

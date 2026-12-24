@@ -75,7 +75,8 @@ impl Driver {
 
   /// Runs the driver until it waits: at most one turn of the system, since
   /// every turn yields to the host. Returns the system's outcome once it
-  /// has terminated.
+  /// has terminated. After a failure of the root guardian it never does, as in
+  /// Pekko.
   pub fn pump(&mut self) -> Poll<Outcome> {
     self.request.requested.store(false, Ordering::Release);
     let waker = Waker::from(Arc::clone(&self.request));

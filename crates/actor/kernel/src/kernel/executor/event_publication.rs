@@ -231,7 +231,7 @@ impl SharedTables {
   /// Publishes one failure `event` to the system's event stream and to an
   /// installed sink, as Pekko's straight `system.eventStream.publish` does:
   /// a subscriber's failure unwinds to the caller.
-  pub(super) fn publish_failure_event(&self, event: Error) {
+  pub(crate) fn publish_failure_event(&self, event: Error) {
     let stream = self.inner.with(|s| s.event_stream.clone());
     if let Some(stream) = stream {
       stream.publish(event.clone());

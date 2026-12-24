@@ -82,6 +82,8 @@ system.when_terminated().await_result(Duration::MAX).expect("the root guardian f
 
 この待機がシステムを駆動するのは、`attach_wait_driver` を呼んだ場合だけです。それ以外では、`ForkJoinExecutorFactory` などで、ディスパッチャーに自分のスレッドを持たせておく必要があります。Tokio では、代わりに `executor.block_on(running.when_terminated())` を使います。
 
+ルートガーディアン `/` 自身が失敗すると（`/` に `Kill` を送った場合など）、すべてのアクターが止まりますが、Pekko と同じく `when_terminated` は完了しません。自分で渡したガーディアンや、ほかのアクターの失敗では、こうなりません。
+
 `main` が戻るときにシステムを終わらせるには、`main` に `ActorSystem` を所有させます。値を破棄すると、システムを停止し、終わるまで待ちます。
 
 `ActorSystem` の値を `static` だけに置かないでください。破棄されないため、システムが動いたままプロセスが終わり、アクターは `PostStop` を受け取りません。

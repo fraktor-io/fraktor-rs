@@ -34,11 +34,10 @@ use std::thread;
 
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
-  blocking::TerminationWaitError,
-  configuration::FatalErrorSettings,
-  termination::{TerminationFailure, TerminationFuture},
-  ActorSystem, WeakActorSystem,
+  blocking::TerminationWaitError, configuration::FatalErrorSettings, coordinated_shutdown::CoordinatedShutdownSettings,
+  termination::TerminationFuture, ActorSystem, WeakActorSystem,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{GuardianSupervisorStrategy, SupervisorStrategy};
@@ -109,9 +108,13 @@ fn assert_root_terminated(terminated: &Terminated) {
   assert!(terminated.address_terminated());
 }
 
-fn assert_killed_root_failure(failure: &TerminationFailure) {
-  assert_eq!(failure.cause_name(), "ActorKilledException");
-  assert_eq!(failure.message(), Some("Kill"));
+/// Starts one actor, and lets `/` fail. Nobody has driven the system since.
+fn system_with_failing_root(setup: ActorSystemSetup) -> (ActorSystem, ActorRef) {
+  let mut system = new_system(setup);
+  let actor = system.actor_of_named(Props::new(|| IdleActor), "a").expect("actor starts");
+  system.run_until_idle();
+  tell_guardian(&system, &[], Kill);
+  (system, actor)
 }
 
 #[test]
@@ -234,43 +237,53 @@ fn system_guardian_kill_and_guardian_poison_pills_complete_with_ok() {
   assert_root_terminated(&terminated_root_pill);
 }
 
+// The bubble walker keeps the failure of `/` and walks no more. So it ignores the end of
+// `/`, and only that end completes the promise behind `whenTerminated`
+// (`ActorRefProvider.scala:462-468`, `:483-490`).
 #[test]
-fn root_guardian_kill_completes_when_terminated_with_failure() {
-  let mut system = new_system(ActorSystemSetup::empty());
-  system.actor_of_named(Props::new(|| IdleActor), "a").expect("actor starts");
+fn a_failure_of_the_root_guardian_leaves_when_terminated_open() {
+  let (mut system, actor) = system_with_failing_root(ActorSystemSetup::empty());
   system.run_until_idle();
 
-  let future = system.when_terminated();
-  tell_guardian(&system, &[], Kill);
-  system.run_until_idle();
-
-  assert!(system.is_terminated());
-  assert!(future.is_completed());
-  let failure = future.result().expect("completed").expect_err("root Kill must fail TerminationFuture");
-  assert_killed_root_failure(&failure);
+  assert!(system.is_actor_terminated(&actor), "every actor stops");
+  assert!(!system.is_terminated());
+  assert_eq!(system.when_terminated().result(), None);
 }
 
 #[test]
-fn terminate_after_root_failure_preserves_initial_termination_failure() {
-  let mut system = new_system(ActorSystemSetup::empty());
-  system.actor_of_named(Props::new(|| IdleActor), "a").expect("actor starts");
-  system.run_until_idle();
+fn terminate_after_a_failure_of_the_root_guardian_leaves_when_terminated_open() {
+  let (mut system, actor) = system_with_failing_root(ActorSystemSetup::empty());
+  let before = system.when_terminated();
+  assert!(system.run_one(), "the Kill reaches `/`");
 
-  let future = system.when_terminated();
-  tell_guardian(&system, &[], Kill);
-  assert!(system.run_one(), "Kill to root guardian was delivered");
-  assert!(!system.is_terminated(), "system is still shutting down before top-level actors stop");
-  assert!(!future.is_completed(), "future completes only after shutdown finishes");
+  let returned = system.terminate_and_run();
 
-  let from_terminate = system.terminate_and_run();
+  assert!(system.is_actor_terminated(&actor), "every actor stops");
+  assert!(!system.is_terminated());
+  assert_eq!(before.result(), None);
+  assert_eq!(returned.result(), None);
+}
 
-  assert!(future.is_completed());
-  assert!(from_terminate.is_completed());
-  let failure_before = future.result().expect("completed").expect_err("root failure must not be overwritten by Ok");
-  let failure_after =
-    from_terminate.result().expect("completed").expect_err("terminate() must return the recorded root failure");
-  assert_killed_root_failure(&failure_before);
-  assert_eq!(failure_before, failure_after);
+// `close` waits for `whenTerminated` (`ActorSystem.scala:1137-1141`).
+#[test]
+fn close_after_a_failure_of_the_root_guardian_times_out() {
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_millis(50));
+  let settings = CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(limit);
+  let (mut system, _) = system_with_failing_root(ActorSystemSetup::empty().with_setup(settings));
+
+  assert_eq!(system.close(), Err(TerminationWaitError::WaitTimedOut));
+}
+
+// A system of Pekko lives as long as its process. A value frees what it owns when it is
+// dropped, but the drop completes nothing either.
+#[test]
+fn drop_after_a_failure_of_the_root_guardian_leaves_when_terminated_open() {
+  let future = {
+    let (system, _) = system_with_failing_root(ActorSystemSetup::empty());
+    system.when_terminated()
+  };
+
+  assert_eq!(future.result(), None);
 }
 
 #[test]
@@ -319,7 +332,7 @@ fn blocking_wait_times_out_when_running_and_completes_across_threads() {
 }
 
 #[test]
-fn blocking_wait_drives_system_via_wait_driver_for_success_and_root_failure() {
+fn blocking_wait_drives_system_via_wait_driver() {
   let ok_system = new_system(ActorSystemSetup::empty());
   attach_wait_driver(&ok_system);
   let ok_future = ok_system.when_terminated();
@@ -330,16 +343,15 @@ fn blocking_wait_drives_system_via_wait_driver_for_success_and_root_failure() {
     .expect("wait driver drives termination within limit")
     .expect("/user Kill completes with Ok");
   assert_root_terminated(&ok_terminated);
+}
 
-  let fail_system = new_system(ActorSystemSetup::empty());
-  attach_wait_driver(&fail_system);
-  let fail_future = fail_system.when_terminated();
-  tell_guardian(&fail_system, &[], Kill);
+#[test]
+fn blocking_wait_times_out_after_a_failure_of_the_root_guardian() {
+  let (system, _) = system_with_failing_root(ActorSystemSetup::empty());
+  attach_wait_driver(&system);
 
-  let failure = fail_future
-    .await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(2)))
-    .expect_err("root Kill returns Err(TerminationFailure) from await_result");
-  assert_killed_root_failure(&failure);
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_millis(50));
+  assert_eq!(system.when_terminated().try_await_result(limit), Err(TerminationWaitError::WaitTimedOut));
 }
 
 #[test]

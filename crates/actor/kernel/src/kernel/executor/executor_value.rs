@@ -79,6 +79,7 @@ use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_ref::ActorRefKind;
 use crate::kernel::actor::actor_ref::SystemRoute;
+use crate::kernel::actor::actor_ref_provider::BubbleWalker;
 use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 #[cfg(feature = "blocking-api")]
@@ -87,7 +88,6 @@ use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
-use crate::kernel::actor::actor_system::termination::TerminationFailure;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::actor_system::termination::TerminationOutcome;
 use crate::kernel::actor::actor_system::RejectedExecutionException;
@@ -841,10 +841,8 @@ pub(super) struct ExecutorState {
   /// reference and the target (`FunctionRef.watching`, `ActorRef.scala:889`).
   /// The reference is also in the target's table, and the target tells it.
   pub(super) function_watching: Vec<(ActorRef, ActorRef)>,
-  termination_cause: Option<TerminationFailure>,
   pub(super) lifecycle: SystemLifecycle,
   pub(super) guardian_strategy: SupervisorStrategy,
-  root_guardian_failure_claimed: bool,
   system_guardian_failure_claimed: bool,
   user_guardian_pending_watches: BTreeMap<WatchKey, (u64, Option<Message>)>,
   user_guardian_watch_serial: u64,
@@ -1169,6 +1167,11 @@ pub(crate) struct SharedTables {
   /// The `Terminated` notices already queued for a local watcher, counted so
   /// the system termination can deliver them before the next branch stops.
   queued_notices: AtomicUsize,
+  /// The parent of `/`, which decides whether the termination completes.
+  pub(super) bubble_walker: BubbleWalker,
+  /// The reference of the bubble walker, to which `/` reports its failure and
+  /// its end.
+  pub(super) root_guardian_parent: ActorRef,
   pub(super) root_guardian: ActorRef,
   /// The `/user` handle: the built-in guardian's handle, or the cell of a
   /// provided guardian installed while the executor is built.
@@ -1361,10 +1364,8 @@ impl Executor {
       tick_duration_warning,
       function_parents: Vec::new(),
       function_watching: Vec::new(),
-      termination_cause: None,
       lifecycle: SystemLifecycle::new(Arc::clone(&settle_attention)),
       guardian_strategy: SupervisorStrategy::default_strategy(),
-      root_guardian_failure_claimed: false,
       system_guardian_failure_claimed: false,
       user_guardian_pending_watches: BTreeMap::new(),
       user_guardian_watch_serial: 0,
@@ -1427,6 +1428,7 @@ impl Executor {
       }) as Box<dyn Fn(SchedulerLogEvent) + Send + Sync>));
       let mut state = state;
       state.self_shared = weak_shared.clone();
+      let bubble_walker = BubbleWalker::new(&root, weak_shared.clone(), &*locks);
       let mut shared = SharedTables {
         id: ExecutorId::next(),
         system_uid: SystemUid::draw(),
@@ -1467,6 +1469,8 @@ impl Executor {
         #[cfg(not(target_has_atomic = "64"))]
         next_delivery: IdAllocator::new(0),
         queued_notices: AtomicUsize::new(0),
+        root_guardian_parent: bubble_walker.reference(),
+        bubble_walker,
         root_guardian,
         user_guardian,
         system_guardian,
@@ -2714,8 +2718,8 @@ impl SharedTables {
     let poller = self.boundary_poll_owner.load(Ordering::Acquire);
     let polls_itself = poller == self.boundary_poller_key();
     let live_work = self.reservations.live();
-    let completed = self.termination.is_completed();
-    let end = self.inner.with(|s| self.look_at_end(s, context, live_work == 0, completed));
+    let over = self.end_is_over();
+    let end = self.inner.with(|s| self.look_at_end(s, context, live_work == 0, over));
     let internal = self.internal_task_executor.look();
     PoolDrainDecision::decide(PoolDrainInput {
       work_waits: listed || (posted && !polls_itself) || internal.queued,
@@ -2723,8 +2727,8 @@ impl SharedTables {
       live_work,
       in_flight_workers: internal.in_flight,
       // What another context does outside the tables cannot move an end on
-      // that is complete, so a subscriber it still calls holds nobody up.
-      deferred_completions: if completed { 0 } else { internal.deferred },
+      // that is over, so a subscriber it still calls holds nobody up.
+      deferred_completions: if over { 0 } else { internal.deferred },
       end_held: poller != 0 || end.held,
       end_left: end.left,
       end_due: end.due,
@@ -2732,9 +2736,16 @@ impl SharedTables {
     })
   }
 
+  /// Returns whether nothing more comes of the end: the termination is
+  /// complete, or the system has closed after a failure of `/`, so that the
+  /// termination never completes.
+  fn end_is_over(&self) -> bool {
+    self.termination.is_completed() || (self.bubble_walker.has_failed() && self.reservations.is_closed())
+  }
+
   /// Reads what the tables tell a caller in `context` about the end.
-  /// `completed` is whether the end was complete before this look.
-  fn look_at_end(&self, s: &ExecutorState, context: Option<usize>, no_work: bool, completed: bool) -> EndLook {
+  /// `over` is whether the end was over before this look.
+  fn look_at_end(&self, s: &ExecutorState, context: Option<usize>, no_work: bool, over: bool) -> EndLook {
     let closed = self.is_terminated();
     EndLook {
       inside_own_work: s.is_inside_work_of(context),
@@ -2742,7 +2753,7 @@ impl SharedTables {
         || s.driving_termination_callbacks
         || s.lifecycle.is_terminating()
         || s.fatal_cleanup_in_progress
-        || (closed && !completed),
+        || (closed && !over),
       left: s.lifecycle.has_deferred_completion()
         || !s.drained_system_callbacks.is_empty()
         || (self.fatal.load(Ordering::Acquire) && s.active_runs == 0 && !s.fatal_cleanup_in_progress),
@@ -2799,14 +2810,11 @@ impl SharedTables {
 
   /// Returns whether `guardian` is `/system` or `/` and has failed or stops.
   fn is_suspended_guardian(&self, guardian: &ActorRef) -> bool {
-    self.inner.with(|s| {
-      if guardian == &self.root_guardian {
-        s.root_guardian_failure_claimed || s.lifecycle.is_down(Guardian::Root)
-      } else {
-        guardian == &self.system_guardian
-          && (s.system_guardian_failure_claimed || s.lifecycle.is_down(Guardian::System))
-      }
-    })
+    if guardian == &self.root_guardian {
+      return self.bubble_walker.has_failed() || self.guardian_is_down(guardian);
+    }
+    guardian == &self.system_guardian
+      && self.inner.with(|s| s.system_guardian_failure_claimed || s.lifecycle.is_down(Guardian::System))
   }
 
   /// Returns every top-level actor, in name order, from the unified
@@ -2937,15 +2945,13 @@ impl SharedTables {
     self.stop_user_guardian();
   }
 
-  /// Claims a non-user guardian failure before publishing to reentrant sinks.
+  /// Claims a failure of `/system` before publishing to reentrant sinks, and
+  /// returns whether `guardian`, which is `/user` or `/system`, may fail now.
   /// Down flags and termination hooks still change after notification.
   fn claim_guardian_failure(&self, guardian: &ActorRef) -> bool {
-    let root = Self::same_watch_target(guardian, &self.root_guardian);
     let system = Self::same_watch_target(guardian, &self.system_guardian);
     self.inner.with(|s| {
-      if root {
-        !s.lifecycle.is_down(Guardian::Root) && !mem::replace(&mut s.root_guardian_failure_claimed, true)
-      } else if system {
+      if system {
         !s.lifecycle.is_down(Guardian::System) && !mem::replace(&mut s.system_guardian_failure_claimed, true)
       } else {
         !s.lifecycle.is_down(Guardian::User)
@@ -2953,15 +2959,88 @@ impl SharedTables {
     })
   }
 
+  /// Reports the `failure` of `/` to its parent, the bubble walker, as every
+  /// failing actor reports to its parent (`dungeon/FaultHandling.scala:227-232`).
+  /// The walker logs it and stops `/`. While `/` stops, it reports nothing.
+  fn root_guardian_failed(&self, failure: Failure) {
+    if !self.guardian_is_down(&self.root_guardian) {
+      self.send_system_message(&self.root_guardian_parent, SystemMessage::Failed(Box::new(failure)));
+    }
+  }
+
+  /// Lets the system close and complete its termination, once the bubble
+  /// walker has heard that `/` has ended. A system that closes by force already
+  /// goes on with that.
+  pub(crate) fn root_guardian_ended(&self) {
+    self.inner.with(|s| self.let_close(s));
+  }
+
+  /// Lets the system close, unless it closes already.
+  fn let_close(&self, state: &mut ExecutorState) {
+    if !self.is_terminated() {
+      state.lifecycle.ready_to_finish();
+    }
+  }
+
+  /// Tells the bubble walker that `/` has ended
+  /// (`dungeon/FaultHandling.scala:258-260`).
+  fn tell_parent_of_root(&self) {
+    let actor = self.root_guardian.clone();
+    self.send_system_message(
+      &self.root_guardian_parent,
+      SystemMessage::DeathWatchNotification { actor, existence_confirmed: true, address_terminated: false },
+    );
+  }
+
+  /// Records that nobody can use the system any more, because its last handle
+  /// is dropped.
+  ///
+  /// After a failure of `/` the termination never completes, and the scheduler
+  /// and the dispatchers go on, as in Pekko, where they live as long as the
+  /// process. A value in Rust frees what it owns when it is dropped, so such a
+  /// system closes once every actor has ended and nobody can use it. Its
+  /// termination callbacks are dropped without running, and
+  /// [`termination_future`](Self::termination_future) stays open.
+  pub(crate) fn abandon(&self) {
+    self.inner.with(|s| {
+      s.lifecycle.abandon();
+      self.close_if_abandoned(s);
+    });
+  }
+
+  /// Lets a system close whose last handle is dropped, whose `/` has failed, and
+  /// whose end has nothing left to stop. The last of the three asks for it.
+  fn close_if_abandoned(&self, state: &mut ExecutorState) {
+    let at_rest = state.lifecycle.end().is_some_and(|end| end.stage == EndStage::Finish);
+    if at_rest && state.lifecycle.is_abandoned() && self.bubble_walker.has_failed() {
+      self.let_close(state);
+    }
+  }
+
   /// Fails `guardian` with `cause_name` and `message`, publishing the
   /// events the original publishes, and stops the guardian.
   pub(super) fn guardian_failed(
     &self,
     guardian: &ActorRef,
-    cause_name: &str,
+    cause_name: &'static str,
     message: Option<&str>,
     cause_payload: Option<ErrorCause>,
   ) {
+    if guardian == &self.root_guardian {
+      self.root_guardian_failed(Failure {
+        child: guardian.clone(),
+        original_actor: None,
+        kind: if cause_name == ACTOR_KILLED_CAUSE { FailureKind::Killed } else { FailureKind::MessageHandling },
+        cause_name,
+        message: message.map(String::from),
+        cause_type: cause_name,
+        cause_payload,
+        initialization_path: None,
+        restart_cause: None,
+        escalation: false,
+      });
+      return;
+    }
     if !self.claim_guardian_failure(guardian) {
       return;
     }
@@ -2976,6 +3055,11 @@ impl SharedTables {
   /// A guardian whose strategy escalates passes the child's original cause
   /// to the root supervisor, or to the provider for a failure of the root itself.
   fn guardian_failed_with_failure(&self, guardian: &ActorRef, failure: &Failure) {
+    if guardian == &self.root_guardian {
+      let original_actor = Some(failure.original_actor.clone().unwrap_or_else(|| failure.child.path()));
+      self.root_guardian_failed(Failure { child: guardian.clone(), original_actor, ..failure.clone() });
+      return;
+    }
     if !self.claim_guardian_failure(guardian) {
       return;
     }
@@ -2990,8 +3074,8 @@ impl SharedTables {
     self.stop_guardian(guardian);
   }
 
-  /// Publishes the events a failing `guardian` raises: the shutdown notice
-  /// of the provider, and the guardian's own failure.
+  /// Publishes the events a failing `guardian`, `/user` or `/system`, raises:
+  /// the shutdown notice of the provider, and the guardian's own failure.
   ///
   /// When a child failure was escalated, the second event keeps the
   /// exception wrapper of that failure.
@@ -3003,30 +3087,6 @@ impl SharedTables {
     cause_payload: Option<ErrorCause>,
     failure: Option<&Failure>,
   ) {
-    if guardian == &self.root_guardian {
-      self.inner.with(|s| {
-        if s.termination_cause.is_none() {
-          s.termination_cause = Some(TerminationFailure::new(cause_name, message));
-        }
-      });
-      let text = format!("guardian Actor[{}] failed, shutting down!", guardian.path());
-      let source = "LocalActorRefProvider".to_string();
-      let mut event = match failure {
-        | Some(failure) => Error::with_cause_and_message(
-          cause_name.to_string(),
-          Some(Self::root_guardian_cause_message(failure)),
-          source,
-          ACTOR_LOG_CLASS,
-          Some(&text),
-        ),
-        | None => Error::with_cause_name(cause_name, source, ACTOR_LOG_CLASS, &text),
-      };
-      if let Some(cause) = cause_payload {
-        event = event.with_captured_cause(cause);
-      }
-      self.publish_failure_event(event);
-      return;
-    }
     let mut first = Error::with_cause_name(
       cause_name,
       "LocalActorRefProvider".to_string(),
@@ -6039,8 +6099,10 @@ impl SharedTables {
     false
   }
 
-  /// Starts `stage`: a branch is asked to stop, and the last stage marks the
-  /// system ready to close.
+  /// Starts `stage`: a branch is asked to stop. In the last stage nothing is
+  /// left to stop. The bubble walker has decided by then whether the system
+  /// closes. After a failure of `/` it stays open until nobody uses it any more
+  /// ([`abandon`](Self::abandon)).
   fn enter_end_stage(&self, stage: EndStage) {
     match stage {
       | EndStage::UserBranch => {
@@ -6079,7 +6141,7 @@ impl SharedTables {
         self.inner.with(|s| s.lifecycle.mark_down(Guardian::Root));
         self.stop_branch(&self.root_guardian.clone());
       },
-      | EndStage::Finish => self.inner.with(|s| s.lifecycle.ready_to_finish()),
+      | EndStage::Finish => self.inner.with(|s| self.close_if_abandoned(s)),
       | EndStage::UserNotices | EndStage::Hooks | EndStage::SystemNotices(_) => {},
     }
   }
@@ -6132,7 +6194,13 @@ impl SharedTables {
   }
 
   /// Ends `stage`: a branch that has stopped tells its guardian's watchers,
-  /// and the ordinary end hands `/user`'s end to the system guardian.
+  /// and the ordinary end hands `/user`'s end to the system guardian. `/` also
+  /// tells its parent, the bubble walker.
+  ///
+  /// Pekko tells the parent first and then the watchers
+  /// (`dungeon/FaultHandling.scala:258-263`), and the termination completes on
+  /// another thread later. Here another thread may close the system as soon as
+  /// the walker knows, so the watchers come first.
   fn leave_end_stage(&self, stage: EndStage, order: TerminationOrder) {
     match stage {
       | EndStage::UserBranch => {
@@ -6143,7 +6211,10 @@ impl SharedTables {
         }
       },
       | EndStage::SystemBranch(_) => self.tell_guardian(&self.system_guardian.clone()),
-      | EndStage::RootBranch => self.tell_guardian(&self.root_guardian.clone()),
+      | EndStage::RootBranch => {
+        self.tell_guardian(&self.root_guardian.clone());
+        self.tell_parent_of_root();
+      },
       | EndStage::UserNotices if order == TerminationOrder::UserFirst => self.begin_system_guardian_terminating(),
       | EndStage::UserNotices | EndStage::Hooks | EndStage::SystemNotices(_) | EndStage::Finish => {},
     }
@@ -6341,6 +6412,10 @@ impl SharedTables {
     let was_fatal = self.fatal.swap(false, Ordering::AcqRel);
     let gathered = self.inner.with(|s| self.close_routes(s));
     self.leave_gathered(gathered);
+    // A close by force ends `/` too. After an ordinary end, or a failure of
+    // `/`, the bubble walker has decided already and ignores this.
+    self.tell_parent_of_root();
+    let drops_callbacks = was_fatal || !self.bubble_walker.has_ended();
     self.end_reply_deadlines_at_termination();
     self.close_user_guardian_watch();
     let unsubscriber_deaths = self.inner.with(|s| mem::take(&mut s.unsubscriber_deaths));
@@ -6348,7 +6423,7 @@ impl SharedTables {
     let (pending, mut lanes, fn_refs, fn_parents, watches, entries, teams) = self.inner.with(|s| {
       s.lifecycle.end_terminating();
       let pending = s.system_termination_callbacks.close_and_take();
-      let dropped_pending = if was_fatal {
+      let dropped_pending = if drops_callbacks {
         pending
       } else {
         if let Some(callbacks) = pending {
@@ -6567,19 +6642,18 @@ impl SharedTables {
   /// Stops the scheduler and arms completion of the system's termination
   /// future, publishing once the last active mailbox reservation drops.
   fn complete_termination(&self) {
-    let outcome = self.termination_outcome();
-    drop(FinishOnDrop {
-      shared: self,
-      pending: Some((Arc::clone(&self.reservations), self.termination.clone(), outcome)),
-    });
+    drop(FinishOnDrop { shared: self, pending: Some(self.pending_completion()) });
   }
 
-  fn termination_outcome(&self) -> TerminationOutcome {
-    let cause = self.inner.with(|s| s.termination_cause.clone());
-    match cause {
-      | Some(failure) => Err(failure),
-      | None => Ok(Terminated::new(self.root_guardian.clone(), true, true)),
-    }
+  /// Returns what is left to do once the scheduler has stopped. The termination
+  /// completes with the end of `/` (`ActorRefProvider.scala:464-468`). After a
+  /// failure of `/` it never does.
+  fn pending_completion(&self) -> PendingCompletion {
+    let completion = self.bubble_walker.has_ended().then(|| {
+      let outcome = Ok(Terminated::new(self.root_guardian.clone(), true, true));
+      (self.termination.clone(), outcome)
+    });
+    (Arc::clone(&self.reservations), completion)
   }
 
   /// Records that a caller's thread unwound out of the executor.
@@ -8090,22 +8164,7 @@ impl SharedTables {
     })
   }
 
-  fn root_guardian_cause_message(failure: &Failure) -> String {
-    match failure.kind {
-      | FailureKind::PostRestart => Self::post_restart_cause_message(failure),
-      | kind => {
-        let child = failure.child.path();
-        let origin = failure.initialization_origin().or(failure.original_actor.as_ref()).unwrap_or(&child);
-        if kind == FailureKind::Initialization {
-          failure.initialization_wrapper().cause_message(origin, failure.message.as_deref())
-        } else {
-          format!("{origin}: {}", failure.message.as_deref().unwrap_or_default())
-        }
-      },
-    }
-  }
-
-  fn post_restart_cause_message(failure: &Failure) -> String {
+  pub(crate) fn post_restart_cause_message(failure: &Failure) -> String {
     let restart = failure.restart_cause.as_deref();
     let original_type = restart.map_or(failure.cause_type, |(_, cause)| {
       if cause.cause_name == POST_RESTART_CAUSE {
@@ -8246,11 +8305,7 @@ impl Executor {
     executor.finish_fatal_termination();
     executor.finish_if_ready();
     let (callbacks, pending_completion) = executor.take_deferred_end();
-    let pending_completion = if pending_completion {
-      Some((Arc::clone(&executor.reservations), executor.termination.clone(), executor.termination_outcome()))
-    } else {
-      None
-    };
+    let pending_completion = pending_completion.then(|| executor.pending_completion());
     let has_deferred = pending_completion.is_some() || !callbacks.is_empty();
     let deferred_completion =
       has_deferred.then(|| (executor.enter_deferred_completion(), executor.enter_teardown_context()));
@@ -8644,7 +8699,7 @@ impl Drop for FatalOnUnwind<'_> {
   }
 }
 
-type PendingCompletion = (Arc<ReservationTracker>, TerminationFuture, TerminationOutcome);
+type PendingCompletion = (Arc<ReservationTracker>, Option<(TerminationFuture, TerminationOutcome)>);
 
 // Stops the scheduler and completes the system's termination future on both
 // normal return and unwind from `register_on_termination` callbacks.
@@ -8668,8 +8723,8 @@ struct CompleteOnDrop(Option<PendingCompletion>);
 
 impl Drop for CompleteOnDrop {
   fn drop(&mut self) {
-    if let Some((reservations, termination, outcome)) = self.0.take() {
-      reservations.arm_completion(termination, outcome);
+    if let Some((reservations, completion)) = self.0.take() {
+      reservations.arm_completion(completion);
     }
   }
 }
