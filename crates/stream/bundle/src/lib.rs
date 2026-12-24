@@ -16,4 +16,7 @@
 
 //! The stream bundle: wires the std adaptors' ports into the kernel's IO stages for users (#1900).
 
+#[cfg(test)]
+extern crate fraktor_actor;
+
 pub mod dsl;

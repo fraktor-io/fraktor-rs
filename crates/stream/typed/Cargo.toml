@@ -14,9 +14,6 @@ categories = ["concurrency", "no-std"]
 publish = false
 exclude = ["**/*.qnt"]
 
-[lib]
-test = false
-
 [lints]
 workspace = true
 

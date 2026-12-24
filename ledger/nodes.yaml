@@ -39556,6 +39556,9 @@ nodes:
     - test: from_system_after_termination_returns_error
       kind: auxiliary
       reason: "Regression test added in #310: the first SystemMaterializer lookup after termination returns an error instead of panicking (Materializer.scala:259-295). Not an upstream case."
+    - test: typed_materializer_supports_closed_graph_out_of_the_box
+      kind: auxiliary
+      reason: "Regression test added in #2787: TypedMaterializer::from_context wires StreamSupervisorActor so materialize_graph runs closed graphs out of the box without a manual StreamSupervisor. Not an upstream case."
   goal: null
 - id: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala
   name: stream-typed:PubSubSpec

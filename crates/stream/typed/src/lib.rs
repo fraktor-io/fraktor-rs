@@ -25,6 +25,8 @@
 
 extern crate alloc;
 #[cfg(test)]
+extern crate fraktor_actor;
+#[cfg(test)]
 extern crate std;
 
 pub mod actor_flow;
