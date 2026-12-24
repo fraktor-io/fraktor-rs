@@ -198,7 +198,7 @@ fn main() {
 - Pekko v2.0.0 との差分一覧: [docs/pekko-differences/](docs/pekko-differences/README.ja.md)
 - 構造チェッカー（`syn-check`）: [tools/syn-check/README.md](tools/syn-check/README.md)
 - ファジング対象一覧: [fuzz/README.ja.md](fuzz/README.ja.md)
-- サブシステム設計計画: [actor-typed](docs/design/actor-typed-plan.ja.md)、[stream](docs/design/stream-port-plan.ja.md)、[remote](docs/design/remote-port-plan.md)
+- サブシステム設計計画: [actor-typed](docs/design/actor-typed-plan.ja.md)、[stream](docs/design/stream-port-plan.ja.md)、[remote](docs/design/remote-port-plan.md)、[cluster](docs/design/cluster-port-plan.ja.md)
 - 進捗台帳: [ledger/README.md](ledger/README.md)
 - ビルドと検査の規約: [AGENTS.ja.md](AGENTS.ja.md)
 

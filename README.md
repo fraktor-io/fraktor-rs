@@ -198,7 +198,7 @@ The bundle `fraktor-actor` enables the `std` feature by default and also offers 
 - Differences from Pekko v2.0.0: [docs/pekko-differences/](docs/pekko-differences/README.md)
 - Structural checker (`syn-check`): [tools/syn-check/README.md](tools/syn-check/README.md)
 - Fuzz targets: [fuzz/README.md](fuzz/README.md)
-- Subsystem design plans: [actor-typed](docs/design/actor-typed-plan.md), [stream](docs/design/stream-port-plan.md), [remote](docs/design/remote-port-plan.md)
+- Subsystem design plans: [actor-typed](docs/design/actor-typed-plan.md), [stream](docs/design/stream-port-plan.md), [remote](docs/design/remote-port-plan.md), [cluster](docs/design/cluster-port-plan.md)
 - Progress ledger: [ledger/README.md](ledger/README.md)
 - Build and check rules: [AGENTS.md](AGENTS.md)
 
