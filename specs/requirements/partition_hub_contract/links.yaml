@@ -3,7 +3,7 @@ domain: partition_hub_contract
 domain_code: SPH
 quint:
   specs:
-  - spec: crates/stream/bundle/specs/partition_hub_contract.qnt
+  - spec: crates/stream/bundle/specs/interface/partition_hub_contract.qnt
     model_internal: [init, step, settledStep, nobodyActs]
 pekko:
   ref: v2.0.0

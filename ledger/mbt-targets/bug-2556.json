@@ -1,8 +1,8 @@
 {
   "issue": 2556,
   "behavior": "A PartitionHub that was full asks its producer again only when half of its buffer has been read, when a consumer has nothing to read, or when a consumer joins or leaves",
-  "spec": "crates/stream/bundle/specs/partition_hub_internals.qnt",
-  "module": "partition_hub_internals",
+  "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+  "module": "partition_hub_impl",
   "run": "hubHearsOfHalfABufferTest",
   "replay": "stream-partition-hub",
   "evidence": {

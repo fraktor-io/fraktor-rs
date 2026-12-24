@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/bundle/specs/partition_hub_internals.qnt",
+  "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
   "source": "crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

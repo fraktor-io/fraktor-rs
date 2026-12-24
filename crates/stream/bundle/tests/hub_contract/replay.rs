@@ -16,9 +16,9 @@
 
 //! Replays random walks of a spec and records where each one first differs from the hub.
 //!
-//! The spec takes the steps of the hub one at a time, but the real hub has done all of them after each
-//! action of a user. So a step of the hub is compared alone, and what the spec does not expect shows
-//! as soon as the spec is at rest: before each action of a user, and at the end of the walk.
+//! The spec takes the steps of the hub one at a time, but the real hub has done all of them after
+//! each action of a user. So a step of the hub is compared alone, and what the spec does not expect
+//! shows as soon as the spec is at rest: before each action of a user, and at the end of the walk.
 
 use std::{
   cell::RefCell,
@@ -44,8 +44,8 @@ pub(crate) trait Stage {
   /// Starts a walk with a fresh hub.
   fn start(&mut self, picks: Picks<'_>);
 
-  /// Lets the hub do whatever it still can and lets every user look once more, because the spec says
-  /// that nothing is left to do. `expected` is what the spec shows.
+  /// Lets the hub do whatever it still can and lets every user look once more, because the spec
+  /// says that nothing is left to do. `expected` is what the spec shows.
   fn settle(&mut self, expected: &Self::Observation);
 
   /// Performs a user's action, or looks for what the hub does by itself.
@@ -275,7 +275,9 @@ impl Broken {
 /// Random walks through a spec.
 #[derive(Clone, Copy)]
 pub(crate) struct Walks {
-  /// File name without its ending, which is also the name of the main module.
+  /// Path to the spec relative to the crate root.
+  pub(crate) path: &'static str,
+  /// Name of the main module in the spec.
   pub(crate) spec: &'static str,
   pub(crate) broken: Option<Broken>,
   pub(crate) count: usize,
@@ -286,11 +288,13 @@ pub(crate) struct Walks {
 /// So many more steps are enough for the hub to come to rest.
 const STEPS_TO_REST: usize = 10;
 
-/// Quint keeps all walks of a run in memory, a thousand of them take 3 GB. So it makes this many at a time.
+/// Quint keeps all walks of a run in memory, a thousand of them take 3 GB. So it makes this many at
+/// a time.
 const WALKS_AT_ONCE: usize = 250;
 
 /// Negative controls stop after the first chunk that catches the mutant, so smaller chunks avoid
-/// generating extra traces once the divergence is proven while still searching up to `Walks::count`.
+/// generating extra traces once the divergence is proven while still searching up to
+/// `Walks::count`.
 const BROKEN_WALKS_AT_ONCE: usize = 64;
 
 /// So many broken versions are played at the same time, each with a Quint of its own.
@@ -310,7 +314,7 @@ impl Walks {
     (0..self.count).step_by(chunk).enumerate().map(move |(nth, made)| TestRun {
       test_name: format!("{} by {}", self.spec, self.step()),
       gen_config: RunConfig {
-        spec: format!("specs/{}.qnt", self.spec),
+        spec: self.path.to_owned(),
         main: Some(self.spec.to_owned()),
         init: Some("init".to_owned()),
         step: Some(self.step()),
@@ -348,7 +352,8 @@ impl<O: Observation> Outcome<O> {
     assert_eq!(self.log.whole_walks, self.walks.count, "some walks stop before their end");
   }
 
-  /// Checks that some walk differs from the hub, and that each one does so first at a place in `caught`.
+  /// Checks that some walk differs from the hub, and that each one does so first at a place in
+  /// `caught`.
   pub(crate) fn assert_divergence(&self, caught: &[Place]) {
     let step = self.walks.step();
     assert!(!self.log.divergences.is_empty(), "`{step}` agrees with the hub");

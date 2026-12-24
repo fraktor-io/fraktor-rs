@@ -89,8 +89,8 @@ const PER_PRODUCER: i64 = 1_000;
 /// A hub with its consumer, and its producers.
 ///
 /// Each of them runs on an interpreter of its own. After an action of a user, every message between
-/// them is handled. Then a step of the hub in the spec shows one thing that the hub has really done,
-/// and at rest everything is shown that is left.
+/// them is handled. Then a step of the hub in the spec shows one thing that the hub has really
+/// done, and at rest everything is shown that is left.
 struct Merge {
   hub: Island,
   sink: MergeHubSink<i64>,
@@ -284,7 +284,8 @@ impl Driver for Replay<MergeStage> {
   }
 }
 
-const WALKS: Walks = Walks { spec: "merge_hub_contract", broken: None, count: 1_000, steps: 20 };
+const WALKS: Walks =
+  Walks { path: "specs/merge_hub_contract.qnt", spec: "merge_hub_contract", broken: None, count: 1_000, steps: 20 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
   let log = SharedLog::default();

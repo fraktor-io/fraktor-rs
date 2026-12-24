@@ -1,8 +1,8 @@
 {
   "issue": 2559,
   "behavior": "A PartitionHub removes a consumer that has left from its tables, together with the elements that waited for it, and the others go on",
-  "spec": "crates/stream/bundle/specs/partition_hub_internals.qnt",
-  "module": "partition_hub_internals",
+  "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+  "module": "partition_hub_impl",
   "run": "othersGoOnWithoutTheLeaverTest",
   "replay": "stream-partition-hub",
   "evidence": {

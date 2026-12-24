@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/bundle/specs/partition_hub_contract.qnt",
+  "spec": "crates/stream/bundle/specs/interface/partition_hub_contract.qnt",
   "main": "partition_hub_contract",
   "invariant": "invariant",
   "max_steps": 3,

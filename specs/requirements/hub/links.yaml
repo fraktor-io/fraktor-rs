@@ -11,7 +11,7 @@ quint:
     invariant_root: invariant
     step_action: step
     model_internal: [init, step]
-  - spec: crates/stream/bundle/specs/partition_hub_internals.qnt
+  - spec: crates/stream/kernel/specs/impl/partition_hub_impl.qnt
     invariant_root: invariant
     step_action: step
     model_internal: [init, step]
@@ -185,19 +185,19 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
   SCN-SHB-007:
     quint_runs:
-    - partition_hub_internals::elementsGoToTheChosenTest
-    - partition_hub_internals::elementsWaitForTheFirstConsumerTest
-    - partition_hub_internals::wakeupIsNotLostTest
+    - partition_hub_impl::elementsGoToTheChosenTest
+    - partition_hub_impl::elementsWaitForTheFirstConsumerTest
+    - partition_hub_impl::wakeupIsNotLostTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
-    - partition_hub_internals::staysInTheBuffer
+    - partition_hub_impl::keepsTheContract
+    - partition_hub_impl::staysInTheBuffer
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
-    - partition_hub_internals::consumerAsks
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
+    - partition_hub_impl::consumerAsks
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -210,18 +210,18 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1479-1487
   SCN-SHB-008:
     quint_runs:
-    - partition_hub_internals::othersGoOnWithoutTheLeaverTest
+    - partition_hub_impl::othersGoOnWithoutTheLeaverTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
-    - partition_hub_internals::keepsNoLeaver
+    - partition_hub_impl::keepsTheContract
+    - partition_hub_impl::keepsNoLeaver
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
-    - partition_hub_internals::consumerAsks
-    - partition_hub_internals::consumerLeaves
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
+    - partition_hub_impl::consumerAsks
+    - partition_hub_impl::consumerLeaves
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -230,16 +230,16 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1429
   SCN-SHB-009:
     quint_runs:
-    - partition_hub_internals::failureReachesEverybodyTest
+    - partition_hub_impl::failureReachesEverybodyTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
-    - partition_hub_internals::producerFails
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
+    - partition_hub_impl::producerFails
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -249,18 +249,18 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1475
   SCN-SHB-010:
     quint_runs:
-    - partition_hub_internals::completesWithoutConsumersTest
-    - partition_hub_internals::completesAfterTheLastConsumerTest
+    - partition_hub_impl::completesWithoutConsumersTest
+    - partition_hub_impl::completesAfterTheLastConsumerTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
-    - partition_hub_internals::consumerAsks
-    - partition_hub_internals::producerCompletes
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
+    - partition_hub_impl::consumerAsks
+    - partition_hub_impl::producerCompletes
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -272,16 +272,16 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550
   SCN-SHB-013:
     quint_runs:
-    - partition_hub_internals::strangerEndsTheHubTest
-    - partition_hub_internals::partitionerFailureEndsTheHubTest
+    - partition_hub_impl::strangerEndsTheHubTest
+    - partition_hub_impl::partitionerFailureEndsTheHubTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -290,17 +290,17 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
   SCN-SHB-014:
     quint_runs:
-    - partition_hub_internals::startsAfterTwoConsumersTest
+    - partition_hub_impl::startsAfterTwoConsumersTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
-    - partition_hub_internals::staysInTheBuffer
+    - partition_hub_impl::keepsTheContract
+    - partition_hub_impl::staysInTheBuffer
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
-    - partition_hub_internals::consumerAsks
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
+    - partition_hub_impl::consumerAsks
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -313,11 +313,11 @@ scenarios:
     quint_runs:
     - broadcast_hub_internals::leavesBeforeItHearsTest
     - merge_hub_internals::producersComeAndGoTest
-    - partition_hub_internals::othersGoOnWithoutTheLeaverTest
+    - partition_hub_impl::othersGoOnWithoutTheLeaverTest
     quint_invariants:
     - broadcast_hub_internals::keepsNoLeaver
     - merge_hub_internals::keepsNoLeaver
-    - partition_hub_internals::keepsNoLeaver
+    - partition_hub_impl::keepsNoLeaver
     quint_actions:
     - broadcast_hub_internals::hubStarts
     - broadcast_hub_internals::consumerJoins
@@ -329,13 +329,13 @@ scenarios:
     - merge_hub_internals::producerGives
     - merge_hub_internals::producerEnds
     - merge_hub_internals::consumerAsks
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
-    - partition_hub_internals::consumerAsks
-    - partition_hub_internals::consumerLeaves
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
+    - partition_hub_impl::consumerAsks
+    - partition_hub_impl::consumerLeaves
     mbt_replays: [mbt-replays/stream-partition-hub.json, mbt-replays/stream-merge-hub.json, mbt-replays/stream-broadcast-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
@@ -351,11 +351,11 @@ scenarios:
     quint_runs:
     - broadcast_hub_internals::stopReachesEverybodyTest
     - merge_hub_internals::aStoppedHubReleasesEverybodyTest
-    - partition_hub_internals::stopReachesEverybodyTest
+    - partition_hub_impl::stopReachesEverybodyTest
     quint_invariants:
     - broadcast_hub_internals::keepsTheContract
     - merge_hub_internals::keepsTheContract
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     quint_actions:
     - broadcast_hub_internals::hubStarts
     - broadcast_hub_internals::consumerJoins
@@ -368,11 +368,11 @@ scenarios:
     - merge_hub_internals::consumerAsks
     - merge_hub_internals::producerHandles
     - merge_hub_internals::hubIsStopped
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::hubIsStopped
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::hubIsStopped
     mbt_replays: [mbt-replays/stream-partition-hub.json, mbt-replays/stream-merge-hub.json, mbt-replays/stream-broadcast-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
@@ -386,18 +386,18 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
   SCN-SHB-017:
     quint_runs:
-    - partition_hub_internals::cancelledConsumerStaysTest
+    - partition_hub_impl::cancelledConsumerStaysTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
-    - partition_hub_internals::staysInTheBuffer
+    - partition_hub_impl::keepsTheContract
+    - partition_hub_impl::staysInTheBuffer
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
-    - partition_hub_internals::consumerAsks
-    - partition_hub_internals::consumerLeaves
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
+    - partition_hub_impl::consumerAsks
+    - partition_hub_impl::consumerLeaves
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -478,17 +478,17 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-261
   SCN-SHB-022:
     quint_runs:
-    - partition_hub_internals::newcomerDuringTheDrainWaitsTest
+    - partition_hub_impl::newcomerDuringTheDrainWaitsTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
-    - partition_hub_internals::consumerAsks
-    - partition_hub_internals::producerCompletes
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
+    - partition_hub_impl::consumerAsks
+    - partition_hub_impl::producerCompletes
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -498,15 +498,15 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550
   SCN-SHB-023:
     quint_runs:
-    - partition_hub_internals::partitionerSeesTheQueueSizesTest
+    - partition_hub_impl::partitionerSeesTheQueueSizesTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -516,19 +516,19 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1311-1330
   SCN-SHB-024:
     quint_runs:
-    - partition_hub_internals::hubHearsOfHalfABufferTest
-    - partition_hub_internals::hubWaitsForTheNextConsumerTest
+    - partition_hub_impl::hubHearsOfHalfABufferTest
+    - partition_hub_impl::hubWaitsForTheNextConsumerTest
     quint_invariants:
-    - partition_hub_internals::keepsTheContract
-    - partition_hub_internals::staysInTheBuffer
+    - partition_hub_impl::keepsTheContract
+    - partition_hub_impl::staysInTheBuffer
     quint_actions:
-    - partition_hub_internals::hubStarts
-    - partition_hub_internals::consumerJoins
-    - partition_hub_internals::consumerHandles
-    - partition_hub_internals::hubHandles
-    - partition_hub_internals::producerGives
-    - partition_hub_internals::consumerAsks
-    - partition_hub_internals::consumerLeaves
+    - partition_hub_impl::hubStarts
+    - partition_hub_impl::consumerJoins
+    - partition_hub_impl::consumerHandles
+    - partition_hub_impl::hubHandles
+    - partition_hub_impl::producerGives
+    - partition_hub_impl::consumerAsks
+    - partition_hub_impl::consumerLeaves
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
@@ -676,90 +676,90 @@ negative_control_runs:
     breaks:
     - merge_hub_internals::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  partition_hub_internals::bugIgnoresTheBufferTest:
+  partition_hub_impl::bugIgnoresTheBufferTest:
     ears_ids:
     - EARS-SHB-008
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugLosesTheWakeupTest:
+  partition_hub_impl::bugLosesTheWakeupTest:
     ears_ids:
     - EARS-SHB-009
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugHidesTheQueueSizesTest:
+  partition_hub_impl::bugHidesTheQueueSizesTest:
     ears_ids:
     - EARS-SHB-023
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugKeepsThePendingTest:
+  partition_hub_impl::bugKeepsThePendingTest:
     ears_ids:
     - EARS-SHB-009
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugStartsAtOnceTest:
+  partition_hub_impl::bugStartsAtOnceTest:
     ears_ids:
     - EARS-SHB-015
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugReportsEveryReadTest:
+  partition_hub_impl::bugReportsEveryReadTest:
     ears_ids:
     - EARS-SHB-024
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugKeepsThePlaceTest:
+  partition_hub_impl::bugKeepsThePlaceTest:
     ears_ids:
     - EARS-SHB-016
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugAsksWithoutConsumersTest:
+  partition_hub_impl::bugAsksWithoutConsumersTest:
     ears_ids:
     - EARS-SHB-024
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugPassesOverTheCancelledTest:
+  partition_hub_impl::bugPassesOverTheCancelledTest:
     ears_ids:
     - EARS-SHB-025
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugCompletesTheNewcomerTest:
+  partition_hub_impl::bugCompletesTheNewcomerTest:
     ears_ids:
     - EARS-SHB-022
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugStaysOpenWithoutConsumersTest:
+  partition_hub_impl::bugStaysOpenWithoutConsumersTest:
     ears_ids:
     - EARS-SHB-011
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugStaysOpenAfterTheLastConsumerTest:
+  partition_hub_impl::bugStaysOpenAfterTheLastConsumerTest:
     ears_ids:
     - EARS-SHB-011
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugForgetsThePendingTest:
+  partition_hub_impl::bugForgetsThePendingTest:
     ears_ids:
     - EARS-SHB-010
     - EARS-SHB-017
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
-  partition_hub_internals::bugIgnoresAStrangerTest:
+  partition_hub_impl::bugIgnoresAStrangerTest:
     ears_ids:
     - EARS-SHB-014
     breaks:
-    - partition_hub_internals::keepsTheContract
+    - partition_hub_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
