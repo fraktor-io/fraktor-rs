@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/actor_creation.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/actor_creation_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "actor-creation-mutants"
+  ],
+  "test": "kernel_crate::kernel::executor::executor_value::tests::actor_creation_mbt_test::actor_creation_mbt"
+}

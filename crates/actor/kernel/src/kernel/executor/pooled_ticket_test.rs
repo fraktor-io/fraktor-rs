@@ -157,8 +157,19 @@ pub(super) fn executor_under<B: ShardBoundary + 'static>(
   dispatchers: Dispatchers,
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {
+  executor_set_up(guardian, name, boundary, ActorSystemSetup::empty().with_setup(dispatchers), locks)
+}
+
+/// The same with all parts of `setup`.
+pub(super) fn executor_set_up<B: ShardBoundary + 'static>(
+  guardian: Option<Props>,
+  name: &str,
+  boundary: &Arc<B>,
+  setup: ActorSystemSetup,
+  locks: Arc<dyn LockFactory>,
+) -> Arc<Executor> {
   let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks);
-  let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers);
+  let setup = setup.with_setup(prerequisites);
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let shard = Arc::clone(boundary) as Arc<dyn ShardBoundary>;
   let catcher: Arc<dyn FailureCatcher> = Arc::new(UnwindCatcher);

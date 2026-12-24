@@ -15,11 +15,12 @@
 // it does then is to log the child, unless it is stopping
 // (`ActorCell.scala:712-733`).
 //
-// The kernel makes the child known to its parent itself, before either runs.
-// It announces the child only to a parent that logs it or that has closed,
-// before the child starts (`SharedTables::finish_installed_actor`). `pekko`
-// follows the same history with every parent told. The invariant states that
-// the two never differ, so leaving the announcement out is not seen.
+// The kernel announces the child only to a parent that logs it or that has
+// closed, before the parent has the child among its children
+// (`SharedTables::queue_before_messages`), as upstream does
+// (`dungeon/Children.scala:321, 348`). `pekko` follows the same history with
+// every parent told. The invariant states that the two never differ, so leaving
+// the announcement out is not seen.
 module child_announcement {
   type Parent = Open | Stopping | Closed
   type Child = Unmade | Starting | Running | Ended
@@ -85,10 +86,8 @@ module child_announcement {
     else { ...asked, child: Running }
   }
 
-  pure def create(s: Family, everyone: bool, stopsParent: bool, stopsItself: bool): Family = {
-    val known = { ...s, kept: true }
-    start(announce(known, everyone), stopsParent, stopsItself)
-  }
+  pure def create(s: Family, everyone: bool, stopsParent: bool, stopsItself: bool): Family =
+    start({ ...announce(s, everyone), kept: true }, stopsParent, stopsItself)
 
   pure def turnOf(
     s: Family, everyone: bool, stopsFirst: bool, stopsParent: bool, stopsItself: bool

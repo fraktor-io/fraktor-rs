@@ -331,7 +331,9 @@ Two additional rules govern taking and restoring the cell (re-review 3 M3):
 | 3 | Mailbox closing gate and queue | Only during enqueue/dequeue |
 | 4 | Event bus watched subscriber set (§2.4) | Only during reads and writes |
 
-- Never hold more than one of locks 1–4 at the same time.
+- Never hold more than one of locks 1–4 at the same time. There is one exception among the tables of row 2: a section of the
+  table of all actors may take the lock of the tree of names (`ActorTree`), so that an actor appears in both at once. No
+  section of the tree takes another lock.
 - Balancing (re-review L7): each member has its own gate while the normal queue is shared across the team, splitting the locks
   into two. Sending enqueues into the shared queue without checking the gate (upstream `BalancingDispatcher.scala:106-109`
   enqueues even for stopped members). The gate protects only that member's system message queue and closed flag. Thus

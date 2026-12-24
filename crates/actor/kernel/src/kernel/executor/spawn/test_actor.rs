@@ -33,7 +33,7 @@ use crate::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::{ActorRef, ActorRefKind},
-    error::{ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException},
+    error::{ActorCreationError, IllegalStateException},
     supervision::SupervisorStrategy,
     test_support::ActorHandle,
     Props,
@@ -66,26 +66,29 @@ fn next_test_actor_number() -> u64 {
 impl SharedTables {
   /// Verifies `props` for the test actor at `path`. A test actor is no router,
   /// also when its recipe has one, so it gets the mailbox of that recipe itself
-  /// (`TestActorRef.scala:66-71`).
+  /// (`TestActorRef.scala:66-71`). Its name is reserved before that
+  /// (`TestActorRef.scala:36-45`).
   #[cfg(feature = "test-support")]
-  fn draft_test_actor(&self, path: ActorPath, props: Props) -> Result<Draft, ConfigurationException> {
-    let verified = self.verify_configuration(&props, &path)?;
+  fn draft_test_actor(&self, path: ActorPath, props: Props) -> Result<Draft<'_>, ActorCreationError> {
+    let name = self.reserve_child(path)?;
+    let verified = self.verify_configuration(&props, name.path())?;
     let mailbox = if props.has_router() { self.plan_mailbox_of(&props) } else { verified };
-    Ok(Draft { path, props, mailbox })
+    Ok(Draft { name, props, mailbox })
   }
 
   #[cfg(feature = "test-support")]
   #[allow(clippy::too_many_arguments)]
   fn try_spawn_test_at(
     &self,
-    draft: Draft,
+    draft: Draft<'_>,
     parent: Option<ActorRef>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
-    require_unique_name: bool,
+    recheck_parent: bool,
     handle: ActorHandle,
   ) -> Result<ActorRef, ActorCreationError> {
-    let Draft { path, props, mailbox: plan } = draft;
+    let Draft { name, props, mailbox: plan } = draft;
+    let path = name.path().clone();
     let built = self.build_spawn_mailbox(plan, origin);
     let (setup, mailbox) = match built {
       | Ok(built) => built,
@@ -94,17 +97,17 @@ impl SharedTables {
         return Err(Self::refuse_queue(problem, payload).into());
       },
     };
-    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox));
+    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox));
     self.install_actor_inner(
       self_ref,
       mailbox,
-      path,
+      name,
       props,
       parent,
       strategy,
       origin,
       ActorRefKind::TestActor,
-      require_unique_name,
+      recheck_parent,
       setup,
       Some(handle),
     )
@@ -119,11 +122,10 @@ impl SharedTables {
     name: Option<&str>,
     handle: ActorHandle,
   ) -> Result<ActorRef, ActorCreationError> {
-    // A calling-thread test actor attaches its `ActorHandle` to its own
-    // mailbox right before `finish_installed_actor` schedules `Create`, so it
-    // starts with its handle attached without holding back unrelated
-    // calling-thread actors (`CallingThreadDispatcher.scala:183-191`, `:232-246`,
-    // #1224, #1831, #2224).
+    // A test actor gets its `ActorHandle` before others can find it, so it
+    // starts with its handle attached also when another thread runs it first
+    // (`CallingThreadDispatcher.scala:183-191`, `:232-246`, #1224, #1831,
+    // #2224).
     self.try_spawn_registered_test_actor(supervisor, props, name, handle)
   }
 
@@ -158,16 +160,9 @@ impl SharedTables {
     }
     let props = self.resolve_inherited_props(props, Some(&parent));
     let dispatcher_kind = self.inner.with(|s| Self::dispatcher_kind_in(s, props.dispatcher()));
+    let label = || name.map_or_else(|| ChildNames::test_actor_name(next_test_actor_number()), str::to_string);
     if builtin_parent {
-      let label = match name {
-        | Some(name) => name.to_string(),
-        | None => ChildNames::test_actor_name(next_test_actor_number()),
-      };
-      let path = self.root.with_child("user").with_child(&label);
-      if name.is_some() && self.tree.has_child_name(&self.user_guardian().path(), &label) {
-        return Err(InvalidActorNameException::name_taken(&label).into());
-      }
-      let draft = self.draft_test_actor(path, props)?;
+      let draft = self.draft_test_actor(parent.path().with_child(&label()), props)?;
       handle.set_dispatcher_kind(dispatcher_kind);
       handle.set_dead_letters(self.dead_letters());
       return self.try_spawn_test_at(
@@ -196,25 +191,9 @@ impl SharedTables {
     let strategy = existing_strategy
       .or_else(|| self.mailbox_of(&parent).and_then(|mailbox| mailbox.cell_strategy()))
       .unwrap_or_else(SupervisorStrategy::default_strategy);
-    let path = match name {
-      | Some(name) => parent.path().with_child(name),
-      | None => parent.path().with_child("$generated"),
-    };
-    let draft = self.draft_test_actor(path, props)?;
+    let draft = self.draft_test_actor(parent.path().with_child(&label()), props)?;
     handle.set_dispatcher_kind(dispatcher_kind);
     handle.set_dead_letters(self.dead_letters());
-    let label = match name {
-      | Some(name) => name.to_string(),
-      | None => ChildNames::test_actor_name(next_test_actor_number()),
-    };
-    let path = parent.path().with_child(&label);
-    self.try_spawn_test_at(
-      Draft { path, ..draft },
-      Some(parent),
-      strategy,
-      SpawnOrigin::Inherited,
-      name.is_some(),
-      handle,
-    )
+    self.try_spawn_test_at(draft, Some(parent), strategy, SpawnOrigin::Inherited, name.is_some(), handle)
   }
 }

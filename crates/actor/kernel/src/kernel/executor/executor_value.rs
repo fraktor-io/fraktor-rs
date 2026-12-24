@@ -710,9 +710,9 @@ impl Drop for PublicationGuard {
 
 /// Releases a mailbox's per-actor `CallingThreadDispatcher` lock (`ctdLock`)
 /// when the calling-thread run returns or unwinds (#1224, #2224).
-pub(super) struct CtdLockGuard<'a> {
-  pub(super) mailbox: &'a Mailbox<ActorCell>,
-  pub(super) context: usize,
+struct CtdLockGuard<'a> {
+  mailbox: &'a Mailbox<ActorCell>,
+  context: usize,
 }
 
 impl Drop for CtdLockGuard<'_> {
