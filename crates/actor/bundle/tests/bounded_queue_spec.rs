@@ -1225,6 +1225,28 @@ mod bounded_blocking_queue {
     assert!(message.contains("IllegalStateException"), "unexpected panic: {message}");
   }
 
+  // Not a case of the original. Its iterator looks through the backing queue
+  // for the very object that `next` returned (`BoundedBlockingQueue.scala:265-276`),
+  // so it does not matter who put the object there.
+  #[test]
+  fn iterator_removes_the_element_it_returned_though_it_went_into_the_backing_queue_directly() {
+    let context = new_bounded_blocking_queue(4);
+    context.queue.put(hello());
+    context.backing.offer_directly("Hello");
+    context.backing.offer_directly("Pekko");
+    let from_the_backing_queue = context.backing.elements()[1].clone();
+    let is_still_there =
+      || context.backing.elements().iter().any(|element| element.is_same_as(&from_the_backing_queue));
+    assert!(is_still_there());
+
+    let mut iterator = context.queue.iterator();
+    assert_eq!((iterator.next(), iterator.next()), (Some(hello()), Some(hello())));
+    iterator.remove();
+
+    assert!(!is_still_there(), "the iterator removes the second element, not the first one, which is equal to it");
+    assert_eq!(context.queue.to_vec(), strings(&["Hello", "Pekko"]));
+  }
+
   // The original's other 21 cases, which the cases above the module run
   // against the mailbox queues, run here against `BoundedBlockingQueue` too.
 

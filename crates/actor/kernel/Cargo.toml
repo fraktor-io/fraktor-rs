@@ -50,9 +50,10 @@ spin = { version = "0.9", default-features = false, features = ["spin_mutex", "o
 [target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
 portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
 
-# The identifier counters (kernel/id_allocator.rs) update inside a critical
-# section only on targets without 64-bit atomics; the final binary provides
-# the section implementation.
+# The identifier counters (kernel/id_allocator.rs) and the other 64-bit values
+# (kernel/sync/critical_u64.rs) update inside a critical section only on
+# targets without 64-bit atomics; the final binary provides the section
+# implementation.
 [target.'cfg(not(target_has_atomic = "64"))'.dependencies]
 critical-section = { version = "1.2", default-features = false }
 
