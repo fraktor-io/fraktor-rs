@@ -271,7 +271,7 @@ const WALKS: Walks = Walks {
   known: &[WAITS_FOR_A_PULL],
   goes_into: None,
   broken: None,
-  count: 300,
+  count: 1_000,
   steps: 25,
 };
 
@@ -336,7 +336,7 @@ const BROKEN: [Broken; 22] = [
   Broken::new(
     "deliverBugTwice",
     &["hubDelivers"],
-    &[("deliverBugTwice", &["received"]), ("hubDelivers", &["received"])],
+    &[("deliverBugTwice", &["received"]), ("deliverBugTwice", &["received", "end"]), ("hubDelivers", &["received"])],
   ),
   Broken::new("askBugWithoutRoom", &["hubAsks"], &[("producerGives", &["asking"])]),
   Broken::new("askBugForgetsProducer", &[], &[(AT_REST, &["asking"]), (AT_REST, &["cancelled"]), (AT_REST, &["end"])]),

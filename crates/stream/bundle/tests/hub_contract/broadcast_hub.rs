@@ -117,7 +117,7 @@ const WALKS: Walks = Walks {
   known: &[STARTS_ALONE, STAYS_OPEN, HEARS_AT_ONCE, STARTS_TOO_LATE, ENDS_WHILE_FULL],
   goes_into: None,
   broken: None,
-  count: 300,
+  count: 1_000,
   steps: 25,
 };
 
@@ -239,6 +239,7 @@ const BROKEN: [Broken; 15] = [
       (AT_REST, &["producer"]),
       (AT_REST, &["received"]),
       (AT_REST, &["producer", "received"]),
+      (AT_REST, &["completed"]),
       (AT_REST, &["failed"]),
       (AT_REST, &["stopped"]),
     ],

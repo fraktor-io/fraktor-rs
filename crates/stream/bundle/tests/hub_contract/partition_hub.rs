@@ -258,7 +258,10 @@ impl Stage for Partition {
   fn settle(&mut self, expected: &Seen) {
     if !self.see_question() {
       self.audience_mut().settle(expected);
-      self.see_question();
+      // A hub that takes an element without having asked for it differs already.
+      if self.audience().seen.producer == expected.producer {
+        self.see_question();
+      }
     }
   }
 
@@ -283,7 +286,7 @@ const WALKS: Walks = Walks {
   known: &[COMPLETES_NEWCOMERS, FORGETS_THE_CANCELLED, ASKS_AT_ONCE, ASKS_WITHOUT_CONSUMERS],
   goes_into: None,
   broken: None,
-  count: 300,
+  count: 1_000,
   steps: 25,
 };
 
@@ -402,6 +405,10 @@ const BROKEN: [Broken; 22] = [
       ("hubDelivers", &["received"]),
       ("hubDelivers", &["received", "completed"]),
       ("routeBugToAnother", &["call"]),
+      ("partitionerChooses", &["call"]),
+      ("partitionerDrops", &["call"]),
+      ("partitionerNamesStranger", &["call"]),
+      ("partitionerThrows", &["call"]),
     ],
   },
   Broken::new("routeBugIgnoresStranger", &["partitionerNamesStranger"], &[(AT_REST, &["producer", "completed"])]),
@@ -412,6 +419,7 @@ const BROKEN: [Broken; 22] = [
     &[
       ("deliverBugKeepsIt", &["received"]),
       ("hubDelivers", &["received"]),
+      ("hubDelivers", &["received", "completed"]),
       ("partitionerChooses", &["call"]),
       ("partitionerDrops", &["call"]),
       ("partitionerNamesStranger", &["call"]),
