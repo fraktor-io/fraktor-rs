@@ -1,7 +1,7 @@
 category: 環境の違い（`no_std`。写していないのではない）
 topic: '`no_std` の核の catcher の無い系'
 pekko_source: '`dungeon/FaultHandling.scala:102-108`、`ActorCell.scala:579-581`'
-current_behavior: std では原典どおり捕まえる（std の `ChannelBoundary` が既定の catcher `UnwindCatcher` を返すので、`ActorSystem::new` は既定で捕まえる）。`no_std` の核は `catch_unwind` を持たず、catcher を返さない境界の上で catcher を渡さない系ではどの panic も呼び手まで巻き戻り、次の呼び出しで系が終わる（原典の fatal の道に当てる。`ActorSystem.scala:875-896`）
+current_behavior: std では原典どおり捕まえる（std の `ChannelBoundary` が既定の catcher `UnwindCatcher` を返すので、`ActorSystem::new` は既定で捕まえる）。`no_std` の核は `catch_unwind` を持たず、catcher を返さない境界の上で catcher を渡さない系ではどの panic も呼び手まで巻き戻り、次の呼び出しで系が終わる（原典の fatal の道に当てる。`ActorSystem.scala:875-896`）。CircuitBreaker も同じで、利用者のコードが返す `Err` はどの環境でも報告して続けるが、本体・失敗判定・リスナー・呼び手の `Waker` の panic は、捕まえないホストでは呼び手かスケジューラーのティックまで巻き戻る（原典 `pattern/CircuitBreaker.scala:804-857` は投げられた値も捕まえて続ける）。std でも、executor への報告が panic し、かつ報告に渡した panic の値の `Drop` も panic するときは、巻き戻しの中の二重の panic になり、プロセスが abort して続かない
 issue: '#336'
 resolution_plan: 直さない（環境の違い）
 status: —

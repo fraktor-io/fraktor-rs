@@ -21,13 +21,14 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase;
 
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::sync::Arc;
 
 /// The callback of a transition or of a refused call.
-pub(crate) type TransitionFn = dyn Fn() + Send + Sync;
+pub(crate) type TransitionFn = dyn Fn() -> Result<(), ActorError> + Send + Sync;
 
 /// The callback of a call's outcome, given the time the call took.
-pub(crate) type CallFn = dyn Fn(Duration) + Send + Sync;
+pub(crate) type CallFn = dyn Fn(Duration) -> Result<(), ActorError> + Send + Sync;
 
 /// A listener of a transition or of a refused call.
 pub(crate) type TransitionListener = Arc<TransitionFn>;

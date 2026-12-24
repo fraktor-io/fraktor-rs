@@ -73,10 +73,10 @@ impl StressActor {
         }
       });
       let scheduled = scheduler.schedule_once(delay, Arc::new(fulfill), executor);
-      async move {
+      Ok(async move {
         scheduled?;
         Ok::<_, ScheduleError>(finished.await.expect("the scheduler completes the job"))
-      }
+      })
     });
     pipe_to(call, &recipient, sender, ctx.dispatcher());
   }

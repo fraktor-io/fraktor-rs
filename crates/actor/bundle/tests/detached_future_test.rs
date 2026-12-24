@@ -244,9 +244,11 @@ fn write_through_breaker(
     let write = Write { store: store.clone(), ended: end.clone() };
     let body = {
       let dispatcher = Arc::clone(&dispatcher);
-      move || async move {
-        let written = DetachedFuture::start(write, dispatcher).await;
-        written.map_err(ActorError::into_boxed_error)?.map_err(Into::into)
+      move || {
+        Ok(async move {
+          let written = DetachedFuture::start(write, dispatcher).await;
+          written.map_err(ActorError::into_boxed_error)?.map_err(Into::into)
+        })
       }
     };
     let call = breaker.call_with_circuit_breaker(body);

@@ -243,7 +243,7 @@
       "crates/actor/bundle/specs/circuit_breaker.qnt#invariant",
       "crates/actor/bundle/specs/circuit_breaker.qnt#step"
     ],
-    "scope": "呼び出しの受付・本体とタイマーの決着の競り合い・未決着の呼び出しの破棄・リセットとバックオフ・リスナーの通知と再入を、Quint の不変条件と実 Rust の再生で照合する。負の対照 circuit-breaker-mutants を退ける。"
+    "scope": "呼び出しの受付・本体とタイマーの決着の競り合い・未決着の呼び出しの破棄・リセットとバックオフ・リスナーの通知と再入を、Quint の不変条件と実 Rust の再生で照合する。本体と失敗判定の失敗は、`Err` と panic、Future を返す前と後のどの形でも同じ状態になることを再生する。負の対照 circuit-breaker-mutants を退ける。"
   },
   "circuit-breaker-backoff": {
     "lean": [

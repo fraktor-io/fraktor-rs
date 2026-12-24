@@ -29,14 +29,17 @@ use super::{CallSettlement, CircuitBreakerError, CircuitBreakerOpenException, Ci
 use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, SchedulerTask, TaskExecutor,
 };
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::execution_host::catch_unwind;
 use crate::kernel::routing::TimeoutException;
 use crate::kernel::sync::Arc;
 
 type Body<T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + Send>>;
 
-/// The judgment of `defineFailureFn`: whether an outcome counts as a failure.
+/// The judgment of `defineFailureFn`: whether an outcome counts as a failure,
+/// or why it could not tell.
 pub(crate) type DefineFailureFn<T, E> =
-  dyn Fn(&CircuitBreakerShared, &Result<T, CircuitBreakerError<E>>) -> bool + Send + Sync;
+  dyn Fn(&CircuitBreakerShared, &Result<T, CircuitBreakerError<E>>) -> Result<bool, ActorError> + Send + Sync;
 
 type DefineFailure<T, E> = Arc<DefineFailureFn<T, E>>;
 
@@ -69,8 +72,9 @@ struct RunningCall<T, E> {
 }
 
 enum CallState<T, E> {
-  Refused(CircuitBreakerOpenException),
-  Unscheduled(ScheduleError),
+  /// The call ended while it was made: the breaker or the scheduler refused
+  /// it, or the body failed before it had a future.
+  Ended(Result<T, CircuitBreakerError<E>>),
   Running(RunningCall<T, E>),
   Finished,
 }
@@ -80,10 +84,12 @@ enum CallState<T, E> {
 ///
 /// The breaker admits the call, arms its call timer and creates the body's
 /// future when the call is made, as Pekko's `withCircuitBreaker` does; polling
-/// drives the body. The call ends once, with the body's outcome or with the
-/// call timeout, whichever comes first. Dropping the future before it ends
-/// leaves its call timer armed, so the breaker still counts the call as timed
-/// out, and lets go of the waker its last poll left. With a zero call timeout there is no timer, and a dropped call is
+/// drives the body. A body that fails before it has a future ends the call,
+/// counted, when the call is made. The call ends once, with the body's outcome
+/// or with the call timeout, whichever comes first. Dropping the future before
+/// it ends leaves its call timer armed, so the breaker still counts the call as
+/// timed out, and lets go of the waker its last poll left. With a zero call
+/// timeout there is no timer, and a dropped call is
 /// never counted: a dropped half-open probe keeps the probe taken, as a Pekko
 /// future that never completes does. When the scheduler refuses the call
 /// timer, the body is never created and the call ends with
@@ -98,8 +104,8 @@ where
   T: Send + 'static,
   E: Send + 'static,
 {
-  pub(crate) const fn refused(open: CircuitBreakerOpenException) -> Self {
-    Self { state: CallState::Refused(open) }
+  pub(crate) fn refused(open: CircuitBreakerOpenException) -> Self {
+    Self { state: CallState::Ended(Err(CircuitBreakerError::Open(open))) }
   }
 
   /// Runs `body` through the breaker in `origin` (Pekko's `callThrough`,
@@ -107,21 +113,36 @@ where
   pub(crate) fn through<F>(
     breaker: &Arc<CircuitBreakerShared>,
     origin: CircuitBreakerPhase,
-    body: impl FnOnce() -> F,
+    body: impl FnOnce() -> Result<F, E>,
     define_failure: DefineFailure<T, E>,
   ) -> Self
   where
     F: Future<Output = Result<T, E>> + Send + 'static,
   {
-    match Attempt::begin(breaker, origin, define_failure) {
-      | Ok(attempt) => {
-        let body: Body<T, E> = Box::pin(body());
-        Self { state: CallState::Running(RunningCall { attempt, body }) }
-      },
-      | Err(error) => Self { state: CallState::Unscheduled(error) },
-    }
+    let attempt = match Attempt::begin(breaker, origin, define_failure) {
+      | Ok(attempt) => attempt,
+      | Err(error) => return Self { state: CallState::Ended(Err(CircuitBreakerError::Unscheduled(error))) },
+    };
+    let state = match materialize(body) {
+      | Ok(body) => CallState::Running(RunningCall { attempt, body: Box::pin(body) }),
+      | Err(error) => CallState::Ended(attempt.complete(Err(error))),
+    };
+    Self { state }
   }
 }
+
+/// Runs `body` and makes a panic in it a failure of the call, as Pekko's
+/// `materialize` makes an exception a failed future
+/// (`CircuitBreaker.scala:806-808`).
+fn materialize<R, E>(body: impl FnOnce() -> Result<R, E>) -> Result<R, CircuitBreakerError<E>> {
+  match catch_unwind(body) {
+    | Ok(result) => result.map_err(CircuitBreakerError::Failed),
+    | Err(payload) => Err(CircuitBreakerError::Panicked(ActorError::from_panic_payload(payload))),
+  }
+}
+
+/// Nothing in a call is pinned in place: the body has its own box.
+impl<T, E> Unpin for CircuitBreakerCall<T, E> {}
 
 /// Runs `body` on the calling thread through the breaker in `origin`, with
 /// its call timer armed while it runs (Pekko's `withSyncCircuitBreaker`,
@@ -137,7 +158,7 @@ where
   E: 'static,
 {
   let attempt = Attempt::begin(breaker, origin, define_failure).map_err(CircuitBreakerError::Unscheduled)?;
-  attempt.complete(body())
+  attempt.complete(materialize(body))
 }
 
 impl<T: 'static, E: 'static> Attempt<T, E> {
@@ -205,8 +226,7 @@ impl<T, E> Attempt<T, E> {
   }
 
   /// Ends the call with the body's `result`, unless its call timer ended it first.
-  fn complete(&self, result: Result<T, E>) -> Result<T, CircuitBreakerError<E>> {
-    let result = result.map_err(CircuitBreakerError::Failed);
+  fn complete(&self, result: Result<T, CircuitBreakerError<E>>) -> Result<T, CircuitBreakerError<E>> {
     let Some(timer) = self.timer.as_ref() else {
       self.breaker.settle_reported(|| {
         if result.is_ok() {
@@ -243,8 +263,9 @@ impl<T, E> Drop for Attempt<T, E> {
 
 /// Pekko's completion callback of a timed call (`CircuitBreaker.scala:828-834`):
 /// judges `result` with `define_failure` and counts it in `origin`, reporting
-/// a panic in the judgment or in what counting it runs (an inline listener)
-/// as [`CircuitBreakerShared::settle_reported`] does.
+/// a judgment that fails, which counts neither way, or a panic in what
+/// counting it runs (an inline listener) as
+/// [`CircuitBreakerShared::settle_reported`] does.
 fn settle_judged<T, E>(
   breaker: &Arc<CircuitBreakerShared>,
   origin: CircuitBreakerPhase,
@@ -253,12 +274,13 @@ fn settle_judged<T, E>(
   result: &Result<T, CircuitBreakerError<E>>,
 ) {
   breaker.settle_reported(|| {
-    if define_failure(breaker, result) {
+    if define_failure(breaker, result)? {
       CircuitBreakerShared::call_failed(breaker, origin);
     } else {
       breaker.notify_call_success(start);
       CircuitBreakerShared::call_succeeded(breaker, origin);
     }
+    Ok(())
   });
 }
 
@@ -267,11 +289,17 @@ impl<T, E> RunningCall<T, E> {
     if self.attempt.timed_out() {
       return Poll::Ready(Err(CircuitBreakerError::Timeout(call_timeout_exception())));
     }
-    match self.body.as_mut().poll(context) {
-      | Poll::Ready(result) => Poll::Ready(self.attempt.complete(result)),
-      | Poll::Pending if self.attempt.wait(context.waker()) => Poll::Pending,
-      | Poll::Pending => Poll::Ready(Err(CircuitBreakerError::Timeout(call_timeout_exception()))),
-    }
+    let polled = materialize(|| match self.body.as_mut().poll(context) {
+      | Poll::Ready(result) => result.map(Poll::Ready),
+      | Poll::Pending => Ok(Poll::Pending),
+    });
+    let result = match polled {
+      | Ok(Poll::Ready(value)) => Ok(value),
+      | Err(error) => Err(error),
+      | Ok(Poll::Pending) if self.attempt.wait(context.waker()) => return Poll::Pending,
+      | Ok(Poll::Pending) => return Poll::Ready(Err(CircuitBreakerError::Timeout(call_timeout_exception()))),
+    };
+    Poll::Ready(self.attempt.complete(result))
   }
 }
 
@@ -281,8 +309,7 @@ impl<T, E> Future for CircuitBreakerCall<T, E> {
   fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
     let this = self.get_mut();
     match mem::replace(&mut this.state, CallState::Finished) {
-      | CallState::Refused(open) => Poll::Ready(Err(CircuitBreakerError::Open(open))),
-      | CallState::Unscheduled(error) => Poll::Ready(Err(CircuitBreakerError::Unscheduled(error))),
+      | CallState::Ended(result) => Poll::Ready(result),
       | CallState::Running(mut call) => {
         let poll = call.poll(context);
         if poll.is_pending() {

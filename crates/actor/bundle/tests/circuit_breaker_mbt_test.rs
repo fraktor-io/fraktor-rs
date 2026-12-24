@@ -46,6 +46,7 @@ use std::time::Duration;
 // Links the std execution host the kernel's locks name their callers with.
 use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, Scheduler, TaskExecutor};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   CircuitBreaker, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings,
 };
@@ -260,13 +261,59 @@ impl TaskExecutor for ReportingExecutor {
 }
 
 type Outcome = Result<(), ()>;
+
+/// How user code fails where the model only says that it fails. Pekko has one
+/// form, the exception, and its `materialize` makes no difference between a
+/// body that throws and a future that fails (`CircuitBreaker.scala:806-808`),
+/// so every run ends in the same states in each form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FailureForm {
+  /// The body's future and the failure judgment return `Err`.
+  Returned,
+  /// The body's future and the failure judgment panic.
+  Panicked,
+  /// A body that fails right after its `invoke` returns `Err` instead of a
+  /// future. Both steps are then one, and are checked after the second.
+  ReturnedAtStart,
+  /// Such a body panics instead of returning a future.
+  PanickedAtStart,
+}
+
+impl FailureForm {
+  const ALL: [Self; 4] = [Self::Returned, Self::Panicked, Self::ReturnedAtStart, Self::PanickedAtStart];
+
+  const fn panics(self) -> bool {
+    matches!(self, Self::Panicked | Self::PanickedAtStart)
+  }
+
+  const fn at_start(self) -> bool {
+    matches!(self, Self::ReturnedAtStart | Self::PanickedAtStart)
+  }
+
+  /// How the breaker must report a body that fails in this form.
+  const fn judged(self) -> Judged {
+    if self.panics() {
+      Judged::Panicked
+    } else {
+      Judged::Failed
+    }
+  }
+
+  fn fail<T, E>(self, text: &'static str, error: E) -> Result<T, E> {
+    assert!(!self.panics(), "{text}");
+    Err(error)
+  }
+}
 type CallResult = Result<(), CircuitBreakerError<()>>;
 
 /// The kind of outcome a failure judgment received.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Judged {
   Succeeded,
+  /// The failure the body returned.
   Failed,
+  /// The failure the body raised.
+  Panicked,
   TimedOut,
   /// A refusal, which never reaches a failure judgment.
   Refused,
@@ -278,6 +325,7 @@ impl Judged {
       | Ok(()) => Self::Succeeded,
       | Err(error) if error.is_timeout() => Self::TimedOut,
       | Err(CircuitBreakerError::Failed(())) => Self::Failed,
+      | Err(CircuitBreakerError::Panicked(_)) => Self::Panicked,
       | Err(_) => Self::Refused,
     }
   }
@@ -346,6 +394,7 @@ struct Driver {
   timed: bool,
   rejected_timeout: u64,
   observe_reset_ordering: bool,
+  form: FailureForm,
 }
 
 impl Drop for Driver {
@@ -494,6 +543,7 @@ impl Driver {
       timed: timed_calls,
       rejected_timeout: 0,
       observe_reset_ordering,
+      form: FailureForm::Returned,
     }
   }
 
@@ -505,10 +555,13 @@ impl Driver {
     self.scheduler.scheduled().into_iter().filter(|(_, delay)| *delay != CALL_TIMEOUT).collect()
   }
 
-  fn invoke(&mut self) -> Result<(), String> {
+  /// Makes a call. `failing` is the verdict on a body that fails before it
+  /// has a future; `None` runs a body whose future waits.
+  fn invoke(&mut self, failing: Option<bool>) -> Result<(), String> {
+    let form = self.form;
     let origin = self.phase();
     let script: Arc<Mutex<BodyScript>> = Arc::default();
-    let defined = Arc::new(AtomicBool::new(false));
+    let defined = Arc::new(AtomicBool::new(failing.unwrap_or(false)));
     let judged = Arc::new(AtomicUsize::new(0));
     let judged_outcome: Arc<Mutex<Option<Judged>>> = Arc::default();
     let bodies = Arc::new(AtomicUsize::new(0));
@@ -519,7 +572,10 @@ impl Driver {
       let bodies = Arc::clone(&bodies);
       move || {
         bodies.fetch_add(1, Ordering::SeqCst);
-        poll_fn(move |_| {
+        if failing.is_some() {
+          return form.fail("body", ());
+        }
+        Ok(poll_fn(move |_| {
           let (outcome, race_timer) = {
             let mut script = script.lock().unwrap();
             (script.outcome.take(), script.race_timer.take())
@@ -527,8 +583,12 @@ impl Driver {
           if let Some(timer) = race_timer {
             scheduler.fire(timer);
           }
-          outcome.map_or(Poll::Pending, Poll::Ready)
-        })
+          match outcome {
+            | Some(Err(())) => Poll::Ready(form.fail("body", ())),
+            | Some(Ok(())) => Poll::Ready(Ok(())),
+            | None => Poll::Pending,
+          }
+        }))
       }
     };
     let panic_on_timeout = Arc::new(AtomicBool::new(false));
@@ -540,8 +600,10 @@ impl Driver {
       move |result: &CallResult| {
         judged.fetch_add(1, Ordering::SeqCst);
         *judged_outcome.lock().unwrap() = Some(Judged::of(result));
-        assert!(!panic_on_timeout.load(Ordering::SeqCst), "timeout predicate");
-        defined.load(Ordering::SeqCst)
+        if panic_on_timeout.load(Ordering::SeqCst) {
+          return form.fail("timeout predicate", ActorError::message("timeout predicate"));
+        }
+        Ok(defined.load(Ordering::SeqCst))
       }
     };
     let mut future = Box::pin(self.breaker.call_with_circuit_breaker_defining_failure(body, verdict));
@@ -551,7 +613,7 @@ impl Driver {
       .filter(|(_, delay)| *delay == CALL_TIMEOUT)
       .map(|(id, _)| *id)
       .collect();
-    let armed = usize::from(self.timed && polled.is_pending());
+    let armed = usize::from(self.timed && (polled.is_pending() || failing.is_some()));
     if new_timers.len() != armed {
       return Err(format!("the call armed {} call timers, not {armed}", new_timers.len()));
     }
@@ -574,6 +636,7 @@ impl Driver {
         self.unscheduled_calls += 1;
         (None, true)
       },
+      | Poll::Ready(ref result) if failing.is_some() && Judged::of(result) == form.judged() => (Some(future), true),
       | Poll::Ready(other) => return Err(format!("an admitted call whose body waits ended with {other:?}")),
       | Poll::Pending => (Some(future), false),
     };
@@ -587,8 +650,8 @@ impl Driver {
       panic_on_timeout,
       judged,
       judged_outcome,
+      body_returned: failing.is_some() && timer.is_none(),
       timer,
-      body_returned: false,
     });
     Ok(())
   }
@@ -597,6 +660,10 @@ impl Driver {
   /// call returns: the body's own outcome, or the timeout of a call whose
   /// timer settled it first.
   fn complete(&mut self, index: usize, outcome: Outcome, defined: bool) -> Result<(), String> {
+    if index == self.calls.len() {
+      self.invoke(Some(defined))?;
+      return self.calls[index].judged_as(self.form.judged());
+    }
     let call = &mut self.calls[index];
     call.defined.store(defined, Ordering::SeqCst);
     if call.ended {
@@ -608,10 +675,10 @@ impl Driver {
     let returned = poll_once(future.as_mut());
     call.ended = true;
     call.body_returned = call.timer.is_none();
-    let expected = outcome.map_err(CircuitBreakerError::Failed);
+    let expected = if outcome.is_ok() { Judged::Succeeded } else { self.form.judged() };
     match returned {
-      | Poll::Ready(result) if result == expected => call.judged_as(Judged::of(&expected)),
-      | other => Err(format!("call {index} returned {other:?}, not the body's {expected:?}")),
+      | Poll::Ready(result) if Judged::of(&result) == expected => call.judged_as(expected),
+      | other => Err(format!("call {index} returned {other:?}, not the body's {outcome:?}")),
     }
   }
 
@@ -647,7 +714,7 @@ impl Driver {
     let args = args(action);
     let outcome = |is_err: &str| if is_err == "true" { Err(()) } else { Ok(()) };
     match name {
-      | "invoke" => self.invoke(),
+      | "invoke" => self.invoke(None),
       | "complete" => self.complete(args[0].parse().unwrap(), outcome(args[1]), args[2] == "true"),
       | "completeReentrant" => {
         self.notes.fail_on_success.store(true, Ordering::SeqCst);
@@ -758,9 +825,22 @@ struct Divergence {
   detail: String,
 }
 
-fn replay(steps: &[Step]) -> Result<(), Divergence> {
+/// Whether the call that `steps[index]` admits fails in the next step, so that
+/// a body that fails at its start takes both steps at once.
+fn fails_at_start(steps: &[Step], index: usize, calls: usize) -> bool {
+  let next = steps.get(index + 1).map_or("", |step| step.action.as_str());
+  steps[index].action == "invoke"
+    && (next.starts_with(&format!("complete({calls}, true, "))
+      || next.starts_with(&format!("completeFailReentrant({calls}, ")))
+}
+
+/// Returns how many calls failed at their start, each in one step for two of
+/// the run.
+fn replay(steps: &[Step], form: FailureForm) -> Result<usize, Divergence> {
   let first = steps.first().expect("a run with steps");
   let mut driver = Driver::new(&first.action);
+  driver.form = form;
+  let mut failed_at_start = 0;
   for (index, step) in steps.iter().enumerate() {
     let diverged = |fields: Vec<&'static str>, states: Option<Box<(Observed, Observed)>>, detail: String| Divergence {
       step: index,
@@ -769,6 +849,10 @@ fn replay(steps: &[Step]) -> Result<(), Divergence> {
       states,
       detail,
     };
+    if form.at_start() && fails_at_start(steps, index, driver.calls.len()) {
+      failed_at_start += 1;
+      continue;
+    }
     if index > 0 {
       driver.apply(&step.action).map_err(|detail| diverged(Vec::new(), None, detail))?;
     }
@@ -786,7 +870,7 @@ fn replay(steps: &[Step]) -> Result<(), Divergence> {
       return Err(diverged(fields, Some(Box::new((expected, observed))), detail));
     }
   }
-  Ok(())
+  Ok(failed_at_start)
 }
 
 #[derive(Default, Deserialize)]
@@ -865,9 +949,13 @@ fn circuit_breaker_matches_quint_spec() {
     ("inlineResetBeforeOpenNotificationTest", &traces.inline_reset_before_open_notification_test),
     ("delayedResetAfterOpenNotificationTest", &traces.delayed_reset_after_open_notification_test),
   ];
-  for (name, steps) in runs {
-    assert!(!steps.is_empty(), "{name} has steps");
-    replay(steps).unwrap_or_else(|divergence| panic!("{name}: {divergence:?}"));
+  for form in FailureForm::ALL {
+    let mut failed_at_start = 0;
+    for (name, steps) in runs {
+      assert!(!steps.is_empty(), "{name} has steps");
+      failed_at_start += replay(steps, form).unwrap_or_else(|divergence| panic!("{name} ({form:?}): {divergence:?}"));
+    }
+    assert_eq!(failed_at_start > 0, form.at_start(), "{form:?}: {failed_at_start} calls failed at their start");
   }
 }
 
@@ -987,14 +1075,19 @@ fn circuit_breaker_rejects_broken_mutants() {
   ];
   for (name, step, action, fields, steps) in mutants {
     assert!(!steps.is_empty(), "{name} has steps");
-    let divergence = replay(&steps).expect_err("the breaker must reject the mutant");
-    assert_eq!(
-      (divergence.step, divergence.action.as_str(), divergence.fields.as_slice()),
-      (step, action, fields),
-      "{name}: {}",
-      divergence.detail
-    );
-    let (model, real) = *divergence.states.expect("the action completed before the mismatch");
-    assert_first_values(name, &model, &real);
+    // The call of this mutant fails right after its `invoke`, so the forms that
+    // fail at the start reach its broken step too.
+    let forms = if name == "notifies_failure_first" { &FailureForm::ALL[..] } else { &[FailureForm::Returned] };
+    for form in forms {
+      let divergence = replay(&steps, *form).expect_err("the breaker must reject the mutant");
+      assert_eq!(
+        (divergence.step, divergence.action.as_str(), divergence.fields.as_slice()),
+        (step, action, fields),
+        "{name} ({form:?}): {}",
+        divergence.detail
+      );
+      let (model, real) = *divergence.states.expect("the action completed before the mismatch");
+      assert_first_values(name, &model, &real);
+    }
   }
 }

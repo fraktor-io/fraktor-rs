@@ -60,7 +60,7 @@ fn use_circuit_breaker_with_completable_future() {
   let system = ActorSystem::new("JavaAPI", Arc::new(ChannelBoundary::new()));
   let breaker = breaker(&system);
 
-  let res = breaker.call_with_circuit_breaker(|| ready(Ok::<_, ()>("hello")));
+  let res = breaker.call_with_circuit_breaker(|| Ok(ready(Ok::<_, ()>("hello"))));
 
   assert_eq!(await_result(res), Ok("hello"));
 }
@@ -72,7 +72,7 @@ fn use_circuit_breaker_with_completable_future_and_custom_define_failure() {
   let breaker = breaker(&system);
   let fn_ = |result: &Result<&str, CircuitBreakerError<()>>| result.as_ref().is_ok_and(|value| *value == "hello");
 
-  let res = breaker.call_with_circuit_breaker_defining_failure(|| ready(Ok::<_, ()>("hello")), fn_);
+  let res = breaker.call_with_circuit_breaker_defining_failure(|| Ok(ready(Ok::<_, ()>("hello"))), fn_);
 
   assert_eq!(await_result(res), Ok("hello"));
   assert_eq!(breaker.current_failure_count(), 1);

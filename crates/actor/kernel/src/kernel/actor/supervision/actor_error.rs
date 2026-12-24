@@ -132,6 +132,16 @@ pub struct ActorError {
   vtable: &'static ErrorVTable,
 }
 
+impl PartialEq for ActorError {
+  /// Compares as Pekko compares two `Throwable`s: by reference, as
+  /// [`same_instance`](Self::same_instance) does.
+  fn eq(&self, other: &Self) -> bool {
+    self.same_instance(other)
+  }
+}
+
+impl Eq for ActorError {}
+
 impl ActorError {
   /// Creates an [`ActorError`] carrying a human-readable message.
   pub fn message(message: impl Into<String>) -> Self {

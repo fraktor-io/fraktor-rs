@@ -106,11 +106,11 @@ fn run_cases() -> IdentifiedCases {
   let wait = spec.test_kit_settings().dilated(Duration::from_secs(2));
   let event = || observed.recv_timeout(wait).ok();
 
-  let success = poll_result(cb.call_with_circuit_breaker(|| ready(Ok::<_, TestException>("hi"))));
+  let success = poll_result(cb.call_with_circuit_breaker(|| Ok(ready(Ok::<_, TestException>("hi")))));
   let notified = event();
   let closed_after_success = success == Poll::Ready(Ok("hi")) && notified == Some(Event::Success) && cb.is_closed();
 
-  let allowed = || ready(Err::<&str, _>(AllowException));
+  let allowed = || Ok(ready(Err::<&str, _>(AllowException)));
   let result = poll_result(cb.call_with_circuit_breaker(allowed));
   let notified = event();
   let closed_after_allowable_exception = result == Poll::Ready(Err(CircuitBreakerError::Failed(AllowException)))
@@ -118,7 +118,7 @@ fn run_cases() -> IdentifiedCases {
     && cb.is_closed()
     && cb.current_failure_count() == 0;
 
-  let result = poll_result(cb.call_with_circuit_breaker(|| ready(Err::<&str, _>(TestException))));
+  let result = poll_result(cb.call_with_circuit_breaker(|| Ok(ready(Err::<&str, _>(TestException)))));
   let opened = event() == Some(Event::Open) && cb.is_open();
   spec.system_mut().run_until_idle();
   clock.0.store(250, Ordering::Release);
@@ -127,7 +127,7 @@ fn run_cases() -> IdentifiedCases {
   let half_open_after_reset =
     result == Poll::Ready(Err(CircuitBreakerError::Failed(TestException))) && opened && half_open;
 
-  let result = poll_result(cb.call_with_circuit_breaker(|| ready(Ok::<_, TestException>("hi"))));
+  let result = poll_result(cb.call_with_circuit_breaker(|| Ok(ready(Ok::<_, TestException>("hi")))));
   let events = (event(), event());
   let reclosed_after_success = result == Poll::Ready(Ok("hi"))
     && matches!(events, (Some(Event::Success), Some(Event::Closed)) | (Some(Event::Closed), Some(Event::Success)))
