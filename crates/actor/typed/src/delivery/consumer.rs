@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_domain::{DeliveryArrival, DeliveryWindow};
 
 use super::{
-  Confirmed, ConsumerCommand, ConsumerController, Delivery, NotLocalException, ProducerCommand, ProducerController,
+  enforce_local, Confirmed, ConsumerCommand, ConsumerController, Delivery, ProducerCommand, ProducerController,
   SequencedMessage,
 };
 use crate::{
@@ -123,7 +123,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     if let Some(in_flight) = &self.in_flight {
       destination.tell(self.delivery(in_flight));
     }
-    NotLocalException::check(&destination)?;
+    enforce_local(&destination)?;
     if self.destination.as_ref() != Some(&destination) {
       if let Some(previous) = &self.destination {
         ctx.unwatch(previous);

@@ -43,7 +43,8 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
   /// Connects the actor that produces one message for each request.
   ///
   /// The producer must run on this node. When a connected controller is started again with one on
-  /// another node, it fails with [`NotLocalException`](super::NotLocalException).
+  /// another node, it fails with
+  /// [`IllegalArgumentException`](fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException).
   #[must_use]
   pub const fn start(producer: ActorRef<RequestNext<T>>) -> Self {
     Self(ProducerCommand::Start(producer))

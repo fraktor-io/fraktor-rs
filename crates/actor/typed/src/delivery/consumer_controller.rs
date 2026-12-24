@@ -63,7 +63,7 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   /// does not send that message again, also when this controller stops.
   ///
   /// The destination must run on this node. Otherwise the controller fails with
-  /// [`NotLocalException`](super::NotLocalException).
+  /// [`IllegalArgumentException`](fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException).
   #[must_use]
   pub const fn start(consumer: ActorRef<Delivery<T>>) -> Self {
     Self(ConsumerCommand::Start(consumer))

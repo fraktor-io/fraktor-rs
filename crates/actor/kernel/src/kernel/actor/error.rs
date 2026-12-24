@@ -21,6 +21,7 @@
 mod actor_creation_error;
 mod actor_killed_exception;
 mod configuration_exception;
+mod illegal_argument_exception;
 mod illegal_state_exception;
 mod invalid_actor_name_exception;
 mod invalid_message_exception;
@@ -30,6 +31,7 @@ mod unsupported_operation_exception;
 pub use actor_creation_error::ActorCreationError;
 pub use actor_killed_exception::ActorKilledException;
 pub use configuration_exception::ConfigurationException;
+pub use illegal_argument_exception::IllegalArgumentException;
 pub use illegal_state_exception::IllegalStateException;
 pub use invalid_actor_name_exception::InvalidActorNameException;
 pub use invalid_message_exception::InvalidMessageException;
