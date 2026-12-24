@@ -27,6 +27,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
@@ -481,6 +482,7 @@ fn discards_timer_msg_when_with_timers_block_throws() {
 #[test]
 fn logs_debug_when_discarding_removed_and_old_generation_timers() {
   let kit = ActorTestKit::new("TimerSpecDiscardDebugLogs");
+  kit.system().classic().event_stream().set_log_level(LogLevel::Debug);
   let clock = SchedulerClock::install(&kit);
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();

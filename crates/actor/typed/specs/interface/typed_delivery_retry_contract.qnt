@@ -124,8 +124,9 @@ module typed_delivery_retry {
     val n = delivered
     val confirmedFirst = n == first
     val nextHolding = if (confirmedFirst) false else holding
-    val nextUnconfirmed = if (unconfirmedFrom <= n) n + 1 else unconfirmedFrom
     val extendsWindow = not(confirmedFirst) and n <= consumerThrough and consumerThrough - n == HALF
+    val advertises = (confirmedFirst and n <= consumerThrough) or extendsWindow
+    val nextUnconfirmed = if (advertises and unconfirmedFrom <= n) n + 1 else unconfirmedFrom
     val nextConsumerThrough = if (extendsWindow) consumerThrough + HALF else consumerThrough
     val nextThrough = if (extendsWindow) maxInt(through, nextConsumerThrough) else through
     val nextRequested = if (extendsWindow) nextRequestFlag(requested, through, sent, nextConsumerThrough)
@@ -162,13 +163,15 @@ module typed_delivery_retry {
     val nextThrough = if (associates) maxInt(through, nextConsumerThrough) else through
     val nextRequested = if (associates) nextRequestFlag(requested, through, sent, nextConsumerThrough)
                         else requested
+    val nextUnconfirmed = if (not(associates) and not(holding) and unconfirmedFrom <= confirmed) confirmed + 1
+                          else unconfirmedFrom
     all {
       sent' = sent,
       delivered' = lost,
       received' = lost,
       confirmed' = confirmed,
       first' = first,
-      unconfirmedFrom' = unconfirmedFrom,
+      unconfirmedFrom' = nextUnconfirmed,
       holding' = holding,
       lost' = 0,
       resending' = false,
