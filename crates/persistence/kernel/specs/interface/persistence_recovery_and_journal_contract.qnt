@@ -64,6 +64,7 @@ module persistence_recovery_and_journal {
     | RequestStop
     | PersistEmpty
     | StartPersist
+    | StartPersistTwo
     | CommitWrite({ decisions: int })
     | RejectWrite({ cause: str })
     | TimeoutWrite
@@ -85,6 +86,8 @@ module persistence_recovery_and_journal {
   var lastSeq: int
   // The number of the latest write since the actor last read the journal.
   var usedSeq: int
+  var pendingWriteCount: int
+  var lastRejectedSeqs: List[int]
   var replayFrom: int
   var batchesRead: int
   // The first number of the next batch of the replay.
@@ -116,6 +119,8 @@ module persistence_recovery_and_journal {
     journalHighest' = 0,
     lastSeq' = 0,
     usedSeq' = 0,
+    pendingWriteCount' = 0,
+    lastRejectedSeqs' = [],
     replayFrom' = 1,
     batchesRead' = 0,
     nextFrom' = 1,
@@ -150,6 +155,8 @@ module persistence_recovery_and_journal {
     journalHighest' = 0,
     lastSeq' = 0,
     usedSeq' = 0,
+    pendingWriteCount' = 0,
+    lastRejectedSeqs' = [],
     replayFrom' = 1,
     batchesRead' = 0,
     nextFrom' = 1,
@@ -184,6 +191,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = seq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = seq + 1,
     batchesRead' = batchesRead,
     nextFrom' = seq + 1,
@@ -218,6 +227,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = 0,
     usedSeq' = 0,
+    pendingWriteCount' = 0,
+    lastRejectedSeqs' = [],
     replayFrom' = 1,
     batchesRead' = batchesRead,
     nextFrom' = 1,
@@ -258,6 +269,8 @@ module persistence_recovery_and_journal {
       journalHighest' = h,
       lastSeq' = if (skipReplay) nextPos else lastSeq,
       usedSeq' = usedSeq,
+      pendingWriteCount' = pendingWriteCount,
+      lastRejectedSeqs' = lastRejectedSeqs,
       replayFrom' = replayFrom,
       batchesRead' = batchesRead,
       nextFrom' = nextFrom,
@@ -311,6 +324,8 @@ module persistence_recovery_and_journal {
       journalHighest' = journalHighest,
       lastSeq' = if (last and journalHighest > lastSeq) journalHighest else lastSeq,
       usedSeq' = usedSeq,
+      pendingWriteCount' = pendingWriteCount,
+      lastRejectedSeqs' = lastRejectedSeqs,
       replayFrom' = replayFrom,
       batchesRead' = batchesRead + 1,
       nextFrom' = batchEnd + 1,
@@ -345,6 +360,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -384,6 +401,8 @@ module persistence_recovery_and_journal {
       journalHighest' = journalHighest,
       lastSeq' = if (added.length() > 0) batchEnd else lastSeq,
       usedSeq' = usedSeq,
+      pendingWriteCount' = pendingWriteCount,
+      lastRejectedSeqs' = lastRejectedSeqs,
       replayFrom' = replayFrom,
       batchesRead' = batchesRead + 1,
       nextFrom' = nextFrom,
@@ -421,6 +440,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -455,6 +476,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -488,6 +511,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -522,6 +547,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -541,8 +568,8 @@ module persistence_recovery_and_journal {
     lastOutcome' = "emptyPersistNoop",
   }
 
-  action startPersist = all {
-    lastAction' = StartPersist,
+  action startPersistCount(count: int): bool = all {
+    lastAction' = if (count == 2) StartPersistTwo else StartPersist,
     phase == "ready",
     not(stopPending),
     phase' = "persisting",
@@ -554,7 +581,9 @@ module persistence_recovery_and_journal {
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
-    usedSeq' = lastSeq + 1,
+    usedSeq' = lastSeq + count,
+    pendingWriteCount' = count,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -574,15 +603,19 @@ module persistence_recovery_and_journal {
     lastOutcome' = "persistStarted",
   }
 
+  action startPersist = startPersistCount(1)
+
+  action startPersistTwo = startPersistCount(2)
+
   // Zero decisions stand for an empty answer: the journal stored everything
   // (`AsyncWriteJournal.scala:264-277`, #2432).
   action commitWrite(decisions: int): bool = all {
     lastAction' = CommitWrite({ decisions: decisions }),
     phase == "persisting",
-    val nextSeq = lastSeq + 1
+    val nextSeq = lastSeq + pendingWriteCount
     // `lastRecommendedSeq` is 0 while no retention is in progress. A saved snapshot starts deletions,
     // which this model leaves unanswered (persistence_retention.qnt has them).
-    val recommends = nextSeq % 2 == 0 and lastRecommendedSeq == 0
+    val recommends = (nextSeq % 2 == 0 or (pendingWriteCount == 2 and (lastSeq + 1) % 2 == 0)) and lastRecommendedSeq == 0
     all {
       phase' = if (stopPending) "stopping" else "ready",
       recoveryNone' = recoveryNone,
@@ -594,6 +627,8 @@ module persistence_recovery_and_journal {
       journalHighest' = journalHighest,
       lastSeq' = nextSeq,
       usedSeq' = usedSeq,
+      pendingWriteCount' = 0,
+      lastRejectedSeqs' = lastRejectedSeqs,
       replayFrom' = replayFrom,
       batchesRead' = batchesRead,
       nextFrom' = nextFrom,
@@ -614,9 +649,9 @@ module persistence_recovery_and_journal {
     }
   }
 
-  // Per-batch rejection keeps the actor alive (ready or stopping), whatever its cause
-  // (`AsyncWriteJournal.scala:279-296`), and the rejected number stays used
-  // (`Eventsourced.scala:357-360, 893-900`, #2432).
+  // Per-batch rejection keeps the actor alive (ready or stopping), reports each event of the batch
+  // in sequence order (`AsyncWriteJournal.scala:279-296`), and the rejected numbers stay used
+  // (`Eventsourced.scala:357-360, 893-900`, #2432, #2602).
   action rejectWrite(cause: str): bool = all {
     lastAction' = RejectWrite({ cause: cause }),
     phase == "persisting",
@@ -628,8 +663,10 @@ module persistence_recovery_and_journal {
     batchId' = batchId,
     snapshotAccepted' = snapshotAccepted,
     journalHighest' = journalHighest,
-    lastSeq' = lastSeq + 1,
+    lastSeq' = lastSeq + pendingWriteCount,
     usedSeq' = usedSeq,
+    pendingWriteCount' = 0,
+    lastRejectedSeqs' = if (pendingWriteCount == 2) [lastSeq + 1, lastSeq + 2] else [lastSeq + 1],
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -663,6 +700,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -696,6 +735,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -729,6 +770,8 @@ module persistence_recovery_and_journal {
     journalHighest' = 0,
     lastSeq' = 0,
     usedSeq' = 0,
+    pendingWriteCount' = 0,
+    lastRejectedSeqs' = [],
     replayFrom' = 1,
     batchesRead' = 0,
     nextFrom' = 1,
@@ -767,6 +810,8 @@ module persistence_recovery_and_journal {
       journalHighest' = journalHighest,
       lastSeq' = lastSeq,
       usedSeq' = usedSeq,
+      pendingWriteCount' = pendingWriteCount,
+      lastRejectedSeqs' = lastRejectedSeqs,
       replayFrom' = replayFrom,
       batchesRead' = batchesRead,
       nextFrom' = nextFrom,
@@ -803,6 +848,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -840,6 +887,8 @@ module persistence_recovery_and_journal {
     journalHighest' = journalHighest,
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
+    pendingWriteCount' = pendingWriteCount,
+    lastRejectedSeqs' = lastRejectedSeqs,
     replayFrom' = replayFrom,
     batchesRead' = batchesRead,
     nextFrom' = nextFrom,
@@ -895,6 +944,7 @@ module persistence_recovery_and_journal {
     requestStop,
     persistEmpty,
     startPersist,
+    startPersistTwo,
     all {
       phase == "persisting",
       nondet decisions = Set(0, 1).oneOf()
@@ -939,6 +989,8 @@ module persistence_recovery_and_journal {
     snapshotRecommended == (lastRecommendedSeq > lastSavedSnapshotSeq)
   val readyNeverJumpsStash = not(lastOutcome == "commandReady" and stashedCount > 0)
   val emptyPersistStaysReady = (lastOutcome == "emptyPersistNoop") implies (phase == "ready")
+  val rejectionReportsEveryEvent =
+    (lastOutcome == "rejected") implies (lastRejectedSeqs.length() > 0 and lastRejectedSeqs[lastRejectedSeqs.length() - 1] == lastSeq)
   val invariant =
     positionAtLeastHighest
       and noBatchOnEmptySnapshot
@@ -954,6 +1006,7 @@ module persistence_recovery_and_journal {
       and snapshotRecommendationMatchesCoverage
       and readyNeverJumpsStash
       and emptyPersistStaysReady
+      and rejectionReportsEveryEvent
 
   run snapshotFourReplayTest =
     init.then(start(false)).then(acceptSnapshot(4)).then(receiveHighest(15))
@@ -1076,6 +1129,11 @@ module persistence_recovery_and_journal {
       .then(persistEmpty)
       .then(startPersist).then(commitWrite(1))
       .expect(invariant and phase == "ready" and lastSeq == 1)
+
+  run rejectTwoEventsTest =
+    init.then(start(true)).then(receiveHighest(0))
+      .then(startPersistTwo).then(rejectWrite("rejected"))
+      .expect(invariant and phase == "ready" and lastSeq == 2 and lastRejectedSeqs == [1, 2])
 
   run overlappingSnapshotRecommendationTest =
     init.then(start(true)).then(receiveHighest(0))

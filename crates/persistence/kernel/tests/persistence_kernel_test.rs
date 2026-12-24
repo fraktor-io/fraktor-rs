@@ -469,6 +469,36 @@ fn empty_persist_succeeds_when_ready_and_is_refused_when_not_ready() {
   assert_eq!(actor.last_sequence_nr(), 0);
 }
 
+#[test]
+fn rejected_write_reports_each_event_in_sequence_order() {
+  let mut config = PersistenceConfig::new("p1".into());
+  config.recovery = Recovery::None;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config, writer("w1"));
+  let (_outcomes, cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr, got {cmds:?}");
+  };
+  let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
+
+  let Some(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) =
+    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let cause = JournalError::Rejected("invalid payload".into());
+  let (outcomes, cmds) = actor.on_write_result(session_id, batch_id, Ok(vec![Err(cause.clone())]));
+  assert!(cmds.is_empty());
+  assert_eq!(
+    outcomes,
+    vec![
+      PersistenceOutcome::PersistRejected { sequence_nr: 1, reason: cause.clone() },
+      PersistenceOutcome::PersistRejected { sequence_nr: 2, reason: cause },
+    ]
+  );
+  assert_eq!(actor.last_sequence_nr(), 2);
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+}
+
 struct StubJournal;
 impl JournalPort for StubJournal {
   type WriteFuture<'a> = Ready<WriteResult>;
@@ -687,7 +717,13 @@ fn an_error_of_a_single_batch_rejects_it_and_uses_its_numbers() {
       panic!("expected WriteBatch, got {persisted:?}");
     };
     let (outcomes, commands) = actor.on_write_result(session_id, batch_id, Ok(vec![Err(reason.clone())]));
-    assert_eq!(outcomes, vec![PersistenceOutcome::PersistRejected { sequence_nr: first, reason }]);
+    assert_eq!(
+      outcomes,
+      vec![
+        PersistenceOutcome::PersistRejected { sequence_nr: first, reason: reason.clone() },
+        PersistenceOutcome::PersistRejected { sequence_nr: first + 1, reason },
+      ]
+    );
     assert!(commands.is_empty());
     assert_eq!((actor.phase(), actor.last_sequence_nr()), (EffectorPhase::Ready, first + 1));
   }

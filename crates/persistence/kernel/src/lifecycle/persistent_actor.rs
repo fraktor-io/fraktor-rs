@@ -743,13 +743,16 @@ impl<M> PersistentActor<M> {
         (outcomes, cmds)
       },
       | Err(reason) => {
-        let seq = in_flight.records.first().map_or(0, |r| r.sequence_nr);
-        // The next write must not reuse a rejected number (`Eventsourced.scala:357-360, 893-900`).
-        if let Some(last) = in_flight.records.last() {
-          self.last_sequence_nr = SequenceNr::new(last.sequence_nr);
+        let mut outcomes = Vec::with_capacity(in_flight.records.len());
+        // Report each event of the rejected batch in sequence order and advance last_sequence_nr
+        // so rejected numbers are never reused (`AsyncWriteJournal.scala:287-296`, `Eventsourced.scala:357-360, 893-900`).
+        for record in in_flight.records {
+          let seq = record.sequence_nr;
+          self.last_sequence_nr = SequenceNr::new(seq);
+          outcomes.push(PersistenceOutcome::PersistRejected { sequence_nr: seq, reason: reason.clone() });
         }
         let cmds = self.complete_persist_phase();
-        (vec![PersistenceOutcome::PersistRejected { sequence_nr: seq, reason }], cmds)
+        (outcomes, cmds)
       },
     }
   }
