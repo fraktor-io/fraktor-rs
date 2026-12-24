@@ -2049,10 +2049,10 @@ impl SharedTables {
             drop(ctd_guard);
             return None;
           }
-          hint::spin_loop();
+          mailbox.ctd_lock.wait_for_release(context);
         },
         | CallingThreadLockDecision::WaitAndRetry => {
-          hint::spin_loop();
+          mailbox.ctd_lock.wait_for_release(context);
         },
         | CallingThreadLockDecision::EnqueueOnly => return pending_run,
         | CallingThreadLockDecision::Done => return None,
@@ -2232,6 +2232,7 @@ impl SharedTables {
   fn provided_guardian_mailbox(&self) -> Option<Arc<Mailbox<ActorCell>>> {
     self.has_provided_user_guardian().then(|| self.mailbox_of(self.user_guardian())).flatten()
   }
+
   /// Returns the failure catcher the system started with.
   pub(crate) fn failure_catcher(&self) -> Option<&dyn FailureCatcher> {
     self.catcher.as_deref()
