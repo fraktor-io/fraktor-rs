@@ -1,0 +1,27 @@
+{
+  "spec": "crates/actor/typed/specs/typed_delivery_retry.qnt",
+  "source": "crates/actor/testkit-typed/tests/reliable_delivery_retry_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "reliable_delivery_spec",
+  "job": "quint",
+  "step": "Typed delivery MBT",
+  "role": "positive",
+  "negative_controls": [
+    "typed-delivery-retry-gap-resend",
+    "typed-delivery-retry-late-confirm"
+  ],
+  "test": "reliable_delivery_retry_test::delivery_retry_matches_quint",
+  "target_files": [
+    "crates/actor/typed/src/delivery.rs",
+    "crates/actor/typed/src/delivery/consumer.rs",
+    "crates/actor/typed/src/delivery/consumer_command.rs",
+    "crates/actor/typed/src/delivery/consumer_controller.rs",
+    "crates/actor/typed/src/delivery/producer.rs",
+    "crates/actor/typed/src/delivery/producer_command.rs",
+    "crates/actor/typed/src/delivery/producer_connection.rs",
+    "crates/actor/typed/src/delivery/producer_controller.rs"
+  ]
+}
