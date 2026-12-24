@@ -294,8 +294,19 @@ impl StreamMaterializer {
     interpreter: GraphInterpreter,
     timers: Option<StageTimerRegistry>,
   ) -> Result<ActorRef, StreamError> {
+    self.materialize_interpreter_with_attributes(interpreter, timers, &self.default_attributes)
+  }
+
+  /// Hosts a pre-built [`GraphInterpreter`] under explicit `attributes` inside a supervised
+  /// [`ActorGraphInterpreter`] actor (`PhasedFusingActorMaterializer.scala:829-875`).
+  pub(crate) fn materialize_interpreter_with_attributes(
+    &self,
+    interpreter: GraphInterpreter,
+    timers: Option<StageTimerRegistry>,
+    attributes: &Attributes,
+  ) -> Result<ActorRef, StreamError> {
     let flow_prefix = self.flow_names.next_name();
-    self.host_interpreter(interpreter, timers, &self.default_attributes, &flow_prefix, 0)
+    self.host_interpreter(interpreter, timers, attributes, &flow_prefix, 0)
   }
 
   fn host_interpreter(

@@ -276,8 +276,13 @@ impl<Out: Send + 'static> Source<Out> {
         | Some(supervisor) => MaterializationEnv::empty().with_supervisor(supervisor.clone()),
         | None => MaterializationEnv::empty(),
       };
-      let publisher: Box<dyn Publisher<Out>> =
-        Box::new(StagePublisher { upstream, stage: stage.clone(), attrs: outer_attrs.clone(), env });
+      let publisher: Box<dyn Publisher<Out>> = Box::new(StagePublisher {
+        upstream,
+        stage: stage.clone(),
+        attrs: outer_attrs.clone(),
+        env,
+        materializer: mat.with_attributes(Attributes::none()),
+      });
       Arc::from(publisher)
     });
     Self { attributes: Attributes::none(), build: Arc::from(build) }
@@ -696,10 +701,24 @@ struct StagePublisher<T, S> {
   stage: S,
   attrs: Attributes,
   env: MaterializationEnv,
+  materializer: StreamMaterializer,
 }
 
 impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<T> for StagePublisher<T, S> {
   fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) {
+    if self.materializer.supervisor().is_some() {
+      if let Err(error) = super::source_actor_bridge::subscribe_hosted(
+        &self.materializer,
+        &self.upstream,
+        &self.stage,
+        &self.attrs,
+        &self.env,
+        Arc::clone(&subscriber),
+      ) {
+        reject(&subscriber, error);
+      }
+      return;
+    }
     let up_actions = Arc::new(LockCell::new(VecDeque::new()));
     let down_signals = Arc::new(LockCell::new(VecDeque::new()));
     let demand = Arc::new(LockCell::new(0));

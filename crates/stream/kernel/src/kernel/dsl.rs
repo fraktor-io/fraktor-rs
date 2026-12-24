@@ -20,6 +20,7 @@ mod flow;
 mod runnable_graph;
 mod sink;
 mod source;
+mod source_actor_bridge;
 
 pub use flow::Flow;
 pub use runnable_graph::RunnableGraph;

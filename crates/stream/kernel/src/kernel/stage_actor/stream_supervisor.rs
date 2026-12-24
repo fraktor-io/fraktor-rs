@@ -42,7 +42,7 @@ use crate::{
   kernel::{
     attributes::{Attributes, DispatcherAttribute},
     error::StreamError,
-    fusing::{ActorGraphInterpreter, GraphInterpreterShell},
+    fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
     materializer::RetainedRegistry,
     sync::{Arc, LockCell},
   },
@@ -298,6 +298,7 @@ impl StreamSupervisor {
       return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
     }
     let dispatcher = String::from(actor.dispatcher());
+    self.system.register_dead_letter_suppression::<ActorGraphInterpreterCommand>();
     let slot = Arc::new(UnstartedInterpreterSlot::new(actor));
     let props = Props::new(move || {
       slot.take().unwrap_or_else(|| ActorGraphInterpreter::new("default", 1, GraphInterpreterShell::new(0, "empty")))

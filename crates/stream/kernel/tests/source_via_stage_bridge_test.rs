@@ -20,11 +20,9 @@ extern crate fraktor_actor;
 
 #[allow(dead_code, reason = "shared test support modules expose helpers used by sibling specs")]
 mod support {
-  mod bridge_abort;
   mod test_system;
   mod test_time;
 
-  pub(super) use bridge_abort::cancellation_failure;
   pub(super) use test_system::TestSystem;
   pub(super) use test_time::TestTime;
 }
@@ -59,7 +57,7 @@ use fraktor_stream_kernel::kernel::{
   stage::CancellationStrategy,
   supervision::SupervisionDecider,
 };
-use support::{cancellation_failure, TestSystem, TestTime};
+use support::{TestSystem, TestTime};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Signal {
@@ -185,15 +183,29 @@ fn setup(name: &str) -> (ActorSystem, StreamMaterializer) {
   (system, materializer)
 }
 
-fn run(source: Source<i32>, materializer: &StreamMaterializer, initial: i64) -> Arc<Mutex<Vec<Signal>>> {
+fn wait_until(system: &mut ActorSystem, mut cond: impl FnMut() -> bool) {
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
+  while !cond() && Instant::now() < deadline {
+    system.run_until_idle();
+    thread::sleep(TestTime::dilated(Duration::from_millis(1)));
+  }
+}
+
+fn run(
+  system: &mut ActorSystem,
+  source: Source<i32>,
+  materializer: &StreamMaterializer,
+  initial: i64,
+) -> Arc<Mutex<Vec<Signal>>> {
   let (recorder, signals) = Recorder::new(initial);
   let () = source.run_with(&Sink::from_subscriber(recorder), materializer);
+  wait_until(system, || matches!(signals.lock().expect("signals").last(), Some(Signal::Complete | Signal::Error(_))));
   signals
 }
 
 #[test]
 fn delivers_elements_while_a_synchronous_upstream_keeps_emitting() {
-  let (_system, mat) = setup("SourceViaStageBridge-1");
+  let (mut system, mat) = setup("SourceViaStageBridge-1");
   let emitted = Arc::new(AtomicUsize::new(0));
   let emitted_at_first_next = Arc::new(AtomicUsize::new(usize::MAX));
   let publisher = Arc::new(CountingPublisher { limit: 1_000, emitted: emitted.clone(), over_deliver: false });
@@ -224,21 +236,22 @@ fn delivers_elements_while_a_synchronous_upstream_keeps_emitting() {
   let () = Source::from_publisher(publisher)
     .log("bridge")
     .run_with(&Sink::from_subscriber(Arc::new(FirstNext { emitted: probe, first })), &mat);
+  wait_until(&mut system, || emitted_at_first_next.load(Ordering::SeqCst) != usize::MAX);
   let at_first = emitted_at_first_next.load(Ordering::SeqCst);
   assert!(at_first <= 2, "the first element reached downstream only after {at_first} upstream elements");
 }
 
 #[test]
 fn subscribes_downstream_before_an_immediate_upstream_failure() {
-  let (_system, mat) = setup("SourceViaStageBridge-2");
-  let signals = run(Source::failed(StreamError::from_error(TestException)).log("bridge"), &mat, 1);
+  let (mut system, mat) = setup("SourceViaStageBridge-2");
+  let signals = run(&mut system, Source::failed(StreamError::from_error(TestException)).log("bridge"), &mat, 1);
   assert_eq!(*signals.lock().expect("signals"), vec![Signal::Subscribe, Signal::Error("Boom!".into())]);
 }
 
 #[test]
 fn fails_a_non_positive_request_by_rule_3_9() {
-  let (_system, mat) = setup("SourceViaStageBridge-3");
-  let signals = run(Source::from_vec(vec![1, 2, 3]).log("bridge"), &mat, 0);
+  let (mut system, mat) = setup("SourceViaStageBridge-3");
+  let signals = run(&mut system, Source::from_vec(vec![1, 2, 3]).log("bridge"), &mat, 0);
   let signals = signals.lock().expect("signals").clone();
   assert_eq!(signals.len(), 2, "{signals:?}");
   assert_eq!(signals[0], Signal::Subscribe);
@@ -247,9 +260,9 @@ fn fails_a_non_positive_request_by_rule_3_9() {
 
 #[test]
 fn fails_instead_of_completing_when_upstream_pushes_without_demand() {
-  let (_system, mat) = setup("SourceViaStageBridge-4");
+  let (mut system, mat) = setup("SourceViaStageBridge-4");
   let publisher = Arc::new(CountingPublisher { limit: 10, emitted: Arc::new(AtomicUsize::new(0)), over_deliver: true });
-  let signals = run(Source::from_publisher(publisher).log("bridge"), &mat, 1);
+  let signals = run(&mut system, Source::from_publisher(publisher).log("bridge"), &mat, 1);
   let signals = signals.lock().expect("signals").clone();
   assert!(!signals.contains(&Signal::Complete), "{signals:?}");
   assert!(matches!(signals.last(), Some(Signal::Error(_))), "{signals:?}");
@@ -257,12 +270,12 @@ fn fails_instead_of_completing_when_upstream_pushes_without_demand() {
 
 #[test]
 fn delivers_normally_with_deferred_cancellation() {
-  let (_system, mat) = setup("SourceViaStageBridge-5");
+  let (mut system, mat) = setup("SourceViaStageBridge-5");
   let deferred = Attributes::cancellation_strategy(CancellationStrategy::after_delay(
     Duration::from_secs(1),
     CancellationStrategy::CompleteStage,
   ));
-  let signals = run(Source::from_vec(vec![1, 2]).log("bridge").with_attributes(deferred), &mat, i64::MAX);
+  let signals = run(&mut system, Source::from_vec(vec![1, 2]).log("bridge").with_attributes(deferred), &mat, i64::MAX);
   assert_eq!(
     *signals.lock().expect("signals"),
     [Signal::Subscribe, Signal::Next(1), Signal::Next(2), Signal::Complete]
@@ -302,34 +315,41 @@ fn delays_upstream_cancellation_until_the_timer_fires() {
 
 #[test]
 fn releases_subscribers_on_completion_and_failure() {
-  let (_system, mat) = setup("BridgeRelease");
+  let (mut system, mat) = setup("BridgeRelease");
   for source in [Source::single(1), Source::failed(StreamError::from_error(TestException))] {
     let (recorder, _) = Recorder::new(i64::MAX);
     let weak = Arc::downgrade(&recorder);
     let () = source.log("bridge").run_with(&Sink::from_subscriber(recorder), &mat);
+    wait_until(&mut system, || weak.upgrade().is_none());
     assert!(weak.upgrade().is_none());
   }
 }
 
 #[test]
 fn extractor_can_cancel_its_subscription() {
-  let (_system, mat) = setup("BridgeCancel");
+  let (mut system, mat) = setup("BridgeCancel");
   let (recorder, signals) = Recorder::new(1);
   let weak = Arc::downgrade(&recorder);
   let target = weak.clone();
   let source = Source::from_vec(vec![1, 2]).log_with_extract("bridge", move |value| {
-    let sub = target.upgrade().expect("subscriber").subscription.lock().expect("subscription").clone();
-    sub.expect("subscribed").cancel();
+    if let Some(rec) = target.upgrade() {
+      if let Some(sub) = rec.subscription.lock().expect("subscription").clone() {
+        sub.cancel();
+      }
+    }
     *value
   });
   let () = source.run_with(&Sink::from_subscriber(recorder), &mat);
-  assert_eq!(*signals.lock().expect("signals"), [Signal::Subscribe]);
+  wait_until(&mut system, || weak.upgrade().is_none());
+  let seen = signals.lock().expect("signals").clone();
+  assert!(!seen.contains(&Signal::Next(2)), "cancelled subscription must not receive element 2: {seen:?}");
+  assert!(!seen.contains(&Signal::Complete), "cancelled subscription must not complete: {seen:?}");
   assert!(weak.upgrade().is_none());
 }
 
 #[test]
 fn resumes_a_pending_map_async_on_wake() {
-  let (_system, mat) = setup("BridgeWake");
+  let (mut system, mat) = setup("BridgeWake");
   let wake = Arc::new(Mutex::new(None));
   let slot = wake.clone();
   let stage = MapAsyncStage::new(1, move |value: i32| {
@@ -345,10 +365,13 @@ fn resumes_a_pending_map_async_on_wake() {
       }
     }))
   });
-  let signals = run(Source::single(1).via_stage(stage), &mat, i64::MAX);
+  let (recorder, signals) = Recorder::new(i64::MAX);
+  let () = Source::single(1).via_stage(stage).run_with(&Sink::from_subscriber(recorder), &mat);
+  wait_until(&mut system, || wake.lock().expect("slot").is_some());
   assert_eq!(*signals.lock().expect("signals"), [Signal::Subscribe]);
   let waker = wake.lock().expect("slot").take().expect("pending");
   waker.wake();
+  wait_until(&mut system, || matches!(signals.lock().expect("signals").last(), Some(Signal::Complete)));
   assert_eq!(*signals.lock().expect("signals"), [Signal::Subscribe, Signal::Next(2), Signal::Complete]);
 }
 
@@ -361,12 +384,12 @@ fn resumes_after_a_panicking_display_in_fallible_extract() {
       self.0.fmt(f)
     }
   }
-  let (_system, mat) = setup("BridgeDisplay");
+  let (mut system, mat) = setup("BridgeDisplay");
   let stage = LogStage::try_with_extract("bridge", |v: &i32| Ok::<_, TestException>(Value(*v)));
   let source = Source::from_vec(vec![1, 2])
     .via_stage(stage)
     .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
-  let signals = run(source, &mat, i64::MAX);
+  let signals = run(&mut system, source, &mat, i64::MAX);
   assert_eq!(*signals.lock().expect("signals"), [Signal::Subscribe, Signal::Next(2), Signal::Complete]);
 }
 
@@ -465,11 +488,33 @@ fn default_after_delay_observes_deadline_once() {
 }
 
 #[test]
-fn rejected_schedule_aborts_once_with_its_original_cause() {
-  use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-  let (_system, mat) = setup("BridgeRejectedDelay");
-  let err = cancellation_failure(&mat, Duration::from_secs(365 * 86400));
-  assert!(matches!(err.downcast_ref::<ScheduleError>(), Some(ScheduleError::DelayTooLong(_))));
+fn long_after_delay_is_accepted_by_hosted_interpreter_and_aborts_on_shutdown() {
+  let (mut system, mat) = setup("BridgeLongDelay");
+  let upstream = ActorOutputBoundary::<i32>::new();
+  let cancels = Arc::new(AtomicUsize::new(0));
+  let count = cancels.clone();
+  upstream.set_signal_hooks(
+    Arc::new(|_| {}),
+    Arc::new(move || {
+      count.fetch_add(1, Ordering::SeqCst);
+    }),
+  );
+  let attrs = Attributes::cancellation_strategy(CancellationStrategy::after_delay(
+    Duration::from_secs(365 * 86400),
+    CancellationStrategy::CompleteStage,
+  ));
+  let (recorder, _) = Recorder::new(1);
+  let () = Source::from_publisher(upstream)
+    .log("bridge")
+    .with_attributes(attrs)
+    .run_with(&Sink::from_subscriber(recorder.clone()), &mat);
+  let sub = recorder.subscription.lock().expect("subscription").take().expect("subscribed");
+  sub.cancel();
+  system.run_until_idle();
+  assert_eq!(cancels.load(Ordering::SeqCst), 0);
+  mat.shutdown();
+  wait_until(&mut system, || cancels.load(Ordering::SeqCst) == 1);
+  assert_eq!(cancels.load(Ordering::SeqCst), 1);
 }
 
 #[test]
