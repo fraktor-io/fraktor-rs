@@ -43,6 +43,7 @@ pub mod journal;
 pub mod lifecycle;
 mod operation_timeout;
 mod operation_timeouts;
+pub mod permitter;
 pub mod replay;
 
 use replay::{collect_replay, ReplayResult};

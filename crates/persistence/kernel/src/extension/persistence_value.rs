@@ -16,7 +16,7 @@
 
 //! The persistence plugins of one actor system.
 
-use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
+use alloc::{borrow::ToOwned, format, string::{String, ToString}, vec::Vec};
 use core::cell::RefCell;
 
 use fraktor_actor_kernel::kernel::{
@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
   sync::{Arc, LendCell},
 };
 
-use crate::adapter::EventAdapters;
+use crate::{adapter::EventAdapters, permitter::RecoveryPermitter};
 
 use super::{
   lazy_value::LazyValue, plugin_holder::PluginHolder, plugin_holder_extension_id::PluginHolderExtensionId,
@@ -53,6 +53,7 @@ const NO_DEFAULT_SNAPSHOT_STORE: &str = "No default snapshot store configured! T
 pub struct Persistence {
   system: WeakActorSystem,
   setup: PersistenceSetup,
+  recovery_permitter: ActorRef,
   default_snapshot_store: LazyValue<String>,
   /// Every path that was looked up, in the order of the first lookups.
   looked_up: LendCell<RefCell<Vec<Arc<PluginHolderExtensionId>>>>,
@@ -81,9 +82,13 @@ impl Persistence {
 
   pub(super) fn create(system: &WeakActorSystem) -> Result<Self, ExtensionError> {
     let setup = system.read_setup(|setup| setup.get::<PersistenceSetup>().cloned()).flatten().unwrap_or_default();
+    let recovery_permitter = system
+      .system_actor_of(RecoveryPermitter::props(setup.max_concurrent_recoveries), "recoveryPermitter")
+      .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
     let persistence = Self {
       system: system.clone(),
       setup,
+      recovery_permitter,
       default_snapshot_store: LazyValue::new(),
       looked_up: LendCell::new(RefCell::new(Vec::new())),
       log: publisher(system),
@@ -97,6 +102,16 @@ impl Persistence {
       persistence.snapshot_store_for(id)?;
     }
     Ok(persistence)
+  }
+
+  /// Returns the system actor that bounds how many persistent actors recover at the
+  /// same time (`/system/recoveryPermitter`, `Persistence.scala:229-232`).
+  ///
+  /// Hidden, because Pekko keeps it for its own modules (`private[pekko]`).
+  #[doc(hidden)]
+  #[must_use]
+  pub fn recovery_permitter(&self) -> ActorRef {
+    self.recovery_permitter.clone()
   }
 
   /// Returns the event adapters of the journal at `journal_plugin_id`, or of
