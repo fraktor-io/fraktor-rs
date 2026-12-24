@@ -566,26 +566,32 @@ module merge_hub_internals {
 // The model without its runs or replay-only projection (`shown`/`lastAction`). Apalache otherwise
 // inlines `show(y)` across every transition, multiplying the AST size without changing the state space.
 module merge_hub_internals_verify {
-  import merge_hub_rules.* from "./merge_hub_contract"
+  import merge_hub_rules as contract from "./merge_hub_contract"
   import merge_hub_internals_defs.*
 
   var system: System
+  var seen: contract::Contract
+
+  action become(y: System): bool = all {
+    system' = y,
+    seen' = y.s,
+  }
 
   action init = {
     nondet perProducer = Set(1, 2, 3).oneOf()
     nondet total = Set(0, 1, 2).oneOf()
-    system' = initialSystem("", perProducer, total)
+    become(initialSystem("", perProducer, total))
   }
 
   action hubStarts = all {
     not(system.hub.started),
-    system' = { ...system, hub: { ...system.hub, started: true } },
+    become({ ...system, hub: { ...system.hub, started: true } }),
   }
 
   action hubHandles = all {
     hubRunsOf(system), system.hub.inbox != [],
-    system' = hubTakes({ ...system, hub: { ...system.hub, inbox: system.hub.inbox.tail() } },
-      system.hub.inbox.head()),
+    become(hubTakes({ ...system, hub: { ...system.hub, inbox: system.hub.inbox.tail() } },
+      system.hub.inbox.head())),
   }
 
   action producerHandles = {
@@ -593,15 +599,15 @@ module merge_hub_internals_verify {
     val producer = system.producers.get(who)
     all {
       producer.inbox != [],
-      system' = producerTakes({
+      become(producerTakes({
         ...system, producers: system.producers.set(who, { ...producer, inbox: producer.inbox.tail() }),
-      }, who, producer.inbox.head()),
+      }, who, producer.inbox.head())),
     }
   }
 
   action joinOf(who: str): bool = all {
     not(who.in(system.s.joined)),
-    system' = joinNext(system, who),
+    become(joinNext(system, who)),
   }
   action producerJoins = any {
     joinOf("a"), all { "a".in(system.s.joined), joinOf("b") }, all { "b".in(system.s.joined), joinOf("c") },
@@ -609,36 +615,36 @@ module merge_hub_internals_verify {
 
   action producerGives = {
     nondet who = presentOf(system).oneOf()
-    val element = nextOf(system.s, who)
+    val element = contract::nextOf(system.s, who)
     val producer = system.producers.get(who)
     all {
       producer.pulled, system.s.given.length() < MaxGiven,
-      system' = giveNext(system, who, element),
+      become(giveNext(system, who, element)),
     }
   }
 
   action producerEnds = {
     nondet who = presentOf(system).oneOf()
     nondet name = Set("producerCompletes", "producerFails").oneOf()
-    system' = endNext(system, name, who)
+    become(endNext(system, name, who))
   }
 
   action consumerAsks = {
     nondet count = Set(1, 2).oneOf()
     all {
       hubRunsOf(system), system.s.wanted + count <= MaxWanted,
-      system' = askNext(system, count),
+      become(askNext(system, count)),
     }
   }
 
   action hubEnds = all {
     hubRunsOf(system),
-    system' = stopHubStage({ ...system, s: close(leave(system.s)) }),
+    become(stopHubStage({ ...system, s: contract::close(contract::leave(system.s)) })),
   }
 
   action drainIsCalled = all {
     not(system.s.drainCalled),
-    system' = tellHub({ ...system, s: callDrain(system.s) }, Drain),
+    become(tellHub({ ...system, s: contract::callDrain(system.s) }, Drain)),
   }
 
   action step = any {
@@ -646,5 +652,6 @@ module merge_hub_internals_verify {
     any { producerEnds, any { drainIsCalled, hubEnds } },
   }
 
-  val invariant = invariantOf(system)
+  invariant contractKept = contract::contractHolds(seen, quietOf(system))
+  val invariant = and { contractKept, keepsNoLeaverOf(system), demandIsAccountedOf(system) }
 }
