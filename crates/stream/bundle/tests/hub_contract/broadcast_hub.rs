@@ -17,13 +17,13 @@
 //! Replays `broadcast_hub_contract.qnt` against a BroadcastHub.
 
 use fraktor_stream_kernel::kernel::hub::broadcast::{BroadcastHub, BroadcastHubSource};
-use quint_connect::{runner::run_test, Config, Driver, Result, Step};
+use quint_connect::{Config, Driver, Result, Step};
 
 use super::{
   audience::{run_hub, Audience, Seen},
   island::Island,
   replay::{
-    assert_each_is_caught, observed, Broken, Compared, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
+    assert_each_is_caught, observed, run_walks, Broken, Compared, Outcome, Picks, Replay, Stage, Walks, AT_REST,
   },
 };
 
@@ -76,9 +76,7 @@ impl Driver for Replay<Broadcast> {
 const WALKS: Walks = Walks { spec: "broadcast_hub_contract", broken: None, count: 1_000, steps: 20 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
-  let log = SharedLog::default();
-  let replayed = walks.runs().try_for_each(|run| run_test(Replay::new(Broadcast::default(), walks, &log), run));
-  Outcome::new(walks, replayed, &log)
+  run_walks::<Broadcast>(walks)
 }
 
 #[test]
