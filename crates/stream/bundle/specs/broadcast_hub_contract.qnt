@@ -83,6 +83,10 @@
 //
 // - that each materialization of the Sink is a hub of its own (Hub.scala:474-475): this is one hub;
 // - the checks of the two settings (Hub.scala:543-546).
+//
+// How far the checks go. Apalache covers every walk of three steps from `init`, which may start with
+// a consumer in place. `quint run` samples walks of 20 steps. The runs at the end play the longer scenarios
+// and the broken versions.
 
 // The contract as pure functions. This is the module to import.
 module broadcast_hub_rules {
