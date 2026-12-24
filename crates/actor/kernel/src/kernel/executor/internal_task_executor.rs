@@ -297,13 +297,13 @@ impl InternalTaskExecutor {
       work.release();
     }
   }
-}
-
-impl TaskExecutor for InternalTaskExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  /// Queues `task` and tries to dispatch draining asynchronously onto the
+  /// default pool. Returns `true` only when a pool accepted the ticket for
+  /// asynchronous execution on another thread (not inline on the caller).
+  pub(crate) fn try_execute_async(&self, task: Box<dyn FnOnce() + Send>) -> bool {
     let Some(manual) = self.manual.upgrade() else {
       drop(task);
-      return;
+      return false;
     };
     self.state.with(|state| state.tasks.push_back(task));
     self.reservations.wake();
@@ -347,10 +347,17 @@ impl TaskExecutor for InternalTaskExecutor {
         matches!(catch_unwind(|| pool.execute_default(ticket)), Ok(Ok(())))
       };
       if dispatched && !ran_inline.load(Ordering::Acquire) {
-        return;
+        return true;
       }
     }
     manual.notify();
+    false
+  }
+}
+
+impl TaskExecutor for InternalTaskExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    let _dispatched = self.try_execute_async(task);
   }
 
   fn report_failure(&self, message: Option<&str>) {

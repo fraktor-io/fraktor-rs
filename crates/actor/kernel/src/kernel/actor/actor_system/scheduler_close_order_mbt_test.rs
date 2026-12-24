@@ -529,3 +529,17 @@ fn the_scheduler_rejects_each_broken_close() {
     CloseOrderDriver::default,
   );
 }
+
+#[test]
+fn terminate_does_not_run_callbacks_inline_on_caller_thread() {
+  for _ in 0..10 {
+    let mut rig = Rig::new(true);
+    rig.register().expect("register callback");
+    // `terminate()` must return without running the blocking callback inline on
+    // the caller thread; otherwise this would deadlock waiting for `Command::Return`.
+    rig.terminate().expect("terminate hands callback to pool");
+    assert!(rig.state.running, "callback must be running on a pool thread");
+    rig.leave_callback(Command::Return).expect("callback completes and system terminates");
+    assert!(rig.hands.end.is_completed(), "system termination must complete");
+  }
+}
