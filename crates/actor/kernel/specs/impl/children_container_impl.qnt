@@ -72,7 +72,7 @@ module children_container {
       termReserve,
       NAMES.exists(n => s.slots.get(n) != Visible and n.in(visibleNames(s))),
       waitDone and s.dying != Set(),
-      s.terminated and (installedNames(s) != Set() or s.fnRefs != Set() or s.dying != Set()),
+      s.terminated and (installedNames(s) != Set() or s.dying != Set()),
       NAMES.exists(n => not(s.terminated) and s.slots.get(n) == Visible and pickSingle(s, n) != PickCell),
     )
 
@@ -111,7 +111,7 @@ module children_container {
 
   action commitNoted(name: str): bool = {
     val after =
-      if (now.slots.get(name) == Reserved)
+      if (not(now.terminated) and now.slots.get(name) == Reserved)
         { ...now, slots: now.slots.set(name, Noted), lastOutcome: Ok }
       else { ...now, lastOutcome: NoOp }
     all { now' = after, seen' = track(seen, after, false, false, false) }
@@ -119,7 +119,7 @@ module children_container {
 
   action commitReady(name: str): bool = {
     val after =
-      if (now.slots.get(name) == Reserved)
+      if (not(now.terminated) and now.slots.get(name) == Reserved)
         { ...now, slots: now.slots.set(name, Visible), lastOutcome: Ok }
       else { ...now, lastOutcome: NoOp }
     all { now' = after, seen' = track(seen, after, false, false, false) }
@@ -146,8 +146,7 @@ module children_container {
     val nextDying = now.dying.union(targets)
     val nextWait =
       if (now.terminated) NoWait
-      else if (reason == WaitTermination) WaitTermination
-      else if (nextDying != Set()) reason
+      else if (reason == WaitTermination or nextDying != Set()) reason
       else now.wait
     val after =
       if (now.terminated) { ...now, lastOutcome: NoOp }
@@ -159,16 +158,21 @@ module children_container {
     val wasInstalled = isInstalled(now.slots.get(name))
     val nextDying = now.dying.exclude(Set(name))
     val completed = wasInstalled and nextDying == Set() and now.wait != NoWait
+    val becameTerminated = completed and now.wait == WaitTermination
     val nextWait =
-      if (completed and now.wait != WaitTermination) NoWait
+      if (completed) NoWait
       else now.wait
+    val nextSlots =
+      if (becameTerminated) NAMES.mapBy(_ => Empty)
+      else now.slots.set(name, Empty)
     val after =
       if (not(wasInstalled)) { ...now, lastOutcome: NoOp }
       else {
         ...now,
-        slots: now.slots.set(name, Empty),
+        slots: nextSlots,
         dying: nextDying,
         wait: nextWait,
+        terminated: now.terminated or becameTerminated,
         lastOutcome: if (completed) WaitCompleted else Ok,
       }
     all { now' = after, seen' = track(seen, after, false, false, completed) }
@@ -176,7 +180,7 @@ module children_container {
 
   action addFunctionRef(name: str): bool = {
     val after =
-      if (now.fnClosed or now.terminated or name.in(now.fnRefs)) { ...now, lastOutcome: NoOp }
+      if (now.fnClosed or name.in(now.fnRefs)) { ...now, lastOutcome: NoOp }
       else { ...now, fnRefs: now.fnRefs.union(Set(name)), lastOutcome: Ok }
     all { now' = after, seen' = track(seen, after, false, false, false) }
   }
@@ -271,10 +275,11 @@ module children_container {
     now.terminated implies (
       NAMES.forall(n => now.slots.get(n) == Empty)
       and now.dying == Set()
-      and now.fnRefs == Set()
       and now.wait == NoWait
-      and now.fnClosed
     )
+
+  val closedFnRefsEmpty =
+    now.fnClosed implies (now.fnRefs == Set())
 
   val reservedHiddenFromVisible =
     NAMES.forall(n => now.slots.get(n) == Reserved implies not(n.in(visibleNames(now))))
@@ -290,6 +295,7 @@ module children_container {
     contractKept,
     dyingSubsetOfInstalled,
     terminatedIsEmpty,
+    closedFnRefsEmpty,
     reservedHiddenFromVisible,
     singleChildPrefersVisibleCell,
   }
@@ -312,12 +318,18 @@ module children_container {
     .then(commitReady("b"))
     .then(beginStopAll(WaitTermination))
     .expect(isTerminatingState(now) and not(waitsForChildrenState(now)) and invariant)
+    .then(beginStopAll(WaitCreation))
+    .expect(waitsForChildrenState(now) and not(isTerminatingState(now)) and invariant)
+    .then(beginStopAll(WaitTermination))
+    .expect(isTerminatingState(now) and not(waitsForChildrenState(now)) and invariant)
     .then(reserve("a"))
     .expect(now.lastOutcome == RefusedTerminating and invariant)
     .then(removeChild("a"))
-    .expect(now.lastOutcome == Ok and isTerminatingState(now) and invariant)
+    .expect(now.lastOutcome == Ok and isTerminatingState(now) and not(now.terminated) and invariant)
     .then(removeChild("b"))
-    .expect(now.lastOutcome == WaitCompleted and isTerminatingState(now) and invariant)
+    .expect(now.lastOutcome == WaitCompleted and now.terminated and now.wait == NoWait and isTerminatingState(now) and invariant)
+    .then(beginStopAll(WaitCreation))
+    .expect(now.terminated and now.wait == NoWait and isTerminatingState(now) and invariant)
     .then(clearOnTerminate)
-    .expect(now.terminated and invariant)
+    .expect(now.terminated and now.fnClosed and invariant)
 }

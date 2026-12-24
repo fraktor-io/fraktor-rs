@@ -861,7 +861,7 @@ fn parent_of_a_stopped_child_does_not_return_a_later_parent_incarnation_with_an_
     .with_system_route(Arc::clone(&route))
     .with_children_hub(p2_hub);
   let c = ActorRef::new(102, 3, c_path, boundary).with_system_route(route).with_parent(&p1);
-  assert_eq!(c.parent_if_live(), Some(p1.clone()), "c names p1 while p1 is registered");
+  assert_eq!(c.parent_if_live(), Some(p1), "c names p1 while p1 is registered");
 
   p1_hub.clear_on_terminate_for_test();
   assert_eq!(c.parent_if_live(), None, "stopped child c resolved .. to the later incarnation p2");

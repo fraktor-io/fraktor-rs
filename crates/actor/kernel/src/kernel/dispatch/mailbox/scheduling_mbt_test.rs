@@ -153,6 +153,7 @@ struct SchedulingState {
   open: Option<OpenStatus>,
   queue: i64,
   sys: Vec<Kind>,
+  sys_batch: Vec<Kind>,
   submitted: i64,
   rejected: i64,
   senders: BTreeMap<String, String>,
@@ -189,6 +190,7 @@ impl<'de> Deserialize<'de> for SchedulingState {
       suspend_count: i64,
       queue: i64,
       sys: Vec<SysEntry>,
+      sys_batch: Vec<SysEntry>,
       submitted: i64,
       rejected: i64,
       cell: Tag,
@@ -208,6 +210,7 @@ impl<'de> Deserialize<'de> for SchedulingState {
       open: (!st.closed).then_some(OpenStatus { scheduled: st.scheduled, suspend_count: st.suspend_count }),
       queue: st.queue,
       sys: st.sys.into_iter().map(|entry| entry.kind).collect(),
+      sys_batch: st.sys_batch.into_iter().map(|entry| entry.kind).collect(),
       submitted: st.submitted,
       rejected: st.rejected,
       senders: phases(spec.senders),
@@ -469,9 +472,7 @@ impl SchedulingDriver {
   /// scheduled bit that settles a reservation without the queues (#2325).
   fn may_schedule(&self) -> bool {
     !self.status().is_scheduled()
-      && self
-        .status()
-        .can_be_scheduled(|| self.queue > 0, || !self.draining.is_empty() || self.mailbox.has_system_messages())
+      && self.status().can_be_scheduled(|| self.queue > 0, || self.mailbox.has_system_messages())
   }
 
   /// The `fetch_or` of a reservation.
@@ -558,12 +559,8 @@ impl State<SchedulingDriver> for SchedulingState {
         suspend_count: i64::try_from(driver.status().suspend_count()).expect("a small suspend count"),
       }),
       queue: driver.queue,
-      sys: driver
-        .draining
-        .iter()
-        .map(Kind::of)
-        .chain(driver.mailbox.queued_system_messages().iter().map(Kind::of))
-        .collect(),
+      sys: driver.mailbox.queued_system_messages().iter().map(Kind::of).collect(),
+      sys_batch: driver.draining.iter().map(Kind::of).collect(),
       submitted: driver.submitted,
       rejected: driver.pool.rejected.load(Ordering::Relaxed),
       senders: driver.senders.clone(),
@@ -634,11 +631,16 @@ impl Driver for SchedulingDriver {
         }
         Self::set(&mut self.workers, &who("w")?, "Running");
       },
-      // The run finds a message on the list, and later finds the list empty.
-      | "beginDrain" | "drainDone" => {
-        let waits = step.action_taken == "beginDrain";
-        let has_system = !self.draining.is_empty() || self.mailbox.has_system_messages();
-        if has_system != waits {
+      // The run takes the waiting system-message list into its local batch,
+      // and later sees both the local batch and atomic list empty.
+      | "beginDrain" => {
+        if !self.draining.is_empty() || !self.mailbox.has_system_messages() {
+          return Err(io::Error::other("the run and the model differ on whether a system message waits").into());
+        }
+        self.draining = self.mailbox.system.take().reversed().collect();
+      },
+      | "drainDone" => {
+        if !self.draining.is_empty() || self.mailbox.has_system_messages() {
           return Err(io::Error::other("the run and the model differ on whether a system message waits").into());
         }
       },
@@ -676,7 +678,6 @@ impl Driver for SchedulingDriver {
       | "panicSystem" => {
         let _ = self.take_system()?;
         self.draining.clear();
-        drop(self.mailbox.system.take());
         self.unwind(&who("w")?);
       },
       | "failSystem" => {
@@ -787,11 +788,12 @@ fn mailbox_scheduling_mbt_rejects_each_mutant() {
             (&model.senders, &model.regs, &model.workers) != (&rust.senders, &rust.regs, &rust.workers)
           },
         },
-        // A run that unwinds and loses the rest of its batch.
+        // A run that unwinds and also loses newer system messages queued since
+        // the current batch was taken.
         Mutant {
           name: "panic-loses-the-rest",
-          from: "{ ...st, sys: st.sys.tail(), sysLostToFatal: st.sysLostToFatal + 1 }",
-          to: "{ ...st, sys: [], sysLostToFatal: st.sysLostToFatal + 1 }",
+          from: "unwind(w, { ...st, sysBatch: [], sys: activeSys, sysLostToFatal: st.sysLostToFatal + activeBatch.length() })",
+          to: "unwind(w, { ...st, sysBatch: [], sys: [], sysLostToFatal: st.sysLostToFatal + activeBatch.length() })",
           differs: |model, rust| model.sys.is_empty() && !rust.sys.is_empty(),
         },
         // A close that drops the actor instead of handing it out of the lock.

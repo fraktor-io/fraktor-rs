@@ -22,7 +22,7 @@ use core::mem;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::watch_outcome::FunctionWatchOutcome;
-use super::watch_state::FunctionWatchState;
+use super::watch_state::{FunctionStopWatches, FunctionWatchState};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::sync::LockCell;
@@ -204,7 +204,7 @@ impl FunctionRefState {
 
   /// Atomically marks this function reference stopped and extracts all watches
   /// and watchers to release and notify outside the lock (`Take`).
-  pub(in super::super) fn take_on_stop(&self) -> Option<(Vec<ActorRef>, Vec<ActorRef>, Vec<(ActorRef, ActorRef)>)> {
+  pub(in super::super) fn take_on_stop(&self) -> Option<FunctionStopWatches> {
     self.watch.with(FunctionWatchState::take_on_stop)
   }
 }

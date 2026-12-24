@@ -614,17 +614,15 @@ fn issue533_open_unwind_in_a_large_burst_leaves_its_last_message_to_the_next_run
       panic!("only system messages were sent");
     }
 
-    fn system_invoke(
-      &mut self,
-      (attempts, last): &mut Self::Env<'_>,
-      _mailbox: &Mailbox<Self>,
-      message: SystemMessage,
-    ) {
+    fn system_invoke(&mut self, (attempts, last): &mut Self::Env<'_>, mailbox: &Mailbox<Self>, message: SystemMessage) {
       *attempts += 1;
       match message {
         | SystemMessage::Suspend => assert!(*attempts < BURST_SIZE - 1),
         | SystemMessage::Create => {
           assert_eq!(*attempts, BURST_SIZE - 1);
+          // A newer arrival queued during the drain stays on the list after
+          // the unwinding run drops the remaining taken batch (`Mailbox.scala:305-318`).
+          mailbox.system_enqueue(SystemMessage::Resume { cause: None }).expect("open");
           std_panic::panic_any(PenultimatePanic);
         },
         | SystemMessage::Resume { cause: None } => *last += 1,
@@ -645,7 +643,12 @@ fn issue533_open_unwind_in_a_large_burst_leaves_its_last_message_to_the_next_run
     mailbox.system_enqueue(SystemMessage::Suspend).expect("open");
   }
   mailbox.system_enqueue(SystemMessage::Create).expect("open");
-  Mailbox::system_send(&mailbox, SystemMessage::Resume { cause: None }).expect("open");
+  // Trailing messages in the same taken batch are dropped iteratively on unwind
+  // without stack overflow, while newer arrivals remain queued.
+  for _ in 0..BURST_SIZE {
+    mailbox.system_enqueue(SystemMessage::Suspend).expect("open");
+  }
+  Mailbox::schedule(&mailbox);
 
   let mut seen = (0, 0);
   let run = ManualExecutor::pop_run(&executor).expect("the burst should be scheduled");
@@ -658,7 +661,7 @@ fn issue533_open_unwind_in_a_large_burst_leaves_its_last_message_to_the_next_run
   assert!(mailbox.has_cell());
   assert!(matches!(mailbox.queued_system_messages().as_slice(), [SystemMessage::Resume { cause: None }]));
 
-  let run = ManualExecutor::pop_run(&executor).expect("the tail should be rescheduled");
+  let run = ManualExecutor::pop_run(&executor).expect("the newer arrival should be rescheduled");
   assert!(executor.is_empty(), "only one run should be rescheduled");
   assert!(matches!(run.run(&mut seen, None).outcome, RunOutcome::Idle));
   assert_eq!(seen, (BURST_SIZE, 1));

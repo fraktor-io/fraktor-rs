@@ -114,6 +114,7 @@ use crate::kernel::sync::LockCell;
 use alloc::collections::VecDeque;
 use core::any::Any;
 use core::mem;
+use core::slice;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 use std::eprintln;
@@ -160,7 +161,8 @@ impl SharedTables {
   /// Returns whether `target` runs a frame: its cell is out of its mailbox
   /// while it handles a message or runs a hook.
   pub(super) fn is_running(&self, target: &ActorRef) -> bool {
-    if target.actor_node().is_some_and(|node| node.activity().runs_frame()) {
+    if self.is_local(target) && target.actor_node().is_some_and(|node| node.is_active() && node.activity().runs_frame())
+    {
       return true;
     }
     self.has_non_cell_running.load(Ordering::Acquire) && self.inner.with(|s| s.running.contains(&target.key()))
@@ -171,7 +173,7 @@ impl SharedTables {
   }
 
   fn has_parent_entry(&self, parent: &ActorRef) -> bool {
-    parent.children_hub().is_some_and(|hub| hub.has_strategy())
+    self.owns(parent) && parent.children_hub().is_some_and(|hub| hub.has_strategy())
   }
 
   /// Returns whether `watcher` watches `target`, by the table of the actor in
@@ -182,7 +184,7 @@ impl SharedTables {
       return mailbox.with_cell_mut(|cell| cell.death_watch_mut().is_watching(&key)).unwrap_or(false);
     }
     if let Some(fn_state) = watcher.function_ref_state() {
-      return fn_state.is_watching_own(target) || fn_state.is_watching_outside(target);
+      return self.owns(watcher) && fn_state.is_watching_outside(target);
     }
     self.inner.with(|s| {
       s.non_cell_watching
@@ -191,7 +193,7 @@ impl SharedTables {
     })
   }
 
-  fn put_cell(&self, cell: Box<ActorCell>) {
+  fn put_cell(cell: Box<ActorCell>) {
     let mailbox = Arc::clone(cell.self_ref().mailbox_endpoint().expect("an actor keeps its mailbox"));
     mailbox.put_back_cell(cell);
   }
@@ -213,7 +215,7 @@ impl SharedTables {
       return;
     };
     self.queued_to_dead_letters(&mut cell);
-    self.put_cell(cell);
+    Self::put_cell(cell);
   }
 
   fn capacities_of(&self, owner: &ActorRef) -> (CapacityLimit, CapacityLimit) {
@@ -8927,7 +8929,7 @@ mod actor_creation_configuration {
         .actor_of(Props::empty(), name)
         .unwrap();
       let hub = parent.children_hub().expect("parent hub");
-      assert_eq!(hub.children(), [child.clone()]);
+      assert_eq!(hub.children(), slice::from_ref(&child));
       assert_eq!(
         hub.child_spawn_strategy_is_none_for_test(&child),
         Some(true),
@@ -11867,4 +11869,189 @@ fn function_ref_watch_matches_pekko_2624_rules() {
 
   other_system.terminate();
   system.terminate();
+}
+
+#[test]
+fn foreign_system_operations_do_not_corrupt_local_counts_or_foreign_hubs() {
+  let sys_a = ActorSystem::new("ForeignOwnA", Arc::new(ChannelBoundary::new()));
+  let mut sys_b = ActorSystem::new("ForeignOwnB", Arc::new(ChannelBoundary::new()));
+
+  let parent_b = sys_b.actor_of_named(Props::empty(), "parent-b").expect("parent_b");
+  sys_b.run_until_idle();
+  let (child_b, unstarted_b) = Executor::lend(sys_b.executor_for_test(), |exec_b| {
+    let child = exec_b.spawn_named_child(&parent_b, Props::empty(), "child-b").expect("child_b");
+    exec_b.run_until_idle();
+    let unstarted = exec_b
+      .try_spawn_child_from_weak(&parent_b, Props::empty(), Some("unstarted-b"), SupervisorStrategy::default_strategy())
+      .expect("unstarted_b");
+    (child, unstarted)
+  });
+  let fn_b = sys_b.downgrade().try_add_function_ref(&parent_b, "fn-b", |_, _| {}).expect("fn_b registered on parent_b");
+  let fn_b_ref = fn_b.as_actor_ref();
+
+  let foreign_cb_ran = Arc::new(AtomicBool::new(false));
+  let foreign_cb_flag = Arc::clone(&foreign_cb_ran);
+  let child_b_for_cb = child_b.clone();
+  Executor::lend(sys_a.executor_for_test(), |exec_a| {
+    let active_before = exec_a.user_children.active_count();
+    exec_a.on_termination(move |terminated| {
+      if terminated == &fn_b_ref || terminated == &child_b_for_cb {
+        foreign_cb_flag.store(true, Ordering::SeqCst);
+      }
+    });
+
+    assert!(!exec_a.has_entry(&child_b));
+    assert!(exec_a.mailbox_of(&child_b).is_none());
+    assert!(exec_a.children_of(&parent_b).is_empty());
+    assert!(exec_a.child_of(&parent_b, "child-b").is_none());
+    assert!(exec_a.parent_of(&child_b).is_none());
+    assert!(!exec_a.is_terminating(&parent_b));
+    assert!(!exec_a.stop_children_and_wait(&parent_b, WaitReason::Termination));
+    assert!(!exec_a.try_remove_function_ref(&parent_b, &fn_b.as_actor_ref()));
+    assert!(!exec_a.stop_function_ref(&fn_b.as_actor_ref()));
+    assert!(exec_a.spawn_named_child(&parent_b, Props::empty(), "foreign-child").is_err());
+    assert!(exec_a
+      .try_spawn_child_from_weak(
+        &parent_b,
+        Props::empty(),
+        Some("foreign-weak"),
+        SupervisorStrategy::default_strategy(),
+      )
+      .is_err());
+
+    exec_a.stop(&child_b);
+    exec_a.stop_from_system(&child_b);
+    exec_a.stop_from_context(&parent_b, &child_b);
+    exec_a.abort_unstarted_child(&unstarted_b);
+    exec_a.child_ended_under(&parent_b, &child_b);
+    exec_a.register_parent_strategy(parent_b.clone(), SupervisorStrategy::stopping_strategy());
+
+    assert_eq!(
+      exec_a.user_children.active_count(),
+      active_before,
+      "foreign operations must not change local active_in_branch"
+    );
+  });
+
+  assert!(!foreign_cb_ran.load(Ordering::SeqCst), "foreign actors must not trigger local termination callbacks");
+  Executor::lend(sys_b.executor_for_test(), |exec_b| {
+    assert!(exec_b.has_entry(&child_b), "foreign stop must not terminate child_b");
+    assert!(exec_b.has_entry(&unstarted_b), "foreign abort must not terminate unstarted_b");
+    assert!(
+      parent_b.children_hub().expect("parent_b hub").contains_function_ref(&fn_b.as_actor_ref()),
+      "foreign stop_function_ref must not remove fn_b"
+    );
+    assert!(exec_b.child_of(&parent_b, "foreign-child").is_none());
+    assert!(parent_b.children_hub().expect("parent_b hub").dying_children_for_test().is_empty());
+  });
+
+  sys_b.run_until_idle();
+  sys_b.terminate();
+  sys_a.terminate();
+}
+
+#[test]
+fn abort_unstarted_child_tears_down_leftovers_prunes_orphans_and_unwinds_safely() {
+  let executor = catching_executor("P12Teardown");
+  let parent = executor.try_spawn_user(Props::empty(), Some("parent")).expect("parent");
+  executor.run_until_idle();
+  let baseline_active = executor.user_children.active_count();
+
+  // Create an unstarted head under `parent` and hold `parent`'s `Supervise`
+  // run so `leftover_started` can start while `unstarted_head` stays unstarted.
+  let unstarted_head = executor
+    .try_spawn_child_from_weak(&parent, Props::empty(), Some("head"), SupervisorStrategy::default_strategy())
+    .expect("unstarted head");
+  let held_parent_runs = executor.manual.take_runs_of(parent.mailbox_endpoint().expect("parent mailbox"));
+
+  executor.ensure_parent_entry(unstarted_head.clone());
+  let leftover_started =
+    executor.spawn_named_child(&unstarted_head, Props::empty(), "leftover-started").expect("leftover started");
+  executor.run_until_idle();
+
+  let leftover_unstarted = executor
+    .try_spawn_child_from_weak(
+      &unstarted_head,
+      Props::empty(),
+      Some("leftover-unstarted"),
+      SupervisorStrategy::default_strategy(),
+    )
+    .expect("leftover unstarted");
+
+  assert!(!unstarted_head.mailbox_endpoint().expect("head mailbox").is_started());
+  assert!(!leftover_unstarted.mailbox_endpoint().expect("unstarted mailbox").is_started());
+  assert!(leftover_started.mailbox_endpoint().expect("started mailbox").is_started());
+
+  let weak_head = unstarted_head.mailbox_weak();
+  let weak_unstarted = leftover_unstarted.mailbox_weak();
+  let weak_started = leftover_started.mailbox_weak();
+
+  executor.abort_unstarted_child(&unstarted_head);
+  assert!(
+    leftover_unstarted.mailbox_endpoint().expect("unstarted mailbox").is_closed(),
+    "unstarted leftover child must be aborted and closed"
+  );
+  assert!(!executor.has_entry(&leftover_unstarted), "aborted unstarted leftover child must be inactive");
+  assert!(
+    executor.has_orphaned_stopping.load(Ordering::Acquire),
+    "started leftover child must be tracked in orphaned_stopping while still stopping"
+  );
+  assert!(executor.inner.with(|s| s.orphaned_stopping.contains_key(&leftover_started.key())));
+
+  // Re-submit `parent`'s held `Supervise` run so `parent` drains the stale
+  // `Supervise { child: unstarted_head }` message and releases its strong ref.
+  for held in held_parent_runs {
+    executor.manual.submit_queued(held.into_task());
+  }
+  executor.run_until_idle();
+  assert!(
+    !executor.has_orphaned_stopping.load(Ordering::Acquire),
+    "orphaned_stopping must be pruned once orphaned children finish"
+  );
+  assert!(executor.inner.with(|s| s.orphaned_stopping.is_empty()));
+  assert_eq!(
+    executor.user_children.active_count(),
+    baseline_active,
+    "all aborted and orphaned children must decrement active_in_branch"
+  );
+
+  drop((unstarted_head, leftover_unstarted, leftover_started));
+  assert!(weak_head.upgrade().is_none(), "aborted head must not retain Mailbox <-> ActorCell cycle");
+  assert!(weak_unstarted.upgrade().is_none(), "aborted unstarted child must not retain cycle");
+  assert!(weak_started.upgrade().is_none(), "stopped orphaned child must not retain cycle");
+
+  // Unwind safety: without a failure catcher, a panicking termination callback
+  // unwinds out of `abort_unstarted_child`, and `ActiveBranchGuard` must still
+  // decrement `active_in_branch`.
+  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "P12Unwind")));
+  let unwind_exec = Executor::new(root, Arc::new(ChannelBoundary::new()));
+  let unwind_parent = unwind_exec.try_spawn_user(Props::empty(), Some("parent")).expect("unwind parent");
+  unwind_exec.run_until_idle();
+  let unwind_baseline = unwind_exec.user_children.active_count();
+
+  let unwind_child = unwind_exec
+    .try_spawn_child_from_weak(
+      &unwind_parent,
+      Props::empty(),
+      Some("unwind-child"),
+      SupervisorStrategy::default_strategy(),
+    )
+    .expect("unwind child");
+  let unwind_key = unwind_child.key();
+  unwind_exec.on_termination(move |terminated| {
+    assert_ne!(terminated.key(), unwind_key, "intentional termination callback unwind");
+  });
+  let weak_unwind = unwind_child.mailbox_weak();
+  let panicked = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
+    unwind_exec.abort_unstarted_child(&unwind_child);
+  }));
+  assert!(panicked.is_err(), "termination callback panic must propagate without failure catcher");
+  assert_eq!(
+    unwind_exec.user_children.active_count(),
+    unwind_baseline,
+    "active_in_branch must still decrement when abort_unstarted_child unwinds"
+  );
+  drop(unwind_child);
+  unwind_exec.run_until_idle();
+  assert!(weak_unwind.upgrade().is_none(), "unwinding abort must not retain Mailbox <-> ActorCell cycle");
 }

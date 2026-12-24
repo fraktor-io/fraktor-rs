@@ -187,7 +187,7 @@ impl SharedTables {
   /// Removes `target` if it is a live function reference registered under
   /// `parent`, returning `true` when this call removed it.
   pub(crate) fn try_remove_function_ref(&self, parent: &ActorRef, target: &ActorRef) -> bool {
-    if target.parent_key() != Some(parent.key()) || target.function_ref_state().is_none() {
+    if !self.owns(target) || target.parent_key() != Some(parent.key()) || target.function_ref_state().is_none() {
       return false;
     }
     self.stop_function_ref(target)
@@ -205,6 +205,9 @@ impl SharedTables {
   /// reference leaves its parent's table, lets go of those it watched
   /// (`Release`), and then tells the others (`Tell`).
   pub(super) fn stop_function_ref(&self, reference: &ActorRef) -> bool {
+    if !self.owns(reference) {
+      return false;
+    }
     let Some(fn_state) = reference.function_ref_state() else {
       return false;
     };
@@ -215,8 +218,10 @@ impl SharedTables {
       return false;
     };
     if let Some(parent) = reference.function_ref_parent() {
-      if let Some(hub) = parent.children_hub() {
-        hub.remove_function_ref(reference);
+      if self.owns(&parent) {
+        if let Some(hub) = parent.children_hub() {
+          hub.remove_function_ref(reference);
+        }
       }
     }
     self.release_function_ref_watches(reference, outside_watching, watching);
@@ -232,6 +237,9 @@ impl SharedTables {
   /// The table is closed and read under `parent`'s own lock, so a registration
   /// lands either before it, and ends here, or after it, and is refused.
   pub(super) fn close_and_stop_function_refs_of(&self, parent: &ActorRef) {
+    if !self.owns(parent) {
+      return;
+    }
     let owned: Vec<ActorRef> =
       parent.children_hub().map(|hub| hub.close_and_snapshot_function_refs()).unwrap_or_default();
     for reference in &owned {

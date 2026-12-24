@@ -24,12 +24,12 @@
 //! [`SharedTables`].
 
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
-use core::{any::TypeId, time::Duration};
+use core::{any::TypeId, mem, time::Duration};
 
 use fraktor_actor_port::supervision::RunOutcome;
 
 use super::clock_generation::ClockGeneration;
-use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_ref::{ActorRef, WeakActorRef};
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::receive_timeout::ReceiveTimeout;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
@@ -58,7 +58,7 @@ impl ExecutorState {
     if let Some((old_deadline, old_seq)) = self.receive_timeout_indexed.remove(&key) {
       self.receive_timeout_index.remove(&(old_deadline, old_seq));
     }
-    if let Some((state, _)) = self.receive_timeouts.get(&key) {
+    if let Some((state, _, _)) = self.receive_timeouts.get(&key) {
       if let Some((deadline, _)) = state.scheduled() {
         self.timer_seq += 1;
         let seq = self.timer_seq;
@@ -73,7 +73,7 @@ impl ExecutorState {
     let keys: Vec<ActorKey> = self.receive_timeout_indexed.keys().copied().collect();
     for key in keys {
       let moved = match self.receive_timeouts.get_mut(&key) {
-        | Some((state, _)) => match state.scheduled() {
+        | Some((state, _, _)) => match state.scheduled() {
           | Some((deadline, _)) => {
             let remaining = deadline.saturating_sub(previous_now);
             match installed_now.checked_add(remaining) {
@@ -93,29 +93,23 @@ impl ExecutorState {
     self.receive_timeout_booking.move_clock(previous_now, installed_now);
   }
 
-  /// Takes the row of a receive timeout that has come, and returns its actor
-  /// and the timeout to send, or `None` when the row is out of date.
+  /// Takes the row of a receive timeout that has come, and returns its weak
+  /// actor reference and the timeout to send, or `None` when the row is out of
+  /// date. Upgrades and drops occur outside `SharedTables::inner` (#401).
   pub(super) fn take_receive_timeout(&mut self, (deadline, seq): (Duration, u64)) -> Option<DueReceiveTimeout> {
     let (key, version) = self.receive_timeout_index.remove(&(deadline, seq))?;
     self.receive_timeout_indexed.remove(&key);
-    let (state, weak_target) = self.receive_timeouts.get_mut(&key)?;
+    let (state, weak_target, _) = self.receive_timeouts.get_mut(&key)?;
     let (_, timeout) = state.scheduled().filter(|&(at, _)| at == deadline && state.version() == version)?;
     state.mark_fired();
-    let target = weak_target.upgrade()?;
-    if !target.actor_node().is_some_and(|node| node.is_active()) {
-      return None;
-    }
-    let slot = target.mailbox_endpoint().and_then(|mailbox| mailbox.pool_slot());
-    Some(DueReceiveTimeout { target, timeout, slot })
+    Some(DueReceiveTimeout { target: weak_target.clone(), timeout })
   }
 }
 
 /// A receive timeout whose deadline has come.
 pub(super) struct DueReceiveTimeout {
-  target: ActorRef,
+  target: WeakActorRef,
   timeout: Duration,
-  /// The dispatcher of the actor, when it runs on threads.
-  slot: Option<usize>,
 }
 
 impl SharedTables {
@@ -249,25 +243,34 @@ impl SharedTables {
 
   /// Records the receive timeout `actor` set last.
   pub(crate) fn set_receive_timeout(&self, actor: &ActorRef, timeout: ReceiveTimeoutSetting) {
+    if !self.is_local(actor) {
+      return;
+    }
     let key = actor.key();
-    if let Some(node) = actor.actor_node() {
+    if let Some(node) = actor.actor_node().filter(|node| node.is_active()) {
       node.activity().note_receive_timeout_set();
     }
+    let runs_on_threads =
+      actor.mailbox_endpoint().is_some_and(|mailbox| mailbox.pool_slot().is_some() || mailbox.runs_on_calling_thread());
     let weak = actor.downgrade();
-    self.inner.with(|s| {
-      match s.receive_timeouts.get_mut(&key) {
-        | Some((state, target)) => {
+    let displaced = self.inner.with(|s| {
+      let displaced = match s.receive_timeouts.get_mut(&key) {
+        | Some((state, target, on_threads)) => {
           state.set_receive_timeout(timeout);
-          *target = weak;
+          *on_threads = runs_on_threads;
+          Some(mem::replace(target, weak))
         },
         | None => {
-          s.receive_timeouts.insert(key, (ReceiveTimeoutState::new(timeout), weak));
+          s.receive_timeouts.insert(key, (ReceiveTimeoutState::new(timeout), weak, runs_on_threads));
+          None
         },
-      }
+      };
       if self.custom_scheduler.is_none() {
         s.sync_receive_timeout_index(key);
       }
+      displaced
     });
+    drop(displaced);
   }
 
   /// Returns the receive timeout `key`'s actor set last, or
@@ -275,7 +278,7 @@ impl SharedTables {
   pub(crate) fn receive_timeout_setting(&self, key: ActorKey) -> ReceiveTimeoutSetting {
     self
       .inner
-      .with(|s| s.receive_timeouts.get(&key).map_or(ReceiveTimeoutSetting::Undefined, |(state, _)| state.setting()))
+      .with(|s| s.receive_timeouts.get(&key).map_or(ReceiveTimeoutSetting::Undefined, |(state, _, _)| state.setting()))
   }
 
   /// Runs `cancelReceiveTimeoutIfNeeded` for the handling of one message
@@ -284,7 +287,7 @@ impl SharedTables {
     let (version, cancelled) = self.inner.with(|s| {
       let mut cancelled = None;
       let version = match s.receive_timeouts.get_mut(&key) {
-        | Some((state, _)) => {
+        | Some((state, _, _)) => {
           if influences {
             state.cancel_task();
             cancelled = s.receive_timeout_tasks.remove(&key);
@@ -307,7 +310,7 @@ impl SharedTables {
   /// Runs `checkReceiveTimeoutIfNeeded` after one handling of `key`'s actor.
   fn receive_timeout_after(&self, key: ActorKey, influences: bool, before: u32) -> Result<(), String> {
     let (present, changed) = self.inner.with(|s| {
-      let changed = s.receive_timeouts.get(&key).map_or(0, |(state, _)| state.version()) != before;
+      let changed = s.receive_timeouts.get(&key).map_or(0, |(state, _, _)| state.version()) != before;
       (s.receive_timeouts.contains_key(&key), changed)
     });
     if present || changed {
@@ -334,23 +337,24 @@ impl SharedTables {
       return self.check_receive_timeout_with_custom_scheduler(key, reschedule, scheduler);
     }
     let (zero_timeout, finite) = self.inner.with(|s| {
-      let setting = s.receive_timeouts.get(&key).map(|(state, _)| state.setting());
+      let setting = s.receive_timeouts.get(&key).map(|(state, _, _)| state.setting());
       (
         matches!(setting, Some(ReceiveTimeoutSetting::Finite(timeout)) if timeout == Duration::ZERO),
         matches!(setting, Some(ReceiveTimeoutSetting::Finite(_))),
       )
     });
     if zero_timeout {
-      let send_target = self.inner.with(|s| {
-        let Some((state, weak_target)) = s.receive_timeouts.get_mut(&key) else {
-          return None;
-        };
+      let weak_target = self.inner.with(|s| {
+        let (state, weak_target, _) = s.receive_timeouts.get_mut(&key)?;
         let send_now = state.check_zero_timeout(reschedule);
         let weak = send_now.then(|| weak_target.clone());
         s.sync_receive_timeout_index(key);
-        weak.and_then(|weak| weak.upgrade()).filter(|target| target.actor_node().is_some_and(|node| node.is_active()))
+        weak
       });
-      if let Some(target) = send_target {
+      if let Some(target) = weak_target
+        .and_then(|weak| weak.upgrade())
+        .filter(|target| self.is_local(target) && target.actor_node().is_some_and(|node| node.is_active()))
+      {
         let sender = self.dead_letters();
         target.send_message(Message::new(ReceiveTimeout::new(Duration::ZERO)), sender);
       }
@@ -368,7 +372,7 @@ impl SharedTables {
       let mut rejection = None;
       let mut scheduled_timeout = None;
       let tick_duration = s.scheduler_tick_duration;
-      if let Some((state, _)) = s.receive_timeouts.get_mut(&key) {
+      if let Some((state, _, _)) = s.receive_timeouts.get_mut(&key) {
         if state.needs_schedule(reschedule) {
           state.clear_scheduled();
           let timeout = match state.setting() {
@@ -390,7 +394,7 @@ impl SharedTables {
         let origin = self.scheduler.wheel_origin_nanos(now);
         wheel_deadline_rounded(origin, now, timeout, tick_duration)
       });
-      if let Some((state, _)) = s.receive_timeouts.get_mut(&key) {
+      if let Some((state, _, _)) = s.receive_timeouts.get_mut(&key) {
         state.check(reschedule, deadline);
       }
       s.sync_receive_timeout_index(key);
@@ -419,13 +423,14 @@ impl SharedTables {
       return;
     }
     let key = cell.key();
-    let cancelled = self.inner.with(|s| {
-      s.receive_timeouts.remove(&key);
+    let (removed, cancelled) = self.inner.with(|s| {
+      let removed = s.receive_timeouts.remove(&key);
       if self.custom_scheduler.is_none() {
         s.sync_receive_timeout_index(key);
       }
-      s.receive_timeout_tasks.remove(&key)
+      (removed, s.receive_timeout_tasks.remove(&key))
     });
+    drop(removed);
     if let Some((_, Some(handle))) = cancelled {
       handle.cancel();
     }
@@ -438,7 +443,7 @@ impl SharedTables {
     scheduler: &Arc<dyn Scheduler>,
   ) -> Result<(), String> {
     let (old, plan) = self.inner.with(|s| {
-      let Some((state, weak_target)) = s.receive_timeouts.get_mut(&key) else {
+      let Some((state, weak_target, _)) = s.receive_timeouts.get_mut(&key) else {
         return (s.receive_timeout_tasks.remove(&key), None);
       };
       let ReceiveTimeoutSetting::Finite(timeout) = state.setting() else {
@@ -449,23 +454,36 @@ impl SharedTables {
         return (None, None);
       }
       state.check(reschedule, Some(Duration::ZERO));
-      let target =
-        weak_target.upgrade().filter(|target| target.actor_node().is_some_and(|node| node.is_active())).map(|target| {
-          let slot = target.mailbox_endpoint().and_then(|mailbox| mailbox.pool_slot());
-          (target, slot)
-        });
+      let weak_target = weak_target.clone();
       s.timer_seq += 1;
       let token = s.timer_seq;
       let old = s.receive_timeout_tasks.insert(key, (token, None));
       let shared = s.self_shared.clone();
-      (old, target.map(|(target, slot)| (token, timeout, target, slot, shared)))
+      (old, Some((token, timeout, weak_target, shared)))
     });
     if let Some((_, Some(handle))) = old {
       handle.cancel();
     }
-    let Some((token, timeout, target, slot, shared)) = plan else {
+    let Some((token, timeout, weak_target, shared)) = plan else {
       return Ok(());
     };
+    let Some(target) = weak_target
+      .upgrade()
+      .filter(|target| self.is_local(target) && target.actor_node().is_some_and(|node| node.is_active()))
+    else {
+      let stale = self.inner.with(|s| {
+        if s.receive_timeout_tasks.get(&key).is_some_and(|entry| entry.0 == token) {
+          s.receive_timeout_tasks.remove(&key)
+        } else {
+          None
+        }
+      });
+      if let Some((_, Some(handle))) = stale {
+        handle.cancel();
+      }
+      return Ok(());
+    };
+    let slot = target.mailbox_endpoint().and_then(|mailbox| mailbox.pool_slot());
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(ReceiveTimeoutSchedulerTask {
       shared,
       key,
@@ -493,7 +511,7 @@ impl SharedTables {
           if !s.receive_timeout_tasks.get(&key).is_some_and(|e| e.0 == token) {
             return None;
           }
-          if let Some((state, _)) = s.receive_timeouts.get_mut(&key) {
+          if let Some((state, _, _)) = s.receive_timeouts.get_mut(&key) {
             state.clear_scheduled();
           }
           s.receive_timeout_tasks.remove(&key)
@@ -517,7 +535,7 @@ impl SharedTables {
       if !s.receive_timeout_tasks.get(&key).is_some_and(|entry| entry.0 == token) {
         return None;
       }
-      if let Some((state, _)) = s.receive_timeouts.get_mut(&key) {
+      if let Some((state, _, _)) = s.receive_timeouts.get_mut(&key) {
         state.mark_fired();
       }
       s.receive_timeout_tasks.remove(&key)
@@ -552,9 +570,16 @@ impl SharedTables {
   /// (`ReceiveTimeout.scala:74-78`): a send runs the code of the mailbox, and
   /// can wait for room in it.
   pub(super) fn send_receive_timeout(&self, due: Option<DueReceiveTimeout>) {
-    let Some(DueReceiveTimeout { target, timeout, slot }) = due else {
+    let Some(DueReceiveTimeout { target, timeout }) = due else {
       return;
     };
+    let Some(target) = target
+      .upgrade()
+      .filter(|target| self.is_local(target) && target.actor_node().is_some_and(|node| node.is_active()))
+    else {
+      return;
+    };
+    let slot = target.mailbox_endpoint().and_then(|mailbox| mailbox.pool_slot());
     let sender = self.dead_letters();
     let send = move || target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
     match slot {

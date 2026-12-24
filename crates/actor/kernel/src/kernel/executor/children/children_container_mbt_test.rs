@@ -165,7 +165,7 @@ impl State<ContainerDriver> for ModelState {
       slots.insert(name.to_string(), driver.slot_of(name));
     }
     let dying: BTreeSet<String> =
-      driver.hub.dying_children().into_iter().map(|child| child.path().name().to_string()).collect();
+      driver.hub.dying_children_for_test().into_iter().map(|child| child.path().name().to_string()).collect();
     let fn_refs: BTreeSet<String> =
       driver.hub.snapshot_function_refs().into_iter().map(|r| r.path().name().to_string()).collect();
     Ok(Self {
@@ -216,8 +216,8 @@ impl Driver for ContainerDriver {
               self.children.insert(name, child);
               self.last_outcome = Outcome::Ok;
             },
-            | Err((token, _)) => {
-              drop(token);
+            | Err(refused) => {
+              drop(refused);
               self.last_outcome = Outcome::NoOp;
             },
           }
@@ -245,7 +245,6 @@ impl Driver for ContainerDriver {
         } else {
           let wait_reason =
             if step.action_taken == "beginStopForTermination" { WaitReason::Termination } else { WaitReason::Creation };
-          self.hub.ensure_strategy();
           drop(self.hub.begin_stop_children(wait_reason));
           self.last_outcome = Outcome::Ok;
         }
@@ -254,8 +253,14 @@ impl Driver for ContainerDriver {
         let name: String = pick_value(step, "name")?;
         if let Some(child) = self.children.remove(&name) {
           match self.hub.remove_child(&child) {
-            | Some((_, Some(_))) => self.last_outcome = Outcome::WaitCompleted,
-            | Some((_, None)) => self.last_outcome = Outcome::Ok,
+            | Some((_, Some(_), _)) => {
+              if self.hub.is_terminated_final() {
+                self.reserved.clear();
+                self.children.clear();
+              }
+              self.last_outcome = Outcome::WaitCompleted;
+            },
+            | Some((_, None, _)) => self.last_outcome = Outcome::Ok,
             | None => self.last_outcome = Outcome::NoOp,
           }
         } else {
@@ -319,7 +324,10 @@ fn children_container_rejects_each_mutant() {
           name: "terminating-parent-allows-reserve",
           from: "if (terminating) { ...now, lastOutcome: RefusedTerminating }",
           to: "if (false) { ...now, lastOutcome: RefusedTerminating }",
-          differs: |model, rust| model.last_outcome == Outcome::Ok && rust.last_outcome == Outcome::RefusedTerminating,
+          differs: |model, rust| {
+            matches!(model.last_outcome, Outcome::Ok | Outcome::NameTaken)
+              && rust.last_outcome == Outcome::RefusedTerminating
+          },
         },
         "reserveAny",
       ),

@@ -53,7 +53,7 @@ use crate::kernel::{
   message::Envelope,
   sync::{
     atomic_list::{AtomicList, EarliestFirst},
-    Arc, Weak,
+    Arc, SetOnce, Weak,
   },
 };
 use fraktor_actor_port::supervision::FailureCatcher;
@@ -177,7 +177,7 @@ pub(crate) struct Mailbox<C> {
   /// The actor that created this mailbox's actor, which outlives its cell.
   pub(crate) creator: CreatorKey,
   /// Per-actor metadata and children container attached when the actor is installed.
-  node: spin::Once<Arc<ActorNode>>,
+  node: SetOnce<Arc<ActorNode>>,
 }
 
 impl<C> Mailbox<C> {
@@ -191,7 +191,7 @@ impl<C> Mailbox<C> {
   /// Attaches this actor's per-actor metadata and children container once at
   /// actor installation.
   pub(crate) fn attach_node(&self, node: Arc<ActorNode>) {
-    self.node.call_once(|| node);
+    drop(self.node.set(Box::new(node)));
   }
 
   /// Returns this actor's attached [`ActorNode`], once installed.
@@ -255,7 +255,7 @@ impl<C: MailboxCell> Mailbox<C> {
       failure_catcher: None,
       unstarted: None,
       creator: CreatorKey::new(),
-      node: spin::Once::new(),
+      node: SetOnce::new(),
     }
   }
 

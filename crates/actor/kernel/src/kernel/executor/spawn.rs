@@ -193,6 +193,7 @@ impl SharedTables {
 
   /// Returns the identifier of an actor about to be created at a path.
   #[cfg(not(feature = "test-support"))]
+  #[expect(clippy::unused_self, reason = "uses self under feature = \"test-support\"")]
   pub(super) fn spawn_actor_id(&self, _path: &ActorPath) -> u64 {
     next_actor_id()
   }
@@ -249,6 +250,9 @@ impl SharedTables {
   /// Reserves the name of `path` on `parent`'s [`ChildrenHub`] for a child
   /// about to be created (`dungeon/Children.scala:316`).
   pub(super) fn reserve_child(&self, parent: &ActorRef, path: ActorPath) -> Result<ReservedName, ActorCreationError> {
+    if !self.owns(parent) {
+      return Err(IllegalStateException::terminating().into());
+    }
     let Some(hub) = parent.children_hub() else {
       return Err(IllegalStateException::terminating().into());
     };
@@ -276,8 +280,9 @@ impl SharedTables {
     let props = if deploy.is_none() && !Self::takes_parent_dispatcher(&props) {
       props
     } else {
-      let parent_dispatcher =
-        parent.and_then(|parent| parent.actor_node().and_then(|node| node.dispatcher_id().map(str::to_string)));
+      let parent_dispatcher = parent.filter(|parent| self.is_local(parent)).and_then(|parent| {
+        parent.actor_node().filter(|node| node.is_active()).and_then(|node| node.dispatcher_id().map(str::to_string))
+      });
       Self::overridden_props(props, deploy, parent_dispatcher.as_deref())
     };
     let mailbox = self.verify_configuration(&props, name.path())?;
@@ -297,9 +302,8 @@ impl SharedTables {
     strategy: Option<SupervisorStrategy>,
   ) -> Result<(Draft, SupervisorStrategy), ActorCreationError> {
     self.assert_running();
-    if self.builtin_user_guardian() == Some(parent) && self.is_user_guardian_down() {
-      panic!("{TERMINATED_MESSAGE}");
-    }
+    assert!(self.owns(parent), "{TERMINATED_MESSAGE}");
+    assert!(!(self.builtin_user_guardian() == Some(parent) && self.is_user_guardian_down()), "{TERMINATED_MESSAGE}");
     let Some(hub) = parent.children_hub() else {
       panic!("{TERMINATED_MESSAGE}");
     };
@@ -356,6 +360,7 @@ impl SharedTables {
   }
 
   fn assert_can_spawn_under(&self, parent: &ActorRef) {
+    assert!(self.owns(parent), "{TERMINATED_MESSAGE}");
     assert!(!self.is_terminating(parent), "{TERMINATED_MESSAGE}");
     assert!(!(self.builtin_user_guardian() == Some(parent) && self.is_user_guardian_down()), "{TERMINATED_MESSAGE}");
     self.assert_running();
@@ -502,7 +507,7 @@ impl SharedTables {
     let actor_kind = props.actor_kind();
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
-    let branch = self.branch_of_path(&self_ref.path());
+    let branch = Self::branch_of_path(&self_ref.path());
     let activity = Arc::new(CellActivity::new());
     let cell = ActorCell::pending(self_ref.clone(), cell_parent, props, setup, Arc::clone(&activity));
     #[cfg(feature = "test-support")]
@@ -646,12 +651,12 @@ impl SharedTables {
     let parent_hub = Arc::clone(name.hub());
     let branch_hub = self.branch_hub(node.branch());
     let name_str = name.path().name();
-    let committed = parent_hub.state.with(|state| {
+    let refused = parent_hub.state.with(|state| {
       if let Err(error) = self.check_parent_takes(state, &parent_hub, parent_ref, kind, origin, recheck_parent) {
-        return Err((error, record));
+        return Some((error, record));
       }
-      if let Err(record) = state.commit_reservation(name_str, record, is_ready) {
-        return Err((IllegalStateException::terminating(), record));
+      if let Some(record) = state.commit_reservation(name_str, record, is_ready) {
+        return Some((IllegalStateException::terminating(), record));
       }
       if state.strategy.is_none() {
         state.strategy = Some(strategy.clone());
@@ -660,11 +665,11 @@ impl SharedTables {
       if node.mark_entered_parent() {
         branch_hub.inc_active();
       }
-      Ok(())
+      None
     });
-    match committed {
-      | Ok(()) => name.mark_used(),
-      | Err((error, record)) => {
+    match refused {
+      | None => name.mark_used(),
+      | Some((error, record)) => {
         drop(mailbox.close());
         if let Some(pool) = node.take_deferred_pool() {
           pool.abandon();
@@ -729,10 +734,7 @@ impl SharedTables {
     }
     // Only a test actor may be the first child of its parent before the parent
     // opened its strategy entry.
-    let parent_is_active = match parent.actor_node() {
-      | Some(node) => node.is_active(),
-      | None => false,
-    };
+    let parent_is_active = self.has_entry(parent);
     if kind.is_test_actor() && (parent_is_active || self.is_guardian(parent)) {
       return Ok(());
     }
@@ -743,12 +745,15 @@ impl SharedTables {
   /// constructor can create children. Returns whether the entry is new, or
   /// `None` while the actor waits for its children and must not start.
   pub(super) fn open_parent_entry(&self, actor: ActorRef) -> Option<bool> {
-    actor.children_hub()?.open_strategy()
+    self.owns(&actor).then(|| actor.children_hub()?.open_strategy()).flatten()
   }
 
   /// Ensures `parent` has a parent table entry before its constructor runs so
   /// `ActorContext::actor_of` can create children during construction.
   pub(crate) fn ensure_parent_entry(&self, parent: ActorRef) {
+    if !self.owns(&parent) {
+      return;
+    }
     if let Some(hub) = parent.children_hub() {
       hub.ensure_strategy();
     }
@@ -757,6 +762,9 @@ impl SharedTables {
   /// Records the strategy `parent` applies to the children it starts.
   pub(crate) fn register_parent_strategy(&self, parent: ActorRef, strategy: SupervisorStrategy) {
     self.require_restart_clock(&strategy);
+    if !self.owns(&parent) {
+      return;
+    }
     if let Some(hub) = parent.children_hub() {
       hub.register_strategy(strategy);
     }
@@ -785,6 +793,9 @@ impl SharedTables {
       self.require_restart_clock(&guardian_strategy);
       return self.try_spawn_user(props, Some(name));
     }
+    if !self.owns(parent) {
+      return Err(IllegalStateException::terminating().into());
+    }
     let Some(hub) = parent.children_hub() else {
       return Err(IllegalStateException::terminating().into());
     };
@@ -804,6 +815,9 @@ impl SharedTables {
     name: &str,
     deferred: bool,
   ) -> Result<(), ActorCreationError> {
+    if !self.owns(parent) {
+      return Err(IllegalStateException::terminating().into());
+    }
     let Some(hub) = parent.children_hub() else {
       return Err(IllegalStateException::terminating().into());
     };
@@ -827,6 +841,13 @@ impl SharedTables {
   /// (`dungeon/Children.scala:59-66`). A function reference has no cell
   /// (`ActorRef.scala:858-862`).
   pub(super) fn check_new_child(&self, parent: &ActorRef) -> Result<(), ActorCreationError> {
+    if parent == self.dead_letters.as_ref() && self.root_children.contains_function_ref(parent) {
+      let refusal = format!("{} is not an actor, so it cannot have children", parent.path());
+      return Err(IllegalStateException::new(refusal).into());
+    }
+    if !self.owns(parent) {
+      return Err(IllegalStateException::terminating().into());
+    }
     if let Some(hub) = parent.children_hub() {
       if hub.is_terminating() {
         return Err(IllegalStateException::terminating().into());
@@ -836,9 +857,7 @@ impl SharedTables {
       }
       return Err(IllegalStateException::terminating().into());
     }
-    if parent.function_ref_state().is_some_and(|state| state.is_live())
-      || (parent == self.dead_letters.as_ref() && self.root_children.contains_function_ref(parent))
-    {
+    if parent.function_ref_state().is_some_and(|state| state.is_live()) {
       let refusal = format!("{} is not an actor, so it cannot have children", parent.path());
       return Err(IllegalStateException::new(refusal).into());
     }
@@ -906,8 +925,10 @@ impl SharedTables {
   /// Returns the path for the next unnamed child of `parent`, under the name
   /// Pekko's `randomName` gives it.
   pub(super) fn next_child_path(&self, parent: &ActorRef) -> ActorPath {
-    let name = parent
-      .children_hub()
+    let name = self
+      .owns(parent)
+      .then(|| parent.children_hub())
+      .flatten()
       .map(|hub| hub.next_child_name())
       .unwrap_or_else(|| super::child_names::ChildNames::child_name(0));
     parent.path().child(name)

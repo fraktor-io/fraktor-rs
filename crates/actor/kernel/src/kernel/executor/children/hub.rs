@@ -19,14 +19,13 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::mem;
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::supervision::RetryLimit;
 use fraktor_actor_port::sync::LockFactory;
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::{ChildRecord, ChildrenState, ReserveError, ReservedName, WaitReason};
+use super::{ChildRecord, ChildStats, ChildrenState, ReserveError, ReservedName, WaitReason};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{ActorRef, UidSelector};
 use crate::kernel::actor::supervision::SupervisorStrategy;
@@ -36,6 +35,16 @@ use crate::kernel::sync::{Arc, LockCell};
 #[cfg(test)]
 #[path = "hub_test.rs"]
 mod tests;
+
+/// Result of removing a child from [`ChildrenHub`]: the removed record,
+/// the completed wait reason if the last dying child left, and any remaining
+/// installed children detached on transition to `Terminated`.
+pub(in super::super) type RemovedChild = (ChildRecord, Option<WaitReason>, Vec<ActorRef>);
+
+/// Result of removing a child during `handle_child_terminated`, including the
+/// parent's supervision strategy when its child-terminated hook must run.
+pub(in super::super) type TerminatedChildRemoval =
+  (ChildRecord, Option<WaitReason>, Option<SupervisorStrategy>, Vec<ActorRef>);
 
 /// Thread-safe per-parent container of children, supervision records, and
 /// function references.
@@ -153,11 +162,11 @@ impl ChildrenHub {
   /// waiting, or `None` while waiting for children.
   pub(in super::super) fn open_strategy(&self) -> Option<bool> {
     self.state.with(|state| {
-      if state.terminated {
+      if state.terminated || state.is_waiting() {
         return None;
       }
       if state.strategy.is_some() {
-        (!state.is_waiting()).then_some(false)
+        Some(false)
       } else {
         state.strategy = Some(SupervisorStrategy::default_strategy());
         Some(true)
@@ -263,9 +272,6 @@ impl ChildrenHub {
   /// the lock, and returns `(started, unstarted)`.
   pub(in super::super) fn begin_stop_children(&self, reason: WaitReason) -> (Vec<ActorRef>, Vec<ActorRef>) {
     let (started, unstarted, displaced) = self.state.with(|state| {
-      if state.strategy.is_none() && !state.has_installed_children() {
-        return (Vec::new(), Vec::new(), None);
-      }
       let installed = state.installed_children_list();
       let mut started = Vec::with_capacity(installed.len());
       let mut unstarted = Vec::new();
@@ -295,15 +301,25 @@ impl ChildrenHub {
     waits
   }
 
-  /// Removes `child` from this parent and marks `child` as having left its
-  /// parent. Returns `(record, ended_wait_reason)` to be dropped/handled
-  /// outside the lock.
-  pub(in super::super) fn remove_child(&self, child: &ActorRef) -> Option<(ChildRecord, Option<WaitReason>)> {
-    let removed = self.state.with(|state| state.remove_child(child));
-    if removed.is_some() {
-      child.mark_left_parent();
+  fn detach_leftover_children(stats: Vec<ChildStats>) -> Vec<ActorRef> {
+    let mut children = Vec::with_capacity(stats.len());
+    for entry in stats {
+      if let Some(record) = entry.into_record() {
+        record.child.mark_left_parent();
+        children.push(record.child);
+      }
     }
-    removed
+    children
+  }
+
+  /// Removes `child` from this parent and marks `child` as having left its
+  /// parent. Returns `(record, ended_wait_reason, leftover_children)` to be
+  /// dropped/cleaned up outside the lock.
+  pub(in super::super) fn remove_child(&self, child: &ActorRef) -> Option<RemovedChild> {
+    let (record, ended, leftovers) = self.state.with(|state| state.remove_child(child))?;
+    child.mark_left_parent();
+    let leftover_children = Self::detach_leftover_children(leftovers);
+    Some((record, ended, leftover_children))
   }
 
   /// Removes `child` for `handle_child_terminated`, also returning the parent's
@@ -312,16 +328,15 @@ impl ChildrenHub {
     &self,
     child: &ActorRef,
     is_created: bool,
-  ) -> Option<(ChildRecord, Option<WaitReason>, Option<SupervisorStrategy>)> {
-    let removed = self.state.with(|state| {
-      let (record, next) = state.remove_child(child)?;
+  ) -> Option<TerminatedChildRemoval> {
+    let (record, next, hook, leftovers) = self.state.with(|state| {
+      let (record, next, leftovers) = state.remove_child(child)?;
       let hook = state.strategy.as_ref().filter(|strategy| is_created && strategy.has_child_terminated()).cloned();
-      Some((record, next, hook))
-    });
-    if removed.is_some() {
-      child.mark_left_parent();
-    }
-    removed
+      Some((record, next, hook, leftovers))
+    })?;
+    child.mark_left_parent();
+    let leftover_children = Self::detach_leftover_children(leftovers);
+    Some((record, next, hook, leftover_children))
   }
 
   /// Requests restart permission for `child` against its `RestartHistory`.
@@ -393,6 +408,12 @@ impl ChildrenHub {
     self.state.with(|state| state.visible_child(name).cloned())
   }
 
+  /// Returns an installed child named `name`, including one still noted inside
+  /// its reservation before `initChild`.
+  pub(in super::super) fn installed_child(&self, name: &str) -> Option<ActorRef> {
+    self.state.with(|state| state.installed_child(name).cloned())
+  }
+
   /// Returns the child matching `name` and `requested` uid, preferring visible
   /// cell children over function references (`Children.scala:230-243`).
   pub(crate) fn get_single_child(
@@ -448,20 +469,14 @@ impl ChildrenHub {
     let (strategy, waiting, stats, function_refs) = self.state.with(ChildrenState::clear_on_terminate);
     drop(strategy);
     drop(waiting);
-    let mut children = Vec::with_capacity(stats.len());
-    for entry in stats {
-      if let Some(record) = entry.into_record() {
-        record.child.mark_left_parent();
-        children.push(record.child);
-      }
-    }
+    let children = Self::detach_leftover_children(stats);
     (children, function_refs)
   }
 
   /// Replaces this parent's strategy without checking `terminated` (for
-  /// `set_guardian_strategy`, matching the previous `mem::replace` semantics).
+  /// `set_guardian_strategy`, matching the previous `Option::replace` semantics).
   pub(in super::super) fn replace_strategy(&self, strategy: SupervisorStrategy) {
-    let previous = self.state.with(|state| mem::replace(&mut state.strategy, Some(strategy)));
+    let previous = self.state.with(|state| state.strategy.replace(strategy));
     drop(previous);
   }
 }

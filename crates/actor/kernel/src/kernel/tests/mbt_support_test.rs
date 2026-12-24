@@ -280,8 +280,21 @@ pub(crate) fn assert_rejects_mutants_with_start<D: Driver>(
   is_trace_start: fn(&Step) -> bool,
   driver: impl Fn() -> D,
 ) {
+  assert_rejects_mutants_with_main_and_start(test_name, spec, None, bounds, mutants, is_trace_start, driver);
+}
+
+/// [`assert_rejects_mutants_with_start`] with an explicit main module name.
+pub(crate) fn assert_rejects_mutants_with_main_and_start<D: Driver>(
+  test_name: &str,
+  spec: &str,
+  main: Option<&str>,
+  bounds: (&str, usize, usize),
+  mutants: &[TraceMutant<'_, D::State>],
+  is_trace_start: fn(&Step) -> bool,
+  driver: impl Fn() -> D,
+) {
   let unfixed: Vec<_> = mutants.iter().map(|mutant| (mutant, None)).collect();
-  let target = MutantTarget { test_name, spec, main: None, bounds };
+  let target = MutantTarget { test_name, spec, main, bounds };
   reject_each_mutant(&target, &unfixed, is_trace_start, driver);
 }
 

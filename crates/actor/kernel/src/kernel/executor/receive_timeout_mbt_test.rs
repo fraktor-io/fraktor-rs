@@ -610,7 +610,8 @@ impl ReceiveTimeoutDriver {
   }
 
   fn current_task(&self) -> Task {
-    let Some(state) = self.executor.inner.with(|s| s.receive_timeouts.get(&self.actor.key()).map(|(state, _)| *state))
+    let Some(state) =
+      self.executor.inner.with(|s| s.receive_timeouts.get(&self.actor.key()).map(|(state, _, _)| *state))
     else {
       return Task::Empty;
     };
@@ -628,21 +629,21 @@ impl ReceiveTimeoutDriver {
   /// Reads the cell's record that the actor set a receive timeout, as the
   /// executor's node of the actor shares it.
   fn receive_timeout_recorded(&self) -> bool {
-    self.actor.actor_node().is_some_and(|node| node.activity().receive_timeout_set())
+    self.actor.actor_node().is_some_and(|node| node.is_active() && node.activity().receive_timeout_set())
   }
 
   fn current_deadline(&self) -> Option<Duration> {
     self
       .executor
       .inner
-      .with(|s| s.receive_timeouts.get(&self.actor.key()).and_then(|(state, _)| state.scheduled().map(|(d, _)| d)))
+      .with(|s| s.receive_timeouts.get(&self.actor.key()).and_then(|(state, _, _)| state.scheduled().map(|(d, _)| d)))
   }
 
   fn current_scheduled_duration(&self) -> Option<Duration> {
     self
       .executor
       .inner
-      .with(|s| s.receive_timeouts.get(&self.actor.key()).and_then(|(state, _)| state.scheduled().map(|(_, d)| d)))
+      .with(|s| s.receive_timeouts.get(&self.actor.key()).and_then(|(state, _, _)| state.scheduled().map(|(_, d)| d)))
   }
 
   fn run_timer_not_influencing(&mut self) -> Result {
@@ -691,7 +692,7 @@ impl ReceiveTimeoutDriver {
   }
 
   fn current_version(&self) -> u32 {
-    self.executor.inner.with(|s| s.receive_timeouts.get(&self.actor.key()).map_or(0, |(state, _)| state.version()))
+    self.executor.inner.with(|s| s.receive_timeouts.get(&self.actor.key()).map_or(0, |(state, _, _)| state.version()))
   }
 
   fn queued_count(&self) -> i64 {

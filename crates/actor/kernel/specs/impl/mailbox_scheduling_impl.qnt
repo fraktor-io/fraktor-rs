@@ -172,7 +172,7 @@
 // --backend=typescript: the default Rust backend can fail on this spec past
 // about 25 steps with "invalid type: null, expected usize" (design 11.8 L1):
 //   quint run --backend=typescript --invariant=invariant --max-steps=60 \
-//     --max-samples=20000 crates/actor/bundle/specs/mailbox_scheduling.qnt
+//     --max-samples=20000 crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt
 module mailbox_scheduling {
   import mailbox_scheduling_rules as contract from "../boundary/mailbox_scheduling_boundary"
 
@@ -219,6 +219,7 @@ module mailbox_scheduling {
     suspendCount: int,
     queue: int,
     sys: List[SysEntry],
+    sysBatch: List[SysEntry],
     submitted: int,
     controlLeft: int,
     pendingDecision: int,
@@ -296,7 +297,8 @@ module mailbox_scheduling {
 
   // What a run may do. Kept apart from canBeScheduled, so that a wrong
   // scheduling rule cannot also weaken the checks of itself.
-  pure def hasWorkIn(s: State): bool = (s.suspendCount == 0 and s.queue > 0) or s.sys.length() > 0
+  pure def hasWorkIn(s: State): bool =
+    (s.suspendCount == 0 and s.queue > 0) or s.sys.length() > 0 or s.sysBatch.length() > 0
 
   // The second step of a reservation: fetch_or(SCHEDULED). The caller submits
   // only when neither the closed nor the scheduled bit was set before.
@@ -352,7 +354,7 @@ module mailbox_scheduling {
   val noInvokeWhileSuspended = WORKERS.forall(w => phaseOf(w) == Invoking implies st.suspendCount == 0)
   val noInvokeAfterClose = WORKERS.forall(w => phaseOf(w) == Invoking implies not(st.closed))
   // A closed mailbox holds nothing: what it held went to dead letters.
-  val closedHoldsNothing = st.closed implies (st.queue == 0 and st.sys.length() == 0)
+  val closedHoldsNothing = st.closed implies (st.queue == 0 and st.sys.length() == 0 and st.sysBatch.length() == 0)
   // A run hands back the thread after THROUGHPUT messages.
   val throughputRespected = WORKERS.forall(w => workers.get(w).batch <= THROUGHPUT)
   // Every message sent is processed, queued, being handled, or a dead letter.
@@ -360,10 +362,10 @@ module mailbox_scheduling {
     st.sent == st.processed + st.queue + st.deadLettered + countIn(Set(Invoking))
       + SENDERS.filter(s => senders.get(s).phase == SEnqueuing).size() + st.lostToFatal
 
-  // Every system message sent is applied, still queued, a dead letter, or
-  // lost to a fatal panic.
+  // Every system message sent is applied, still queued, in the active local
+  // batch, a dead letter, or lost to a fatal panic.
   val systemMessagesConserved =
-    st.sysSent == st.sysProcessed + st.sys.length() + st.sysDeadLettered + st.sysLostToFatal
+    st.sysSent == st.sysProcessed + st.sys.length() + st.sysBatch.length() + st.sysDeadLettered + st.sysLostToFatal
   // Only a fatal panic loses a message. A failure under the catcher handles
   // the message it failed on (failInvoke, failSystem) and loses nothing.
   val lossOnlyWhenFatal = (st.lostToFatal > 0 or st.sysLostToFatal > 0) implies st.fatal
@@ -390,11 +392,11 @@ module mailbox_scheduling {
       and (not(st.fatal) or st.closed)
   val settledMeansIdle =
     (settled and not(st.closed) and st.poolOpen) implies
-      (st.sys.length() == 0 and (st.suspendCount == 0 implies st.queue == 0)
+      (st.sys.length() == 0 and st.sysBatch.length() == 0 and (st.suspendCount == 0 implies st.queue == 0)
         and (st.suspendCount > 0 implies st.externalSuspendsPending > 0))
   // A system message is overtaken by at most one normal message: the one a run
   // took right after its last drain, before the system message arrived.
-  val systemBeforeNormal = st.sys.foldl(true, (ok, e) => ok and st.started <= e.mark + 1)
+  val systemBeforeNormal = st.sysBatch.concat(st.sys).foldl(true, (ok, e) => ok and st.started <= e.mark + 1)
   // No system message is handled between the drain and the normal message
   // taken after it: once the run starts on the system messages again, it has
   // to drain them all before the next normal message.
@@ -422,7 +424,7 @@ module mailbox_scheduling {
   action initWith(md: Mode): bool = all {
     mode' = md,
     st' = {
-      closed: false, scheduled: false, suspendCount: 0, queue: 0, sys: [], submitted: 0,
+      closed: false, scheduled: false, suspendCount: 0, queue: 0, sys: [], sysBatch: [], submitted: 0,
       controlLeft: CONTROL_BUDGET, pendingDecision: 0, sent: 0, processed: 0, deadLettered: 0,
       sysSent: 0, sysProcessed: 0, sysDeadLettered: 0, started: 0, externalSuspendsPending: 0,
       staleSubmission: false, fatal: false, lostToFatal: 0, sysLostToFatal: 0,
@@ -586,55 +588,70 @@ module mailbox_scheduling {
     ),
   }
 
-  // A system message waits: start emptying the list (processSystem,
-  // drainDone). Starting on the system messages cancels the earlier drain: the
-  // run has to see the list empty once more before it takes a normal message.
+  // A system message waits: take the whole atomic list into the worker's local
+  // batch (`self.system.take().reversed()`). Starting on the system messages
+  // cancels the earlier drain: the run has to see both batch and list empty
+  // once more before it takes a normal message.
   action beginDrain(w: str): bool = {
     val wk = workers.get(w)
     all {
       phaseOf(w) == Running,
       not(st.closed),
       st.sys.length() > 0,
+      st.sysBatch.length() == 0,
       wk.drain == DNone,
-      setWorkerTo(w, { ...wk, drain: DDraining, drained: mode == PartialDrain and wk.drained }, st),
+      setWorkerTo(
+        w,
+        { ...wk, drain: DDraining, drained: mode == PartialDrain and wk.drained },
+        { ...st, sysBatch: st.sys, sys: [] },
+      ),
     }
   }
 
-  // processAllSystemMessages, one message at a time. Terminate closes the
-  // mailbox and moves what it holds, normal and system messages alike, to dead
-  // letters (Mailbox.processAllSystemMessages and Mailbox.cleanUp).
-  action processSystem(w: str): bool = all {
-    phaseOf(w) == Running,
-    not(st.closed),
-    workers.get(w).drain == DDraining,
-    st.sys.length() > 0,
-    val rest = { ...st, sys: st.sys.tail(), sysProcessed: st.sysProcessed + 1 }
-    val after = match st.sys.head().kind {
-      | Suspend => { ...rest, suspendCount: rest.suspendCount + 1 }
-      | Resume => { ...rest, suspendCount: if (rest.suspendCount > 0) rest.suspendCount - 1 else 0 }
-      | Terminate => {
-          ...rest,
-          closed: true,
-          scheduled: false,
-          gateHeld: true,
-          wakeOwed: true,
-          queue: 0,
-          sys: [],
-          deadLettered: rest.deadLettered + rest.queue,
-          sysDeadLettered:
-            if (mode == DropSystemOnClose) rest.sysDeadLettered else rest.sysDeadLettered + rest.sys.length(),
-        }
+  // processAllSystemMessages, one message at a time from the local batch,
+  // refilling from `st.sys` when the batch is empty. Terminate closes the
+  // mailbox and moves what remains (both the local batch tail and any newer
+  // arrivals on `st.sys`, plus normal messages) to dead letters.
+  action processSystem(w: str): bool = {
+    val activeBatch = if (st.sysBatch.length() > 0) st.sysBatch else st.sys
+    val activeSys = if (st.sysBatch.length() > 0) st.sys else []
+    all {
+      phaseOf(w) == Running,
+      not(st.closed),
+      workers.get(w).drain == DDraining,
+      activeBatch.length() > 0,
+      val rest = { ...st, sysBatch: activeBatch.tail(), sys: activeSys, sysProcessed: st.sysProcessed + 1 }
+      val after = match activeBatch.head().kind {
+        | Suspend => { ...rest, suspendCount: rest.suspendCount + 1 }
+        | Resume => { ...rest, suspendCount: if (rest.suspendCount > 0) rest.suspendCount - 1 else 0 }
+        | Terminate => {
+            ...rest,
+            closed: true,
+            scheduled: false,
+            gateHeld: true,
+            wakeOwed: true,
+            queue: 0,
+            sys: [],
+            sysBatch: [],
+            deadLettered: rest.deadLettered + rest.queue,
+            sysDeadLettered:
+              if (mode == DropSystemOnClose) rest.sysDeadLettered
+              else rest.sysDeadLettered + rest.sysBatch.length() + rest.sys.length(),
+          }
+      }
+      setWorker(w, Running, workers.get(w).batch, after),
     }
-    setWorker(w, Running, workers.get(w).batch, after),
   }
 
-  // The run finds no system message, so it may take a normal message.
+  // The run finds no system message in its local batch or on the atomic list,
+  // so it may take a normal message.
   action drainDone(w: str): bool = {
     val wk = workers.get(w)
     all {
       phaseOf(w) == Running,
       not(st.closed),
       not(wk.drained),
+      st.sysBatch.length() == 0,
       st.sys.length() == 0,
       setWorkerTo(w, { ...wk, drain: DNone, drained: true, drainMark: st.sysProcessed }, st),
     }
@@ -672,7 +689,7 @@ module mailbox_scheduling {
   action decideFinish(w: str): bool = all {
     phaseOf(w) == Running,
     gateFree,
-    st.closed or (not(canInvoke(w)) and st.sys.length() == 0 and workers.get(w).drain == DNone),
+    st.closed or (not(canInvoke(w)) and st.sys.length() == 0 and st.sysBatch.length() == 0 and workers.get(w).drain == DNone),
     setWorker(w, Finishing, workers.get(w).batch, st),
   }
 
@@ -722,8 +739,9 @@ module mailbox_scheduling {
       cell: if (st.cell == InSlot) Owed else st.cell,
       queue: 0,
       sys: [],
+      sysBatch: [],
       deadLettered: st.deadLettered + st.queue,
-      sysDeadLettered: st.sysDeadLettered + st.sys.length(),
+      sysDeadLettered: st.sysDeadLettered + st.sys.length() + st.sysBatch.length(),
       submitted: if (mode == KeepQueuedRun) st.submitted else 0,
       staleSubmission: if (mode == KeepQueuedRun) st.staleSubmission else false,
     }),
@@ -738,6 +756,7 @@ module mailbox_scheduling {
     not(st.closed),
     workers.get(w).batch > 0,
     st.sys.length() == 0,
+    st.sysBatch.length() == 0,
     workers.get(w).drain == DNone,
     setWorker(w, Finishing, workers.get(w).batch, st),
   }
@@ -773,14 +792,19 @@ module mailbox_scheduling {
   }
 
   // A system message panics with no catcher while the run empties the system
-  // queue: that message and the remaining messages of the taken batch are lost,
-  // matching Pekko's local-variable batch (`Mailbox.scala:305-318`).
-  action panicSystem(w: str): bool = all {
-    phaseOf(w) == Running,
-    not(st.closed),
-    workers.get(w).drain == DDraining,
-    st.sys.length() > 0,
-    unwind(w, { ...st, sys: [], sysLostToFatal: st.sysLostToFatal + st.sys.length() }),
+  // queue: that message and the remaining messages of the taken local batch
+  // are lost (`Mailbox.scala:305-318`), while any newer arrivals on `st.sys`
+  // stay queued for the next run.
+  action panicSystem(w: str): bool = {
+    val activeBatch = if (st.sysBatch.length() > 0) st.sysBatch else st.sys
+    val activeSys = if (st.sysBatch.length() > 0) st.sys else []
+    all {
+      phaseOf(w) == Running,
+      not(st.closed),
+      workers.get(w).drain == DDraining,
+      activeBatch.length() > 0,
+      unwind(w, { ...st, sysBatch: [], sys: activeSys, sysLostToFatal: st.sysLostToFatal + activeBatch.length() }),
+    }
   }
 
   // A system message fails under the catcher (systemInvoke catches each one).
@@ -788,22 +812,26 @@ module mailbox_scheduling {
   // its parent, as failInvoke does, and the drain goes on. Terminate is left
   // out: a failing postStop is published and the stop completes, which is
   // processSystem. SilentSystemFailure drops the message instead.
-  action failSystem(w: str): bool = all {
-    phaseOf(w) == Running,
-    not(st.closed),
-    workers.get(w).drain == DDraining,
-    st.sys.length() > 0,
-    st.sys.head().kind != Terminate,
-    val rest = { ...st, sys: st.sys.tail(), sysProcessed: st.sysProcessed + 1 }
-    val applied = match st.sys.head().kind {
-      | Suspend => rest.suspendCount + 1
-      | Resume => if (rest.suspendCount > 0) rest.suspendCount - 1 else 0
-      | Terminate => rest.suspendCount
+  action failSystem(w: str): bool = {
+    val activeBatch = if (st.sysBatch.length() > 0) st.sysBatch else st.sys
+    val activeSys = if (st.sysBatch.length() > 0) st.sys else []
+    all {
+      phaseOf(w) == Running,
+      not(st.closed),
+      workers.get(w).drain == DDraining,
+      activeBatch.length() > 0,
+      activeBatch.head().kind != Terminate,
+      val rest = { ...st, sysBatch: activeBatch.tail(), sys: activeSys, sysProcessed: st.sysProcessed + 1 }
+      val applied = match activeBatch.head().kind {
+        | Suspend => rest.suspendCount + 1
+        | Resume => if (rest.suspendCount > 0) rest.suspendCount - 1 else 0
+        | Terminate => rest.suspendCount
+      }
+      val after =
+        if (mode == SilentSystemFailure) rest
+        else { ...rest, suspendCount: applied + 1, pendingDecision: rest.pendingDecision + 1 }
+      setWorker(w, Running, workers.get(w).batch, after),
     }
-    val after =
-      if (mode == SilentSystemFailure) rest
-      else { ...rest, suspendCount: applied + 1, pendingDecision: rest.pendingDecision + 1 }
-    setWorker(w, Running, workers.get(w).batch, after),
   }
 
   // ---- the gate of a close (#1281) ----------------------------------------
@@ -1069,12 +1097,20 @@ module mailbox_scheduling {
       .expect(st.submitted == 1 and st.scheduled and st.lostToFatal == 1 and st.queue == 1 and st.fatal and invariant)
 
   // A panic in the middle of the system messages drops the remainder of the
-  // taken batch, matching Pekko (`Mailbox.scala:305-318`).
+  // taken batch, matching Pekko (`Mailbox.scala:305-318`), while leaving newer
+  // arrivals queued on `st.sys` for the next run.
   run panicInTheDrainDropsTheRestOfTheBatchTest =
     initWith(Fixed).then(control("c1", Resume)).then(control("c2", Suspend)).then(regRead("c1")).then(regFetchOr("c1"))
       .then(take("w1")).then(beginDrain("w1")).then(panicSystem("w1"))
       .then(finishRegister("w1"))
-      .expect(st.sys.length() == 0 and st.sysLostToFatal == 2 and st.submitted == 0 and st.fatal and invariant)
+      .expect(st.sys.length() == 0 and st.sysBatch.length() == 0 and st.sysLostToFatal == 2 and st.submitted == 0 and st.fatal and invariant)
+
+  run panicInTheDrainKeepsNewerArrivalsTest =
+    initWith(Fixed).then(control("c1", Suspend)).then(regRead("c1")).then(regFetchOr("c1"))
+      .then(take("w1")).then(beginDrain("w1"))
+      .then(control("c2", Resume)).then(panicSystem("w1"))
+      .then(finishRegister("w1")).then(finishFetchOr("w1"))
+      .expect(st.sysBatch.length() == 0 and st.sys.length() == 1 and st.sysLostToFatal == 1 and st.submitted == 1 and st.scheduled and st.fatal and invariant)
 
   // A Resume lost to a panic with no catcher leaves the actor suspended, but
   // the mailbox is not settled: the system owes its termination, which closes
@@ -1181,7 +1217,7 @@ module mailbox_scheduling {
     initWith(PartialDrain).then(send("s1")).then(register("s1")).then(fetchOr("s1")).then(take("w1")).then(drainDone("w1"))
       .then(control("c1", Resume)).then(control("c2", Suspend)).then(beginDrain("w1")).then(processSystem("w1"))
       .then(startInvoke("w1"))
-      .expect(st.sys.length() == 1 and not(noSystemSinceDrain))
+      .expect(st.sysBatch.length() + st.sys.length() == 1 and not(noSystemSinceDrain))
 
   run messagesBeforeSystemOvertakesTest =
     initWith(MessagesBeforeSystem).then(send("s1")).then(register("s1")).then(fetchOr("s1"))
