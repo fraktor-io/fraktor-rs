@@ -294,6 +294,10 @@ name = "event_stream_subchannel_mbt_test"
 path = "tests/event_stream_subchannel_mbt_test.rs"
 
 [[test]]
+name = "event_stream_unsubscriber_contract_mbt_test"
+path = "tests/event_stream_unsubscriber_contract_mbt_test.rs"
+
+[[test]]
 name = "execution_context_spec"
 path = "tests/execution_context_spec.rs"
 
