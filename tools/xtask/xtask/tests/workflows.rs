@@ -1198,6 +1198,18 @@ fn workflow_and_local_drift_are_rejected() {
       "gate=false",
     ),
     (
+      ".github/workflows/main-pr-ci.yml",
+      r#"if [[ "$EVENT" == pull_request && "$PR_CI_HOSTED_PLATFORM_CHECKS_MODE" == off ]]; then"#,
+      r#"if [[ "$PR_CI_HOSTED_PLATFORM_CHECKS_MODE" == off ]]; then"#,
+      "gate=false",
+    ),
+    (
+      ".github/workflows/main-pr-ci.yml",
+      "printf '::warning::%s\\n' \"$hosted_reason\"",
+      "printf '%s\\n' \"$hosted_reason\"",
+      "gate=false",
+    ),
+    (
       ci,
       "PR_CI_QUINT_MBT_MODE: ${{ vars.PR_CI_QUINT_MBT_MODE }}",
       "PR_CI_QUINT_MBT_MODE: off",
@@ -1412,16 +1424,46 @@ fn workflow_and_local_drift_are_rejected() {
     // PLATFORM_SCHEDULE run on main (#1217); EVENTS pins each gate.
     (
       ci,
-      " && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}\n    runs-on: \
+      " && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') && \
+       !(github.event_name == 'pull_request' && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}\n    runs-on: \
        windows-latest",
-      " }}\n    runs-on: windows-latest",
+      " && !(github.event_name == 'pull_request' && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}\n    runs-on: \
+       windows-latest",
       "routing=false",
     ),
     (
       ci,
       "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != \
-       'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}",
-      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}",
+       'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') && !(github.event_name == 'pull_request' \
+       && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}",
+      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == \
+       'pull_request' && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}",
+      "routing=false",
+    ),
+    // PR_CI_HOSTED_PLATFORM_CHECKS_MODE must guard all 4 hosted platform jobs strictly on pull_request
+    // and must never leak onto core/self-hosted jobs such as kernel-no-std.
+    (
+      ci,
+      "inputs.jobs == 'no-std-reentry') && !(github.event_name == 'pull_request' && \
+       vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}",
+      "inputs.jobs == 'no-std-reentry') }}",
+      "routing=false",
+    ),
+    (
+      ci,
+      "inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' \
+       && !inputs.hourly || github.event.schedule == '17 3 * * *') && !(github.event_name == 'pull_request' && \
+       vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}",
+      "inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' \
+       && !inputs.hourly || github.event.schedule == '17 3 * * *') && !(vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == \
+       'off') }}",
+      "routing=false",
+    ),
+    (
+      ci,
+      "inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false'",
+      "inputs.jobs == 'no-std-reentry') && !(github.event_name == 'pull_request' && \
+       vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false'",
       "routing=false",
     ),
     (

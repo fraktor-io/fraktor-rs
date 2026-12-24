@@ -1778,6 +1778,118 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 }
                 self.assertFalse(evaluate(cond, ctx))
 
+    def test_pr_hosted_platform_checks_mode_toggle_scopes_only_to_four_jobs_on_pull_request(self):
+        hosted_jobs = ("execution-host-link-check", "windows", "wasm-browser-runtime", "id-allocator")
+        core_jobs = ("check", "check-tests", "check-lints", "fast-gates", "kernel-no-std", "no-std-reentry")
+        jobs = self.ci["jobs"]
+
+        def job_runs(job_id: str, event: str, mode: str | None, *, schedule: str = "", jobs_input: str = "all", draft: bool = False) -> bool:
+            cond = jobs[job_id]["if"].replace("!cancelled()", "true")
+            ctx = {
+                "github": {
+                    "event_name": event,
+                    "event": {"schedule": schedule, "pull_request": {"draft": draft}},
+                },
+                "inputs": {"jobs": jobs_input, "hourly": False},
+                "needs": {
+                    "pr-ci-jobs": {"outputs": {"docs-only": "false", "execution-host-link-check": "true", "kernel-no-std": "true", "no-std-reentry": "true"}},
+                    "no-std-reentry": {"result": "success"},
+                    "schedule-gate": {"result": "success", "outputs": {"defer": "false"}},
+                    "check-tests-workspace": {"result": "success"},
+                },
+                "vars": {} if mode is None else {"PR_CI_HOSTED_PLATFORM_CHECKS_MODE": mode},
+            }
+            return bool(evaluate(cond, ctx))
+
+        # Positive control: 'off' on pull_request skips all 4 hosted platform jobs and NONE of the core jobs.
+        for job_id in hosted_jobs:
+            with self.subTest(off_skips=job_id):
+                self.assertFalse(job_runs(job_id, "pull_request", "off"))
+        for job_id in core_jobs:
+            with self.subTest(off_keeps_core=job_id):
+                self.assertNotIn("PR_CI_HOSTED_PLATFORM_CHECKS_MODE", str(jobs[job_id].get("if", "")))
+                self.assertTrue(job_runs(job_id, "pull_request", "off"))
+
+        # Fail-closed: default/unset, empty, 'on', and invalid values run all 4 hosted platform jobs normally.
+        for mode in (None, "", "on", "false", "0", "yes"):
+            for job_id in hosted_jobs:
+                with self.subTest(default_on=(job_id, mode)):
+                    self.assertTrue(job_runs(job_id, "pull_request", mode))
+
+        # Strict event scoping: daily schedule (17 3 * * *) and workflow_dispatch run all 4 even when mode='off'.
+        for job_id in hosted_jobs:
+            with self.subTest(daily_schedule=job_id):
+                self.assertTrue(job_runs(job_id, "schedule", "off", schedule="17 3 * * *"))
+            with self.subTest(dispatch_all=job_id):
+                self.assertTrue(job_runs(job_id, "workflow_dispatch", "off", jobs_input="all"))
+            with self.subTest(merge_group=job_id):
+                self.assertFalse(job_runs(job_id, "merge_group", "off"))
+                self.assertFalse(job_runs(job_id, "merge_group", None))
+
+        # Fraktor CI Gate emits a visible ::warning:: when PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off on pull_request
+        # (Ready and Draft), and stays silent on unset/on/typos/merge_group while relaxing no core checks.
+        gate = gate_script(load("main-pr-ci.yml"))
+        for draft, check, full_check, quint_specs, quint_ran in (
+            ("false", "success", "true", "false", "true"),
+            ("true", "skipped", "false", "", ""),
+        ):
+            env = {
+                **os.environ,
+                "CI_RESULT": "success",
+                "CHECK_RESULT": check,
+                "FAST_GATES_RESULT": "success",
+                "EVENT": "pull_request",
+                "DRAFT": draft,
+                "ATTEMPT": "1",
+                "DOCS_ONLY": "false",
+                "FULL_CHECK": full_check,
+                "QUINT_SPECS": quint_specs,
+                "QUINT_RAN": quint_ran,
+                "PR_CI_HOSTED_PLATFORM_CHECKS_MODE": "off",
+                "GITHUB_STEP_SUMMARY": "",
+            }
+            res = subprocess.run(["bash", "-c", gate], env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, (draft, res.stderr))
+            self.assertIn("::warning::PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off:", res.stdout, draft)
+
+        for mode in ("", "on", "OFF", "false", "0"):
+            env = {
+                **os.environ,
+                "CI_RESULT": "success",
+                "CHECK_RESULT": "success",
+                "FAST_GATES_RESULT": "success",
+                "EVENT": "pull_request",
+                "DRAFT": "false",
+                "ATTEMPT": "1",
+                "DOCS_ONLY": "false",
+                "FULL_CHECK": "true",
+                "QUINT_SPECS": "false",
+                "QUINT_RAN": "true",
+                "PR_CI_HOSTED_PLATFORM_CHECKS_MODE": mode,
+                "GITHUB_STEP_SUMMARY": "",
+            }
+            res = subprocess.run(["bash", "-c", gate], env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, (mode, res.stderr))
+            self.assertNotIn("PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off", res.stdout, mode)
+
+        # Negative control: PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off never relaxes QUINT_RAN or core checks.
+        env_no_quint = {
+            **os.environ,
+            "CI_RESULT": "success",
+            "CHECK_RESULT": "success",
+            "FAST_GATES_RESULT": "success",
+            "EVENT": "pull_request",
+            "DRAFT": "false",
+            "ATTEMPT": "1",
+            "DOCS_ONLY": "false",
+            "FULL_CHECK": "true",
+            "QUINT_SPECS": "false",
+            "QUINT_RAN": "",
+            "PR_CI_HOSTED_PLATFORM_CHECKS_MODE": "off",
+            "GITHUB_STEP_SUMMARY": "",
+        }
+        self.assertEqual(subprocess.run(["bash", "-c", gate], env=env_no_quint, capture_output=True).returncode, 1)
+
 
 class QuintNetReport(unittest.TestCase):
     """The push net workflow triggers and permissions (#1786, #2117)."""
