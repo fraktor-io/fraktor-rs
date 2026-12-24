@@ -350,6 +350,7 @@ mod system_termination_test;
 mod tail_chopping_spec;
 mod temp_selection_reply_test;
 mod ticket669_spec;
+mod timer_dropped_debug_log_test;
 mod timer_spec;
 mod timer_tick_alignment_test;
 mod timers_fixed_rate_and_cancel_all_test;

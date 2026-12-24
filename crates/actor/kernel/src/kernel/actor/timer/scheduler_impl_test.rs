@@ -19,7 +19,10 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use spin::Mutex;
 
-use super::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerScheduler, TimerSchedulerImpl};
+use super::{
+  InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerInterceptOutcome, TimerScheduler,
+  TimerSchedulerImpl,
+};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
@@ -204,11 +207,13 @@ fn single_timer_delivers_at_most_once_and_deactivates() {
   assert_eq!(header.owner, timers.owner);
   assert_eq!(header.generation, 1);
 
-  let unwrapped = timers.intercept_timer_msg(&header).expect("first delivery must unwrap");
+  let TimerInterceptOutcome::Deliver(unwrapped) = timers.intercept_timer_msg(&header) else {
+    panic!("first delivery must unwrap");
+  };
   assert_eq!(unwrapped.downcast_ref::<&str>(), Some(&"tick-1"));
   assert!(!timers.is_timer_active("T"));
 
-  assert!(timers.intercept_timer_msg(&header).is_none());
+  assert!(matches!(timers.intercept_timer_msg(&header), TimerInterceptOutcome::Removed));
 }
 
 #[test]
@@ -253,8 +258,12 @@ fn fixed_delay_and_fixed_rate_timers_repeat_and_forward_delays() {
 
   for (record, expected) in records.iter().zip(["d2", "d3", "r2", "r3"]) {
     let header = TimerSchedulerImpl::extract_timer_msg(&record.message).expect("timer header");
-    let first = timers.intercept_timer_msg(header).expect("first repeat tick");
-    let second = timers.intercept_timer_msg(header).expect("second repeat tick");
+    let TimerInterceptOutcome::Deliver(first) = timers.intercept_timer_msg(header) else {
+      panic!("first repeat tick");
+    };
+    let TimerInterceptOutcome::Deliver(second) = timers.intercept_timer_msg(header) else {
+      panic!("second repeat tick");
+    };
     assert_eq!(first.downcast_ref::<&str>(), Some(&expected));
     assert_eq!(second.downcast_ref::<&str>(), Some(&expected));
     assert!(timers.is_timer_active(&header.key));
@@ -280,10 +289,12 @@ fn replacing_timer_cancels_old_handle_and_discards_old_generation() {
   assert_eq!(old_header.generation, 1);
   assert_eq!(new_header.generation, 2);
 
-  assert!(timers.intercept_timer_msg(old_header).is_none());
+  assert!(matches!(timers.intercept_timer_msg(old_header), TimerInterceptOutcome::OldGeneration { expected: 2 }));
   assert!(timers.is_timer_active("T"));
 
-  let unwrapped = timers.intercept_timer_msg(new_header).expect("new generation must deliver");
+  let TimerInterceptOutcome::Deliver(unwrapped) = timers.intercept_timer_msg(new_header) else {
+    panic!("new generation must deliver");
+  };
   assert_eq!(unwrapped.downcast_ref::<&str>(), Some(&"gen-2"));
   assert!(!timers.is_timer_active("T"));
 }
@@ -303,7 +314,7 @@ fn cancel_deactivates_cancels_handle_discards_enqueued_and_is_idempotent() {
   assert!(records[0].handle.is_cancelled());
 
   let header = TimerSchedulerImpl::extract_timer_msg(&records[0].message).expect("header");
-  assert!(timers.intercept_timer_msg(header).is_none());
+  assert!(matches!(timers.intercept_timer_msg(header), TimerInterceptOutcome::Removed));
 
   timers.cancel("T");
   timers.cancel("missing");
@@ -331,11 +342,15 @@ fn stale_timer_from_old_owner_is_discarded_even_with_same_key_and_generation() {
   assert_eq!(old_header.generation, new_header.generation);
   assert_ne!(old_header.owner, new_header.owner);
 
-  assert!(new_timers.intercept_timer_msg(old_header).is_none());
+  assert!(matches!(new_timers.intercept_timer_msg(old_header), TimerInterceptOutcome::OldInstance));
   assert!(new_timers.is_timer_active("T"));
 
-  let unwrapped = new_timers.intercept_timer_msg(new_header).expect("new owner must deliver");
+  let TimerInterceptOutcome::Deliver(unwrapped) = new_timers.intercept_timer_msg(new_header) else {
+    panic!("new owner must deliver");
+  };
   assert_eq!(unwrapped.downcast_ref::<&str>(), Some(&"new"));
+  // Once no timer has the key, an old-owner tick reports `Removed`, matching Pekko's key-first check.
+  assert!(matches!(new_timers.intercept_timer_msg(old_header), TimerInterceptOutcome::Removed));
 }
 
 #[test]
@@ -392,7 +407,9 @@ fn classifies_not_influence_receive_timeout_messages_at_start_boundary() {
   assert_eq!(loud_header.key, "loud");
   assert!(TimerSchedulerImpl::extract_timer_msg(&Message::new("plain")).is_none());
 
-  let unwrapped_silent = timers.intercept_timer_msg(silent_header).expect("silent unwrapped");
+  let TimerInterceptOutcome::Deliver(unwrapped_silent) = timers.intercept_timer_msg(silent_header) else {
+    panic!("silent unwrapped");
+  };
   assert!(unwrapped_silent.downcast_ref::<SilentTick>().is_some());
 }
 
@@ -416,7 +433,7 @@ fn schedule_failure_cancels_existing_timer_and_leaves_no_invalid_entry() {
   assert!(!timers.is_timer_active("T"));
 
   let old_header = TimerSchedulerImpl::extract_timer_msg(&initial_records[0].message).expect("old header");
-  assert!(timers.intercept_timer_msg(old_header).is_none());
+  assert!(matches!(timers.intercept_timer_msg(old_header), TimerInterceptOutcome::Removed));
 }
 
 #[test]

@@ -56,6 +56,7 @@ use crate::{
     supervision::{FailureMatcher, SupervisorSignal, TypedActorFailedError},
     timer::{actor::ActorTimersHandle, TimerMsg},
   },
+  logging::{ActorLogger, LogLevel},
   props::{DispatcherSelector, MailboxSelector, Props as TypedProps},
   stash::UnstashException,
 };
@@ -504,13 +505,23 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     } else if let Some(signal) = message.downcast_ref::<SupervisorSignal>() {
       self.handle_supervisor_signal(classic, *signal)?;
     } else if let Some(timer) = message.downcast_ref::<TimerMsg>() {
-      // Mirrors `ActorAdapter.handleMessage`, which asks the timers before the
-      // behavior sees a `TimerMsg` and drops one they no longer stand for.
-      let payload = if let Some(timers) = self.state.timers.as_ref() {
-        let logger = self.logger.get_or_init(|| KernelActorLogger::from_classic(classic));
-        timers.intercept(logger, timer)
-      } else {
-        None
+      // Mirrors `ActorAdapter.handleMessage` (`ActorAdapter.scala:136`), which
+      // asks the timers with `ctx.log` before the behavior sees a `TimerMsg`
+      // and drops one they no longer stand for.
+      let log = self.logger.get_or_init(|| KernelActorLogger::from_classic(classic));
+      let payload = match self.state.timers.as_ref() {
+        | Some(timers) => timers.intercept(log, timer),
+        | None => {
+          if log.is_enabled(LogLevel::Debug) {
+            log.log(
+              LogLevel::Debug,
+              &format!("Received timer [{}] that has been removed, discarding", timer.key()),
+              None,
+              None,
+            );
+          }
+          None
+        },
       };
       if let Some(payload) = payload {
         self.handle_any_message(classic, payload.into_boxed())?;

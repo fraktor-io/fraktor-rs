@@ -34,7 +34,7 @@ use crate::kernel::{
   actor::BeforeInstallToken,
   actor::DeliveryToken,
   actor::{
-    timer::{TimerMsgHeader, TimerScheduler, TimerSchedulerImpl},
+    timer::{TimerInterceptOutcome, TimerMsgHeader, TimerScheduler, TimerSchedulerImpl},
     Actor, ActorContext, BehaviorStack, Props,
   },
   dispatch::SystemMessage,
@@ -88,8 +88,8 @@ impl CellLocalState {
     }
   }
 
-  pub(crate) fn intercept_timer_msg(&mut self, header: &TimerMsgHeader) -> Option<Message> {
-    self.timers.as_mut().and_then(|timers| timers.intercept_timer_msg(header))
+  pub(crate) fn intercept_timer_msg(&mut self, header: &TimerMsgHeader) -> TimerInterceptOutcome {
+    self.timers.as_mut().map_or(TimerInterceptOutcome::Removed, |timers| timers.intercept_timer_msg(header))
   }
 }
 
@@ -431,7 +431,7 @@ impl ActorCell {
 
   /// Validates an incoming timer header against this cell's active timer
   /// scheduler and unwraps the original user message when still valid.
-  pub(crate) fn intercept_timer_msg(&mut self, header: &TimerMsgHeader) -> Option<Message> {
+  pub(crate) fn intercept_timer_msg(&mut self, header: &TimerMsgHeader) -> TimerInterceptOutcome {
     self.local.intercept_timer_msg(header)
   }
 
