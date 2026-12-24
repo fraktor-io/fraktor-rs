@@ -67,9 +67,10 @@
 // Bounded task queues (`task-queue-size`), growth up to `max-pool-size`, and
 // caller-runs overflow (`SaneRejectedExecutionHandler`,
 // `dispatch/AbstractDispatcher.scala:567-591`,
-// `dispatch/ThreadPoolBuilder.scala:316-321`) are implemented in `#2399` and
-// checked by `boundedSubmitOutcome` below; the main state machine models the
-// default unbounded-queue (`task-queue-size = -1`) thread lifecycle.
+// `dispatch/ThreadPoolBuilder.scala:316-321`) are modeled directly in the state
+// machine (`queueCap`, `maxPool`, `callerRan`, and `boundedSubmitOutcome`) and
+// replayed against the real `ThreadPoolExecutor` in `std_thread_pool_replay`
+// (#2399).
 //
 // A walk of `std_thread_pool_replay` that closes its pool early shows little of the
 // idle threads and the panics. So a pool closes after three tasks at the earliest.
@@ -113,6 +114,10 @@ module std_thread_pool {
     | RefusedThreadGoesOn     // (1) without a replacement the old thread goes on
     | RefusedTaskWaits        // a task whose thread is refused waits for another
     | EmptyIsFree             // a pool without threads is not at full throttle
+    | NoGrowthPastCore        // bounded queue full: runs on caller instead of growing to maxPool
+    | RejectOnOverflow        // bounded queue and maxPool full: rejects instead of running on caller
+    | GrowPastMaxPool         // bounded queue and maxPool full: grows past maxPool instead of running on caller
+    | QueuePastCapacity       // ignores bounded queueCap and queues past capacity
 
   type Phase =
     | Gone
@@ -130,15 +135,18 @@ module std_thread_pool {
   }
 
   type State = {
-    mode: Mode, core: int, coreTimeout: bool, closed: bool, dropped: bool,
+    mode: Mode, core: int, maxPool: int, queueCap: int, coreTimeout: bool, closed: bool, dropped: bool,
     poolSize: int, vacant: int, newest: int, threads: int -> Thread,
     queue: List[int], notices: int, next: int, ranOn: int -> int,
     accepted: Set[int], done: Set[int], panicked: Set[int], rejected: Set[int],
+    callerRan: Set[int],
     blocked: bool,
     // Ghosts: whether tasks wait since the system refused the thread after a panic,
-    // whether a task was taken after the shutdown, and whether a timeout ended a
-    // thread of the core.
+    // whether a task was taken after the shutdown, whether a timeout ended a
+    // thread of the core, whether a task ran on caller before queue+maxPool were
+    // full, and whether an open pool rejected a task on bounded overflow.
     leftBehind: bool, lateAccepted: bool, undercut: bool,
+    prematureCallerRun: bool, overflowRejected: bool,
   }
 
   pure val LAST = 7
@@ -153,15 +161,17 @@ module std_thread_pool {
   pure def isFull(vacant: int): bool = vacant == 0
   // The most threads of a pool whose queue takes every task.
   pure def limitOf(core: int): int = if (core == 0) 1 else core
+  pure def threadLimit(st: State): int = if (st.queueCap < 0) limitOf(st.core) else st.maxPool
 
   // Bounded-queue overflow decision (`ThreadPoolState::submit`, #2399):
   // returns "Rejected", "Started", "Queued", or "RunOnCaller".
+  // `queueCap < 0` represents an unbounded queue (`task-queue-size = -1`).
   pure def boundedSubmitOutcome(
     closed: bool, poolSize: int, core: int, maxPool: int, queued: int, queueCap: int
   ): str =
     if (closed) "Rejected"
     else if (startsThread(poolSize, core)) "Started"
-    else if (queued < queueCap) "Queued"
+    else if (queueCap < 0 or queued < queueCap) "Queued"
     else if (poolSize < maxPool) "Started"
     else "RunOnCaller"
 
@@ -170,8 +180,11 @@ module std_thread_pool {
   // A pool in which `busy` threads run a task and `idle` ones wait after theirs.
   // The runs pass through such states, up to the numbers of the tasks, so a
   // short check that starts from them meets the timeouts and the panics.
-  pure def poolWith(mode: Mode, core: int, coreTimeout: bool, busy: int, idle: int): State = {
-    mode: mode, core: core, coreTimeout: coreTimeout, closed: false, dropped: false,
+  pure def poolWithBounded(
+    mode: Mode, core: int, maxPool: int, queueCap: int, coreTimeout: bool, busy: int, idle: int
+  ): State = {
+    mode: mode, core: core, maxPool: maxPool, queueCap: queueCap,
+    coreTimeout: coreTimeout, closed: false, dropped: false,
     poolSize: busy + idle, vacant: idle, newest: busy + idle,
     threads: SEATS.mapBy(w =>
       if (w <= busy) { phase: Busy, number: w, task: w, timed: false }
@@ -181,18 +194,33 @@ module std_thread_pool {
       else NOBODY),
     queue: List(), notices: 0, next: busy + idle,
     ranOn: TASKS.mapBy(t => if (t <= busy + idle) t else 0), accepted: TASKS.filter(t => t <= busy + idle),
-    done: TASKS.filter(t => busy < t and t <= busy + idle), panicked: Set(), rejected: Set(), blocked: false,
+    done: TASKS.filter(t => busy < t and t <= busy + idle), panicked: Set(), rejected: Set(),
+    callerRan: Set(), blocked: false,
     leftBehind: false, lateAccepted: false, undercut: false,
+    prematureCallerRun: false, overflowRejected: false,
   }
+
+  pure def poolWith(mode: Mode, core: int, coreTimeout: bool, busy: int, idle: int): State =
+    poolWithBounded(mode, core, limitOf(core), -1, coreTimeout, busy, idle)
 
   action initPool(mode: Mode, core: int, coreTimeout: bool): bool = s' = poolWith(mode, core, coreTimeout, 0, 0)
 
+  action initBoundedPool(mode: Mode, core: int, maxPool: int, queueCap: int, coreTimeout: bool): bool =
+    s' = poolWithBounded(mode, core, maxPool, queueCap, coreTimeout, 0, 0)
+
   action init = {
     nondet core = Set(0, 1, 2).oneOf()
+    nondet maxPool = Set(1, 2).oneOf()
+    nondet queueCap = Set(-1, 1).oneOf()
     nondet coreTimeout = Set(true, false).oneOf()
     nondet busy = Set(0, 1, 2).oneOf()
     nondet idle = Set(0, 1, 2).oneOf()
-    all { busy + idle <= limitOf(core), s' = poolWith(Fixed, core, coreTimeout, busy, idle) }
+    all {
+      maxPool >= limitOf(core),
+      queueCap < 0 implies maxPool == limitOf(core),
+      busy + idle <= maxPool,
+      s' = poolWithBounded(Fixed, core, maxPool, queueCap, coreTimeout, busy, idle),
+    }
   }
 
   pure def phaseOf(st: State, w: int): Phase = st.threads.get(w).phase
@@ -206,8 +234,21 @@ module std_thread_pool {
 
   // ---- Sections of the lock
 
-  pure def grows(st: State): bool =
-    startsThread(st.poolSize, st.core) and not(st.mode == ReuseIdleBelowCore and st.vacant > 0)
+  pure def submitDecision(st: State): str =
+    val base = boundedSubmitOutcome(st.closed, st.poolSize, st.core, st.maxPool, st.queue.length(), st.queueCap)
+    if (st.closed and st.mode == AcceptAfterShutdown)
+      boundedSubmitOutcome(false, st.poolSize, st.core, st.maxPool, st.queue.length(), st.queueCap)
+    else if (base == "Started" and st.mode == ReuseIdleBelowCore and st.vacant > 0 and startsThread(st.poolSize, st.core))
+      "Queued"
+    else if (st.queueCap > 0 and st.queue.length() >= st.queueCap and not(st.closed) and not(startsThread(st.poolSize, st.core)))
+      if (st.mode == QueuePastCapacity) "Queued"
+      else if (st.mode == NoGrowthPastCore and base == "Started") "RunOnCaller"
+      else if (st.mode == RejectOnOverflow and base == "RunOnCaller") "Rejected"
+      else if (st.mode == GrowPastMaxPool and base == "RunOnCaller") "Started"
+      else base
+    else base
+
+  pure def grows(st: State): bool = submitDecision(st) == "Started"
 
   // `execute` starts a thread for the task `t`.
   pure def growWith(st: State, t: int): State =
@@ -220,6 +261,12 @@ module std_thread_pool {
   pure def queueUp(st: State, t: int): State =
     { ...st, queue: st.queue.append(t), notices: if (st.mode == SilentQueue) st.notices else st.notices + 1 }
 
+  // `execute` runs `t` synchronously on the calling thread (`SaneRejectedExecutionHandler`).
+  pure def runOnCaller(st: State, t: int): State =
+    val premature = st.queueCap < 0 or st.queue.length() < st.queueCap or st.poolSize < st.maxPool
+    { ...st, done: st.done.union(Set(t)), callerRan: st.callerRan.union(Set(t)),
+      prematureCallerRun: st.prematureCallerRun or premature }
+
   // The next task comes to `execute`. `systemStarts` is the answer of the
   // operating system when the pool asks it for a thread. A refused thread uses up
   // its number.
@@ -227,11 +274,19 @@ module std_thread_pool {
     val t = st.next + 1
     val taken = { ...st, next: t, accepted: st.accepted.union(Set(t)), lateAccepted: st.lateAccepted or st.closed }
     val turnedAway = { ...st, next: t, rejected: st.rejected.union(Set(t)) }
-    if (st.closed and st.mode != AcceptAfterShutdown) turnedAway
-    else if (not(grows(st))) queueUp(taken, t)
-    else if (systemStarts) growWith(taken, t)
-    else if (st.mode == RefusedTaskWaits and st.poolSize > 0) queueUp({ ...taken, newest: st.newest + 1 }, t)
-    else { ...turnedAway, newest: st.newest + 1 }
+    val decision = submitDecision(st)
+    if (decision == "Rejected")
+      { ...turnedAway, overflowRejected: st.overflowRejected or not(st.closed) }
+    else if (decision == "Queued")
+      queueUp(taken, t)
+    else if (decision == "RunOnCaller")
+      runOnCaller(taken, t)
+    else if (systemStarts)
+      growWith(taken, t)
+    else if (st.mode == RefusedTaskWaits and st.poolSize > 0)
+      queueUp({ ...taken, newest: st.newest + 1 }, t)
+    else
+      { ...turnedAway, newest: st.newest + 1 }
 
   // `CountAfterSpawn` lets the lock go before the system answers. Here it refuses
   // the thread in seat `w`, and `execute` hands the task back.
@@ -347,7 +402,13 @@ module std_thread_pool {
   // While a thread waits, each queued task has a notice or a thread on its way.
   val noMissedWake =
     count(s, Waiting) == 0 or s.queue.length() <= s.notices + count(s, Woken) + count(s, TimedOut)
-  val withinLimits = alive(s) <= limitOf(s.core)
+  val withinLimits = alive(s) <= threadLimit(s)
+  // A bounded queue never accepts more queued tasks than its capacity.
+  val queueWithinCapacity = s.queueCap < 0 or s.queue.length() <= s.queueCap
+  // Caller-runs happens only after bounded queue and maxPool are both full.
+  val noPrematureCallerRun = not(s.prematureCallerRun)
+  // An open pool handles bounded overflow on caller instead of rejecting.
+  val overflowRunsOnCaller = not(s.overflowRejected)
   // A task waits only once the core is there, with the same exception.
   val growsBeforeQueueing = s.queue.length() == 0 or s.poolSize >= s.core or s.leftBehind
   // A timeout never takes a thread of the core that must stay.
@@ -355,10 +416,11 @@ module std_thread_pool {
   val countsMatch = s.poolSize == alive(s) and s.vacant == alive(s) - count(s, Busy)
   // The answer is `getActiveCount >= getPoolSize`, also without a thread.
   val throttleMatches = atFullThrottle(s) == (count(s, Busy) >= alive(s))
-  // An idle thread that may end has a time limit, so a quiet pool shrinks.
+  // An idle thread in a quiet pool that may end has a time limit, so the pool shrinks.
   val quietPoolShrinks =
-    SEATS.forall(w => phaseOf(s, w) == Waiting and mayExpire(s.poolSize, s.core, s.coreTimeout)
-                        implies s.threads.get(w).timed)
+    (s.queue.length() == 0 and s.notices == 0) implies
+      SEATS.forall(w => phaseOf(s, w) == Waiting and mayExpire(s.poolSize, s.core, s.coreTimeout)
+                          implies s.threads.get(w).timed)
   // (2) nobody waits after the shutdown, so every thread ends.
   val closedPoolEnds = not(s.closed) or count(s, Waiting) == 0
   // (3) a re-entrant execute does not block the pool.
@@ -369,6 +431,7 @@ module std_thread_pool {
 
   val invariant = and {
     acceptedIsNeverLost, lateTaskIsRejected, queueHasThread, noMissedWake, withinLimits,
+    queueWithinCapacity, noPrematureCallerRun, overflowRunsOnCaller,
     growsBeforeQueueing, floorIsKept, countsMatch, throttleMatches, quietPoolShrinks,
     closedPoolEnds, reentryDoesNotBlock, panickedThreadEnds,
   }
@@ -530,13 +593,32 @@ module std_thread_pool {
     initPool(EmptyIsFree, 1, true).expect(not(throttleMatches) and not(invariant))
 
   run boundedQueueGrowsToMaxAndRunsOnCallerTest =
-    initPool(Fixed, 1, true).expect(and {
-      boundedSubmitOutcome(false, 0, 1, 2, 0, 1) == "Started",
-      boundedSubmitOutcome(false, 1, 1, 2, 0, 1) == "Queued",
-      boundedSubmitOutcome(false, 1, 1, 2, 1, 1) == "Started",
-      boundedSubmitOutcome(false, 2, 1, 2, 1, 1) == "RunOnCaller",
-      boundedSubmitOutcome(true, 2, 1, 2, 1, 1) == "Rejected",
-    })
+    initBoundedPool(Fixed, 1, 2, 1, false)
+      .then(submitTo(1)).expect(alive(s) == 1 and onThread(1, 1) and invariant)
+      .then(submit).expect(alive(s) == 1 and s.queue == List(2) and invariant)
+      .then(submitTo(2)).expect(alive(s) == 2 and onThread(3, 2) and s.queue == List(2) and invariant)
+      .then(submit).expect(s.callerRan == Set(4) and s.done == Set(4) and alive(s) == 2 and invariant)
+      .then(closePool).then(submit).expect(s.rejected == Set(5) and invariant)
+
+  run noGrowthPastCoreViolatesTest =
+    initBoundedPool(NoGrowthPastCore, 1, 2, 1, false)
+      .then(submitTo(1)).then(submit).then(submit)
+      .expect(s.callerRan == Set(3) and alive(s) == 1 and not(noPrematureCallerRun) and not(invariant))
+
+  run rejectOnOverflowViolatesTest =
+    initBoundedPool(RejectOnOverflow, 1, 2, 1, false)
+      .then(submitTo(1)).then(submit).then(submitTo(2)).then(submit)
+      .expect(s.rejected == Set(4) and not(overflowRunsOnCaller) and not(invariant))
+
+  run growPastMaxPoolViolatesTest =
+    initBoundedPool(GrowPastMaxPool, 1, 2, 1, false)
+      .then(submitTo(1)).then(submit).then(submitTo(2)).then(submit)
+      .expect(alive(s) == 3 and not(withinLimits) and not(invariant))
+
+  run queuePastCapacityViolatesTest =
+    initBoundedPool(QueuePastCapacity, 1, 2, 1, false)
+      .then(submitTo(1)).then(submit).then(submit)
+      .expect(s.queue == List(2, 3) and not(queueWithinCapacity) and not(invariant))
 }
 
 // The replay gives the pool one input, lets every thread go on until it runs a
@@ -547,6 +629,7 @@ module std_thread_pool_replay {
 
   type Observed = {
     running: Set[int], taken: int, done: Set[int], panicked: Set[int], rejected: Set[int],
+    callerRan: Set[int],
     // The numbers of the threads that ran a task, and how many of them ended.
     // Which of two waiting threads takes a task is the platform's choice.
     threads: Set[int], ended: int,
@@ -565,6 +648,7 @@ module std_thread_pool_replay {
   pure def observe(st: State): Observed = {
     running: SEATS.filter(w => phaseOf(st, w) == Busy).map(w => st.threads.get(w).task),
     taken: st.accepted.size(), done: st.done, panicked: st.panicked, rejected: st.rejected,
+    callerRan: st.callerRan,
     threads: ranBy(st), ended: ranBy(st).exclude(SEATS.map(w => st.threads.get(w).number)).size(),
     full: st.dropped or atFullThrottle(st),
   }
@@ -581,10 +665,16 @@ module std_thread_pool_replay {
 
   action startMode(mode: Mode): bool = {
     nondet core = Set(0, 1, 2).oneOf()
+    nondet queueCap = Set(-1, 1).oneOf()
+    nondet maxPool = (if (queueCap < 0) Set(limitOf(core)) else Set(limitOf(core), 2)).oneOf()
     nondet coreTimeout = Set(true, false).oneOf()
-    nondet timesOut = Set(true, false).oneOf()
-    val st = poolWith(mode, core, coreTimeout, 0, 0)
-    all { coreTimeout or timesOut, s' = st, passes' = timesOut, shown' = observe(st) }
+    nondet timesOut = (if (coreTimeout) Set(true, false) else Set(true)).oneOf()
+    val st = poolWithBounded(mode, core, maxPool, queueCap, coreTimeout, 0, 0)
+    all {
+      s' = st,
+      passes' = timesOut,
+      shown' = observe(st),
+    }
   }
 
   action start = startMode(Fixed)
@@ -595,6 +685,7 @@ module std_thread_pool_replay {
       DropQueuedOnShutdown, AcceptAfterShutdown, NoReplacementAfterPanic, ReentrantExecuteBlocks,
       SilentQueue, CoreExpires, NeverExpires, CountAfterStart,
       SleepersMissShutdown, ReuseIdleBelowCore, PanicKeepsBusy, PanicCountsTwice, EmptyIsFree,
+      NoGrowthPastCore, RejectOnOverflow, GrowPastMaxPool, QueuePastCapacity,
     ).oneOf()
     startMode(mode)
   }
@@ -612,8 +703,13 @@ module std_thread_pool_replay {
   def again: State = if (s.mode == ReentrantExecuteBlocks) { ...s, blocked: true } else submitted(s, true)
 
   action replaySubmit = all { canSubmit, grows(s) or sleepersAlike, becomes(submitted(s, true)) }
-  // Two tasks come before the first one has reached a thread.
-  action replayBurst = all { canSubmit, s.next + 1 < LAST, becomes(submitted(submitted(s, true), true)) }
+  // Two tasks come before the first one has reached a thread. When the queue is
+  // bounded, require no waiting thread so an idle worker cannot race the second
+  // submission and change whether the queue is full.
+  action replayBurst = all {
+    canSubmit, s.next + 1 < LAST, s.queueCap < 0 or count(s, Waiting) == 0,
+    becomes(submitted(submitted(s, true), true)),
+  }
   // The running task `t` submits the next one.
   action replayReenter = {
     nondet t = shown.running.oneOf()
