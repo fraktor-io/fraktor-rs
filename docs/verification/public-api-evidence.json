@@ -2044,6 +2044,15 @@
     ],
     "scope": "Verify PersistentActor recovery (snapshot offer, empty-journal skip, paged replay with writer filter, same-page failure), stale/late reply rejection, timeouts, pending stop deferral, write rejection vs uncertain failure, retention criteria, and per-ID write coordination."
   },
+  "persistence-recovery-permitter": {
+    "mbt": [
+      "persistence-recovery-permitter"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_recovery_permitter.qnt#invariant"
+    ],
+    "scope": "Clean-room interface model and real-path quint-connect MBT replay (with negative-control mutants) verify RecoveryPermitter permit bounds, FIFO pending queue, watch/unwatch lifecycle, premature termination cleanup, and negative-permit error handling, backed by the ported RecoveryPermitterSpec."
+  },
   "persistence-redelivery": {
     "lean": [
       "tools/lean/product/PersistenceDomain/Proofs.lean#redelivery_policy_spec"
@@ -2108,6 +2117,15 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#none_criteria_matches_no_saved_snapshot"
     ],
     "scope": "Match snapshots against inclusive sequence and timestamp bounds and lower the sequence bound to a replay limit in the persistence domain value object and Lean 4."
+  },
+  "persistence-snapshot-store": {
+    "mbt": [
+      "persistence-snapshot-store"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_snapshot_store.qnt#invariant"
+    ],
+    "scope": "Clean-room interface model and real-path quint-connect MBT replay (with negative-control mutants) verify SnapshotStore actor load/save/delete protocol, None-criteria bypass, circuit breaker protection, failed-save cleanup, receivePluginInternal forwarding, publish-plugin-commands, NoSnapshotStore fallback, and snapshot-is-optional recovery fallback, backed by the ported OptionalSnapshotStoreSpec and SnapshotStore tests."
   },
   "persistence-state-and-delivery": {
     "mbt": [
