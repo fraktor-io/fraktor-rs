@@ -104,7 +104,7 @@ impl Locks {
       slot.with(|_| ());
     }
     let tables = self.tables()?;
-    tables.tree.child_of(&tables.user_guardian().path(), "lock-release-probe");
+    tables.user_guardian().child_by_name("lock-release-probe");
     tables.manual.is_empty();
     Some(tables.actor_count())
   }
@@ -311,11 +311,8 @@ fn stopping_a_parent_drops_its_replaced_restart_wait_reason_outside_the_executor
     };
     let cause = RestartCause::of(&failure);
     drop(failure);
-    executor.inner.with(|s| {
-      s.insert_parent_entry(ParentEntry::new(parent.clone(), SupervisorStrategy::one_for_one(3)));
-      let entry = s.parent_entry_mut(&parent).expect("parent entry");
-      entry.waiting = Some(WaitReason::Recreation(cause));
-    });
+    executor.register_parent_strategy(parent.clone(), SupervisorStrategy::one_for_one(3));
+    parent.children_hub().expect("parent hub").set_waiting_for_test(Some(WaitReason::Recreation(cause)));
 
     let stopped = executor.stop_children_and_wait(&parent, WaitReason::Termination);
     assert!(!stopped, "a parent without children does not wait for them");

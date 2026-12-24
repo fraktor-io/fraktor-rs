@@ -15,6 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 use alloc::string::String;
+#[cfg(target_has_atomic = "64")]
+use portable_atomic::{AtomicU64, Ordering};
+
+#[cfg(not(target_has_atomic = "64"))]
+use crate::kernel::id_allocator::IdAllocator;
 
 #[cfg(test)]
 #[path = "child_names_test.rs"]
@@ -33,10 +38,19 @@ const MAX_DIGITS: usize = 11;
 /// Mirrors the `nextName` field of Pekko's `ActorCell` with `randomName`
 /// (`Children.scala:122-130`): each parent counts from zero on its own and
 /// keeps counting across its restarts, and a number becomes a name through
-/// `Helpers.base64` (`Helpers.scala:120-125`).
-#[derive(Clone, Copy, Default)]
+/// `Helpers.base64` (`Helpers.scala:120-125`). Stored per parent with an
+/// atomic counter so drawing a name takes no lock.
 pub(super) struct ChildNames {
-  next: u64,
+  #[cfg(target_has_atomic = "64")]
+  next: AtomicU64,
+  #[cfg(not(target_has_atomic = "64"))]
+  next: IdAllocator,
+}
+
+impl Default for ChildNames {
+  fn default() -> Self {
+    Self::after(0)
+  }
 }
 
 impl ChildNames {
@@ -44,17 +58,24 @@ impl ChildNames {
   /// children, as a pool head whose first routees were named before it
   /// was registered.
   pub(super) fn after(taken: usize) -> Self {
-    Self { next: taken as u64 }
+    #[cfg(target_has_atomic = "64")]
+    {
+      Self { next: AtomicU64::new(taken as u64) }
+    }
+    #[cfg(not(target_has_atomic = "64"))]
+    {
+      Self { next: IdAllocator::new(taken as u64) }
+    }
   }
 
   /// Returns the name for the next unnamed child, `$a`, `$b`, and so on.
-  pub(super) fn next_child(&mut self) -> String {
+  pub(super) fn next_child(&self) -> String {
     Self::child_name(self.take())
   }
 
   /// Returns the name for the next function reference, `$$a`, `$$b`, and so
   /// on, from the same numbers as the children (`Children.scala:82`).
-  pub(super) fn next_function_ref(&mut self) -> String {
+  pub(super) fn next_function_ref(&self) -> String {
     Self::encode("$$", self.take())
   }
 
@@ -70,10 +91,15 @@ impl ChildNames {
     Self::encode("$$", number)
   }
 
-  fn take(&mut self) -> u64 {
-    let number = self.next;
-    self.next += 1;
-    number
+  fn take(&self) -> u64 {
+    #[cfg(target_has_atomic = "64")]
+    {
+      self.next.fetch_add(1, Ordering::Relaxed)
+    }
+    #[cfg(not(target_has_atomic = "64"))]
+    {
+      self.next.next()
+    }
   }
 
   fn encode(prefix: &str, number: u64) -> String {

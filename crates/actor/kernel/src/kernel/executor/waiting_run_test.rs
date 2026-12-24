@@ -220,7 +220,7 @@ fn a_close_that_unwinds_before_the_mailboxes_close_leaves_no_run_behind() {
   let actor = bench.idle_actor();
   let path = bench.executor.system_guardian.path().with_child("failsToClose");
   let reference = next_actor_ref(path, Arc::new(FailsToClose));
-  bench.executor.inner.with(|s| s.function_refs.push(reference));
+  assert!(bench.executor.system_children.add_function_ref(reference).is_ok());
   send(&actor);
 
   bench.executor.mark_fatal();

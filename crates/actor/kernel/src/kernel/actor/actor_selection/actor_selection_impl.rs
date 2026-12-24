@@ -308,7 +308,7 @@ impl ActorSelection {
       let is_last = index + 1 == elements.len();
       match element {
         | SelectionPathElement::Parent => {
-          let Some(parent) = actors.parent_of(&current) else {
+          let Some(parent) = current.parent_if_live() else {
             if !wildcard_fan_out {
               self.post_unresolved(anchor.path(), elements.to_vec(), message, sender, false);
             }
@@ -326,7 +326,7 @@ impl ActorSelection {
         },
         | SelectionPathElement::ChildName(element) => {
           let (name, uid) = split_name_and_uid(element);
-          let Some(child) = actors.get_single_child(&current, name, uid) else {
+          let Some(child) = current.get_single_child(name, uid) else {
             if !wildcard_fan_out {
               self.post_unresolved(anchor.path(), elements.to_vec(), message, sender, false);
             }
@@ -339,11 +339,8 @@ impl ActorSelection {
           current = child;
         },
         | SelectionPathElement::ChildPattern { pattern, .. } => {
-          let matching: Vec<ActorRef> = actors
-            .current_children_of(&current)
-            .into_iter()
-            .filter(|child| pattern.matches(child.path().name()))
-            .collect();
+          let matching: Vec<ActorRef> =
+            current.current_children().into_iter().filter(|child| pattern.matches(child.path().name())).collect();
           if matching.is_empty() {
             if !wildcard_fan_out {
               self.post_unresolved(anchor.path(), elements.to_vec(), message, sender, false);

@@ -22,6 +22,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::kernel::executor::child_names::ChildNames;
 use crate::kernel::routing::router_config::PoolKind;
 use crate::kernel::routing::router_config::RouterConfig;
 
@@ -86,8 +87,7 @@ fn a_pool_head_names_its_later_routees_after_its_first_ones() {
   let head = executor.try_spawn_user(router, Some("pool")).unwrap();
   executor.run_until_idle();
 
-  let first: BTreeSet<String> =
-    executor.actor_tree().children_of(&head.path()).iter().map(|routee| routee.path().name().to_string()).collect();
+  let first: BTreeSet<String> = head.children().iter().map(|routee| routee.path().name().to_string()).collect();
   assert_eq!(first, BTreeSet::from(["$a".to_string(), "$b".to_string(), "$c".to_string()]));
   assert_eq!(executor.spawn_pool_routee(&head, Props::empty()).path().name(), "$d");
 }

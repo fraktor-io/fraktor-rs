@@ -38,7 +38,7 @@ use crate::kernel::{
     test_support::ActorHandle,
     Props,
   },
-  executor::{child_names::ChildNames, guardian::Guardian},
+  executor::child_names::ChildNames,
   sync::Arc,
 };
 
@@ -69,8 +69,8 @@ impl SharedTables {
   /// (`TestActorRef.scala:66-71`). Its name is reserved before that
   /// (`TestActorRef.scala:36-45`).
   #[cfg(feature = "test-support")]
-  fn draft_test_actor(&self, path: ActorPath, props: Props) -> Result<Draft<'_>, ActorCreationError> {
-    let name = self.reserve_child(path)?;
+  fn draft_test_actor(&self, parent: &ActorRef, path: ActorPath, props: Props) -> Result<Draft, ActorCreationError> {
+    let name = self.reserve_child(parent, path)?;
     let verified = self.verify_configuration(&props, name.path())?;
     let mailbox = if props.has_router() { self.plan_mailbox_of(&props) } else { verified };
     Ok(Draft { name, props, mailbox })
@@ -79,7 +79,7 @@ impl SharedTables {
   #[cfg(feature = "test-support")]
   fn try_spawn_test_at(
     &self,
-    draft: Draft<'_>,
+    draft: Draft,
     parent: Option<ActorRef>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
@@ -95,7 +95,7 @@ impl SharedTables {
         return Err(Self::refuse_queue(problem, payload).into());
       },
     };
-    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox.1));
+    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
     let actor = NewActor::new(name, self_ref, ActorRefKind::TestActor, props, mailbox).with_handle(handle);
     self.install_actor(actor, parent, strategy, origin, recheck_parent)
   }
@@ -138,18 +138,17 @@ impl SharedTables {
     // supervisor (`TestActorRef.scala:176`).
     let builtin_parent = self.builtin_user_guardian() == Some(&parent);
     if builtin_parent {
-      let (down, guardian_strategy) =
-        self.inner.with(|s| (s.lifecycle.is_down(Guardian::User), s.guardian_strategy.clone()));
-      if down {
+      if self.is_user_guardian_down() {
         return Err(IllegalStateException::terminating().into());
       }
+      let guardian_strategy = self.guardian_strategy();
       self.require_restart_clock(&guardian_strategy);
     }
     let props = self.resolve_inherited_props(props, Some(&parent));
-    let dispatcher_kind = self.inner.with(|s| Self::dispatcher_kind_in(s, props.dispatcher()));
+    let dispatcher_kind = self.inner.with(|s| self.dispatcher_kind_in(s, props.dispatcher()));
     let label = || name.map_or_else(|| ChildNames::test_actor_name(next_test_actor_number()), str::to_string);
     if builtin_parent {
-      let draft = self.draft_test_actor(parent.path().with_child(&label()), props)?;
+      let draft = self.draft_test_actor(&parent, parent.path().with_child(&label()), props)?;
       handle.set_dispatcher_kind(dispatcher_kind);
       handle.set_dead_letters(self.dead_letters());
       return self.try_spawn_test_at(
@@ -172,13 +171,13 @@ impl SharedTables {
     // (`TestActorRef.scala:37-41` refuses only a `RepointableActorRef`).
     let provided_guardian = self.has_provided_user_guardian() && &parent == self.user_guardian();
     if let Some(created) = self.mailbox_of(&parent).and_then(|mailbox| mailbox.cell_is_created()) {
-      assert!(created || self.is_running(&parent) || provided_guardian, "cannot attach a TestActor to an unstarted top-level actor, ensure that it is started by sending a message and observing the reply");
+      assert!(created || self.is_running_actor(&parent) || provided_guardian, "cannot attach a TestActor to an unstarted top-level actor, ensure that it is started by sending a message and observing the reply");
     }
-    let existing_strategy = self.inner.with(|s| s.parent_entry(&parent).map(|entry| entry.strategy.clone()));
+    let existing_strategy = parent.children_hub().and_then(|hub| hub.strategy());
     let strategy = existing_strategy
       .or_else(|| self.mailbox_of(&parent).and_then(|mailbox| mailbox.cell_strategy()))
       .unwrap_or_else(SupervisorStrategy::default_strategy);
-    let draft = self.draft_test_actor(parent.path().with_child(&label()), props)?;
+    let draft = self.draft_test_actor(&parent, parent.path().with_child(&label()), props)?;
     handle.set_dispatcher_kind(dispatcher_kind);
     handle.set_dead_letters(self.dead_letters());
     self.try_spawn_test_at(draft, Some(parent), strategy, SpawnOrigin::Inherited, name.is_some(), handle)

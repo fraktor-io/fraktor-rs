@@ -266,7 +266,7 @@ impl Scene {
   fn look(&self) -> ModelState {
     let (takes, told) =
       self.system.inner.with(|s| (!s.lifecycle.is_down(Guardian::System), s.lifecycle.is_told(Guardian::System)));
-    let is_listed = |function: &ActorRef| self.system.inner.with(|s| s.function_refs.contains(function));
+    let is_listed = |function: &ActorRef| function.function_ref_state().is_some_and(|state| state.is_live());
     ModelState {
       takes,
       function: match &self.function {

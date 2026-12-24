@@ -22,9 +22,7 @@
 
 //! The watches a function reference keeps itself for [`SharedTables`].
 
-use alloc::vec::Vec;
-
-use super::super::executor_value::{Executor, ExecutorState, SharedTables};
+use super::super::executor_value::{Executor, SharedTables};
 use crate::kernel::{
   actor::{actor_ref::ActorRef, FunctionRef},
   dispatch::SystemMessage,
@@ -34,16 +32,15 @@ impl SharedTables {
   /// Returns whether this executor created the function reference `watcher`
   /// and has since stopped it. A function reference from another executor is
   /// never judged stopped here, since only its owner knows.
-  pub(in super::super) fn is_stopped_own_function(&self, s: &ExecutorState, watcher: &ActorRef) -> bool {
-    watcher.owner_executor() == Some(self.id) && !s.function_refs.contains(watcher)
+  pub(in super::super) fn is_stopped_own_function(&self, watcher: &ActorRef) -> bool {
+    watcher.owner_executor() == Some(self.id) && watcher.function_ref_state().is_some_and(|state| !state.is_live())
   }
 
   /// Runs `work` on the tables of the system that owns `watcher`, where its
-  /// function-ref watch table lives (`FunctionRef.watch` keeps it in the ref
-  /// itself), so the strong, weak and context handles of every system share
-  /// one registration. A call on the owner's own run stays on it; another
-  /// system's handle lends the owner. A watcher whose system is gone keeps
-  /// no table, and `gone` answers.
+  /// system routes live, so the strong, weak and context handles of every
+  /// system share one registration. A call on the owner's own run stays on it;
+  /// another system's handle lends the owner. A watcher whose system is gone
+  /// keeps no table, and `gone` answers.
   fn on_watcher_owner<R>(&self, watcher: &FunctionRef, gone: R, work: impl FnOnce(&SharedTables) -> R) -> R {
     let Some(tables) = watcher.as_actor_ref().system_tables() else { return gone };
     if tables.id == self.id {
@@ -59,21 +56,18 @@ impl SharedTables {
   /// `Terminated` of `target` as a message.
   ///
   /// As in Pekko's `FunctionRef.watch` (`ActorRef.scala:1038-1046`), `watcher`
-  /// notes `target` and then sends it a `Watch`, whether `target` is alive or
-  /// not. So `target` alone decides who hears of its end: it answers a `Watch`
-  /// that finds it ended (#2520).
+  /// notes `target` in its own [`super::FunctionRefState`] and then sends it a
+  /// `Watch`, whether `target` is alive or not. So `target` alone decides who
+  /// hears of its end: it answers a `Watch` that finds it ended (#2520).
   pub(crate) fn function_ref_watch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
     self.on_watcher_owner(watcher, target.clone(), |owner| owner.function_ref_watch_here(watcher, target))
   }
 
   fn function_ref_watch_here(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
     let watcher = watcher.as_actor_ref();
-    self.inner.with(|s| {
-      if !s.function_watching.iter().any(|(held, watched)| held == &watcher && Self::same_watch_target(watched, target))
-      {
-        s.function_watching.push((watcher.clone(), target.clone()));
-      }
-    });
+    if let Some(fn_state) = watcher.function_ref_state() {
+      fn_state.watch_own(target);
+    }
     self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher });
     target.clone()
   }
@@ -87,17 +81,7 @@ impl SharedTables {
 
   fn function_ref_unwatch_here(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
     let watcher = watcher.as_actor_ref();
-    let (dropped, still_watched) = self.inner.with(|s| {
-      let is_pair =
-        |(held, watched): &mut (ActorRef, ActorRef)| held == &watcher && Self::same_watch_target(watched, target);
-      let dropped: Vec<_> = s.function_watching.extract_if(.., is_pair).collect();
-      let still_watched = s
-        .non_cell_watching
-        .iter()
-        .any(|entry| entry.watcher == watcher && Self::same_watch_target(&entry.watchee, target));
-      (dropped, still_watched)
-    });
-    drop(dropped);
+    let still_watched = watcher.function_ref_state().is_some_and(|state| state.unwatch_own(target));
     if !still_watched {
       self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher });
     }
@@ -111,8 +95,6 @@ impl SharedTables {
 
   fn function_ref_is_watching_here(&self, watcher: &FunctionRef, target: &ActorRef) -> bool {
     let watcher = watcher.as_actor_ref();
-    self.inner.with(|s| {
-      s.function_watching.iter().any(|(held, watched)| held == &watcher && Self::same_watch_target(watched, target))
-    })
+    watcher.function_ref_state().is_some_and(|state| state.is_watching_own(target))
   }
 }

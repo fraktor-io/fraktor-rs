@@ -14,6 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use core::mem;
+use portable_atomic::{AtomicBool, Ordering};
+
 use fraktor_actor_kernel_domain::executor::FatalDeliveryState;
 
 use crate::kernel::executor::{end_stage::EndStage, settle_attention::SettleAttention};
@@ -21,7 +24,6 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
 /// One of the three built-in guardians.
-use core::mem;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) enum Guardian {
   /// The user guardian, `/user`.
@@ -115,12 +117,21 @@ pub(in super::super) struct SystemLifecycle {
   scheduler_stopped: bool,
   // Announces outside the executor's lock what a settle can act on.
   attention: Arc<SettleAttention>,
+  // Mirror flags read on lock-free hot paths in `SharedTables`.
+  user_down_flag: Arc<AtomicBool>,
+  user_refuses_flag: Arc<AtomicBool>,
+  guardian_stopping_flag: Arc<AtomicBool>,
 }
 
 impl SystemLifecycle {
   /// A running system: no guardian is going down and no end has begun. Each
   /// change a settle acts on is announced on `attention`.
-  pub(in super::super) fn new(attention: Arc<SettleAttention>) -> Self {
+  pub(in super::super) fn new(
+    attention: Arc<SettleAttention>,
+    user_down_flag: Arc<AtomicBool>,
+    user_refuses_flag: Arc<AtomicBool>,
+    guardian_stopping_flag: Arc<AtomicBool>,
+  ) -> Self {
     Self {
       user_guardian_stopping: false,
       system_guardian_stopping: false,
@@ -149,6 +160,9 @@ impl SystemLifecycle {
       boundary_close_attempted: false,
       scheduler_stopped: false,
       attention,
+      user_down_flag,
+      user_refuses_flag,
+      guardian_stopping_flag,
     }
   }
 
@@ -183,9 +197,13 @@ impl SystemLifecycle {
   }
 
   /// Records that `guardian` is down.
-  pub(in super::super) const fn mark_down(&mut self, guardian: Guardian) {
+  pub(in super::super) fn mark_down(&mut self, guardian: Guardian) {
     match guardian {
-      | Guardian::User => self.user_guardian_down = true,
+      | Guardian::User => {
+        self.user_guardian_down = true;
+        self.user_down_flag.store(true, Ordering::Release);
+        self.user_refuses_flag.store(true, Ordering::Release);
+      },
       | Guardian::System => self.system_guardian_down = true,
       | Guardian::Root => self.root_guardian_down = true,
     }
@@ -205,8 +223,11 @@ impl SystemLifecycle {
 
   /// Records that the user guardian is asked to stop, and returns whether
   /// this is the first time.
-  pub(in super::super) const fn begin_stopping_user_guardian(&mut self) -> bool {
-    !mem::replace(&mut self.user_guardian_stopping, true)
+  pub(in super::super) fn begin_stopping_user_guardian(&mut self) -> bool {
+    let first = !mem::replace(&mut self.user_guardian_stopping, true);
+    self.user_refuses_flag.store(true, Ordering::Release);
+    self.guardian_stopping_flag.store(true, Ordering::Release);
+    first
   }
 
   /// Returns whether the system guardian has been asked to stop.
@@ -216,12 +237,13 @@ impl SystemLifecycle {
 
   /// Records that the system guardian is asked to stop, which also takes it
   /// down, and returns whether this is the first time.
-  pub(in super::super) const fn begin_stopping_system_guardian(&mut self) -> bool {
+  pub(in super::super) fn begin_stopping_system_guardian(&mut self) -> bool {
     if self.system_guardian_stopping {
       return false;
     }
     self.system_guardian_stopping = true;
     self.system_guardian_down = true;
+    self.guardian_stopping_flag.store(true, Ordering::Release);
     true
   }
 

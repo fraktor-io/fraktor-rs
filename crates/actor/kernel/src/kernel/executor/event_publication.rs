@@ -218,9 +218,9 @@ impl SharedTables {
     }
   }
 
-  /// Returns the class of the actor `source` names, while it has an entry.
+  /// Returns the class of the actor `source` names, while it is active.
   pub(crate) fn actor_log_class(&self, source: &ActorRef) -> Option<ActorLogClass> {
-    self.inner.with(|s| s.actors.get(&source.key()).map(|entry| entry.log_class))
+    source.actor_node().filter(|node| node.is_active()).map(|node| node.log_class())
   }
 
   /// Installs the event stream the system publishes its own events to.

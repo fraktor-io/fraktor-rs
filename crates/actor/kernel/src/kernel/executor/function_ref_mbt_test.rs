@@ -439,26 +439,22 @@ impl FunctionRefDriver {
   }
 
   fn is_registered(&self, target: &ActorRef) -> bool {
-    self.executor().inner.with(|s| s.function_refs.contains(target))
+    target.function_ref_state().is_some_and(|state| state.is_live())
   }
 
   fn owned_keys(&self) -> BTreeSet<(i64, i64)> {
     let ids = self.ref_ids.lock();
-    self.executor().inner.with(|s| {
-      s.function_parents
-        .iter()
-        .filter_map(|(reference, owner)| {
-          let id = *ids.get(&reference.key())?;
-          let parent = if owner == &self.actor1 {
-            1
-          } else {
-            assert_eq!(owner, &self.actor2, "tracked ref must belong to one of the model actors");
-            2
-          };
-          Some((id, parent))
-        })
-        .collect()
-    })
+    let mut keys = BTreeSet::new();
+    for (parent_id, parent) in [(1, Some(&self.actor1)), (2, Some(&self.actor2)), (2, self.previous_actor2.as_ref())] {
+      if let Some(hub) = parent.and_then(ActorRef::children_hub) {
+        for reference in hub.snapshot_function_refs() {
+          if let Some(&id) = ids.get(&reference.key()) {
+            keys.insert((id, parent_id));
+          }
+        }
+      }
+    }
+    keys
   }
 
   fn remove_ref_now(&mut self, r: usize) -> Result {

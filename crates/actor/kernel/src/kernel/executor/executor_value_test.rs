@@ -132,6 +132,7 @@ impl Executor {
   pub(crate) fn draw_actor_id_ahead(&self, path: ActorPath) {
     let id = next_actor_id();
     self.inner.with(|s| s.ids_drawn_ahead.push((path, id)));
+    self.has_ids_drawn_ahead.store(true, Ordering::Release);
   }
 }
 
@@ -156,45 +157,54 @@ impl ActorCell {
 }
 
 impl SharedTables {
-  pub(crate) fn actor_tree(&self) -> Arc<ActorTree> {
-    Arc::clone(&self.tree)
+  /// Returns whether `target` runs a frame: its cell is out of its mailbox
+  /// while it handles a message or runs a hook.
+  pub(super) fn is_running(&self, target: &ActorRef) -> bool {
+    if target.actor_node().is_some_and(|node| node.activity().runs_frame()) {
+      return true;
+    }
+    self.has_non_cell_running.load(Ordering::Acquire) && self.inner.with(|s| s.running.contains(&target.key()))
   }
 
   fn actor_count(&self) -> usize {
-    self.inner.with(|s| s.actors.len())
+    self.root_children.active_count() + self.user_children.active_count() + self.system_children.active_count()
   }
 
   fn has_parent_entry(&self, parent: &ActorRef) -> bool {
-    self.inner.with(|s| s.parent_entry(parent).is_some())
-  }
-
-  fn with_parent_entry<R>(&self, parent: &ActorRef, f: impl FnOnce(&ParentEntry) -> R) -> Option<R> {
-    self.inner.with(|s| s.parent_entry(parent).map(f))
+    parent.children_hub().is_some_and(|hub| hub.has_strategy())
   }
 
   /// Returns whether `watcher` watches `target`, by the table of the actor in
-  /// its slot or by the table of the references without a mailbox.
+  /// its slot, the per-`FunctionRef` state, or the table of non-cell references.
   pub(crate) fn is_watching(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
     let key = target.watch_key();
-    watcher
-      .mailbox_endpoint()
-      .and_then(|mailbox| mailbox.with_cell_mut(|cell| cell.death_watch_mut().is_watching(&key)))
-      .unwrap_or_else(|| {
-        self.inner.with(|s| {
-          s.non_cell_watching
-            .iter()
-            .any(|entry| &entry.watcher == watcher && Self::same_watch_target(&entry.watchee, target))
-        })
-      })
+    if let Some(mailbox) = watcher.mailbox_endpoint() {
+      return mailbox.with_cell_mut(|cell| cell.death_watch_mut().is_watching(&key)).unwrap_or(false);
+    }
+    if let Some(fn_state) = watcher.function_ref_state() {
+      return fn_state.is_watching_own(target) || fn_state.is_watching_outside(target);
+    }
+    self.inner.with(|s| {
+      s.non_cell_watching
+        .iter()
+        .any(|entry| &entry.watcher == watcher && Self::same_watch_target(&entry.watchee, target))
+    })
   }
 
   fn put_cell(&self, cell: Box<ActorCell>) {
-    let key = cell.key();
-    let mailbox = self
-      .inner
-      .with(|s| s.actors.get(&key).map(|entry| Arc::clone(&entry.mailbox)))
-      .expect("an actor keeps its entry until it stops");
+    let mailbox = Arc::clone(cell.self_ref().mailbox_endpoint().expect("an actor keeps its mailbox"));
     mailbox.put_back_cell(cell);
+  }
+
+  fn notify_non_cell_watchers(&self, target: &ActorRef, existence_confirmed: bool, address_terminated: bool) {
+    let watched_by = if let Some(watches) = target.guardian_watches() {
+      watches.take_watchers()
+    } else if let Some(state) = target.function_ref_state() {
+      state.take_on_stop().map(|(_, _, watchers)| watchers).unwrap_or_default()
+    } else {
+      Vec::new()
+    };
+    self.tell_non_cell_watchers(target, watched_by, existence_confirmed, address_terminated);
   }
 
   fn queued_to_dead_letters_by_ref(&self, target: &ActorRef) {
@@ -274,9 +284,14 @@ thread_local! {
 /// The system messages waiting in each live mailbox, with their `Debug`
 /// text, which tells a message that stayed from one that arrived.
 fn queued_system_messages(executor: &Executor) -> Vec<(ActorRef, Vec<String>, Vec<SystemMessage>)> {
-  let mailboxes: Vec<(ActorRef, Arc<Mailbox<ActorCell>>)> = executor
-    .inner
-    .with(|s| s.actors.values().map(|entry| (entry.self_ref.clone(), Arc::clone(&entry.mailbox))).collect());
+  let mut mailboxes = Vec::new();
+  for guardian in [&executor.root_guardian, executor.user_guardian(), &executor.system_guardian] {
+    for actor in executor.collect_branch_actors(guardian) {
+      if let Some(mailbox) = actor.mailbox_endpoint() {
+        mailboxes.push((actor.clone(), Arc::clone(mailbox)));
+      }
+    }
+  }
   mailboxes
     .into_iter()
     .map(|(target, mailbox)| {
@@ -922,8 +937,7 @@ fn refused_function_registration_leaves_no_name_counter_for_a_finished_parent() 
 
   let result = system.downgrade().try_add_function_ref(&parent, "refused", |_, _| {});
   assert!(result.is_none());
-  let executor = system.executor_for_test();
-  assert!(!executor.inner.with(|state| state.entryless_child_names.contains_key(&parent.key())));
+  assert!(parent.children_hub().is_some_and(|hub| !hub.has_strategy() && hub.snapshot_function_refs().is_empty()));
 }
 
 #[test]
@@ -1972,7 +1986,18 @@ impl Executor {
   /// count after a spawn-and-stop cycle. This accessor exists only for tests
   /// and is not part of the crate's API.
   pub(crate) fn parent_entry_count(&self) -> usize {
-    self.inner.with(|s| s.actors.values().filter(|entry| entry.supervision.is_some()).count() + s.ref_parents.len())
+    let mut count = usize::from(self.root_children.has_strategy()) + usize::from(self.system_children.has_strategy());
+    if self.user_guardian().mailbox_endpoint().is_none() {
+      count += usize::from(self.user_children.has_strategy());
+    }
+    for guardian in [&self.root_guardian, self.user_guardian(), &self.system_guardian] {
+      for actor in self.collect_branch_actors(guardian) {
+        if actor.children_hub().is_some_and(|hub| hub.has_strategy()) {
+          count += 1;
+        }
+      }
+    }
+    count
   }
 
   pub(crate) fn suspend_count_of(&self, target: &ActorRef) -> Option<usize> {
@@ -2301,7 +2326,11 @@ fn a_stopped_actor_sends_its_stash_to_dead_letters_with_the_original_senders_in_
   executor.run_until_idle();
 
   assert_eq!(*delivered.lock().unwrap(), alloc::vec![(first_sender, "a"), (second_sender, "b")]);
-  let mailboxes: Vec<_> = executor.inner.with(|s| s.actors.values().map(|e| Arc::clone(&e.mailbox)).collect());
+  let mailboxes: Vec<_> = [&executor.root_guardian, executor.user_guardian(), &executor.system_guardian]
+    .into_iter()
+    .flat_map(|guardian| executor.collect_branch_actors(guardian))
+    .filter_map(|actor| actor.mailbox_endpoint().cloned())
+    .collect();
   assert!(mailboxes.iter().all(|m| m.with_cell(|c| c.stash().is_empty()).unwrap_or(true)));
 }
 
@@ -3617,12 +3646,8 @@ mod stage4a {
     }
 
     fn counts(&self) -> [u32; 2] {
-      let executor = self.system.executor_for_test();
-      executor
-        .with_parent_entry(&self.parent, |parent| {
-          [&self.a, &self.b].map(|child| parent.child_record(child).expect("the child is registered").history.count())
-        })
-        .expect("the parent has child records")
+      let hub = self.parent.children_hub().expect("the parent has child records");
+      [&self.a, &self.b].map(|child| hub.child_restart_count_for_test(child).expect("the child is registered"))
     }
 
     fn decide_after_failure(&mut self, failed: &ActorRef) -> Vec<(&'static str, &'static str)> {
@@ -3777,11 +3802,12 @@ mod stage4a {
     (system, parent, child)
   }
 
-  fn child_restart_count(system: &ActorSystem, parent: &ActorRef, child: &ActorRef) -> u32 {
-    let executor = system.executor_for_test();
-    executor
-      .with_parent_entry(parent, |entry| entry.child_record(child).expect("the child is registered").history.count())
+  fn child_restart_count(_system: &ActorSystem, parent: &ActorRef, child: &ActorRef) -> u32 {
+    parent
+      .children_hub()
       .expect("the parent has child records")
+      .child_restart_count_for_test(child)
+      .expect("the child is registered")
   }
 
   fn run_parent_decision_after_child_failure(system: &mut ActorSystem, parent: &ActorRef, child: &ActorRef) {
@@ -3874,7 +3900,7 @@ mod stage4a {
     child.tell("boom", child.clone());
     system.run_until_idle();
     let executor = system.executor_for_test();
-    let after_first = executor.inner.with(|state| state.entry(&child).unwrap().restart_history.count());
+    let after_first = executor.user_children.child_restart_count_for_test(&child).unwrap();
     assert_eq!(after_first, 1);
 
     child.tell("boom", child.clone());
@@ -3883,7 +3909,7 @@ mod stage4a {
     let decision = ManualExecutor::pop(&executor.manual).expect("the top-level failure awaits /user");
     assert!(matches!(*decision.0, super::ManualTask::UserGuardianFailure { .. }));
     run_popped_task(executor, decision);
-    let after_refusal = executor.inner.with(|state| state.entry(&child).unwrap().restart_history.count());
+    let after_refusal = executor.user_children.child_restart_count_for_test(&child).unwrap();
     system.run_until_idle();
     assert!(system.is_actor_terminated(&child));
     assert_eq!(after_refusal, 2);
@@ -4534,9 +4560,7 @@ mod stage4a {
     system.run_until_idle();
 
     parent.tell("boom", parent.clone());
-    let pending = |system: &ActorSystem| {
-      system.executor_for_test().with_parent_entry(&parent, |entry| entry.waits_for_children()) == Some(true)
-    };
+    let pending = |_system: &ActorSystem| parent.children_hub().is_some_and(|hub| hub.waits_for_children());
     for _ in 0..16 {
       if pending(&system) {
         break;
@@ -4560,7 +4584,7 @@ mod stage4a {
 
     assert!(system.is_actor_terminated(&child));
     assert!(!system.is_actor_terminated(&parent));
-    assert_eq!(system.executor_for_test().with_parent_entry(&parent, |entry| entry.waits_for_children()), Some(false));
+    assert_eq!(parent.children_hub().map(|hub| hub.waits_for_children()), Some(false));
     assert_eq!(system.executor_for_test().suspend_count_of(&parent), Some(0));
     assert_eq!(
       entries(&log),
@@ -8277,11 +8301,11 @@ mod actor_creation_configuration {
     let system = ActorSystem::new("TopLevelConfigurationRefusal", Arc::new(ChannelBoundary::new()));
     Executor::lend(system.executor_for_test(), |executor| {
       let name = "candidate";
-      let user = executor.user_guardian().path();
+      let user = executor.user_guardian();
       let actor_count = executor.actor_count();
       let props = Props::empty().with_mailbox("missing-mailbox");
       let result = executor.try_spawn_user(props, Some(name));
-      assert!(!executor.tree.has_child_name(&user, name), "refusal reserved the name");
+      assert!(!user.children_hub().is_some_and(|hub| hub.has_child_name(name)), "refusal reserved the name");
       assert_no_actor_scheduled(executor, actor_count);
       assert!(matches!(result, Err(ActorCreationError::Configuration(_))), "{result:?}");
 
@@ -8339,9 +8363,9 @@ mod actor_creation_configuration {
     system.run_until_idle();
     let weak = system.downgrade();
     let (actor_count, top_level_name_count) = Executor::lend(system.executor_for_test(), |executor| {
-      let user = executor.user_guardian().path();
+      let user = executor.user_guardian();
       assert!(executor.manual.is_empty());
-      (executor.actor_count(), executor.tree.children_of(&user).len())
+      (executor.actor_count(), user.children().len())
     });
 
     let rejected_starts = Arc::new(Mutex::new(0));
@@ -8357,11 +8381,11 @@ mod actor_creation_configuration {
     let rejected = catch_unwind(std_panic::AssertUnwindSafe(|| spawn(invalid)));
 
     Executor::lend(system.executor_for_test(), |executor| {
-      let user = executor.user_guardian().path();
-      let childless = executor.with_parent_entry(&parent, |entry| entry.children.is_empty());
+      let user = executor.user_guardian();
+      let childless = parent.children_hub().map(|hub| !hub.has_cell_children());
       assert_eq!(childless, Some(true), "refusal registered a child");
       assert!(executor.children_of(&parent).is_empty(), "refusal reserved a child name");
-      assert_eq!(executor.tree.children_of(&user).len(), top_level_name_count, "refusal reserved a top-level name");
+      assert_eq!(user.children().len(), top_level_name_count, "refusal reserved a top-level name");
       assert_no_actor_scheduled(executor, actor_count);
     });
 
@@ -8457,14 +8481,19 @@ mod actor_creation_configuration {
         system.run_until_idle();
       }
       let snapshot = |executor: &Executor| {
-        let user = executor.user_guardian().path();
+        let user = executor.user_guardian();
+        let with_sys_msgs = [&executor.root_guardian, executor.user_guardian(), &executor.system_guardian]
+          .into_iter()
+          .flat_map(|guardian| executor.collect_branch_actors(guardian))
+          .filter(|actor| actor.mailbox_endpoint().is_some_and(|mailbox| mailbox.has_system_messages()))
+          .count();
         (
-          executor.tree.children_of(&user).len(),
+          user.children().len(),
           executor.has_parent_entry(&parent),
           executor.children_of(&parent).len(),
           executor.actor_count(),
           executor.manual.is_empty(),
-          executor.inner.with(|s| s.actors.values().filter(|actor| actor.mailbox.has_system_messages()).count()),
+          with_sys_msgs,
         )
       };
       let before = Executor::lend(system.executor_for_test(), snapshot);
@@ -8687,20 +8716,15 @@ mod actor_creation_configuration {
       let mut system = system_with_dispatch_settings(settings);
       let name = "router";
       // A default system already holds its dead letter listener actor and
-      // the system guardian's child table; the refusal must add neither.
-      let (actors_before, parents_before) = Executor::lend(system.executor_for_test(), |executor| {
-        (executor.actor_count(), executor.inner.with(|s| s.ref_parents.len()))
-      });
+      // the guardians' child tables; the refusal must add neither.
+      let (actors_before, parents_before) =
+        Executor::lend(system.executor_for_test(), |executor| (executor.actor_count(), executor.parent_entry_count()));
       let refused =
         catch_unwind(std_panic::AssertUnwindSafe(|| system.actor_of_named(router_with_dispatcher(Some("")), name)));
       Executor::lend(system.executor_for_test(), |executor| {
-        let user = executor.user_guardian().path();
-        assert!(!executor.tree.has_child_name(&user, name), "{alias}: refusal reserved the name");
-        assert_eq!(
-          executor.inner.with(|s| s.ref_parents.len()),
-          parents_before,
-          "{alias}: refusal registered a parent"
-        );
+        let user = executor.user_guardian();
+        assert!(!user.children_hub().is_some_and(|hub| hub.has_child_name(name)), "{alias}: refusal reserved the name");
+        assert_eq!(executor.parent_entry_count(), parents_before, "{alias}: refusal registered a parent");
         assert_no_actor_scheduled(executor, actors_before);
       });
       assert!(system.actor_of_named(router_with_dispatcher(None), name).is_ok(), "{alias}: valid same-name retry");
@@ -8902,12 +8926,13 @@ mod actor_creation_configuration {
       let child = ActorContext::new(&parent, parent.clone(), executor, &mut stack, &mut local)
         .actor_of(Props::empty(), name)
         .unwrap();
-      executor.with_parent_entry(&parent, |parent_entry| {
-        let records: Vec<_> = parent_entry.children.iter().collect();
-        assert_eq!(records.len(), 1);
-        assert_eq!(records[0].child, child);
-        assert!(records[0].spawn_strategy.is_none(), "retry must inherit the current parent strategy");
-      });
+      let hub = parent.children_hub().expect("parent hub");
+      assert_eq!(hub.children(), [child.clone()]);
+      assert_eq!(
+        hub.child_spawn_strategy_is_none_for_test(&child),
+        Some(true),
+        "retry must inherit the current parent strategy"
+      );
       assert!(executor.mailbox_of(&child).unwrap().has_system_messages(), "retry must queue Create");
     });
   }
@@ -9322,31 +9347,28 @@ mod stage4c2_tests {
     let fn_ref = executor.add_function_ref(&parent, |_, _| {});
     let fn_name = fn_ref.path().name().to_string();
 
-    let tree = executor.actor_tree();
-    assert_eq!(tree.children_of(&parent.path()), vec![cell_a.clone(), cell_b.clone()]);
-    assert_eq!(tree.child_of(&parent.path(), "alpha"), Some(cell_a.clone()));
-    assert_eq!(tree.child_of(&parent.path(), "beta"), Some(cell_b.clone()));
-    assert_eq!(tree.child_of(&parent.path(), &fn_name), None);
+    assert_eq!(parent.children(), vec![cell_a.clone(), cell_b.clone()]);
+    assert_eq!(parent.child_by_name("alpha"), Some(cell_a.clone()));
+    assert_eq!(parent.child_by_name("beta"), Some(cell_b.clone()));
+    assert_eq!(parent.child_by_name(&fn_name), None);
     assert_eq!(
-      tree.get_single_child(&parent, "alpha", crate::kernel::actor::actor_ref::UidSelector::ANY),
+      parent.get_single_child("alpha", crate::kernel::actor::actor_ref::UidSelector::ANY),
       Some(cell_a.clone())
     );
     assert_eq!(
-      tree.get_single_child(&parent, &fn_name, crate::kernel::actor::actor_ref::UidSelector::ANY),
+      parent.get_single_child(&fn_name, crate::kernel::actor::actor_ref::UidSelector::ANY),
       Some(fn_ref.as_actor_ref())
     );
 
     let parent_ref = parent.clone();
-    let parent_path = parent.path();
-    let tree_for_thread = Arc::clone(&tree);
     let expected_children = vec![cell_a, cell_b];
     let expected_fn = fn_ref.as_actor_ref();
     thread::scope(|scope| {
       scope.spawn(move || {
         for _ in 0..64 {
-          assert_eq!(tree_for_thread.children_of(&parent_path), expected_children);
+          assert_eq!(parent_ref.children(), expected_children);
           assert_eq!(
-            tree_for_thread.get_single_child(&parent_ref, &fn_name, crate::kernel::actor::actor_ref::UidSelector::ANY),
+            parent_ref.get_single_child(&fn_name, crate::kernel::actor::actor_ref::UidSelector::ANY),
             Some(expected_fn.clone())
           );
         }
@@ -9354,10 +9376,7 @@ mod stage4c2_tests {
     });
 
     executor.remove_function_ref(&parent, &fn_ref);
-    assert_eq!(
-      tree.get_single_child(&parent, fn_ref.path().name(), crate::kernel::actor::actor_ref::UidSelector::ANY),
-      None
-    );
+    assert_eq!(parent.get_single_child(fn_ref.path().name(), crate::kernel::actor::actor_ref::UidSelector::ANY), None);
   }
 
   #[test]
@@ -9365,18 +9384,17 @@ mod stage4c2_tests {
     let executor = stage4c2_executor();
     let user = executor.user_guardian().clone();
     let top = executor.try_spawn_user(Props::empty(), Some("shared-name")).unwrap();
-    let tree = executor.actor_tree();
 
-    assert!(tree.has_child_name(&user.path(), "shared-name"));
-    assert_eq!(tree.child_of(&user.path(), "shared-name"), Some(top.clone()));
+    assert!(user.children_hub().is_some_and(|hub| hub.has_child_name("shared-name")));
+    assert_eq!(user.child_by_name("shared-name"), Some(top.clone()));
     assert!(executor
       .try_spawn_child_from_weak(&user, Props::empty(), Some("shared-name"), SupervisorStrategy::default_strategy())
       .is_err());
 
     executor.stop(&top);
     executor.run_until_idle();
-    assert!(!tree.has_child_name(&user.path(), "shared-name"));
-    assert_eq!(tree.child_of(&user.path(), "shared-name"), None);
+    assert!(!user.children_hub().is_some_and(|hub| hub.has_child_name("shared-name")));
+    assert_eq!(user.child_by_name("shared-name"), None);
   }
 
   #[test]
@@ -9442,9 +9460,8 @@ mod stage4c2_tests {
 
     let fn_ref = executor.add_function_ref(&parent, |_, _| {});
     let shared_name = fn_ref.path().name().to_string();
-    let tree = executor.actor_tree();
     assert_eq!(
-      tree.get_single_child(&parent, &shared_name, crate::kernel::actor::actor_ref::UidSelector::ANY),
+      parent.get_single_child(&shared_name, crate::kernel::actor::actor_ref::UidSelector::ANY),
       Some(fn_ref.as_actor_ref())
     );
 
@@ -9453,7 +9470,7 @@ mod stage4c2_tests {
     let cell_child =
       executor.spawn_child(&parent, Props::empty(), Some(&shared_name), SupervisorStrategy::default_strategy());
     assert_eq!(
-      tree.get_single_child(&parent, &shared_name, crate::kernel::actor::actor_ref::UidSelector::ANY),
+      parent.get_single_child(&shared_name, crate::kernel::actor::actor_ref::UidSelector::ANY),
       Some(cell_child)
     );
   }
@@ -9484,7 +9501,7 @@ mod stage4c2_tests {
     let name_taken = outcomes.iter().filter(|r| matches!(r, Err(ActorCreationError::InvalidName(_)))).count();
     assert_eq!(successes, 1, "exactly one concurrent spawn must win the child name: {outcomes:?}");
     assert_eq!(name_taken, 3, "every losing spawn must fail with InvalidActorNameException: {outcomes:?}");
-    assert_eq!(executor.actor_tree().children_of(&parent.path()).len(), 1);
+    assert_eq!(parent.children().len(), 1);
   }
 
   struct DropCounter(Arc<AtomicUsize>);
@@ -9517,17 +9534,19 @@ mod stage4c2_tests {
     assert_eq!(taken.to_string(), "actor name [dup] is not unique!");
     assert_eq!(name_taken_drops.load(Ordering::SeqCst), 1, "rejected name_taken spawn must let go of the recipe");
 
-    // 2. Commit rejection path (terminating / removed parent): stored cell + mailbox must be dropped immediately.
-    executor.stop(&parent);
-    executor.run_until_idle();
+    // 2. Commit rejection path (terminating / removed parent): draft taken before stop,
+    // committed after stop; stored cell + mailbox must be dropped immediately without cycle.
     let commit_reject_drops = Arc::new(AtomicUsize::new(0));
     let token = DropCounter(Arc::clone(&commit_reject_drops));
     let props = Props::new(move || {
       let _keep = &token;
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
+    let drafted = executor.draft(parent.path().with_child("after-stop"), props, Some(&parent)).unwrap();
+    executor.stop(&parent);
+    executor.run_until_idle();
     let rejected = executor.try_spawn_at(
-      executor.draft(parent.path().with_child("after-stop"), props, Some(&parent)).unwrap(),
+      drafted,
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9540,7 +9559,10 @@ mod stage4c2_tests {
       1,
       "commit-rejected spawn must break the mailbox <-> cell cycle"
     );
-    assert!(executor.actor_tree().child_of(&parent.path(), "after-stop").is_none());
+    assert!(parent.child_by_name("after-stop").is_none());
+    // 3. Drafting against an already-stopped parent is rejected immediately at reservation.
+    let after_stop_draft = executor.draft(parent.path().with_child("after-stop"), Props::empty(), Some(&parent));
+    assert!(matches!(after_stop_draft, Err(ActorCreationError::IllegalState(_))));
   }
 
   #[test]
@@ -9549,12 +9571,13 @@ mod stage4c2_tests {
     let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
     executor.run_until_idle();
 
+    let drafted = executor.draft(parent.path().with_child("orphan"), Props::empty(), Some(&parent)).unwrap();
     executor.stop(&parent);
     executor.run_until_idle();
     assert!(!executor.has_parent_entry(&parent));
 
     let result = executor.try_spawn_at(
-      executor.draft(parent.path().with_child("orphan"), Props::empty(), Some(&parent)).unwrap(),
+      drafted,
       Some(parent.clone()),
       SupervisorStrategy::default_strategy(),
       SpawnOrigin::Inherited,
@@ -9563,7 +9586,7 @@ mod stage4c2_tests {
     );
     assert!(matches!(result, Err(ActorCreationError::IllegalState(_))));
     assert!(!executor.has_parent_entry(&parent), "rejected commit must not recreate a deleted ParentEntry");
-    assert!(executor.actor_tree().child_of(&parent.path(), "orphan").is_none());
+    assert!(parent.child_by_name("orphan").is_none());
   }
 
   #[test]
@@ -10196,7 +10219,7 @@ mod stage4c2_tests {
     }
 
     // An actor runs a frame while its delivery is open.
-    let is_running = |actor: &ActorRef| shared.inner.with(|s| s.runs_frame(actor.key()));
+    let is_running = |actor: &ActorRef| shared.is_running(actor);
 
     // Actor A exits first while Actor B is still running.
     a_release_tx.send(()).expect("actor A must be waiting for release");
@@ -10626,7 +10649,7 @@ mod parallel_isolation_c1_to_c4_tests {
   }
 
   /// C1 (#1224, #2197): `hook_child_creation_refused` is tracked per parent
-  /// actor key so a refusal recorded for parent A never leaks into parent B.
+  /// `ChildrenHub` so a refusal recorded for parent A never leaks into parent B.
   #[test]
   fn c1_hook_child_creation_refused_is_isolated_per_parent() {
     let executor = new_executor("IsolationC1");
@@ -10634,21 +10657,11 @@ mod parallel_isolation_c1_to_c4_tests {
     let parent_b = executor.try_spawn_user(Props::new(|| IdleActor), None).unwrap();
     executor.run_until_idle();
 
-    let key_a = parent_a.key();
-    let key_b = parent_b.key();
-    assert_ne!(key_a, key_b);
-
-    executor.inner.with(|s| {
-      s.hook_child_creation_refused.insert(key_a);
-    });
-    assert!(
-      !executor.inner.with(|s| s.hook_child_creation_refused.remove(&key_b)),
-      "refusal on parent A must not mark parent B refused"
-    );
-    assert!(
-      executor.inner.with(|s| s.hook_child_creation_refused.remove(&key_a)),
-      "parent A keeps its own refusal mark until consumed"
-    );
+    let hub_a = parent_a.children_hub().expect("parent A hub");
+    let hub_b = parent_b.children_hub().expect("parent B hub");
+    hub_a.note_hook_child_creation_refused();
+    assert!(!hub_b.swap_hook_child_creation_refused(false), "refusal on parent A must not mark parent B refused");
+    assert!(hub_a.swap_hook_child_creation_refused(false), "parent A keeps its own refusal mark until consumed");
   }
 
   /// C2 (#1224, #2197): `InRunGuard` tracks its run frame per execution

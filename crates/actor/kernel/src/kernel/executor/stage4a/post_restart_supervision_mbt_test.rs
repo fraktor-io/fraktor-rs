@@ -314,8 +314,8 @@ impl Actor for Child {
   }
 }
 
-fn restart_requests(tables: &SharedTables, parent: &ActorRef, child: &ActorRef) -> Option<u32> {
-  tables.with_parent_entry(parent, |entry| entry.child_record(child).map(|record| record.history.count())).flatten()
+fn restart_requests(_tables: &SharedTables, parent: &ActorRef, child: &ActorRef) -> Option<u32> {
+  parent.children_hub().and_then(|hub| hub.child_restart_count_for_test(child))
 }
 
 /// The strategy of the parent: its decider answers from the script.

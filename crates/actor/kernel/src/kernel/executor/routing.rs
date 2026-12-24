@@ -473,7 +473,7 @@ impl SharedTables {
   /// actor.
   pub(super) fn try_spawn_router(
     &self,
-    draft: Draft<'_>,
+    draft: Draft,
     parent: Option<ActorRef>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
@@ -514,8 +514,8 @@ impl SharedTables {
         move || RouterHeadActor { routed: Some(Arc::clone(&routed)), mode: RouterHeadMode::Group }
       });
       let head_props = Self::head_failing_with_queue(head_props, &mailbox);
-      let head_ref = ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&routed))
-        .with_kind(ActorRefKind::RouterHead);
+      let head_ref =
+        ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed)).with_kind(ActorRefKind::RouterHead);
       // The head has its routees before it starts (`routing/RoutedActorCell.scala:114-128`), which its
       // parent may do before this creation goes on.
       let group_routees = paths
@@ -611,16 +611,15 @@ impl SharedTables {
       }
     });
     let head_props = Self::head_failing_with_queue(head_props, &mailbox);
-    let head_ref = ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&routed));
-    let head_key = head_ref.key();
-    self.inner.with(|s| s.entryless_child_names.insert(head_key, ChildNames::after(first_routees)));
+    let head_ref = ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed));
     let parent_for_cleanup = parent.clone();
     let head_ref_for_abort = head_ref.clone();
-    let head = NewActor::new(name, head_ref, ActorRefKind::RouterHead, head_props, (setup, mailbox)).with_pool(waiting);
+    let head = NewActor::new(name, head_ref, ActorRefKind::RouterHead, head_props, (setup, mailbox))
+      .with_pool(waiting)
+      .with_child_names_after(first_routees);
     let head_ref = match self.install_actor(head, parent, strategy, origin, recheck_parent) {
       | Ok(head_ref) => head_ref,
       | Err(error) => {
-        self.inner.with(|s| s.entryless_child_names.remove(&head_key));
         if let Some(first) = first {
           first.abandon();
         }
@@ -663,8 +662,8 @@ impl SharedTables {
     let dispatcher_id = format!("BalancingPool-{deploy_path}");
     let deploy_config_path = format!("pekko.actor.deployment.{deploy_path}.pool-dispatcher");
     self.inner.with(|s| {
-      if matches!(Self::lookup_dispatcher_in(s, Some(&dispatcher_id)), DispatcherLookup::Undefined) {
-        let settings = s.deployer.pool_dispatcher_settings(&deploy_config_path);
+      if matches!(self.lookup_dispatcher_in(s, Some(&dispatcher_id)), DispatcherLookup::Undefined) {
+        let settings = self.deployer.pool_dispatcher_settings(&deploy_config_path);
         s.dispatchers.register_balancing_dispatcher(dispatcher_id.clone(), settings);
       }
     });
@@ -752,9 +751,8 @@ impl SharedTables {
   fn start_held_pool_routees(&self, head: &ActorRef, pool: PoolRoutees) -> Result<(), ConfigurationException> {
     let mut initial_routees = Vec::with_capacity(pool.routees.len());
     for PreparedRoutee { path, props, mailbox } in pool.routees {
-      let routee_ref =
-        ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox.1));
-      let installed = self.reserve_child(path).map_err(ActorCreationError::from).and_then(|name| {
+      let routee_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path.clone(), Arc::clone(&mailbox.1));
+      let installed = self.reserve_child(head, path).and_then(|name| {
         let routee = NewActor::new(name, routee_ref, ActorRefKind::Child, props, mailbox);
         let strategy = SupervisorStrategy::default_strategy();
         self.install_actor(routee, Some(head.clone()), strategy, SpawnOrigin::Inherited, false)
@@ -887,7 +885,7 @@ impl SharedTables {
   /// `ActorRefProvider.scala:525-529`). The head never started, so it is
   /// released as unstarted before the guardian stops.
   pub(super) fn fail_guardian_for_routees(&self, guardian: &ActorRef, head: &ActorRef, error: ConfigurationException) {
-    self.abort_unstarted_child(head.key());
+    self.abort_unstarted_child(head);
     let message = error.to_string();
     let cause = ErrorCause::from_payload(Box::new(error));
     self.guardian_failed(guardian, CONFIGURATION_CAUSE, Some(&message), Some(cause));

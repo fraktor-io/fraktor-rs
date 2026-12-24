@@ -16,8 +16,11 @@
 
 //! Where a handle sends its messages.
 
-use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_ref::{ActorRef, WeakActorRef};
 use crate::kernel::dispatch::{mailbox::Mailbox, SystemMessage};
+use crate::kernel::executor::children::ChildrenHub;
+use crate::kernel::executor::function_ref::FunctionRefState;
+use crate::kernel::executor::guardian::GuardianWatches;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::executor::BoundaryGate;
 use crate::kernel::executor::ShardBoundary;
@@ -44,6 +47,16 @@ pub(crate) struct RoutedBoundary {
   /// The key of the actor that created the handle, when it is a function
   /// reference created under that actor.
   pub(crate) parent_key: Option<(u64, u32)>,
+  /// Weak handle to the parent actor or guardian (`None` for the root guardian
+  /// or temporary repliers).
+  pub(crate) parent: Option<WeakActorRef>,
+  /// Per-guardian children container, present on the built-in guardians
+  /// (`/`, `/user`, `/system`).
+  pub(crate) children: Option<Arc<ChildrenHub>>,
+  /// Per-`FunctionRef` watch and liveness state, present on function references.
+  pub(crate) function_ref: Option<Arc<FunctionRefState>>,
+  /// Per-guardian `watched_by` table, present on the built-in guardians.
+  pub(crate) guardian_watches: Option<Arc<GuardianWatches>>,
 }
 
 impl RoutedBoundary {

@@ -50,6 +50,7 @@ use crate::kernel::{
     pool::PoolAttachment,
     RunLimits, SystemMessage, Throughput,
   },
+  executor::children::ActorNode,
   message::Envelope,
   sync::{
     atomic_list::{AtomicList, EarliestFirst},
@@ -174,6 +175,8 @@ pub(crate) struct Mailbox<C> {
   unstarted: Option<Arc<UnstartedQueue>>,
   /// The actor that created this mailbox's actor, which outlives its cell.
   pub(crate) creator: CreatorKey,
+  /// Per-actor metadata and children container attached when the actor is installed.
+  node: spin::Once<Arc<ActorNode>>,
 }
 
 impl<C> Mailbox<C> {
@@ -182,6 +185,17 @@ impl<C> Mailbox<C> {
     if let Some(reservations) = &self.reservations {
       reservations.release();
     }
+  }
+
+  /// Attaches this actor's per-actor metadata and children container once at
+  /// actor installation.
+  pub(crate) fn attach_node(&self, node: Arc<ActorNode>) {
+    self.node.call_once(|| node);
+  }
+
+  /// Returns this actor's attached [`ActorNode`], once installed.
+  pub(crate) fn actor_node(&self) -> Option<&Arc<ActorNode>> {
+    self.node.get()
   }
 }
 
@@ -240,6 +254,7 @@ impl<C: MailboxCell> Mailbox<C> {
       failure_catcher: None,
       unstarted: None,
       creator: CreatorKey::new(),
+      node: spin::Once::new(),
     }
   }
 

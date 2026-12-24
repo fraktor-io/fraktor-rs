@@ -58,7 +58,7 @@ impl ExecutorState {
     if let Some((old_deadline, old_seq)) = self.receive_timeout_indexed.remove(&key) {
       self.receive_timeout_index.remove(&(old_deadline, old_seq));
     }
-    if let Some(state) = self.receive_timeouts.get(&key) {
+    if let Some((state, _)) = self.receive_timeouts.get(&key) {
       if let Some((deadline, _)) = state.scheduled() {
         self.timer_seq += 1;
         let seq = self.timer_seq;
@@ -73,7 +73,7 @@ impl ExecutorState {
     let keys: Vec<ActorKey> = self.receive_timeout_indexed.keys().copied().collect();
     for key in keys {
       let moved = match self.receive_timeouts.get_mut(&key) {
-        | Some(state) => match state.scheduled() {
+        | Some((state, _)) => match state.scheduled() {
           | Some((deadline, _)) => {
             let remaining = deadline.saturating_sub(previous_now);
             match installed_now.checked_add(remaining) {
@@ -98,11 +98,15 @@ impl ExecutorState {
   pub(super) fn take_receive_timeout(&mut self, (deadline, seq): (Duration, u64)) -> Option<DueReceiveTimeout> {
     let (key, version) = self.receive_timeout_index.remove(&(deadline, seq))?;
     self.receive_timeout_indexed.remove(&key);
-    let state = self.receive_timeouts.get_mut(&key)?;
+    let (state, weak_target) = self.receive_timeouts.get_mut(&key)?;
     let (_, timeout) = state.scheduled().filter(|&(at, _)| at == deadline && state.version() == version)?;
     state.mark_fired();
-    let entry = self.actors.get(&key)?;
-    Some(DueReceiveTimeout { target: entry.self_ref.clone(), timeout, slot: entry.mailbox.pool_slot() })
+    let target = weak_target.upgrade()?;
+    if !target.actor_node().is_some_and(|node| node.is_active()) {
+      return None;
+    }
+    let slot = target.mailbox_endpoint().and_then(|mailbox| mailbox.pool_slot());
+    Some(DueReceiveTimeout { target, timeout, slot })
   }
 }
 
@@ -243,16 +247,21 @@ impl SharedTables {
     }
   }
 
-  /// Records the receive timeout `key`'s actor set last.
-  pub(crate) fn set_receive_timeout(&self, key: ActorKey, timeout: ReceiveTimeoutSetting) {
+  /// Records the receive timeout `actor` set last.
+  pub(crate) fn set_receive_timeout(&self, actor: &ActorRef, timeout: ReceiveTimeoutSetting) {
+    let key = actor.key();
+    if let Some(node) = actor.actor_node() {
+      node.activity().note_receive_timeout_set();
+    }
+    let weak = actor.downgrade();
     self.inner.with(|s| {
-      if let Some(entry) = s.actors.get(&key) {
-        entry.activity.note_receive_timeout_set();
-      }
       match s.receive_timeouts.get_mut(&key) {
-        | Some(state) => state.set_receive_timeout(timeout),
+        | Some((state, target)) => {
+          state.set_receive_timeout(timeout);
+          *target = weak;
+        },
         | None => {
-          s.receive_timeouts.insert(key, ReceiveTimeoutState::new(timeout));
+          s.receive_timeouts.insert(key, (ReceiveTimeoutState::new(timeout), weak));
         },
       }
       if self.custom_scheduler.is_none() {
@@ -264,7 +273,9 @@ impl SharedTables {
   /// Returns the receive timeout `key`'s actor set last, or
   /// [`ReceiveTimeoutSetting::Undefined`] when it never set one.
   pub(crate) fn receive_timeout_setting(&self, key: ActorKey) -> ReceiveTimeoutSetting {
-    self.inner.with(|s| s.receive_timeouts.get(&key).map_or(ReceiveTimeoutSetting::Undefined, |state| state.setting()))
+    self
+      .inner
+      .with(|s| s.receive_timeouts.get(&key).map_or(ReceiveTimeoutSetting::Undefined, |(state, _)| state.setting()))
   }
 
   /// Runs `cancelReceiveTimeoutIfNeeded` for the handling of one message
@@ -273,7 +284,7 @@ impl SharedTables {
     let (version, cancelled) = self.inner.with(|s| {
       let mut cancelled = None;
       let version = match s.receive_timeouts.get_mut(&key) {
-        | Some(state) => {
+        | Some((state, _)) => {
           if influences {
             state.cancel_task();
             cancelled = s.receive_timeout_tasks.remove(&key);
@@ -296,7 +307,7 @@ impl SharedTables {
   /// Runs `checkReceiveTimeoutIfNeeded` after one handling of `key`'s actor.
   fn receive_timeout_after(&self, key: ActorKey, influences: bool, before: u32) -> Result<(), String> {
     let (present, changed) = self.inner.with(|s| {
-      let changed = s.receive_timeouts.get(&key).map_or(0, |state| state.version()) != before;
+      let changed = s.receive_timeouts.get(&key).map_or(0, |(state, _)| state.version()) != before;
       (s.receive_timeouts.contains_key(&key), changed)
     });
     if present || changed {
@@ -323,7 +334,7 @@ impl SharedTables {
       return self.check_receive_timeout_with_custom_scheduler(key, reschedule, scheduler);
     }
     let (zero_timeout, finite) = self.inner.with(|s| {
-      let setting = s.receive_timeouts.get(&key).map(|state| state.setting());
+      let setting = s.receive_timeouts.get(&key).map(|(state, _)| state.setting());
       (
         matches!(setting, Some(ReceiveTimeoutSetting::Finite(timeout)) if timeout == Duration::ZERO),
         matches!(setting, Some(ReceiveTimeoutSetting::Finite(_))),
@@ -331,16 +342,13 @@ impl SharedTables {
     });
     if zero_timeout {
       let send_target = self.inner.with(|s| {
-        let send_now = match s.receive_timeouts.get_mut(&key) {
-          | Some(state) => state.check_zero_timeout(reschedule),
-          | None => false,
+        let Some((state, weak_target)) = s.receive_timeouts.get_mut(&key) else {
+          return None;
         };
+        let send_now = state.check_zero_timeout(reschedule);
+        let weak = send_now.then(|| weak_target.clone());
         s.sync_receive_timeout_index(key);
-        if send_now {
-          s.actors.get(&key).map(|entry| entry.self_ref.clone())
-        } else {
-          None
-        }
+        weak.and_then(|weak| weak.upgrade()).filter(|target| target.actor_node().is_some_and(|node| node.is_active()))
       });
       if let Some(target) = send_target {
         let sender = self.dead_letters();
@@ -360,7 +368,7 @@ impl SharedTables {
       let mut rejection = None;
       let mut scheduled_timeout = None;
       let tick_duration = s.scheduler_tick_duration;
-      if let Some(state) = s.receive_timeouts.get_mut(&key) {
+      if let Some((state, _)) = s.receive_timeouts.get_mut(&key) {
         if state.needs_schedule(reschedule) {
           state.clear_scheduled();
           let timeout = match state.setting() {
@@ -382,7 +390,7 @@ impl SharedTables {
         let origin = self.scheduler.wheel_origin_nanos(now);
         wheel_deadline_rounded(origin, now, timeout, tick_duration)
       });
-      if let Some(state) = s.receive_timeouts.get_mut(&key) {
+      if let Some((state, _)) = s.receive_timeouts.get_mut(&key) {
         state.check(reschedule, deadline);
       }
       s.sync_receive_timeout_index(key);
@@ -430,7 +438,7 @@ impl SharedTables {
     scheduler: &Arc<dyn Scheduler>,
   ) -> Result<(), String> {
     let (old, plan) = self.inner.with(|s| {
-      let Some(state) = s.receive_timeouts.get_mut(&key) else {
+      let Some((state, weak_target)) = s.receive_timeouts.get_mut(&key) else {
         return (s.receive_timeout_tasks.remove(&key), None);
       };
       let ReceiveTimeoutSetting::Finite(timeout) = state.setting() else {
@@ -441,10 +449,14 @@ impl SharedTables {
         return (None, None);
       }
       state.check(reschedule, Some(Duration::ZERO));
+      let target =
+        weak_target.upgrade().filter(|target| target.actor_node().is_some_and(|node| node.is_active())).map(|target| {
+          let slot = target.mailbox_endpoint().and_then(|mailbox| mailbox.pool_slot());
+          (target, slot)
+        });
       s.timer_seq += 1;
       let token = s.timer_seq;
       let old = s.receive_timeout_tasks.insert(key, (token, None));
-      let target = s.actors.get(&key).map(|entry| (entry.self_ref.clone(), entry.mailbox.pool_slot()));
       let shared = s.self_shared.clone();
       (old, target.map(|(target, slot)| (token, timeout, target, slot, shared)))
     });
@@ -481,7 +493,7 @@ impl SharedTables {
           if !s.receive_timeout_tasks.get(&key).is_some_and(|e| e.0 == token) {
             return None;
           }
-          if let Some(state) = s.receive_timeouts.get_mut(&key) {
+          if let Some((state, _)) = s.receive_timeouts.get_mut(&key) {
             state.clear_scheduled();
           }
           s.receive_timeout_tasks.remove(&key)
@@ -505,7 +517,7 @@ impl SharedTables {
       if !s.receive_timeout_tasks.get(&key).is_some_and(|entry| entry.0 == token) {
         return None;
       }
-      if let Some(state) = s.receive_timeouts.get_mut(&key) {
+      if let Some((state, _)) = s.receive_timeouts.get_mut(&key) {
         state.mark_fired();
       }
       s.receive_timeout_tasks.remove(&key)

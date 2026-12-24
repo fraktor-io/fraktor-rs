@@ -64,9 +64,9 @@ impl SharedTables {
       | Err(payload) => resume_panic(payload),
     };
     let path = self.root.with_child("system").with_child(name);
-    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox.1));
+    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
     let parent = self.system_guardian.clone();
     let strategy = SupervisorStrategy::default_strategy();
-    self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props)
+    self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props, false)
   }
 }

@@ -45,9 +45,9 @@ fn a_message_sent_while_the_actor_is_being_created_arrives() {
   let (rival, pool) = (Rival::default(), HeldPool::default());
   let locks = Arc::new(RivalLocks(Arc::clone(&rival)));
   let executor = pooled_executor("CreationWindow", &Arc::new(ChannelBoundary::new()), &pool, locks);
-  let (tree, parent, threads) = (executor.actor_tree(), executor.user_guardian().path(), pool.clone());
+  let (parent, threads) = (executor.user_guardian().clone(), pool.clone());
   *rival.lock().unwrap() = Some(Box::new(move || {
-    let Some(actor) = tree.child_of(&parent, "early-bird") else { return false };
+    let Some(actor) = parent.child_by_name("early-bird") else { return false };
     let threads = threads.clone();
     let send_and_run = move || {
       actor.tell("message", actor.no_sender());
@@ -79,7 +79,7 @@ fn a_child_that_others_find_starts_before_its_parent_stops() {
   let (system, above, threads) = (Arc::downgrade(&executor), parent.clone(), pool.clone());
   *rival.lock().unwrap() = Some(Box::new(move || {
     let system = system.upgrade().expect("the creator runs its system");
-    if system.actor_tree().child_of(&above.path(), "child").is_none() {
+    if above.child_by_name("child").is_none() {
       return false;
     }
     let (above, threads) = (above.clone(), threads.clone());
@@ -125,7 +125,7 @@ fn a_router_that_its_parent_starts_at_once_has_its_routees() {
     };
     let parent = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
     while pool.run_next() {}
-    let (tree, above, threads) = (executor.actor_tree(), parent.path(), pool.clone());
+    let (above, threads) = (parent.clone(), pool.clone());
     *rival.lock().unwrap() = Some(Box::new(move || {
       if threads.held() == 0 {
         return false;
@@ -133,7 +133,7 @@ fn a_router_that_its_parent_starts_at_once_has_its_routees() {
       let threads = threads.clone();
       let supervise = move || threads.run_next();
       assert!(thread::spawn(supervise).join().expect("the parent starts the router"));
-      let router = tree.child_of(&above, "router").expect("the parent has put the router in its place");
+      let router = above.child_by_name("router").expect("the parent has put the router in its place");
       router.tell("message", router.no_sender());
       true
     }));
@@ -155,9 +155,9 @@ fn a_test_actor_has_its_handle_when_others_can_find_it() {
   let (rival, pool, found_with_a_handle) = (Rival::default(), HeldPool::default(), Arc::new(Mutex::new(None)));
   let locks = Arc::new(RivalLocks(Arc::clone(&rival)));
   let executor = pooled_executor("TestActorWindow", &Arc::new(ChannelBoundary::new()), &pool, locks);
-  let (tree, user, found) = (executor.actor_tree(), executor.user_guardian().path(), Arc::clone(&found_with_a_handle));
+  let (user, found) = (executor.user_guardian().clone(), Arc::clone(&found_with_a_handle));
   *rival.lock().unwrap() = Some(Box::new(move || {
-    let Some(actor) = tree.child_of(&user, "wrapped") else { return false };
+    let Some(actor) = user.child_by_name("wrapped") else { return false };
     let mailbox = actor.mailbox_endpoint().expect("a test actor has a mailbox");
     *found.lock().unwrap() = Some(mailbox.cell_dispatcher_kind().is_some());
     true
@@ -211,7 +211,7 @@ impl FailedRegistration {
     let created =
       std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| executor.try_spawn_user(props, Some("unlucky"))));
     assert!(created.is_err(), "the failure reaches the caller");
-    let actor = executor.actor_tree().child_of(&executor.user_guardian().path(), "unlucky").expect("the actor stays");
+    let actor = executor.user_guardian().child_by_name("unlucky").expect("the actor stays");
     Self { pool, executor, actor, received }
   }
 
@@ -342,7 +342,7 @@ fn a_child_that_fails_to_start_fails_the_parent_that_starts_it() {
     while pool.run_next() {}
 
     assert_eq!(created.load(Ordering::SeqCst), 2, "the parent of {name} has restarted");
-    assert_eq!(executor.actor_tree().child_of(&parent.path(), name), Some(child.clone()), "the child stays");
+    assert_eq!(parent.child_by_name(name), Some(child.clone()), "the child stays");
     assert!(!executor.mailbox_of(&child).unwrap().is_started(), "{name} has not started");
 
     executor.stop(&parent);
@@ -425,7 +425,7 @@ fn an_actor_below_the_root_that_fails_to_start_leaves_nothing_behind() {
     }));
 
     assert!(created.is_err(), "the creator of {name} sees the failure");
-    assert_eq!(executor.actor_tree().child_of(&root.path(), name), None);
+    assert_eq!(root.child_by_name(name), None);
     executor.begin_termination();
     while pool.run_next() {}
     assert!(executor.is_terminated(), "nothing holds the end of the system up");
@@ -544,7 +544,7 @@ fn a_guardian_that_its_dispatcher_cannot_start_is_never_created() {
 /// `/user`. Another thread stops `/user` as soon as `now` finds the time right
 /// and the creator holds no lock, and runs what that brings if it `goes_on`.
 /// Returns whether the actor was created.
-fn create_while_user_stops(now: fn(&SharedTables, &ActorPath) -> bool, goes_on: bool) -> [bool; 4] {
+fn create_while_user_stops(now: fn(&SharedTables, &ActorRef) -> bool, goes_on: bool) -> [bool; 4] {
   type Entry = fn(&Executor, Props) -> Result<ActorRef, ActorCreationError>;
   let start: Entry = |executor, props| executor.try_spawn_user(props, Some("latecomer"));
   let attach: Entry = |executor, props| executor.try_attach_user(props, Some("latecomer"));
@@ -560,7 +560,7 @@ fn create_while_user_stops(now: fn(&SharedTables, &ActorPath) -> bool, goes_on: 
     *rival.lock().unwrap() = Some(Box::new(move || {
       let system = system.upgrade().expect("the creator runs its system");
       let user = system.user_guardian().clone();
-      if !now(&system, &user.path()) {
+      if !now(&system, &user) {
         return false;
       }
       let threads = threads.clone();
@@ -581,8 +581,8 @@ fn create_while_user_stops(now: fn(&SharedTables, &ActorPath) -> bool, goes_on: 
   })
 }
 
-fn is_reserved(system: &SharedTables, user: &ActorPath) -> bool {
-  system.actor_tree().has_child_name(user, "latecomer")
+fn is_reserved(_system: &SharedTables, user: &ActorRef) -> bool {
+  user.children_hub().is_some_and(|hub| hub.has_child_name("latecomer"))
 }
 
 /// A reserved name is no child (`dungeon/ChildrenContainer.scala:62-74`), so a
@@ -603,7 +603,7 @@ fn a_parent_that_has_only_begun_to_stop_takes_an_actor_it_would_start_later() {
 
 #[test]
 fn a_parent_that_stops_takes_a_child_with_it_that_has_not_started_yet() {
-  let is_found = |system: &SharedTables, user: &ActorPath| system.actor_tree().child_of(user, "latecomer").is_some();
+  let is_found = |_system: &SharedTables, user: &ActorRef| user.child_by_name("latecomer").is_some();
   assert_eq!(create_while_user_stops(is_found, true), [true; 4]);
 }
 
