@@ -18,7 +18,7 @@ source_cases:
   scenarios: [SCN-FJE-002]
 scenarios:
   SCN-FJE-001:
-    quint_runs: [blockedCallbackChildRunsTest, burstSignalsEachSleeperTest, spareSignalServesNextTaskTest, ownerWinsRaceTest, oldestForeignTaskFirstTest, settledStatesKeepWorkersBusyTest]
+    quint_runs: [blockedCallbackChildRunsTest, burstSignalsEachSleeperTest, spareSignalServesNextTaskTest, ownerWinsRaceTest, oldestForeignTaskFirstTest, settledStatesKeepWorkersBusyTest, lifoConfigClaimsNewestLocalAndOldestForeignTest]
     quint_actions: [submit, fork, finish, wake]
     quint_invariants: [oldestFirst, workVisible, noSpareSignal]
     mbt_replays: &replay [mbt-replays/std-fork-join-executor.json]
@@ -35,9 +35,9 @@ scenarios:
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/dispatch/ForkJoinPoolStarvationSpec.scala:24-80
   SCN-FJE-003:
-    quint_runs: [panicLeavesQueueToReplacementTest, panicDuringDrainTest, shutdownRefusesReentryAndDrainsTest, dropDrainsTest]
-    quint_actions: [submit, fork, finish, wake, panicIn, closePool]
-    quint_invariants: [conserved, admissionClosed, workersStay]
+    quint_runs: [panicLeavesQueueToReplacementTest, panicDuringDrainTest, shutdownRefusesReentryAndDrainsTest, dropDrainsTest, lazyStartIdleExpireAndRestartTest]
+    quint_actions: [submit, fork, finish, wake, panicIn, idleTimeout, closePool]
+    quint_invariants: [conserved, admissionClosed, workersStay, lazyStart, idleExpires]
     mbt_replays: *replay
     rust_tests: *replayed
   SCN-FJE-004:
@@ -53,6 +53,18 @@ negative_control_runs:
     ears_ids: [EARS-FJE-001]
     breaks: [oldestFirst]
     mbt_replays: &mutants [mbt-replays/std-fork-join-executor-mutants.json]
+  fifoWhenLifoViolatesTest:
+    ears_ids: [EARS-FJE-001]
+    breaks: [oldestFirst]
+    mbt_replays: *mutants
+  eagerStartViolatesTest:
+    ears_ids: [EARS-FJE-004]
+    breaks: [lazyStart]
+    mbt_replays: *mutants
+  noIdleExpiryViolatesTest:
+    ears_ids: [EARS-FJE-004]
+    breaks: [idleExpires]
+    mbt_replays: *mutants
   missLocalWakeViolatesTest:
     ears_ids: [EARS-FJE-002]
     breaks: [workVisible]

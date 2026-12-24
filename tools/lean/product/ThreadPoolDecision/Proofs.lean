@@ -6,9 +6,10 @@ import ThreadPoolDecision.Spec
 decisions keep in a pool of any size.
 
 Source of specification (Quint):
-`crates/actor/adaptor-std/specs/std_thread_pool.qnt`
-(`startsThread`, `mayExpire`, `isFull`, `countsMatch`, `withinLimits`, `queueHasThread`,
-`growsBeforeQueueing`, `floorIsKept`, `throttleMatches`). -/
+`crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt`
+(`startsThread`, `mayExpire`, `isFull`, `boundedSubmitOutcome`, `countsMatch`, `withinLimits`,
+`queueHasThread`, `growsBeforeQueueing`, `queueWithinCapacity`, `noPrematureCallerRun`,
+`overflowRunsOnCaller`, `floorIsKept`, `throttleMatches`). -/
 
 namespace ThreadPoolDecision.Proofs
 
@@ -16,9 +17,17 @@ open Aeneas Aeneas.Std Result fraktor_actor_adaptor_std
 open ThreadPoolDecision.Spec
 
 abbrev RustCount := thread_pool.thread_pool_decision.ThreadCount
+abbrev RustSubmitDecision := thread_pool.submit_decision.SubmitDecision
 
 /-- The count of the model that a Rust value stands for. -/
 def view (c : RustCount) : Count := ⟨c.size.val, c.vacant.val⟩
+
+/-- The submission outcome of the model that a Rust `SubmitDecision` stands for. -/
+def viewSubmit : RustSubmitDecision → SubmitOutcome
+  | .Rejected => .rejected
+  | .StartThread => .startThread
+  | .Queue => .queue
+  | .RunOnCaller => .runOnCaller
 
 /-! ### The Rust functions -/
 
@@ -95,6 +104,36 @@ theorem may_expire_spec (c : RustCount) (core : Std.Usize) (core_timeout : Bool)
   · have h : c.size > core ↔ c.size.val > core.val := by constructor <;> intro h <;> scalar_tac
     simp [WP.spec_ok, view, h]
   · simp [WP.spec_ok]
+
+/-- `decide_submit` refines `boundedSubmitOutcome` over the full `Usize`/`Option`/`Bool` domain. -/
+theorem decide_submit_spec (c : RustCount) (shutdown : Bool)
+    (core max_pool queued : Std.Usize) (queue_cap : Option Std.Usize) :
+    thread_pool.thread_pool_decision.ThreadCount.decide_submit
+      c shutdown core max_pool queued queue_cap
+      ⦃ r => viewSubmit r = boundedSubmitOutcome
+        shutdown (view c).size core.val max_pool.val queued.val (queue_cap.map (·.val)) ⦄ := by
+  unfold thread_pool.thread_pool_decision.ThreadCount.decide_submit boundedSubmitOutcome
+  cases shutdown
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    have hs := starts_thread_spec c core
+    step with hs as ⟨b, hb⟩
+    cases b
+    · have hsf : startsThread (view c).size core.val = false := hb.symm
+      simp only [hsf, Bool.false_eq_true, ↓reduceIte]
+      cases queue_cap with
+      | none =>
+        simp [WP.spec_ok, viewSubmit]
+      | some cap =>
+        simp only [Option.map_some]
+        by_cases hq : queued.val < cap.val
+        · simp [WP.spec_ok, viewSubmit, hq]
+        · simp only [hq, ↓reduceIte]
+          by_cases hm : c.size.val < max_pool.val
+          · simp [WP.spec_ok, view, viewSubmit, hq, hm]
+          · simp [WP.spec_ok, view, viewSubmit, hq, hm]
+    · have hst : startsThread (view c).size core.val = true := hb.symm
+      simp [WP.spec_ok, viewSubmit, hst]
+  · simp [WP.spec_ok, viewSubmit]
 
 /-! ### A pool of any size -/
 
@@ -196,5 +235,116 @@ theorem an_idle_thread_is_counted (core : Nat) (coreTimeout : Bool) (p : Pool)
     p.count.vacant > 0 ∧ p.count.vacant ≤ p.count.size := by
   obtain ⟨hs, hv, hl, hq, hg⟩ := reachable_is_sound core coreTimeout p r
   constructor <;> scalar_tac
+
+/-! ### Bounded submission properties (full input domain) -/
+
+/-- A shut-down pool always rejects (`ThreadPoolBuilder.scala:316-321`). -/
+theorem bounded_submit_closed_rejects
+    (size core maxPool queued : Nat) (queueCap : Option Nat) :
+    boundedSubmitOutcome true size core maxPool queued queueCap = .rejected := by
+  simp [boundedSubmitOutcome]
+
+/-- An open pool never rejects purely due to bounded-queue overflow (`SaneRejectedExecutionHandler`,
+`ThreadPoolBuilder.scala:316-321`). -/
+theorem bounded_submit_open_never_rejects
+    (size core maxPool queued : Nat) (queueCap : Option Nat) :
+    boundedSubmitOutcome false size core maxPool queued queueCap ≠ .rejected := by
+  unfold boundedSubmitOutcome
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases startsThread size core
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    cases queueCap with
+    | none => intro h; cases h
+    | some cap =>
+      by_cases hq : queued < cap
+      · simp [hq]
+      · simp only [hq, ↓reduceIte]
+        by_cases hm : size < maxPool <;> simp [hm]
+  · simp
+
+/-- An unbounded queue (`task-queue-size = -1`) never triggers caller-runs. -/
+theorem bounded_submit_unbounded_never_runs_on_caller
+    (closed : Bool) (size core maxPool queued : Nat) :
+    boundedSubmitOutcome closed size core maxPool queued none ≠ .runOnCaller := by
+  unfold boundedSubmitOutcome
+  cases closed
+  · cases startsThread size core <;> simp
+  · simp
+
+/-- Queueing into a bounded queue respects `cap`, requires an open pool, and happens only
+once the core is reached (`queueWithinCapacity` and `growsBeforeQueueing`). -/
+theorem bounded_submit_queue_respects_capacity
+    (closed : Bool) (size core maxPool queued cap : Nat)
+    (h : boundedSubmitOutcome closed size core maxPool queued (some cap) = .queue) :
+    queued + 1 ≤ cap ∧ size > 0 ∧ core ≤ size ∧ closed = false := by
+  unfold boundedSubmitOutcome at h
+  cases closed
+  · simp only [Bool.false_eq_true, ↓reduceIte] at h
+    cases hs : startsThread size core
+    · simp only [hs, Bool.false_eq_true, ↓reduceIte] at h
+      by_cases hq : queued < cap
+      · obtain ⟨hpos, hcore⟩ := a_queued_task_finds_the_core size core hs
+        exact ⟨hq, hpos, hcore, rfl⟩
+      · simp only [hq, ↓reduceIte] at h
+        by_cases hm : size < maxPool <;> simp [hm] at h
+    · simp [hs] at h
+  · simp at h
+
+/-- Starting a worker thread never exceeds `effectiveLimit core maxPool queueCap`
+(`withinLimits`, `AbstractDispatcher.scala:567-593`). -/
+theorem bounded_submit_growth_respects_max_pool
+    (closed : Bool) (size core maxPool queued : Nat) (queueCap : Option Nat)
+    (h : boundedSubmitOutcome closed size core maxPool queued queueCap = .startThread) :
+    size + 1 ≤ effectiveLimit core maxPool queueCap ∧ closed = false := by
+  unfold boundedSubmitOutcome effectiveLimit at *
+  cases closed
+  · simp only [Bool.false_eq_true, ↓reduceIte] at h
+    cases hs : startsThread size core
+    · simp only [hs, Bool.false_eq_true, ↓reduceIte] at h
+      cases queueCap with
+      | none => cases h
+      | some cap =>
+        by_cases hq : queued < cap
+        · simp [hq] at h
+        · simp only [hq, ↓reduceIte] at h
+          by_cases hm : size < maxPool
+          · exact ⟨Nat.le_trans hm (Nat.le_max_right _ _), rfl⟩
+          · simp [hm] at h
+    · have hlim := growth_stays_within_the_limit size core hs
+      cases queueCap with
+      | none => exact ⟨hlim, rfl⟩
+      | some _ => exact ⟨Nat.le_trans hlim (Nat.le_max_left _ _), rfl⟩
+  · simp at h
+
+/-- Caller-runs occurs if and only if the pool is open, core is reached, the bounded queue
+is at or above capacity, and the pool is at or above `maxPool` (`noPrematureCallerRun`,
+`SaneRejectedExecutionHandler`, `ThreadPoolBuilder.scala:316-321`). -/
+theorem bounded_submit_caller_runs_iff_saturated
+    (closed : Bool) (size core maxPool queued cap : Nat) :
+    boundedSubmitOutcome closed size core maxPool queued (some cap) = .runOnCaller ↔
+      closed = false ∧ size > 0 ∧ core ≤ size ∧ cap ≤ queued ∧ maxPool ≤ size := by
+  unfold boundedSubmitOutcome
+  constructor
+  · intro h
+    cases closed
+    · simp only [Bool.false_eq_true, ↓reduceIte] at h
+      cases hs : startsThread size core
+      · simp only [hs, Bool.false_eq_true, ↓reduceIte] at h
+        by_cases hq : queued < cap
+        · simp [hq] at h
+        · simp only [hq, ↓reduceIte] at h
+          by_cases hm : size < maxPool
+          · simp [hm] at h
+          · obtain ⟨hpos, hcore⟩ := a_queued_task_finds_the_core size core hs
+            exact ⟨rfl, hpos, hcore, Nat.le_of_not_lt hq, Nat.le_of_not_lt hm⟩
+      · simp [hs] at h
+    · simp at h
+  · rintro ⟨rfl, hpos, hcore, hq, hm⟩
+    have hs : startsThread size core = false := by
+      simp only [startsThread, Bool.or_eq_false_iff, decide_eq_false_iff_not]
+      constructor <;> scalar_tac
+    have hnq : ¬ queued < cap := Nat.not_lt.mpr hq
+    have hnm : ¬ size < maxPool := Nat.not_lt.mpr hm
+    simp [hs, hnq, hnm]
 
 end ThreadPoolDecision.Proofs
