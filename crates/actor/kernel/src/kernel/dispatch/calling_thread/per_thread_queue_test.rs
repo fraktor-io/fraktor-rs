@@ -22,7 +22,7 @@ mod per_thread_queue_mbt_test;
 use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
-use std::sync::{mpsc, Mutex as StdMutex};
+use std::sync::{mpsc, Barrier, Mutex as StdMutex};
 use std::thread::{self, ThreadId};
 
 use super::CallingThreadQueue;
@@ -30,6 +30,8 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::dispatch::calling_thread::ManualTask;
+use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::message_queue::{BoundedQueue, MessageQueue};
 use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use crate::kernel::message::{Envelope, Message};
@@ -159,7 +161,7 @@ fn resume_on_suspended_calling_thread_actor_handles_all_senders_on_resuming_thre
 
   let resume_tid = thread::current().id();
   assert!(mailbox.resume(), "resume actor");
-  assert!(crate::kernel::dispatch::mailbox::Mailbox::schedule(&mailbox));
+  assert!(Mailbox::schedule(&mailbox));
 
   let seen = handled.lock().unwrap().clone();
   assert_eq!(seen.len(), 2, "resume must handle messages from all senders: {seen:?}");
@@ -202,4 +204,112 @@ fn gather_other_threads_preserves_messages_when_bounded_own_queue_is_full() {
   assert_eq!(*first.message().downcast_ref::<&'static str>().unwrap(), "t1-msg");
   assert_eq!(*second.message().downcast_ref::<&'static str>().unwrap(), "t2-msg");
   assert!(!queue.has_messages());
+}
+
+/// Given thread 1 has reserved the mailbox's scheduled bit but has not yet
+/// acquired `ctd_lock`, a concurrent send from thread 2 must wait instead of
+/// returning early and stranding thread 2's message
+/// (`CallingThreadDispatcher.scala:286-308`).
+#[test]
+fn send_waits_for_reserved_calling_thread_run_before_ctd_lock_acquired() {
+  struct Recorder {
+    handled: AllocArc<StdMutex<Vec<(&'static str, ThreadId)>>>,
+  }
+  impl Actor for Recorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      let label = *message.downcast_ref::<&'static str>().expect("str label");
+      self.handled.lock().unwrap().push((label, thread::current().id()));
+      Ok(())
+    }
+  }
+
+  let mut system = calling_system("CallingPerThreadReservedRun");
+  let handled = AllocArc::new(StdMutex::new(Vec::new()));
+  let handled_actor = AllocArc::clone(&handled);
+  let actor = system
+    .actor_of(Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) }).with_dispatcher(CALLING_ID));
+  system.run_until_idle();
+
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  let no_sender = system.dead_letters();
+  let t1_tid = thread::current().id();
+
+  // Simulate T1 enqueueing and reserving the scheduled bit, then pausing
+  // before entering `hand_over` / acquiring `ctd_lock`.
+  assert!(mailbox.enqueue(Envelope::new(no_sender.clone(), Message::new("from-t1"), actor.clone())).is_ok());
+  let reserved_run = Mailbox::try_schedule(&mailbox).expect("T1 reserves scheduled bit");
+
+  let (t2_done_tx, t2_done_rx) = mpsc::channel();
+  let actor_t2 = actor.clone();
+  let sender_t2 = no_sender;
+  let t2 = thread::spawn(move || {
+    let tid = thread::current().id();
+    actor_t2.tell("from-t2", sender_t2);
+    t2_done_tx.send(tid).unwrap();
+  });
+
+  // T2 must wait while T1's reserved run has not completed.
+  assert!(
+    t2_done_rx.recv_timeout(dilated(Duration::from_millis(80))).is_err(),
+    "thread 2 returned early while thread 1 held the reserved calling-thread run"
+  );
+
+  // T1 now runs its reserved run (draining only T1's own queue).
+  assert!(mailbox.hand_over(ManualTask::Run(reserved_run)));
+
+  let t2_tid = t2_done_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("thread 2 finished");
+  t2.join().unwrap();
+
+  let seen = handled.lock().unwrap().clone();
+  assert_eq!(seen, alloc::vec![("from-t1", t1_tid), ("from-t2", t2_tid)]);
+  assert_ne!(t1_tid, t2_tid);
+}
+
+/// Concurrent sends racing with `resume` must never strand a message: every
+/// message is either gathered and processed by the resuming thread or
+/// processed by the sending thread after suspension ends
+/// (`CallingThreadDispatcher.scala:192-224`).
+#[test]
+fn concurrent_send_racing_with_resume_never_strands_messages() {
+  struct Counter {
+    handled: AllocArc<StdMutex<Vec<usize>>>,
+  }
+  impl Actor for Counter {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      let value = *message.downcast_ref::<usize>().expect("usize");
+      self.handled.lock().unwrap().push(value);
+      Ok(())
+    }
+  }
+
+  let mut system = calling_system("CallingPerThreadResumeRace");
+  let handled = AllocArc::new(StdMutex::new(Vec::new()));
+  let handled_actor = AllocArc::clone(&handled);
+  let actor = system
+    .actor_of(Props::new(move || Counter { handled: AllocArc::clone(&handled_actor) }).with_dispatcher(CALLING_ID));
+  system.run_until_idle();
+
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  let no_sender = system.dead_letters();
+  const ROUNDS: usize = 64;
+
+  for round in 0..ROUNDS {
+    assert!(mailbox.suspend(), "suspend round {round}");
+    let barrier = AllocArc::new(Barrier::new(2));
+    let sender_barrier = AllocArc::clone(&barrier);
+    let actor_s = actor.clone();
+    let sender_s = no_sender.clone();
+    let sender = thread::spawn(move || {
+      sender_barrier.wait();
+      actor_s.tell(round, sender_s);
+    });
+    barrier.wait();
+    assert!(mailbox.resume(), "resume round {round}");
+    assert!(Mailbox::schedule(&mailbox));
+    sender.join().unwrap();
+
+    let seen = handled.lock().unwrap();
+    assert_eq!(seen.len(), round + 1, "message from round {round} was stranded: {seen:?}");
+    assert_eq!(seen[round], round);
+  }
 }

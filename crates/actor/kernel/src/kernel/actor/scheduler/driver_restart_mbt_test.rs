@@ -20,9 +20,11 @@
 
 use alloc::{borrow::ToOwned, boxed::Box, format, string::String, vec::Vec};
 use core::any::Any;
+use core::result::Result as CoreResult;
 use core::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::cell::RefCell;
+use std::env;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
@@ -277,7 +279,7 @@ struct Watched {
 }
 
 impl<'de> Deserialize<'de> for Watched {
-  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> core::result::Result<Self, D::Error> {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> CoreResult<Self, D::Error> {
     Ok(Self { state: Observed::deserialize(deserializer)?, watch: None })
   }
 }
@@ -350,7 +352,7 @@ impl Driver for DriverRestartDriver {
 }
 
 fn replay(init: &str) -> Watch {
-  let seed = std::env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
+  let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
   let watch = Rc::new(RefCell::new(Watch::default()));
   let driver = DriverRestartDriver { replay: None, watch: Rc::clone(&watch) };
   let config = Config {

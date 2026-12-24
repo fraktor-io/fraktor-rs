@@ -20,9 +20,11 @@
 //! self-driving scheduler (#2519).
 
 use alloc::{borrow::ToOwned, format, string::String, sync::Arc as AllocArc, vec::Vec};
+use core::result::Result as CoreResult;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::cell::RefCell;
+use std::env;
 use std::io;
 use std::rc::Rc;
 use std::sync::Arc as StdArc;
@@ -80,7 +82,7 @@ struct CallingActor {
 }
 
 impl Actor for CallingActor {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> core::result::Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> CoreResult<(), ActorError> {
     if message.is::<SetTimeoutMsg>() {
       context.set_receive_timeout(ReceiveTimeoutSetting::Finite(Duration::from_millis(2 * TICK)));
     } else if message.is::<ReceiveTimeout>() {
@@ -153,7 +155,7 @@ struct Watched {
 }
 
 impl<'de> Deserialize<'de> for Watched {
-  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> core::result::Result<Self, D::Error> {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> CoreResult<Self, D::Error> {
     Ok(Self { state: Observed::deserialize(deserializer)?, watch: None })
   }
 }
@@ -223,7 +225,7 @@ impl Driver for CallingTimeoutDriver {
 }
 
 fn replay(init: &str) -> Watch {
-  let seed = std::env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
+  let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
   let watch = Rc::new(RefCell::new(Watch::default()));
   let driver = CallingTimeoutDriver { replay: None, watch: Rc::clone(&watch) };
   let config = Config {
