@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/scheduler_thread.qnt",
+  "source": "crates/actor/bundle/tests/scheduler_thread_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "scheduler_thread_mbt_test",
+  "test": "the_thread_of_the_scheduler_differs_from_each_broken_contract",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

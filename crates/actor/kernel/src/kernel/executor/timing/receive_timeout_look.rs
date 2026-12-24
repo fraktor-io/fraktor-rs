@@ -132,9 +132,8 @@ impl SharedTables {
   }
 
   /// Sends the receive timeouts that have come to the actors on threads, and
-  /// books a look at the next one. The start of the system calls it once its
-  /// scheduler runs, for the actors that set a timeout before.
-  pub(crate) fn look_at_receive_timeouts(&self) {
+  /// books a look at the next one.
+  fn look_at_receive_timeouts(&self) {
     if !self.scheduler.drives_itself() {
       return;
     }

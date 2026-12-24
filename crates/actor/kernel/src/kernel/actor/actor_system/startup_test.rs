@@ -23,12 +23,16 @@ use core::time::Duration;
 
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
-use fraktor_actor_port::Clock;
-use portable_atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use fraktor_actor_port::{Clock, ProcessExit};
+use portable_atomic::{AtomicI32, AtomicU32, Ordering};
 
 use crate::kernel::{
   actor::{
-    actor_system::{configuration::SchedulerSettings, ActorSystem},
+    actor_system::{
+      configuration::SchedulerSettings,
+      coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+      ActorSystem,
+    },
     extension::ExtensionStartup,
     scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler},
     setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup, SchedulerSetup},
@@ -164,16 +168,21 @@ impl ThreadSpawner for RefusedThreads {
   }
 }
 
+struct NoExit;
+
+impl ProcessExit for NoExit {
+  fn exit(&self, _exit_code: i32) {}
+}
+
 /// A boundary whose platform has no thread left.
 struct ExhaustedBoundary {
   channel: ChannelBoundary,
   threads: Arc<RefusedThreads>,
-  is_closed: AtomicBool,
 }
 
 impl ExhaustedBoundary {
   fn new() -> Self {
-    Self { channel: ChannelBoundary::new(), threads: Arc::default(), is_closed: AtomicBool::new(false) }
+    Self { channel: ChannelBoundary::new(), threads: Arc::default() }
   }
 }
 
@@ -184,6 +193,10 @@ impl ShardBoundary for ExhaustedBoundary {
 
   fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     Some(Arc::<RefusedThreads>::clone(&self.threads))
+  }
+
+  fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
+    Some(Arc::new(NoExit))
   }
 
   fn post(&self, envelope: Envelope) {
@@ -203,27 +216,28 @@ impl ShardBoundary for ExhaustedBoundary {
   }
 
   fn close(&self) {
-    self.is_closed.store(true, Ordering::SeqCst);
     self.channel.close();
   }
 }
 
 /// `ActorSystem.scala:996`: the scheduler starts its thread while it is made
 /// (`LightArrayRevolverScheduler.scala:373`), and an error of that start leaves
-/// the constructor of the system.
+/// the constructor of the system. No system ends then. The coordinated shutdown
+/// of one that did would ask for a thread as well, to end the process.
 #[test]
-fn a_refused_scheduler_thread_fails_the_start_and_ends_the_system() {
+fn a_refused_scheduler_thread_fails_the_start_and_leaves_no_system() {
   let boundary = Arc::new(ExhaustedBoundary::new());
+  let config = CoordinatedShutdownConfig { exit_process: true, ..CoordinatedShutdownConfig::default() };
+  let setup = ActorSystemSetup::empty().with_setup(CoordinatedShutdownSettings::try_from(config).expect("settings"));
 
-  let failure =
-    ActorSystem::try_with_setup("refused", Arc::<ExhaustedBoundary>::clone(&boundary), ActorSystemSetup::empty())
-      .expect_err("the scheduler has no thread");
+  let failure = ActorSystem::try_with_setup("refused", Arc::<ExhaustedBoundary>::clone(&boundary), setup)
+    .expect_err("the scheduler has no thread");
 
   assert_eq!(failure.to_string(), "unable to start the thread of the scheduler: no thread is left");
   let cause = failure.with_cause_ref::<NoThread, _>(|refused| refused.cause().to_string());
   assert_eq!(cause, Ok(Some(String::from("no thread is left"))));
   assert_eq!(*boundary.threads.0.lock(), ["refused-scheduler-1"], "nobody else asks for a thread");
-  assert!(boundary.is_closed.load(Ordering::SeqCst), "the half-started system goes on");
+  assert_eq!(Arc::strong_count(&boundary), 1, "the failed start leaves something behind");
 }
 
 #[test]
