@@ -439,7 +439,7 @@ impl FunctionRefDriver {
   }
 
   fn is_registered(&self, target: &ActorRef) -> bool {
-    target.function_ref_state().is_some_and(|state| state.is_live())
+    self.gate.owns(target) && target.function_ref_state().is_some_and(|state| state.is_live())
   }
 
   fn owned_keys(&self) -> BTreeSet<(i64, i64)> {

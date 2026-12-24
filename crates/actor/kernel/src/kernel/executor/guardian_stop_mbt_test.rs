@@ -469,6 +469,18 @@ fn the_system_guardian_ends_after_the_function_that_it_has_taken() {
 fn a_guardian_decides_only_until_it_fails_or_stops() {
   for guardian in [Guardian::System, Guardian::Root] {
     for (way, begin) in BEGINS {
+      // Failure before `begin` always reaches the guardian's strategy first.
+      {
+        let mut scene = Scene::with_actor_below(Some(guardian));
+        let decisions = scene.decisions_of(guardian);
+        scene.fail_actor();
+        scene.begin(begin)();
+        scene.run_pool()();
+        scene.run_all();
+        let when = format!("{way}, the actor below {guardian:?} fails before begin");
+        assert_eq!(*decisions.lock().unwrap(), [true], "the guardian decides before that: {when}");
+        assert!(scene.is_at_its_end(), "the system waits: {when}");
+      }
       at_every_place(|place| {
         let mut scene = Scene::with_actor_below(Some(guardian));
         let decisions = scene.decisions_of(guardian);
@@ -482,7 +494,6 @@ fn a_guardian_decides_only_until_it_fails_or_stops() {
         let when = format!("{way}, the actor below {guardian:?} fails at place {place}");
         let decisions = decisions.lock().unwrap();
         assert!(!decisions.contains(&false), "the guardian decides after its failure or its stop: {when}");
-        assert!(place > 0 || *decisions == [true], "the guardian decides before that: {when}");
         assert!(scene.is_at_its_end(), "the system waits: {when}");
         is_inside
       });

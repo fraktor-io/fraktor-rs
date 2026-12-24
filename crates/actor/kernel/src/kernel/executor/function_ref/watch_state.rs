@@ -21,6 +21,10 @@ use core::mem;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 
+/// Watches and watchers extracted when a `FunctionRef` stops:
+/// `(watching, outside_watching, watched_by)`.
+pub(super) type FunctionStopWatches = (Vec<ActorRef>, Vec<ActorRef>, Vec<(ActorRef, ActorRef)>);
+
 /// Mutable watch state owned by one [`super::FunctionRefState`].
 ///
 /// Mirrors Pekko's `FunctionRef` fields (`watching` and `watchedBy` in
@@ -44,7 +48,7 @@ impl FunctionWatchState {
 
   /// Atomically marks this function reference stopped and extracts every watch
   /// and watcher so the caller releases and notifies them outside the lock.
-  pub(super) fn take_on_stop(&mut self) -> Option<(Vec<ActorRef>, Vec<ActorRef>, Vec<(ActorRef, ActorRef)>)> {
+  pub(super) fn take_on_stop(&mut self) -> Option<FunctionStopWatches> {
     if !self.live {
       return None;
     }

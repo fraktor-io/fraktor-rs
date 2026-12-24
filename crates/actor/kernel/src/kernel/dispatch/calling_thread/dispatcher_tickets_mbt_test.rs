@@ -117,7 +117,7 @@ impl DispatcherExecutorFactory for FailsOnFirstCreate {
 }
 
 #[test]
-fn a_panicking_lazy_factory_restores_the_mailbox_reservation() {
+fn a_panicking_lazy_factory_keeps_the_mailbox_scheduled_as_in_pekko() {
   let dispatcher = LazyDispatcherExecutor::new(
     "pool".into(),
     Arc::new(FailsOnFirstCreate::default()),
@@ -136,8 +136,11 @@ fn a_panicking_lazy_factory_restores_the_mailbox_reservation() {
   let failed = catch_unwind(AssertUnwindSafe(submit));
   assert!(failed.is_err());
   assert!(manual.is_empty(), "the failed handover took back its run");
-  submit();
-  assert!(ManualExecutor::pop_for(&manual, 0).is_some(), "the next reservation can run");
+  assert!(
+    mailbox.status_for_replay().is_scheduled(),
+    "a panicking executor leaves the mailbox scheduled as in Pekko (Dispatcher.scala:146-171)"
+  );
+  assert!(!mailbox.status_for_replay().set_as_scheduled(), "a second reservation must not overlap");
 }
 
 #[derive(Deserialize, Debug, Clone)]

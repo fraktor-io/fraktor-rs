@@ -35,6 +35,7 @@ use crate::kernel::{
   actor::actor_path::RootActorPath,
   actor::actor_system::WeakActorSystem,
   actor::dispatch_settings::{DispatchSettings, MailboxDefinition},
+  actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting},
   dispatch::mailbox::Mailbox,
   executor::{ActorCell, SharedTables},
   sync::{LockCell, Weak},
@@ -317,5 +318,64 @@ fn stopping_a_parent_drops_its_replaced_restart_wait_reason_outside_the_executor
     let stopped = executor.stop_children_and_wait(&parent, WaitReason::Termination);
     assert!(!stopped, "a parent without children does not wait for them");
     assert_eq!(dropped.load(Ordering::SeqCst), 1, "the replaced wait reason's payload was dropped once");
+  });
+}
+
+#[test]
+fn zero_receive_timeout_and_gather_runs_drop_handles_outside_executor_lock() {
+  finishes("zero receive timeout and gather_runs handle drop", || {
+    struct ZeroTimeoutActor {
+      got_timeout: Arc<AtomicBool>,
+    }
+    impl Actor for ZeroTimeoutActor {
+      fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+        context.set_receive_timeout(ReceiveTimeoutSetting::Finite(Duration::ZERO));
+        Ok(())
+      }
+
+      fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+        if message.is::<ReceiveTimeout>() {
+          self.got_timeout.store(true, Ordering::SeqCst);
+          context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
+        }
+        Ok(())
+      }
+    }
+
+    let executor = executor();
+    let got_timeout = Arc::new(AtomicBool::new(false));
+    let actor = executor
+      .try_spawn_user(
+        Props::new({
+          let got_timeout = Arc::clone(&got_timeout);
+          move || ZeroTimeoutActor { got_timeout: Arc::clone(&got_timeout) }
+        }),
+        Some("timeout-actor"),
+      )
+      .unwrap();
+    let orphan = executor.try_spawn_user(Props::empty(), Some("orphan-actor")).unwrap();
+    executor.run_until_idle();
+
+    let locks = Locks::new();
+    locks.of_executor(&executor);
+    locks.of_mailbox(&actor);
+    locks.of_mailbox(&orphan);
+
+    assert!(got_timeout.load(Ordering::SeqCst), "zero receive timeout must fire through real path");
+    assert!(locks.enter().is_some());
+
+    // Record `orphan` in `orphaned_stopping` and verify `collect_all_mailboxes_held`
+    // retains every visited and upgraded actor ref so nothing drops inside `SharedTables::inner`.
+    executor.inner.with(|s| {
+      s.orphaned_stopping.insert(orphan.key(), orphan.downgrade());
+      executor.has_orphaned_stopping.store(true, Ordering::Release);
+    });
+    let (mailboxes, held_actors) = executor.inner.with(|s| executor.collect_all_mailboxes_held(&s.orphaned_stopping));
+    assert!(held_actors.contains(&actor), "active tree actor handle must be held across inner lock");
+    assert!(held_actors.contains(&orphan), "orphaned stopping actor handle must be held across inner lock");
+    assert!(!mailboxes.is_empty());
+    drop(mailboxes);
+    drop(held_actors);
+    assert!(locks.enter().is_some());
   });
 }

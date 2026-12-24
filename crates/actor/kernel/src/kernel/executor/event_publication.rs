@@ -220,6 +220,9 @@ impl SharedTables {
 
   /// Returns the class of the actor `source` names, while it is active.
   pub(crate) fn actor_log_class(&self, source: &ActorRef) -> Option<ActorLogClass> {
+    if !self.is_local(source) {
+      return None;
+    }
     source.actor_node().filter(|node| node.is_active()).map(|node| node.log_class())
   }
 

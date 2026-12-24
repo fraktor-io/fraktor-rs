@@ -53,23 +53,23 @@ impl ChildrenHub {
     record: ChildRecord,
     default_strategy: &SupervisorStrategy,
     is_ready: bool,
-  ) -> Result<(), (ReservedName, ChildRecord)> {
+  ) -> Result<(), Box<(ReservedName, ChildRecord)>> {
     let name = reserved.path().name();
-    let result = self.state.with(|state| {
-      if let Err(record) = state.commit_reservation(name, record, is_ready) {
-        return Err(record);
+    let refused = self.state.with(|state| {
+      if let Some(record) = state.commit_reservation(name, record, is_ready) {
+        return Some(record);
       }
       if state.strategy.is_none() {
         state.strategy = Some(default_strategy.clone());
       }
-      Ok(())
+      None
     });
-    match result {
-      | Ok(()) => {
+    match refused {
+      | None => {
         reserved.mark_used();
         Ok(())
       },
-      | Err(record) => Err((reserved, record)),
+      | Some(record) => Err(Box::new((reserved, record))),
     }
   }
 
@@ -89,12 +89,6 @@ impl ChildrenHub {
     drop(displaced);
   }
 
-  /// Returns an installed child named `name`, including one still noted inside
-  /// its reservation before `initChild`.
-  pub(in super::super::super) fn installed_child(&self, name: &str) -> Option<ActorRef> {
-    self.state.with(|state| state.installed_child(name).cloned())
-  }
-
   /// Returns the restart history count of `child` for tests.
   pub(in super::super::super) fn child_restart_count_for_test(&self, child: &ActorRef) -> Option<u32> {
     self.state.with(|state| state.record_of(child).map(|record| record.history.count()))
@@ -103,6 +97,11 @@ impl ChildrenHub {
   /// Returns whether `child` inherits the parent's current strategy (`spawn_strategy.is_none()`).
   pub(in super::super::super) fn child_spawn_strategy_is_none_for_test(&self, child: &ActorRef) -> Option<bool> {
     self.state.with(|state| state.record_of(child).map(|record| record.spawn_strategy.is_none()))
+  }
+
+  /// Returns a snapshot of dying children in name order (for tests without `test-support`).
+  pub(in super::super::super) fn dying_children_for_test(&self) -> Vec<ActorRef> {
+    self.state.with(|state| state.dying_children_for_test())
   }
 
   /// Marks this hub terminated and clears its records (for tests outside `executor`).
@@ -147,7 +146,7 @@ fn children_are_listed_by_name_and_separated_from_function_refs() {
   hub.insert_direct(record_of(&c), &strategy);
   hub.insert_direct(record_of(&a), &strategy);
 
-  assert_eq!(hub.children(), [a.clone(), b.clone(), c.clone()]);
+  assert_eq!(hub.children(), [a.clone(), b, c]);
   assert_eq!(hub.child("ab"), None, "a function reference is not a cell child");
   assert_eq!(hub.get_single_child(true, "ab", UidSelector::ANY), Some(fn_ref));
   assert_eq!(hub.get_single_child(true, "a", UidSelector::ANY), Some(a));
@@ -215,14 +214,58 @@ fn a_terminating_or_terminated_hub_refuses_new_reservations() {
   assert!(!hub.waits_for_children(), "Termination wait is not WaitingForChildren (state 2)");
   assert_eq!(hub.reserve_child(parent_path.with_child("late")).err(), Some(ReserveError::Terminating));
 
-  let (_, ended) = hub.remove_child(&child).expect("child was present");
+  let (_, ended, leftovers) = hub.remove_child(&child).expect("child was present");
   assert!(matches!(ended, Some(WaitReason::Termination)));
-  assert!(hub.is_terminating(), "Termination stays marked until clear_on_terminate");
+  assert!(leftovers.is_empty());
+  assert!(hub.is_terminated_final(), "last dying child under Termination transitions to Terminated");
+  assert!(hub.is_terminating());
+  assert!(!hub.is_waiting());
+  assert_eq!(hub.reserve_child(parent_path.with_child("after")).err(), Some(ReserveError::Terminating));
+  assert_eq!(hub.get_single_child(true, "c", UidSelector::ANY), None);
 
   hub.clear_on_terminate();
   assert!(hub.is_terminated_final());
   assert_eq!(hub.reserve_child(parent_path.with_child("after")).err(), Some(ReserveError::Terminating));
   assert_eq!(hub.get_single_child(true, "c", UidSelector::ANY), None);
+}
+
+#[test]
+fn begin_stop_children_sets_termination_without_strategy_and_terminates_on_last_child() {
+  let hub = Arc::new(ChildrenHub::new(&SpinLockFactory));
+  let parent_path = root_path("HubNoStrategy");
+  let _reserved = hub.reserve_child(parent_path.with_child("pending")).expect("name reserved");
+
+  let (started, unstarted) = hub.begin_stop_children(WaitReason::Termination);
+  assert!(started.is_empty());
+  assert!(unstarted.is_empty());
+  assert!(hub.is_terminating(), "Termination must be recorded even with no strategy and no installed children");
+  assert_eq!(hub.reserve_child(parent_path.with_child("late")).err(), Some(ReserveError::Terminating));
+
+  // While dying children remain (`TerminatingChildrenContainer`), Pekko's
+  // `setChildrenTerminationReason` replaces the reason (e.g. `faultCreate`
+  // switching `Termination` -> `Creation`, `Children.scala:179-185`, `FaultHandling.scala:166`).
+  let hub_with_child = Arc::new(ChildrenHub::new(&SpinLockFactory));
+  let strategy = SupervisorStrategy::default_strategy();
+  let child = handle_at(parent_path.with_child("c"));
+  hub_with_child.insert_direct(record_of(&child), &strategy);
+  drop(hub_with_child.begin_stop_children(WaitReason::Termination));
+  assert!(hub_with_child.is_terminating());
+  drop(hub_with_child.begin_stop_children(WaitReason::Creation));
+  assert!(hub_with_child.waits_for_children(), "Creation replaces Termination while dying children remain");
+  drop(hub_with_child.begin_stop_children(WaitReason::Termination));
+  assert!(hub_with_child.is_terminating());
+
+  // Removing the last dying child under Termination transitions to
+  // `TerminatedChildrenContainer` (`ChildrenContainer.scala:177-180`), which
+  // is final and cannot be overwritten.
+  let (_, ended, leftovers) = hub_with_child.remove_child(&child).expect("child removed");
+  assert!(matches!(ended, Some(WaitReason::Termination)));
+  assert!(leftovers.is_empty());
+  assert!(hub_with_child.is_terminated_final());
+  drop(hub_with_child.begin_stop_children(WaitReason::Creation));
+  assert!(hub_with_child.is_terminated_final(), "TerminatedChildrenContainer must not be overwritten");
+  assert!(!hub_with_child.wait_if_dying(WaitReason::Creation));
+  assert!(!hub_with_child.waits_for_children());
 }
 
 #[test]

@@ -60,21 +60,11 @@ enum LookStep {
 }
 
 impl ExecutorState {
-  /// Returns whether `key`'s actor can run without somebody driving the system:
-  /// either on a dispatcher's thread pool or on a calling-thread dispatcher
-  /// (whose task runs inline on the scheduler's timer thread, matching
-  /// `CallingThreadDispatcher.executeTask`, `CallingThreadDispatcher.scala:248`).
+  /// Returns whether `key`'s actor can run without somebody driving the system
+  /// (pool or calling-thread dispatcher, #2519), without upgrading or dropping
+  /// an `ActorRef` under `SharedTables::inner` (#401).
   fn runs_without_driving(&self, key: ActorKey) -> bool {
-    self
-      .receive_timeouts
-      .get(&key)
-      .and_then(|(_, weak)| weak.upgrade())
-      .filter(|target| target.actor_node().is_some_and(|node| node.is_active()))
-      .is_some_and(|target| {
-        target
-          .mailbox_endpoint()
-          .is_some_and(|mailbox| mailbox.pool_slot().is_some() || mailbox.runs_on_calling_thread())
-      })
+    self.receive_timeouts.get(&key).is_some_and(|&(_, _, without_driving)| without_driving)
   }
 
   fn request_look(

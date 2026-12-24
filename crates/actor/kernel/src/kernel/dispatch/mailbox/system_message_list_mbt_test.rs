@@ -43,7 +43,10 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use std::env;
 use std::io;
 
-use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
+use quint_connect::{
+  runner::{run_test, Config as RunnerConfig, TestConfig},
+  Config, Driver, Result, State, Step,
+};
 use serde::{Deserialize, Deserializer};
 
 use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, Next};
@@ -53,11 +56,12 @@ use crate::kernel::message::Envelope;
 use crate::kernel::sync::atomic_list::{AtomicList, EarliestFirst, ListNode, CLOSED, NONE};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{
-  assert_all_rejected, assert_rejects_mutants_with_start, named_mbt_config, pick_i64, rejected_as_named, run_mbt,
-  TraceMutant,
+  assert_all_rejected, assert_rejects_mutants_with_main_and_start, named_mbt_config, pick_i64, rejected_as_named,
+  run_mbt, TraceMutant,
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/system_message_list_impl.qnt";
+const MAIN: &str = "system_message_list";
 const SEED: &str = "0x2439";
 const SAMPLES: usize = 3_000;
 const MUTANT_SAMPLES: usize = 1_000;
@@ -458,6 +462,12 @@ impl Driver for ListDriver {
   }
 }
 
+fn config_for(run: &str) -> RunnerConfig<TestConfig> {
+  let mut config = named_mbt_config(SPEC, run, SEED);
+  config.gen_config.main = Some(String::from(MAIN));
+  config
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn system_message_list_mbt() {
@@ -474,7 +484,7 @@ fn system_message_list_mbt() {
     "anUnwindingRunDropsTheRestWhenClosedTest",
   ] {
     let driver = ListDriver { reached: Arc::clone(&in_the_runs), ..ListDriver::default() };
-    run_test(driver, named_mbt_config(SPEC, run, SEED)).unwrap_or_else(|err| panic!("{run}: {err:#}"));
+    run_test(driver, config_for(run)).unwrap_or_else(|err| panic!("{run}: {err:#}"));
   }
   assert!(
     in_the_runs.dropped_on_unwind.load(Ordering::Relaxed) > 0,
@@ -482,7 +492,7 @@ fn system_message_list_mbt() {
   );
   let driver = ListDriver::default();
   let reached = Arc::clone(&driver.reached);
-  run_mbt("system_message_list_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
+  run_mbt("system_message_list_mbt", SPEC, Some(MAIN), SEED, SAMPLES, STEPS, driver);
   if env::var("QUINT_SEED").is_err() {
     assert!(reached.relinked.load(Ordering::Relaxed) > 0, "no trace changed the front under a sender");
     assert!(reached.refused.load(Ordering::Relaxed) > 0, "no trace closed the list under a sender");
@@ -544,13 +554,14 @@ fn system_message_list_mbt_rejects_each_mutant() {
   ];
   assert_all_rejected(controls.iter().map(|(control, at)| {
     rejected_as_named(control.name, ListDriver::default(), Some(*at), control.differs, |driver| {
-      run_test(driver, named_mbt_config(SPEC, control.name, SEED))
+      run_test(driver, config_for(control.name))
     })
   }));
   let mutants: Vec<Mutant> = controls.into_iter().map(|(mutant, _)| mutant).collect();
-  assert_rejects_mutants_with_start(
+  assert_rejects_mutants_with_main_and_start(
     "system_message_list",
     SPEC,
+    Some(MAIN),
     (SEED, MUTANT_SAMPLES, STEPS),
     &mutants,
     |step| step.action_taken == "Init",

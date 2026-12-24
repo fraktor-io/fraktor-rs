@@ -180,6 +180,7 @@ fn s3_a_send_to_itself_under_run_one_releases_its_handles() {
   let me = Arc::new(Mutex::new(None));
   let slot = Arc::clone(&me);
   let actor = system.actor_of(Props::new(move || SelfSender { me: Arc::clone(&slot), left: n }));
+  system.run_until_idle();
   *me.lock().unwrap() = Some(actor.clone());
   let strong_before = actor.mailbox_strong_count();
   actor.tell(0_u32, system.dead_letters());

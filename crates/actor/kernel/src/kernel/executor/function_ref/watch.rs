@@ -95,6 +95,6 @@ impl SharedTables {
 
   fn function_ref_is_watching_here(&self, watcher: &FunctionRef, target: &ActorRef) -> bool {
     let watcher = watcher.as_actor_ref();
-    watcher.function_ref_state().is_some_and(|state| state.is_watching_own(target))
+    self.owns(&watcher) && watcher.function_ref_state().is_some_and(|state| state.is_watching_own(target))
   }
 }

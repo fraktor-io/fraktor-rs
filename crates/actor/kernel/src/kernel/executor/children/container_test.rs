@@ -16,20 +16,26 @@
 
 //! Test-only inspection helpers for [`ChildrenState`].
 
+use alloc::vec::Vec;
 use core::mem;
 
-use super::{ChildrenState, WaitReason};
+use super::{ChildStats, ChildrenState, WaitReason};
 use crate::kernel::actor::actor_ref::ActorRef;
 
 impl ChildrenState {
-  /// Returns an installed child at `name`, including one still noted inside
-  /// its reservation before `initChild`.
-  pub(in super::super) fn installed_child(&self, name: &str) -> Option<&ActorRef> {
-    self.by_name.get(name)?.record().map(|record| &record.child)
-  }
-
   /// Replaces the wait reason directly (used only by tests).
   pub(in super::super) fn set_waiting(&mut self, reason: Option<WaitReason>) -> Option<WaitReason> {
     mem::replace(&mut self.waiting, reason)
+  }
+
+  /// Returns all installed child handles whose keys are in `dying`, in name order.
+  pub(in super::super) fn dying_children_for_test(&self) -> Vec<ActorRef> {
+    self
+      .by_name
+      .values()
+      .filter_map(ChildStats::record)
+      .filter(|record| self.dying.contains(&record.child.key()))
+      .map(|record| record.child.clone())
+      .collect()
   }
 }

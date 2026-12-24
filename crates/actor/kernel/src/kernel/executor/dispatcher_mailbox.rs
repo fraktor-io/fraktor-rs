@@ -249,7 +249,9 @@ impl SharedTables {
   /// recorded dispatcher without looking up a deployment section.
   #[cfg(feature = "test-support")]
   pub(super) fn resolve_inherited_props(&self, props: Props, parent: Option<&ActorRef>) -> Props {
-    let parent_dispatcher = parent.and_then(|parent_ref| parent_ref.actor_node().and_then(|node| node.dispatcher_id()));
+    let parent_dispatcher = parent.filter(|parent_ref| self.is_local(parent_ref)).and_then(|parent_ref| {
+      parent_ref.actor_node().filter(|node| node.is_active()).and_then(|node| node.dispatcher_id())
+    });
     Self::apply_parent_inheritance(props, parent_dispatcher)
   }
 

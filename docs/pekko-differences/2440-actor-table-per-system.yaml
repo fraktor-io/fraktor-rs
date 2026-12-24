@@ -1,0 +1,39 @@
+category: Temporary
+topic: Post-reservation child refusal, reservationless startup actors, and aborted unstarted children
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:132-146,156-179,313-350,
+  actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:565-591,
+  actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:712-733,
+  actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
+current_behavior: >-
+  Children, supervision strategies, wait states, and function-reference watches
+  now live in each parent's ChildrenHub and each FunctionRef's FunctionRefState
+  rather than system-wide tables (#2440), but three narrow child-lifecycle
+  divergences remain:
+  (1) Post-reservation refusal: in Pekko, nothing refuses a child once its name
+  is reserved in makeChild (initChild adds to a parent still waiting for
+  children and does nothing once the parent has terminated, leaving an actor
+  nobody stops). In fraktor, install_actor still rechecks check_parent_takes
+  inside the parent's ChildrenHub lock and refuses the child if the system
+  terminated, the parent reached Terminated, or (for non-deferred children with
+  recheck_parent) the parent is terminating or has no opened strategy.
+  (2) Reservationless startup actors: install_system_actor installs the dead
+  letter listener and user-provided guardian via ChildrenHub::insert_direct
+  without a prior reserve_child reservation (and built-in /user and /system are
+  inserted into root_children via insert_direct), whereas Pekko reserves every
+  child name.
+  (3) Aborted unstarted children and router routees: in Pekko, an unstarted
+  child whose parent terminated before Supervise or whose start panicked stays
+  as an UnstartedCell and any routees started by a panicked router are never
+  stopped. In fraktor, abort_unstarted_child closes the unstarted mailbox to
+  break the Mailbox <-> ActorCell cycle, drains its messages to dead letters,
+  stops any started routees via orphaned_stopping (and aborts unstarted ones),
+  and decrements active_in_branch so system termination does not stall.
+  No counted case observes these differences.
+issue: '#2440'
+resolution_plan: >-
+  Remove reservationless installation for the user-provided guardian and dead
+  letter listener in #2446 (steps 2 and 3), and evaluate removing
+  post-reservation refusal and unstarted-child abortion once guardians are real
+  actors and actor-cell teardown no longer relies on active_in_branch counting.
+status: open

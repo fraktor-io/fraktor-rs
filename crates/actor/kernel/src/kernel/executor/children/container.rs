@@ -18,6 +18,7 @@
 
 use alloc::collections::btree_map::Entry;
 use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
 
@@ -30,6 +31,11 @@ use crate::kernel::executor::executor_value::ActorKey;
 #[cfg(test)]
 #[path = "container_test.rs"]
 mod tests;
+
+/// Result of removing a child from [`ChildrenState`]: the removed record,
+/// the completed wait reason if the last dying child left, and any remaining
+/// entries cleared when transitioning to `TerminatedChildrenContainer`.
+pub(super) type RemovedChildEntry = (ChildRecord, Option<WaitReason>, Vec<ChildStats>);
 
 /// Mutable state owned by one parent's [`super::ChildrenHub`].
 ///
@@ -102,12 +108,6 @@ impl ChildrenState {
     self.live_children > 0
   }
 
-  /// Returns whether any installed child (visible or noted in a reservation)
-  /// is currently registered.
-  pub(super) fn has_installed_children(&self) -> bool {
-    self.installed_children > 0
-  }
-
   /// Returns whether any installed child or live function reference (excluding
   /// `ignore_ref`, e.g. `deadLetters`) remains in this container.
   pub(super) fn has_branch_entries(&self, ignore_ref: Option<&ActorRef>) -> bool {
@@ -135,6 +135,12 @@ impl ChildrenState {
   /// Returns the visible child at `name`, hiding pending reservations.
   pub(super) fn visible_child(&self, name: &str) -> Option<&ActorRef> {
     self.by_name.get(name)?.visible_child()
+  }
+
+  /// Returns an installed child at `name`, including one still noted inside
+  /// its reservation before `initChild`.
+  pub(super) fn installed_child(&self, name: &str) -> Option<&ActorRef> {
+    self.by_name.get(name)?.record().map(|record| &record.child)
   }
 
   /// Returns all visible children in name order (`ChildrenContainer.scala:134-138`).
@@ -183,18 +189,22 @@ impl ChildrenState {
 
   /// Commits `record` into its unclaimed reservation at `name`, making it
   /// immediately visible when `is_ready` is true or keeping it noted inside
-  /// the reservation otherwise.
+  /// the reservation otherwise. Returns `Some(record)` if refused so the
+  /// caller drops it outside the lock.
   pub(in super::super) fn commit_reservation(
     &mut self,
     name: &str,
     record: ChildRecord,
     is_ready: bool,
-  ) -> Result<(), ChildRecord> {
+  ) -> Option<ChildRecord> {
+    if self.terminated {
+      return Some(record);
+    }
     let Some(slot) = self.by_name.get_mut(name) else {
-      return Err(record);
+      return Some(record);
     };
     if !slot.is_unclaimed() {
-      return Err(record);
+      return Some(record);
     }
     *slot = if is_ready {
       self.live_children += 1;
@@ -203,7 +213,7 @@ impl ChildrenState {
       ChildStats::Reserved(Some(record))
     };
     self.installed_children += 1;
-    Ok(())
+    None
   }
 
   /// Promotes a noted reservation for `child` to a visible child (`Children.scala:169-179`).
@@ -251,30 +261,42 @@ impl ChildrenState {
   }
 
   /// Records `dying` children and transitions the wait reason to `reason`,
-  /// returning any displaced wait reason to drop outside the lock.
+  /// matching Pekko's `setChildrenTerminationReason` (`Children.scala:179-185`):
+  /// `TerminatedChildrenContainer` (`self.terminated`) is final and cannot be
+  /// overwritten, whereas `TerminatingChildrenContainer` accepts a new reason
+  /// (for example `faultCreate` replacing `Termination` with `Creation` when
+  /// `Recreate` reaches a stopping failed-start actor, `FaultHandling.scala:92-97,166`).
+  /// Returns any unused or displaced wait reason to drop outside the lock.
   pub(super) fn wait_for_children(&mut self, reason: WaitReason, dying: &[ActorRef]) -> Option<WaitReason> {
-    if matches!(reason, WaitReason::Termination) || !dying.is_empty() {
-      self.dying = dying.iter().map(ActorRef::key).collect();
+    if self.terminated {
+      return Some(reason);
+    }
+    if matches!(reason, WaitReason::Termination) || !dying.is_empty() || !self.dying.is_empty() {
+      self.dying.extend(dying.iter().map(ActorRef::key));
       self.waiting.replace(reason)
     } else {
-      None
+      Some(reason)
     }
   }
 
-  /// Sets the wait reason to `reason` when `dying` is non-empty, returning
-  /// `(waits, displaced)` so `displaced` is dropped outside the lock.
+  /// Sets the wait reason to `reason` when `dying` is non-empty and the
+  /// container is not already `TerminatedChildrenContainer`
+  /// (`Children.scala:179-185`), returning `(waits, displaced)` so `displaced`
+  /// is dropped outside the lock.
   pub(super) fn wait_if_dying(&mut self, reason: WaitReason) -> (bool, Option<WaitReason>) {
-    if self.dying.is_empty() {
-      (false, None)
-    } else {
-      (true, self.waiting.replace(reason))
+    if self.terminated || self.dying.is_empty() {
+      return (false, Some(reason));
     }
+    (true, self.waiting.replace(reason))
   }
 
   /// Removes `child` from the container (`Children.scala:182-190`).
-  /// Returns `(record, ended_wait_reason)` when `child` was present; the caller
-  /// drops both outside the lock.
-  pub(super) fn remove_child(&mut self, child: &ActorRef) -> Option<(ChildRecord, Option<WaitReason>)> {
+  /// Transitions to `TerminatedChildrenContainer` when `waiting` was
+  /// `WaitReason::Termination` and `dying` becomes empty
+  /// (`ChildrenContainer.scala:177-180`). Returns `(record, ended_wait_reason,
+  /// cleared_entries)` when `child` was present; the caller drops and cleans
+  /// up all returned values outside the lock.
+  pub(super) fn remove_child(&mut self, child: &ActorRef) -> Option<RemovedChildEntry> {
     let key = ElementName::of(child.path());
     let matches =
       self.by_name.get(&key).and_then(ChildStats::record).is_some_and(|record| record.child.key() == child.key());
@@ -289,13 +311,18 @@ impl ChildrenState {
     let record = removed.into_record()?;
     self.dying.remove(&child.key());
     if !self.dying.is_empty() {
-      return Some((record, None));
+      return Some((record, None, Vec::new()));
     }
     let ended = self.waiting.take();
-    if matches!(&ended, Some(WaitReason::Termination)) {
-      self.waiting = Some(WaitReason::Termination);
-    }
-    Some((record, ended))
+    let leftovers = if matches!(&ended, Some(WaitReason::Termination)) {
+      self.terminated = true;
+      self.live_children = 0;
+      self.installed_children = 0;
+      mem::take(&mut self.by_name).into_values().collect()
+    } else {
+      Vec::new()
+    };
+    Some((record, ended, leftovers))
   }
 
   /// Picks a single child by `name` and `requested` uid, preferring visible
@@ -323,15 +350,13 @@ impl ChildrenState {
 
   /// Registers `reference` under its path name if registration is still open.
   pub(super) fn add_function_ref(&mut self, reference: ActorRef) -> Result<(), ActorRef> {
-    if self.function_ref_registration_closed || self.terminated {
+    if self.function_ref_registration_closed {
       return Err(reference);
     }
     let key = ElementName::of(reference.path());
     match self.function_refs.entry(key) {
       | Entry::Vacant(slot) => {
-        let mut list = Vec::with_capacity(1);
-        list.push(reference);
-        slot.insert(list);
+        slot.insert(vec![reference]);
       },
       | Entry::Occupied(mut slot) => slot.get_mut().push(reference),
     }
@@ -376,7 +401,7 @@ impl ChildrenState {
 
   /// Returns whether function reference registration is closed.
   pub(super) fn is_function_ref_registration_closed(&self) -> bool {
-    self.function_ref_registration_closed || self.terminated
+    self.function_ref_registration_closed
   }
 
   /// Transitions this container to `TerminatedChildrenContainer`, clearing and

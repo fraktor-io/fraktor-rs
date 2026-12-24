@@ -42,9 +42,9 @@ pub(crate) use manual_ask_timer::{
 };
 pub(crate) use mbt_support_test::{
   assert_all_rejected, assert_rejects_mutants, assert_rejects_mutants_at, assert_rejects_mutants_at_with_start,
-  assert_rejects_mutants_with_start, assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_enum, pick_i64,
-  pick_value, rejected_as_named, rejected_as_named_with_start, replay_mbt, resolve_seed, run_mbt, run_mbt_with_step,
-  ModelEntry, RunMutant, TraceMutant,
+  assert_rejects_mutants_with_main_and_start, assert_rejects_mutants_with_start, assert_rejects_run_mutants,
+  named_mbt_config, pick_bool, pick_enum, pick_i64, pick_value, rejected_as_named, rejected_as_named_with_start,
+  replay_mbt, resolve_seed, run_mbt, run_mbt_with_step, ModelEntry, RunMutant, TraceMutant,
 };
 pub(crate) use rival_locks::{Rival, RivalLocks};
 pub(crate) use section_locks::{at_every_place, step_by_step, SectionLocks, Steps};
