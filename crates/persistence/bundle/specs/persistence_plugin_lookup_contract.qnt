@@ -8,8 +8,8 @@
 // ActorSystem.scala is in actor/src/main/scala/org/apache/pekko/actor/. "Code only" marks what the code
 // does and no document promises. "On the jar" marks what was also seen on the published jar of 2.0.0.
 //
-// What the plugins do when they are called is stated in persistence_journal_plugin_contract.qnt and
-// persistence_snapshot_plugin_contract.qnt.
+// What the plugins do when they are called is stated in two contracts of their own, one for journals and
+// one for snapshot stores.
 //
 // What another model imports: the module `persistence_plugin_lookup_rules`, and nothing else.
 //
@@ -58,7 +58,9 @@
 //   Persistence.scala:446. A caller can bring its own configuration, whose keys go first:
 //   persistence.md:920-926, Persistence.scala:128-153. That of the first lookup counts (see below).
 // - `everyLookupEnds`. A lookup may wait while another one creates what both need, but not for ever:
-//   ActorSystem.scala:1208-1219 (code only).
+//   ActorSystem.scala:1208-1219 (code only). After `creation-timeout`, 20 s by default, it fails with an
+//   exception (actor/src/main/resources/reference.conf:125-127). There is no clock here, and
+//   `nothingElseIsRefused` does not know that failure: let your system wait longer than any creation takes.
 //
 // Where the code of Pekko does not do what its document says. The contract follows the code, on the jar:
 //

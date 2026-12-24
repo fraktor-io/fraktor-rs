@@ -11,8 +11,8 @@
 // apache/pekko/persistence/snapshot/SnapshotStoreSpec.scala. "Code only" marks what the code does and no
 // document promises.
 //
-// What a persistent actor makes of the answers is stated in persistence_recovery_contract.qnt, and the
-// other plugin in persistence_journal_plugin_contract.qnt.
+// What a persistent actor makes of the answers is stated in the contract of its recovery, and the other
+// plugin in that of the journals.
 //
 // What another model imports: the module `persistence_snapshot_plugin_rules`, and nothing else.
 //
