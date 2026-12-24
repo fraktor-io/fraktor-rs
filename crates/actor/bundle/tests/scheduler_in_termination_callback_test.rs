@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
@@ -235,7 +236,9 @@ fn a_scheduler_of_the_user_closes_once_after_the_callbacks_and_its_failure_does_
   let scheduler = Arc::new(Failing::default());
   let made = Arc::clone(&scheduler);
   let setup = SchedulerSetup::new(move |_, _, _| Arc::clone(&made) as Arc<dyn Scheduler>);
-  let setup = ActorSystemSetup::empty().with_setup(setup);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(setup)
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
   let mut system = ActorSystem::with_setup("customScheduler", Arc::new(ChannelBoundary::new()), setup);
   let (closes, seen) = (Arc::clone(&scheduler), Arc::new(AtomicUsize::new(usize::MAX)));
   let in_callback = Arc::clone(&seen);
