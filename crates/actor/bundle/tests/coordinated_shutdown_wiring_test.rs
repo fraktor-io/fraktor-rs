@@ -1003,6 +1003,67 @@ fn coordinated_shutdown_drop_under_future_lock_does_not_wait_for_active_pool_tas
   worker.join().expect("worker thread panicked");
 }
 
+// #2778: When a pooled `ActorSystem::drop` times out while a coordinated
+// shutdown task in a phase before `actor-system-terminate` is still running
+// and the caller has dropped its handle to `CoordinatedShutdown`, the
+// keep-alive must retain the extension registry until background shutdown
+// completes `when_terminated` and then release both the registry and executor.
+#[test]
+fn coordinated_shutdown_drop_timeout_retains_extensions_until_background_termination_completes() {
+  let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_millis(80));
+  let shutdown = CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(limit);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(shutdown)
+    .with_setup(dispatchers);
+  let boundary = Arc::new(ChannelBoundary::new());
+  let boundary_weak = Arc::downgrade(&boundary);
+  let mut system = ActorSystem::with_setup("CoordinatedShutdownDropKeepAlive", boundary, setup);
+  let end = system.when_terminated();
+
+  let (started_tx, started_rx) = mpsc::channel();
+  let (release_tx, release_rx) = mpsc::channel();
+  let release_rx = Arc::new(Mutex::new(release_rx));
+  let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+  let co_weak = Arc::downgrade(&co);
+  co.add_task("service-stop", "outlasts-close-timeout", move || {
+    let _ = started_tx.send(());
+    let _ = release_rx.lock().unwrap().recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
+    ready(Ok(()))
+  })
+  .unwrap();
+  // Drop the caller's handle to `CoordinatedShutdown` before dropping `system`.
+  drop(co);
+
+  // Drop `system`; `terminate()` starts `CoordinatedShutdown`, the task blocks
+  // past `close-actor-system-timeout`, and `drop(system)` returns while keeping
+  // the extension registry and executor alive for background completion.
+  drop(system);
+  started_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+    .expect("coordinated shutdown task started on pool");
+  assert!(!end.is_completed(), "system is still terminating while service-stop task is blocked");
+  assert!(co_weak.upgrade().is_some(), "extension registry must stay alive while background shutdown runs");
+
+  // Releasing the task lets background shutdown reach `actor-system-terminate`,
+  // complete `when_terminated`, and drop the keep-alive without leaking.
+  let _ = release_tx.send(());
+  let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  while !end.is_completed() {
+    assert!(Instant::now() < deadline, "background coordinated shutdown did not complete when_terminated");
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+  }
+  // Drop `end` so `Terminated`'s `ActorRef` no longer retains `boundary`.
+  drop(end);
+  let release_deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  while co_weak.upgrade().is_some() || boundary_weak.upgrade().is_some() {
+    assert!(Instant::now() < release_deadline, "keep-alive leaked extension registry or executor after termination");
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+  }
+}
+
 // #1229: When `BootstrapSetup::with_default_execution_context` supplies an
 // asynchronous `TaskExecutor` (running tasks on a separate thread), waking a
 // pending `CoordinatedShutdown` task must advance shutdown into

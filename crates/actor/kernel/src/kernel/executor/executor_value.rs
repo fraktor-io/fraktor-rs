@@ -669,10 +669,11 @@ pub(super) struct ExecutorState {
   /// caught.
   pending_stop_callbacks: Vec<SystemTerminationCallback>,
   drained_system_callbacks: Vec<SystemTerminationCallback>,
-  /// Self-reference held when `ActorSystem::drop` times out on a pooled
-  /// system, keeping the runtime alive until background threads finish
-  /// termination (`CompleteOnDrop::drop` clears it).
-  self_keep_alive: Option<Arc<Executor>>,
+  /// Self-reference and extension registry held when `ActorSystem::drop` times
+  /// out on a pooled system, keeping the runtime and `CoordinatedShutdown`
+  /// alive until background threads finish termination (`CompleteOnDrop::drop`
+  /// clears both).
+  self_keep_alive: Option<(Arc<Executor>, Arc<dyn ExtensionRegistry>)>,
   /// Set once `CompleteOnDrop` arms termination completion so a concurrent
   /// `keep_alive_until_terminated` cannot store a self-reference afterwards.
   keep_alive_closed: bool,
@@ -8284,16 +8285,22 @@ impl Executor {
     });
   }
 
-  /// Moves the end of the system on where a thread of the pools has drained
-  /// the internal tasks, as it does where a run returns (#2317).
-  /// Keeps `this` alive until background termination completes and
-  /// `CompleteOnDrop` clears the self-reference.
-  pub(crate) fn keep_alive_until_terminated(this: &Arc<Executor>) {
-    this.inner.with(|s| {
-      if !s.keep_alive_closed {
-        s.self_keep_alive = Some(Arc::clone(this));
+  /// Keeps `this` and `extensions` alive until background termination completes
+  /// and `CompleteOnDrop` clears them.
+  pub(crate) fn keep_alive_until_terminated(this: &Arc<Executor>, extensions: Arc<dyn ExtensionRegistry>) {
+    let dropped = this.inner.with(|s| {
+      if s.keep_alive_closed {
+        Some((None, extensions))
+      } else {
+        s.self_keep_alive
+          .replace((Arc::clone(this), extensions))
+          .map(|(old_executor, old_extensions)| (Some(old_executor), old_extensions))
       }
     });
+    if let Some((old_executor, old_extensions)) = dropped {
+      drop(old_extensions);
+      drop(old_executor);
+    }
   }
 
   pub(super) fn settle_on_pool(executor: &Executor) {
@@ -8623,7 +8630,10 @@ impl Drop for CompleteOnDrop<'_> {
         s.keep_alive_closed = true;
         s.self_keep_alive.take()
       });
-      drop(keep_alive);
+      if let Some((executor, extensions)) = keep_alive {
+        drop(extensions);
+        drop(executor);
+      }
     }
   }
 }
