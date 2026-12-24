@@ -1,0 +1,7 @@
+category: 環境の違い（no_std / 手動駆動系の制約による非ブロッキング初期化。親子アクター階層と停止伝播は原典と同一）
+topic: MaterializerGuardian 配下の StreamSupervisor 起動における非ブロッキング外部アタッチ
+pekko_source: '`stream/src/main/scala/org/apache/pekko/stream/impl/MaterializerGuardian.scala:58-85` および `stream/src/main/scala/org/apache/pekko/stream/SystemMaterializer.scala:52-115`（guardian コンストラクタ内 `context.actorOf` + `Promise`/`ask`/`Await.result`）'
+current_behavior: '原典は `MaterializerGuardian` のコンストラクタと `receive` 内で `context.actorOf` により `StreamSupervisor` を起動し、`SystemMaterializer` 拡張側が `Promise` / `ask` + `Await.result` で同期的に完了を待つ。fraktor は `no_std`（`blocking-api` 無効・`thumbv7em`・`wasm32`）および手動駆動 `ChannelBoundary` をサポートし、`library_extension!` により `ActorSystem::new` 内で `SystemMaterializer` が先行起動されるため、起動中に `Await` すると手動駆動系でデッドロックし `no_std` では実行できない。そのため `SystemMaterializer::create` と `create_additional_system_materializer*` は `/system/Materializers`（`INTERNAL_DISPATCHER_ID`）配下へ `WeakActorSystem::try_spawn_child` で `StreamSupervisor-N` を非ブロッキングに直接子アタッチし、親子階層・既定/追加の独立性・終了伝播は原典と同一に保つ。'
+issue: '#2787'
+resolution_plan: 環境の違いとして確定（`no_std` および手動駆動 `ChannelBoundary` サポートが続く限り非ブロッキング子アタッチを維持）
+status: —
