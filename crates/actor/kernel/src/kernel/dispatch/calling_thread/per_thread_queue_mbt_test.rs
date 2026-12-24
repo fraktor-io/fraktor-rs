@@ -28,6 +28,7 @@ use std::io;
 use std::rc::Rc;
 use std::sync::{mpsc, Mutex as StdMutex};
 use std::thread::{self, JoinHandle, ThreadId};
+use std::time::Instant;
 
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Config as DriverConfig, Driver, Result, State, Step};
@@ -182,6 +183,8 @@ impl Replay {
   }
 
   fn t2_send_while_t1_runs(&mut self) {
+    let mailbox = self.actor.mailbox_endpoint().expect("mailbox");
+    let before_enqueued = mailbox.number_of_messages();
     let actor = self.actor.clone();
     let no_sender = self.system.dead_letters();
     let (done_tx, done_rx) = mpsc::channel();
@@ -189,7 +192,22 @@ impl Replay {
       actor.tell(HoldMsg { hold: false }, no_sender);
       let _ = done_tx.send(());
     });
-    let returned_early = done_rx.recv_timeout(dilated(Duration::from_millis(50))).is_ok();
+    let deadline = Instant::now() + dilated(Duration::from_secs(5));
+    let mut returned_early = false;
+    while mailbox.number_of_messages() <= before_enqueued && Instant::now() < deadline {
+      if done_rx.try_recv().is_ok() {
+        returned_early = true;
+        break;
+      }
+      thread::sleep(dilated(Duration::from_millis(1)));
+    }
+    if !returned_early {
+      assert!(
+        mailbox.number_of_messages() > before_enqueued,
+        "thread 2 did not enqueue before checking whether it waits"
+      );
+      returned_early = done_rx.recv_timeout(dilated(Duration::from_millis(50))).is_ok();
+    }
     self.t2_handle = Some(handle);
     self.t2_done_rx = Some(done_rx);
     if returned_early {
@@ -347,9 +365,12 @@ impl Driver for PerThreadDriver {
         replay.suspend_actor();
         Ok(())
       },
-      | "sendWhileSuspended" => {
-        let thread = step.nondet_picks.get("thread").map(|v| i64::deserialize(v.clone())).transpose()?.unwrap_or(1);
-        replay.send_while_suspended(thread);
+      | "sendWhileSuspendedT1" => {
+        replay.send_while_suspended(1);
+        Ok(())
+      },
+      | "sendWhileSuspendedT2" => {
+        replay.send_while_suspended(2);
         Ok(())
       },
       | "resumeOnT1" => {

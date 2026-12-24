@@ -482,8 +482,10 @@ impl SchedulerInner {
   /// 2. If not stopped, creates a new thread from `threads`, logs
   ///    `"starting new LARS thread"`, and starts it. If starting fails, logs
   ///    `"LARS cannot start new thread, ship’s going down!"`, marks the
-  ///    scheduler stopped so later schedules fail, and drops remaining tasks.
-  /// 3. If stopped, drops remaining tasks.
+  ///    scheduler stopped so later schedules fail, and drops remaining tasks
+  ///    unless an active `close` already claimed shutdown.
+  /// 3. If already stopped, leaves pending tasks for the active `close` to
+  ///    drain and run `runs_on_close` tasks.
   ///
   /// The caller then rethrows on the old thread so the thread factory's
   /// uncaught error handler logs it with the old thread's name and the old
@@ -513,11 +515,10 @@ impl SchedulerInner {
           payload: Some(Box::new(refused)),
         };
         drop(self.log_under(catcher, Some(restart_event)));
-        self.stopped.store(true, Ordering::SeqCst);
-        self.discard_all();
+        if !self.stopped.swap(true, Ordering::SeqCst) {
+          self.discard_all();
+        }
       }
-    } else {
-      self.discard_all();
     }
   }
 
