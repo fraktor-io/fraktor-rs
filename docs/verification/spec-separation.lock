@@ -148,7 +148,6 @@ crates/actor/bundle/specs/listeners_order.qnt
 crates/actor/bundle/specs/lock_owner.qnt
 crates/actor/bundle/specs/lock_take_release.qnt
 crates/actor/bundle/specs/logging_filter_marker.qnt
-crates/actor/bundle/specs/mailbox_close_drain.qnt
 crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
 crates/actor/bundle/specs/mailbox_throughput.qnt
 crates/actor/bundle/specs/message_buffer.qnt

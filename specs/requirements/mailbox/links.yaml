@@ -11,7 +11,7 @@ quint:
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/mailbox_close_drain.qnt
+    - spec: crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt
       model_internal: [init, initWith, step]
     - spec: crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt
       model_internal: [init, initWith, step]
@@ -97,22 +97,22 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:55-65
   SCN-MBX-005:
-    quint_runs: [mailbox_close_drain::sameDrainTest, mailbox_close_drain::twoListsAndClosedSendTest, mailbox_close_drain::throwingSubscriberContinuesTailTest]
-    quint_invariants: [mailbox_close_drain::systemMessagesExactlyOnce, mailbox_close_drain::placementOrder, mailbox_close_drain::fifoWithinEachPlacement, mailbox_close_drain::noInvocationAfterSeal, mailbox_close_drain::doneHasPublishedEverything]
-    quint_actions: [mailbox_close_drain::drain, mailbox_close_drain::handle, mailbox_close_drain::sendBeforeSeal, mailbox_close_drain::finishHook, mailbox_close_drain::seal, mailbox_close_drain::cleanSystem, mailbox_close_drain::cleanNormal, mailbox_close_drain::finishCleanup, mailbox_close_drain::routeTail, mailbox_close_drain::routeTailWithThrowingSubscriber, mailbox_close_drain::finishRun, mailbox_close_drain::sendAfterSeal]
+    quint_runs: [mailbox_close_drain_impl::sameDrainTest, mailbox_close_drain_impl::twoListsAndClosedSendTest, mailbox_close_drain_impl::throwingSubscriberContinuesTailTest]
+    quint_invariants: [mailbox_close_drain_impl::contractKept, mailbox_close_drain_impl::systemMessagesExactlyOnce, mailbox_close_drain_impl::placementOrder, mailbox_close_drain_impl::fifoWithinEachPlacement, mailbox_close_drain_impl::noInvocationAfterSeal, mailbox_close_drain_impl::doneHasPublishedEverything]
+    quint_actions: [mailbox_close_drain_impl::drain, mailbox_close_drain_impl::handle, mailbox_close_drain_impl::sendBeforeSeal, mailbox_close_drain_impl::finishHook, mailbox_close_drain_impl::seal, mailbox_close_drain_impl::cleanSystem, mailbox_close_drain_impl::cleanNormal, mailbox_close_drain_impl::finishCleanup, mailbox_close_drain_impl::routeTail, mailbox_close_drain_impl::routeTailWithThrowingSubscriber, mailbox_close_drain_impl::finishRun, mailbox_close_drain_impl::sendAfterSeal]
     mbt_replays: [mbt-replays/mailbox-close-drain.json]
-    mbt_excluded_reason: mailbox_close_drain::throwingSubscriberContinuesTailTest は mailbox_close_drain_mbt_test.rs の再生の一覧に無く、Rust で再生していない（run ごとの Rust の再生は #2550 で追う）
+    mbt_excluded_reason: mailbox_close_drain_impl::throwingSubscriberContinuesTailTest は mailbox_close_drain_mbt_test.rs の再生の一覧に無く、Rust で再生していない（run ごとの Rust の再生は #2550 で追う）
     rust_tests:
       - crates/actor/kernel/src/kernel/executor/closed_mailbox_system_messages/mailbox_close_drain_mbt_test.rs::mailbox_close_drain_runs_replay_on_the_executor
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-555
   SCN-MBX-006:
-    quint_runs: [mailbox_close_drain::nonFatalHookTest, mailbox_close_drain::childWaitTest, mailbox_close_drain::openUnwindTest, mailbox_close_drain::closedUnwindTest]
-    quint_invariants: [mailbox_close_drain::systemMessagesExactlyOnce, mailbox_close_drain::placementOrder, mailbox_close_drain::fifoWithinEachPlacement, mailbox_close_drain::noInvocationAfterSeal, mailbox_close_drain::doneHasPublishedEverything, mailbox_close_drain::closedUnwindDiscipline]
-    quint_actions: [mailbox_close_drain::drain, mailbox_close_drain::handle, mailbox_close_drain::childFinishes, mailbox_close_drain::sendDuringFailingInvocation, mailbox_close_drain::restoreOnOpenUnwind, mailbox_close_drain::unwindAfterSeal, mailbox_close_drain::sendBeforeSeal, mailbox_close_drain::finishHook, mailbox_close_drain::seal, mailbox_close_drain::cleanSystem, mailbox_close_drain::cleanNormal, mailbox_close_drain::finishCleanup, mailbox_close_drain::routeTail, mailbox_close_drain::finishRun]
+    quint_runs: [mailbox_close_drain_impl::nonFatalHookTest, mailbox_close_drain_impl::childWaitTest, mailbox_close_drain_impl::openUnwindTest, mailbox_close_drain_impl::closedUnwindTest]
+    quint_invariants: [mailbox_close_drain_impl::contractKept, mailbox_close_drain_impl::systemMessagesExactlyOnce, mailbox_close_drain_impl::placementOrder, mailbox_close_drain_impl::fifoWithinEachPlacement, mailbox_close_drain_impl::noInvocationAfterSeal, mailbox_close_drain_impl::doneHasPublishedEverything, mailbox_close_drain_impl::closedUnwindDiscipline]
+    quint_actions: [mailbox_close_drain_impl::drain, mailbox_close_drain_impl::handle, mailbox_close_drain_impl::childFinishes, mailbox_close_drain_impl::sendDuringFailingInvocation, mailbox_close_drain_impl::dropBatchOnOpenUnwind, mailbox_close_drain_impl::unwindAfterSeal, mailbox_close_drain_impl::sendBeforeSeal, mailbox_close_drain_impl::finishHook, mailbox_close_drain_impl::seal, mailbox_close_drain_impl::cleanSystem, mailbox_close_drain_impl::cleanNormal, mailbox_close_drain_impl::finishCleanup, mailbox_close_drain_impl::routeTail, mailbox_close_drain_impl::finishRun]
     mbt_replays: [mbt-replays/mailbox-close-drain.json]
-    mbt_excluded_reason: mailbox_close_drain::openUnwindTest と mailbox_close_drain::closedUnwindTest は mailbox_close_drain_mbt_test.rs で再生していない（executor には開いたまま巻き戻るシステムメッセージが無い）。開いたままと閉じた後の巻き戻りの順序は、mailbox_run_test.rs の 2 つの試験がメールボックスだけで確かめる（トレースの再生ではない）
+    mbt_excluded_reason: mailbox_close_drain_impl::openUnwindTest と mailbox_close_drain_impl::closedUnwindTest は mailbox_close_drain_mbt_test.rs で再生していない（executor には開いたまま巻き戻るシステムメッセージが無い）。開いたままと閉じた後の巻き戻りの順序は、mailbox_run_test.rs の 2 つの試験がメールボックスだけで確かめる（トレースの再生ではない）
     rust_tests:
       - crates/actor/kernel/src/kernel/executor/closed_mailbox_system_messages/mailbox_close_drain_mbt_test.rs::mailbox_close_drain_runs_replay_on_the_executor
       - crates/actor/kernel/src/kernel/dispatch/mailbox/run_test.rs::an_open_unwind_drops_the_taken_tail_and_reschedules_new_arrivals
@@ -193,7 +193,7 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-015:
-    quint_runs: [mailbox_scheduling_impl::panicInReceiveReschedulesTheRestTest, mailbox_scheduling_impl::panicInTheDrainDropsTheRestOfTheBatchTest, mailbox_scheduling_impl::fatalPanicOwesTheTerminationTest, mailbox_scheduling_impl::failedSystemMessageAsksTheParentTest]
+    quint_runs: [mailbox_scheduling_impl::panicInReceiveReschedulesTheRestTest, mailbox_scheduling_impl::panicInTheDrainDropsTheRestOfTheBatchTest, mailbox_scheduling_impl::panicInTheDrainKeepsNewerArrivalsTest, mailbox_scheduling_impl::fatalPanicOwesTheTerminationTest, mailbox_scheduling_impl::failedSystemMessageAsksTheParentTest]
     quint_invariants: [mailbox_scheduling_impl::lossOnlyWhenFatal, mailbox_scheduling_impl::settledMeansIdle, mailbox_scheduling_impl::systemMessagesConserved, mailbox_scheduling_impl::scheduledMatchesTheRun]
     quint_actions: [mailbox_scheduling_impl::panicInvoke, mailbox_scheduling_impl::panicSystem, mailbox_scheduling_impl::failSystem, mailbox_scheduling_impl::decide, mailbox_scheduling_impl::finishRegister, mailbox_scheduling_impl::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
@@ -770,10 +770,10 @@ negative_control_runs:
   mailbox_dead_letter_routing::suppressedStoppedAsDeadLetterFailsTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
   mailbox_dead_letter_routing::plainOverflowAsSuppressedFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
   mailbox_dead_letter_routing::suppressedOverflowDroppedFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::eachTellAccountedFor, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  mailbox_close_drain::currentOrderTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::placementOrder], mbt_excluded_reason: 壊れたモード。mbt-replays/mailbox-close-drain-mutants.json が変異として退ける}
-  mailbox_close_drain::closedUnwindRestoresQueueBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::closedUnwindDiscipline], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
-  mailbox_close_drain::throwingSubscriberAbortsTailBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::doneHasPublishedEverything], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
-  mailbox_close_drain::throwingSubscriberDropsTailBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::systemMessagesExactlyOnce, mailbox_close_drain::doneHasPublishedEverything], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
+  mailbox_close_drain_impl::currentOrderTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain_impl::placementOrder], mbt_excluded_reason: 壊れたモード。mbt-replays/mailbox-close-drain-mutants.json が変異として退ける}
+  mailbox_close_drain_impl::closedUnwindRestoresQueueBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain_impl::closedUnwindDiscipline], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
+  mailbox_close_drain_impl::throwingSubscriberAbortsTailBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain_impl::doneHasPublishedEverything], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
+  mailbox_close_drain_impl::throwingSubscriberDropsTailBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain_impl::systemMessagesExactlyOnce, mailbox_close_drain_impl::doneHasPublishedEverything], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
   mailbox_scheduling_impl::wakeUnderTheLockTest: {ears_ids: [EARS-MBX-013], breaks: [mailbox_scheduling_impl::noForeignCallUnderLock], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
   mailbox_scheduling_impl::dropUnderTheLockTest: {ears_ids: [EARS-MBX-013], breaks: [mailbox_scheduling_impl::noForeignCallUnderLock, mailbox_scheduling_impl::noReentryUnderLock], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
   mailbox_scheduling_impl::closeDuringRunInvokesAClosedActorTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling_impl::noInvokeAfterClose], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}

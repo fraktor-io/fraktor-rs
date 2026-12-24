@@ -14,112 +14,93 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays runs of `specs/mailbox_close_drain.qnt` on the executor (#739).
+//! Replays runs of `crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt`
+//! on the executor via `quint-connect` (#739, #2158, #2440).
 //!
-//! The traces come from `tests/mailbox_close_drain_traces.json`, written by
-//! `scripts/quint_run_fixtures.py`; each state keeps the action that led to it.
-//! A run of the model is one stop of the reproduction of #323, so the replay
-//! reads the run's actions to set the stop up and then lets the executor do
-//! the rest:
+//! Each run of the model describes one stop of the #323 reproduction:
+//! - `sameDrainTest`, `twoListsAndClosedSendTest`, `nonFatalHookTest`, and
+//!   `childWaitTest` are replayed against the real [`Executor`], comparing the
+//!   observed dead-letter order, hook failure flag, and stop-hook count at the
+//!   end of each run;
+//! - `currentOrderTest` is the negative control recording the pre-#323
+//!   one-at-a-time order (`batch1` before normal cleanup), which the executor
+//!   must reject on `observed` order.
 //!
-//! - the first action fixes the system messages around the stop: `baseline`
-//!   and `current` send `stop` and `batch1`, `init` adds `batch2` and
-//!   `batchStop`, and `withChild` gives the actor a child to wait for;
-//! - each `sendBeforeSeal` is one system message the stop hook sends
-//!   (`queued1` is `Create`, `queued2` is `Suspend`), and `finishHook(true)`
-//!   makes the hook fail after it has sent them;
-//! - `sendAfterSeal` sends `closed` (a `Recreate`) to the closed mailbox when
-//!   dead letters have received as many messages as the model had observed
-//!   before that action;
-//! - `childFinishes` is the child's notice, after which the replay sends
-//!   `batch2` at once, as the model's fixture does.
-//!
-//! At the end of each run the order of dead letters, by the model's ids, the
-//! failure of the hook, and the number of stop hooks are compared with the
-//! model's last state. `currentOrderTest` is the model's record of the order
-//! before #323 (`OneAtATime`), so the executor must not match it.
-//!
-//! In `childWaitTest` the model lets the child's notice arrive while `batch1`
-//! still waits in the earlier drain. The executor's manual dispatcher runs the
-//! child after that drain has finished, which the model also allows; the end
-//! state is the same.
-//!
-//! `openUnwindTest` is not replayed here: the executor has no system message
-//! whose invocation unwinds while the mailbox stays open.
+//! `openUnwindTest` and `closedUnwindTest` are covered on the mailbox alone by
 //! `dispatch/mailbox/run_test.rs`
-//! (`issue323_open_unwind_runs_the_old_system_tail_before_a_new_arrival`)
-//! covers that order on the mailbox alone.
+//! (`an_open_unwind_drops_the_taken_tail_and_reschedules_new_arrivals` and
+//! `issue533_closed_unwind_after_a_single_invocation_leaves_no_run_or_tail`).
 
-use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use alloc::{
+  collections::BTreeSet,
+  format,
   string::{String, ToString},
+  vec,
   vec::Vec,
 };
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::{
+  cell::RefCell,
+  result,
+  sync::atomic::{AtomicUsize, Ordering},
+};
+use std::{rc::Rc, sync::Mutex};
 
-use serde::Deserialize;
+use quint_connect::{
+  runner::{run_test, Config as TestRunner, TestConfig},
+  Config as DriverConfig, Driver, Result as ReplayResult, State, Step,
+};
+use serde::{Deserialize, Deserializer};
 
 use super::{
   catching_executor, closed_cause, closed_recreate, run_popped_task, with_dead_letter_bus, HeldMailbox,
   RecoveryEventSink, RecoveryObservations, Sink,
 };
 use crate::kernel::{
-  actor::actor_ref::ActorRef,
-  actor::supervision::SupervisorStrategy,
   actor::{
+    actor_ref::ActorRef,
     dead_letter::{AnyDeadLetter, DeadLetter, SuppressedDeadLetter},
-    dispatch_settings::{DispatchSettings, MailboxDefinition},
+    dispatch_settings::{DispatchSettings, MailboxDefinition, PushTimeout},
+    supervision::{ActorError, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
-  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage},
+  dispatch::{
+    calling_thread::{ManualExecutor, ManualTask},
+    mailbox::Mailbox,
+    SystemMessage,
+  },
   event::EventClass,
   executor::Executor,
   message::Message,
   sync::Arc,
 };
 
-use crate::kernel::actor::dispatch_settings::PushTimeout;
-use crate::kernel::actor::supervision::ActorError;
-use alloc::vec;
-#[cfg(test)]
-use std::sync::Mutex;
-#[derive(Debug, Deserialize)]
-struct Step {
-  action: String,
-  s: ModelState,
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt";
+const SEED: &str = "0x323";
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Tag {
+  tag: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ModelState {
-  observed: Vec<String>,
-  hook_failed: bool,
-  handled: Vec<ModelMessage>,
-}
-
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 struct ModelMessage {
   id: String,
 }
 
-// Written by scripts/quint_run_fixtures.py.
-#[derive(Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Traces {
-  same_drain_test: Vec<Step>,
-  two_lists_and_closed_send_test: Vec<Step>,
-  non_fatal_hook_test: Vec<Step>,
-  child_wait_test: Vec<Step>,
-  current_order_test: Vec<Step>,
-}
-
-fn traces() -> Traces {
-  itf::from_str(include_str!("../../../../../bundle/tests/mailbox_close_drain_traces.json"))
-    .expect("decode the mailbox close drain traces")
+struct ModelState {
+  mode: Tag,
+  phase: Tag,
+  waits_for_child: bool,
+  hook_failed: bool,
+  observed: Vec<String>,
+  handled: Vec<ModelMessage>,
+  sent: BTreeSet<ModelMessage>,
 }
 
 /// How a run of the model sets the stop up.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Setup {
   start: String,
   queued: usize,
@@ -128,38 +109,20 @@ struct Setup {
 }
 
 impl Setup {
-  fn of(run: &str, steps: &[Step]) -> Self {
-    let actions: Vec<&str> = steps.iter().map(|step| step.action.as_str()).collect();
-    for action in &actions[1..] {
-      assert!(
-        matches!(
-          *action,
-          "drain"
-            | "handle"
-            | "childFinishes"
-            | "sendBeforeSeal"
-            | "finishHook(false)"
-            | "finishHook(true)"
-            | "seal"
-            | "cleanSystem"
-            | "cleanNormal"
-            | "finishCleanup"
-            | "routeTail"
-            | "finishRun"
-            | "sendAfterSeal"
-        ),
-        "{run}: the replay does not know the action {action}"
-      );
-    }
-    Self {
-      start: actions[0].to_string(),
-      queued: actions.iter().filter(|&&action| action == "sendBeforeSeal").count(),
-      hook_fails: actions.contains(&"finishHook(true)"),
-      closed_after: actions
-        .iter()
-        .position(|&action| action == "sendAfterSeal")
-        .map(|at| steps[at - 1].s.observed.len()),
-    }
+  fn from_done_state(state: &ModelState) -> Self {
+    let has_sent = |id: &str| state.sent.iter().any(|message| message.id == id);
+    let start = if state.waits_for_child {
+      "withChild"
+    } else if state.mode.tag == "OneAtATime" {
+      "current"
+    } else if has_sent("batchStop") {
+      "init"
+    } else {
+      "baseline"
+    };
+    let queued = usize::from(has_sent("queued1")) + usize::from(has_sent("queued2"));
+    let closed_after = state.observed.iter().position(|id| id == "closed");
+    Self { start: start.to_string(), queued, hook_fails: state.hook_failed, closed_after }
   }
 
   /// The system messages sent right after the stop, by the model's ids.
@@ -177,7 +140,7 @@ impl Setup {
 }
 
 /// What the replay compares at the end of a run.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Outcome {
   observed: Vec<String>,
   hook_failed: bool,
@@ -185,14 +148,90 @@ struct Outcome {
 }
 
 impl Outcome {
-  fn of_model(steps: &[Step]) -> Self {
-    let last = &steps.last().expect("a run has states").s;
+  fn of_model(state: &ModelState) -> Self {
     Self {
-      observed: last.observed.clone(),
-      hook_failed: last.hook_failed,
-      stop_hooks: last.handled.iter().filter(|message| message.id == "stop").count(),
+      observed: state.observed.clone(),
+      hook_failed: state.hook_failed,
+      stop_hooks: state.handled.iter().filter(|message| message.id == "stop").count(),
     }
   }
+}
+
+#[derive(Debug)]
+struct RecordedRun {
+  setup: Setup,
+  model: Outcome,
+  replayed: Outcome,
+}
+
+#[derive(Debug)]
+struct Compared {
+  state: Option<ModelState>,
+  recorded: Option<Rc<RefCell<Vec<RecordedRun>>>>,
+}
+
+impl<'de> Deserialize<'de> for Compared {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
+    #[derive(Deserialize)]
+    struct Wrapper {
+      s: ModelState,
+    }
+    Wrapper::deserialize(deserializer).map(|wrapper| Self { state: Some(wrapper.s), recorded: None })
+  }
+}
+
+impl PartialEq for Compared {
+  fn eq(&self, other: &Self) -> bool {
+    let (model, driver) = if self.recorded.is_some() { (other, self) } else { (self, other) };
+    if let (Some(state), Some(recorded)) = (&model.state, &driver.recorded) {
+      if state.phase.tag == "Done" {
+        let setup = Setup::from_done_state(state);
+        let replayed = replay(&setup);
+        recorded.borrow_mut().push(RecordedRun { setup, model: Outcome::of_model(state), replayed });
+      }
+    }
+    true
+  }
+}
+
+#[derive(Default)]
+struct CloseDrainDriver {
+  recorded: Rc<RefCell<Vec<RecordedRun>>>,
+}
+
+impl Driver for CloseDrainDriver {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    DriverConfig { state: &[], nondet: &["s", "phase"] }
+  }
+
+  fn step(&mut self, _step: &Step) -> ReplayResult {
+    Ok(())
+  }
+}
+
+impl State<CloseDrainDriver> for Compared {
+  fn from_driver(driver: &CloseDrainDriver) -> ReplayResult<Self> {
+    Ok(Self { state: None, recorded: Some(Rc::clone(&driver.recorded)) })
+  }
+}
+
+fn follow(runs: &str) -> Vec<RecordedRun> {
+  let driver = CloseDrainDriver::default();
+  let recorded = Rc::clone(&driver.recorded);
+  let config = TestRunner {
+    test_name: format!("mailbox_close_drain {runs}"),
+    gen_config: TestConfig {
+      spec: SPEC.to_string(),
+      main: Some("mailbox_close_drain".to_string()),
+      test: runs.to_string(),
+      max_samples: Some(1),
+      seed: SEED.to_string(),
+    },
+  };
+  run_test(driver, config).unwrap_or_else(|error| panic!("{runs} was not replayed to its end: {error:#}"));
+  Rc::into_inner(recorded).expect("the replay has ended").into_inner()
 }
 
 /// Stashes every message, sends `queued` system messages to its own mailbox
@@ -338,32 +377,28 @@ fn replay(setup: &Setup) -> Outcome {
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn mailbox_close_drain_runs_replay_on_the_executor() {
-  let traces = traces();
-  for (run, steps) in [
-    ("sameDrainTest", traces.same_drain_test),
-    ("twoListsAndClosedSendTest", traces.two_lists_and_closed_send_test),
-    ("nonFatalHookTest", traces.non_fatal_hook_test),
-    ("childWaitTest", traces.child_wait_test),
-  ] {
-    let setup = Setup::of(run, &steps);
-    assert_eq!(replay(&setup), Outcome::of_model(&steps), "{run} ({setup:?})");
+  let runs = follow("(sameDrain|twoListsAndClosedSend|nonFatalHook|childWait)Test");
+  assert_eq!(runs.len(), 4, "all four positive runs must reach Done");
+  for recorded in runs {
+    assert_eq!(recorded.replayed, recorded.model, "{:?}", recorded.setup);
   }
 }
 
 // Negative control: the model's record of the order before #323 puts `batch1`
 // before the normal cleanup; the executor routes it after.
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn mailbox_close_drain_replay_rejects_the_current_order_run() {
-  let steps = traces().current_order_test;
-  let setup = Setup::of("currentOrderTest", &steps);
-  let model = Outcome::of_model(&steps);
-  let replayed = replay(&setup);
-  assert_ne!(replayed, model, "the executor keeps the order before #323");
-  assert_eq!((replayed.hook_failed, replayed.stop_hooks), (model.hook_failed, model.stop_hooks));
-  let mut sorted_executor = replayed.observed;
-  let mut sorted_model = model.observed;
-  sorted_executor.sort();
-  sorted_model.sort();
-  assert_eq!(sorted_executor, sorted_model, "only the order differs");
+  let runs = follow("currentOrderTest");
+  assert_eq!(runs.len(), 1, "currentOrderTest must reach Done");
+  let recorded = &runs[0];
+  assert_ne!(recorded.replayed.observed, recorded.model.observed, "the executor keeps the order before #323");
+  assert_eq!(recorded.model.observed, ["b", "a", "batch1", "c", "late1", "late2"]);
+  assert_eq!(recorded.replayed.observed, ["b", "a", "c", "late1", "late2", "batch1"]);
+  assert_eq!(
+    (recorded.replayed.hook_failed, recorded.replayed.stop_hooks),
+    (recorded.model.hook_failed, recorded.model.stop_hooks)
+  );
 }
