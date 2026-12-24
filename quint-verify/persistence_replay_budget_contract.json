@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_replay_budget.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_replay_budget_contract.qnt",
   "main": "persistence_replay_budget",
   "invariant": "invariant",
   "max_steps": 5,

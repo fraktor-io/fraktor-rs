@@ -694,3 +694,45 @@ fn highest_sequence_nr_waits_for_a_write_that_the_driver_gave_up() {
   release.send(()).expect("the worker waits");
   assert_eq!(driver().drive(journal.read_highest_sequence_nr("late", 0)).expect("driver"), Ok(1));
 }
+
+#[test]
+fn delete_messages_to_removes_events_and_payloads_from_disk_while_keeping_highest() {
+  let dir = TempDir::new("erase-deleted");
+  let journal = FileJournal::open(dir.path()).expect("open");
+  let drv = driver();
+  let rows: Vec<_> = (1..=10)
+    .map(|seq| {
+      let mut r = record("erase", seq);
+      if seq <= 6 {
+        r.payload = format!("SECRET-ERASE-ME-{seq}").into_bytes();
+      } else {
+        r.payload = format!("KEEP-EVENT-{seq}").into_bytes();
+      }
+      r
+    })
+    .collect();
+  let batch = JournalWriteBatch::new("erase".into(), rows).expect("batch");
+  assert_eq!(drv.drive(journal.write_messages(vec![batch])).expect("driver"), Ok(vec![Ok(())]));
+  assert_eq!(drv.drive(journal.delete_messages_to("erase", 6)).expect("driver"), Ok(()));
+
+  let raw_bytes = fs::read(journal.core.log_path("erase")).expect("read journal log file");
+  assert!(
+    !raw_bytes.windows(b"SECRET-ERASE-ME".len()).any(|w| w == b"SECRET-ERASE-ME"),
+    "deleted event payloads must be removed from the FileJournal log file"
+  );
+  assert!(
+    raw_bytes.windows(b"KEEP-EVENT-7".len()).any(|w| w == b"KEEP-EVENT-7"),
+    "surviving event payloads must remain in the FileJournal log file"
+  );
+
+  let replayed = replay_all(&journal, "erase").expect("replay");
+  let seqs: Vec<u64> = replayed.iter().map(|r| r.sequence_nr).collect();
+  assert_eq!(seqs, vec![7, 8, 9, 10]);
+  assert_eq!(drv.drive(journal.read_highest_sequence_nr("erase", 0)).expect("driver"), Ok(10));
+
+  drop(journal);
+  let reopened = FileJournal::open(dir.path()).expect("reopen");
+  assert_eq!(drv.drive(reopened.read_highest_sequence_nr("erase", 0)).expect("driver"), Ok(10));
+  let reopened_seqs: Vec<u64> = replay_all(&reopened, "erase").expect("replay").iter().map(|r| r.sequence_nr).collect();
+  assert_eq!(reopened_seqs, vec![7, 8, 9, 10]);
+}

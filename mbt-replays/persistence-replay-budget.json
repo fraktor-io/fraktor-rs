@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_replay_budget.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_replay_budget_contract.qnt",
   "source": "crates/persistence/kernel/tests/quint_replays/persistence_replay_budget_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-kernel",
