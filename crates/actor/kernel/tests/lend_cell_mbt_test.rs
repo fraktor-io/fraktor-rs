@@ -436,8 +436,34 @@ fn lend_cell_mbt() {
 /// would answer differently from one machine to the next.
 #[derive(Default)]
 struct Watch {
+  /// The step that the replay takes, and its context.
+  action: String,
+  context: String,
   diverged: bool,
-  found: Vec<(LendCellState, LendCellState)>,
+  found: Vec<Difference>,
+}
+
+/// The first step after which a trace of the model and the real cell differ.
+#[derive(Debug)]
+struct Difference {
+  action: String,
+  context: String,
+  model: LendCellState,
+  rust: LendCellState,
+}
+
+impl Difference {
+  fn is_after(&self, actions: &[&str]) -> bool {
+    actions.contains(&self.action.as_str())
+  }
+
+  /// Returns whether `change` turns the state of the model into the one of
+  /// the real cell, so that they differ in nothing else.
+  fn is_only(&self, change: impl FnOnce(&mut LendCellState)) -> bool {
+    let mut expected = self.model.clone();
+    change(&mut expected);
+    expected == self.rust
+  }
 }
 
 struct WatchedState {
@@ -463,7 +489,8 @@ impl PartialEq for WatchedState {
     let mut watch = watch.borrow_mut();
     if !watch.diverged && model != rust {
       watch.diverged = true;
-      watch.found.push((model.clone(), rust.clone()));
+      let (action, context) = (watch.action.clone(), watch.context.clone());
+      watch.found.push(Difference { action, context, model: model.clone(), rust: rust.clone() });
     }
     true
   }
@@ -490,7 +517,15 @@ impl Driver for WatchedDriver {
   type State = WatchedState;
 
   fn step(&mut self, step: &Step) -> Result {
-    self.watch.borrow_mut().diverged &= !step.action_taken.starts_with("init");
+    {
+      let mut watch = self.watch.borrow_mut();
+      watch.diverged &= !step.action_taken.starts_with("init");
+      if !watch.diverged {
+        watch.action.clone_from(&step.action_taken);
+        watch.context =
+          step.nondet_picks.get("c").map_or_else(|| Ok(String::new()), |c| String::deserialize(c.clone()))?;
+      }
+    }
     // After a difference, the rest of the trace says nothing more.
     if self.watch.borrow().diverged {
       Ok(())
@@ -500,33 +535,94 @@ impl Driver for WatchedDriver {
   }
 }
 
-/// A model that breaks one promise of the cell. `differs(model, rust)` names
-/// the difference that shows it first.
+impl LendCellState {
+  fn is(&self, c: &str, phase: &str) -> bool {
+    self.phase.get(c).is_some_and(|now| now == phase)
+  }
+
+  fn got(&self, c: &str) -> &str {
+    self.got.get(c).map_or("", String::as_str)
+  }
+
+  /// Whether a context took the value, and has it or has dropped it.
+  fn value_was_taken(&self) -> bool {
+    !self.taker.is_empty() || self.drops > 0
+  }
+
+  /// The context `c` gets the answer `got`.
+  fn answer(&mut self, c: &str, got: &str) {
+    self.phase.insert(c.to_string(), if got == "lent" { "reading" } else { "idle" }.to_string());
+    self.got.insert(c.to_string(), got.to_string());
+    if got == "taken" {
+      self.taker = c.to_string();
+    }
+  }
+}
+
+/// A model that breaks one promise of the cell. `shows` tells whether a first
+/// difference is the one that the broken promise makes: the step, the field
+/// and the direction, with every other field the same.
 struct Mutant {
   init: &'static str,
-  differs: fn(&LendCellState, &LendCellState) -> bool,
+  shows: fn(&Difference) -> bool,
 }
 
 const MUTANTS: &[Mutant] = &[
-  Mutant { init: "initWakesNobody", differs: |model, rust| model.raised.is_empty() && !rust.raised.is_empty() },
-  Mutant {
-    init: "initSleepsWithoutLooking",
-    differs: |model, rust| {
-      CONTEXTS.iter().any(|c| model.phase[*c] == "asleep" && ["reading", "idle"].contains(&rust.phase[*c].as_str()))
-    },
-  },
-  Mutant {
-    init: "initLendsTwice",
-    differs: |model, rust| CONTEXTS.iter().any(|c| model.phase[*c] == "reading" && rust.phase[*c] == "foundLent"),
-  },
-  Mutant { init: "initTakeLeavesTheValue", differs: |model, rust| model.got != rust.got || model.drops > rust.drops },
-  Mutant { init: "initLeaksTheValue", differs: |model, rust| !model.open && model.drops + 1 == rust.drops },
+  Mutant { init: "initWakesNobody", shows: the_real_reader_wakes_every_sleeper },
+  Mutant { init: "initSleepsWithoutLooking", shows: the_real_context_finds_the_value_on_its_second_look },
+  Mutant { init: "initLendsTwice", shows: the_real_context_waits_for_the_reader },
+  Mutant { init: "initTakeLeavesTheValue", shows: the_real_cell_is_empty_after_a_take },
+  Mutant { init: "initLeaksTheValue", shows: the_real_cell_drops_its_value },
 ];
+
+fn the_real_reader_wakes_every_sleeper(first: &Difference) -> bool {
+  let sleepers = CONTEXTS.iter().filter(|c| first.model.is(c, "asleep")).map(|c| (*c).to_string()).collect();
+  first.is_after(&["giveBack", "failWhileReading"])
+    && first.model.raised.is_empty()
+    && first.is_only(|state| state.raised = sleepers)
+}
+
+fn the_real_context_finds_the_value_on_its_second_look(first: &Difference) -> bool {
+  let c = &first.context;
+  let answer = first.rust.got(c);
+  let fits = if first.model.value_was_taken() { answer == "none" } else { ["lent", "taken"].contains(&answer) };
+  first.is_after(&["register"]) && first.model.is(c, "asleep") && fits && first.is_only(|state| state.answer(c, answer))
+}
+
+fn the_real_context_waits_for_the_reader(first: &Difference) -> bool {
+  let c = &first.context;
+  first.is_after(&["lend", "take"])
+    && first.model.is(c, "reading")
+    && CONTEXTS.iter().any(|other| other != c && first.rust.is(other, "reading"))
+    && first.is_only(|state| {
+      state.phase.insert(c.clone(), "foundLent".to_string());
+      state.got.insert(c.clone(), first.rust.got(c).to_string());
+    })
+}
+
+fn the_real_cell_is_empty_after_a_take(first: &Difference) -> bool {
+  let c = &first.context;
+  let shows = if first.is_after(&["dropCell"]) {
+    first.is_only(|state| state.drops -= 1)
+  } else {
+    first.is_after(&["lend", "take", "register", "wake"])
+      && ["lent", "taken"].contains(&first.model.got(c))
+      && first.is_only(|state| {
+        state.answer(c, "none");
+        state.taker.clone_from(&first.rust.taker);
+      })
+  };
+  first.rust.value_was_taken() && shows
+}
+
+fn the_real_cell_drops_its_value(first: &Difference) -> bool {
+  first.is_after(&["dropCell"]) && first.is_only(|state| state.drops += 1)
+}
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn lend_cell_mbt_rejects_each_mutant() {
-  for Mutant { init, differs } in MUTANTS {
+  for Mutant { init, shows } in MUTANTS {
     let watch = Rc::new(RefCell::new(Watch::default()));
     let watched = WatchedDriver { driver: LendCellDriver::new(Arc::new(Reached::default())), watch: Rc::clone(&watch) };
 
@@ -536,8 +632,8 @@ fn lend_cell_mbt_rejects_each_mutant() {
 
     let found = watch.take().found;
     assert!(!found.is_empty(), "the real cell agrees with {init}");
-    for (model, rust) in found {
-      assert!(differs(&model, &rust), "{init} differs in another way:\n  model: {model:?}\n  rust:  {rust:?}");
+    for first in found {
+      assert!(shows(&first), "{init} differs in another way: {first:#?}");
     }
   }
 }
