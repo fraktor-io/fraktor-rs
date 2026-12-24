@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 real-path MBT replay of `persistence_recovery_and_journal.qnt` against `PersistentActor`.
+//! 1:1 real-path MBT replay of `persistence_recovery_and_journal_contract.qnt` against `PersistentActor`.
 
 use std::{num::NonZeroU64, time::Duration};
 
@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_recovery_and_journal.qnt";
+const SPEC: &str = "specs/interface/persistence_recovery_and_journal_contract.qnt";
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -494,6 +494,7 @@ fn persistent_actor_replays_all_runs() {
     ("backoffRestartRetryTest", 11),
     ("recoveryNoneBackoffTest", 9),
     ("backoffPreservesStashTest", 11),
+    ("readyCommandWaitsBehindStashTest", 7),
     ("overlappingSnapshotRecommendationTest", 14),
   ];
   replay_mbt(SPEC, &runs, new_driver);
@@ -502,7 +503,7 @@ fn persistent_actor_replays_all_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistent_actor_rejects_broken_traces() {
-  let mutants: [Mutant<'_>; 12] = [
+  let mutants: [Mutant<'_>; 13] = [
     Mutant {
       name: "BugStaleAccepted",
       run: "timeoutLateCommitTest",
@@ -656,6 +657,30 @@ fn persistent_actor_rejects_broken_traces() {
       violates: ("snapshotRecommendationMatchesCoverage", "snapshotSavedFailed"),
       diverges:
         "overlappingSnapshotRecommendationTest step 7 SnapshotSavedFailed.snapshotRecommended: expected true, got false",
+    },
+    Mutant {
+      name: "BugReadyCommandJumpsStash",
+      run: "readyCommandStashesBehindWaitingTest",
+      edits: &[(
+        r#"stashedCommands' = stashedCommands.append(cmd),
+    stashedCount' = stashedCount + 1,
+    totalStashed' = totalStashed + 1,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "commandStashed","#,
+        r#"stashedCommands' = if (phase == "ready") stashedCommands else stashedCommands.append(cmd),
+    stashedCount' = if (phase == "ready") stashedCount else stashedCount + 1,
+    totalStashed' = totalStashed + 1,
+    deliveredCommands' = if (phase == "ready") deliveredCommands.append(cmd) else deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = if (phase == "ready") "commandReady" else "commandStashed","#,
+      )],
+      violates: ("readyNeverJumpsStash", "stashCommand"),
+      diverges: r#"readyCommandStashesBehindWaitingTest step 4 StashCommand.deliveredCommands: expected ["c2"], got []"#,
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, new_driver);
