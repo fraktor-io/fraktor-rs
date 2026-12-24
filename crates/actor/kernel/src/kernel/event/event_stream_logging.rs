@@ -240,14 +240,14 @@ impl EventStream {
   /// Records that `logger` subscribed to `class` when debugging is on.
   fn note_subscribed(&self, notes: &mut Vec<String>, logger: &ActorRef, class: EventClass) {
     if self.debug {
-      notes.push(format!("subscribing {} to channel {}", logger.path(), class));
+      notes.push(format!("subscribing {logger} to channel {class}"));
     }
   }
 
   /// Records that `logger` unsubscribed from `class` when debugging is on.
   fn note_unsubscribed(&self, notes: &mut Vec<String>, logger: &ActorRef, class: EventClass) {
     if self.debug {
-      notes.push(format!("unsubscribing {} from channel {}", logger.path(), class));
+      notes.push(format!("unsubscribing {logger} from channel {class}"));
     }
   }
 

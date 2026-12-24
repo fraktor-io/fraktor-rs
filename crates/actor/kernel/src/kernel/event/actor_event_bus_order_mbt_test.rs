@@ -157,6 +157,7 @@ impl World {
       let classifiers = classifiers.clone();
       move |event: &i64| classifiers[(*event - 1) as usize].clone()
     });
+    debug_log.lock().clear();
     Self { system, bus, classifiers, subscribers, received, senders, debug_log }
   }
 
@@ -178,15 +179,15 @@ impl World {
   }
 
   fn unregistered(&self, s: i64) -> String {
-    format!("unregistered watch of {} in {BUS_NAME}", self.subscribers[s as usize].path())
+    format!("unregistered watch of {} in {BUS_NAME}", self.subscribers[s as usize])
   }
 
   fn registered(&self, s: i64) -> String {
-    format!("registered watch for {} in {BUS_NAME}", self.subscribers[s as usize].path())
+    format!("registered watch for {} in {BUS_NAME}", self.subscribers[s as usize])
   }
 
   fn terminated(&self, s: i64) -> String {
-    format!("actor {} has terminated, unsubscribing it from {BUS_NAME}", self.subscribers[s as usize].path())
+    format!("actor {} has terminated, unsubscribing it from {BUS_NAME}", self.subscribers[s as usize])
   }
 
   fn subscribe(&mut self, s: i64, c: i64) -> bool {

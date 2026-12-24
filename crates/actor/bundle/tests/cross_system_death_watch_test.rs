@@ -151,14 +151,14 @@ fn r1_event_stream_unsubscribes_already_terminated_actor_from_other_system() {
   assert!(stream.subscribe(Some(probe.ref_handle()), EventClass::any()));
   assert!(stream.subscribe(Some(terminated.clone()), EventClass::of::<EventA>()));
   sys_a.system_mut().run_until_idle();
-  fish_for_debug(&mut probe, &format!("unsubscribing {} from all channels", terminated.path()));
+  fish_for_debug(&mut probe, &format!("unsubscribing {terminated} from all channels"));
 
   assert!(
     stream.subscribe(Some(terminated.clone()), EventClass::of::<EventA>()),
     "terminated cross-system actor must have been unsubscribed so resubscribe returns true"
   );
   sys_a.system_mut().run_until_idle();
-  fish_for_debug(&mut probe, &format!("unsubscribing {} from all channels", terminated.path()));
+  fish_for_debug(&mut probe, &format!("unsubscribing {terminated} from all channels"));
 
   sys_a.terminate();
   sys_b.terminate();
@@ -247,17 +247,17 @@ fn r3_event_stream_debug_watching_and_unwatching_for_cross_system_probe() {
   assert!(stream.subscribe(Some(a2_ref.clone()), EventClass::of::<EventA>()));
   assert!(stream.subscribe(Some(a2_ref.clone()), EventClass::of::<EventB>()));
   sys_a.system_mut().run_until_idle();
-  fish_for_debug(&mut a1, &format!("watching {}", a2_ref.path()));
-  fish_for_debug(&mut a1, &format!("watching {}", a2_ref.path()));
+  fish_for_debug(&mut a1, &format!("watching {a2_ref}"));
+  fish_for_debug(&mut a1, &format!("watching {a2_ref}"));
 
   assert!(stream.unsubscribe(Some(a2_ref.clone()), EventClass::of::<EventA>()));
   sys_a.system_mut().run_until_idle();
-  fish_for_debug(&mut a1, &format!("unsubscribing {} from channel", a2_ref.path()));
+  fish_for_debug(&mut a1, &format!("unsubscribing {a2_ref} from channel"));
   a1.expect_no_message(TestTimeFactor::from_env().dilated(NO_MSG_WINDOW));
 
   assert!(stream.unsubscribe(Some(a2_ref.clone()), EventClass::of::<EventB>()));
   sys_a.system_mut().run_until_idle();
-  fish_for_debug(&mut a1, &format!("unwatching {}, since has no subscriptions", a2_ref.path()));
+  fish_for_debug(&mut a1, &format!("unwatching {a2_ref}, since has no subscriptions"));
 
   sys_a.terminate();
   sys_b.terminate();

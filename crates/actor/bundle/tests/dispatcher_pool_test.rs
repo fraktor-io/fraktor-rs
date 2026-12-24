@@ -494,7 +494,7 @@ fn a_pool_thread_publishes_the_debug_event_of_the_unsubscriber() {
   let observer = system.actor_of(Props::new(move || DebugForward { texts: Arc::clone(&texts) }));
   assert!(stream.subscribe(Some(observer.clone()), EventClass::of::<Debug>()));
   system.run_one();
-  let watching = format!("watching {} in order to unsubscribe from EventStream when it terminates", observer.path());
+  let watching = format!("watching {observer} in order to unsubscribe from EventStream when it terminates");
   let deadline = Instant::now() + wait;
   loop {
     let left = deadline.saturating_duration_since(Instant::now());

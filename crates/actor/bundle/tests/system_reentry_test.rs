@@ -521,7 +521,7 @@ fn the_unsubscriber_debug_events_of_a_stop_from_receive_are_published_once_befor
   let subscriber = system.actor_of(recorder("subscriber", &log));
   assert!(stream.subscribe(Some(subscriber.clone()), EventClass::of::<Notice>()));
   system.run_until_idle();
-  let path = subscriber.path().to_string();
+  let rendered = subscriber.to_string();
   log.lock().unwrap().clear();
   let outer_log = log.clone();
   let outer = system.actor_of(on_receive(move |context: &mut ActorContext<'_>| {
@@ -534,13 +534,13 @@ fn the_unsubscriber_debug_events_of_a_stop_from_receive_are_published_once_befor
   outer.tell("go", system.dead_letters());
   system.run_until_idle();
   let observed: Vec<String> =
-    entries(&log).into_iter().filter(|entry| entry.contains(&path) || entry == "outer resumed").collect();
+    entries(&log).into_iter().filter(|entry| entry.contains(&rendered) || entry == "outer resumed").collect();
   assert_eq!(
     observed,
     [
-      format!("unsubscribe {path} from EventStream, because it was terminated"),
-      format!("unsubscribing {path} from all channels"),
-      format!("unwatching {path}, since has no subscriptions"),
+      format!("unsubscribe {rendered} from EventStream, because it was terminated"),
+      format!("unsubscribing {rendered} from all channels"),
+      format!("unwatching {rendered}, since has no subscriptions"),
       "outer resumed".to_string(),
     ]
   );

@@ -590,7 +590,7 @@ fn starting_a_debug_stream_reports_each_initial_subscriber_once() {
   let collector = system.function_ref("collector", move |_: Option<&ActorRef>, message: Message| {
     if let Some(event) = message.downcast_ref::<Debug>() {
       if event.message().is_some_and(|text| text.starts_with("watching ")) {
-        assert_eq!(event.log_source(), "eventStreamUnsubscriber");
+        assert_eq!(event.log_source(), "EventStreamUnsubscriber");
       }
       recorded.lock().unwrap().push(event.message().expect("the event carries a message").to_owned());
     }
@@ -601,7 +601,7 @@ fn starting_a_debug_stream_reports_each_initial_subscriber_once() {
   stream.start_unsubscriber();
   system.run_until_idle();
   let counts = [&collector, &actor].map(|target| {
-    let prefix = format!("watching {} ", target.path());
+    let prefix = format!("watching {target} ");
     logs.lock().unwrap().iter().filter(|message| message.starts_with(&prefix)).count()
   });
   assert_eq!(counts, [1, 1]);
@@ -629,8 +629,8 @@ fn recorded_debug_stream(system: &mut ActorSystem) -> (EventStream, Arc<Mutex<Ve
 
 /// The "watching" and "unwatching" lines about `target`, in publication order.
 fn watch_events(logs: &Mutex<Vec<String>>, target: &ActorRef) -> Vec<&'static str> {
-  let watching = format!("watching {} ", target.path());
-  let unwatching = format!("unwatching {},", target.path());
+  let watching = format!("watching {target} ");
+  let unwatching = format!("unwatching {target},");
   logs
     .lock()
     .unwrap()
@@ -656,7 +656,7 @@ fn watching_debug_subscriber_can_create_a_function_ref_in_the_same_system() {
   let stream = EventStream::new(weak.clone(), true);
   stream.start_unsubscriber();
   let actor = system.actor_of(echo_actor_props());
-  let watching = format!("watching {} ", actor.path());
+  let watching = format!("watching {actor} ");
   let count = Arc::new(AtomicUsize::new(0));
   let received = count.clone();
   let collector = system.function_ref("collector", move |_: Option<&ActorRef>, message: Message| {
@@ -941,7 +941,7 @@ fn stale_unregister_preserves_the_resubscribed_watch() {
   stream.start_unsubscriber();
   let target = system.actor_of(echo_actor_props());
   let logs = Arc::new(Mutex::new(Vec::new()));
-  let (arrival, resume) = pause_debug(&mut system, &stream, format!("unwatching {},", target.path()), logs.clone());
+  let (arrival, resume) = pause_debug(&mut system, &stream, format!("unwatching {target},"), logs.clone());
   let class = EventClass::of::<i32>();
   stream.subscribe(Some(target.clone()), class);
   system.run_until_idle();
@@ -955,7 +955,7 @@ fn stale_unregister_preserves_the_resubscribed_watch() {
   logs.lock().unwrap().clear();
   system.stop(&target);
   system.run_until_idle();
-  let line = format!("unsubscribing {} from all channels", target.path());
+  let line = format!("unsubscribing {target} from all channels");
   let count = logs.lock().unwrap().iter().filter(|msg| *msg == &line).count();
   assert_eq!((count, stream.unsubscribe(Some(target), class)), (1, false));
 }
@@ -969,7 +969,7 @@ fn concurrent_unregister_follows_register() {
   assert!(stream.init_unsubscriber(observer));
   let target = system.actor_of(echo_actor_props());
   let logs = Arc::new(Mutex::new(Vec::new()));
-  let (arrival, resume) = pause_debug(&mut system, &stream, format!("watching {} ", target.path()), logs.clone());
+  let (arrival, resume) = pause_debug(&mut system, &stream, format!("watching {target} "), logs.clone());
   stream.subscribe(Some(target.clone()), EventClass::of::<i32>());
   let driver = thread::spawn(move || weak.run_until_idle());
   arrival.recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT)).unwrap();
@@ -992,7 +992,7 @@ fn weak_drivers_return_when_the_system_drops_during_watching() {
     stream.start_unsubscriber();
     let target = system.actor_of(echo_actor_props());
     let (arrival, resume) =
-      pause_debug(&mut system, &stream, format!("watching {} ", target.path()), Arc::new(Mutex::new(Vec::new())));
+      pause_debug(&mut system, &stream, format!("watching {target} "), Arc::new(Mutex::new(Vec::new())));
     stream.subscribe(Some(target), EventClass::of::<i32>());
     let driver = thread::spawn(move || {
       if drain {
@@ -1042,7 +1042,7 @@ impl PausedWatching {
     stream.start_unsubscriber();
     let target = system.actor_of(echo_actor_props());
     let logs = Arc::new(Mutex::new(Vec::new()));
-    let (arrival, resume) = pause_debug(system, &stream, format!("watching {} ", target.path()), logs.clone());
+    let (arrival, resume) = pause_debug(system, &stream, format!("watching {target} "), logs.clone());
     stream.subscribe(Some(target.clone()), EventClass::of::<i32>());
     let driver = thread::spawn(move || {
       if drain {
@@ -1079,7 +1079,7 @@ fn held_register_precedes_a_register_already_polled_by_the_dispatcher() {
     first.target.tell(1_i32, system.dead_letters());
     first.stream.subscribe(Some(third.clone()), class);
     assert!(system.run_one());
-    let prefixes = [&first.target, &second, &third].map(|actor| format!("watching {} ", actor.path()));
+    let prefixes = [&first.target, &second, &third].map(|actor| format!("watching {actor} "));
     let logs = first.logs.clone();
     let _stream = first.release().unwrap(); // Keep the bus alive while the two waiting registrations drain.
     system.run_until_idle();
@@ -1156,7 +1156,7 @@ fn panic_on_first_watching<const N: usize>(
   names: [&str; N],
   on_resume: impl Fn() + Send + Sync + 'static,
 ) -> Arc<Mutex<[usize; N]>> {
-  let prefix = format!("watching {} ", target.path());
+  let prefix = format!("watching {target} ");
   let deliveries = Arc::new(Mutex::new([0; N]));
   let on_resume = Arc::new(on_resume);
   for (index, name) in names.into_iter().enumerate() {
@@ -1404,7 +1404,7 @@ fn init_unsubscriber_publishes_debug_before_watching_initial_subscribers() {
   let expected_init = (
     String::from("EventStream"),
     0,
-    format!("initialized unsubscriber to: {}, registering 2 initial subscribers with it", u1.path()),
+    format!("initialized unsubscriber to: {u1}, registering 2 initial subscribers with it"),
   );
   assert_eq!(
     observed.first(),
@@ -1417,14 +1417,14 @@ fn init_unsubscriber_publishes_debug_before_watching_initial_subscribers() {
   let mut actual_watching = observed[1..].to_vec();
   let mut expected_watching = vec![
     (
-      String::from("eventStreamUnsubscriber"),
+      String::from("EventStreamUnsubscriber"),
       0,
-      format!("watching {} in order to unsubscribe from EventStream when it terminates", collector.path()),
+      format!("watching {collector} in order to unsubscribe from EventStream when it terminates"),
     ),
     (
-      String::from("eventStreamUnsubscriber"),
+      String::from("EventStreamUnsubscriber"),
       0,
-      format!("watching {} in order to unsubscribe from EventStream when it terminates", actor.path()),
+      format!("watching {actor} in order to unsubscribe from EventStream when it terminates"),
     ),
   ];
   actual_watching.sort();
@@ -1563,7 +1563,7 @@ fn concurrent_init_unsubscriber_elects_single_winner_and_reports_losers() {
     let expected_init = vec![(
       String::from("EventStream"),
       0,
-      format!("initialized unsubscriber to: {}, registering 2 initial subscribers with it", winner_ref.path()),
+      format!("initialized unsubscriber to: {winner_ref}, registering 2 initial subscribers with it"),
     )];
     assert_eq!(
       init_events,
@@ -1582,11 +1582,7 @@ fn concurrent_init_unsubscriber_elects_single_winner_and_reports_losers() {
         (
           String::from("EventStream"),
           0,
-          format!(
-            "not using unsubscriber {}, because already initialized with {}",
-            loser_ref.path(),
-            winner_ref.path()
-          ),
+          format!("not using unsubscriber {loser_ref}, because already initialized with {winner_ref}"),
         )
       })
       .collect();
@@ -1604,14 +1600,14 @@ fn concurrent_init_unsubscriber_elects_single_winner_and_reports_losers() {
       observed.iter().filter(|(_, _, message)| message.starts_with("watching ")).cloned().collect();
     let mut expected_watching = vec![
       (
-        String::from("eventStreamUnsubscriber"),
+        String::from("EventStreamUnsubscriber"),
         0,
-        format!("watching {} in order to unsubscribe from EventStream when it terminates", collector.path()),
+        format!("watching {collector} in order to unsubscribe from EventStream when it terminates"),
       ),
       (
-        String::from("eventStreamUnsubscriber"),
+        String::from("EventStreamUnsubscriber"),
         0,
-        format!("watching {} in order to unsubscribe from EventStream when it terminates", subject.path()),
+        format!("watching {subject} in order to unsubscribe from EventStream when it terminates"),
       ),
     ];
     watching_events.sort();
@@ -1662,7 +1658,7 @@ fn second_init_unsubscriber_publishes_not_using_debug_without_watching() {
   let expected = vec![(
     String::from("EventStream"),
     0,
-    format!("not using unsubscriber {}, because already initialized with {}", u2.path(), u1.path()),
+    format!("not using unsubscriber {u2}, because already initialized with {u1}"),
   )];
   assert_eq!(
     observed, expected,
@@ -1705,17 +1701,20 @@ fn init_unsubscriber_after_start_unsubscriber_publishes_not_using_debug() {
   assert_eq!(source, "EventStream");
   assert_eq!(*class, 0);
   let prefix = format!(
-    "not using unsubscriber {}, because already initialized with fraktor://{SYSTEM_NAME}/system/eventStreamUnsubscriber-",
-    u2.path(),
+    "not using unsubscriber {u2}, because already initialized with Actor[fraktor://{SYSTEM_NAME}/system/eventStreamUnsubscriber-",
   );
   let suffix = message
     .strip_prefix(&prefix)
-    .unwrap_or_else(|| panic!("expected loser Debug starting with {prefix:?}, got {message:?}"));
+    .and_then(|rest| rest.strip_suffix(']'))
+    .unwrap_or_else(|| panic!("expected loser Debug starting with {prefix:?} and ending with ']', got {message:?}"));
+  let (id_part, uid_part) =
+    suffix.split_once('#').unwrap_or_else(|| panic!("expected `<id>#<uid>` after {prefix:?}, got {message:?}"));
   assert!(
-    !suffix.is_empty()
-      && suffix.bytes().all(|byte| byte.is_ascii_digit())
-      && suffix.parse::<usize>().is_ok_and(|id| id >= 1),
-    "expected positive numeric unsubscriber id after {prefix:?}, got {message:?}",
+    !id_part.is_empty()
+      && id_part.bytes().all(|byte| byte.is_ascii_digit())
+      && id_part.parse::<usize>().is_ok_and(|id| id >= 1)
+      && uid_part.parse::<i32>().is_ok_and(|uid| uid != 0),
+    "expected positive numeric unsubscriber id and non-zero uid after {prefix:?}, got {message:?}",
   );
 
   system.stop(&subject);

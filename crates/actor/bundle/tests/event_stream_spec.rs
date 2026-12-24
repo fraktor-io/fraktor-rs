@@ -699,8 +699,8 @@ fn an_event_stream_must_unsubscribe_an_actor_on_its_termination() {
 
   let sender = ImplicitSender::self_actor_ref(&spec);
   target.tell(PoisonPill, sender);
-  fish_for_debug_message(&mut a2, &format!("unsubscribing {} from all channels", target.path()));
-  fish_for_debug_message(&mut a2, &format!("unwatching {}", target.path()));
+  fish_for_debug_message(&mut a2, &format!("unsubscribing {target} from all channels"));
+  fish_for_debug_message(&mut a2, &format!("unwatching {target}"));
 
   stream.publish(tm);
   a1.expect_no_message(TestTimeFactor::from_env().dilated(one_second()));
@@ -725,14 +725,14 @@ fn an_event_stream_must_unsubscribe_the_actor_when_it_subscribes_already_in_term
   assert!(stream.subscribe(Some(probe.ref_handle()), EventClass::any()));
   // The actor is terminated; the subscription is removed again right away.
   assert!(stream.subscribe(Some(terminated.clone()), EventClass::of::<A>()));
-  fish_for_debug_message(&mut probe, &format!("unsubscribing {} from all channels", terminated.path()));
+  fish_for_debug_message(&mut probe, &format!("unsubscribing {terminated} from all channels"));
 
   // Once unsubscribed, the same terminated actor can subscribe again.
   let resubscribed = spec.await_assert(default_timeout(), TestTimeFactor::from_env().dilated(poll_interval()), || {
     stream.subscribe(Some(terminated.clone()), EventClass::of::<A>())
   });
   assert!(resubscribed);
-  fish_for_debug_message(&mut probe, &format!("unsubscribing {} from all channels", terminated.path()));
+  fish_for_debug_message(&mut probe, &format!("unsubscribing {terminated} from all channels"));
   spec.terminate();
 }
 
@@ -759,10 +759,10 @@ fn an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsub
 
   assert!(stream.subscribe(Some(a1.ref_handle()), EventClass::of::<Debug>()));
   assert!(stream.subscribe(Some(a2_ref.clone()), EventClass::of::<A>()));
-  fish_for_debug_message(&mut a1, &format!("watching {}", a2_ref.path()));
+  fish_for_debug_message(&mut a1, &format!("watching {a2_ref}"));
 
   stream.unsubscribe_all(Some(a2_ref.clone()));
-  fish_for_debug_message(&mut a1, &format!("unwatching {}", a2_ref.path()));
+  fish_for_debug_message(&mut a1, &format!("unwatching {a2_ref}"));
   spec.terminate();
 }
 
@@ -780,11 +780,11 @@ fn an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsub
   assert!(stream.subscribe(Some(a2_ref.clone()), EventClass::of::<A>()));
   assert!(stream.subscribe(Some(a2_ref.clone()), EventClass::of::<T>()));
   // The unsubscriber starts to watch each time; watching is idempotent.
-  fish_for_debug_message(&mut a1, &format!("watching {}", a2_ref.path()));
-  fish_for_debug_message(&mut a1, &format!("watching {}", a2_ref.path()));
+  fish_for_debug_message(&mut a1, &format!("watching {a2_ref}"));
+  fish_for_debug_message(&mut a1, &format!("watching {a2_ref}"));
 
   assert!(stream.unsubscribe(Some(a2_ref.clone()), EventClass::of::<A>()));
-  fish_for_debug_message(&mut a1, &format!("unsubscribing {} from channel {}", a2_ref.path(), EventClass::of::<A>()));
+  fish_for_debug_message(&mut a1, &format!("unsubscribing {a2_ref} from channel {}", EventClass::of::<A>()));
   a1.expect_no_message(TestTimeFactor::from_env().dilated(one_second()));
 
   assert!(stream.unsubscribe(Some(a2_ref.clone()), EventClass::of::<T>()));
@@ -796,8 +796,8 @@ fn an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsub
     first.message().expect("the event carries a message").to_string(),
     second.message().expect("the event carries a message").to_string(),
   ];
-  let channel_t = format!("unsubscribing {} from channel {}", a2_ref.path(), EventClass::of::<T>());
-  let unwatching = format!("unwatching {}, since has no subscriptions", a2_ref.path());
+  let channel_t = format!("unsubscribing {a2_ref} from channel {}", EventClass::of::<T>());
+  let unwatching = format!("unwatching {a2_ref}, since has no subscriptions");
   assert!(entries.iter().any(|entry| entry.starts_with(&channel_t)));
   assert!(entries.iter().any(|entry| entry.starts_with(&unwatching)));
   a1.expect_no_message(TestTimeFactor::from_env().dilated(one_second()));

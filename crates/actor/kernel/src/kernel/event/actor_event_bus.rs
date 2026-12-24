@@ -40,6 +40,10 @@ mod tests;
 /// unsubscriber that Pekko names.
 const DEBUG_LOG_CLASS: i32 = 0;
 
+/// The source that the unsubscriber reports in its debug events
+/// (`event/ActorClassificationUnsubscriber.scala:40,47,58,69`).
+const UNSUBSCRIBER_LOG_SOURCE: &str = "ActorClassificationUnsubscriber";
+
 /// An event bus whose classifier is an actor.
 ///
 /// Mirrors `org.apache.pekko.event.ActorEventBus` with
@@ -106,7 +110,7 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
   {
     let mappings = Arc::new(SharedMappings::new(SpinLockFactory.new_lock()));
     system.on_termination(termination_callback(&mappings, &event_stream, name, debug));
-    Self {
+    let bus = Self {
       system,
       event_stream,
       name: name.to_string(),
@@ -114,7 +118,9 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
       classify: Box::new(classify),
       seen: mappings.get(),
       mappings,
-    }
+    };
+    bus.debug_events().started();
+    bus
   }
 
   /// Subscribes `subscriber` to the events of `to`.
@@ -263,26 +269,32 @@ struct DebugEvents<'a, F> {
 }
 
 impl<F: Fn(Debug)> DebugEvents<'_, F> {
+  fn started(&self) {
+    if self.enabled {
+      self.publish(&format!("will monitor {}", self.name));
+    }
+  }
+
   fn registered(&self, subscriber: &ActorRef) {
     if self.enabled {
-      self.publish(&format!("registered watch for {} in {}", subscriber.path(), self.name));
+      self.publish(&format!("registered watch for {subscriber} in {}", self.name));
     }
   }
 
   fn terminated(&self, subscriber: &ActorRef) {
     if self.enabled {
-      self.publish(&format!("actor {} has terminated, unsubscribing it from {}", subscriber.path(), self.name));
+      self.publish(&format!("actor {subscriber} has terminated, unsubscribing it from {}", self.name));
     }
   }
 
   /// Reports an `Unregister` that the unsubscriber processes.
   fn unregistered(&self, subscriber: &ActorRef, sequence: NotificationSequence) {
     if sequence.emits_unregister_debug(self.enabled) {
-      self.publish(&format!("unregistered watch of {} in {}", subscriber.path(), self.name));
+      self.publish(&format!("unregistered watch of {subscriber} in {}", self.name));
     }
   }
 
   fn publish(&self, line: &str) {
-    (self.publish)(Debug::new(self.name.to_string(), DEBUG_LOG_CLASS, line));
+    (self.publish)(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, line));
   }
 }
