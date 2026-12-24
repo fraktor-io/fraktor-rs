@@ -4280,15 +4280,16 @@ impl SharedTables {
     struct FinishTerminateCleanup<'a> {
       tables: &'a SharedTables,
       target: ActorRef,
+      mailbox: &'a Mailbox<ActorCell>,
     }
 
     impl Drop for FinishTerminateCleanup<'_> {
       fn drop(&mut self) {
-        self.tables.finish_terminate_cleanup(&self.target);
+        self.tables.finish_terminate_cleanup(&self.target, self.mailbox);
       }
     }
 
-    let cleanup = FinishTerminateCleanup { tables: self, target: target.clone() };
+    let cleanup = FinishTerminateCleanup { tables: self, target: target.clone(), mailbox };
     self.run_post_stop(cell, sender);
     run_step(&mut || {
       target.clear_routed_routees();
@@ -4333,9 +4334,18 @@ impl SharedTables {
     }
   }
 
-  /// Removes the terminated actor from shared tables and advances guardian stop
-  /// progress once all `finish_terminate` steps complete or unwind.
-  fn finish_terminate_cleanup(&self, target: &ActorRef) {
+  /// Closes the mailbox if it is still open (for example when unwinding out of
+  /// `post_stop` on a catcherless boundary before `queued_to_dead_letters`),
+  /// removes the terminated actor from shared tables, and advances guardian
+  /// stop progress once all `finish_terminate` steps complete or unwind.
+  fn finish_terminate_cleanup(&self, target: &ActorRef, mailbox: &Mailbox<ActorCell>) {
+    if !mailbox.is_closed() {
+      let drain = mailbox.close();
+      let runs = self.manual.take_runs_of(mailbox);
+      drop(runs);
+      drop(drain);
+      Self::wake_teammate(mailbox);
+    }
     let (removed_entry, removed_parents) = self.inner.with(|s| {
       s.hook_child_creation_refused.remove(&target.key());
       (s.actors.remove(&target.key()), s.take_ref_parents(target))

@@ -3046,6 +3046,73 @@ mod stage3 {
     assert!(system.is_terminated());
   }
 
+  #[cfg(feature = "test-support")]
+  struct PanicsInPostStop {
+    drops: Arc<AtomicUsize>,
+  }
+
+  #[cfg(feature = "test-support")]
+  impl Actor for PanicsInPostStop {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+
+    fn post_stop(&mut self) -> Result<(), ActorError> {
+      panic!("post_stop fails");
+    }
+  }
+
+  #[cfg(feature = "test-support")]
+  impl Drop for PanicsInPostStop {
+    fn drop(&mut self) {
+      self.drops.fetch_add(1, Ordering::SeqCst);
+    }
+  }
+
+  #[cfg(feature = "test-support")]
+  struct DropCountedMessage {
+    drops: Arc<AtomicUsize>,
+  }
+
+  #[cfg(feature = "test-support")]
+  impl Drop for DropCountedMessage {
+    fn drop(&mut self) {
+      self.drops.fetch_add(1, Ordering::SeqCst);
+    }
+  }
+
+  /// When `post_stop` panics on a catcherless boundary before
+  /// `queued_to_dead_letters`, unwind cleanup must close the mailbox before
+  /// removing the actor from `s.actors`, so `RunGuard::drop` drops the cell
+  /// instead of returning it to an open orphaned mailbox.
+  #[cfg(feature = "test-support")]
+  #[test]
+  fn a_panic_in_post_stop_without_a_catcher_closes_mailbox_and_releases_cell() {
+    let mut system = without_catcher("FatalPostStop");
+    let actor_drops = Arc::new(AtomicUsize::new(0));
+    let counted_actor = Arc::clone(&actor_drops);
+    let failing = system.actor_of(Props::new(move || PanicsInPostStop { drops: Arc::clone(&counted_actor) }));
+    system.run_until_idle();
+
+    let mailbox = failing.mailbox_weak();
+    let queued_drops = Arc::new(AtomicUsize::new(0));
+    failing.tell(DropCountedMessage { drops: Arc::clone(&queued_drops) }, failing.no_sender());
+    Executor::lend(system.executor_for_test(), |executor| executor.stop(&failing));
+
+    let unwound = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| system.run_until_idle()));
+
+    assert!(unwound.is_err(), "the post_stop panic did not reach the caller");
+    assert!(system.is_terminated(), "the post_stop panic did not terminate the system");
+    assert!(
+      failing.mailbox_endpoint().is_some_and(|endpoint| endpoint.is_closed()),
+      "the mailbox stayed open after unwinding out of post_stop"
+    );
+    assert_eq!(actor_drops.load(Ordering::SeqCst), 1, "unwinding out of post_stop leaked the actor cell");
+    assert_eq!(queued_drops.load(Ordering::SeqCst), 1, "unwinding out of post_stop leaked queued messages");
+    drop(failing);
+    assert!(mailbox.upgrade().is_none(), "a mailbox outlived the terminated system");
+  }
+
   // ----- a stop is handled by the run that waits for the mailbox
 
   #[test]
