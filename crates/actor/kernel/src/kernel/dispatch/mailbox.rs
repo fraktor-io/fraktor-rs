@@ -452,11 +452,11 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Dispatches a calling-thread mailbox on the sending thread, waiting for
   /// `ctd_lock` or any reserved in-flight calling-thread run before returning
   /// (`CallingThreadDispatcher.scala:232-246`, `:286-338`, #2613).
-  fn dispatch_calling_thread(mailbox: &Arc<Self>, is_system: bool) -> bool {
+  pub(super) fn dispatch_calling_thread(mailbox: &Arc<Self>, is_system: bool) -> bool {
     let has_runner = mailbox.executor().is_some_and(|executor| executor.has_calling_thread_runner());
     if !has_runner || !mailbox.is_started() || mailbox.is_closed() {
       return if is_system {
-        Self::schedule(mailbox)
+        Self::schedule_once(mailbox)
       } else {
         Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
       };
@@ -474,7 +474,7 @@ impl<C: MailboxCell> Mailbox<C> {
     }
     if !mailbox.has_cell() && !mailbox.ctd_lock.is_held_by_other(context) {
       return if is_system {
-        Self::schedule(mailbox)
+        Self::schedule_once(mailbox)
       } else {
         Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
       };
@@ -737,6 +737,11 @@ impl<C: MailboxCell> Mailbox<C> {
   pub(crate) fn resume(&self) -> bool {
     let resumed = self.status.resume();
     if resumed && self.runs_on_calling_thread() {
+      // Ordered after `status.resume()` and outside every mailbox lock so
+      // `MessageQueue::classify` / custom queue callbacks never run under a
+      // mailbox lock (invariant I16, #2528), while guaranteeing that any
+      // concurrent sender either enqueued before this gather or observes
+      // `is_suspended() == false`.
       fence(Ordering::SeqCst);
       self.queue.gather_other_threads();
     }

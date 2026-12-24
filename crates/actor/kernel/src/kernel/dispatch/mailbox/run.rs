@@ -185,11 +185,19 @@ impl<C: MailboxCell> MailboxRun<C> {
 // How a mailbox hands its runs to the dispatcher, and what the system asks of
 // a run that waits in it.
 impl<C: MailboxCell> Mailbox<C> {
+  /// Reserves the mailbox once without waiting on a calling-thread run.
+  pub(super) fn schedule_once(mailbox: &Arc<Self>) -> bool {
+    Self::try_schedule(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
+  }
+
   /// Reserves the mailbox and, when this call wins, hands the run to the
   /// dispatcher. Returns `false` when the dispatcher's executor refused the
   /// ticket of this call twice ([`hand_over`](Self::hand_over)).
   pub(crate) fn schedule(mailbox: &Arc<Self>) -> bool {
-    Self::try_schedule(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
+    if mailbox.runs_on_calling_thread() {
+      return Self::dispatch_calling_thread(mailbox, mailbox.has_system_messages());
+    }
+    Self::schedule_once(mailbox)
   }
 
   /// Starts the actor on its dispatcher, once `Create` is queued: the mailbox
