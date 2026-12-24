@@ -97,9 +97,10 @@ mod tests;
 /// the queue without waiting for senders inside a custom queue. A queue that
 /// [closes on its drain](MessageQueue::closes_on_drain), as the default one
 /// does, rejects late senders on its own. For any other queue, `close` marks
-/// `drained` with `SeqCst` and performs a conditional second drain if messages
-/// arrived in the gap; any sender whose enqueue finishes after `drained` drains
-/// the late envelopes and routes them to dead letters. A mailbox of a balancing
+/// `drained` with `SeqCst`, issues a `SeqCst` fence, and performs a conditional
+/// second drain if messages arrived in the gap; any sender whose enqueue
+/// finishes after `drained` drains the late envelopes and routes them to dead
+/// letters. A mailbox of a balancing
 /// team shares its queue with the team and leaves it to the rest of the team
 /// (`BalancingDispatcher.scala:75-90`, `:106-109`).
 ///
@@ -748,6 +749,10 @@ impl<C: MailboxCell> Mailbox<C> {
     } else {
       let mut drained = self.queue.drain();
       self.drained.store(true, Ordering::SeqCst);
+      // Pair with the sender's `SeqCst` fence before reading `self.drained`
+      // (`offer.rs`, `unstarted_queue.rs`) so store buffering cannot hide an
+      // enqueue from `has_messages()` while hiding `drained` from the sender.
+      fence(Ordering::SeqCst);
       if !self.queue.closes_on_drain() && self.queue.has_messages() {
         drained.extend(self.queue.drain());
       }
