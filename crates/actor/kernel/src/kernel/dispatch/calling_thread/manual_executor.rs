@@ -77,6 +77,8 @@ pub(crate) struct ManualExecutor<C> {
   signal: Option<Arc<dyn WakeSignal>>,
   key: usize,
   pending_dwms: AtomicUsize,
+  /// Queued `UserGuardianFailure` tasks awaiting `/user`'s supervision decision.
+  pending_user_failures: AtomicUsize,
   /// The contexts whose blocking waits may drive the system, so that a wait
   /// for a reply from an actor of the system finds them.
   #[cfg(feature = "blocking-api")]
@@ -116,6 +118,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       signal,
       key,
       pending_dwms: AtomicUsize::new(0),
+      pending_user_failures: AtomicUsize::new(0),
       #[cfg(feature = "blocking-api")]
       wait_drivers: None,
       owner: None,
@@ -224,6 +227,20 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Returns the shard key of the system this dispatcher belongs to.
   pub(crate) fn key(&self) -> usize {
     self.key
+  }
+
+  /// Returns whether at least one `UserGuardianFailure` waits in the list.
+  pub(crate) fn has_pending_user_failures(&self) -> bool {
+    self.pending_user_failures.load(Ordering::Acquire) > 0
+  }
+
+  /// Returns how many `ManualTask::Envelope` items are currently queued.
+  pub(crate) fn pending_envelopes(&self) -> usize {
+    self.tasks.with(|tasks| {
+      tasks
+        .as_ref()
+        .map_or(0, |queue| queue.tasks.iter().filter(|task| matches!(&***task, ManualTask::Envelope(_))).count())
+    })
   }
 
   /// Records one `DeathWatchNotification` enqueued into a mailbox this dispatcher runs.
@@ -378,8 +395,12 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.tasks.with(|tasks| match tasks {
       | Some(_) if matches!(&*task, ManualTask::Run(run) if run.mailbox_is_closed()) => Queued::Refused(task),
       | Some(queue) => {
+        let is_user_failure = matches!(&*task, ManualTask::UserGuardianFailure { .. });
         let was_ready = slot.is_some() || self.drivable(queue);
         queue.push(task);
+        if is_user_failure {
+          self.pending_user_failures.fetch_add(1, Ordering::AcqRel);
+        }
         Queued::taken(slot, !was_ready && self.drivable(queue))
       },
       | None => Queued::Refused(task),
@@ -534,7 +555,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
     let Ok(task) = self.counted(task) else { return };
     let refused = self.tasks.with(|tasks| match tasks {
       | Some(queue) => {
+        let is_user_failure = matches!(&*task, ManualTask::UserGuardianFailure { .. });
         queue.insert_user_task(task, self.user_guardian);
+        if is_user_failure {
+          self.pending_user_failures.fetch_add(1, Ordering::AcqRel);
+        }
         None
       },
       | None => Some(task),
@@ -639,6 +664,12 @@ impl<C: MailboxCell> ManualExecutor<C> {
         | _ => queue.first_runnable(pooled)?,
       };
       let task = queue.remove(index)?;
+      if matches!(&*task, ManualTask::UserGuardianFailure { .. }) {
+        this
+          .pending_user_failures
+          .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| Some(n.saturating_sub(1)))
+          .ok();
+      }
       let turn = if task.is_user_turn(this.user_guardian) {
         queue.user_busy = true;
         Some(TurnOf::User)
@@ -872,6 +903,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Takes every task and refuses any later one, for a system that
   /// terminates. The caller drops them outside the lock.
   pub(crate) fn close(&self) -> VecDeque<CountedTask<C>> {
+    self.pending_user_failures.store(0, Ordering::Release);
     self.tasks.with(Option::take).map(|queue| queue.tasks).unwrap_or_default()
   }
 }
