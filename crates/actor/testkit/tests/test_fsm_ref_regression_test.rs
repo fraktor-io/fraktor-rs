@@ -565,11 +565,9 @@ fn restarting_a_timer_over_the_limit_cancels_the_old_one_and_panics_in_the_calle
 // #376: `TestFsmRef` repeating timers with a zero period (`checkPeriod`).
 // ---------------------------------------------------------------------------
 
-fn zero_period(name: &str) -> String {
-  format!(
-    "FSM timer {name}: a repeating timer needs a delay greater than zero (Pekko rejects it as creating an infinite loop)"
-  )
-}
+/// The text of `LightArrayRevolverScheduler.scala:242-246`.
+const ZERO_PERIOD: &str = "Task scheduled with [0] seconds delay, which means creating an infinite loop. \
+                           The expected delay must be greater than 0.";
 
 // #376 (s5, FixedDelay): starting the same name with a zero fixed delay
 // panics in the calling test after the machine has cancelled the old timer,
@@ -581,7 +579,7 @@ fn restarting_a_timer_with_zero_fixed_delay_cancels_the_old_one_and_panics_in_th
   world.settle();
 
   let panic = world.panic_of(|fsm| fsm.start_timer_with_fixed_delay("x", Message::new("tick-x2"), Duration::ZERO));
-  assert_eq!(panic, Some(zero_period("x")));
+  assert_eq!(panic.as_deref(), Some(ZERO_PERIOD));
 
   world.settle();
   assert!(world.fsm.is_timer_active("x"), "the entry of x left the table");
@@ -600,7 +598,7 @@ fn restarting_a_timer_with_zero_fixed_rate_cancels_the_old_one_and_panics_in_the
   world.settle();
 
   let panic = world.panic_of(|fsm| fsm.start_timer_at_fixed_rate("x", Message::new("tick-x2"), Duration::ZERO));
-  assert_eq!(panic, Some(zero_period("x")));
+  assert_eq!(panic.as_deref(), Some(ZERO_PERIOD));
 
   world.settle();
   assert!(world.fsm.is_timer_active("x"), "the entry of x left the table");
@@ -619,13 +617,13 @@ fn starting_an_absent_timer_with_zero_period_panics_in_the_caller_without_arming
 
   let delay_panic =
     world.panic_of(|fsm| fsm.start_timer_with_fixed_delay("absent", Message::new("tick-absent"), Duration::ZERO));
-  assert_eq!(delay_panic, Some(zero_period("absent")));
+  assert_eq!(delay_panic.as_deref(), Some(ZERO_PERIOD));
   world.settle();
   assert!(!world.fsm.is_timer_active("absent"), "absent timer became active after zero fixed delay");
 
   let rate_panic =
     world.panic_of(|fsm| fsm.start_timer_at_fixed_rate("absent", Message::new("tick-absent"), Duration::ZERO));
-  assert_eq!(rate_panic, Some(zero_period("absent")));
+  assert_eq!(rate_panic.as_deref(), Some(ZERO_PERIOD));
   world.settle();
   assert!(!world.fsm.is_timer_active("absent"), "absent timer became active after zero fixed rate");
 
@@ -970,7 +968,12 @@ impl ShardBoundary for Clockless {
   }
 }
 
-fn check_clockless_transition(fail: bool, expected: &str, state: u8) {
+// Pekko has no clockless system. The refusal comes out of the call that starts
+// the timer, as an exception of Pekko's scheduler does (`FSM.scala:596-605`), so
+// it fails the transition whose handler makes that call (`FSM.scala:892-915`):
+// the machine stays in its state, and no timer has the name.
+#[test]
+fn clockless_timer_fails_the_transition_that_starts_it() {
   for timeout in [None, Some(OVER)] {
     let mut system = ActorSystem::with_setup_and_failure_catcher(
       SPEC_SYSTEM_NAME,
@@ -979,54 +982,20 @@ fn check_clockless_transition(fail: bool, expected: &str, state: u8) {
       Arc::new(UnwindCatcher),
     );
     let fsm = TestFsmRef::new(&mut system, move || {
-      let mut machine = transition_timer(TimerDeliveries::default(), fail);
+      let mut machine = transition_timer(TimerDeliveries::default(), false);
       machine.when_with_state_timeout(2, Some(OVER), |_, _, _, _| None);
       machine
     });
-    assert_eq!(caller_panic(|| fsm.set_state(Some(2), None, timeout)), expected);
-    assert_eq!(fsm.state_name(), state);
+    assert_eq!(
+      caller_panic(|| fsm.set_state(Some(2), None, timeout)),
+      "FSM timer: a finite FSM timer needs a monotonic clock, but this system has none"
+    );
+    assert_eq!(fsm.state_name(), 1);
+    assert!(!fsm.is_timer_active("s"), "the timer that was refused reads as active on return");
     fsm.set_state(Some(1), None, None);
     assert_eq!(fsm.state_name(), 1);
+    assert!(!fsm.is_timer_active("s"), "the timer that was refused reads as active after a later set_state");
   }
-}
-
-#[test]
-fn clockless_timer_reports_the_missing_clock_after_transition() {
-  check_clockless_transition(
-    false,
-    "FSM timer: a finite FSM timer needs a monotonic clock, but this system has none",
-    2,
-  );
-}
-
-#[test]
-fn clockless_timer_preserves_the_transition_failure() {
-  check_clockless_transition(true, "boom after timer", 1);
-}
-
-// Pekko has no clockless system, so the expectation comes from
-// docs/design/issue-181-testfsmref.md, section 10.4 (item 2: the registration
-// reports an error) and section 10.7 (item 10: the caller receives it). A timer
-// that could not be registered never fires, so it must not read as active, on
-// return or after a later `set_state`.
-#[test]
-fn clockless_timer_that_failed_to_register_is_not_active() {
-  let mut system = ActorSystem::with_setup_and_failure_catcher(
-    SPEC_SYSTEM_NAME,
-    Arc::new(Clockless(ChannelBoundary::new())),
-    calling_thread_setup(),
-    Arc::new(UnwindCatcher),
-  );
-  let fsm = TestFsmRef::new(&mut system, || transition_timer(TimerDeliveries::default(), false));
-  assert_eq!(
-    caller_panic(|| fsm.set_state(Some(2), None, None)),
-    "FSM timer: a finite FSM timer needs a monotonic clock, but this system has none"
-  );
-  assert_eq!(fsm.state_name(), 2);
-  assert!(!fsm.is_timer_active("s"), "the timer that failed to register reads as active on return");
-  fsm.set_state(Some(1), None, None);
-  assert_eq!(fsm.state_name(), 1);
-  assert!(!fsm.is_timer_active("s"), "the timer that failed to register reads as active after a later set_state");
 }
 
 // TestFSMRefSpec.scala:38-43, "A TestFSMRef must allow access to state data".

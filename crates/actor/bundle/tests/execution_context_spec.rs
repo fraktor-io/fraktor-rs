@@ -27,11 +27,11 @@ use std::{
   time::Instant,
 };
 
-use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor;
+use fraktor_actor_adaptor_std::thread_pool::{ThreadPoolConfig, ThreadPoolExecutor};
 use fraktor_actor_kernel::kernel::{
   actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext,
 };
-use fraktor_actor_port::DispatcherExecutor;
+use fraktor_actor_port::{DispatcherExecutor, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 /// Plays `ExecutionContext.global`, counting the tasks given to it as the
@@ -44,14 +44,13 @@ struct PoolContext {
 impl TaskExecutor for PoolContext {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
     self.submissions.fetch_add(1, Ordering::SeqCst);
-    assert!(self.pool.execute(task).is_ok(), "the pool refused a task");
+    assert!(self.pool.execute(Runnable::from_boxed(task)).is_ok(), "the pool refused a task");
   }
 }
 
 fn context(threads: usize) -> Arc<PoolContext> {
-  let threads = NonZeroUsize::new(threads).expect("at least one thread");
   Arc::new(PoolContext {
-    pool: ThreadPoolExecutor::new("execution-context-spec", threads),
+    pool: ThreadPoolExecutor::new("execution-context-spec", ThreadPoolConfig::new(threads)),
     submissions: AtomicUsize::new(0),
   })
 }

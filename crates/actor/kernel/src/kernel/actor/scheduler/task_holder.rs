@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use portable_atomic::{AtomicI32, AtomicU8, Ordering};
 
+use super::wheel::WheelDue;
 use super::{Cancellable, SchedulerTask, TaskExecutor};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
@@ -42,7 +43,7 @@ pub(crate) struct TaskHolder {
   state: AtomicU8,
   ticks: AtomicI32,
   /// The time a task of [`due_at`](Self::due_at) is due.
-  due_nanos: Option<i64>,
+  due: Option<WheelDue>,
   task: LockCell<Option<Arc<dyn SchedulerTask>>>,
   executor: Arc<dyn TaskExecutor>,
   runs_on_close: bool,
@@ -54,23 +55,18 @@ impl TaskHolder {
     Self::pending(task, ticks, None, executor)
   }
 
-  /// Creates a pending holder for `task` due `due_nanos` after the start of
-  /// the wheel, whenever the wheel takes it in.
-  pub(crate) fn due_at(task: Arc<dyn SchedulerTask>, due_nanos: i64, executor: Arc<dyn TaskExecutor>) -> Self {
-    Self::pending(task, 0, Some(due_nanos), executor)
+  /// Creates a pending holder for `task` due at `due`, whenever the wheel
+  /// takes it in.
+  pub(crate) fn due_at(task: Arc<dyn SchedulerTask>, due: WheelDue, executor: Arc<dyn TaskExecutor>) -> Self {
+    Self::pending(task, 0, Some(due), executor)
   }
 
-  fn pending(
-    task: Arc<dyn SchedulerTask>,
-    ticks: i32,
-    due_nanos: Option<i64>,
-    executor: Arc<dyn TaskExecutor>,
-  ) -> Self {
+  fn pending(task: Arc<dyn SchedulerTask>, ticks: i32, due: Option<WheelDue>, executor: Arc<dyn TaskExecutor>) -> Self {
     let runs_on_close = task.runs_on_close();
     Self {
       state: AtomicU8::new(STATE_PENDING),
       ticks: AtomicI32::new(ticks),
-      due_nanos,
+      due,
       task: LockCell::new(SpinLockFactory.new_lock(), "TaskHolder::task", Some(task)),
       executor,
       runs_on_close,
@@ -82,10 +78,9 @@ impl TaskHolder {
     self.ticks.load(Ordering::Acquire)
   }
 
-  /// Returns when a task of [`due_at`](Self::due_at) is due, counted from the
-  /// start of the wheel.
-  pub(crate) fn due_nanos(&self) -> Option<i64> {
-    self.due_nanos
+  /// Returns when a task of [`due_at`](Self::due_at) is due.
+  pub(crate) fn due(&self) -> Option<WheelDue> {
+    self.due
   }
 
   /// Updates the remaining tick count for this holder.

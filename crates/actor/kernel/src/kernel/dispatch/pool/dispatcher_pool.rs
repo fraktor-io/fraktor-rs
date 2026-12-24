@@ -20,7 +20,7 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -82,9 +82,18 @@ impl PoolSlot {
     }
   }
 
+  /// Returns whether the slot's executor has no thread to spare
+  /// (`LoadMetrics.atFullThrottle`).
+  fn is_at_full_throttle(&self) -> bool {
+    match self {
+      | Self::Fixed(executor) => executor.is_at_full_throttle(),
+      | Self::Lazy(dispatcher) => dispatcher.is_at_full_throttle(),
+    }
+  }
+
   /// Runs `task` on the slot, trying once more when it is refused
   /// (`Dispatcher.executeTask`).
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     match self {
       | Self::Fixed(executor) => match executor.execute(task) {
         | Ok(()) => Ok(()),
@@ -117,7 +126,7 @@ struct Slots {
 
 /// A piece of work a pool runs: it takes the permit of the system and runs
 /// one task of the dispatcher it was handed for.
-pub(crate) type Ticket = Box<dyn FnOnce() + Send>;
+pub(crate) type Ticket = Runnable;
 
 /// The executors of a system's dispatchers, by slot (#256, stage 5a of #234).
 ///
@@ -158,7 +167,9 @@ pub(crate) struct DispatcherPool {
   /// are running inline inside its outer `execute` loop on the calling thread
   /// while still allowing async execution contexts to run off-thread (#1229).
   default_execution_context: LockCell<Option<Arc<ExecutionContextExecutor>>>,
-  rejected: Box<dyn Fn() + Send + Sync>,
+  /// Does what a refused ticket owes, see
+  /// [`finish_rejection`](Self::finish_rejection).
+  rejected: Box<dyn Fn(bool) + Send + Sync>,
 }
 
 impl DispatcherPool {
@@ -171,7 +182,7 @@ impl DispatcherPool {
     dispatchers: Vec<Arc<LazyDispatcherExecutor>>,
     default_slot: Option<usize>,
     pinned_default: Option<Arc<dyn DispatcherExecutor>>,
-    rejected: Box<dyn Fn() + Send + Sync>,
+    rejected: Box<dyn Fn(bool) + Send + Sync>,
   ) -> Self {
     let mut slots: Vec<PoolSlot> = dispatchers.into_iter().map(PoolSlot::Lazy).collect();
     let default_slot = default_slot.or_else(|| {
@@ -182,7 +193,7 @@ impl DispatcherPool {
     Self::from_slots(slots, default_slot, rejected)
   }
 
-  fn from_slots(slots: Vec<PoolSlot>, default_slot: Option<usize>, rejected: Box<dyn Fn() + Send + Sync>) -> Self {
+  fn from_slots(slots: Vec<PoolSlot>, default_slot: Option<usize>, rejected: Box<dyn Fn(bool) + Send + Sync>) -> Self {
     let system_attached = match default_slot.and_then(|slot| slots.get(slot)) {
       | Some(PoolSlot::Lazy(dispatcher)) => {
         dispatcher.attach();
@@ -208,24 +219,35 @@ impl DispatcherPool {
     }
   }
 
-  /// Reports a task an executor refused twice, as Pekko publishes
-  /// `"registerForExecution was rejected twice!"` (I15).
-  pub(crate) fn report_rejection(&self) {
-    (self.rejected)();
+  /// Returns whether the executor of `slot` has no thread to spare. It is
+  /// asked outside the lock of the slots.
+  pub(crate) fn is_at_full_throttle(&self, slot: usize) -> bool {
+    let executor = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
+    executor.is_some_and(|executor| executor.is_at_full_throttle())
+  }
+
+  /// Does what a ticket owes that an executor refused twice.
+  ///
+  /// It looks after the end of the system, as every call into the system does:
+  /// once the end has been asked for, the refused ticket may have been the last
+  /// thing that would. With `report` it also publishes the refusal, as Pekko
+  /// publishes `"registerForExecution was rejected twice!"` (I15).
+  pub(crate) fn finish_rejection(&self, report: bool) {
+    (self.rejected)(report);
   }
 
   /// Runs `publish` unless a report of a refusal is being published already
-  /// on `context` (#1564, C6).
+  /// on `context` (#1564, C6), and returns whether it ran.
   ///
   /// Keyed per execution context ID (mirroring `DispatchFailureReporting`), so
   /// a nested refusal on the same context is suppressed while an independent
   /// refusal on another thread/context is still reported. Callers resolve the
   /// effective context ID from the execution host with fallback to the
   /// boundary's reentry context ID.
-  pub(crate) fn publish_once(&self, context: Option<usize>, publish: impl FnOnce()) {
+  pub(crate) fn publish_once(&self, context: Option<usize>, publish: impl FnOnce()) -> bool {
     let Some(context) = context.filter(|context| *context != NO_CONTEXT) else {
       publish();
-      return;
+      return true;
     };
     let entered = self.reporting.with(|reporting| {
       if reporting.contains(&context) {
@@ -235,10 +257,11 @@ impl DispatcherPool {
       true
     });
     if !entered {
-      return;
+      return false;
     }
     let _done = ReportDone { reporting: &self.reporting, context };
     publish();
+    true
   }
 
   /// Keeps a ticket of `slot` that found nothing it could run.
@@ -368,7 +391,13 @@ impl DispatcherPool {
 
   /// Returns whether the pool has a slot for the work of no mailbox.
   pub(crate) fn has_default_executor(&self) -> bool {
-    self.default_slot.is_some_and(|slot| self.slots.with(|slots| slots.executors.contains_key(&slot)))
+    self.default_slot.is_some_and(|slot| self.has_executor(slot))
+  }
+
+  /// Returns whether `slot` has an executor. A pinned actor's leaves the pool
+  /// when the actor stops.
+  pub(crate) fn has_executor(&self, slot: usize) -> bool {
+    self.slots.with(|slots| slots.executors.contains_key(&slot))
   }
 
   /// Hands `task` directly to the executor of `default_slot`, without taking
@@ -383,7 +412,7 @@ impl DispatcherPool {
   ///
   /// Returns `task` inside [`RejectedExecution`] when no default pool
   /// executor exists, or the executor refused it twice.
-  pub(crate) fn execute_default(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  pub(crate) fn execute_default(&self, task: Runnable) -> Result<(), RejectedExecution> {
     match self.default_slot {
       | Some(slot) => self.execute_on(slot, task),
       | None => Err(RejectedExecution::new(task)),
@@ -399,7 +428,7 @@ impl DispatcherPool {
   ///
   /// Returns `task` inside [`RejectedExecution`] when `slot` has no executor,
   /// or the executor refused it twice.
-  pub(crate) fn execute_on(&self, slot: usize, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  pub(crate) fn execute_on(&self, slot: usize, task: Runnable) -> Result<(), RejectedExecution> {
     let entry = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
     match entry {
       | Some(entry) => entry.execute(task),

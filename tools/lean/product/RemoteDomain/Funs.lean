@@ -2006,6 +2006,133 @@ def handshake.liveness_probe_interval.LivenessProbeInterval.nanos
   then ok idle_interval
   else ok retry
 
+/-- [fraktor_remote_kernel_domain::instrument_metadata::instrument_id::{fraktor_remote_kernel_domain::instrument_metadata::instrument_id::InstrumentId}::value]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/instrument_id.rs', lines 40:2-42:3
+    Visibility: public -/
+def instrument_metadata.instrument_id.InstrumentId.value
+  (self : instrument_metadata.instrument_id.InstrumentId) : Result Std.U8 := do
+  ok self
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::entry_match::{fraktor_remote_kernel_domain::instrument_metadata::entry_match::EntryMatch}::decide]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/entry_match.rs', lines 36:2-44:3
+    Visibility: public -/
+def instrument_metadata.entry_match.EntryMatch.decide
+  («local» : instrument_metadata.instrument_id.InstrumentId)
+  (entry : instrument_metadata.instrument_id.InstrumentId) :
+  Result instrument_metadata.entry_match.EntryMatch
+  := do
+  let i ← instrument_metadata.instrument_id.InstrumentId.value entry
+  let i1 ← instrument_metadata.instrument_id.InstrumentId.value «local»
+  if i = i1
+  then ok instrument_metadata.entry_match.EntryMatch.Read
+  else
+    if i > i1
+    then ok instrument_metadata.entry_match.EntryMatch.SkipLocal
+    else ok instrument_metadata.entry_match.EntryMatch.SkipEntry
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::instrument_id::{fraktor_remote_kernel_domain::instrument_metadata::instrument_id::InstrumentId}::MAX]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/instrument_id.rs', lines 26:2-26:25
+    Visibility: public -/
+@[global_simps, irreducible]
+def instrument_metadata.instrument_id.InstrumentId.MAX : Std.U8 := 31#u8
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::instrument_id::{fraktor_remote_kernel_domain::instrument_metadata::instrument_id::InstrumentId}::new]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/instrument_id.rs', lines 30:2-36:3
+    Visibility: public -/
+def instrument_metadata.instrument_id.InstrumentId.new
+  (value : Std.U8) :
+  Result (Option instrument_metadata.instrument_id.InstrumentId)
+  := do
+  if value <= instrument_metadata.instrument_id.InstrumentId.MAX
+  then ok (some value)
+  else ok none
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::LENGTH_LIMIT]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 31:2-31:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT : Std.U32 :=
+  67108864#u32
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::new]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 35:2-41:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.new
+  (id : instrument_metadata.instrument_id.InstrumentId) (length : Std.U32) :
+  Result (Option instrument_metadata.metadata_entry.MetadataEntry)
+  := do
+  if length < instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
+  then ok (some { id, length })
+  else ok none
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::id]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 45:2-47:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.impl.id
+  (self : instrument_metadata.metadata_entry.MetadataEntry) :
+  Result instrument_metadata.instrument_id.InstrumentId
+  := do
+  ok self.id
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::length]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 51:2-53:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.impl.length
+  (self : instrument_metadata.metadata_entry.MetadataEntry) :
+  Result Std.U32
+  := do
+  ok self.length
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::word]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 57:2-59:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.word
+  (self : instrument_metadata.metadata_entry.MetadataEntry) :
+  Result Std.U32
+  := do
+  let i ← instrument_metadata.instrument_id.InstrumentId.value self.id
+  let i1 ← lift (UScalar.cast .U32 i)
+  let i2 ← i1 * instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
+  i2 + self.length
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::from_word]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 64:2-69:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.from_word
+  (word : Std.U32) :
+  Result (Option instrument_metadata.metadata_entry.MetadataEntry)
+  := do
+  let i ←
+    word / instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
+  let i1 ← lift (UScalar.cast .U8 i)
+  let o ← instrument_metadata.instrument_id.InstrumentId.new i1
+  match o with
+  | none => ok none
+  | some id =>
+    let i2 ←
+      word % instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
+    ok (some { id, length := i2 })
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::data_end]:
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 74:2-80:3
+    Visibility: public -/
+def instrument_metadata.metadata_entry.MetadataEntry.data_end
+  (self : instrument_metadata.metadata_entry.MetadataEntry) (start : Std.Usize)
+  (limit : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if start <= limit
+  then
+    let i ← lift (UScalar.cast .Usize self.length)
+    let i1 ← limit - start
+    if i <= i1
+    then
+      let i2 ← lift (UScalar.cast .Usize self.length)
+      let i3 ← start + i2
+      ok (some i3)
+    else ok none
+  else ok none
+
 /-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::{fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState}::admits_inbound]:
     Source: 'crates/remote/kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 36:2-41:3
     Visibility: public -/
@@ -2055,25 +2182,8 @@ def
   | quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.Ignore =>
     ok false
 
-/-- [fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::{fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::ReentrancyDecision}::evaluate]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 38:2-46:3
-    Visibility: public -/
-def remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate
-  (watcher_stopped : Bool) (publishing_address_terminated : Bool) :
-  Result remote_watcher.reentrancy_decision.ReentrancyDecision
-  := do
-  if watcher_stopped
-  then ok remote_watcher.reentrancy_decision.ReentrancyDecision.RejectStopped
-  else
-    if publishing_address_terminated
-    then
-      ok
-        remote_watcher.reentrancy_decision.ReentrancyDecision.DeferDuringPublication
-    else
-      ok remote_watcher.reentrancy_decision.ReentrancyDecision.ApplyImmediately
-
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::new]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 41:2-43:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 39:2-41:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.new
   : Result remote_watcher.watched_node_state.WatchedNodeState := do
@@ -2085,42 +2195,35 @@ def remote_watcher.watched_node_state.WatchedNodeState.new
     }
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::should_send_heartbeat]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 62:2-67:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 59:2-61:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
-  (self : remote_watcher.watched_node_state.WatchedNodeState)
-  (watcher_stopped : Bool) (publishing_address_terminated : Bool) :
+  (self : remote_watcher.watched_node_state.WatchedNodeState) :
   Result Bool
   := do
-  if watcher_stopped
-  then ok false
-  else
-    if publishing_address_terminated
-    then ok false
-    else
-      if self.watched_count > 0#u32
-      then
-        match self.reachability with
-        | remote_watcher.node_reachability.NodeReachability.Reachable =>
-          ok true
-        | remote_watcher.node_reachability.NodeReachability.Unreachable =>
-          ok false
-        | remote_watcher.node_reachability.NodeReachability.Quarantined =>
-          ok false
-      else ok false
+  if self.watched_count > 0#u32
+  then
+    match self.reachability with
+    | remote_watcher.node_reachability.NodeReachability.Reachable => ok true
+    | remote_watcher.node_reachability.NodeReachability.Unreachable => ok false
+  else ok false
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::register_watch]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 71:2-73:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 67:2-70:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.register_watch
   (self : remote_watcher.watched_node_state.WatchedNodeState) :
   Result remote_watcher.watched_node_state.WatchedNodeState
   := do
+  let reachability ←
+    if self.watched_count = 0#u32
+    then ok remote_watcher.node_reachability.NodeReachability.Reachable
+    else ok self.reachability
   let i ← lift (core.num.U32.saturating_add self.watched_count 1#u32)
-  ok { self with watched_count := i }
+  ok { watched_count := i, reachability }
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::unregister_watch]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 80:2-92:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 76:2-83:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
   (self : remote_watcher.watched_node_state.WatchedNodeState) :
@@ -2129,36 +2232,11 @@ def remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
   if self.watched_count = 0#u32
   then ok (self, false)
   else
-    if self.watched_count = 1#u32
-    then
-      match self.reachability with
-      | remote_watcher.node_reachability.NodeReachability.Reachable =>
-        ok
-          ({
-             watched_count := 0#u32,
-             reachability :=
-               remote_watcher.node_reachability.NodeReachability.Reachable
-           }, true)
-      | remote_watcher.node_reachability.NodeReachability.Unreachable =>
-        ok
-          ({
-             watched_count := 0#u32,
-             reachability :=
-               remote_watcher.node_reachability.NodeReachability.Reachable
-           }, true)
-      | remote_watcher.node_reachability.NodeReachability.Quarantined =>
-        ok
-          ({
-             watched_count := 0#u32,
-             reachability :=
-               remote_watcher.node_reachability.NodeReachability.Quarantined
-           }, true)
-    else
-      let i ← self.watched_count - 1#u32
-      ok ({ self with watched_count := i }, false)
+    let watched_count ← self.watched_count - 1#u32
+    ok ({ self with watched_count }, watched_count = 0#u32)
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::mark_unreachable]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 98:2-110:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 89:2-100:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable
   (self : remote_watcher.watched_node_state.WatchedNodeState)
@@ -2185,48 +2263,6 @@ def remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable
     | remote_watcher.node_reachability.NodeReachability.Unreachable =>
       ok (self,
         remote_watcher.unreachable_decision.UnreachableDecision.AlreadyUnreachable)
-    | remote_watcher.node_reachability.NodeReachability.Quarantined =>
-      ok (self,
-        remote_watcher.unreachable_decision.UnreachableDecision.AlreadyQuarantined)
-
-/-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::mark_quarantined]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 114:2-116:3
-    Visibility: public -/
-def remote_watcher.watched_node_state.WatchedNodeState.mark_quarantined
-  (self : remote_watcher.watched_node_state.WatchedNodeState) :
-  Result remote_watcher.watched_node_state.WatchedNodeState
-  := do
-  ok
-    {
-      self
-        with
-        reachability :=
-          remote_watcher.node_reachability.NodeReachability.Quarantined
-    }
-
-/-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::mark_reachable]:
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 122:2-131:3
-    Visibility: public -/
-def remote_watcher.watched_node_state.WatchedNodeState.mark_reachable
-  (self : remote_watcher.watched_node_state.WatchedNodeState) :
-  Result (remote_watcher.watched_node_state.WatchedNodeState ×
-    remote_watcher.recovery_decision.RecoveryDecision)
-  := do
-  match self.reachability with
-  | remote_watcher.node_reachability.NodeReachability.Reachable =>
-    ok (self,
-      remote_watcher.recovery_decision.RecoveryDecision.AlreadyReachable)
-  | remote_watcher.node_reachability.NodeReachability.Unreachable =>
-    ok
-      ({
-         self
-           with
-           reachability :=
-             remote_watcher.node_reachability.NodeReachability.Reachable
-       }, remote_watcher.recovery_decision.RecoveryDecision.Recovered)
-  | remote_watcher.node_reachability.NodeReachability.Quarantined =>
-    ok (self,
-      remote_watcher.recovery_decision.RecoveryDecision.BlockedByQuarantine)
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::new]:
     Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 40:2-42:3
@@ -2512,7 +2548,7 @@ def system_message.delivery_window.DeliveryWindow.clear
     Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 119:2-121:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.should_clear_for_incarnation
-  (observed_incarnation : Std.U64) (announced_incarnation : Std.U64) :
+  (observed_incarnation : Std.U32) (announced_incarnation : Std.U32) :
   Result Bool
   := do
   ok (announced_incarnation <= observed_incarnation)

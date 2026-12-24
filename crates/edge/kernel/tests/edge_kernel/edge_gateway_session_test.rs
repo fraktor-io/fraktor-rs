@@ -46,7 +46,7 @@ fn only_errors_that_cost_more_than_a_frame_end_the_connection() {
   ] {
     let mut session = EdgeGatewaySession::new(EdgeProfile::constrained(), EdgeOfflinePolicy::DropNewest);
     let handshake = Some(EdgeFrame::new(1, EdgeFrameKind::Handshake, vec![0, 8, 0, 8]));
-    session.open(FailingLink { refusal: None, handshake, failure: Some(failure) });
+    assert_eq!(session.open(FailingLink { refusal: None, handshake, failure: Some(failure) }), []);
     assert_eq!(session.exchange(), [], "{failure:?}");
     assert_eq!(session.is_connected(), connected, "{failure:?}");
     let state = if connected { EdgeSessionState::Active } else { EdgeSessionState::Reconnecting };
@@ -59,7 +59,7 @@ fn a_message_waits_when_its_link_fails() {
   for refusal in [EdgeLinkError::Closed, EdgeLinkError::IoFailure] {
     let mut session = EdgeGatewaySession::new(EdgeProfile::constrained(), EdgeOfflinePolicy::DropNewest);
     let handshake = Some(EdgeFrame::new(1, EdgeFrameKind::Handshake, vec![0, 8, 0, 8]));
-    session.open(FailingLink { refusal: None, handshake, failure: None });
+    assert_eq!(session.open(FailingLink { refusal: None, handshake, failure: None }), []);
     assert_eq!(session.exchange(), []);
     session.link_mut().expect("the session is connected").refusal = Some(refusal);
 
@@ -67,6 +67,28 @@ fn a_message_waits_when_its_link_fails() {
     assert_eq!(session.tell(&message), Ok(EdgeTellOutcome::Queued), "{refusal:?}");
     assert!(!session.is_connected(), "{refusal:?}");
     assert_eq!(session.stop(), [message], "{refusal:?}");
+  }
+}
+
+#[test]
+fn only_a_valid_handshake_takes_the_place_of_the_current_link() {
+  let link = |first| FailingLink { refusal: None, handshake: first, failure: None };
+  let frame = |kind, payload: &[u8]| Some(EdgeFrame::new(1, kind, payload.to_vec()));
+  for (first, state) in [
+    (None, EdgeSessionState::Disconnected),
+    (frame(EdgeFrameKind::Data, &[0, 0, 0, 1, 7]), EdgeSessionState::Disconnected),
+    (frame(EdgeFrameKind::Handshake, &[0, 8]), EdgeSessionState::Disconnected),
+    (frame(EdgeFrameKind::Handshake, &[0, 8, 0, 8]), EdgeSessionState::Active),
+  ] {
+    let mut session = EdgeGatewaySession::new(EdgeProfile::constrained(), EdgeOfflinePolicy::DropNewest);
+    assert_eq!(session.open(link(first.clone())), [], "{first:?}");
+    assert_eq!(session.state(), state, "{first:?}");
+
+    assert_eq!(session.open(link(frame(EdgeFrameKind::Handshake, &[0, 8, 0, 3]))), []);
+    assert_eq!(session.open(link(first.clone())), [], "{first:?}");
+    let credits = if state == EdgeSessionState::Active { 8 } else { 3 };
+    assert_eq!(session.credits().available(), credits, "{first:?}");
+    assert!(session.is_connected(), "{first:?}");
   }
 }
 

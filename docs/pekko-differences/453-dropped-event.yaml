@@ -1,0 +1,17 @@
+category: Temporary
+topic: Dropped event for a message of an unknown origin
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-328'
+current_behavior: >-
+  Pekko publishes `Dropped` on the event stream for every decoded message, user
+  or control, of an origin whose handshake is not completed
+  (`ArteryTransport.scala:1009-1011`).
+  InboundConnection hands the caller the message, its recipient, the unknown
+  UID, and the reason `RefusedOrigin::Unknown`. The kernel has no event stream,
+  and no host that owns both a connection and an event stream exists yet, so
+  nothing is published.
+issue: '#453'
+resolution_plan: >-
+  Publish `Dropped` for `InboundEvent::Refused` when the remote provider
+  connects the inbound streams to an actor system. A message refused as
+  `RefusedOrigin::Quarantined` publishes none.
+status: open

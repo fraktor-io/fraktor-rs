@@ -14,21 +14,28 @@ mod channel_boundary;
 mod condition_one_clones_mbt_test;
 mod condvar_signal;
 mod deadline;
+#[cfg(feature = "test-support")]
+mod held_payloads;
 #[cfg(feature = "blocking-api")]
 mod manual_ask_timer;
 mod mbt_support_test;
 mod ownership;
+mod section_locks;
 mod sender_thread_trampoline;
 mod std_lock_factory;
+#[cfg(feature = "test-support")]
+mod stepped_actor;
 mod unwind_catcher;
 
 pub(crate) use channel_boundary::ChannelBoundary;
 pub(crate) use condvar_signal::CondvarSignal;
 pub(crate) use deadline::finishes_within;
+#[cfg(feature = "test-support")]
+pub(crate) use held_payloads::{Held, HeldPayloads};
 #[cfg(feature = "blocking-api")]
 pub(crate) use manual_ask_timer::{
-  advance_manual_clock, armed_decisions, manual_deadline, retire_manual_decisions, run_due_decisions,
-  sync_manual_clock_to_host, MANUAL_ASK_TIMER,
+  advance_manual_clock, armed_decisions, decide_due_decisions, manual_deadline, retire_manual_decisions,
+  run_due_decisions, sync_manual_clock_to_host, MANUAL_ASK_TIMER,
 };
 pub(crate) use mbt_support_test::{
   assert_all_rejected, assert_rejects_mutants, assert_rejects_mutants_at, assert_rejects_mutants_at_with_start,
@@ -36,8 +43,11 @@ pub(crate) use mbt_support_test::{
   pick_value, rejected_as_named, rejected_as_named_with_start, replay_mbt, resolve_seed, run_mbt, run_mbt_with_step,
   ModelEntry, RunMutant, TraceMutant,
 };
+pub(crate) use section_locks::{at_every_place, step_by_step, SectionLocks, Steps};
 pub(crate) use sender_thread_trampoline::SenderThreadTrampoline;
 pub(crate) use std_lock_factory::StdLockFactory;
+#[cfg(feature = "test-support")]
+pub(crate) use stepped_actor::SteppedActor;
 pub(crate) use unwind_catcher::UnwindCatcher;
 
 use core::time::Duration;

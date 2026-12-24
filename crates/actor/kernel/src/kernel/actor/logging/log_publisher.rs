@@ -45,9 +45,9 @@ use fraktor_actor_port::sync::LockFactory;
 /// the arity overloads `error(message)` and `error(template, arg)`. Rust has no
 /// same-name arity overloads, so this adapter has one entry for every level and
 /// argument count: [`LogPublisher::log`] takes the level, the template and one
-/// slice of arguments. An empty slice is the plain message. The cause-carrying
-/// entry [`LogPublisher::error`] is separate and only publishes at
-/// [`LogLevel::Error`], so no other level ever carries a cause.
+/// slice of arguments. An empty slice is the plain message. The entries that carry
+/// a cause are separate, as only an error and a warning have one in Pekko:
+/// [`LogPublisher::error`] and [`LogPublisher::warning_with_cause`].
 ///
 /// The arguments are one generic slice of `fmt::Display`, so a caller passes a
 /// primitive array such as `[10_i32, 20, 30]` by reference without erasing the
@@ -258,6 +258,28 @@ impl LogPublisher {
     let mdc = self.mdc.clone();
     let event = Error::with_shared_cause(cause, self.log_source.clone(), self.log_class.value(), &message)
       .with_diagnostics(mdc, self.actor_log_class);
+    self.publish(event);
+  }
+
+  /// Publishes a warning event with the metadata of `cause` whose message
+  /// formats `template` with `args`.
+  ///
+  /// Mirrors `DiagnosticLoggingAdapter.warning(cause, template, args)`. The
+  /// `Debug` text of the cause is its name, its `Display` text is its message,
+  /// and its type is kept for a filter, as [`Self::error`] does.
+  pub fn warning_with_cause<C, A>(&self, cause: C, template: &str, args: &[A])
+  where
+    C: fmt::Debug + fmt::Display + 'static,
+    A: fmt::Display,
+  {
+    if !self.is_warning_enabled() {
+      return;
+    }
+    let message = format_template(template, args);
+    let cause_message = cause.to_string();
+    let event = Warning::with_cause(cause, self.log_source.clone(), self.log_class.value(), &message, empty_mdc())
+      .with_cause_message(cause_message)
+      .with_diagnostics(self.mdc.clone(), self.actor_log_class);
     self.publish(event);
   }
 

@@ -10,10 +10,13 @@ on:
 
 permissions: {}
 
-# Every run takes a group of its own and is never cancelled, matching pr-readiness.yml (#1342).
+# All runs share one group (#2211). A run reads every open pull request and merge queue head, not its
+# trigger, so the run that stays covers the waiting runs it replaces. GitHub shows a replaced run as
+# cancelled on main. Keep the active run, and add no `if` or `continue-on-error` to a job or step: a
+# run that reads nothing would replace a waiting run that would have read.
+# tools/xtask/specs/publisher_queue.qnt has the model.
 concurrency:
-  group: >-
-    ${{ format('ci-success-run-{0}', github.run_id) }}
+  group: ci-success
   cancel-in-progress: false
 
 jobs:
@@ -24,7 +27,8 @@ jobs:
       main: ${{ steps.source.outputs.main }}
       digest: ${{ steps.hash.outputs.digest }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # A hung build holds the queue of every pull request. The slowest of 248 measured builds took 65 seconds.
+    timeout-minutes: 4
     permissions:
       contents: read
     steps:

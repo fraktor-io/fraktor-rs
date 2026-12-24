@@ -119,16 +119,16 @@ impl StdPluginRegistry {
 }
 
 impl PersistencePluginRegistry for StdPluginRegistry {
-  fn journal(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
-    self.journals.get_mut(plugin_id).map(|entry| entry.as_mut())
+  fn journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedJournal> {
+    self.journals.get(plugin_id).map(|entry| entry.as_ref())
   }
 
-  fn snapshot_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
-    self.snapshots.get_mut(plugin_id).map(|entry| entry.as_mut())
+  fn snapshot_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore> {
+    self.snapshots.get(plugin_id).map(|entry| entry.as_ref())
   }
 
-  fn durable_state_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
-    self.durable_states.get_mut(plugin_id).map(|entry| entry.as_mut())
+  fn durable_state_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore> {
+    self.durable_states.get(plugin_id).map(|entry| entry.as_ref())
   }
 
   fn read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {

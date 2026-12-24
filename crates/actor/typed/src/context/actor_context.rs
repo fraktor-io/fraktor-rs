@@ -39,8 +39,9 @@ use fraktor_actor_port::execution_host;
 use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
+  actor_system::RestartStashCapacity,
   behavior::{Behavior, PartialReceive, Signal},
-  context::{AskRequest, ChildBehavior, PipeToSelfRequest, PipedFailure, ScheduleOncePayload},
+  context::{AskRequest, ChildBehavior, EffectorScope, PipeToSelfRequest, PipedFailure, ScheduleOncePayload},
   internal::{
     context::{erased::ErasedActorContext, TypedScheduleOncePayload},
     supervision::SupervisorSignal,
@@ -309,7 +310,18 @@ pub trait ActorContext<T: 'static> {
   /// Returns the default stash capacity used while a supervisor waits for
   /// children to stop or backoff to elapse.
   fn restart_stash_capacity(&self) -> usize {
-    1000
+    RestartStashCapacity::default().get()
+  }
+
+  /// Returns the scope that says whether this actor runs inside an effector.
+  ///
+  /// Only for `EventSourcedEffector` of `fraktor-persistence-typed`. It lives on the context because a
+  /// supervisor and a stash can be anywhere inside the behavior, also behind an interceptor that
+  /// changes the message type. Only a supervisor that has decided to restart and a stash that unstashes
+  /// ask for it, so a message costs an ordinary actor nothing.
+  #[doc(hidden)]
+  fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
+    None
   }
 
   /// Returns a [`TimerScheduler`] for this actor.

@@ -351,7 +351,8 @@ fn a_timeout_beyond_the_clock_range_still_sends_the_question() {
 
 /// A boundary whose clock may not be read once armed, as `ClocklessBoundary`
 /// in `tests/restart_limit_zero_no_clock.rs`. The system's own start reads
-/// the clock once, for its uptime, before the test arms it.
+/// the clock once, for its uptime, before the test arms it. Its end puts the
+/// deadline of each shutdown phase on the scheduler, which reads the clock too.
 struct ClocklessBoundary {
   transport: ChannelBoundary,
   armed: AtomicBool,
@@ -437,6 +438,7 @@ fn a_clockless_system_gets_the_notice_in_real_time_without_reading_its_clock() {
     watched_ask(&mut system, Timeout::new(dilated(Duration::from_millis(50))));
 
   assert_eq!(wait_for_notices(&notices, 1, Duration::from_secs(2)), 1, "the notice came in real time");
+  boundary.armed.store(false, Ordering::SeqCst);
 }
 
 #[test]

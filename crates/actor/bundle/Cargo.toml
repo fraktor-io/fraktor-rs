@@ -32,7 +32,7 @@ wasm = ["dep:fraktor-actor-adaptor-wasm"]
 embassy = ["dep:fraktor-actor-adaptor-embassy"]
 # The logger that hands the event stream's log events to `tracing`, the
 # counterpart of Pekko's pekko-slf4j module (#1219).
-tracing = ["std", "dep:tracing-core"]
+tracing = ["std", "dep:tracing-core", "fraktor-actor-adaptor-std/tracing"]
 test-support = ["fraktor-actor-kernel/test-support"]
 
 [dependencies]
@@ -43,8 +43,6 @@ fraktor-actor-adaptor-wasm = { workspace = true, optional = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
-# 0.1.36 is the first release with `FieldSet::value_set_all`, which takes the
-# values of a field set whose length is known only at run time (#1219).
 tracing-core = { version = "0.1.36", default-features = false, features = ["std"], optional = true }
 
 # The kernel's identifier counters update inside a critical section on
@@ -88,9 +86,20 @@ name = "tracing_logger_message_mbt_test"
 path = "tests/tracing_logger_message_mbt_test.rs"
 required-features = ["tracing"]
 
+# Seeds the process-wide jitter, so it needs a process of its own.
+[[test]]
+name = "retry_jitter_seed_test"
+path = "tests/retry_jitter_seed_test.rs"
+required-features = ["std"]
+
 [[test]]
 name = "port_contract"
 path = "tests/port_contract/main.rs"
+required-features = ["std"]
+
+[[test]]
+name = "auto_receive"
+path = "tests/auto_receive/main.rs"
 required-features = ["std"]
 
 [[test]]
@@ -101,6 +110,11 @@ required-features = ["std"]
 [[test]]
 name = "actor_selection_ask_mbt"
 path = "tests/actor_selection_ask_mbt.rs"
+
+[[test]]
+name = "balancing_team_pool_mbt"
+path = "tests/balancing_team_pool_mbt.rs"
+required-features = ["std"]
 
 # Tests defining #[global_allocator] must remain standalone binaries.
 [[test]]
@@ -114,6 +128,10 @@ path = "tests/frequency_sketch_allocation_test.rs"
 [[test]]
 name = "function_ref_memory_test"
 path = "tests/function_ref_memory_test.rs"
+
+[[test]]
+name = "executor_task_allocation_test"
+path = "tests/executor_task_allocation_test.rs"
 
 [[test]]
 name = "message_allocation_test"
@@ -320,6 +338,11 @@ name = "optimal_size_exploring_resizer_mbt_test"
 path = "tests/optimal_size_exploring_resizer_mbt_test.rs"
 
 [[test]]
+name = "outside_watch_threads_mbt_test"
+path = "tests/outside_watch_threads_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "parallel_executor_lifecycle_mbt_test"
 path = "tests/parallel_executor_lifecycle_mbt_test.rs"
 
@@ -370,10 +393,6 @@ path = "tests/supervisor_misc_lifecycle_mbt_test.rs"
 [[test]]
 name = "supervisor_strategy_mbt_test"
 path = "tests/supervisor_strategy_mbt_test.rs"
-
-[[test]]
-name = "system_scheduler_drive_mbt_test"
-path = "tests/system_scheduler_drive_mbt_test.rs"
 
 [[test]]
 name = "system_termination_mbt_test"

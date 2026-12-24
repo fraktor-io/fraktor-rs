@@ -16,37 +16,36 @@
 
 //! Routing logic that picks a routee uniformly at random.
 
-use portable_atomic::{AtomicU64, Ordering};
-
+use crate::kernel::draw_count::DrawCount;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{Routee, RoutingLogic};
 
-const SPLITMIX_INCREMENT: u64 = 0x9E37_79B9_7F4A_7C15;
 const INITIAL_SEED_BASE: u64 = 0x243F_6A88_85A3_08D3;
 
-static NEXT_SEED: AtomicU64 = AtomicU64::new(INITIAL_SEED_BASE);
+static SEEDED: DrawCount = DrawCount::new();
 
 /// Routing logic that selects a routee pseudo-randomly using a lock-free
 /// SplitMix64 generator.
 ///
-/// Mirrors `org.apache.pekko.routing.RandomRoutingLogic`. Uses an atomic
-/// 64-bit state so it works uniformly in both `std` and `no_std` environments.
+/// Mirrors `org.apache.pekko.routing.RandomRoutingLogic`. Contexts
+/// share only the number of draws, so it works alike in `std` and `no_std`
+/// environments.
 #[derive(Debug)]
 pub struct RandomRoutingLogic {
-  state: AtomicU64,
+  seed: u64,
+  drawn: DrawCount,
 }
 
 impl RandomRoutingLogic {
   /// Creates a new `RandomRoutingLogic` with a distinct seed derived from an
   /// atomic instance counter.
   pub fn new() -> Self {
-    let seed = NEXT_SEED.fetch_add(SPLITMIX_INCREMENT, Ordering::Relaxed);
-    Self::with_seed(seed)
+    Self::with_seed(SEEDED.next_state(INITIAL_SEED_BASE))
   }
 
   /// Creates a new `RandomRoutingLogic` initialized with an explicit `seed`.
   pub const fn with_seed(seed: u64) -> Self {
-    Self { state: AtomicU64::new(seed) }
+    Self { seed, drawn: DrawCount::new() }
   }
 
   /// Selects the index of one of `routee_count` routees uniformly at random,
@@ -58,15 +57,8 @@ impl RandomRoutingLogic {
     if routee_count == 0 {
       None
     } else {
-      Some((self.next_u64() % (routee_count as u64)) as usize)
+      Some((self.drawn.next_u64(self.seed) % (routee_count as u64)) as usize)
     }
-  }
-
-  fn next_u64(&self) -> u64 {
-    let mut z = self.state.fetch_add(SPLITMIX_INCREMENT, Ordering::Relaxed).wrapping_add(SPLITMIX_INCREMENT);
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
   }
 }
 

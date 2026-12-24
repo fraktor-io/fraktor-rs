@@ -64,7 +64,7 @@ pub unsafe trait RawLock: Send + Sync {
 
 既定の実装は置けません（`lock` で代わりをすると、待ってしまう）。必須のメソッドなので、実装する型がすべて変わります。製品は `SpinRawLock`（kernel）と `StdRawLock`（adaptor-std）、kernel の試験は `StdLockFactory`、`HookedRawLock`、`CheckedLock` です。`tools/kernel-loom-tests` の `LoomRawLock`（#1289）も足します。`scripts/pub_api_diff.py` で公開 API の差分を見ます。
 
-`kernel/sync.rs` の `lock` は、`try_lock` に失敗すると `already borrowed: re-entrant or concurrent use` で panic します。使うのは `GatedExecutor` の permit と `actor_event_bus.rs` の5か所で、別の文脈との競合も panic にします（D5）。移した後も、`RawLock::try_lock` が偽を返したら同じ文で panic すれば、意味は変わりません。この panic は再入だけでなく競合でも起きるので、#1294 の検知とは別の物として残します。
+`kernel/sync.rs` の `lock` は、`try_lock` に失敗すると `already borrowed: re-entrant or concurrent use` で panic します。使うのは `GatedExecutor` の permit と `actor_event_bus.rs` の5か所で、別の文脈との競合も panic にします（D5）。移した後も、`RawLock::try_lock` が偽を返したら同じ文で panic すれば、意味は変わりません。この panic は再入だけでなく競合でも起きるので、#1294 の検知とは別の物として残します。`actor_event_bus.rs` の5か所は #2454 で無くしました。バスを使っている間に購読者がプールのスレッドで止まることがあり、どちらも断ってはならないからです。今のバスは、購読を指すポインタだけを守る `LockCell` を待ちます。
 
 `GatedExecutor` の permit は、ガードを関数の間で渡します（`take_permit` が `spin::MutexGuard` を返し、`executor_value.rs` の `with_permit` が受け取る）。閉区間の形に直すと、`with_permit` が `take_permit` の閉包の中で動く形になります。#688・#689 の「再入か、別の文脈か」の判定と、`already borrowed` の panic（D5）は、`try_lock` が偽を返したときに今と同じ判定をすれば変わりません。 終了のコールバックの位置も保ちます。今の `with_permit` は、持ち主の記録を消して permit を手放してから、終了のコールバックを走らせます（`executor_value.rs` の `drop(permit)` の後の `run_callbacks`）。閉区間の形でも、コールバックは区間の中で取り出すだけにし、区間を抜けてから走らせます。区間の中で走らせると、コールバックが `register_on_termination` などで `Executor::lend` を通ったとき、記録は消えているのに permit は持たれているので、`already borrowed` で panic します。
 
@@ -168,13 +168,15 @@ pub unsafe trait RawLock: Send + Sync {
 
 §4.2 の勧めどおり、検知は `LockCell` の中に入れました（`crates/actor/kernel/src/kernel/sync/lock_cell.rs`）。
 
-- 持ち主の記録は `OwnerRecord`（`kernel/sync/owner_record.rs`）です。#1282 の `ReentrantMonitor` が持っていた番号の記録を取り出し、`LockCell` と `ReentrantMonitor` の両方が使います（§4.4）。番号は `ExecutionHost::context_id` から読み、`None` の host では何も記録しません。
+- 持ち主の記録は `OwnerRecord`（`kernel/sync/owner_record.rs`）です。#1282 の `ReentrantMonitor` が持っていた番号の記録を取り出したものです（§4.4）。`LockCell` が錠の隣に 1 つ持ちます。#2535 で `ReentrantMonitor` に代わった `ReentrantCell` は、持ち主の番号を自分の閉じた区間の中に持ちます。番号は `ExecutionHost::context_id` から読み、`None` の host では何も記録しません。
 - `LockCell::new(lock, name, value)` で名前を受け取ります。今の14か所は `型::欄`（`Mailbox::gate`、`SharedTables::inner` など）で名付けました。
 - `LockCell::with` は `#[track_caller]` で呼んだ場所を取り、区間の中で記録と場所を書きます。区間が戻るか unwind すると、記録を消してから手放します。
-- 取得は、まず `RawLock::try_lock`（#1286 段 1）を試します。取れなかったときだけ記録と自分の番号を比べ、一致すれば、ロックの名前、取り直した場所、持った場所を添えた `re-entrant lock` の文で panic し、一致しなければ `lock` で待ちます。§6 の推定どおり、取り合いのときに待つ側が毎回記録を読むことはなくなりました。
+- 取得は、まず `RawLock::try_acquire` で空いているロックを取ります（#2379。それまでは `RawLock::try_lock`、#1286 段 1）。取れたら、区間は呼んだ側の関数の中でそのまま走り、戻るか unwind すると、ガードが記録を消してから `RawLock::release` を呼びます。閉じた区間しか走らせないロックは、`try_acquire` でそう答えるので、それまでと同じく `try_lock` で取ってみます。ロックが塞がっていれば、記録と自分の番号を比べ、一致すれば、ロックの名前、取り直した場所、持った場所を添えた `re-entrant lock` の文で panic し、一致しなければ `lock` で待ちます。§6 の推定どおり、取り合いのときに待つ側が毎回記録を読むことはなくなりました。
 - release でも有効です（§4.6）。
 
-回帰は `lock_cell_test.rs`（同じ文脈の取り直しが名前と両方の場所つきで panic する、別のスレッドは待つ、unwind の後は記録が消える、負の対照として同じ取り直しを検知の無い std のロックで行うと止まったままになる）と、`crates/actor/bundle/specs/lock_owner.qnt` の再生 `lock_owner_mbt_test.rs` です。再生は文脈2つで、セルの取得・取り直し・戻り・unwind、モニタの入れ子の取得と解放を、本物の `LockCell` と `ReentrantMonitor` に当てます。負の対照の変異は、unwind で記録を消さない版、待つ側が記録を上書きする版、モニタが深さを数えない版の3つです。
+回帰は `lock_cell_test.rs`（同じ文脈の取り直しが名前と両方の場所つきで panic する、別のスレッドは待つ、unwind の後は記録が消える、負の対照として同じ取り直しを検知の無い std のロックで行うと止まったままになる）と、`crates/actor/bundle/specs/lock_owner.qnt` の再生 `lock_owner_mbt_test.rs` です。再生は文脈2つで、セルの取得・取り直し・戻り・unwind、モニタの入れ子の取得と解放を、本物の `LockCell` と `ReentrantCell`（#2535 より前は `ReentrantMonitor`）に当てます。負の対照の変異は、unwind で記録を消さない版、待つ側が記録を上書きする版、モニタが深さを数えない版の3つです。
+
+1回の取得の手順（取る、記録する、記録を消す、放す）には、専用のモデル `crates/actor/bundle/specs/lock_take_release.qnt` があります（#2379）。`lock_take_release_mbt_test.rs` が、2つの呼び出しを書いたロックと既定の実装のままのロックのそれぞれで、本物の `LockCell` に再生します。負の対照には、区間が unwind してもロックを放さないセル、放してから記録を消すセル、記録なしで区間を走らせるセルがあります。下の計測は #2379 より前のものです。
 
 製品の `LockCell` での再計測（Apple M4 Pro、14 コア、1分の load average 5.6〜7.7、5回、各回は 200 万回の取得を 15 回の中央値。比べる相手は同じ `RawLock` を検知なしで閉区間で取る形）：
 

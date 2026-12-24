@@ -18,7 +18,7 @@
 
 use alloc::string::String;
 
-use super::{ConsumerController, Producer, ProducerCommand, RequestNext};
+use super::{ConsumerController, ProducerCommand, ProducerConnection, RequestNext};
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
@@ -36,11 +36,14 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
     Behaviors::setup(move |ctx| {
       let send_to = ctx.message_adapter(|message| Self(ProducerCommand::Send(message)));
       let ask_to = ctx.message_adapter(|message| Self(ProducerCommand::SendWithConfirmation(message)));
-      Producer::new(id.clone(), ctx.self_ref(), send_to, ask_to).behavior()
+      ProducerConnection { id: id.clone(), self_ref: ctx.self_ref(), send_to, ask_to }.behavior(None, None)
     })
   }
 
   /// Connects the actor that produces one message for each request.
+  ///
+  /// The producer must run on this node. When a connected controller is started again with one on
+  /// another node, it fails with [`NotLocalException`](super::NotLocalException).
   #[must_use]
   pub const fn start(producer: ActorRef<RequestNext<T>>) -> Self {
     Self(ProducerCommand::Start(producer))

@@ -1,7 +1,7 @@
 // spec-kind: impl
 // Switch (crates/actor/kernel/src/kernel/switch/switch_value.rs).
 //
-// One atomic state and one reentrant monitor (kernel/sync/reentrant_monitor.rs).
+// One atomic state and one reentrant monitor (kernel/sync/reentrant_cell.rs).
 // Every state change happens while the changer holds the monitor: the
 // locking operations enter it first, and the context holding it may enter
 // it again further in on its call stack, as the original's JVM monitor

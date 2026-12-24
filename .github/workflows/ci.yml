@@ -251,7 +251,7 @@ jobs:
       # The tracing logger is built only with the bundle's `tracing` feature (#1219).
       - name: cargo test (tracing logger)
         id: Tracing
-        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
       # The bundle's entry points are built only with its `client` and `gateway` features (#2065).
       - name: cargo test (edge client and gateway)
         id: Edge
@@ -448,7 +448,7 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
             clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
           cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
-            clippy --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+            clippy --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
       # The kernel crate is one a user can depend on alone (#950), so each
       # combination of its features that a user can select passes clippy on
       # its own, not only the one the workspace unifies. A warning fails it:
@@ -766,8 +766,8 @@ jobs:
   # Runs in parallel with fast-gates on merge_group (non-docs-only): verifies merge_group
   # parents, checks ignored-test issue closures, computes affected crates + transitive
   # reverse dependents, runs syn-check, and runs xtask workflow replays. Workspace test
-  # compilation is owned by merge-group-tests (via `cargo nextest run --locked --workspace`)
-  # rather than running a throwaway `--no-run` build here.
+  # compilation is owned by merge-group-tests (each shard builds its own half, #2177) rather
+  # than running a throwaway `--no-run` build here.
   merge-group-preflight:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
@@ -856,9 +856,12 @@ jobs:
   # Stage 2 of the two-stage fail-fast merge_group pipeline (#2070, #2151).
   # Starts as soon as merge-group-preflight succeeds (running in parallel with fast-gates,
   # while Fraktor CI Gate still requires fast-gates, merge-group-preflight, and
-  # merge-group-tests to all succeed). Compiles the full workspace with feature unification
-  # (`--workspace`) and runs sharded nextest with --fail-fast and strategy.fail-fast: true
-  # over affected crates + transitive reverse dependents (or full workspace when fail-closed).
+  # merge-group-tests to all succeed). Each shard builds its own half of the test executables with
+  # the features of the whole workspace (`--workspace`), and shard 1 also builds the libraries
+  # without their unit tests and the examples. A shard first asks Cargo whether both halves
+  # together are what `cargo test --workspace` builds, and fails without a fallback if not
+  # (#2177). It runs its half with --fail-fast and strategy.fail-fast: true over affected crates +
+  # transitive reverse dependents (or all of its half when fail-closed).
   merge-group-tests:
     needs: [pr-ci-jobs, merge-group-preflight]
     if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.merge-group-preflight.result == 'success' }}
@@ -1141,20 +1144,14 @@ jobs:
         if: matrix.part == 'mbt' || matrix.part == 'fixtures' || matrix.part == 'specs'
       - uses: ./.github/actions/cargo-build-jobs
         if: matrix.part == 'mbt' || matrix.part == 'fixtures'
-      # Cache the MBT builds per shard so they never contend. Shard 2 caches
-      # only tools/kernel-source-tests (#127, #168).
+      # Every MBT shard builds the same tools/kernel-source-tests, so the shards
+      # share one cache. The root workspace stays out of it: restoring its
+      # dependencies took about as long as building them (2026-12-23), and the
+      # caches of the repository are at their size limit.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: ${{ matrix.part == 'mbt' && matrix.shard != 2 }}
+        if: ${{ matrix.part == 'mbt' }}
         with:
-          key: quint-mbt-${{ matrix.shard }}
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-          workspaces: |
-            .
-            tools/kernel-source-tests
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}
-        with:
-          key: quint-mbt-${{ matrix.shard }}
+          key: quint-mbt
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -1233,7 +1230,9 @@ jobs:
           QUINT_SHARD: ${{ matrix.shard }}
           QUINT_SHARDS: ${{ matrix.shards }}
         run: python3 scripts/quint_fixture_checks.py
-      # The specs a pull request adds or modifies, on the shortest MBT shard.
+      # The specs a pull request adds or modifies, on MBT shard 2: with the replays of
+      # the open pull requests it was forecast to be the shortest on the slowest
+      # runners (2026-12-23).
       - name: quint typecheck, test, and a short run of the changed specs
         if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1

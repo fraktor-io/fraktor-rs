@@ -26,8 +26,10 @@
 // Deliberate differences:
 // - `phase`, `polls`, `waits`, `notified`, `wakeIssued` and `deliveries` have no Pekko origin. They
 //   model a thread that polls a Rust future and sleeps on a latch; Pekko completes a Scala Future.
-// - The timeout and shutdown interrupts have no Pekko origin. A thread that sleeps here needs a way
-//   out; Pekko leaves the time limit of a replay to the plugin (AsyncRecovery.scala:42-46).
+// - The timeout and shutdown interrupts of a sleeping thread have no Pekko origin, because no Pekko
+//   thread sleeps for a future. Pekko limits the time elsewhere: the plugin has to complete a replay
+//   in time (AsyncRecovery.scala:42-46), and the actor stops when it sees no event for one interval
+//   (../Eventsourced.scala:810-817).
 // - `rawOffset` and `lastPage` have no Pekko origin. Pekko pushes each event through a callback;
 //   the port returns pages, and a sequence number alone cannot continue a page that ends between
 //   two writers with the same number.

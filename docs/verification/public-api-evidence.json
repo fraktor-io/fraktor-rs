@@ -134,7 +134,7 @@
       "crates/actor/bundle/specs/ask_start.qnt#invariant",
       "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#askRemoteTerminated",
       "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#askRemoteLive",
-      "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#zeroTimeoutStillSends"
+      "crates/actor/typed/specs/actor_context_adapter_real_system.qnt#failedAsksStillSend"
     ],
     "scope": "AskStart checks recipient termination before a zero timeout. A live target with a positive timeout starts a pending ask. At zero timeout classic ask skips delivery and typed context ask sends once with a dead-letter reply address."
   },
@@ -412,13 +412,15 @@
   "classic-fsm-timing": {
     "mbt": [
       "fsm-timing-boundaries",
-      "fsm-timer-boundaries"
+      "fsm-timer-boundaries",
+      "fsm-named-timers"
     ],
     "quint": [
       "crates/actor/bundle/specs/fsm_timing.qnt#invariant",
-      "crates/actor/bundle/specs/fsm_timer_boundaries.qnt#invariant"
+      "crates/actor/bundle/specs/fsm_timer_boundaries.qnt#invariant",
+      "crates/actor/bundle/specs/fsm_named_timers.qnt#invariant"
     ],
-    "scope": "Named FSM timers started through Fsm or FsmView (single, fixed delay, fixed rate), cancel_timer and is_timer_active, the per-state timeout from when_with_state_timeout and FsmState::for_max with FsmTimeout that delivers StateTimeout, on_transition_with_view, and the per-transition unhandled handlers of with_unhandled and clear_unhandled. The fsm-timing-boundaries and fsm-timer-boundaries MBT replays run fsm_timing.qnt and fsm_timer_boundaries.qnt against a real actor system."
+    "scope": "Named FSM timers started through Fsm or FsmView (single, fixed delay, fixed rate), cancel_timer and is_timer_active, the per-state timeout from when_with_state_timeout and FsmState::for_max with FsmTimeout that delivers StateTimeout, on_transition_with_view, and the per-transition unhandled handlers of with_unhandled and clear_unhandled. The fsm-timing-boundaries and fsm-timer-boundaries MBT replays run fsm_timing.qnt and fsm_timer_boundaries.qnt against a real actor system. The fsm-named-timers MBT replay runs fsm_named_timers.qnt against a real Fsm: a timer is reserved at the call that starts it, a message of a timer that was replaced, cancelled or left by an earlier incarnation is dropped, and a message for the cell itself (PoisonPill, Identify) is not."
   },
   "classic-fsm-transform": {
     "mbt": [
@@ -616,6 +618,12 @@
       "crates/actor/adaptor-std/tests/std_process_exit_test.rs#std_process_exit_exits_child_with_requested_status_code"
     ],
     "scope": "StdProcessExit::exit terminates a child process with the requested exit status code across representative codes (#549)."
+  },
+  "critical-u64": {
+    "pbt": [
+      "crates/actor/kernel/src/kernel/sync/critical_u64_test.rs#every_call_answers_as_a_64_bit_atomic"
+    ],
+    "scope": "CriticalU64, which SharedU64 names on targets without 64-bit atomics, answers every load, fetch_add and fetch_update of random sequences as the 64-bit atomic that SharedU64 names elsewhere, the wrap around at the width included. scripts/issue-263/irq-model compiles and runs the test, natively and on armv5te."
   },
   "data-value": {
     "exclude": "pure-dto-accessor",
@@ -896,7 +904,7 @@
     "quint": [
       "crates/edge/kernel/specs/edge_gateway_session.qnt#invariant"
     ],
-    "scope": "EdgeGatewaySession opening, frame exchange, bounded sending, end of the connection, delivery of the frames that arrived before the end, and return of unsent messages replayed against its spec with negative controls."
+    "scope": "EdgeGatewaySession opening, replacement of the current connection by a new one, frame exchange, bounded sending, end of the connection, delivery of the frames that arrived before the end, and return of unsent messages replayed against its spec with negative controls."
   },
   "edge-message": {
     "mbt": [
@@ -988,6 +996,21 @@
     ],
     "scope": "Session transition table and the meaning of the armed deadline in each state."
   },
+  "edge-tokio-gateway": {
+    "mbt": [
+      "edge-tcp-gateway-session"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_gateway_session.qnt#invariant"
+    ],
+    "scope": "The actor of TokioEdgeGateway carries messages between actors and one edge device over real TCP connections, ends the connection of a device that breaks the protocol, lets a device come back while its earlier connection remains, keeps waiting messages for the next connection, and reports lost and unsent messages as dead letters, replayed against the session spec with negative controls."
+  },
+  "edge-waiting-connections": {
+    "lean": [
+      "tools/lean/product/EdgeSession/Proofs.lean#profile_admits_connection_spec"
+    ],
+    "scope": "A gateway lets another connection wait exactly while the profile has a free place."
+  },
   "edge-wire-codec": {
     "pbt": [
       "crates/edge/kernel/tests/edge_kernel/edge_wire_codec_test.rs#every_kind_has_its_published_bytes",
@@ -1043,6 +1066,26 @@
       "crates/actor/adaptor-embassy/tests/embassy_runtime.rs#embassy_time_clock_and_execution_host_read_embassy_time_instant"
     ],
     "scope": "Verify EmbassyTimeClock::new and EmbassyExecutionHost::install_embassy_time_clock read monotonic embassy_time::Instant ticks across MockDriver advances."
+  },
+  "empty-reference-routing": {
+    "lean": [
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_tell_refines",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_select_nobody_refines",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_route_keeps_invariant",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_invariant",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_identify_answered",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_dead_letter_not_published_again",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_suppressed_published",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_others_published",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_at_most_one"
+    ],
+    "mbt": [
+      "empty-ref-routing"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/empty_ref_routing.qnt#invariant"
+    ],
+    "scope": "What a reference that names no actor does with a message (#2395): it answers an Identify unless a selection that spread carries it, never publishes a DeadLetter again, and publishes every other message once. Lean proves the decision for every case, and the empty-ref-routing MBT replays it on a real system."
   },
   "erased-actor-context-effects": {
     "mbt": [
@@ -1668,9 +1711,10 @@
     "pbt": [
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs",
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix",
-      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors"
+      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors",
+      "crates/persistence/adaptor-std/src/storage/local_snapshot_store_test.rs#load_tries_as_many_snapshots_as_the_store_was_opened_with"
     ],
-    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, and direct/registry operations."
+    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, damaged snapshots, and direct/registry operations."
   },
   "persistence-adaptor-tokio-driver": {
     "mbt": [
@@ -1693,22 +1737,33 @@
   },
   "persistence-adaptor-tokio-supervisor": {
     "mbt": [
+      "persistence-supervised-runtime-stop",
+      "persistence-supervised-overlap",
       "persistence-tokio-driver"
     ],
     "pbt": [
+      "crates/persistence/adaptor-tokio/tests/runtime_stop/runtime_stop_test.rs#a_stopped_runtime_ends_the_calls_that_wait_for_the_store",
       "crates/persistence/adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_task_supervisor_proves_single_terminal_result_and_fences_stale_replies"
     ],
     "quint": [
+      "crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt#invariant",
+      "crates/persistence/adaptor-tokio/specs/persistence_supervised_overlap.qnt#invariant",
       "crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt#invariant"
     ],
-    "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart tests."
+    "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart/runtime-stop tests."
   },
   "persistence-bundle": {
+    "mbt": [
+      "persistence-bundle-stop"
+    ],
     "pbt": [
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#std_persistence_bundle_wires_file_plugins_actor_recovery_and_durable_state",
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_end"
     ],
-    "scope": "Verify StdPersistenceBundle and TokioPersistenceBundle end-to-end wiring of fraktor-persistence-kernel with std file plugins and tokio async plugins."
+    "quint": [
+      "crates/persistence/bundle/specs/persistence_bundle_stop.qnt#invariant"
+    ],
+    "scope": "Verify StdPersistenceBundle and TokioPersistenceBundle end-to-end wiring of fraktor-persistence-kernel with std file plugins and tokio async plugins, and what both return when an actor stops."
   },
   "persistence-delivery-window": {
     "lean": [
@@ -1720,7 +1775,7 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_is_idempotent",
       "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_preserves_invariant"
     ],
-    "scope": "Issue consecutive delivery ids under the unconfirmed cap, restore valid delivery snapshots preserving the window invariant, and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
+    "scope": "Issue consecutive delivery ids under the unconfirmed cap, restore delivery snapshots even above a lowered cap, never deliver over the cap, and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
   },
   "persistence-durable-state-error": {
     "mbt": [
@@ -1784,6 +1839,19 @@
     ],
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
+  "persistence-operation-timeouts": {
+    "mbt": [
+      "persistence-operation-timeouts"
+    ],
+    "pbt": [
+      "crates/persistence/bundle/tests/operation_timeouts/tokio_limits_test.rs#a_recovery_stops_the_actor_after_the_default_limit_of_the_silent_call",
+      "crates/persistence/bundle/tests/operation_timeouts/tokio_limits_test.rs#every_supervised_call_has_the_default_limit_of_its_kind"
+    ],
+    "quint": [
+      "crates/persistence/bundle/specs/persistence_operation_timeouts.qnt#invariant"
+    ],
+    "scope": "Every kind of storage call through the Tokio supervisor ends after its own limit, with Pekko's values by default and without a limit only where the configuration or Pekko sets none."
+  },
   "persistence-plugin-registry": {
     "mbt": [
       "persistence-recovery-and-journal"
@@ -1828,10 +1896,12 @@
   },
   "persistence-recovery-and-journal": {
     "mbt": [
-      "persistence-recovery-and-journal"
+      "persistence-recovery-and-journal",
+      "persistence-replay-budget"
     ],
     "quint": [
-      "crates/persistence/kernel/specs/persistence_recovery_and_journal.qnt#invariant"
+      "crates/persistence/kernel/specs/persistence_recovery_and_journal.qnt#invariant",
+      "crates/persistence/kernel/specs/persistence_replay_budget.qnt#invariant"
     ],
     "scope": "Verify PersistentActor recovery (snapshot offer, empty-journal skip, paged replay with writer filter, same-page failure), stale/late reply rejection, timeouts, pending stop deferral, write rejection vs uncertain failure, retention criteria, and per-ID write coordination."
   },
@@ -1862,9 +1932,20 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_when_spec",
       "tools/lean/product/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
       "tools/lean/product/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_save_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_events_spec"
     ],
-    "scope": "Decide automatic snapshots and the event deletion bound of snapshot-count retention, never beyond the saved snapshot, in the persistence domain value object and Lean 4."
+    "scope": "Decide automatic snapshots, the event deletion bound of snapshot-count retention, never beyond the saved snapshot, and the snapshot deletion bounds after a save and after an event deletion, in the persistence domain value object and Lean 4."
+  },
+  "persistence-retention-deletions": {
+    "mbt": [
+      "persistence-retention"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_retention.qnt#invariant"
+    ],
+    "scope": "PersistentActor deletes old events after a snapshot was saved, and old snapshots only after that deletion succeeded, so that every remaining event keeps the snapshot it is replayed on."
   },
   "persistence-sequence-nr": {
     "lean": [
@@ -1896,7 +1977,7 @@
     "quint": [
       "crates/persistence/kernel/specs/persistence_state_and_delivery.qnt#invariant"
     ],
-    "scope": "Verify DurableStateCoordinator over direct (&self / &mut self) and registry (&mut dyn ErasedDurableStateStore) calls (missing (None, 0), tombstone (None, revision), optimistic CAS conflicts, tagged change emission, wake-is-not-success, timeout settlement, incarnation fencing) and AtLeastOnceDelivery (max-unconfirmed cap, idempotent confirmation, redelivery burst/warnings, snapshot/restore continuity)."
+    "scope": "Verify DurableStateCoordinator over direct (&self / &mut self) and registry (&mut dyn ErasedDurableStateStore) calls (missing (None, 0), tombstone (None, revision), optimistic CAS conflicts, tagged change emission, wake-is-not-success, timeout settlement, incarnation fencing) and AtLeastOnceDelivery (max-unconfirmed cap, idempotent confirmation, redelivery burst/warnings, snapshot/restore continuity, recovery phase that records deliveries and sends the unconfirmed ones at its end)."
   },
   "persistence-testkit": {
     "pbt": [
@@ -1905,6 +1986,31 @@
       "crates/persistence/testkit/tests/plugin_tck_spec.rs#registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically"
     ],
     "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, time dilation, and reusable Plugin TCK suites across direct/registry and sync/async routes."
+  },
+  "persistence-typed-effector": {
+    "mbt": [
+      "persistence-typed-effector",
+      "persistence-typed-effector-pool",
+      "persistence-typed-effector-signals",
+      "persistence-typed-effector-stash"
+    ],
+    "pbt": [
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_again_when_a_failure_restarts_the_aggregate"
+    ],
+    "quint": [
+      "crates/persistence/typed/specs/persistence_typed_effector.qnt#invariant",
+      "crates/persistence/typed/specs/persistence_typed_effector_signals.qnt#invariant",
+      "crates/persistence/typed/specs/persistence_typed_effector_stash.qnt#invariant"
+    ],
+    "scope": "Recover an aggregate through its hidden store actor, keep commands waiting in order during recovery and writes up to the stash capacity, run each continuation once after its events are stored, and fail the aggregate without the continuation when the journal rejects, fails, or crashes, in a real actor system."
+  },
+  "persistence-typed-effector-config": {
+    "pbt": [
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_the_stored_events_in_a_new_aggregate",
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_store_what_the_configuration_and_the_adapter_name",
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_refuse_a_blank_persistence_id"
+    ],
+    "scope": "Store events in their journal form with the configured writer, clock, journal plugin, and adapter manifest, and fold what the adapter reads back over the initial state."
   },
   "pipe-poll-state": {
     "lean": [
@@ -1934,9 +2040,21 @@
   "pool-drain": {
     "lean": [
       "tools/lean/product/PoolDrain/Proofs.lean#decide_refines",
-      "tools/lean/product/PoolDrain/Proofs.lean#redrive_when_end_moves_elsewhere"
+      "tools/lean/product/PoolDrain/Proofs.lean#idle_iff_nothing_left",
+      "tools/lean/product/PoolDrain/Proofs.lean#never_waits_inside_own_work",
+      "tools/lean/product/PoolDrain/Proofs.lean#waits_only_for_others",
+      "tools/lean/product/PoolDrain/Proofs.lean#never_drives_for_a_holder",
+      "tools/lean/product/PoolDrain/Proofs.lean#redrive_when_due"
     ],
-    "scope": "未完了の実行・遅延コールバックが残るか、ほかの文脈が終わりを進めている間は idle へ移らない判定を証明する。"
+    "mbt": [
+      "pool-drain-idle",
+      "system-end-waits"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/pool_drain_idle.qnt#invariant",
+      "crates/actor/bundle/specs/system_end_waits.qnt#invariant"
+    ],
+    "scope": "What a caller that waits for the end of a system does next (#2242, #2480, #2486). Lean proves that it returns only when nothing is left or it is inside its own work, that it sleeps only while another context has work or holds the end, and that it never sleeps inside its own work. The replays check each decision against the real executor."
   },
   "pretty-duration": {
     "pbt": [
@@ -1968,6 +2086,15 @@
       "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#infinite_is_infinite"
     ],
     "scope": "符号付きナノ秒と Duration の変換、明示の設定・既定・有界容量の優先順位、3 変種の即時判定と ZERO・INFINITE の値を証明する。正の Duration は値を保ったまま有限待機になる。"
+  },
+  "raw-lock-take-release": {
+    "mbt": [
+      "lock-take-release"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/lock_take_release.qnt#invariant"
+    ],
+    "scope": "A lock that writes try_acquire and release is held from the take until the release, which LockCell makes once on every way out of a section, and a lock that keeps the defaults takes nothing and is never released. A lock is waited for only when it was found held."
   },
   "recency-list": {
     "mbt": [
@@ -2068,6 +2195,17 @@
     ],
     "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
   },
+  "remote-compression-advertise": {
+    "mbt": [
+      "remote-compression-advertise"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_compression_advertise.qnt#idlePeerGetsNoTable",
+      "crates/remote/kernel/specs/remote_compression_advertise.qnt#offerHoldsCountedManifests",
+      "crates/remote/kernel/specs/remote_compression_advertise.qnt#resendsAreBounded"
+    ],
+    "scope": "通常ストリームで受けたクラス名と actor ref を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
+  },
   "remote-compression-bucket": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#bucket_within_width",
@@ -2166,7 +2304,7 @@
       "crates/remote/kernel/specs/remote_compression_wire.qnt#sentTableIsKnown",
       "crates/remote/kernel/specs/remote_compression_wire.qnt#tableInUseIsInstalled"
     ],
-    "scope": "クラス名の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名を取り違えも取り落としもしない。"
+    "scope": "クラス名と actor ref の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名と actor ref を取り違えも取り落としもしない。"
   },
   "remote-connection-close": {
     "pbt": [
@@ -2301,6 +2439,13 @@
       "crates/remote/kernel/tests/envelope_buffer_spec.rs#be_able_to_encode_and_decode_headers_with_mixed_literals_and_payload"
     ],
     "scope": "圧縮タグとリテラルが混在するヘッダを往復し、メタデータの有無に応じてペイロードの開始位置を返す。"
+  },
+  "remote-envelope-paths": {
+    "pbt": [
+      "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_path_too_long_for_the_frame_drops_only_its_message",
+      "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_user_message_carries_the_paths_of_its_sender_and_recipient"
+    ],
+    "scope": "利用者のメッセージを、送信元と宛先のパスとともに封筒で運ぶ。ないパスは空のリテラルとして書き、ないものとして読む。フレームに入らない長さのパスは、そのメッセージだけを捨てる。"
   },
   "remote-envelope-tags": {
     "lean": [
@@ -2542,10 +2687,45 @@
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#two_systems_complete_the_handshake_over_bytes"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#singleDelivery",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#deliversOnlyAdmitted",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#handedOverOnce",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#idsNeedAnAdmittedOrigin",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#readsEveryFrame",
+      "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#refusesForTheRightReason",
       "crates/remote/kernel/specs/remote_inbound_deserialization.qnt#rejectsUndecodable"
     ],
-    "scope": "Resolve admitted user frames with literal or compressed manifests. Pass the serializer ID, resolved manifest and payload to the port. Deliver each decoded message once and continue after an unknown manifest or rejected payload."
+    "scope": "Resolve user frames with literal or compressed manifests and pass the serializer ID, resolved manifest and payload to the port before the origin is checked, as in Pekko. Hand each decoded message over once: delivered from an admitted origin, and refused with the reason from any other. Continue after an unknown manifest or rejected payload."
+  },
+  "remote-instrument-entry": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#entry_match_decide_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#instrument_id_new_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_data_end_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_from_word_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_round_trip"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/remote_instruments_spec.rs#combine_and_decompose_key_and_length_multiple_times"
+    ],
+    "scope": "識別子 0〜31 と 26 ビットの長さを 1 語に詰めて読み戻す。最上位ビットの立った語と、枠からはみ出す項目は受け付けない。"
+  },
+  "remote-instrument-hooks": {
+    "pbt": [
+      "crates/remote/kernel/tests/remote_instruments_mbt_test.rs#every_instrument_hears_of_a_message_even_after_a_failure",
+      "crates/remote/kernel/tests/remote_instruments_mbt_test.rs#one_timed_instrument_is_enough_to_time_serialization"
+    ],
+    "scope": "送信と受信の知らせは、途中の拡張が失敗しても全部の拡張に届く。1 つでも計時を求めれば直列化を計時する。"
+  },
+  "remote-instruments": {
+    "mbt": [
+      "remote-instruments"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_instruments.qnt#entriesAreSorted",
+      "crates/remote/kernel/specs/remote_instruments.qnt#everyLossIsReported",
+      "crates/remote/kernel/specs/remote_instruments.qnt#metadataReachesItsReader"
+    ],
+    "scope": "計測用の拡張が書いた付加情報を識別子の順に並べ、受信側の同じ識別子の拡張へ渡す。片側にしかないもの、拡張の失敗、枠に入らない付加情報、壊れた項目は記録して飛ばし、メッセージは届ける。"
   },
   "remote-outbound-size-limit": {
     "lean": [
@@ -2615,6 +2795,16 @@
     ],
     "scope": "A removed association parks no new inbound envelope; a live association parks one only into an empty slot."
   },
+  "remote-quarantine-notice": {
+    "mbt": [
+      "remote-quarantine-notice"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/remote_quarantine_notice.qnt#onlyFromThePeer",
+      "crates/remote/kernel/specs/remote_quarantine_notice.qnt#refusesForTheRightReason"
+    ],
+    "scope": "Decode control messages before their origin is checked, hand those of an unknown or quarantined origin to the caller with the reason, and show the others to the observer of the control stream only."
+  },
   "remote-quarantine-runtime": {
     "mbt": [
       "remote-quarantine"
@@ -2674,10 +2864,11 @@
       "remote-subscriptions"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_subscriptions.qnt#subscriptionEffects",
-      "crates/remote/kernel/specs/remote_subscriptions.qnt#serialized"
+      "crates/remote/kernel/specs/remote_subscriptions.qnt#onlyFirstAndLastAreSent",
+      "crates/remote/kernel/specs/remote_subscriptions.qnt#everyWatcherIsTold",
+      "crates/remote/kernel/specs/remote_subscriptions.qnt#watchedNodeIsMonitored"
     ],
-    "scope": "RemoteDeathWatch subscriptions on two peers, first and last watcher effects, duplicate commands, and the ordered WatchCommand queue drained by RemoteWatcher after address termination publication."
+    "scope": "RemoteDeathWatch subscriptions on two peers, first and last watcher effects, duplicate commands, and Terminated for every watcher of an unreachable node."
   },
   "remote-system-message-domain": {
     "lean": [
@@ -2711,9 +2902,11 @@
       "crates/remote/kernel/specs/remote_system_message.qnt#receiptIsInOrder",
       "crates/remote/kernel/specs/remote_system_message.qnt#replyReleasesOnlyPrefix",
       "crates/remote/kernel/specs/remote_system_message.qnt#checksUidAtReceipt",
-      "crates/remote/kernel/specs/remote_system_message.qnt#retryWaitsForCallback",
+      "crates/remote/kernel/specs/remote_system_message.qnt#repliesLeaveTheResendAlone",
       "crates/remote/kernel/specs/remote_system_message.qnt#stoppedStageClean",
-      "crates/remote/kernel/specs/remote_system_message.qnt#expiredEventEndsDelivery"
+      "crates/remote/kernel/specs/remote_system_message.qnt#expiredEventEndsDelivery",
+      "crates/remote/kernel/specs/remote_system_message.qnt#clearsOnlyNoticedIncarnation",
+      "crates/remote/kernel/specs/remote_system_message.qnt#queueEndsWithTheStream"
     ],
     "scope": "Sans-IO SystemMessageDelivery and SystemMessageAcker state machines covering sequence allocation, cumulative ACK/NACK release, ordered resend, overflow quarantine, give-up expiry, idle transport preservation, incarnation clear notices, and callback isolation."
   },
@@ -2746,37 +2939,31 @@
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_heartbeat_eligibility_iff",
       "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_unreachable_emits_once",
-      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_recovery_clears_unreachable_unless_quarantined",
-      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_register_and_unregister_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_quarantine_blocks_heartbeat_and_recovery",
-      "tools/lean/product/RemoteDomain/Proofs.lean#reentrancy_decision_spec"
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_first_watch_starts_over",
+      "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_unregister_keeps_reachability"
     ],
     "mbt": [
       "remote-watcher"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_watcher.qnt#countsNonNegative",
-      "crates/remote/kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
-      "crates/remote/kernel/specs/remote_watcher.qnt#singleAddressTerminated",
-      "crates/remote/kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
-      "crates/remote/kernel/specs/remote_watcher.qnt#publicationSerialized",
-      "crates/remote/kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
+      "crates/remote/kernel/specs/remote_watcher.qnt#monitorsOnlyLiveNodes",
+      "crates/remote/kernel/specs/remote_watcher.qnt#reportsOnce",
+      "crates/remote/kernel/specs/remote_watcher.qnt#givesUpWhatItReported",
+      "crates/remote/kernel/specs/remote_watcher.qnt#onlyFirstWatchForgets"
     ],
-    "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, re-reachable recovery before quarantine, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and 1:1 MBT with negative controls."
+    "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, starting over on the first watch after the last unwatch, and quarantine trigger verified by Lean 4, Quint, and MBT with negative controls."
   },
   "remote-watcher-runtime": {
     "mbt": [
       "remote-watcher"
     ],
     "quint": [
-      "crates/remote/kernel/specs/remote_watcher.qnt#countsNonNegative",
-      "crates/remote/kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
-      "crates/remote/kernel/specs/remote_watcher.qnt#singleAddressTerminated",
-      "crates/remote/kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
-      "crates/remote/kernel/specs/remote_watcher.qnt#publicationSerialized",
-      "crates/remote/kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
+      "crates/remote/kernel/specs/remote_watcher.qnt#monitorsOnlyLiveNodes",
+      "crates/remote/kernel/specs/remote_watcher.qnt#reportsOnce",
+      "crates/remote/kernel/specs/remote_watcher.qnt#givesUpWhatItReported",
+      "crates/remote/kernel/specs/remote_watcher.qnt#onlyFirstWatchForgets"
     ],
-    "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, quarantine, recovery, and stop replayed 1:1 against remote_watcher.qnt through the runtime, with negative controls naming step, action, field, expected, and actual values."
+    "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, and stop replayed against remote_watcher.qnt through the runtime, with negative controls naming the action and the fields that differ."
   },
   "resizer-variant-view": {
     "exclude": "pure-dto-accessor",
@@ -2796,6 +2983,13 @@
       "tools/lean/product/RestartHistory/Proofs.lean#request_permission_refines"
     ],
     "scope": "再起動回数と再起動窓の関係を Rust 抽出結果で証明する。"
+  },
+  "restart-stash-capacity-setting": {
+    "pbt": [
+      "crates/actor/testkit-typed/tests/restart_stash_capacity_test.rs#the_settings_of_the_system_name_the_capacity_of_its_setup",
+      "crates/actor/testkit-typed/tests/restart_stash_capacity_test.rs#the_setup_of_the_system_limits_the_restart_stash"
+    ],
+    "scope": "The settings of a running system report the RestartStashCapacity of its setup for 0, 7, 1000 and usize::MAX, and 1000 without one. An actor reads the same setup when it prepares a restart: with capacities 0 to 3 it handles exactly that many of the 4 messages that waited."
   },
   "router-fallback": {
     "lean": [
@@ -2823,6 +3017,15 @@
     ],
     "scope": "For a pool without a resizer, computes the AdjustPoolSize delta as max(1, current_size + change) - current_size, ensuring at least one routee remains for every change including 32-bit signed integer wraparound."
   },
+  "runnable": {
+    "mbt": [
+      "runnable"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/runnable.qnt#invariant"
+    ],
+    "scope": "A task runs at most once and is released exactly once, on a ThreadPoolExecutor and on a ForkJoinExecutor of one thread. The replay makes tasks with Runnable::new, from_boxed and from_raw, hands them over with execute and offer, takes a refused one back with the address and the functions it was handed over with, runs one on the thread that holds it, drops one that never ran, takes one apart and puts it together again, and shuts the pool down while tasks wait in its queue. A task may panic. No executor of the workspace has a bounded queue, so offer never returns a task here."
+  },
   "scatter-gather-routing-logic": {
     "mbt": [
       "selection-cellless-anchor",
@@ -2841,11 +3044,12 @@
     ],
     "lean": [
       "tools/lean/product/CatchUpTickBudget/Proofs.lean#turn_refines",
-      "tools/lean/product/CatchUpTickBudget/Proofs.lean#plan_within_budget",
-      "tools/lean/product/CatchUpTickBudget/Proofs.lean#plan_none_steps_every_tick",
-      "tools/lean/product/CatchUpTickBudget/Proofs.lean#run_reaches_the_clock"
+      "tools/lean/product/CatchUpTickBudget/Proofs.lean#turn_within_budget",
+      "tools/lean/product/CatchUpTickBudget/Proofs.lean#run_reaches_the_clock",
+      "tools/lean/product/WheelFiling/Proofs.lean#idle_ticks_equal_the_steps",
+      "tools/lean/product/WheelFiling/Proofs.lean#idle_ticks_reach_the_clock_or_a_task"
     ],
-    "scope": "The catch-up tick budget of a drive turn (#1710): a budgeted turn steps at most the budget, the next turn goes on from there, and without a budget, and in run_until_idle, one turn steps every elapsed tick. Replayed on a real LightArrayRevolverScheduler under a manual clock, with negative controls for a step over the budget, dropped catch-up, a dropped tick, a reordered bucket and a default that stops."
+    "scope": "The catch-up tick budget of a drive turn (#1710): a budgeted turn steps at most the budget, the next turn goes on from there, and without a budget, and in run_until_idle, one turn steps every elapsed tick. A turn first passes over the ticks in which no task is due (idle_ticks), and the wheel is then as stepping through them leaves it. Replayed on a real LightArrayRevolverScheduler under a manual clock, with negative controls for a step over the budget, dropped catch-up, a dropped tick, a reordered bucket and a default that stops."
   },
   "scheduler-clock-read": {
     "mbt": [
@@ -2858,9 +3062,10 @@
       "tools/lean/product/WheelFiling/Proofs.lean#waits_at_most_the_delay_and_a_tick",
       "tools/lean/product/WheelFiling/Proofs.lean#bucket_is_where_the_wheel_arrives",
       "tools/lean/product/WheelFiling/Proofs.lean#files_exactly_the_noted_tasks",
+      "tools/lean/product/WheelFiling/Proofs.lean#reaches_while_the_offset_fits",
       "tools/lean/product/WheelFiling/Proofs.lean#sleeps_at_most_a_tick"
     ],
-    "scope": "The decisions of a scheduler step whose clock read may be out of date (#2276): which queued tasks the step files, the wheel slot of each, and how long the step sleeps. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for the old order, a task filed behind the wheel and a sleep longer than a tick."
+    "scope": "The decisions of a scheduler step whose clock read may be out of date (#2276): which queued tasks the step files, the wheel slot of each, and how long the step sleeps. On a system that is driven by hand a scheduling call files its task in the same way, also into a wheel that is behind the clock. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for the old order, a task filed behind the wheel, a sleep longer than a tick, a call that leaves its task to the next drive and a call that files a task scheduled after its read."
   },
   "scheduler-setup-injection": {
     "mbt": [
@@ -3105,6 +3310,16 @@
     ],
     "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
   },
+  "std-executor-throttle": {
+    "lean": [
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#full_is_the_formula_of_pekko"
+    ],
+    "mbt": [
+      "std-fork-join-executor",
+      "std-thread-pool"
+    ],
+    "scope": "DispatcherExecutor::is_at_full_throttle compares the active threads of a ForkJoinExecutor with its parallelism, and those of a ThreadPoolExecutor with the threads it has, as the two atFullThrottle of Pekko do. A fork-join pool without a thread is therefore not full, and a thread pool without one is. The std-fork-join-executor and the std-thread-pool MBT compare the answers of real pools with their models after every step, also while tasks end, panic, and after shutdown. Their negative controls reject a fork-join pool that counts an ended worker as active, one that is full with one busy worker, a thread pool that is not full without a thread, and one that counts the thread of a panicked task as busy. The default answer of the trait is not covered."
+  },
   "std-fork-join-executor": {
     "lean": [
       "tools/lean/product/ForkJoinDecision/Proofs.lean#wakes_peer_spec",
@@ -3130,6 +3345,34 @@
     ],
     "scope": "StdOutLogger::print routes each level to error, warning, info, or debug, prints nothing for Off, and hands println the line of Pekko's StdOutLogger format strings: the level tag, the optional marker, the timestamp in MM/dd/yyyy HH:mm:ss.SSS of the system's zone (StdOutLogger::timestamp, empty without a time), the thread, the source, the MDC, the message or null, and for an error a cause in the NoStackTrace form that docs/pekko-differences/304-stdout-logger-cause.yaml records. Random real kernel events and random events with every field drawn are compared with an oracle written from the Pekko format strings, and the negative control rejects a logger without the timestamp and one that prints a warning as an info."
   },
+  "std-retry-jitter-seed": {
+    "quint": [
+      "crates/actor/adaptor-std/specs/std_retry_jitter_seed.qnt#seededOnReturn",
+      "crates/actor/adaptor-std/specs/std_retry_jitter_seed.qnt#keepsTheSeed"
+    ],
+    "mbt": [
+      "std-retry-jitter-seed"
+    ],
+    "pbt": [
+      "crates/actor/bundle/tests/retry_jitter_seed_test.rs#only_the_first_boundary_of_a_process_seeds_the_jitter"
+    ],
+    "scope": "seed_retry_jitter calls the given function with a random seed unless the process has a seed already. No call returns before a seed is stored, and a call that begins after another one has returned stores none; calls at the same time may each store one, and nobody waits. The std-retry-jitter-seed MBT replays three callers that are stopped before and after they store the seed, or that panic. The kernel's retry delays show that the first ChannelBoundary of a process replaces the seed and that later ones keep each of four seeds."
+  },
+  "std-runtime-callsites": {
+    "quint": [
+      "crates/actor/adaptor-std/specs/std_tracing_callsites.qnt#oneEach",
+      "crates/actor/adaptor-std/specs/std_tracing_callsites.qnt#bounded",
+      "crates/actor/adaptor-std/specs/std_tracing_callsites.qnt#upToDate"
+    ],
+    "mbt": [
+      "std-tracing-callsites"
+    ],
+    "pbt": [
+      "crates/actor/adaptor-std/src/tracing_callsites/runtime_callsite_test.rs#threads_asking_for_one_shape_at_once_share_one_callsite",
+      "crates/actor/bundle/tests/tracing_logger_callsite_limit_test.rs#events_past_the_callsite_limit_carry_the_logger_name_and_the_fields_as_text"
+    ],
+    "scope": "callsite returns one leaked callsite per level, target, and field list, also to eight threads that ask at once, and None past the limits; fallback gives the callsite of that level for the events that get none; dispatch sends an event only when the subscriber wants it. The std-tracing-callsites MBT replays events of five shapes against the real table with room for two more, and compares the callsite used, the shape the subscriber saw, and how often it was asked. The 1,100-event test goes past the limit of 1,024 callsites through the real logger."
+  },
   "std-scaled-dispatcher-factories": {
     "pbt": [
       "crates/actor/adaptor-std/src/thread_pool/fork_join_executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
@@ -3145,16 +3388,23 @@
     "scope": "scaled_pool_size returns the number of processors times the multiplier, rounded up, then at least the floor, then at most the ceiling, as Pekko's ThreadPoolConfig.scaledPoolSize does. The PBTs compare it with that rule in exact integer arithmetic for every processor count from 1 to 128 and for the processors of the running machine, across floors, quarter-step multipliers, and ceilings."
   },
   "std-thread-pool-executor": {
+    "lean": [
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#starts_thread_spec",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#may_expire_spec",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#reachable_is_sound",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#a_waiting_task_has_a_thread",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#a_timeout_keeps_the_core"
+    ],
     "mbt": [
       "std-thread-pool"
     ],
-    "scope": "ThreadPoolExecutor queues tasks first in first out until shutdown and then rejects them, runs the tasks already queued after shutdown or drop, and replaces a thread that a panicking task ends with the next numbered thread. The std-thread-pool MBT replays these steps against a real one-thread pool and StdThreadFactory."
+    "scope": "ThreadPoolExecutor has no thread when it is made. It starts one for each task until its core is there, and then queues the tasks, first in first out. A thread that stays idle for the keep-alive time of the ThreadPoolConfig ends, one of the core only while the core may time out, and the next task starts one again. Shutdown and drop refuse new tasks and let the tasks already taken run, and the next numbered thread takes the place of one that a panicking task ends. The std-thread-pool MBT replays these steps against real pools with a core of 0, 1, and 2, with and without the timeout of the core, and against StdThreadFactory. The Lean proofs cover the counts of the threads for any number of threads and tasks."
   },
   "std-thread-pool-factory": {
     "mbt": [
       "std-thread-pool-factory"
     ],
-    "scope": "ThreadPoolExecutorFactory::new reads back its threads, default_blocking_io_dispatcher has 16, create makes a pool that runs exactly that many tasks at once, create_pinned makes one of one thread, and create_with_settings takes a fixed-pool-size or, with no executor setting, the factory's threads. The std-thread-pool-factory MBT replays these on real pools and counts the tasks each runs at once."
+    "scope": "ThreadPoolExecutorFactory::new and with_config read back their threads, and default_blocking_io_dispatcher has 16. create makes a pool as the factory is configured, and create_pinned one whose only thread stays. create_with_settings takes the fixed-pool-size, the core-pool-size bounds, the keep-alive-time, and the allow-core-timeout of a dispatcher's section, key by key, then those of the fallback section, then the factory's, and refuses a fixed size of 0 and a core that times out after less than a millisecond. A ForkJoinExecutorFactory does the same when the section names the thread-pool-executor. The std-thread-pool-factory MBT replays these on real pools: it counts the threads that run tasks at the same time, and watches whether the idle ones end."
   },
   "stash-unstash-failure": {
     "pbt": [
@@ -3223,7 +3473,7 @@
       "crates/stream/kernel/specs/actor_ref_sink.qnt#targetSendsSelectedAck",
       "crates/stream/kernel/specs/actor_ref_sink.qnt#matchesAcknowledgement"
     ],
-    "scope": "Classic の背圧付き actorRef Sink は、指定した異型 ACK の値が一致したときに配送と完了を進める。指定外の利用者型を無視する範囲はオーナー承認 で承認されている。docs/pekko-differences/1898-sink-ack-types.yaml"
+    "scope": "Classic の背圧付き actorRef Sink は、指定した異型 ACK の値が一致したときに配送と完了を進める。指定外の利用者型を無視する範囲はオーナー承認 で承認されている。docs/pekko-differences/78-sink-ack-types.yaml"
   },
   "stream-actor-ref-source": {
     "lean": [
@@ -3806,13 +4056,34 @@
     "scope": "GraphTerminalSource::completed and ::failed signal once at startup or on the first lazy pull. The replay checks error messages, graph completion and the entire probe log across idle execution, demand and cancellation before demand."
   },
   "stream-hub": {
+    "lean": [
+      "tools/lean/product/StreamHub/Proofs.lean#threshold_is_half_rounded_up",
+      "tools/lean/product/StreamHub/Proofs.lean#empty_buffer_is_rejected",
+      "tools/lean/product/StreamHub/Proofs.lean#new_demand_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#take_one_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#take_one_refuses_only_without_demand",
+      "tools/lean/product/StreamHub/Proofs.lean#on_read_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#on_read_returns_demand_in_batches",
+      "tools/lean/product/StreamHub/Proofs.lean#unread_never_exceeds_the_buffer",
+      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read",
+      "tools/lean/product/StreamHub/Proofs.lean#partition_hub_needs_a_buffer",
+      "tools/lean/product/StreamHub/Proofs.lean#new_intake_has_not_started",
+      "tools/lean/product/StreamHub/Proofs.lean#start_counts_every_registration",
+      "tools/lean/product/StreamHub/Proofs.lean#waiting_elements_go_out_after_the_start",
+      "tools/lean/product/StreamHub/Proofs.lean#an_element_is_taken_only_when_it_can_be_published",
+      "tools/lean/product/StreamHub/Proofs.lean#nothing_is_taken_before_the_start",
+      "tools/lean/product/StreamHub/Proofs.lean#an_element_waits_only_without_consumers",
+      "tools/lean/product/StreamHub/Proofs.lean#partition_buffer_stays_bounded",
+      "tools/lean/product/StreamHub/Proofs.lean#an_element_goes_only_to_the_chosen_attached_consumer",
+      "tools/lean/product/StreamHub/Proofs.lean#only_an_id_that_was_not_offered_is_unknown"
+    ],
     "mbt": [
       "stream-hub"
     ],
     "quint": [
       "crates/stream/kernel/specs/hub.qnt#invariant"
     ],
-    "scope": "MergeHub admission, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
+    "scope": "MergeHub admission, demand of each producer, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub start after a number of consumers, waiting elements, routing, unknown consumers, unregistration, completion and failure; handles of hubs and peers that are dropped without cleanup."
   },
   "stream-io-byte-cursor": {
     "mbt": [
@@ -4060,6 +4331,13 @@
     ],
     "scope": "出力しない解析を設定上限で止め、再入の pull を現在の解析が戻るまで遅らせる。"
   },
+  "stream-port-cancel-discards": {
+    "lean": [
+      "tools/lean/product/StreamDomain/Proofs.lean#cancel_discards_element_iff_upstream_open",
+      "tools/lean/product/StreamDomain/Proofs.lean#cancel_discards_element_iff_cancel_reaches_upstream"
+    ],
+    "scope": "取り消しが未取得の要素を捨てるのは、上流がまだ開いていて取り消しが届くときだけであることを、全状態で証明する。"
+  },
   "stream-port-decode-event": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#decode_never_push_after_cancel",
@@ -4075,7 +4353,8 @@
   },
   "stream-port-protocol": {
     "mbt": [
-      "stream-port-protocol"
+      "stream-port-protocol",
+      "stream-port-protocol-walks"
     ],
     "quint": [
       "crates/stream/kernel/specs/port_protocol.qnt#invariant"
@@ -4090,7 +4369,8 @@
   },
   "stream-port-push-out": {
     "lean": [
-      "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready"
+      "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready",
+      "tools/lean/product/StreamDomain/Proofs.lean#push_uses_demand_and_enqueues_iff_open"
     ],
     "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
   },
@@ -4186,6 +4466,15 @@
     ],
     "scope": "StageActor の再取得と振る舞いの切り替えは同じ参照を保つ。停止済みの相手を watch した場合も Terminated を一度だけ振る舞いに渡す。lazy の最初の tell がドレインを選び、ドレインは保留中のポートイベントを処理してから次の tell を配送する。終了時に FunctionRef を外す。"
   },
+  "stream-stage-error-log": {
+    "mbt": [
+      "stage-error-log"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/stage_error_log.qnt#invariant"
+    ],
+    "scope": "The logs of a stage that fails in preStart, in a port event or in postStop: whether each error is logged, and at the failure level of the LogLevels attribute that StageLogic::set_attributes stored, with the cause that LogPublisher::warning_with_cause carries at Warning. The cancellation strategy that set_attributes derives is outside this scope."
+  },
   "stream-std-blocking-byte-sink": {
     "mbt": [
       "stream-std-blocking-byte-sink"
@@ -4224,7 +4513,8 @@
   },
   "stream-substream-flatten-concat": {
     "mbt": [
-      "stream-substream-flatten-concat"
+      "stream-substream-flatten-concat",
+      "stream-substream-flatten-concat-walks"
     ],
     "quint": [
       "crates/stream/kernel/specs/substream_flatten_concat.qnt#invariant"
@@ -4238,7 +4528,7 @@
     "quint": [
       "crates/stream/kernel/specs/substream_groupby_split.qnt#invariant"
     ],
-    "scope": "Key-partitioned GroupBy and predicate-delimited Split (splitWhen / splitAfter) substream fan-out stages, including maxSubstreams accounting, closed-substream recreation, per-substream firstPush and backpressure ownership, eager cancel, supervision, and parent pull re-entry guards."
+    "scope": "Key-partitioned GroupBy and predicate-delimited Split (splitWhen / splitAfter) substream fan-out stages, including maxSubstreams accounting, closed-substream recreation, per-substream firstPush and backpressure ownership, the subscription timers of GroupBy, eager cancel, supervision, and parent pull re-entry guards."
   },
   "stream-substream-lifecycle": {
     "mbt": [
@@ -4470,6 +4760,17 @@
     ],
     "scope": "Pure supervision policy decisions, directive budget/logging classification, and Executor::choose_decision strategy selection precedence extracted via Aeneas and proved in Lean 4 (#56)."
   },
+  "switch-lock-factory": {
+    "mbt": [
+      "switch"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/switch.qnt#acquire",
+      "crates/actor/bundle/specs/switch.qnt#flipAndAct",
+      "crates/actor/bundle/specs/switch.qnt#invariant"
+    ],
+    "scope": "A switch on a lock of the given factory starts on or off as asked, lets its holder enter again, changes its state only for the holder, and reverts the change of a failed action."
+  },
   "tail-chopping-routing": {
     "mbt": [
       "tail-chopping-router"
@@ -4513,6 +4814,15 @@
       "crates/actor/testkit/src/test_kit_extension/test_kit_settings_test.rs#standalone_waits_use_the_same_factor_as_system_settings"
     ],
     "scope": "倍率ごとに試験の時間を倍率どおりに伸縮し、actor system の設定と同じ値になることを、複数の倍率と長さで照合する。"
+  },
+  "testkit-watch-requests": {
+    "mbt": [
+      "test-actor-watch"
+    ],
+    "quint": [
+      "crates/actor/testkit/specs/test_actor_watch.qnt#invariant"
+    ],
+    "scope": "TestKit and TestProbe tell the test actor a message for each watch and unwatch. The test actor acts on the requests in the order of the messages sent to it, an unwatch withdraws the watch asked before it, and a stopped test actor leaves the requests to dead letters."
   },
   "timeout-cancel-task": {
     "lean": [
@@ -4754,15 +5064,17 @@
   "typed-delivery": {
     "lean": [
       "tools/lean/product/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
-      "tools/lean/product/TypedDelivery/Proofs.lean#initial_request",
       "tools/lean/product/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#half_window_renews_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#confirmation_raises_limit_by_half",
+      "tools/lean/product/TypedDelivery/Proofs.lean#window_of_one_keeps_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_window_opens_at_first_unconfirmed",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_first_confirmation_acknowledges",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_half_window_renews_demand",
-      "tools/lean/product/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
-      "tools/lean/product/TypedDelivery/Proofs.lean#request_advances_confirmation",
+      "tools/lean/product/TypedDelivery/Proofs.lean#request_opens_iff_room_for_two",
+      "tools/lean/product/TypedDelivery/Proofs.lean#send_asks_again_below_the_limit",
+      "tools/lean/product/TypedDelivery/Proofs.lean#unrequested_message_is_refused",
       "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_confirms_highest",
       "tools/lean/product/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand",
       "tools/lean/product/TypedDelivery/Proofs.lean#arrival_associates_iff",
@@ -5271,5 +5583,39 @@
       "crates/actor/bundle/specs/wildcard_index.qnt#invariant"
     ],
     "scope": "WildcardIndex: one run per case of Pekko's WildcardIndexSpec, plus runs for the order of precedence without backtracking, the fallback to the double-wildcard tree, and the port's own rules (a suffix pattern inserted again keeps its subtree, the root emptiness counts suffix children, and the first matching suffix in key order wins). After every step the replay compares what the operation returned (the value find answers, or the element DoubleWildcardAsSuffix names) and is_empty. FindBefore looks into the index each insert was called on, which stays unchanged."
+  },
+  "persistence-write-failure": {
+    "mbt": [
+      "persistence-write-failure"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
+    ],
+    "scope": "After an uncertain write, PersistentActor stops by default or waits for a restart as a new writer. It hands over stashed commands only when it stops. A late record of an earlier writer does not remove confirmed events, as long as replay has seen that writer before."
+  },
+  "persistence-failure-backoff": {
+    "lean": [
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#new_accepts_only_ordered_positive_delays",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_refines",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_within_bounds",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_never_falls",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_is_maximum_once_doubling_passes_it",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_reaches_maximum",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#stop_policy_never_restarts",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#requested_stop_never_restarts",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#restarts_iff_may_restart",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#restart_has_next_attempt_and_delay",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#attempts_stay_within_limit"
+    ],
+    "mbt": [
+      "persistence-write-failure"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
+    ],
+    "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum. The replay compares the attempt and the delay after each step."
   }
 }

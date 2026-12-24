@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/balancing_team.qnt",
+  "source": "crates/actor/bundle/tests/balancing_team_pool_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "balancing_team_pool_mbt",
+  "test": "the_pool_leaves_each_broken_model_where_it_differs",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

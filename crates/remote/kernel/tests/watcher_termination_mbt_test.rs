@@ -21,7 +21,6 @@ use fraktor_remote_kernel::kernel::{
   failure_detector::{FailureDetector, FailureDetectorRegistry},
   remote_watcher::{RemoteActorRefId, RemoteWatcher, WatcherEffect},
 };
-use fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision;
 use serde::Deserialize;
 
 struct StubDetector;
@@ -109,9 +108,7 @@ fn apply(watcher: &mut Watcher, action: &str) -> Vec<WatcherEffect> {
     | "lostC" => return watcher.terminated(&actor('c'), true, true),
     | _ => panic!("unknown action {action}"),
   };
-  let (decision, effects) = watcher.watch_remote(actor(target), actor(observer));
-  assert_eq!(decision, ReentrancyDecision::ApplyImmediately, "{action} decision");
-  effects
+  watcher.watch_remote(actor(target), actor(observer))
 }
 
 // Quint sets specify recipients without imposing delivery order. Consume each match once.

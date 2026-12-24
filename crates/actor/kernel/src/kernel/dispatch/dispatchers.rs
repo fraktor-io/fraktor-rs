@@ -25,7 +25,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::{DefaultDispatcherPolicy, DispatcherRef};
 use fraktor_actor_port::{
-  executor::{ExecutorKind, ExecutorSettings},
+  executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
   DispatcherExecutorFactory,
 };
 
@@ -197,8 +197,8 @@ impl Dispatchers {
     self
   }
 
-  /// Sets executor kind, parallelism parameters, and `throughput` for the
-  /// config-only dispatcher `id` (`Dispatchers.scala:218-232`).
+  /// Sets the executor kind, the settings of the executor, and `throughput` for
+  /// the config-only dispatcher `id` (`Dispatchers.scala:218-232`).
   ///
   /// When `id` has no explicit executor registered via
   /// [`with_executor`](Self::with_executor), the inherited fallback pool
@@ -238,10 +238,46 @@ impl Dispatchers {
           .with_parallelism_max(64),
       ),
       | DispatcherRef::BlockingIo => {
-        Some(ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(16))
+        let threads = FixedPoolSize::Threads(16);
+        Some(ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(threads))
       },
       | _ => None,
     }
+  }
+
+  /// Returns the settings given to `terminal` and those given to the default
+  /// dispatcher, which `terminal` falls back to (`Dispatchers.scala:218-232`).
+  fn own_and_default_settings(
+    &self,
+    terminal: &str,
+    resolved_default: &str,
+    extra: impl Fn(&str) -> Option<ExecutorSettings>,
+  ) -> (Option<ExecutorSettings>, Option<ExecutorSettings>) {
+    let own_of = |id: &str| {
+      [self.executor_settings_of(id), extra(id)].into_iter().flatten().reduce(ExecutorSettings::with_fallback)
+    };
+    let own = own_of(terminal);
+    let cfg_def = self.default_id.as_str();
+    let def_own = [
+      (terminal != resolved_default).then(|| own_of(resolved_default)).flatten(),
+      (terminal != cfg_def && cfg_def != resolved_default).then(|| own_of(cfg_def)).flatten(),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(ExecutorSettings::with_fallback);
+    (own, def_own)
+  }
+
+  /// Resolves `attempt-teamwork` of the balancing dispatcher `terminal`: its
+  /// own, the default dispatcher's, or on (`reference.conf:627-630`).
+  pub(crate) fn resolve_attempt_teamwork(
+    &self,
+    terminal: &str,
+    resolved_default: &str,
+    extra: impl Fn(&str) -> Option<ExecutorSettings>,
+  ) -> bool {
+    let (own, default) = self.own_and_default_settings(terminal, resolved_default, extra);
+    [own, default].into_iter().flatten().find_map(|settings| settings.attempt_teamwork).unwrap_or(true)
   }
 
   /// Resolves fallback throughput and optional executor settings for
@@ -255,18 +291,7 @@ impl Dispatchers {
     manual_throughput: u32,
     extra: impl Fn(&str) -> Option<ExecutorSettings>,
   ) -> (Throughput, Option<ExecutorSettings>) {
-    let own_of = |id: &str| {
-      [self.executor_settings_of(id), extra(id)].into_iter().flatten().reduce(ExecutorSettings::with_fallback)
-    };
-    let own = own_of(terminal);
-    let cfg_def = self.default_id.as_str();
-    let def_own = [
-      (terminal != resolved_default).then(|| own_of(resolved_default)).flatten(),
-      (terminal != cfg_def && cfg_def != resolved_default).then(|| own_of(cfg_def)).flatten(),
-    ]
-    .into_iter()
-    .flatten()
-    .reduce(ExecutorSettings::with_fallback);
+    let (own, def_own) = self.own_and_default_settings(terminal, resolved_default, extra);
     let throughput = Throughput::new(DefaultDispatcherPolicy::resolve_fallback_throughput(
       own.and_then(|s| s.throughput),
       builtin_throughput.map(Throughput::messages),

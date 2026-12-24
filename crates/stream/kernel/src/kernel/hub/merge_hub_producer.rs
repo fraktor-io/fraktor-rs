@@ -22,6 +22,8 @@ use crate::kernel::{
 };
 
 /// Producer handle of a `MergeHub` (the materialized `Sink` of `MergeHub.source`).
+///
+/// Dropping the handle detaches the producer like [`finish`](Self::finish).
 pub struct MergeHubProducer<T> {
   state: Arc<LockCell<MergeHubState<T>>>,
   id: usize,
@@ -38,11 +40,14 @@ impl<T> MergeHubProducer<T> {
     self.state.with(|state| state.status(self.id))
   }
 
-  /// Buffers `element`; hands it back unless the producer is active on a running hub.
+  /// Buffers `element`; hands it back unless the producer is active and has room in its buffer.
+  ///
+  /// A full buffer takes elements again after the hub has read half of its size, rounded up.
   ///
   /// # Errors
   ///
-  /// Returns the element when the registration is still pending or the producer was closed.
+  /// Returns the element when the registration is still pending, the buffer of this producer is full,
+  /// or the producer was closed.
   pub fn push(&self, element: T) -> Result<(), T> {
     self.state.with(|state| state.push(self.id, element))
   }
@@ -50,5 +55,12 @@ impl<T> MergeHubProducer<T> {
   /// Detaches the producer after its upstream finished (`Deregister`).
   pub fn finish(&self) {
     self.state.with(|state| state.finish(self.id));
+  }
+}
+
+impl<T> Drop for MergeHubProducer<T> {
+  // Hub.scala:401-404: `postStop` sends `Deregister` however the operator ends.
+  fn drop(&mut self) {
+    self.finish();
   }
 }

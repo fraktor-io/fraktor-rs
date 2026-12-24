@@ -22,11 +22,14 @@ def suite_coverage(shards: int, unsharded_suites) -> tuple[list[str], list[str]]
     expected = {
         "fraktor-testkit",
         "fraktor-actor-adaptor-embassy",
+        "fraktor-edge-adaptor-tokio",
         "fraktor-edge-kernel",
         "fraktor-persistence-adaptor-std",
         "fraktor-persistence-adaptor-tokio",
         "fraktor-persistence",
         "fraktor-persistence-kernel",
+        "fraktor-persistence-typed",
+        "fraktor-stream-kernel",
         "fraktor-actor",
         *(f"kernel:{k}/{shards}" for k in range(1, shards + 1)),
     }
@@ -63,9 +66,9 @@ class MbtShardsTests(unittest.TestCase):
     def test_invalid_env_is_rejected(self):
         for env in (
             {},
-            {"QUINT_SHARD": "0", "QUINT_SHARDS": "3"},
-            {"QUINT_SHARD": "4", "QUINT_SHARDS": "3"},
-            {"QUINT_SHARD": "1", "QUINT_SHARDS": "2"},
+            {"QUINT_SHARD": "0", "QUINT_SHARDS": "6"},
+            {"QUINT_SHARD": "7", "QUINT_SHARDS": "6"},
+            {"QUINT_SHARD": "1", "QUINT_SHARDS": "3"},
         ):
             with self.subTest(env=env), self.assertRaises(SystemExit):
                 quint_mbt_checks.shard_from_env(env)
@@ -107,7 +110,7 @@ class MbtShardsTests(unittest.TestCase):
             return mock.Mock(returncode=1 if len(calls) == 1 else 0)
 
         with (
-            mock.patch.dict(quint_mbt_checks.os.environ, {"QUINT_SHARD": "1", "QUINT_SHARDS": "3"}, clear=True),
+            mock.patch.dict(quint_mbt_checks.os.environ, {"QUINT_SHARD": "1", "QUINT_SHARDS": "6"}, clear=True),
             mock.patch.object(quint_mbt_checks.subprocess, "run", side_effect=fake_run),
         ):
             status = quint_mbt_checks.main([])
@@ -122,7 +125,7 @@ class MbtShardsTests(unittest.TestCase):
             return mock.Mock(returncode=0)
 
         with (
-            mock.patch.dict(quint_mbt_checks.os.environ, {"QUINT_SHARD": "3", "QUINT_SHARDS": "3"}, clear=True),
+            mock.patch.dict(quint_mbt_checks.os.environ, {"QUINT_SHARD": "3", "QUINT_SHARDS": "6"}, clear=True),
             mock.patch.object(quint_mbt_checks.subprocess, "run", side_effect=fake_run),
         ):
             status = quint_mbt_checks.main(["--check-selection"])

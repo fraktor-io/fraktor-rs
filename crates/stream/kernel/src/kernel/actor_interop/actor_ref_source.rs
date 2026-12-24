@@ -170,7 +170,7 @@ impl<T: Any + Send + Sync + Clone> SourceStage for ActorRefSource<T> {
     );
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     logic.set_label("actorRefSource");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     let handler_core = core.clone();
     let callback =
       logic.async_callback(move |cx, message: Message| handler_core.run(|core| core.on_message(cx, message)));

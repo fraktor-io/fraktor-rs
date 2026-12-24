@@ -215,7 +215,7 @@ fn switch_logic<T: Send + 'static>(
 ) -> StageLogic {
   let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
   logic.set_label("switch");
-  logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+  logic.set_attributes(cx.inherited());
   let wake = core.clone();
   let events = logic.async_callback(move |cx, (generation, event): (u64, SubstreamEvent<T>)| {
     wake.run(|switch| switch.on_sub_event(cx, generation, event))

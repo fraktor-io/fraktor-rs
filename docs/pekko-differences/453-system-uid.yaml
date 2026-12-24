@@ -1,0 +1,22 @@
+category: Temporary
+topic: The uid that a system sends in the handshake
+pekko_source: >-
+  remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:335,414-427,1131-1143,
+  remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:706-707
+current_behavior: >-
+  In Pekko with Artery, the transport creates the uid, or takes it from
+  pekko.test-only-uid, sends it in the handshake, and ActorSystem.uid returns
+  the same value. In fraktor, the two are not connected. ActorSystem::uid
+  returns a random number that the actor kernel draws. The handshake sends the
+  uid of the UniqueAddress that the caller passes in. SystemUid of the remote
+  crate computes the uid as Pekko does and accepts a test-only uid, but no
+  production code constructs it. SystemUidSpec runs against it, so its cases are
+  not counted as ported. See "Component or system" in
+  docs/guides/testing-and-verification.md.
+issue: '#453'
+resolution_plan: >-
+  Let the provider of #453 create the uid once and use it for the system and for
+  the handshake, and run the spec on running systems. The case "be stable"
+  without remoting reads only ActorSystem::uid, so it can come back before the
+  provider.
+status: open

@@ -29,7 +29,8 @@ use fraktor_actor_kernel::kernel::actor::FunctionRef;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventStream;
 use fraktor_actor_kernel::kernel::message::Message;
-use portable_atomic::{AtomicU64, Ordering};
+use fraktor_actor_kernel::kernel::sync::SharedU64;
+use portable_atomic::Ordering;
 
 use super::{AbortHook, IgnoredControl, StreamSupervisorActor, SupervisorAborts};
 use crate::{
@@ -45,8 +46,8 @@ use crate::{
 /// `pekko.stream.materializer.stage-actor-drain-batch` (`reference.conf:91`).
 const DEFAULT_DRAIN_BATCH: usize = 16;
 
-static SUPERVISOR_COUNTER: AtomicU64 = AtomicU64::new(0);
-static INTERPRETER_COUNTER: AtomicU64 = AtomicU64::new(0);
+static SUPERVISOR_COUNTER: SharedU64 = SharedU64::new(0);
+static INTERPRETER_COUNTER: SharedU64 = SharedU64::new(0);
 
 /// The supervisor actor of a materializer: stage actors are function references on its cell, and
 /// its system's event stream receives their warnings.
@@ -119,15 +120,30 @@ impl StreamSupervisor {
     self.clock.clone()
   }
 
-  /// Spawns an [`ActorGraphInterpreter`] island actor supervised by this stream supervisor
+  /// Returns a new name for an island actor, which [`Self::spawn_interpreter`] takes.
+  pub(crate) fn next_interpreter_name() -> String {
+    format!("ActorGraphInterpreter-{}", INTERPRETER_COUNTER.fetch_add(1, Ordering::Relaxed))
+  }
+
+  /// Returns the path that the island actor named `name` has once it is spawned: it starts beside
+  /// this supervisor, below `/system`.
+  pub(crate) fn interpreter_path(&self, name: &str) -> String {
+    format!("{}/{name}", self.actor.path().parent())
+  }
+
+  /// Spawns an [`ActorGraphInterpreter`] island actor named `name` and supervised by this stream supervisor
   /// (`PhasedFusingActorMaterializer.scala:829-875`) and returns it with the key of its shutdown
   /// hook. Fails when the supervisor stopped before it could take ownership of the island: its
   /// stop already sent the island `Shutdown`.
-  pub(crate) fn spawn_interpreter(&self, actor: ActorGraphInterpreter) -> Result<(ActorRef, u64), StreamError> {
+  pub(crate) fn spawn_interpreter(
+    &self,
+    name: &str,
+    actor: ActorGraphInterpreter,
+  ) -> Result<(ActorRef, u64), StreamError> {
     let dispatcher =
       (actor.dispatcher() != DispatcherAttribute::DEFAULT_DISPATCHER).then(|| String::from(actor.dispatcher()));
     let slot = Arc::new(LockCell::new(Some(actor)));
-    let spawned = self.spawn_interpreter_actor(slot.clone(), dispatcher.as_deref());
+    let spawned = self.spawn_interpreter_actor(name, slot.clone(), dispatcher.as_deref());
     if spawned.is_err() {
       if let Some(mut unstarted) = slot.with(Option::take) {
         unstarted.tear_down();
@@ -146,13 +162,13 @@ impl StreamSupervisor {
 
   fn spawn_interpreter_actor(
     &self,
+    name: &str,
     slot: Arc<LockCell<Option<ActorGraphInterpreter>>>,
     dispatcher: Option<&str>,
   ) -> Result<ActorRef, StreamError> {
     if self.actor.is_terminated() {
       return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
     }
-    let index = INTERPRETER_COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut props = Props::new(move || {
       let maybe_actor = slot.with(Option::take);
       maybe_actor.unwrap_or_else(|| ActorGraphInterpreter::new("default", 1, GraphInterpreterShell::new(0, "empty")))
@@ -160,10 +176,7 @@ impl StreamSupervisor {
     if let Some(dispatcher) = dispatcher {
       props = props.with_dispatcher(dispatcher);
     }
-    self
-      .system
-      .system_actor_of(props, format!("ActorGraphInterpreter-{index}").as_str())
-      .map_err(StreamError::from_error)
+    self.system.system_actor_of(props, name).map_err(StreamError::from_error)
   }
 
   pub(crate) const fn drain_batch(&self) -> usize {

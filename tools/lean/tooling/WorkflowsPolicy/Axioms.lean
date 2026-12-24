@@ -10,6 +10,8 @@ import WorkflowsPolicy
 #print axioms workflows_domain.fixed_cargo_make_task
 #print axioms workflows_domain.main_push_fault_order
 #print axioms workflows_domain.main_push_accepted
+#print axioms workflows_domain.publisher_queue_fault_order
+#print axioms workflows_domain.publisher_queue_accepted
 #print axioms workflows_domain.main_cadence_fault_order
 #print axioms workflows_domain.main_cadence_accepted
 #print axioms workflows_domain.lean_queue_accepted
@@ -26,6 +28,7 @@ import WorkflowsPolicy
 #print axioms workflows_domain.light_jobs_stay_on_github
 #print axioms workflows_domain.untrusted_dispatch_never_takes_the_pr_pool
 #print axioms workflows_domain.trusted_hourly_dispatch_routes_like_the_schedule
+#print axioms workflows_domain.merge_group_pool_jobs_take_the_queue_pool
 #print axioms workflows_domain.heavy_first_run_due
 #print axioms workflows_domain.heavy_changed_head_runs
 #print axioms workflows_domain.heavy_unchanged_success_never_runs

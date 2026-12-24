@@ -11,35 +11,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use fraktor_actor_port::{ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, WakeSignal};
 use kernel_loom_tests::bounded_wait::{self, Version};
-use loom::sync::{Condvar, Mutex};
-
-/// A wait signal on loom's condition variable: a raise before the wait is
-/// kept, and the wait lowers it. A wait ends only when the signal is raised.
-use core::mem;
-use fraktor_actor_port::define_execution_host;
-#[derive(Default)]
-struct LoomWaitSignal {
-  raised: Mutex<bool>,
-  wakeup: Condvar,
-}
-
-impl WakeSignal for LoomWaitSignal {
-  fn notify(&self) {
-    let mut raised = self.raised.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    *raised = true;
-    self.wakeup.notify_all();
-  }
-
-  fn wait(&self, _max: Duration) -> bool {
-    let mut raised = self.raised.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    while !*raised {
-      raised = self.wakeup.wait(raised).unwrap_or_else(|poisoned| poisoned.into_inner());
-    }
-    mem::replace(&mut *raised, false)
-  }
-}
+use kernel_loom_tests::loom_wait_signal::LoomWaitSignal;
 
 /// The host of the models: its wait clock never moves, so a wait ends only
 /// by its signal, and its signals are loom's.

@@ -16,15 +16,18 @@
 
 //! 1:1 real-path MBT replay of `persistence_recovery_and_journal.qnt` against `PersistentActor`.
 
+use std::{num::NonZeroU64, time::Duration};
+
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria},
+  journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
 use fraktor_persistence_kernel::lifecycle::{
   PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalRecord, ReplayFailure},
+  journal::{JournalError, JournalRecord, ReplayFailure, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord},
 };
 use quint_connect::{Config, Driver as QuintDriver, Result as QuintResult, State, Step};
@@ -67,6 +70,7 @@ struct Driver {
   awaiting_ack: bool,
   stop_pending: bool,
   in_backoff: bool,
+  incarnation: u64,
   recovered_events: Vec<String>,
   delivered_commands: Vec<String>,
   stale_accepted: bool,
@@ -92,6 +96,10 @@ fn phase_label(phase: EffectorPhase, in_backoff: bool) -> String {
     | EffectorPhase::Stopping => "stopping".into(),
     | EffectorPhase::Stopped => "stopped".into(),
   }
+}
+
+fn writer(incarnation: u64) -> WriterUuid {
+  WriterUuid::new(format!("live-{incarnation}")).expect("not empty")
 }
 
 fn make_snapshot(seq: u64) -> SnapshotRecord {
@@ -188,12 +196,15 @@ fn record_replay_outcomes(driver: &mut Driver, outcomes: &[PersistenceOutcome<St
 }
 
 fn step_start(driver: &mut Driver, recovery_none: bool) -> String {
-  let mut config = PersistenceConfig::new("p-1".into(), "writer-b".into());
+  let mut config = PersistenceConfig::new("p-1".into());
   config.recovery = if recovery_none { Recovery::None } else { Recovery::Default };
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
   config.replay_page_size = 2;
-  config.stash_capacity = 2;
-  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  config.stash_capacity = NonZeroU64::new(2).unwrap();
+  let backoff = JournalFailureBackoff::new(Duration::from_millis(1), Duration::from_millis(1)).unwrap();
+  config.journal_failure_policy = JournalFailurePolicy::RestartWithBackoff(backoff);
+  driver.incarnation = 1;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config, writer(1));
   let (outcomes, cmds) = actor.start();
   driver.recovery_none = recovery_none;
   let label = match (cmds.as_slice(), outcomes.as_slice()) {
@@ -340,7 +351,9 @@ fn step_write_phase(driver: &mut Driver, step: &Step, name: &str) -> String {
 }
 
 fn step_backoff_elapsed(driver: &mut Driver) -> String {
-  let (outcomes, cmds) = actor_mut(driver).on_backoff_elapsed();
+  driver.incarnation += 1;
+  let next_writer = writer(driver.incarnation);
+  let (outcomes, cmds) = actor_mut(driver).restart(next_writer).expect("a pending restart");
   let label = match (cmds.as_slice(), outcomes.as_slice()) {
     | ([PersistenceCommand::LoadSnapshot { batch_id, .. }], []) => {
       driver.batch_id = *batch_id;
@@ -489,65 +502,86 @@ fn persistent_actor_rejects_broken_traces() {
     Mutant {
       name: "BugStaleAccepted",
       run: "timeoutLateCommitTest",
-      edits: &[("staleAccepted' = false,
-    bufferedEvents' = bufferedEvents,", "staleAccepted' = true,
-    bufferedEvents' = bufferedEvents,")],
+      edits: &[(
+        "staleAccepted' = false,
+    bufferedEvents' = bufferedEvents,",
+        "staleAccepted' = true,
+    bufferedEvents' = bufferedEvents,",
+      )],
       violates: ("staleNeverMutates", "staleOrLateReply"),
       diverges: "timeoutLateCommitTest step 6 StaleOrLateReply.staleAccepted: expected true, got false",
     },
     Mutant {
       name: "BugPendingStopResumes",
       run: "pendingStopDeferredTest",
-      edits: &[(r#"phase' = if (skipReplay) (if (stopPending) "stopping" else "ready") else "recovering","#, r#"phase' = if (skipReplay) "ready" else "recovering","#)],
+      edits: &[(
+        r#"phase' = if (skipReplay) (if (stopPending) "stopping" else "ready") else "recovering","#,
+        r#"phase' = if (skipReplay) "ready" else "recovering","#,
+      )],
       violates: ("pendingStopStopsOnDone", "receiveHighest"),
       diverges: r#"pendingStopDeferredTest step 4 ReceiveHighest.phase: expected "ready", got "stopping""#,
     },
     Mutant {
       name: "BugRejectionStopsActor",
       run: "ignoredSnapshotRejectionTest",
-      edits: &[(r#"phase == "persisting",
-    phase' = if (stopPending) "stopping" else "ready","#, r#"phase == "persisting",
-    phase' = "stopped","#)],
+      edits: &[(
+        r#"phase == "persisting",
+    phase' = if (stopPending) "stopping" else "ready","#,
+        r#"phase == "persisting",
+    phase' = "stopped","#,
+      )],
       violates: ("rejectionKeepsAlive", "rejectWrite"),
       diverges: r#"ignoredSnapshotRejectionTest step 8 RejectWrite.phase: expected "stopped", got "ready""#,
     },
     Mutant {
       name: "BugOtherCauseFailsWrite",
       run: "rejectionOfIoFailureTest",
-      edits: &[(r#"phase == "persisting",
-    phase' = if (stopPending) "stopping" else "ready","#, r#"phase == "persisting",
-    phase' = if (cause != "rejected") "backoff" else if (stopPending) "stopping" else "ready","#)],
+      edits: &[(
+        r#"phase == "persisting",
+    phase' = if (stopPending) "stopping" else "ready","#,
+        r#"phase == "persisting",
+    phase' = if (cause != "rejected") "backoff" else if (stopPending) "stopping" else "ready","#,
+      )],
       violates: ("rejectionKeepsAlive", "rejectWrite"),
       diverges: r#"rejectionOfIoFailureTest step 5 RejectWrite.phase: expected "backoff", got "ready""#,
     },
     Mutant {
       name: "BugReuseRejectedNumber",
       run: "rejectionOfAnyCauseTest",
-      edits: &[(r#"lastSeq' = lastSeq + 1,
-    usedSeq' = usedSeq,"#, r#"lastSeq' = lastSeq,
-    usedSeq' = usedSeq,"#)],
+      edits: &[(
+        r#"lastSeq' = lastSeq + 1,
+    usedSeq' = usedSeq,"#,
+        r#"lastSeq' = lastSeq,
+    usedSeq' = usedSeq,"#,
+      )],
       violates: ("numberIsNotReused", "rejectWrite"),
       diverges: "rejectionOfAnyCauseTest step 5 RejectWrite.lastSeq: expected 0, got 1",
     },
     Mutant {
       name: "BugEmptyAnswerFailsWrite",
       run: "emptyAnswerTest",
-      edits: &[(r#"val recommends = nextSeq % 2 == 0
+      edits: &[(
+        r#"val recommends = nextSeq % 2 == 0 and lastRecommendedSeq == 0
     all {
-      phase' = if (stopPending) "stopping" else "ready","#, r#"val recommends = nextSeq % 2 == 0
+      phase' = if (stopPending) "stopping" else "ready","#,
+        r#"val recommends = nextSeq % 2 == 0 and lastRecommendedSeq == 0
     all {
-      phase' = if (decisions == 0) "backoff" else if (stopPending) "stopping" else "ready","#)],
+      phase' = if (decisions == 0) "backoff" else if (stopPending) "stopping" else "ready","#,
+      )],
       violates: ("commitKeepsAlive", "commitWrite"),
       diverges: r#"emptyAnswerTest step 5 CommitWrite.phase: expected "backoff", got "ready""#,
     },
     Mutant {
       name: "BugWrongAnswerKeepsActor",
       run: "journalAnswerSizeTest",
-      edits: &[(r#"lastAction' = MiscountWrite({ decisions: decisions }),
+      edits: &[(
+        r#"lastAction' = MiscountWrite({ decisions: decisions }),
     phase == "persisting",
-    phase' = "backoff","#, r#"lastAction' = MiscountWrite({ decisions: decisions }),
+    phase' = "backoff","#,
+        r#"lastAction' = MiscountWrite({ decisions: decisions }),
     phase == "persisting",
-    phase' = "ready","#)],
+    phase' = "ready","#,
+      )],
       violates: ("wrongAnswerFailsWrite", "miscountWrite"),
       diverges: r#"journalAnswerSizeTest step 7 MiscountWrite.phase: expected "ready", got "backoff""#,
     },
@@ -561,48 +595,60 @@ fn persistent_actor_rejects_broken_traces() {
     Mutant {
       name: "BugRecoveryNoneSkipsHighest",
       run: "recoveryNoneStartTest",
-      edits: &[(r#"phase == "idle",
-    phase' = "recovering","#, r#"phase == "idle",
-    phase' = if (noneMode) "ready" else "recovering","#)],
+      edits: &[(
+        r#"phase == "idle",
+    phase' = "recovering","#,
+        r#"phase == "idle",
+    phase' = if (noneMode) "ready" else "recovering","#,
+      )],
       violates: ("recoveryNoneReadsHighest", "start"),
       diverges: r#"recoveryNoneStartTest step 1 Start.phase: expected "ready", got "recovering""#,
     },
     Mutant {
       name: "BugBackoffClearsStash",
       run: "backoffStashRetainedTest",
-      edits: &[(r#"stashedCommands' = stashedCommands,
+      edits: &[(
+        r#"stashedCommands' = stashedCommands,
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
     lastRecommendedSeq' = 0,
     lastSavedSnapshotSeq' = 0,
     snapshotRecommended' = false,
-    lastOutcome' = if (recoveryNone) "backoffReadHighest" else "backoffLoadSnapshot","#, r#"stashedCommands' = [],
+    lastOutcome' = if (recoveryNone) "backoffReadHighest" else "backoffLoadSnapshot","#,
+        r#"stashedCommands' = [],
     stashedCount' = 0,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
     lastRecommendedSeq' = 0,
     lastSavedSnapshotSeq' = 0,
     snapshotRecommended' = false,
-    lastOutcome' = if (recoveryNone) "backoffReadHighest" else "backoffLoadSnapshot","#)],
+    lastOutcome' = if (recoveryNone) "backoffReadHighest" else "backoffLoadSnapshot","#,
+      )],
       violates: ("stashConserved", "backoffElapsed"),
       diverges: "backoffStashRetainedTest step 7 BackoffElapsed.stashedCount: expected 0, got 2",
     },
     Mutant {
       name: "BugOlderSnapshotClearsNewerRecommendation",
       run: "overlappingSnapshotRecommendationTest",
-      edits: &[("snapshotRecommended' = if (cleared) false else snapshotRecommended,", "snapshotRecommended' = false,")],
+      edits: &[(
+        "snapshotRecommended' = if (cleared) false else snapshotRecommended,",
+        "snapshotRecommended' = false,",
+      )],
       violates: ("snapshotRecommendationMatchesCoverage", "snapshotSavedOk"),
-      diverges: "overlappingSnapshotRecommendationTest step 11 SnapshotSavedOk.snapshotRecommended: expected false, got true",
+      diverges:
+        "overlappingSnapshotRecommendationTest step 12 SnapshotSavedOk.snapshotRecommended: expected false, got true",
     },
     Mutant {
-      name: "BugFailedSnapshotClearsRecommendation",
+      name: "BugFailedSnapshotKeepsRecommendation",
       run: "overlappingSnapshotRecommendationTest",
-      edits: &[(r#"snapshotRecommended' = snapshotRecommended,
-    lastOutcome' = "snapshotSaveFailed","#, r#"snapshotRecommended' = false,
-    lastOutcome' = "snapshotSaveFailed","#)],
+      edits: &[(
+        "snapshotRecommended' = if (ended) false else snapshotRecommended,",
+        "snapshotRecommended' = snapshotRecommended,",
+      )],
       violates: ("snapshotRecommendationMatchesCoverage", "snapshotSavedFailed"),
-      diverges: "overlappingSnapshotRecommendationTest step 12 SnapshotSavedFailed.snapshotRecommended: expected false, got true",
+      diverges:
+        "overlappingSnapshotRecommendationTest step 7 SnapshotSavedFailed.snapshotRecommended: expected true, got false",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, new_driver);

@@ -1,0 +1,20 @@
+import ThreadPoolDecision
+#print axioms ThreadPoolDecision.Proofs.none_spec
+#print axioms ThreadPoolDecision.Proofs.added_spec
+#print axioms ThreadPoolDecision.Proofs.occupied_spec
+#print axioms ThreadPoolDecision.Proofs.vacated_spec
+#print axioms ThreadPoolDecision.Proofs.removed_spec
+#print axioms ThreadPoolDecision.Proofs.is_full_spec
+#print axioms ThreadPoolDecision.Proofs.starts_thread_spec
+#print axioms ThreadPoolDecision.Proofs.may_expire_spec
+#print axioms ThreadPoolDecision.Proofs.limit_is_positive
+#print axioms ThreadPoolDecision.Proofs.growth_stays_within_the_limit
+#print axioms ThreadPoolDecision.Proofs.a_queued_task_finds_the_core
+#print axioms ThreadPoolDecision.Proofs.none_or_left_behind
+#print axioms ThreadPoolDecision.Proofs.step_keeps
+#print axioms ThreadPoolDecision.Proofs.reachable_is_sound
+#print axioms ThreadPoolDecision.Proofs.a_waiting_task_has_a_thread
+#print axioms ThreadPoolDecision.Proofs.an_empty_pool_grows
+#print axioms ThreadPoolDecision.Proofs.full_is_the_formula_of_pekko
+#print axioms ThreadPoolDecision.Proofs.a_timeout_keeps_the_core
+#print axioms ThreadPoolDecision.Proofs.an_idle_thread_is_counted

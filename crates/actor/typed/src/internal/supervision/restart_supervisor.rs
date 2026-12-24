@@ -34,7 +34,7 @@ use crate::{
     AnyBehaviorInterceptor, BackoffSupervisorStrategy, Behavior, BehaviorInterceptor, Behaviors, PartialReceive,
     PreStartTarget, ReceiveTarget, RestartSupervisorStrategy, Signal, SignalTarget,
   },
-  context::ActorContext,
+  context::{ActorContext, EffectorScope},
   internal::supervision::{FailureMatcher, StashedInput, SupervisorDecision, SupervisorSignal},
   logging::LogLevel,
   stash::UnstashException,
@@ -260,6 +260,21 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     Duration::from_nanos(nanos)
   }
 
+  /// Turns a restart that an effector refuses into the failure itself.
+  ///
+  /// It comes before anything that a restart does: no child stops, no timer starts, the behavior gets
+  /// no `PreRestart`, and the restart does not count.
+  fn unless_refused(ctx: &mut dyn ActorContext<T>, decision: SupervisorDecision) -> SupervisorDecision {
+    match decision {
+      | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare
+        if !ctx.effector_scope().is_none_or(EffectorScope::admits_restart) =>
+      {
+        SupervisorDecision::Propagate
+      },
+      | decision => decision,
+    }
+  }
+
   fn clear_in_progress(&self) {
     let cleared = {
       let mut guard = self.state.lock();
@@ -446,7 +461,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       (decision, guard.restart_count.saturating_add(1))
     };
 
-    match decision {
+    match Self::unless_refused(ctx, decision) {
       | SupervisorDecision::Propagate => {
         self.clear_in_progress();
         Err(error)
@@ -514,7 +529,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       (decision, guard.restart_count.saturating_add(1))
     };
 
-    match decision {
+    match Self::unless_refused(ctx, decision) {
       | SupervisorDecision::Propagate => {
         self.clear_in_progress();
         Err(error)
@@ -569,7 +584,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       (decision, guard.restart_count.saturating_add(1))
     };
 
-    match decision {
+    match Self::unless_refused(ctx, decision) {
       | SupervisorDecision::Propagate => {
         self.clear_in_progress();
         Err(error)

@@ -19,21 +19,38 @@
 use alloc::{collections::VecDeque, vec::Vec};
 use core::mem::take;
 
+use fraktor_stream_kernel_domain::hub::ProducerDemand;
+
 use crate::kernel::{
   hub::{HubPeerStatus, HubPoll, MergeHubProducer},
   sync::{Arc, LockCell},
 };
 
+#[cfg(test)]
+#[path = "merge_hub_test.rs"]
+mod tests;
+
 /// Consumer side of a `MergeHub`, draining the elements of the [`producer`](Self::producer)s.
+///
+/// Dropping the hub shuts it down like [`cancel`](Self::cancel).
 pub struct MergeHub<T> {
   state: Arc<LockCell<MergeHubState<T>>>,
 }
 
 impl<T: Send + 'static> MergeHub<T> {
-  /// Creates a hub refusing new producers at `max_total_buffer_size` buffered elements (`0`: no limit).
+  /// Creates a hub that buffers at most `per_producer_buffer_size` elements of each producer.
+  ///
+  /// The hub also refuses new producers at `max_total_buffer_size` buffered elements (`0`: no limit).
+  /// Producers admitted before that go on up to their own limit, so the total can pass it.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `per_producer_buffer_size` is zero.
   #[must_use]
-  pub fn new(max_total_buffer_size: usize) -> Self {
+  pub fn new(per_producer_buffer_size: usize, max_total_buffer_size: usize) -> Self {
+    let new_demand = ProducerDemand::new(per_producer_buffer_size).expect("Buffer size must be positive");
     let state = MergeHubState {
+      new_demand,
       max_total_buffer_size,
       producers: Vec::new(),
       registrations: VecDeque::new(),
@@ -51,7 +68,7 @@ impl<T: Send + 'static> MergeHub<T> {
     MergeHubProducer::new(self.state.clone(), id)
   }
 
-  /// Processes the oldest queued registration and returns whether there was one.
+  /// Attaches the producer that has waited longest, and returns whether there was one.
   pub fn process_registration(&self) -> bool {
     self.state.with(MergeHubState::process_registration)
   }
@@ -86,11 +103,26 @@ impl<T: Send + 'static> MergeHub<T> {
   }
 }
 
+impl<T> Drop for MergeHub<T> {
+  // Hub.scala:346-362: `postStop` runs however the operator ends.
+  fn drop(&mut self) {
+    let discarded = self.state.with(MergeHubState::stop);
+    drop(discarded);
+  }
+}
+
+struct ProducerState {
+  status: HubPeerStatus,
+  demand: ProducerDemand,
+}
+
 pub(crate) struct MergeHubState<T> {
+  // The demand that every producer starts with.
+  new_demand: ProducerDemand,
   max_total_buffer_size: usize,
-  producers: Vec<HubPeerStatus>,
+  producers: Vec<ProducerState>,
   registrations: VecDeque<usize>,
-  elements: VecDeque<T>,
+  elements: VecDeque<(usize, T)>,
   draining: bool,
   stopped: bool,
 }
@@ -100,38 +132,45 @@ impl<T> MergeHubState<T> {
   fn admit(&mut self) -> usize {
     let id = self.producers.len();
     let full = self.max_total_buffer_size > 0 && self.elements.len() >= self.max_total_buffer_size;
-    if self.draining || self.stopped || full {
-      self.producers.push(HubPeerStatus::Completed);
+    let status = if self.draining || self.stopped || full {
+      HubPeerStatus::Completed
     } else {
-      self.producers.push(HubPeerStatus::Pending);
       self.registrations.push_back(id);
-    }
+      HubPeerStatus::Pending
+    };
+    self.producers.push(ProducerState { status, demand: self.new_demand });
     id
   }
 
   fn process_registration(&mut self) -> bool {
-    let Some(id) = self.registrations.pop_front() else { return false };
-    if matches!(self.producers[id], HubPeerStatus::Pending) {
-      self.producers[id] = HubPeerStatus::Active;
+    while let Some(id) = self.registrations.pop_front() {
+      if matches!(self.producers[id].status, HubPeerStatus::Pending) {
+        self.producers[id].status = HubPeerStatus::Active;
+        return true;
+      }
     }
-    true
+    false
   }
 
   pub(crate) fn status(&self, id: usize) -> HubPeerStatus {
-    self.producers[id].clone()
+    self.producers[id].status.clone()
   }
 
   pub(crate) fn push(&mut self, id: usize, element: T) -> Result<(), T> {
-    if self.stopped || !self.producers[id].is_active() {
+    let producer = &mut self.producers[id];
+    if self.stopped || !producer.status.is_active() {
       return Err(element);
     }
-    self.elements.push_back(element);
+    let Some(demand) = producer.demand.take_one() else { return Err(element) };
+    producer.demand = demand;
+    self.elements.push_back((id, element));
     Ok(())
   }
 
   pub(crate) fn finish(&mut self, id: usize) {
-    if self.producers[id].is_live() {
-      self.producers[id] = HubPeerStatus::Detached;
+    let status = &mut self.producers[id].status;
+    if status.is_live() {
+      *status = HubPeerStatus::Detached;
     }
   }
 
@@ -140,10 +179,12 @@ impl<T> MergeHubState<T> {
     if self.stopped {
       return HubPoll::Completed;
     }
-    if let Some(element) = self.elements.pop_front() {
+    if let Some((id, element)) = self.elements.pop_front() {
+      let demand = &mut self.producers[id].demand;
+      *demand = demand.on_read();
       return HubPoll::Element(element);
     }
-    if self.draining && !self.producers.iter().any(HubPeerStatus::is_live) {
+    if self.draining && !self.producers.iter().any(|producer| producer.status.is_live()) {
       self.stopped = true;
       return HubPoll::Completed;
     }
@@ -151,11 +192,11 @@ impl<T> MergeHubState<T> {
   }
 
   // Hub.scala:346-362: the caller drops the discarded elements outside the lock.
-  fn stop(&mut self) -> VecDeque<T> {
+  fn stop(&mut self) -> VecDeque<(usize, T)> {
     self.stopped = true;
     self.registrations.clear();
-    for status in self.producers.iter_mut().filter(|status| status.is_live()) {
-      *status = HubPeerStatus::Completed;
+    for producer in self.producers.iter_mut().filter(|producer| producer.status.is_live()) {
+      producer.status = HubPeerStatus::Completed;
     }
     take(&mut self.elements)
   }

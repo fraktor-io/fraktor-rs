@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream/kernel/specs/port_protocol.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "port_protocol_mbt_test::port_protocol_walks_replay_on_interpreter",
+  "negative_controls": [
+    "stream-port-protocol-mutants"
+  ]
+}

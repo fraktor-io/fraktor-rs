@@ -111,7 +111,7 @@ impl<T: Send + 'static> SourceStage for FutureSource<T> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), vec![out_conn]);
     logic.set_label("FutureSource");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_out_handler(0, Box::new(FutureOut));
 
     let slot = Arc::new(LockCell::new(None));

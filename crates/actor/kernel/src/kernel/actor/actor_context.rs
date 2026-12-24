@@ -29,6 +29,7 @@ use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::StashOverflowException;
+use crate::kernel::actor::fsm::TimerPort;
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
@@ -59,9 +60,6 @@ use core::fmt;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_path;
-use crate::kernel::actor::logging::LogLevel;
-use crate::kernel::executor::timing::FsmClockSource;
-use crate::kernel::executor::timing::FsmTimerRequest;
 /// What an actor may do while it handles a message: address itself, name its
 /// sender, send messages, start children, swap behaviour, and stop itself after
 /// a reply.
@@ -326,9 +324,17 @@ impl<'a> ActorContext<'a> {
   /// so it may call `change_behavior`, `push_behavior`, or `pop_behavior` on
   /// the same stack through this context, and the stack it leaves behind is the
   /// one Pekko holds after the same calls.
-  pub(crate) fn run_behavior(&mut self, initial: &mut dyn Actor, message: Message) -> Result<(), ActorError> {
+  ///
+  /// `current` is what `stash` puts aside when that is not `message` itself.
+  pub(crate) fn run_behavior(
+    &mut self,
+    initial: &mut dyn Actor,
+    message: Message,
+    current: Option<Message>,
+  ) -> Result<(), ActorError> {
     if initial.retains_message_during_receive() {
-      self.current_message = Some((message.clone(), self.shared.next_delivery_id()));
+      let current = current.unwrap_or_else(|| message.clone());
+      self.current_message = Some((current, self.shared.next_delivery_id()));
     }
     if let Err(error) = initial.enter_delivery(self, &message, DeliveryToken::new()) {
       self.current_message = None;
@@ -636,13 +642,10 @@ impl<'a> ActorContext<'a> {
     self.shared.publish_error(&source, message);
   }
 
-  /// Returns whether the event stream's log level admits the debug level.
-  ///
-  /// Mirrors `LoggingAdapter.isDebugEnabled`, which a logger reads before it
-  /// formats a debug line, so a line that would not be published is not
-  /// built.
+  /// Returns whether the event stream's log level admits the debug level
+  /// ([`SharedTables::is_debug_enabled`]).
   pub(crate) fn is_debug_enabled(&self) -> bool {
-    self.event_stream().and_then(|stream| stream.log_level()).is_some_and(|level| level >= LogLevel::Debug)
+    self.shared.is_debug_enabled()
   }
 
   /// Publishes a debug event that names this actor as its source, when
@@ -664,13 +667,12 @@ impl<'a> ActorContext<'a> {
   /// Returns the monotonic elapsed time from the system clock, when available.
   #[must_use]
   pub fn monotonic_time(&self) -> Option<Duration> {
-    self.shared.fsm_clock_source().now_opt()
+    self.shared.now_opt()
   }
 
-  /// Returns the time source a handler reads to record when it asked
-  /// for a timer, so the deadline counts from the call.
-  pub(crate) fn fsm_clock_source(&self) -> FsmClockSource {
-    self.shared.fsm_clock_source()
+  /// Returns the way of this actor's FSM timers to the scheduler.
+  pub(crate) fn fsm_timer_port(&self) -> TimerPort {
+    self.shared.fsm_timer_port(self.self_ref())
   }
 
   /// Returns the tick duration of the system's scheduler.
@@ -680,34 +682,13 @@ impl<'a> ActorContext<'a> {
   pub(crate) fn scheduler_tick_duration(&self) -> Duration {
     self.shared.scheduler_tick_duration()
   }
-  /// Registers a named FSM timer of this actor with the executor.
-  ///
-  /// The request carries the monotonic time the handler asked for the
-  /// timer, when it recorded it: the deadline counts from there.
+  /// Registers the state timer of this actor with the executor.
   ///
   /// Returns the registration failure (a system with no monotonic
   /// clock) to the caller instead of panicking on it.
-  pub(crate) fn schedule_fsm_named_timer(
-    &mut self,
-    name: &str,
-    request: FsmTimerRequest,
-  ) -> Result<(), string::String> {
+  pub(crate) fn schedule_fsm_state_timer(&mut self, generation: u64, delay: Duration) -> Result<(), string::String> {
     let key = self.self_ref.key();
-    self.shared.schedule_fsm_named_timer(key, name, request)
-  }
-
-  /// Registers the state timer of this actor with the executor.
-  ///
-  /// Returns the registration failure to the caller, as
-  /// [`schedule_fsm_named_timer`](Self::schedule_fsm_named_timer) does.
-  pub(crate) fn schedule_fsm_state_timer(
-    &mut self,
-    generation: u64,
-    delay: Duration,
-    instance_id: u64,
-  ) -> Result<(), string::String> {
-    let key = self.self_ref.key();
-    self.shared.schedule_fsm_state_timer(key, generation, delay, instance_id)
+    self.shared.schedule_fsm_state_timer(key, generation, delay)
   }
 
   /// Registers one more state timer of this actor with the executor,
@@ -717,18 +698,9 @@ impl<'a> ActorContext<'a> {
     &mut self,
     generation: u64,
     delay: Duration,
-    instance_id: u64,
   ) -> Result<(), string::String> {
     let key = self.self_ref.key();
-    self.shared.schedule_fsm_state_timer_additional(key, generation, delay, instance_id)
-  }
-
-  /// Cancels a named FSM timer of this actor in the executor. The
-  /// timer is the one the instance `instance_id` armed: a restarted
-  /// instance's timers of the same name are separate rows.
-  pub(crate) fn cancel_fsm_named_timer(&mut self, name: &str, instance_id: u64) {
-    let key = self.self_ref.key();
-    self.shared.cancel_fsm_named_timer(key, name, instance_id);
+    self.shared.schedule_fsm_state_timer_additional(key, generation, delay)
   }
 
   /// Cancels the state timer of this actor in the executor.
@@ -756,6 +728,10 @@ impl<'a> ActorContext<'a> {
   /// the notice instead of the plain [`Terminated`](crate::kernel::actor::Terminated).
   ///
   /// Mirrors `ActorContext.watchWith(ref, message)`, which returns `ref`.
+  /// `receive` gets `message` whatever it is, so a
+  /// [`PoisonPill`](crate::kernel::actor::PoisonPill) does not stop this actor.
+  /// Once stashed and unstashed, it is a message like any other: that
+  /// `PoisonPill` stops the actor.
   /// One (watcher, target) pair carries one notice: calling `watch_with`
   /// with a different message for a target this actor already watches,
   /// or calling [`watch`](Self::watch) for a target watched with a
@@ -798,12 +774,13 @@ impl<'a> ActorContext<'a> {
       return;
     }
     if self.shared.is_user_guardian(&watcher) {
-      self.shared.watch_as_user_guardian(target, notice);
+      self.shared.watch_as_user_guardian(target, notice).unwrap_or_else(|error| panic!("{error}"));
       return;
     }
     let key = target.watch_key();
     if let Some((_, previous)) = self.local.death_watch.watching_entry(&key) {
-      WatchNotice::check_watching_same(&watcher, target, previous.as_ref(), notice.as_ref());
+      WatchNotice::check_watching_same(&watcher, target, previous.as_ref(), notice.as_ref())
+        .unwrap_or_else(|error| panic!("{error}"));
       return;
     }
     // The registration goes in before the watch is sent, so a target that
@@ -819,7 +796,7 @@ impl<'a> ActorContext<'a> {
   pub fn is_watching(&self, target: &ActorRef) -> bool {
     let watcher = self.self_ref();
     if self.shared.is_user_guardian(&watcher) {
-      return self.shared.is_watching(&watcher, target);
+      return self.shared.user_guardian_is_watching(target);
     }
     self.local.death_watch.is_watching(&target.watch_key())
   }
@@ -833,7 +810,7 @@ impl<'a> ActorContext<'a> {
   pub fn unwatch(&mut self, target: &ActorRef) -> ActorRef {
     let watcher = self.self_ref();
     if self.shared.is_user_guardian(&watcher) {
-      self.shared.unwatch(&watcher, target);
+      self.shared.unwatch_as_user_guardian(target);
       return target.clone();
     }
     let key = target.watch_key();
@@ -866,6 +843,15 @@ impl<'a> ActorContext<'a> {
   }
 
   /// Returns the default task executor for scheduled tasks on this system.
+  ///
+  /// It is the default dispatcher when that has threads. Otherwise a task that
+  /// the thread of the system's own scheduler takes out runs on threads that the
+  /// boundary provides, as a task of the [execution context] does. A task runs
+  /// in place when somebody drives the system and so takes it out, when the user
+  /// supplied the scheduler, and when the boundary provides no threads or the
+  /// platform cannot tell them apart.
+  ///
+  /// [execution context]: crate::kernel::actor::actor_system::ActorSystem::execution_context
   pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {
     self.shared.default_task_executor()
   }
@@ -890,13 +876,12 @@ impl<'a> ActorContext<'a> {
     })
   }
 
-  /// Returns whether `target` no longer has a running actor behind it.
+  /// Returns whether the actor behind `target` has ended.
   ///
-  /// Mirrors `ActorRef.isTerminated` from inside an actor: a handle reports
-  /// false while its actor runs and true once the actor has stopped. A handle
-  /// to a restarted actor keeps reporting false after the restart. A handle of
-  /// another system, or the reply address of an `ask`, has no cell here and
-  /// reports true, the same limit `watch` documents.
+  /// Mirrors `ActorRef.isTerminated` from inside an actor, and answers as
+  /// [`ActorSystem::is_actor_terminated`](crate::kernel::actor::actor_system::ActorSystem::is_actor_terminated)
+  /// does, with the same limits: false until the mailbox of the actor is
+  /// closed, whatever the actor does, also after a restart.
   pub fn is_terminated(&self, target: &ActorRef) -> bool {
     self.shared.is_actor_terminated(target)
   }

@@ -17,18 +17,15 @@
 //! A finite state machine that runs as an actor.
 
 use alloc::{boxed::Box, string::String, vec::Vec};
+use core::cell::RefCell;
 use core::time::Duration;
-
-use portable_atomic::{AtomicU64, Ordering};
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::fsm::construction::InitialTransition;
 use crate::kernel::actor::fsm::make_transition::{Termination, TerminationHandler};
+use crate::kernel::actor::fsm::named_timers::NamedTimers;
 use crate::kernel::actor::fsm::state::UnhandledChange;
-#[cfg(feature = "test-support")]
-use crate::kernel::actor::fsm::view::FsmTimerOp;
-use crate::kernel::actor::fsm::view::FsmTimerState;
 use crate::kernel::actor::fsm::CurrentState;
 use crate::kernel::actor::fsm::FsmState;
 use crate::kernel::actor::fsm::FsmStopReason;
@@ -46,19 +43,15 @@ use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::{actor_ref::ActorRef, supervision::ActorError};
 use crate::kernel::message::Message;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
-use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(all(test, feature = "test-support"))]
 #[path = "fsm_value_test.rs"]
 mod tests;
 
-use crate::kernel::actor::fsm::timer_flush::TimerFlushGuard;
 use crate::kernel::actor::BeforeInstallToken;
 
 use crate::kernel::actor::fsm::logging::LogRecorder;
 #[cfg(feature = "test-support")]
-use crate::kernel::actor::fsm::view;
 use crate::kernel::actor::fsm::FsmTimerMode;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::FsmDataCloner;
@@ -73,9 +66,6 @@ use core::any;
 use core::any::Any;
 use core::fmt;
 const SOME_MAX_FINITE_DURATION: Duration = Duration::from_nanos(i64::MAX as u64);
-
-/// The counter machine instance identities come from.
-static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(1);
 
 /// A state function: answers an event in one state, or returns `None` when it
 /// does not handle the event.
@@ -125,13 +115,14 @@ struct ListenerTerminated(ActorRef);
 /// `goto`, `stay`, and `using`, transition notices to handlers and to
 /// subscribed listeners, `when_unhandled`, and replies recorded with
 /// `replying`, and the handler [`on_termination`](Self::on_termination)
-/// calls when the machine stops. Named timers and the
-/// state timeout are driven by the executor's deadline index: the
-/// machine keeps the live timer table, the generations, and the
-/// judgement of firing marks in `receive`, and the executor sends a
-/// mark when a deadline comes. Under the `test-support` feature a
-/// machine a test holds by a handle also mirrors its timers into the
-/// handle, and the test's control messages drive the same table.
+/// calls when the machine stops. The machine holds its named timers
+/// itself: each one is a reservation on the system's scheduler, which
+/// sends the machine a message when the time has come. The state timeout
+/// is driven by the executor's deadline index, which sends one too. The
+/// machine judges both in `receive` by the generation they carry. Under
+/// the `test-support` feature a machine a test holds by a handle also
+/// notes the names of its running timers in the handle, and the test's
+/// control messages start and cancel the same timers.
 pub struct Fsm<S, D> {
   pub(super) current: Option<(S, D)>,
   state_functions: Vec<(S, StateFunction<S, D>)>,
@@ -145,11 +136,10 @@ pub struct Fsm<S, D> {
   pub(super) initial_transition_done: bool,
   pub(super) initial_transition: Option<InitialTransition<S, D>>,
   pub(super) initial_termination: Option<Option<TerminationHandler<S, D>>>,
-  pub(super) initial_failure_mark: Option<usize>,
-  pub(super) tick_duration: Option<Duration>,
   pub(super) started: bool,
-  pub(super) timer_state: Arc<LockCell<FsmTimerState>>,
-  pub(super) instance_id: u64,
+  /// The named timers. The handlers start and cancel them through a shared
+  /// [`FsmView`], one call at a time.
+  pub(super) timers: RefCell<NamedTimers>,
   pub(super) state_generation: u64,
   pub(super) stop_reason: Option<FsmStopReason>,
   state_display: Option<fn(&S) -> String>,
@@ -183,11 +173,8 @@ where
       initial_transition_done: false,
       initial_transition: None,
       initial_termination: None,
-      initial_failure_mark: None,
       started: false,
-      tick_duration: None,
-      timer_state: Arc::new(LockCell::new(SpinLockFactory.new_lock(), "Fsm::timer_state", FsmTimerState::new())),
-      instance_id: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
+      timers: RefCell::new(NamedTimers::new()),
       state_generation: 0,
       stop_reason: None,
       state_display: None,
@@ -224,8 +211,8 @@ where
   /// The handle starts over for this instance: its snapshot becomes the
   /// state the machine starts in, so a test reads the starting state from
   /// the moment the machine exists, before any message and whether or
-  /// not [`initialize`](Self::initialize) is called, and its timer
-  /// records are emptied, as a restarted machine holds no timers. The
+  /// not [`initialize`](Self::initialize) is called, and it names no
+  /// timer, as a restarted machine holds none. The
   /// factory a test wraps calls this once per (re)creation with the same
   /// handle, so the handle's sequence numbers and generation counter run
   /// on across a restart.
@@ -249,6 +236,8 @@ where
     handle.install(self.current.as_ref().map(|(state, data)| (state, data)), cloner);
     let state_names: Vec<S> = self.state_functions.iter().map(|(name, _)| name.clone()).collect();
     handle.set_state_names(state_names);
+    let noted = handle.clone();
+    self.timers.get_mut().report_to(Box::new(move |name, active| noted.set_timer_active(name, active)));
     self.handle = Some(handle);
   }
 
@@ -307,9 +296,7 @@ where
   /// the machine's view, so it can start and cancel named timers.
   ///
   /// Mirrors the part of `FSM.onTransition` that reads the machine
-  /// itself: the handler receives an [`FsmView`] whose timer table is
-  /// live, and the operations it makes are reflected into the
-  /// executor's deadline index when the handler returns. The view's
+  /// itself, through the [`FsmView`] the handler receives. The view's
   /// state name is the state the machine leaves, as the original runs
   /// its transition handlers before it updates the current state.
   pub fn on_transition_with_view<F>(&mut self, handler: F)
@@ -391,27 +378,16 @@ where
   /// Returns whether a named timer runs under `name`.
   ///
   /// Mirrors `FSM.isTimerActive`, which a Pekko subclass reads from any
-  /// of its methods, `preRestart` and `postStop` included. It reads the
-  /// same live table as [`FsmView::is_timer_active`], so it answers
+  /// of its methods, `preRestart` and `postStop` included. It answers as
+  /// [`FsmView::is_timer_active`] does:
   /// `false` once `terminate` has ended the timers, once a single timer's
   /// message has been received, and after the timer is cancelled.
   pub fn is_timer_active(&self, name: &str) -> bool {
-    self.timer_state.with(|state| state.timers.iter().any(|(used, _)| used == name))
+    self.timers.borrow().is_active(name)
   }
 
   pub(super) fn has_state(&self, state: &S) -> bool {
     self.state_functions.iter().any(|(name, _)| name == state)
-  }
-
-  fn view(&self, context: &ActorContext<'_>) -> Option<FsmView<S>> {
-    let (state, _) = self.current.as_ref()?;
-    Some(FsmView::with_timers(
-      self.listeners.len(),
-      state.clone(),
-      self.timer_state.clone(),
-      Some(context.fsm_clock_source()),
-      context.scheduler_tick_duration(),
-    ))
   }
 
   /// Formats a state for missing-state errors and unhandled-event warnings.
@@ -429,8 +405,8 @@ where
     FsmStopReason::failure(format!("Next state {} does not exist", self.state_text(state)))
   }
 
-  /// Applies one answered state: flushes the timer operations, runs
-  /// the move, and arms the state timer the move selects. Returns the
+  /// Applies one answered state: runs the move and arms the state timer
+  /// the move selects. Returns the
   /// `whenUnhandled` change the state carries; the caller applies it
   /// with [`apply_unhandled_change`](Self::apply_unhandled_change), so
   /// a caller that offers the event once more can hold the change
@@ -443,7 +419,7 @@ where
   /// state was registered with arms, if it has one.
   ///
   /// A state that carries a stop reason takes Pekko's `applyState` path
-  /// instead: the flush that follows the handler runs once, the replies
+  /// instead: the replies
   /// are sent to the event's sender in the order they were recorded, and
   /// `terminate` records the reason and ends the timers. `makeTransition`
   /// does not run, so no transition handler, listener, state timer, or
@@ -455,7 +431,6 @@ where
     sender: ActorRef,
   ) -> Option<UnhandledChange<S, D>> {
     let (target, data, replies, timeout, stop_reason, unhandled) = next.into_parts();
-    self.flush_timer_ops(context);
     if let Some(reason) = stop_reason {
       let self_ref = context.self_ref();
       for reply in replies {
@@ -467,7 +442,6 @@ where
       return unhandled;
     }
     let moved = self.make_transition(context, target.clone(), data, replies, sender);
-    self.flush_timer_ops(context);
     if !moved {
       // A move into a state that does not exist runs the original's
       // `terminate(stay().withStopReason(Failure(...)))` on that path.
@@ -526,53 +500,42 @@ where
   /// timers from the handler of the event that names the state (and,
   /// for one case, from the transition into it), and the port's state
   /// functions are written the same way. The second answer's move,
-  /// data, replies, and timeout are not applied; only its timer
-  /// operations and its `whenUnhandled` change are, because the first
-  /// answer already decided the move.
+  /// data, replies, and timeout are not applied; only its
+  /// `whenUnhandled` change is, because the first answer already decided
+  /// the move. The timers the second handler starts and cancels stand.
   pub(super) fn offer_event(&mut self, context: &mut ActorContext<'_>, event: &Message, reoffer: bool) -> bool {
-    // The guard flushes the timer operations the handlers queued if one
-    // of them panics, before the executor reads the failure: a cancel
-    // takes effect and a start is scheduled at its call time, as
-    // Pekko's `startTimer` and `cancelTimer` reach the scheduler at
-    // once. The normal path flushes itself, so the guard is disarmed.
-    let mut guard = TimerFlushGuard { fsm: &mut *self, context: &mut *context, active: true };
-    let Some(handling_state) = guard.fsm.current.as_ref().map(|(state, _)| state.clone()) else {
-      guard.active = false;
+    let Some(handling_state) = self.current.as_ref().map(|(state, _)| state.clone()) else {
       return false;
     };
-    let sender = guard.context.sender();
-    let Some(next) = guard.fsm.apply_event(guard.context, event) else {
-      guard.fsm.apply_unhandled(guard.context, event);
-      guard.active = false;
+    let sender = context.sender();
+    let Some(next) = self.apply_event(context, event) else {
+      self.apply_unhandled(context, event);
       return false;
     };
     let target = next.target_ref().cloned();
-    let mut final_change = guard.fsm.apply_next(guard.context, next, sender);
+    let mut final_change = self.apply_next(context, next, sender);
     if reoffer {
       if let Some(entered) = target {
         let now_in_entered = entered != handling_state
-          && guard.fsm.event_names_state(event, &entered)
-          && guard.fsm.current.as_ref().is_some_and(|(state, _)| state == &entered);
+          && self.event_names_state(event, &entered)
+          && self.current.as_ref().is_some_and(|(state, _)| state == &entered);
         if now_in_entered {
           // The first answer's `whenUnhandled` change is still held
           // back here: a change takes effect from the next event, so
           // the second offer of this event reads the fallback that
-          // stood when the event arrived. The timer operations the
-          // second offer makes are flushed whether it answers or
-          // not, and a change the second answer carries replaces the
-          // first answer's as the one that takes effect.
-          if let Some(second) = guard.fsm.apply_event(guard.context, event) {
+          // stood when the event arrived. A change the second answer
+          // carries replaces the first answer's as the one that takes
+          // effect.
+          if let Some(second) = self.apply_event(context, event) {
             let (_, _, _, _, _, unhandled) = second.into_parts();
             if unhandled.is_some() {
               final_change = unhandled;
             }
           }
-          guard.fsm.flush_timer_ops(guard.context);
         }
       }
     }
-    guard.fsm.apply_unhandled_change(final_change);
-    guard.active = false;
+    self.apply_unhandled_change(final_change);
     true
   }
 
@@ -592,10 +555,10 @@ where
   }
 
   fn apply_event(&mut self, context: &mut ActorContext<'_>, event: &Message) -> Option<FsmState<S, D>> {
-    let view = self.view(context)?;
     let (state, data) = self.current.as_ref()?;
     let state = state.clone();
     assert!(self.has_state(&state), "key not found: {}", self.state_text(&state));
+    let view = FsmView::new(self.listeners.len(), state.clone(), &self.timers);
     let mut result = None;
     for (_, function) in self.state_functions.iter_mut().filter(|(name, _)| name == &state) {
       if let Some(next) = function(context, &view, event, data) {
@@ -677,25 +640,6 @@ where
     }
   }
 
-  /// Runs one event through the state functions and the move it answers,
-  /// as the ordinary path of `receive` does.
-  #[cfg(feature = "test-support")]
-  fn process_event(&mut self, context: &mut ActorContext<'_>, event: &Message) {
-    // A timer receipt's event runs through the same guarded path as an
-    // ordinary one, so a handler's panic still reflects the timer
-    // operations it made before it failed.
-    let mut guard = TimerFlushGuard { fsm: &mut *self, context: &mut *context, active: true };
-    let sender = guard.context.sender();
-    match guard.fsm.apply_event(guard.context, event) {
-      | Some(next) => {
-        let change = guard.fsm.apply_next(guard.context, next, sender);
-        guard.fsm.apply_unhandled_change(change);
-      },
-      | None => guard.fsm.apply_unhandled(guard.context, event),
-    }
-    guard.active = false;
-  }
-
   /// Carries out one control message from the test that drives this
   /// machine, in mailbox order, as the design of the `TestFSMRef` port
   /// records. Timer operations and the sentinel leave the state timer
@@ -720,15 +664,7 @@ where
         if let Some(target) = target {
           had_target = true;
           let sender = context.sender();
-          let mut guard = TimerFlushGuard { fsm: &mut *self, context: &mut *context, active: true };
-          applied = guard.fsm.make_transition(guard.context, Some(target), data, Vec::new(), sender);
-          guard.active = false;
-          let flush_result = guard.fsm.flush_timer_ops_result(guard.context);
-          drop(guard);
-          match flush_result {
-            | Ok(()) => {},
-            | Err(message) => panic!("{message}"),
-          }
+          applied = self.make_transition(context, Some(target), data, Vec::new(), sender);
         }
         if applied {
           // A timeout over the limit, and `Long.MaxValue` nanoseconds,
@@ -749,77 +685,20 @@ where
         self.note_processed(*sequence);
       },
       | FsmControl::StartTimer { sequence, name, kind, message, delay } => {
-        // A timer a test starts stands in the same live table and the
-        // same executor index as a timer a handler starts through a
-        // view, so the executor is the one place that fires it, and a
-        // cancel from either side reaches it.
-        //
-        // A delay over the limit starts nothing on the actor's side:
-        // Pekko's `TestFSMRef` throws in the calling test, after the
-        // old timer of the same name has been cancelled in the
-        // executor, while its entry stays in the live table.
-        //
-        // A repeating timer of zero period is rejected the same way:
-        // Pekko's scheduler throws `checkPeriod` after `startTimer`
-        // cancelled the old timer, and the entry stays.
         let mode = match kind {
           | FsmTimerKind::Single => FsmTimerMode::Single,
           | FsmTimerKind::FixedDelay => FsmTimerMode::FixedDelay,
           | FsmTimerKind::FixedRate => FsmTimerMode::FixedRate,
         };
-        // `TestFSMRef` goes through `startTimer`, which logs first.
-        view::note_setting(&self.timer_state, name, message, *delay, mode);
-        let invalid_period = matches!(kind, FsmTimerKind::FixedDelay | FsmTimerKind::FixedRate) && delay.is_zero();
-        if invalid_period || check_max_delay(tick_duration, *delay).is_err() {
-          {
-            self.timer_state.with(|state| {
-              state.named_timer_gen += 1;
-              if state.timers.iter().any(|(used, _)| used == name) {
-                state.pending_ops.push(FsmTimerOp::CancelExecutorOnly { name: name.clone() });
-              }
-            });
-          }
-          self.flush_timer_ops(context);
-          self.note_processed(*sequence);
-          return;
-        }
-        {
-          self.timer_state.with(|state| state.start(name, message.clone(), *delay, mode, None));
-        }
-        self.flush_timer_ops(context);
+        self.timers.get_mut().start(name, message.clone(), *delay, mode);
         self.note_processed(*sequence);
       },
       | FsmControl::CancelTimer { sequence, name } => {
-        // The cancel goes through the same table and the same queued
-        // operation as a handler's cancel, so flushing it removes the
-        // executor's deadline and the handle's record together.
-        {
-          self.timer_state.with(|state| state.cancel(name));
-        }
-        self.flush_timer_ops(context);
+        self.timers.get_mut().cancel(name);
         self.note_processed(*sequence);
       },
       | FsmControl::Sentinel { sequence } => {
         self.note_processed(*sequence);
-      },
-      | FsmControl::TimerMark { name, generation } => {
-        // The mark is judged against the one live table, as the
-        // executor's mark is.
-        let accepted = self.timer_state.with(|state| state.live(name, *generation));
-        if let Some((mode, message)) = accepted {
-          if mode == FsmTimerMode::Single {
-            self.timer_state.with(|state| state.timers.retain(|(used, _)| used != name));
-            if let Some(handle) = &self.handle {
-              handle.remove_timer_record(name);
-            }
-          }
-          // A timer receipt is an ordinary receipt for the state timer:
-          // it cancels it and advances the generation, as Pekko's does.
-          self.cancel_state_timer_with_context(context);
-          let before = self.before_processing(context, &message, |_| format!("timer {name}"));
-          self.process_event(context, &message);
-          self.after_processing(context, before);
-        }
       },
     }
   }
@@ -833,7 +712,7 @@ where
   /// the move actually entered was registered with is selected, if
   /// it has one; a state with no registered timeout arms nothing.
   /// The result goes only into this request's own reply slot, and
-  /// only once the move and the timer flush have succeeded; a
+  /// only once the move has succeeded; a
   /// selected timeout over the limit arms nothing and is reported
   /// in that reply instead, and a move into a state with no state
   /// function terminates the machine and still counts as processed,
@@ -862,15 +741,7 @@ where
     }
     let missing_reason = self.missing_state_reason(&target);
     let sender = context.sender();
-    let mut guard = TimerFlushGuard { fsm: &mut *self, context: &mut *context, active: true };
-    let applied = guard.fsm.make_transition(guard.context, Some(target), data, Vec::new(), sender);
-    guard.active = false;
-    let flush_result = guard.fsm.flush_timer_ops_result(guard.context);
-    drop(guard);
-    match flush_result {
-      | Ok(()) => {},
-      | Err(message) => panic!("{message}"),
-    }
+    let applied = self.make_transition(context, Some(target), data, Vec::new(), sender);
     if applied {
       let selected = match request.timeout {
         | Some(timeout) => Some(timeout),
@@ -933,23 +804,12 @@ where
       return;
     }
     self.initial_transition_done = true;
+    self.read_debug_event(context);
     if !self.start_constructed(context) && self.initialized {
       let Some(init) = self.initial_transition.take() else {
         return;
       };
-      // The guard flushes the timer operations the transition queued
-      // if a handler panics, so a candidate that fails here keeps the
-      // timers it reserved, as a constructor failure in Pekko leaves
-      // them standing to fire at the stopped actor.
-      let mut guard = TimerFlushGuard { fsm: &mut *self, context: &mut *context, active: true };
-      guard.fsm.run_initial_handlers(guard.context, &init.state, init.data.as_ref(), init.handler_count);
-      guard.active = false;
-      let flush_result = guard.fsm.flush_timer_ops_result(guard.context);
-      drop(guard);
-      match flush_result {
-        | Ok(()) => {},
-        | Err(message) => panic!("{message}"),
-      }
+      self.run_initial_handlers(context, &init.state, init.data.as_ref(), init.handler_count);
       if let Some(duration) = init.timeout {
         self.arm_state_timer_with_context(context, duration);
       }
@@ -963,7 +823,6 @@ where
   D: Send + 'static,
 {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.resolve_debug_event(context);
     self.run_initial_transition(context);
     #[cfg(feature = "test-support")]
     if let Some(handle) = &self.handle {
@@ -978,15 +837,13 @@ where
     context: &mut ActorContext<'_>,
     _token: BeforeInstallToken,
   ) -> Result<(), ActorError> {
-    self.resolve_debug_event(context);
     self.run_initial_transition(context);
     Ok(())
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    // What the machine's own methods left outside a handler (an
-    // `initialize` after the start, a timer started or cancelled) takes
-    // effect before this message, whatever it is.
+    // An `initialize` after the start takes effect before this message,
+    // whatever it is.
     self.run_deferred(context);
     if let Some(subscribe) = message.downcast_ref::<SubscribeTransitionCallBack>() {
       let listener = subscribe.0.clone();
@@ -1005,29 +862,18 @@ where
       return Ok(());
     }
     if let Some(mark) = message.downcast_ref::<FsmTimerMark>() {
-      match mark.clone() {
-        | FsmTimerMark::Named { instance_id, name, generation } => {
-          if instance_id != self.instance_id {
+      match mark {
+        | FsmTimerMark::Named { owner, name, generation, mode, message } => {
+          if !self.timers.get_mut().accept(owner, name, *generation, *mode) {
             return Ok(());
-          }
-          let accepted = self.timer_state.with(|state| state.live(&name, generation));
-          let Some((mode, timer_message)) = accepted else {
-            return Ok(());
-          };
-          if mode == FsmTimerMode::Single {
-            self.timer_state.with(|state| state.timers.retain(|(used, _)| used != &name));
-            #[cfg(feature = "test-support")]
-            if let Some(handle) = &self.handle {
-              handle.remove_timer_record(&name);
-            }
           }
           // A timer receipt is an ordinary receipt for the state
           // timer: it cancels it and advances the generation.
           self.cancel_state_timer_with_context(context);
-          self.offer_logged(context, &timer_message, false, |_| format!("timer {name}"));
+          self.offer_logged(context, message, false, |_| format!("timer {name}"));
         },
-        | FsmTimerMark::StateTimeout { generation, .. } => {
-          if self.state_generation != generation {
+        | FsmTimerMark::StateTimeout { generation } => {
+          if self.state_generation != *generation {
             return Ok(());
           }
           // The receipt itself neither cancels the state timer nor
@@ -1064,23 +910,17 @@ where
   }
 
   fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    // The timer operations a handler queued before it panicked reach
-    // the executor before `terminate` runs, as Pekko's `startTimer`
-    // and `cancelTimer` reach the scheduler at once: a cancel queued
-    // before a panic takes effect, and a start queued before a panic
-    // is scheduled and then follows the stop reason. `terminate`
-    // itself runs only while no stop reason is recorded, so a timer
+    // `terminate` runs only while no stop reason is recorded, so a timer
     // left behind by a machine that recorded one fires once at the
     // stopped actor. The plain `post_stop` cleanup runs as well, so a
     // stop through either hook leaves the same state behind.
     self.run_deferred(context);
-    self.flush_timer_ops(context);
     self.terminate(context, None, None, Termination::Stop(FsmStopReason::Shutdown));
     self.post_stop()
   }
 
   fn post_stop(&mut self) -> Result<(), ActorError> {
-    // The live table and the timer records are `terminate`'s work,
+    // The timers are `terminate`'s work,
     // which `post_stop_with_context` has already run: a machine whose
     // stop reason is recorded keeps them, as the original does. Only
     // the snapshot is emptied here, so a restarted machine starts

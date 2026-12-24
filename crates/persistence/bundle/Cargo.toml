@@ -33,11 +33,27 @@ fraktor-persistence-port = { workspace = true }
 fraktor-persistence-testkit = { workspace = true }
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
-tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+serde_json = "1.0"
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
+
+[[test]]
+name = "operation_timeouts"
+path = "tests/operation_timeouts/main.rs"
+required-features = ["tokio"]
 
 [[test]]
 name = "persistence_bundle_spec"
 path = "tests/persistence_bundle_spec.rs"
+required-features = ["std"]
+
+[[test]]
+name = "snapshot_retention_spec"
+path = "tests/snapshot_retention_spec.rs"
+required-features = ["std"]
+
+[[test]]
+name = "replay_max_spec"
+path = "tests/replay_max_spec.rs"
 required-features = ["std"]
 
 [[test]]

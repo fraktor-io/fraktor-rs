@@ -16,16 +16,20 @@
 
 use std::{
   env, fs, io,
+  num::NonZeroUsize,
   path::{Path, PathBuf},
   process,
-  sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+  sync::{
+    atomic::{AtomicU64, AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
   time::Duration,
 };
 
 use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
 use fraktor_persistence_testkit::dilated;
 
-use super::LocalSnapshotStore;
+use super::{LocalSnapshotStore, SnapshotLoadFailure};
 use crate::{driver::SyncDriver, storage::atomic_io::sync_dir};
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
@@ -70,7 +74,7 @@ fn snapshot(pid: &str, seq: u64, ts: u64) -> SnapshotRecord {
 fn failed_delete_dir_sync_preserves_pending_sync_until_retry_succeeds() {
   let dir = TempDir::new("delete-dir-sync");
   let drv = driver();
-  let mut store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+  let store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
   let snap = snapshot("orders", 1, 100);
   drv.drive(store.save_snapshot(snap)).expect("driver").expect("save snapshot");
 
@@ -149,7 +153,7 @@ fn failed_delete_dir_sync_preserves_pending_sync_until_retry_succeeds() {
 fn public_delete_and_save_clear_pending_dir_sync_after_failed_delete_sync() {
   let dir = TempDir::new("delete-sync-public-retry");
   let drv = driver();
-  let mut store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+  let store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
   let s1 = snapshot("payments", 1, 100);
   let s2 = snapshot("payments", 2, 200);
   let s3 = snapshot("payments", 3, 300);
@@ -260,4 +264,166 @@ fn failed_save_dir_sync_blocks_load_and_noop_delete_until_sync_succeeds() {
     drv.drive(reopened.load_snapshot("orders", SnapshotSelection::latest())).expect("driver").expect("load"),
     Some(s2)
   );
+}
+
+type Loaded = Result<Option<u64>, SnapshotError>;
+
+fn load(store: &LocalSnapshotStore, pid: &str) -> Loaded {
+  let loaded = driver().drive(store.load_snapshot(pid, SnapshotSelection::latest())).expect("driver");
+  loaded.map(|record| record.map(|snapshot| snapshot.sequence_nr))
+}
+
+/// Damages a snapshot so that its error names `kind`.
+fn damage(path: &Path, kind: u8) {
+  let mut bytes = fs::read(path).expect("a saved snapshot");
+  match kind {
+    | 0 => bytes.truncate(3),
+    | 1 => bytes[0] ^= 0xFF,
+    | _ => *bytes.last_mut().expect("a frame") ^= 0xFF,
+  }
+  fs::write(path, bytes).expect("damage a snapshot");
+}
+
+/// Reports of a store: the sequence number, the error, and the remaining attempts.
+type Reports = Arc<Mutex<Vec<(u64, String, usize)>>>;
+
+/// Opens a store with the snapshots 1 to `saved` of `orders`. After a failure to read snapshot `N`,
+/// `after_failure(N)` names the snapshots to delete.
+fn store_with(
+  dir: &TempDir,
+  max_load_attempts: usize,
+  saved: u64,
+  after_failure: impl Fn(u64) -> Vec<u64> + Send + Sync + 'static,
+) -> (LocalSnapshotStore, Reports) {
+  let reports = Reports::default();
+  let (sink, root) = (Arc::clone(&reports), dir.path().to_path_buf());
+  let attempts = NonZeroUsize::new(max_load_attempts).expect("not zero");
+  let store = LocalSnapshotStore::open_with(dir.path(), attempts, move |failure| {
+    assert_eq!((failure.persistence_id, failure.timestamp_millis), ("orders", failure.sequence_nr));
+    let report = (failure.sequence_nr, failure.error.to_string(), failure.remaining_attempts);
+    sink.lock().expect("reports").push(report);
+    for seq in after_failure(failure.sequence_nr) {
+      let suffix = format!("_{seq:020}_{seq:020}.snap");
+      for entry in fs::read_dir(&root).expect("list the store") {
+        let path = entry.expect("a store entry").path();
+        if path.to_string_lossy().ends_with(&suffix) {
+          fs::remove_file(path).expect("delete a snapshot");
+        }
+      }
+    }
+  })
+  .expect("open snapshot store");
+  for seq in 1..=saved {
+    driver().drive(store.save_snapshot(snapshot("orders", seq, seq))).expect("driver").expect("save snapshot");
+  }
+  (store, reports)
+}
+
+/// Loads after the `damaged` newest of the snapshots 1 to `saved` were damaged, each in another way.
+fn load_with_damaged(max_load_attempts: usize, saved: u64, damaged: u64) -> (Loaded, Vec<(u64, String, usize)>) {
+  let dir = TempDir::new("damaged");
+  let (store, reports) = store_with(&dir, max_load_attempts, saved, |_| Vec::new());
+  for (kind, seq) in (saved - damaged + 1..=saved).rev().enumerate() {
+    damage(&store.core.snapshot_path("orders", seq, seq), kind as u8);
+  }
+  let loaded = load(&store, "orders");
+  let reports = reports.lock().expect("reports").clone();
+  (loaded, reports)
+}
+
+#[test]
+fn load_tries_the_newest_snapshots_and_reports_each_failure() {
+  let default = LocalSnapshotStore::DEFAULT_MAX_LOAD_ATTEMPTS.get();
+  assert_eq!(default, 3);
+  assert_eq!(load_with_damaged(default, 5, 0), (Ok(Some(5)), Vec::new()));
+
+  let (loaded, reports) = load_with_damaged(default, 5, 2);
+  assert_eq!(loaded, Ok(Some(3)));
+  assert_eq!(reports.iter().map(|(seq, _, left)| (*seq, *left)).collect::<Vec<_>>(), [(5, 2), (4, 1)]);
+
+  // The last of three different errors is the one that the load returns.
+  let (loaded, reports) = load_with_damaged(default, 5, 3);
+  assert_eq!(reports.iter().map(|(seq, _, left)| (*seq, *left)).collect::<Vec<_>>(), [(5, 2), (4, 1), (3, 0)]);
+  let errors: Vec<_> = reports.into_iter().map(|(_, error, _)| error).collect();
+  assert!(errors[0] != errors[2] && errors[1] != errors[2], "{errors:?}");
+  assert_eq!(loaded, Err(SnapshotError::IoFailure(errors[2].as_str().into())));
+
+  // Fewer snapshots than attempts.
+  let (loaded, reports) = load_with_damaged(default, 2, 2);
+  assert_eq!(reports.iter().map(|(seq, _, left)| (*seq, *left)).collect::<Vec<_>>(), [(2, 1), (1, 0)]);
+  assert_eq!(loaded, Err(SnapshotError::IoFailure(reports[1].1.as_str().into())));
+}
+
+#[test]
+fn load_tries_as_many_snapshots_as_the_store_was_opened_with() {
+  for attempts in 2..=4 {
+    for damaged in 0..=4 {
+      let (loaded, reports) = load_with_damaged(attempts, 5, damaged as u64);
+      assert_eq!(loaded.ok(), (damaged < attempts).then_some(Some(5 - damaged as u64)), "{attempts}, {damaged}");
+      let left: Vec<_> = reports.iter().map(|(_, _, left)| *left).collect();
+      let expected: Vec<_> = (0..damaged.min(attempts)).map(|failed| (attempts - failed - 1).min(4 - failed)).collect();
+      assert_eq!(left, expected, "{attempts}, {damaged}");
+    }
+  }
+}
+
+#[test]
+fn a_store_does_not_open_with_a_single_load_attempt() {
+  let dir = TempDir::new("single-attempt");
+  let refused = LocalSnapshotStore::open_with(dir.path(), NonZeroUsize::MIN, |_| ()).err().expect("one attempt");
+  assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
+  assert_eq!(refused.to_string(), "max_load_attempts must be at least 2");
+  // The refused call holds no lock on the directory.
+  LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+}
+
+#[test]
+fn a_snapshot_deleted_during_the_load_is_a_failed_attempt() {
+  let dir = TempDir::new("deleted-attempt");
+  let (store, reports) = store_with(&dir, 3, 5, |failed| if failed == 5 { vec![4] } else { Vec::new() });
+  damage(&store.core.snapshot_path("orders", 5, 5), 0);
+  damage(&store.core.snapshot_path("orders", 3, 3), 1);
+  let loaded = load(&store, "orders");
+  let reports = reports.lock().expect("reports").clone();
+  assert_eq!(reports.iter().map(|(seq, _, left)| (*seq, *left)).collect::<Vec<_>>(), [(5, 2), (4, 1), (3, 0)]);
+  assert_eq!(loaded, Err(SnapshotError::IoFailure(reports[2].1.as_str().into())));
+}
+
+#[test]
+fn load_lists_the_files_again_when_the_last_snapshot_tried_was_deleted() {
+  let dir = TempDir::new("deleted-last");
+  let (store, reports) = store_with(&dir, 2, 5, |failed| if failed == 5 { vec![4] } else { Vec::new() });
+  damage(&store.core.snapshot_path("orders", 5, 5), 0);
+  assert_eq!(load(&store, "orders"), Ok(Some(3)));
+  let reports = reports.lock().expect("reports").clone();
+  assert_eq!(reports.iter().map(|(seq, _, left)| (*seq, *left)).collect::<Vec<_>>(), [(5, 1), (4, 0), (5, 1)]);
+}
+
+#[test]
+fn a_snapshot_of_another_entity_is_no_attempt() {
+  let dir = TempDir::new("other-entity");
+  let attempts = NonZeroUsize::new(2).expect("not zero");
+  let store = LocalSnapshotStore::open_with(dir.path(), attempts, |failure| panic!("{failure}")).expect("open");
+  let (pid, other) = ("a".repeat(65), "b".repeat(65));
+  for record in [snapshot(&pid, 1, 1), snapshot(&other, 2, 2), snapshot(&other, 3, 3)] {
+    driver().drive(store.save_snapshot(record)).expect("driver").expect("save snapshot");
+  }
+  // Long identifiers are hashed, so that two of them can share a file name.
+  for seq in [2, 3] {
+    fs::rename(store.core.snapshot_path(&other, seq, seq), store.core.snapshot_path(&pid, seq, seq)).expect("rename");
+  }
+  assert_eq!(load(&store, &pid), Ok(Some(1)));
+}
+
+#[test]
+fn a_load_failure_reads_like_the_line_in_the_log_of_pekko() {
+  let error = io::Error::other("disk full");
+  let failure = SnapshotLoadFailure {
+    persistence_id: "orders",
+    sequence_nr: 5,
+    timestamp_millis: 7,
+    error: &error,
+    remaining_attempts: 2,
+  };
+  assert_eq!(failure.to_string(), "Error loading snapshot [orders, 5, 7], remaining attempts: [2]: disk full");
 }

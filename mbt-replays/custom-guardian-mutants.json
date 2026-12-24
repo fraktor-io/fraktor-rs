@@ -3,13 +3,11 @@
   "source": "crates/actor/bundle/tests/custom_guardian_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
-  "mode": "fixture",
+  "role": "negative",
+  "mode": "quint-connect",
   "package": "fraktor-actor",
   "target": "custom_guardian_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "generator": "scripts/quint_run_fixtures.py",
-  "role": "negative",
-  "test": "custom_guardian_replay_rejects_the_guardian_end_keeps_system_mutant",
-  "fixture": "crates/actor/bundle/tests/custom_guardian_guardian_end_keeps_system_traces.json"
+  "test": "each_broken_step_differs_at_its_input_when_driven_by_hand",
+  "job": "quint",
+  "step": "Actor bundle MBT"
 }

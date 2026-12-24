@@ -64,6 +64,13 @@ pub(crate) trait ErasedInterceptorBehavior<O: 'static>: Send + Sync {
   /// `None` when it has none of them.
   fn without_interceptors(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> Option<Behavior<O>>;
 
+  /// Returns this stack with its innermost behavior replaced, or `None` when the interceptor changes
+  /// the message type.
+  fn map_innermost(&self, map: &mut dyn FnMut(Behavior<O>) -> Behavior<O>) -> Option<Behavior<O>>;
+
+  /// Returns this stack with the behavior `depth` interceptors below the nested one replaced.
+  fn map_nested(&self, depth: usize, map: &mut dyn FnMut(Box<dyn Any>) -> Box<dyn Any>) -> Behavior<O>;
+
   /// Formats this intercepted behavior for `Debug`.
   fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result;
 }

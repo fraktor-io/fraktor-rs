@@ -16,13 +16,15 @@
 
 //! The library's own check before it posts to a system's shard boundary.
 
+use alloc::boxed::Box;
+use fraktor_actor_port::sync::RawLock;
 use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
-use crate::kernel::executor::{ShardBoundary, SharedTables};
-use crate::kernel::message::Envelope;
+use crate::kernel::executor::{SettleAttention, ShardBoundary, SharedTables};
+use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
 
 /// Whether a system still hands envelopes to the shard boundary it was
@@ -45,6 +47,8 @@ pub(crate) struct BoundaryGate {
   wait_drivers: Option<Arc<WaitDrivers>>,
   /// The tables of the system behind the gate, once they exist.
   owner: Option<Arc<spin::Once<Weak<SharedTables>>>>,
+  /// Whether a caller sleeps until the end of the system has moved on.
+  attention: Option<Arc<SettleAttention>>,
   /// The dead letters of the gate's system, which a message sent without a
   /// sender to a handle behind the gate names as its sender.
   dead_letters: Weak<ActorRef>,
@@ -59,6 +63,7 @@ impl BoundaryGate {
       #[cfg(feature = "blocking-api")]
       wait_drivers: None,
       owner: None,
+      attention: None,
       dead_letters: Weak::new(),
     }
   }
@@ -74,9 +79,22 @@ impl BoundaryGate {
     self
   }
 
+  /// The gate, knowing where its system announces the callers that wait for
+  /// its end.
+  pub(crate) fn with_attention(mut self, attention: Arc<SettleAttention>) -> Self {
+    self.attention = Some(attention);
+    self
+  }
+
   /// Returns the tables of the system behind the gate, while it exists.
   pub(crate) fn system_tables(&self) -> Option<Arc<SharedTables>> {
     self.owner.as_ref()?.get()?.upgrade()
+  }
+
+  /// Makes a lock with the factory of the system behind the gate, while the
+  /// system exists.
+  pub(crate) fn new_lock(&self) -> Option<Box<dyn RawLock>> {
+    self.system_tables().map(|tables| tables.locks.new_lock())
   }
 
   /// The gate, knowing the contexts whose blocking waits may drive its
@@ -105,17 +123,55 @@ impl BoundaryGate {
     self.dead_letters.upgrade().map(|dead_letters| dead_letters.as_ref().clone())
   }
 
+  /// Hands `message`, told to `nobody`, a reference that names no actor, to
+  /// the dead letter rules of the system on the sender's thread, and drops it
+  /// when the system is gone.
+  ///
+  /// The rules publish through the system's trampoline, as for a message to a
+  /// stopped actor. With the kernel's own, a `DeadLetter` that meets a
+  /// publication of another thread is published by that thread, maybe after
+  /// this returns (see [`ActorRef::tell`]).
+  ///
+  /// Pekko's `EmptyLocalActorRef` publishes the `DeadLetter` at the send
+  /// (`ActorRef.scala:650-692`) and does not ask whether the system has
+  /// terminated, so this does not read the gate.
+  pub(crate) fn send_to_nobody(&self, nobody: &ActorRef, message: Message, sender: ActorRef) {
+    if let Some(tables) = self.system_tables() {
+      tables.route_at_empty(message, sender, nobody.clone());
+    }
+  }
+
   /// Posts `envelope` to `boundary` while the system runs. Once the system
   /// has terminated, it routes the envelope through the system's dead letter
   /// rules instead, and drops it when the system's tables are gone.
+  ///
+  /// A system whose default dispatcher has an executor takes the envelope
+  /// into the list its pool runs, and the boundary never holds it: a pool
+  /// thread polls no boundary while the system runs, so an envelope put there
+  /// waited for a caller to drive the system (#2395).
+  ///
+  /// A caller that waits for the end takes what is posted off the boundary, so
+  /// a post wakes it (#2480).
   pub(crate) fn post(&self, boundary: &dyn ShardBoundary, envelope: Envelope) {
     if self.closed.load(Ordering::SeqCst) {
       match self.system_tables() {
-        | Some(tables) => tables.route_after_termination(envelope),
+        | Some(tables) => tables.route_to_dead_letters(envelope),
         | None => drop(envelope),
       }
       return;
     }
+    let left = match self.system_tables() {
+      | Some(tables) => tables.deliver_on_pool(envelope),
+      | None => Some(envelope),
+    };
+    let Some(envelope) = left else {
+      return;
+    };
     boundary.post(envelope);
+    if self.attention.as_ref().is_some_and(|attention| attention.has_sleepers_after_a_post()) {
+      if let Some(tables) = self.system_tables() {
+        tables.wake_waiters();
+      }
+    }
   }
 }

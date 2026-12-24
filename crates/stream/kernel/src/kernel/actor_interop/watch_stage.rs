@@ -84,7 +84,7 @@ impl<T: Send + 'static> FlowStage for WatchStage<T> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label(LABEL);
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let target = self.target.clone();
     logic.set_pre_start(move |cx| {
       let watched = target.clone();

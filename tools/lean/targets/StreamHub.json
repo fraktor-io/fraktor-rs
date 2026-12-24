@@ -1,0 +1,40 @@
+{
+  "rust_paths": [
+    "crates/stream/kernel-domain/Cargo.toml",
+    "crates/stream/kernel-domain/src/lib.rs",
+    "crates/stream/kernel-domain/src/hub.rs",
+    "crates/stream/kernel-domain/src/hub/partition_admission.rs",
+    "crates/stream/kernel-domain/src/hub/partition_intake.rs",
+    "crates/stream/kernel-domain/src/hub/partition_route.rs",
+    "crates/stream/kernel-domain/src/hub/producer_demand.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/StreamHub.lean",
+    "tools/lean/product/StreamHub/*"
+  ],
+  "axioms_file": "product/StreamHub/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/stream/kernel-domain",
+    "start_from": "crate::hub::partition_intake::PartitionIntake::new,crate::hub::partition_intake::PartitionIntake::on_registrations,crate::hub::partition_intake::PartitionIntake::releases_waiting,crate::hub::partition_intake::PartitionIntake::has_started,crate::hub::partition_intake::PartitionIntake::admit,crate::hub::partition_route::PartitionRoute::judge,crate::hub::producer_demand::ProducerDemand::new,crate::hub::producer_demand::ProducerDemand::threshold,crate::hub::producer_demand::ProducerDemand::take_one,crate::hub::producer_demand::ProducerDemand::on_read",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "StreamHub.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/StreamHub/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/StreamHub/Funs.lean"
+      }
+    ]
+  }
+}

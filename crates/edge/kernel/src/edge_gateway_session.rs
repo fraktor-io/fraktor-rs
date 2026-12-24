@@ -5,9 +5,13 @@
 use alloc::vec::Vec;
 
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeCreditBudget, EdgeProfile};
-use fraktor_edge_port::{EdgeLinkError, EdgeLinkPort};
+use fraktor_edge_port::{
+  frame::{EdgeFrame, EdgeFrameKind},
+  EdgeLinkError, EdgeLinkPort,
+};
 
 use crate::{
+  flow::SessionOffer,
   link_slot::LinkSlot,
   message::{EdgeMessage, EdgeTellOutcome},
   EdgeGatewayProxy,
@@ -15,13 +19,17 @@ use crate::{
 
 /// An [`EdgeGatewayProxy`] with the link that it currently uses. It decides when a connection ends.
 ///
-/// The session performs no I/O. Its host opens it with each new link, calls [`Self::exchange`] when
-/// frames have arrived or the send queue has run empty, and calls [`Self::close`] when the
-/// connection has ended.
+/// The session performs no I/O. Its host opens it with each new link once the first frame has
+/// arrived, and calls [`Self::exchange`] when more frames have arrived, the send queue has run
+/// empty, or the connection has ended.
 ///
-/// A link whose peer is gone should refuse frames with [`EdgeLinkError::Backpressure`] until the
-/// host calls [`Self::close`]. The session then still handles the frames that arrived before the
-/// end, and keeps new messages for the next connection.
+/// A link whose connection has ended should refuse frames with [`EdgeLinkError::Backpressure`],
+/// hand over the frames that arrived before the end, and only then report
+/// [`EdgeLinkError::Closed`]. The session then delivers those frames and keeps new messages for the
+/// next connection. It holds on to the link without closing it, because a device that has ended only
+/// its sending side still gets the frames that the link has accepted. The next connection ends that.
+/// An earlier link that ends late cannot affect the current one, because only the link itself reports
+/// its end.
 #[derive(Debug)]
 pub struct EdgeGatewaySession<L> {
   proxy: EdgeGatewayProxy,
@@ -32,7 +40,7 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
   /// Creates a session without a link.
   #[must_use]
   pub const fn new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self {
-    Self { proxy: EdgeGatewayProxy::new(profile, policy), link: LinkSlot(None) }
+    Self { proxy: EdgeGatewayProxy::new(profile, policy), link: LinkSlot::empty() }
   }
 
   /// Returns the state of the session with the device.
@@ -56,18 +64,37 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
   /// Tells whether the session holds a link. It gives the link up when the connection must end.
   #[must_use]
   pub const fn is_connected(&self) -> bool {
-    self.link.0.is_some()
+    self.link.link.is_some()
   }
 
   /// Returns the current link.
   pub const fn link_mut(&mut self) -> Option<&mut L> {
-    self.link.0.as_mut()
+    self.link.link.as_mut()
   }
 
-  /// Ends the current connection, if any, and uses `link` from now on.
-  pub fn open(&mut self, link: L) {
+  /// Uses `link` from now on if its first frame opens a session. Otherwise closes `link` and leaves
+  /// the current connection as it is.
+  ///
+  /// A device that has lost its connection may come back before the host has noticed the loss, so the
+  /// new link takes the place of the current one, which is closed. The messages that the current link
+  /// still hands over are returned. Frames that an earlier link had yet to write are lost. Messages
+  /// that wait are sent over the new link only.
+  #[must_use = "the returned messages are lost unless the host delivers them"]
+  pub fn open(&mut self, mut link: L) -> Vec<EdgeMessage> {
+    let Some(handshake) = received_handshake(&mut link) else {
+      link.close();
+      return Vec::new();
+    };
+    if let Some(current) = self.link_mut() {
+      current.close();
+    }
+    let delivered = self.exchange();
     self.end();
-    self.link.0 = Some(link);
+    self.link.fill(link);
+    if self.proxy.on_inbound(&handshake, &mut self.link).is_err_and(ends_connection) {
+      self.end();
+    }
+    delivered
   }
 
   /// Handles the frames that have arrived, sends messages that wait, gives the device credit for
@@ -85,7 +112,10 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
       }
     };
     let delivered = self.proxy.drain_delivered();
-    if polled.and_then(|()| self.grant_credits()).is_err_and(ends_connection) {
+    if polled == Err(EdgeLinkError::Closed) {
+      self.link.finish();
+      self.disconnect();
+    } else if polled.and_then(|()| self.grant_credits()).is_err_and(ends_connection) {
       self.end();
     }
     delivered
@@ -109,18 +139,14 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
     }
   }
 
-  /// Gives the link up after its connection has ended, and returns the messages that arrived before.
-  #[must_use = "the returned messages are lost unless the host delivers them"]
-  pub fn close(&mut self) -> Vec<EdgeMessage> {
-    let delivered = self.exchange();
-    self.end();
-    delivered
-  }
-
   /// Gives the link up for good, and returns the messages that were never sent.
+  ///
+  /// The link is dropped without being closed, so the transport aborts the connection. A link whose
+  /// device has ended its sending side still gets its accepted frames written.
   #[must_use = "the returned messages are lost unless the host sends them to dead letters"]
   pub fn stop(&mut self) -> Vec<EdgeMessage> {
-    self.end();
+    self.link = LinkSlot::empty();
+    self.disconnect();
     self.proxy.drain_queued()
   }
 
@@ -131,11 +157,24 @@ impl<L: EdgeLinkPort> EdgeGatewaySession<L> {
     Ok(())
   }
 
-  /// The proxy refuses the report when no session was active, and then there is nothing to end.
   fn end(&mut self) {
     self.link.close();
+    self.disconnect();
+  }
+
+  /// The proxy refuses the report when no session was active, and then there is nothing to end.
+  fn disconnect(&mut self) {
     self.proxy.on_peer_disconnected().unwrap_or_default();
   }
+}
+
+/// Returns the first frame of `link` if it opens a session.
+fn received_handshake(link: &mut impl EdgeLinkPort) -> Option<EdgeFrame> {
+  link
+    .try_recv_frame()
+    .ok()
+    .flatten()
+    .filter(|frame| frame.kind() == EdgeFrameKind::Handshake && SessionOffer::decode(frame.payload()).is_ok())
 }
 
 /// Tells whether the device can no longer be served after `error`.

@@ -32,10 +32,10 @@ use portable_atomic::Ordering;
 
 #[cfg(feature = "blocking-api")]
 use super::system_bound_deadline::SystemBoundDeadline;
-use crate::kernel::actor::scheduler::{ScheduleError, Scheduler, SchedulerTask};
+use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
 use crate::kernel::executor::executor_value::{ExecutorState, SharedTables};
 use crate::kernel::executor::ScatterGatherTimeoutKey;
-use crate::kernel::sync::{Arc, Weak};
+use crate::kernel::sync::Arc;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::supervision::FailureCatcher;
 
@@ -69,14 +69,38 @@ impl ExecutorState {
 }
 
 impl SharedTables {
+  /// Sets the deadline of a scatter-gather ask, whose expiry runs on the
+  /// scheduler's thread (`ExecutionContext.parasitic`, `AskSupport.scala:727`).
   pub(crate) fn arm_scatter_gather_timeout(
     &self,
     within: Duration,
     expire: ScatterGatherTimeout,
   ) -> Result<ScatterGatherTimeoutKey, Option<ScheduleError>> {
-    if let Some(scheduler) = &self.custom_scheduler {
-      return self.arm_scatter_gather_timeout_with_custom_scheduler(within, expire, scheduler);
+    self.arm_router_deadline(within, None, expire)
+  }
+
+  /// Sets a deadline whose expiry runs on `context`, or on the scheduler's
+  /// thread when there is none.
+  ///
+  /// A system without threads for its default dispatcher keeps the deadline in
+  /// the executor's table instead and runs the expiry when it is driven
+  /// (`docs/pekko-differences/2635-router-deadlines-driven-by-hand.yaml`).
+  ///
+  /// # Errors
+  ///
+  /// Refuses a deadline further away than the scheduler accepts, as
+  /// `LightArrayRevolverScheduler.scala:248-253` does, and any deadline of a
+  /// system that has terminated or has no clock.
+  pub(crate) fn arm_router_deadline(
+    &self,
+    within: Duration,
+    context: Option<&Arc<dyn TaskExecutor>>,
+    expire: ScatterGatherTimeout,
+  ) -> Result<ScatterGatherTimeoutKey, Option<ScheduleError>> {
+    if let Some(scheduler) = self.router_deadline_scheduler() {
+      return self.schedule_router_deadline(within, context, expire, &scheduler);
     }
+    self.check_router_delay(within).map_err(Some)?;
     let mut expire = expire;
     while !self.routes_closed.load(Ordering::Acquire) {
       let (clock, generation) = self.clock_sample();
@@ -172,35 +196,14 @@ impl SharedTables {
     due
   }
 
-  /// Cancels an unexpired deadline. Fires an overdue timeout and returns false.
+  /// Cancels a deadline. One that has a task on the scheduler can be cancelled
+  /// until its expiry runs, as a promise takes a reply until then
+  /// (`AskSupport.scala:615-630`). One of the executor's table that is overdue
+  /// fires and returns false.
   /// A deadline the system's termination discarded is cancelled too.
   pub(crate) fn cancel_scatter_gather_timeout(&self, key: ScatterGatherTimeoutKey) -> bool {
-    if self.custom_scheduler.is_some() {
-      let removed = self.inner.with(|state| {
-        if state.discarded_scatter_gather_timeouts.remove(&key) {
-          return Some(None);
-        }
-        state.custom_scatter_gather_timeouts.remove(&key).map(Some)
-      });
-      return match removed {
-        | Some(Some((expire, Some(handle)))) => {
-          if handle.cancel() {
-            drop(expire);
-            true
-          } else {
-            if let Some(expire) = expire {
-              expire();
-            }
-            false
-          }
-        },
-        | Some(Some((expire, None))) => {
-          drop(expire);
-          true
-        },
-        | Some(None) => true,
-        | None => false,
-      };
+    if self.cancel_scheduled_router_deadline(key) {
+      return true;
     }
     loop {
       let (clock, generation) = self.clock_sample();
@@ -252,7 +255,7 @@ impl SharedTables {
     let pending = self.inner.with(|state| !state.scatter_gather_timeouts.is_empty());
     let now = if pending { self.now_opt() } else { None };
     let catcher = self.failure_catcher();
-    let (mut due, discarded, pending_custom) = self.inner.with(|state| {
+    let (mut due, discarded, pending_scheduled) = self.inner.with(|state| {
       state.scatter_gather_timeout_deadlines.clear();
       let mut due = Vec::new();
       let mut discarded = Vec::new();
@@ -264,12 +267,12 @@ impl SharedTables {
           discarded.push(expire);
         }
       }
-      let pending_custom = mem::take(&mut state.custom_scatter_gather_timeouts);
-      (due, discarded, pending_custom)
+      let pending_scheduled = mem::take(&mut state.scheduled_router_deadlines);
+      (due, discarded, pending_scheduled)
     });
     drop(discarded);
     let mut discarded_keys = Vec::new();
-    for (key, (expire, handle)) in pending_custom {
+    for (key, (expire, handle)) in pending_scheduled {
       if handle.is_some_and(|handle| !handle.cancel()) {
         if let Some(expire) = expire {
           due.push(expire);
@@ -295,82 +298,6 @@ impl SharedTables {
         | Some(catcher) => drop(catcher.run(&mut run)),
         | None => run(),
       }
-    }
-  }
-
-  fn arm_scatter_gather_timeout_with_custom_scheduler(
-    &self,
-    within: Duration,
-    expire: ScatterGatherTimeout,
-    scheduler: &Arc<dyn Scheduler>,
-  ) -> Result<ScatterGatherTimeoutKey, Option<ScheduleError>> {
-    let armed = self.inner.with(move |state| {
-      if self.routes_closed.load(Ordering::Acquire) {
-        return Err(expire);
-      }
-      state.timer_seq += 1;
-      let key = ScatterGatherTimeoutKey::new(state.timer_seq);
-      let prev = state.custom_scatter_gather_timeouts.insert(key, (Some(expire), None));
-      Ok((key, state.self_shared.clone(), prev))
-    });
-    let (key, shared, prev) = match armed {
-      | Ok(armed) => armed,
-      | Err(expire) => {
-        drop(expire);
-        return Err(None);
-      },
-    };
-    if let Some((old_expire, old_handle)) = prev {
-      if let Some(handle) = old_handle {
-        handle.cancel();
-      }
-      drop(old_expire);
-    }
-    let task: Arc<dyn SchedulerTask> =
-      Arc::from(Box::new(ScatterGatherSchedulerTask { shared, key }) as Box<dyn SchedulerTask>);
-    match scheduler.schedule_once(within, task, Arc::clone(&self.default_task_executor)) {
-      | Ok(cancellable) => {
-        let stale = self.inner.with(|state| match state.custom_scatter_gather_timeouts.get_mut(&key) {
-          | Some(entry) => entry.1.replace(cancellable),
-          | None => Some(cancellable),
-        });
-        if let Some(stale) = stale {
-          stale.cancel();
-        }
-        Ok(key)
-      },
-      | Err(error) => {
-        if let Some((expire, handle)) = self.inner.with(|s| s.custom_scatter_gather_timeouts.remove(&key)) {
-          if let Some(handle) = handle {
-            handle.cancel();
-          }
-          drop(expire);
-        }
-        Err(Some(error))
-      },
-    }
-  }
-
-  fn fire_scheduled_scatter_gather_timeout(&self, key: ScatterGatherTimeoutKey) {
-    let removed = self.inner.with(|state| state.custom_scatter_gather_timeouts.remove(&key));
-    if let Some((expire, handle)) = removed {
-      drop(handle);
-      if let Some(expire) = expire {
-        expire();
-      }
-    }
-  }
-}
-
-struct ScatterGatherSchedulerTask {
-  shared: Weak<SharedTables>,
-  key: ScatterGatherTimeoutKey,
-}
-
-impl SchedulerTask for ScatterGatherSchedulerTask {
-  fn run(&self) {
-    if let Some(shared) = self.shared.upgrade() {
-      shared.fire_scheduled_scatter_gather_timeout(self.key);
     }
   }
 }

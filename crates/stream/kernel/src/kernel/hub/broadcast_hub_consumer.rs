@@ -22,6 +22,8 @@ use crate::kernel::{
 };
 
 /// Consumer handle of a `BroadcastHub` (one materialization of its `Source`).
+///
+/// Dropping the handle detaches the consumer like [`cancel`](Self::cancel).
 pub struct BroadcastHubConsumer<T> {
   state: Arc<LockCell<BroadcastHubState<T>>>,
   id: usize,
@@ -54,6 +56,14 @@ impl<T: Clone> BroadcastHubConsumer<T> {
 
   /// Detaches the consumer, releasing the elements only it still held in the buffer.
   pub fn cancel(&self) {
+    let evicted = self.state.with(|state| state.unregister(self.id));
+    drop(evicted);
+  }
+}
+
+impl<T> Drop for BroadcastHubConsumer<T> {
+  // Hub.scala:965-973: `postStop` sends `UnRegister` however the operator ends.
+  fn drop(&mut self) {
     let evicted = self.state.with(|state| state.unregister(self.id));
     drop(evicted);
   }

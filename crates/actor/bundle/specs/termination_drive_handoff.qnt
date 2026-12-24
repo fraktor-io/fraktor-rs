@@ -15,7 +15,9 @@
 //
 // The stage the model follows is the hooks: the drive asks a hook to run,
 // and the stage is complete once the hook's answer (`TerminationHookDone`)
-// reaches `/system`. The answer goes through the boundary.
+// reaches `/system`. The model sends the answer over the boundary, as a
+// caller's own transport does; the library's own hooks hand it to the pool at
+// once (`deliver_on_pool`, #2395, `pooled_boundary_delivery.qnt`).
 //
 // These hand-offs must not lose the drive:
 // - The request wakes the pool: with a pool, `begin_termination` hands it an
@@ -44,7 +46,14 @@
 // Pekko v2.0.0 completes `terminate` on its dispatcher threads without a
 // caller driving it (`ActorSystem.scala:1120-1148`, `finalTerminate`
 // `:1143-1148`). The invariant states that property: a requested end is
-// never left with nobody to drive it.
+// never left with nobody to drive it. How the end begins with the stop of a
+// guardian is in `guardian_stop.qnt`.
+//
+// Deliberate differences:
+//
+// - In Pekko each guardian has a mailbox and does its part of the end in its
+//   own run (`ActorRefProvider.scala:345-377`). Here a guardian has none
+//   (#2446), so one thread at a time drives all stages.
 
 module termination_drive_handoff {
   var mode: str
@@ -247,7 +256,7 @@ module termination_drive_handoff {
     lastAction' = "startRun",
     lastDecision' = lastDecision,
   }
-  // The hook's run returns. Its answer waits at the boundary; the pool
+  // The hook's run returns. An answer posted to the boundary waits; the pool
   // thread hands it to the pool before it settles (`hand_boundary_to_pool`,
   // #2337; `dropBoundaryDrain` leaves it at the boundary, which no pool
   // thread polls).
@@ -307,7 +316,7 @@ module termination_drive_handoff {
     lastDecision' = lastDecision,
   }
   // Context `t` drives the termination callbacks of a stopped function
-  // reference, also nested in its own drive of the end (`stop_again`).
+  // reference, also nested in its own drive of the end (`stop_branch`).
   action startCallbacks(t: int): bool = all {
     not(cbStarted),
     cbDriver == 0,

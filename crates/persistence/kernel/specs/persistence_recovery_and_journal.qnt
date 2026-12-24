@@ -38,9 +38,9 @@
 //   waits for its result. The classic actor has no such rule.
 //
 // Differences from Pekko:
-// - `timeoutWrite`, `miscountWrite`, and `backoffElapsed`: the actor recovers after a delay and tries
-//   the write again. Pekko calls `onPersistFailure` and stops (`Eventsourced.scala:901-908`). This is
-//   not kept: #2400 makes the stop the default.
+// - `timeoutWrite`, `miscountWrite`, and `backoffElapsed`: the actor waits and recovers again, because
+//   the replay selects `JournalFailurePolicy::RestartWithBackoff`. The default stops the actor as in
+//   Pekko (`Eventsourced.scala:901-908`); `persistence_write_failure.qnt` models it.
 // - The time limit of a write is an event of the actor here. In Pekko the circuit breaker of the
 //   journal ends the call (`journal/AsyncWriteJournal.scala:46-51, 84-100`). #2420 covers the limits.
 // - The session number stands for the instance id of Pekko (`Eventsourced.scala:91`), because an
@@ -574,7 +574,9 @@ module persistence_recovery_and_journal {
     lastAction' = CommitWrite({ decisions: decisions }),
     phase == "persisting",
     val nextSeq = lastSeq + 1
-    val recommends = nextSeq % 2 == 0
+    // `lastRecommendedSeq` is 0 while no retention is in progress. A saved snapshot starts deletions,
+    // which this model leaves unanswered (persistence_retention.qnt has them).
+    val recommends = nextSeq % 2 == 0 and lastRecommendedSeq == 0
     all {
       phase' = if (stopPending) "stopping" else "ready",
       recoveryNone' = recoveryNone,
@@ -779,7 +781,7 @@ module persistence_recovery_and_journal {
     }
   }
 
-  // Failed snapshot save preserves any outstanding snapshot recommendation.
+  // A failed save that answers the recommendation ends retention until the next period.
   action snapshotSavedFailed(seq: int): bool = all {
     lastAction' = SnapshotSavedFailed({ seq: seq }),
     phase != "idle",
@@ -808,9 +810,12 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
-    lastRecommendedSeq' = lastRecommendedSeq,
+    val ended = snapshotRecommended and seq >= lastRecommendedSeq
+    all {
+      lastRecommendedSeq' = if (ended) 0 else lastRecommendedSeq,
+      snapshotRecommended' = if (ended) false else snapshotRecommended,
+    },
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
-    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "snapshotSaveFailed",
   }
 
@@ -1014,10 +1019,12 @@ module persistence_recovery_and_journal {
     init.then(start(true)).then(receiveHighest(0))
       .then(startPersist).then(commitWrite(1))
       .then(startPersist).then(commitWrite(1))
+      .then(snapshotSavedFailed(2))
+      .expect(invariant and not(snapshotRecommended))
       .then(startPersist).then(commitWrite(1))
       .then(startPersist).then(commitWrite(1))
       .then(snapshotSavedOk(2))
-      .then(snapshotSavedFailed(4))
+      .expect(invariant and snapshotRecommended)
       .then(snapshotSavedOk(4))
       .expect(invariant and lastSeq == 4 and not(snapshotRecommended))
 }

@@ -75,6 +75,8 @@ pub(crate) enum ActorRefKind {
   NoSender,
   /// An unresolved remote actor reference identified by its remote path and UID.
   Remote,
+  /// A function that an actor registered on its cell, as Pekko's `FunctionRef`.
+  FunctionRef,
   Unclassified,
 }
 
@@ -90,7 +92,9 @@ impl ActorRefKind {
       | Self::RouterHead => -5,
       #[cfg(feature = "test-support")]
       | Self::TestActor => -6,
-      | Self::TemporaryReply | Self::NoSender | Self::Empty | Self::Remote | Self::Unclassified => 0,
+      | Self::TemporaryReply | Self::NoSender | Self::Empty | Self::Remote | Self::FunctionRef | Self::Unclassified => {
+        0
+      },
     }
   }
 }
@@ -200,6 +204,13 @@ impl ActorRef {
     self.kind == ActorRefKind::TemporaryReply
   }
 
+  /// Returns whether this handle names a function that an actor registered on
+  /// its cell. A function below `/system` stands in for an actor of the system
+  /// and is not one of them.
+  pub(crate) fn is_function_ref(&self) -> bool {
+    self.kind == ActorRefKind::FunctionRef
+  }
+
   pub(crate) fn dead_letters_owner(&self) -> Option<&Weak<SharedTables>> {
     match &self.endpoint {
       | Endpoint::DeadLetters(dead_letters) => dead_letters.owner.get(),
@@ -256,12 +267,13 @@ impl ActorRef {
     self
   }
 
-  /// Returns this handle with its posts to its system's shard boundary
-  /// checked by `gate`, so a send made after the system has terminated is
-  /// dropped instead of being handed to the boundary.
+  /// Returns this handle with `gate` as its way into its system.
   ///
   /// It applies to a handle that posts to a boundary without a system
-  /// route; a system route attached afterwards keeps the gate.
+  /// route. Such a handle names no actor: what it is sent goes to the dead
+  /// letter rules on the sender's thread. A guardian gets its system route
+  /// afterwards and keeps the gate, which then checks each post to the
+  /// system's shard boundary.
   pub(crate) fn with_boundary_gate(mut self, gate: BoundaryGate) -> Self {
     if let Endpoint::Boundary(boundary) = &self.endpoint {
       let boundary = Arc::clone(boundary);
@@ -488,8 +500,8 @@ impl ActorRef {
 
   /// Sends a message to the actor, naming `sender` as the sender.
   ///
-  /// If the actor has stopped, the message goes to dead letters, and a
-  /// dead letter subscriber whose handler runs where it is told (a
+  /// If the actor has stopped, or the path named no actor, the message goes
+  /// to dead letters, and a dead letter subscriber whose handler runs where it is told (a
   /// function reference) runs on this (the sender's) thread. Such a
   /// handler may tell another actor, including a stopped one: a dead
   /// letter that telling raises is delivered without nesting inside the
@@ -534,17 +546,29 @@ impl ActorRef {
     match &self.endpoint {
       | Endpoint::Mailbox(mailbox) => {
         mailbox.observer.dispatch(self);
-        if let Err(refused) = Mailbox::send(mailbox, Envelope::without_recipient(message, sender)) {
-          mailbox.route_refused(refused.with_recipient(self.clone()));
+        match Mailbox::send(mailbox, Envelope::without_recipient(message, sender)) {
+          | Ok(dispatched) => self.report_unless(dispatched, mailbox),
+          | Err(refused) => mailbox.route_refused(refused.with_recipient(self.clone())),
         }
       },
       | Endpoint::Boundary(boundary) => boundary.post(Envelope::new(self.clone(), message, sender)),
-      | Endpoint::GatedBoundary(gated) => {
-        gated.gate.post(&*gated.boundary, Envelope::new(self.clone(), message, sender))
-      },
+      | Endpoint::GatedBoundary(gated) => gated.gate.send_to_nobody(self, message, sender),
       | Endpoint::RoutedBoundary(routed) => routed.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::DeadLetters(dead_letters) => dead_letters.boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::Routed(routed) => routed.send_message(self, message, sender),
+    }
+  }
+
+  /// Reports that a message sent to this actor through `mailbox` was queued
+  /// but not `dispatched`, because the executor refused the run twice, as
+  /// Pekko's cell catches the rejection of its own sends
+  /// (`actor/dungeon/Dispatch.scala:136-179`).
+  pub(crate) fn report_unless(&self, dispatched: bool, mailbox: &Mailbox<ActorCell>) {
+    if dispatched {
+      return;
+    }
+    if let Some(shared) = mailbox.executor().and_then(|executor| executor.system_tables()) {
+      shared.report_rejected_send(self);
     }
   }
 
@@ -559,14 +583,20 @@ impl ActorRef {
   pub(crate) fn send_system_message(&self, message: SystemMessage) -> Result<bool, SystemMessage> {
     match &self.endpoint {
       | Endpoint::Mailbox(mailbox) => match Mailbox::system_send(mailbox, message) {
-        | Ok(()) => Ok(true),
+        | Ok(dispatched) => {
+          self.report_unless(dispatched, mailbox);
+          Ok(true)
+        },
         | Err(refused) => {
           mailbox.route_refused_system(refused, self.clone());
           Ok(false)
         },
       },
       | Endpoint::Routed(routed) => match Mailbox::system_send(routed.head_mailbox(), message) {
-        | Ok(()) => Ok(true),
+        | Ok(dispatched) => {
+          self.report_unless(dispatched, routed.head_mailbox());
+          Ok(true)
+        },
         | Err(refused) => {
           routed.head_mailbox().route_refused_system(refused, self.clone());
           Ok(false)

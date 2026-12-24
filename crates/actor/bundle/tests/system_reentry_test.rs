@@ -372,20 +372,16 @@ fn the_last_hook_answering_from_receive_ends_the_system_after_the_receive_return
   let future = system.when_terminated();
   let root = system.dead_letters().path().parent();
   let system_guardian = system.resolve_actor_ref(&root.with_child("system"));
-  let holder = system.function_ref("holder", |_: Option<&ActorRef>, _: Message| {});
   let hook_log = log.clone();
   let hook_future = future.clone();
   let hook = system
-    .downgrade()
-    .try_spawn_child(
-      &holder,
+    .system_actor_of(
       Props::new(move || ReleasedHook {
         system_guardian: system_guardian.clone(),
         future: hook_future.clone(),
         log: hook_log.clone(),
       }),
-      Some("hook"),
-      SupervisorStrategy::default_strategy(),
+      "hook",
     )
     .unwrap();
   system.run_until_idle();
@@ -432,15 +428,8 @@ fn the_end_is_published_once_after_the_last_hook_unwinds_from_receive() {
   assert!(matches!(std::pin::Pin::new(&mut polled).poll(&mut Context::from_waker(&waker)), Poll::Pending));
   let root = system.dead_letters().path().parent();
   let system_guardian = system.resolve_actor_ref(&root.with_child("system"));
-  let holder = system.function_ref("holder", |_: Option<&ActorRef>, _: Message| {});
   let hook = system
-    .downgrade()
-    .try_spawn_child(
-      &holder,
-      Props::new(move || FailingReleasedHook { system_guardian: system_guardian.clone() }),
-      Some("hook"),
-      SupervisorStrategy::default_strategy(),
-    )
+    .system_actor_of(Props::new(move || FailingReleasedHook { system_guardian: system_guardian.clone() }), "hook")
     .unwrap();
   system.run_until_idle();
   system.terminate();

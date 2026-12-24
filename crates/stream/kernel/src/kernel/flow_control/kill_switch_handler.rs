@@ -44,7 +44,7 @@ pub(crate) fn build_kill_switch_logic<T: Send + 'static>(
 ) -> StageLogic {
   let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
   logic.set_label(label);
-  logic.set_cancellation_strategy(inherited.effective_cancellation_strategy());
+  logic.set_attributes(inherited);
   logic.set_in_handler(0, Box::new(KillSwitchHandler::<T>::new()));
   logic.set_out_handler(0, Box::new(KillSwitchHandler::<T>::new()));
   let callback = logic.async_callback(|cx, outcome: KillSwitchOutcome| {

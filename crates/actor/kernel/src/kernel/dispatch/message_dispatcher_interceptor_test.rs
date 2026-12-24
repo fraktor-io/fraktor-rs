@@ -34,7 +34,7 @@ use std::thread;
 use std::time::Instant;
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 use spin::Mutex;
@@ -69,8 +69,8 @@ const TEST_DISPATCHER: &str = "test-dispatcher";
 struct ThreadPerTask;
 
 impl DispatcherExecutor for ThreadPerTask {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
-    thread::spawn(task);
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    thread::spawn(move || task.run());
     Ok(())
   }
 
@@ -384,9 +384,9 @@ fn dropped_bound_mailbox_without_close_still_unregisters_once() {
     WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor) as Arc<dyn MessageDispatcherInterceptor>),
   );
-  let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|| {}));
+  let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}));
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
-  manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+  manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
   let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
   let mailbox = Arc::new(
@@ -501,9 +501,9 @@ fn panicking_register_still_finishes_lifecycle_so_later_close_unregisters() {
     WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor) as Arc<dyn MessageDispatcherInterceptor>),
   );
-  let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|| {}));
+  let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}));
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
-  manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+  manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
   let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
   let mailbox = Arc::new(

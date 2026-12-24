@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! TCP connection of an edge device, split between its task and the gateway actor.
+
+mod link_event;
+mod link_server;
+mod link_waker;
+mod outbound_queue;
+#[cfg(test)]
+mod probe_test;
+mod tokio_edge_link;
+
+pub(crate) use link_event::LinkEvent;
+pub(crate) use link_server::{LinkServer, SystemEnd};
+pub(crate) use link_waker::LinkWaker;
+pub(crate) use outbound_queue::{OutboundQueue, QueuedFrame};
+pub(crate) use tokio_edge_link::TokioEdgeLink;

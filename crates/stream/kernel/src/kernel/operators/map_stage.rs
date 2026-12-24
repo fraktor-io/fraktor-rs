@@ -124,7 +124,7 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for MapStage<In, Out> {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("map");
     logic.set_supervision_decider(decider.clone());
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     logic.set_in_handler(0, Box::new(MapInHandler { f: self.f.clone(), decider }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
     Ok((logic, NotUsed))

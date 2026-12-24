@@ -29,7 +29,6 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
   system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
   Actor, ActorContext, Props,
@@ -164,16 +163,12 @@ fn shutdown_waits_for_a_hook_that_answers_from_another_task() {
     spawn_system(runtime.handle(), "TokioShutdown", ActorSystemSetup::empty(), |system| {
       let sender = system.dead_letters();
       let system_guardian = system.resolve_actor_ref(&sender.path().parent().with_child("system"));
-      let holder = system.function_ref("holder", |_: Option<&ActorRef>, _: Message| {});
       let hook = system
-        .downgrade()
-        .try_spawn_child(
-          &holder,
+        .system_actor_of(
           Props::new(move || Hook { system_guardian: system_guardian.clone(), notified: notified.clone() }),
-          Some("hook"),
-          SupervisorStrategy::default_strategy(),
+          "hook",
         )
-        .expect("the live holder takes the hook");
+        .expect("the running system takes the hook");
       system.run_until_idle();
       (hook, sender)
     });

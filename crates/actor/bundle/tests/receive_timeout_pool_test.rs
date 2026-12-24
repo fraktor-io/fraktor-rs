@@ -38,6 +38,7 @@ use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
+use fraktor_actor_kernel::kernel::actor::logging::{InitializeLogger, LoggerInitialized, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -56,13 +57,18 @@ const POOL: &str = "pool-dispatcher";
 
 /// Creates a system in which the actors of `dispatcher` run on two threads.
 fn system(name: &str, dispatcher: &str) -> ActorSystem {
+  system_with(name, dispatcher, ActorSystemSetup::empty())
+}
+
+/// Creates that system with more settings.
+fn system_with(name: &str, dispatcher: &str, setup: ActorSystemSetup) -> ActorSystem {
   let threads = NonZeroUsize::new(2).expect("two threads");
   let dispatchers = Dispatchers::with_defaults().with_executor(
     dispatcher,
     Arc::new(ForkJoinExecutorFactory::new(threads)),
     Throughput::new(5),
   );
-  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let setup = setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
 }
 
@@ -113,6 +119,36 @@ fn an_idle_actor_of_a_pool_beside_a_hand_driven_default_dispatcher_gets_its_rece
   // The parent of the actor starts it on the default dispatcher, which is
   // driven here once. Nobody drives the system from then on.
   system.run_until_idle();
+
+  assert_eq!(next(&received), Some(TIMEOUT));
+}
+
+/// A logger that is idle once it has answered the event stream.
+struct IdleLogger(Idle);
+
+impl Actor for IdleLogger {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.0.pre_start(context)
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<InitializeLogger>() {
+      context.tell(&context.sender(), LoggerInitialized);
+      return Ok(());
+    }
+    self.0.receive(context, message)
+  }
+}
+
+// The system waits for the answer of its loggers before it starts the thread
+// of its scheduler, so this timeout is set while nothing can be booked.
+#[test]
+fn an_actor_that_is_idle_since_before_the_scheduler_ran_gets_its_receive_timeout() {
+  let (timeouts, received) = channel();
+  let props = Props::new(move || IdleLogger(Idle { timeouts: timeouts.clone() }));
+  let loggers = LoggersSetup::defaults().with_loggers(vec![LoggerSpec::new("Idle", props)]);
+  let setup = ActorSystemSetup::empty().with_setup(loggers);
+  let _system = system_with("ReceiveTimeoutPoolLogger", DEFAULT_DISPATCHER_ID, setup);
 
   assert_eq!(next(&received), Some(TIMEOUT));
 }

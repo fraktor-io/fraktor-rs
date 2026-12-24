@@ -57,7 +57,7 @@ impl DeliveryOrderDriver {
 
   fn take_next(&mut self) -> Result {
     let (task, _turn) = ManualExecutor::pop(&self.executor.manual).expect("a user turn is ready");
-    let ManualTask::Envelope(envelope) = task else {
+    let ManualTask::Envelope(envelope) = task.into_parts().1 else {
       return Err(io::Error::other("expected an envelope to /user").into());
     };
     let message = envelope.message();

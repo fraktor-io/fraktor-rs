@@ -30,6 +30,7 @@ pub(crate) struct MailboxGate<C> {
 
 impl<C> MailboxGate<C> {
   /// The actor in the slot, or `None` when it is out or closed.
+  #[cfg(feature = "test-support")]
   pub(crate) fn cell(&self) -> Option<&C> {
     match &self.cell {
       | CellSlot::Present(cell) => Some(cell),

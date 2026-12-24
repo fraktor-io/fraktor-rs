@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/router_deadline_booking.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/timing/router_deadline_booking_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "router-deadline-booking-mutants"
+  ],
+  "test": "kernel_crate::kernel::executor::timing::router_deadline_booking_mbt_test::router_deadline_booking_matches_quint_spec"
+}

@@ -17,12 +17,11 @@
 //! The standard shard boundary of the actor system.
 
 use core::time::Duration;
-use std::hash::{BuildHasher, RandomState};
-use std::process;
-use std::sync::{Arc, Once};
+use std::sync::Arc;
 
 use fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks;
 use fraktor_actor_adaptor_std::{
+  seed_retry_jitter,
   thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory},
   user_name, ChannelBoundary as StdChannelBoundary, StdProcessExit, StdThreadFactory, UnwindCatcher,
 };
@@ -54,7 +53,7 @@ impl ChannelBoundary {
   /// from the standard library's per-process random keys, as Pekko's
   /// `ThreadLocalRandom` differs between processes.
   pub fn new() -> Self {
-    seed_retry_jitter();
+    seed_retry_jitter(seed_calculate_delay);
     Self { transport: StdChannelBoundary::new() }
   }
 }
@@ -129,13 +128,4 @@ impl ShardBoundary for ChannelBoundary {
   fn close(&self) {
     self.transport.close();
   }
-}
-
-/// Seeds the jitter of
-/// [`calculate_delay`](fraktor_actor_kernel::kernel::pattern::calculate_delay)
-/// once per process from the standard library's per-process random keys, as
-/// Pekko's `ThreadLocalRandom` differs between processes.
-pub(super) fn seed_retry_jitter() {
-  static SEED_JITTER: Once = Once::new();
-  SEED_JITTER.call_once(|| seed_calculate_delay(RandomState::new().hash_one(process::id())));
 }

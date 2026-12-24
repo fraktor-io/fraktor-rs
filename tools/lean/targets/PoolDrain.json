@@ -4,7 +4,8 @@
   ],
   "rust_paths": [
     "crates/actor/kernel-domain/src/executor.rs",
-    "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs"
+    "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs",
+    "crates/actor/kernel-domain/src/executor/pool_drain_input.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

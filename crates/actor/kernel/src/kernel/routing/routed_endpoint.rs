@@ -26,10 +26,6 @@ use portable_atomic::AtomicBool;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelectionMessage;
-use crate::kernel::actor::Identify;
-use crate::kernel::actor::Kill;
-use crate::kernel::actor::PoisonPill;
-use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Envelope;
@@ -75,10 +71,7 @@ impl RoutedEndpoint {
   /// Returns whether routing delivers a message to the head
   /// (`RouterConfig.isManagementMessage` in Pekko).
   pub(crate) fn is_management_message(message: &Message) -> bool {
-    message.is::<PoisonPill>()
-      || message.is::<Kill>()
-      || message.is::<Identify>()
-      || message.is::<Terminated>()
+    message.is_auto_received()
       || message.is::<ActorSelectionMessage>()
       || message.is::<GetRoutees>()
       || message.is::<AddRoutee>()
@@ -263,17 +256,17 @@ impl RoutedEndpoint {
     let envelope = Envelope::without_recipient(message, sender);
     let result = if Self::is_management_message(envelope.message()) {
       self.head_mailbox.observer.dispatch(recipient);
-      Mailbox::send(&self.head_mailbox, envelope).map(|()| None)
+      Mailbox::send(&self.head_mailbox, envelope).map(|dispatched| (None, dispatched))
     } else {
       Mailbox::send_for_routing(&self.head_mailbox, &self.buffer_until_idle, envelope)
     };
     match result {
-      | Ok(Some(envelope)) => {
+      | Ok((Some(envelope), _)) => {
         self.send_resize_if_time(recipient);
         let (message, sender) = envelope.into_message();
         self.route_message(message, sender);
       },
-      | Ok(None) => {},
+      | Ok((None, dispatched)) => recipient.report_unless(dispatched, &self.head_mailbox),
       | Err(refused) => self.head_mailbox.route_refused(refused.with_recipient(recipient.clone())),
     }
   }
@@ -295,8 +288,9 @@ impl RoutedEndpoint {
     }
     let resize = Envelope::without_recipient(Message::new(Resize), recipient.clone());
     self.head_mailbox.observer.dispatch(recipient);
-    if let Err(refused) = Mailbox::send(&self.head_mailbox, resize) {
-      self.head_mailbox.route_refused(refused.with_recipient(recipient.clone()));
+    match Mailbox::send(&self.head_mailbox, resize) {
+      | Ok(dispatched) => recipient.report_unless(dispatched, &self.head_mailbox),
+      | Err(refused) => self.head_mailbox.route_refused(refused.with_recipient(recipient.clone())),
     }
   }
 

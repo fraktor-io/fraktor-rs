@@ -82,10 +82,16 @@ requirements:
 - id: EARS-LC-010
   parent: SRS-LC-004
   pattern: unwanted
-  text: もしカスタムユーザーガーディアン構成で外部からトップレベルアクターを生成しようとしたか、またはカスタムユーザーガーディアンが停止・失敗した場合、ActorSystemは外部生成に対してシステムを終了せず拒否（UnsupportedOperationException）する一方、ガーディアンの停止・失敗に対してはルートガーディアンを失敗させずに順序どおりシステムを終了しなければならない。
+  text: もしカスタムユーザーガーディアン構成で外部からトップレベルアクターを生成しようとしたか、またはユーザー・システム・ルートのいずれかのガーディアンが停止・失敗した場合、ActorSystemは外部生成に対してシステムを終了せず拒否（UnsupportedOperationException）する一方、ガーディアンの停止・失敗に対してはカスタムユーザーガーディアンをその子とともに停止し、ルートガーディアン自身が失敗していない限り失敗を伴わずに、順序どおりシステムを終了しなければならない。
   status: reverse-draft
   sources:
-  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-967
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-968
+  - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:322-377
+  - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:470-492
+  - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:565-591
+  - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:620-627
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-212
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-314
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:394-411
 - id: EARS-LC-011
@@ -183,3 +189,12 @@ requirements:
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-351
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:298-301
+- id: EARS-LC-023
+  parent: SRS-LC-012
+  pattern: state_driven
+  text: アクターのメールボックスが閉じるまでの間、アクターカーネルはそのアクターがメッセージの処理中でも2つのメッセージの間でもpostStopの中でもisTerminatedの問い合わせにfalseを返し、閉じた後は知らせを受けた監視者にも常にtrueを返さなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+  - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-292
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276

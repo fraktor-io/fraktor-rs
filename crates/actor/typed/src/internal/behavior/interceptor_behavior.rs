@@ -29,7 +29,7 @@ use crate::{
     AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PartialReceive, PreStartTarget, ReceiveTarget, Signal,
     SignalTarget,
   },
-  context::ActorContext,
+  context::{ActorContext, EffectorTurn},
   internal::{
     behavior::{ErasedInterceptorBehavior, InterceptorDecision},
     context::erased::ErasedContextView,
@@ -169,7 +169,7 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     ctx: &mut dyn ActorContext<O>,
     message: Box<dyn Any + Send>,
   ) -> Result<PartialReceive<O>, ActorError> {
-    let accepts_any = TypeId::of::<O>() == TypeId::of::<Box<dyn Any + Send>>();
+    let accepts_any = TypeId::of::<O>() == TypeId::of::<Box<dyn Any + Send>>() && !message.is::<EffectorTurn>();
     let type_matches = (*message).type_id() == TypeId::of::<O>();
     match InterceptorDecision::decide_message_routing(accepts_any, type_matches) {
       | InterceptorDecision::Intercept => {
@@ -216,6 +216,17 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
       return nested.downcast::<Behavior<O>>().ok().map(|nested| *nested);
     }
     inner.map(|inner| Behavior::intercepted(Arc::new(self.replace_nested(inner))))
+  }
+
+  fn map_innermost(&self, map: &mut dyn FnMut(Behavior<O>) -> Behavior<O>) -> Option<Behavior<O>> {
+    let nested: Box<dyn Any> = Box::new(self.nested.clone());
+    let mapped: Box<dyn Any> = Box::new(nested.downcast::<Behavior<O>>().ok()?.map_innermost(map));
+    let nested = mapped.downcast::<Behavior<I>>().ok()?;
+    Some(Behavior::intercepted(Arc::new(self.replace_nested(*nested))))
+  }
+
+  fn map_nested(&self, depth: usize, map: &mut dyn FnMut(Box<dyn Any>) -> Box<dyn Any>) -> Behavior<O> {
+    Behavior::intercepted(Arc::new(self.replace_nested(self.nested.map_nested(depth, map))))
   }
 
   fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

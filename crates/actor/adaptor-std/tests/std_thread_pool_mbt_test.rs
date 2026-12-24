@@ -14,306 +14,631 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-std/specs/std_thread_pool.qnt`
-//! from `std_thread_pool_traces.json` (written by
-//! `python3 scripts/quint_run_fixtures.py std_thread_pool`) on a real
-//! one-thread [`ThreadPoolExecutor`] and a real [`StdThreadFactory`] (#2176).
+//! 1:1 `quint-connect` model-based tests that replay `specs/std_thread_pool.qnt`
+//! on a real `ThreadPoolExecutor` and a real `StdThreadFactory`, with negative
+//! controls that name the first divergence of every walk of the broken models
+//! (#2176, #2399). `quint-connect` 0.1.2 reads the walks in the order of the file
+//! system, so the walk that comes first differs between machines.
 //!
-//! Each task records the number of the pool thread that runs it, then waits
-//! at its own gate until `release` opens it; a `Panics` task then panics, a
-//! `Reenters` task calls `execute` on its own pool for the next task. The
-//! factory's threads record the number in their names. After each step the
-//! replay waits until the real pool reaches the model's state or a limit
-//! passes, then lets it settle, so a thread that goes further than the
-//! model is seen too.
+//! Each task reports the thread that runs it, and then does what the replay tells
+//! it at its gate: it submits the next task to its own pool, returns, or panics.
+//! After each input the replay waits until the pool is at rest, as far as its
+//! contract says what that is, and then compares.
 //!
-//! The negative controls replay the runs of the broken modes; each must
-//! diverge from the real pool at the step that shows the mistake.
+//! The replay cannot make the operating system refuse a thread, or make a task
+//! come at the moment a thread times out. The runs of the model have both.
+//! `thread_pool_executor_test.rs` has pools whose threads are refused, and
+//! `thread_pool_state_test.rs` the steps after a refusal and after a timeout.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroUsize;
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::{
+  cell::RefCell,
+  collections::{BTreeMap, BTreeSet},
+  env, io,
+  panic::resume_unwind,
+  rc::Rc,
+  result,
+  sync::{
+    mpsc::{channel, Receiver, Sender},
+    Arc, Weak,
+  },
+  thread,
+  time::{Duration, Instant},
+};
 
-use fraktor_actor_adaptor_std::{thread_pool::ThreadPoolExecutor, StdThreadFactory};
-use fraktor_actor_port::{DispatcherExecutor, ThreadFactory};
-use serde::Deserialize;
+use fraktor_actor_adaptor_std::{
+  thread_pool::{ThreadPoolConfig, ThreadPoolExecutor},
+  StdThreadFactory,
+};
+use fraktor_actor_port::{DispatcherExecutor, Runnable, ThreadFactory};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Config as DriverConfig, Driver, Result, State, Step,
+};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
 mod test_support;
 use test_support::dilated;
 
-const CONVERGE: Duration = Duration::from_secs(3);
-const SETTLE: Duration = Duration::from_millis(100);
-/// The window the last step of a negative control gives the real side, so a
-/// slow thread cannot hide the divergence.
-const NEGATIVE_WINDOW: Duration = Duration::from_millis(1500);
-const POLL: Duration = Duration::from_millis(5);
-const TASKS: u32 = 3;
+const SPEC: &str = "specs/std_thread_pool.qnt";
+const SEED: &str = "0x2399";
+const STEPS: usize = 24;
+/// How long the real threads get to report what an input leads to.
+const SETTLE_LIMIT: Duration = Duration::from_secs(5);
+/// The keep-alive time of a walk in which it is over before the next input comes.
+const SHORT: Duration = Duration::from_millis(1);
+/// That of a walk in which it is never over.
+const LONG: Duration = Duration::from_secs(3600);
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+/// What the replay sees of the pool and of the factory, as `Observed` in the model.
+/// A thread that ran no task shows only in `full`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Observed {
-  running: u32,
-  ran_on: Vec<u32>,
-  done: Vec<u32>,
-  rejected: Vec<u32>,
-  factory_names: Vec<u32>,
+  running: BTreeSet<i64>,
+  taken: usize,
+  done: BTreeSet<i64>,
+  panicked: BTreeSet<i64>,
+  rejected: BTreeSet<i64>,
+  /// The numbers of the threads that ran a task, and how many of them ended.
+  threads: BTreeSet<i64>,
+  ended: usize,
+  full: bool,
+  factory_names: BTreeSet<i64>,
 }
 
-#[derive(Debug, Deserialize)]
-struct Row {
-  action: String,
-  s: Observed,
+impl Observed {
+  /// What the threads have shown so far. A pool has at most two threads at a time,
+  /// so a third one takes the place of one that ended.
+  fn scenes(&self) -> impl Iterator<Item = &'static str> {
+    let scenes = [
+      ("two tasks run at once", self.running.len() == 2),
+      ("an idle thread ended", self.ended > self.panicked.len()),
+      ("a third thread ran a task", self.threads.len() == 3),
+      ("a late task was refused", !self.rejected.is_empty()),
+    ];
+    scenes.into_iter().filter_map(|(scene, shown)| shown.then_some(scene))
+  }
 }
 
-#[derive(Debug)]
-struct Diverged {
-  step: usize,
-  action: String,
-  detail: String,
+/// What a running task does next.
+enum Order {
+  Submit(i64),
+  Return,
+  Panic,
 }
 
-/// What the real threads report.
-#[derive(Default)]
-struct Log {
-  started: BTreeMap<u32, u32>,
-  done: BTreeSet<u32>,
-  panicked: BTreeSet<u32>,
-  rejected: BTreeSet<u32>,
-  factory_names: BTreeSet<u32>,
+enum Event {
+  Started {
+    task: i64,
+    thread: i64,
+    gate: Sender<Order>,
+  },
+  Submitted {
+    task: i64,
+    taken: bool,
+  },
+  Returned(i64),
+  Panicked(i64),
+  /// A pool thread that ran a task has ended.
+  ThreadEnded,
+  FactoryThread(i64),
 }
 
-type SharedLog = Arc<Mutex<Log>>;
+struct EndNotice(Sender<Event>);
 
-fn lock(log: &SharedLog) -> MutexGuard<'_, Log> {
-  log.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+impl Drop for EndNotice {
+  fn drop(&mut self) {
+    self.0.send(Event::ThreadEnded).unwrap_or(());
+  }
+}
+
+thread_local! {
+  static END_NOTICE: RefCell<Option<EndNotice>> = const { RefCell::new(None) };
 }
 
 /// The number at the end of the current thread's name, `<name>-<n>`.
-fn thread_number() -> u32 {
+fn thread_number() -> i64 {
   let current = thread::current();
-  let name = current.name().expect("the pool names its threads");
-  name.rsplit('-').next().and_then(|number| number.parse().ok()).expect("a thread name ends in its number")
+  let number = current.name().and_then(|name| name.rsplit('-').next()).and_then(|digits| digits.parse().ok());
+  number.expect("a thread's name ends in its number")
 }
 
-#[derive(Clone, Copy)]
-enum Kind {
-  Plain,
-  Panics,
-  Reenters,
+/// A task that follows the orders at its gate. A closed gate ends it, because the
+/// walk is over.
+fn gated(task: i64, pool: Weak<ThreadPoolExecutor>, events: Sender<Event>) -> Runnable {
+  Runnable::new(move || {
+    END_NOTICE.with(|notice| {
+      notice.borrow_mut().get_or_insert_with(|| EndNotice(events.clone()));
+    });
+    let report = |event| events.send(event).unwrap_or(());
+    let (gate, orders) = channel();
+    report(Event::Started { task, thread: thread_number(), gate });
+    for order in orders {
+      match order {
+        | Order::Submit(next) => {
+          let handle = pool.upgrade().expect("the replay keeps a handle while a task submits");
+          let taken = handle.execute(gated(next, Weak::clone(&pool), events.clone())).is_ok();
+          // The replay drops the last handle, not this thread.
+          drop(handle);
+          report(Event::Submitted { task: next, taken });
+        },
+        | Order::Return => return report(Event::Returned(task)),
+        | Order::Panic => {
+          report(Event::Panicked(task));
+          // Unwinds like a panic without the hook's message.
+          resume_unwind(Box::new("replayed panic"));
+        },
+      }
+    }
+  })
+}
+
+/// The value that the model picked as `name` in this step.
+fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
+  let picked = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("the step has no pick `{name}`")))?;
+  Ok(T::deserialize(picked.clone())?)
+}
+
+/// The pool of a walk, as the picks of the first step describe it.
+#[derive(Clone, Copy, Debug)]
+struct Setup {
+  core: usize,
+  core_timeout: bool,
+  times_out: bool,
+}
+
+impl Setup {
+  fn of(step: &Step) -> Result<Self> {
+    let (core, core_timeout, times_out) = (pick(step, "core")?, pick(step, "coreTimeout")?, pick(step, "timesOut")?);
+    Ok(Self { core, core_timeout, times_out })
+  }
+
+  fn config(self) -> ThreadPoolConfig {
+    let keep_alive_time = if self.times_out { SHORT } else { LONG };
+    ThreadPoolConfig::new(self.core).with_keep_alive_time(keep_alive_time).with_allow_core_timeout(self.core_timeout)
+  }
+
+  /// The most threads of the pool.
+  fn limit(self) -> usize {
+    self.core.max(1)
+  }
+
+  /// Whether an idle thread of the open pool is still there at the next input.
+  fn keeps_idle_threads(self) -> bool {
+    !self.times_out || (!self.core_timeout && self.core > 0)
+  }
 }
 
 struct Replay {
-  window: Duration,
+  setup: Setup,
   pool: Option<Arc<ThreadPoolExecutor>>,
   factory: Arc<StdThreadFactory>,
-  log: SharedLog,
-  gates: BTreeMap<u32, Sender<()>>,
-  next: u32,
-  rejected: BTreeSet<u32>,
+  events: Receiver<Event>,
+  sender: Sender<Event>,
+  /// The gates of the tasks that run.
+  gates: BTreeMap<i64, Sender<Order>>,
+  observed: Observed,
+  /// How many tasks were submitted and told to end, and how many threads the
+  /// factory was asked for.
+  submitted: usize,
+  released: usize,
+  factory_threads: usize,
+  closed: bool,
 }
 
 impl Replay {
-  fn new() -> Self {
+  fn new(setup: Setup) -> Self {
+    let (sender, events) = channel();
     Self {
-      window: dilated(SETTLE),
-      pool: Some(Arc::new(ThreadPoolExecutor::new("mbt-pool", NonZeroUsize::MIN))),
+      setup,
+      pool: Some(Arc::new(ThreadPoolExecutor::new("mbt-pool", setup.config()))),
       factory: Arc::new(StdThreadFactory::new("mbt-factory")),
-      log: SharedLog::default(),
+      events,
+      sender,
       gates: BTreeMap::new(),
-      next: 0,
-      rejected: BTreeSet::new(),
+      observed: Observed::default(),
+      submitted: 0,
+      released: 0,
+      factory_threads: 0,
+      closed: false,
     }
   }
 
-  fn pool(&self) -> &Arc<ThreadPoolExecutor> {
-    self.pool.as_ref().expect("the pool is not dropped yet")
+  fn pool(&self) -> Result<&Arc<ThreadPoolExecutor>> {
+    Ok(self.pool.as_ref().ok_or_else(|| io::Error::other("the replay dropped the pool"))?)
   }
 
-  fn gate(&mut self, id: u32) -> Receiver<()> {
-    let (open, gate) = channel();
-    self.gates.insert(id, open);
-    gate
-  }
-
-  fn task(
-    &self,
-    id: u32,
-    kind: Kind,
-    gate: Receiver<()>,
-    inner: Option<(u32, Receiver<()>)>,
-  ) -> Box<dyn FnOnce() + Send> {
-    let log = Arc::clone(&self.log);
-    let pool = Arc::downgrade(self.pool());
-    let inner_task = inner.map(|(inner_id, inner_gate)| (inner_id, self.task(inner_id, Kind::Plain, inner_gate, None)));
-    Box::new(move || {
-      lock(&log).started.insert(id, thread_number());
-      // A closed gate (the replay ended) opens it too.
-      gate.recv().unwrap_or(());
-      match kind {
-        | Kind::Plain => {},
-        | Kind::Panics => {
-          lock(&log).panicked.insert(id);
-          panic!("task {id} panics on purpose");
-        },
-        | Kind::Reenters => {
-          let (inner_id, inner_task) = inner_task.expect("a re-entering task carries the next one");
-          let accepted = pool.upgrade().is_some_and(|pool| pool.execute(inner_task).is_ok());
-          if !accepted {
-            lock(&log).rejected.insert(inner_id);
-          }
-        },
-      }
-      lock(&log).done.insert(id);
-    })
-  }
-
-  fn execute(&mut self, kind: Kind) {
-    let id = self.next + 1;
-    let gate = self.gate(id);
-    let inner = matches!(kind, Kind::Reenters).then(|| (id + 1, self.gate(id + 1)));
-    self.next = if inner.is_some() { id + 1 } else { id };
-    let task = self.task(id, kind, gate, inner);
-    if self.pool().execute(task).is_err() {
-      self.rejected.insert(id);
+  fn count(&mut self, task: i64, taken: bool) {
+    if taken {
+      self.observed.taken += 1;
+    } else {
+      self.observed.rejected.insert(task);
     }
   }
 
-  fn release(&mut self) {
-    let running = self.actual().running;
-    if let Some(open) = self.gates.remove(&running) {
-      open.send(()).unwrap_or(());
-    }
+  fn submit(&mut self) -> Result {
+    let task = self.next_task()?;
+    let pool = self.pool()?;
+    let taken = pool.execute(gated(task, Arc::downgrade(pool), self.sender.clone())).is_ok();
+    self.count(task, taken);
+    Ok(())
   }
 
-  fn factory_spawn(&self, nested: bool) {
-    let log = Arc::clone(&self.log);
-    let factory = Arc::clone(&self.factory);
+  /// The running task that the step picks submits the next one.
+  fn submit_from(&mut self, step: &Step) -> Result {
+    let next = self.next_task()?;
+    self.order(step, Order::Submit(next))
+  }
+
+  fn next_task(&mut self) -> Result<i64> {
+    self.submitted += 1;
+    Ok(i64::try_from(self.submitted)?)
+  }
+
+  fn release(&mut self, step: &Step, order: Order) -> Result {
+    self.released += 1;
+    self.order(step, order)
+  }
+
+  fn order(&self, step: &Step, order: Order) -> Result {
+    let task: i64 = pick(step, "t")?;
+    let gate = self.gates.get(&task).ok_or_else(|| io::Error::other(format!("the task {task} does not run")))?;
+    Ok(gate.send(order)?)
+  }
+
+  fn start_factory_thread(&mut self, nested: bool) {
+    self.factory_threads += if nested { 2 } else { 1 };
+    let (factory, events) = (Arc::clone(&self.factory), self.sender.clone());
     self.factory.spawn(Box::new(move || {
-      lock(&log).factory_names.insert(thread_number());
+      events.send(Event::FactoryThread(thread_number())).unwrap_or(());
       if nested {
-        let inner_log = Arc::clone(&log);
-        factory.spawn(Box::new(move || {
-          lock(&inner_log).factory_names.insert(thread_number());
-        }));
+        factory.spawn(Box::new(move || events.send(Event::FactoryThread(thread_number())).unwrap_or(())));
       }
     }));
   }
 
-  fn step(&mut self, action: &str) {
-    match action {
-      | "execute(Plain)" => self.execute(Kind::Plain),
-      | "execute(Panics)" => self.execute(Kind::Panics),
-      | "execute(Reenters)" => self.execute(Kind::Reenters),
-      | "release" => self.release(),
-      | "shutdownPool" => self.pool().shutdown(),
-      | "dropPool" => drop(self.pool.take()),
-      | "factorySpawn" => self.factory_spawn(false),
-      | "factorySpawnNested" => self.factory_spawn(true),
-      | other if other.starts_with("initWith(") => {},
-      | other => panic!("unknown action in std_thread_pool trace: {other}"),
+  fn note(&mut self, event: Event) {
+    match event {
+      | Event::Started { task, thread, gate } => {
+        self.gates.insert(task, gate);
+        self.observed.running.insert(task);
+        self.observed.threads.insert(thread);
+      },
+      | Event::Submitted { task, taken } => self.count(task, taken),
+      | Event::Returned(task) => {
+        self.gates.remove(&task);
+        self.observed.running.remove(&task);
+        self.observed.done.insert(task);
+      },
+      | Event::Panicked(task) => {
+        self.gates.remove(&task);
+        self.observed.running.remove(&task);
+        self.observed.panicked.insert(task);
+      },
+      | Event::ThreadEnded => self.observed.ended += 1,
+      | Event::FactoryThread(number) => {
+        self.observed.factory_names.insert(number);
+      },
     }
   }
 
-  fn actual(&self) -> Observed {
-    let log = lock(&self.log);
-    let running =
-      log.started.keys().copied().find(|id| !log.done.contains(id) && !log.panicked.contains(id)).unwrap_or(0);
-    Observed {
-      running,
-      ran_on: (1..=TASKS).map(|id| log.started.get(&id).copied().unwrap_or(0)).collect(),
-      done: log.done.iter().copied().collect(),
-      rejected: log.rejected.union(&self.rejected).copied().collect(),
-      factory_names: log.factory_names.iter().copied().collect(),
-    }
+  /// Whether a thread without a task stays until the next input.
+  fn keeps_idle_threads(&self) -> bool {
+    !self.closed && self.setup.keeps_idle_threads()
   }
 
-  /// Waits until the real pool reaches `expected`, and stays there for a
-  /// while, or until the limit passes.
-  fn converge(&self, expected: &Observed) -> Observed {
-    let limit = Instant::now() + dilated(CONVERGE);
-    loop {
-      let actual = self.actual();
-      if &actual == expected {
-        thread::sleep(self.window);
-        let settled = self.actual();
-        if &settled == expected || Instant::now() >= limit {
-          return settled;
-        }
-      } else if Instant::now() >= limit {
-        return actual;
-      } else {
-        thread::sleep(dilated(POLL));
+  /// Whether every report that the inputs so far lead to has come.
+  fn is_settled(&self) -> bool {
+    let Observed { running, taken, done, panicked, rejected, threads, ended, factory_names, .. } = &self.observed;
+    let released = done.len() + panicked.len();
+    // A thread whose task panicked ends in any case.
+    let gone = if self.keeps_idle_threads() { panicked.len() } else { threads.len().saturating_sub(running.len()) };
+    taken + rejected.len() == self.submitted
+      && released == self.released
+      && running.len() == self.setup.limit().min(taken.saturating_sub(released))
+      && *ended == gone
+      && factory_names.len() == self.factory_threads
+  }
+
+  /// Waits for the reports, up to the limit, and returns whether all of them came.
+  /// The comparison names what is missing.
+  fn settle(&mut self) -> bool {
+    let limit = Instant::now() + dilated(SETTLE_LIMIT);
+    let mut in_time = true;
+    while in_time && !self.is_settled() {
+      match self.events.recv_timeout(limit.saturating_duration_since(Instant::now())) {
+        | Ok(event) => self.note(event),
+        | Err(_) => in_time = false,
       }
     }
+    // What the pool does beyond that shows in the state too.
+    while let Ok(event) = self.events.try_recv() {
+      self.note(event);
+    }
+    self.observed.full = self.is_full(limit);
+    in_time && Instant::now() < limit
   }
 
-  fn check(&self, step: usize, action: &str, expected: &Observed) -> Result<(), Diverged> {
-    let actual = self.converge(expected);
-    if &actual != expected {
-      return Err(Diverged {
-        step,
-        action: action.to_owned(),
-        detail: format!("expected {expected:?}, got {actual:?}"),
-      });
+  /// The answer of the pool, once each of its threads runs a task or waits for
+  /// one. A task reports its end before the pool counts the thread as vacant.
+  fn is_full(&self, limit: Instant) -> bool {
+    let Some(pool) = &self.pool else { return true };
+    let threads = self.setup.limit().min(self.observed.taken);
+    let expected = !self.keeps_idle_threads() || self.observed.running.len() >= threads;
+    while pool.is_at_full_throttle() != expected && Instant::now() < limit {
+      thread::yield_now();
     }
+    pool.is_at_full_throttle()
+  }
+
+  /// Gives the threads the input of a step and returns whether they came to rest
+  /// in time.
+  fn apply(&mut self, step: &Step) -> Result<bool> {
+    match step.action_taken.as_str() {
+      | "start" | "startBroken" => {},
+      | "replaySubmit" => self.submit()?,
+      | "replayBurst" => {
+        self.submit()?;
+        self.submit()?;
+      },
+      | "replayReenter" => self.submit_from(step)?,
+      | "replayRepeat" => {
+        self.submit_from(step)?;
+        self.release(step, Order::Return)?;
+      },
+      | "replayFinish" => self.release(step, Order::Return)?,
+      | "replayPanic" => self.release(step, Order::Panic)?,
+      | "replayStay" => thread::sleep(dilated(SHORT * 5)),
+      | "replayClose" => {
+        self.pool()?.shutdown();
+        self.closed = true;
+      },
+      | "replayDrop" => {
+        self.pool = None;
+        self.closed = true;
+      },
+      | "replayFactory" => self.start_factory_thread(false),
+      | "replayFactoryNested" => self.start_factory_thread(true),
+      | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
+    }
+    Ok(self.settle())
+  }
+}
+
+/// The first state of a walk in which the model and the real threads differ.
+#[derive(Debug)]
+struct Divergence {
+  /// The broken mode of the model, or nothing.
+  mode: String,
+  input: String,
+  model: Observed,
+  real: Observed,
+}
+
+impl Divergence {
+  /// Names what is wrong in the model, so that a control can tell the fault it
+  /// expects.
+  fn difference(&self) -> &'static str {
+    let Self { model, real, .. } = self;
+    let answers = |side: &Observed| side.taken + side.rejected.len();
+    let differences = [
+      (model.factory_names != real.factory_names, "the threads of the factory have other numbers"),
+      (answers(model) < answers(real), "a task that submits gets no answer"),
+      (model.taken > real.taken, "a late task is taken"),
+      (model.running.len() < real.running.len(), "a task that was taken does not run"),
+      (model.running.len() > real.running.len(), "more tasks run than the core has threads"),
+      (model.threads != real.threads, "a task gets another thread"),
+      (model.ended > real.ended, "a thread ends that has to stay"),
+      (model.ended < real.ended, "a thread stays that has to end"),
+      (model.full && !real.full, "a pool with a vacant thread is full"),
+      (!model.full && real.full, "a pool without a vacant thread is not full"),
+    ];
+    differences.into_iter().find_map(|(holds, name)| holds.then_some(name)).unwrap_or("not listed")
+  }
+}
+
+/// What the walks of one replay have shown so far.
+#[derive(Debug, Default)]
+struct Walks {
+  count: usize,
+  mode: String,
+  input: String,
+  /// Whether the current walk has diverged, so that the rest of it says nothing.
+  diverged: bool,
+  /// Whether the real threads missed the limit. Each later walk could miss it too.
+  stalled: bool,
+  /// The inputs and the scenes of the states that were compared.
+  shown: BTreeSet<String>,
+  /// The first divergence of each walk that has one.
+  found: Vec<Divergence>,
+}
+
+impl Walks {
+  /// Notes the action that comes next. Returns whether to replay it.
+  fn enter(&mut self, step: &Step) -> bool {
+    if step.action_taken.starts_with("start") {
+      self.count += 1;
+      self.diverged = false;
+      self.mode = pick(step, "mode").map_or_else(|_| String::new(), |Named { tag }| tag);
+    }
+    step.action_taken.trim_start_matches("replay").clone_into(&mut self.input);
+    !self.diverged
+  }
+
+  fn compare(&mut self, model: &Observed, real: &Observed) {
+    if self.diverged {
+      return;
+    }
+    if model == real {
+      self.shown.extend(real.scenes().map(str::to_owned));
+      self.shown.insert(self.input.clone());
+    } else {
+      self.diverged = true;
+      let (mode, input) = (self.mode.clone(), self.input.clone());
+      self.found.push(Divergence { mode, input, model: model.clone(), real: real.clone() });
+    }
+  }
+}
+
+/// A value of a variant type of the model that carries nothing.
+#[derive(Deserialize)]
+struct Named {
+  tag: String,
+}
+
+/// The state of the model, or that of the real threads with the walks that note
+/// how the two compare.
+#[derive(Debug)]
+enum Side {
+  Model(Observed),
+  Real(Observed, Rc<RefCell<Walks>>),
+}
+
+impl<'de> Deserialize<'de> for Side {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
+    Observed::deserialize(deserializer).map(Self::Model)
+  }
+}
+
+impl PartialEq for Side {
+  /// Notes a divergence and lets the replay go on with the next walk, unless the
+  /// real threads missed the limit.
+  fn eq(&self, other: &Self) -> bool {
+    let (Self::Model(model), Self::Real(real, walks)) = (self, other) else { return false };
+    let mut walks = walks.borrow_mut();
+    walks.compare(model, real);
+    !walks.stalled
+  }
+}
+
+struct PoolDriver {
+  replay: Option<Replay>,
+  walks: Rc<RefCell<Walks>>,
+}
+
+impl State<PoolDriver> for Side {
+  fn from_driver(driver: &PoolDriver) -> Result<Self> {
+    let observed = driver.replay.as_ref().map(|replay| replay.observed.clone()).unwrap_or_default();
+    Ok(Self::Real(observed, Rc::clone(&driver.walks)))
+  }
+}
+
+impl Driver for PoolDriver {
+  type State = Side;
+
+  fn step(&mut self, step: &Step) -> Result {
+    if !self.walks.borrow_mut().enter(step) {
+      return Ok(());
+    }
+    if step.action_taken.starts_with("start") {
+      // The pool of the last walk goes with its replay.
+      self.replay = Some(Replay::new(Setup::of(step)?));
+    }
+    let replay = self.replay.as_mut().ok_or_else(|| io::Error::other("the walk has no start"))?;
+    self.walks.borrow_mut().stalled = !replay.apply(step)?;
     Ok(())
   }
-}
 
-impl Drop for Replay {
-  fn drop(&mut self) {
-    // Closing every gate lets each waiting task end; the pool then shuts down.
-    self.gates.clear();
-    drop(self.pool.take());
+  fn config() -> DriverConfig {
+    DriverConfig { state: &["shown"], ..DriverConfig::default() }
   }
 }
 
-fn load_traces() -> BTreeMap<String, Vec<Row>> {
-  serde_json::from_str(include_str!("std_thread_pool_traces.json")).expect("std_thread_pool fixture decodes")
-}
-
-fn replay(name: &str, negative: bool) -> Result<(), Diverged> {
-  let traces = load_traces();
-  let rows = traces.get(name).unwrap_or_else(|| panic!("missing trace {name}"));
-  let mut replay = Replay::new();
-  for (index, row) in rows.iter().enumerate() {
-    if negative && index + 1 == rows.len() {
-      replay.window = dilated(NEGATIVE_WINDOW);
-    }
-    replay.step(&row.action);
-    replay.check(index, &row.action, &row.s)?;
-  }
-  Ok(())
+/// Replays `samples` walks of the model that `init` starts.
+fn replay(init: &str, samples: usize) -> Walks {
+  let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
+  let walks = Rc::new(RefCell::new(Walks::default()));
+  let driver = PoolDriver { replay: None, walks: Rc::clone(&walks) };
+  let config = Config {
+    test_name: init.to_owned(),
+    gen_config: RunConfig {
+      spec: String::from(SPEC),
+      main: Some("std_thread_pool_replay".to_owned()),
+      init: Some(init.to_owned()),
+      step: Some("replayStep".to_owned()),
+      max_samples: Some(samples),
+      max_steps: Some(STEPS),
+      seed,
+    },
+  };
+  let ran = run_test(driver, config);
+  let walks = walks.take();
+  assert!(!walks.stalled, "{init}: the threads did not come to rest after {}: {:#?}", walks.input, walks.found.last());
+  ran.unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
+  assert_eq!(walks.count, samples, "{init}: quint left walks out");
+  walks
 }
 
 #[test]
-fn std_thread_pool_replays_positive_runs() {
-  for run in [
-    "tasksRunInOrderOnOneThreadTest",
-    "panicReplacesThreadTest",
-    "shutdownDrainsQueuedTasksTest",
-    "dropDrainsQueuedTasksTest",
-    "reentrantExecuteQueuesTaskTest",
-    "factoryNamesThreadsFromOneTest",
-  ] {
-    replay(run, false)
-      .unwrap_or_else(|error| panic!("{run} diverged at step {} ({}): {}", error.step, error.action, error.detail));
-  }
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn std_thread_pool_matches_quint_spec() {
+  let walks = replay("start", 2000);
+  assert!(walks.found.is_empty(), "the threads left the model: {:#?}", walks.found.first());
+  let expected = [
+    "Burst",
+    "Close",
+    "Drop",
+    "Factory",
+    "FactoryNested",
+    "Finish",
+    "Panic",
+    "Reenter",
+    "Repeat",
+    "Stay",
+    "Submit",
+    "a late task was refused",
+    "a third thread ran a task",
+    "an idle thread ended",
+    "start",
+    "two tasks run at once",
+  ];
+  assert_eq!(walks.shown.iter().map(String::as_str).collect::<Vec<_>>(), expected);
 }
 
+/// Each broken mode with what is wrong in its walks when they first leave the real
+/// threads, and the inputs at which they do. The first row of a mode has to come
+/// up. The rows after it are rarer.
+const MUTANTS: &[(&str, &str, &str)] = &[
+  ("AcceptAfterShutdown", "a late task is taken", "Burst Reenter Repeat Submit"),
+  ("CoreExpires", "a thread ends that has to stay", "Finish Repeat"),
+  ("CoreExpires", "a pool with a vacant thread is full", "Panic"),
+  ("CountAfterStart", "more tasks run than the core has threads", "Burst"),
+  ("CountAfterStart", "a task gets another thread", "Burst"),
+  ("DropQueuedOnShutdown", "a task that was taken does not run", "Finish Panic Repeat"),
+  ("EmptyIsFree", "a pool without a vacant thread is not full", "startBroken"),
+  ("FactoryCountsFromZero", "the threads of the factory have other numbers", "Factory FactoryNested"),
+  ("NeverExpires", "a thread stays that has to end", "Finish Repeat"),
+  ("NeverExpires", "a pool without a vacant thread is not full", "Panic"),
+  ("NoReplacementAfterPanic", "a task that was taken does not run", "Panic"),
+  ("NoReplacementAfterPanic", "a pool with a vacant thread is full", "Panic"),
+  ("NoReplacementAfterPanic", "a task gets another thread", "Burst Reenter Repeat Submit"),
+  ("PanicCountsTwice", "a task that was taken does not run", "Burst Reenter Submit"),
+  ("PanicCountsTwice", "a thread ends that has to stay", "Finish"),
+  ("PanicCountsTwice", "a task gets another thread", "Repeat Submit"),
+  ("PanicCountsTwice", "a pool with a vacant thread is full", "Panic Submit"),
+  ("PanicKeepsBusy", "a pool with a vacant thread is full", "Panic"),
+  ("PanicKeepsBusy", "a pool without a vacant thread is not full", "Burst Close Panic"),
+  ("ReentrantExecuteBlocks", "a task that submits gets no answer", "Reenter Repeat"),
+  ("ReuseIdleBelowCore", "a task that was taken does not run", "Burst"),
+  ("ReuseIdleBelowCore", "a task gets another thread", "Submit"),
+  ("SilentQueue", "a task that was taken does not run", "Burst Reenter Submit"),
+  ("SleepersMissShutdown", "a thread stays that has to end", "Close Drop"),
+  ("SleepersMissShutdown", "a pool without a vacant thread is not full", "Close"),
+];
+
 #[test]
-fn std_thread_pool_rejects_negative_control_runs() {
-  for (run, expected_action) in [
-    ("dropQueuedOnShutdownViolatesInvariantTest", "release"),
-    ("acceptAfterShutdownViolatesInvariantTest", "execute(Plain)"),
-    ("noReplacementAfterPanicViolatesInvariantTest", "release"),
-    ("reentrantExecuteBlocksViolatesInvariantTest", "release"),
-    ("factoryCountsFromZeroViolatesInvariantTest", "factorySpawn"),
-  ] {
-    let error = replay(run, true).expect_err(&format!("broken run {run} must diverge from the real pool"));
-    assert_eq!(error.action, expected_action, "unexpected divergence for {run}: {}", error.detail);
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn std_thread_pool_rejects_each_mutant() {
+  let mut seen = BTreeSet::new();
+  for found in replay("startBroken", 3000).found {
+    let difference = found.difference();
+    let row = MUTANTS.iter().position(|(mode, listed, inputs)| {
+      *mode == found.mode && *listed == difference && inputs.split(' ').any(|input| input == found.input)
+    });
+    seen.insert(row.unwrap_or_else(|| panic!("{difference}, which is not listed: {found:#?}")));
+  }
+  for (row, (mode, difference, _)) in MUTANTS.iter().enumerate() {
+    let comes_first = row == 0 || MUTANTS[row - 1].0 != *mode;
+    assert!(!comes_first || seen.contains(&row), "{mode}: no walk shows that {difference}");
   }
 }

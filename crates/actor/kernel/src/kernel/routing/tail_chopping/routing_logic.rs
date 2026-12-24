@@ -63,7 +63,7 @@ impl RoutingLogic for TailChoppingRoutingLogic {
       Routee::NoRoutee
     } else {
       Routee::Custom(Arc::from(
-        Box::new(TailChoppingRoutees::new(routees.to_vec(), self.within, self.interval)) as Box<dyn CustomRoutee>
+        Box::new(TailChoppingRoutees::new(routees.to_vec(), self.within, self.interval, None)) as Box<dyn CustomRoutee>
       ))
     }
   }

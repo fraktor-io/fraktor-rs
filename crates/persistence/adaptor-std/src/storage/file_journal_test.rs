@@ -20,7 +20,10 @@ use std::{
   io::{self, ErrorKind, Write},
   path::{Path, PathBuf},
   process, slice,
-  sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+  sync::{
+    atomic::{AtomicU64, AtomicUsize, Ordering},
+    mpsc,
+  },
   time::Duration,
 };
 
@@ -33,7 +36,7 @@ use fraktor_persistence_testkit::dilated;
 
 use super::{encode_batch_frame, encode_high_water, FileJournal, OwnedRead};
 use crate::{
-  driver::SyncDriver,
+  driver::{DriverError, SyncDriver},
   storage::{
     atomic_io::{ensure_dir_durable, sync_dir},
     FileDurableStateStore, LocalSnapshotStore,
@@ -98,7 +101,7 @@ fn replay_all(pid: &str) -> ReplayRead<'_> {
 fn failed_append_rolls_back_partial_write_and_allows_subsequent_append() {
   let dir = TempDir::new("rollback-partial");
   let drv = driver();
-  let mut journal = FileJournal::open(dir.path()).expect("open journal");
+  let journal = FileJournal::open(dir.path()).expect("open journal");
   let r1 = record("orders", 1);
   let r2_failed = record("orders", 2);
   let r3 = record("orders", 3);
@@ -144,7 +147,7 @@ fn failed_append_rolls_back_partial_write_and_allows_subsequent_append() {
 fn failed_sync_rolls_back_unacknowledged_frame_and_allows_subsequent_append() {
   let dir = TempDir::new("rollback-sync");
   let drv = driver();
-  let mut journal = FileJournal::open(dir.path()).expect("open journal");
+  let journal = FileJournal::open(dir.path()).expect("open journal");
   let r1 = record("orders", 1);
   let r2_failed = record("orders", 2);
   let r3 = record("orders", 3);
@@ -182,7 +185,7 @@ fn failed_sync_rolls_back_unacknowledged_frame_and_allows_subsequent_append() {
 fn pending_truncate_repairs_unrolled_tail_before_next_append() {
   let dir = TempDir::new("pending-truncate");
   let drv = driver();
-  let mut journal = FileJournal::open(dir.path()).expect("open journal");
+  let journal = FileJournal::open(dir.path()).expect("open journal");
   let r1 = record("orders", 1);
   let r2 = record("orders", 2);
 
@@ -212,7 +215,7 @@ fn open_fails_closed_without_truncating_on_mid_log_payload_or_magic_corruption()
     let r2 = record("orders", 2);
     let r3 = record("orders", 3);
     let log_path = {
-      let mut journal = FileJournal::open(dir.path()).expect("open journal");
+      let journal = FileJournal::open(dir.path()).expect("open journal");
       let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
       let b2 = JournalWriteBatch::new("orders".into(), vec![r2]).expect("b2");
       let b3 = JournalWriteBatch::new("orders".into(), vec![r3]).expect("b3");
@@ -248,7 +251,7 @@ fn open_fails_closed_without_truncating_when_torn_frame_precedes_valid_suffix() 
     r2.payload = vec![0xAB; payload_len];
     let r3 = record("orders", 3);
     let log_path = {
-      let mut journal = FileJournal::open(dir.path()).expect("open journal");
+      let journal = FileJournal::open(dir.path()).expect("open journal");
       let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
       drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
       journal.core.log_path("orders")
@@ -282,7 +285,7 @@ fn open_recovers_genuine_truncated_eof_crash_tails_at_header_and_payload() {
     let dir = TempDir::new("eof-tail");
     let drv = driver();
     let (log_path, valid_bytes) = {
-      let mut journal = FileJournal::open(dir.path()).expect("open journal");
+      let journal = FileJournal::open(dir.path()).expect("open journal");
       let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone()]).expect("b1");
       drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
       let path = journal.core.log_path("orders");
@@ -324,7 +327,7 @@ fn open_recovers_truncated_batch_whose_payload_contains_encoded_journal_frames()
       let dir = TempDir::new(label);
       let drv = driver();
       let (log_path, valid_bytes) = {
-        let mut journal = FileJournal::open(dir.path()).expect("open journal");
+        let journal = FileJournal::open(dir.path()).expect("open journal");
         let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone()]).expect("b1");
         drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
         let path = journal.core.log_path("orders");
@@ -336,7 +339,7 @@ fn open_recovers_truncated_batch_whose_payload_contains_encoded_journal_frames()
       handle.write_all(&frame2[..cut]).expect("append truncated batch with embedded frame payload");
       drop(handle);
 
-      let mut recovered = FileJournal::open(dir.path()).expect("incomplete batch with embedded frame must recover");
+      let recovered = FileJournal::open(dir.path()).expect("incomplete batch with embedded frame must recover");
       assert_eq!(fs::read(&log_path).expect("read recovered log"), valid_bytes);
       assert_eq!(drv.drive(recovered.read_highest_sequence_nr("orders", 0)).expect("driver").expect("highest"), 1);
       let rows = drv.drive(recovered.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
@@ -361,7 +364,7 @@ fn open_fails_closed_without_truncating_on_corrupted_complete_final_frame() {
   let r1 = record("orders", 1);
   let r2 = record("orders", 2);
   let log_path = {
-    let mut journal = FileJournal::open(dir.path()).expect("open journal");
+    let journal = FileJournal::open(dir.path()).expect("open journal");
     let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
     let b2 = JournalWriteBatch::new("orders".into(), vec![r2]).expect("b2");
     drv.drive(journal.write_messages(vec![b1, b2])).expect("driver").expect("write b1 b2");
@@ -546,7 +549,7 @@ fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
 fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
   let dir = TempDir::new("rewrite-dir-sync");
   let drv = driver();
-  let mut journal = FileJournal::open(dir.path()).expect("open journal");
+  let journal = FileJournal::open(dir.path()).expect("open journal");
   let (r1, r2, r3) = (record("orders", 1), record("orders", 2), record("orders", 3));
   let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
   drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
@@ -628,9 +631,9 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
   let drv = driver();
 
   env::set_current_dir(dir_a.path()).expect("chdir to dir_a");
-  let mut journal = FileJournal::open(Path::new("journal")).expect("open relative journal");
-  let mut snaps = LocalSnapshotStore::open(Path::new("snapshots")).expect("open relative snapshot store");
-  let mut states = FileDurableStateStore::open(Path::new("durable")).expect("open relative durable store");
+  let journal = FileJournal::open(Path::new("journal")).expect("open relative journal");
+  let snaps = LocalSnapshotStore::open(Path::new("snapshots")).expect("open relative snapshot store");
+  let states = FileDurableStateStore::open(Path::new("durable")).expect("open relative durable store");
 
   let expected_j = fs::canonicalize(dir_a.path().join("journal")).expect("canonical j");
   let expected_s = fs::canonicalize(dir_a.path().join("snapshots")).expect("canonical s");
@@ -689,4 +692,21 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
     Some(snap)
   );
   assert_eq!(drv.drive(reopened_d.get_object("anchored")).expect("driver").expect("get"), (Some(state), 1));
+}
+
+#[test]
+fn highest_sequence_nr_waits_for_a_write_that_the_driver_gave_up() {
+  let dir = TempDir::new("late-write");
+  let journal = FileJournal::open(dir.path()).expect("open");
+  let hasty = SyncDriver::new().with_timeout(dilated(Duration::from_millis(50)));
+  let (release, held) = mpsc::channel::<()>();
+  journal.executor.submit(Box::new(move || held.recv().expect("released")));
+
+  let batch = JournalWriteBatch::new("late".into(), vec![record("late", 1)]).expect("batch");
+  assert_eq!(hasty.drive(journal.write_messages(vec![batch])), Err(DriverError::TimedOut));
+  let early = hasty.drive(journal.read_highest_sequence_nr("late", 0));
+  assert_eq!(early, Err(DriverError::TimedOut), "the write has not finished");
+
+  release.send(()).expect("the worker waits");
+  assert_eq!(driver().drive(journal.read_highest_sequence_nr("late", 0)).expect("driver"), Ok(1));
 }

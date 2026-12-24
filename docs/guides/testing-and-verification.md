@@ -28,9 +28,11 @@ The guaranteed range for `FRAKTOR_TEST_TIME_FACTOR` is `1.0` to `3.0` (default `
 
 ### Manually Driving the Scheduler in Tests
 
-`LightArrayRevolverScheduler` measures positive delays for one-shot tasks starting from the tick at which the task is ingested into the timer wheel. When testing delivery on a real system, install a controllable `fraktor_actor_port::Clock` via `ActorSystem::set_clock` and register the task on `ActorSystem::scheduler()`. Immediately call `run_one` or `run_until_idle` so the timer wheel ingests the task, advance the clock past the deadline, and drive the system again.
+When testing delivery on a real system, install a controllable `fraktor_actor_port::Clock` via `ActorSystem::set_clock` and register the task on `ActorSystem::scheduler()`. Advance the clock past the deadline, and drive the system with `run_one` or `run_until_idle`. No thread moves the timer wheel of such a system, so the delay starts at the scheduling call, whenever the system is driven next.
 
-For example, in a system with a 10 ms tick, register a 50 ms delayed delivery via `schedule_once_message` at 0 ms and drive once while still at 0 ms. Advancing the clock to 70 ms and calling `run_until_idle` then delivers the message. If the first drive after registration happens at 70 ms, the task is only ingested at 70 ms and requires another drive after its deadline. See `ControlledClock` and `World` in [system_scheduler_drive_mbt_test.rs](../../crates/actor/bundle/tests/system_scheduler_drive_mbt_test.rs).
+For example, in a system with a 10 ms tick, register a 50 ms delayed delivery via `schedule_once_message` at 0 ms. Advancing the clock to 60 ms and calling `run_until_idle` delivers the message. The wheel rounds a deadline up to a tick, so advance the clock by a tick more than the delay. See `ControlledClock` and `World` in [hand_driven_timing_test.rs](../../crates/actor/bundle/tests/hand_driven_timing_test.rs).
+
+As in Pekko, a scheduling call only queues its task when a thread moves the wheel, and when the `LightArrayRevolverScheduler` belongs to no system. The delay then starts at the step that takes the task out of the queue.
 
 To test callbacks in isolation, construct a standalone scheduler via `ManualScheduler::new()` from the testkit. Registering a callback with `schedule_once` measures its delay from that scheduler's current clock time, and calling `time_passes` advances its clock and executes due callbacks inline.
 
@@ -40,6 +42,13 @@ To test callbacks in isolation, construct a standalone scheduler via `ManualSche
   - **Case count (per case)**: Only cases observing a behavioral divergence from upstream and cases still marked `#[ignore]` are excluded from the ported case count.
   - **Node `green` status (per node)**: Any node with even one diverging case, one remaining `#[ignore]` case, or a temporary divergence in the feature itself must not be marked `green`.
   - Source: Owner (2026-12-06, #1609, `docs/pekko-differences/README.md`).
+- **Component or system**:
+  - Count a case that Pekko runs on the component alone when the port runs it on the component alone too.
+  - Count a case that Pekko runs through an actor system, a real transport or the real scheduler only when the port goes through that part too. It does not when the test does the part's work by hand, for example carries a handshake message from one side to the other or calls a timer's callback. A virtual clock behind the scheduler of the running system is allowed.
+  - "That part" is the part whose behavior the case checks. A timer that a component owns belongs to the component: when Pekko runs the component alone, the test may fire that timer or move a virtual clock. When the case checks a component that belongs to a running system, the system is the part.
+  - A system that the test drives by hand (`run_until_idle`) is still a system for this rule. Which threads run it is covered by "Replay on a multi-thread system" below.
+  - This applies to new and changed ports, and to existing ports when someone finds such a case.
+  - Source: follows from the owner's decision to keep Pekko's execution model and semantics (2026-12-23).
 - **`kind: fixture` criteria**:
   - Nodes with 0 cases in upstream v2.0.0 that exist purely as shared test bases (base classes, traits, helpers inherited by other tests) may be excluded from the denominator as `kind: fixture` (does not apply to TCKs, files containing test definitions, `CompileOnly`, docs, or Java APIs).
   - Because this changes the pass-rate denominator, obtain human approval before marking any node `kind: fixture` ([docs/decisions/ledger-schema-draft.md](../decisions/ledger-schema-draft.md)), verifying each node individually and documenting the evidence in the PR.

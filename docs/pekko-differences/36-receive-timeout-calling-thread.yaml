@@ -1,7 +1,0 @@
-category: 環境の違い（利用者のコードを scheduler のスレッドで動かさない）
-topic: 呼んだスレッドで動く dispatcher のアクターの受信タイムアウト（スレッドを持つ系を誰も回さないとき）
-pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78`（`scheduleOnce` が `this.dispatcher` でメッセージを送る）'
-current_behavior: '原典では、`CallingThreadDispatcher` のアクターへの受信タイムアウトは scheduler のスレッドで送られ、アクターもそのスレッドで動く。fraktor は、利用者のコードを scheduler のスレッドで動かさない（#36 の設計の承認の条件）。そのため、このアクターの期限では scheduler を予約せず、系を回したときか、ほかのアクターが動いたときに届ける（`receive_timeout_look.rs` の `runs_on_threads`、試験は `receive_timeout_pool_test.rs` の `an_actor_of_a_calling_thread_dispatcher_does_not_run_on_the_schedulers_thread`）。スレッドプールで動くアクターには、原典と同じ刻みに届く'
-issue: '#36'
-resolution_plan: 環境の違いとして確定
-status: —

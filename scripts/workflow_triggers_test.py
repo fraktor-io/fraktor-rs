@@ -1032,7 +1032,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
             with self.subTest(event=event, paths=paths[:1]):
                 self.assertEqual(unsharded_parts(choose(event, base_ref, paths)), [])
         self.assertEqual(unsharded_parts(ci_quint_parts.matrix_of([p for p, _, _ in ci_quint_parts.PARTS])), [])
-        self.assertEqual({p: n for p, _, n in ci_quint_parts.PARTS if n > 1}, {"specs": 2, "mbt": 3, "fixtures": 3})
+        self.assertEqual({p: n for p, _, n in ci_quint_parts.PARTS if n > 1}, {"specs": 2, "mbt": 6, "fixtures": 3})
 
     def test_a_matrix_without_a_shard_is_caught(self):
         matrix = choose("push", "", [])
@@ -1051,9 +1051,12 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
             [
                 ("specs 1/2", 35),
                 ("specs 2/2", 35),
-                ("mbt 1/3", 30),
-                ("mbt 2/3", 30),
-                ("mbt 3/3", 30),
+                ("mbt 1/6", 30),
+                ("mbt 2/6", 30),
+                ("mbt 3/6", 30),
+                ("mbt 4/6", 30),
+                ("mbt 5/6", 30),
+                ("mbt 6/6", 30),
                 ("fixtures 1/3", 40),
                 ("fixtures 2/3", 40),
                 ("fixtures 3/3", 40),
@@ -1100,13 +1103,10 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         rust_caches = [
             step for step in job["steps"] if str(step.get("uses", "")).lower().startswith("swatinem/rust-cache@")
         ]
-        self.assertEqual(len(rust_caches), 2)
-        self.assertEqual(rust_caches[0]["if"], "${{ matrix.part == 'mbt' && matrix.shard != 2 }}")
-        self.assertEqual(rust_caches[0]["with"]["key"], "quint-mbt-${{ matrix.shard }}")
-        self.assertEqual(rust_caches[0]["with"]["workspaces"].splitlines(), [".", "tools/kernel-source-tests"])
-        self.assertEqual(rust_caches[1]["if"], "${{ matrix.part == 'mbt' && matrix.shard == 2 }}")
-        self.assertEqual(rust_caches[1]["with"]["key"], "quint-mbt-${{ matrix.shard }}")
-        self.assertEqual(rust_caches[1]["with"]["workspaces"], "tools/kernel-source-tests")
+        self.assertEqual(len(rust_caches), 1)
+        self.assertEqual(rust_caches[0]["if"], "${{ matrix.part == 'mbt' }}")
+        self.assertEqual(rust_caches[0]["with"]["key"], "quint-mbt")
+        self.assertEqual(rust_caches[0]["with"]["workspaces"], "tools/kernel-source-tests")
 
     def test_a_spec_check_that_never_runs_is_caught(self):
         job = load("ci.yml")["jobs"]["quint"]
@@ -2009,7 +2009,7 @@ def runner_label_gaps(workflows: dict[str, dict]) -> list[str]:
                         gaps.append(f"{name}: ARM64-only job does not ask for ARM64")
                     if side == INDEPENDENT and "ARM64" in labels:
                         gaps.append(f"{name}: architecture-independent job asks for ARM64")
-                    if event == "merge_group" and workflow != "lean-verify.yml" and "fraktor-mq" not in labels:
+                    if event == "merge_group" and "fraktor-mq" not in labels:
                         gaps.append(f"{name}: missing fraktor-mq")
                     if event != "merge_group" and "fraktor-mq" in labels:
                         gaps.append(f"{name}: unexpected fraktor-mq")
@@ -2044,10 +2044,9 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
                 continue
             key = RUNNER_ROWS[(workflow, job_id)][0] if (workflow, job_id) in RUNNER_ROWS else None
             matrix = {key: row} if key else {}
-            expected_merge = LEAN_LABELS if workflow == "lean-verify.yml" else MQ_LABELS
             expected_pr = LEAN_LABELS if workflow == "lean-verify.yml" else COMMON_PR_LABELS
             with self.subTest(workflow=workflow, job=job_id, row=row):
-                self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), expected_merge)
+                self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), MQ_LABELS)
                 pr = {**ci_context("pull_request"), "matrix": matrix}
                 self.assertEqual(evaluate(runs_on, pr), expected_pr)
 

@@ -277,3 +277,15 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:256-263
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:99-155
+  - id: EARS-ES-034
+    parent: SRS-ES-005
+    pattern: event_driven
+    text: When a subscriber stops on one thread while another thread subscribes, unsubscribes or publishes, the ManagedActorClassification shall apply the changes of both threads without failing a call, losing a live subscription, keeping the stopped subscriber or logging the end of a newly watched subscriber before its registration.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:277-300
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:309-330
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-73

@@ -244,7 +244,7 @@ impl FlowStage for LengthFieldFramingStage {
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("LengthFieldFramingStage");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     logic.set_in_handler(0, Box::new(LengthFieldInHandler { state: state.clone() }));
     logic.set_out_handler(0, Box::new(LengthFieldOutHandler { state }));
     Ok((logic, NotUsed))

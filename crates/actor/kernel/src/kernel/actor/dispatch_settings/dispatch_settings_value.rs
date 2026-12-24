@@ -24,8 +24,8 @@ use alloc::vec::Vec;
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
-  CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics,
-  PushTimeout,
+  mailbox_limits::MailboxLimits, CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind,
+  MailboxRequirement, MailboxSemantics, PushTimeout,
 };
 use crate::kernel::actor::setup::Setup;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
@@ -373,6 +373,16 @@ impl DispatchSettings {
     Ok(())
   }
 
+  /// Returns what an actor with `requirement` requires and gets instead when
+  /// its dispatcher gives it a queue of `kind`, or `None` when that fulfills
+  /// the requirement.
+  pub(crate) fn queue_mismatch(&self, kind: &MailboxKind, requirement: &MailboxRequirement) -> Option<String> {
+    self
+      .verify_mailbox_requirements(kind, Some(requirement), None)
+      .err()
+      .map(|_| format!("requires mailbox type [{requirement:?}] got [{:?}]", kind.semantics()))
+  }
+
   fn default_mailbox_for(requirement: &MailboxRequirement) -> Option<&'static str> {
     match requirement {
       | MailboxRequirement::MultipleConsumer | MailboxRequirement::Semantics(MailboxSemantics::Unbounded) => {
@@ -520,57 +530,54 @@ impl DispatchSettings {
     dispatcher: Option<&str>,
     mailbox: Option<&str>,
   ) -> Result<(CapacityLimit, CapacityLimit), DispatchResolutionError> {
-    self.resolve_capacities_with_fallback(dispatcher, mailbox, |_| false)
+    // `Some(definition)` when a dispatcher is named, `None` for `NoDispatcherGiven`.
+    let named = match dispatcher {
+      | None => None,
+      | Some("") => self.resolve_dispatcher_with_fallback("", |_| false)?.map(|(_, definition)| definition),
+      | Some(name) => Some(self.resolve_dispatcher(name)?),
+    };
+    let runs_on = match named {
+      | Some(definition) => definition,
+      | None => self.resolve_dispatcher(DEFAULT_DISPATCHER_ID)?,
+    };
+    let limits = self.limits_of(named.flatten(), runs_on, mailbox)?;
+    Ok((limits.capacity, limits.stash_capacity))
   }
 
-  pub(crate) fn resolve_capacities_with_fallback(
+  /// Returns the limits of the mailbox of one actor from the definitions its
+  /// dispatcher was resolved to: `named` is the one of the dispatcher its recipe
+  /// names, and `runs_on` the one of the dispatcher it runs on, which is the
+  /// default dispatcher for a recipe that names none.
+  ///
+  /// The rules are those of [`resolve_capacities`](Self::resolve_capacities) and
+  /// [`resolve_push_timeout`](Self::resolve_push_timeout).
+  pub(crate) fn limits_of(
     &self,
-    dispatcher: Option<&str>,
+    named: Option<MailboxDefinition>,
+    runs_on: Option<MailboxDefinition>,
     mailbox: Option<&str>,
-    fallback_exists: impl Fn(&str) -> bool,
-  ) -> Result<(CapacityLimit, CapacityLimit), DispatchResolutionError> {
-    // `Some(definition)` when a dispatcher is named, `None` for `NoDispatcherGiven`.
-    let named_dispatcher = match dispatcher {
-      | None => None,
-      | Some("") => self.resolve_dispatcher_with_fallback("", &fallback_exists)?.map(|(_, definition)| definition),
-      | Some(name) => {
-        Some(self.resolve_dispatcher_with_fallback(name, &fallback_exists)?.and_then(|(_, definition)| definition))
-      },
-    };
-    let dispatcher_definition = match named_dispatcher {
-      | Some(definition) => definition,
-      | None => self
-        .resolve_dispatcher_with_fallback(DEFAULT_DISPATCHER_ID, &fallback_exists)?
-        .and_then(|(_, definition)| definition),
-    };
-    let explicit_mailbox = mailbox.filter(|name| !name.is_empty());
-    let default_mailbox_definition = self.resolve_mailbox(DEFAULT_MAILBOX_ID)?;
-    let mailbox_definition = match explicit_mailbox {
-      | Some(name) if name == DEFAULT_MAILBOX_ID => default_mailbox_definition,
+  ) -> Result<MailboxLimits, DispatchResolutionError> {
+    let capacity_of = |definition: Option<MailboxDefinition>| definition.and_then(|section| section.mailbox_capacity);
+    let stash_of = |definition: Option<MailboxDefinition>| definition.and_then(|section| section.stash_capacity);
+    let timeout_of = |definition: Option<MailboxDefinition>| definition.and_then(|section| section.push_timeout);
+    let default_mailbox = self.resolve_mailbox(DEFAULT_MAILBOX_ID)?;
+    let explicit = mailbox.filter(|name| !name.is_empty());
+    let own = match explicit {
+      | None | Some(DEFAULT_MAILBOX_ID) => None,
       | Some(name) => self.resolve_mailbox(name)?,
-      | None => None,
     };
-    let stash_capacity = match explicit_mailbox {
-      | Some(name) if name != DEFAULT_MAILBOX_ID => mailbox_definition
-        .and_then(|definition| definition.stash_capacity)
-        .or_else(|| dispatcher_definition.and_then(|definition| definition.stash_capacity))
-        .or_else(|| default_mailbox_definition.and_then(|definition| definition.stash_capacity))
-        .unwrap_or(CapacityLimit::Unlimited),
-      | _ => dispatcher_definition
-        .and_then(|definition| definition.stash_capacity)
-        .or_else(|| default_mailbox_definition.and_then(|definition| definition.stash_capacity))
-        .unwrap_or(CapacityLimit::Unlimited),
+    let (capacity, push_timeout) = match explicit {
+      | None => (capacity_of(named).or(capacity_of(default_mailbox)), timeout_of(named)),
+      | Some(DEFAULT_MAILBOX_ID) => (capacity_of(default_mailbox), None),
+      | Some(_) => (capacity_of(own), timeout_of(own)),
     };
-    let mailbox_capacity = if explicit_mailbox.is_some() {
-      mailbox_definition.and_then(|definition| definition.mailbox_capacity).unwrap_or(CapacityLimit::Unlimited)
-    } else {
-      named_dispatcher
-        .flatten()
-        .and_then(|definition| definition.mailbox_capacity)
-        .or_else(|| default_mailbox_definition.and_then(|definition| definition.mailbox_capacity))
-        .unwrap_or(CapacityLimit::Unlimited)
-    };
-    Ok((mailbox_capacity, stash_capacity))
+    let stash_capacity = stash_of(own).or(stash_of(runs_on)).or(stash_of(default_mailbox));
+    let is_bounded_capacity = explicit.is_some_and(|name| Self::bounded_capacity(name).is_some());
+    Ok(MailboxLimits {
+      capacity: capacity.unwrap_or(CapacityLimit::Unlimited),
+      stash_capacity: stash_capacity.unwrap_or(CapacityLimit::Unlimited),
+      push_timeout: PushTimeout::resolve(push_timeout, timeout_of(default_mailbox), is_bounded_capacity),
+    })
   }
 
   /// Resolves the effective [`PushTimeout`] for one actor spawned with the
@@ -591,34 +598,11 @@ impl DispatchSettings {
     dispatcher: Option<&str>,
     mailbox: Option<&str>,
   ) -> Result<PushTimeout, DispatchResolutionError> {
-    self.resolve_push_timeout_with_fallback(dispatcher, mailbox, |_| false)
-  }
-
-  pub(crate) fn resolve_push_timeout_with_fallback(
-    &self,
-    dispatcher: Option<&str>,
-    mailbox: Option<&str>,
-    fallback_exists: impl Fn(&str) -> bool,
-  ) -> Result<PushTimeout, DispatchResolutionError> {
-    let explicit_mailbox = mailbox.filter(|name| !name.is_empty());
-    let default_timeout = self.resolve_mailbox(DEFAULT_MAILBOX_ID)?.and_then(|definition| definition.push_timeout);
-    if let Some(name) = explicit_mailbox {
-      let is_bounded_capacity = Self::bounded_capacity(name).is_some();
-      let explicit_timeout = if name == DEFAULT_MAILBOX_ID {
-        default_timeout
-      } else {
-        self.resolve_mailbox(name)?.and_then(|definition| definition.push_timeout)
-      };
-      return Ok(PushTimeout::resolve(explicit_timeout, default_timeout, is_bounded_capacity));
-    }
-    let named_dispatcher = match dispatcher {
-      | None => None,
-      | Some("") => self.resolve_dispatcher_with_fallback("", &fallback_exists)?.and_then(|(_, definition)| definition),
-      | Some(name) => {
-        self.resolve_dispatcher_with_fallback(name, &fallback_exists)?.and_then(|(_, definition)| definition)
-      },
+    let named = match (mailbox.filter(|name| !name.is_empty()), dispatcher) {
+      | (None, Some(name)) => self.resolve_dispatcher(name)?,
+      | _ => None,
     };
-    Ok(PushTimeout::resolve(named_dispatcher.and_then(|definition| definition.push_timeout), default_timeout, false))
+    Ok(self.limits_of(named, None, mailbox)?.push_timeout)
   }
 }
 

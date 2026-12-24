@@ -25,8 +25,7 @@
 // scripts/stage1-bench.sh runs this test alternately in two checkouts
 // (A, B, B, A, A, B, B, A), discards a pair whose control values drift by
 // more than 5 percent, and reports the per-pair B/A ratios. Speed is
-// reported only; it never stops the work (docs/decisions/
-// pekko-semantics-first.md).
+// reported only; it never stops the work (docs/guides/porting-rules.md).
 //
 // Run it with:
 //   cargo test --release -p fraktor-actor --test integration actor_system_send_stage1_bench::stage1_bench_s1_to_s7 -- --ignored --nocapture

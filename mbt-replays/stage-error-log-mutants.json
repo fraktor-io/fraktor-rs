@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/kernel/specs/stage_error_log.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/stage_error_log_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "stage_error_log_mbt_test::stage_error_log_rejects_broken_traces"
+}

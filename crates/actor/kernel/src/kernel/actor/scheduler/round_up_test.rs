@@ -16,7 +16,7 @@
 
 use core::time::Duration;
 
-use super::{fixed_rate_next_deadline, round_up, wheel_deadline_rounded};
+use super::{round_up, wheel_deadline_rounded};
 
 #[test]
 fn round_up_satisfies_invariant_across_boundary_delays() {
@@ -70,23 +70,4 @@ fn wheel_deadline_rounded_snaps_base_time_and_delay_to_tick_boundaries() {
   );
   // Overflow near Duration::MAX returns None.
   assert_eq!(wheel_deadline_rounded(0, Duration::MAX, Duration::from_millis(10), tick), None);
-}
-
-#[test]
-fn fixed_rate_next_deadline_tracks_non_multiple_drift_and_catchup() {
-  let tick = Duration::from_millis(10);
-  let period = Duration::from_millis(15);
-  // 1st fire at 20 ms (expected 15 ms): drift=5 ms, next_delay=10 ms -> 30 ms.
-  let (d2, e2) =
-    fixed_rate_next_deadline(0, Duration::from_millis(20), period, Duration::from_millis(15).as_nanos() as i128, tick)
-      .unwrap();
-  assert_eq!(d2, Duration::from_millis(30));
-  assert_eq!(e2, Duration::from_millis(30).as_nanos() as i128);
-  // 2nd fire at 30 ms (expected 30 ms): drift=0 ms, next_delay=15 ms -> ticks=1 -> 40 ms.
-  let (d3, e3) = fixed_rate_next_deadline(0, d2, period, e2, tick).unwrap();
-  assert_eq!(d3, Duration::from_millis(40));
-  assert_eq!(e3, Duration::from_millis(45).as_nanos() as i128);
-  // 3rd fire at 40 ms (expected 45 ms): drift=-5 ms, next_delay=20 ms -> ticks=2 -> 60 ms.
-  let (d4, _) = fixed_rate_next_deadline(0, d3, period, e3, tick).unwrap();
-  assert_eq!(d4, Duration::from_millis(60));
 }

@@ -22,28 +22,42 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::executor::pool_drain_decision::{fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}::decide]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 60:2-76:3
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 51:2-65:3
     Visibility: public -/
 def executor.pool_drain_decision.PoolDrainDecision.decide
-  (queue_empty : Bool) (in_flight_workers : Std.Usize)
-  (deferred_completions : Std.Usize) (worker_completed_since_drive : Bool)
-  (end_moves_elsewhere : Bool) :
+  (input : executor.pool_drain_input.PoolDrainInput) :
   Result executor.pool_drain_decision.PoolDrainDecision
   := do
-  if queue_empty
-  then
-    if in_flight_workers > 0#usize
-    then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+  if input.work_waits
+  then ok executor.pool_drain_decision.PoolDrainDecision.DrainQueued
+  else
+    if input.end_left
+    then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
     else
-      if deferred_completions > 0#usize
-      then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+      if input.inside_own_work
+      then ok executor.pool_drain_decision.PoolDrainDecision.Idle
       else
-        if worker_completed_since_drive
-        then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
+        if input.live_work > 0#usize
+        then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
         else
-          if end_moves_elsewhere
-          then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
-          else ok executor.pool_drain_decision.PoolDrainDecision.Idle
-  else ok executor.pool_drain_decision.PoolDrainDecision.DrainQueued
+          if input.in_flight_workers > 0#usize
+          then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+          else
+            if input.deferred_completions > 0#usize
+            then
+              ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+            else
+              if input.end_held
+              then
+                ok
+                  executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+              else
+                if input.end_due
+                then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
+                else
+                  if input.completed_since_drive
+                  then
+                    ok executor.pool_drain_decision.PoolDrainDecision.Redrive
+                  else ok executor.pool_drain_decision.PoolDrainDecision.Idle
 
 end fraktor_actor_kernel_domain

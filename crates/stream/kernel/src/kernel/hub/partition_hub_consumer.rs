@@ -22,6 +22,8 @@ use crate::kernel::{
 };
 
 /// Consumer handle of a `PartitionHub` (one materialization of its `Source`).
+///
+/// Dropping the handle detaches the consumer like [`cancel`](Self::cancel).
 pub struct PartitionHubConsumer<T> {
   state: Arc<LockCell<PartitionHubState<T>>>,
   id: usize,
@@ -60,5 +62,12 @@ impl<T> PartitionHubConsumer<T> {
   pub fn cancel(&self) {
     let discarded = self.state.with(|state| state.unregister(self.id));
     drop(discarded);
+  }
+}
+
+impl<T> Drop for PartitionHubConsumer<T> {
+  // Hub.scala:1552-1555: `postStop` sends `UnRegister` however the operator ends.
+  fn drop(&mut self) {
+    self.cancel();
   }
 }

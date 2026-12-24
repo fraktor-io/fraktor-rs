@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use portable_atomic::{AtomicUsize, Ordering};
 
 use super::{DispatcherPool, PoolSlot};
@@ -33,12 +33,12 @@ use std::panic;
 use std::thread;
 impl DispatcherPool {
   /// A pool of `executors` made once, whose slot `default_slot` runs the
-  /// work that belongs to no mailbox, reporting through `rejected` a task an
-  /// executor refused twice.
+  /// work that belongs to no mailbox. `rejected` hears of every task an
+  /// executor refused twice, and whether that is reported.
   pub(crate) fn new(
     executors: Vec<Arc<dyn DispatcherExecutor>>,
     default_slot: Option<usize>,
-    rejected: Box<dyn Fn() + Send + Sync>,
+    rejected: Box<dyn Fn(bool) + Send + Sync>,
   ) -> Self {
     let slots = executors.into_iter().map(PoolSlot::Fixed).collect();
     Self::from_slots(slots, default_slot, rejected)
@@ -58,7 +58,7 @@ struct Counting {
 }
 
 impl DispatcherExecutor for Counting {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.shut_down.load(Ordering::Acquire) > 0 {
       return Err(RejectedExecution::new(task));
     }
@@ -73,7 +73,7 @@ impl DispatcherExecutor for Counting {
 
 fn pool() -> DispatcherPool {
   let default: Arc<dyn DispatcherExecutor> = Arc::new(Counting::default());
-  DispatcherPool::new(vec![default], Some(0), Box::new(|| {}))
+  DispatcherPool::new(vec![default], Some(0), Box::new(|_| {}))
 }
 
 #[test]
@@ -100,9 +100,9 @@ fn a_slot_is_never_given_to_a_second_executor() {
   let second: Arc<Counting> = Arc::new(Counting::default());
   let next = pool.add(second.clone());
   assert_ne!(next, slot, "a new pinned actor gets a new slot");
-  assert!(!pool.dispatch(slot, Box::new(|| {})), "a ticket for the removed slot reaches no executor");
+  assert!(!pool.dispatch(slot, Runnable::new(|| {})), "a ticket for the removed slot reaches no executor");
   assert_eq!(second.executed.load(Ordering::Acquire), 0, "nor the executor added after it");
-  assert!(pool.dispatch(next, Box::new(|| {})));
+  assert!(pool.dispatch(next, Runnable::new(|| {})));
   assert_eq!(second.executed.load(Ordering::Acquire), 1);
 }
 
@@ -145,17 +145,21 @@ fn publish_once_suppresses_same_context_reentry_but_allows_other_context() {
   let pool = pool();
   let same_count = AtomicUsize::new(0);
   let other_count = AtomicUsize::new(0);
-  pool.publish_once(Some(11), || {
+  let published = pool.publish_once(Some(11), || {
     same_count.fetch_add(1, Ordering::AcqRel);
-    // Nested report on the same context must be suppressed.
-    pool.publish_once(Some(11), || {
+    // Nested report on the same context must be suppressed, and the caller
+    // learns that it has to report elsewhere (#2398).
+    let nested = pool.publish_once(Some(11), || {
       same_count.fetch_add(1, Ordering::AcqRel);
     });
+    assert!(!nested, "the nested report did not run");
     // Independent report on another context must still run.
-    pool.publish_once(Some(22), || {
+    let other = pool.publish_once(Some(22), || {
       other_count.fetch_add(1, Ordering::AcqRel);
     });
+    assert!(other, "the report of another context ran");
   });
+  assert!(published, "the outermost report ran");
   assert_eq!(same_count.load(Ordering::Acquire), 1, "same-context nested report is suppressed");
   assert_eq!(other_count.load(Ordering::Acquire), 1, "different-context report is not suppressed");
 

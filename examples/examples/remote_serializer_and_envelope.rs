@@ -35,9 +35,9 @@ use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::{tcp::TcpTransportError, RecordingFlightRecorder};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::{ControlCodec, UniqueAddress},
-  envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef},
+  envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteSerializerPort, RemoteTransportPort};
@@ -155,7 +155,7 @@ struct RecordedEnvelope {
 type OutboundLane = ControlConnection<DomainMessage, SharedTransport, DomainSerializerRegistry>;
 
 struct EnvelopeNode {
-  association: ArteryAssociation<DomainMessage, OutboundLane, FakeTimer, FakeClock>,
+  association: ArteryAssociation<OutboundEnvelope<DomainMessage>, OutboundLane, FakeTimer, FakeClock>,
   transport: SharedTransport,
   inbound: InboundConnection<DomainSerializerRegistry>,
   received: Vec<RecordedEnvelope>,
@@ -185,7 +185,10 @@ impl EnvelopeNode {
   }
 
   fn send(&mut self, message: DomainMessage) -> io::Result<()> {
-    self.association.offer(message).map_err(|_| io::Error::other("outbound lane already holds an offered message"))?;
+    self
+      .association
+      .offer(OutboundEnvelope::new(message))
+      .map_err(|_| io::Error::other("outbound lane already holds an offered message"))?;
     self.association.pull();
     self.association.push_next();
     Ok(())
@@ -199,11 +202,8 @@ impl EnvelopeNode {
     let dropped = &mut self.dropped_inbound;
     self
       .inbound
-      .receive(
-        bytes,
-        &mut self.association,
-        OwnControlLane,
-        |envelope, message| {
+      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { envelope, message } => {
           let manifest = match &envelope.header().manifest {
             | HeaderRef::Literal(text) => text.clone(),
             | HeaderRef::Compressed(idx) => format!("compressed:{idx}"),
@@ -216,8 +216,10 @@ impl EnvelopeNode {
             message,
           });
         },
-        |err| dropped.push(err),
-      )
+        | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
+        | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
+      })
       .map_err(|err| io::Error::other(format!("inbound framing error: {err:?}")))
   }
 }

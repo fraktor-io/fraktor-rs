@@ -57,9 +57,11 @@ impl RoutedBoundary {
   }
 }
 
-/// The boundary a system was created with, behind the system's gate: the
-/// endpoint of a path that resolved to no actor, whose sends stop reaching
-/// the boundary once the system has terminated.
+/// The gate of a system: the endpoint of a path that resolved to no actor.
+/// What it is sent goes to the dead letter rules of the system on the
+/// sender's thread, as for a stopped actor (see [`ActorRef::tell`] for the
+/// thread that publishes), and never to the boundary, which only identifies
+/// the system here.
 pub(crate) struct GatedBoundary {
   pub(crate) boundary: Arc<dyn ShardBoundary>,
   pub(crate) gate: BoundaryGate,
@@ -79,8 +81,8 @@ pub(crate) enum Endpoint {
   /// A shard boundary without a system-message route: a no-op handle or a
   /// path that resolved to no actor.
   Boundary(Arc<dyn ShardBoundary>),
-  /// The boundary the system was created with, behind the system's gate,
-  /// without a system-message route: a path that resolved to no actor.
+  /// The gate of the system without a system-message route: a path that
+  /// resolved to no actor.
   GatedBoundary(Arc<GatedBoundary>),
   /// A shard boundary with a system-message route: a function reference, a
   /// guardian, or a temporary ask replier.

@@ -65,7 +65,7 @@ const ROUTEE: &str = "routee-dispatcher";
 const THROWING: &str = "throwing-mailbox";
 
 /// A queue factory that throws, as a `MailboxType.create` may.
-struct ThrowingQueues;
+pub(super) struct ThrowingQueues;
 
 impl MessageQueueFactory for ThrowingQueues {
   fn create_queue(&self, _locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {

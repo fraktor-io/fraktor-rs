@@ -32,16 +32,18 @@ const SEALED: usize = 1;
 const ONE_SENDER: usize = 2;
 
 /// Admits the senders that put a normal message on a mailbox's queue
-/// without taking its gate, as `specs/mailbox_send_admission.qnt` writes. A
-/// queue that closes on its drain turns late senders away by itself, and its
-/// mailbox admits nobody.
+/// without taking its gate, as `specs/mailbox_send_admission.qnt` writes. The
+/// actor that puts messages first and the guardian that moves what waited for
+/// the actor's start are such senders too (#2528). A queue that closes on its
+/// drain turns late senders away by itself, and its mailbox admits only those
+/// two.
 ///
 /// One word holds both the seal and the count of admitted senders. A sender
 /// is admitted by one compare-and-set that adds itself to the count only
 /// while the word is unsealed, and it retires once its envelope is on the
-/// queue. A close seals the word inside the gate and then waits until the
-/// senders admitted before the seal have retired, and only then drains the
-/// queue. A sender that comes after the seal is turned away without touching
+/// queue. A close seals the word inside the gate. Outside the gate it then
+/// waits until the senders admitted before the seal have retired, and only then
+/// drains the queue. A sender that comes after the seal is turned away without touching
 /// the count, so no number of them can hold the close back, and no envelope
 /// reaches the queue after the drain.
 pub(crate) struct SenderAdmissions(AtomicUsize);
@@ -89,6 +91,11 @@ impl SenderAdmissions {
     self.0.fetch_or(SEALED, Ordering::AcqRel);
   }
 
+  /// Returns whether the admissions are sealed.
+  pub(crate) fn is_sealed(&self) -> bool {
+    self.0.load(Ordering::Acquire) & SEALED != 0
+  }
+
   /// Returns whether every sender admitted before the seal has retired.
   pub(crate) fn all_retired(&self) -> bool {
     self.0.load(Ordering::Acquire) & !SEALED == 0
@@ -96,8 +103,9 @@ impl SenderAdmissions {
 
   /// Waits, once the admissions are sealed, until every sender admitted
   /// before the seal has retired. Between its admission and its retirement
-  /// a sender only puts its envelope on the queue, as it did inside the
-  /// gate before (#2325).
+  /// a sender only puts its envelope on the queue. A queue of the user may
+  /// take the gate of its mailbox there, so nobody waits here inside the gate
+  /// (#2528).
   pub(crate) fn await_retired(&self) {
     while !self.all_retired() {
       hint::spin_loop();

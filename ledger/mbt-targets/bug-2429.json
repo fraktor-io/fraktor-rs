@@ -1,0 +1,18 @@
+{
+  "issue": 2429,
+  "behavior": "After a snapshot was saved, retention deletes old events first. Only after that deletion succeeded does it delete snapshots, up to the last deleted event minus one, so that the snapshot that the remaining events start from stays.",
+  "spec": "crates/persistence/kernel/specs/persistence_retention.qnt",
+  "module": "persistence_retention",
+  "run": "deleteEventsTest",
+  "replay": "persistence-retention",
+  "evidence": {
+    "operation": "Save snapshots at 2, 4, and 6 with retention every 2 events, keeping 1, and deleting events. Answer each deletion that PersistentActor returns.",
+    "observation": "The events up to 4 are deleted, and the snapshots at 4 and 6 stay.",
+    "pending": {
+      "reach": "The CI job for retention_replays_all_runs is known once the pull request is open.",
+      "quint": "The CI job for the invariant remainingEventsReplay is known once the pull request is open.",
+      "rust": "The CI job for retention_rejects_broken_traces is known once the pull request is open. BugDeleteBaseSnapshot and BugDeleteSnapshotsWithEvents are the behavior before the fix. BugDeleteBaseSnapshot breaks remainingEventsReplay. BugDeleteSnapshotsWithEvents now breaks oneRetentionAtATime first, because it asks for two deletions at once.",
+      "before_fix": "On main, should_keep_the_snapshot_that_the_remaining_events_start_from fails: a recovery up to 15 replays the events 11 to 15 without the snapshot at 10."
+    }
+  }
+}

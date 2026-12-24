@@ -22,7 +22,7 @@
 mod tests;
 
 use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
-use core::{mem, time::Duration};
+use core::{fmt::Display, mem, time::Duration};
 
 use fraktor_actor_port::execution_host;
 use fraktor_stream_kernel_domain::{
@@ -30,7 +30,12 @@ use fraktor_stream_kernel_domain::{
   port::{PortEvent, PortPhase, PortState},
 };
 
-use super::{Connection, ConnectionSnapshotState, RunningInterpreterSnapshot};
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+
+use super::{
+  stage_error_log::{StageErrorLog, StageMoment},
+  Connection, ConnectionSnapshotState, RunningInterpreterSnapshot,
+};
 use crate::kernel::{
   boundary::ActorOutputBoundary,
   error::{AbruptTerminationError, StreamError},
@@ -64,6 +69,7 @@ pub struct GraphInterpreter {
   async_inputs: Arc<AsyncInputQueue>,
   deferred_stage_drains: Vec<usize>,
   supervisor: Option<StreamSupervisor>,
+  error_log: StageErrorLog,
   supervisor_abort: Option<(StreamSupervisor, u64)>,
   output_boundaries: Vec<Box<dyn FnOnce(StreamError) + Send>>,
   executed_events: usize,
@@ -93,6 +99,7 @@ impl GraphInterpreter {
       async_inputs: Arc::new(AsyncInputQueue::new()),
       deferred_stage_drains: Vec::new(),
       supervisor: None,
+      error_log: StageErrorLog::default(),
       supervisor_abort: None,
       output_boundaries: Vec::new(),
       executed_events: 0,
@@ -115,7 +122,16 @@ impl GraphInterpreter {
     if let Some(id) = id {
       self.supervisor_abort = Some((supervisor.clone(), id));
     }
+    self.error_log = StageErrorLog::of(&supervisor, supervisor.actor_ref().path());
     self.supervisor = Some(supervisor);
+    self
+  }
+
+  /// Logs the errors of the stages to the actor system of `supervisor` with `source`, the path of
+  /// the actor that runs this interpreter, as their source (`ActorGraphInterpreter.scala:691`).
+  #[must_use]
+  pub(crate) fn with_error_log_of(mut self, supervisor: &StreamSupervisor, source: impl Display) -> Self {
+    self.error_log = StageErrorLog::of(supervisor, source);
     self
   }
 
@@ -224,7 +240,8 @@ impl GraphInterpreter {
       if let Some(hook) = self.stages[stage_id].take_pre_start() {
         let outcome = self.run_stage_action(stage_id, |cx| hook(cx));
         if let Err(error) = outcome {
-          self.report_stage_error(stage_id, error);
+          self.error_log.report(StageMoment::Starting, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
+          self.fail_active_stage(stage_id, error);
         }
       }
       self.after_stage_has_run(stage_id);
@@ -383,7 +400,9 @@ impl GraphInterpreter {
     self.output_boundaries.clear();
     self.deferred_stage_drains.clear();
     for stage_id in 0..self.stages.len() {
-      self.stages[stage_id].force_finalize();
+      if let Err(error) = self.stages[stage_id].force_finalize() {
+        self.error_log.report(StageMoment::Stopping, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
+      }
     }
     // Every stage stopped: the queued inputs are dropped at once, outside the queue's lock.
     self.async_inputs.clear_waker();
@@ -473,7 +492,8 @@ impl GraphInterpreter {
   }
 
   /// Runs a fallible external/async callback on `stage_id` through the interpreter's panic/error
-  /// boundary (`reportStageError` + `afterStageHasRun`).
+  /// boundary. As in Pekko, a failure of such a callback fails the stage without a log
+  /// (`runAsyncInput`, `GraphInterpreter.scala:597-604`).
   pub fn invoke_stage_callback(
     &mut self,
     stage_id: usize,
@@ -484,7 +504,7 @@ impl GraphInterpreter {
     }
     let outcome = self.run_stage_action(stage_id, action);
     if let Err(error) = outcome {
-      self.report_stage_error(stage_id, error);
+      self.fail_active_stage(stage_id, error);
     }
     self.after_stage_has_run(stage_id);
   }
@@ -615,8 +635,8 @@ impl GraphInterpreter {
         return;
       }
       if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
-        // `EagerTerminateInput`: pushes after a deferred cancel are ignored (`GraphStage.scala:778`).
-        drop(self.connections[conn_id].take_delivered_slot());
+        // `EagerTerminateInput` ignores the push, and the element stays available to `grab` until
+        // the timer cancels the inlet (`GraphStage.scala:142-145,775-788`).
         return;
       }
       if let Some(mut handler) = self.stages[stage_id].take_in_handler(in_idx) {
@@ -778,8 +798,24 @@ impl GraphInterpreter {
     }
   }
 
-  // GraphInterpreter.scala:454-485 — fail stage and abort chasing, re-enqueuing chased slots.
+  /// Logs the error of a port event at the stage's `onFailure` level and fails the stage
+  /// (`reportStageError`, `GraphInterpreter.scala:454-485`).
   fn report_stage_error(&mut self, stage_id: usize, error: StreamError) {
+    let stage = &self.stages[stage_id];
+    self.error_log.report(StageMoment::Running, &stage.log_name(), stage.error_log_level(), &error);
+    self.fail_active_stage(stage_id, error);
+  }
+
+  /// Finalizes a stage and logs the failure of its `postStop` (`finalizeStage`,
+  /// `GraphInterpreter.scala:860-868`).
+  fn finalize_stage(&mut self, stage_id: usize) {
+    if let Err(error) = self.stages[stage_id].finalize() {
+      self.error_log.report(StageMoment::Stopping, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
+    }
+  }
+
+  // Fails the stage and aborts chasing, re-enqueuing chased slots.
+  fn fail_active_stage(&mut self, stage_id: usize, error: StreamError) {
     let parts = self.stages[stage_id].split_parts_mut();
     let mut cx = StageContext::new(
       &mut self.connections,
@@ -831,7 +867,7 @@ impl GraphInterpreter {
       if self.pending_finalizations > 0 {
         self.pending_finalizations -= 1;
       }
-      self.stages[stage_id].finalize();
+      self.finalize_stage(stage_id);
       self.running_stages = self.running_stages.saturating_sub(1);
       self.release_stage_connections(stage_id);
       self.discard_async_inputs(stage_id);
@@ -843,7 +879,7 @@ impl GraphInterpreter {
           && !self.stages[idx].is_finalized()
           && self.stages[idx].shutdown_counter().is_completed()
         {
-          self.stages[idx].finalize();
+          self.finalize_stage(idx);
           self.running_stages = self.running_stages.saturating_sub(1);
           self.release_stage_connections(idx);
           self.discard_async_inputs(idx);

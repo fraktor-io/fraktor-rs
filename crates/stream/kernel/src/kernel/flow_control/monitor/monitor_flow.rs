@@ -112,7 +112,7 @@ impl<T: Clone + Send + 'static> FlowStage for MonitorFlow<T> {
     let monitor = FlowMonitor::new();
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label(LABEL);
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(0, Box::new(MonitorHandler { monitor: monitor.clone() }));
     logic.set_out_handler(0, Box::new(MonitorHandler { monitor: monitor.clone() }));
     let stop_monitor = monitor.clone();

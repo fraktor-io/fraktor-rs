@@ -14,23 +14,31 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Monotonic identity for a `TimerSchedulerImpl` instance.
+//! Identity of an instance that owns timers.
 
-use portable_atomic::{AtomicU64, Ordering};
+use crate::kernel::sync::Arc;
 
-/// Monotonically allocated identifier for one `TimerSchedulerImpl` incarnation.
+/// Tells one instance of a `TimerSchedulerImpl` or of a finite state machine
+/// apart from every other.
 ///
-/// Mirrors the reference-identity `owner` check in Pekko's
-/// `TimerSchedulerImpl` without raw pointer comparison or ABA reuse across
-/// actor restarts.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct TimerOwnerId(u64);
-
-static NEXT_TIMER_OWNER_ID: AtomicU64 = AtomicU64::new(1);
+/// Mirrors the reference-identity `owner` check in Pekko's `TimerSchedulerImpl`
+/// and `FSM`. Two identities are equal when they are clones of the same one. A
+/// scheduled message holds a clone, so the allocation of an old incarnation is
+/// not reused while one of its messages can still arrive.
+#[derive(Clone, Debug)]
+pub(crate) struct TimerOwnerId(Arc<()>);
 
 impl TimerOwnerId {
-  /// Allocates a fresh, unique owner identifier.
-  pub(crate) fn next() -> Self {
-    Self(NEXT_TIMER_OWNER_ID.fetch_add(1, Ordering::Relaxed))
+  /// Creates an identity that differs from every other.
+  pub(crate) fn new() -> Self {
+    Self(Arc::new(()))
   }
 }
+
+impl PartialEq for TimerOwnerId {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+impl Eq for TimerOwnerId {}

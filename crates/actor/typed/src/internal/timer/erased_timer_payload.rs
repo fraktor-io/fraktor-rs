@@ -36,9 +36,25 @@ impl ErasedTimerPayload {
     Self { message, clone_message }
   }
 
-  /// Returns the type of the scheduled message.
+  /// Returns the inner message type when `value` is a type-erased container
+  /// (`Box<dyn Any + Send>`, `Box<dyn Any + Send + Sync>`, or
+  /// `Arc<dyn Any + Send + Sync>`), matching `CarriedMessage`'s unwrapping.
+  pub(crate) fn unwrapped_type_id(value: &dyn Any) -> TypeId {
+    if let Some(boxed) = value.downcast_ref::<Box<dyn Any + Send>>() {
+      (**boxed).type_id()
+    } else if let Some(boxed) = value.downcast_ref::<Box<dyn Any + Send + Sync>>() {
+      (**boxed).type_id()
+    } else if let Some(arc) = value.downcast_ref::<Arc<dyn Any + Send + Sync>>() {
+      (**arc).type_id()
+    } else {
+      value.type_id()
+    }
+  }
+
+  /// Returns the type of the scheduled message, unwrapping any type-erased
+  /// container.
   pub(crate) fn message_type_id(&self) -> TypeId {
-    (*self.message).type_id()
+    Self::unwrapped_type_id(self.message.as_ref())
   }
 
   /// Produces an owned boxed copy of the scheduled message for delivery.

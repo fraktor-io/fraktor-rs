@@ -1,0 +1,29 @@
+category: Intended difference (only in a race with a close, and within what Pekko allows)
+topic: A message whose sender meets the close of the mailbox
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:80-84`
+  (`dispatch` reads the mailbox and then enqueues),
+  `actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:279-285`
+  (`unregister` swaps the mailbox, closes it and drains its queue),
+  `actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106`, `:255-260`
+  and `:538-551`,
+  `docs/src/main/paradox/general/message-delivery-reliability.md:317-321`
+current_behavior: >-
+  Users can see this difference. In Pekko, a sender can read the mailbox before
+  the swap and enqueue its message after the drain. A closed mailbox gets no
+  run, so the message stays on the old queue, and nobody publishes a dead
+  letter for it. Pekko's documentation allows that: dead letters are best
+  effort and can fail while an actor terminates. In fraktor the message becomes
+  a dead letter. The default queue closes on its drain and hands the envelope
+  back to the sender. A mailbox with any other queue of its own waits for the
+  senders on their way before it drains. Tests:
+  `close_passes_a_sender_on_its_way_to_a_queue_that_closes_on_its_drain` and
+  `close_waits_for_an_admitted_sender_and_drains_its_envelope` in
+  `mailbox_test.rs`.
+issue: '#2412'
+resolution_plan: >-
+  None. This is invariant I6 of `docs/design/issue-234-multithread-executor.md`.
+  The owner decided on 2026-11-26 that it narrows Pekko's choice and is no
+  divergence, and that the public API documentation does not promise it
+  (section 5.3 there, and `docs/guides/porting-rules.md`).
+status: —

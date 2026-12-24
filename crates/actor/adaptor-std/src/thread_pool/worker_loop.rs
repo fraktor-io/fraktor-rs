@@ -19,26 +19,30 @@
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 
-/// A task a dispatcher hands an executor.
-pub(super) type Task = Box<dyn FnOnce() + Send>;
+use fraktor_actor_port::Runnable;
 
-/// Runs the tasks `take` returns until it returns `None`, or until a task
-/// panics and `replace` starts a thread that goes on in this one's place.
+/// A task a dispatcher hands an executor.
+pub(super) type Task = Runnable;
+
+/// Runs `first` and then the tasks `take` returns until there is none, or until
+/// a task panics and `replace`, which leaves this thread's place to a new one,
+/// returns `true`.
 ///
-/// When `replace` starts none, this thread goes on, so that the tasks the
+/// When `replace` returns `false`, this thread goes on, so that the tasks the
 /// pool took still run. The panic hook has already reported each panic. A
 /// payload's drop may wait for a task still queued, so this thread keeps the
 /// payloads until it has handed over or no task is left.
-pub(super) fn run_tasks(take: impl Fn() -> Option<Task>, replace: impl Fn() -> bool) {
+pub(super) fn run_tasks(first: Option<Task>, take: impl Fn() -> Option<Task>, replace: impl Fn() -> bool) {
   let mut payloads = Vec::new();
-  while let Some(task) = take() {
-    let Err(payload) = panic::catch_unwind(AssertUnwindSafe(task)) else {
-      continue;
-    };
-    payloads.push(payload);
-    if replace() {
-      break;
+  let mut next = first;
+  while let Some(task) = next {
+    if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
+      payloads.push(payload);
+      if replace() {
+        break;
+      }
     }
+    next = take();
   }
   payloads.into_iter().for_each(discard);
 }

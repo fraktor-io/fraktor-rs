@@ -1,0 +1,12 @@
+category: 一時的（原典どおりに戻す）
+topic: PartitionHub completes a consumer that registers while the other consumers drain
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381,1403-1430,1510-1530'
+current_behavior: >-
+  When upstream finishes while consumers are attached, Pekko queues Completed for each of them and keeps
+  the hub open. A consumer that registers after that is attached, gets no element and no Completed, and
+  keeps the hub operator running until it cancels. The fraktor hub completes such a consumer at once and
+  stops after the earlier consumers have read their queues.
+issue: '#2474'
+resolution_plan: >-
+  Attach the consumer and keep the hub open until it has left, as Pekko does.
+status: open

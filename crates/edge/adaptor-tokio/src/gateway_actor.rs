@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Actor that stands for one edge device.
+
+use std::mem;
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    dead_letter::DeadLetter,
+    supervision::{ActorError, FailureCause},
+    Actor, ActorContext,
+  },
+  message::Message,
+};
+use fraktor_edge_kernel::{
+  message::{EdgeMessage, EdgeTellOutcome},
+  EdgeGatewaySession,
+};
+use tokio::task::JoinSet;
+
+use crate::{
+  link::{LinkEvent, LinkServer, SystemEnd, TokioEdgeLink},
+  TokioEdgeGateway,
+};
+
+/// Actor around an [`EdgeGatewaySession`]. It alone owns the session, so no lock is needed.
+pub(crate) struct GatewayActor {
+  gateway: TokioEdgeGateway,
+  session: EdgeGatewaySession<TokioEdgeLink>,
+  server: JoinSet<()>,
+}
+
+impl GatewayActor {
+  pub(crate) fn new(gateway: TokioEdgeGateway) -> Self {
+    let session = EdgeGatewaySession::new(gateway.profile, gateway.offline_policy);
+    Self { gateway, session, server: JoinSet::new() }
+  }
+
+  fn on_link_event(&mut self, event: LinkEvent, context: &ActorContext<'_>) {
+    if let Some(link) = self.session.link_mut() {
+      link.start_turn();
+    }
+    let delivered = match event {
+      | LinkEvent::Opened(mut link, _offer) => {
+        link.start_turn();
+        self.session.open(link)
+      },
+      | LinkEvent::Ready => self.session.exchange(),
+    };
+    for message in delivered {
+      self.gateway.receiver.tell(message, context.self_ref());
+    }
+  }
+
+  fn forward(&mut self, message: &EdgeMessage, context: &ActorContext<'_>) {
+    match self.session.tell(message) {
+      | Ok(EdgeTellOutcome::Sent | EdgeTellOutcome::Queued) => {},
+      | Ok(EdgeTellOutcome::QueuedAfterEviction(evicted)) => dead_letter(evicted, context),
+      | Ok(EdgeTellOutcome::Dropped) | Err(_) => {
+        let letter = DeadLetter::new(message.clone(), context.sender(), context.self_ref());
+        context.dead_letters().tell(letter, context.dead_letters());
+      },
+    }
+  }
+
+  /// Accepts no more connections, gives the current one up, and reports the messages that were never
+  /// sent. A connection that only finishes its writes goes on without the actor.
+  fn end(&mut self, context: &ActorContext<'_>) {
+    drop(mem::take(&mut self.server));
+    for message in self.session.stop() {
+      dead_letter(message, context);
+    }
+  }
+}
+
+/// Reports a message whose sender is no longer known.
+fn dead_letter(message: EdgeMessage, context: &ActorContext<'_>) {
+  let letter = DeadLetter::new(message, context.dead_letters(), context.self_ref());
+  context.dead_letters().tell(letter, context.dead_letters());
+}
+
+impl Actor for GatewayActor {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    match message.try_into_inner::<LinkEvent>() {
+      | Ok(event) => self.on_link_event(event, context),
+      | Err(message) => match message.downcast_ref::<EdgeMessage>() {
+        | Some(told) => self.forward(told, context),
+        | None => context.unhandled(message),
+      },
+    }
+    Ok(())
+  }
+
+  fn retains_message_during_receive(&self) -> bool {
+    false
+  }
+
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let gateway = &self.gateway;
+    let listener = gateway.listener().ok_or_else(|| ActorError::message("the listener of the gateway is closed"))?;
+    let system = SystemEnd::of(&context.system()).map_err(|error| ActorError::message(error.to_string()))?;
+    let server = LinkServer::new(listener, gateway.profile, context.self_ref().downgrade(), system);
+    self.server.spawn_on(server.run(), &gateway.executor);
+    Ok(())
+  }
+
+  /// Keeps the listener for the next instance.
+  fn pre_restart(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    self.end(context);
+    Ok(())
+  }
+
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.end(context);
+    self.gateway.release_listener();
+    Ok(())
+  }
+}

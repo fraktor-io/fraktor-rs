@@ -156,8 +156,8 @@ impl Harness {
         let [count] = arguments(action)[..] else { panic!("elapse takes a tick count: {action}") };
         self.clock.advance(ticks(count));
       },
-      | "drive" => self.scheduler.fire_due_tasks_in_turn(),
-      | "runUntilIdle" => self.scheduler.fire_due_tasks(),
+      | "drive" => self.scheduler.fire_due_tasks_in_turn(&|| {}),
+      | "runUntilIdle" => self.scheduler.fire_due_tasks(&|| {}),
       | other => panic!("unknown action {other}"),
     }
   }

@@ -30,8 +30,8 @@
 //! `stop` stops it.
 //!
 //! The compared state: the phase, the handler calls, and the named timers
-//! the executor holds a deadline for, read from its deadline index, also
-//! after the actor stopped or failed to start.
+//! whose message the scheduler holds, also after the actor stopped or failed
+//! to start.
 
 use alloc::collections::BTreeSet;
 use alloc::string::String;
@@ -58,10 +58,10 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Props;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::{
   assert_rejects_mutants, assert_rejects_run_mutants, named_mbt_config, run_mbt, RunMutant, TraceMutant,
 };
+use crate::kernel::tests::{ChannelBoundary, HeldPayloads};
 
 use crate::kernel::actor::supervision::ActorError;
 use core::result;
@@ -81,7 +81,6 @@ const SHUTDOWN: i64 = 2;
 const FAILURE: i64 = 3;
 /// A state with no state function.
 const NOWHERE: i32 = 9;
-const TIMER_NAMES: [&str; 2] = ["T", "U"];
 
 type Calls = Arc<Mutex<Vec<(i64, i64)>>>;
 type InitTransitions = Arc<Mutex<Vec<(i32, i32, i32, i32)>>>;
@@ -115,6 +114,7 @@ fn machine(
   recipe: &[Ctor],
   calls: &Calls,
   init_transitions: &InitTransitions,
+  timers: &HeldPayloads<&'static str>,
   handle: FsmHandle<i32, i32>,
 ) -> Fsm<i32, i32> {
   let mut fsm = Fsm::new();
@@ -134,8 +134,8 @@ fn machine(
   let mut version = 0;
   for build in recipe {
     match build {
-      | Ctor::StartT => fsm.start_single_timer("T", Message::new("T"), Duration::from_secs(60)),
-      | Ctor::StartU => fsm.start_single_timer("U", Message::new("U"), Duration::from_secs(60)),
+      | Ctor::StartT => fsm.start_single_timer("T", Message::new(timers.make("T")), Duration::from_secs(60)),
+      | Ctor::StartU => fsm.start_single_timer("U", Message::new(timers.make("U")), Duration::from_secs(60)),
       | Ctor::CancelT => fsm.cancel_timer("T"),
       | Ctor::Register => {
         version += 1;
@@ -160,7 +160,7 @@ fn machine(
       | Ctor::StartWith2 => fsm.start_with(2, 20),
       | Ctor::InitPresent | Ctor::InitMissing => fsm.initialize(),
       | Ctor::StartLong => {
-        fsm.start_single_timer("L", Message::new("L"), FSM_TIMER_MAX_DELAY + Duration::from_millis(10));
+        fsm.start_single_timer("L", Message::new(timers.make("L")), FSM_TIMER_MAX_DELAY + Duration::from_millis(10));
       },
       | Ctor::InitMissingInPreStart => {},
     }
@@ -208,17 +208,18 @@ struct World {
   stopped: bool,
   calls: Calls,
   init_transitions: InitTransitions,
+  timers: HeldPayloads<&'static str>,
 }
 
 impl World {
   fn start(&mut self) {
     let mut system = ActorSystem::new("FsmConstructionMbt", Arc::new(ChannelBoundary::new()));
     let handle = FsmHandle::new();
-    let (recipe, calls, init_transitions, machine_handle) =
-      (self.recipe.clone(), self.calls.clone(), self.init_transitions.clone(), handle.clone());
+    let (recipe, calls, init_transitions, timers, machine_handle) =
+      (self.recipe.clone(), self.calls.clone(), self.init_transitions.clone(), self.timers.clone(), handle.clone());
     let initialize_in_pre_start = recipe.contains(&Ctor::InitMissingInPreStart);
     let fsm = system.actor_of(Props::new(move || Wrapper {
-      fsm: machine(&recipe, &calls, &init_transitions, machine_handle.clone()),
+      fsm: machine(&recipe, &calls, &init_transitions, &timers, machine_handle.clone()),
       initialize_in_pre_start,
     }));
     system.run_until_idle();
@@ -324,10 +325,7 @@ impl FsmConstructionDriver {
         } else {
           RUNNING
         };
-        // The executor's deadline index, which keeps a reservation after
-        // the actor stopped or failed to start until it is cancelled.
-        let names = running.system.scheduled_fsm_timer_names(&running.fsm);
-        let registered = names.into_iter().filter(|name| TIMER_NAMES.contains(&name.as_str())).collect();
+        let registered = world.timers.still_held().into_iter().map(String::from).collect();
         let state_timer_active = running.handle.is_state_timer_active();
         let observed_state = if phase == RUNNING {
           match running.handle.state_name() {
@@ -410,7 +408,7 @@ fn the_handler_held_at_initialize_hears_the_failure_once() {
 // The input of the model's `timersWithoutInitializeTest` and of its negative
 // control `bugNeedsInitializeTest`.
 #[test]
-fn a_constructor_timer_reaches_the_executor_without_initialize() {
+fn a_constructor_timer_reaches_the_scheduler_without_initialize() {
   use Action::*;
   let observed = observe_after(&[Build(Ctor::StartT), Start]);
   assert_eq!(observed.registered, BTreeSet::from([String::from("T")]));
@@ -468,11 +466,10 @@ fn a_failed_initialize_before_a_rejected_start_is_heard() {
 fn initialize_in_pre_start_is_reported_at_the_next_message() {
   use Action::*;
   let started = observe_after(&[Build(Ctor::Register), Build(Ctor::StartT), Build(Ctor::InitMissingInPreStart), Start]);
-  assert_eq!(started.registered, BTreeSet::from([String::from("T")]));
+  assert!(started.registered.is_empty());
   assert!(started.calls.is_empty());
   let observed =
     observe_after(&[Build(Ctor::Register), Build(Ctor::StartT), Build(Ctor::InitMissingInPreStart), Start, Message]);
-  assert!(observed.registered.is_empty());
   assert_eq!(observed.calls, [(1, FAILURE)]);
 }
 
@@ -509,8 +506,8 @@ fn a_start_with_after_initialize_keeps_the_initial_transition_state_and_data() {
 
 type Mutant = TraceMutant<'static, FsmConstructionState>;
 
-// Negative controls: each mutant puts the behaviour before #1209 and #1426
-// in place of the action it breaks, and the real machine rejects its traces.
+// Negative controls: each mutant puts the behaviour before a fix (#1209, #1426,
+// #2486) in place of the part it breaks, and the real machine rejects its traces.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn fsm_construction_rejects_each_mutant() {
@@ -548,6 +545,12 @@ fn fsm_construction_rejects_each_mutant() {
         name: "stop-after-failed-initialize-ends-later-timers",
         from: "action stop = all {",
         to: "action stop = stopBugEndsLaterTimers\n  action stopFixed = all {",
+        differs: |model, rust| model.registered != rust.registered,
+      },
+      Mutant {
+        name: "initialize-in-pre-start-keeps-timers",
+        from: "else if (initInPreStart) Set() else table",
+        to: "else table",
         differs: |model, rust| model.registered != rust.registered,
       },
       Mutant {

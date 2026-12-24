@@ -8,6 +8,8 @@ use std::{
   path::{Path, PathBuf},
   process::{id, Command, Output, Stdio},
   rc::Rc,
+  sync::atomic::{AtomicUsize, Ordering},
+  thread,
 };
 
 use quint_connect::{
@@ -545,6 +547,21 @@ fn divergence((index, mutant): Fault, field: &str) -> Value {
   serde_json::to_value(observations.last().unwrap()).unwrap().pointer(field).unwrap().clone()
 }
 
+/// Replays every fault, several at a time. Each replay owns its driver, directories and `gh` stub.
+fn assert_divergences(cases: &[(Fault, &str, Value)]) {
+  let next = AtomicUsize::new(0);
+  let workers = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8)).min(cases.len());
+  thread::scope(|scope| {
+    for _ in 0..workers {
+      scope.spawn(|| {
+        while let Some((fault, field, value)) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
+          assert_eq!(divergence(*fault, field), *value, "{fault:?} must leave this value in {field}");
+        }
+      });
+    }
+  });
+}
+
 #[test]
 fn merge_group_gate_replays() {
   let (result, observations) = replay(29, (0, ""));
@@ -557,7 +574,7 @@ fn merge_group_gate_replays() {
 /// cause whose issue is open must each stop the replay, and so must a report of a superseded run (#2219).
 #[test]
 fn rejects_lost_and_repeated_main_failure_reports() {
-  for (fault, field, value) in [
+  assert_divergences(&[
     ((20, "smoke_not_listed"), "/net/last", json!([])),
     ((20, "quint_only"), "/net/last", json!(["run"])),
     ((20, "each_job_a_cause"), "/net/last", json!(["check", "check-tests"])),
@@ -566,14 +583,12 @@ fn rejects_lost_and_repeated_main_failure_reports() {
     ((25, "cancelled_ignored"), "/net/last", json!([])),
     ((26, "deploy_not_listed"), "/net/last", json!([])),
     ((9, "second_receipt"), "/net/last", json!(["quint (specs) posted 2 times"])),
-  ] {
-    assert_eq!(divergence(fault, field), value, "{fault:?} must leave this value in {field}");
-  }
+  ]);
 }
 
 #[test]
 fn rejects_merge_group_gate_mutants() {
-  for (fault, field, value) in [
+  assert_divergences(&[
     ((1, "drop_notify"), "/delivery/phase", json!("notify-quint is not wired")),
     ((2, "relaunch"), "/delivery/launches", json!(2)),
     ((2, "replace"), "/delivery/url", json!("18")),
@@ -595,9 +610,7 @@ fn rejects_merge_group_gate_mutants() {
     ((9, "stale_shard_total"), "/lastReport", json!(false)),
     ((9, "out_of_range_shard"), "/lastReport", json!(false)),
     ((13, "ignore_branch"), "/lastReport", json!(true)),
-  ] {
-    assert_eq!(divergence(fault, field), value, "{fault:?} must leave this value in {field}");
-  }
+  ]);
   let dir = env::temp_dir().join(format!("mg-gate-audit-{}", id()));
   let wf = dir.join(".github/workflows");
   fs::create_dir_all(&wf).unwrap();

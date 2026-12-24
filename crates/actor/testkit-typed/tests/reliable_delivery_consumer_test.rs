@@ -14,23 +14,27 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a consumer controller does when its consumer starts again.
+//! What a consumer controller does when its consumer starts again, stops or
+//! confirms too often.
 
 use std::sync::{
   atomic::{AtomicBool, Ordering},
   Arc,
 };
 
+use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
+  adapter::classic::ClassicActorRefOps,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
-  delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
+  delivery::{Confirmed, ConsumerController, Delivery, NotLocalException, ProducerController, RequestNext},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 
 struct Pair {
   kit: ActorTestKit,
   consumer: ActorRef<ConsumerController<u64>>,
+  producer: ActorRef<ProducerController<u64>>,
   requests: TestProbe<RequestNext<u64>>,
 }
 
@@ -41,14 +45,21 @@ impl Pair {
     let producer = kit.spawn(ProducerController::create("p"));
     producer.tell(ProducerController::start(requests.actor_ref().clone()));
     let consumer = kit.spawn(ConsumerController::with_window(20));
-    consumer.tell(ConsumerController::register_to_producer_controller(producer));
-    Self { kit, consumer, requests }
+    consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+    Self { kit, consumer, producer, requests }
   }
 
   fn start(&self) -> TestProbe<Delivery<u64>> {
     let deliveries = self.kit.create_test_probe();
     self.consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     deliveries
+  }
+
+  /// Connects another consumer controller to the same producer controller.
+  fn replace(&mut self) -> TestProbe<Delivery<u64>> {
+    self.consumer = self.kit.spawn(ConsumerController::with_window(20));
+    self.consumer.tell(ConsumerController::register_to_producer_controller(self.producer.clone()));
+    self.start()
   }
 
   fn send(&self, seq_nr: u64) {
@@ -119,7 +130,7 @@ fn failing_consumer(controller: ActorRef<ConsumerController<u64>>, seen: ActorRe
   Behaviors::supervise(consumer).on_failure_any(SupervisorStrategy::restart())
 }
 
-// ConsumerControllerImpl.scala L632-634: a consumer that failed while it processed a
+// ConsumerControllerImpl.scala L635-637: a consumer that failed while it processed a
 // message starts again with the same reference and receives that message again.
 #[test]
 fn a_failed_consumer_receives_the_delivery_in_flight_again() {
@@ -131,4 +142,157 @@ fn a_failed_consumer_receives_the_delivery_in_flight_again() {
   }
   assert_eq!(seen.receive_messages(4), vec![1, 2, 2, 3]);
   seen.expect_no_message();
+}
+
+// ConsumerControllerSpec.scala L487-515: "send Ack when stopped"
+#[test]
+fn sends_ack_when_stopped() {
+  let mut pair = Pair::register("ReliableDeliveryAckWhenStopped");
+  let first = pair.start();
+  for seq_nr in 1..=2 {
+    pair.send(seq_nr);
+    receive(&first, seq_nr).confirm_to.tell(Confirmed);
+  }
+  pair.send(3);
+  receive(&first, 3);
+
+  pair.kit.stop(&pair.consumer);
+  let second = pair.replace();
+  receive(&second, 3).confirm_to.tell(Confirmed);
+  pair.send(4);
+  receive(&second, 4).confirm_to.tell(Confirmed);
+}
+
+// ConsumerControllerImpl.scala L711-714 and L737-741: the acknowledgement is also sent when
+// the controller stops because its destination stopped.
+#[test]
+fn a_stopping_consumer_reports_its_last_confirmation() {
+  let mut pair = Pair::register("ReliableDeliveryLastConfirmation");
+  let first = pair.start();
+  for seq_nr in 1..=2 {
+    pair.send(seq_nr);
+    receive(&first, seq_nr).confirm_to.tell(Confirmed);
+  }
+  first.stop();
+  pair.requests.expect_terminated(&pair.consumer);
+
+  let second = pair.replace();
+  second.expect_no_message();
+  pair.send(3);
+  receive(&second, 3).confirm_to.tell(Confirmed);
+}
+
+// ConsumerControllerImpl.scala L388: the confirmations of the previous producer do not count for
+// the next one, which would otherwise drop messages that nobody confirmed.
+#[test]
+fn a_stopping_consumer_acknowledges_only_messages_of_the_current_producer() {
+  let mut pair = Pair::register("ReliableDeliveryAckAfterProducerChange");
+  let first = pair.start();
+  for seq_nr in 1..=2 {
+    pair.send(seq_nr);
+    receive(&first, seq_nr).confirm_to.tell(Confirmed);
+  }
+  pair.producer = pair.kit.spawn(ProducerController::create("p"));
+  pair.requests = pair.kit.create_test_probe();
+  pair.producer.tell(ProducerController::start(pair.requests.actor_ref().clone()));
+  pair.consumer.tell(ConsumerController::register_to_producer_controller(pair.producer.clone()));
+  pair.send(1);
+  receive(&first, 1);
+
+  pair.kit.stop(&pair.consumer);
+  let second = pair.replace();
+  receive(&second, 1).confirm_to.tell(Confirmed);
+}
+
+// ConsumerController.scala L117 and ConsumerControllerImpl.scala L556-605: `Confirmed` carries
+// no sequence, so a late one from the previous consumer confirms the message now in flight.
+#[test]
+fn a_late_confirmation_of_the_previous_consumer_confirms_the_message_in_flight() {
+  let pair = Pair::register("ReliableDeliveryLateConfirmation");
+  let first = pair.start();
+  pair.send(1);
+  let stale = receive(&first, 1);
+  pair.send(2);
+  pair.send(3);
+
+  let second = pair.start();
+  receive(&second, 1).confirm_to.tell(Confirmed);
+  receive(&second, 2);
+  second.expect_no_message();
+  stale.confirm_to.tell(Confirmed);
+  receive(&second, 3);
+  first.expect_no_message();
+}
+
+// ConsumerControllerImpl.scala L350-351 and L716-719.
+#[test]
+fn a_confirmation_with_no_message_in_flight_is_unhandled() {
+  let pair = Pair::register("ReliableDeliveryUnexpectedConfirmation");
+  let unhandled = pair.kit.create_unhandled_message_probe();
+  let deliveries = pair.start();
+  pair.send(1);
+  let delivery = receive(&deliveries, 1);
+  delivery.confirm_to.tell(Confirmed);
+  LoggingTestKit::warn("Received unexpected Confirmed from consumer.").expect(pair.kit.system(), || {
+    delivery.confirm_to.tell(Confirmed);
+    unhandled.receive_message();
+  });
+  pair.send(2);
+  receive(&deliveries, 2);
+}
+
+const REMOTE: &str = "pekko://other@example.org:7355/user/remote#7";
+
+fn remote<T: Send + Sync + 'static>() -> ActorRef<T> {
+  ClassicActorRef::for_remote_path(ActorPath::from_string(REMOTE).expect("remote path")).to_typed()
+}
+
+fn fails_as_remote<T: 'static>(pair: &Pair, controller: &ActorRef<T>, start: impl FnOnce()) {
+  LoggingTestKit::error_cause::<NotLocalException>()
+    .with_message_contains(format!("Consumer [Actor[{REMOTE}]] should be local."))
+    .expect(pair.kit.system(), || {
+      start();
+      pair.requests.expect_terminated(controller);
+    });
+}
+
+// ConsumerControllerImpl.scala L147: the first Start.
+#[test]
+fn a_consumer_on_another_node_fails_the_consumer_controller() {
+  let pair = Pair::register("ReliableDeliveryRemoteConsumer");
+  fails_as_remote(&pair, &pair.consumer, || pair.consumer.tell(ConsumerController::start(remote())));
+}
+
+// ConsumerControllerImpl.scala L672: a later Start, with a message in flight. That the message is sent to
+// the new destination first (L635-637) is not visible here, because a remote reference drops it.
+#[test]
+fn a_running_consumer_controller_fails_when_a_consumer_on_another_node_starts() {
+  let pair = Pair::register("ReliableDeliveryLaterRemoteConsumer");
+  let deliveries = pair.start();
+  pair.send(1);
+  receive(&deliveries, 1);
+  fails_as_remote(&pair, &pair.consumer, || pair.consumer.tell(ConsumerController::start(remote())));
+}
+
+// ProducerControllerImpl.scala L687: the controller has both sides, so Start checks the producer.
+#[test]
+fn a_running_producer_controller_fails_when_a_producer_on_another_node_starts() {
+  let pair = Pair::register("ReliableDeliveryLaterRemoteProducer");
+  pair.start();
+  pair.send(1);
+  fails_as_remote(&pair, &pair.producer, || pair.producer.tell(ProducerController::start(remote())));
+}
+
+// ProducerControllerImpl.scala L281-293: the first Start of a producer has no check.
+#[test]
+fn a_producer_on_another_node_may_start_first_as_in_pekko() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryFirstRemoteProducer");
+  let requests = kit.create_test_probe();
+  let producer = kit.spawn(ProducerController::<u64>::create("p"));
+  producer.tell(ProducerController::start(remote()));
+  let consumer = kit.spawn(ConsumerController::with_window(20));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  assert_eq!(requests.receive_message().current_seq_nr, 1, "the controller still runs");
+  kit.shutdown_test_kit();
 }

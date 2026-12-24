@@ -279,6 +279,28 @@ inductive handshake.input_disposition.InputDisposition where
 | Deliver : handshake.input_disposition.InputDisposition
 | Retain : handshake.input_disposition.InputDisposition
 
+/-- [fraktor_remote_kernel_domain::instrument_metadata::entry_match::EntryMatch]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/entry_match.rs', lines 24:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive instrument_metadata.entry_match.EntryMatch where
+| Read : instrument_metadata.entry_match.EntryMatch
+| SkipLocal : instrument_metadata.entry_match.EntryMatch
+| SkipEntry : instrument_metadata.entry_match.EntryMatch
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::instrument_id::InstrumentId]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/instrument_id.rs', lines 22:0-22:28
+    Visibility: public -/
+@[reducible]
+def instrument_metadata.instrument_id.InstrumentId := Std.U8
+
+/-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry]
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 24:0-27:1
+    Visibility: public -/
+structure instrument_metadata.metadata_entry.MetadataEntry where
+  id : instrument_metadata.instrument_id.InstrumentId
+  length : Std.U32
+
 /-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState]
     Source: 'crates/remote/kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 22:0-29:1
     Visibility: public -/
@@ -298,35 +320,15 @@ inductive quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 | Ignore : quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::node_reachability::NodeReachability]
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/node_reachability.rs', lines 22:0-30:1
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/node_reachability.rs', lines 22:0-27:1
     Visibility: public -/
 @[discriminant isize]
 inductive remote_watcher.node_reachability.NodeReachability where
 | Reachable : remote_watcher.node_reachability.NodeReachability
 | Unreachable : remote_watcher.node_reachability.NodeReachability
-| Quarantined : remote_watcher.node_reachability.NodeReachability
-
-/-- [fraktor_remote_kernel_domain::remote_watcher::recovery_decision::RecoveryDecision]
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/recovery_decision.rs', lines 22:0-29:1
-    Visibility: public -/
-@[discriminant isize]
-inductive remote_watcher.recovery_decision.RecoveryDecision where
-| Recovered : remote_watcher.recovery_decision.RecoveryDecision
-| AlreadyReachable : remote_watcher.recovery_decision.RecoveryDecision
-| BlockedByQuarantine : remote_watcher.recovery_decision.RecoveryDecision
-
-/-- [fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::ReentrancyDecision]
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 23:0-30:1
-    Visibility: public -/
-@[discriminant isize]
-inductive remote_watcher.reentrancy_decision.ReentrancyDecision where
-| ApplyImmediately : remote_watcher.reentrancy_decision.ReentrancyDecision
-| DeferDuringPublication :
-  remote_watcher.reentrancy_decision.ReentrancyDecision
-| RejectStopped : remote_watcher.reentrancy_decision.ReentrancyDecision
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::unreachable_decision::UnreachableDecision]
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/unreachable_decision.rs', lines 22:0-35:1
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/unreachable_decision.rs', lines 22:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive remote_watcher.unreachable_decision.UnreachableDecision where
@@ -335,10 +337,9 @@ inductive remote_watcher.unreachable_decision.UnreachableDecision where
   Bool →
   remote_watcher.unreachable_decision.UnreachableDecision
 | AlreadyUnreachable : remote_watcher.unreachable_decision.UnreachableDecision
-| AlreadyQuarantined : remote_watcher.unreachable_decision.UnreachableDecision
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState]
-    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 33:0-36:1
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 31:0-34:1
     Visibility: public -/
 structure remote_watcher.watched_node_state.WatchedNodeState where
   watched_count : Std.U32

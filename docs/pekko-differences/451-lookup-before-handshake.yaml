@@ -1,0 +1,15 @@
+category: Temporary
+topic: Compression lookups before the handshake
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:129-172'
+current_behavior: >-
+  Pekko creates the compression counters of an origin at the first lookup, also
+  before the handshake with that origin is complete, and drops them at the next
+  tick if it still is not. When a frame with a compressed id comes first and the
+  handshake completes before that tick, Pekko offers one empty table. The kernel
+  creates the counters with the handshake and offers no table then. Which
+  messages are delivered does not change.
+issue: '#2600'
+resolution_plan: >-
+  Keep the origins of such frames until the next tick, with a limit, and put the
+  peer in use when its handshake completes before that tick.
+status: open

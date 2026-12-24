@@ -34,10 +34,10 @@ use crate::kernel::dispatch::{
   calling_thread::ManualExecutor, pool::LazyDispatcherExecutor, DispatchFailureReporting, DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use crate::kernel::event::EventStream;
-use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};
+use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutorFactory, RejectedExecution, Runnable};
 
 #[cfg(test)]
 #[path = "dispatcher_execution_context_test.rs"]
@@ -205,6 +205,33 @@ impl DispatcherExecutionContext {
     }
   }
 
+  /// Runs `task` on this dispatcher, and reports a dispatcher that refuses it
+  /// instead of unwinding, as Pekko's timer thread does and goes on
+  /// (`LightArrayRevolverScheduler.scala:403-414`).
+  pub(super) fn execute_or_report(&self, task: Box<dyn FnOnce() + Send>) {
+    if let Err(payload) = catch_unwind(|| self.execute(task)) {
+      let (cause_type, message) = describe_panic_payload(payload.as_ref());
+      ignore_unwind(|| self.report_failure_with_cause(message.as_deref(), cause_type, Some(payload)));
+    }
+  }
+
+  /// Returns whether the system has installed threads for its default
+  /// dispatcher.
+  pub(super) fn has_default_pool(&self) -> bool {
+    let installed =
+      |manual: Arc<ManualExecutor<ActorCell>>| manual.pool().is_some_and(|pool| pool.has_default_executor());
+    self.pool_backed.load(Ordering::Acquire) || self.manual.upgrade().is_some_and(installed)
+  }
+
+  /// Returns whether work that the caller has for this dispatcher leaves the
+  /// caller's thread: the dispatcher has threads, or the caller is the
+  /// scheduler's own thread and the boundary makes others. A drive by hand
+  /// runs the work it takes out itself, so it also delivers what that sends
+  /// (#938).
+  pub(super) fn takes_scheduled_work(&self) -> bool {
+    self.has_default_pool() || (self.boundary_factory.is_some() && self.scheduler.is_ticking_here())
+  }
+
   /// Records that the system installed a default dispatcher pool executor, so
   /// submissions after the system shuts down or is dropped are rejected rather
   /// than falling back to inline execution.
@@ -287,23 +314,17 @@ impl DispatcherExecutionContext {
     ResolvedExecutor::Boundary(chosen)
   }
 
-  fn reject_twice(&self) -> ! {
-    let error = Error::new(String::from(DISPATCHER_LOG_SOURCE), ACTOR_LOG_CLASS, EXECUTE_TASK_REJECTED_TWICE);
-    publish_error(&self.event_stream, &self.event_sink, error);
-    panic!("{EXECUTE_TASK_REJECTED_TWICE}");
-  }
-}
-
-impl TaskExecutor for DispatcherExecutionContext {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  /// Wraps `task` as `TaskInvocation.run` does (`AbstractDispatcher.scala:58-63`):
+  /// a panic is logged and goes no further. `keep_alive` is released once the task
+  /// has ended.
+  pub(super) fn invocation(
+    &self,
+    task: Box<dyn FnOnce() + Send>,
+    keep_alive: Option<Arc<LazyDispatcherExecutor>>,
+  ) -> Runnable {
     let event_stream = Arc::clone(&self.event_stream);
     let event_sink = Arc::clone(&self.event_sink);
-    let resolved = self.resolve_executor();
-    let keep_alive = match (&self.bound, &resolved) {
-      | (Some(Bound::Dedicated(_)), ResolvedExecutor::Boundary(dispatcher)) => Some(Arc::clone(dispatcher)),
-      | _ => None,
-    };
-    let invocation: Box<dyn FnOnce() + Send> = Box::new(move || {
+    Runnable::new(move || {
       let keep_alive = keep_alive;
       if let Err(payload) = catch_unwind(task) {
         let (cause_type, message) = describe_panic_payload(payload.as_ref());
@@ -320,7 +341,26 @@ impl TaskExecutor for DispatcherExecutionContext {
         publish_error(&event_stream, &event_sink, error);
       }
       drop(keep_alive);
-    });
+    })
+  }
+
+  /// Logs that an executor refused a task twice and panics, as
+  /// `Dispatcher.executeTask` logs and throws (`Dispatcher.scala:111-115`).
+  pub(super) fn reject_twice(&self) -> ! {
+    let error = Error::new(String::from(DISPATCHER_LOG_SOURCE), ACTOR_LOG_CLASS, EXECUTE_TASK_REJECTED_TWICE);
+    publish_error(&self.event_stream, &self.event_sink, error);
+    panic!("{EXECUTE_TASK_REJECTED_TWICE}");
+  }
+}
+
+impl TaskExecutor for DispatcherExecutionContext {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    let resolved = self.resolve_executor();
+    let keep_alive = match (&self.bound, &resolved) {
+      | (Some(Bound::Dedicated(_)), ResolvedExecutor::Boundary(dispatcher)) => Some(Arc::clone(dispatcher)),
+      | _ => None,
+    };
+    let invocation = self.invocation(task, keep_alive);
     let refused = match resolved {
       | ResolvedExecutor::PoolDefault(manual) => match manual.pool() {
         | Some(pool) => pool.execute_default(invocation).err(),
@@ -333,7 +373,7 @@ impl TaskExecutor for DispatcherExecutionContext {
       | ResolvedExecutor::Boundary(dispatcher) => dispatcher.execute(invocation).err(),
       | ResolvedExecutor::Gone => Some(RejectedExecution::new(invocation)),
       | ResolvedExecutor::Inline => {
-        invocation();
+        invocation.run();
         None
       },
     };

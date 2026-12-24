@@ -22,6 +22,8 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_system::configuration::Settings as ClassicSettings, actor::setup::ActorSystemSetup,
 };
 
+use crate::actor_system::RestartStashCapacity;
+
 /// The settings a typed actor system was created with.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.Settings`
@@ -36,32 +38,23 @@ use fraktor_actor_kernel::kernel::{
 #[derive(Clone)]
 pub struct Settings {
   classic_settings: ClassicSettings,
-  restart_stash_capacity: usize,
 }
 
 impl Settings {
-  /// Default capacity of the supervision restart stash (`pekko.actor.typed.restart-stash-capacity`).
-  pub const DEFAULT_RESTART_STASH_CAPACITY: usize = 1000;
-
   /// Creates the typed settings over `classic_settings`.
   ///
   /// Mirrors `new Settings(settings: classic.ActorSystem.Settings)`.
   pub fn new(classic_settings: ClassicSettings) -> Self {
-    Self { classic_settings, restart_stash_capacity: Self::DEFAULT_RESTART_STASH_CAPACITY }
+    Self { classic_settings }
   }
 
-  /// Returns the default stash capacity used by typed restart supervisors.
+  /// Returns how many messages and signals a supervised actor stashes while it
+  /// waits for its restart: the [`RestartStashCapacity`] of the setup.
+  ///
+  /// Mirrors `Settings.RestartStashCapacity` (`ActorSystem.scala:352-353`).
   #[must_use]
-  pub const fn restart_stash_capacity(&self) -> usize {
-    self.restart_stash_capacity
-  }
-
-  /// Returns a copy of these settings with `capacity` as the default restart
-  /// stash capacity.
-  #[must_use]
-  pub const fn with_restart_stash_capacity(mut self, capacity: usize) -> Self {
-    self.restart_stash_capacity = capacity;
-    self
+  pub fn restart_stash_capacity(&self) -> usize {
+    RestartStashCapacity::of(self.setup()).get()
   }
 
   /// Returns the settings of the classic system behind the typed one.

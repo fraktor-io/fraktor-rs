@@ -1,0 +1,8 @@
+{
+  "issue": 2628,
+  "behavior": "A thread that moves an envelope from the boundary into the list of work keeps the other threads waiting only while it does so, not while it offers the pool a ticket, tells the subscribers of a refusal or drops an envelope that the closed list has refused. A refusal by a system that has closed is not reported",
+  "spec": "crates/actor/bundle/specs/boundary_turn.qnt",
+  "module": "boundary_turn",
+  "run": "fixedASecondThreadReadsWhileARefusalIsReportedTest",
+  "replay": "boundary-turn"
+}

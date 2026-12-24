@@ -127,7 +127,7 @@ impl<T: Send + 'static> GraphStage for OrElse<T> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(inputs, outputs);
     logic.set_label("OrElse");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(0, Box::new(OrElseIn::<T> { input: OrElseInput::Primary, element: PhantomData }));
     logic.set_in_handler(1, Box::new(OrElseIn::<T> { input: OrElseInput::Fallback, element: PhantomData }));
     logic.set_out_handler(0, Box::new(OrElseOut));

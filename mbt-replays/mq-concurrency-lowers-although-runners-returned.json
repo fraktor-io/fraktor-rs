@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/mq_concurrency.qnt",
+  "source": "tools/xtask/xtask/tests/mq_concurrency_mbt.rs",
+  "layer": "domain",
+  "target_crate": "mq-concurrency-domain",
+  "target_files": [
+    "tools/xtask/mq-concurrency-domain/src/lib.rs",
+    "tools/xtask/xtask/src/mq_concurrency.rs",
+    "tools/xtask/xtask/src/mq_concurrency/recount.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "mq_concurrency_mbt",
+  "test": "lowers_although_runners_returned_diverges",
+  "job": "check",
+  "step": "Workflow replays"
+}

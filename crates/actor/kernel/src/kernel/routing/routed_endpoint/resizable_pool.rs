@@ -16,11 +16,11 @@
 
 //! The resize state of a pool that carries a resizer.
 
-use portable_atomic::{AtomicBool, AtomicU64, Ordering};
+use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::{
   routing::{DefaultOptimalSizeExploringResizer, ResizeRecord, Resizer, Routee},
-  sync::Arc,
+  sync::{Arc, SharedU64},
 };
 
 /// The resizer of a pool together with its message counter and whether a
@@ -33,7 +33,7 @@ use crate::kernel::{
 pub(crate) struct ResizablePool {
   resizer: Arc<dyn Resizer>,
   resize_in_progress: AtomicBool,
-  resize_counter: AtomicU64,
+  resize_counter: SharedU64,
   initial_resize_pending: AtomicBool,
 }
 
@@ -47,7 +47,7 @@ impl ResizablePool {
     Self {
       resizer,
       resize_in_progress: AtomicBool::new(false),
-      resize_counter: AtomicU64::new(1),
+      resize_counter: SharedU64::new(1),
       initial_resize_pending: AtomicBool::new(true),
     }
   }

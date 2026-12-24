@@ -272,6 +272,34 @@ fn check_runs(s: &Suite, kind: &str) -> Value {
   json!(runs)
 }
 
+/// Every required workflow passed on both heads. Without readable evidence the check runs cannot be
+/// listed.
+pub(super) fn passed_runs(run: &Run, g: &mut Value, readable: bool) {
+  let mut lines = String::new();
+  for number in 1..=2 {
+    let suites = ["Main PR CI", "Lean Verify", "PR readiness tests"].map(|wf| suite(wf, false, "success", "passed"));
+    let nodes = suites.iter().enumerate().map(|(i, s)| {
+      let id = number * 10 + i;
+      let checks = check_runs(s, "passed").to_string();
+      lines.push_str(&format!("S{id} {}\n", checks.replace("tag #1", &format!("tag #{number}"))));
+      json!({"id":format!("S{id}"),"databaseId":id,"status":"COMPLETED","conclusion":"SUCCESS",
+        "workflowRun":{"databaseId":id,"event":"pull_request","createdAt":CREATED,"file":{"path":path(s.wf)}}})
+    });
+    let nodes = nodes.collect::<Vec<_>>();
+    let row = pr(g, number);
+    row["isDraft"] = json!(false);
+    row["createdAt"] = json!(CREATED);
+    row["ready"] = json!({"nodes":[]});
+    row["pushed"] = json!({"nodes":[]});
+    row["commits"]["nodes"][0]["commit"]["checkSuites"] =
+      json!({"totalCount":nodes.len(),"pageInfo":{"hasNextPage":false},"nodes":nodes});
+  }
+  fs::write(run.0.join("checks"), lines).unwrap();
+  if !readable {
+    fs::write(run.0.join("suites-fail"), "").unwrap();
+  }
+}
+
 /// Publishes CI Success for one PR and returns the status on its head afterwards.
 fn publish(cli: &Cli, world: &[Suite], open: bool, skipped_passes: bool) -> (String, String) {
   let r = Run::new(1);

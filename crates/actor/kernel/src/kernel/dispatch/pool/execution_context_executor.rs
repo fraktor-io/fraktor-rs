@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -52,7 +52,7 @@ const NO_CONTEXT: usize = usize::MAX;
 /// The tasks waiting to be handed to the context, and whether a caller is
 /// handing them over.
 struct Handing {
-  tasks: LockCell<VecDeque<Box<dyn FnOnce() + Send>>>,
+  tasks: LockCell<VecDeque<Runnable>>,
   active: AtomicBool,
   context: AtomicUsize,
 }
@@ -99,7 +99,7 @@ impl ExecutionContextExecutor {
 }
 
 impl DispatcherExecutor for ExecutionContextExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.handing.tasks.with(|tasks| tasks.push_back(task));
     while !self.handing.active.swap(true, Ordering::AcqRel) {
       self.handing.context.store(context_id().unwrap_or(NO_CONTEXT), Ordering::Release);
@@ -107,7 +107,7 @@ impl DispatcherExecutor for ExecutionContextExecutor {
       loop {
         let next = self.handing.tasks.with(VecDeque::pop_front);
         match next {
-          | Some(task) => self.context.execute(task),
+          | Some(task) => self.context.execute(Box::new(move || task.run())),
           | None => break,
         }
       }

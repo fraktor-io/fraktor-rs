@@ -1,0 +1,7 @@
+category: Temporary (to follow Pekko)
+topic: Commands during a snapshot save in `PersistentActor` of `fraktor-persistence-kernel`
+pekko_source: '`Running.scala:900-1005`'
+current_behavior: Pekko v2.0.0 stashes commands from the start of a snapshot save until the store has answered it. In fraktor, the host starts the save, and `PersistentActor` handles commands meanwhile. A snapshot that is saved at a later event than the one that retention asked for answers retention, too.
+issue: '#947'
+resolution_plan: Decide it when `fraktor-persistence-typed` saves snapshots (#947).
+status: open

@@ -19,7 +19,7 @@ scenarios:
     quint_actions: [pullIn, deliverPull, pushOut, completeOut, deliverPush, deliverCompleteOrFail]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
       - crates/stream/testkit/tests/source_spec.rs::single_source_must_produce_element
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58
@@ -33,7 +33,7 @@ scenarios:
     quint_actions: [pullIn, deliverPull, pushOut, failOut, deliverPush, deliverCompleteOrFail]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
       - crates/stream/testkit/tests/source_spec.rs::single_source_must_produce_element
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:674-694
@@ -44,7 +44,7 @@ scenarios:
     quint_actions: [cancelIn, deliverCancel, dropStaleClosedEvent]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
       - crates/stream/testkit/tests/source_spec.rs::single_source_must_produce_element
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:663-673
@@ -55,7 +55,7 @@ scenarios:
     quint_actions: [pullInChased, deliverChasedPull, pushOutChased, deliverChasedPush, completeOut, failOut, deliverPush, deliverCompleteOrFail]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
+      - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
       - crates/stream/testkit/tests/chasing_events_spec.rs::propagate_complete_if_enqueued_immediately_after_push
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-917
@@ -66,12 +66,50 @@ scenarios:
     quint_actions: [pullInChased, cancelIn, deliverCancel]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
+      - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
       - crates/stream/testkit/tests/chasing_events_spec.rs::propagate_cancel_if_enqueued_immediately_after_pull
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:877-882
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-109
+  SCN-SPP-006:
+    quint_runs: [ignoredPushUsesUpDemandTest]
+    quint_invariants: [noPushWithoutPull, noPushDeliveredAfterCancel]
+    quint_actions: [pullIn, deliverPull, cancelIn, pushOutIgnored, deliverCancel]
+    mbt_replays: [mbt-replays/stream-port-protocol.json, mbt-replays/stream-port-protocol-walks.json]
+    rust_tests:
+      - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/testkit/tests/graph_interpreter_ports_spec.rs::ignore_push_while_cancelling_both_chasing_modes
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:872-893
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala:662-683
+  SCN-SPP-007:
+    quint_runs: [cancelDiscardsElementOfOpenUpstreamTest, cancelKeepsElementOfEndedUpstreamTest]
+    quint_invariants: [cancelKeepsElementOfEndedUpstream, cancelDiscardsElementOfOpenUpstream]
+    quint_actions: [deliverPush, completeOut, cancelIn, grabIn, dropStaleClosedEvent]
+    mbt_replays: [mbt-replays/stream-port-protocol.json, mbt-replays/stream-port-protocol-walks.json]
+    rust_tests:
+      - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/testkit/tests/graph_interpreter_ports_spec.rs::clear_ungrabbed_element_even_when_cancelled_both_chasing_modes
+      - crates/stream/testkit/tests/graph_interpreter_ports_spec.rs::keep_ungrabbed_element_when_cancelled_after_the_upstream_ended_both_chasing_modes
+      - crates/stream/testkit/tests/graph_merge_spec.rs::emit_the_element_of_a_completed_input_after_an_eager_completion
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:799-852
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala:685-715
+  SCN-SPP-008:
+    quint_runs: [deferredCancelKeepsArrivingElementTest, deferredStageEndsWithUpstreamTest]
+    quint_invariants: [deferredCancelKeepsElement, deferredCancelLeavesInletOpen]
+    quint_actions: [selectDelayedCancel, deferCancelIn, ignorePush, fireDeferredCancel, endDeferredStage]
+    mbt_replays: [mbt-replays/stream-port-protocol.json, mbt-replays/stream-port-protocol-walks.json]
+    rust_tests:
+      - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_keeps_an_element_that_arrives_during_the_delay
+      - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_discards_the_element_when_the_timer_fires
+      - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_releases_the_element_when_the_upstream_ends_during_the_delay
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:142-145
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:775-852
 
 negative_control_runs:
   bugDoublePullTest:
@@ -106,6 +144,34 @@ negative_control_runs:
     ears_ids: [EARS-SPP-008]
     breaks: [noChasedPullWhenCancelled]
     mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugPullSkipsDeliveryTest:
+    ears_ids: [EARS-SPP-002]
+    breaks: [noPushWithoutPull]
+    mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
+  bugPullNotCountedTest:
+    ears_ids: [EARS-SPP-002]
+    breaks: [noPushWithoutPull]
+    mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
+  bugIgnoredPushKeepsDemandTest:
+    ears_ids: [EARS-SPP-009]
+    breaks: [noPushWithoutPull]
+    mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
+  bugCancelDropsElementOfEndedUpstreamTest:
+    ears_ids: [EARS-SPP-010]
+    breaks: [cancelKeepsElementOfEndedUpstream]
+    mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
+  bugCancelKeepsElementOfOpenUpstreamTest:
+    ears_ids: [EARS-SPP-010]
+    breaks: [cancelDiscardsElementOfOpenUpstream]
+    mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
+  bugDeferredCancelDropsElementTest:
+    ears_ids: [EARS-SPP-011]
+    breaks: [deferredCancelKeepsElement]
+    mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
+  bugDeferredCancelRunsOnPushTest:
+    ears_ids: [EARS-SPP-011]
+    breaks: [noPushDeliveredAfterCancel]
+    mbt_replays: [mbt-replays/stream-port-protocol-mutants.json]
 
 source_cases:
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala

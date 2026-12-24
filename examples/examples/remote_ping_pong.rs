@@ -42,8 +42,9 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
+  envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteSerializerPort};
@@ -90,7 +91,7 @@ impl FrameSinkPort for ChannelFrameSink {
 }
 
 type OutboundLane = ControlConnection<String, StdTcpConnection, TextSerializer>;
-type NodeAssociation = ArteryAssociation<String, OutboundLane, StdRemoteTimer, StdRemoteClock>;
+type NodeAssociation = ArteryAssociation<OutboundEnvelope<String>, OutboundLane, StdRemoteTimer, StdRemoteClock>;
 
 struct BoundNode {
   system: ActorSystem,
@@ -193,7 +194,12 @@ impl RemoteNode {
     let mut dropped = Vec::new();
     self
       .inbound
-      .receive(&wire, &mut self.association, OwnControlLane, |_, msg| batch.push(msg), |err| dropped.push(err))
+      .receive(&wire, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message: msg, .. } => batch.push(msg),
+        | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
+        | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
+      })
       .map_err(|err| io::Error::other(format!("inbound receive failed: {err:?}")))?;
     if !dropped.is_empty() {
       return Err(io::Error::other(format!("unexpected dropped envelopes: {dropped:?}")));
@@ -203,7 +209,7 @@ impl RemoteNode {
   }
 
   fn send_text(&mut self, text: String) -> io::Result<()> {
-    self.association.offer(text).map_err(|_| io::Error::other("outbound lane busy"))?;
+    self.association.offer(OutboundEnvelope::new(text)).map_err(|_| io::Error::other("outbound lane busy"))?;
     self.association.pull();
     self.association.push_next();
     Ok(())

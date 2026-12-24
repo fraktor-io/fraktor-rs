@@ -90,6 +90,12 @@ impl CauseLink {
     Self { kind, message, cause_type, value, actor_path: None, cause: None }
   }
 
+  /// Returns the link for an exception Pekko raises itself, without a cause,
+  /// for the actor at `actor_path`.
+  pub(crate) fn uncaused(kind: FailureKind, message: String, actor_path: ActorPath) -> Self {
+    Self { kind, message: Some(message), cause_type: None, value: None, actor_path: Some(actor_path), cause: None }
+  }
+
   /// Returns the link for the wrapper Pekko raises around `cause` for the
   /// actor at `actor_path`.
   pub(crate) fn wrapping(kind: FailureKind, message: String, actor_path: ActorPath, cause: FailureCause) -> Self {

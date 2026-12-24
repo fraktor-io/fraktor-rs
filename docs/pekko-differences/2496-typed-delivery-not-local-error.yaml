@@ -1,0 +1,11 @@
+category: 一時的（原典どおりに戻す）
+topic: A typed delivery controller fails with its own error type for a consumer or producer on another node
+pekko_source: '`ConsumerControllerImpl.scala:228-231`, `ProducerControllerImpl.scala:346-349`'
+current_behavior: >-
+  Pekko throws `IllegalArgumentException` when a delivery controller is started with a consumer or a
+  producer on another node. The fraktor kernel has no such type, so the controller fails with
+  `NotLocalException`, which has the same text. A supervisor strategy that selects the failure by its
+  type must name `NotLocalException`.
+issue: '#2614'
+resolution_plan: Add `IllegalArgumentException` to the kernel, use it in both controllers and remove `NotLocalException`.
+status: open

@@ -47,8 +47,9 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
+  envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
   queue_distribution::{ActorSelectionQueueDistributor, SelectionEnvelope, SelectionPathElement},
 };
@@ -216,7 +217,7 @@ impl FrameSinkPort for FrameForwarder {
 }
 
 type Outbound = ControlConnection<SelectionWire, StdTcpConnection, WireSerializer>;
-type Assoc = ArteryAssociation<SelectionWire, Outbound, StdRemoteTimer, StdRemoteClock>;
+type Assoc = ArteryAssociation<OutboundEnvelope<SelectionWire>, Outbound, StdRemoteTimer, StdRemoteClock>;
 
 struct PeerIdentity<'a> {
   local_uri: &'a str,
@@ -317,13 +318,12 @@ impl NodeEndpoint {
     let mut dropped = Vec::new();
     self
       .inbound
-      .receive(
-        &wire,
-        &mut self.association,
-        OwnControlLane,
-        |envelope, msg| delivered.push((envelope.header().origin_uid, msg)),
-        |err| dropped.push(err),
-      )
+      .receive(&wire, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { envelope, message: msg } => delivered.push((envelope.header().origin_uid, msg)),
+        | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
+        | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
+      })
       .map_err(|err| io::Error::other(format!("inbound receive failed: {err:?}")))?;
     if !dropped.is_empty() {
       return Err(io::Error::other(format!("unexpected dropped envelopes: {dropped:?}")));
@@ -332,7 +332,7 @@ impl NodeEndpoint {
   }
 
   fn send(&mut self, msg: SelectionWire) -> io::Result<()> {
-    self.association.offer(msg).map_err(|_| io::Error::other("outbound lane busy"))?;
+    self.association.offer(OutboundEnvelope::new(msg)).map_err(|_| io::Error::other("outbound lane busy"))?;
     self.association.pull();
     self.association.push_next();
     Ok(())

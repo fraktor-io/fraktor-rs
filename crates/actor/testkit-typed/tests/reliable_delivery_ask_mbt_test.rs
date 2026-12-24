@@ -32,6 +32,8 @@ use quint_connect::{
 use serde::Deserialize;
 
 const SPEC: &str = "../typed/specs/typed_delivery_ask.qnt";
+const WINDOW: u32 = 5;
+const HALF: u64 = 2;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct Observation {
@@ -116,7 +118,7 @@ impl Session {
     let deliveries = kit.create_test_probe::<Delivery<u64>>();
     let replies = kit.create_test_probe::<u64>();
     let producer = kit.spawn(ProducerController::create("mbt"));
-    let consumer = kit.spawn(ConsumerController::with_window(4));
+    let consumer = kit.spawn(ConsumerController::with_window(WINDOW));
     consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     producer.tell(ProducerController::start(requests.actor_ref().clone()));
@@ -144,8 +146,15 @@ impl Session {
     }
   }
 
-  fn observe_renewal(&mut self) {
-    if self.request.is_none() && self.sent < self.limit {
+  /// Applies the limit of a Request and tells whether the producer is asked again.
+  fn raise(&mut self, through: u64) -> bool {
+    let renewed = self.request.is_none() && through > self.limit && through > self.sent + 1;
+    self.limit = self.limit.max(through);
+    renewed
+  }
+
+  fn observe_renewal(&mut self, expected: bool) {
+    if expected {
       let request = self.requests.receive_message();
       self.acknowledged = request.confirmed_seq_nr;
       self.request = Some(request);
@@ -165,9 +174,10 @@ impl Session {
   fn send(&mut self, ack: bool) {
     let request = self.request.take().expect("send requires demand");
     self.sent += 1;
+    let mut expected = self.sent < self.limit;
     if self.sent == 1 {
-      self.window = 4;
-      self.limit = self.limit.max(self.window);
+      self.window = u64::from(WINDOW);
+      expected |= self.raise(self.window);
     }
     if ack {
       self.asked.insert(self.sent);
@@ -181,7 +191,7 @@ impl Session {
     } else {
       self.deliveries.expect_no_message();
     }
-    self.observe_renewal();
+    self.observe_renewal(expected);
     self.observe_replies();
   }
 
@@ -189,22 +199,21 @@ impl Session {
     let delivery = self.delivery.take().expect("confirm requires delivery");
     delivery.confirm_to.tell(Confirmed);
     let n = delivery.seq_nr;
-    let extend = self.window.checked_sub(n) == Some(2);
+    let extend = self.window.checked_sub(n) == Some(HALF);
     if !self.failed && (n == self.first || extend || self.asked.contains(&n)) {
       self.advertised = self.advertised.max(n);
     }
+    let mut expected = false;
     if extend {
-      self.window += 2;
-      if !self.failed {
-        self.limit = self.limit.max(self.window);
-      }
+      self.window += HALF;
+      expected = !self.failed && self.raise(self.window);
     }
     if n < self.sent {
       self.delivery = Some(self.deliveries.receive_message());
     } else {
       self.deliveries.expect_no_message();
     }
-    self.observe_renewal();
+    self.observe_renewal(expected);
     self.observe_replies();
   }
 
@@ -218,16 +227,16 @@ impl Session {
   fn restart(&mut self) {
     self.delivery = None;
     self.first = self.advertised + 1;
-    self.window = self.advertised + 4;
-    self.limit = self.limit.max(self.window);
+    self.window = self.advertised + u64::from(WINDOW);
+    let expected = self.raise(self.window);
     let deliveries = self.kit.create_test_probe::<Delivery<u64>>();
-    let consumer = self.kit.spawn(ConsumerController::with_window(4));
+    let consumer = self.kit.spawn(ConsumerController::with_window(WINDOW));
     consumer.tell(ConsumerController::register_to_producer_controller(self.producer.clone()));
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     let old_deliveries = mem::replace(&mut self.deliveries, deliveries);
     self.retired.push(old_deliveries);
     self.delivery = Some(self.deliveries.receive_message());
-    self.observe_renewal();
+    self.observe_renewal(expected);
   }
 }
 
@@ -322,7 +331,7 @@ fn assert_mutant_diverges(from: &str, to: &str, step: &str, seed: &str, steps: u
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn ask_matches_quint() {
-  for (step, seed) in [("demandStep", "0x44d"), ("step", "0x20e5b5a3e7491ee1")] {
+  for (step, seed) in [("demandStep", "0x2d"), ("step", "0x59")] {
     run_mbt("typed_delivery_ask", SPEC, step, seed, 16, Replay::default()).expect("asked messages follow the trace");
   }
 }
@@ -336,12 +345,12 @@ fn rejects_unacknowledged_ask() {
     "val adv = if (not(failed) and (n == first or extend or acked))",
     "val adv = if (not(failed) and (n == first or extend))",
     "demandStep",
-    "0x44d",
+    "0x3",
     16,
     Divergence {
       action: "confirm".into(),
       model_replied: vec![1],
-      actual_replied: vec![1, 3],
+      actual_replied: vec![1, 2],
       same_delivery: true,
       same_demand: true,
       same_failure: true,
@@ -358,7 +367,7 @@ fn rejects_reply_before_confirmation() {
     "first' = first, asked' = if (ack) asked.union(Set(seq)) else asked, replied' = replied,",
     "first' = first, asked' = if (ack) asked.union(Set(seq)) else asked, replied' = if (ack) replied.union(Set(seq)) else replied,",
     "demandStep",
-    "0x44d",
+    "0x2",
     16,
     Divergence {
       action: "ask".into(),
@@ -380,7 +389,7 @@ fn rejects_resend_without_ack_flag() {
     "      asked' = asked, replied' = replied, restarted' = true, failed' = failed,",
     "      asked' = asked.filter(s => s <= advertised), replied' = replied, restarted' = true, failed' = failed,",
     "demandStep",
-    "0x44d",
+    "0x28",
     16,
     Divergence {
       action: "confirm".into(),
@@ -388,6 +397,28 @@ fn rejects_resend_without_ack_flag() {
       actual_replied: vec![1],
       same_delivery: true,
       same_demand: true,
+      same_failure: true,
+    },
+  );
+}
+
+// ConsumerControllerImpl.scala L575-576: half of the window is rounded down. A consumer that
+// requests three more of a window of five asks the producer for a message that is not due.
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_half_window_rounded_up() {
+  assert_mutant_diverges(
+    "val w = if (extend) window + HALF else window",
+    "val w = if (extend) window + WINDOW - HALF else window",
+    "demandStep",
+    "0x39",
+    16,
+    Divergence {
+      action: "ask".into(),
+      model_replied: vec![1, 3],
+      actual_replied: vec![1, 3],
+      same_delivery: true,
+      same_demand: false,
       same_failure: true,
     },
   );
@@ -402,7 +433,7 @@ fn rejects_message_dropped_without_demand() {
     "failed' = true,",
     "failed' = failed,",
     "step",
-    "0x20e5b5a3e7491ee1",
+    "0x59",
     16,
     Divergence {
       action: "overrun".into(),

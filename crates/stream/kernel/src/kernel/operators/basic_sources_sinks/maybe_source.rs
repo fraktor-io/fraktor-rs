@@ -84,7 +84,7 @@ impl<T: Send + 'static> SourceStage for MaybeSource<T> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), vec![out_conn]);
     logic.set_label("maybeSource");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let pending: Arc<LockCell<Option<T>>> = Arc::new(LockCell::new(None));
     let pending_cb = pending.clone();
     let callback = logic.async_callback(move |stage_cx, outcome: Result<Option<T>, StreamError>| {

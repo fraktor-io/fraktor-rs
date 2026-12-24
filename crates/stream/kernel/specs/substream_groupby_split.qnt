@@ -1,721 +1,759 @@
 // SPDX-License-Identifier: Apache-2.0
-// spec-kind: interface
-// Clean-room Quint specification of GroupBy and Split (splitWhen / splitAfter):
-// maxSubstreams accounting (GroupBy only), allowClosedSubstreamRecreation, per-substream
-// firstPush & backpressure nextElement ownership, Split normal rollover, supervision
-// (Stop / Resume), eager substream cancel, parent input pull state (re-entry guard),
-// and Rust 3-perspective abnormal transitions
-// (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
-// Sources:
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:385-775
-//   - stream/src/main/scala/org/apache/pekko/stream/TooManySubstreamsOpenException.scala:14-24
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+// spec-kind: interface
+// The substreams of `groupBy`, `splitWhen` and `splitAfter`: the budget of `maxSubstreams`, the first
+// element of a substream, the one element the stage holds for a busy substream, the demand on `in`,
+// and the subscription timers of `groupBy`.
+//
+// Pekko v2.0.0 (commit 9fbd2283b1cf701c90a1223bf621942c191db61f):
+// - `impl/fusing/StreamOfStreams.scala:385-575` (`GroupBy`): `scheduleOnce(key, timeout)` when the
+//   substream is pushed to `out` (`:449`, `:502`), `cancelTimer(key)` when the substream is pulled
+//   (`:545`), and `onTimer` (`:511-520`), which only takes the substream off `activeSubstreamsMap`.
+//   A source that downstream has goes on working after that.
+// - `impl/fusing/StreamOfStreams.scala:580-775` (`Split`) and `TooManySubstreamsOpenException.scala`.
+//
+// Deliberate differences from Pekko: none for `groupBy`.
+//
+// Left out:
+// - `Split` books no subscription timer in this port yet (#2576).
+// - A substream that is recreated beside a forgotten one of the same key, and the demand of `out` while
+//   the stage holds an element for a forgotten substream. `substream_edges_test.rs` tests both.
+// - While a substream waits for demand on `out`, only the timers, the abort, that demand and, once `out`
+//   is cancelled, the cancellation of the other substream are modelled.
 module substream_groupby_split {
   pure val MAX_SUBSTREAMS = 2
 
-  // Substream slot state: 0 = Closed, 1 = OpenFirstPushPending, 2 = OpenActive
+  // A slot is closed, open with its first element not yet pulled, or open and pulled.
   pure val SUB_CLOSED = 0
   pure val SUB_FIRST_PENDING = 1
   pure val SUB_ACTIVE = 2
+  pure val RETIRED = 2
+  pure val NO_TIMER = -1
 
-  // Pure domain decision: GroupBy budget validation & capacity check
-  // StreamOfStreams.scala:391, 481-486
+  type Action = Init | ConfigureSplitEagerCancel | ConfigureSplitAfter | EnableRecreationMode | OpenSubstream
+    | OpenSubstreamWithoutDemand | DownstreamTakesWaiting | SplitRolloverToNextSubstream | ResumeSkipOnError
+    | HoldNextElementBackpressure | SubstreamPullDeliversPending | SubstreamCancel | SubscriptionTimeout
+    | ElementReachesItsSubstream | LongWait | OnUpstreamFinish | OnMasterDownstreamCancel | OnUpstreamFailureAbort
+
+  type Stage = {
+    // 0 = groupBy, 1 = splitWhen, 2 = splitAfter.
+    opMode: int,
+    allowRecreation: bool,
+    eagerCancel: bool,
+    sub0: int,
+    sub1: int,
+    // The slots whose consumer waits for an element. It does not pull again before that element.
+    demand0: bool,
+    demand1: bool,
+    closedSubstreams: int,
+    // The slot whose element the stage holds, or -1.
+    nextElemOwner: int,
+    // The slot whose handle waits for demand on `out`, or -1.
+    waiting: int,
+    // The booked subscription timers, the earliest deadline first: the slot of the timer's key, or
+    // `RETIRED` when the key cannot come back, or `NO_TIMER`. With recreation each slot has a key of its
+    // own. The budget allows two timers, and one more is for a stage that breaks it.
+    timer0: int,
+    timer1: int,
+    timer2: int,
+    booked: int,
+    // The open substreams of `groupBy` that the stage has forgotten after their timeout.
+    forgotten0: bool,
+    forgotten1: bool,
+    // `substreamsJustStared`: the slots that had to wait for `out` and were not pulled yet, and how many
+    // such substreams were cancelled, which Pekko never takes off the set.
+    justStarted0: bool,
+    justStarted1: bool,
+    cancelledStarts: int,
+    keepGoing: bool,
+    splitRolloverCount: int,
+    parentInPulled: bool,
+    parentPullOverlapCount: int,
+    outPulled: bool,
+    upstreamClosed: bool,
+    downstreamClosed: bool,
+    stageCompleted: bool,
+    stageFailed: bool,
+    // For the invariants only: a substream opened beyond the budget, first elements that the completion
+    // of the stage took from substreams that downstream could still pull in time, and the held elements
+    // that were neither delivered nor cancelled.
+    overBudget: bool,
+    lostFirstElements: int,
+    heldElements: int,
+  }
+
+  var lastAction: Action
+  var s: Stage
+
+  // Apalache copies an argument to every place that uses it. A definition that uses its state or its slot
+  // more than once therefore binds it to a name first, which keeps the check fast.
+
+  // `require(maxSubstreams > 0)` and the budget check (`StreamOfStreams.scala:391`, `:481-486`).
   pure def isValidMaxSubstreams(maxSub: int): bool = maxSub >= 1
-
-  pure def canOpenSubstream(active: int, closed: int, maxSub: int): bool =
-    (active + closed) < maxSub
-
+  pure def canOpenSubstream(active: int, closed: int, maxSub: int): bool = (active + closed) < maxSub
   pure def nextClosedAfterSubstreamClose(closed: int, allowRecreation: bool): int =
     if (allowRecreation) closed else (closed + 1)
 
+  pure def one(flag: bool): int = if (flag) 1 else 0
   pure def slotActiveCount(s0: int, s1: int): int =
     (if (s0 != SUB_CLOSED) 1 else 0) + (if (s1 != SUB_CLOSED) 1 else 0)
-
   pure def slotFirstPushCount(s0: int, s1: int): int =
     (if (s0 == SUB_FIRST_PENDING) 1 else 0) + (if (s1 == SUB_FIRST_PENDING) 1 else 0)
+  // `activeSubstreamsMap` has no forgotten substream, but `firstPushCounter` still counts them.
+  pure def activeCount(raw: Stage): int =
+    val g = raw
+    slotActiveCount(g.sub0, g.sub1) - one(g.forgotten0) - one(g.forgotten1)
+  pure def firstPushCount(raw: Stage): int =
+    val g = raw
+    slotFirstPushCount(g.sub0, g.sub1)
+  pure def slot(raw: Stage, i: int): int =
+    val g = raw
+    if (i == 0) g.sub0 else g.sub1
+  pure def isForgotten(raw: Stage, i: int): bool =
+    val g = raw
+    if (i == 0) g.forgotten0 else g.forgotten1
+  pure def demands(raw: Stage, i: int): bool =
+    val g = raw
+    if (i == 0) g.demand0 else g.demand1
+  pure def hasJustStarted(raw: Stage, i: int): bool =
+    val g = raw
+    if (i == 0) g.justStarted0 else g.justStarted1
+  pure def isActive(raw: Stage, at: int): bool =
+    val g = raw
+    val i = at
+    slot(g, i) != SUB_CLOSED and not(isForgotten(g, i))
+  pure def withSlot(raw: Stage, i: int, state: int): Stage =
+    val g = raw
+    if (i == 0) { ...g, sub0: state, demand0: false } else { ...g, sub1: state, demand1: false }
+  pure def withDemand(raw: Stage, i: int, waits: bool): Stage =
+    val g = raw
+    if (i == 0) { ...g, demand0: waits } else { ...g, demand1: waits }
+  pure def withForgotten(raw: Stage, i: int, late: bool): Stage =
+    val g = raw
+    if (i == 0) { ...g, forgotten0: late } else { ...g, forgotten1: late }
+  pure def withJustStarted(raw: Stage, i: int, started: bool): Stage =
+    val g = raw
+    if (i == 0) { ...g, justStarted0: started } else { ...g, justStarted1: started }
 
-  // Mode: 0 = GroupBy, 1 = SplitWhen (SplitBefore), 2 = SplitAfter
-  var opMode: int
-  var allowRecreation: bool
-  var eagerCancel: bool
+  pure def withTimers(g: Stage, a: int, b: int, c: int): Stage =
+    { ...g, timer0: a, timer1: b, timer2: c, booked: one(a != NO_TIMER) + one(b != NO_TIMER) + one(c != NO_TIMER) }
+  // `scheduleOnce(key, timeout)` replaces a timer that the key still has.
+  pure def timerCancelled(raw: Stage, at: int): Stage =
+    val g = raw
+    val i = at
+    if (g.timer0 == i) withTimers(g, g.timer1, g.timer2, NO_TIMER)
+    else if (g.timer1 == i) withTimers(g, g.timer0, g.timer2, NO_TIMER)
+    else if (g.timer2 == i) withTimers(g, g.timer0, g.timer1, NO_TIMER)
+    else g
+  pure def timerAppended(raw: Stage, at: int): Stage =
+    val g = raw
+    val i = at
+    if (g.timer0 == NO_TIMER) withTimers(g, i, NO_TIMER, NO_TIMER)
+    else if (g.timer1 == NO_TIMER) withTimers(g, g.timer0, i, NO_TIMER)
+    else withTimers(g, g.timer0, g.timer1, i)
+  pure def timerBooked(raw: Stage, at: int): Stage =
+    val g = raw
+    val i = at
+    if (g.opMode == 0) timerAppended(timerCancelled(g, i), i) else g
+  pure def retired(timer: int, i: int): int = if (timer == i) RETIRED else timer
 
-  // Two explicit substream slots so ownership of firstPush and nextElement is exact
-  var sub0: int
-  var sub1: int
-  var closedSubstreams: int
-  // Perspective 1: owner of backpressured nextElement (-1 = none, 0 = sub0, 1 = sub1)
-  var nextElemOwner: int
-  var keepGoing: bool
-  // Track Split rollover count (independent of GroupBy's maxSubstreams budget)
-  var splitRolloverCount: int
+  // `in` is pulled. A second pull before the element arrived is counted: it fails the real stage.
+  pure def pulledParent(raw: Stage): Stage =
+    val g = raw
+    {
+      ...g,
+      parentInPulled: true,
+      parentPullOverlapCount: g.parentPullOverlapCount + (if (g.parentInPulled) 1 else 0),
+    }
 
-  // Perspective 3: real parent input pull demand state & overlap counter
-  var parentInPulled: bool
-  var parentPullOverlapCount: int
+  // The stage stops, and every substream, timer and held element goes with it.
+  pure def stopped(g: Stage): Stage = {
+    ...withTimers(g, NO_TIMER, NO_TIMER, NO_TIMER),
+    sub0: SUB_CLOSED, sub1: SUB_CLOSED, nextElemOwner: -1, waiting: -1, forgotten0: false, forgotten1: false,
+    justStarted0: false, justStarted1: false, demand0: false, demand1: false,
+    cancelledStarts: 0, keepGoing: false, parentInPulled: false, outPulled: false, upstreamClosed: true,
+    downstreamClosed: true, heldElements: 0,
+  }
+  // Once `out` is cancelled, Pekko may complete the stage before every substream got its first element.
+  pure def completed(raw: Stage): Stage =
+    val g = raw
+    val late = one(g.forgotten0 and g.sub0 == SUB_FIRST_PENDING) + one(g.forgotten1 and g.sub1 == SUB_FIRST_PENDING)
+    val lost = if (g.downstreamClosed) 0 else firstPushCount(g) - late
+    { ...stopped(g), stageCompleted: true, lostFirstElements: g.lostFirstElements + lost }
+  pure def failed(g: Stage): Stage = { ...stopped(g), stageFailed: true }
 
-  var upstreamClosed: bool
-  var downstreamClosed: bool
-  var stageCompleted: bool
-  var stageFailed: bool
-
-  // Counter for budget overshoot (used only to model GroupBy overshoot negative control)
-  var groupByOpenedOverBudget: bool
-
-  action init: bool = all {
-    opMode' = 0,
-    allowRecreation' = false,
-    eagerCancel' = false,
-    sub0' = SUB_CLOSED,
-    sub1' = SUB_CLOSED,
-    closedSubstreams' = 0,
-    nextElemOwner' = -1,
-    keepGoing' = false,
-    splitRolloverCount' = 0,
-    parentInPulled' = false,
-    parentPullOverlapCount' = 0,
-    upstreamClosed' = false,
-    downstreamClosed' = false,
-    stageCompleted' = false,
-    stageFailed' = false,
-    groupByOpenedOverBudget' = false,
+  pure def INITIAL: Stage = {
+    opMode: 0, allowRecreation: false, eagerCancel: false, sub0: SUB_CLOSED, sub1: SUB_CLOSED, demand0: false,
+    demand1: false, timer0: NO_TIMER, timer1: NO_TIMER, timer2: NO_TIMER, forgotten0: false, forgotten1: false,
+    justStarted0: false, justStarted1: false,
+    closedSubstreams: 0,
+    nextElemOwner: -1, waiting: -1, booked: 0,
+    cancelledStarts: 0, keepGoing: false, splitRolloverCount: 0,
+    parentInPulled: false, parentPullOverlapCount: 0, outPulled: false, upstreamClosed: false, downstreamClosed: false,
+    stageCompleted: false, stageFailed: false, overBudget: false, lostFirstElements: 0,
+    heldElements: 0,
   }
 
-  // Configure SplitWhen (SplitBefore) with eagerCancel = true
-  action configureSplitEagerCancel: bool = all {
-    opMode == 0,
-    slotActiveCount(sub0, sub1) == 0,
-    closedSubstreams == 0,
-    not(stageCompleted),
-    not(stageFailed),
-    opMode' = 1,
-    allowRecreation' = false,
-    eagerCancel' = true,
-    sub0' = sub0,
-    sub1' = sub1,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = nextElemOwner,
-    keepGoing' = keepGoing,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = parentInPulled,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = upstreamClosed,
-    downstreamClosed' = downstreamClosed,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
+  action init: bool = all { lastAction' = Init, s' = INITIAL }
+
+  action goesTo(taken: Action, after: Stage): bool = all {
+    not(s.stageCompleted), not(s.stageFailed), lastAction' = taken, s' = after,
   }
 
-  // Configure SplitAfter (normal split rollover, eagerCancel = false)
-  action configureSplitAfter: bool = all {
-    opMode == 0,
-    slotActiveCount(sub0, sub1) == 0,
-    closedSubstreams == 0,
-    not(stageCompleted),
-    not(stageFailed),
-    opMode' = 2,
-    allowRecreation' = false,
-    eagerCancel' = false,
-    sub0' = sub0,
-    sub1' = sub1,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = nextElemOwner,
-    keepGoing' = keepGoing,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = parentInPulled,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = upstreamClosed,
-    downstreamClosed' = downstreamClosed,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
-  }
+  action configure(taken: Action, after: Stage): bool = all { s == INITIAL, goesTo(taken, after) }
+  action configureSplitEagerCancel: bool =
+    configure(ConfigureSplitEagerCancel, { ...INITIAL, opMode: 1, eagerCancel: true })
+  action configureSplitAfter: bool = configure(ConfigureSplitAfter, { ...INITIAL, opMode: 2 })
+  action enableRecreationMode: bool = configure(EnableRecreationMode, { ...INITIAL, allowRecreation: true })
 
-  action enableRecreationMode: bool = all {
-    opMode == 0,
-    slotActiveCount(sub0, sub1) == 0,
-    closedSubstreams == 0,
-    not(allowRecreation),
-    not(stageCompleted),
-    not(stageFailed),
-    opMode' = opMode,
-    allowRecreation' = true,
-    eagerCancel' = eagerCancel,
-    sub0' = sub0,
-    sub1' = sub1,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = nextElemOwner,
-    keepGoing' = keepGoing,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = parentInPulled,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = upstreamClosed,
-    downstreamClosed' = downstreamClosed,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
-  }
+  // The state with a new substream whose handle is not handed over yet.
+  pure def opened(raw: Stage, i: int): Stage =
+    val g = raw
+    {
+      ...withSlot(g, i, SUB_FIRST_PENDING),
+      keepGoing: g.opMode != 0 or g.keepGoing, parentInPulled: false,
+      overBudget: g.opMode == 0 and (activeCount(g) + g.closedSubstreams) >= MAX_SUBSTREAMS,
+    }
 
-  // StreamOfStreams.scala:484-509, 642-675 — open substream
-  // Cumulative active + closed < MAX_SUBSTREAMS applies to GroupBy (opMode == 0);
-  // Split (opMode == 1 or 2) has at most 1 active substream at a time.
+  // `in` has demand, or gets it when `out` is pulled.
+  pure def elementCanArrive(raw: Stage): bool =
+    val g = raw
+    g.parentInPulled or not(g.outPulled or g.downstreamClosed)
+
+  // An element with a new key, or the first element of a split, arrives while `out` has demand: the
+  // handle is pushed and its timer booked (`:447-449`). Beyond the budget the decider stops the stage.
   action openSubstream: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(upstreamClosed),
-    not(downstreamClosed),
-    (sub0 == SUB_CLOSED or (opMode == 0 and sub1 == SUB_CLOSED)),
-    ((opMode != 0) or canOpenSubstream(slotActiveCount(sub0, sub1), closedSubstreams, MAX_SUBSTREAMS)),
-    val useSlot0 = (sub0 == SUB_CLOSED)
+    elementCanArrive(s),
+    not(s.upstreamClosed), not(s.downstreamClosed), s.waiting == -1, s.nextElemOwner == -1,
+    s.opMode == 0 or s.sub0 == SUB_CLOSED,
+    val free = if (s.sub0 == SUB_CLOSED) 0 else 1
+    val affordable = canOpenSubstream(activeCount(s), s.closedSubstreams, MAX_SUBSTREAMS)
     all {
-      opMode' = opMode,
-      allowRecreation' = allowRecreation,
-      eagerCancel' = eagerCancel,
-      sub0' = if (useSlot0) SUB_FIRST_PENDING else sub0,
-      sub1' = if (useSlot0) sub1 else SUB_FIRST_PENDING,
-      closedSubstreams' = closedSubstreams,
-      nextElemOwner' = nextElemOwner,
-      keepGoing' = true,
-      splitRolloverCount' = splitRolloverCount,
-      parentInPulled' = false,
-      parentPullOverlapCount' = parentPullOverlapCount,
-      upstreamClosed' = upstreamClosed,
-      downstreamClosed' = downstreamClosed,
-      stageCompleted' = stageCompleted,
-      stageFailed' = stageFailed,
-      groupByOpenedOverBudget' = groupByOpenedOverBudget,
-    }
+      slot(s, free) == SUB_CLOSED or not(affordable),
+      goesTo(OpenSubstream,
+      if (s.opMode == 0 and not(affordable)) failed(s)
+      else { ...timerBooked(opened(s, free), free), outPulled: false }),
+    },
   }
 
-  // StreamOfStreams.scala:642-675, 729-755 — Split normal rollover: closes current substream
-  // only after its first element and any held element have been delivered, then opens next substream
-  // without consuming GroupBy's cumulative closedSubstreams budget
+  // The same for `groupBy` without demand on `out`: the handle waits, and no timer is booked yet. A
+  // timer that the key had before still runs. Once `out` is cancelled, the substream waits for good.
+  action openSubstreamWithoutDemand: bool = all {
+    s.opMode == 0, not(s.upstreamClosed), s.waiting == -1, s.nextElemOwner == -1,
+    s.parentInPulled, not(s.outPulled),
+    canOpenSubstream(activeCount(s), s.closedSubstreams, MAX_SUBSTREAMS),
+    val free = if (s.sub0 == SUB_CLOSED) 0 else 1
+    all {
+      slot(s, free) == SUB_CLOSED,
+      goesTo(OpenSubstreamWithoutDemand,
+        { ...withJustStarted(opened(s, free), free, true), waiting: free, keepGoing: true }),
+    },
+  }
+
+  // `onPull` pushes the waiting handle and books its timer (`:500-502`).
+  action downstreamTakesWaiting: bool = all {
+    s.waiting != -1, not(s.downstreamClosed),
+    goesTo(DownstreamTakesWaiting, { ...timerBooked(s, s.waiting), waiting: -1 }),
+  }
+
+  // `:642-675`, `:729-755`: the substream ends after its elements were delivered, and the next one
+  // opens. This uses no budget.
   action splitRolloverToNextSubstream: bool = all {
-    (opMode == 1 or opMode == 2),
-    not(stageCompleted),
-    not(stageFailed),
-    not(upstreamClosed),
-    not(downstreamClosed),
-    sub0 == SUB_ACTIVE,
-    nextElemOwner == -1,
-    splitRolloverCount < 4,
-    opMode' = opMode,
-    allowRecreation' = allowRecreation,
-    eagerCancel' = eagerCancel,
-    sub0' = SUB_FIRST_PENDING,
-    sub1' = SUB_CLOSED,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = -1,
-    keepGoing' = true,
-    splitRolloverCount' = splitRolloverCount + 1,
-    parentInPulled' = false,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = upstreamClosed,
-    downstreamClosed' = downstreamClosed,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
+    s.opMode != 0, not(s.upstreamClosed), not(s.downstreamClosed), s.sub0 == SUB_ACTIVE, s.nextElemOwner == -1,
+    s.splitRolloverCount < 4,
+    goesTo(SplitRolloverToNextSubstream,
+      { ...opened(s, 0), splitRolloverCount: s.splitRolloverCount + 1, outPulled: false }),
   }
 
-  // StreamOfStreams.scala:484-493 — exceeding maxSubstreams fails under Stop decider
-  action rejectOverMaxSubstreamsStop: bool = all {
-    opMode == 0,
-    not(stageCompleted),
-    not(stageFailed),
-    not(upstreamClosed),
-    not(canOpenSubstream(slotActiveCount(sub0, sub1), closedSubstreams, MAX_SUBSTREAMS)),
-    opMode' = opMode,
-    allowRecreation' = allowRecreation,
-    eagerCancel' = eagerCancel,
-    sub0' = SUB_CLOSED,
-    sub1' = SUB_CLOSED,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = -1,
-    keepGoing' = false,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = false,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = true,
-    downstreamClosed' = true,
-    stageCompleted' = false,
-    stageFailed' = true,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
-  }
-
-  // StreamOfStreams.scala:484-493 — Resume skips element and issues pull(in) only if !hasBeenPulled(in)
+  // `:484-493`: the key function or the predicate fails and the decider resumes.
   action resumeSkipOnError: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(upstreamClosed),
-    nextElemOwner == -1,
-    opMode' = opMode,
-    allowRecreation' = allowRecreation,
-    eagerCancel' = eagerCancel,
-    sub0' = sub0,
-    sub1' = sub1,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = nextElemOwner,
-    keepGoing' = keepGoing,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = true,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = upstreamClosed,
-    downstreamClosed' = downstreamClosed,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
+    not(s.upstreamClosed), s.waiting == -1, s.nextElemOwner == -1, elementCanArrive(s),
+    goesTo(ResumeSkipOnError, { ...s, parentInPulled: true, outPulled: not(s.downstreamClosed) }),
   }
 
-  // Perspective 1: active substream backpressures -> parent holds nextElement owned by that substream
+  pure def canHold(raw: Stage, at: int): bool =
+    val g = raw
+    val i = at
+    isActive(g, i) and not(demands(g, i)) and (g.opMode == 0 or slot(g, i) == SUB_ACTIVE)
+  // An element arrives for a substream without demand, and the stage holds it. A `groupBy` substream
+  // that nobody has pulled yet can own it too, but no forgotten one.
   action holdNextElementBackpressure: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(upstreamClosed),
-    nextElemOwner == -1,
-    (sub0 == SUB_ACTIVE or sub1 == SUB_ACTIVE),
-    val targetOwner = if (sub0 == SUB_ACTIVE) 0 else 1
+    not(s.upstreamClosed), s.waiting == -1, s.nextElemOwner == -1, elementCanArrive(s),
+    val owns0 = canHold(s, 0)
+    val owns1 = canHold(s, 1)
+    val owner = if (owns0 and (s.sub0 == SUB_ACTIVE or not(owns1 and s.sub1 == SUB_ACTIVE))) 0 else 1
     all {
-      opMode' = opMode,
-      allowRecreation' = allowRecreation,
-      eagerCancel' = eagerCancel,
-      sub0' = sub0,
-      sub1' = sub1,
-      closedSubstreams' = closedSubstreams,
-      nextElemOwner' = targetOwner,
-      keepGoing' = keepGoing,
-      splitRolloverCount' = splitRolloverCount,
-      parentInPulled' = false,
-      parentPullOverlapCount' = parentPullOverlapCount,
-      upstreamClosed' = upstreamClosed,
-      downstreamClosed' = downstreamClosed,
-      stageCompleted' = stageCompleted,
-      stageFailed' = stageFailed,
-      groupByOpenedOverBudget' = groupByOpenedOverBudget,
-    }
+      owns0 or owns1,
+      goesTo(HoldNextElementBackpressure, {
+        ...s, nextElemOwner: owner, heldElements: s.heldElements + 1, parentInPulled: false,
+        outPulled: not(s.downstreamClosed),
+      }),
+    },
   }
 
-  // StreamOfStreams.scala:544-558 — substream onPull delivers its own firstPush or held nextElement,
-  // or pulls parent input only if !parentInPulled (Perspective 1 & 3)
+  // An element arrives for a `groupBy` substream whose consumer waits for it (`:475-476`).
+  action elementReachesItsSubstream: bool = all {
+    s.opMode == 0, not(s.upstreamClosed), s.waiting == -1, s.nextElemOwner == -1,
+    elementCanArrive(s),
+    val waits0 = s.demand0 and isActive(s, 0)
+    all {
+      waits0 or (s.demand1 and isActive(s, 1)),
+      goesTo(ElementReachesItsSubstream, {
+        ...withDemand(s, if (waits0) 0 else 1, false), parentInPulled: false,
+        outPulled: not(s.downstreamClosed),
+      }),
+    },
+  }
+
+  pure def withoutHeldElement(raw: Stage): Stage =
+    val g = raw
+    { ...g, nextElemOwner: -1, heldElements: g.heldElements - 1 }
+  // `needToPull` and the pull that follows it.
+  pure def pulledIfNeeded(raw: Stage): Stage =
+    val g = raw
+    if (g.nextElemOwner == -1 and g.waiting == -1 and not(g.upstreamClosed) and not(g.parentInPulled)) pulledParent(g)
+    else g
+
+  // `tryCompleteAll` (`:423-428`).
+  pure def triedToComplete(raw: Stage): Stage =
+    val g = raw
+    if (activeCount(g) == 0 or (g.nextElemOwner == -1 and firstPushCount(g) == 0)) completed(g) else g
+  // The interpreter completes a stage whose ports are all closed unless it asked to keep going.
+  pure def settled(raw: Stage): Stage =
+    val g = raw
+    if (not(g.stageCompleted) and g.upstreamClosed and g.downstreamClosed and not(g.keepGoing)) completed(g) else g
+
+  // The substream leaves `activeSubstreamsMap`, and its key is retired unless it may come back.
+  pure def forgot(raw: Stage, at: int): Stage =
+    val g = raw
+    val i = at
+    if (isForgotten(g, i)) g
+    else {
+      ...withForgotten(g, i, true),
+      closedSubstreams: nextClosedAfterSubstreamClose(g.closedSubstreams, g.allowRecreation),
+    }
+
+  // `completeSubStream` (`:529-535`). It does not cancel the timer of the key.
+  pure def slotClosed(raw: Stage, at: int): Stage =
+    val g = raw
+    val i = at
+    val rest = withSlot(forgot(g, i), i, SUB_CLOSED)
+    val timed = if (g.allowRecreation) rest
+      else withTimers(rest, retired(g.timer0, i), retired(g.timer1, i), retired(g.timer2, i))
+    {
+      ...withJustStarted(withForgotten(timed, i, false), i, false),
+      cancelledStarts: g.cancelledStarts + one(hasJustStarted(g, i)),
+    }
+
+  // `:544-558`: a pull of a substream cancels the timer of its key, then delivers its first element or the
+  // held one, or pulls `in`. After the end of `in`, a substream that got its last element is closed.
+  pure def groupByPulled(raw: Stage, at: int): Stage =
+    val g = raw
+    val i = at
+    val takesFirst = slot(g, i) == SUB_FIRST_PENDING
+    val othersStart = hasJustStarted(g, 1 - i)
+    val open = timerCancelled(withSlot(g, i, SUB_ACTIVE), i)
+    val served =
+      if (takesFirst) {
+        ...withJustStarted(open, i, false), keepGoing: g.keepGoing and (othersStart or g.cancelledStarts > 0),
+      }
+      else if (g.nextElemOwner == i) withoutHeldElement(open)
+      else withDemand(pulledIfNeeded(open), i, true)
+    settled(if (g.upstreamClosed and served.nextElemOwner != i) triedToComplete(slotClosed(served, i)) else served)
+
+  pure def splitPulled(raw: Stage, at: int): Stage =
+    val g = raw
+    val i = at
+    val takesFirst = slot(g, i) == SUB_FIRST_PENDING
+    val open = withSlot(g, i, SUB_ACTIVE)
+    val served =
+      if (takesFirst) { ...open, keepGoing: g.upstreamClosed or g.downstreamClosed }
+      else if (g.nextElemOwner == i) withoutHeldElement(open)
+      else withDemand(pulledIfNeeded(open), i, true)
+    if (g.upstreamClosed and served.nextElemOwner == -1) completed(withSlot(served, i, SUB_CLOSED)) else served
+
   action substreamPullDeliversPending: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    (sub0 != SUB_CLOSED or sub1 != SUB_CLOSED),
-    val pullSlot =
-      if (sub0 == SUB_FIRST_PENDING) 0
-      else if (sub1 == SUB_FIRST_PENDING) 1
-      else if (nextElemOwner == 0 and sub0 == SUB_ACTIVE) 0
-      else if (nextElemOwner == 1 and sub1 == SUB_ACTIVE) 1
-      else if (sub0 == SUB_ACTIVE) 0
+    s.waiting == -1,
+    val i =
+      if (s.sub0 == SUB_FIRST_PENDING) 0
+      else if (s.sub1 == SUB_FIRST_PENDING) 1
+      else if (s.nextElemOwner != -1) s.nextElemOwner
+      else if (s.sub0 == SUB_ACTIVE and not(s.demand0)) 0
       else 1
-    val nextS0 = if (pullSlot == 0 and sub0 == SUB_FIRST_PENDING) SUB_ACTIVE else sub0
-    val nextS1 = if (pullSlot == 1 and sub1 == SUB_FIRST_PENDING) SUB_ACTIVE else sub1
-    val consumedFirst = (pullSlot == 0 and sub0 == SUB_FIRST_PENDING) or (pullSlot == 1 and sub1 == SUB_FIRST_PENDING)
-    val consumedHeld = (not(consumedFirst) and nextElemOwner == pullSlot)
-    val nextOwner = if (consumedHeld) -1 else nextElemOwner
-    val shouldPullParent = not(consumedFirst) and not(consumedHeld) and not(upstreamClosed) and not(parentInPulled)
-    val shouldComplete = upstreamClosed and (slotFirstPushCount(nextS0, nextS1) == 0) and (nextOwner == -1)
     all {
-      opMode' = opMode,
-      allowRecreation' = allowRecreation,
-      eagerCancel' = eagerCancel,
-      sub0' = if (shouldComplete) SUB_CLOSED else nextS0,
-      sub1' = if (shouldComplete) SUB_CLOSED else nextS1,
-      closedSubstreams' = closedSubstreams,
-      nextElemOwner' = nextOwner,
-      keepGoing' = if (shouldComplete) false else (slotFirstPushCount(nextS0, nextS1) > 0 or upstreamClosed or downstreamClosed),
-      splitRolloverCount' = splitRolloverCount,
-      parentInPulled' = if (shouldComplete) false else (parentInPulled or shouldPullParent),
-      parentPullOverlapCount' = parentPullOverlapCount,
-      upstreamClosed' = upstreamClosed,
-      downstreamClosed' = if (shouldComplete) true else downstreamClosed,
-      stageCompleted' = shouldComplete,
-      stageFailed' = stageFailed,
-      groupByOpenedOverBudget' = groupByOpenedOverBudget,
-    }
+      slot(s, i) != SUB_CLOSED, not(demands(s, i)),
+      goesTo(SubstreamPullDeliversPending, if (s.opMode == 0) groupByPulled(s, i) else splitPulled(s, i)),
+    },
   }
 
-  // StreamOfStreams.scala:511-520, 560-566, 719-728 — substream cancel or subscription timeout
-  // Only clears nextElemOwner if the cancelled substream owned it, and only removes that substream's firstPush.
-  action substreamCancelOrTimeout: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    (sub0 != SUB_CLOSED or sub1 != SUB_CLOSED),
-    // Prefer cancelling sub1 when both are open so B-cancel while A holds nextElement is reachable
-    val cancelSlot = if (sub1 != SUB_CLOSED) 1 else 0
-    val nextS0 = if (cancelSlot == 0) SUB_CLOSED else sub0
-    val nextS1 = if (cancelSlot == 1) SUB_CLOSED else sub1
-    val nextActive = slotActiveCount(nextS0, nextS1)
-    val nextClosed =
-      if (opMode == 0) nextClosedAfterSubstreamClose(closedSubstreams, allowRecreation)
-      else closedSubstreams
-    val nextOwner = if (nextElemOwner == cancelSlot) -1 else nextElemOwner
-    val finishStage = eagerCancel or ((downstreamClosed or upstreamClosed) and nextActive == 0)
-    val shouldPullParent =
-      (opMode == 0) and not(finishStage) and not(upstreamClosed) and (nextOwner == -1) and not(parentInPulled)
+  // `:560-566`: the consumer cancels a `groupBy` substream, which drops the element held for it.
+  pure def groupByCancelled(raw: Stage, at: int): Stage =
+    val g = raw
+    val i = at
+    val rest = slotClosed(if (g.nextElemOwner == i) withoutHeldElement(g) else g, i)
+    val onlyWaiting = activeCount(rest) == 1 and rest.waiting != -1
+    if (g.downstreamClosed and (activeCount(rest) == 0 or onlyWaiting)) completed(rest)
+    else if (g.upstreamClosed) triedToComplete(rest)
+    else pulledIfNeeded(rest)
+
+  // `:719-728`: the cancellation of a split's substream.
+  pure def splitCancelled(raw: Stage, at: int): Stage =
+    val g = raw
+    val i = at
+    val rest = withSlot(if (g.nextElemOwner == i) withoutHeldElement(g) else g, i, SUB_CLOSED)
+    if (g.eagerCancel or g.downstreamClosed or g.upstreamClosed) completed(rest) else rest
+
+  // Slot 1 first, so that slot 0 can hold an element meanwhile.
+  action substreamCancel: bool = all {
+    s.waiting == -1 or s.downstreamClosed,
+    val i = if (s.sub1 != SUB_CLOSED and s.waiting != 1) 1 else 0
     all {
-      opMode' = opMode,
-      allowRecreation' = allowRecreation,
-      eagerCancel' = eagerCancel,
-      sub0' = if (finishStage) SUB_CLOSED else nextS0,
-      sub1' = if (finishStage) SUB_CLOSED else nextS1,
-      closedSubstreams' = nextClosed,
-      nextElemOwner' = if (finishStage) -1 else nextOwner,
-      keepGoing' = if (finishStage) false else keepGoing,
-      splitRolloverCount' = splitRolloverCount,
-      parentInPulled' = if (finishStage) false else (parentInPulled or shouldPullParent),
-      parentPullOverlapCount' = parentPullOverlapCount,
-      upstreamClosed' = if (finishStage) true else upstreamClosed,
-      downstreamClosed' = if (finishStage) true else downstreamClosed,
-      stageCompleted' = finishStage,
-      stageFailed' = stageFailed,
-      groupByOpenedOverBudget' = groupByOpenedOverBudget,
-    }
+      slot(s, i) != SUB_CLOSED, s.waiting != i,
+      goesTo(SubstreamCancel, if (s.opMode == 0) groupByCancelled(s, i) else splitCancelled(s, i)),
+    },
   }
 
-  // StreamOfStreams.scala:464 — upstream finish: defer completion if any firstPushPending or held nextElement
+  // `onTimer` (`:511-520`): the earliest timer fires, and the stage forgets the active substream of its
+  // key, if any. The held element stays, and `in` is not pulled.
+  pure def timedOut(raw: Stage): Stage =
+    val g = raw
+    val i = g.timer0
+    val rest = withTimers(g, g.timer1, g.timer2, NO_TIMER)
+    if (i == RETIRED or not(isActive(g, i))) rest
+    else if (g.upstreamClosed) triedToComplete(forgot(rest, i))
+    else forgot(rest, i)
+
+  // Only the stage books timers, so without one nothing happens.
+  action subscriptionTimeout: bool = all { s.booked > 0, goesTo(SubscriptionTimeout, timedOut(s)) }
+
+  // Much time passes while no timer is booked.
+  action longWait: bool = all { s.booked == 0, goesTo(LongWait, s) }
+
+  // `:464`: the completion waits for first elements and the held element.
   action onUpstreamFinish: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(upstreamClosed),
-    val canCompleteNow = (slotFirstPushCount(sub0, sub1) == 0) and (nextElemOwner == -1)
-    all {
-      opMode' = opMode,
-      allowRecreation' = allowRecreation,
-      eagerCancel' = eagerCancel,
-      sub0' = if (canCompleteNow) SUB_CLOSED else sub0,
-      sub1' = if (canCompleteNow) SUB_CLOSED else sub1,
-      closedSubstreams' = closedSubstreams,
-      nextElemOwner' = nextElemOwner,
-      keepGoing' = not(canCompleteNow),
-      splitRolloverCount' = splitRolloverCount,
-      parentInPulled' = false,
-      parentPullOverlapCount' = parentPullOverlapCount,
-      upstreamClosed' = true,
-      downstreamClosed' = if (canCompleteNow) true else downstreamClosed,
-      stageCompleted' = canCompleteNow,
-      stageFailed' = stageFailed,
-      groupByOpenedOverBudget' = groupByOpenedOverBudget,
-    }
+    not(s.upstreamClosed), s.waiting == -1,
+    val after = triedToComplete({ ...s, keepGoing: true, parentInPulled: false, upstreamClosed: true })
+    goesTo(OnUpstreamFinish, after),
   }
 
-  // StreamOfStreams.scala:466, 637-640 — master downstream cancel: keepGoing while active substreams remain
+  // `:466`, `:637-640`: the open substreams outlive `out`.
   action onMasterDownstreamCancel: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(downstreamClosed),
-    val canCancelNow = (slotActiveCount(sub0, sub1) == 0)
-    all {
-      opMode' = opMode,
-      allowRecreation' = allowRecreation,
-      eagerCancel' = eagerCancel,
-      sub0' = sub0,
-      sub1' = sub1,
-      closedSubstreams' = closedSubstreams,
-      nextElemOwner' = nextElemOwner,
-      keepGoing' = not(canCancelNow),
-      splitRolloverCount' = splitRolloverCount,
-      parentInPulled' = if (canCancelNow) false else parentInPulled,
-      parentPullOverlapCount' = parentPullOverlapCount,
-      upstreamClosed' = if (canCancelNow) true else upstreamClosed,
-      downstreamClosed' = true,
-      stageCompleted' = canCancelNow,
-      stageFailed' = stageFailed,
-      groupByOpenedOverBudget' = groupByOpenedOverBudget,
-    }
+    not(s.downstreamClosed), s.waiting == -1,
+    goesTo(OnMasterDownstreamCancel,
+      if (activeCount(s) == 0) completed(s) else { ...s, keepGoing: true, outPulled: false, downstreamClosed: true }),
   }
 
-  // Perspective 2: upstream failure aborts master and all active substreams cleanly
-  action onUpstreamFailureAbort: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    opMode' = opMode,
-    allowRecreation' = allowRecreation,
-    eagerCancel' = eagerCancel,
-    sub0' = SUB_CLOSED,
-    sub1' = SUB_CLOSED,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = -1,
-    keepGoing' = false,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = false,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = true,
-    downstreamClosed' = true,
-    stageCompleted' = false,
-    stageFailed' = true,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
-  }
-
-  action idle: bool = all {
-    opMode' = opMode,
-    allowRecreation' = allowRecreation,
-    eagerCancel' = eagerCancel,
-    sub0' = sub0,
-    sub1' = sub1,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = nextElemOwner,
-    keepGoing' = keepGoing,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = parentInPulled,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = upstreamClosed,
-    downstreamClosed' = downstreamClosed,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
-  }
+  action onUpstreamFailureAbort: bool = all { not(s.upstreamClosed), goesTo(OnUpstreamFailureAbort, failed(s)) }
 
   action step: bool = any {
     configureSplitEagerCancel,
     configureSplitAfter,
     enableRecreationMode,
     openSubstream,
+    openSubstreamWithoutDemand,
+    downstreamTakesWaiting,
     splitRolloverToNextSubstream,
-    rejectOverMaxSubstreamsStop,
     resumeSkipOnError,
     holdNextElementBackpressure,
+    elementReachesItsSubstream,
     substreamPullDeliversPending,
-    substreamCancelOrTimeout,
+    substreamCancel,
+    subscriptionTimeout,
+    longWait,
     onUpstreamFinish,
     onMasterDownstreamCancel,
     onUpstreamFailureAbort,
-    idle,
   }
 
-  // --- Invariants (all derived from real state/counters) ---
   val budgetNeverExceeded =
-    not(groupByOpenedOverBudget) and
-    ((opMode == 0) implies ((slotActiveCount(sub0, sub1) + closedSubstreams) <= MAX_SUBSTREAMS))
-
+    not(s.overBudget) and (s.opMode == 0 implies activeCount(s) + s.closedSubstreams <= MAX_SUBSTREAMS)
   val firstPushKeptAliveBeforeComplete =
-    stageCompleted implies (slotFirstPushCount(sub0, sub1) == 0 and nextElemOwner == -1 and slotActiveCount(sub0, sub1) == 0)
-
-  val heldElemOwnerIsActive =
-    (nextElemOwner == 0 implies sub0 == SUB_ACTIVE) and
-    (nextElemOwner == 1 implies sub1 == SUB_ACTIVE)
-
+    s.lostFirstElements == 0 and (s.stageCompleted implies (activeCount(s) == 0 and s.nextElemOwner == -1))
+  // An element that the stage holds stays until its substream takes it or is cancelled, even when the
+  // substream is forgotten.
+  val heldElementHasAnOwner = and {
+    s.nextElemOwner != -1 implies slot(s, s.nextElemOwner) != SUB_CLOSED,
+    s.heldElements == (if (s.nextElemOwner == -1) 0 else 1),
+  }
   val abortDrainsAllSubstreams =
-    stageFailed implies (slotActiveCount(sub0, sub1) == 0 and slotFirstPushCount(sub0, sub1) == 0 and nextElemOwner == -1)
-
-  val noReentrantDoublePull =
-    parentPullOverlapCount == 0
+    s.stageFailed implies (activeCount(s) == 0 and s.nextElemOwner == -1 and s.booked == 0)
+  val noReentrantDoublePull = s.parentPullOverlapCount == 0
+  // A `groupBy` substream that downstream got and nobody pulled has a timer until the stage forgets it.
+  // A substream that was pulled has none.
+  pure def timersAreRight(raw: Stage, at: int): bool =
+    val g = raw
+    val i = at
+    val booked = one(g.timer0 == i) + one(g.timer1 == i) + one(g.timer2 == i)
+    and {
+      g.opMode == 0 and slot(g, i) == SUB_FIRST_PENDING and isActive(g, i) and g.waiting != i implies booked == 1,
+      slot(g, i) == SUB_ACTIVE implies booked == 0,
+    }
+  val onlyAnUnusedHandleHasATimer = timersAreRight(s, 0) and timersAreRight(s, 1)
 
   val invariant = and {
     budgetNeverExceeded,
     firstPushKeptAliveBeforeComplete,
-    heldElemOwnerIsActive,
+    heldElementHasAnOwner,
     abortDrainsAllSubstreams,
     noReentrantDoublePull,
+    onlyAnUnusedHandleHasATimer,
   }
 
-  // --- Negative-control bug actions ---
-  // Bug 1: open substream ignoring GroupBy maxSubstreams limit
-  action bugExceedMaxSubstreams: bool = all {
-    opMode == 0,
-    (slotActiveCount(sub0, sub1) + closedSubstreams) == MAX_SUBSTREAMS,
-    opMode' = opMode,
-    allowRecreation' = allowRecreation,
-    eagerCancel' = eagerCancel,
-    sub0' = sub0,
-    sub1' = sub1,
-    closedSubstreams' = closedSubstreams + 1,
-    nextElemOwner' = nextElemOwner,
-    keepGoing' = keepGoing,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = parentInPulled,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = upstreamClosed,
-    downstreamClosed' = downstreamClosed,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    groupByOpenedOverBudget' = true,
+  // What every running stage keeps to, strong enough that one step proves it for the next state.
+  pure def slotIsSound(raw: Stage, at: int): bool =
+    val g = raw
+    val i = at
+    val booked = g.timer0 == i or g.timer1 == i or g.timer2 == i
+    and {
+      demands(g, i) implies (slot(g, i) == SUB_ACTIVE and g.nextElemOwner != i),
+      isForgotten(g, i) implies (g.opMode == 0 and slot(g, i) != SUB_CLOSED),
+      hasJustStarted(g, i) implies (g.opMode == 0 and slot(g, i) == SUB_FIRST_PENDING),
+      // Without recreation a timer goes with the first pull, the timeout or the end of its substream.
+      booked and not(g.allowRecreation) implies (slot(g, i) == SUB_FIRST_PENDING and isActive(g, i) and g.waiting != i),
+      timersAreRight(g, i),
+    }
+  pure def timersAreSound(g: Stage): bool = and {
+    g.timer0 == NO_TIMER implies g.timer1 == NO_TIMER,
+    g.timer1 == NO_TIMER implies g.timer2 == NO_TIMER,
+    g.timer0 == g.timer1 implies (g.timer0 == NO_TIMER or g.timer0 == RETIRED),
+    g.timer2 == NO_TIMER,
+    // Each key that is used up left one timer at most.
+    if (g.allowRecreation) g.timer0 != RETIRED and g.timer1 != RETIRED
+    else one(g.timer0 == RETIRED) + one(g.timer1 == RETIRED) + one(g.forgotten0) + one(g.forgotten1)
+      <= g.closedSubstreams,
+  }
+  // The ranges that `anySoundStage` draws from, so that every step stays within them.
+  pure def isInRange(g: Stage): bool = and {
+    0.to(2).contains(g.opMode), 0.to(2).contains(g.sub0), 0.to(2).contains(g.sub1),
+    0.to(MAX_SUBSTREAMS).contains(g.closedSubstreams), 0.to(4).contains(g.splitRolloverCount),
+    (-1).to(1).contains(g.nextElemOwner), (-1).to(1).contains(g.waiting), g.cancelledStarts >= 0,
+    NO_TIMER.to(RETIRED).contains(g.timer0), NO_TIMER.to(RETIRED).contains(g.timer1),
+    g.booked == one(g.timer0 != NO_TIMER) + one(g.timer1 != NO_TIMER) + one(g.timer2 != NO_TIMER),
+  }
+  pure def isSound(raw: Stage): bool =
+    val g = raw
+    and {
+      isInRange(g),
+      slotIsSound(g, 0), slotIsSound(g, 1), timersAreSound(g),
+      g.waiting != -1 implies and {
+        g.opMode == 0, slot(g, g.waiting) == SUB_FIRST_PENDING, g.nextElemOwner == -1,
+        // Only the older timer of a key that came back can reach a substream that waits for `out`.
+        hasJustStarted(g, g.waiting), isForgotten(g, g.waiting) implies g.allowRecreation,
+      },
+      g.nextElemOwner != -1 implies (slot(g, g.nextElemOwner) == SUB_ACTIVE
+        or (g.opMode == 0 and slot(g, g.nextElemOwner) == SUB_FIRST_PENDING)),
+      g.allowRecreation implies (g.opMode == 0 and g.closedSubstreams == 0),
+      g.eagerCancel implies g.opMode == 1,
+      g.opMode != 0 implies and {
+        g.sub1 == SUB_CLOSED, g.booked == 0, g.closedSubstreams == 0, g.cancelledStarts == 0,
+      },
+      g.opMode == 0 implies activeCount(g) + g.closedSubstreams <= MAX_SUBSTREAMS,
+    }
+  val soundWhileRunning = not(s.stageCompleted) and not(s.stageFailed) implies isSound(s)
+
+  // Starts from the real initial state or from any sound running stage, for the module below.
+  action anySoundStage: bool = {
+    nondet opMode = 0.to(2).oneOf()
+    nondet sub0 = 0.to(2).oneOf()
+    nondet sub1 = 0.to(2).oneOf()
+    nondet closedSubstreams = 0.to(MAX_SUBSTREAMS).oneOf()
+    nondet nextElemOwner = (-1).to(1).oneOf()
+    nondet waiting = (-1).to(1).oneOf()
+    nondet timer0 = (-1).to(RETIRED).oneOf()
+    nondet timer1 = (-1).to(RETIRED).oneOf()
+    nondet timer2 = (-1).to(RETIRED).oneOf()
+    nondet cancelledStarts = Int.oneOf()
+    nondet splitRolloverCount = 0.to(4).oneOf()
+    nondet allowRecreation = Bool.oneOf()
+    nondet eagerCancel = Bool.oneOf()
+    nondet demand0 = Bool.oneOf()
+    nondet demand1 = Bool.oneOf()
+    nondet forgotten0 = Bool.oneOf()
+    nondet forgotten1 = Bool.oneOf()
+    nondet justStarted0 = Bool.oneOf()
+    nondet justStarted1 = Bool.oneOf()
+    nondet keepGoing = Bool.oneOf()
+    nondet parentInPulled = Bool.oneOf()
+    nondet outPulled = Bool.oneOf()
+    nondet upstreamClosed = Bool.oneOf()
+    nondet downstreamClosed = Bool.oneOf()
+    val candidate = withTimers({
+      ...INITIAL, opMode: opMode, sub0: sub0, sub1: sub1, closedSubstreams: closedSubstreams,
+      nextElemOwner: nextElemOwner, waiting: waiting, cancelledStarts: cancelledStarts,
+      splitRolloverCount: splitRolloverCount, allowRecreation: allowRecreation, eagerCancel: eagerCancel,
+      demand0: demand0, demand1: demand1, forgotten0: forgotten0, forgotten1: forgotten1,
+      justStarted0: justStarted0, justStarted1: justStarted1, keepGoing: keepGoing,
+      parentInPulled: parentInPulled, outPulled: outPulled, upstreamClosed: upstreamClosed,
+      downstreamClosed: downstreamClosed, heldElements: one(nextElemOwner != -1),
+    }, timer0, timer1, timer2)
+    all { isSound(candidate), lastAction' = Init, s' = candidate }
   }
 
-  // Bug 2 (Perspective 1): complete stage on upstream finish while firstPushPending > 0
-  action bugCompleteDroppingFirstPush: bool = all {
-    slotFirstPushCount(sub0, sub1) > 0,
-    opMode' = opMode,
-    allowRecreation' = allowRecreation,
-    eagerCancel' = eagerCancel,
-    sub0' = sub0,
-    sub1' = sub1,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = nextElemOwner,
-    keepGoing' = false,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = parentInPulled,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = true,
-    downstreamClosed' = downstreamClosed,
-    stageCompleted' = true,
-    stageFailed' = stageFailed,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
-  }
-
-  // Bug 3 (Perspective 2 - Drop leak): fail stage without closing active substreams
-  action bugAbortLeaksActiveSubstream: bool = all {
-    slotActiveCount(sub0, sub1) > 0,
-    opMode' = opMode,
-    allowRecreation' = allowRecreation,
-    eagerCancel' = eagerCancel,
-    sub0' = sub0,
-    sub1' = sub1,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = nextElemOwner,
-    keepGoing' = false,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = parentInPulled,
-    parentPullOverlapCount' = parentPullOverlapCount,
-    upstreamClosed' = true,
-    downstreamClosed' = true,
-    stageCompleted' = false,
-    stageFailed' = true,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
-  }
-
-  // Bug 4 (Perspective 3 - Re-entry): substream callback issues second pull(in) while parentInPulled == true
-  action bugReentrantDoublePull: bool = all {
-    slotActiveCount(sub0, sub1) > 0,
-    parentInPulled,
-    opMode' = opMode,
-    allowRecreation' = allowRecreation,
-    eagerCancel' = eagerCancel,
-    sub0' = sub0,
-    sub1' = sub1,
-    closedSubstreams' = closedSubstreams,
-    nextElemOwner' = nextElemOwner,
-    keepGoing' = keepGoing,
-    splitRolloverCount' = splitRolloverCount,
-    parentInPulled' = true,
-    parentPullOverlapCount' = parentPullOverlapCount + 1,
-    upstreamClosed' = upstreamClosed,
-    downstreamClosed' = downstreamClosed,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    groupByOpenedOverBudget' = groupByOpenedOverBudget,
-  }
-
-  action mutantStep: bool = any { step, bugExceedMaxSubstreams }
-
-  // --- Positive witness runs ---
-  // Exercises A firstPush -> B open (firstPush pending) -> A holds nextElement -> B cancels (A's held element preserved!) -> A delivers & completes
+  // A is pulled, B opens, A holds an element, B is cancelled, and A still delivers its element.
   run groupByBudgetAndBackpressureTest =
-    init
-      .then(openSubstream)
-      .then(substreamPullDeliversPending)
-      .then(resumeSkipOnError)
-      .then(openSubstream)
-      .then(holdNextElementBackpressure)
-      .then(substreamCancelOrTimeout)
+    init.then(openSubstream).then(substreamPullDeliversPending).then(resumeSkipOnError).then(openSubstream)
+      .then(holdNextElementBackpressure).then(substreamCancel)
+      .expect(invariant and s.sub0 == SUB_ACTIVE and s.sub1 == SUB_CLOSED and s.nextElemOwner == 0)
+      .then(onUpstreamFinish).then(substreamPullDeliversPending)
       .expect(and {
-        invariant,
-        sub0 == SUB_ACTIVE,
-        sub1 == SUB_CLOSED,
-        slotFirstPushCount(sub0, sub1) == 0,
-        nextElemOwner == 0,
-      })
-      .then(onUpstreamFinish)
-      .then(substreamPullDeliversPending)
-      .expect(and {
-        invariant,
-        isValidMaxSubstreams(2),
-        not(isValidMaxSubstreams(0)),
-        not(canOpenSubstream(2, 0, 2)),
-        stageCompleted,
-        slotActiveCount(sub0, sub1) == 0,
+        invariant, isValidMaxSubstreams(2), not(isValidMaxSubstreams(0)), not(canOpenSubstream(2, 0, 2)),
+        s.stageCompleted,
       })
 
   run groupByRecreationAndMasterCancelTest =
-    init
-      .then(enableRecreationMode)
-      .then(openSubstream)
-      .then(substreamCancelOrTimeout)
-      .then(openSubstream)
-      .then(onMasterDownstreamCancel)
-      .then(substreamCancelOrTimeout)
+    init.then(enableRecreationMode).then(openSubstream).then(substreamCancel).then(openSubstream)
+      .then(onMasterDownstreamCancel).then(substreamCancel)
       .expect(and {
-        invariant,
-        nextClosedAfterSubstreamClose(0, true) == 0,
-        nextClosedAfterSubstreamClose(0, false) == 1,
-        closedSubstreams == 0,
-        stageCompleted,
+        invariant, nextClosedAfterSubstreamClose(0, true) == 0, nextClosedAfterSubstreamClose(0, false) == 1,
+        s.closedSubstreams == 0, s.stageCompleted,
       })
 
   run splitAfterRolloverBeyondMaxTest =
-    init
-      .then(configureSplitAfter)
-      .then(openSubstream)
-      .then(substreamPullDeliversPending)
-      .then(splitRolloverToNextSubstream)
-      .then(substreamPullDeliversPending)
-      .then(splitRolloverToNextSubstream)
-      .then(substreamPullDeliversPending)
-      .then(splitRolloverToNextSubstream)
-      .then(substreamPullDeliversPending)
+    init.then(configureSplitAfter).then(openSubstream).then(substreamPullDeliversPending)
+      .then(splitRolloverToNextSubstream).then(substreamPullDeliversPending)
+      .then(splitRolloverToNextSubstream).then(substreamPullDeliversPending)
+      .then(splitRolloverToNextSubstream).then(substreamPullDeliversPending)
       .then(onUpstreamFinish)
-      .expect(and {
-        invariant,
-        splitRolloverCount == 3,
-        closedSubstreams == 0,
-        stageCompleted,
-      })
+      .expect(invariant and s.splitRolloverCount == 3 and s.closedSubstreams == 0 and s.stageCompleted)
 
   run splitEagerCancelAndAbortTest =
-    init
-      .then(configureSplitEagerCancel)
-      .then(openSubstream)
-      .then(substreamCancelOrTimeout)
-      .expect(and {
-        invariant,
-        stageCompleted,
-        slotActiveCount(sub0, sub1) == 0,
-      })
+    init.then(configureSplitEagerCancel).then(openSubstream).then(substreamCancel)
+      .expect(invariant and s.stageCompleted)
 
   run groupByOverMaxFailsTest =
-    init
-      .then(openSubstream)
-      .then(openSubstream)
-      .then(rejectOverMaxSubstreamsStop)
-      .expect(and {
-        invariant,
-        stageFailed,
-        slotActiveCount(sub0, sub1) == 0,
-      })
+    init.then(openSubstream).then(openSubstream).then(openSubstream).expect(invariant and s.stageFailed)
+
+  // Without recreation, the keys of closed substreams use up the budget too.
+  run closedKeysCountAgainstTheBudgetTest =
+    init.then(openSubstream).then(substreamCancel).then(openSubstream).then(substreamCancel)
+      .expect(invariant and s.closedSubstreams == 2)
+      .then(openSubstream).expect(invariant and s.stageFailed)
 
   run upstreamFailureAbortsSubstreamsTest =
-    init
-      .then(openSubstream)
-      .then(onUpstreamFailureAbort)
-      .expect(and {
-        invariant,
-        stageFailed,
-        slotActiveCount(sub0, sub1) == 0,
-      })
+    init.then(openSubstream).then(onUpstreamFailureAbort).expect(invariant and s.stageFailed)
 
-  // --- Negative-control runs ---
-  run bugExceedMaxSubstreamsTest =
-    init
-      .then(openSubstream)
-      .then(openSubstream)
-      .then(bugExceedMaxSubstreams)
-      .expect(not(budgetNeverExceeded) and not(invariant))
+  run finishWaitsForTheFirstElementTest =
+    init.then(openSubstream).then(onUpstreamFinish)
+      .expect(invariant and not(s.stageCompleted) and s.keepGoing and s.booked == 1)
 
-  run bugCompleteDroppingFirstPushTest =
-    init
-      .then(openSubstream)
-      .then(bugCompleteDroppingFirstPush)
-      .expect(not(firstPushKeptAliveBeforeComplete) and not(invariant))
+  // The stage forgets the substream but still holds its element, so `in` waits. The consumer that comes
+  // late gets both elements, and then its key is closed.
+  run timeoutOfAnUnusedSubstreamTest =
+    init.then(openSubstream).then(holdNextElementBackpressure).expect(not(s.parentInPulled) and s.booked == 1)
+      .then(subscriptionTimeout)
+      .expect(invariant and s.forgotten0 and not(s.forgotten1) and s.nextElemOwner == 0 and not(s.parentInPulled) and s.booked == 0)
+      .then(substreamPullDeliversPending).then(substreamPullDeliversPending)
+      .expect(invariant and s.sub0 == SUB_ACTIVE and s.nextElemOwner == -1 and not(s.parentInPulled))
+      .then(substreamPullDeliversPending).expect(invariant and s.parentInPulled)
 
-  run bugAbortLeaksActiveSubstreamTest =
-    init
-      .then(openSubstream)
-      .then(bugAbortLeaksActiveSubstream)
-      .expect(not(abortDrainsAllSubstreams) and not(invariant))
+  // The consumer of a forgotten substream cancels it, and the stage drops the held element.
+  run cancelAfterTheTimeoutFreesTheStageTest =
+    init.then(openSubstream).then(holdNextElementBackpressure).then(subscriptionTimeout).then(substreamCancel)
+      .expect(invariant and s.sub0 == SUB_CLOSED and s.closedSubstreams == 1 and s.parentInPulled)
 
-  run bugReentrantDoublePullTest =
-    init
-      .then(openSubstream)
-      .then(substreamPullDeliversPending)
-      .then(substreamPullDeliversPending)
-      .then(bugReentrantDoublePull)
-      .expect(not(noReentrantDoublePull) and not(invariant))
+  // Each substream has a timer of its own, and a pull ends only its own timer.
+  run timersAreIndependentTest =
+    init.then(openSubstream).then(openSubstream).expect(s.booked == 2)
+      .then(substreamPullDeliversPending).expect(s.booked == 1)
+      .then(subscriptionTimeout).expect(invariant and s.sub0 == SUB_ACTIVE and s.forgotten1 and not(s.forgotten0))
+      .then(longWait).expect(invariant and s.sub0 == SUB_ACTIVE)
+
+  // The timer runs from the push of the handle, not from the opening of the substream.
+  run waitingSubstreamHasNoTimerTest =
+    init.then(openSubstream).then(substreamPullDeliversPending).then(substreamPullDeliversPending)
+      .then(openSubstreamWithoutDemand).then(longWait).expect(s.waiting == 1 and s.booked == 0)
+      .then(downstreamTakesWaiting).expect(s.booked == 1)
+      .then(subscriptionTimeout).expect(invariant and s.sub0 == SUB_ACTIVE and s.forgotten1 and not(s.forgotten0))
+
+  run timeoutCompletesAFinishedStreamTest =
+    init.then(openSubstream).then(onUpstreamFinish).expect(not(s.stageCompleted))
+      .then(subscriptionTimeout).expect(invariant and s.stageCompleted)
+
+  // A timeout does not cancel the stage, although nobody listens any more. The end of `in` completes it.
+  run timeoutLeavesAnAbandonedStageTest =
+    init.then(openSubstream).then(onMasterDownstreamCancel).then(subscriptionTimeout)
+      .expect(invariant and not(s.stageCompleted) and s.forgotten0 and not(s.forgotten1))
+      .then(onUpstreamFinish).expect(invariant and s.stageCompleted)
+
+  // A cancellation before the first pull leaves the timer, which then finds no substream.
+  run timerOutlivesACancelledSubstreamTest =
+    init.then(openSubstream).then(substreamCancel).expect(s.booked == 1)
+      .then(subscriptionTimeout).expect(invariant and s.booked == 0 and s.closedSubstreams == 1)
+
+  // That timer forgets a new substream of the same key that still waits for `out`. Its own timer then
+  // finds nothing, and its consumer still gets the first element.
+  run oldTimerHitsARecreatedSubstreamTest =
+    init.then(enableRecreationMode).then(openSubstream).then(substreamCancel).then(openSubstreamWithoutDemand)
+      .expect(s.booked == 1 and s.waiting == 0)
+      .then(subscriptionTimeout).expect(invariant and s.forgotten0 and not(s.forgotten1) and s.waiting == 0)
+      .then(downstreamTakesWaiting).then(subscriptionTimeout).then(substreamPullDeliversPending)
+      .expect(invariant and s.sub0 == SUB_ACTIVE and s.forgotten0 and not(s.forgotten1))
+
+  // The handover of a new substream books the timer of its key anew.
+  run recreatedSubstreamReplacesTheTimerTest =
+    init.then(enableRecreationMode).then(openSubstream).then(substreamCancel).then(openSubstream)
+      .expect(invariant and s.booked == 1)
+      .then(subscriptionTimeout).expect(invariant and s.forgotten0 and not(s.forgotten1) and s.booked == 0)
+
+  // `firstPushCounter` still counts a forgotten substream: a finished stream waits for its consumer.
+  run forgottenFirstElementDelaysTheCompletionTest =
+    init.then(openSubstream).then(substreamPullDeliversPending).then(openSubstream).then(subscriptionTimeout)
+      .then(onUpstreamFinish).expect(invariant and not(s.stageCompleted) and s.forgotten1 and not(s.forgotten0))
+      .then(substreamPullDeliversPending).expect(invariant and s.stageCompleted)
+
+  // A key that comes after `out` was cancelled waits for good, and the stage stops with the last other
+  // substream.
+  run waitingSubstreamDoesNotKeepAnAbandonedStageTest =
+    init.then(openSubstream).then(substreamPullDeliversPending).then(substreamPullDeliversPending)
+      .then(onMasterDownstreamCancel).then(openSubstreamWithoutDemand)
+      .expect(invariant and s.waiting == 1 and not(s.stageCompleted))
+      .then(substreamCancel).expect(invariant and s.stageCompleted)
+
+  // After the end of `in`, the pulled substream ends with its element, and the stage completes when it
+  // forgets the other one.
+  run finishedStreamClosesEachSubstreamTest =
+    init.then(openSubstream).then(openSubstream).then(onUpstreamFinish).then(substreamPullDeliversPending)
+      .expect(invariant and s.sub0 == SUB_CLOSED and s.sub1 == SUB_FIRST_PENDING and s.booked == 1)
+      .then(subscriptionTimeout).expect(invariant and s.stageCompleted)
+
+  run cancelDropsTheHeldElementTest =
+    init.then(openSubstream).then(substreamPullDeliversPending).then(holdNextElementBackpressure)
+      .expect(not(s.parentInPulled))
+      .then(substreamCancel).expect(invariant and s.sub0 == SUB_CLOSED and s.parentInPulled)
+
+  // The demand of a second substream finds `in` already pulled.
+  run doublePullTest =
+    init.then(openSubstream).then(openSubstream)
+      .then(substreamPullDeliversPending).then(substreamPullDeliversPending)
+      .then(substreamPullDeliversPending).expect(s.parentInPulled and s.demand0 and not(s.demand1))
+      .then(substreamPullDeliversPending).expect(invariant and s.demand0 and s.demand1)
+
+  run elementReachesItsSubstreamTest =
+    init.then(openSubstream).then(substreamPullDeliversPending).then(substreamPullDeliversPending)
+      .then(elementReachesItsSubstream).expect(invariant and not(s.demand0 or s.demand1) and not(s.parentInPulled))
+      .then(substreamPullDeliversPending).expect(s.parentInPulled)
+      .then(elementReachesItsSubstream).expect(invariant and not(s.demand0 or s.demand1))
+}
+
+// `quint verify` runs this module. One step from any sound stage covers traces of every length.
+module substream_groupby_split_induction {
+  import substream_groupby_split as stage
+
+  action init = any { stage::init, stage::anySoundStage }
+  action step = stage::step
+  val invariant = stage::invariant and stage::soundWhileRunning
 }

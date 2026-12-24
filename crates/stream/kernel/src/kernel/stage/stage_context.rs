@@ -27,7 +27,7 @@ use fraktor_stream_kernel_domain::{
 };
 
 use super::{
-  callback::{AsyncCallback, StageAsync, SubstreamPort},
+  callback::{AsyncCallback, CallbackHandler, StageAsync, SubstreamPort},
   deferred_cancel::DeferredCancel,
   stage_logic::{EmitIter, StagePartsMut},
   CancellationStrategy, SharedSourceMessage,
@@ -394,6 +394,9 @@ impl<'a> StageContext<'a> {
   }
 
   /// Cancels `inlet` immediately, aborting `chasedPull` (`GraphInterpreter.scala:920-935`).
+  ///
+  /// [`PortState::cancel_discards_element`](fraktor_stream_kernel_domain::port::PortState::cancel_discards_element)
+  /// decides whether an element that was not grabbed yet stays available for `grab`.
   fn cancel_now(&mut self, inlet: InletId, cause: Option<StreamError>) {
     let conn_id = self.in_connections[inlet.index()];
     let chase_state = self.connections[conn_id].port_chase_state();
@@ -402,10 +405,11 @@ impl<'a> StageContext<'a> {
       *self.chased_pull = None;
     }
     self.connections[conn_id].set_port_chase_state(tr.state);
-    if !tr.state.port.out_closed {
+    self.connections[conn_id].set_slot(None);
+    if chase_state.port.cancel_discards_element() {
       self.connections[conn_id].set_cancel_cause(cause);
+      self.connections[conn_id].clear_delivered_slot();
     }
-    self.connections[conn_id].clear_slot();
     if tr.enqueue {
       self.enqueue_connection(conn_id);
     }
@@ -477,9 +481,19 @@ impl<'a> StageContext<'a> {
     self.set_keep_going(false);
   }
 
-  /// Keeps a substream port this stage created, closed with the stage's failure when it stops.
-  pub(crate) fn own_substream(&mut self, port: Box<dyn SubstreamPort>) {
-    self.async_parts.own_substream(port);
+  /// Creates a substream port of this stage with `port` from the callback that runs `handler`. The
+  /// stage keeps both until the port closes, and closes it with its own failure when it stops.
+  pub(crate) fn substream<T, P>(&mut self, handler: CallbackHandler<T>, port: impl FnOnce(AsyncCallback<T>) -> P) -> P
+  where
+    T: Send + 'static,
+    P: SubstreamPort + Clone + 'static,
+  {
+    self.async_parts.substream(handler, port)
+  }
+
+  /// Releases the closed substream ports of this stage together with their handlers.
+  pub(crate) fn release_closed_substreams(&mut self) {
+    self.async_parts.release_closed_substreams();
   }
 
   /// Returns `true` when `outlet` is ready to be pushed (`GraphStage.scala:1005`).

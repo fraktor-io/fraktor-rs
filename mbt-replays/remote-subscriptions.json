@@ -1,24 +1,16 @@
 {
   "spec": "crates/remote/kernel/specs/remote_subscriptions.qnt",
-  "source": "crates/remote/kernel/src/kernel/remote_watcher/remote_death_watch_test.rs",
+  "source": "crates/remote/kernel/tests/remote_subscriptions_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "positive",
-  "mode": "fixture",
-  "target_files": [
-    "crates/remote/kernel/src/kernel/remote_watcher/remote_death_watch.rs",
-    "crates/remote/kernel/src/kernel/remote_watcher.rs",
-    "crates/remote/kernel/src/kernel/remote_watcher/watch_command.rs",
-    "crates/remote/kernel/src/kernel/remote_watcher/watcher_effect.rs"
-  ],
-  "fixture": "crates/remote/kernel/tests/remote_subscriptions_traces.json",
+  "mode": "quint-connect",
   "negative_controls": [
     "remote-subscriptions-mutants"
   ],
-  "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",
-  "target": "fraktor_remote_kernel",
-  "job": "check",
-  "step": "cargo test",
-  "test": "kernel::remote_watcher::remote_death_watch::tests::remote_subscriptions_replay"
+  "target": "remote_subscriptions_mbt_test",
+  "test": "remote_subscriptions_match_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
 }

@@ -66,7 +66,7 @@ impl ChildTable {
   /// in the table that holds the same name.
   pub(in super::super) fn push(&mut self, record: ChildRecord) {
     debug_assert!(!self.contains(&record.child), "a child is recorded once");
-    match self.by_name.entry(ElementName::of(&record.child.path())) {
+    match self.by_name.entry(ElementName::of(record.child.path())) {
       | Entry::Vacant(name) => {
         name.insert(vec![record]);
       },
@@ -91,17 +91,17 @@ impl ChildTable {
 
   /// Returns the record of `child`, when the table holds it.
   pub(in super::super) fn get(&self, child: &ActorRef) -> Option<&ChildRecord> {
-    self.by_name.get(child.path().name())?.iter().find(|record| record.child.key() == child.key())
+    self.by_name.get(&ElementName::of(child.path()))?.iter().find(|record| record.child.key() == child.key())
   }
 
   /// Returns the record of `child` to change, when the table holds it.
   pub(in super::super) fn get_mut(&mut self, child: &ActorRef) -> Option<&mut ChildRecord> {
-    self.by_name.get_mut(child.path().name())?.iter_mut().find(|record| record.child.key() == child.key())
+    self.by_name.get_mut(&ElementName::of(child.path()))?.iter_mut().find(|record| record.child.key() == child.key())
   }
 
   /// Takes the record of `child` out of the table, when the table holds it.
   pub(in super::super) fn remove(&mut self, child: &ActorRef) -> Option<ChildRecord> {
-    let Entry::Occupied(mut name) = self.by_name.entry(ElementName::of(&child.path())) else {
+    let Entry::Occupied(mut name) = self.by_name.entry(ElementName::of(child.path())) else {
       return None;
     };
     let records = name.get_mut();

@@ -28,17 +28,21 @@
 //! closed section (`LockCell::with`). [`SpinLockFactory`] is the kernel's
 //! default for a system that one thread drives.
 
+#[cfg(not(target_has_atomic = "64"))]
+mod critical_u64;
 mod lock_cell;
 mod owner_record;
 mod reentrant_cell;
-mod reentrant_monitor;
+mod set_once;
 mod spin_lock_factory;
 pub mod switch;
 
+#[cfg(not(target_has_atomic = "64"))]
+pub use critical_u64::CriticalU64;
 pub(crate) use lock_cell::{LockCell, StaticLockCell};
 pub(crate) use owner_record::OwnerRecord;
 pub(crate) use reentrant_cell::{Entered, ReentrantCell, Suspended};
-pub(crate) use reentrant_monitor::ReentrantMonitor;
+pub(crate) use set_once::SetOnce;
 pub use spin_lock_factory::SpinLockFactory;
 
 use core::mem::ManuallyDrop;
@@ -57,6 +61,20 @@ pub type Arc<T> = sync::Arc<T>;
 /// pointer-sized atomics.
 #[cfg(not(target_has_atomic = "ptr"))]
 pub type Arc<T> = portable_atomic_util::Arc<T>;
+
+/// A 64-bit value that several contexts update, on targets with 64-bit
+/// atomics.
+///
+/// Only a value that needs 64 bits uses it: a number that names something and
+/// must not come back, or one whose public type is that wide. Everything else
+/// fits a pointer-wide atomic, which every target has.
+#[cfg(target_has_atomic = "64")]
+pub type SharedU64 = portable_atomic::AtomicU64;
+
+/// A 64-bit value that several contexts update, on targets without 64-bit
+/// atomics.
+#[cfg(not(target_has_atomic = "64"))]
+pub type SharedU64 = CriticalU64;
 
 #[cfg(target_has_atomic = "ptr")]
 pub(crate) type Weak<T> = sync::Weak<T>;

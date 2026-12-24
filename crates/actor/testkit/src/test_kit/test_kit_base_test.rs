@@ -24,6 +24,8 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use super::spawn_test_actor;
 use crate::test_kit::TestActorQueue;
 
+mod test_actor_watch_mbt_test;
+
 #[test]
 fn a_stopped_test_actor_is_released_once_its_reference_is_dropped() {
   let mut system = ActorSystem::new("TestKitBaseTest", Arc::new(ChannelBoundary::new()));

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/typed/specs/persistence_typed_effector_signals.qnt",
+  "source": "crates/persistence/typed/tests/effector/persistence_typed_effector_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-typed",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-typed",
+  "target": "effector",
+  "job": "quint",
+  "step": "Persistence typed effector MBT",
+  "test": "persistence_typed_effector_mbt_test::effector_with_signals_rejects_broken_traces"
+}

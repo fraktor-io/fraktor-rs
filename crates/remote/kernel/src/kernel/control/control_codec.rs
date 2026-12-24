@@ -112,11 +112,11 @@ impl ControlCodec {
   /// [`EnvelopeError::InvalidLiteral`] when the manifest is not a US-ASCII literal of at most
   /// 65535 bytes or the frame would not fit a frame length.
   pub fn frame(serializer: u32, manifest: &str, origin_uid: u64, payload: &[u8]) -> Result<Vec<u8>, EnvelopeError> {
-    Self::frame_with(&Self::header(serializer, HeaderRef::Literal(String::from(manifest)), origin_uid), payload)
+    Self::frame_with(&Self::header(serializer, HeaderRef::Literal(manifest), origin_uid), payload)
   }
 
   /// The header of an envelope without a sender or recipient that uses the empty tables.
-  pub(crate) const fn header(serializer: u32, manifest: HeaderRef, origin_uid: u64) -> EnvelopeHeader {
+  pub(crate) const fn header<T>(serializer: u32, manifest: HeaderRef<T>, origin_uid: u64) -> EnvelopeHeader<T> {
     EnvelopeHeader {
       version: FixedHeader::HIGHEST_VERSION,
       actor_ref_table_version: 0,
@@ -130,7 +130,10 @@ impl ControlCodec {
     }
   }
 
-  pub(crate) fn frame_with(header: &EnvelopeHeader, payload: &[u8]) -> Result<Vec<u8>, EnvelopeError> {
+  pub(crate) fn frame_with<T: AsRef<str>>(
+    header: &EnvelopeHeader<T>,
+    payload: &[u8],
+  ) -> Result<Vec<u8>, EnvelopeError> {
     let mut envelope = Vec::new();
     header.encode(&mut envelope)?;
     envelope.extend_from_slice(payload);

@@ -179,7 +179,7 @@ impl JournalPort for InMemoryJournal {
   type DeleteFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = PendingPortFuture<'a, Result<u64, JournalError>>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let (polls, gate) = self.lock_state().control.take_schedule();
     PendingPortFuture::new(polls, gate, move || self.exec_write(batches))
   }
@@ -189,7 +189,7 @@ impl JournalPort for InMemoryJournal {
     PendingPortFuture::new(polls, gate, move || self.exec_replay(read))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
     let (polls, gate) = self.lock_state().control.take_schedule();
     PendingPortFuture::new(polls, gate, move || self.exec_delete(persistence_id, to_sequence_nr))
   }

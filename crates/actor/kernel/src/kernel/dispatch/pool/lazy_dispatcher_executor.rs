@@ -27,7 +27,7 @@ use core::time::Duration;
 use fraktor_actor_kernel_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
 use fraktor_actor_port::{
   execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution,
-  WakeSignal,
+  Runnable, WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -224,6 +224,15 @@ impl LazyDispatcherExecutor {
     self.executor_for(false)
   }
 
+  /// Returns whether the executor has no thread to spare. Makes the executor
+  /// when there is none, as `teamWork` does by reading the lazy `executor`
+  /// (`BalancingDispatcher.scala:116`, `Dispatcher.scala:53`): the answer of a
+  /// new one depends on its kind. It is `false` when no executor can be had,
+  /// so that the run is handed over and refused as any other.
+  pub(crate) fn is_at_full_throttle(&self) -> bool {
+    self.executor().is_some_and(|executor| executor.is_at_full_throttle())
+  }
+
   /// Resolves or creates the executor for the current generation. Mailbox
   /// callers (`allow_after_terminate == false`) are refused once the
   /// dispatcher has terminated, while attached execution-context tasks may
@@ -330,12 +339,12 @@ impl LazyDispatcherExecutor {
   ///
   /// Returns the task when the executor cannot be obtained or refuses it
   /// twice. Its inhabitant leaves when the returned task is dropped.
-  pub(crate) fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  pub(crate) fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.attach();
     let cleanup = TaskCleanup { target: self.this.clone() };
-    let invocation: Box<dyn FnOnce() + Send> = Box::new(move || {
+    let invocation = Runnable::new(move || {
       let cleanup = cleanup;
-      task();
+      task.run();
       drop(cleanup);
     });
     match self.try_execute(invocation) {
@@ -344,7 +353,7 @@ impl LazyDispatcherExecutor {
     }
   }
 
-  fn try_execute(&self, invocation: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn try_execute(&self, invocation: Runnable) -> Result<(), RejectedExecution> {
     let Some(executor) = self.executor_for(true) else {
       return Err(RejectedExecution::new(invocation));
     };

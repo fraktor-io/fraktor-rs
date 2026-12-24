@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/bundle/specs/persistence_operation_timeouts.qnt",
+  "source": "crates/persistence/bundle/tests/operation_timeouts/operation_timeouts_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-operation-timeouts-mutants"
+  ],
+  "package": "fraktor-persistence",
+  "target": "operation_timeouts",
+  "job": "quint",
+  "step": "Persistence Tokio bundle cancel MBT",
+  "test": "operation_timeouts_mbt_test::operation_timeouts_replay_all_runs"
+}

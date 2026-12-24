@@ -20,12 +20,13 @@
 //! `scripts/quint_run_fixtures.py`; each state keeps the action that led to
 //! it. The tree of the model (`p` below the guardian, `c1` and `c2` below
 //! `p`, `g` below `c1`, and `p` watching `c1`) is built in a real system,
-//! and the inputs of the model are driven here: `spawn`, `send`, `stop`, `killGuardian`, and
-//! `rootIsAFunctionRef` (the root becomes a function reference parent). The
-//! model's run steps (`sysStep`, `runSys`, `runSysWith`, `receive`,
-//! `tellRest`, and `unwind`, the catch of a run that threw) are the system's
-//! own work. Their arguments script what the
-//! actors and the deciders do: each step on the head of an actor's system
+//! and the inputs of the model are driven here: `spawn`, `send`, `stop`,
+//! `killGuardian`, and `rootIsAFunctionRef` (the root becomes the `/system`
+//! guardian, which resumes a child when its decider fails; the action keeps
+//! the name the recorded traces hold). The model's run steps (`sysStep`,
+//! `runSys`, `runSysWith`, `receive`, `tellRest`, and `unwind`, the catch of
+//! a run that threw) are the system's own work. Their arguments script what
+//! the actors and the deciders do: each step on the head of an actor's system
 //! queue says whether a start succeeds, which directive a parent's decider
 //! answers (a failing decider for `DEscalate`), whether a `pre_restart`
 //! panics, whether a parent's `handleChildTerminated` hook panics, and
@@ -74,6 +75,8 @@ use alloc::{
 
 use serde::Deserialize;
 
+use super::run_popped_task;
+use super::system_guardian_deciding_with;
 use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::actor_ref::ActorRef,
@@ -84,7 +87,7 @@ use crate::kernel::{
     logging::{Error, LogEvent},
     Actor, ActorContext, Kill, Props, Terminated,
   },
-  dispatch::calling_thread::ManualTask,
+  dispatch::calling_thread::{CountedTask, ManualTask},
   event::EventClass,
   executor::{ActorCell, Executor},
   message::Message,
@@ -621,7 +624,7 @@ struct World {
   post_stop_errors: Arc<Mutex<i64>>,
   pace: Pace,
   // The runs of the model actors' mailboxes, kept aside under `Stepped`.
-  held: Vec<(&'static str, ManualTask<ActorCell>)>,
+  held: Vec<(&'static str, CountedTask<ActorCell>)>,
   // Whose run each run kept aside was, in the order the runs were reserved.
   reserved: Vec<&'static str>,
 }
@@ -738,7 +741,7 @@ impl World {
           }
           return;
         };
-        let owner = match &task {
+        let owner = match &*task {
           | ManualTask::Run(run) => mailboxes.iter().find(|(_, mailbox)| run.is_for(mailbox)).map(|(name, _)| *name),
           | _ => None,
         };
@@ -748,7 +751,7 @@ impl World {
             held.push((name, task));
           },
           | None => {
-            executor.run_task((task, turn), None);
+            run_popped_task(executor, (task, turn));
           },
         }
       }
@@ -762,7 +765,7 @@ impl World {
     self.held = others;
     Executor::lend(self.system.executor_for_test(), |executor| {
       for (_, task) in mine {
-        executor.run_task((task, None), None);
+        run_popped_task(executor, (task, None));
       }
     });
     let respawned = self.shared.lock().unwrap().respawned.take();
@@ -791,7 +794,7 @@ impl World {
     }
     Executor::lend(self.system.executor_for_test(), |executor| {
       for (_, task) in held {
-        executor.manual.submit(task);
+        executor.manual.submit(task.into_parts().1);
       }
     });
   }
@@ -822,8 +825,8 @@ impl World {
         self.system.actor_selection(&user_path).tell(Kill, self.system.dead_letters());
       },
       | "rootIsAFunctionRef" => {
-        let root = self.system.function_ref("root", |_: Option<&ActorRef>, _: Message| {});
-        self.root = Some(root);
+        let decides = strategy(&self.shared, ROOT);
+        self.root = Some(system_guardian_deciding_with(self.system.executor_for_test(), decides));
       },
       | "sysStep" | "runSys" | "runSysWith" | "runSysPostStopFail" | "runChildTermWithRespawn" | "receive" => {
         if self.pace != Pace::Idle {

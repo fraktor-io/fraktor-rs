@@ -373,7 +373,13 @@ fn rejects_a_quint_connect_helper_that_does_not_compare() {
 
 #[test]
 fn rejects_quint_connect_mutants_without_a_named_divergence() {
-  let source = LIFECYCLE_SOURCE.lines().filter(|line| !line.trim_start().starts_with("diverges:"));
+  // rustfmt puts a long value on the line after `diverges:`, so a field ends at the line with its comma.
+  let mut in_field = false;
+  let source = LIFECYCLE_SOURCE.lines().filter(|line| {
+    let removed = in_field || line.trim_start().starts_with("diverges:");
+    in_field = removed && !line.ends_with(',');
+    !removed
+  });
   let source: Vec<&str> = source.collect();
   assert!(source.len() < LIFECYCLE_SOURCE.lines().count(), "mutation anchor missing");
   let (ok, stderr) = run_quint_connect(&source.join("\n"), HELPER_SOURCE);

@@ -132,7 +132,7 @@ impl<T: Any + Send + Sync + Clone> SourceStage for ActorRefBackpressureSource<T>
     );
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     logic.set_label("actorRefWithBackpressureSource");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     if let Some(name) = effective.name_lifted() {
       logic.set_stage_actor_name(name);
     }

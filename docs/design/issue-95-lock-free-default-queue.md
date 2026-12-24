@@ -27,11 +27,12 @@ Removing one of the two words is not enough. On Linux with four CPUs, four sende
 
 ## 2. What Pekko does
 
-- `UnboundedMailbox` is a `ConcurrentLinkedQueue`, so its senders take no lock (`Mailbox.scala:677-690`).
+- `UnboundedMailbox`, the default of classic actors, is a `ConcurrentLinkedQueue`, so its senders take no lock (`Mailbox.scala:677-690`). Several consumers may share it (`:533-538`).
+- `SingleConsumerOnlyUnboundedMailbox`, the default of typed actors (`actor-typed/src/main/resources/reference.conf:29-32`), is an `AbstractNodeQueue` for one consumer (`Mailbox.scala:412-429`, `:691-704`). A sender makes its node the new head with one exchange and then links the previous head to it (`AbstractNodeQueue.java:91-94`).
 - `Mailbox.enqueue` does not look at the status (`Mailbox.scala:106`). A closed mailbox drains its queue to dead letters (`:354-370`, `:542-550`), and later sends go to the dead letter mailbox.
 - `DefaultSystemMessageQueue` keeps system messages on a list with the latest message in front (`:487-527`). A sender puts its message in front with a compare-and-set. The consumer takes the whole list and reverses it. A mark in place of the front turns senders away once the mailbox is closed.
 
-The queue here uses the third shape for normal messages.
+The queue here uses the shape of the system messages for normal messages, in both defaults. Section 8 says why it has neither of Pekko's two shapes. `docs/pekko-differences/` lists the differences: [the classic queue](../pekko-differences/2412-classic-default-queue-shape.yaml), [the typed queue](../pekko-differences/2412-typed-default-queue-shape.yaml), [the lock of the consumer](../pekko-differences/2416-default-queue-consumer-lock.yaml), [a send that meets a close](../pekko-differences/2412-late-send-to-closing-mailbox.yaml) and [`closes_on_drain`](../pekko-differences/2412-message-queue-closes-on-drain.yaml).
 
 ## 3. The queue
 
@@ -42,7 +43,7 @@ The queue here uses the third shape for normal messages.
 | `incoming` (`LatestFirstEnvelopes`) | One word: nothing, the mark for closed, or the address of the latest node. Each node leads to the one before it | Senders, with one compare-and-set per envelope. The consumer, with one exchange per batch |
 | `outgoing` (`VecDeque` of nodes in a `LockCell`) | The envelopes that the consumer has taken off `incoming`, in the order of arrival | Consumers only |
 
-A consumer takes envelopes from `outgoing`. Once `outgoing` is empty, it takes everything that `incoming` holds. So the consumer meets the senders once per batch. The lock of `outgoing` stays because the members of a balancing team consume one queue together. A mailbox with a queue of its own never contends for it.
+A consumer takes envelopes from `outgoing`. Once `outgoing` is empty, it takes everything that `incoming` holds. So the consumer meets the senders once per batch. The lock of `outgoing` stays because the members of a balancing team consume one queue together. A mailbox with a queue of its own takes it too. The lock is free then, unless another thread closes the mailbox or counts its messages during a run. [#2416](https://github.com/fraktor-io/fraktor-rs/issues/2416) takes the lock away from the run of such a mailbox.
 
 | Operation | What it does |
 |:---|:---|
@@ -61,12 +62,16 @@ A closing mailbox must not leave an envelope on a queue that nobody will read ag
 
 | `closes_on_drain` | A send without the gate | A close |
 |:---|:---|:---|
-| `true`: `UnboundedQueue`, and `SingleConsumerQueue` without a bound | Hands the envelope to the queue, whatever the status says. The queue accepts it or hands it back | Closes the status, then drains. It waits for no sender |
-| `false` (the default): every other queue and every custom queue | Is admitted by the count first, as before | Seals the count, waits for the admitted senders, then drains, as before |
+| `true`: `UnboundedQueue`, and `SingleConsumerQueue` without a bound | Hands the envelope to the queue, whatever the status says. The queue accepts it or hands it back | Closes the status inside the gate, then drains outside it. It waits for no sender |
+| `false` (the default): every other queue and every custom queue | Is admitted by the count first, as before | Seals the count inside the gate. Outside it, waits for the admitted senders and then drains |
+
+The wait and the drain are outside the gate because the queue may be the user's. From inside its drain, or from inside a call that a sender has made, it may send a system message to its own actor, and that takes the gate ([issue #2528](https://github.com/fraktor-io/fraktor-rs/issues/2528)). Pekko calls a queue outside every lock.
 
 An envelope that reaches the queue before the drain is in what the drain returns. A sender that comes after the drain gets its envelope back. Both go to dead letters, so no message is lost and none is delivered twice. A sender that gets its envelope back from a closed mailbox never waits for room. A drained queue has room, so a sender that waited for it would try again forever.
 
 A send between the closed status and the drain is accepted and then drained. Pekko behaves in the same way, because `enqueue` does not look at the status. The user sees the same dead letter in both cases.
+
+For a sender that comes after the drain, Pekko promises less. `unregister` swaps the mailbox for the dead letter mailbox, closes the old one and drains its queue (`AbstractDispatcher.scala:279-285`). A sender that read the mailbox before the swap can still enqueue after the drain (`Dispatcher.scala:80-84`). A closed mailbox gets no run (`Mailbox.scala:255-260`), so this message reaches neither the actor nor dead letters. Pekko's documentation allows that: dead letters are best effort and can fail while an actor terminates (`docs/src/main/paradox/general/message-delivery-reliability.md:317-321`). In fraktor the message becomes a dead letter, as before this change. This is invariant I6 of [the executor design](./issue-234-multithread-executor.md), which the public documentation does not promise.
 
 A run looks at the status and then takes an envelope. If the status closes between the two steps, the run still takes that one envelope and hands it to the actor. Pekko's run does the same (`Mailbox.scala:283-284`), and so did the queue before this change.
 
@@ -75,7 +80,7 @@ The mailbox cannot check what a queue answers. A queue that says `true` and stil
 Three mailboxes need more than this rule:
 
 - **A balancing team.** The team shares one queue, and a member that closes does not drain it. So the queue stays open for the other members.
-- **An attached actor.** `UnstartedQueue` keeps what is sent until the guardian builds the real queue. The mailbox can close before that, and then nobody drains the real queue. `UnstartedQueue` therefore drains the real queue before it takes over, if the mailbox has closed. A queue that closes on its drain then takes over closed.
+- **An attached actor.** `UnstartedQueue` keeps what is sent until the guardian builds the real queue. The mailbox can close before or during the move, and then the drain may be over before the real queue takes over. So the move of a closed mailbox never ends: every send goes on taking the gate, where the status turns it away, and nothing reaches the real queue.
 - **A router's head.** Its normal sends stay inside the gate, as before.
 
 ## 5. Abnormal situations
@@ -107,20 +112,33 @@ The times in this table and in section 7 come from alternating runs on a machine
 |:---|:---|
 | Keep the lock and remove only the count | A third of the gain |
 | Remove the lock and keep the count | No gain. The senders meet at the count |
-| A linked queue whose sender first swaps the tail and then links its node | A sender that stops between the two steps hides every later envelope from the consumer. The consumer would have to wait for it |
+| The shape of Pekko's classic default, a linked queue with several consumers | It needs a way to free nodes without a garbage collector. See below |
+| The shape of Pekko's typed default, a linked queue with one consumer | Open. See below |
 | An array or a list of segments | More unsafe code and more memory per actor. The front is not the bottleneck once the lock and the count are gone |
 | The envelope inside the allocation of its message | More unsafe code, in `Message` as well. A later change can do it by itself and save the allocation of the node |
 | Move the taken envelopes into a `VecDeque<Envelope>` and free the nodes at once | The copy made the receiver 8 to 18% slower with four senders |
 | Padding around the front or the processing flag | No gain beyond the variation between runs, and more memory per actor |
 | Close every queue on its drain and delete the count | The other queues check a bound or a priority inside their lock, so they gain nothing now. A follow-up can do it and delete `SenderAdmissions` |
 
+### The shape of Pekko's classic default
+
+`UnboundedMailbox` is a `ConcurrentLinkedQueue` (`Mailbox.scala:686`), and several consumers can take nodes from it at the same time (`:533-538`). One consumer can then still read a node that another one has just taken. On the JVM the garbage collector keeps such a node until nobody refers to it. Rust has no garbage collector, so the consumer that takes a node may free it only when it knows that nobody reads it. The kernel would need its own scheme for that, for example hazard pointers or epochs, without `std` and without a new dependency.
+
+`UnboundedQueue` does without such a scheme. A sender reads and writes no node except its own. A consumer takes the whole list with one exchange, so nobody else reaches the nodes that it frees. In return, the consumers share a buffer, which needs a lock when there are several of them.
+
+### The shape of Pekko's typed default
+
+`SingleConsumerOnlyUnboundedMailbox` is an `AbstractNodeQueue` (`Mailbox.scala:412-429`, `:699-704`). A sender swaps the head and then links the previous head to its node (`AbstractNodeQueue.java:91-94`). If the sender stops between the two steps, the consumer cannot see any later envelope. Pekko's consumer then waits in a loop until the link is there (`:21-26`, `:167-179`).
+
+Rust can have this shape too. The only consumer frees a node only after it has found the link in it, and that link is the last thing that a sender writes there. So the environment does not rule this shape out, and the difference is a choice. [#2412](https://github.com/fraktor-io/fraktor-rs/issues/2412) decides it with the counts of a prototype.
+
 ## 9. Proof
 
 | What | Where |
 |:---|:---|
 | Model of the queue, with a stopped sender and reused addresses: the order, no envelope lost, closed for good. A look at whether the queue holds an envelope takes two steps, as in the code, and says no only if the queue was empty at some moment of it. Seven negative controls | `crates/actor/bundle/specs/unbounded_queue.qnt` |
-| Model of the mailbox around it: sends during a close, the drain, a run that looks at the status and then takes a message, the reservation at the end of a run, a queue built late. Seven negative controls | `crates/actor/bundle/specs/mailbox_closing_queue.qnt` |
-| Model of the move to a queue that the guardian has just built, with sends and a close between its steps. Three negative controls | `crates/actor/bundle/specs/unstarted_queue.qnt` |
+| Model of the mailbox around it: sends during a close, the drain, a run that looks at the status and then takes a message, the reservation at the end of a run, a queue built late. Eight negative controls | `crates/actor/bundle/specs/mailbox_closing_queue.qnt` |
+| Model of the move to a queue that the guardian has just built, with sends and the steps of a close between its steps. Four negative controls | `crates/actor/bundle/specs/unstarted_queue.qnt` |
 | Replays of the three models on the real queue and the real mailbox | `unbounded_queue_mbt_test.rs`, `mailbox_closing_queue_mbt_test.rs`, `unstarted_queue_mbt_test.rs` |
 | Replays of the count, now on a bounded queue | `mailbox_send_admission_mbt_test.rs` |
 | The memory orders. loom runs the real queue and the real mailbox through every order of a send against a take, a count, a close and the end of a run, with the older values that a load may return. It finds a failure when the fence, every `Acquire` or every `Release` is left out | `tools/kernel-loom-tests` (`default_queue.rs`, `wake_up.rs`), in the job `check` of CI |

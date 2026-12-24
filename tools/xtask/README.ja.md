@@ -82,6 +82,20 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `xtask lean-layout`: `tools/lean/targets/*.json`、`tools/lean/lakefile.lean`、`git ls-files --cached --others --exclude-standard` が返すファイル名を読みます。区分のディレクトリの外にある対象、区分が無い・未知・混在・二重宣言の対象、どの対象にも属さない `.lean` ファイル、複数の対象に属する `.lean` ファイルを 1 行ずつ出力し、終了コード 1 で終わります。対象のファイルが 1 つも無い場合も失敗します（#2224）。`scripts/check_fast_gates.sh` が毎回の差分で実行します。
 - 判定は `check-domain::lean_layout` が持ちます。`tools/lean/tooling/LeanLayout.lean` が証明し、`tests/lean_layout_mbt.rs` が `specs/lean_layout.qnt` のすべての場合を再生します。
 
+## マージグループのテストの分割
+
+- `xtask merge-group-split`: `merge-group-tests` の 2 シャードの合計が、`cargo test --workspace` の組み立てとちょうど同じかを調べます（#2177）。Cargo に unit graph を 5 回聞き（いまの組み立て、全ライブラリの単体テスト、シャード 1、シャード 2、ライブラリと例）、コンパイルはしません。unit ごとに package、target、mode、platform、profile、features、依存先を比べます。欠けた unit や余った unit がある場合、両方のシャードが同じテスト実行ファイルを作る場合、テストが binary・benchmark・example の中にある場合、テストが 1 つも無い場合は、種類ごとに最大 20 個の名前を出して終了コード 1 で終わります。`scripts/check_fast_gates.sh` が毎回の差分で実行します。
+- `xtask check-run --merge-group-shard <1/2|2/2> --scope-mode <full|selected> --packages <list>`: 同じ検査をしてから自分の半分を組み立て（シャード 1 は単体テストの付かないライブラリと例も）、`cargo nextest list` が見つけた実行ファイルを unit graph と比べ、全部を流します。`selected` が絞るのは流す範囲だけで、組み立ては絞りません。検査に落ちたらジョブを失敗させます。全テストを半分ずつ流す方式へは戻しません。もう片方のシャードは一緒に戻らないので、どちらでも流れないテストが出るためです。
+- 割り当ては target 名で決まり、手入れの要る一覧はありません。シャード 1 はライブラリの単体テストと、名前の SHA-256 の先頭 1 バイトが 192 未満のテストを受け持ちます。シャード 2 は残りの名前、`integration`、ライブラリが `test = false` の package が使うテスト名を受け持ちます。シャード 1 はその package を `--exclude` で外します。Cargo の `--lib` は、いまどのジョブも作っていない単体テストまで組み立てるためです。片方のシャードだけが大幅に長くなったら、`xtask/src/merge_group_split.rs` の定数 192 を直します。変わるのは時間の配分だけで、流すテストは変わりません。
+- `--unit-graph` は未安定の機能で、固定した toolchain では `RUSTC_BOOTSTRAP=1` を付けると使えます。この変数を渡すのは unit graph を出力するプロセスだけで、target directory も使い捨てにします。組み立てとテストには渡りません。安定した命令では代わりになりません。`cargo metadata` は選び方ごとの features を答えず、`cargo test --no-run --message-format=json` は組み立てた後に、自分のシャードの分しか答えません。`rust-toolchain.toml` の toolchain を上げてオプションや形式（`version` が 1 以外）が変わった場合は、上げた PR の fast gates でこの検査が落ちます。
+- 落ちたときは、unit の名前が出ている最初の行を見て直します。
+  - `unsupported: <package> <name> (bin, test)`: Cargo は、テストの無い binary も既定でテスト実行ファイルとして組み立てます。`[[bin]]` に `test = false` を書き、テストはライブラリか `tests/` へ移します。example と benchmark では `test = true` を外します。
+  - 同じ target が違う `features` で `extra` と `missing` に出る: その feature を有効にしているのが、シャード 1 が外す package（ライブラリが `test = false`）だけです。シャード 1 が組み立てる package でも有効にするか、そのライブラリの `test = false` を外します。
+  - `extra: <package> <name> (lib, build)`: `doctest = false` を書いたライブラリに、自分の単体テストのほかの使い手がありません。この場合の `cargo test` は、単体テストの付かないライブラリを組み立てません。`doctest = false` を外します。
+  - `extra: <package> <name> (cdylib, build)`、または `staticlib` か `dylib`: `crate-type` がこの 3 種類だけで使い手の無いライブラリも、同じ形で落ちます。Cargo が doctest のために組み立てることが無いためです。`crate-type` に `rlib` を足します。
+  - `extra: <package> <name> (proc-macro, build)`（`missing` や、使い手の `extra` も一緒に出ます）: この分割は、workspace の中の手続きマクロに対応していません。今は 1 つもありません。Cargo は手続きマクロを、使い手のために作るときはデバッグ情報なしで、シャード 1 が名指しで作るときはデバッグ情報ありで組み立てます。CI と手元で `CARGO_PROFILE_TEST_DEBUG` が違うので、`Cargo.toml` の設定では直せません。最初の 1 つを足す PR で、シャード 1 がライブラリを組み立てる方法（`xtask/src/merge_group_split.rs` の `EXAMPLES`）を直します。
+- 判定と突き合わせは `check-domain::merge_group_split` が持ちます。`tools/lean/tooling/MergeGroupSplit.lean` が証明するのは `place` と `split_verdict` だけで、突き合わせ（欠け・余り・重なり）と target の選び方は試験で確かめます。`tests/merge_group_split_mbt.rs` は、本物の `place`・突き合わせ・`split_verdict` を使って `specs/merge_group_split.qnt` を再生します。2 つのジョブの進み方とゲートは、この試験の中のモデルです。検査に落ちた本物の命令が何も組み立てないことは、`tests/merge_group_split_cli.rs` が確かめます。`xtask/src/merge_group_split_test.rs` は、小さな workspace の分割を既知の壊し方で 1 つずつ壊し、本物の Cargo で確かめます。
+
 ## リトライ・バックオフ
 
 - `xtask retry-backoff plan --initial-ms N --max-ms N --multiplier N --max-attempts N --attempt N [--max-total-ms N] [--waited-ms N] [--remaining-ms N]`: 共通の有界指数バックオフスケジュールを 1 ステップ評価し、`wait=<ms>` または `stop` を出力します（#2090）。

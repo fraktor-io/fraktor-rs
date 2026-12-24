@@ -183,7 +183,7 @@ impl<T: Send + 'static> GraphStage for Balance<T> {
     }));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Balance");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(0, Box::new(BalanceInHandler::<T> { state: state.clone(), _marker: PhantomData }));
     for index in 0..self.output_ports {
       logic.set_out_handler(

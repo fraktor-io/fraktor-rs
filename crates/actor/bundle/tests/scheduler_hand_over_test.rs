@@ -1,0 +1,432 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What the scheduler's own thread leaves to a dispatcher (#2493).
+//!
+//! In Pekko v2.0.0 the timer thread only calls `executionContext.execute`
+//! (`actor/LightArrayRevolverScheduler.scala:403-414`). The send of a receive
+//! timeout runs on the dispatcher of its actor
+//! (`actor/dungeon/ReceiveTimeout.scala:74-78`), so the code of a mailbox, and
+//! the wait of a sender for room in it (`dispatch/Mailbox.scala:584-592`), run
+//! there. The cases are not counted in the ledger.
+
+use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, ThreadId};
+use std::time::{Duration, Instant};
+
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
+  DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
+};
+use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState, FsmView};
+use fraktor_actor_kernel::kernel::actor::receive_timeout::{
+  NotInfluenceReceiveTimeout, ReceiveTimeout, ReceiveTimeoutSetting,
+};
+use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor};
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::dispatch::message_queue::{
+  ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, UnboundedQueue,
+};
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_port::sync::LockFactory;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+
+const DELAY: Duration = Duration::from_millis(200);
+const LIMIT: Duration = Duration::from_secs(3);
+const MAILBOX: &str = "watched-mailbox";
+const POOL: &str = "pool-dispatcher";
+
+fn dilated(time: Duration) -> Duration {
+  TestTimeFactor::from_env().dilated(time)
+}
+
+fn wait<T>(received: &Receiver<T>) -> T {
+  received.recv_timeout(dilated(LIMIT)).expect("the answer arrives")
+}
+
+fn two_threads() -> ForkJoinExecutorFactory {
+  ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads"))
+}
+
+/// Creates a system whose actors run on two threads and which nobody drives.
+fn system(name: &str, settings: DispatchSettings) -> ActorSystem {
+  system_with(name, settings, Dispatchers::with_defaults())
+}
+
+fn system_with(name: &str, settings: DispatchSettings, dispatchers: Dispatchers) -> ActorSystem {
+  system_on(DEFAULT_DISPATCHER_ID, name, settings, dispatchers)
+}
+
+/// Creates a system in which the two threads run the actors of `dispatcher`.
+fn system_on(dispatcher: &str, name: &str, settings: DispatchSettings, dispatchers: Dispatchers) -> ActorSystem {
+  let dispatchers = dispatchers.with_executor(dispatcher, Arc::new(two_threads()), Throughput::new(5));
+  let setup =
+    ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers).with_setup(settings);
+  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
+}
+
+/// Runs `body` on the scheduler's own thread after `delay`.
+fn on_the_schedulers_thread(system: &ActorSystem, delay: Duration, body: impl Fn() + Send + Sync + 'static) {
+  let task = Arc::new(FnSchedulerTask::new(body));
+  drop(system.scheduler().schedule_once(delay, task, Arc::new(InlineTaskExecutor::new())).expect("the scheduler runs"));
+}
+
+/// Sends `message` to `actor` after `delay`, as a user schedules a message.
+fn send_later(system: &ActorSystem, delay: Duration, actor: &ActorRef) {
+  let (actor, sender) = (actor.clone(), system.dead_letters());
+  let task = Arc::new(FnSchedulerTask::new(move || actor.tell(Late, sender.clone())));
+  drop(system.scheduler().schedule_once(delay, task, system.default_task_executor()).expect("the scheduler runs"));
+}
+
+/// A message that the scheduler sends.
+struct Late;
+
+/// Reports the thread that puts a message in the mailbox. The test sends none
+/// of its own, so the message is the one of the scheduler.
+struct WatchedQueue {
+  queue: UnboundedQueue,
+  senders: Sender<ThreadId>,
+}
+
+impl MessageQueue for WatchedQueue {
+  fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
+    self.senders.send(thread::current().id()).unwrap_or(());
+    ClassifiedEnvelope::new(envelope, MessagePriority::new(0))
+  }
+
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    self.queue.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.queue.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.queue.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.queue.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.queue.drain()
+  }
+}
+
+struct WatchedQueues(Mutex<Sender<ThreadId>>);
+
+impl MessageQueueFactory for WatchedQueues {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    let senders = self.0.lock().expect("lock the channel").clone();
+    Arc::new(WatchedQueue { queue: UnboundedQueue::new(locks), senders })
+  }
+}
+
+/// Keeps the thread it runs on until the test releases it, and leaves the
+/// receive timeout as it is.
+struct Hold;
+
+/// Takes a place in a mailbox, and leaves the receive timeout as it is.
+struct Filler;
+
+impl NotInfluenceReceiveTimeout for Hold {}
+impl NotInfluenceReceiveTimeout for Filler {}
+
+/// What a [`Holder`] reports.
+#[derive(Debug, PartialEq)]
+enum Report {
+  Holds,
+  /// Whether it was released before it gave up.
+  Released(bool),
+  Got(&'static str),
+}
+
+struct Holder {
+  timeout: ReceiveTimeoutSetting,
+  released: Arc<Mutex<Receiver<()>>>,
+  reports: Sender<Report>,
+}
+
+impl Actor for Holder {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.set_receive_timeout(self.timeout);
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let report = if message.is::<Hold>() {
+      self.reports.send(Report::Holds).unwrap_or(());
+      let released = self.released.lock().expect("lock the channel").recv_timeout(dilated(LIMIT / 2));
+      Report::Released(released.is_ok())
+    } else if message.is::<ReceiveTimeout>() {
+      context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
+      Report::Got("timeout")
+    } else if message.is::<Late>() {
+      Report::Got("late")
+    } else {
+      return Ok(());
+    };
+    self.reports.send(report).unwrap_or(());
+    Ok(())
+  }
+}
+
+fn holder(timeout: ReceiveTimeoutSetting) -> (Props, Sender<()>, Receiver<Report>) {
+  let ((release, released), (reports, reported)) = (channel(), channel());
+  let released = Arc::new(Mutex::new(released));
+  let props = Props::new(move || Holder { timeout, released: Arc::clone(&released), reports: reports.clone() });
+  (props.with_mailbox(MAILBOX), release, reported)
+}
+
+/// A system whose [`MAILBOX`] has room for one message and lets a sender wait
+/// for `push_timeout`.
+fn bounded_system(name: &str, push_timeout: Duration) -> ActorSystem {
+  let mut settings = DispatchSettings::new();
+  let push_timeout = PushTimeout::from_duration(dilated(push_timeout));
+  settings.define_mailbox(MAILBOX, MailboxDefinition::bounded(1, 0).with_push_timeout(push_timeout));
+  let system = system(name, settings);
+  system.register_not_influence_receive_timeout::<Hold>();
+  system.register_not_influence_receive_timeout::<Filler>();
+  system
+}
+
+/// Holds `actor` in its handler with a full mailbox.
+fn fill(system: &ActorSystem, actor: &ActorRef, reported: &Receiver<Report>) {
+  actor.tell(Hold, system.dead_letters());
+  assert_eq!(wait(reported), Report::Holds);
+  actor.tell(Filler, system.dead_letters());
+}
+
+const FINITE: ReceiveTimeoutSetting = ReceiveTimeoutSetting::Finite(DELAY);
+
+/// Creates a system whose [`MAILBOX`] reports the thread of each sender. Returns
+/// it with these reports and the scheduler's own thread.
+fn watched_system(dispatcher: &str) -> (ActorSystem, Receiver<ThreadId>, ThreadId) {
+  let (senders, sent_on) = channel();
+  let mut settings = DispatchSettings::new();
+  let queues = Arc::new(WatchedQueues(Mutex::new(senders)));
+  settings.set_mailbox_kind(MAILBOX, MailboxKind::Custom(queues, MailboxSemantics::Unbounded));
+  let system = system_on(dispatcher, "SchedulerHandOverThread", settings, Dispatchers::with_defaults());
+  let (answer, answered) = channel();
+  on_the_schedulers_thread(&system, Duration::from_millis(10), move || {
+    answer.send(thread::current().id()).unwrap_or(());
+  });
+  let timer_thread = wait(&answered);
+  (system, sent_on, timer_thread)
+}
+
+/// The default dispatcher of the last case has no threads, so the test drives
+/// its actors, but nobody drives the scheduler.
+#[test]
+fn the_schedulers_thread_does_not_put_a_message_in_a_mailbox() {
+  for (by_timeout, dispatcher) in [(true, DEFAULT_DISPATCHER_ID), (false, DEFAULT_DISPATCHER_ID), (false, POOL)] {
+    let (mut system, sent_on, timer_thread) = watched_system(dispatcher);
+    let (props, _release, reported) = holder(if by_timeout { FINITE } else { ReceiveTimeoutSetting::Undefined });
+    let actor = system.actor_of(props.with_dispatcher(dispatcher));
+    if dispatcher == POOL {
+      // The parent of the actor starts it on the default dispatcher.
+      system.run_until_idle();
+    }
+    if !by_timeout {
+      send_later(&system, DELAY, &actor);
+    }
+
+    assert_eq!(wait(&reported), Report::Got(if by_timeout { "timeout" } else { "late" }));
+    assert_ne!(wait(&sent_on), timer_thread, "by a receive timeout: {by_timeout}, on {dispatcher}");
+  }
+}
+
+/// Starts a timer as it is made.
+fn machine() -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new();
+  fsm.start_with(0, ());
+  fsm.when(0, |_: &mut ActorContext<'_>, _: &FsmView<u8>, _: &Message, _: &()| Some(FsmState::stay()));
+  fsm.start_single_timer("late", Message::new(Late), DELAY);
+  fsm.initialize();
+  fsm
+}
+
+/// A machine has its timers sent on the dispatcher of its actor
+/// (`actor/FSM.scala:138-150`).
+#[test]
+fn the_schedulers_thread_does_not_put_the_message_of_a_machine_in_a_mailbox() {
+  for dispatcher in [DEFAULT_DISPATCHER_ID, POOL] {
+    let (mut system, sent_on, timer_thread) = watched_system(dispatcher);
+    let _machine = system.actor_of(Props::new(machine).with_mailbox(MAILBOX).with_dispatcher(dispatcher));
+    if dispatcher == POOL {
+      // The parent of the machine starts it on the default dispatcher.
+      system.run_until_idle();
+    }
+
+    assert_ne!(wait(&sent_on), timer_thread, "on {dispatcher}");
+  }
+}
+
+/// A drive runs the actors that the tasks it takes out send to (#938). The
+/// scheduler's own thread is held in a task here before the send is booked, so
+/// only a drive can take the send out.
+#[test]
+fn a_drive_by_hand_runs_a_task_it_takes_out_and_delivers_what_that_sends() {
+  let mut settings = DispatchSettings::new();
+  settings.set_mailbox_kind(MAILBOX, MailboxKind::Unbounded);
+  let mut system = system_on(POOL, "SchedulerHandOverDrive", settings, Dispatchers::with_defaults());
+  let (props, _release, reported) = holder(ReceiveTimeoutSetting::Undefined);
+  let actor = system.actor_of(props);
+  system.run_until_idle();
+  let ((hold, held), (release, released)) = (channel(), channel::<()>());
+  let released = Mutex::new(released);
+  on_the_schedulers_thread(&system, Duration::from_millis(10), move || {
+    hold.send(()).unwrap_or(());
+    let _ended = released.lock().expect("lock the channel").recv_timeout(dilated(LIMIT * 2));
+  });
+  wait(&held);
+  let (runs, ran) = channel();
+  let sender = system.dead_letters();
+  let task = Arc::new(FnSchedulerTask::new(move || {
+    actor.tell(Late, sender.clone());
+    runs.send(thread::current().id()).unwrap_or(());
+  }));
+  let booked = system.scheduler().schedule_once(DELAY, task, system.default_task_executor());
+  drop(booked.expect("the scheduler runs"));
+
+  let end = Instant::now() + dilated(LIMIT);
+  let mut ran_on = None;
+  let mut delivered = None;
+  while ran_on.is_none() && Instant::now() < end {
+    thread::sleep(dilated(Duration::from_millis(5)));
+    system.run_until_idle();
+    delivered = reported.try_recv().ok();
+    ran_on = ran.try_recv().ok();
+  }
+
+  drop(release);
+  assert_eq!(ran_on, Some(thread::current().id()));
+  assert_eq!(delivered, Some(Report::Got("late")));
+}
+
+/// The task that makes room in the mailbox is due after the message, so it
+/// comes too late when the scheduler's thread waits for that room itself.
+#[test]
+fn a_full_mailbox_does_not_hold_up_another_task_of_the_scheduler() {
+  for by_timeout in [true, false] {
+    let mut system = bounded_system("SchedulerHandOverFull", LIMIT * 2);
+    let (props, release, reported) = holder(if by_timeout { FINITE } else { ReceiveTimeoutSetting::Undefined });
+    let actor = system.actor_of(props);
+    fill(&system, &actor, &reported);
+    if !by_timeout {
+      send_later(&system, DELAY, &actor);
+    }
+    on_the_schedulers_thread(&system, DELAY * 2, move || release.send(()).unwrap_or(()));
+
+    assert_eq!(wait(&reported), Report::Released(true), "by a receive timeout: {by_timeout}");
+    assert_eq!(wait(&reported), Report::Got(if by_timeout { "timeout" } else { "late" }));
+  }
+}
+
+/// Releases a [`Holder`] once a receive timeout is among the dead letters.
+struct DeadTimeouts(Sender<()>);
+
+impl Actor for DeadTimeouts {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.downcast_ref::<DeadLetter>().is_some_and(|dead| dead.message().is::<ReceiveTimeout>()) {
+      self.0.send(()).unwrap_or(());
+    }
+    Ok(())
+  }
+}
+
+#[test]
+fn a_receive_timeout_that_finds_no_room_goes_to_dead_letters() {
+  let mut system = bounded_system("SchedulerHandOverDead", DELAY / 2);
+  let (props, release, reported) = holder(FINITE);
+  let listener = system.actor_of(Props::new(move || DeadTimeouts(release.clone())));
+  system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+  let actor = system.actor_of(props);
+  fill(&system, &actor, &reported);
+
+  assert_eq!(wait(&reported), Report::Released(true));
+}
+
+const CLOSING: &str = "closing-dispatcher";
+
+/// Threads that refuse every task once the flag is set.
+struct Closing {
+  threads: Box<dyn DispatcherExecutor>,
+  closed: Arc<AtomicBool>,
+}
+
+impl DispatcherExecutor for Closing {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    if self.closed.load(Ordering::SeqCst) {
+      return Err(RejectedExecution::new(task));
+    }
+    self.threads.execute(task)
+  }
+
+  fn shutdown(&self) {
+    self.threads.shutdown();
+  }
+}
+
+struct ClosingFactory(Arc<AtomicBool>);
+
+impl DispatcherExecutorFactory for ClosingFactory {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(Closing { threads: two_threads().create(name), closed: Arc::clone(&self.0) })
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+/// Pekko's timer thread reports the refusal to the dispatcher and goes on
+/// (`actor/LightArrayRevolverScheduler.scala:403-414`).
+#[test]
+fn a_dispatcher_that_refuses_a_receive_timeout_does_not_stop_the_scheduler() {
+  let closed = Arc::new(AtomicBool::new(false));
+  let factory = Arc::new(ClosingFactory(Arc::clone(&closed)));
+  let dispatchers = Dispatchers::with_defaults().with_executor(CLOSING, factory, Throughput::new(5));
+  let mut settings = DispatchSettings::new();
+  settings.set_mailbox_kind(MAILBOX, MailboxKind::Unbounded);
+  let mut system = system_with("SchedulerHandOverRefused", settings, dispatchers);
+  let (props, release, refused) = holder(ReceiveTimeoutSetting::Finite(dilated(DELAY * 4)));
+  let actor = system.actor_of(props.with_dispatcher(CLOSING));
+  release.send(()).expect("the actor holds the receiver");
+  actor.tell(Hold, system.dead_letters());
+  assert_eq!((wait(&refused), wait(&refused)), (Report::Holds, Report::Released(true)));
+  closed.store(true, Ordering::SeqCst);
+
+  let (props, _release, reported) = holder(ReceiveTimeoutSetting::Finite(dilated(DELAY * 6)));
+  let _actor = system.actor_of(props);
+
+  assert_eq!(wait(&reported), Report::Got("timeout"));
+  assert!(refused.try_recv().is_err());
+}
