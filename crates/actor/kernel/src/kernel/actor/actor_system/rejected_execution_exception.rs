@@ -30,19 +30,27 @@ use core::fmt;
 /// refusal without unwinding.
 use core::error;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct RejectedExecutionException;
+pub struct RejectedExecutionException {
+  message: &'static str,
+}
 
 impl RejectedExecutionException {
   /// Creates the error for a system that has already terminated or has
   /// begun running its termination callbacks.
   pub fn actor_system_already_terminated() -> Self {
-    Self
+    Self { message: "ActorSystem already terminated." }
+  }
+
+  /// Creates the error for a dispatcher executor that rejected scheduling a
+  /// mailbox twice (`Dispatcher.scala:146-171`).
+  pub fn execution_rejected() -> Self {
+    Self { message: "registerForExecution was rejected twice!" }
   }
 }
 
 impl fmt::Display for RejectedExecutionException {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.write_str("ActorSystem already terminated.")
+    formatter.write_str(self.message)
   }
 }
 

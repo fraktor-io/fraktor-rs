@@ -160,6 +160,9 @@ impl EventStream {
             | ActorCreationError::UnsupportedOperation(inner) => {
               ConfigurationException::with_thrown(message, shared_cause(inner))
             },
+            | ActorCreationError::RejectedExecution(inner) => {
+              ConfigurationException::with_thrown(message, shared_cause(inner))
+            },
           };
           return Err(wrapped);
         },

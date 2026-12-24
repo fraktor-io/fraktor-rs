@@ -3715,6 +3715,38 @@ impl SharedTables {
     }
   }
 
+  /// Releases a router head whose start was rejected during `context.actor_of`
+  /// so that its name is free again (`ActorRefProvider.scala:752-762`,
+  /// `dungeon/Children.scala:322-335`).
+  pub(super) fn abort_rejected_router_head(&self, head: &ActorRef) {
+    let entry = self.inner.with(|s| s.actors.remove(&head.key()));
+    let Some(mut entry) = entry else {
+      return;
+    };
+    if let Some(pool) = entry.deferred_pool.take() {
+      pool.abandon();
+    }
+    head.clear_routed_routees();
+    self.close_and_stop_function_refs_of(head);
+    let mut drain = entry.mailbox.close();
+    let parent = drain.cell.as_ref().and_then(|cell| cell.parent());
+    if let Some(parent) = parent {
+      let removed = self.inner.with(|s| s.parent_entry_mut(&parent).and_then(|entry| entry.remove_child(head)));
+      drop(removed);
+    }
+    self.tree.remove_cell(head);
+    if let Some(mut cell) = drain.cell.take() {
+      self.unwatch_watched_actors(&mut cell);
+    }
+    let children = entry.supervision.iter().flat_map(|family| family.children.iter()).map(|record| &record.child);
+    for routee in children.filter(|child| Self::has_started(child)) {
+      self.stop(routee);
+    }
+    Self::wake_teammate(&entry.mailbox);
+    self.run_termination_callbacks(head);
+    self.check_guardian_branch_progress();
+  }
+
   /// Releases a child that never starts: its parent has stopped, or its start
   /// panicked under a guardian without a cell.
   pub(super) fn abort_unstarted_child(&self, child: ActorKey) {
@@ -6710,7 +6742,7 @@ impl SharedTables {
   }
 
   /// Handles a failure of `cell` inside its own run (Pekko's `handleInvokeFailure`).
-  fn handle_invoke_failure(
+  pub(super) fn handle_invoke_failure(
     &self,
     cell: &mut ActorCell,
     mailbox: &Mailbox<ActorCell>,
