@@ -1,7 +1,7 @@
 {
   "issue": 2420,
   "behavior": "Every supervised storage call ends after the time limit of Pekko by default. The limit of a call counts from the moment when the store receives it, and the limit of a recovery step from its request.",
-  "spec": "crates/persistence/bundle/specs/persistence_operation_timeouts.qnt",
+  "spec": "crates/persistence/bundle/specs/interface/persistence_operation_timeouts_contract.qnt",
   "module": "persistence_operation_timeouts",
   "run": "waitingCallsTest",
   "replay": "persistence-operation-timeouts",

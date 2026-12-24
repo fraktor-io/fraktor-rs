@@ -39,9 +39,27 @@ pub async fn collect_replay(
   to_sequence_nr: u64,
   max: u64,
 ) -> ReplayResult {
+  collect_replay_with_progress(journal, persistence_id, from_sequence_nr, to_sequence_nr, max, || {}).await
+}
+
+/// Replays one batch, invoking `on_event` for each replayed event so callers can reset a repeating
+/// recovery-event timer (`Eventsourced.scala:758-763, 773-776, 810-821`).
+///
+/// # Errors
+///
+/// Returns the failure of the journal, with the events that were read before it.
+pub async fn collect_replay_with_progress(
+  journal: &dyn ErasedJournal,
+  persistence_id: &str,
+  from_sequence_nr: u64,
+  to_sequence_nr: u64,
+  max: u64,
+  mut on_event: impl FnMut() + Send + 'static,
+) -> ReplayResult {
   let collected = Arc::new(LendCell::new(RefCell::new(Vec::new())));
   let events = Arc::clone(&collected);
   let callback = Box::new(move |event| {
+    on_event();
     if let Some(events) = events.lend() {
       events.borrow_mut().push(event);
     }

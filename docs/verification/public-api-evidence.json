@@ -1993,7 +1993,7 @@
       "crates/persistence/bundle/tests/operation_timeouts/tokio_limits_test.rs#every_supervised_call_has_the_default_limit_of_its_kind"
     ],
     "quint": [
-      "crates/persistence/bundle/specs/persistence_operation_timeouts.qnt#invariant"
+      "crates/persistence/bundle/specs/interface/persistence_operation_timeouts_contract.qnt#invariant"
     ],
     "scope": "Every kind of storage call through the Tokio supervisor ends after its own limit, with Pekko's values by default and without a limit only where the configuration or Pekko sets none."
   },
@@ -2132,6 +2132,15 @@
       "crates/persistence/kernel/specs/interface/persistence_snapshot_store_contract.qnt#invariant"
     ],
     "scope": "Clean-room interface model and real-path quint-connect MBT replay (with negative-control mutants) verify SnapshotStore actor load/save/delete protocol, None-criteria bypass, circuit breaker protection, failed-save cleanup, receivePluginInternal forwarding, publish-plugin-commands, NoSnapshotStore fallback, and snapshot-is-optional recovery fallback, backed by the ported OptionalSnapshotStoreSpec and SnapshotStore tests."
+  },
+  "persistence-stash-capacity": {
+    "mbt": [
+      "persistence-stash-capacity"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_stash_capacity_contract.qnt#invariant"
+    ],
+    "scope": "Classic unbounded default and failing bounded overflow alongside typed 4096 default and non-zero bounds for PersistentActor stash capacity (#2515, #2516)."
   },
   "persistence-state-and-delivery": {
     "mbt": [

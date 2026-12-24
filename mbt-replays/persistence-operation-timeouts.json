@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/bundle/specs/persistence_operation_timeouts.qnt",
+  "spec": "crates/persistence/bundle/specs/interface/persistence_operation_timeouts_contract.qnt",
   "source": "crates/persistence/bundle/tests/operation_timeouts/operation_timeouts_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence",

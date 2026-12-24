@@ -52,6 +52,7 @@ struct Gate {
   started: bool,
   open: bool,
   waker: Option<Waker>,
+  replay_callback: Option<RecoveryCallback>,
 }
 
 type SharedGate = Arc<Mutex<Gate>>;
@@ -110,6 +111,15 @@ impl SilentStore {
     self.gate(call, persistence_id).is_some_and(|gate| gate.lock().expect("gate").started)
   }
 
+  /// Delivers one replayed event to an in-flight silenced replay without completing it.
+  pub(crate) fn emit_replay_event(&self, persistence_id: &str) {
+    let gate = self.gate(Call::Replay, persistence_id).expect("a silenced replay");
+    let mut gate = gate.lock().expect("gate");
+    if let Some(callback) = gate.replay_callback.as_mut() {
+      let _result = callback(event(persistence_id));
+    }
+  }
+
   fn gate(&self, call: Call, persistence_id: &str) -> Option<SharedGate> {
     self.gates.lock().expect("gates").get(&(call, persistence_id.into())).cloned()
   }
@@ -138,6 +148,10 @@ impl JournalPort for SilentStore {
     _: u64,
     mut recovery_callback: RecoveryCallback,
   ) -> Self::ReplayFuture<'a> {
+    if let Some(gate) = self.gate(Call::Replay, persistence_id) {
+      gate.lock().expect("gate").replay_callback = Some(recovery_callback);
+      return Answer { value: Some(Ok(())), gate: Some(gate) };
+    }
     self.answer(Call::Replay, persistence_id, recovery_callback(event(persistence_id)))
   }
 

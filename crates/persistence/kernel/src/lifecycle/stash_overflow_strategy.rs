@@ -16,16 +16,13 @@
 
 //! Overflow strategy when a bounded [`crate::lifecycle::PersistentActor`] stash is full.
 
-/// Action taken when a command arrives for a full bounded stash
-/// (`Eventsourced.scala:222-235`, `persistence/src/main/resources/reference.conf:20-23`).
+/// Action taken when a command arrives for a full bounded stash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StashOverflowStrategy {
-  /// Fails the actor on overflow (`ThrowOverflowExceptionStrategy`, classic default).
+  /// Fails the actor on overflow (classic default).
   Fail,
-  /// Keeps the actor running and returns the command so the host discards it
-  /// (`DiscardToDeadLetterStrategy`, typed default).
+  /// Keeps the actor running and returns the command so the host discards it (typed default).
   Discard,
-  /// Keeps the actor running and returns the command so the host replies to its sender
-  /// (`ReplyToStrategy`).
+  /// Keeps the actor running and returns the command so the host replies to its sender.
   Reply,
 }
