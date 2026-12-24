@@ -1,0 +1,17 @@
+category: Environment (a Rust process ends when `main` returns; approved by the owner on 2026-12-24)
+topic: Whether a running system keeps the process alive after `main` has returned
+pekko_source: >-
+  actor/src/main/resources/reference.conf:85-86,
+  actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:926-927 and
+  actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:255-260
+current_behavior: >-
+  The threads of a Pekko system are not daemon threads (pekko.daemonic = off), so the JVM lives on until
+  the system has terminated, also when main has returned long before. A Rust process ends when main
+  returns, whatever other threads do. A system that main owns ends in order first, because dropping an
+  ActorSystem terminates the system and waits for its end. A system whose value lives elsewhere, such as
+  in a static, ends with the process. main can wait for ActorSystem::when_terminated to live as long as
+  the system does. fraktor does not wait in the handler that runs at the end of the process: that handler
+  also runs for std::process::exit, which Pekko's System.exit does not hold up either.
+issue: '#2399'
+resolution_plan: None. It is a difference of the environment.
+status: —

@@ -59,7 +59,9 @@ Derived backwards from the features actually used by the Specs above. The mappin
 - Work stealing. For fork-join equivalence, only the parallelism sizing formula (`parallelism-min`, `factor`, `max`) is ported;
   the executor starts with N threads competing for a single shared queue (§3.5). Work stealing waits until measurements show it is needed.
   [#118](issue-118-std-fork-join.md) has since given the default and internal dispatchers an executor with a queue per worker
-- Virtual threads, affinity, and temporary thread creation via `blocking {}` (JVM and Scala features; §8)
+- Virtual threads (JVM feature; §8)
+- `affinity-pool-executor` ([#2695](https://github.com/fraktor-io/fraktor-rs/issues/2695)) and temporary thread creation via
+  `blocking {}` ([#2715](https://github.com/fraktor-io/fraktor-rs/issues/2715)). Both belong to Pekko and will be ported
 - Thread `interrupt` (JVM feature with no Rust equivalent; §8)
 - Remote and cluster dispatchers
 

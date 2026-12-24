@@ -69,7 +69,9 @@ D2 は承認済み（オーナー、2026-11-26、オーナー承認）で、
   実行器は 1 本の共有キューを N 本のスレッドで取り合う形から始める（§3.5）。work stealing は計測で要ると
   分かってから
   その後 [#118](issue-118-std-fork-join.md) で、既定と内部のディスパッチャはワーカーごとに列を持つ実行器に替わった
-- 仮想スレッド、affinity、`blocking {}` による一時的なスレッドの追加（JVM と Scala の機能。§8）
+- 仮想スレッド（JVM の機能。§8）
+- `affinity-pool-executor`（[#2695](https://github.com/fraktor-io/fraktor-rs/issues/2695)）と、`blocking {}` による一時的なスレッドの追加
+  （[#2715](https://github.com/fraktor-io/fraktor-rs/issues/2715)）。どちらも Pekko の仕様なので、後で移植する
 - Thread の interrupt（JVM の機能。Rust に同じものは無い。§8）
 - 遠隔（remote）と cluster の dispatcher
 
