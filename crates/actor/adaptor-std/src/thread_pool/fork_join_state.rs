@@ -19,8 +19,12 @@
 
 use std::collections::VecDeque;
 
-use super::fork_join_decision::{next_streak, prefers_local, wakes_peer};
-use super::worker_loop::Task;
+use fraktor_actor_port::executor::TaskPeekingMode;
+
+use super::{
+  fork_join_decision::{next_streak, prefers_local, wakes_peer},
+  worker_loop::Task,
+};
 
 #[cfg(test)]
 #[path = "fork_join_state_test.rs"]
@@ -29,12 +33,26 @@ mod tests;
 /// A task with its place in the order of all submissions.
 type Ticket = (u64, Task);
 
+/// What [`ForkJoinState::enqueue_or_spawn`] tells the executor to do after
+/// queueing a task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EnqueueAction {
+  /// No sleeping thread needs a signal and no new thread needs to be started.
+  None,
+  /// Notify one sleeping worker via the condition variable.
+  Wake,
+  /// Start a new worker thread for the given idle slot.
+  Spawn(usize),
+}
+
 /// What one worker owns: the tasks its callbacks submitted, how many of them
-/// it claimed in a row, and whether its first thread has come for a task.
+/// it claimed in a row, whether a thread is currently spawned for it, and
+/// whether that thread has entered the worker loop yet.
 #[derive(Default)]
 struct Slot {
   local: VecDeque<Ticket>,
   streak: usize,
+  spawned: bool,
   arrived: bool,
 }
 
@@ -44,6 +62,7 @@ struct Slot {
 pub(super) struct ForkJoinState {
   slots: Vec<Slot>,
   outside: VecDeque<Ticket>,
+  peeking_mode: TaskPeekingMode,
   submitted: u64,
   /// The tasks that wait in all the queues.
   pending: usize,
@@ -51,22 +70,25 @@ pub(super) struct ForkJoinState {
   pending_local: usize,
   asleep: usize,
   signalled: usize,
-  /// The workers whose first thread has not come for a task yet, and those
-  /// whose thread has ended after the shutdown.
+  /// Threads spawned that have not yet called `arrive`.
+  starting: usize,
+  /// The workers without a live thread that has arrived for work.
   absent: usize,
   shutdown: bool,
 }
 
 impl ForkJoinState {
-  pub(super) fn new(workers: usize) -> Self {
+  pub(super) fn with_peeking_mode(workers: usize, peeking_mode: TaskPeekingMode) -> Self {
     Self {
       slots: (0..workers).map(|_| Slot::default()).collect(),
       outside: VecDeque::new(),
+      peeking_mode,
       submitted: 0,
       pending: 0,
       pending_local: 0,
       asleep: 0,
       signalled: 0,
+      starting: 0,
       absent: workers,
       shutdown: false,
     }
@@ -96,20 +118,39 @@ impl ForkJoinState {
   pub(super) fn arrive(&mut self, slot: usize) {
     if !self.slots[slot].arrived {
       self.slots[slot].arrived = true;
+      self.slots[slot].spawned = true;
       self.absent -= 1;
+      self.starting = self.starting.saturating_sub(1);
     }
   }
 
-  /// Counts the worker `slot`, whose thread ends after the shutdown, as absent
-  /// until another thread arrives for it.
+  /// Counts the worker `slot`, whose thread ends after shutdown or idle
+  /// keep-alive timeout, as absent until another thread is spawned for it.
   pub(super) fn leave(&mut self, slot: usize) {
-    self.slots[slot].arrived = false;
-    self.absent += 1;
+    if self.slots[slot].arrived {
+      self.slots[slot].arrived = false;
+      self.absent += 1;
+    }
+    self.slots[slot].spawned = false;
   }
 
-  /// Queues `task`, submitted by a callback of the worker `origin` or from
-  /// outside the pool. Returns whether to notify a sleeping worker.
-  pub(super) fn enqueue(&mut self, origin: Option<usize>, task: Task) -> bool {
+  /// Rolls back a lazy spawn reservation when the operating system refuses the
+  /// thread before it can enter `arrive`.
+  pub(super) fn spawn_failed(&mut self, slot: usize) {
+    if self.slots[slot].spawned && !self.slots[slot].arrived {
+      self.slots[slot].spawned = false;
+      self.starting = self.starting.saturating_sub(1);
+    }
+  }
+
+  /// Returns whether at least one worker thread is currently live or starting.
+  pub(super) fn has_live_worker(&self) -> bool {
+    self.slots.iter().any(|slot| slot.spawned)
+  }
+
+  /// Queues `task` and decides whether to wake a sleeping worker or lazily
+  /// start a new worker thread on an idle slot (up to configured parallelism).
+  pub(super) fn enqueue_or_spawn(&mut self, origin: Option<usize>, task: Task) -> EnqueueAction {
     self.submitted += 1;
     let ticket = (self.submitted, task);
     match origin {
@@ -124,12 +165,21 @@ impl ForkJoinState {
     if wakes {
       self.asleep -= 1;
       self.signalled += 1;
+      return EnqueueAction::Wake;
     }
-    wakes
+    if self.asleep == 0 && self.signalled + self.starting < self.pending {
+      if let Some(slot) = self.slots.iter().position(|slot| !slot.spawned) {
+        self.slots[slot].spawned = true;
+        self.starting += 1;
+        return EnqueueAction::Spawn(slot);
+      }
+    }
+    EnqueueAction::None
   }
 
-  /// Takes the next task of the worker `slot`: the oldest of its own queue,
-  /// or the oldest of all the others. Returns `None` when no task waits.
+  /// Takes the next task of the worker `slot`: from its own queue first (oldest
+  /// under `FIFO`, newest under `LIFO`), or the oldest of all the others.
+  /// Returns `None` when no task waits.
   ///
   /// It wakes nobody: each task that waits beside a sleeping worker has had
   /// its signal when it was queued.
@@ -138,6 +188,11 @@ impl ForkJoinState {
     let local = prefers_local(own, self.pending - own, self.slots[slot].streak);
     let source = if local { Some(slot) } else { self.oldest_foreign(slot) };
     let (_, task) = match source {
+      | Some(from) if from == slot && self.peeking_mode == TaskPeekingMode::Lifo => {
+        let ticket = self.slots[from].local.pop_back()?;
+        self.pending_local -= 1;
+        ticket
+      },
       | Some(from) => {
         let ticket = self.slots[from].local.pop_front()?;
         self.pending_local -= 1;

@@ -24,8 +24,10 @@ use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory,
 };
 
-use super::config::{available_processors, scaled};
-use super::{scaled_pool_size, ForkJoinExecutor, ThreadPoolConfig, ThreadPoolExecutor};
+use super::{
+  config::{available_processors, scaled},
+  scaled_pool_size, ForkJoinConfig, ForkJoinExecutor, ThreadPoolConfig, ThreadPoolExecutor,
+};
 
 #[cfg(test)]
 #[path = "fork_join_executor_factory_test.rs"]
@@ -98,7 +100,11 @@ impl DispatcherExecutorFactory for ForkJoinExecutorFactory {
       return Box::new(ThreadPoolExecutor::new(name, config));
     }
     let threads = settings.resolve_parallelism(scaled_pool_size).unwrap_or(self.threads);
-    Box::new(ForkJoinExecutor::new(name, threads))
+    let mut config = ForkJoinConfig::new(threads);
+    if let Some(mode) = settings.task_peeking_mode {
+      config = config.with_task_peeking_mode(mode);
+    }
+    Box::new(ForkJoinExecutor::with_config(name, config))
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {

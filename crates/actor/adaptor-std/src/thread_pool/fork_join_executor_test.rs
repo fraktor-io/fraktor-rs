@@ -14,19 +14,23 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use std::{
+  collections::BTreeSet,
+  num::NonZeroUsize,
+  panic,
+  sync::{
+    atomic::AtomicU64,
+    mpsc::{channel, Receiver, Sender},
+    Arc, Condvar, Mutex,
+  },
+  thread,
+  time::{Duration, Instant},
+};
+
+use fraktor_actor_port::{executor::TaskPeekingMode, DispatcherExecutor, Runnable};
+
+use super::{ForkJoinConfig, ForkJoinExecutor, ForkJoinState, Shared};
 use crate::tests::dilated;
-use std::collections::BTreeSet;
-use std::num::NonZeroUsize;
-use std::panic;
-use std::sync::atomic::AtomicU64;
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
-
-use fraktor_actor_port::{DispatcherExecutor, Runnable};
-
-use super::{ForkJoinExecutor, ForkJoinState, Shared};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -238,12 +242,13 @@ fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
   let shared = Arc::new(Shared {
     id: u64::MAX,
     name: "late".to_owned(),
-    state: Mutex::new(ForkJoinState::new(1)),
+    keep_alive_time: Duration::from_secs(60),
+    state: Mutex::new(ForkJoinState::with_peeking_mode(1, TaskPeekingMode::Fifo)),
     available: Condvar::new(),
     started: AtomicU64::new(0),
   });
   let (sent, received) = channel();
-  shared.lock().enqueue(Some(0), Runnable::new(move || sent.send(thread_name()).unwrap()));
+  shared.lock().enqueue_or_spawn(Some(0), Runnable::new(move || sent.send(thread_name()).unwrap()));
 
   assert!(shared.needs_a_worker());
   shared.lock().shut_down();
@@ -276,4 +281,43 @@ fn a_pool_with_a_free_thread_is_not_at_full_throttle() {
     thread::yield_now();
   }
   drop(two);
+}
+
+#[test]
+fn new_fork_join_pool_starts_no_thread_and_idle_threads_expire_then_restart() {
+  let keep_alive = dilated(Duration::from_millis(20));
+  let config = ForkJoinConfig::new(NonZeroUsize::new(2).unwrap()).with_keep_alive_time(keep_alive);
+  let pool = ForkJoinExecutor::with_config("lazy", config);
+
+  assert_eq!(Arc::strong_count(&pool.shared), 1, "no thread started before first task");
+
+  let (tx, rx) = channel();
+  submit(&pool, move || tx.send(thread_name()).unwrap());
+  assert_eq!(next(&rx), "lazy-1");
+
+  let deadline = Instant::now() + dilated(WAIT);
+  while Arc::strong_count(&pool.shared) > 1 {
+    assert!(Instant::now() < deadline, "idle fork-join thread did not expire after keep-alive");
+    thread::yield_now();
+  }
+
+  let (tx2, rx2) = channel();
+  submit(&pool, move || tx2.send(thread_name()).unwrap());
+  assert_eq!(next(&rx2), "lazy-2");
+}
+
+#[test]
+fn lifo_mode_runs_newest_local_task_first() {
+  let config = ForkJoinConfig::new(NonZeroUsize::new(1).unwrap()).with_task_peeking_mode(TaskPeekingMode::Lifo);
+  let pool = Arc::new(ForkJoinExecutor::with_config("lifo", config));
+  let (tx, rx) = channel();
+  let inner = Arc::clone(&pool);
+  submit(&pool, move || {
+    for id in [1_u32, 2, 3] {
+      let tx = tx.clone();
+      submit(&inner, move || tx.send(id).unwrap());
+    }
+  });
+  let ran: Vec<_> = (0..3).map(|_| next(&rx)).collect();
+  assert_eq!(ran, [3, 2, 1]);
 }
