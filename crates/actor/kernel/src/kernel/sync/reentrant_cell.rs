@@ -28,7 +28,7 @@ use core::{
 };
 
 use fraktor_actor_port::{execution_host, sync::RawLock, ExecutionHost, WakeSignal};
-use portable_atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicIsize, Ordering};
 
 use super::{Arc, LockCell, OwnerRecord};
 
@@ -55,10 +55,11 @@ type LeaveSignal = Arc<dyn WakeSignal>;
 /// The [`LockCell`] inside holds only who holds the lock, how many times,
 /// and who waits; it moves those and runs nothing else (invariant I16). The
 /// value lives outside it, and the holder reaches it through
-/// [`Entered::borrow`], one borrow at a time: a borrow taken while another
-/// lives panics, because the two would alias. The holder calls other code
-/// (a drain target, a condition) between borrows, and that code may enter
-/// again and borrow.
+/// [`Entered::borrow`] (exclusive `&mut T`) or [`Entered::borrow_ref`] (shared
+/// `&T`). Multiple shared borrows may coexist re-entrantly on the holding
+/// context, while an exclusive borrow forbids any other live borrow and panics
+/// rather than aliasing. The holder calls other code (a drain target, a
+/// condition) between borrows, and that code may enter again and borrow.
 ///
 /// A context that finds the lock held by another one sleeps on a signal of
 /// the execution host (`ExecutionHost::new_wait_signal`) and stands in line.
@@ -75,7 +76,8 @@ pub(crate) struct ReentrantCell<T> {
   host: &'static dyn ExecutionHost,
   holder: LockCell<Holder>,
   name: &'static str,
-  borrowed: AtomicBool,
+  /// Borrow state of `value`: `0` unborrowed, `> 0` shared readers, `-1` exclusive writer.
+  borrows: AtomicIsize,
   value: UnsafeCell<T>,
 }
 
@@ -133,11 +135,12 @@ fn raise(next: Option<LeaveSignal>) {
 // thread when the value may.
 unsafe impl<T: Send> Send for ReentrantCell<T> {}
 
-// SAFETY: a shared cell reaches the value only in `Entered::borrow`, where the
-// `borrowed` flag lets one borrow live at a time, whatever names the contexts
-// have. A borrow takes the flag with `Acquire` after the last one cleared it
-// with `Release`, so the value is handed from one thread to the next, which
-// needs `T: Send` and not `T: Sync`, as for a mutex.
+// SAFETY: a shared cell reaches the value only through `Entered::borrow` and
+// `Entered::borrow_ref`, where `borrows` enforces Rust's aliasing rules (either
+// any number of `&T` on the single holding context, or one `&mut T`). Every
+// borrow acquires with `Acquire` after the previous release with `Release`, and
+// `Entered` / `BorrowedRef` are `!Send` and `!Sync`, so the value is only ever
+// accessed by one thread at a time, needing `T: Send` and not `T: Sync`.
 unsafe impl<T: Send> Sync for ReentrantCell<T> {}
 
 impl<T> ReentrantCell<T> {
@@ -154,7 +157,7 @@ impl<T> ReentrantCell<T> {
       host,
       holder: LockCell::new(lock, name, Holder { context: None, depth: 0, waiting: Vec::new() }),
       name,
-      borrowed: AtomicBool::new(false),
+      borrows: AtomicIsize::new(0),
       value: UnsafeCell::new(value),
     }
   }
@@ -385,23 +388,58 @@ pub(crate) struct Entered<'a, T> {
 }
 
 impl<'a, T> Entered<'a, T> {
-  /// Borrows the value until the returned borrow drops.
+  /// Borrows the value mutably until the returned borrow drops.
   ///
   /// # Panics
   ///
-  /// Panics when a borrow of this cell still lives: the code that runs
-  /// inside a borrow (the value's own methods) entered the cell again.
+  /// Panics when any borrow (shared or mutable) of this cell still lives: the
+  /// code that runs inside a borrow entered the cell again.
   pub(crate) fn borrow(&self) -> Borrowed<'_, T> {
-    assert!(!self.cell.borrowed.swap(true, Ordering::Acquire), "re-entrant use from inside a borrow of the same cell");
-    // SAFETY: the flag just set says that no other borrow of the value lives,
-    // and keeps the next one out until this one drops.
+    assert!(
+      self.cell.borrows.compare_exchange(0, -1, Ordering::Acquire, Ordering::Relaxed).is_ok(),
+      "re-entrant use from inside a borrow of the same cell"
+    );
+    // SAFETY: `borrows` transitioned from `0` to `-1`, so no other borrow of
+    // the value lives, and `-1` keeps every other borrow out until this drops.
     let value = unsafe { &mut *self.cell.value.get() };
-    Borrowed { flag: &self.cell.borrowed, value }
+    Borrowed { state: &self.cell.borrows, value }
+  }
+
+  /// Borrows the value immutably until the returned borrow drops. Multiple
+  /// shared borrows may overlap re-entrantly on the holding context.
+  ///
+  /// # Panics
+  ///
+  /// Panics when a mutable borrow of this cell still lives, or when the
+  /// shared borrow count would overflow `isize::MAX`.
+  pub(crate) fn borrow_ref(&self) -> BorrowedRef<'_, T> {
+    let acquired = self.cell.borrows.fetch_update(Ordering::Acquire, Ordering::Relaxed, |count| {
+      if count < 0 || count == isize::MAX {
+        None
+      } else {
+        Some(count + 1)
+      }
+    });
+    assert!(acquired.is_ok(), "re-entrant read from inside a mutable borrow of the same cell");
+    // SAFETY: `borrows` was `>= 0` and is now `> 0`, so no mutable borrow
+    // lives and none can start until every `BorrowedRef` drops.
+    let value = unsafe { &*self.cell.value.get() };
+    BorrowedRef { state: &self.cell.borrows, value, on_this_thread: PhantomData }
   }
 
   /// Frees the lock at every level, as Java's `Condition.await` does before
   /// it waits, until [`Suspended::resume`] takes it back.
+  ///
+  /// # Panics
+  ///
+  /// Panics when any borrow (shared or mutable) of this cell is still live:
+  /// releasing the lock while a `&T` or `&mut T` borrow exists would let
+  /// another thread mutate or alias the value.
   pub(crate) fn suspend(self) -> Suspended<'a, T> {
+    assert!(
+      self.cell.borrows.load(Ordering::Acquire) == 0,
+      "cannot suspend a re-entrant cell while a borrow is still active"
+    );
     let level = ManuallyDrop::new(self);
     let (levels, next) = level.cell.leave_all();
     let suspended = Suspended { cell: level.cell, context: level.context, levels, on_this_thread: PhantomData };
@@ -446,9 +484,9 @@ impl<T> Drop for Suspended<'_, T> {
   }
 }
 
-/// A borrow of the value, alone in its cell until it drops.
+/// A mutable borrow of the value, alone in its cell until it drops.
 pub(crate) struct Borrowed<'b, T> {
-  flag: &'b AtomicBool,
+  state: &'b AtomicIsize,
   value: &'b mut T,
 }
 
@@ -468,6 +506,28 @@ impl<T> DerefMut for Borrowed<'_, T> {
 
 impl<T> Drop for Borrowed<'_, T> {
   fn drop(&mut self) {
-    self.flag.store(false, Ordering::Release);
+    self.state.store(0, Ordering::Release);
+  }
+}
+
+/// A shared read-only borrow of the value; multiple may coexist re-entrantly
+/// on the holding context.
+pub(crate) struct BorrowedRef<'b, T> {
+  state: &'b AtomicIsize,
+  value: &'b T,
+  on_this_thread: PhantomData<*const ()>,
+}
+
+impl<T> Deref for BorrowedRef<'_, T> {
+  type Target = T;
+
+  fn deref(&self) -> &T {
+    self.value
+  }
+}
+
+impl<T> Drop for BorrowedRef<'_, T> {
+  fn drop(&mut self) {
+    self.state.fetch_sub(1, Ordering::Release);
   }
 }

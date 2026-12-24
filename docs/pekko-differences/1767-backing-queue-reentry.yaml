@@ -7,9 +7,8 @@ current_behavior: >-
   an element, panics, because Rust does not lend the backing queue for a change while something reads it. In
   Pekko such a change goes through. Where the outer call walks through the backing queue (`removeAll`,
   `retainAll`, `remove` of the iterator), it can end in a `ConcurrentModificationException` of `java.util`.
-  The reason of the owner: a comparison reads, so it need not be allowed to write. A read from inside a
-  comparison panics as well, and docs/pekko-differences/2744-backing-queue-reentrant-read.yaml records that
-  as temporary.
+  The reason of the owner: a comparison reads, so it need not be allowed to write. Reentrant read-only
+  borrows from inside a read comparison succeed (#2744).
 issue: '#1767'
 resolution_plan: None. Rust lends a value for a change to one caller at a time.
 status: —
