@@ -26,7 +26,6 @@ mod tests;
 // raises through a system property on a slow machine.
 use std::env;
 const TIME_FACTOR_ENV: &str = "FRAKTOR_TEST_TIME_FACTOR";
-const MIN_ENV_TIME_FACTOR: f64 = 1.0;
 
 /// The timeouts the typed test kit waits with.
 ///
@@ -46,17 +45,28 @@ pub struct TestKitSettings {
 
 impl TestKitSettings {
   /// Returns the settings of `reference.conf`, with the time factor that
-  /// `FRAKTOR_TEST_TIME_FACTOR` names (clamped to at least 1.0; 1.0 when unset
-  /// or not a finite positive number).
+  /// `FRAKTOR_TEST_TIME_FACTOR` names, or `1.0` when the variable is unset.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `FRAKTOR_TEST_TIME_FACTOR` is set to a value that is not a
+  /// finite, strictly positive number.
   pub fn new() -> Self {
     Self::with_time_factor(Self::time_factor_from_env_value(env::var(TIME_FACTOR_ENV).ok().as_deref()))
   }
 
   fn time_factor_from_env_value(value: Option<&str>) -> f64 {
-    value
-      .and_then(|text| text.trim().parse::<f64>().ok())
-      .filter(|factor| factor.is_finite() && *factor > 0.0)
-      .map_or(MIN_ENV_TIME_FACTOR, |factor| factor.max(MIN_ENV_TIME_FACTOR))
+    match value {
+      | None => 1.0,
+      | Some(text) => {
+        let factor = text
+          .trim()
+          .parse::<f64>()
+          .unwrap_or_else(|_| panic!("{TIME_FACTOR_ENV} must be a finite positive number, was {text:?}"));
+        assert!(factor.is_finite() && factor > 0.0, "{TIME_FACTOR_ENV} must be a finite positive number, was {text:?}");
+        factor
+      },
+    }
   }
 
   /// Returns the settings that dilate every timeout by `time_factor`.

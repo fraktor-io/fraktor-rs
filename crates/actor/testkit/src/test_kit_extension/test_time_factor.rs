@@ -22,7 +22,6 @@ use core::time::Duration;
 // a system property on a slow machine.
 use std::env;
 const TEST_TIME_FACTOR_ENV: &str = "FRAKTOR_TEST_TIME_FACTOR";
-const MIN_ENV_TIME_FACTOR: f64 = 1.0;
 
 /// A finite, positive multiplier for test-kit durations.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,17 +38,28 @@ impl TestTimeFactor {
     Self(factor)
   }
 
-  /// Returns the factor that `FRAKTOR_TEST_TIME_FACTOR` names, clamped to at
-  /// least `1.0`, or `1.0` when it is unset or is not a finite positive number.
+  /// Returns the factor that `FRAKTOR_TEST_TIME_FACTOR` names, or `1.0` when
+  /// the variable is unset.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `FRAKTOR_TEST_TIME_FACTOR` is set to a value that is not a
+  /// finite, strictly positive number.
   pub fn from_env() -> Self {
     Self::from_env_value(env::var(TEST_TIME_FACTOR_ENV).ok().as_deref())
   }
 
   pub(crate) fn from_env_value(value: Option<&str>) -> Self {
-    value
-      .and_then(|text| text.trim().parse::<f64>().ok())
-      .filter(|factor| factor.is_finite() && *factor > 0.0)
-      .map_or_else(Self::default, |factor| Self(factor.max(MIN_ENV_TIME_FACTOR)))
+    match value {
+      | None => Self::default(),
+      | Some(text) => {
+        let factor = text
+          .trim()
+          .parse::<f64>()
+          .unwrap_or_else(|_| panic!("{TEST_TIME_FACTOR_ENV} must be a finite positive number, was {text:?}"));
+        Self::new(factor)
+      },
+    }
   }
 
   pub(super) fn value(self) -> f64 {
