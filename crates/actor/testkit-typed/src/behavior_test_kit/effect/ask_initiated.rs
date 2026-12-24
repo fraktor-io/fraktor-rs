@@ -19,6 +19,7 @@
 use std::{
   any::{Any, TypeId},
   convert::Infallible,
+  error::Error,
   fmt,
   marker::PhantomData,
   sync::{
@@ -218,7 +219,8 @@ impl<T: 'static> AskInitiated<T> {
   /// Panics if this effect was created with [`Self::expected`].
   pub fn adapt_timeout_with_message_erased(&self, msg: &str) -> Box<dyn Any + Send> {
     let mapper = self.mapper();
-    mapper(Err(TimeoutException::new(msg)))
+    let timeout: Box<dyn Error + Send + Sync> = Box::new(TimeoutException::new(msg));
+    mapper(Err(Arc::from(timeout)))
   }
 
   /// Completes this ask with `response` and runs the adapted message on

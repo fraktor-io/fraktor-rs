@@ -3507,6 +3507,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::GracefulStopFuture::await_result(&
 pub fn fraktor_actor_kernel::kernel::pattern::GracefulStopFuture::is_completed(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::GracefulStopFuture::try_await_result(&self, max: Duration) -> Result<bool, AskError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::NonPositiveAskTimeoutError::message(&self) -> &str	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::pattern::NonPositiveAskTimeoutError::typed(recipient: &dyn fmt::Display) -> Self	typed-context-ask-failure
 pub fn fraktor_actor_kernel::kernel::pattern::StatusAskFuture::try_await_result(&self, max: Duration) -> Result<Message, StatusAskError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::ack() -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::error<E: Error + Send + Sync + 'static>(error: E) -> Self	gap-actor-time
@@ -4119,7 +4120,7 @@ pub fn fraktor_actor_typed::behavior::SupervisorStrategy::with_logging_enabled(s
 pub fn fraktor_actor_typed::behavior::Terminated::actor_ref(&self) -> &ActorRef<Infallible>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Terminated::new<T: 'static>(actor_ref: &ActorRef<T>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::as_erased_context(&mut self) -> Option<&mut dyn ErasedActorContext>	gap-typed-runtime
-pub fn fraktor_actor_typed::context::ActorContext::ask<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(&mut self, target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, TimeoutException>) -> T + Send + Sync + 'static)	typed-context-ask
+pub fn fraktor_actor_typed::context::ActorContext::ask<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(&mut self, target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static)	typed-context-ask-failure
 pub fn fraktor_actor_typed::context::ActorContext::ask_erased(&mut self, request: AskRequest<T>)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::ask_with_status<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(&mut self, target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::cancel_all_timers(&mut self)	gap-typed-runtime
@@ -4174,7 +4175,7 @@ pub fn fraktor_actor_typed::context::ActorContext::watch_with<U: 'static>(&mut s
 pub fn fraktor_actor_typed::context::ActorContext::watch_with_debug<U: 'static>(&mut self, other: &ActorRef<U>, message: T) where T: PartialEq + fmt::Debug	typed-watch-failure-text
 pub fn fraktor_actor_typed::context::AskRequest::map_response(&self) -> &ErasedAskResponseMapper<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::map_target<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> AskRequest<U>	gap-typed-runtime
-pub fn fraktor_actor_typed::context::AskRequest::new<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, TimeoutException>) -> T + Send + Sync + 'static) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed::context::AskRequest::new<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static) -> Self	typed-context-ask-failure
 pub fn fraktor_actor_typed::context::AskRequest::request_type_name(&self) -> &'static str	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::response_timeout(&self) -> Duration	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::response_type(&self) -> TypeId	gap-typed-runtime
@@ -10570,7 +10571,7 @@ pub type fraktor_actor_port::TaskSpawner::Error	gap-ports
 pub type fraktor_actor_port::TaskSpawner::Join<T: Send + 'static>	gap-ports
 pub type fraktor_actor_typed::context::ErasedAskRequestFactory = Box<dyn FnOnce(ActorRef<Box<dyn Any + Send>>) -> ErasedAskRequestSender + Send>	typed-context-ask
 pub type fraktor_actor_typed::context::ErasedAskRequestSender = Box<dyn FnOnce() -> Option<Arc<dyn Any + Send + Sync>> + Send>	typed-context-ask
-pub type fraktor_actor_typed::context::ErasedAskResponseMapper<T> = Arc<dyn Fn(Result<Box<dyn Any + Send>, TimeoutException>) -> T + Send + Sync>	gap-typed-runtime
+pub type fraktor_actor_typed::context::ErasedAskResponseMapper<T> = Arc<dyn Fn(Result<Box<dyn Any + Send>, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync>	typed-context-ask-failure
 pub type fraktor_actor_typed::context::ErasedMessageAdapter<T> = Arc<dyn Fn(Box<dyn Any + Send>) -> T + Send + Sync>	gap-typed-runtime
 pub type fraktor_actor_typed::context::PipedAdaptation<T> = Box<dyn FnOnce() -> T + Send>	typed-pipe-to-self
 pub type fraktor_actor_typed::extension::ExtensionId::Ext	typed-extensions

@@ -33,7 +33,6 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
 use fraktor_actor_port::execution_host;
 
 use crate::{
@@ -639,24 +638,39 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   }
 
   /// Sends a request created by `create_request` to `target` and adapts the
-  /// response (or timeout) into `T` using `map_response`.
+  /// response, or what failed the ask, into `T` using `map_response`.
   ///
-  /// Mirrors `ActorContext.ask`. A `create_request` that panics fails this
-  /// actor, sends nothing, and leaves nothing for `map_response`.
+  /// The failure is a [`TimeoutException`] when `target` had already ended or
+  /// did not answer in time, a [`NonPositiveAskTimeoutError`] when
+  /// `response_timeout` is zero, and, with the feature `blocking-api`, the cause
+  /// of a `Status::failure` that `target` sent. Without that feature, which is
+  /// not a default one, such a failure is ignored, and the ask fails with a
+  /// [`TimeoutException`] once its time has passed
+  /// (`docs/pekko-differences/2475-context-ask-without-blocking-api.yaml`).
+  ///
+  /// The request is made and sent also when the ask has already failed. A
+  /// `create_request` that panics fails this actor, sends nothing, and leaves
+  /// nothing for `map_response`.
+  ///
+  /// Mirrors `ActorContext.ask` (`ActorContextImpl.scala:230-234`,
+  /// `AskPattern.scala:140-183`).
+  ///
+  /// [`TimeoutException`]: fraktor_actor_kernel::kernel::routing::TimeoutException
+  /// [`NonPositiveAskTimeoutError`]: fraktor_actor_kernel::kernel::pattern::NonPositiveAskTimeoutError
   pub fn ask<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
     &mut self,
     target: &ActorRef<Req>,
     response_timeout: Duration,
     create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static,
-    map_response: impl Fn(Result<Res, TimeoutException>) -> T + Send + Sync + 'static,
+    map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static,
   ) {
     self.ask_erased(AskRequest::new(target, response_timeout, create_request, map_response));
   }
 
   /// Sends a request created by `create_request` to `target` expecting a
-  /// [`StatusReply<Res>`], unwrapping a successful reply into `Ok(Res)` and
-  /// turning either a failed `StatusReply` or a [`TimeoutException`] into
-  /// `Err(Arc<dyn Error + Send + Sync>)` before passing it to `map_response`.
+  /// [`StatusReply<Res>`], unwrapping a successful reply into `Ok(Res)` and a
+  /// failed one into its error. Any other failure of the ask reaches
+  /// `map_response` as it is, as in [`ask`](Self::ask).
   ///
   /// Mirrors `ActorContext.askWithStatus` (`ActorContextImpl.scala:236-243`).
   pub fn ask_with_status<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
@@ -666,12 +680,8 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
     create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req + Send + 'static,
     map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static,
   ) {
-    self.ask(target, response_timeout, create_request, move |res| match res {
-      | Ok(reply) => map_response(reply.into_result()),
-      | Err(timeout) => {
-        let boxed: Box<dyn Error + Send + Sync> = Box::new(timeout);
-        map_response(Err(Arc::from(boxed)))
-      },
+    self.ask(target, response_timeout, create_request, move |res: Result<StatusReply<Res>, _>| {
+      map_response(res.and_then(StatusReply::into_result))
     });
   }
 

@@ -22,11 +22,11 @@
 use std::{
   any::{Any, TypeId},
   collections::BTreeMap,
+  error::Error,
   sync::Arc,
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
@@ -191,7 +191,7 @@ impl Harness {
             &target,
             timeout,
             |reply_to: ActorRef<u32>| AskReq { reply_to },
-            |res: Result<u32, TimeoutException>| match res {
+            |res: Result<u32, Arc<dyn Error + Send + Sync>>| match res {
               | Ok(_) => Command::AskOutcome(AskEvent::Reply),
               | Err(_) => Command::AskOutcome(AskEvent::Timeout),
             },
@@ -202,7 +202,7 @@ impl Harness {
             &target,
             Duration::from_millis(50),
             |reply_to: ActorRef<u32>| AskReq { reply_to },
-            |res: Result<u32, TimeoutException>| match res {
+            |res: Result<u32, Arc<dyn Error + Send + Sync>>| match res {
               | Ok(_) => Command::AskOutcome(AskEvent::Reply),
               | Err(_) => Command::AskOutcome(AskEvent::ImmediateFailure),
             },
@@ -213,7 +213,7 @@ impl Harness {
             &target,
             Duration::ZERO,
             |reply_to: ActorRef<u32>| AskReq { reply_to },
-            |res: Result<u32, TimeoutException>| match res {
+            |res: Result<u32, Arc<dyn Error + Send + Sync>>| match res {
               | Ok(_) => Command::AskOutcome(AskEvent::Reply),
               | Err(_) => Command::AskOutcome(AskEvent::ImmediateFailure),
             },

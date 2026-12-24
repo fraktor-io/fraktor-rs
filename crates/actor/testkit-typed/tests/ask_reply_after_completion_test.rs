@@ -21,11 +21,11 @@
 //! finished ask (#1942).
 
 use std::{
+  error::Error,
   sync::{Arc, Mutex},
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
@@ -64,9 +64,9 @@ fn a_reply_after_the_ask_completed_goes_to_dead_letters() {
       &asked,
       Duration::from_secs(3),
       TargetCommand::Ping,
-      |res: Result<String, TimeoutException>| match res {
+      |res: Result<String, Arc<dyn Error + Send + Sync>>| match res {
         | Ok(reply) => reply,
-        | Err(ex) => ex.message().to_owned(),
+        | Err(ex) => ex.to_string(),
       },
     );
     let reply_probe = reply_probe.clone();

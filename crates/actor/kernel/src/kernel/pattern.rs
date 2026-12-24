@@ -41,7 +41,6 @@ mod explicit_ask;
 mod graceful_stop;
 #[cfg(feature = "blocking-api")]
 mod graceful_stop_future;
-#[cfg(feature = "blocking-api")]
 mod non_positive_ask_timeout_error;
 mod pipe;
 mod retry;
@@ -74,7 +73,6 @@ pub(crate) use explicit_ask::UNBUILT_QUESTION_TYPE;
 pub use graceful_stop::{graceful_stop, graceful_stop_with};
 #[cfg(feature = "blocking-api")]
 pub use graceful_stop_future::GracefulStopFuture;
-#[cfg(feature = "blocking-api")]
 pub use non_positive_ask_timeout_error::NonPositiveAskTimeoutError;
 pub use pipe::{pipe_to, pipe_to_selection};
 pub use retry::{calculate_delay, retry, retry_with, seed_calculate_delay};

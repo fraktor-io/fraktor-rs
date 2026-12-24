@@ -25,13 +25,14 @@
 //! by its timeout (`AskSupport.scala:728-745`).
 
 use std::{
+  error::Error,
   panic::{self, panic_any, AssertUnwindSafe},
   sync::{Arc, Mutex},
   thread,
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::{pattern::AskError, routing::TimeoutException};
+use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behaviors, SupervisorStrategy},
@@ -64,10 +65,10 @@ impl Kept {
   }
 }
 
-fn outcome(result: Result<String, TimeoutException>) -> String {
+fn outcome(result: Result<String, Arc<dyn Error + Send + Sync>>) -> String {
   match result {
     | Ok(reply) => format!("reply: {reply}"),
-    | Err(error) => error.message().to_owned(),
+    | Err(error) => error.to_string(),
   }
 }
 

@@ -19,9 +19,9 @@
 //!
 //! Covers all 6 upstream cases for `IgnoreActorRef` / `ActorSystem::ignore_ref`.
 
-use std::time::Duration;
+use std::{error::Error, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::{pattern::AskError, routing::TimeoutException, timing::timeout::Timeout};
+use fraktor_actor_kernel::kernel::{pattern::AskError, timing::timeout::Timeout};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::{classic::ClassicActorRefOps, typed::TypedActorRefOps},
@@ -59,7 +59,7 @@ fn ask_forward_behavior(ask_me_ref: ActorRef<Request>, probe: ActorRef<i32>, ask
       &ask_me_ref,
       ask_timeout,
       |reply_to| Request { reply_to },
-      |res: Result<i32, TimeoutException>| match res {
+      |res: Result<i32, Arc<dyn Error + Send + Sync>>| match res {
         | Ok(res) => res,
         | Err(ex) => panic!("ask failed: {ex}"),
       },

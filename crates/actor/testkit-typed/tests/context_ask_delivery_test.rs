@@ -24,6 +24,7 @@
 //! outcome that needs a tick never arrives.
 
 use std::{
+  error::Error,
   panic::panic_any,
   sync::{mpsc, Arc, Mutex},
   thread::{self, ThreadId},
@@ -37,7 +38,6 @@ use fraktor_actor_kernel::kernel::{
     setup::{ActorSystemSetup, BootstrapSetup},
   },
   dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
-  routing::TimeoutException,
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_actor_typed::{
@@ -106,10 +106,10 @@ impl DispatcherExecutorFactory for Overtaking {
   }
 }
 
-fn outcome(result: Result<u32, TimeoutException>) -> String {
+fn outcome(result: Result<u32, Arc<dyn Error + Send + Sync>>) -> String {
   match result {
     | Ok(reply) => format!("reply {reply}"),
-    | Err(error) => error.message().to_owned(),
+    | Err(error) => error.to_string(),
   }
 }
 
