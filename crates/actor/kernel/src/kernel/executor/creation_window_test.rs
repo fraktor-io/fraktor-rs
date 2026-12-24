@@ -19,11 +19,14 @@
 //! parent, the end of its parent, what comes when its dispatcher fails to register
 //! it, and what comes before its parent starts it or throws it away.
 
-use super::pooled_ticket_test::{executor_under, executor_with, pooled_executor, Counter, Handling, HeldPool};
+use super::pooled_ticket_test::{
+  executor_not_started, executor_under, executor_with, pooled_executor, Counter, Handling, HeldPool,
+};
 use super::*;
 use crate::kernel::actor::dead_letter::{AnyDeadLetter, SuppressedDeadLetter};
 use crate::kernel::actor::deploy::GroupKind;
 use crate::kernel::actor::logging::{EventSink, LogEvent};
+use crate::kernel::actor::setup::ActorSystemSetup;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::dispatch::{Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID};
@@ -503,6 +506,35 @@ fn a_pool_that_panics_for_an_inherited_suspend_does_not_fail_the_creator() {
   while pool.run_next() {}
   assert!(executor.is_terminated(), "the system ends with the child");
   assert_eq!(created.load(Ordering::SeqCst), 0, "nothing creates the actor");
+}
+
+/// What the pool throws leaves the start of the guardian, and there is no system
+/// then (`ActorRefProvider.scala:589`, `dungeon/Dispatch.scala:130-134`). In Pekko
+/// nothing ever runs the mailbox (`dispatch/Dispatcher.scala:146-171`). Here the
+/// end of the system runs it, and does not create the guardian.
+#[test]
+fn a_guardian_that_its_dispatcher_cannot_start_is_never_created() {
+  let (pool, created) = (HeldPool::default(), Arc::new(AtomicUsize::new(0)));
+  let counter = Arc::clone(&created);
+  let guardian = Props::new(move || {
+    counter.fetch_add(1, Ordering::SeqCst);
+    Counter(Arc::default())
+  });
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers);
+  let (boundary, locks) = (Arc::new(ChannelBoundary::new()), Arc::new(StdLockFactory));
+  let executor = executor_not_started(Some(guardian), "GuardianWithoutThread", &boundary, setup, locks);
+  let no_thread = || std_panic::resume_unwind(Box::new("the pool has no thread"));
+  pool.next.lock().unwrap().push_back(Handling::Call(Box::new(no_thread)));
+
+  let started = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| executor.start_user_guardian()));
+
+  assert!(started.is_err(), "the panic reaches whoever starts the system");
+  executor.begin_termination();
+  while pool.run_next() {}
+  assert!(executor.is_terminated(), "the system ends with its guardian");
+  assert_eq!(created.load(Ordering::SeqCst), 0, "nothing creates the guardian");
 }
 
 /// Creates an actor through each entry of `/user`, one started at once and one

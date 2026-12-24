@@ -44,6 +44,11 @@ impl StashOverflowException {
     }
   }
 
+  /// Creates the failure of a buffer that says itself what did not fit.
+  pub(crate) fn with_message(message: &str) -> Self {
+    Self { message: String::from(message) }
+  }
+
   /// Returns the description of the failure.
   pub fn message(&self) -> &str {
     &self.message

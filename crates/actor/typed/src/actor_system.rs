@@ -53,7 +53,7 @@ use crate::{
   eventstream::{EventStream, EventStreamCommand},
   extension::{ExtensionId, TypedExtensionRegistry, TypedExtensionsSetup},
   internal::{
-    adapter::{actor::ActorAdapter, classic::ClassicRef, logger::SystemActorLogger},
+    adapter::{actor::ActorAdapter, classic::ClassicRef, guardian::GuardianStart, logger::SystemActorLogger},
     receptionist::ServiceKeySerializer,
     MiscMessageSerializer,
   },
@@ -85,9 +85,11 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// # Panics
   ///
-  /// Panics when `name` is not a valid system name, or when the kernel
-  /// cannot start the system, such as when the platform refuses the thread
-  /// of the scheduler, as Pekko's constructor throws.
+  /// Panics when `name` is not a valid system name, or when `guardian_behavior`
+  /// cannot start: it is `same` or `unhandled`, or it has already stopped
+  /// (`ActorSystem.scala:305-306`). Also panics when the kernel cannot start the
+  /// system, such as when the platform refuses the thread of the scheduler, as
+  /// Pekko's constructor throws.
   pub fn new(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>) -> Self {
     Self::with_setup(guardian_behavior, name, boundary, ActorSystemSetup::empty())
   }
@@ -102,9 +104,11 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// # Panics
   ///
-  /// Panics when `name` is not a valid system name, or when the kernel
-  /// cannot start the system, such as when the platform refuses the thread
-  /// of the scheduler, as Pekko's constructor throws.
+  /// Panics when `name` is not a valid system name, or when `guardian_behavior`
+  /// cannot start: it is `same` or `unhandled`, or it has already stopped
+  /// (`ActorSystem.scala:305-306`). Also panics when the kernel cannot start the
+  /// system, such as when the platform refuses the thread of the scheduler, as
+  /// Pekko's constructor throws.
   pub fn with_setup(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -121,12 +125,16 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// Mirrors `ActorSystem(guardianBehavior, name, config, guardianProps)`
   /// (`ActorSystem.scala:240-241`).
   ///
+  /// The behavior starts with a message that follows the start of the system,
+  /// and this message needs a place in the mailbox. On a system that its
+  /// callers drive, nothing empties the mailbox before that. If the
+  /// extensions have filled a bounded one, the behavior never starts.
+  ///
   /// # Panics
   ///
-  /// Panics when `name` is not a valid system name, or when the kernel
-  /// refuses the guardian's props, such as a mailbox that is not
-  /// configured, or cannot start the system, such as when the platform
-  /// refuses the thread of the scheduler, as Pekko's constructor throws.
+  /// Panics as [`new`](Self::new) does, or when the kernel refuses the
+  /// guardian's props, such as a mailbox that is not configured, as Pekko's
+  /// constructor throws.
   pub fn with_props(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -141,14 +149,13 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// choose.
   ///
   /// Mirrors `ActorSystem(guardianBehavior, name, setup, guardianProps)`
-  /// (`ActorSystem.scala:247-253`).
+  /// (`ActorSystem.scala:247-253`). What [`with_props`](Self::with_props)
+  /// says about a bounded mailbox holds here too.
   ///
   /// # Panics
   ///
-  /// Panics when `name` is not a valid system name, or when the kernel
-  /// refuses the guardian's props or cannot start the system, such as when
-  /// the platform refuses the thread of the scheduler, as Pekko's
-  /// constructor throws.
+  /// Panics as [`new`](Self::new) does, or when the kernel refuses the
+  /// guardian's props, as Pekko's constructor throws.
   pub fn with_setup_and_props(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -164,9 +171,8 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// # Panics
   ///
-  /// The error stands for the extensions only. This panics when `name` is not
-  /// a valid system name, or when the kernel cannot start the system, such as
-  /// when the platform refuses the thread of the scheduler.
+  /// The error stands for the extensions only. This panics in every other case
+  /// in which [`new`](Self::new) does.
   pub fn try_with_setup(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -185,7 +191,9 @@ impl<T: Send + 'static> ActorSystem<T> {
   ) -> Result<Self, ExtensionError> {
     let setup = Receptionist::preparation().prepend_to(setup);
     let setup = Self::typed_serialization_setup().prepend_to(setup);
-    let guardian = ActorAdapter::props_with(guardian_behavior, &guardian_props.into());
+    let guardian_behavior = guardian_behavior.validate_as_initial();
+    assert!(guardian_behavior.is_alive(), "the guardian behavior {guardian_behavior:?} has already stopped");
+    let guardian = ActorAdapter::guardian_props(guardian_behavior, &guardian_props.into());
     let classic = ClassicActorSystem::try_with_guardian_init(name, boundary, setup, guardian, |classic| {
       let untyped = classic.to_typed()?;
       if let Some(ext_setup) = untyped.settings().setup().get::<TypedExtensionsSetup>() {
@@ -193,7 +201,9 @@ impl<T: Send + 'static> ActorSystem<T> {
       }
       Ok(())
     })?;
-    Ok(Self::from_classic(classic))
+    let system = Self::from_classic(classic);
+    system.guardian.unsafe_upcast().tell(GuardianStart);
+    Ok(system)
   }
 
   fn typed_serialization_setup() -> SerializationSetup {

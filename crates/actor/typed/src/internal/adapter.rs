@@ -28,6 +28,7 @@ pub(crate) mod ask;
 pub(crate) mod carried;
 pub(crate) mod classic;
 mod erased_watch_message;
+pub(crate) mod guardian;
 mod kernel_actor_system_view;
 pub(crate) mod logger;
 pub(crate) mod pipe;

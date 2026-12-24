@@ -31,6 +31,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException;
+use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId, ExtensionPreparation};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -532,4 +533,88 @@ fn a_guardian_on_router_props_is_created() {
     props,
   );
   let _terminated = system.terminate();
+}
+
+/// A start that fails ends the system (`ActorSystem.scala:1107-1111`), and with
+/// it the guardian it was given. Pekko starts that one before the loggers and
+/// the extensions (`ActorRefProvider.scala:620-627`), so it runs and stops like
+/// any other actor.
+#[test]
+fn a_start_that_fails_ends_the_system_and_its_guardian() {
+  let log = Log::default();
+  let guardian = log.clone();
+  let mut end = None;
+  let started = ActorSystem::try_with_guardian_init(
+    "FailedStart",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty(),
+    Props::new(move || Guardian { log: guardian.clone() }),
+    |system| {
+      end = Some(system.when_terminated());
+      Err(ExtensionError::new("RuntimeException", "the extension fails"))
+    },
+  );
+
+  assert!(started.is_err());
+  let end = end.expect("the start reached the extensions");
+  assert!(matches!(end.result(), Some(Ok(_))), "the system has ended");
+  assert_eq!(log.entries(), ["guardian:pre_start", "child:pre_start", "child:post_stop", "guardian:post_stop"]);
+}
+
+struct PreparationExt;
+
+impl Extension for PreparationExt {}
+
+struct PreparationExtId;
+
+impl ExtensionId for PreparationExtId {
+  type Ext = PreparationExt;
+
+  fn create_extension(&self, _system: &mut ActorSystem) -> Result<PreparationExt, ExtensionError> {
+    Ok(PreparationExt)
+  }
+}
+
+struct RecordingGuardian {
+  log: Log,
+}
+
+impl Actor for RecordingGuardian {
+  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.log.push("guardian:pre_start");
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(word) = message.downcast_ref::<&'static str>() {
+      self.log.push(*word);
+    }
+    Ok(())
+  }
+}
+
+#[test]
+fn a_caller_driven_guardian_stays_deferred_when_messaged_during_preparation() {
+  let log = Log::default();
+  let guardian_log = log.clone();
+  let setup = ActorSystemSetup::empty().with_setup(ExtensionPreparation::new::<PreparationExtId>(|system| {
+    let guardian = system.resolve_actor_ref(&system.dead_letters().path().parent().with_child("user"));
+    guardian.tell("early", guardian.no_sender());
+    Ok(())
+  }));
+  let mut system = ActorSystem::with_guardian(
+    "CallerDrivenDeferredGuardian",
+    Arc::new(ChannelBoundary::new()),
+    setup,
+    Props::new(move || RecordingGuardian { log: guardian_log.clone() }),
+  );
+
+  assert!(
+    log.entries().is_empty(),
+    "caller-driven guardian must not run during construction even when messaged in preparation"
+  );
+
+  system.run_until_idle();
+  assert_eq!(log.entries(), ["guardian:pre_start", "early"]);
+  drop(system.terminate());
 }

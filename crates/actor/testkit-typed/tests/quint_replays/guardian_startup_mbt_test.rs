@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays `guardian_startup.qnt` on the start of a typed system.
+//!
+//! The constructor has a thread of its own. An extension holds it while the system
+//! is loading, until the replay says how that ends. The replay also runs what the
+//! dispatchers are given. The guardian has a dispatcher for itself, and each of its
+//! runs is a step. After every step the replay runs whatever the others have.
+
+use std::{
+  collections::BTreeSet,
+  convert::Infallible,
+  io, result,
+  sync::{
+    mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    Arc, Mutex,
+  },
+  thread::{self, JoinHandle},
+  time::{Duration, Instant},
+};
+
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    actor_system::{configuration::LoggingSettings, termination::TerminationFuture, WeakActorSystem},
+    dead_letter::DeadLetter,
+    extension::ExtensionError,
+    logging::LogLevel,
+    setup::ActorSystemSetup,
+  },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
+  event::EventClass,
+};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  actor_system::ActorSystem,
+  behavior::{Behavior, Behaviors},
+  eventstream::DeadLetter as TypedDeadLetter,
+  extension::{Extension, ExtensionId, TypedExtensionsSetup},
+  props::Props,
+};
+use fraktor_testkit_typed::TestKitSettings;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, State, Step,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+  runs::Runs,
+  walks::{Recorder, Walks, SAMPLES, SEED},
+};
+
+const SPEC: &str = "../typed/specs/guardian_startup.qnt";
+const STEPS: usize = 12;
+const GUARDIAN: &str = "guardian-dispatcher";
+
+/// Fields of the spec's state that a user, an extension or a dispatcher sees.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+struct Observed {
+  ready: bool,
+  started: bool,
+  seen: Vec<i64>,
+  dead: Vec<i64>,
+  ended: bool,
+}
+
+/// What an extension can keep of the system that loads it.
+struct Handles {
+  classic: WeakActorSystem,
+  guardian: ActorRef<i64>,
+  end: TerminationFuture,
+}
+
+struct Loaded;
+
+impl Extension for Loaded {}
+
+/// An extension whose loading ends as the replay says.
+struct Held {
+  loads: Sender<Handles>,
+  verdicts: Mutex<Receiver<bool>>,
+}
+
+impl ExtensionId for Held {
+  type Ext = Loaded;
+
+  fn create_extension(&self, system: &ActorSystem<Infallible>) -> result::Result<Loaded, ExtensionError> {
+    let guardian = system.guardian().unsafe_upcast();
+    let handles = Handles { classic: system.classic().downgrade(), guardian, end: system.when_terminated() };
+    drop(self.loads.send(handles));
+    let is_loaded = self.verdicts.lock().unwrap().recv().unwrap_or(false);
+    is_loaded.then_some(Loaded).ok_or_else(|| ExtensionError::new("RuntimeException", "the extension fails"))
+  }
+}
+
+/// A system whose start and whose guardian the replay takes step by step. A constructor
+/// that is still loading when this goes gets no verdict, and fails.
+struct Startup {
+  guardian: Runs,
+  others: Runs,
+  /// The system holds the other end, in its extension.
+  loads: Receiver<Handles>,
+  verdicts: Sender<bool>,
+  constructor: Option<JoinHandle<ActorSystem<i64>>>,
+  handles: Handles,
+  system: Option<ActorSystem<i64>>,
+  sent: i64,
+  record: Arc<Mutex<Observed>>,
+}
+
+impl Startup {
+  fn new() -> Self {
+    let (loading, loads) = mpsc::channel();
+    let (verdicts, held) = mpsc::channel();
+    let (guardian, others, record) = (Runs::default(), Runs::default(), Arc::default());
+    let behavior = Self::behavior(&record);
+    let extension = Held { loads: loading, verdicts: Mutex::new(held) };
+    let mut dispatchers = Dispatchers::with_defaults();
+    for (id, runs) in [(GUARDIAN, &guardian), (DEFAULT_DISPATCHER_ID, &others), (INTERNAL_DISPATCHER_ID, &others)] {
+      dispatchers = dispatchers.with_executor(id, Arc::new(runs.clone()), Throughput::new(1));
+    }
+    let extensions = TypedExtensionsSetup::new().with_library_extension(extension);
+    let logging = LoggingSettings::defaults().with_log_level(LogLevel::Error);
+    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(logging);
+    let setup = setup.with_setup(dispatchers).with_setup(extensions);
+    let constructor = thread::spawn(move || {
+      let props = Props::empty().with_dispatcher_from_config(GUARDIAN);
+      ActorSystem::with_setup_and_props(behavior, "GuardianStartup", Arc::new(ChannelBoundary::new()), setup, props)
+    });
+    let deadline = Instant::now() + Self::dilated(10_000);
+    let handles = loop {
+      // The constructor waits for the logger, which runs on the default dispatcher.
+      while others.run_next() {}
+      if let Ok(handles) = loads.recv_timeout(Self::dilated(1)) {
+        break handles;
+      }
+      assert!(Instant::now() < deadline, "the constructor does not come to the extension");
+    };
+    Self::listen(&handles.classic, &record);
+    let constructor = Some(constructor);
+    Self { guardian, others, loads, verdicts, constructor, handles, system: None, sent: 0, record }
+  }
+
+  /// The behavior that a user gives the system.
+  fn behavior(record: &Arc<Mutex<Observed>>) -> Behavior<i64> {
+    let record = Arc::clone(record);
+    Behaviors::setup(move |_ctx| {
+      record.lock().unwrap().started = true;
+      let record = Arc::clone(&record);
+      Behaviors::receive_message(move |number: i64| {
+        record.lock().unwrap().seen.push(number);
+        Behaviors::same()
+      })
+    })
+  }
+
+  fn listen(classic: &WeakActorSystem, record: &Arc<Mutex<Observed>>) {
+    let record = Arc::clone(record);
+    let listener = classic.function_ref("dead-letters", move |_: Option<&ClassicActorRef>, event| {
+      let letter = event.downcast_ref::<DeadLetter>().expect("a dead letter").clone();
+      record.lock().unwrap().dead.extend(TypedDeadLetter::from_classic(letter).with_message(|number: &i64| *number));
+    });
+    let bus = classic.event_stream().expect("the system runs");
+    assert!(bus.subscribe(Some(listener), EventClass::of::<DeadLetter>()), "the system publishes its dead letters");
+  }
+
+  fn dilated(millis: u64) -> Duration {
+    TestKitSettings::new().dilated(Duration::from_millis(millis))
+  }
+
+  fn step(&mut self, action: &str) -> Result {
+    match action {
+      | "tells" => {
+        self.sent += 1;
+        match &self.system {
+          | Some(system) => system.tell(self.sent),
+          | None => self.handles.guardian.tell(self.sent),
+        }
+      },
+      | "starts" => {
+        self.verdicts.send(true).map_err(io::Error::other)?;
+        let constructor = self.constructor.take().ok_or_else(|| io::Error::other("the system starts once"))?;
+        self.system = Some(constructor.join().map_err(|_| io::Error::other("the constructor throws"))?);
+      },
+      | "fails" => {
+        if !self.fail() {
+          return Err(io::Error::other("the system does not end").into());
+        }
+        // The system has gone, and all of its work with it.
+        return Ok(());
+      },
+      | "asks" => drop(self.handles.classic.terminate()),
+      | "runs" => {
+        if !self.guardian.run_next() {
+          return Err(io::Error::other("the guardian has no run").into());
+        }
+      },
+      | "over" => return Ok(()),
+      | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
+    }
+    self.run_the_others();
+    Ok(())
+  }
+
+  fn run_the_others(&self) {
+    self.handles.classic.run_until_idle();
+    while self.others.run_next() {
+      self.handles.classic.run_until_idle();
+    }
+  }
+
+  /// Lets the start fail. The constructor then runs whatever is left to do. Returns
+  /// whether the system goes.
+  fn fail(&self) -> bool {
+    self.verdicts.send(false).ok();
+    let end = self.loads.recv_timeout(Self::dilated(10_000));
+    // The runs were given to the dispatchers, too.
+    while self.guardian.run_next() || self.others.run_next() {}
+    matches!(end, Err(RecvTimeoutError::Disconnected))
+  }
+
+  fn observed(&self) -> Observed {
+    let record = self.record.lock().unwrap().clone();
+    Observed { ready: !self.guardian.is_empty(), ended: self.handles.end.is_completed(), ..record }
+  }
+}
+
+struct Replay(Option<Startup>);
+
+impl Driver for Replay {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    let action = step.action_taken.as_str();
+    if action.starts_with("init") {
+      self.0 = Some(Startup::new());
+      return Ok(());
+    }
+    self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?.step(action)
+  }
+}
+
+impl State<Replay> for Observed {
+  fn from_driver(replay: &Replay) -> Result<Self> {
+    let startup = replay.0.as_ref().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
+    Ok(startup.observed())
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec.
+fn replay(init: &str) -> Walks {
+  let (recorder, walks) = Recorder::over(Replay(None));
+  let gen_config = RunConfig {
+    spec: SPEC.to_owned(),
+    main: None,
+    init: Some(init.to_owned()),
+    step: None,
+    max_samples: Some(SAMPLES),
+    max_steps: Some(STEPS),
+    seed: SEED.to_owned(),
+  };
+  let outcome = run_test(recorder, Config { test_name: format!("guardian_startup {init}"), gen_config });
+  walks.finish(outcome)
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn guardian_startup_matches_quint_spec() {
+  let walks = replay("init");
+  assert!(walks.divergences.is_empty(), "the system diverges at {:?}", walks.divergences);
+  let actions = ["init", "tells", "starts", "fails", "asks", "runs", "over"];
+  assert_eq!(walks.actions, BTreeSet::from(actions.map(str::to_owned)), "the walks take every action");
+}
+
+/// Each broken rule must part from the system, and only where that rule shows.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn guardian_startup_rejects_each_mutant() {
+  /// An action, and the fields that differ after it.
+  type Way = (&'static str, &'static [&'static str]);
+  let mutants: [(&str, &[Way]); 4] = [
+    ("initWaitsForTheSystem", &[("initWaitsForTheSystem", &["ready"])]),
+    ("initStartsAtOnce", &[("fails", &["started"]), ("runs", &["seen", "started"]), ("runs", &["started"])]),
+    ("initForgetsTheEarly", &[("runs", &["seen"])]),
+    ("initPutsTheEarlyBehind", &[("runs", &["ready", "seen"]), ("runs", &["seen"])]),
+  ];
+  for (init, ways) in mutants {
+    let ways = ways.iter().map(|&(action, fields)| (action.to_owned(), fields.iter().map(|&f| f.to_owned()).collect()));
+    assert_eq!(replay(init).divergences, ways.collect(), "`{init}`");
+  }
+}

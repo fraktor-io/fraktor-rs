@@ -53,6 +53,11 @@ impl ActorSystem {
   /// [`GuardianSupervisorStrategy`](crate::kernel::actor::supervision::GuardianSupervisorStrategy)
   /// of `setup` is not used: the guardian supervises its children itself.
   ///
+  /// The guardian starts before the loggers and the extensions
+  /// (`ActorRefProvider.scala:620-627`). On a dispatcher with threads it can
+  /// run before this returns, and the start can fail if it stops at once. On a
+  /// system that its callers drive, it first runs after this has returned.
+  ///
   /// # Panics
   ///
   /// Panics as [`with_setup`](Self::with_setup) does.
@@ -61,7 +66,9 @@ impl ActorSystem {
       .unwrap_or_else(|error| panic!("the library extensions failed to load: {error}"))
   }
 
-  /// Creates a system with `guardian`, running `after_library_extensions` before starting it.
+  /// Creates a system with `guardian` and runs `after_library_extensions` as
+  /// the last part of its start. If that fails, the system ends, and the
+  /// guardian with it.
   #[doc(hidden)]
   pub fn try_with_guardian_init(
     name: &str,
@@ -72,7 +79,7 @@ impl ActorSystem {
   ) -> Result<Self, ExtensionError> {
     let system =
       Self::start(name, boundary, setup, Some(guardian)).try_with_library_extensions(after_library_extensions)?;
-    Executor::lend(&system.executor, |executor| executor.start_user_guardian());
+    Executor::lend(&system.executor, |executor| executor.offer_user_guardian());
     Ok(system)
   }
 

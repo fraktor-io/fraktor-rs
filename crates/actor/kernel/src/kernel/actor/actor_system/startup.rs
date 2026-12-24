@@ -297,14 +297,17 @@ impl ActorSystem {
       setup,
       extensions,
     };
+    // LocalActorRefProvider.init starts the guardian before the default
+    // loggers (ActorRefProvider.scala:620-627).
+    Executor::lend(&system.executor, |executor| executor.start_user_guardian());
     // A system whose typed use is fixed at creation prepares the extension on
     // every host here: the logging filter cannot reach the system, and the
-    // configured loggers are the first user actors. Being the only caller,
-    // preparation never meets a concurrent first access. Pekko loads the
-    // receptionist with the library extensions after the loggers
-    // (ActorSystem.scala:1095-1104, actor-typed reference.conf:20-21). A
-    // panicking factory unwinds out of the constructor, and dropping the
-    // half-started system terminates it.
+    // configured loggers come later. Only a guardian that was given to the
+    // system can meet it with an access of its own, and it then waits as any
+    // concurrent first access does. Pekko loads the receptionist with the
+    // library extensions after the loggers (ActorSystem.scala:1095-1104,
+    // actor-typed reference.conf:20-21). A panicking factory unwinds out of
+    // the constructor, and dropping the half-started system terminates it.
     if let Some(preparation) = system.setup.get::<ExtensionPreparation>().cloned() {
       if let Err(error) = preparation.run(&system) {
         let message = format!("extension preparation failed: {error}");
