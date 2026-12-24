@@ -328,9 +328,10 @@ impl Actor for Notes {
 }
 
 /// One thread runs an actor of the calling-thread dispatcher. Its run has
-/// looked for a message for the last time when another thread sends one and then
-/// stops `/user`. The first thread takes the next run by itself, and is in no
-/// run frame between the two (#2532).
+/// looked for a message for the last time when it enqueues another message for
+/// itself (giving it a next run in hand under per-thread calling-thread queues,
+/// #2613) while another thread stops `/user`. The first thread takes the next
+/// run by itself, and is in no run frame between the two (#2532).
 #[test]
 fn a_reserved_end_waits_for_the_next_run_that_a_calling_thread_has_in_hand() {
   let executor = hand_driven_executor("CallingThreadRun");
@@ -340,14 +341,14 @@ fn a_reserved_end_waits_for_the_next_run_that_a_calling_thread_has_in_hand() {
   let actor = executor.try_spawn_system_actor(on_the_calling_thread(props), "notes").unwrap();
   executor.run_until_idle();
 
-  let (other_system, other_actor) = (Arc::clone(&executor), actor.clone());
+  let (other_system, late) = (Arc::clone(&executor), actor.clone());
   after_the_last_look(move || {
+    late.tell("late", late.no_sender());
     let other_thread = thread::spawn(move || {
-      other_actor.tell("late", other_actor.no_sender());
       Executor::lend(&other_system, |executor| executor.stop(&executor.user_guardian().clone()));
       assert!(!end_has_started(&other_system), "the first thread runs the actor");
     });
-    other_thread.join().expect("the other thread sends its message and stops `/user`");
+    other_thread.join().expect("the other thread stops `/user`");
   });
   actor.tell("first", actor.no_sender());
 
