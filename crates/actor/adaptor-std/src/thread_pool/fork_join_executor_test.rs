@@ -248,7 +248,7 @@ fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
     started: AtomicU64::new(0),
   });
   let (sent, received) = channel();
-  shared.lock().enqueue_or_spawn(Some(0), Runnable::new(move || sent.send(thread_name()).unwrap()));
+  shared.lock().submit(Some(0), Runnable::new(move || sent.send(thread_name()).unwrap()), |_| Ok(())).unwrap();
 
   assert!(shared.needs_a_worker());
   shared.lock().shut_down();

@@ -32,7 +32,7 @@ use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 
 use super::{
   fork_join_config::ForkJoinConfig,
-  fork_join_state::{EnqueueAction, ForkJoinState},
+  fork_join_state::ForkJoinState,
   worker_loop::{run_tasks, Task},
 };
 
@@ -116,28 +116,15 @@ impl ForkJoinExecutor {
 }
 
 impl DispatcherExecutor for ForkJoinExecutor {
+  /// The lock stays held while a lazy worker thread starts, matching
+  /// [`ThreadPoolExecutor`](super::ThreadPoolExecutor): if the OS refuses the
+  /// thread and no worker is live, the submitted task is rejected without
+  /// stranding concurrent submissions.
   fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
     let origin = self.shared.current_slot();
-    let mut state = self.shared.lock();
-    if state.is_shutdown() {
-      return Err(RejectedExecution::new(task));
-    }
-    let action = state.enqueue_or_spawn(origin, task);
-    drop(state);
-    match action {
-      | EnqueueAction::None => {},
-      | EnqueueAction::Wake => self.shared.available.notify_one(),
-      | EnqueueAction::Spawn(slot) => {
-        if let Err(error) = Shared::start_thread(&self.shared, slot) {
-          let mut state = self.shared.lock();
-          state.spawn_failed(slot);
-          if !state.has_live_worker() {
-            if let Some(rejected) = state.claim(slot) {
-              return Err(RejectedExecution::new(rejected).with_cause(Box::new(error)));
-            }
-          }
-        }
-      },
+    let wakes = self.shared.lock().submit(origin, task, |slot| Shared::start_thread(&self.shared, slot))?;
+    if wakes {
+      self.shared.available.notify_one();
     }
     Ok(())
   }
@@ -185,13 +172,12 @@ impl Shared {
   }
 
   /// Replaces a panicked worker thread on `slot` if the pool still needs
-  /// workers; otherwise releases `slot` so a later task can spawn again.
+  /// workers. Returns `true` only when a replacement thread starts and takes
+  /// over `slot`; when `false`, the current thread retains ownership of `slot`
+  /// and continues `run_tasks` (which calls `leave(slot)` if the pool is shut
+  /// down and empty).
   fn replace_after_panic(self: &Arc<Self>, slot: usize) -> bool {
-    if self.needs_a_worker() && Self::start_thread(self, slot).is_ok() {
-      return true;
-    }
-    self.lock().leave(slot);
-    false
+    self.needs_a_worker() && Self::start_thread(self, slot).is_ok()
   }
 
   /// Whether a worker is still needed. The lock is free again when this

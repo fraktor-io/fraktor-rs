@@ -99,7 +99,12 @@ impl DispatcherExecutor for ThreadPoolExecutor {
     match outcome {
       | SubmitOutcome::Started => {},
       | SubmitOutcome::Queued => self.shared.available.notify_one(),
-      | SubmitOutcome::RunOnCaller(task) => task.run(),
+      | SubmitOutcome::RunOnCaller(task) => {
+        if self.shared.lock().is_shutdown() {
+          return Err(RejectedExecution::new(task));
+        }
+        task.run();
+      },
     }
     Ok(())
   }

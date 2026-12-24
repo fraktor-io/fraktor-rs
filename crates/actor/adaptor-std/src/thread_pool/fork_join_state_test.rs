@@ -14,11 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::sync::{Arc, Mutex};
+use std::{
+  io,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+  },
+};
 
 use fraktor_actor_port::{executor::TaskPeekingMode, Runnable};
 
-use super::{EnqueueAction, ForkJoinState};
+use super::ForkJoinState;
 
 fn fifo_state(workers: usize) -> ForkJoinState {
   ForkJoinState::with_peeking_mode(workers, TaskPeekingMode::Fifo)
@@ -29,8 +35,7 @@ fn each_submission_of_a_burst_signals_a_sleeping_worker_of_its_own() {
   let mut state = fifo_state(4);
   (0..4).for_each(|slot| state.fall_asleep(slot));
 
-  let signals: Vec<_> =
-    (0..5).map(|_| matches!(state.enqueue_or_spawn(None, Runnable::new(|| {})), EnqueueAction::Wake)).collect();
+  let signals: Vec<_> = (0..5).map(|_| state.submit(None, Runnable::new(|| {}), |_| Ok(())).unwrap()).collect();
 
   assert_eq!(signals, [true, true, true, true, false]);
 }
@@ -39,13 +44,13 @@ fn each_submission_of_a_burst_signals_a_sleeping_worker_of_its_own() {
 fn a_left_over_signal_under_way_serves_the_next_submission() {
   let mut state = fifo_state(3);
   (0..3).for_each(|slot| state.fall_asleep(slot));
-  assert_eq!(state.enqueue_or_spawn(None, Runnable::new(|| {})), EnqueueAction::Wake);
+  assert!(state.submit(None, Runnable::new(|| {}), |_| Ok(())).unwrap());
   state.wake_up();
-  assert_eq!(state.enqueue_or_spawn(Some(0), Runnable::new(|| {})), EnqueueAction::Wake);
+  assert!(state.submit(Some(0), Runnable::new(|| {}), |_| Ok(())).unwrap());
   assert!(state.claim(0).is_some());
   assert!(state.claim(0).is_some());
 
-  assert_eq!(state.enqueue_or_spawn(None, Runnable::new(|| {})), EnqueueAction::None);
+  assert!(!state.submit(None, Runnable::new(|| {}), |_| Ok(())).unwrap());
 }
 
 #[test]
@@ -60,7 +65,7 @@ fn a_pool_is_full_only_while_no_worker_is_free() {
 
   state.fall_asleep(1);
   assert!(!state.is_at_full_throttle(), "a worker sleeps");
-  assert_eq!(state.enqueue_or_spawn(None, Runnable::new(|| {})), EnqueueAction::Wake);
+  assert!(state.submit(None, Runnable::new(|| {}), |_| Ok(())).unwrap());
   assert!(state.is_at_full_throttle(), "the signalled worker is on its way to the task");
   state.wake_up();
   assert!(state.is_at_full_throttle());
@@ -75,10 +80,27 @@ fn a_pool_is_full_only_while_no_worker_is_free() {
 #[test]
 fn enqueue_lazily_spawns_up_to_parallelism_and_reuses_left_slots() {
   let mut state = fifo_state(2);
+  let mut spawned = Vec::new();
   assert!(!state.has_live_worker());
-  assert_eq!(state.enqueue_or_spawn(None, Runnable::new(|| {})), EnqueueAction::Spawn(0));
-  assert_eq!(state.enqueue_or_spawn(None, Runnable::new(|| {})), EnqueueAction::Spawn(1));
-  assert_eq!(state.enqueue_or_spawn(None, Runnable::new(|| {})), EnqueueAction::None);
+  assert!(!state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap());
+  assert!(!state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap());
+  assert!(!state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap());
+  assert_eq!(spawned, vec![0, 1]);
 
   state.arrive(0);
   state.arrive(1);
@@ -86,8 +108,36 @@ fn enqueue_lazily_spawns_up_to_parallelism_and_reuses_left_slots() {
   state.leave(1);
   state.fall_asleep(0);
   // Wakes sleeping slot 0 first, then spawns slot 1 on burst.
-  assert_eq!(state.enqueue_or_spawn(None, Runnable::new(|| {})), EnqueueAction::Wake);
-  assert_eq!(state.enqueue_or_spawn(None, Runnable::new(|| {})), EnqueueAction::Spawn(1));
+  assert!(state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap());
+  assert!(!state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap());
+  assert_eq!(spawned, vec![0, 1, 1]);
+}
+
+#[test]
+fn failed_lazy_spawn_with_no_live_worker_rejects_exact_task_without_stranding() {
+  let mut state = fifo_state(2);
+  let ran = Arc::new(AtomicBool::new(false));
+  let flag = Arc::clone(&ran);
+  let rejected = state
+    .submit(None, Runnable::new(move || flag.store(true, Ordering::SeqCst)), |_| {
+      Err(io::Error::new(io::ErrorKind::WouldBlock, "thread limit"))
+    })
+    .unwrap_err();
+
+  assert!(!state.has_live_worker());
+  assert!(state.claim(0).is_none(), "no task should be stranded in the queue");
+  rejected.into_task().run();
+  assert!(ran.load(Ordering::SeqCst), "the exact submitted task was returned");
 }
 
 #[test]
@@ -96,7 +146,7 @@ fn lifo_peeking_mode_claims_newest_local_task_first() {
   let order = Arc::new(Mutex::new(Vec::new()));
   for id in [1, 2, 3] {
     let order = Arc::clone(&order);
-    state.enqueue_or_spawn(Some(0), Runnable::new(move || order.lock().unwrap().push(id)));
+    state.submit(Some(0), Runnable::new(move || order.lock().unwrap().push(id)), |_| Ok(())).unwrap();
   }
   while let Some(task) = state.claim(0) {
     task.run();
