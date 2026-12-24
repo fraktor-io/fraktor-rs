@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_stash_capacity.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_stash_capacity_contract.qnt",
   "main": "persistence_stash_capacity",
   "invariant": "invariant",
   "max_steps": 4,

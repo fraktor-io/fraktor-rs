@@ -207,7 +207,7 @@ fn step_start(driver: &mut Driver, recovery_none: bool) -> String {
   config.recovery = if recovery_none { Recovery::None } else { Recovery::Default };
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
   config.replay_page_size = 10;
-  config.stash_capacity = NonZeroU64::new(2).unwrap();
+  config.stash_capacity = Some(NonZeroU64::new(2).unwrap());
   let backoff = JournalFailureBackoff::new(Duration::from_millis(1), Duration::from_millis(1)).unwrap();
   config.journal_failure_policy = JournalFailurePolicy::RestartWithBackoff(backoff);
   driver.incarnation = 1;

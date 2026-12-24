@@ -62,7 +62,7 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
   ) -> Self {
     let persistence_id = persistence_id.into();
     assert!(persistence_id.chars().any(|c| c > ' '), "persistenceId must not be empty");
-    let mut persistence = PersistenceConfig::new(persistence_id.clone());
+    let mut persistence = PersistenceConfig::typed(persistence_id.clone());
     persistence.recovery = Recovery::Custom {
       from_snapshot: SnapshotSelectionCriteria::NONE,
       to_sequence_nr: u64::MAX,
@@ -90,11 +90,12 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
     self
   }
 
-  /// Limits the commands that wait during recovery or a write. The default is the one of
-  /// [`PersistenceConfig::new`](fraktor_persistence_kernel::lifecycle::PersistenceConfig::new).
+  /// Limits the commands that wait during recovery or a write. The default is
+  /// [`PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY`](fraktor_persistence_kernel::lifecycle::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY)
+  /// (`4096`).
   #[must_use]
   pub const fn with_stash_capacity(mut self, capacity: NonZeroU64) -> Self {
-    self.persistence.stash_capacity = capacity;
+    self.persistence.stash_capacity = Some(capacity);
     self
   }
 

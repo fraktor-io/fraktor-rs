@@ -17,6 +17,7 @@
 //! Sans-IO persistent actor lifecycle state machine.
 
 use alloc::{collections::VecDeque, vec, vec::Vec};
+use core::num::NonZeroU64;
 
 use fraktor_persistence_domain::{
   effector::{CommandDecision, EffectorEvent, EffectorPhase},
@@ -32,6 +33,7 @@ use crate::replay::{ReplayFilter, ReplayPager, ReplayResult};
 
 use super::{
   write_decisions::decisions_per_batch, PersistenceCommand, PersistenceConfig, PersistenceOutcome, RestartError,
+  StashOverflowStrategy,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -347,13 +349,14 @@ impl<M> PersistentActor<M> {
   /// Routes an incoming command according to [`EffectorPhase::on_command`], keeping FIFO order
   /// behind any commands still waiting in the stash.
   pub fn on_command(&mut self, command: M) -> PersistenceOutcome<M> {
-    match self.phase.on_command(self.stash.len() as u64, self.config.stash_capacity.get()) {
+    let capacity = self.config.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
+    match self.phase.on_command(self.stash.len() as u64, capacity) {
       | CommandDecision::Handle if !self.stash.is_empty() => {
-        if (self.stash.len() as u64) < self.config.stash_capacity.get() {
+        if (self.stash.len() as u64) < capacity {
           self.stash.push_back(command);
           PersistenceOutcome::CommandStashed
         } else {
-          PersistenceOutcome::StashOverflow(command)
+          self.handle_stash_overflow(command)
         }
       },
       | CommandDecision::Handle => PersistenceOutcome::CommandReady(command),
@@ -361,9 +364,21 @@ impl<M> PersistentActor<M> {
         self.stash.push_back(command);
         PersistenceOutcome::CommandStashed
       },
-      | CommandDecision::Overflow => PersistenceOutcome::StashOverflow(command),
+      | CommandDecision::Overflow => self.handle_stash_overflow(command),
       | CommandDecision::Discard => PersistenceOutcome::CommandDiscarded(command),
     }
+  }
+
+  fn handle_stash_overflow(&mut self, command: M) -> PersistenceOutcome<M> {
+    if self.config.stash_overflow_strategy == StashOverflowStrategy::Fail {
+      self.recovery_stage = RecoveryStage::Done;
+      self.pager = None;
+      self.active_recovery_batch_id = None;
+      self.in_flight_write = None;
+      self.pending_restart = None;
+      self.phase = EffectorPhase::Stopped;
+    }
+    PersistenceOutcome::StashOverflow(command)
   }
 
   /// Pops the next stashed command in FIFO order when the actor is in [`EffectorPhase::Ready`].

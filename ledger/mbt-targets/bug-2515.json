@@ -1,7 +1,7 @@
 {
   "issue": 2515,
   "behavior": "The stash capacity of a persistent actor is 4096 by default, and it cannot be zero.",
-  "spec": "crates/persistence/kernel/specs/persistence_stash_capacity.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_stash_capacity_contract.qnt",
   "module": "persistence_stash_capacity",
   "run": "zeroIsRefusedTest",
   "replay": "persistence-stash-capacity",

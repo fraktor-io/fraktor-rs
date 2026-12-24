@@ -21,6 +21,7 @@ mod persistence_config;
 mod persistence_outcome;
 mod persistent_actor;
 mod restart_error;
+mod stash_overflow_strategy;
 mod write_coordinator;
 mod write_decisions;
 
@@ -29,4 +30,5 @@ pub use persistence_config::PersistenceConfig;
 pub use persistence_outcome::PersistenceOutcome;
 pub use persistent_actor::PersistentActor;
 pub use restart_error::RestartError;
+pub use stash_overflow_strategy::StashOverflowStrategy;
 pub use write_coordinator::WriteCoordinator;

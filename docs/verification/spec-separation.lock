@@ -313,11 +313,11 @@ crates/persistence/bundle/specs/tokio_persistence_bundle_cancel.qnt
 crates/persistence/domain/specs/persistence_effector.qnt
 crates/persistence/kernel/specs/event_adapters.qnt
 crates/persistence/kernel/specs/interface/persistence_recovery_and_journal_contract.qnt
+crates/persistence/kernel/specs/interface/persistence_stash_capacity_contract.qnt
 crates/persistence/kernel/specs/persistence_plugins.qnt
 crates/persistence/kernel/specs/persistence_replay_budget.qnt
 crates/persistence/kernel/specs/persistence_replay_filter.qnt
 crates/persistence/kernel/specs/persistence_retention.qnt
-crates/persistence/kernel/specs/persistence_stash_capacity.qnt
 crates/persistence/kernel/specs/persistence_state_and_delivery.qnt
 crates/persistence/port/specs/persistence_read_journal_port.qnt
 crates/persistence/port/specs/persistence_snapshot_port.qnt
