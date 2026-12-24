@@ -23,9 +23,11 @@
 //! thread of its own, or in the tick's task itself (`closeFromTick`). Where the driver and `close` are, what ran and what
 //! the scheduler logged are compared with the trace after every step.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::any::Any;
 use core::time::Duration;
 use std::sync::mpsc;
 use std::sync::Mutex as StdMutex;
@@ -39,7 +41,7 @@ use spin::Mutex;
 use super::{dilated, std_threads, CondvarSignals, RealClock};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{
-  FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, TaskExecutor,
+  FnSchedulerTask, LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, TaskExecutor,
 };
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::UnwindCatcher;
@@ -133,15 +135,37 @@ impl Rig {
     let logged = Arc::new(Mutex::new(Vec::new()));
     let break_log = Arc::new(AtomicBool::new(false));
     let log_target = Arc::clone(&logged);
-    let broken = Arc::clone(&break_log);
     scheduler.set_timer_task_log(Arc::new(move |event| {
-      let fails = matches!(event, SchedulerLogEvent::TaskFailed { .. }) && broken.swap(false, Ordering::SeqCst);
-      if !fails {
-        log_target.lock().push(event);
-      }
-      assert!(!fails, "the log failed");
+      log_target.lock().push(event);
     }));
-    let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
+    struct ReportingExecutor {
+      logged: Arc<Mutex<Vec<SchedulerLogEvent>>>,
+      break_log: Arc<AtomicBool>,
+    }
+    impl TaskExecutor for ReportingExecutor {
+      fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+        task();
+      }
+
+      fn report_failure_with_cause(
+        &self,
+        message: Option<&str>,
+        cause_type: &'static str,
+        cause: Option<Box<dyn Any + Send>>,
+      ) {
+        let fails = self.break_log.swap(false, Ordering::SeqCst);
+        if !fails {
+          self.logged.lock().push(SchedulerLogEvent::TaskFailed {
+            message: message.map(String::from),
+            cause_type,
+            payload: cause,
+          });
+        }
+        assert!(!fails, "the log failed");
+      }
+    }
+    let executor: Arc<dyn TaskExecutor> =
+      Arc::new(ReportingExecutor { logged: Arc::clone(&logged), break_log: Arc::clone(&break_log) });
     let on_close_runs = Arc::new(AtomicUsize::new(0));
     let runs = Arc::clone(&on_close_runs);
     scheduler
