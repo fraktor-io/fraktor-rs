@@ -18,6 +18,7 @@
 
 extern crate fraktor_actor;
 
+mod actor_ref_materializer_supervisor_mbt_test;
 mod broadcast_hub_mbt_test;
 mod compare_test;
 mod flatten_stage_mbt_test;
@@ -30,6 +31,7 @@ mod merge_hub_mbt_test;
 mod port_protocol_mbt_test;
 mod replay;
 mod stage_error_log_mbt_test;
+mod stream_supervisor_hierarchy_mbt_test;
 mod substream_consumer;
 mod substream_edges_test;
 mod substream_groupby_split_mbt_test;

@@ -250,10 +250,12 @@ fn replacing_supervisor_does_not_retain_inherited_clock() {
   );
   explicit_before.shutdown();
 
+  let sup_clocked_2 = StreamSupervisor::start(&sys_clocked).expect("second clocked supervisor");
+  let sup_clockless_2 = StreamSupervisor::start(&sys_clockless).expect("second clockless supervisor");
   let explicit_after = StreamMaterializer::defaults()
-    .with_supervisor(&sup_clocked)
+    .with_supervisor(&sup_clocked_2)
     .with_clock(SharedClock::new(Arc::new(FixedClock)))
-    .with_supervisor(&sup_clockless);
+    .with_supervisor(&sup_clockless_2);
   assert!(
     explicit_after.materialize_interpreter(after_delay_interpreter(), None).is_ok(),
     "explicit with_clock must survive subsequent with_supervisor replacement"
