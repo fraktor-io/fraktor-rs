@@ -115,11 +115,8 @@ impl FatalRunEndDriver {
   }
 
   fn reset(&mut self) {
-    let mut system = ActorSystem::with_setup(
-      "FatalRunEndMbt",
-      Arc::new(ChannelBoundary::new()),
-      ActorSystemSetup::empty(),
-    );
+    let mut system =
+      ActorSystem::with_setup("FatalRunEndMbt", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty());
     self.callbacks = Arc::new(AtomicUsize::new(0));
     self.post_stops = Arc::new(AtomicUsize::new(0));
     let cb = Arc::clone(&self.callbacks);
@@ -146,16 +143,8 @@ impl FatalRunEndDriver {
 
 impl State<FatalRunEndDriver> for ModelState {
   fn from_driver(driver: &FatalRunEndDriver) -> Result<Self> {
-    let callbacks_ran = if driver.drop_callbacks_mutant {
-      0
-    } else {
-      driver.callbacks.load(Ordering::Acquire) as i64
-    };
-    let post_stops = if driver.drop_callbacks_mutant {
-      0
-    } else {
-      driver.post_stops.load(Ordering::Acquire) as i64
-    };
+    let callbacks_ran = if driver.drop_callbacks_mutant { 0 } else { driver.callbacks.load(Ordering::Acquire) as i64 };
+    let post_stops = if driver.drop_callbacks_mutant { 0 } else { driver.post_stops.load(Ordering::Acquire) as i64 };
     Ok(Self {
       phase: driver.phase,
       user_turn_held: driver.user_turn_held,
@@ -243,8 +232,8 @@ fn fatal_run_end_rejects_lost_callbacks_mutant() {
       seed: "0x2639".into(),
     },
   };
-  let err = run_test(FatalRunEndDriver::new(true), config)
-    .expect_err("mutant losing termination callbacks must diverge");
+  let err =
+    run_test(FatalRunEndDriver::new(true), config).expect_err("mutant losing termination callbacks must diverge");
   let msg = format!("{err:?}");
   assert!(
     msg.contains("callbacks_ran") || msg.contains("callbacksRan"),

@@ -32,12 +32,25 @@ use crate::kernel::dispatch::mailbox::MailboxRun;
 pub(crate) struct CountedTask<C> {
   share: Option<WorkShare>,
   task: ManualTask<C>,
+  user_boundary_snapshot: bool,
 }
 
 impl<C> CountedTask<C> {
   /// `task` with the place `share` holds for it.
   pub(super) fn new(share: Option<WorkShare>, task: ManualTask<C>) -> Self {
-    Self { share, task }
+    Self { share, task, user_boundary_snapshot: false }
+  }
+
+  /// Marks this task as part of the one-time boundary snapshot drained before
+  /// `/user` hands off to `/system` (#2611).
+  pub(super) const fn mark_user_boundary_snapshot(&mut self) {
+    self.user_boundary_snapshot = true;
+  }
+
+  /// Returns whether this task belongs to `/user`'s one-time boundary snapshot
+  /// (#2611).
+  pub(crate) const fn is_user_boundary_snapshot(&self) -> bool {
+    self.user_boundary_snapshot
   }
 
   /// Returns the task to run, and before it the share to hold until the frame
@@ -55,7 +68,7 @@ impl<C> CountedTask<C> {
 /// A run needs no share, because it holds a reservation of its own.
 impl<C> From<MailboxRun<C>> for CountedTask<C> {
   fn from(run: MailboxRun<C>) -> Self {
-    Self { share: None, task: ManualTask::Run(run) }
+    Self { share: None, task: ManualTask::Run(run), user_boundary_snapshot: false }
   }
 }
 

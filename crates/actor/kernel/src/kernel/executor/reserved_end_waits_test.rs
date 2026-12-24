@@ -503,16 +503,12 @@ fn hand_driven_user_boundary_messages_reach_system_dead_letter_subscriber() {
 
   for use_terminate in [false, true] {
     for count in [1usize, 2, 3, 5] {
-      let mut system = ActorSystem::with_setup(
-        "UserBoundaryDeadLetters",
-        Arc::new(ChannelBoundary::new()),
-        ActorSystemSetup::empty(),
-      );
+      let mut system =
+        ActorSystem::with_setup("UserBoundaryDeadLetters", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty());
       let seen = Arc::new(AtomicUsize::new(0));
       let seen_actor = Arc::clone(&seen);
-      let sub = system
-        .system_actor_of(Props::new(move || DeadLetterCounter(Arc::clone(&seen_actor))), "dl-sub")
-        .unwrap();
+      let sub =
+        system.system_actor_of(Props::new(move || DeadLetterCounter(Arc::clone(&seen_actor))), "dl-sub").unwrap();
       system.event_stream().subscribe(Some(sub), EventClass::of::<DeadLetter>());
       system.run_until_idle();
       let user = system.guardian();
@@ -553,17 +549,12 @@ fn hand_driven_user_boundary_messages_reach_system_dead_letter_subscriber() {
       Ok(())
     }
   }
-  let mut system = ActorSystem::with_setup(
-    "UserPostStopDeadLetters",
-    Arc::new(ChannelBoundary::new()),
-    ActorSystemSetup::empty(),
-  );
+  let mut system =
+    ActorSystem::with_setup("UserPostStopDeadLetters", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty());
   let seen = Arc::new(AtomicUsize::new(0));
   let seen_actor = Arc::clone(&seen);
   let user = system.guardian();
-  let sub = system
-    .system_actor_of(Props::new(move || DeadLetterCounter(Arc::clone(&seen_actor))), "dl-sub")
-    .unwrap();
+  let sub = system.system_actor_of(Props::new(move || DeadLetterCounter(Arc::clone(&seen_actor))), "dl-sub").unwrap();
   system.event_stream().subscribe(Some(sub), EventClass::of::<DeadLetter>());
   let _child = system.actor_of(Props::new(move || PostStopSender { user: user.clone(), count: 3 }));
   system.run_until_idle();
@@ -581,19 +572,22 @@ fn hand_driven_user_boundary_messages_reach_system_dead_letter_subscriber() {
     fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
       Err(ActorError::message("boom"))
     }
-    fn pre_restart(&mut self, _: &mut ActorContext<'_>, _: &FailureCause, _: Option<&Message>) -> Result<(), ActorError> {
+    fn pre_restart(
+      &mut self,
+      _: &mut ActorContext<'_>,
+      _: &FailureCause,
+      _: Option<&Message>,
+    ) -> Result<(), ActorError> {
       self.restarts.fetch_add(1, Ordering::AcqRel);
       Ok(())
     }
   }
   let restarts = Arc::new(AtomicUsize::new(0));
   let restarts_actor = Arc::clone(&restarts);
-  let mut system = ActorSystem::with_setup(
-    "UserFailureBeforeTerminate",
-    Arc::new(ChannelBoundary::new()),
-    ActorSystemSetup::empty(),
-  );
-  let child = system.actor_of(Props::new(move || RestartCountingFailingActor { restarts: Arc::clone(&restarts_actor) }));
+  let mut system =
+    ActorSystem::with_setup("UserFailureBeforeTerminate", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty());
+  let child =
+    system.actor_of(Props::new(move || RestartCountingFailingActor { restarts: Arc::clone(&restarts_actor) }));
   system.run_until_idle();
   child.tell("fail", child.no_sender());
   assert!(system.run_one());
@@ -603,11 +597,8 @@ fn hand_driven_user_boundary_messages_reach_system_dead_letter_subscriber() {
   assert_eq!(restarts.load(Ordering::Acquire), 1, "/user must decide queued failure before stopping");
 
   // Case 5: Continuously filled boundary still ends without waiting forever.
-  let mut system = ActorSystem::with_setup(
-    "UserBoundaryFlood",
-    Arc::new(ChannelBoundary::new()),
-    ActorSystemSetup::empty(),
-  );
+  let mut system =
+    ActorSystem::with_setup("UserBoundaryFlood", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty());
   let user = system.guardian();
   let flood_stop = Arc::new(AtomicBool::new(false));
   let flood_flag = Arc::clone(&flood_stop);
@@ -699,9 +690,7 @@ fn calling_thread_sender_panic_leaves_system_open_and_releases_lock() {
   // the sender, lock is released, and the system stays open.
   let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals));
   let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
-  let setup = ActorSystemSetup::empty()
-    .with_setup(prerequisites)
-    .with_setup(Dispatchers::new(vec![calling_thread]));
+  let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(Dispatchers::new(vec![calling_thread]));
   let boundary: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "CallingThreadSenderPanic")));
   let parts = SystemParts::new("CallingThreadSenderPanic", &boundary, &setup, None);

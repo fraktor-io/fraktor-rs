@@ -79,6 +79,9 @@ pub(crate) struct ManualExecutor<C> {
   pending_dwms: AtomicUsize,
   /// Queued `UserGuardianFailure` tasks awaiting `/user`'s supervision decision.
   pending_user_failures: AtomicUsize,
+  /// Marked boundary snapshot envelopes that must be delivered before `/user`
+  /// hands off to `/system` (#2611).
+  pending_user_boundary_snapshots: AtomicUsize,
   /// The contexts whose blocking waits may drive the system, so that a wait
   /// for a reply from an actor of the system finds them.
   #[cfg(feature = "blocking-api")]
@@ -119,6 +122,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       key,
       pending_dwms: AtomicUsize::new(0),
       pending_user_failures: AtomicUsize::new(0),
+      pending_user_boundary_snapshots: AtomicUsize::new(0),
       #[cfg(feature = "blocking-api")]
       wait_drivers: None,
       owner: None,
@@ -234,13 +238,46 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.pending_user_failures.load(Ordering::Acquire) > 0
   }
 
-  /// Returns how many `ManualTask::Envelope` items are currently queued.
-  pub(crate) fn pending_envelopes(&self) -> usize {
+  /// Marks every `ManualTask::Envelope` currently queued as part of `/user`'s
+  /// one-time boundary snapshot and records their exact count under the queue
+  /// lock so later unrelated envelopes cannot decrement it (#2611).
+  pub(crate) fn mark_user_boundary_snapshot(&self) {
     self.tasks.with(|tasks| {
-      tasks
-        .as_ref()
-        .map_or(0, |queue| queue.tasks.iter().filter(|task| matches!(&***task, ManualTask::Envelope(_))).count())
-    })
+      let Some(queue) = tasks.as_mut() else {
+        return;
+      };
+      let mut marked = 0usize;
+      for task in &mut queue.tasks {
+        if matches!(&**task, ManualTask::Envelope(_)) && !task.is_user_boundary_snapshot() {
+          task.mark_user_boundary_snapshot();
+          marked += 1;
+        }
+      }
+      if marked > 0 {
+        self.pending_user_boundary_snapshots.fetch_add(marked, Ordering::AcqRel);
+      }
+    });
+  }
+
+  /// Notes that one marked `/user` boundary snapshot envelope has finished
+  /// delivering (#2611).
+  pub(crate) fn note_user_boundary_snapshot_done(&self) {
+    self
+      .pending_user_boundary_snapshots
+      .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| Some(n.saturating_sub(1)))
+      .ok();
+  }
+
+  /// Returns whether any marked `/user` boundary snapshot envelope is still
+  /// pending delivery (#2611).
+  pub(crate) fn has_pending_user_boundary_snapshots(&self) -> bool {
+    self.pending_user_boundary_snapshots.load(Ordering::Acquire) > 0
+  }
+
+  /// Clears any remaining `/user` boundary snapshot count when termination is
+  /// idle with no work left to drive (#2611).
+  pub(crate) fn clear_user_boundary_snapshots(&self) {
+    self.pending_user_boundary_snapshots.store(0, Ordering::Release);
   }
 
   /// Records one `DeathWatchNotification` enqueued into a mailbox this dispatcher runs.
@@ -904,6 +941,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// terminates. The caller drops them outside the lock.
   pub(crate) fn close(&self) -> VecDeque<CountedTask<C>> {
     self.pending_user_failures.store(0, Ordering::Release);
+    self.pending_user_boundary_snapshots.store(0, Ordering::Release);
     self.tasks.with(Option::take).map(|queue| queue.tasks).unwrap_or_default()
   }
 }

@@ -21,13 +21,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
-use fraktor_actor_kernel::kernel::event::EventClass;
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
@@ -104,11 +104,8 @@ impl UserBoundaryEndDriver {
   }
 
   fn reset(&mut self) {
-    let mut system = ActorSystem::with_setup(
-      "UserBoundaryEndMbt",
-      Arc::new(ChannelBoundary::new()),
-      ActorSystemSetup::empty(),
-    );
+    let mut system =
+      ActorSystem::with_setup("UserBoundaryEndMbt", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty());
     self.dead_letters = Arc::new(AtomicUsize::new(0));
     self.restarts = Arc::new(AtomicUsize::new(0));
     let dl = Arc::clone(&self.dead_letters);
@@ -126,11 +123,8 @@ impl UserBoundaryEndDriver {
 
 impl State<UserBoundaryEndDriver> for ModelState {
   fn from_driver(driver: &UserBoundaryEndDriver) -> Result<Self> {
-    let delivered = if driver.drop_dead_letters_mutant {
-      0
-    } else {
-      driver.dead_letters.load(Ordering::Acquire) as i64
-    };
+    let delivered =
+      if driver.drop_dead_letters_mutant { 0 } else { driver.dead_letters.load(Ordering::Acquire) as i64 };
     Ok(Self {
       phase: driver.phase,
       dead_letters_delivered: delivered,
@@ -213,8 +207,7 @@ fn user_boundary_end_matches_quint_spec() {
       seed: "0x2611".into(),
     },
   };
-  run_test(UserBoundaryEndDriver::new(false), config)
-    .expect("hand-driven /user boundary end must match Quint spec");
+  run_test(UserBoundaryEndDriver::new(false), config).expect("hand-driven /user boundary end must match Quint spec");
 }
 
 #[test]
