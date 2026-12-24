@@ -28,6 +28,7 @@ mod entry;
 mod error;
 mod extension_trait;
 mod id;
+mod key;
 mod library_extension;
 mod pending_extension;
 mod preparation;
@@ -41,6 +42,7 @@ pub(crate) use entry::ExtensionEntry;
 pub use error::ExtensionError;
 pub use extension_trait::Extension;
 pub use id::ExtensionId;
+pub(crate) use key::ExtensionKey;
 pub use library_extension::LibraryExtension;
 #[cfg(not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")))]
 #[doc(hidden)]

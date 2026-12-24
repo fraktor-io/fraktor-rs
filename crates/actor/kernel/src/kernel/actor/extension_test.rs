@@ -23,7 +23,6 @@
 
 use alloc::string::ToString;
 use alloc::sync::Arc;
-use core::any::TypeId;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
@@ -31,7 +30,7 @@ use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::ConfigurationException;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::error::InvalidActorNameException;
-use crate::kernel::actor::extension::{Extension, ExtensionEntry, ExtensionError, ExtensionId};
+use crate::kernel::actor::extension::{Extension, ExtensionEntry, ExtensionError, ExtensionId, ExtensionKey};
 use crate::kernel::actor::Props;
 use crate::kernel::tests::ChannelBoundary;
 
@@ -350,7 +349,7 @@ fn register_extension_then_isolates_a_callback_whose_creation_finished_before_it
   // Publication closes the latch after `reserve` hands it to the waiter and
   // before the waiter subscribes, so the waiter runs its callback itself.
   let registry = system.executor_for_test().extension_registry().unwrap();
-  let Some(ExtensionEntry::Creating { pending, .. }) = registry.get(TypeId::of::<ReentrantId>()) else {
+  let Some(ExtensionEntry::Creating { pending, .. }) = registry.get(&ExtensionKey::of(&id)) else {
     panic!("the creator holds the reservation");
   };
   pending.notify_waiters(&ExtensionEntry::Failed(ExtensionError::not_registered()));

@@ -246,6 +246,7 @@ mod message_buffer_spec;
 mod message_envelope_panic_test;
 mod message_spec;
 mod metrics_based_resizer_spec;
+mod named_extension_test;
 mod nameserver_address_parser_spec;
 mod no_logging_test;
 mod non_user_guardian_escalation_public_spec;

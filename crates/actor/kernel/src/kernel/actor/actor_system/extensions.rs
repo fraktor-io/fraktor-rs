@@ -27,11 +27,7 @@ use alloc::{
   boxed::Box,
   collections::{btree_map::Entry, BTreeMap},
 };
-use core::{
-  any::{Any, TypeId},
-  mem,
-  time::Duration,
-};
+use core::{any::Any, mem, time::Duration};
 
 use fraktor_actor_kernel_domain::extension::ExtensionCaller;
 use fraktor_actor_port::{execution_host, sync::LockFactory};
@@ -41,8 +37,8 @@ use super::extension_reservation::ExtensionReservation;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{CoordinatedShutdown, CoordinatedShutdownId};
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::extension::{
-  ExtensionCreationTimeout, ExtensionEntry, ExtensionError, ExtensionId, ExtensionRegistrationMode, ExtensionStartup,
-  ExtensionWaiter, PendingExtension,
+  ExtensionCreationTimeout, ExtensionEntry, ExtensionError, ExtensionId, ExtensionKey, ExtensionRegistrationMode,
+  ExtensionStartup, ExtensionWaiter, PendingExtension,
 };
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::execution_host::ignore_unwind;
@@ -50,7 +46,7 @@ use crate::kernel::executor::{Executor, ShardBoundary};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 
 struct ActorSystemExtensions {
-  entries: LockCell<BTreeMap<TypeId, ExtensionEntry>>,
+  entries: LockCell<BTreeMap<ExtensionKey, ExtensionEntry>>,
   adapter: AdapterSlot,
   creation_timeout: Duration,
   setup: ActorSystemSetup,
@@ -63,21 +59,26 @@ type ImmediateExtension<E, S> = Option<(S, Result<Arc<<E as ExtensionId>::Ext>, 
 // that creates no actor system. The concrete lock and its execution host
 // enter through the registry constructed by a running system.
 pub(crate) trait ExtensionRegistry: Send + Sync {
-  fn get(&self, key: TypeId) -> Option<ExtensionEntry>;
-  fn access(&self, key: TypeId, caller: ExtensionCaller) -> Option<ExtensionEntry>;
-  fn reserve(&self, key: TypeId, caller: ExtensionCaller, reentry: Option<ExtensionError>) -> Option<ExtensionEntry>;
-  fn publish(&self, key: TypeId, entry: &ExtensionEntry) -> ExtensionEntry;
+  fn get(&self, key: &ExtensionKey) -> Option<ExtensionEntry>;
+  fn access(&self, key: &ExtensionKey, caller: ExtensionCaller) -> Option<ExtensionEntry>;
+  fn reserve(
+    &self,
+    key: &ExtensionKey,
+    caller: ExtensionCaller,
+    reentry: Option<ExtensionError>,
+  ) -> Option<ExtensionEntry>;
+  fn publish(&self, key: &ExtensionKey, entry: &ExtensionEntry) -> ExtensionEntry;
   fn classic_caller(&self, executor: &Executor) -> ExtensionCaller;
   fn reserve_or_wait(
     &self,
-    key: TypeId,
+    key: &ExtensionKey,
     caller: ExtensionCaller,
     mode: ExtensionRegistrationMode,
     reentry: Option<ExtensionError>,
   ) -> Result<Option<ExtensionEntry>, ExtensionError>;
   fn lookup_or_wait(
     &self,
-    key: TypeId,
+    key: &ExtensionKey,
     caller: ExtensionCaller,
     fail_on_reentry: bool,
   ) -> Result<Option<ExtensionEntry>, ExtensionError>;
@@ -119,13 +120,13 @@ impl ExtensionAccess {
 }
 
 impl ExtensionRegistry for ActorSystemExtensions {
-  fn get(&self, key: TypeId) -> Option<ExtensionEntry> {
-    self.entries.with(|entries| entries.get(&key).cloned())
+  fn get(&self, key: &ExtensionKey) -> Option<ExtensionEntry> {
+    self.entries.with(|entries| entries.get(key).cloned())
   }
 
-  fn access(&self, key: TypeId, caller: ExtensionCaller) -> Option<ExtensionEntry> {
+  fn access(&self, key: &ExtensionKey, caller: ExtensionCaller) -> Option<ExtensionEntry> {
     let (snapshot, displaced) = self.entries.with(|entries| {
-      let entry = entries.get_mut(&key)?;
+      let entry = entries.get_mut(key)?;
       let displaced = entry.fail_reentry(caller);
       Some((entry.clone(), displaced))
     })?;
@@ -135,8 +136,13 @@ impl ExtensionRegistry for ActorSystemExtensions {
     Some(snapshot)
   }
 
-  fn reserve(&self, key: TypeId, caller: ExtensionCaller, reentry: Option<ExtensionError>) -> Option<ExtensionEntry> {
-    let (existing, displaced) = self.entries.with(|entries| match entries.entry(key) {
+  fn reserve(
+    &self,
+    key: &ExtensionKey,
+    caller: ExtensionCaller,
+    reentry: Option<ExtensionError>,
+  ) -> Option<ExtensionEntry> {
+    let (existing, displaced) = self.entries.with(|entries| match entries.entry(key.clone()) {
       | Entry::Occupied(mut entry) => {
         let displaced = entry.get_mut().fail_reentry(caller);
         (Some(entry.get().clone()), displaced)
@@ -152,9 +158,9 @@ impl ExtensionRegistry for ActorSystemExtensions {
     existing
   }
 
-  fn publish(&self, key: TypeId, entry: &ExtensionEntry) -> ExtensionEntry {
+  fn publish(&self, key: &ExtensionKey, entry: &ExtensionEntry) -> ExtensionEntry {
     let (stored, displaced) = self.entries.with(|entries| {
-      let slot = entries.entry(key).or_insert_with(|| entry.clone());
+      let slot = entries.entry(key.clone()).or_insert_with(|| entry.clone());
       let displaced = matches!(slot, ExtensionEntry::Creating { .. }).then(|| mem::replace(slot, entry.clone()));
       (slot.clone(), displaced)
     });
@@ -170,7 +176,7 @@ impl ExtensionRegistry for ActorSystemExtensions {
 
   fn reserve_or_wait(
     &self,
-    key: TypeId,
+    key: &ExtensionKey,
     caller: ExtensionCaller,
     mode: ExtensionRegistrationMode,
     reentry: Option<ExtensionError>,
@@ -186,7 +192,7 @@ impl ExtensionRegistry for ActorSystemExtensions {
 
   fn lookup_or_wait(
     &self,
-    key: TypeId,
+    key: &ExtensionKey,
     caller: ExtensionCaller,
     fail_on_reentry: bool,
   ) -> Result<Option<ExtensionEntry>, ExtensionError> {
@@ -233,7 +239,7 @@ impl ActorSystemExtensions {
 
   fn wait_for_entry(
     &self,
-    key: TypeId,
+    key: &ExtensionKey,
     pending: &PendingExtension,
     waiter: Option<ExtensionWaiter>,
   ) -> Result<Option<ExtensionEntry>, ExtensionError> {
@@ -260,13 +266,13 @@ impl dyn ExtensionRegistry {
     mode: ExtensionRegistrationMode,
     create: impl FnOnce() -> Result<E::Ext, ExtensionError>,
   ) -> Result<Arc<E::Ext>, ExtensionError> {
-    let key = TypeId::of::<E>();
+    let key = ExtensionKey::of(id);
     let caller = ExtensionCaller::Weak(context);
-    if let Some(entry) = self.reserve_or_wait(key, caller, mode, id.fail_on_creation_access())? {
+    if let Some(entry) = self.reserve_or_wait(&key, caller, mode, id.fail_on_creation_access())? {
       return Self::result::<E>(entry);
     }
-    let mut reservation = ExtensionReservation::new(self, key);
-    let result = self.record::<E>(create());
+    let mut reservation = ExtensionReservation::new(self, &key);
+    let result = self.record::<E>(&key, create());
     reservation.finish();
     result
   }
@@ -282,31 +288,35 @@ impl dyn ExtensionRegistry {
     create: impl FnOnce() -> Result<E::Ext, ExtensionError>,
     on_complete: impl FnOnce(S, Result<Arc<E::Ext>, ExtensionError>) + Send + 'static,
   ) -> ImmediateExtension<E, S> {
-    let key = TypeId::of::<E>();
+    let key = ExtensionKey::of(id);
     let caller = ExtensionCaller::Weak(context);
-    match self.reserve(key, caller, id.fail_on_creation_access()) {
+    match self.reserve(&key, caller, id.fail_on_creation_access()) {
       | Some(ExtensionEntry::Creating { pending, .. }) if !caller.reenters(pending.owner()) => {
         let callback: Box<dyn FnOnce(ExtensionEntry) + Send> =
           Box::new(move |entry| on_complete(state, Self::result::<E>(entry)));
         if let Some(callback) = pending.subscribe_callback(callback) {
-          let entry = self.get(key).unwrap_or_else(|| ExtensionEntry::Failed(ExtensionError::not_registered()));
+          let entry = self.get(&key).unwrap_or_else(|| ExtensionEntry::Failed(ExtensionError::not_registered()));
           ignore_unwind(move || callback(entry));
         }
         None
       },
       | Some(entry) => Some((state, Self::result::<E>(entry))),
       | None => {
-        let mut reservation = ExtensionReservation::new(self, key);
-        let result = self.record::<E>(create());
+        let mut reservation = ExtensionReservation::new(self, &key);
+        let result = self.record::<E>(&key, create());
         reservation.finish();
         Some((state, result))
       },
     }
   }
 
-  pub(super) fn lookup_waiting<E: ExtensionId>(&self, caller: ExtensionCaller) -> Result<Arc<E::Ext>, ExtensionError> {
+  pub(super) fn lookup_waiting<E: ExtensionId>(
+    &self,
+    id: &E,
+    caller: ExtensionCaller,
+  ) -> Result<Arc<E::Ext>, ExtensionError> {
     self
-      .lookup_or_wait(TypeId::of::<E>(), caller, true)?
+      .lookup_or_wait(&ExtensionKey::of(id), caller, true)?
       .map_or_else(|| Err(ExtensionError::not_registered()), Self::result::<E>)
   }
 
@@ -317,21 +327,26 @@ impl dyn ExtensionRegistry {
     // Each candidate initializes only its own tasks. Publishing a ready
     // coordinator lets terminate race with registration without bypassing
     // coordinated shutdown or waiting for another caller.
-    match self.get(TypeId::of::<CoordinatedShutdownId>()) {
+    let key = ExtensionKey::of(&CoordinatedShutdownId);
+    match self.get(&key) {
       | Some(ExtensionEntry::Created(extension)) => {
         Some(extension.downcast::<CoordinatedShutdown>().expect("the registry stores the type the id created"))
       },
       | Some(ExtensionEntry::Failed(_)) => None,
-      | Some(ExtensionEntry::Creating { .. }) | None => self.record::<CoordinatedShutdownId>(Ok(create())).ok(),
+      | Some(ExtensionEntry::Creating { .. }) | None => self.record::<CoordinatedShutdownId>(&key, Ok(create())).ok(),
     }
   }
 
-  fn record<E: ExtensionId>(&self, result: Result<E::Ext, ExtensionError>) -> Result<Arc<E::Ext>, ExtensionError> {
+  fn record<E: ExtensionId>(
+    &self,
+    key: &ExtensionKey,
+    result: Result<E::Ext, ExtensionError>,
+  ) -> Result<Arc<E::Ext>, ExtensionError> {
     let entry = match result {
       | Ok(extension) => ExtensionEntry::Created(Arc::from(Box::new(extension) as Box<dyn Any + Send + Sync>)),
       | Err(error) => ExtensionEntry::Failed(error),
     };
-    Self::result::<E>(self.publish(TypeId::of::<E>(), &entry))
+    Self::result::<E>(self.publish(key, &entry))
   }
 
   fn result<E: ExtensionId>(entry: ExtensionEntry) -> Result<Arc<E::Ext>, ExtensionError> {
@@ -374,7 +389,7 @@ impl ActorSystem {
   /// an earlier registration created.
   ///
   /// Mirrors `ExtensionId.apply` and `ActorSystem.registerExtension`: the
-  /// first request for an id type creates the extension, and every later
+  /// first request for an id creates the extension, and every later
   /// request returns that same instance. A creation failure is kept and
   /// returned to later requests instead of being retried, as Pekko keeps
   /// the `Throwable` a creation raised. A request from another execution
@@ -388,18 +403,18 @@ impl ActorSystem {
   /// `Throwable`.
   pub fn register_extension<E: ExtensionId>(&mut self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let extensions = self.extensions.registry().ok_or_else(ExtensionError::not_registered)?;
-    let key = TypeId::of::<E>();
+    let key = ExtensionKey::of(id);
     let caller = extensions.classic_caller(&self.executor);
     if let Some(entry) = extensions.reserve_or_wait(
-      key,
+      &key,
       caller,
       ExtensionRegistrationMode::ClassicDeadline,
       id.fail_on_creation_access(),
     )? {
       return <dyn ExtensionRegistry>::result::<E>(entry);
     }
-    let mut reservation = ExtensionReservation::new(&*extensions, key);
-    let result = extensions.record::<E>(id.create_extension(self));
+    let mut reservation = ExtensionReservation::new(&*extensions, &key);
+    let result = extensions.record::<E>(&key, id.create_extension(self));
     reservation.finish();
     result
   }
@@ -414,14 +429,14 @@ impl ActorSystem {
   /// in-progress error on hosts without a wait signal). Same-context
   /// re-entry returns an in-progress error immediately, or keeps the
   /// re-entry failure supplied by the id.
-  pub fn extension<E: ExtensionId>(&self, _id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
+  pub fn extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let extensions = self.extensions.registry().ok_or_else(ExtensionError::not_registered)?;
     let caller = extensions.classic_caller(&self.executor);
-    extensions.lookup_waiting::<E>(caller)
+    extensions.lookup_waiting(id, caller)
   }
 
-  pub(crate) fn extension_creation_failure<E: ExtensionId>(&self, _id: &E) -> Option<ExtensionError> {
-    match self.extensions.registry()?.get(TypeId::of::<E>())? {
+  pub(crate) fn extension_creation_failure<E: ExtensionId>(&self, id: &E) -> Option<ExtensionError> {
+    match self.extensions.registry()?.get(&ExtensionKey::of(id))? {
       | ExtensionEntry::Failed(error) => Some(error),
       | _ => None,
     }
@@ -437,12 +452,12 @@ impl ActorSystem {
   /// timed out answers `false` here, where Pekko's `hasExtension` rethrows
   /// the kept failure. Use [`extension`](Self::extension) to see the failure
   /// itself.
-  pub fn has_extension<E: ExtensionId>(&self, _id: &E) -> bool {
+  pub fn has_extension<E: ExtensionId>(&self, id: &E) -> bool {
     let Some(extensions) = self.extensions.registry() else {
       return false;
     };
     let caller = extensions.classic_caller(&self.executor);
-    matches!(extensions.lookup_or_wait(TypeId::of::<E>(), caller, false), Ok(Some(ExtensionEntry::Created(_))))
+    matches!(extensions.lookup_or_wait(&ExtensionKey::of(id), caller, false), Ok(Some(ExtensionEntry::Created(_))))
   }
 
   pub(super) fn coordinated_shutdown(&self) -> Option<Arc<CoordinatedShutdown>> {

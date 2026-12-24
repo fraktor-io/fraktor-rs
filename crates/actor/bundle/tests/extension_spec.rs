@@ -90,8 +90,8 @@ struct TestExtension {
 
 impl Extension for TestExtension {}
 
-/// The id of [`TestExtension`]. A unit value: extensions are keyed by the
-/// id's type.
+/// The id of [`TestExtension`]. A unit value: ids of one type are the same id
+/// unless they are named.
 #[derive(Clone)]
 struct TestExtensionId;
 
