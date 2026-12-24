@@ -247,6 +247,24 @@ fn a_borrow_inside_a_live_borrow_panics() {
 }
 
 #[test]
+fn suspend_while_a_shared_borrow_lives_panics_and_recovers() {
+  let cell = cell(vec![1]);
+  let outer = cell.enter();
+  let shared = outer.borrow_ref();
+  assert_eq!(*shared, vec![1]);
+  let suspended = panic::catch_unwind(AssertUnwindSafe(|| {
+    let inner = cell.enter();
+    drop(inner.suspend());
+  }));
+  assert!(suspended.is_err(), "suspending while a shared borrow lives must panic");
+  drop(shared);
+  outer.borrow().push(2);
+  assert_eq!(*outer.borrow(), vec![1, 2]);
+  drop(outer);
+  assert!(cell.try_take(1, Some(another_context())), "another context takes the lock after recovery");
+}
+
+#[test]
 fn another_thread_waits_until_the_holder_leaves() {
   let cell = Arc::new(cell(Vec::new()));
   let held = cell.enter();

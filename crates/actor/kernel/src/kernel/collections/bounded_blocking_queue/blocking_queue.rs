@@ -42,11 +42,13 @@ mod tests;
 /// caller that holds the queue may call it again, as with Pekko's lock, when
 /// the host names the caller (`ExecutionHost::context_id`), and the kernel's
 /// lock inside the cell runs no code of the caller's (invariant I16). The
-/// backing queue is borrowed for one of its calls at a time, so that a drain
-/// target may call the queue again. A call from inside a call of the backing
-/// queue (the backing queue itself or an element's equality) panics instead:
-/// it would change the collection that call walks, where Pekko's
-/// collections may throw `ConcurrentModificationException`.
+/// backing queue is borrowed shared (`&self`) for read operations and
+/// exclusively (`&mut self`) for mutating operations, so a drain target may
+/// call the queue again and an element's equality may read the queue
+/// re-entrantly (#2744). A mutating call from inside a borrow of the backing
+/// queue still panics instead: it would alias or change the collection that
+/// call walks, where Pekko's collections may throw
+/// `ConcurrentModificationException`.
 ///
 /// Waits go through the two [`QueueCondition`]s, which let go of the queue
 /// while they wait, as Java's `Condition.await` lets go of the lock.
@@ -183,7 +185,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   pub fn put(&self, element: E) {
     let mut held = self.hold();
     loop {
-      if held.borrow().size() < self.max_capacity {
+      if held.borrow_ref().size() < self.max_capacity {
         assert!(held.borrow().offer(Tagged::new(element)), "requirement failed: the backing queue refused an element");
         self.not_empty.signal();
         return;
@@ -205,7 +207,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   pub fn take(&self) -> E {
     let mut held = self.hold();
     loop {
-      if !held.borrow().is_empty() {
+      if !held.borrow_ref().is_empty() {
         let Some(tagged) = held.borrow().poll() else {
           panic!("requirement failed: a backing queue that is not empty gives an element");
         };
@@ -233,7 +235,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   /// full.
   pub fn offer(&self, element: E) -> Result<(), E> {
     let held = self.hold();
-    if held.borrow().size() == self.max_capacity {
+    if held.borrow_ref().size() == self.max_capacity {
       return Err(element);
     }
     assert!(held.borrow().offer(Tagged::new(element)), "requirement failed: the backing queue refused an element");
@@ -257,7 +259,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
     let mut remaining = timeout;
     let mut held = self.hold();
     loop {
-      if held.borrow().size() < self.max_capacity {
+      if held.borrow_ref().size() < self.max_capacity {
         assert!(held.borrow().offer(Tagged::new(element)), "requirement failed: the backing queue refused an element");
         self.not_empty.signal();
         return Ok(());
@@ -325,7 +327,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   where
     E: PartialEq,
   {
-    self.hold().borrow().any(&mut |tagged| tagged.element() == target)
+    self.hold().borrow_ref().any(&mut |tagged| tagged.element() == target)
   }
 
   /// Removes every element, and wakes every caller waiting for room
@@ -339,19 +341,19 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   /// Returns how many more elements the queue accepts (`remainingCapacity`).
   #[must_use]
   pub fn remaining_capacity(&self) -> usize {
-    self.max_capacity.saturating_sub(self.hold().borrow().size())
+    self.max_capacity.saturating_sub(self.hold().borrow_ref().size())
   }
 
   /// Returns how many elements the queue holds (`size`).
   #[must_use]
   pub fn len(&self) -> usize {
-    self.hold().borrow().size()
+    self.hold().borrow_ref().size()
   }
 
   /// Returns whether the queue holds no element (`isEmpty`).
   #[must_use]
   pub fn is_empty(&self) -> bool {
-    self.hold().borrow().is_empty()
+    self.hold().borrow_ref().is_empty()
   }
 
   /// Returns a copy of the head without taking it, or `None` (Pekko's
@@ -361,7 +363,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   where
     E: Clone,
   {
-    self.hold().borrow().peek().map(Tagged::into_element)
+    self.hold().borrow_ref().peek().map(Tagged::into_element)
   }
 
   /// Moves every element into `target`, head first, and returns how many it
@@ -393,7 +395,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
     );
     let held = self.hold();
     assert!(
-      target.storage_address() != held.borrow().storage_address(),
+      target.storage_address() != held.borrow_ref().storage_address(),
       "drainTo: the target collection may not be the backing queue"
     );
     if max_elements == 0 {
@@ -420,7 +422,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
     E: PartialEq,
   {
     let held = self.hold();
-    items.iter().all(|item| held.borrow().any(&mut |tagged| tagged.element() == item))
+    items.iter().all(|item| held.borrow_ref().any(&mut |tagged| tagged.element() == item))
   }
 
   /// Removes every element equal to one of `items`, and returns whether it
@@ -435,7 +437,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
     if !held.borrow().retain_where(&mut |tagged| !items.contains(tagged.element())) {
       return false;
     }
-    let size = held.borrow().size();
+    let size = held.borrow_ref().size();
     self.signal_after_bulk_removal(size);
     true
   }
@@ -451,7 +453,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
     if !held.borrow().retain_where(&mut |tagged| items.contains(tagged.element())) {
       return false;
     }
-    let size = held.borrow().size();
+    let size = held.borrow_ref().size();
     self.signal_after_bulk_removal(size);
     true
   }
@@ -471,7 +473,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   where
     E: Clone,
   {
-    self.hold().borrow().to_vec().into_iter().map(Tagged::into_element).collect()
+    self.hold().borrow_ref().to_vec().into_iter().map(Tagged::into_element).collect()
   }
 
   /// Returns an iterator over copies of the elements the queue holds now,
@@ -482,7 +484,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   where
     E: Clone,
   {
-    BoundedBlockingQueueIterator::new(self, self.hold().borrow().to_vec())
+    BoundedBlockingQueueIterator::new(self, self.hold().borrow_ref().to_vec())
   }
 
   /// Waits for room for at most `timeout` without adding anything, and
@@ -492,7 +494,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   /// it (`MessageQueue::wait_for_room`).
   pub(crate) fn wait_for_room(&self, timeout: Duration) -> Duration {
     let held = self.hold();
-    if held.borrow().size() < self.max_capacity || timeout.is_zero() {
+    if held.borrow_ref().size() < self.max_capacity || timeout.is_zero() {
       return timeout;
     }
     let ticket = self.not_full.enroll();
@@ -514,7 +516,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   /// after it has left its gate.
   pub(crate) fn take_all(&self) -> Vec<E> {
     let held = self.hold();
-    let mut taken = Vec::with_capacity(held.borrow().size());
+    let mut taken = Vec::with_capacity(held.borrow_ref().size());
     while let Some(element) = held.borrow().poll() {
       taken.push(element.into_element());
     }

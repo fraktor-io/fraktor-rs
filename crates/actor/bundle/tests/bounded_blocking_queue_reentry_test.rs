@@ -160,34 +160,115 @@ thread_local! {
   static WATCHED: RefCell<Option<Arc<Queue<Probe>>>> = const { RefCell::new(None) };
 }
 
-// An element whose equality reads the size of the queue that holds it.
+// An element whose equality reads or mutates the queue that holds it.
 #[derive(Clone, Debug)]
-struct Probe(u32);
+struct Probe {
+  value: u32,
+  mutate: bool,
+}
 
 impl PartialEq for Probe {
   fn eq(&self, other: &Self) -> bool {
     WATCHED.with(|watched| {
       if let Some(queue) = watched.borrow().as_ref() {
-        let _size = queue.len();
+        if self.mutate || other.mutate {
+          let _ = queue.offer(Probe { value: 99, mutate: false });
+        } else {
+          assert_eq!(queue.len(), 1);
+          assert!(!queue.is_empty());
+          assert_eq!(queue.remaining_capacity(), 1);
+          assert_eq!(queue.peek().map(|item| item.value), Some(1));
+          assert_eq!(queue.to_vec().len(), 1);
+        }
       }
     });
-    self.0 == other.0
+    self.value == other.value
   }
+}
+
+// #2744: Pekko's `BoundedBlockingQueue` holds a `ReentrantLock` while reading
+// the backing queue (`BoundedBlockingQueue.scala:214-242`), so an element's
+// `PartialEq` may perform reentrant read-only operations on the queue.
+#[test]
+fn a_read_from_inside_an_element_equality_succeeds() {
+  let watched = Arc::new(queue(2));
+  watched.put(Probe { value: 1, mutate: false });
+  WATCHED.with(|slot| *slot.borrow_mut() = Some(Arc::clone(&watched)));
+  assert!(watched.contains(&Probe { value: 1, mutate: false }));
+  assert!(watched.contains_all(&[Probe { value: 1, mutate: false }]));
+  assert!(!watched.contains(&Probe { value: 2, mutate: false }));
+  WATCHED.with(|slot| *slot.borrow_mut() = None);
+  assert_eq!(watched.len(), 1);
 }
 
 // Pekko's `LinkedList.contains` walks the list while `equals` runs; an
 // `equals` that changed the list would make the walk throw
-// `ConcurrentModificationException`. The queue refuses a call from inside a
-// call of its backing queue outright (docs/pekko-differences.md).
+// `ConcurrentModificationException`. A mutating call from inside a borrow of
+// the backing queue still panics (`docs/pekko-differences/1767-backing-queue-reentry.yaml`).
 #[test]
-fn a_call_from_inside_an_element_equality_panics() {
+fn a_mutating_call_from_inside_an_element_equality_panics() {
   let watched = Arc::new(queue(2));
-  watched.put(Probe(1));
+  watched.put(Probe { value: 1, mutate: false });
   WATCHED.with(|slot| *slot.borrow_mut() = Some(Arc::clone(&watched)));
-  let inside = panic::catch_unwind(AssertUnwindSafe(|| watched.contains(&Probe(1))));
+  let inside = panic::catch_unwind(AssertUnwindSafe(|| watched.contains(&Probe { value: 1, mutate: true })));
   WATCHED.with(|slot| *slot.borrow_mut() = None);
-  assert!(inside.is_err(), "the call from inside the equality must panic");
+  assert!(inside.is_err(), "a mutating call from inside the equality must panic");
   assert_eq!(watched.len(), 1, "the queue is usable again after the panic");
+}
+
+#[derive(Clone, Copy, Debug)]
+enum BlockingWrite {
+  Put,
+  OfferTimeout,
+}
+
+#[derive(Clone, Debug)]
+struct BlockingProbe {
+  value: u32,
+  write: Option<BlockingWrite>,
+}
+
+thread_local! {
+  static BLOCKING_WATCHED: RefCell<Option<Arc<Queue<BlockingProbe>>>> = const { RefCell::new(None) };
+}
+
+impl PartialEq for BlockingProbe {
+  fn eq(&self, other: &Self) -> bool {
+    let write = self.write.or(other.write);
+    if let Some(write) = write {
+      BLOCKING_WATCHED.with(|watched| {
+        if let Some(queue) = watched.borrow().as_ref() {
+          match write {
+            | BlockingWrite::Put => queue.put(BlockingProbe { value: 99, write: None }),
+            | BlockingWrite::OfferTimeout => {
+              let _ = queue.offer_timeout(
+                BlockingProbe { value: 99, write: None },
+                TestTimeFactor::from_env().dilated(Duration::from_millis(50)),
+              );
+            },
+          }
+        }
+      });
+    }
+    self.value == other.value
+  }
+}
+
+#[test]
+fn a_blocking_write_from_inside_an_element_equality_on_a_full_queue_panics_without_deadlocking() {
+  for write in [BlockingWrite::Put, BlockingWrite::OfferTimeout] {
+    let watched = Arc::new(queue(1));
+    watched.put(BlockingProbe { value: 1, write: None });
+    BLOCKING_WATCHED.with(|slot| *slot.borrow_mut() = Some(Arc::clone(&watched)));
+    let inside =
+      panic::catch_unwind(AssertUnwindSafe(|| watched.contains(&BlockingProbe { value: 1, write: Some(write) })));
+    BLOCKING_WATCHED.with(|slot| *slot.borrow_mut() = None);
+    assert!(inside.is_err(), "{write:?} from inside equality on a full queue must panic instead of suspending");
+    assert_eq!(watched.len(), 1, "{write:?}: queue remains intact after panic");
+    assert_eq!(watched.poll().map(|item| item.value), Some(1), "{write:?}: queue remains usable after panic");
+    watched.put(BlockingProbe { value: 2, write: None });
+    assert_eq!(watched.len(), 1, "{write:?}: queue accepts new elements after recovery");
+  }
 }
 
 // The iterator's `remove` takes out the very element `next` returned, as
