@@ -20,22 +20,92 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 
+use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory, ThreadSpawner};
-use portable_atomic::{AtomicUsize, Ordering};
+use portable_atomic::{AtomicU8, AtomicUsize, Ordering};
 
 use crate::kernel::actor::error::UnsupportedOperationException;
-use crate::kernel::sync::Arc;
+use crate::kernel::actor::logging::LogPublisher;
+use crate::kernel::event::EventStreamBus;
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 
 #[cfg(test)]
 #[path = "monitorable_thread_factory_test.rs"]
 mod tests;
+
+/// Releases a managed thread's uncaught-failure log handle once its owner
+/// closes, so an idle or sleeping system thread cannot retain the event stream
+/// or its logging filter past system drop.
+pub(crate) type UncaughtLogRelease = Box<dyn FnOnce() + Send + Sync>;
+
+/// The event-stream handles needed to report an uncaught thread failure even
+/// after the system and its event stream handles have been dropped.
+#[derive(Clone)]
+struct UncaughtLog {
+  _bus: EventStreamBus,
+  _log_level: Arc<AtomicU8>,
+  log: LogPublisher,
+}
+
+/// How a [`ThreadFailureHandler`] holds its [`UncaughtLog`].
+#[derive(Clone)]
+enum UncaughtLogHandle {
+  /// Owned directly by the thread, for user threads that may outlive the
+  /// system.
+  Retained(UncaughtLog),
+  /// Held behind a shared slot cleared when a managed system thread (such as
+  /// the default scheduler) closes.
+  Detachable(Arc<LockCell<Option<UncaughtLog>>>),
+}
+
+impl UncaughtLogHandle {
+  fn get(&self) -> Option<UncaughtLog> {
+    match self {
+      | Self::Retained(log) => Some(log.clone()),
+      | Self::Detachable(slot) => slot.with(|log| log.clone()),
+    }
+  }
+}
+
+/// Catches an unwinding failure of a thread's task and logs it to the system's
+/// log, mirroring `ActorSystemImpl.uncaughtExceptionHandler`
+/// (`ActorSystem.scala:875-880`).
+///
+/// Keeps strong handles to the event stream's subscription table and log-level
+/// slot so that a thread whose task fails after the system and its event
+/// stream handles are dropped still passes the default logging filter and
+/// delivers its log event to surviving subscribers.
+#[derive(Clone)]
+struct ThreadFailureHandler {
+  catcher: Arc<dyn FailureCatcher>,
+  log: UncaughtLogHandle,
+}
+
+impl ThreadFailureHandler {
+  fn run(&self, thread_name: &str, task: Box<dyn FnOnce() + Send>) {
+    let mut task = Some(task);
+    let outcome = self.catcher.run(&mut || {
+      if let Some(task) = task.take() {
+        task();
+      }
+    });
+    if let RunOutcome::Failed { message, cause_type, payload } = outcome {
+      if let Some(uncaught_log) = self.log.get() {
+        let text = format!("Uncaught error from thread [{thread_name}]");
+        uncaught_log.log.error_with_failure(cause_type, message, payload, &text);
+      }
+    }
+  }
+}
 
 /// Makes threads that are called `<name>-<number>`, counting from 1.
 ///
 /// Mirrors Pekko's `MonitorableThreadFactory`
 /// (`ThreadPoolBuilder.scala:235-261`). The factory of an actor system has the
 /// name of the system. A copy [with another name](Self::with_name) shares the
-/// counter, so all threads of a system are numbered in one row.
+/// counter and the uncaught failure handler, so all threads of a system are
+/// numbered in one row and report uncaught failures to the system's log.
 ///
 /// A thread takes its number when it is made. One that the platform refuses, or
 /// that nobody starts, keeps its number, and the next thread gets the one after
@@ -47,12 +117,49 @@ pub struct MonitorableThreadFactory {
   threads: Option<Arc<dyn ThreadSpawner>>,
   /// The last number that a thread took.
   counter: Arc<AtomicUsize>,
+  /// Logs an uncaught failure of a thread's task when the platform can catch
+  /// panics.
+  uncaught: Option<ThreadFailureHandler>,
 }
 
 impl MonitorableThreadFactory {
   /// Creates a factory called `name` with a counter of its own.
   pub(crate) fn new(name: &str, threads: Option<Arc<dyn ThreadSpawner>>) -> Self {
-    Self { name: String::from(name), threads, counter: Arc::new(AtomicUsize::new(0)) }
+    Self { name: String::from(name), threads, counter: Arc::new(AtomicUsize::new(0)), uncaught: None }
+  }
+
+  /// Attaches the system's uncaught failure handler to the factory and to every
+  /// copy later made with [`Self::with_name`].
+  pub(crate) fn with_uncaught_handler(
+    mut self,
+    catcher: Arc<dyn FailureCatcher>,
+    bus: EventStreamBus,
+    log_level: Arc<AtomicU8>,
+    log: LogPublisher,
+  ) -> Self {
+    let uncaught_log = UncaughtLog { _bus: bus, _log_level: log_level, log };
+    self.uncaught = Some(ThreadFailureHandler { catcher, log: UncaughtLogHandle::Retained(uncaught_log) });
+    self
+  }
+
+  /// Returns a copy named `name` sharing the counter whose uncaught failure
+  /// log handle can be released when the managed thread's owner closes.
+  pub(crate) fn for_managed_thread(&self, name: &str) -> (Self, Option<UncaughtLogRelease>) {
+    let mut copy = self.with_name(name);
+    let Some(handler) = copy.uncaught.as_mut() else {
+      return (copy, None);
+    };
+    let Some(uncaught_log) = handler.log.get() else {
+      return (copy, None);
+    };
+    let slot =
+      Arc::new(LockCell::new(SpinLockFactory.new_lock(), "MonitorableThreadFactory::uncaught_log", Some(uncaught_log)));
+    handler.log = UncaughtLogHandle::Detachable(Arc::clone(&slot));
+    let release: UncaughtLogRelease = Box::new(move || {
+      let dropped = slot.with(Option::take);
+      drop(dropped);
+    });
+    (copy, Some(release))
   }
 
   /// Returns the name of the factory, with which the names of its threads begin.
@@ -76,8 +183,18 @@ impl ThreadFactory for MonitorableThreadFactory {
   fn new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread {
     let number = self.counter.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
     let threads = self.threads.clone();
+    let uncaught = self.uncaught.clone();
     NewThread::new(format!("{}-{number}", self.name), move |name| match threads {
-      | Some(threads) => threads.spawn(name, task),
+      | Some(threads) => {
+        let task: Box<dyn FnOnce() + Send> = match uncaught {
+          | Some(uncaught) => {
+            let thread_name = String::from(name);
+            Box::new(move || uncaught.run(&thread_name, task))
+          },
+          | None => task,
+        };
+        threads.spawn(name, task)
+      },
       | None => {
         let cause = UnsupportedOperationException::new(String::from("the platform has no threads"));
         Err(NoThread::new(Box::new(cause)))

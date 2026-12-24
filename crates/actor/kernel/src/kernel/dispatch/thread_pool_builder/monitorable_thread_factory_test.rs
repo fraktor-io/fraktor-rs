@@ -22,12 +22,27 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
 use core::error::Error;
+use core::time::Duration;
 
+use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::{NoThread, ThreadFactory, ThreadSpawner};
+use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
+use portable_atomic::{AtomicBool, Ordering};
 
 use super::MonitorableThreadFactory;
+use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::error::{IllegalStateException, UnsupportedOperationException};
+use crate::kernel::actor::logging::{
+  filter::{LoggingFilter, LoggingFilterSetup},
+  ActorLogClass, Error as LogError, LogClass, LogEvent, LogLevel, LogPublisher,
+};
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::dispatch::DispatcherPrerequisites;
+use crate::kernel::event::{EventClass, EventStream};
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
+use crate::kernel::tests::{ChannelBoundary, UnwindCatcher};
 
 /// Records the name of each thread that it is asked for, refuses the names in
 /// `refused`, and runs the tasks of the others on the caller.
@@ -122,4 +137,287 @@ fn a_receiver_can_rename_the_factory_that_it_got() {
   received.new_thread(nothing()).start().expect("a thread starts");
 
   assert_eq!(*threads.asked.lock(), ["sys-mine-1", "sys-2"]);
+}
+
+#[test]
+fn uncaught_failure_logs_once_on_original_copies_and_after_stream_drop() {
+  let mut observer = ActorSystem::new("FactoryLogObserver", Arc::new(ChannelBoundary::new()));
+  let seen = Arc::new(spin::Mutex::new(Vec::<(String, Option<String>)>::new()));
+  let sink = Arc::clone(&seen);
+  let listener = observer.function_ref("error-listener", move |_sender, message| {
+    if let Some(error) = message.downcast_ref::<LogError>() {
+      sink.lock().push((String::from(error.log_source()), error.message().map(String::from)));
+    }
+  });
+  let stream = EventStream::new(observer.downgrade(), false);
+  stream.set_log_level(LogLevel::Error);
+  assert!(stream.subscribe(Some(listener), EventClass::of::<LogError>()));
+
+  let threads = Arc::new(Threads::default());
+  let filter = stream.make_logging_filter(&ActorSystemSetup::empty());
+  let log = LogPublisher::with_filter(&stream, "org.apache.pekko.actor.ActorSystemImpl(sys)", LogClass::new(0), filter);
+  let factory =
+    factory_on(&threads).with_uncaught_handler(Arc::new(UnwindCatcher), stream.bus(), stream.log_level_handle(), log);
+  let copy = factory.with_name("sys-copy");
+
+  factory.new_thread(nothing()).start().expect("returning task starts");
+  factory.new_thread(Box::new(|| panic!("boom"))).start().expect("failing task starts");
+  drop(stream);
+  copy.new_thread(Box::new(|| panic!("copy boom"))).start().expect("copy failing task starts");
+
+  assert_eq!(
+    *seen.lock(),
+    [
+      (
+        String::from("org.apache.pekko.actor.ActorSystemImpl(sys)"),
+        Some(String::from("Uncaught error from thread [sys-2]")),
+      ),
+      (
+        String::from("org.apache.pekko.actor.ActorSystemImpl(sys)"),
+        Some(String::from("Uncaught error from thread [sys-copy-3]")),
+      ),
+    ]
+  );
+  observer.terminate_and_run();
+}
+
+#[test]
+fn uncaught_failure_with_default_filter_logs_after_system_and_stream_drop() {
+  let mut observer = ActorSystem::new("FactoryOutliveObserver", Arc::new(ChannelBoundary::new()));
+  let seen = Arc::new(spin::Mutex::new(Vec::<(String, Option<String>)>::new()));
+  let sink = Arc::clone(&seen);
+  let listener = observer.function_ref("error-listener", move |_sender, message| {
+    if let Some(error) = message.downcast_ref::<LogError>() {
+      sink.lock().push((String::from(error.log_source()), error.message().map(String::from)));
+    }
+  });
+  let threads = Arc::new(Threads::default());
+  let boundary = Arc::new(OutliveBoundary { channel: ChannelBoundary::new(), threads: Arc::clone(&threads) });
+  let target = ActorSystem::with_failure_catcher("OutliveSys", boundary, Arc::new(UnwindCatcher));
+  assert!(target.event_stream().subscribe(Some(listener), EventClass::of::<LogError>()));
+  let factory = target.downgrade().thread_factory();
+  let pending = factory.new_thread(Box::new(|| panic!("late boom")));
+  // Drop the target system (and its only EventStream handle) before either
+  // thread fails.
+  drop(target);
+
+  pending.start().expect("thread created before drop starts");
+  factory.new_thread(Box::new(|| panic!("post-drop boom"))).start().expect("thread created after drop starts");
+
+  assert_eq!(
+    *seen.lock(),
+    [
+      (
+        String::from("org.apache.pekko.actor.ActorSystemImpl(OutliveSys)"),
+        Some(String::from("Uncaught error from thread [OutliveSys-1]")),
+      ),
+      (
+        String::from("org.apache.pekko.actor.ActorSystemImpl(OutliveSys)"),
+        Some(String::from("Uncaught error from thread [OutliveSys-2]")),
+      ),
+    ]
+  );
+  observer.terminate_and_run();
+}
+
+struct OutliveBoundary {
+  channel: ChannelBoundary,
+  threads: Arc<Threads>,
+}
+
+impl ShardBoundary for OutliveBoundary {
+  fn post(&self, envelope: Envelope) {
+    self.channel.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.channel.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.channel.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.channel.has_pending()
+  }
+
+  fn close(&self) {
+    self.channel.close();
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::<Threads>::clone(&self.threads))
+  }
+}
+
+type HeldTask = Box<dyn FnOnce() + Send>;
+
+#[derive(Default)]
+struct HeldTasks {
+  tasks: spin::Mutex<Vec<(String, HeldTask)>>,
+}
+
+impl ThreadSpawner for HeldTasks {
+  fn spawn(&self, name: &str, task: HeldTask) -> Result<(), NoThread> {
+    self.tasks.lock().push((String::from(name), task));
+    Ok(())
+  }
+}
+
+struct NoopSignal;
+
+impl WakeSignal for NoopSignal {
+  fn wait(&self, _timeout: Duration) -> bool {
+    false
+  }
+
+  fn notify(&self) {}
+}
+
+struct NoopSignalFactory;
+
+impl WakeSignalFactory for NoopSignalFactory {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(NoopSignal)
+  }
+}
+
+struct HeldSchedulerBoundary {
+  channel: ChannelBoundary,
+  threads: Arc<HeldTasks>,
+}
+
+impl ShardBoundary for HeldSchedulerBoundary {
+  fn post(&self, envelope: Envelope) {
+    self.channel.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.channel.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.channel.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.channel.has_pending()
+  }
+
+  fn close(&self) {
+    self.channel.close();
+  }
+
+  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
+    Some(Arc::new(UnwindCatcher))
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::<HeldTasks>::clone(&self.threads))
+  }
+}
+
+struct DropMark(Arc<AtomicBool>);
+
+impl Drop for DropMark {
+  fn drop(&mut self) {
+    self.0.store(true, Ordering::SeqCst);
+  }
+}
+
+struct StreamHoldingFilter {
+  stream: EventStream,
+  dropped: Arc<AtomicBool>,
+}
+
+impl Drop for StreamHoldingFilter {
+  fn drop(&mut self) {
+    self.stream.set_log_level(LogLevel::Info);
+    self.dropped.store(true, Ordering::SeqCst);
+  }
+}
+
+impl LoggingFilter for StreamHoldingFilter {
+  fn is_error_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_warning_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_info_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_debug_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+}
+
+#[test]
+fn managed_scheduler_thread_logs_before_release_and_releases_stream_and_filter_on_system_drop() {
+  let mut observer = ActorSystem::new("ManagedLogObserver", Arc::new(ChannelBoundary::new()));
+  let seen = Arc::new(spin::Mutex::new(Vec::<(String, Option<String>)>::new()));
+  let sink = Arc::clone(&seen);
+  let listener = observer.function_ref("error-listener", move |_sender, message| {
+    if let Some(error) = message.downcast_ref::<LogError>() {
+      sink.lock().push((String::from(error.log_source()), error.message().map(String::from)));
+    }
+  });
+  let stream = EventStream::new(observer.downgrade(), false);
+  stream.set_log_level(LogLevel::Error);
+  assert!(stream.subscribe(Some(listener), EventClass::of::<LogError>()));
+
+  let threads = Arc::new(Threads::default());
+  let filter = stream.make_logging_filter(&ActorSystemSetup::empty());
+  let log = LogPublisher::with_filter(&stream, "org.apache.pekko.actor.ActorSystemImpl(sys)", LogClass::new(0), filter);
+  let factory =
+    factory_on(&threads).with_uncaught_handler(Arc::new(UnwindCatcher), stream.bus(), stream.log_level_handle(), log);
+  let (managed, release) = factory.for_managed_thread("sys-scheduler");
+  managed.new_thread(Box::new(|| panic!("managed boom"))).start().expect("managed failing task starts");
+  assert_eq!(
+    *seen.lock(),
+    [(
+      String::from("org.apache.pekko.actor.ActorSystemImpl(sys)"),
+      Some(String::from("Uncaught error from thread [sys-scheduler-1]")),
+    )]
+  );
+  release.expect("managed thread has a release handle")();
+
+  let held = Arc::new(HeldTasks::default());
+  let filter_dropped = Arc::new(AtomicBool::new(false));
+  let subscriber_dropped = Arc::new(AtomicBool::new(false));
+  let flag = Arc::clone(&filter_dropped);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(NoopSignalFactory)))
+    .with_setup(LoggingFilterSetup::new(move |stream| {
+      Arc::new(StreamHoldingFilter { stream: stream.clone(), dropped: Arc::clone(&flag) }) as Arc<dyn LoggingFilter>
+    }));
+  let boundary = Arc::new(HeldSchedulerBoundary { channel: ChannelBoundary::new(), threads: Arc::clone(&held) });
+  let mut system = ActorSystem::with_setup("HeldSchedulerDrop", boundary, setup);
+  let mark = DropMark(Arc::clone(&subscriber_dropped));
+  let subscriber = system.function_ref("drop-subscriber", move |_sender, _message| {
+    let _mark = &mark;
+  });
+  let sys_stream = system.event_stream();
+  assert!(sys_stream.subscribe(Some(subscriber.clone()), EventClass::any()));
+  assert_eq!(held.tasks.lock().len(), 1, "the default scheduler thread was spawned and is still held");
+
+  drop(subscriber);
+  drop(sys_stream);
+  drop(system);
+
+  assert_eq!(held.tasks.lock().len(), 1, "the scheduler thread closure is still held across system drop");
+  assert!(
+    filter_dropped.load(Ordering::SeqCst),
+    "the held scheduler thread must not retain the logging filter after system drop"
+  );
+  assert!(
+    subscriber_dropped.load(Ordering::SeqCst),
+    "the held scheduler thread must not retain the event stream bus after system drop"
+  );
+  drop(held);
+  observer.terminate_and_run();
 }

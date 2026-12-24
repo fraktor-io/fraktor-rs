@@ -22,6 +22,7 @@ mod dead_letter_listener;
 mod event_class;
 mod event_stream;
 mod event_stream_bus;
+mod event_stream_logging;
 mod lookup_event_bus;
 mod scanning_event_bus;
 

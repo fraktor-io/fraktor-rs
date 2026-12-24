@@ -20,13 +20,16 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
+use core::any::Any;
 use core::fmt;
+use core::mem;
 
 use crate::kernel::actor::logging::filter::DefaultLoggingFilter;
 use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::{
   empty_mdc, ActorLogClass, Debug, Error, Info, LogClass, LogEvent, LogLevel, Mdc, Warning,
 };
+use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::event::EventStream;
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::event::EventStreamBusWeak;
@@ -61,7 +64,6 @@ use fraktor_actor_port::sync::LockFactory;
 /// allowing a `Props` factory to capture it. Publishing stops when the last
 /// strong reference to the table is dropped. An unsubscriber can keep the
 /// table alive after the last [`EventStream`] handle is dropped.
-use core::mem;
 pub struct LogPublisher {
   bus: EventStreamBusWeak,
   log_source: String,
@@ -109,6 +111,21 @@ impl LogPublisher {
   /// `DefaultLoggingFilter` over the bus's level, not the system's filter.
   pub fn new(event_stream: &EventStream, log_source: &str, log_class: LogClass) -> Self {
     let filter: Box<dyn LoggingFilter> = Box::new(DefaultLoggingFilter::new(event_stream));
+    Self::with_filter(event_stream, log_source, log_class, Arc::from(filter))
+  }
+
+  /// Creates a publisher for `event_stream` that asks `filter` before it
+  /// publishes.
+  ///
+  /// Mirrors `new BusLogging(eventStream, logSource, logClass, logFilter)`,
+  /// which `ActorSystemImpl` makes for its own `log`
+  /// (`ActorSystem.scala:991-994`).
+  pub(crate) fn with_filter(
+    event_stream: &EventStream,
+    log_source: &str,
+    log_class: LogClass,
+    filter: Arc<dyn LoggingFilter>,
+  ) -> Self {
     Self {
       bus: event_stream.downgrade(),
       log_source: log_source.to_string(),
@@ -116,7 +133,7 @@ impl LogPublisher {
       actor_log_class: None,
       mdc: empty_mdc(),
       actor_mdc: None,
-      filter: Some(Arc::from(filter)),
+      filter: Some(filter),
     }
   }
 
@@ -258,6 +275,31 @@ impl LogPublisher {
     let mdc = self.mdc.clone();
     let event = Error::with_shared_cause(cause, self.log_source.clone(), self.log_class.value(), &message)
       .with_diagnostics(mdc, self.actor_log_class);
+    self.publish(event);
+  }
+
+  /// Publishes an error event for a failure caught by a [`FailureCatcher`](fraktor_actor_port::supervision::FailureCatcher).
+  pub(crate) fn error_with_failure(
+    &self,
+    cause_type: &'static str,
+    cause_message: Option<String>,
+    payload: Option<Box<dyn Any + Send>>,
+    message: &str,
+  ) {
+    if !self.is_error_enabled() {
+      return;
+    }
+    let mut event = Error::with_cause_and_message(
+      cause_type.to_string(),
+      cause_message,
+      self.log_source.clone(),
+      self.log_class.value(),
+      Some(message),
+    )
+    .with_diagnostics(self.mdc.clone(), self.actor_log_class);
+    if let Some(payload) = payload {
+      event = event.with_captured_cause(ErrorCause::from_payload(payload));
+    }
     self.publish(event);
   }
 

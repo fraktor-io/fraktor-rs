@@ -21,10 +21,12 @@ use alloc::boxed::Box;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::sync::LockFactory;
 
-use crate::kernel::actor::actor_system::configuration::DebugSettings;
-use crate::kernel::actor::actor_system::configuration::LoggingSettings;
+use crate::kernel::actor::actor_system::configuration::{
+  system_log_source, DebugSettings, LoggingSettings, SYSTEM_LOG_CLASS,
+};
 use crate::kernel::actor::actor_system::SystemPlatform;
 use crate::kernel::actor::logging::filter::LoggingFilter;
+use crate::kernel::actor::logging::{LogClass, LogPublisher};
 use crate::kernel::actor::scheduler::SystemScheduler;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::dispatch::DispatcherPrerequisites;
@@ -37,9 +39,9 @@ use crate::kernel::sync::{Arc, SpinLockFactory};
 /// Pekko's constructor makes them one after the other, and each may use those
 /// before it: the start time and the factory of the threads
 /// (`ActorSystem.scala:571, 926-927`), the event stream, which prints to the
-/// standard output from then on (`:984-985`), the logging filter (`:987-990`)
-/// and the scheduler (`:996`). The provider, and with it the first actor, comes
-/// after them (`:998`).
+/// standard output from then on (`:984-985`), the logging filter (`:987-990`),
+/// the system's own log (`:991-994`), and the scheduler (`:996`). The
+/// provider, and with it the first actor, comes after them (`:998`).
 pub(crate) struct SystemParts {
   pub(crate) platform: SystemPlatform,
   /// What makes the locks that are taken in every turn of the system.
@@ -61,7 +63,6 @@ impl SystemParts {
     setup: &ActorSystemSetup,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
   ) -> Self {
-    let platform = SystemPlatform::read(&Arc::downgrade(boundary), name);
     let locks = setup.get::<DispatcherPrerequisites>().map_or_else(
       || Arc::from(Box::new(SpinLockFactory) as Box<dyn LockFactory>),
       |prerequisites| Arc::clone(prerequisites.locks()),
@@ -72,6 +73,17 @@ impl SystemParts {
     event_stream.start_stdout_logger(logging.stdout_log_level());
     event_stream.set_logger_startup_timeout(logging.logger_startup_timeout());
     let logging_filter = event_stream.make_logging_filter(setup);
+    let system_log = LogPublisher::with_filter(
+      &event_stream,
+      &system_log_source(name),
+      LogClass::new(SYSTEM_LOG_CLASS),
+      Arc::clone(&logging_filter),
+    );
+    let mut platform = SystemPlatform::read(&Arc::downgrade(boundary), name);
+    if let Some(catcher) = failure_catcher.clone() {
+      platform =
+        platform.with_uncaught_handler(catcher, event_stream.bus(), event_stream.log_level_handle(), system_log);
+    }
     let scheduler = SystemScheduler::new(setup, boundary, failure_catcher);
     Self { platform, locks, event_stream, logging_filter, scheduler }
   }

@@ -371,11 +371,22 @@ impl ActorSystem {
     if !threads.has_threads() || (signals.is_none() && !platform.has_clock()) {
       return Ok(());
     }
-    let threads = threads.with_name(&format!("{name}-scheduler"));
-    LightArrayRevolverScheduler::start_background(scheduler, &threads, signals).map_err(|refused| {
-      let message = format!("unable to start the thread of the scheduler: {}", refused.cause());
-      ConfigurationException::with_thrown(message, ErrorCause::from_payload(Box::new(refused)))
-    })
+    let (threads, release_log) = threads.for_managed_thread(&format!("{name}-scheduler"));
+    match LightArrayRevolverScheduler::start_background(scheduler, &threads, signals) {
+      | Ok(()) => {
+        if let Some(release) = release_log {
+          scheduler.set_driver_log_release(release);
+        }
+        Ok(())
+      },
+      | Err(refused) => {
+        if let Some(release) = release_log {
+          release();
+        }
+        let message = format!("unable to start the thread of the scheduler: {}", refused.cause());
+        Err(ConfigurationException::with_thrown(message, ErrorCause::from_payload(Box::new(refused))))
+      },
+    }
   }
 
   /// Creates the extensions libraries registered at link time, or

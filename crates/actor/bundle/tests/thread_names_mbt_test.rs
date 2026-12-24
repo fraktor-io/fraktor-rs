@@ -53,10 +53,15 @@ use fraktor_actor_kernel::kernel::{
       coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
       ActorSystem,
     },
+    logging::{
+      filter::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
+      Error as LogError, LogEvent,
+    },
     scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
     setup::{ActorSystemSetup, SchedulerSetup},
   },
   dispatch::thread_pool_builder::MonitorableThreadFactory,
+  event::EventClass,
 };
 use fraktor_actor_port::{
   thread::{NoThread, ThreadFactory, ThreadSpawner},
@@ -88,6 +93,8 @@ struct Shown {
   runs: usize,
   /// The name of the thread on which the task began last.
   thread: String,
+  /// How many error lines the system's log has written for this thread.
+  lines: usize,
 }
 
 /// What one can see of a system, as `Contract` in the model has it.
@@ -111,13 +118,14 @@ impl Seen for Sight {
     if model.len() != system.len() {
       return vec!["asked"];
     }
-    let fields: [(&'static str, Same); 6] = [
+    let fields: [(&'static str, Same); 7] = [
       ("by", |one, other| one.by == other.by),
       ("factory", |one, other| one.factory == other.factory),
       ("platform", |one, other| one.platform == other.platform),
       ("answer", |one, other| one.answer == other.answer),
       ("runs", |one, other| one.runs == other.runs),
       ("thread", |one, other| one.thread == other.thread),
+      ("lines", |one, other| one.lines == other.lines),
     ];
     let agrees = |same: Same| model.iter().zip(system).all(|(one, other)| same(one, other));
     fields.into_iter().filter_map(|(field, same)| (!agrees(same)).then_some(field)).collect()
@@ -129,6 +137,7 @@ enum Order {
   /// It asks its own factory for the thread of this request.
   Ask(usize),
   Return,
+  Fail,
 }
 
 /// A request, with what the walk has said about it and how far it has come.
@@ -167,6 +176,7 @@ impl Facts {
       answer: open,
       runs: 0,
       thread: String::new(),
+      lines: 0,
     };
     self.requests.push(Request {
       shown,
@@ -231,8 +241,12 @@ fn obedient_task(board: &SceneBoard, n: usize, factory: &Factory) -> Task {
     note_begin(&board, n);
     let next =
       |facts: &mut Facts| if facts.is_over { Some(Order::Return) } else { facts.request(n).orders.pop_front() };
-    while let Order::Ask(asked) = board.hold(next) {
-      ask(&board, asked, &factory);
+    loop {
+      match board.hold(next) {
+        | Order::Ask(asked) => ask(&board, asked, &factory),
+        | Order::Return => break,
+        | Order::Fail => panic!("the walk fails the task"),
+      }
     }
   })
 }
@@ -363,6 +377,8 @@ struct Scene {
   /// Whether the user has got the system.
   is_up: bool,
   system: Option<ActorSystem>,
+  /// Owns the log subscriber so it keeps working after `system` ends and is dropped.
+  observer: ActorSystem,
   /// The factories in the hands of the user, by the names that the walk gives them.
   held: BTreeMap<String, Factory>,
   askers: Vec<JoinHandle<()>>,
@@ -373,10 +389,36 @@ struct Scene {
 impl Scene {
   fn start(start: Start) -> Self {
     let board = SceneBoard::default();
+    let mut observer = ActorSystem::with_setup(
+      "observer",
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|| Arc::new(SilentScheduler) as Arc<dyn Scheduler>)),
+    );
+    let log_board = Arc::clone(&board);
+    let listener = observer.function_ref("error-log", move |_sender, message| {
+      let Some(error) = message.downcast_ref::<LogError>() else { return };
+      if error.log_source() != "org.apache.pekko.actor.ActorSystemImpl(sys)" {
+        return;
+      }
+      if let Some(thread_name) = error
+        .message()
+        .and_then(|text| text.strip_prefix("Uncaught error from thread ["))
+        .and_then(|rest| rest.strip_suffix(']'))
+      {
+        log_board.change(|facts| {
+          if let Some(request) = facts.requests.iter_mut().find(|request| request.shown.thread == thread_name) {
+            request.shown.lines += 1;
+          }
+        });
+      }
+    });
     let platform = Arc::new(Platform { board: Arc::clone(&board), refuses_the_system: start.is_refused });
     let config = CoordinatedShutdownConfig { exit_process: true, ..CoordinatedShutdownConfig::default() };
     let shutdown = CoordinatedShutdownSettings::try_from(config).expect("the settings of the shutdown");
-    let mut setup = ActorSystemSetup::empty().with_setup(shutdown);
+    let mut setup = ActorSystemSetup::empty().with_setup(shutdown).with_setup(LoggingFilterSetup::new(move |stream| {
+      stream.subscribe(Some(listener.clone()), EventClass::of::<LogError>());
+      Arc::new(DefaultLoggingFilter::new(stream)) as Arc<dyn LoggingFilter>
+    }));
     let has_users_scheduler = start.scheduler == "UsersScheduler";
     if has_users_scheduler {
       setup = setup.with_setup(SchedulerSetup::new(|| Arc::new(SilentScheduler) as Arc<dyn Scheduler>));
@@ -405,7 +447,7 @@ impl Scene {
       }
     };
     let held = system.iter().map(|system| (String::from("sys"), factory_of(system))).collect();
-    Self { board, is_up: system.is_some(), system, held, askers: Vec::new(), is_overdue: false }
+    Self { board, is_up: system.is_some(), system, observer, held, askers: Vec::new(), is_overdue: false }
   }
 
   fn wait_for(&mut self, n: usize, shown: impl Fn(&Request) -> bool) {
@@ -461,8 +503,12 @@ impl Scene {
     match step.action_taken.as_str() {
       | "userAsks" | "askBugCountsAgain" | "askBugNeedsTheSystem" => self.user_asks(&factory()),
       | "taskAsks" => self.task_asks(n()),
-      | "taskReturns" => {
+      | "taskReturns" | "returnBugIsLogged" => {
         self.say(n(), |request| request.orders.push_back(Order::Return));
+        self.wait_for(n(), |request| request.has_ended);
+      },
+      | "taskFails" | "failBugIsNotLogged" | "failBugIsLoggedTwice" => {
+        self.say(n(), |request| request.orders.push_back(Order::Fail));
         self.wait_for(n(), |request| request.has_ended);
       },
       | "userRenames" => {
@@ -512,6 +558,8 @@ impl Drop for Scene {
     self.board.wait_until(|facts| {
       facts.requests.iter().all(|request| request.has_ended || request.shown.platform != "Started")
     });
+    self.observer.terminate();
+    self.observer.run_until_idle();
   }
 }
 
@@ -528,6 +576,7 @@ struct Contract {
   runs: BTreeMap<usize, usize>,
   ran_on: BTreeMap<usize, ThreadName>,
   exit_thread: String,
+  lines: BTreeMap<usize, usize>,
 }
 
 #[derive(Deserialize)]
@@ -547,6 +596,7 @@ impl Contract {
       answer: self.answer[&n].clone(),
       runs,
       thread: if runs > 0 { format!("{factory}-{number}") } else { String::new() },
+      lines: self.lines[&n],
     }
   }
 }
@@ -647,7 +697,7 @@ fn follow_walks(init: &str, step: &str, count: usize) -> Trail {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn the_threads_of_a_system_keep_the_contract() {
-  let trail = follow_walks("init", "stepWithoutPools", 800);
+  let trail = follow_walks("init", "any { stepWithoutPools, taskFails }", 800);
   trail.assert_replayed_to_the_end();
   let differences = trail.differences();
   assert!(differences.is_empty(), "the system leaves the model: {differences:#?}");
@@ -656,6 +706,7 @@ fn the_threads_of_a_system_keep_the_contract() {
     "userAsks",
     "taskAsks",
     "taskReturns",
+    "taskFails",
     "userRenames",
     "userEndsSystem",
     "userLetsGo",
@@ -675,7 +726,7 @@ fn the_threads_of_a_system_keep_the_contract() {
 /// A broken version of the contract, and where the system first differs from it.
 type Broken = (&'static str, &'static str, &'static [(&'static str, &'static [&'static str])]);
 
-const BROKEN: [Broken; 12] = [
+const BROKEN: [Broken; 15] = [
   ("initBugCountsFromZero", "stepWithoutPools", &[("initBugCountsFromZero", &["thread"]), ("taskBegins", &["thread"])]),
   (
     "initBugSchedulerHasTheSystemsName",
@@ -692,6 +743,9 @@ const BROKEN: [Broken; 12] = [
   ("init", "any { stepWithoutPools, answerBugSaysStarted }", &[("answerBugSaysStarted", &["answer"])]),
   ("init", "any { stepWithoutPools, endBugAsksTheFactory }", &[("endBugAsksTheFactory", &["exitThread"])]),
   ("init", "any { stepWithoutPools, beginBugIgnoresTheNewName }", &[("beginBugIgnoresTheNewName", &["thread"])]),
+  ("init", "any { stepWithoutPools, taskFails, failBugIsNotLogged }", &[("failBugIsNotLogged", &["lines"])]),
+  ("init", "any { stepWithoutPools, taskFails, failBugIsLoggedTwice }", &[("failBugIsLoggedTwice", &["lines"])]),
+  ("init", "any { stepWithoutPools, taskFails, returnBugIsLogged }", &[("returnBugIsLogged", &["lines"])]),
 ];
 
 #[test]

@@ -20,13 +20,17 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use core::time::Duration;
 
+use crate::kernel::actor::logging::LogPublisher;
 use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
+use crate::kernel::event::EventStreamBus;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
+use fraktor_actor_port::supervision::FailureCatcher;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::thread::ThreadSpawner;
 use fraktor_actor_port::{thread::ThreadFactory, ProcessExit};
+use portable_atomic::AtomicU8;
 
 /// What an actor system takes from its shard boundary when it starts: the
 /// monotonic time it started at, the factory of its threads, the process
@@ -67,6 +71,19 @@ impl SystemPlatform {
       shutdown_hooks: boundary.as_ref().and_then(|boundary| boundary.shutdown_hooks()),
       process_exit: boundary.and_then(|boundary| boundary.process_exit()),
     }
+  }
+
+  /// Attaches the system's uncaught failure handler to the platform's thread
+  /// factory.
+  pub(crate) fn with_uncaught_handler(
+    mut self,
+    catcher: Arc<dyn FailureCatcher>,
+    bus: EventStreamBus,
+    log_level: Arc<AtomicU8>,
+    log: LogPublisher,
+  ) -> Self {
+    self.thread_factory = self.thread_factory.with_uncaught_handler(catcher, bus, log_level, log);
+    self
   }
 
   /// Returns the whole seconds from the start to `now`, or 0 when either
