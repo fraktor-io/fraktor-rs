@@ -43,6 +43,7 @@ mod stream_supervisor_command;
 mod stream_supervisor_reply;
 mod supervisor_aborts;
 mod unstarted_interpreter_slot;
+mod unstarted_supervisor_guard;
 
 pub(crate) use actor_ref_name::ActorRefName;
 pub(crate) use ignored_control::IgnoredControl;
@@ -56,6 +57,7 @@ pub use stream_supervisor_command::StreamSupervisorCommand;
 pub use stream_supervisor_reply::StreamSupervisorReply;
 pub(crate) use supervisor_aborts::{AbortHook, SupervisorAborts};
 pub(crate) use unstarted_interpreter_slot::UnstartedInterpreterSlot;
+use unstarted_supervisor_guard::UnstartedSupervisorGuard;
 
 /// The `ActorRef` a stage answers to, with `become`, `watch`, and `unwatch`.
 ///

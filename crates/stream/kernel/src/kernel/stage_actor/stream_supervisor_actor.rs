@@ -48,6 +48,21 @@ impl StreamSupervisorActor {
   ) -> Self {
     Self { aborts, have_shut_down, retained_registry }
   }
+
+  /// Marks the materializer shut down, aborts retained boundaries, and runs non-actor abort hooks
+  /// outside the lock (`ActorMaterializerImpl.scala:250`, `ActorGraphInterpreter.scala:1074-1079`).
+  pub(crate) fn shutdown_state(
+    aborts: &LockCell<SupervisorAborts>,
+    have_shut_down: &AtomicBool,
+    retained_registry: &RetainedRegistry,
+  ) {
+    have_shut_down.store(true, Ordering::Release);
+    retained_registry.shutdown_all();
+    let hooks = aborts.with(SupervisorAborts::take_all);
+    for hook in hooks {
+      hook();
+    }
+  }
 }
 
 impl Actor for StreamSupervisorActor {
@@ -89,12 +104,7 @@ impl Actor for StreamSupervisorActor {
   /// Marks the materializer shut down and runs any remaining non-actor abort hooks
   /// (`ActorMaterializerImpl.scala:250`, `ActorGraphInterpreter.scala:1074-1079`).
   fn post_stop(&mut self) -> Result<(), ActorError> {
-    self.have_shut_down.store(true, Ordering::Release);
-    self.retained_registry.shutdown_all();
-    let hooks = self.aborts.with(SupervisorAborts::take_all);
-    for hook in hooks {
-      hook();
-    }
+    Self::shutdown_state(&self.aborts, &self.have_shut_down, &self.retained_registry);
     Ok(())
   }
 }

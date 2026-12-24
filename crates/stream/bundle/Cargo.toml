@@ -15,6 +15,9 @@ publish = false
 exclude = ["**/*.qnt"]
 autotests = false
 
+[lib]
+test = false
+
 [[test]]
 name = "integration"
 path = "tests/integration.rs"

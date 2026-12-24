@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Extension identity for [`SystemMaterializer`](super::SystemMaterializer).
+//! Extension identity for [`SystemMaterializer`](super::SystemMaterializer)
+//! (`SystemMaterializer.scala:40-48`).
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::ActorSystem,
@@ -23,7 +24,9 @@ use fraktor_actor_kernel::kernel::actor::{
 
 use super::SystemMaterializer;
 
-pub(super) struct SystemMaterializerId;
+/// Lookup identity for the [`SystemMaterializer`] extension
+/// (`SystemMaterializer.lookup`, `SystemMaterializer.scala:44`).
+pub struct SystemMaterializerId;
 
 impl ExtensionId for SystemMaterializerId {
   type Ext = SystemMaterializer;
