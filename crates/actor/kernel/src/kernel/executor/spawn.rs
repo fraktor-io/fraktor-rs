@@ -48,15 +48,16 @@ use crate::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::{next_actor_id, ActorRef, ActorRefKind},
+    actor_system::RejectedExecutionException,
     deploy::Deploy,
     error::{
       ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException,
       UnsupportedOperationException,
     },
-    supervision::{ErrorCause, SupervisorStrategy},
+    supervision::{ErrorCause, FailureKind, SupervisorStrategy},
     Props,
   },
-  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage},
+  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, Failure, SystemMessage},
   execution_host::{catch_unwind, describe_panic_payload, resume_panic},
   sync::{Arc, LockCell},
 };
@@ -158,10 +159,11 @@ pub(super) struct FailStartOnUnwind<'a>(&'a Mailbox<ActorCell>);
 
 impl FailStartOnUnwind<'_> {
   /// Runs `start`, which hands the actor of `mailbox` to its dispatcher.
-  pub(super) fn guard(mailbox: &Arc<Mailbox<ActorCell>>, start: impl FnOnce(&Arc<Mailbox<ActorCell>>)) {
+  pub(super) fn guard<R>(mailbox: &Arc<Mailbox<ActorCell>>, start: impl FnOnce(&Arc<Mailbox<ActorCell>>) -> R) -> R {
     let failed = FailStartOnUnwind(mailbox);
-    start(mailbox);
+    let outcome = start(mailbox);
     mem::forget(failed);
+    outcome
   }
 }
 
@@ -263,13 +265,30 @@ impl SharedTables {
       self.abort_unstarted_child(child.key());
       return;
     }
-    if let Err(payload) = catch_unwind(|| self.point_child(child.key())) {
-      // The guardian fails with it, and waits only for actors that have started
-      // (`dungeon/Children.scala:132-146`).
-      self.abort_unstarted_child(child.key());
-      let (cause_name, message) = describe_panic_payload(payload.as_ref());
-      self.guardian_failed(guardian, cause_name, message.as_deref(), Some(ErrorCause::from_payload(payload)));
-      return;
+    match catch_unwind(|| self.point_child(child.key())) {
+      | Ok(Ok(())) => {},
+      | Ok(Err(rejected)) => {
+        // The guardian fails with the rejection, and waits only for actors
+        // that have started (`dungeon/Children.scala:132-146`,
+        // `ActorRefProvider.scala:525-529`).
+        self.abort_unstarted_child(child.key());
+        let message = rejected.to_string();
+        self.guardian_failed(
+          guardian,
+          "RejectedExecutionException",
+          Some(&message),
+          Some(ErrorCause::from_payload(Box::new(rejected))),
+        );
+        return;
+      },
+      | Err(payload) => {
+        // The guardian fails with it, and waits only for actors that have started
+        // (`dungeon/Children.scala:132-146`).
+        self.abort_unstarted_child(child.key());
+        let (cause_name, message) = describe_panic_payload(payload.as_ref());
+        self.guardian_failed(guardian, cause_name, message.as_deref(), Some(ErrorCause::from_payload(payload)));
+        return;
+      },
     }
     // A pool whose routee was refused failed the guardian inside the turn,
     // as Pekko's `handleSupervise` throws before the log.
@@ -557,7 +576,9 @@ impl SharedTables {
       panic!("{TERMINATED_MESSAGE}");
     }
     if !origin.is_deferred() {
-      self.start_installed_actor(&mailbox, Some(&parent), &self_ref);
+      if let Err(error) = self.start_installed_actor(&mailbox, Some(&parent), &self_ref) {
+        panic!("{error}");
+      }
     }
     self_ref
   }
@@ -675,16 +696,26 @@ impl SharedTables {
   /// Starts an actor that others can find by now (`dungeon/Children.scala:349`,
   /// `dungeon/Dispatch.scala:130-134`): its dispatcher registers it, and then its
   /// mailbox asks for the first run (`dispatch/AbstractDispatcher.scala:196-199`).
-  /// An actor whose `register` panics waits with its `Create` for the next message.
-  fn start_installed_actor(&self, mailbox: &Arc<Mailbox<ActorCell>>, parent: Option<&ActorRef>, self_ref: &ActorRef) {
+  /// If the executor rejects the first run twice, returns
+  /// [`RejectedExecutionException`] to the caller without catching it
+  /// (`Dispatcher.scala:146-171`).
+  fn start_installed_actor(
+    &self,
+    mailbox: &Arc<Mailbox<ActorCell>>,
+    parent: Option<&ActorRef>,
+    self_ref: &ActorRef,
+  ) -> Result<(), ActorCreationError> {
     mailbox.observer.notify_registered();
-    FailStartOnUnwind::guard(mailbox, Mailbox::attach);
+    if !FailStartOnUnwind::guard(mailbox, Mailbox::attach) {
+      return Err(RejectedExecutionException::execution_rejected().into());
+    }
     // A guardian has no turn and logs here.
     if parent.and_then(ActorRef::mailbox_endpoint).is_none() {
       if let Some(guardian) = self.guardian_at(&self_ref.path().parent()) {
         self.publish_now_supervising(&guardian, self_ref);
       }
     }
+    Ok(())
   }
 
   /// Installs `actor` below `parent`, or below `/user` without one, and starts
@@ -764,7 +795,7 @@ impl SharedTables {
       self.tree.init_child(&self_ref);
     }
     if !deferred {
-      self.start_installed_actor(&mailbox, parent, &self_ref);
+      self.start_installed_actor(&mailbox, parent, &self_ref)?;
     }
     Ok(self_ref)
   }
@@ -972,11 +1003,17 @@ impl SharedTables {
     let child = self.spawn_child_at(parent, draft, strategy, origin, name.is_some())?;
     // `/` has no turn in which it could start the child, or fail with it.
     if origin == SpawnOrigin::External && parent.mailbox_endpoint().is_none() {
-      if let Err(payload) = catch_unwind(|| self.point_child(child.key())) {
-        self.abort_unstarted_child(child.key());
-        resume_panic(payload);
+      match catch_unwind(|| self.point_child(child.key())) {
+        | Ok(Ok(())) => self.publish_now_supervising(parent, &child),
+        | Ok(Err(rejected)) => {
+          self.abort_unstarted_child(child.key());
+          return Err(rejected.into());
+        },
+        | Err(payload) => {
+          self.abort_unstarted_child(child.key());
+          resume_panic(payload);
+        },
       }
-      self.publish_now_supervising(parent, &child);
     }
     Ok(child)
   }

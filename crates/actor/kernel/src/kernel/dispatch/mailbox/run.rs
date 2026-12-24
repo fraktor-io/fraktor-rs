@@ -190,7 +190,10 @@ impl<C: MailboxCell> Mailbox<C> {
   /// joins its balancing team, if it has one, and is scheduled for its first
   /// run (`MessageDispatcher.attach`). Joining before `Create` is queued would
   /// let the team run it for a normal message first.
-  pub(crate) fn attach(mailbox: &Arc<Self>) {
+  ///
+  /// Returns `false` when the dispatcher's executor refused the ticket twice
+  /// (`Dispatcher.scala:146-171`).
+  pub(crate) fn attach(mailbox: &Arc<Self>) -> bool {
     if let Some(team) = &mailbox.team {
       team.join(mailbox);
       // A close that came first found nobody to remove.
@@ -198,7 +201,7 @@ impl<C: MailboxCell> Mailbox<C> {
         team.leave(mailbox);
       }
     }
-    Self::schedule(mailbox);
+    Self::schedule(mailbox)
   }
 
   /// Reserves a run for a message just put on the queue: of this mailbox, or

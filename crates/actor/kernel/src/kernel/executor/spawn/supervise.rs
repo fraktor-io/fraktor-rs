@@ -22,7 +22,8 @@
 
 //! Child supervision and delayed pointing for [`SharedTables`].
 
-use alloc::{boxed::Box, format};
+use alloc::{boxed::Box, format, string::ToString};
+use core::any::type_name;
 
 use super::{
   super::{
@@ -33,7 +34,15 @@ use super::{
   FailStartOnUnwind,
 };
 use crate::kernel::{
-  actor::actor_ref::ActorRef, dispatch::mailbox::Mailbox, execution_host::catch_unwind, message::Envelope, sync::Arc,
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::RejectedExecutionException,
+    supervision::{ErrorCause, FailureKind},
+  },
+  dispatch::{mailbox::Mailbox, Failure},
+  execution_host::catch_unwind,
+  message::Envelope,
+  sync::Arc,
 };
 
 impl SharedTables {
@@ -58,7 +67,23 @@ impl SharedTables {
     }
     self.tree.init_child(child);
     match catch_unwind(|| self.point_child(child.key())) {
-      | Ok(()) => self.publish_now_supervising(&parent, child),
+      | Ok(Ok(())) => self.publish_now_supervising(&parent, child),
+      | Ok(Err(rejected)) => {
+        let message = rejected.to_string();
+        let failure = Failure {
+          child: parent,
+          kind: FailureKind::MessageHandling,
+          cause_name: "RejectedExecutionException",
+          message: Some(message),
+          cause_type: type_name::<RejectedExecutionException>(),
+          cause_payload: Some(ErrorCause::from_payload(Box::new(rejected))),
+          original_actor: None,
+          initialization_path: None,
+          restart_cause: None,
+          escalation: false,
+        };
+        self.handle_invoke_failure(cell, mailbox, failure, &[]);
+      },
       | Err(payload) => self.fail_with_panic(cell, mailbox, payload),
     }
   }
@@ -71,7 +96,7 @@ impl SharedTables {
     }
   }
 
-  pub(in super::super) fn point_child(&self, child: ActorKey) {
+  pub(in super::super) fn point_child(&self, child: ActorKey) -> Result<(), RejectedExecutionException> {
     let pending = self.inner.with(|s| {
       let entry = s.actors.get_mut(&child)?;
       Some((entry.self_ref.clone(), Arc::clone(&entry.mailbox), entry.deferred_pool.take()))
@@ -90,8 +115,10 @@ impl SharedTables {
         Self::hold_creation_failure(&mailbox, Some(failure));
         drop(pool);
         child.clear_routed_routees();
-        FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
-        return;
+        if !FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create) {
+          return Err(RejectedExecutionException::execution_rejected());
+        }
+        return Ok(());
       }
       match pool {
         | Some(DeferredPool::Prepared(pool, retry)) => {
@@ -107,15 +134,17 @@ impl SharedTables {
               | None => Some(DeferredPool::Retry(retry)),
             });
             drop(displaced);
-            FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
-            return;
+            if !FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create) {
+              return Err(RejectedExecutionException::execution_rejected());
+            }
+            return Ok(());
           }
         },
         | Some(DeferredPool::OnSupervise(plan)) => {
           let guardian = plan.guardian.clone();
           if let Err(error) = self.start_planned_pool(&child, *plan) {
             self.fail_guardian_for_routees(&guardian, &child, error);
-            return;
+            return Ok(());
           }
         },
         | Some(DeferredPool::Retry(plan)) => {
@@ -127,9 +156,14 @@ impl SharedTables {
         },
         | None => {},
       }
+      let mut attached = true;
       child.open_routing_if_empty_after(|| {
-        FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
+        attached = FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
       });
+      if !attached {
+        return Err(RejectedExecutionException::execution_rejected());
+      }
     }
+    Ok(())
   }
 }

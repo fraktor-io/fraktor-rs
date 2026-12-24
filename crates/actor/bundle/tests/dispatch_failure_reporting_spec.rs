@@ -43,7 +43,11 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::LoggingSettings, ActorSystem};
+use fraktor_actor_kernel::kernel::actor::actor_system::{
+  configuration::LoggingSettings, ActorSystem, RejectedExecutionException,
+};
+use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LogLevel, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{
@@ -56,6 +60,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 };
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig};
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
 use std::env;
@@ -584,8 +589,14 @@ fn a_rejected_run_for_a_kept_message_names_the_starting_member_after_the_dispatc
   expected.push((String::from(DISPATCHER), String::from(REJECTED_TWICE)));
   let all_reported = wait_until(|| reports.lock().unwrap().len() >= expected.len());
   rejecting.set(false);
+  // Wake the idle teammate so `/user`'s shutdown can finish stopping it.
+  idle.tell("wake", system.dead_letters());
+  let terminated = wait_until(|| system.is_terminated());
 
-  assert_eq!(*reports.lock().unwrap(), expected, "all reported: {all_reported}");
+  let recorded = reports.lock().unwrap().clone();
+  assert!(all_reported, "expected at least {} reports, got: {recorded:?}", expected.len());
+  assert_eq!(&recorded[..expected.len()], expected.as_slice());
+  assert!(terminated, "rejected attached start must fail /user guardian and terminate the system");
 }
 
 /// The next run that an actor reserves at the end of a run has no sender. Its
@@ -736,4 +747,248 @@ fn a_rejected_suspend_and_resume_name_their_receiver_after_the_dispatcher() {
 #[test]
 fn a_rejected_suspend_and_restart_name_their_receiver_after_the_dispatcher() {
   assert_rejected_system_messages(Directive::Restart, "fail", 2);
+}
+
+// #2483 AC1 & AC5: `context.actor_of` returns `RejectedExecution` to the
+// caller, keeps the child registered in its parent, and reports only the
+// dispatcher's error without `swallowing exception during message send`.
+#[test]
+fn issue2483_context_actor_of_returns_rejection_and_keeps_child_registered() {
+  struct Spawner {
+    outcome: Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool)>>>,
+  }
+
+  impl Actor for Spawner {
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      let received = Arc::new(AtomicUsize::new(0));
+      let props = Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
+      let result = context.actor_of(props, "child");
+      let registered = context.child("child").is_some();
+      *self.outcome.lock().unwrap() = Some((result, registered));
+      Ok(())
+    }
+  }
+
+  let rejecting = Rejecting::default();
+  rejecting.set(true);
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let reports = record_reports(&mut system);
+  let outcome = Arc::new(Mutex::new(None));
+  let parent = system.actor_of(Props::new({
+    let outcome = Arc::clone(&outcome);
+    move || Spawner { outcome: Arc::clone(&outcome) }
+  }));
+
+  parent.tell("spawn", system.dead_letters());
+  assert!(wait_until(|| outcome.lock().unwrap().is_some()), "parent must complete spawn attempt");
+  rejecting.set(false);
+
+  let (result, registered) = outcome.lock().unwrap().take().unwrap();
+  assert!(
+    matches!(result, Err(ActorCreationError::RejectedExecution(_))),
+    "expected RejectedExecution, got: {result:?}"
+  );
+  assert!(registered, "child must remain registered in its parent after rejected start");
+  let recorded = reports.lock().unwrap().clone();
+  assert_eq!(recorded, [(String::from(DISPATCHER), String::from(REJECTED_TWICE))]);
+}
+
+// #2483 AC2: when the parent does not handle the rejection from
+// `context.actor_of`, the parent fails and its supervisor decides on it.
+#[test]
+fn issue2483_unhandled_context_actor_of_rejection_fails_parent_to_supervisor() {
+  struct UnhandledParent {
+    restarts: Arc<AtomicUsize>,
+  }
+
+  impl Actor for UnhandledParent {
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      let received = Arc::new(AtomicUsize::new(0));
+      let props = Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
+      context.actor_of(props, "child")?;
+      Ok(())
+    }
+
+    fn pre_restart(
+      &mut self,
+      _context: &mut ActorContext<'_>,
+      _reason: &FailureCause,
+      _message: Option<&Message>,
+    ) -> Result<(), ActorError> {
+      // Override default `pre_restart` so we do not wait for the child on the
+      // still-rejecting dispatcher to terminate before `post_restart`.
+      Ok(())
+    }
+
+    fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+      self.restarts.fetch_add(1, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+
+  let rejecting = Rejecting::default();
+  rejecting.set(true);
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let restarts = Arc::new(AtomicUsize::new(0));
+  let parent = system.actor_of(Props::new({
+    let restarts = Arc::clone(&restarts);
+    move || UnhandledParent { restarts: Arc::clone(&restarts) }
+  }));
+
+  parent.tell("spawn", system.dead_letters());
+  assert!(wait_until(|| restarts.load(Ordering::SeqCst) == 1), "supervisor must restart parent on unhandled rejection");
+  rejecting.set(false);
+}
+
+// #2483 AC3: a router (pool or group) started with `context.actor_of` on a
+// rejecting executor returns `ConfigurationException` with
+// `RejectedExecutionException` as its cause, and the name is free again.
+#[test]
+fn issue2483_router_context_actor_of_returns_configuration_error_with_rejection_cause_and_frees_name() {
+  struct RouterSpawner {
+    kind: &'static str,
+    outcome: Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool, bool)>>>,
+  }
+
+  impl Actor for RouterSpawner {
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      let received = Arc::new(AtomicUsize::new(0));
+      let router_props = if self.kind == "pool" {
+        Props::new(move || Counting { received: Arc::clone(&received) })
+          .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(REJECTING_DISPATCHER))
+      } else {
+        Props::empty().with_group_router(
+          GroupRouterConfig::new(GroupKind::RoundRobin, vec!["/user/target".to_string()])
+            .with_router_dispatcher(REJECTING_DISPATCHER),
+        )
+      };
+      let result = context.actor_of(router_props, "router");
+      let name_free = context.child("router").is_none();
+      let retry_ok = context.actor_of(Props::new(|| Counting { received: Arc::new(AtomicUsize::new(0)) }), "router").is_ok();
+      *self.outcome.lock().unwrap() = Some((result, name_free, retry_ok));
+      Ok(())
+    }
+  }
+
+  for kind in ["pool", "group"] {
+    let rejecting = Rejecting::default();
+    rejecting.set(true);
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+    let mut system = pooled_system(dispatchers, Directive::Restart);
+    let outcome = Arc::new(Mutex::new(None));
+    let parent = system.actor_of(Props::new({
+      let outcome = Arc::clone(&outcome);
+      move || RouterSpawner { kind, outcome: Arc::clone(&outcome) }
+    }));
+
+    parent.tell("spawn", system.dead_letters());
+    assert!(wait_until(|| outcome.lock().unwrap().is_some()), "{kind}: parent must finish spawn attempt");
+    rejecting.set(false);
+
+    let (result, name_free, retry_ok) = outcome.lock().unwrap().take().unwrap();
+    let Err(ActorCreationError::Configuration(config_err)) = result else {
+      panic!("{kind}: expected ConfigurationException, got: {result:?}");
+    };
+    let has_rejection_cause =
+      config_err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock free").is_some();
+    assert!(has_rejection_cause, "{kind}: ConfigurationException must carry RejectedExecutionException as cause");
+    assert!(name_free, "{kind}: router name must be free after rejected start");
+    assert!(retry_ok, "{kind}: retrying with the freed router name must succeed");
+  }
+}
+
+// #2483 AC4 & AC5: `system.actor_of` returns the `ActorRef`, the guardian
+// fails when it starts the actor, and the system terminates.
+#[test]
+fn issue2483_system_actor_of_returns_ref_fails_guardian_and_terminates_system() {
+  let rejecting = Rejecting::default();
+  rejecting.set(true);
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let reports = record_reports(&mut system);
+  let received = Arc::new(AtomicUsize::new(0));
+  let actor = system.actor_of(Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER));
+  assert!(!actor.path().name().is_empty(), "system.actor_of must return the ActorRef");
+
+  assert!(wait_until(|| system.is_terminated()), "guardian failure from rejected start must terminate the system");
+  rejecting.set(false);
+
+  let recorded = reports.lock().unwrap().clone();
+  assert!(
+    recorded.iter().any(|(src, msg)| src == DISPATCHER && msg == REJECTED_TWICE),
+    "expected dispatcher rejection report: {recorded:?}"
+  );
+  assert!(
+    !recorded.iter().any(|(_, msg)| msg == "swallowing exception during message send"),
+    "rejected start must not log swallowing exception during message send: {recorded:?}"
+  );
+}
+
+// #2483 AC6: a parent suspended N times that starts a child on a rejecting
+// executor produces 2N + 1 errors (2 per Suspend + 1 for the rejected start).
+#[test]
+fn issue2483_suspended_parent_starting_child_on_rejecting_executor_reports_2n_plus_1_errors() {
+  struct SuspendedSpawner {
+    reports: Arc<Mutex<Vec<(String, String)>>>,
+    count_after_spawn: Arc<Mutex<Option<usize>>>,
+  }
+
+  impl Actor for SuspendedSpawner {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Err(ActorError::message("trigger restart so pre_restart runs while suspended"))
+    }
+
+    fn pre_restart(
+      &mut self,
+      context: &mut ActorContext<'_>,
+      _reason: &FailureCause,
+      _message: Option<&Message>,
+    ) -> Result<(), ActorError> {
+      // During `pre_restart`, the parent's mailbox is suspended once (N = 1).
+      let received = Arc::new(AtomicUsize::new(0));
+      let props = Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
+      let result = context.actor_of(props, "child-while-suspended");
+      assert!(matches!(result, Err(ActorCreationError::RejectedExecution(_))));
+      // Count immediately after `actor_of` returns, before `finish_recreate`
+      // sends `Recreate` to the surviving child.
+      let count = self
+        .reports
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(src, msg)| src == DISPATCHER || msg == "swallowing exception during message send")
+        .count();
+      *self.count_after_spawn.lock().unwrap() = Some(count);
+      Ok(())
+    }
+  }
+
+  let rejecting = Rejecting::default();
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let reports = record_reports(&mut system);
+  let count_after_spawn = Arc::new(Mutex::new(None));
+  let parent = system.actor_of(Props::new({
+    let reports = Arc::clone(&reports);
+    let count_after_spawn = Arc::clone(&count_after_spawn);
+    move || SuspendedSpawner { reports: Arc::clone(&reports), count_after_spawn: Arc::clone(&count_after_spawn) }
+  }));
+
+  rejecting.set(true);
+  parent.tell("fail", system.dead_letters());
+  assert!(wait_until(|| count_after_spawn.lock().unwrap().is_some()), "pre_restart must attempt child start");
+  rejecting.set(false);
+  assert_eq!(count_after_spawn.lock().unwrap().unwrap(), 3, "N=1 suspended parent must produce 2N + 1 = 3 errors");
 }

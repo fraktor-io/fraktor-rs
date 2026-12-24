@@ -629,16 +629,22 @@ impl<C: MailboxCell> Mailbox<C> {
   /// When `register` or the executor panics here, the actor has not started, and
   /// what has waited stays where it is: `point` replaces the `UnstartedCell` only
   /// after `cell.start()` (`RepointableActorRef.scala:129-131`).
-  pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>) {
+  ///
+  /// Returns `false` when the dispatcher's executor rejected scheduling the
+  /// mailbox twice.
+  pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>) -> bool {
     if mailbox.is_started() {
-      return;
+      return true;
     }
     mailbox.observer.notify_registered();
     if mailbox.point() {
       let start = UnstartOnUnwind(&mailbox.started);
-      Self::attach(mailbox);
+      if !Self::attach(mailbox) {
+        return false;
+      }
       mem::forget(start);
     }
+    true
   }
 
   // Pekko makes the actor's cell, and with it `Create`, only now too, and then

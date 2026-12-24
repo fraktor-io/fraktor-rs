@@ -23,6 +23,7 @@ use super::ConfigurationException;
 use super::IllegalStateException;
 use super::InvalidActorNameException;
 use super::UnsupportedOperationException;
+use crate::kernel::actor::actor_system::RejectedExecutionException;
 
 /// The ways starting an actor can be refused, as one error.
 ///
@@ -47,6 +48,9 @@ pub enum ActorCreationError {
   /// The system was created with a guardian of its own, which alone creates
   /// the top-level actors.
   UnsupportedOperation(UnsupportedOperationException),
+  /// The dispatcher's executor rejected scheduling the new actor twice
+  /// (`Dispatcher.scala:146-171`, `actor/dungeon/Dispatch.scala:130-134`).
+  RejectedExecution(RejectedExecutionException),
 }
 
 impl ActorCreationError {
@@ -65,6 +69,7 @@ impl ActorCreationError {
       | ActorCreationError::IllegalState(error) => error.is::<T>(),
       | ActorCreationError::Configuration(_) => TypeId::of::<T>() == TypeId::of::<ConfigurationException>(),
       | ActorCreationError::UnsupportedOperation(error) => error.is::<T>(),
+      | ActorCreationError::RejectedExecution(_) => TypeId::of::<T>() == TypeId::of::<RejectedExecutionException>(),
     }
   }
 }
@@ -76,6 +81,7 @@ impl fmt::Display for ActorCreationError {
       | ActorCreationError::IllegalState(error) => write!(formatter, "{error}"),
       | ActorCreationError::Configuration(error) => write!(formatter, "{error}"),
       | ActorCreationError::UnsupportedOperation(error) => write!(formatter, "{error}"),
+      | ActorCreationError::RejectedExecution(error) => write!(formatter, "{error}"),
     }
   }
 }
@@ -87,6 +93,7 @@ impl fmt::Debug for ActorCreationError {
       | ActorCreationError::IllegalState(error) => write!(formatter, "{error:?}"),
       | ActorCreationError::Configuration(error) => write!(formatter, "{error:?}"),
       | ActorCreationError::UnsupportedOperation(error) => write!(formatter, "{error:?}"),
+      | ActorCreationError::RejectedExecution(error) => write!(formatter, "{error:?}"),
     }
   }
 }
@@ -98,6 +105,7 @@ impl error::Error for ActorCreationError {
       | ActorCreationError::IllegalState(error) => error.source(),
       | ActorCreationError::Configuration(error) => error.source(),
       | ActorCreationError::UnsupportedOperation(error) => error.source(),
+      | ActorCreationError::RejectedExecution(error) => error.source(),
     }
   }
 }
@@ -123,5 +131,11 @@ impl From<ConfigurationException> for ActorCreationError {
 impl From<UnsupportedOperationException> for ActorCreationError {
   fn from(error: UnsupportedOperationException) -> Self {
     ActorCreationError::UnsupportedOperation(error)
+  }
+}
+
+impl From<RejectedExecutionException> for ActorCreationError {
+  fn from(error: RejectedExecutionException) -> Self {
+    ActorCreationError::RejectedExecution(error)
   }
 }
