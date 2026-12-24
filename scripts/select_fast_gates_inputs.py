@@ -153,7 +153,6 @@ GATE_INPUTS = {
         "scripts/quint_mbt_checks*.py",
         "scripts/quint_run_fixtures.py",
         "scripts/quint_fixtures/*",
-        "scripts/review_bot_wait*.py",
         "scripts/retry_backoff*.py",
         "scripts/quint_fsm_timing_*.py",
         "scripts/quint_time_margin.py",

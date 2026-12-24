@@ -28,7 +28,7 @@ fn affected_paths() {
     ("scripts/check_test_time_factor.py", "python ledger hygiene aislop"),
     ("scripts/test-time-factor-baseline.json", "ledger hygiene"),
     ("scripts/ignored_tests_scan.py", "python ledger hygiene aislop"),
-    ("scripts/review_bot_wait.py", "python ledger aislop"),
+    ("scripts/pr_scope_summary.py", "python ledger aislop"),
     ("scripts/check_typed_actor_context_tests.py", "python ledger hygiene aislop"),
     ("scripts/check_typed_actor_context_tests_test.py", "python ledger aislop"),
     ("scripts/check_direct_spin_mutex.py", "public-api python ledger hygiene aislop"),
