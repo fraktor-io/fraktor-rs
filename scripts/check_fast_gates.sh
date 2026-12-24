@@ -50,6 +50,7 @@ if [ -z "$gates" ]; then
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -161,6 +162,8 @@ queue_task "lean-layout" "xtask lean-layout" cargo run --locked --manifest-path 
 queue_task "merge-group-split" "xtask merge-group-split" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split
 # Enforce quint-connect standardization, non-increasing frozen fixtures, migrate-on-touch, and exception inventory (#2158).
 queue_task "mbt" "xtask mbt-replay-policy" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
+# A new spec keeps what a user can see apart from internals, and the list of the others only shrinks (#2745).
+queue_task "spec-kind" "xtask spec-kind" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .
 queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed
 
 if selected python; then

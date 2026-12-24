@@ -324,6 +324,28 @@ fn gate_call(line: &str) -> GateCall {
   GateCall { interpreter, layers }
 }
 
+/// The checks that every diff runs, as gate, arguments and issue. `check_fast_gates.sh` calls each
+/// of them twice: when the diff selects no gate, and as a task beside the selected gates.
+const ON_EVERY_DIFF: [(&str, &[&str], u32); 2] =
+  [("mbt", &["mbt-replay-policy"], 2158), ("spec-kind", &["spec-kind", "."], 2745)];
+
+fn on_every_diff(script: &str) -> Check {
+  for (gate, args, issue) in ON_EVERY_DIFF {
+    let (name, args) = (args[0], args.join(" "));
+    let call = format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- {args}");
+    let queued = format!(r#"queue_task "{gate}" "xtask {name}" {call}"#);
+    if ![call, queued].iter().all(|line| script.lines().any(|other| other.trim() == line)) {
+      return Err(
+        format!(
+          "check_fast_gates.sh must run `xtask {name}` both on empty-gate diffs and in the `{gate}` gate (#{issue})"
+        )
+        .into(),
+      );
+    }
+  }
+  Ok(())
+}
+
 // The default mode checks every layer; `--io-adaptor` keeps the io-adaptor rules the default mode
 // does not run until the gate's port to xtask (#1225, #1226).
 fn mbt_gate_modes() -> Check {
@@ -341,18 +363,7 @@ fn mbt_gate_modes() -> Check {
       .into(),
     );
   }
-  let replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
-  let has_direct = script.lines().map(str::trim).any(|l| l == replay_policy);
-  let has_queued = script
-    .lines()
-    .map(str::trim)
-    .any(|l| l == format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {replay_policy}"#));
-  if !has_direct || !has_queued {
-    return Err(
-      "check_fast_gates.sh must run `xtask mbt-replay-policy` both on empty-gate diffs and in the `mbt` gate (#2158)"
-        .into(),
-    );
-  }
+  on_every_diff(&script)?;
   cargo_make::gate_calls(&script)
 }
 

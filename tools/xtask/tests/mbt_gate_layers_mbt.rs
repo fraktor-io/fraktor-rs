@@ -150,3 +150,21 @@ fn dropped_flag_diverges() {
 fn the_fast_gates_run_both_modes() {
   assert_eq!(observe(SCRIPT), "accepted");
 }
+
+/// A check of every diff is called twice. A script that lost one of the calls is rejected by name.
+#[test]
+fn a_check_of_every_diff_needs_both_calls() {
+  for (gate, name, args) in
+    [("mbt", "mbt-replay-policy", "mbt-replay-policy"), ("spec-kind", "spec-kind", "spec-kind .")]
+  {
+    let call = format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- {args}");
+    for line in [format!("  {call}\n"), format!("queue_task \"{gate}\" \"xtask {name}\" {call}\n")] {
+      assert_eq!(SCRIPT.matches(&line).count(), 1, "{line}");
+      let output = check_workflows(&SCRIPT.replace(&line, ""));
+      let stderr = String::from_utf8_lossy(&output.stderr);
+      let reason =
+        format!("check_fast_gates.sh must run `xtask {name}` both on empty-gate diffs and in the `{gate}` gate");
+      assert!(output.status.code() == Some(1) && stderr.starts_with(&reason), "{line}: {stderr}");
+    }
+  }
+}
