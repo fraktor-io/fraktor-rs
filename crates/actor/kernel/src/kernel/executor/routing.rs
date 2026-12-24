@@ -523,6 +523,7 @@ impl SharedTables {
         .map(|path_str| Routee::ActorSelection(self.actor_selection_from_string(&head_ref, path_str)))
         .collect();
       routed.add_routees(group_routees);
+      let parent_for_cleanup = parent.clone();
       let head_ref_for_abort = head_ref.clone();
       let head = NewActor::new(name, head_ref, ActorRefKind::RouterHead, head_props, (setup, mailbox));
       let installed = self.install_actor(head, parent, strategy, origin, recheck_parent);
@@ -530,7 +531,7 @@ impl SharedTables {
         // A routee may hold the head, which holds its routees.
         routed.set_routees(Vec::new());
         if let ActorCreationError::RejectedExecution(rejected) = error {
-          self.abort_rejected_router_head(&head_ref_for_abort);
+          self.abort_rejected_router_head(&head_ref_for_abort, parent_for_cleanup.as_ref());
           let problem = Self::router_queue_problem(&head_ref_for_abort.path(), &props);
           return Err(Self::refuse_queue(problem, Box::new(rejected)).into());
         }
@@ -624,7 +625,7 @@ impl SharedTables {
           first.abandon();
         }
         if let ActorCreationError::RejectedExecution(rejected) = error {
-          self.abort_rejected_router_head(&head_ref_for_abort);
+          self.abort_rejected_router_head(&head_ref_for_abort, parent_for_cleanup.as_ref());
           let problem = Self::router_queue_problem(&head_ref_for_abort.path(), &props);
           return Err(Self::refuse_queue(problem, Box::new(rejected)).into());
         }
@@ -637,7 +638,7 @@ impl SharedTables {
         // `ActorRefProvider.scala:745-762`, so `Children.makeChild` unreserves
         // the name before throwing to the caller (`Children.scala:335-337`).
         self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
-        self.abort_rejected_router_head(&head_ref);
+        self.abort_rejected_router_head(&head_ref, parent_for_cleanup.as_ref());
         return Err(error.into());
       }
     }

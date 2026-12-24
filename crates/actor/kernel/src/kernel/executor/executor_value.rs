@@ -3718,7 +3718,7 @@ impl SharedTables {
   /// Releases a router head whose start was rejected during `context.actor_of`
   /// so that its name is free again (`ActorRefProvider.scala:752-762`,
   /// `dungeon/Children.scala:322-335`).
-  pub(super) fn abort_rejected_router_head(&self, head: &ActorRef) {
+  pub(super) fn abort_rejected_router_head(&self, head: &ActorRef, parent: Option<&ActorRef>) {
     let entry = self.inner.with(|s| s.actors.remove(&head.key()));
     let Some(mut entry) = entry else {
       return;
@@ -3729,11 +3729,14 @@ impl SharedTables {
     head.clear_routed_routees();
     self.close_and_stop_function_refs_of(head);
     let mut drain = entry.mailbox.close();
-    let parent = drain.cell.as_ref().and_then(|cell| cell.parent());
-    if let Some(parent) = parent {
-      let removed = self.inner.with(|s| s.parent_entry_mut(&parent).and_then(|entry| entry.remove_child(head)));
-      drop(removed);
-    }
+    let parent = drain
+      .cell
+      .as_ref()
+      .and_then(|cell| cell.parent())
+      .or_else(|| parent.cloned())
+      .unwrap_or_else(|| self.user_guardian().clone());
+    let removed = self.inner.with(|s| s.parent_entry_mut(&parent).and_then(|entry| entry.remove_child(head)));
+    drop(removed);
     self.tree.remove_cell(head);
     if let Some(mut cell) = drain.cell.take() {
       self.unwatch_watched_actors(&mut cell);
@@ -3742,7 +3745,11 @@ impl SharedTables {
     for routee in children.filter(|child| Self::has_started(child)) {
       self.stop(routee);
     }
+    for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
+      self.route_drained_system_message(message, head.clone());
+    }
     Self::wake_teammate(&entry.mailbox);
+    self.publish_envelopes_to_dead_letters(drain.messages, head);
     self.run_termination_callbacks(head);
     self.check_guardian_branch_progress();
   }

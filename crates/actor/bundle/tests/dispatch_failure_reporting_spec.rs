@@ -754,8 +754,10 @@ fn a_rejected_suspend_and_restart_name_their_receiver_after_the_dispatcher() {
 // dispatcher's error without `swallowing exception during message send`.
 #[test]
 fn issue2483_context_actor_of_returns_rejection_and_keeps_child_registered() {
+  type SpawnOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool)>>>;
+
   struct Spawner {
-    outcome: Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool)>>>,
+    outcome: SpawnOutcome,
   }
 
   impl Actor for Spawner {
@@ -853,9 +855,11 @@ fn issue2483_unhandled_context_actor_of_rejection_fails_parent_to_supervisor() {
 // `RejectedExecutionException` as its cause, and the name is free again.
 #[test]
 fn issue2483_router_context_actor_of_returns_configuration_error_with_rejection_cause_and_frees_name() {
+  type RouterSpawnOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool, bool)>>>;
+
   struct RouterSpawner {
     kind: &'static str,
-    outcome: Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool, bool)>>>,
+    outcome: RouterSpawnOutcome,
   }
 
   impl Actor for RouterSpawner {

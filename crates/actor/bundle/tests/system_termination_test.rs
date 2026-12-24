@@ -2823,7 +2823,7 @@ fn issue2657_panicking_function_watcher_keeps_system_running_and_completes_termi
   impl Actor for StopSelfOrLog {
     fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
       if message.downcast_ref::<&'static str>() == Some(&"stop") {
-        let me = context.self_ref().clone();
+        let me = context.self_ref();
         context.stop(&me);
       } else if let Some(text) = message.downcast_ref::<&'static str>() {
         self.0.push(*text);

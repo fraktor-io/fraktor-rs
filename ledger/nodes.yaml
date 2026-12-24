@@ -3078,7 +3078,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "原典5件のうち、DispatchFailureReporting.report を直接呼ぶ3件（send a nested failure to stdout even when it crosses event streams・release the guard when an EventStream subscriber throws・keep concurrent reports and their nested stdout output isolated）を移植した（#1386）。原典は Console.withOut でスレッドごとの標準出力を読むが、Rust にスレッドごとの標準出力は無いので、出力を読むケースは試験のバイナリを子のプロセスで走らせてその標準出力を読む。L231 の Console.out と System.out が替わらないことの確かめは、標準出力を差し替えない Rust では比べるものが無い。実行器が断る間の送信の2件（not recurse into a StackOverflowError・still dispatch normally once the executor accepts again）は、断る実行器を既定の dispatcher に登録して移植した（#2398）。5件とも通るが、断られたときの振る舞いに原典との違いが 3 つ残るので green にしない。mailbox を持たないガーディアンなどへの送信は 1 つ目の報告だけを出す（#2446）。ガーディアンの順番は既定の dispatcher で動くので、その断りがガーディアンにも及ぶ（#2446）。アクターの開始の断りは、開始した側に伝わらない（#2483）。"
+    reason: "原典5件のうち、DispatchFailureReporting.report を直接呼ぶ3件（send a nested failure to stdout even when it crosses event streams・release the guard when an EventStream subscriber throws・keep concurrent reports and their nested stdout output isolated）を移植した（#1386）。原典は Console.withOut でスレッドごとの標準出力を読むが、Rust にスレッドごとの標準出力は無いので、出力を読むケースは試験のバイナリを子のプロセスで走らせてその標準出力を読む。L231 の Console.out と System.out が替わらないことの確かめは、標準出力を差し替えない Rust では比べるものが無い。実行器が断る間の送信の2件（not recurse into a StackOverflowError・still dispatch normally once the executor accepts again）は、断る実行器を既定の dispatcher に登録して移植した（#2398）。5件とも通るが、断られたときの振る舞いに原典との違いが 2 つ残るので green にしない。mailbox を持たないガーディアンなどへの送信は 1 つ目の報告だけを出す（#2446）。ガーディアンの順番は既定の dispatcher で動くので、その断りがガーディアンにも及ぶ（#2446）。"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'expect-msg', 'test-probe', 'await-assert']
     premise_flags: []
@@ -3118,6 +3118,21 @@ nodes:
     - test: a_rejection_at_the_end_of_a_run_is_not_logged_as_uncaught_with_the_log_level_off
       kind: auxiliary
       reason: "#2398 で追加した、loglevel が OFF の系では、run の終わりの断りの 1 つ目の報告だけが event stream に出ることを確かめる補助試験（ActorSystem.scala:880、Logging.scala:1247・2036）。原典のケースではない。"
+    - test: issue2483_context_actor_of_returns_rejection_and_keeps_child_registered
+      kind: auxiliary
+      reason: "#2483 で追加した、context.actor_of で開始を断られたときに RejectedExecution を返し子を親に登録したままにすることを確かめる補助試験（RepointableActorRef.scala:117-135、ActorCell.scala:440-445）。原典のケースではない。"
+    - test: issue2483_unhandled_context_actor_of_rejection_fails_parent_to_supervisor
+      kind: auxiliary
+      reason: "#2483 で追加した、context.actor_of の拒否を親が処理しないときに親の supervisor に失敗が渡ることを確かめる補助試験（RepointableActorRef.scala:117-135）。原典のケースではない。"
+    - test: issue2483_router_context_actor_of_returns_configuration_error_with_rejection_cause_and_frees_name
+      kind: auxiliary
+      reason: "#2483 で追加した、ルーターの開始を断られたときに ConfigurationException と原因を返し名前を解放することを確かめる補助試験（ActorRefProvider.scala:752-762、Children.scala:322-335）。原典のケースではない。"
+    - test: issue2483_system_actor_of_returns_ref_fails_guardian_and_terminates_system
+      kind: auxiliary
+      reason: "#2483 で追加した、system.actor_of で開始を断られたときに参照を返しつつ guardian が失敗して系が終了することを確かめる補助試験（ActorSystem.scala:1022-1044）。原典のケースではない。"
+    - test: issue2483_suspended_parent_starting_child_on_rejecting_executor_reports_2n_plus_1_errors
+      kind: auxiliary
+      reason: "#2483 で追加した、suspended な親が断る実行器上で子を開始したときの報告回数を確かめる補助試験（Dispatch.scala:136-179）。原典のケースではない。"
   goal: null
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dungeon/DispatchSpec.scala
   name: actor-tests:DispatchSpec
