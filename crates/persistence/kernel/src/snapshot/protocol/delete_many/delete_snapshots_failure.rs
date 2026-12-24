@@ -14,24 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reply to a [`super::DeleteSnapshots`] request.
+//! Reply to a failed [`super::DeleteSnapshots`].
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
-/// Outcome of a [`super::DeleteSnapshots`] request (`SnapshotProtocol.scala:121,147-148`).
+/// Sent after failed deletion of snapshots matching `criteria`
+/// (`SnapshotProtocol.scala:149-150`).
 #[derive(Clone, Debug)]
-pub enum DeleteSnapshotsResponse {
-  /// All matching snapshots were deleted (`DeleteSnapshotsSuccess`).
-  Success {
-    /// Selection criteria from the request.
-    criteria: SnapshotSelection,
-  },
-  /// Deleting the matching snapshots failed (`DeleteSnapshotsFailure`).
-  Failure {
-    /// Selection criteria from the request.
-    criteria: SnapshotSelection,
-    /// Failure cause.
-    cause: ActorError,
-  },
+pub struct DeleteSnapshotsFailure {
+  /// Selection criteria from the request.
+  pub criteria: SnapshotSelection,
+  /// Failure cause.
+  pub cause: ActorError,
 }

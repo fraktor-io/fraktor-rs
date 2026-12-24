@@ -17,11 +17,11 @@
 //! The messages exchanged between a persistent actor and a [`super::SnapshotStore`]
 //! (`SnapshotProtocol.scala`).
 
+/// Batch snapshot deletion request and responses.
+pub mod delete_many;
 mod delete_snapshot;
 mod delete_snapshot_failure;
 mod delete_snapshot_success;
-mod delete_snapshots;
-mod delete_snapshots_response;
 mod load_snapshot;
 mod load_snapshot_failed;
 mod load_snapshot_result;
@@ -34,8 +34,6 @@ mod snapshot_metadata;
 pub use delete_snapshot::DeleteSnapshot;
 pub use delete_snapshot_failure::DeleteSnapshotFailure;
 pub use delete_snapshot_success::DeleteSnapshotSuccess;
-pub use delete_snapshots::DeleteSnapshots;
-pub use delete_snapshots_response::DeleteSnapshotsResponse;
 pub use load_snapshot::LoadSnapshot;
 pub use load_snapshot_failed::LoadSnapshotFailed;
 pub use load_snapshot_result::LoadSnapshotResult;

@@ -34,9 +34,9 @@ use fraktor_persistence_kernel::{
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
   snapshot::{
     protocol::{
-      DeleteSnapshot, DeleteSnapshotFailure, DeleteSnapshotSuccess, DeleteSnapshots, DeleteSnapshotsResponse,
-      LoadSnapshot, LoadSnapshotFailed, LoadSnapshotResult, SaveSnapshot, SaveSnapshotFailure, SaveSnapshotSuccess,
-      SnapshotMetadata,
+      delete_many::{DeleteSnapshots, DeleteSnapshotsFailure},
+      DeleteSnapshot, DeleteSnapshotFailure, DeleteSnapshotSuccess, LoadSnapshot, LoadSnapshotFailed,
+      LoadSnapshotResult, SaveSnapshot, SaveSnapshotFailure, SaveSnapshotSuccess, SnapshotMetadata,
     },
     SnapshotStore, SnapshotStoreSettings,
   },
@@ -184,13 +184,8 @@ fn no_snapshot_store_is_default_and_handles_load_save_delete() {
 
   store
     .tell(DeleteSnapshots { persistence_id: "p1".into(), criteria: SnapshotSelection::latest() }, probe.ref_handle());
-  let deleted_many = probe.expect_msg_type::<DeleteSnapshotsResponse>();
-  match deleted_many {
-    | DeleteSnapshotsResponse::Failure { cause, .. } => {
-      assert!(cause.to_string().contains("No snapshot store configured"));
-    },
-    | DeleteSnapshotsResponse::Success { .. } => panic!("expected DeleteSnapshotsResponse::Failure"),
-  }
+  let deleted_many = probe.expect_msg_type::<DeleteSnapshotsFailure>();
+  assert!(deleted_many.cause.to_string().contains("No snapshot store configured"));
 }
 
 // SnapshotStore: save, load with to_sequence_nr & None criteria, delete, cleanup on save failure,
@@ -259,21 +254,24 @@ fn snapshot_store_handles_operations_cleanup_and_circuit_breaker() {
   assert_eq!(deleted.metadata.sequence_nr, 5);
   assert_eq!(events.expect_msg_type::<DeleteSnapshot>(), delete_cmd);
 
-  // 3. Failed save triggers cleanup delete_snapshot(..., None) and counts toward circuit breaker.
+  // 3. Failed save triggers cleanup delete_snapshot(..., None) through the circuit breaker.
+  //    A succeeding cleanup delete resets the failure count back to 0.
   backend.set_fail_save(true);
   let fail_meta = SnapshotMetadata { persistence_id: "p1".into(), sequence_nr: 6, timestamp_millis: 0 };
   store.tell(SaveSnapshot { metadata: fail_meta, snapshot: Message::new(b"state-6".to_vec()) }, probe.ref_handle());
   let _save_err = probe.expect_msg_type::<SaveSnapshotFailure>();
-  // Wait for cleanup delete call by sending another operation through the same actor.
+  // Two consecutive load failures trip the breaker (max-failures = 2) and flush cleanup delete.
   backend.set_fail_load(true);
-  store.tell(
-    LoadSnapshot { persistence_id: "p1".into(), criteria: SnapshotSelection::latest(), to_sequence_nr: 10 },
-    probe.ref_handle(),
-  );
-  let _load_err = probe.expect_msg_type::<LoadSnapshotFailed>();
+  for _ in 0..2 {
+    store.tell(
+      LoadSnapshot { persistence_id: "p1".into(), criteria: SnapshotSelection::latest(), to_sequence_nr: 10 },
+      probe.ref_handle(),
+    );
+    let _load_err = probe.expect_msg_type::<LoadSnapshotFailed>();
+  }
   assert!(backend.deleted_calls().iter().any(|(pid, seq, ts)| pid == "p1" && *seq == 6 && ts.is_none()));
 
-  // 4. Circuit breaker is now open (2 failures: failed save + failed load); next load fails fast.
+  // 4. Circuit breaker is now open (2 consecutive load failures); next load fails fast.
   let calls_before = backend.load_calls();
   store.tell(
     LoadSnapshot { persistence_id: "p1".into(), criteria: SnapshotSelection::latest(), to_sequence_nr: 10 },

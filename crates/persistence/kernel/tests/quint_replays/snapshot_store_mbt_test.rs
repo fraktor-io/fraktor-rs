@@ -18,7 +18,10 @@
 
 use std::{
   future::{ready, Ready},
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex,
+  },
   time::Duration,
 };
 
@@ -32,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
   message::{Envelope, Message},
   pattern::circuit_breaker::{CircuitBreakerOpenException, CircuitBreakerSettings},
 };
-use fraktor_actor_port::supervision::FailureCatcher;
+use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup, PluginSettings},
   snapshot::{
@@ -90,9 +93,19 @@ impl ShardBoundary for ManualBoundary {
   }
 }
 
+#[derive(Clone, Default)]
+struct HandClock(Arc<AtomicU64>);
+
+impl Clock for HandClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_millis(self.0.load(Ordering::SeqCst))
+  }
+}
+
 #[derive(Default)]
 struct ScriptedInner {
   next_succeeds: bool,
+  next_cleanup_succeeds: bool,
   store_calls: i64,
   cleanup_deletes: i64,
 }
@@ -132,7 +145,10 @@ impl SnapshotStorePort for ScriptedSnapshotStore {
     let mut inner = self.inner.lock().expect("lock");
     if timestamp_millis.is_none() {
       inner.cleanup_deletes += 1;
-      return ready(Ok(()));
+      if inner.next_cleanup_succeeds {
+        return ready(Ok(()));
+      }
+      return ready(Err(SnapshotError::Unavailable("cleanup delete failed".into())));
     }
     inner.store_calls += 1;
     if inner.next_succeeds {
@@ -179,6 +195,7 @@ impl SnapshotWorld {
     let setup = ActorSystemSetup::empty()
       .with_setup(PersistenceSetup::new().with_plugin(STORE_ID, plugin).with_default_snapshot_store(STORE_ID));
     let mut system = ActorSystem::with_setup("SnapshotMbt", Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
+    system.set_clock(Arc::new(HandClock::default()));
     let store_actor =
       Persistence::get(&system.downgrade()).expect("persistence").snapshot_store_for("").expect("store");
     let replies = Arc::new(Mutex::new(Vec::new()));
@@ -214,8 +231,12 @@ impl SnapshotWorld {
     self.outcomes.push(tag.into());
   }
 
-  fn save(&mut self, succeeds: bool) {
-    self.backend.inner.lock().expect("lock").next_succeeds = succeeds;
+  fn save(&mut self, succeeds: bool, cleanup_succeeds: bool) {
+    {
+      let mut inner = self.backend.inner.lock().expect("lock");
+      inner.next_succeeds = succeeds;
+      inner.next_cleanup_succeeds = cleanup_succeeds;
+    }
     let seq = self.next_seq;
     self.next_seq += 1;
     let metadata = SnapshotMetadata { persistence_id: "p1".into(), sequence_nr: seq, timestamp_millis: 0 };
@@ -288,7 +309,7 @@ impl Driver for SnapshotDriver {
     match step.action_taken.as_str() {
       | "Init" => self.world = Some(SnapshotWorld::new()),
       | "Load" => self.world().load(pick(step, "noneCriteria"), pick(step, "succeeds")),
-      | "Save" => self.world().save(pick(step, "succeeds")),
+      | "Save" => self.world().save(pick(step, "succeeds"), pick(step, "cleanupSucceeds")),
       | "Delete" => self.world().delete(pick(step, "succeeds")),
       | other => panic!("unknown action {other}"),
     }
@@ -318,7 +339,7 @@ fn snapshot_store_rejects_each_broken_model() {
       run: "noneCriteriaBypassesStoreAndBreakerTest",
       edits: &[("else if (isOpen(store))\n      become({ ...store, outcomes: store.outcomes.append(\"load-open\") })", "else if (false)\n      become({ ...store, outcomes: store.outcomes.append(\"load-open\") })")],
       violates: ("failuresWithinBounds", "load"),
-      diverges: "noneCriteriaBypassesStoreAndBreakerTest step 4 Load.storeCalls: expected 3, got 2",
+      diverges: "noneCriteriaBypassesStoreAndBreakerTest step 4 Load.outcomes: expected [\"load-none\",\"load-err\",\"load-err\",\"load-ok\"], got [\"load-none\",\"load-err\",\"load-err\",\"load-open\"]",
     },
     Mutant {
       name: "BugCleanupOnSuccessExceedsCalls",

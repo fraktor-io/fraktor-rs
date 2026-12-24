@@ -38,9 +38,9 @@ use fraktor_persistence_port::{
 };
 
 use super::protocol::{
-  DeleteSnapshot, DeleteSnapshotFailure, DeleteSnapshotSuccess, DeleteSnapshots, DeleteSnapshotsResponse, LoadSnapshot,
-  LoadSnapshotFailed, LoadSnapshotResult, SaveSnapshot, SaveSnapshotFailure, SaveSnapshotSuccess, SelectedSnapshot,
-  SnapshotMetadata,
+  delete_many::{DeleteSnapshots, DeleteSnapshotsFailure, DeleteSnapshotsSuccess},
+  DeleteSnapshot, DeleteSnapshotFailure, DeleteSnapshotSuccess, LoadSnapshot, LoadSnapshotFailed, LoadSnapshotResult,
+  SaveSnapshot, SaveSnapshotFailure, SaveSnapshotSuccess, SelectedSnapshot, SnapshotMetadata,
 };
 use crate::{
   extension::Persistence,
@@ -197,11 +197,10 @@ impl SnapshotStore {
     let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
     let (published, command) = (self.published_commands.clone(), request.clone());
     complete_on(dispatcher, call, move |result| {
-      let response = match result {
-        | Ok(()) => DeleteSnapshotsResponse::Success { criteria },
-        | Err(cause) => DeleteSnapshotsResponse::Failure { criteria, cause },
-      };
-      self_ref.tell(response, persistent_actor);
+      match result {
+        | Ok(()) => self_ref.tell(DeleteSnapshotsSuccess { criteria }, persistent_actor),
+        | Err(cause) => self_ref.tell(DeleteSnapshotsFailure { criteria, cause }, persistent_actor),
+      }
       if let Some(stream) = published {
         stream.publish(command);
       }
@@ -237,7 +236,8 @@ impl SnapshotStore {
     } else if message.is::<SaveSnapshotSuccess>()
       || message.is::<DeleteSnapshotSuccess>()
       || message.is::<DeleteSnapshotFailure>()
-      || message.is::<DeleteSnapshotsResponse>()
+      || message.is::<DeleteSnapshotsSuccess>()
+      || message.is::<DeleteSnapshotsFailure>()
     {
       self.forward_internal(context, message)?;
     } else if let Some(failure) = message.downcast_ref::<SaveSnapshotFailure>() {
