@@ -41,12 +41,13 @@ use crate::kernel::{
       coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
       ActorSystem,
     },
+    dispatch_settings::DispatchSettings,
     extension::ExtensionStartup,
     scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler},
     setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup, SchedulerSetup},
     Props,
   },
-  dispatch::{DispatcherPrerequisites, Dispatchers},
+  dispatch::{DispatcherPrerequisites, Dispatchers, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
   message::Envelope,
   sync::Arc,
@@ -390,5 +391,74 @@ fn a_failed_guardian_install_closes_the_already_started_scheduler_thread() {
   assert_eq!(spawned.len(), 1);
   for handle in spawned {
     handle.join().expect("scheduler thread must exit when startup unwinds");
+  }
+}
+
+/// `Dispatchers.scala:136, 149-189` and `ActorSystem.scala:1029`: both
+/// `internal-dispatcher` and `default-dispatcher` are looked up during system
+/// construction; a broken alias fails `try_with_setup` with
+/// `ConfigurationException` and panics in `with_setup`.
+#[test]
+fn try_with_setup_fails_when_internal_or_default_dispatcher_alias_is_unknown() {
+  for id in [INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID] {
+    let mut settings = DispatchSettings::new();
+    settings.alias_dispatcher(id, "missing-dispatcher");
+    let setup = ActorSystemSetup::empty().with_setup(settings);
+
+    let error = ActorSystem::try_with_setup("BrokenAlias", Arc::new(ChannelBoundary::new()), setup)
+      .expect_err("broken startup dispatcher alias must fail system start");
+    assert!(error.to_string().contains("missing-dispatcher"), "{id}: unexpected error: {error}");
+
+    let mut to_empty = DispatchSettings::new();
+    to_empty.define_dispatcher("", Default::default()).alias_dispatcher(id, "");
+    let error = ActorSystem::try_with_setup(
+      "EmptyAlias",
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(to_empty),
+    )
+    .expect_err("startup dispatcher alias to empty name must fail system start");
+    assert!(error.to_string().contains("empty dispatcher name"), "{id}: unexpected error: {error}");
+  }
+}
+
+#[test]
+fn try_with_setup_fails_when_internal_or_default_dispatcher_alias_loops_or_exceeds_depth() {
+  for id in [INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID] {
+    let mut cycle = DispatchSettings::new();
+    cycle.alias_dispatcher(id, "loop-a").alias_dispatcher("loop-a", id);
+    let error = ActorSystem::try_with_setup(
+      "AliasCycle",
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(cycle),
+    )
+    .expect_err("cyclic startup dispatcher alias must fail system start");
+    assert!(error.to_string().contains(id), "{id} cycle: unexpected error: {error}");
+
+    let mut deep = DispatchSettings::new();
+    deep.alias_dispatcher(id, "hop-0");
+    for hop in 0..21 {
+      deep.alias_dispatcher(&format!("hop-{hop}"), &format!("hop-{}", hop + 1));
+    }
+    let error = ActorSystem::try_with_setup(
+      "AliasTooDeep",
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(deep),
+    )
+    .expect_err("over-deep startup dispatcher alias must fail system start");
+    assert!(error.to_string().contains(id), "{id} depth: unexpected error: {error}");
+  }
+}
+
+#[test]
+fn with_setup_panics_when_internal_or_default_dispatcher_alias_is_broken() {
+  for id in [INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID] {
+    let mut settings = DispatchSettings::new();
+    settings.alias_dispatcher(id, "missing-dispatcher");
+    let setup = ActorSystemSetup::empty().with_setup(settings);
+
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+      ActorSystem::with_setup("BrokenAliasPanic", Arc::new(ChannelBoundary::new()), setup)
+    }));
+    assert!(outcome.is_err(), "{id}: with_setup must panic on broken alias");
   }
 }

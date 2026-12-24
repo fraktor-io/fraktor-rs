@@ -8622,14 +8622,14 @@ mod actor_creation_configuration {
   }
 
   #[test]
-  fn empty_dispatcher_valid_alias_preserves_capacities_even_with_broken_default() {
+  fn empty_dispatcher_valid_alias_preserves_capacities_over_default() {
     let mut settings = DispatchSettings::new();
     settings.define_dispatcher("actual", MailboxDefinition::bounded(3, 5)).alias_dispatcher("", "actual");
     assert_valid_empty_dispatcher_capacities(settings);
   }
 
   #[test]
-  fn empty_dispatcher_valid_definition_preserves_capacities_even_with_broken_default() {
+  fn empty_dispatcher_valid_definition_preserves_capacities_over_default() {
     let mut settings = DispatchSettings::new();
     settings.define_dispatcher("", MailboxDefinition::bounded(3, 5));
     assert_valid_empty_dispatcher_capacities(settings);
@@ -8639,18 +8639,17 @@ mod actor_creation_configuration {
     let limit = CapacityLimit::from_count;
     let unlimited = CapacityLimit::Unlimited;
     settings
-      .alias_dispatcher(DEFAULT_DISPATCHER_ID, "missing-default")
+      .define_dispatcher(DEFAULT_DISPATCHER_ID, MailboxDefinition::bounded(11, 13))
       .define_mailbox("registered", MailboxDefinition::new(None, Some(limit(7))));
     let mut system = system_with_dispatch_settings(settings);
-    for props in [Props::empty(), Props::empty().with_dispatcher(DEFAULT_DISPATCHER_ID)] {
-      assert!(matches!(system.try_actor_of(props, None), Err(ActorCreationError::Configuration(_))));
-    }
     for (props, expected) in [
+      (Props::empty(), (unlimited, limit(13))),
+      (Props::empty().with_dispatcher(DEFAULT_DISPATCHER_ID), (limit(11), limit(13))),
       (Props::empty().with_dispatcher(""), (limit(3), limit(5))),
       (Props::empty().with_dispatcher("").with_mailbox("registered"), (unlimited, limit(7))),
       (Props::empty().with_dispatcher("").with_mailbox(""), (limit(3), limit(5))),
     ] {
-      let actor = system.try_actor_of(props, None).expect("valid empty key takes precedence over the broken default");
+      let actor = system.try_actor_of(props, None).expect("valid empty key takes precedence over the default");
       Executor::lend(system.executor_for_test(), |executor| {
         assert_eq!(executor.capacities_of(&actor), expected);
       });
@@ -8781,16 +8780,16 @@ mod actor_creation_configuration {
   }
 
   #[test]
-  fn system_pool_uses_explicit_mailbox_even_with_broken_default_dispatcher() {
+  fn system_pool_uses_explicit_mailbox_with_valid_empty_head_alias() {
     let mut settings = router_capacity_settings();
-    settings.alias_dispatcher("", "head").alias_dispatcher(DEFAULT_DISPATCHER_ID, "missing-default");
+    settings.alias_dispatcher("", "head");
     let mut system = system_with_dispatch_settings(settings);
     let router = system
       .actor_of_named(
         router_with_dispatcher(Some("")).with_dispatcher("routee").with_mailbox("routee-mailbox"),
         "router",
       )
-      .expect("valid empty head alias takes precedence over the broken default");
+      .expect("valid empty head alias takes precedence over the default");
     system.run_until_idle();
     Executor::lend(system.executor_for_test(), |executor| {
       assert_explicit_pool_capacities(executor, &router);
@@ -8853,7 +8852,7 @@ mod actor_creation_configuration {
     }
 
     let mut settings = router_capacity_settings();
-    settings.alias_dispatcher("", "head").alias_dispatcher(DEFAULT_DISPATCHER_ID, "missing-default");
+    settings.alias_dispatcher("", "head");
     let mut system = system_with_dispatch_settings(settings);
     let parent = system.actor_of(Props::empty().with_dispatcher("head"));
     system.run_until_idle();
@@ -8862,7 +8861,7 @@ mod actor_creation_configuration {
       let mut local = CellLocalState::unlimited();
       let router = ActorContext::new(&parent, parent.clone(), executor, &mut stack, &mut local)
         .actor_of(router_with_dispatcher(Some("")).with_dispatcher("routee").with_mailbox("routee-mailbox"), "router")
-        .expect("valid empty head alias takes precedence over the broken default");
+        .expect("valid empty head alias takes precedence over the default");
       assert_explicit_pool_capacities(executor, &router);
     });
   }
@@ -8915,7 +8914,7 @@ mod actor_creation_configuration {
     use crate::kernel::actor::test_support::ActorHandle;
 
     let mut settings = router_capacity_settings();
-    settings.alias_dispatcher("", "head").alias_dispatcher(DEFAULT_DISPATCHER_ID, "missing-default");
+    settings.alias_dispatcher("", "head");
     let mut system = system_with_dispatch_settings(settings);
     let parent = system.actor_of(Props::empty().with_dispatcher("head"));
     system.run_until_idle();
