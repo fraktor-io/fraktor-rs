@@ -23,7 +23,6 @@
 //! Creation of top-level actors and children for [`SharedTables`].
 
 use alloc::{boxed::Box, format, string::ToString};
-use core::mem;
 
 use fraktor_actor_kernel_domain::supervision::RestartHistory;
 use fraktor_actor_port::PanicPayload;
@@ -45,6 +44,7 @@ use crate::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::{next_actor_id, ActorRef, ActorRefKind},
+    actor_system::RejectedExecutionException,
     error::{ActorCreationError, IllegalStateException, InvalidActorNameException, UnsupportedOperationException},
     supervision::SupervisorStrategy,
     Props,
@@ -140,32 +140,6 @@ impl NewActor {
   }
 }
 
-/// Marks the start of the actor of this mailbox as failed when a panic unwinds
-/// out of its hand-over to its dispatcher.
-///
-/// `ActorCell.start` attaches the actor outside of `catch handleException`
-/// (`actor/dungeon/Dispatch.scala:130-134`). When the executor of the
-/// dispatcher cannot be made, `registerForExecution` leaves the mailbox
-/// scheduled (`dispatch/Dispatcher.scala:146-171`), so nothing ever runs the
-/// actor. Here the end of the system runs what is left in the mailbox itself,
-/// and this mark keeps it from creating the actor.
-pub(super) struct FailStartOnUnwind<'a>(&'a Mailbox<ActorCell>);
-
-impl FailStartOnUnwind<'_> {
-  /// Runs `start`, which hands the actor of `mailbox` to its dispatcher.
-  pub(super) fn guard<R>(mailbox: &Arc<Mailbox<ActorCell>>, start: impl FnOnce(&Arc<Mailbox<ActorCell>>) -> R) -> R {
-    let failed = FailStartOnUnwind(mailbox);
-    let outcome = start(mailbox);
-    mem::forget(failed);
-    outcome
-  }
-}
-
-impl Drop for FailStartOnUnwind<'_> {
-  fn drop(&mut self) {
-    self.0.fail_start();
-  }
-}
 
 impl SpawnOrigin {
   /// Returns whether the actor waits for its parent's `Supervise` before it starts.
@@ -590,11 +564,9 @@ impl SharedTables {
   /// It asks for a run by itself, unless the parent starts the child later. The
   /// cell of the child catches what that throws (`dungeon/Dispatch.scala:151-153`).
   fn suspend_new_child(mailbox: &Arc<Mailbox<ActorCell>>, child: &ActorRef) {
-    child.catch_send(mailbox, || {
-      FailStartOnUnwind::guard(mailbox, |mailbox| match Mailbox::system_send(mailbox, SystemMessage::Suspend) {
-        | Ok(dispatched) => child.report_unless(dispatched, mailbox),
-        | Err(refused) => mailbox.route_refused_system(refused, child.clone()),
-      });
+    child.catch_send(mailbox, || match Mailbox::system_send(mailbox, SystemMessage::Suspend) {
+      | Ok(dispatched) => child.report_unless(dispatched, mailbox),
+      | Err(refused) => mailbox.route_refused_system(refused, child.clone()),
     });
   }
 
@@ -611,7 +583,7 @@ impl SharedTables {
     self_ref: &ActorRef,
   ) -> Result<(), ActorCreationError> {
     mailbox.observer.notify_registered();
-    if !FailStartOnUnwind::guard(mailbox, Mailbox::attach) {
+    if !Mailbox::attach(mailbox) {
       return Err(RejectedExecutionException::execution_rejected().into());
     }
     // A guardian has no turn and logs here.
@@ -928,6 +900,7 @@ impl SharedTables {
     }
     Ok(child)
   }
+
 
 
   /// Returns the path for the next unnamed child of `parent`, under the name

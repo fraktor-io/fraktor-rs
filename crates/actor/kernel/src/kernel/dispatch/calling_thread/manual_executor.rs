@@ -476,8 +476,9 @@ impl<C: MailboxCell> ManualExecutor<C> {
       return Handed::Unneeded;
     };
     let accepted = {
-      let mut handing = RecoverHandOver { manual: self, pool, slot, named, accepted: false };
+      let mut handing = RecoverHandOver { manual: self, pool, slot, named, accepted: false, refused: false };
       handing.accepted = pool.dispatch(slot, ticket(slot, named.cloned()));
+      handing.refused = !handing.accepted;
       handing.accepted
     };
     if accepted {
@@ -879,15 +880,21 @@ impl<C: MailboxCell> ManualExecutor<C> {
 /// list.
 pub(crate) type TicketMaker<C> = Box<dyn Fn(usize, Option<RunRef<C>>) -> Ticket + Send + Sync>;
 
-/// Recovers a ticket when creation or submission unwinds or the executor
-/// refuses it. Taking back the run it names allows the next send to schedule
-/// that mailbox again.
+/// Recovers a ticket when the executor refuses it or unwinds.
+///
+/// On a rejection (`refused == true`), taking back the named run calls
+/// `give_up()` to clear `SCHEDULED` so a later message can schedule the
+/// mailbox again (`Dispatcher.scala:159-165`). When `execute` unwinds with
+/// anything other than a rejection (`refused == false`), the run is taken back
+/// and dropped *without* `set_as_idle()`, leaving the mailbox scheduled just
+/// as Pekko's `Dispatcher.registerForExecution` does (`Dispatcher.scala:146-171`).
 struct RecoverHandOver<'a, C: MailboxCell> {
   manual: &'a ManualExecutor<C>,
   pool: &'a DispatcherPool,
   slot: usize,
   named: Option<&'a RunRef<C>>,
   accepted: bool,
+  refused: bool,
 }
 
 impl<C: MailboxCell> Drop for RecoverHandOver<'_, C> {
@@ -897,7 +904,11 @@ impl<C: MailboxCell> Drop for RecoverHandOver<'_, C> {
     }
     match self.named.and_then(|named| self.manual.take_back(named)) {
       | Some(run) => {
-        run.give_up();
+        if self.refused {
+          run.give_up();
+        } else {
+          drop(run);
+        }
         self.manual.hand_end_on();
       },
       | None => self.pool.park(self.slot),

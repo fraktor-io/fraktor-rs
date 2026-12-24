@@ -69,7 +69,7 @@ use super::{
   internal_task_executor::{DeferredCompletionGuard, InternalTaskExecutor},
   routing::DeferredPool,
   settle_attention::SettleAttention,
-  spawn::{FailStartOnUnwind, SpawnOrigin},
+  spawn::SpawnOrigin,
   timer_floor::TimerFloor,
   timing::{
     ClockGeneration, NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
@@ -2059,7 +2059,7 @@ impl SharedTables {
   fn start_provided_guardian(mailbox: &Arc<Mailbox<ActorCell>>) {
     if mailbox.point() {
       mailbox.observer.notify_registered();
-      FailStartOnUnwind::guard(mailbox, Mailbox::attach);
+      Mailbox::attach(mailbox);
     }
   }
 
