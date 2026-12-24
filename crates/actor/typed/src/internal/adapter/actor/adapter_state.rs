@@ -25,7 +25,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_ref::ActorRef as ClassicActorRef,
-  supervision::{Directive, FailureCause, SupervisorStrategy},
+  supervision::{ActorKind, Directive, FailureCause, SupervisionContext, SupervisorStrategy},
 };
 use spin::Mutex;
 
@@ -33,7 +33,7 @@ use crate::{
   actor_ref::ActorRef,
   context::{EffectorScope, ErasedMessageAdapter},
   internal::{
-    adapter::{pipe::PipeToSelfPoller, supervision::SupervisionRecords, TypedChildren},
+    adapter::pipe::PipeToSelfPoller,
     supervision::TypedActorFailedError,
     timer::{
       actor::{ActorTimers, ActorTimersHandle},
@@ -43,12 +43,12 @@ use crate::{
 };
 
 /// The registered message adapters, their shared reference, the timers, and
-/// the supervision records of one typed actor.
+/// the child failure records of one typed actor incarnation.
 ///
 /// Mirrors the state Pekko's `ActorContextImpl` keeps for an actor:
 /// `messageAdapters`, `_messageAdapterRef` and the lazily made `timer`
-/// (`ActorContextImpl.scala:109-126`), and the `failures` that
-/// `ActorAdapter` records for its children (`ActorAdapter.scala:272-277`).
+/// (`ActorContextImpl.scala:109-126`), and the per-incarnation `failures` map
+/// that `ActorAdapter` records for watched children (`ActorAdapter.scala:79,272-277`).
 pub(crate) struct ActorAdapterState<T: 'static> {
   pub(crate) message_adapters: Vec<(TypeId, ErasedMessageAdapter<Box<dyn Any + Send>>)>,
   pub(crate) message_adapter_ref: Option<ActorRef<Box<dyn Any + Send>>>,
@@ -56,9 +56,7 @@ pub(crate) struct ActorAdapterState<T: 'static> {
   /// The message the behavior set last with `set_receive_timeout`, kept
   /// until it cancels the timeout, as `ActorContextAdapter.receiveTimeoutMsg`.
   pub(crate) receive_timeout_message: Option<ErasedTimerPayload>,
-  pub(crate) watched_refs: Arc<Mutex<Vec<ClassicActorRef>>>,
   pub(crate) child_failures: Arc<Mutex<Vec<(ClassicActorRef, FailureCause)>>>,
-  typed_children: Arc<Mutex<TypedChildren>>,
   pub(crate) nested_on_failure: Vec<(usize, Box<dyn Any + Send>)>,
   pub(crate) pipe_poller: Option<Arc<PipeToSelfPoller>>,
   pub(crate) effector_scope: EffectorScope,
@@ -66,18 +64,14 @@ pub(crate) struct ActorAdapterState<T: 'static> {
 }
 
 impl<T: 'static> ActorAdapterState<T> {
-  /// The state of an incarnation that has registered nothing yet, on the
-  /// supervision `records` its actor keeps across incarnations (see
-  /// [`SupervisionRecords`]).
-  pub(crate) fn new(records: SupervisionRecords) -> Self {
+  /// The state of an incarnation that has registered nothing yet.
+  pub(crate) fn new() -> Self {
     Self {
       message_adapters: Vec::new(),
       message_adapter_ref: None,
       timers: None,
       receive_timeout_message: None,
-      watched_refs: records.watched_refs,
-      child_failures: records.child_failures,
-      typed_children: records.typed_children,
+      child_failures: Arc::new(Mutex::new(Vec::new())),
       nested_on_failure: Vec::new(),
       pipe_poller: None,
       effector_scope: EffectorScope::default(),
@@ -87,24 +81,21 @@ impl<T: 'static> ActorAdapterState<T> {
 
   /// Returns the strategy the actor supervises its children with.
   ///
-  /// Mirrors `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-270`):
-  /// the failure of a watched child is kept for its `ChildFailed` signal, a
-  /// typed child is stopped, since it has already applied its own
-  /// supervision, and a classic child is decided by the classic
-  /// `defaultDecider`, which restarts it after an exception and stops it
-  /// after a failure to start. The kernel logs the failure at `Error`, as
-  /// the original logs it before it decides, except a `TypedActorFailedError`,
+  /// Mirrors `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-277`):
+  /// the failure of a watched child (queried directly from the kernel's
+  /// `ActorCell.isWatching`) is kept for its `ChildFailed` signal, a typed
+  /// child (queried from the child's [`ActorKind`]) is stopped since it has
+  /// already applied its own supervision, and a classic child is decided by
+  /// the classic `defaultDecider`, which restarts it after an exception and
+  /// stops it after a failure to start. The kernel logs the failure at `Error`,
+  /// as the original logs it before it decides, except a `TypedActorFailedError`,
   /// which the child's typed supervision has already logged
   /// (`ActorAdapter.scala:240-243`).
   pub(crate) fn supervisor_strategy(&self) -> SupervisorStrategy {
     let failures = Arc::clone(&self.child_failures);
-    let watched_refs = Arc::clone(&self.watched_refs);
-    let typed_children = Arc::clone(&self.typed_children);
     let strategy = SupervisorStrategy::stopping_strategy().with_log_filter(|cause| !is_typed_actor_failed(cause));
-    strategy.with_decider(move |child: &ClassicActorRef, cause: &FailureCause| {
-      let is_typed = typed_children.lock().contains(child);
-      let is_watched = watched_refs.lock().iter().any(|w| w == child);
-      if is_watched {
+    strategy.with_context_decider(move |ctx: SupervisionContext, child: &ClassicActorRef, cause: &FailureCause| {
+      if ctx.is_watching() {
         let recorded_cause = unwrap_typed_actor_failed(cause).unwrap_or_else(|| cause.clone());
         let replaced = {
           let mut guard = failures.lock();
@@ -117,18 +108,12 @@ impl<T: 'static> ActorAdapterState<T> {
         };
         drop(replaced);
       }
-      if is_typed {
+      if is_typed_actor_failed(cause) || ctx.child_kind() == ActorKind::Typed {
         Directive::Stop
       } else {
         SupervisorStrategy::default_decider(child, cause)
       }
     })
-  }
-
-  /// Remembers `child` as a typed child of the actor.
-  pub(crate) fn remember_typed_child(&self, child: ClassicActorRef) {
-    let stopped = self.typed_children.lock().remember(child);
-    drop(stopped);
   }
 }
 

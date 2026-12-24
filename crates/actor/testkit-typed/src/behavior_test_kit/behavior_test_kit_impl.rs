@@ -122,22 +122,48 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
     self.finish_run(outcome)
   }
 
-  /// Lets the behavior handle `message` with its type erased, delivering
-  /// through [`Behavior::interpret_message`] when it matches `T` or
-  /// [`Behavior::interpret_any_message`] otherwise.
+  /// Lets the behavior handle `message` with its type erased, intercepting
+  /// internal message-adapter envelopes (`AdaptRegistered`, `AdaptPiped`)
+  /// before delivering through [`Behavior::interpret_message`] when it matches
+  /// `T` or [`Behavior::interpret_any_message`] otherwise.
+  ///
+  /// Mirrors `BehaviorTestKitImpl.run` + `BehaviorTestKitImpl.Interceptor`
+  /// (`BehaviorTestKitImpl.scala:171-189,211-246`).
   pub(crate) fn run_any(&mut self, message: Box<dyn Any + Send>) {
-    match message.downcast::<T>() {
-      | Ok(typed) => self.run(*typed),
-      | Err(raw) => {
-        let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-          let _guard = self.context.enter_actor_thread();
-          let returned = self.current.interpret_any_message(&mut self.context, raw)?;
-          let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
-          Ok((returned, current))
-        }));
-        if let Err(err) = self.finish_run(outcome) {
-          panic!("{err}");
-        }
+    if let Err(err) = self.try_run_any(message) {
+      panic!("{err}");
+    }
+  }
+
+  /// Unified erased-message delivery path that intercepts `AdaptRegistered`
+  /// and `AdaptPiped` envelopes inside the actor-thread guard before
+  /// interpreting and canonicalizing against `self.current`.
+  fn try_run_any(&mut self, raw: Box<dyn Any + Send>) -> Result<(), ActorError> {
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+      let _guard = self.context.enter_actor_thread();
+      let message = self.intercept_adapted_message(raw);
+      let returned = match message.downcast::<T>() {
+        | Ok(typed) => self.current.interpret_message(&mut self.context, *typed)?.into_behavior(),
+        | Err(erased) => self.current.interpret_any_message(&mut self.context, erased)?,
+      };
+      let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
+      Ok((returned, current))
+    }));
+    self.finish_run(outcome)
+  }
+
+  /// Unwraps internal adapter envelopes (`AdaptRegistered`, `AdaptPiped`),
+  /// mirroring `BehaviorTestKitImpl.Interceptor.aroundReceive`
+  /// (`BehaviorTestKitImpl.scala:215-239`).
+  fn intercept_adapted_message(&self, raw: Box<dyn Any + Send>) -> Box<dyn Any + Send> {
+    match raw.downcast::<AdaptRegistered>() {
+      | Ok(envelope) => {
+        let (message_type, payload) = envelope.into_parts();
+        self.context.adapt_registered(message_type, payload)
+      },
+      | Err(raw) => match raw.downcast::<AdaptPiped>() {
+        | Ok(piped) => piped.adapt(),
+        | Err(raw) => raw,
       },
     }
   }
@@ -151,54 +177,15 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   /// Panics when the inbox is empty, and as [`Self::run`] does.
   pub fn run_one(&mut self) {
     let raw = self.context.self_inbox().receive_raw();
-    match raw.downcast::<AdaptRegistered>() {
+    match raw.downcast::<PipedRunEnvelope>() {
       | Ok(envelope) => {
-        let (message_type, payload) = envelope.into_parts();
-        let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-          let _guard = self.context.enter_actor_thread();
-          let message = self.context.adapt_registered(message_type, payload);
-          let returned = match message.downcast::<T>() {
-            | Ok(typed) => self.current.interpret_message(&mut self.context, *typed)?.into_behavior(),
-            | Err(erased) => self.current.interpret_any_message(&mut self.context, erased)?,
-          };
-          let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
-          Ok((returned, current))
-        }));
-        if let Err(err) = self.finish_run(outcome) {
-          panic!("{err}");
+        if let Some(adapt) = envelope.poll() {
+          self.run_any(Box::new(AdaptPiped::new(adapt)));
+        } else {
+          self.run_tasks();
         }
       },
-      | Err(raw) => match raw.downcast::<AdaptPiped>() {
-        | Ok(piped) => self.run_adapted(*piped),
-        | Err(raw) => match raw.downcast::<PipedRunEnvelope>() {
-          | Ok(envelope) => {
-            if let Some(adapt) = envelope.poll() {
-              self.run_adapted(AdaptPiped::new(adapt));
-            } else {
-              self.run_tasks();
-            }
-          },
-          | Err(raw) => self.run_any(raw),
-        },
-      },
-    }
-  }
-
-  /// Runs the function of a piped result in the actor, then lets the
-  /// behavior handle the message it returns.
-  fn run_adapted(&mut self, piped: AdaptPiped) {
-    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-      let _guard = self.context.enter_actor_thread();
-      let message = piped.adapt();
-      let returned = match message.downcast::<T>() {
-        | Ok(typed) => self.current.interpret_message(&mut self.context, *typed)?.into_behavior(),
-        | Err(erased) => self.current.interpret_any_message(&mut self.context, erased)?,
-      };
-      let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
-      Ok((returned, current))
-    }));
-    if let Err(err) = self.finish_run(outcome) {
-      panic!("{err}");
+      | Err(raw) => self.run_any(raw),
     }
   }
 

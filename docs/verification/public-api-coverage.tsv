@@ -44,6 +44,8 @@ pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::with_config(config: ThreadPoolConfig) -> Self	std-thread-pool-factory
+pub const fn fraktor_actor_kernel::kernel::actor::Props::actor_kind(&self) -> ActorKind	actor-adapter-supervision
+pub const fn fraktor_actor_kernel::kernel::actor::Props::with_actor_kind(mut self, actor_kind: ActorKind) -> Self	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_no_sender(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::not_found(&self) -> Option<&ActorNotFound>	classic-actor-selection-ask
@@ -108,6 +110,8 @@ pub const fn fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor:
 pub const fn fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::as_str(self) -> &'static str	actor-protocol-override
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::protocol(&self) -> Option<ActorProtocol>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_protocol(mut self, protocol: ActorProtocol) -> Self	actor-protocol-override
+pub const fn fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext::child_kind(&self) -> ActorKind	actor-adapter-supervision
+pub const fn fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext::is_watching(&self) -> bool	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::position(&self) -> usize	serialization-buffer
 pub const fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::remaining(&self) -> usize	serialization-buffer
 pub const fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringInputStream::mark_supported(&self) -> bool	gap-collections
@@ -1881,6 +1885,7 @@ pub enum fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSet
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::actor::setup::ActorProtocol	data-value
+pub enum fraktor_actor_kernel::kernel::actor::supervision::ActorKind	actor-adapter-supervision
 pub enum fraktor_actor_kernel::kernel::actor::supervision::Directive	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::supervision::FailureKind	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::supervision::RestartWindow	gap-actor-executor
@@ -3006,6 +3011,7 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::one
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::should_log_failure(&self, cause: &FailureCause) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::stopping_strategy() -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::with_child_terminated<H>(mut self, hook: H) -> Self where H: Fn(&mut ActorContext<'_>, &ActorRef, &[ActorRef]) + Send + Sync + 'static	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::with_context_decider<D>(mut self, decider: D) -> Self where D: Fn(SupervisionContext, &ActorRef, &FailureCause) -> Directive + Send + Sync + 'static	actor-adapter-supervision
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::with_decider<D>(mut self, decider: D) -> Self where D: Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::with_log_filter<F>(mut self, filter: F) -> Self where F: Fn(&FailureCause) -> bool + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::with_logging_enabled(mut self, logging_enabled: bool) -> Self	gap-actor-executor
@@ -6845,18 +6851,18 @@ pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_dropped_messa
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_test_probe<M: Send + Debug + 'static>(&self) -> TestProbe<M>	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_test_probe_named<M: Send + Debug + 'static>(&self, name: &str) -> TestProbe<M>	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_unhandled_message_probe(&self) -> TestProbe<UnhandledMessage>	gap-testkit-state
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::from_system(system: ActorSystem<TestKitCommand>) -> Self	typed-system-test-harness
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::from_system_with_settings(system: ActorSystem<TestKitCommand>, settings: TestKitSettings) -> Self	typed-system-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::from_system(system: ActorSystem<T>) -> Self	typed-system-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::from_system_with_settings(system: ActorSystem<T>, settings: TestKitSettings) -> Self	typed-system-test-harness
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::new(name: &str) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::shutdown_test_kit(&mut self)	gap-testkit-state
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn<T: Send + 'static>(&self, behavior: Behavior<T>) -> ActorRef<T>	gap-testkit-state
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_named<T: Send + 'static>(&self, behavior: Behavior<T>, name: &str) -> ActorRef<T>	gap-testkit-state
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_named_with_props<T: Send + 'static>(&self, behavior: Behavior<T>, name: &str, props: impl Into<Props>) -> ActorRef<T>	typed-spawn-props-test-harness
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_with_props<T: Send + 'static>(&self, behavior: Behavior<T>, props: impl Into<Props>) -> ActorRef<T>	typed-spawn-props-test-harness
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::stop<T: 'static>(&self, actor: &ActorRef<T>)	gap-testkit-state
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::stop_within<T: 'static>(&self, actor: &ActorRef<T>, max: Duration)	gap-testkit-state
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::system(&self) -> &ActorSystem<TestKitCommand>	gap-testkit-state
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::system_mut(&mut self) -> &mut ActorSystem<TestKitCommand>	stored-value
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn<M: Send + 'static>(&self, behavior: Behavior<M>) -> ActorRef<M>	typed-system-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_named<M: Send + 'static>(&self, behavior: Behavior<M>, name: &str) -> ActorRef<M>	typed-system-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_named_with_props<M: Send + 'static>(&self, behavior: Behavior<M>, name: &str, props: impl Into<Props>) -> ActorRef<M>	typed-spawn-props-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_with_props<M: Send + 'static>(&self, behavior: Behavior<M>, props: impl Into<Props>) -> ActorRef<M>	typed-spawn-props-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::stop<M: 'static>(&self, actor: &ActorRef<M>)	typed-system-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::stop_within<M: 'static>(&self, actor: &ActorRef<M>, max: Duration)	typed-system-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::system(&self) -> &ActorSystem<T>	typed-system-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::system_mut(&mut self) -> &mut ActorSystem<T>	stored-value
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::test_kit_settings(&self) -> TestKitSettings	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_settings(name: &str, settings: TestKitSettings) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_setup(name: &str, setup: ActorSystemSetup) -> Self	gap-testkit-state
@@ -7236,6 +7242,8 @@ pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::InvalidPeriod
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::SchedulerShutDown(String)	gap-actor-time
 pub fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::Fraktor	data-value
 pub fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::Pekko	data-value
+pub fraktor_actor_kernel::kernel::actor::supervision::ActorKind::Classic	actor-adapter-supervision
+pub fraktor_actor_kernel::kernel::actor::supervision::ActorKind::Typed	actor-adapter-supervision
 pub fraktor_actor_kernel::kernel::actor::supervision::Directive::Escalate	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::supervision::Directive::Restart	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::supervision::Directive::Resume	gap-actor-executor
@@ -9494,6 +9502,7 @@ pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureCause	gap-ac
 pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureDescriptions	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::GuardianSupervisorStrategy	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::RestartLimit	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext	actor-adapter-supervision
 pub struct fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::system_guardian::RegisterTerminationHook	data-value
 pub struct fraktor_actor_kernel::kernel::actor::system_guardian::TerminationHook	data-value
@@ -10448,7 +10457,7 @@ pub struct fraktor_testkit::test_kit_extension::TestTimeFactor	gap-testkit-state
 pub struct fraktor_testkit_typed::ManualTime	typed-manual-time
 pub struct fraktor_testkit_typed::TestException	gap-testkit-state
 pub struct fraktor_testkit_typed::TestKitSettings	gap-testkit-state
-pub struct fraktor_testkit_typed::actor_test_kit::ActorTestKit	gap-testkit-state
+pub struct fraktor_testkit_typed::actor_test_kit::ActorTestKit<T: Send + 'static = TestKitCommand>	typed-system-test-harness
 pub struct fraktor_testkit_typed::actor_test_kit::TestKitCommand	gap-testkit-state
 pub struct fraktor_testkit_typed::behavior_test_kit::ActorSystemStub	typed-system-test-harness
 pub struct fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit<T: 'static>	gap-testkit-state

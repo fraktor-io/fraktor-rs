@@ -72,31 +72,33 @@ impl Actor for BackoffOnRestartSupervisor {
 
     SupervisorStrategy::one_for_one_with_window(RestartLimit::unlimited(), RestartWindow::Unbounded)
       .with_observers_of(&inner)
-      .with_decider(move |child_ref, cause| match inner.decide_for_child(child_ref, cause) {
-        | Directive::Restart => {
-          let schedule_reset = bridge.on_restart_decision(child_ref, max_nr_of_retries, within_time_range.is_some());
-          if let (Some(window), Some((system, self_ref, seen_count))) = (within_time_range, schedule_reset) {
-            let scheduler = system.scheduler();
-            let executor = system.default_task_executor();
-            let dead_letters = system.dead_letters();
-            let scheduled = scheduler.schedule_once_message(
-              window,
-              self_ref,
-              Message::new(ResetRestartCount { current: seen_count }),
-              dead_letters,
-              executor,
-            );
-            // Pekko's `scheduleOnce` throws out of the decider here, which
-            // fails this supervisor; escalating hands the failure to its
-            // parent the same way instead of counting against a window that
-            // never reopens.
-            if scheduled.is_err() {
-              return Directive::Escalate;
+      .with_context_decider(move |ctx, child_ref, cause| {
+        match inner.decide_for_child_with_context(ctx, child_ref, cause) {
+          | Directive::Restart => {
+            let schedule_reset = bridge.on_restart_decision(child_ref, max_nr_of_retries, within_time_range.is_some());
+            if let (Some(window), Some((system, self_ref, seen_count))) = (within_time_range, schedule_reset) {
+              let scheduler = system.scheduler();
+              let executor = system.default_task_executor();
+              let dead_letters = system.dead_letters();
+              let scheduled = scheduler.schedule_once_message(
+                window,
+                self_ref,
+                Message::new(ResetRestartCount { current: seen_count }),
+                dead_letters,
+                executor,
+              );
+              // Pekko's `scheduleOnce` throws out of the decider here, which
+              // fails this supervisor; escalating hands the failure to its
+              // parent the same way instead of counting against a window that
+              // never reopens.
+              if scheduled.is_err() {
+                return Directive::Escalate;
+              }
             }
-          }
-          Directive::Stop
-        },
-        | other => other,
+            Directive::Stop
+          },
+          | other => other,
+        }
       })
   }
 

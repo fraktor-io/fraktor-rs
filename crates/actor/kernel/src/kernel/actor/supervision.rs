@@ -17,6 +17,7 @@
 //! What a parent does with a child that fails.
 
 mod actor_error;
+mod actor_kind;
 mod cause_read_busy;
 mod death_pact_exception;
 #[cfg(all(test, feature = "test-support"))]
@@ -34,9 +35,11 @@ mod hook_outcome;
 mod into_callback_result;
 mod restart_limit;
 mod restart_window;
+mod supervision_context;
 mod supervisor_strategy;
 
 pub use actor_error::ActorError;
+pub use actor_kind::ActorKind;
 pub use cause_read_busy::CauseReadBusy;
 pub use death_pact_exception::DeathPactException;
 pub(crate) use describing_catcher::DescribingCatcher;
@@ -51,4 +54,5 @@ pub(crate) use hook_outcome::{run_actor_hook, HookOutcome};
 pub use into_callback_result::IntoCallbackResult;
 pub use restart_limit::RestartLimit;
 pub use restart_window::RestartWindow;
+pub use supervision_context::SupervisionContext;
 pub use supervisor_strategy::SupervisorStrategy;

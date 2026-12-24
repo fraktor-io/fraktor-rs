@@ -5103,6 +5103,54 @@ mod stage4a {
     assert!(!system.is_actor_terminated(&child));
   }
 
+  #[test]
+  fn inline_decide_queries_parent_non_cell_watching_rather_than_failed_child_cell() {
+    let mut system = with_catcher("InlineDecideWatching");
+    let observed = Arc::new(Mutex::new(Vec::<bool>::new()));
+    let observed_in_decider = Arc::clone(&observed);
+    let strategy = SupervisorStrategy::one_for_one(10).with_context_decider(move |ctx, _child, _cause| {
+      observed_in_decider.lock().unwrap().push(ctx.is_watching());
+      Directive::Resume
+    });
+    let guardian = system_guardian_deciding_with(system.executor_for_test(), strategy);
+
+    struct SelfWatchingChild;
+    impl Actor for SelfWatchingChild {
+      fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+        let me = context.self_ref();
+        context.watch(&me);
+        Ok(())
+      }
+
+      fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+        if message.downcast_ref::<&str>().copied() == Some("boom") {
+          return Err(ActorError::message("boom"));
+        }
+        Ok(())
+      }
+    }
+
+    let child = system.downgrade().spawn_child(
+      &guardian,
+      Props::new(|| SelfWatchingChild),
+      Some("c"),
+      SupervisorStrategy::default_strategy(),
+    );
+    system.run_until_idle();
+
+    // Child watches itself, but parent (/system) does NOT watch child -> must report false.
+    child.tell("boom", child.clone());
+    system.run_until_idle();
+    assert_eq!(*observed.lock().unwrap(), vec![false]);
+
+    // Now parent (/system) watches child via non_cell_watching -> must report true.
+    system.executor_for_test().watch(&guardian, &child);
+    system.run_until_idle();
+    child.tell("boom", child.clone());
+    system.run_until_idle();
+    assert_eq!(*observed.lock().unwrap(), vec![false, true]);
+  }
+
   struct InlineResumeLeaf {
     instance: usize,
     log: Log,

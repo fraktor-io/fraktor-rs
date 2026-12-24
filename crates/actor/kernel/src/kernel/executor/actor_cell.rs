@@ -399,6 +399,11 @@ impl ActorCell {
     self.local = local;
   }
 
+  /// Returns whether this cell currently watches `target`.
+  pub(crate) fn is_watching_target(&self, target: &ActorRef) -> bool {
+    self.local.death_watch.is_watching(&target.watch_key())
+  }
+
   /// Returns the DeathWatch state of this cell to change.
   pub(crate) fn death_watch_mut(&mut self) -> &mut DeathWatch {
     &mut self.local.death_watch

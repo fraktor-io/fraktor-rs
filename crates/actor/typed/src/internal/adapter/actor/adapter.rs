@@ -27,6 +27,7 @@ use fraktor_actor_kernel::kernel::actor::deploy::DISPATCHER_SAME_AS_PARENT;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorKind;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -49,7 +50,6 @@ use crate::{
       classic::ClassicRef,
       guardian::GuardianStartupBehavior,
       logger::KernelActorLogger,
-      supervision::SupervisionRegistry,
       AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
     },
     behavior::PartialAnyReceive,
@@ -94,7 +94,6 @@ pub(crate) struct ActorAdapter<T: 'static> {
   logger: OnceCell<KernelActorLogger>,
   classic_message: Option<fn(&Message) -> Option<T>>,
   rethrow_typed_failure: bool,
-  registry: SupervisionRegistry,
 }
 
 /// Reads a message a classic actor sent as it is, cloning it out of the
@@ -114,17 +113,16 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic_message: Option<fn(&Message) -> Option<T>>,
     rethrow_typed_failure: bool,
   ) -> Props {
-    let registry = SupervisionRegistry::new();
-    Props::with_context(move |classic: &mut ClassicActorContext<'_>| Self {
+    Props::with_context(move |_classic: &mut ClassicActorContext<'_>| Self {
       behavior: make_behavior(),
       on_failure: None,
       post_stop_callback: None,
-      state: ActorAdapterState::new(registry.incarnation(&classic.self_ref())),
+      state: ActorAdapterState::new(),
       logger: OnceCell::new(),
       classic_message,
       rethrow_typed_failure,
-      registry: registry.clone(),
     })
+    .with_actor_kind(ActorKind::Typed)
   }
 
   /// Returns the kernel recipe of an actor that runs `behavior` as `props`
@@ -447,11 +445,6 @@ impl<T: Send + 'static> ActorAdapter<T> {
   fn terminated(&self, classic: &ClassicActorContext<'_>, terminated: &ClassicTerminated) -> Signal {
     let actor_ref: ActorRef<Infallible> =
       ActorRef::new(Arc::new(ClassicRef::new(terminated.target().clone(), classic.dead_letters())));
-    let removed_watch = {
-      let mut watched = self.state.watched_refs.lock();
-      watched.iter().position(|w| w == terminated.target()).map(|idx| watched.swap_remove(idx))
-    };
-    drop(removed_watch);
     let cause = {
       let mut failures = self.state.child_failures.lock();
       failures.iter().position(|(child, _)| child == terminated.target()).map(|idx| failures.swap_remove(idx).1)
@@ -613,7 +606,6 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       Ok(Behaviors::stopped())
     };
     self.behavior = Behaviors::stopped();
-    self.registry.forget(&classic.self_ref());
     // `ComposedStoppingBehavior` runs the callback only after a successful `PostStop`.
     if let (Ok(_), Some(callback)) = (&result, self.post_stop_callback.take()) {
       callback();

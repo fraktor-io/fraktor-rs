@@ -24,7 +24,7 @@ use core::{
   cell::OnceCell,
   convert::Infallible,
   error::Error,
-  fmt, mem,
+  fmt,
   sync::atomic::{AtomicBool, Ordering},
   time::Duration,
 };
@@ -184,47 +184,6 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
       .get_or_init(|| KernelActorSystemView::new(self.classic.self_ref().path().root().clone(), self.classic.system()))
   }
 
-  /// Returns the children the kernel's context watches.
-  fn watched_children(&self) -> Vec<ClassicActorRef> {
-    self.classic.children().into_iter().filter(|child| self.classic.is_watching(child)).collect()
-  }
-
-  /// Records the watches the kernel's context gained and lost since
-  /// `before`, the children it watched when it was lent, and forgets the
-  /// recorded children that have stopped.
-  ///
-  /// Only the changes are recorded: the kernel does not tell a watch with a
-  /// custom message from a plain one, and a child watched with `watch_with`
-  /// before the lend must not become a plain watch. A stopped child leaves
-  /// the records here even when its notice was a custom message, which
-  /// `ActorAdapter::terminated` does not see.
-  fn sync_watched_children(&mut self, before: &[ClassicActorRef]) {
-    let after = self.watched_children();
-    let gained: Vec<ClassicActorRef> = after.iter().filter(|child| !before.contains(child)).cloned().collect();
-    let lost: Vec<ClassicActorRef> = before.iter().filter(|child| !after.contains(child)).cloned().collect();
-    let removed = {
-      let mut refs = self.state.watched_refs.lock();
-      let mut removed = Vec::new();
-      let mut index = 0;
-      while index < refs.len() {
-        if lost.contains(&refs[index]) || refs[index].is_terminated() {
-          removed.push(refs.swap_remove(index));
-        } else {
-          index += 1;
-        }
-      }
-      for child in gained {
-        if !refs.contains(&child) {
-          refs.push(child);
-        }
-      }
-      removed
-    };
-    drop(removed);
-    drop(lost);
-    drop(after);
-  }
-
   /// Returns the typed reference to the actor the kernel names `target`.
   fn typed_ref<U: Send + 'static>(&self, target: ClassicActorRef) -> ActorRef<U> {
     ActorRef::new(Arc::new(ClassicRef::new(target, self.classic.dead_letters())))
@@ -366,7 +325,6 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
       | Some(name) => self.classic.actor_of(classic_props, name).unwrap_or_else(|error| panic!("{error}")),
       | None => self.classic.actor_of_anonymous(classic_props),
     };
-    self.state.remember_typed_child(child.clone());
     ActorRef::new(Arc::new(ErasedClassicRef::spawned(child, self.classic.dead_letters(), behavior.tell_classic())))
   }
 
@@ -387,19 +345,13 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     Some(child)
   }
 
-  /// Lends the kernel's context, then records the watches it gained and
-  /// lost, so that a child watched or unwatched through the kernel's
-  /// context is signalled as one watched through this context is, with
-  /// `ChildFailed` after a failure (`ActorAdapter.scala:272-277` asks the
-  /// cell whether it watches the child).
+  /// Lends the kernel's context directly to `use_classic`.
   ///
-  /// The records are made by a guard when it is dropped, so a callback that
-  /// watches a child and then unwinds leaves them in step with the kernel.
+  /// The kernel's `ActorCell` owns watch registrations directly
+  /// (`ActorAdapter.scala:272-277`), so watches added or removed through the
+  /// lent context are visible to supervision without synchronization.
   fn lend_classic(&mut self, use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool {
-    let before = self.watched_children();
-    let guard = WatchSync { adapter: self, before };
-    use_classic(guard.adapter.classic);
-    drop(guard);
+    use_classic(self.classic);
     true
   }
 
@@ -429,22 +381,11 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
   fn watch_ref(&mut self, other: &ActorRef<Infallible>) {
     let target = Self::to_classic(other);
-    {
-      let mut watched = self.state.watched_refs.lock();
-      if !watched.iter().any(|existing| existing == &target) {
-        watched.push(target.clone());
-      }
-    }
     self.classic.watch(&target);
   }
 
   fn unwatch_ref(&mut self, other: &ActorRef<Infallible>) {
     let target = Self::to_classic(other);
-    let removed = {
-      let mut watched = self.state.watched_refs.lock();
-      watched.iter().position(|existing| existing == &target).map(|idx| watched.swap_remove(idx))
-    };
-    drop(removed);
     self.classic.unwatch(&target);
   }
 
@@ -719,11 +660,6 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   ) {
     let target = Self::to_classic(other);
     self.classic.watch_with_display(&target, ErasedWatchMessage::new(message, eq_fn, describe));
-    let removed = {
-      let mut watched = self.state.watched_refs.lock();
-      watched.iter().position(|existing| existing == &target).map(|idx| watched.swap_remove(idx))
-    };
-    drop(removed);
   }
 
   /// Mirrors `ActorContextAdapter.setReceiveTimeout`
@@ -946,20 +882,6 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
 
   fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
     ActorContext::effector_scope(self)
-  }
-}
-
-/// Makes the watched children of an adapter's state those its kernel's
-/// context watches when it is dropped, also while unwinding.
-struct WatchSync<'g, 'a, 'k, T: Send + 'static> {
-  adapter: &'g mut ActorContextAdapter<'a, 'k, T>,
-  before: Vec<ClassicActorRef>,
-}
-
-impl<T: Send + 'static> Drop for WatchSync<'_, '_, '_, T> {
-  fn drop(&mut self) {
-    let before = mem::take(&mut self.before);
-    self.adapter.sync_watched_children(&before);
   }
 }
 

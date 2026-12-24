@@ -33,10 +33,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
 use fraktor_testkit::test_kit::TestProbe as ClassicTestProbe;
-use fraktor_testkit_typed::{
-  actor_test_kit::{ActorTestKit, TestKitCommand},
-  TestKitSettings,
-};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestKitSettings};
 
 #[derive(Debug, PartialEq, Eq)]
 struct SpecificConfig {
@@ -50,12 +47,28 @@ impl Setup for SpecificConfig {}
 fn generates_a_test_kit_from_the_provided_actor_system() {
   let setup = ActorSystemSetup::empty().with_setup(SpecificConfig { enabled: true });
   let system =
-    ActorSystem::with_setup(TestKitCommand::guardian(), "TestActor", Arc::new(ChannelBoundary::new()), setup);
+    ActorSystem::with_setup(Behaviors::empty::<String>(), "TestActor", Arc::new(ChannelBoundary::new()), setup);
   let expected_path = system.path().clone();
-  let testkit2 = ActorTestKit::from_system(system);
+  let mut testkit2 = ActorTestKit::from_system(system);
   assert_eq!(testkit2.system().name(), "TestActor");
   assert_eq!(testkit2.system().path(), &expected_path);
   assert_eq!(testkit2.system().classic().setup().get::<SpecificConfig>(), Some(&SpecificConfig { enabled: true }));
+
+  // Verify spawn, stop, and typed event-stream probes work on an arbitrary ActorSystem<T>.
+  let probe = testkit2.create_test_probe::<String>();
+  let reply = probe.actor_ref().clone();
+  let child = testkit2.spawn_named(
+    Behaviors::receive_message(move |msg: String| {
+      reply.tell(msg);
+      Behaviors::same()
+    }),
+    "echo-under-custom-guardian",
+  );
+  child.tell(String::from("ping"));
+  probe.expect_message(String::from("ping"));
+  testkit2.stop(&child);
+  probe.expect_terminated(&child);
+  testkit2.shutdown_test_kit();
 }
 
 // ActorTestKitSpec.scala L58-64: "use name from given class name with replaced package name"

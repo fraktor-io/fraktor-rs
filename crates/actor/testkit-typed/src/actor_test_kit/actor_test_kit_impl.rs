@@ -18,46 +18,51 @@
 
 //! The typed actor test kit.
 
-use super::ActorTestKit;
 use std::{
   fmt::Debug,
-  panic::{self, AssertUnwindSafe},
   sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex, PoisonError,
+    atomic::{AtomicU64, AtomicUsize, Ordering},
+    Arc,
   },
   time::Duration,
 };
 
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    dead_letter::DeadLetter as ClassicDeadLetter,
-    setup::ActorSystemSetup,
-    supervision::{ActorError, FailureCause, FailureDescriptions},
-    Dropped as ClassicDropped, UnhandledMessage as ClassicUnhandledMessage,
-  },
-  event::EventClass,
+use fraktor_actor_kernel::kernel::actor::{
+  dead_letter::DeadLetter as ClassicDeadLetter, setup::ActorSystemSetup, supervision::FailureDescriptions,
+  Dropped as ClassicDropped, UnhandledMessage as ClassicUnhandledMessage,
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
-  behavior::{Behavior, Behaviors},
+  behavior::Behavior,
   context::ActorContext,
-  eventstream::{DeadLetter, Dropped, UnhandledMessage},
+  eventstream::{DeadLetter, Dropped, EventStream, UnhandledMessage},
+  pattern::AskPattern,
   props::Props,
 };
 
+use super::ActorTestKit;
 use crate::{
-  actor_test_kit::{EventStreamBridge, TestKitCommand},
-  system_driver::SystemDriver,
-  system_name_scrubbing::scrub_actor_system_name,
-  test_exception::TestException,
-  test_kit_settings::TestKitSettings,
-  test_probe::TestProbe,
+  actor_test_kit::TestKitCommand, system_driver::SystemDriver, system_name_scrubbing::scrub_actor_system_name,
+  test_exception::TestException, test_kit_settings::TestKitSettings, test_probe::TestProbe, FishingOutcome,
 };
 
-impl ActorTestKit {
+static TEST_KIT_GUARDIAN_COUNTER: AtomicUsize = AtomicUsize::new(0);
+static SUBSCRIPTION_SENTINEL_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+/// Unique marker published to the typed `EventStream` to verify a probe's
+/// subscription before returning it (`ActorTestKit.scala:305-319`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct SubscriptionSentinel(u64);
+
+impl SubscriptionSentinel {
+  fn next() -> Self {
+    Self(SUBSCRIPTION_SENTINEL_COUNTER.fetch_add(1, Ordering::Relaxed))
+  }
+}
+
+impl ActorTestKit<TestKitCommand> {
   /// Creates a test kit whose system is named after `name`, with the
   /// package name dropped and the invalid characters replaced, so that
   /// `"scala.collection.immutable.Vector"` names it `Vector`.
@@ -116,39 +121,58 @@ impl ActorTestKit {
     let setup = setup.with_setup(descriptions);
     let system = ActorSystem::with_setup(TestKitCommand::guardian(), &name, Arc::new(ChannelBoundary::new()), setup);
     attach_wait_driver(system.classic());
+    let test_kit_guardian = system.guardian().clone();
     let driver = SystemDriver::new(system.classic().downgrade());
-    Self { system, driver, settings }
+    Self { system, test_kit_guardian, driver, settings }
   }
+}
 
-  /// Creates a test kit from an existing typed actor system whose guardian
-  /// runs [`TestKitCommand::guardian`].
+impl<T: Send + 'static> ActorTestKit<T> {
+  /// Creates a test kit from any existing typed actor system `ActorSystem<T>`.
   ///
-  /// Mirrors `ActorTestKit(system)`.
+  /// Mirrors `ActorTestKit(system)` (`ActorTestKit.scala:71-80`): spawns a
+  /// dedicated `TestKitCommand` system actor (`test`, `test-2`, ...) as the
+  /// test kit's guardian so any user guardian protocol `T` is supported.
+  ///
+  /// # Panics
+  ///
+  /// Panics when spawning the test kit guardian system actor fails.
   #[must_use]
-  pub fn from_system(system: ActorSystem<TestKitCommand>) -> Self {
+  pub fn from_system(system: ActorSystem<T>) -> Self {
     Self::from_system_with_settings(system, TestKitSettings::new())
   }
 
-  /// Creates a test kit from an existing typed actor system, waiting with
-  /// `settings`.
+  /// Creates a test kit from any existing typed actor system `ActorSystem<T>`,
+  /// waiting with `settings`.
   ///
-  /// Mirrors `ActorTestKit(system, settings)`.
+  /// Mirrors `ActorTestKit(system, settings)` (`ActorTestKit.scala:71-80`).
+  ///
+  /// # Panics
+  ///
+  /// Panics when spawning the test kit guardian system actor fails.
   #[must_use]
-  pub fn from_system_with_settings(system: ActorSystem<TestKitCommand>, settings: TestKitSettings) -> Self {
+  pub fn from_system_with_settings(system: ActorSystem<T>, settings: TestKitSettings) -> Self {
     attach_wait_driver(system.classic());
+    let guardian_name = match TEST_KIT_GUARDIAN_COUNTER.fetch_add(1, Ordering::Relaxed) + 1 {
+      | 1 => "test".to_owned(),
+      | n => format!("test-{n}"),
+    };
+    let test_kit_guardian = system
+      .system_actor_of(TestKitCommand::guardian(), &guardian_name)
+      .unwrap_or_else(|error| panic!("failed to start test kit guardian [{guardian_name}]: {error}"));
     let driver = SystemDriver::new(system.classic().downgrade());
-    Self { system, driver, settings }
+    Self { system, test_kit_guardian, driver, settings }
   }
 
   /// Returns the system of the test kit.
   ///
   /// Mirrors `ActorTestKit.system`.
-  pub fn system(&self) -> &ActorSystem<TestKitCommand> {
+  pub fn system(&self) -> &ActorSystem<T> {
     &self.system
   }
 
   /// Returns a mutable reference to the system of the test kit.
-  pub fn system_mut(&mut self) -> &mut ActorSystem<TestKitCommand> {
+  pub fn system_mut(&mut self) -> &mut ActorSystem<T> {
     &mut self.system
   }
 
@@ -162,26 +186,27 @@ impl ActorTestKit {
   /// Spawns an actor that runs `behavior`, under a name the guardian
   /// generates, and returns its reference.
   ///
-  /// Mirrors `ActorTestKit.spawn(behavior)`.
+  /// Mirrors `ActorTestKit.spawn(behavior)` (`ActorTestKit.scala:236-245`).
   ///
   /// # Panics
   ///
   /// Panics when the guardian does not answer within the default timeout.
-  pub fn spawn<T: Send + 'static>(&self, behavior: Behavior<T>) -> ActorRef<T> {
+  pub fn spawn<M: Send + 'static>(&self, behavior: Behavior<M>) -> ActorRef<M> {
     self.spawn_with_props(behavior, Props::empty())
   }
 
   /// Spawns an actor that runs `behavior` with `props`, under a name the
   /// guardian generates, and returns its reference.
   ///
-  /// Mirrors `ActorTestKit.spawn(behavior, props)`. When the spawn fails,
-  /// such as for a dispatcher that is not configured, the guardian logs the
-  /// error `Spawn failed, props [...]` and answers a stopped actor.
+  /// Mirrors `ActorTestKit.spawn(behavior, props)` (`ActorTestKit.scala:241-245`).
+  /// When the spawn fails, such as for a dispatcher that is not configured,
+  /// the guardian logs the error `Spawn failed, props [...]` and answers a
+  /// stopped actor.
   ///
   /// # Panics
   ///
   /// Panics when the guardian does not answer within the default timeout.
-  pub fn spawn_with_props<T: Send + 'static>(&self, behavior: Behavior<T>, props: impl Into<Props>) -> ActorRef<T> {
+  pub fn spawn_with_props<M: Send + 'static>(&self, behavior: Behavior<M>, props: impl Into<Props>) -> ActorRef<M> {
     let props = props.into();
     self.spawn_with(props.clone(), move |context| context.spawn_anonymous_with_props(behavior, props))
   }
@@ -189,30 +214,30 @@ impl ActorTestKit {
   /// Spawns an actor named `name` that runs `behavior`, and returns its
   /// reference.
   ///
-  /// Mirrors `ActorTestKit.spawn(behavior, name)`.
+  /// Mirrors `ActorTestKit.spawn(behavior, name)` (`ActorTestKit.scala:251-252`).
   ///
   /// # Panics
   ///
   /// Panics when the guardian does not answer within the default timeout.
-  pub fn spawn_named<T: Send + 'static>(&self, behavior: Behavior<T>, name: &str) -> ActorRef<T> {
+  pub fn spawn_named<M: Send + 'static>(&self, behavior: Behavior<M>, name: &str) -> ActorRef<M> {
     self.spawn_named_with_props(behavior, name, Props::empty())
   }
 
   /// Spawns an actor named `name` that runs `behavior` with `props`, and
   /// returns its reference.
   ///
-  /// Mirrors `ActorTestKit.spawn(behavior, name, props)`. A failed spawn is
-  /// logged and answered as [`Self::spawn_with_props`] does.
+  /// Mirrors `ActorTestKit.spawn(behavior, name, props)` (`ActorTestKit.scala:258-262`).
+  /// A failed spawn is logged and answered as [`Self::spawn_with_props`] does.
   ///
   /// # Panics
   ///
   /// Panics when the guardian does not answer within the default timeout.
-  pub fn spawn_named_with_props<T: Send + 'static>(
+  pub fn spawn_named_with_props<M: Send + 'static>(
     &self,
-    behavior: Behavior<T>,
+    behavior: Behavior<M>,
     name: &str,
     props: impl Into<Props>,
-  ) -> ActorRef<T> {
+  ) -> ActorRef<M> {
     let name = name.to_owned();
     let props = props.into();
     self.spawn_with(props.clone(), move |context| context.spawn_with_props(behavior, &name, props))
@@ -221,34 +246,32 @@ impl ActorTestKit {
   /// Stops `actor`, a child of the guardian, and waits for the default
   /// timeout for it to stop.
   ///
-  /// Mirrors `ActorTestKit.stop(ref)`.
+  /// Mirrors `ActorTestKit.stop(ref)` (`ActorTestKit.scala:269-277`).
   ///
   /// # Panics
   ///
   /// Panics when the actor has not stopped in time.
-  pub fn stop<T: 'static>(&self, actor: &ActorRef<T>) {
+  pub fn stop<M: 'static>(&self, actor: &ActorRef<M>) {
     self.stop_within(actor, self.settings.default_timeout());
   }
 
   /// Stops `actor`, a child of the guardian, and waits for at most `max` for
   /// it to stop.
   ///
-  /// Mirrors `ActorTestKit.stop(ref, max)`.
+  /// Mirrors `ActorTestKit.stop(ref, max)` (`ActorTestKit.scala:269-277`).
   ///
   /// # Panics
   ///
   /// Panics when the actor has not stopped in time.
-  pub fn stop_within<T: 'static>(&self, actor: &ActorRef<T>, max: Duration) {
-    let stopped = Arc::new(AtomicBool::new(false));
-    let answer = Arc::clone(&stopped);
+  pub fn stop_within<M: 'static>(&self, actor: &ActorRef<M>, max: Duration) {
     let target = actor.to_nothing();
-    self.system.tell(TestKitCommand::new(move |context: &mut dyn ActorContext<TestKitCommand>| {
-      let stopped = TestKitCommand::new(move |_| answer.store(true, Ordering::Release));
-      context.watch_with(&target, stopped);
-      context.stop(&target);
-    }));
+    let scheduler = self.system.scheduler();
+    let future = AskPattern::ask(&self.test_kit_guardian, max, scheduler.as_ref(), move |reply_to: ActorRef<()>| {
+      TestKitCommand::stop(target, reply_to)
+    });
+    let completed = self.driver.run_until(max, || future.is_completed());
     assert!(
-      self.driver.run_until(max, || stopped.load(Ordering::Acquire)),
+      completed && matches!(future.try_await_result(Duration::ZERO), Ok(())),
       "timeout ({max:?}) during stop() waiting for actor [{}] to stop",
       actor.path()
     );
@@ -270,60 +293,78 @@ impl ActorTestKit {
   }
 
   /// Creates a probe subscribed to [`UnhandledMessage`] events of the system's
-  /// event stream.
+  /// typed event stream, verifying the subscription before returning.
   ///
-  /// Mirrors `ActorTestKit.createUnhandledMessageProbe`. Subscription to the
-  /// kernel event stream is synchronous, so any unhandled message published
-  /// after this call returns is delivered to the probe.
+  /// Mirrors `ActorTestKit.createUnhandledMessageProbe` (`ActorTestKit.scala:291-319`).
   pub fn create_unhandled_message_probe(&self) -> TestProbe<UnhandledMessage> {
-    self.subscribe_event_stream_probe::<ClassicUnhandledMessage, UnhandledMessage>(
-      "unhandledMessageProbe",
-      UnhandledMessage::from_classic,
+    let dead_letters = self.system.classic().dead_letters();
+    self.subscribe_event_bus_and_verify_subscribed(
+      move |sentinel| {
+        UnhandledMessage::from_classic(ClassicUnhandledMessage::new(
+          sentinel,
+          dead_letters.clone(),
+          dead_letters.clone(),
+        ))
+      },
+      |event, sentinel| event.with_message::<SubscriptionSentinel, _>(|s| *s == sentinel) == Some(true),
     )
   }
 
-  /// Creates a probe subscribed to [`DeadLetter`] events of the system's event
-  /// stream.
+  /// Creates a probe subscribed to [`DeadLetter`] events of the system's typed
+  /// event stream, verifying the subscription before returning.
   ///
-  /// Mirrors `ActorTestKit.createDeadLetterProbe`. Subscription to the kernel
-  /// event stream is synchronous, so any dead letter published after this call
-  /// returns is delivered to the probe.
+  /// Mirrors `ActorTestKit.createDeadLetterProbe` (`ActorTestKit.scala:296-319`).
   pub fn create_dead_letter_probe(&self) -> TestProbe<DeadLetter> {
-    self.subscribe_event_stream_probe::<ClassicDeadLetter, DeadLetter>("deadLetterProbe", DeadLetter::from_classic)
+    let dead_letters = self.system.classic().dead_letters();
+    self.subscribe_event_bus_and_verify_subscribed(
+      move |sentinel| {
+        DeadLetter::from_classic(ClassicDeadLetter::new(sentinel, dead_letters.clone(), dead_letters.clone()))
+      },
+      |event, sentinel| event.with_message::<SubscriptionSentinel, _>(|s| *s == sentinel) == Some(true),
+    )
   }
 
-  /// Creates a probe subscribed to [`Dropped`] events of the system's event
-  /// stream.
+  /// Creates a probe subscribed to [`Dropped`] events of the system's typed
+  /// event stream, verifying the subscription before returning.
   ///
-  /// Mirrors `ActorTestKit.createDroppedMessageProbe`. Subscription to the
-  /// kernel event stream is synchronous, so any dropped message published after
-  /// this call returns is delivered to the probe.
+  /// Mirrors `ActorTestKit.createDroppedMessageProbe` (`ActorTestKit.scala:301-319`).
   pub fn create_dropped_message_probe(&self) -> TestProbe<Dropped> {
-    self.subscribe_event_stream_probe::<ClassicDropped, Dropped>("droppedMessageProbe", Dropped::from_classic)
+    let dead_letters = self.system.classic().dead_letters();
+    self.subscribe_event_bus_and_verify_subscribed(
+      move |sentinel| {
+        Dropped::from_classic(ClassicDropped::new(
+          sentinel,
+          "no reason",
+          Some(dead_letters.clone()),
+          dead_letters.clone(),
+        ))
+      },
+      |event, sentinel| event.with_message::<SubscriptionSentinel, _>(|s| *s == sentinel) == Some(true),
+    )
   }
 
-  fn subscribe_event_stream_probe<C, M>(
+  fn subscribe_event_bus_and_verify_subscribed<M>(
     &self,
-    name: &str,
-    wrap: impl Fn(C) -> M + Send + Sync + 'static,
+    create_test_event: impl Fn(SubscriptionSentinel) -> M,
+    matches_sentinel: impl Fn(&M, SubscriptionSentinel) -> bool,
   ) -> TestProbe<M>
   where
-    C: Clone + Send + Sync + 'static,
-    M: Send + Debug + 'static,
+    M: Clone + Send + Debug + 'static,
   {
     let probe = self.create_test_probe::<M>();
-    let bridge_name = EventStreamBridge::<C, M>::next_name(name);
-    let props = EventStreamBridge::props(probe.actor_ref().clone(), wrap);
-    let bridge = self
-      .system
-      .classic()
-      .downgrade()
-      .system_actor_of(props, &bridge_name)
-      .unwrap_or_else(|error| panic!("failed to start event stream bridge [{bridge_name}]: {error}"));
-    assert!(
-      self.system.classic().event_stream().subscribe(Some(bridge), EventClass::of::<C>()),
-      "event stream subscription for {bridge_name} must succeed while the test kit is running"
-    );
+    self.system.event_stream().tell(EventStream::subscribe(probe.actor_ref().clone()));
+    probe.await_assert_default(|| {
+      let sentinel = SubscriptionSentinel::next();
+      let test_event = create_test_event(sentinel);
+      self.system.event_stream().tell(EventStream::publish(test_event));
+      drop(probe.fish_for_message(probe.remaining_or_default(), "event stream subscription sentinel", |m| {
+        if matches_sentinel(m, sentinel) {
+          FishingOutcome::Complete
+        } else {
+          FishingOutcome::Continue
+        }
+      }));
+    });
     probe
   }
 
@@ -346,36 +387,28 @@ impl ActorTestKit {
     );
   }
 
-  /// Asks the guardian to spawn with `spawn`, and waits for the reference.
+  /// Asks the test kit guardian to spawn with `spawn`, and waits for the
+  /// reference via [`AskPattern`].
   ///
-  /// Mirrors the spawn commands of `ActorTestKitGuardian`: a spawn with
-  /// `props` that fails is logged as an error and answers with a stopped
-  /// anonymous actor.
-  fn spawn_with<T: Send + 'static>(
+  /// Mirrors `ActorTestKit.spawn` (`ActorTestKit.scala:241-262`) and
+  /// `ActorTestKitGuardian` (`TestKitUtils.scala:31-70`).
+  fn spawn_with<M: Send + 'static>(
     &self,
     props: Props,
-    spawn: impl FnOnce(&mut dyn ActorContext<TestKitCommand>) -> ActorRef<T> + Send + 'static,
-  ) -> ActorRef<T> {
-    let spawned: Arc<Mutex<Option<ActorRef<T>>>> = Arc::default();
-    let answer = Arc::clone(&spawned);
-    self.system.tell(TestKitCommand::new(move |context: &mut dyn ActorContext<TestKitCommand>| {
-      let actor = match panic::catch_unwind(AssertUnwindSafe(|| spawn(&mut *context))) {
-        | Ok(actor) => actor,
-        | Err(payload) => {
-          let cause = FailureCause::from(ActorError::from_panic_payload(payload));
-          context.log().error_with_cause(&format!("Spawn failed, props [{props:?}]"), cause);
-          context.spawn_anonymous(Behaviors::stopped())
-        },
-      };
-      *answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(actor);
-    }));
+    spawn: impl FnOnce(&mut dyn ActorContext<TestKitCommand>) -> ActorRef<M> + Send + 'static,
+  ) -> ActorRef<M> {
     let max = self.settings.default_timeout();
-    let taken = || spawned.lock().unwrap_or_else(PoisonError::into_inner).is_some();
-    self.driver.run_until(max, taken);
-    let actor = spawned.lock().unwrap_or_else(PoisonError::into_inner).take();
-    match actor {
-      | Some(actor) => actor,
-      | None => panic!("timeout ({max:?}) during spawn waiting for the test kit's guardian"),
+    let scheduler = self.system.scheduler();
+    let future =
+      AskPattern::ask(&self.test_kit_guardian, max, scheduler.as_ref(), move |reply_to: ActorRef<ActorRef<M>>| {
+        TestKitCommand::spawn_with(props, spawn, reply_to)
+      });
+    let completed = self.driver.run_until(max, || future.is_completed());
+    if completed {
+      if let Ok(actor) = future.try_await_result(Duration::ZERO) {
+        return actor;
+      }
     }
+    panic!("timeout ({max:?}) during spawn waiting for the test kit's guardian")
   }
 }

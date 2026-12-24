@@ -14,10 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The supervision state a typed actor keeps about itself.
+//! Actor kind metadata recorded on [`Props`](crate::kernel::actor::Props).
 
-mod records;
-mod registry;
-
-pub(crate) use records::SupervisionRecords;
-pub(crate) use registry::SupervisionRegistry;
+/// Whether an actor is a classic actor or a typed actor adapter.
+///
+/// Mirrors the `props.producer.actorClass == classOf[ActorAdapter[?]]` check
+/// in Pekko's `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:244-250`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ActorKind {
+  /// A classic actor created from normal [`Props`](crate::kernel::actor::Props).
+  #[default]
+  Classic,
+  /// A typed actor backed by a typed actor adapter.
+  Typed,
+}

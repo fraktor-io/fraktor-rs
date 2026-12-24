@@ -16,6 +16,7 @@
 
 //! Replays of the typed actor specs through `quint-connect`.
 
+mod actor_adapter_supervision_mbt_test;
 mod behavior_test_kit_tasks_mbt_test;
 mod child_end_signal_mbt_test;
 mod context_ask_start_mbt_test;

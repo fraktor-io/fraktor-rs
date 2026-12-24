@@ -29,7 +29,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   eventstream::{DeadLetter, UnhandledMessage},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestKitSettings};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, FishingOutcome, TestKitSettings};
 
 /// Reads one event from two threads: `first` stays inside its closure until
 /// `second` has returned, or until the second subscriber could not return
@@ -74,8 +74,18 @@ fn two_subscribers_read_the_same_dead_letter_at_once() {
   kit.stop(&actor);
   actor.tell(7);
 
+  let first_letter = first
+    .fish_for_message(first.remaining_or_default(), "dead letter carrying u32", |letter| {
+      if letter.with_message::<u32, _>(|_| ()).is_some() {
+        FishingOutcome::Complete
+      } else {
+        FishingOutcome::ContinueAndIgnore
+      }
+    })
+    .pop()
+    .expect("first probe received dead letter");
   let (read_second, returned_while_reading) = read_at_once(
-    first.receive_message(),
+    first_letter,
     second.receive_message(),
     |letter: &DeadLetter, f| letter.with_message::<u32, _>(|message| f(message)),
     |letter: &DeadLetter| letter.with_message::<u32, _>(|message| *message),
@@ -102,8 +112,18 @@ fn two_subscribers_read_the_same_unhandled_message_at_once() {
   }));
   actor.tell(0);
 
+  let first_unhandled = first
+    .fish_for_message(first.remaining_or_default(), "unhandled message carrying u32", |unhandled| {
+      if unhandled.with_message::<u32, _>(|_| ()).is_some() {
+        FishingOutcome::Complete
+      } else {
+        FishingOutcome::ContinueAndIgnore
+      }
+    })
+    .pop()
+    .expect("first probe received unhandled message");
   let (read_second, returned_while_reading) = read_at_once(
-    first.receive_message(),
+    first_unhandled,
     second.receive_message(),
     |unhandled: &UnhandledMessage, f| unhandled.with_message::<u32, _>(|message| f(message)),
     |unhandled: &UnhandledMessage| unhandled.with_message::<u32, _>(|message| *message),
