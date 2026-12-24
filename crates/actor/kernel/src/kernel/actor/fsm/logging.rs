@@ -19,7 +19,6 @@
 
 use alloc::boxed::Box;
 use alloc::string::String;
-use alloc::vec::Vec;
 
 use crate::kernel::actor::fsm::Fsm;
 use crate::kernel::actor::fsm::FsmLogEntry;
@@ -34,7 +33,6 @@ use crate::kernel::message::Message;
 use alloc::format;
 use core::any;
 use core::fmt;
-use core::mem;
 pub(super) type LogRecorder<S, D> = Box<dyn FnMut(&S, &D, &Message) + Send>;
 
 impl<S, D> Fsm<S, D>
@@ -65,13 +63,6 @@ where
   /// names without them.
   pub fn enable_logging_fsm(&mut self) {
     self.logging_fsm = true;
-    // Until the actor starts, the timer lines of the constructor are kept,
-    // and dropped then if `pekko.actor.debug.fsm` turns out to be off. A
-    // machine whose actor already started keeps the `debugEvent` its start
-    // read, as the original reads it once, when the instance is built.
-    if !self.started {
-      self.timer_state.with(|timers| timers.debug_event = true);
-    }
   }
 
   /// Makes this machine a `LoggingFSM` whose rolling event log keeps the
@@ -125,30 +116,14 @@ where
   /// Reads `debugEvent` for this instance: on for a `LoggingFSM` when
   /// `pekko.actor.debug.fsm` is on. The original reads it once, when the
   /// instance is built; the port reads it at the first point the actor
-  /// has a context, before the initial transition.
-  pub(super) fn resolve_debug_event(&mut self, context: &ActorContext<'_>) {
+  /// has a context, before it carries out what the constructor asked for.
+  pub(super) fn read_debug_event(&mut self, context: &ActorContext<'_>) {
+    if self.started {
+      return;
+    }
     self.started = true;
-    let debug_event = self.logging_fsm && context.debug_settings().fsm();
-    self.debug_event = debug_event;
-    self.refresh_timer_lines(context);
-  }
-
-  /// Tells the timer table whether to build the timer lines: only while
-  /// `debugEvent` is on and the log level admits the debug level, so a
-  /// line `log.debug` would drop is not built. The lines the constructor
-  /// kept before the actor started are dropped when they are not to be
-  /// published.
-  fn refresh_timer_lines(&self, context: &ActorContext<'_>) {
-    let enabled = self.debug_event && context.is_debug_enabled();
-    let dropped = self.timer_state.with(|timers| {
-      timers.debug_event = enabled;
-      if enabled {
-        Vec::new()
-      } else {
-        mem::take(&mut timers.debug_lines)
-      }
-    });
-    drop(dropped);
+    self.debug_event = self.logging_fsm && context.debug_settings().fsm();
+    self.timers.get_mut().set_debug_event(self.debug_event);
   }
 
   /// Runs one event through the state functions as `LoggingFSM`'s
@@ -175,15 +150,12 @@ where
   /// ordinary message, `timer <name>` for a named timer, and
   /// `state timeout` for the state timeout, as the original's
   /// `srcstr` does.
-  pub(super) fn before_processing(
+  fn before_processing(
     &mut self,
     context: &ActorContext<'_>,
     event: &Message,
     source: impl FnOnce(&ActorContext<'_>) -> String,
   ) -> Option<S> {
-    if self.debug_event {
-      self.refresh_timer_lines(context);
-    }
     let (state, data) = self.current.as_ref()?;
     // As `log.debug` does, the line is built only when it is published.
     let debug_event = self.debug_event && context.is_debug_enabled();
@@ -210,7 +182,7 @@ where
   /// Runs the part of `LoggingFSM.processEvent` that comes after the
   /// state function: the `transition` debug line, when the event changed
   /// the state name.
-  pub(super) fn after_processing(&self, context: &ActorContext<'_>, before: Option<S>) {
+  fn after_processing(&self, context: &ActorContext<'_>, before: Option<S>) {
     let (Some(before), Some((after, _))) = (before, self.current.as_ref()) else {
       return;
     };

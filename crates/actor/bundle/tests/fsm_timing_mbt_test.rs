@@ -56,7 +56,14 @@
 //
 // Fixed timer runs drive PoisonPill deadlines. An expired PoisonPill
 // bypasses the named mark's generation check, so actor termination
-// exposes a cancellation that reached the executor too late.
+// exposes a cancellation that reached the scheduler too late.
+//
+// The Pekko boundary runs also say which named timers are reserved. The
+// scheduler holds the message of a timer until it has sent it or the timer
+// is cancelled, so the test looks at which messages still exist. A
+// `PoisonPill` cannot show that. The runs that look at the reservations take
+// a message that can, and no timer of theirs that stands for a `PoisonPill`
+// comes due.
 //
 // The random negative controls replay traces of six mutants of the spec
 // (scripts/quint_fsm_timing_cases.py: M01, M02, M03 select the state timer
@@ -80,7 +87,7 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, Weak};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
@@ -244,7 +251,7 @@ impl BoundaryEvents {
   fn observe(&self, world: &World) -> BoundaryObservation {
     let actor = world.fsm.actor_ref();
     BoundaryObservation {
-      scheduled: world.system.scheduled_fsm_timer_names(&actor),
+      scheduled: world.reserved_timers(),
       noticed: mem::take(&mut *self.notices.lock().unwrap()),
       stopped_fires: mem::take(&mut *self.dead_letters.lock().unwrap())
         .into_iter()
@@ -306,8 +313,10 @@ struct Ordinary;
 struct OrdinaryReplying;
 #[derive(Clone, Copy)]
 struct Crash;
-#[derive(Clone, Copy)]
-struct NamedTimerMessage;
+/// The event of a named timer, which shows as long as something holds it.
+struct NamedTimerMessage {
+  _event: Arc<()>,
+}
 #[derive(Clone, Copy)]
 struct StopFromState;
 #[derive(Clone, Copy)]
@@ -325,9 +334,9 @@ struct UnhandledMsgA;
 #[derive(Clone, Copy)]
 struct UnhandledMsgB;
 type Replies = Arc<Mutex<Vec<u8>>>;
-#[derive(Clone, Copy)]
 struct StartFromRequest {
   name: &'static str,
+  message: Message,
   delay: Duration,
 }
 
@@ -348,7 +357,7 @@ impl CancelAtDeadline {
 fn timer_failure(message: &str) -> &'static str {
   if message == CANCEL_HANDLER_FAILURE {
     "handler"
-  } else if message.contains("delay greater than zero") {
+  } else if message.contains("creating an infinite loop") {
     "zeroPeriod"
   } else if message.contains("which is too far in future") {
     "tooFar"
@@ -436,7 +445,7 @@ fn machine(
           cancel.fail(view, &clock);
         }
         if let Some(request) = message.downcast_ref::<StartFromRequest>() {
-          view.start_single_timer(request.name, Message::new(NamedTimerMessage), request.delay);
+          view.start_single_timer(request.name, request.message.clone(), request.delay);
           return Some(FsmState::stay());
         }
         if message.is::<NamedTimerMessage>() {
@@ -470,6 +479,8 @@ struct World {
   replies: Replies,
   requester: ActorRef,
   requester_received: Arc<AtomicU64>,
+  /// The event of each named timer the test started, by the timer's name.
+  events: Vec<(&'static str, Weak<()>)>,
 }
 
 struct SuspendForQueue;
@@ -570,7 +581,20 @@ impl World {
       replies,
       requester,
       requester_received,
+      events: Vec::new(),
     }
+  }
+
+  fn timer_message(&mut self, name: &'static str) -> Message {
+    let event = Arc::new(());
+    self.events.push((name, Arc::downgrade(&event)));
+    Message::new(NamedTimerMessage { _event: event })
+  }
+
+  /// The names of the timers whose message the scheduler still holds.
+  fn reserved_timers(&self) -> Vec<String> {
+    let reserved = |name: &str| self.events.iter().any(|(of, event)| *of == name && event.strong_count() > 0);
+    NAMES.iter().filter(|name| reserved(name)).map(|name| name.to_string()).collect()
   }
 
   fn instruct(&mut self, step: &Step) -> Result<(), String> {
@@ -656,14 +680,16 @@ impl World {
         self.queued = true;
       },
       | "startFromRequest" => {
-        let request = StartFromRequest { name: Self::name(step)?, delay: Duration::from_millis(step.delay) };
+        let name = Self::name(step)?;
+        let message = self.timer_message(name);
+        let request = StartFromRequest { name, message, delay: Duration::from_millis(step.delay) };
         self.fsm.tell(request, self.requester.clone());
         self.system.run_until_idle();
       },
       | "start:new" | "start:replace" => {
         let name = Self::name(step)?;
         let delay = Duration::from_millis(step.delay);
-        let message = Message::new(NamedTimerMessage);
+        let message = self.timer_message(name);
         if step.picks.repeat {
           self.fsm.start_timer_with_fixed_delay(name, message, delay);
         } else {
@@ -701,15 +727,19 @@ impl World {
       },
       | "startTimedPoisonPill" => {
         let name = Self::name(step)?;
-        caller_failure(|| self.fsm.start_single_timer(name, Message::new(PoisonPill), delay))
+        let shows_reservations = step.compare.boundary.is_some();
+        let message = if shows_reservations { self.timer_message(name) } else { Message::new(PoisonPill) };
+        caller_failure(|| self.fsm.start_single_timer(name, message, delay))
       },
       | "startZeroFixedDelay" => {
         let name = Self::name(step)?;
-        caller_failure(|| self.fsm.start_timer_with_fixed_delay(name, Message::new(NamedTimerMessage), delay))
+        let message = self.timer_message(name);
+        caller_failure(|| self.fsm.start_timer_with_fixed_delay(name, message, delay))
       },
       | "startZeroFixedRate" => {
         let name = Self::name(step)?;
-        caller_failure(|| self.fsm.start_timer_at_fixed_rate(name, Message::new(NamedTimerMessage), delay))
+        let message = self.timer_message(name);
+        caller_failure(|| self.fsm.start_timer_at_fixed_rate(name, message, delay))
       },
       | "setStateTimed" => {
         let timeout = match step.picks.ov.as_str() {

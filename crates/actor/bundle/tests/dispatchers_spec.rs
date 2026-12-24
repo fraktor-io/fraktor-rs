@@ -478,13 +478,13 @@ fn observe_concurrent_threads(system: &mut ActorSystem, dispatcher_id: &str, exp
       .with_dispatcher(dispatcher_id);
     system.try_actor_of(props, None).expect("dispatcher is configured").tell("go", system.dead_letters());
   }
-  await_threads(&seen, expected)
+  await_threads(&seen, expected, Duration::from_secs(5))
 }
 
-/// Waits until `expected` threads were seen at the same time.
-fn await_threads(seen: &SeenThreads, expected: usize) -> BTreeSet<String> {
+/// Waits until `expected` threads were seen at the same time, for at most `limit`.
+fn await_threads(seen: &SeenThreads, expected: usize, limit: Duration) -> BTreeSet<String> {
   let (lock, cvar) = &**seen;
-  let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  let timeout = TestTimeFactor::from_env().dilated(limit);
   let result = cvar.wait_timeout_while(lock.lock().unwrap(), timeout, |set| set.len() < expected).unwrap().0.clone();
   result
 }
@@ -610,10 +610,14 @@ fn balancing_pool_registers_dedicated_dispatcher_from_exact_pool_dispatcher_or_e
   let looking = Props::new(move || ConcurrentThreadGate { target: 3, seen: Arc::clone(&gate) });
   let balanced = system.try_actor_of(looking.with_from_config(FromConfig::default()), Some("balanced")).expect("bal");
   assert_eq!(system.lookup_dispatcher("BalancingPool-/balanced").unwrap().throughput(), Throughput::new(11));
-  for _ in 0..3 {
+  // A message wakes no idle routee while all threads are busy, and a thread that has just
+  // created a routee still counts as busy (`BalancingDispatcher.scala:111-124`). So one
+  // message for each thread can be too few.
+  let looking = |_| {
     balanced.tell("go", system.dead_letters());
-  }
-  assert_eq!(await_threads(&seen, 3).len(), 3);
+    await_threads(&seen, 3, Duration::from_millis(50)).len()
+  };
+  assert_eq!((0..100).map(looking).find(|threads| *threads == 3), Some(3));
   let _empty =
     system.try_actor_of(echo().with_router(RouterConfig::new(PoolKind::Balancing, 2)), Some("bal-empty")).expect("bal");
   assert_eq!(system.lookup_dispatcher("BalancingPool-/bal-empty").unwrap().throughput(), Throughput::new(7));

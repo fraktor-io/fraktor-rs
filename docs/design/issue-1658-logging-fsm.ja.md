@@ -51,22 +51,22 @@ Scala の `trait LoggingFSM[S, D] extends FSM[S, D]` は stackable trait だが�
 
 ## 3. 振る舞いの置き場
 
-- **`debugEvent` を読む時点**：原典は生成時に `val` で読む。Rust は文脈が最初に手に入る `pre_start` と `initialize_before_install` の頭（初回の遷移より前）で `enable_logging_fsm && debug_settings().fsm()` を読む（`Fsm::resolve_debug_event`）。
+- **`debugEvent` を読む時点**：原典は生成時に `val` で読む。Rust は文脈が最初に手に入る `pre_start` と `initialize_before_install` の頭（初回の遷移より前）で `enable_logging_fsm && debug_settings().fsm()` を読む（`Fsm::read_debug_event`）。
 - **`processEvent` の前後**：`receive` の3つの入口（通常の受信、名前付きタイマー、状態タイムアウト）と test-support のタイマー印の経路で、`offer_event` / `process_event` を `before_processing` / `after_processing` で挟む。前で `processing` の行を出し、ローリングログへ `(状態, データ, 事象)` を記録する（状態関数を呼ぶ前、`FSM.scala:996-1000`）。後で状態名が変わったときだけ `transition <old> -> <new>` を出す。Rust の再提示（同じ事象を入った状態へもう一度渡す既存の仕組み）は1回の配達の中なので、記録も行も1回だけ。
-- **タイマーの行**：`setting [repeating ]timer '<name>'/<delay>: <msg>` は `FsmView` の `start_*` の頭（遅延の検査より前。原典も `schedule` が投げる前に出す、`FSM.scala:596-598`）で、`canceling timer '<name>'` は `FsmTimerState::cancel` で、`FsmTimerState::debug_lines` に呼んだ順に積み、`flush_timer_ops_result` の頭で出す。状態関数の後・遷移の前に出るので、行の順は原典と同じ（processing → setting → transition）。`terminate` のタイマー停止は `FsmTimerState::cancel` を通らないので行を出さない（原典の `terminate` も `cancelTimer` を呼ばない）。`TestFSMRef` からの開始・停止も同じ口を通る。
-- **遅延の文字**：`FiniteDuration.toString`（`<長さ> <単位>`、長さが1でなければ複数形）。Rust の `Duration` は単位を持たないので、`Duration.fromNanos` と同じく割り切れる最大の単位を選ぶ（`1.5.seconds` は `1500 milliseconds`、零は `0 days`）。`fsm_view.rs` の `finite_duration_text`。
+- **タイマーの行**：`setting [repeating ]timer '<name>'/<delay>: <msg>` と `canceling timer '<name>'` は、タイマーを始める・取り消す呼び出しがその場で出す（`NamedTimers::start`、`NamedTimers::cancel`）。scheduler へ頼む前に出すのは原典と同じで（`schedule` が投げる前、`FSM.scala:596-598`）、行の順も原典と同じになる（processing → setting → transition）。構築子の中の呼び出しは、アクターが始まる時に実行され、行もその時に出る。`terminate` のタイマー停止は `NamedTimers::cancel_all` を通り、行を出さない（原典の `terminate` も `cancelTimer` を呼ばない）。`TestFSMRef` からの開始・停止も同じ口を通る。
+- **遅延の文字**：`FiniteDuration.toString`（`<長さ> <単位>`、長さが1でなければ複数形）。Rust の `Duration` は単位を持たないので、`Duration.fromNanos` と同じく割り切れる最大の単位を選ぶ（`1.5.seconds` は `1500 milliseconds`、零は `0 days`）。`named_timers.rs` の `finite_duration_text`。
 - **出す口**：原典は `log.debug`（ログレベルが DEBUG のときだけ出す）。`ActorContext::log_debug` が事象ストリームのログレベルを見てから `Executor::publish_debug`（ストリームと sink の両方、アクターのクラス付き）へ渡す。`EventFilter` の数えは sink で行うので、ストリームだけに出す `LoggingReceive` の口は使わない。
 
 ## 4. ロック
 
 - `FsmLogReader` は `Arc<LockCell<VecDeque<Arc<FsmLogEntry<S, D>>>>>` を持つ。ロックの中では `Arc` の出し入れだけをし、`S`・`D` の `clone` はロックの外（`get_log`）、満杯で押し出した項目の `drop` もロックの外で行う（`lock-callback`、CLAUDE.md の「ロック保持中に外部オブジェクトを drop しない」）。押し出した項目の `Drop` が同じロックを取っても戻ることを `fsm_log_reader_test.rs` で確かめる。最後のハンドルを落とすとログが解放されること（`Weak::upgrade().is_none()`）も同じファイルで確かめる。
-- タイマーの行の文字は利用者の `Display` を呼ぶので、`FsmTimerState` のロックの外で作ってから積む。
+- タイマーの行の文字は利用者の `Display` を呼ぶ。名前つきタイマーの表は状態機械が自分で持つので、文字を作る間に持っているロックは無い。
 
 ## 5. 試験
 
 - `crates/actor/bundle/tests/fsm_actor_spec.rs`：原典の2件（`#[ignore]` なし）。原典の `LoggingFSM[Int, Null]` のデータは、`null` と表示する試験内の型 `Null` にした。
 - `crates/actor/bundle/tests/fsm_logging_test.rs`：負の対照（素の `Fsm` は `debug.fsm` が on でも出さない、`LoggingFSM` は `debug.fsm` が off なら出さない、ログレベルが INFO なら出さない）と、繰り返しタイマーの行・状態タイムアウトの `from state timeout`。
-- `fsm_view_test.rs`（遅延の文字）、`fsm_log_reader_test.rs`（順・上限・深さ0・解放・押し出しの drop）。
+- `named_timers_test.rs`（遅延の文字）、`fsm_log_reader_test.rs`（順・上限・深さ0・解放・押し出しの drop）。
 
 ## 6. MBT
 

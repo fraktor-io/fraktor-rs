@@ -191,8 +191,6 @@ mbt-replays/coverage-pipeline.json
 mbt-replays/crate-boundary-external-allowed.json
 mbt-replays/crate-boundary-facade-any-kind.json
 mbt-replays/crate-boundary.json
-mbt-replays/custom-guardian-mutants.json
-mbt-replays/custom-guardian.json
 mbt-replays/death-watch-dead-letters-watch-answer.json
 mbt-replays/death-watch-debug-log-while-stopping.json
 mbt-replays/death-watch-debug-missing-lifecycle-log.json

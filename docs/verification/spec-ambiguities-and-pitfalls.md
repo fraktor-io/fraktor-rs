@@ -45,10 +45,6 @@ The frames of message deliveries (#2322) and of lifecycle hooks (#102) are count
 
 A message delivery is in this state in [executor_value_test.rs, `fatal_stop_all_publishes_termination_once_after_last_reservation_drops`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs), and a lifecycle hook in [executor_value_test.rs, `an_actor_lives_until_its_hook_returns_although_a_fatal_end_closed_the_system`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs).
 
-## Lowering the Deadline Floor on Repeating-Timer Re-Arm Is Unobservable in Tests
-
-The executor lowers the deadline floor on every timer insertion into the index. Re-arming a repeating FSM timer only occurs on `fire_due_timers`'s slow path, where the floor is already `<= now` and the next deadline is `> now`. Removing the floor update on re-arm is therefore unobservable in tests, but it is kept to preserve the structural invariant that every index insertion updates the floor (#2322). See [`fsm_timers.rs:399`](../../crates/actor/kernel/src/kernel/executor/timing/fsm_timers.rs#L399) and [executor_value.rs, `SharedTables::fire_due_timers`](../../crates/actor/kernel/src/kernel/executor/executor_value.rs).
-
 ## Supervision Also Intercepts Differently Typed Messages
 
 Pekko supervision uses `BehaviorInterceptor[Any, I]` with `interceptMessageClass = Any`, routing every message type through `aroundReceive`, so failures from `unsafeUpcast` messages are also governed by the supervisor strategy. See [Pekko v2.0.0 `Supervision.scala:73-74`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala#L73-L74).

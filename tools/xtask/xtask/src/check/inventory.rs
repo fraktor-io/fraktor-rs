@@ -533,86 +533,6 @@ fn merge_shards_for_revision(
   write_record(dest, &record)?;
   Ok(())
 }
-
-/// Builds `cargo nextest run` arguments for one `merge_group` Stage 2 shard (#2070).
-/// Always passes `--workspace` to preserve full workspace feature unification, scopes
-/// test execution via nextest `-E` package filtersets when `scope_mode == "selected"`,
-/// and passes `--no-tests=pass` so empty hash partitions on small scopes do not fail.
-fn merge_group_nextest_args(shard: u32, total: u32, scope_mode: &str, packages: &str) -> Vec<String> {
-  let mut args = vec![
-    "nextest".into(),
-    "run".into(),
-    "--locked".into(),
-    "--workspace".into(),
-    "--fail-fast".into(),
-    "--retries".into(),
-    "0".into(),
-    "--no-tests=pass".into(),
-    "--partition".into(),
-    format!("hash:{shard}/{total}"),
-  ];
-  let pkgs: Vec<&str> = packages.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-  if scope_mode == "selected" && !pkgs.is_empty() {
-    let filter = pkgs.into_iter().map(|pkg| format!("package({pkg})")).collect::<Vec<_>>().join(" | ");
-    args.push("-E".into());
-    args.push(filter);
-  }
-  args
-}
-
-/// Whether `merge_group` Stage 2 shard 1 must also run the feature-gated `fraktor-actor`
-/// test suites (`tokio` `port_contract` and `tracing` logger tests) (#2070).
-fn merge_group_needs_feature_tests(shard: u32, scope_mode: &str, packages: &str) -> bool {
-  if shard != 1 {
-    return false;
-  }
-  let pkgs: Vec<&str> = packages.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-  scope_mode != "selected" || pkgs.is_empty() || pkgs.contains(&"fraktor-actor")
-}
-
-/// Runs one fail-fast nextest shard for `merge_group` Stage 2, preserving workspace feature
-/// unification (`--workspace` + `-E`), allowing empty partitions (`--no-tests=pass`), and
-/// running the feature-gated `fraktor-actor` tests on shard 1 when affected (#2070).
-pub(super) fn run_merge_group_shard(part: &str, scope_mode: &str, packages: &str) -> Result<()> {
-  let (shard, total) = parse_partition(part)?;
-  let nextest_args = merge_group_nextest_args(shard, total, scope_mode, packages);
-  let status = Command::new("cargo").args(&nextest_args).status()?;
-  if !status.success() {
-    return Err(format!("merge-group shard {shard}/{total} exited {status}").into());
-  }
-  if merge_group_needs_feature_tests(shard, scope_mode, packages) {
-    for extra in [
-      &["test", "--locked", "-p", "fraktor-actor", "--features", "tokio", "--test", "port_contract"][..],
-      &[
-        "test",
-        "--locked",
-        "-p",
-        "fraktor-actor",
-        "-p",
-        "fraktor-actor-adaptor-std",
-        "--features",
-        "tracing",
-        "--lib",
-        "--test",
-        "slf4j_logger_spec",
-        "--test",
-        "tracing_logger_callsite_limit_test",
-        "--test",
-        "tracing_logger_marker_replay_test",
-        "--test",
-        "tracing_logger_message_mbt_test",
-        "--test",
-        "tracing_logger_test",
-      ][..],
-    ] {
-      let extra_status = Command::new("cargo").args(extra).status()?;
-      if !extra_status.success() {
-        return Err(format!("merge-group feature test {:?} exited {extra_status}", extra).into());
-      }
-    }
-  }
-  Ok(())
-}
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -639,26 +559,6 @@ mod tests {
     assert_eq!(parsed.job, "check");
     assert_eq!(parsed.step, "cargo test");
     assert!(write_record(&dest, &record).is_err(), "existing destination must be rejected");
-  }
-
-  #[test]
-  fn selected_scope_uses_workspace_with_filterset_and_no_tests_pass() {
-    let args = merge_group_nextest_args(2, 2, "selected", "fraktor-actor-kernel,fraktor-actor");
-    assert!(args.contains(&"--workspace".to_string()));
-    assert!(!args.contains(&"-p".to_string()));
-    assert!(args.contains(&"--no-tests=pass".to_string()));
-    assert!(args.contains(&"--fail-fast".to_string()));
-    assert!(args.contains(&"hash:2/2".to_string()));
-    let filter_pos = args.iter().position(|a| a == "-E").expect("expected -E filterset");
-    assert_eq!(args[filter_pos + 1], "package(fraktor-actor-kernel) | package(fraktor-actor)");
-  }
-
-  #[test]
-  fn full_scope_omits_filterset_and_keeps_no_tests_pass() {
-    let args = merge_group_nextest_args(1, 2, "full", "");
-    assert!(args.contains(&"--workspace".to_string()));
-    assert!(args.contains(&"--no-tests=pass".to_string()));
-    assert!(!args.contains(&"-E".to_string()));
   }
 
   #[test]
@@ -692,15 +592,6 @@ mod tests {
     assert!(report.passed.is_empty());
     assert!(report.ignored.is_empty());
     assert!(nextest_shards_complete(JobOutcome::Success, JobOutcome::Success, true));
-  }
-
-  #[test]
-  fn feature_tests_run_only_on_shard_one_when_full_or_fraktor_actor_affected() {
-    assert!(merge_group_needs_feature_tests(1, "full", ""));
-    assert!(merge_group_needs_feature_tests(1, "selected", "fraktor-actor-kernel,fraktor-actor"));
-    assert!(!merge_group_needs_feature_tests(1, "selected", "fraktor-config-domain"));
-    assert!(!merge_group_needs_feature_tests(2, "full", ""));
-    assert!(!merge_group_needs_feature_tests(2, "selected", "fraktor-actor"));
   }
 
   fn sample_record() -> Record {

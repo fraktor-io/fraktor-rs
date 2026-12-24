@@ -19,18 +19,19 @@
 //   (Pekko v2.0.0)
 // Original test names are kept as comments next to the ported cases.
 //
-// Design: docs/design/issue-198-fsm-timing-actor-ref.md. Eight of the ten
-// cases are ported here. "correctly cancel a named timer" (`:102-113`,
-// `:237-251`) and "not get confused between named and state timers"
-// (`:115-129`, `:262-277`) depend on in-handler `ActorCell.mailbox.hasMessages`
-// polling and external `ActorRefWithCell.suspend`/`resume` test-harness hooks,
-// and are recorded as owner-approved exclusions in `ledger/nodes.yaml` (#4)
-// without adding test-only APIs to production `ActorRef`. Their runtime
-// behavior (discarding queued stale named/state timer marks) is verified via
-// public API + `ManualClock` tests in `fsm_timing_property_test.rs`
-// (`named_timer_cancel_discards_queued_mark_and_resubmits`,
-// `named_timer_cancels_queued_state_timeout_without_confusion`) and Quint
-// specification `quint test` runs in `crates/actor/bundle/specs/fsm_timing.qnt`.
+// Design: docs/design/issue-198-fsm-timing-actor-ref.md. All ten cases are
+// ported here.
+//
+// The state functions of cases 7 and 8 wait until the message of a timer they
+// have just started is in the mailbox (`:240`, `:267`). So these two run on
+// threads, as the original does, while the test drives the system of the other
+// cases by itself. The original looks into the mailbox with
+// `ActorCell.mailbox.hasMessages`. The port gives the machine a queue of its own
+// (`OpenMailbox`), as an application may, and looks into that. Case 8 also
+// suspends the machine and resumes it (`:168-176`, `:265`, `:120`). The port lets
+// the parent of the machine fail, which suspends the machine with the same
+// system message, and the parent's supervisor answers `Resume` when the test
+// says so (`Suspension`).
 //
 // The original shares one `StateMachine` (and, for case 3, one
 // `StoppingActor`) across the ten cases of the suite. Rust runs tests in
@@ -66,15 +67,27 @@
 // (docs/design/issue-369-fsm-timer-sender.md, section 4).
 
 use core::{fmt, time::Duration};
+use std::num::NonZeroUsize;
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::Instant;
 
+use fraktor_actor::adaptor::std_dispatcher_prerequisites;
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::DeadLetter,
+  dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
   fsm::{CurrentState, Fsm, FsmState, FsmTimeout, StateTimeout, SubscribeTransitionCallBack, Transition},
-  Props,
+  setup::ActorSystemSetup,
+  supervision::{ActorError, Directive, SupervisorStrategy},
+  Actor, ActorContext, Props,
 };
+use fraktor_actor_kernel::kernel::dispatch::message_queue::{MessageQueue, MessageQueueFactory, UnboundedQueue};
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit::{
   event_filter::EventFilter,
   fraktorspec::FraktorSpec,
@@ -82,7 +95,10 @@ use fraktor_testkit::{
   test_kit_extension::TestKitSettings,
 };
 
+use crate::support::Signal;
+
 const SPEC_SYSTEM_NAME: &str = "FSMTimingSpec";
+const OPEN_MAILBOX: &str = "open-mailbox";
 
 // Original: `sealed trait State` with the states `StateMachine` uses.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +109,9 @@ enum State {
   TestSingleTimerResubmit,
   TestRepeatedTimer,
   TestUnhandled,
+  TestCancelTimer,
+  TestCancelStateTimerInNamedTimerMessage,
+  TestCancelStateTimerInNamedTimerMessage2,
 }
 
 // The original's states extend `FSM.State`, whose `toString` prints the name.
@@ -108,6 +127,11 @@ impl fmt::Display for State {
       | Self::TestSingleTimerResubmit => formatter.write_str("TestSingleTimerResubmit"),
       | Self::TestRepeatedTimer => formatter.write_str("TestRepeatedTimer"),
       | Self::TestUnhandled => formatter.write_str("TestUnhandled"),
+      | Self::TestCancelTimer => formatter.write_str("TestCancelTimer"),
+      | Self::TestCancelStateTimerInNamedTimerMessage => formatter.write_str("TestCancelStateTimerInNamedTimerMessage"),
+      | Self::TestCancelStateTimerInNamedTimerMessage2 => {
+        formatter.write_str("TestCancelStateTimerInNamedTimerMessage2")
+      },
     }
   }
 }
@@ -129,7 +153,7 @@ struct Tock;
 
 // Original: `case class Unhandled(msg: AnyRef)`, whose `toString` is
 // `Unhandled(test)`, without quotes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Unhandled(&'static str);
 
 impl fmt::Display for Unhandled {
@@ -193,6 +217,10 @@ fn state_machine(settings: TestKitSettings, tester: ActorRef) -> Fsm<State, i32>
       Some(FsmState::goto(State::TestRepeatedTimer).using(4))
     } else if message == "TestUnhandled" {
       Some(FsmState::goto(State::TestUnhandled).using(*data))
+    } else if message == "TestCancelTimer" {
+      Some(FsmState::goto(State::TestCancelTimer).using(*data))
+    } else if message == "TestCancelStateTimerInNamedTimerMessage" {
+      Some(FsmState::goto(State::TestCancelStateTimerInNamedTimerMessage).using(*data))
     } else {
       Some(FsmState::stay())
     }
@@ -244,12 +272,13 @@ fn state_machine(settings: TestKitSettings, tester: ActorRef) -> Fsm<State, i32>
     }
   });
   // `:252-260`
+  let repeated_tester = tester.clone();
   machine.when(State::TestRepeatedTimer, move |context, view, message, data| {
     if message == "TestRepeatedTimer" {
       view.start_timer_with_fixed_delay("tester", Message::new(Tick), repeated_timer);
       Some(FsmState::stay().using(*data))
     } else if message.is::<Tick>() {
-      context.tell(&tester, Tick);
+      context.tell(&repeated_tester, Tick);
       if *data == 0 {
         view.cancel_timer("tester");
         Some(FsmState::goto(State::Initial).using(*data))
@@ -260,14 +289,20 @@ fn state_machine(settings: TestKitSettings, tester: ActorRef) -> Fsm<State, i32>
       None
     }
   });
-  // `:132-141`: the unhandled state. `Tick` before `SetHandler` is
-  // unhandled; `SetHandler` arms a custom `whenUnhandled` that answers `Tick`
-  // with `stay()`, so the next `Tick` is handled and `Unhandled("test")` is
-  // not; `Cancel` leaves the state and clears the custom handler.
+  // `:278-289`: the unhandled state. `Tick` before `SetHandler` is
+  // unhandled; `SetHandler` arms a custom `whenUnhandled` that reports `Tick`
+  // to the tester and answers it with `stay()`, so the next `Tick` is handled
+  // and `Unhandled("test")` is not; `Cancel` leaves the state and clears the
+  // custom handler.
   machine.when(State::TestUnhandled, move |_context, _view, message, data| {
     if message.is::<SetHandler>() {
-      let next = FsmState::stay()
-        .with_unhandled(|_, _, message, data| message.is::<Tick>().then(|| FsmState::stay().using(*data)));
+      let tester = tester.clone();
+      let next = FsmState::stay().with_unhandled(move |context, _, message, data| {
+        message.is::<Tick>().then(|| {
+          context.tell(&tester, Unhandled("Tick"));
+          FsmState::stay().using(*data)
+        })
+      });
       Some(next.using(*data))
     } else if message.is::<Cancel>() {
       Some(FsmState::goto(State::Initial).clear_unhandled().using(*data))
@@ -276,6 +311,164 @@ fn state_machine(settings: TestKitSettings, tester: ActorRef) -> Fsm<State, i32>
     }
   });
   machine
+}
+
+/// The mailbox of a machine whose state functions look into it.
+#[derive(Default)]
+struct OpenMailbox(OnceLock<Arc<dyn MessageQueue>>);
+
+impl OpenMailbox {
+  fn number_of_messages(&self) -> usize {
+    self.0.get().map_or(0, |queue| queue.number_of_messages())
+  }
+
+  // `TestKit.awaitCond(mailbox.hasMessages, 1.second.dilated)` (`:240`, `:267`).
+  fn await_message(&self, settings: TestKitSettings) {
+    let started = Instant::now();
+    while self.number_of_messages() == 0 {
+      assert!(started.elapsed() < dilated(settings, millis(1000)), "no message comes while the state function runs");
+      thread::sleep(dilated(settings, millis(1)));
+    }
+  }
+}
+
+impl MessageQueueFactory for OpenMailbox {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    Arc::clone(self.0.get_or_init(|| Arc::new(UnboundedQueue::new(locks))))
+  }
+}
+
+/// Suspends a machine and resumes it by the failure of its parent, which suspends
+/// its children (`FaultHandling.scala:215-233`) and resumes them with itself
+/// (`:136-152`).
+#[derive(Default)]
+struct Suspension {
+  suspended: Signal,
+  resumed: Signal,
+}
+
+impl Suspension {
+  // Called in a state function of the machine. The machine is suspended after
+  // the message it handles.
+  fn suspend(&self, context: &mut ActorContext<'_>) {
+    let parent = context.parent();
+    context.tell(&parent, "suspend");
+    assert!(self.suspended.comes(), "the supervisor does not hear of the failure");
+  }
+
+  fn decide(&self) -> Directive {
+    self.suspended.give();
+    self.resumed.comes();
+    Directive::Resume
+  }
+}
+
+/// Starts each child it is sent the props of, and fails on any other message.
+struct Supervisor(SupervisorStrategy);
+
+impl Actor for Supervisor {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let Some(props) = message.downcast_ref::<Props>() else {
+      return Err(ActorError::message("suspends its children"));
+    };
+    let child = context.actor_of_anonymous(props.clone());
+    context.sender().tell(child, context.self_ref());
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    self.0.clone()
+  }
+}
+
+/// Starts the `StateMachine` with the states of cases 7 and 8 (`:237-277`), whose
+/// state functions wait for the message of a timer.
+fn waiting_machine_props(spec: &FraktorSpec, mailbox: &Arc<OpenMailbox>, suspension: &Arc<Suspension>) -> Props {
+  let (settings, tester) = (spec.test_kit_settings(), spec.test_actor());
+  let (mailbox, suspension) = (Arc::clone(mailbox), Arc::clone(suspension));
+  let recipe = move || {
+    let mut machine = state_machine(settings, tester.clone());
+    add_test_cancel_timer(&mut machine, settings, tester.clone(), Arc::clone(&mailbox));
+    add_test_cancel_state_timer(&mut machine, settings, Arc::clone(&mailbox), Arc::clone(&suspension));
+    machine
+  };
+  Props::new(recipe).with_mailbox(OPEN_MAILBOX)
+}
+
+// `:237-251`
+fn add_test_cancel_timer(
+  machine: &mut Fsm<State, i32>,
+  settings: TestKitSettings,
+  tester: ActorRef,
+  mailbox: Arc<OpenMailbox>,
+) {
+  machine.when(State::TestCancelTimer, move |context, view, message, data| {
+    if message.is::<Tick>() {
+      view.start_single_timer("hallo", Message::new(Tock), dilated(settings, millis(1)));
+      mailbox.await_message(settings);
+      view.cancel_timer("hallo");
+      let sender = context.sender();
+      context.tell(&sender, Tick);
+      view.start_single_timer("hallo", Message::new(Tock), dilated(settings, millis(500)));
+      Some(FsmState::stay().using(*data))
+    } else if message.is::<Tock>() {
+      context.tell(&tester, Tock);
+      Some(FsmState::stay().using(*data))
+    } else if message.is::<Cancel>() {
+      view.cancel_timer("hallo");
+      Some(FsmState::goto(State::Initial).using(*data))
+    } else {
+      None
+    }
+  });
+}
+
+// `:262-277`
+fn add_test_cancel_state_timer(
+  machine: &mut Fsm<State, i32>,
+  settings: TestKitSettings,
+  mailbox: Arc<OpenMailbox>,
+  suspension: Arc<Suspension>,
+) {
+  let short = dilated(settings, millis(1));
+  machine.when(State::TestCancelStateTimerInNamedTimerMessage, move |context, view, message, data| {
+    if message.is::<Tick>() {
+      suspension.suspend(context);
+      view.start_single_timer("named", Message::new(Tock), short);
+      mailbox.await_message(settings);
+      Some(FsmState::stay().for_max(FsmTimeout::After(short)).using(*data).replying(Tick))
+    } else if message.is::<Tock>() {
+      Some(FsmState::goto(State::TestCancelStateTimerInNamedTimerMessage2).using(*data))
+    } else {
+      None
+    }
+  });
+  machine.when(State::TestCancelStateTimerInNamedTimerMessage2, |_context, _view, message, data| {
+    if message.is::<StateTimeout>() {
+      Some(FsmState::goto(State::Initial).using(*data))
+    } else if message.is::<Cancel>() {
+      Some(FsmState::goto(State::Initial).using(*data).replying(Cancel))
+    } else {
+      None
+    }
+  });
+}
+
+/// A spec whose actors run on threads. `mailbox` belongs to the one actor that
+/// asks for it.
+fn threaded_spec(mailbox: &Arc<OpenMailbox>) -> FraktorSpec {
+  let mut settings = DispatchSettings::new();
+  let factory = Arc::clone(mailbox);
+  settings.set_mailbox_kind(OPEN_MAILBOX, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+  let pool = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(4).expect("four threads")));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  FraktorSpec::with_setup(SPEC_SYSTEM_NAME, setup.with_setup(settings))
+}
+
+fn child_of(spec: &mut FraktorSpec, parent: &ActorRef, props: Props) -> ActorRef {
+  parent.tell(props, spec.test_actor());
+  spec.expect_msg_type()
 }
 
 // Original: `class StoppingActor extends FSM[State, Int]` (`FSMTimingSpec.scala:292-300`).
@@ -305,16 +498,23 @@ fn stopping_props() -> Props {
 }
 
 /// Starts the original's `StateMachine`, with the test actor as its tester
-/// (`:24`), and plays its `beforeEach`: subscribes, waits for the
-/// `CurrentState`, and lets the transition out of `Initial` through untouched.
+/// (`:24`), and plays its `beforeEach`.
 fn start_fsm(spec: &mut FraktorSpec) -> ActorRef {
   let settings = spec.test_kit_settings();
   let test_actor = spec.test_actor();
-  let fsm = spec.system_mut().actor_of(machine_props(settings, test_actor.clone()));
+  let fsm = spec.system_mut().actor_of(machine_props(settings, test_actor));
+  subscribe(spec, &fsm);
+  fsm
+}
+
+/// Subscribes to the machine, waits for the `CurrentState`, and lets the
+/// transition out of `Initial` through untouched.
+fn subscribe(spec: &mut FraktorSpec, fsm: &ActorRef) {
+  let test_actor = spec.test_actor();
   fsm.tell(SubscribeTransitionCallBack(test_actor.clone()), test_actor);
   let current: CurrentState<State> = spec.expect_msg_type();
   assert_eq!(current.state, State::Initial, "the machine starts in Initial");
-  assert_eq!(current.fsm, fsm, "the current state names the machine");
+  assert_eq!(current.fsm, *fsm, "the current state names the machine");
   let initial_machine = fsm.clone();
   spec.test_kit_mut().ignore_msg(move |message| {
     matches!(
@@ -322,7 +522,6 @@ fn start_fsm(spec: &mut FraktorSpec) -> ActorRef {
       Some(transition) if transition.fsm == initial_machine && transition.from == State::Initial
     )
   });
-  fsm
 }
 
 // "receive StateTimeout" (case 1, `:32-40`)
@@ -491,6 +690,76 @@ fn resubmits_a_single_shot_timer() {
   spec.terminate();
 }
 
+// "A Finite State Machine" must "correctly cancel a named timer" (case 7,
+// `:102-113`)
+#[test]
+fn correctly_cancels_a_named_timer() {
+  let mailbox = Arc::new(OpenMailbox::default());
+  let mut spec = threaded_spec(&mailbox);
+  let props = waiting_machine_props(&spec, &mailbox, &Arc::default());
+  let fsm = spec.system_mut().actor_of(props);
+  subscribe(&mut spec, &fsm);
+  let test_actor = spec.test_actor();
+  fsm.tell("TestCancelTimer", test_actor.clone());
+  spec.within(millis(500), |spec| {
+    fsm.tell(Tick, test_actor.clone());
+    let _tick: Tick = spec.expect_msg_type();
+  });
+  spec.within_range(millis(300), millis(1000), |spec| {
+    let _tock: Tock = spec.expect_msg_type();
+  });
+  fsm.tell(Cancel, test_actor);
+  spec.within(millis(1000), |spec| {
+    let expected = Transition { fsm: fsm.clone(), from: State::TestCancelTimer, to: State::Initial };
+    let received: Transition<State> = spec.expect_msg_type();
+    assert_eq!(received, expected);
+  });
+  spec.terminate();
+}
+
+// "A Finite State Machine" must "not get confused between named and state
+// timers" (case 8, `:115-129`)
+#[test]
+fn does_not_get_confused_between_named_and_state_timers() {
+  let (mailbox, suspension) = (Arc::new(OpenMailbox::default()), Arc::new(Suspension::default()));
+  let mut spec = threaded_spec(&mailbox);
+  let decides = Arc::clone(&suspension);
+  let strategy =
+    SupervisorStrategy::one_for_one(1).with_logging_enabled(false).with_decider(move |_, _| decides.decide());
+  let supervisor = spec.system_mut().actor_of(Props::new(move || Supervisor(strategy.clone())));
+  let parent = child_of(&mut spec, &supervisor, Props::new(|| Supervisor(SupervisorStrategy::default_strategy())));
+  let props = waiting_machine_props(&spec, &mailbox, &suspension);
+  let fsm = child_of(&mut spec, &parent, props);
+  subscribe(&mut spec, &fsm);
+  let (first, second) =
+    (State::TestCancelStateTimerInNamedTimerMessage, State::TestCancelStateTimerInNamedTimerMessage2);
+  let test_actor = spec.test_actor();
+  fsm.tell("TestCancelStateTimerInNamedTimerMessage", test_actor.clone());
+  fsm.tell(Tick, test_actor.clone());
+  spec.within(millis(500), |spec| {
+    let _tick: Tick = spec.expect_msg_type();
+  });
+  // The original sleeps here for 200 milliseconds, for the `StateTimeout` to be
+  // queued behind the `Tock`.
+  let limit = dilated(spec.test_kit_settings(), millis(1000));
+  spec.await_cond(|| mailbox.number_of_messages() == 2, limit);
+  suspension.resumed.give();
+  spec.within(millis(500), |spec| {
+    let expected = Transition { fsm: fsm.clone(), from: first, to: second.clone() };
+    let received: Transition<State> = spec.expect_msg_type();
+    assert_eq!(received, expected);
+  });
+  fsm.tell(Cancel, test_actor);
+  spec.within(millis(500), |spec| {
+    // If this does not arrive, the `StateTimeout` was not discarded.
+    let _cancel: Cancel = spec.expect_msg_type();
+    let expected = Transition { fsm: fsm.clone(), from: second, to: State::Initial };
+    let received: Transition<State> = spec.expect_msg_type();
+    assert_eq!(received, expected);
+  });
+  spec.terminate();
+}
+
 // "A Finite State Machine" must "receive and cancel a repeated timer" (case 9,
 // `:131-140`)
 #[test]
@@ -534,6 +803,7 @@ fn notifies_unhandled_messages() {
       fsm.tell(Message::with_display(Tick), test_actor.clone());
       fsm.tell(SetHandler, test_actor.clone());
       fsm.tell(Message::with_display(Tick), test_actor.clone());
+      assert_eq!(spec.expect_msg_type::<Unhandled>(), Unhandled("Tick"));
       fsm.tell(Message::with_display(Unhandled("test")), test_actor.clone());
       fsm.tell(Cancel, test_actor.clone());
       let expected = Transition { fsm: fsm.clone(), from: State::TestUnhandled, to: State::Initial };

@@ -1,0 +1,21 @@
+{
+  "spec": "tools/xtask/specs/merge_group_split.qnt",
+  "source": "tools/xtask/tests/merge_group_split_mbt.rs",
+  "layer": "domain",
+  "target_crate": "check-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "merge_group_split_mbt",
+  "test": "replays_every_split_under_every_schedule",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "positive",
+  "target_files": [
+    "tools/xtask/check-domain/src/merge_group_split.rs"
+  ],
+  "negative_controls": [
+    "merge-group-split-one-job-falls-back",
+    "merge-group-split-empty-graph-accepted",
+    "merge-group-split-unsupported-skipped"
+  ]
+}

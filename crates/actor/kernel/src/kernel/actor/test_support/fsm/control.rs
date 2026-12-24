@@ -39,8 +39,7 @@ use crate::kernel::sync::{Arc, LockCell};
 /// carry the sequence number the test assigned when it sent them; the
 /// machine reports the highest number it has processed through its
 /// [`FsmHandle`](crate::kernel::actor::test_support::fsm::FsmHandle), which is
-/// how a test waits until everything it sent has taken effect. The
-/// firing mark carries no number and never advances it.
+/// how a test waits until everything it sent has taken effect.
 pub enum FsmControl<S, D> {
   /// Moves the machine as `setState` does: a `None` element keeps the
   /// current value, and `timeout` arms the state timer.
@@ -88,16 +87,6 @@ pub enum FsmControl<S, D> {
     /// The sequence number the test assigned to this message.
     sequence: u64,
   },
-  /// Reports that a named timer reached its deadline. The machine
-  /// delivers the timer's message only when `generation` is still the
-  /// generation of the timer of that name in its table; a mark for a
-  /// cancelled or replaced timer is dropped.
-  TimerMark {
-    /// The name of the timer that fired.
-    name: String,
-    /// The generation the timer was started with.
-    generation: u64,
-  },
 }
 
 /// The acknowledgement one synchronous `set_state` call waits for: the
@@ -122,8 +111,8 @@ impl FsmSyncProbe {
 
 /// What one synchronous `set_state` request leaves for its own caller:
 /// nothing while the machine has not carried the request out, the
-/// over-limit timeout it alone is told about once the move and the
-/// timer flush have succeeded, or the failure to register the
+/// over-limit timeout it alone is told about once the move
+/// has succeeded, or the failure to register the
 /// destination's default timeout once the move has been made, which
 /// the caller alone is told about instead of a processed result.
 #[derive(Clone)]

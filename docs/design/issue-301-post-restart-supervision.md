@@ -24,7 +24,7 @@
 
 ### FSM の構築境界
 
-直接 `Props` が返す裸の `Fsm` の初期遷移を、再構築時にセルへ入れる前に実行する。実装の入口は `Actor` の既定 no-op の内部用フックとし、`Fsm` 自身だけが初期化を引き取る。初期化成功後の既定 `post_restart` → `pre_start` による二重実行を防ぎ、普通の起動とラッパーからの `Fsm::pre_start` は現在の入口を通す。裸の初期化で panic した場合、panic 前に予約したタイマー操作を失わないよう `TimerFlushGuard` の仕組みを製品経路で再利用し、候補個体の停止フックは呼ばない。親の Stop 後に新タイマーを進めると対象 ref 宛ての DeadLetter が一件出る。ラッパー自身の `pre_start` 失敗は導入済みの個体で起きるので、ラッパーが停止時に委譲する FSM のフックで新タイマーを取り消す。旧個体が意図して残したタイマーの DeadLetter も検査する。この二つを確認して一時的な `drop_fsm_timers_scheduled_after` を外す。 [#301 の FSM 追記](https://github.com/fraktor-io/fraktor-rs/issues/301#issuecomment-7241873351) · [Rust fsm_value.rs](../../crates/actor/kernel/src/kernel/actor/fsm/fsm_value.rs) · [timer_flush.rs](../../crates/actor/kernel/src/kernel/actor/fsm/timer_flush.rs) · [fsm_test.rs:735–809](../../crates/actor/bundle/tests/fsm_test.rs#L735-L809)
+直接 `Props` が返す裸の `Fsm` の初期遷移を、再構築時にセルへ入れる前に実行する。実装の入口は `Actor` の既定 no-op の内部用フックとし、`Fsm` 自身だけが初期化を引き取る。初期化成功後の既定 `post_restart` → `pre_start` による二重実行を防ぎ、普通の起動とラッパーからの `Fsm::pre_start` は現在の入口を通す。裸の初期化で panic した場合、panic 前に予約したタイマー操作を失わないよう `TimerFlushGuard` の仕組みを製品経路で再利用し、候補個体の停止フックは呼ばない。親の Stop 後に新タイマーを進めると対象 ref 宛ての DeadLetter が一件出る。ラッパー自身の `pre_start` 失敗は導入済みの個体で起きるので、ラッパーが停止時に委譲する FSM のフックで新タイマーを取り消す。旧個体が意図して残したタイマーの DeadLetter も検査する。この二つを確認して一時的な `drop_fsm_timers_scheduled_after` を外す。 [#301 の FSM 追記](https://github.com/fraktor-io/fraktor-rs/issues/301#issuecomment-7241873351) · [Rust fsm_value.rs](../../crates/actor/kernel/src/kernel/actor/fsm/fsm_value.rs) · [timer_flush.rs](https://github.com/fraktor-io/fraktor-rs/blob/324e2d443435abd8a10d37094a6a99975f38d184/crates/actor/kernel/src/kernel/actor/fsm/timer_flush.rs) · [fsm_test.rs:735–809](../../crates/actor/bundle/tests/fsm_test.rs#L735-L809)
 
 ## 子を持たない最小回帰
 

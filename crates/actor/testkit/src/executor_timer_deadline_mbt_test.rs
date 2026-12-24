@@ -19,27 +19,26 @@
 //! scheduler tick (#739).
 //!
 //! The pair of the model is a `Scheduler::schedule_once` task and a receive
-//! timeout of an actor, both with the picked delay; the short timer is a
-//! fixed-rate timer of an `Fsm`. `poll` runs the system: it drives the
-//! scheduler at the current reading and runs until idle. `reservePair` runs it
-//! too, to arm the receive timeout in the actor's mailbox turn. `advance` moves
-//! the clock, `replaceClock` installs a new clock at the picked reading, and the
-//! other actions call the actor or the scheduler directly, without running;
-//! `reservePair` also drives the scheduler at once, so that the wheel takes
-//! the task at the reading it was reserved at.
+//! timeout of an actor, both with the picked delay; the repeating timer is a
+//! fixed-rate timer of an `Fsm`. `drive` runs the system until idle, which is
+//! one look at the wheel and at the executor's deadlines. `reservePair` runs the
+//! receiver to arm the timeout in the actor's mailbox turn, without a look at
+//! the wheel. `advance` moves the clock, `replaceClock` installs a new clock at
+//! the picked reading, and the other actions call the actor or the scheduler
+//! directly, without running.
 //!
-//! At each `poll`, a member of the pair that has not fired yet must fire
-//! exactly when the model's deadline is at or before `now`, and the deliveries
-//! of the short timer since it was armed must equal the model's `sent`. After
-//! the last step the clock moves 1 ms at a time to check pending deliveries
-//! within the probe window. Reservations also compare scheduler admission
-//! and the receive timeout's rejection event. The overlapping clock switch
-//! pauses a scheduler tick after it samples the old clock.
+//! At each `drive`, a member of the pair that has not fired yet must fire
+//! exactly when it does in the model, and the deliveries of the repeating timer
+//! since it was armed must equal the model's `sent`. After the last step the
+//! clock moves 1 ms at a time to check pending deliveries within the probe
+//! window. Reservations also compare scheduler admission and the receive
+//! timeout's rejection event. The overlapping clock switch pauses a scheduler
+//! tick after it samples the old clock.
 //!
-//! A walk that reserves, or switches the clock during a tick, while something
-//! is due ends there: the replay has to run the system at that point, which
-//! delivers what the model still counts at a later `poll`. The walk up to there
-//! is probed as a whole one is.
+//! A walk that reserves while the pair is due, or switches the clock during a
+//! tick while something is due, ends there: the replay has to run the system at
+//! that point, which delivers what the model still counts at a later `drive`.
+//! The walk up to there is probed as a whole one is.
 
 use core::{fmt, time::Duration};
 use std::cell::RefCell;
@@ -97,6 +96,7 @@ enum Deadline {
 struct Reservation {
   scheduler_at: Deadline,
   receive_at: Deadline,
+  timed_out: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -106,10 +106,28 @@ enum Pair {
   Reserved(Reservation),
 }
 
+/// Where the wheel holds the repeating timer.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag", content = "value")]
+enum Place {
+  AtTick(i64),
+  InQueue,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 struct Timer {
-  deadline: i64,
+  place: Place,
   sent: i64,
+}
+
+impl Timer {
+  /// The first reading at or after `now` at which a look at the wheel finds it.
+  fn found_at(&self, now: i64) -> i64 {
+    match self.place {
+      | Place::AtTick(at) => at.max(now),
+      | Place::InQueue => now,
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -151,18 +169,24 @@ impl Model {
   fn due(&self) -> [bool; 2] {
     self.deadlines().map(|deadline| deadline.is_some_and(|at| at <= self.now))
   }
+
+  /// Which members of the pair have fired, after a drive.
+  fn fired(&self) -> [bool; 2] {
+    let timed_out = matches!(self.pair, Pair::Reserved(pair) if pair.timed_out);
+    [self.due()[0], timed_out]
+  }
 }
 
 /// Where a walk of the model first leaves the system.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Place {
+enum Departed {
   /// What was accepted when the pair was reserved.
   Reservation,
   /// What the tick that overlaps a clock switch fired.
   SwitchedTick,
-  /// The deliveries of the short timer at a `poll`.
+  /// The deliveries of the repeating timer at a `drive`.
   Deliveries,
-  /// The scheduler task or the receive timeout at a `poll`.
+  /// The scheduler task or the receive timeout at a `drive`.
   Pair,
   /// When a pending one happens after the last step.
   ProbedScheduler,
@@ -172,7 +196,7 @@ enum Place {
 
 #[derive(Clone, Debug)]
 struct Departure {
-  place: Place,
+  place: Departed,
   /// The step, its action and what differed.
   detail: String,
 }
@@ -243,7 +267,7 @@ struct CancelTimer;
 #[derive(Clone, Copy)]
 struct Fire;
 
-fn short_timer(delivered: Arc<AtomicU64>) -> Fsm<u8, ()> {
+fn repeating_timer(delivered: Arc<AtomicU64>) -> Fsm<u8, ()> {
   let mut fsm = Fsm::new();
   fsm.start_with(0, ());
   fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, _: &()| {
@@ -290,7 +314,7 @@ impl World {
     let receiver = system.actor_of(Props::new(move || ReceiveTimeoutCounter { fired: Arc::clone(&fired) }));
     let delivered = Arc::new(AtomicU64::new(0));
     let deliveries = Arc::clone(&delivered);
-    let timer = system.actor_of(Props::new(move || short_timer(Arc::clone(&deliveries))));
+    let timer = system.actor_of(Props::new(move || repeating_timer(Arc::clone(&deliveries))));
     let receive_rejected = Arc::new(AtomicU64::new(0));
     let rejected = Arc::clone(&receive_rejected);
     let listener = system.function_ref("reservation-errors", move |_: Option<&ActorRef>, message: Message| {
@@ -331,11 +355,6 @@ impl World {
     panic!("the scheduler kept advancing at {} ms", self.now);
   }
 
-  fn run(&mut self) {
-    self.drive_scheduler();
-    self.system.run_until_idle();
-  }
-
   /// Whether the scheduler task and the receive timeout have fired since the
   /// pair was reserved.
   fn pair_fired(&self) -> [bool; 2] {
@@ -364,11 +383,10 @@ impl World {
         | Err(ScheduleError::DelayTooLong(_)) => None,
         | Err(error) => panic!("unexpected scheduler rejection: {error}"),
       };
-    // Driving the wheel now assigns the scheduler task to a bucket at the reservation reading.
-    self.drive_scheduler();
     let rejections = self.receive_rejected.load(Ordering::SeqCst);
     self.receiver.tell(ReceiveTimeoutSetting::Finite(delay), self.system.dead_letters());
-    self.system.run_until_idle();
+    let system = self.system.downgrade();
+    while system.try_run_one() == Some(true) {}
     self.pair_base = (self.scheduler_fired.load(Ordering::SeqCst), self.receive_fired.load(Ordering::SeqCst));
     let receive = self.receive_rejected.load(Ordering::SeqCst) == rejections;
     self.accepted = [self.scheduled.is_some(), receive];
@@ -403,7 +421,7 @@ impl World {
     match step.action_taken.as_str() {
       | "startWheel" => self.drive_scheduler(),
       | "reservePair" => self.reserve_pair(pick(step, "delay")?),
-      | "armShort" => {
+      | "armRepeat" => {
         self.timer_base = self.delivered.load(Ordering::SeqCst);
         self.direct(&self.timer, Arm(pick(step, "period")?));
       },
@@ -419,39 +437,39 @@ impl World {
         self.system.set_clock(Arc::new(self.clock.clone()));
       },
       | "switchClockDuringTick" => self.switch_clock_during_tick(pick(step, "at")?),
-      | "poll" => self.run(),
+      | "drive" => self.system.run_until_idle(),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
     Ok(())
   }
 
   /// Compares the system with the state `model` that `action` led to.
-  fn check(&self, action: &str, model: &Model) -> Result<(), (Place, String)> {
+  fn check(&self, action: &str, model: &Model) -> Result<(), (Departed, String)> {
     assert_eq!(self.now, model.now, "the replay follows the model's clock after {action}");
     let fired = self.pair_fired();
     match action {
       | "reservePair" => {
         let expected = model.deadlines().map(|deadline| deadline.is_some());
         if self.accepted != expected {
-          return Err((Place::Reservation, format!("accepted {:?}, the model {expected:?}", self.accepted)));
+          return Err((Departed::Reservation, format!("accepted {:?}, the model {expected:?}", self.accepted)));
         }
       },
       | "switchClockDuringTick" if fired[0] != model.switched_tick_fired => {
-        return Err((Place::SwitchedTick, format!("fired {}, the model {}", fired[0], model.switched_tick_fired)));
+        return Err((Departed::SwitchedTick, format!("fired {}, the model {}", fired[0], model.switched_tick_fired)));
       },
-      | "poll" => {
+      | "drive" => {
         if let Some(timer) = model.timer().filter(|timer| self.deliveries() != timer.sent as u64) {
-          return Err((Place::Deliveries, format!("{}, the model sent {}", self.deliveries(), timer.sent)));
+          return Err((Departed::Deliveries, format!("{}, the model sent {}", self.deliveries(), timer.sent)));
         }
-        if fired != model.due() {
+        if fired != model.fired() {
           let deadlines = model.deadlines();
           return Err((
-            Place::Pair,
+            Departed::Pair,
             format!("fired {fired:?} at {} ms, the model's deadlines {deadlines:?}", self.now),
           ));
         }
       },
-      | "startWheel" | "armShort" | "cancel" | "advance" | "replaceClock" | "switchClockDuringTick" => {},
+      | "startWheel" | "armRepeat" | "cancel" | "advance" | "replaceClock" | "switchClockDuringTick" => {},
       | other => panic!("unexpected action `{other}`"),
     }
     Ok(())
@@ -459,15 +477,15 @@ impl World {
 
   /// Moves the clock 1 ms at a time and checks when what is still pending
   /// after `last` happens.
-  fn probe(mut self, last: &Model) -> Result<(), (Place, String)> {
+  fn probe(mut self, last: &Model) -> Result<(), (Departed, String)> {
     let start = last.now;
     let end = start + PROBE_MS;
     let done = self.pair_fired();
     let [scheduler, receive] = last.deadlines();
     let expected = [
-      (Place::ProbedScheduler, scheduler.filter(|_| !done[0])),
-      (Place::ProbedReceive, receive.filter(|_| !done[1])),
-      (Place::ProbedDelivery, last.timer().map(|timer| timer.deadline)),
+      (Departed::ProbedScheduler, scheduler.filter(|_| !done[0])),
+      (Departed::ProbedReceive, receive.filter(|_| !done[1])),
+      (Departed::ProbedDelivery, last.timer().map(|timer| timer.found_at(start))),
     ];
     let before = self.deliveries();
     let mut seen = [None; 3];
@@ -476,7 +494,7 @@ impl World {
         self.clock.advance(1);
         self.now = t;
       }
-      self.run();
+      self.system.run_until_idle();
       let [scheduler, receive] = self.pair_fired();
       for (seen, happened) in seen.iter_mut().zip([scheduler, receive, self.deliveries() > before]) {
         if happened {
@@ -518,7 +536,7 @@ struct Walks {
 }
 
 impl Walks {
-  fn depart(&mut self, action: &str, (place, detail): (Place, String)) {
+  fn depart(&mut self, action: &str, (place, detail): (Departed, String)) {
     self.departures.push(Departure { place, detail: format!("step {} ({action}): {detail}", self.step) });
   }
 
@@ -540,12 +558,16 @@ impl Walks {
       return Ok(());
     }
     self.step += 1;
-    let runs_what_is_due = matches!(self.action.as_str(), "reservePair" | "switchClockDuringTick");
-    let due = self.current.as_ref().is_some_and(|(world, model)| {
+    let runs_what_is_due = self.current.as_ref().is_some_and(|(world, model)| {
       let pair_due = model.due().into_iter().zip(world.pair_fired()).any(|(due, fired)| due && !fired);
-      pair_due || model.timer().is_some_and(|timer| timer.deadline <= model.now)
+      let timer_due = model.timer().is_some_and(|timer| timer.found_at(model.now) == model.now);
+      match self.action.as_str() {
+        | "reservePair" => pair_due,
+        | "switchClockDuringTick" => pair_due || timer_due,
+        | _ => false,
+      }
     });
-    if runs_what_is_due && due {
+    if runs_what_is_due {
       self.cut_short += 1;
       self.end();
     }
@@ -655,6 +677,8 @@ fn replay(name: &str, spec: &str, (init, step): (&str, &str), samples: usize) ->
 
 /// The walks of the whole model.
 const ANY: (&str, &str) = ("init", "step");
+/// The walks of the repeating timer alone.
+const REPEATS: (&str, &str) = ("init", "repeatStep");
 /// The walks that only reserve at the longest delay of a 20 ms tick, and past it.
 const LIMITS: (&str, &str) = ("initSlowTick", "limitStep");
 /// The walks that switch the clock while the pair is pending.
@@ -664,7 +688,7 @@ const SWITCHES: (&str, &str) = ("init", "switchStep");
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn executor_timer_deadline_matches_quint_spec() {
   let mut compared = BTreeSet::new();
-  for (walk, samples, whole) in [(ANY, 120, 40), (LIMITS, 10, 10), (SWITCHES, 20, 5)] {
+  for (walk, samples, whole) in [(ANY, 120, 40), (REPEATS, 40, 40), (LIMITS, 10, 10), (SWITCHES, 20, 5)] {
     let walks = replay(walk.1, SPEC, walk, samples);
     assert!(walks.departures.is_empty(), "the system left the model of {}: {:#?}", walk.1, walks.departures);
     let left = walks.started - walks.cut_short;
@@ -672,7 +696,7 @@ fn executor_timer_deadline_matches_quint_spec() {
     compared.extend(walks.compared);
   }
   let actions =
-    ["advance", "armShort", "cancel", "poll", "replaceClock", "reservePair", "startWheel", "switchClockDuringTick"];
+    ["advance", "armRepeat", "cancel", "drive", "replaceClock", "reservePair", "startWheel", "switchClockDuringTick"];
   assert_eq!(compared.into_iter().collect::<Vec<_>>(), actions);
 }
 
@@ -683,64 +707,65 @@ struct Broken {
   walk: (&'static str, &'static str),
   samples: usize,
   /// Where its walks may first leave the system.
-  places: &'static [Place],
+  places: &'static [Departed],
 }
 
 const BROKEN: &[Broken] = &[
   // The receive timeout takes its own phase instead of the wheel's.
   Broken {
     name: "receive_own_phase",
-    from: "val receiveAt = wheelDeadline(origin, s.now, delay, s.tick)",
-    to: "val receiveAt = wheelDeadline(s.now, s.now, delay, s.tick)",
+    from: "reservePairWith(delay, NoDefect)",
+    to: "reservePairWith(delay, ReceiveHasItsOwnPhase)",
     walk: ANY,
     samples: 240,
-    places: &[Place::Pair, Place::ProbedReceive],
+    places: &[Departed::Pair, Departed::ProbedReceive],
   },
-  // A short timer may deliver again at the reading it delivered at.
+  // A timer with less than a tick left waits for the next tick, instead of the
+  // next look at the wheel.
   Broken {
-    name: "same_reading_again",
-    from: "val deadline = s.now + maxInt(expected - s.now, 1)",
-    to: "val deadline = s.now + maxInt(expected - s.now, 0)",
-    walk: ANY,
-    samples: 240,
-    places: &[Place::Deliveries, Place::ProbedDelivery],
+    name: "rest_rounded_up",
+    from: "driveWith(NoDefect)",
+    to: "driveWith(RoundsTheRestUp)",
+    walk: REPEATS,
+    samples: 40,
+    places: &[Departed::Deliveries, Departed::ProbedDelivery],
   },
   // The next occurrence drifts with the reading instead of the nominal grid.
   Broken {
     name: "drifting_occurrence",
-    from: "val expected = timer.nextExpected + timer.period",
-    to: "val expected = s.now + timer.period",
-    walk: ANY,
-    samples: 240,
-    places: &[Place::Deliveries, Place::ProbedDelivery],
+    from: "driveWith(NoDefect)",
+    to: "driveWith(DriftsWithTheClock)",
+    walk: REPEATS,
+    samples: 40,
+    places: &[Departed::Deliveries, Departed::ProbedDelivery],
   },
   // The receive timeout is not rounded up to the tick.
   Broken {
     name: "unrounded_receive_timeout",
-    from: "val receiveAt = wheelDeadline(origin, s.now, delay, s.tick)",
+    from: "val receiveAt = wheelDeadline(receiveOrigin, s.now, delay, s.tick)",
     to: "val receiveAt = s.now + delay",
     walk: ANY,
     samples: 240,
-    places: &[Place::Pair, Place::ProbedReceive],
+    places: &[Departed::Pair, Departed::ProbedReceive],
   },
   // The overlapping tick judges the moved deadline by the old clock.
   Broken {
     name: "stale_clock_reading",
-    from: "val tickReading = at",
-    to: "val tickReading = s.now",
+    from: "switchClockDuringTickWith(at, NoDefect)",
+    to: "switchClockDuringTickWith(at, ReadsTheOldClock)",
     walk: SWITCHES,
     samples: 40,
-    places: &[Place::SwitchedTick],
+    places: &[Departed::SwitchedTick],
   },
-  // Arming a timer leaves the floor of the deadlines where it was, so the
+  // A reservation leaves the floor of the deadlines where it was, so the
   // executor's look at the deadline finds nothing (#2322).
   Broken {
     name: "stale_floor",
-    from: "      }), floor: minInt(s.floor, deadline) },",
-    to: "      }) },",
+    from: "reservePairWith(delay, NoDefect)",
+    to: "reservePairWith(delay, KeepsTheFloor)",
     walk: ANY,
     samples: 240,
-    places: &[Place::Deliveries],
+    places: &[Departed::Pair],
   },
   // The receive timeout takes a delay that the wheel refuses.
   Broken {
@@ -749,16 +774,16 @@ const BROKEN: &[Broken] = &[
     to: "val receive = Accepted(receiveAt)",
     walk: LIMITS,
     samples: 10,
-    places: &[Place::Reservation],
+    places: &[Departed::Reservation],
   },
   // The longest delay ignores the configured tick.
   Broken {
     name: "default_tick_limit",
-    from: "pure def fitsOnWheel(delay: int, tick: int): bool = (delay + tick - 1) / tick <= MaxTicks",
-    to: "pure def fitsOnWheel(delay: int, tick: int): bool = (delay + DefaultTick - 1) / DefaultTick <= MaxTicks",
+    from: "pure def fitsOnWheel(delay: int, tick: int): bool = rounded(delay, tick) <= MaxTicks * tick",
+    to: "pure def fitsOnWheel(delay: int, tick: int): bool = rounded(delay, DefaultTick) <= MaxTicks * DefaultTick",
     walk: LIMITS,
     samples: 10,
-    places: &[Place::Reservation],
+    places: &[Departed::Reservation],
   },
 ];
 
@@ -781,9 +806,9 @@ fn executor_timer_deadline_rejects_each_mutant() {
 fn the_invariant_rejects_the_broken_rules() {
   for (name, at) in [
     ("receive_own_phase", "reservePair"),
-    ("same_reading_again", "poll"),
-    ("drifting_occurrence", "poll"),
-    ("stale_floor", "armShort"),
+    ("rest_rounded_up", "drive"),
+    ("drifting_occurrence", "drive"),
+    ("stale_floor", "reservePair"),
   ] {
     let &Broken { name, from, to, .. } =
       BROKEN.iter().find(|broken| broken.name == name).expect("the broken rule is listed");

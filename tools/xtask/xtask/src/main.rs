@@ -36,6 +36,7 @@ mod mbt_trace_evidence;
 mod md_links;
 mod merge_group_gate;
 mod merge_group_scope;
+mod merge_group_split;
 mod merge_line;
 mod mq_concurrency;
 mod non_xtask_report;
@@ -197,6 +198,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "workflow-route" => Some(workflow_route::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-gate" => Some(merge_group_gate::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-scope" => Some(merge_group_scope::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "merge-group-split" if rest.is_empty() => Some(exit_on_err(merge_group_split::run())),
     | "merge-line" => Some(exit_on_err(merge_line::execute(rest))),
     | "mq-concurrency" => Some(exit_on_err(mq_concurrency::execute(rest))),
     | "check-inventory" | "check-run" | "check-verify" | "install-nextest" => {
