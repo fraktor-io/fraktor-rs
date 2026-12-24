@@ -30,9 +30,11 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
-use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
+use fraktor_actor_kernel::kernel::actor::deploy::{
+  CustomRouterRegistry, Deployer, DeploymentSection, GroupKind, RouterSelection,
+};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
-  DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
+  DispatchSettings, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics, PushTimeout,
 };
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
@@ -53,9 +55,10 @@ use fraktor_actor_kernel::kernel::dispatch::{
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize;
-use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
-use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
-use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::{
+  CustomRouterConfig, FromConfig, GroupRouterConfig, PoolKind, RouterConfig,
+};
+use fraktor_actor_kernel::kernel::routing::{RoundRobinRoutingLogic, Router};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec};
 
@@ -452,7 +455,15 @@ fn cross_table_alias_to_balancing_dispatcher_is_rejected_for_router_head() {
   };
   assert_eq!(
     error.to_string(),
-    "Configuration for fraktor://CrossTableBalancingRouter/user/router is invalid - you can not use a 'BalancingDispatcher' as a Router's dispatcher, you can however use it for the routees."
+    "configuration problem while creating [fraktor://CrossTableBalancingRouter/user/router] with router dispatcher [bal-alias] and mailbox [pekko.actor.default-mailbox] and routee dispatcher [pekko.actor.default-dispatcher] and mailbox [pekko.actor.default-mailbox]"
+  );
+  let source = error.source().expect("balancing router head refusal must carry inner RoutedActorRef cause").to_string();
+  assert!(
+    source.starts_with("Configuration for Actor[fraktor://CrossTableBalancingRouter/user/router#")
+      && source.ends_with(
+        "] is invalid - you can not use a 'BalancingDispatcher' as a Router's dispatcher, you can however use it for the routees."
+      ),
+    "unexpected source: {source}"
   );
 }
 
@@ -991,7 +1002,7 @@ fn context_actor_of_rejects_balancing_router_head_for_all_pools_without_reservin
       (rejected, slot, accepted)
     });
 
-    assert_configuration(rejected, "BalancingDispatcher");
+    assert_configuration(rejected, "with router dispatcher [balancing-dispatcher]");
     assert!(slot.is_none(), "configuration rejection left a child registered");
     assert!(accepted.is_ok(), "same name must remain free after router rejection");
     assert_eq!(rejected_starts.load(Ordering::SeqCst), 0);
@@ -1064,7 +1075,7 @@ type RouterCaseProps = fn(&Arc<AtomicUsize>) -> Props;
 #[test]
 fn anonymous_and_weak_child_entries_enforce_router_configuration_rules() {
   let cases: [(&str, RouterCaseProps); 3] = [
-    ("BalancingDispatcher", |starts| {
+    ("with router dispatcher [balancing-dispatcher]", |starts| {
       counting_props(starts).with_router(router_config(PoolKind::RoundRobin, Some("balancing-dispatcher")))
     }),
     ("not configured for routees of", |starts| {
@@ -2074,4 +2085,205 @@ fn a_send_from_the_built_queues_ordering_during_the_move_goes_behind_what_was_ke
   system.run_until_idle();
 
   assert_eq!(*received.lock().unwrap(), vec![1, 3, 2]);
+}
+
+struct ControlAwareActor;
+
+impl Actor for ControlAwareActor {
+  fn mailbox_requirement() -> Option<MailboxRequirement> {
+    Some(MailboxRequirement::ControlAware)
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+struct NoOpCustomRouter;
+
+impl CustomRouterConfig for NoOpCustomRouter {
+  fn create_router(&self) -> Result<Router, ActorError> {
+    Ok(Router::new(Arc::new(RoundRobinRoutingLogic::new()), Vec::new()))
+  }
+}
+
+fn refusal_router_system(custom_paths: &[&str]) -> ActorSystem {
+  let dispatchers = Dispatchers::new(vec![DispatcherConfig { id: "bal".to_string(), kind: DispatcherKind::Balancing }]);
+  let mut settings = DispatchSettings::new();
+  settings.alias_dispatcher("dangling", "not-defined");
+  settings.define_mailbox("plain-unbounded", MailboxDefinition::new(None, None));
+  let registry = CustomRouterRegistry::new()
+    .with_router("custom.NoOp", |_| Ok(Arc::new(NoOpCustomRouter) as Arc<dyn CustomRouterConfig>));
+  let sections = custom_paths.iter().map(|path| {
+    (
+      (*path).to_string(),
+      DeploymentSection { router: RouterSelection::from_setting("custom.NoOp").into(), ..DeploymentSection::empty() },
+    )
+  });
+  let deployer = Deployer::from_sections_with_routers(sections, &registry).expect("valid custom router deployer");
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(settings).with_setup(deployer);
+  ActorSystem::with_setup("RouterRefusals", Arc::new(ChannelBoundary::new()), setup)
+}
+
+fn assert_router_refusal(
+  result: Result<ActorRef, ActorCreationError>,
+  expected_path: &str,
+  expected_head_dispatcher: &str,
+  expected_routee_dispatcher: &str,
+  expected_mailbox: &str,
+  check_source: impl FnOnce(&str, &str),
+) {
+  let error = match result {
+    | Err(ActorCreationError::Configuration(error)) => error,
+    | other => panic!(
+      "expected ConfigurationException for path={expected_path} head={expected_head_dispatcher} routee={expected_routee_dispatcher} mailbox={expected_mailbox}, got {other:?}"
+    ),
+  };
+  let expected_outer = format!(
+    "configuration problem while creating [{expected_path}] with router dispatcher [{expected_head_dispatcher}] and mailbox [{expected_mailbox}] and routee dispatcher [{expected_routee_dispatcher}] and mailbox [{expected_mailbox}]"
+  );
+  assert_eq!(error.to_string(), expected_outer);
+  let source = error.source().expect("router refusal must carry its inner cause").to_string();
+  check_source(expected_path, &source);
+}
+
+fn check_router_refusal_entries(
+  system: &mut ActorSystem,
+  parent: &ActorRef,
+  build: impl Fn() -> Props,
+  head_disp: &str,
+  routee_disp: &str,
+  mailbox: &str,
+  check_source: impl Fn(&str, &str),
+) {
+  let top_path = "fraktor://RouterRefusals/user/router";
+  let child_path = "fraktor://RouterRefusals/user/parent/router";
+  let outside_path = "fraktor://RouterRefusals/user/parent/outside";
+  let weak = system.downgrade();
+
+  assert_router_refusal(
+    system.actor_of_named(build(), "router"),
+    top_path,
+    head_disp,
+    routee_disp,
+    mailbox,
+    &check_source,
+  );
+  let props = build();
+  let in_ctx = in_context(system, parent, move |ctx| ctx.actor_of(props.clone(), "router"));
+  assert_router_refusal(in_ctx, child_path, head_disp, routee_disp, mailbox, &check_source);
+  let outside = weak.try_spawn_child(parent, build(), Some("outside"), SupervisorStrategy::default_strategy());
+  assert_router_refusal(outside, outside_path, head_disp, routee_disp, mailbox, &check_source);
+}
+
+// Covers Pekko `ActorRefProvider.scala:728-762` and `RoutedActorRef.scala:48-53` (#2599):
+// every router refusal inside the `try` carries the router-specific outer text and the
+// inner cause, checking mailboxes before rejecting a `BalancingDispatcher` head.
+#[test]
+fn router_configuration_refusals_use_router_text_and_pekko_order() {
+  let default_disp = DEFAULT_DISPATCHER_ID;
+  let default_mb = "pekko.actor.default-mailbox";
+
+  // Pool, group, and custom routers with undefined mailbox, dangling routee alias, and queue mismatch.
+  let custom_paths = ["/router", "/parent/router", "/parent/outside"];
+  type AttachRouter = fn(Props) -> Props;
+  let kinds: [(&str, &[&str], AttachRouter); 3] = [
+    ("pool", &[], |p| p.with_router(RouterConfig::new(PoolKind::RoundRobin, 1))),
+    ("group", &[], |p| p.with_group_router(GroupRouterConfig::new(GroupKind::RoundRobin, vec!["/user/w".into()]))),
+    ("custom", &custom_paths, |p| p.with_from_config(FromConfig::default())),
+  ];
+
+  for (label, deploy_paths, attach) in &kinds {
+    let mut system = refusal_router_system(deploy_paths);
+    let parent = system.actor_of_named(parent_props(SupervisorStrategy::default_strategy()), "parent").unwrap();
+    system.run_until_idle();
+
+    check_router_refusal_entries(
+      &mut system,
+      &parent,
+      || attach(Props::empty().with_mailbox("missing")),
+      default_disp,
+      default_disp,
+      "missing",
+      |_, source| assert_eq!(source, "Mailbox Type [missing] not configured", "{label}: missing mailbox"),
+    );
+    check_router_refusal_entries(
+      &mut system,
+      &parent,
+      || attach(Props::empty().with_dispatcher("dangling")),
+      default_disp,
+      "dangling",
+      default_mb,
+      |_, source| assert!(source.contains("not-defined"), "{label}: dangling routee alias: {source}"),
+    );
+    check_router_refusal_entries(
+      &mut system,
+      &parent,
+      || attach(Props::new(|| ControlAwareActor).with_mailbox("plain-unbounded")),
+      default_disp,
+      default_disp,
+      "plain-unbounded",
+      |_, source| assert!(source.contains("does not fulfill requirement"), "{label}: requirement mismatch: {source}"),
+    );
+  }
+
+  // Pool and group routers with dangling router dispatcher, balancing router dispatcher,
+  // and balancing router dispatcher + undefined mailbox (mailbox checked first).
+  let mut system = refusal_router_system(&[]);
+  let parent = system.actor_of_named(parent_props(SupervisorStrategy::default_strategy()), "parent").unwrap();
+  system.run_until_idle();
+  type BuildHeadRouter = fn(&str) -> Props;
+  let head_kinds: [(&str, BuildHeadRouter); 2] = [
+    ("pool", |d| Props::empty().with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(d))),
+    ("group", |d| {
+      Props::empty().with_group_router(
+        GroupRouterConfig::new(GroupKind::RoundRobin, vec!["/user/w".into()]).with_router_dispatcher(d),
+      )
+    }),
+  ];
+
+  for (label, build_with_head) in &head_kinds {
+    check_router_refusal_entries(
+      &mut system,
+      &parent,
+      || build_with_head("dangling"),
+      "dangling",
+      default_disp,
+      default_mb,
+      |_, source| assert!(source.contains("not-defined"), "{label}: dangling head alias: {source}"),
+    );
+    check_router_refusal_entries(
+      &mut system,
+      &parent,
+      || build_with_head("bal"),
+      "bal",
+      default_disp,
+      default_mb,
+      |path, source| {
+        let prefix = format!("Configuration for Actor[{path}#");
+        let suffix = "] is invalid - you can not use a 'BalancingDispatcher' as a Router's dispatcher, you can however use it for the routees.";
+        assert!(source.starts_with(&prefix) && source.ends_with(suffix), "{label}: {source}");
+      },
+    );
+    check_router_refusal_entries(
+      &mut system,
+      &parent,
+      || build_with_head("bal").with_mailbox("missing"),
+      "bal",
+      default_disp,
+      "missing",
+      |_, source| assert_eq!(source, "Mailbox Type [missing] not configured", "{label}: bal + missing mailbox"),
+    );
+  }
+
+  // Plain actor error text remains unchanged (`ActorRefProvider.scala:723-725`).
+  let plain = match system.actor_of_named(Props::empty().with_mailbox("missing"), "plain") {
+    | Err(ActorCreationError::Configuration(error)) => error,
+    | other => panic!("expected plain ConfigurationException, got {other:?}"),
+  };
+  assert_eq!(
+    plain.to_string(),
+    "configuration problem while creating [fraktor://RouterRefusals/user/plain] with dispatcher [pekko.actor.default-dispatcher] and mailbox [missing]"
+  );
+  assert_eq!(plain.source().unwrap().to_string(), "Mailbox Type [missing] not configured");
 }

@@ -36,7 +36,7 @@ use fraktor_actor_kernel_domain::routing::effective_pool_size_change;
 use super::{
   child_names::ChildNames,
   dispatcher_mailbox::{BuiltMailbox, DispatcherLookup},
-  executor_value::{ExecutorState, SharedTables, CONFIGURATION_CAUSE},
+  executor_value::{SharedTables, CONFIGURATION_CAUSE},
   spawn::{Draft, NewActor, SpawnOrigin},
 };
 use crate::kernel::actor::actor_path::ActorPath;
@@ -52,7 +52,6 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::Terminated;
-use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use crate::kernel::message::Message;
 use crate::kernel::routing::consistent_hashing::ConsistentHashMapping;
@@ -448,34 +447,6 @@ impl SharedTables {
         "Configuration missing for router [{path}] in 'pekko.actor.deployment' section."
       )),
     )
-  }
-
-  pub(super) fn verify_router_dispatcher(
-    state: &ExecutorState,
-    head: Option<&str>,
-    routee: Option<&str>,
-    mailbox: &str,
-    path: &ActorPath,
-  ) -> Result<(), ConfigurationException> {
-    let resolved = match Self::lookup_dispatcher_in(state, head) {
-      | DispatcherLookup::Configured(dispatcher) => dispatcher.id,
-      | DispatcherLookup::Undefined => {
-        let routee_dispatcher = Self::effective_dispatcher(routee);
-        return Err(ConfigurationException::new(format!(
-          "Dispatcher [{routee_dispatcher}] not configured for router of {path}"
-        )));
-      },
-      | DispatcherLookup::Broken(error) => {
-        let head = head.unwrap_or(DEFAULT_DISPATCHER_ID);
-        return Err(Self::configuration_problem(path, head, mailbox, error.to_string()));
-      },
-    };
-    if state.dispatchers.kind_of(resolved) == Some(DispatcherKind::Balancing) {
-      return Err(ConfigurationException::new(format!(
-        "Configuration for {path} is invalid - you can not use a 'BalancingDispatcher' as a Router's dispatcher, you can however use it for the routees."
-      )));
-    }
-    Ok(())
   }
 
   /// Spawns one routee of the pool `head`: the deployment registered for
