@@ -5342,10 +5342,14 @@ impl SharedTables {
   /// an actor or delivered an envelope.
   pub(super) fn run_task(&self, taken: ReadyTask<ActorCell>, budget: Option<Throughput>) -> bool {
     let (task, turn) = taken;
+    let is_user_boundary_snapshot = task.is_user_boundary_snapshot();
     let (share, task) = task.into_parts();
     let Some(mut in_run) = InRunGuard::try_enter(self) else {
       drop(turn);
       drop(share);
+      if is_user_boundary_snapshot {
+        self.manual.note_user_boundary_snapshot_done();
+      }
       // The system has closed, and its close did not find the task in the list.
       match task {
         | ManualTask::Envelope(envelope) if self.delivers_on_pool() => self.route_to_dead_letters(envelope),
@@ -5359,10 +5363,9 @@ impl SharedTables {
     // 3. `in_run` drops last, leaving the run frame after the system is marked.
     let fatal = FatalOnUnwind::delivery(self);
     let turn = turn;
-    let is_envelope = matches!(task, ManualTask::Envelope(_));
     let delivered = self.run_in_frame(task, budget);
-    if is_envelope && self.settle_attention.needs_settle() {
-      self.inner.with(|s| s.lifecycle.note_user_boundary_envelope_done());
+    if is_user_boundary_snapshot {
+      self.manual.note_user_boundary_snapshot_done();
     }
     let turn_ready = turn.is_some_and(Turn::finish);
     let run_ready = in_run.leave();
@@ -6011,7 +6014,7 @@ impl SharedTables {
           // the stage is complete then.
           if idle {
             if end.stage == EndStage::UserBranch {
-              self.inner.with(|s| s.lifecycle.set_user_boundary_remaining(0));
+              self.manual.clear_user_boundary_snapshots();
             }
             self.stop_again(end.stage);
           }
@@ -6149,12 +6152,11 @@ impl SharedTables {
     }
     if self.inner.with(|s| s.lifecycle.start_user_boundary_drain()) {
       self.drain_boundary_snapshot_for_user_end();
-      let pending = self.manual.pending_envelopes();
-      if pending > 0 {
-        self.inner.with(|s| s.lifecycle.set_user_boundary_remaining(pending));
-      }
+      self.manual.mark_user_boundary_snapshot();
+      self.inner.with(|s| s.lifecycle.finish_user_boundary_snapshot());
     }
-    self.inner.with(|s| s.lifecycle.user_boundary_remaining() == 0)
+    self.inner.with(|s| s.lifecycle.is_user_boundary_snapshot_ready())
+      && !self.manual.has_pending_user_boundary_snapshots()
   }
 
   /// Moves a bounded snapshot of envelopes currently waiting at the boundary

@@ -89,11 +89,11 @@ pub(in super::super) struct SystemLifecycle {
   // The end of `/user`, while `/system` has yet to take that message.
   user_end: Option<Message>,
   // Whether the one-time snapshot of hand-driven boundary envelopes waiting
-  // for `/user` has been moved into the manual queue (#2611).
+  // for `/user` has been started (#2611).
   user_boundary_drained: bool,
-  // How many snapshot envelopes remain to be delivered before `/user` hands
-  // off to `/system` (#2611).
-  user_boundary_remaining: usize,
+  // Whether the one-time boundary snapshot has been moved and marked in the
+  // manual queue (#2611).
+  user_boundary_snapshot_ready: bool,
   termination_order: TerminationOrder,
   termination_reserved: bool,
   end_requested: bool,
@@ -150,7 +150,7 @@ impl SystemLifecycle {
       system_guardian_phase: SystemGuardianPhase::Active,
       user_end: None,
       user_boundary_drained: false,
-      user_boundary_remaining: 0,
+      user_boundary_snapshot_ready: false,
       termination_order: TerminationOrder::UserFirst,
       termination_reserved: false,
       end_requested: false,
@@ -272,8 +272,8 @@ impl SystemLifecycle {
     mem::replace(&mut self.user_end, end)
   }
 
-  /// Records that `/user`'s end has taken its one-time boundary snapshot,
-  /// returning `true` only on the first call (#2611).
+  /// Records that `/user`'s end has started taking its one-time boundary
+  /// snapshot, returning `true` only on the first call (#2611).
   pub(in super::super) const fn start_user_boundary_drain(&mut self) -> bool {
     if self.user_boundary_drained {
       return false;
@@ -282,22 +282,16 @@ impl SystemLifecycle {
     true
   }
 
-  /// Sets how many snapshot envelopes remain before `/user` hands off to
-  /// `/system` (#2611).
-  pub(in super::super) const fn set_user_boundary_remaining(&mut self, remaining: usize) {
-    self.user_boundary_remaining = remaining;
+  /// Records that `/user`'s one-time boundary snapshot has been moved into the
+  /// manual queue and marked for delivery (#2611).
+  pub(in super::super) const fn finish_user_boundary_snapshot(&mut self) {
+    self.user_boundary_snapshot_ready = true;
   }
 
-  /// Notes that one envelope has been delivered during `/user`'s boundary
-  /// drain (#2611).
-  pub(in super::super) const fn note_user_boundary_envelope_done(&mut self) {
-    self.user_boundary_remaining = self.user_boundary_remaining.saturating_sub(1);
-  }
-
-  /// Returns how many snapshot envelopes remain before `/user` hands off to
-  /// `/system` (#2611).
-  pub(in super::super) const fn user_boundary_remaining(&self) -> usize {
-    self.user_boundary_remaining
+  /// Returns whether `/user`'s one-time boundary snapshot has been moved and
+  /// marked in the manual queue (#2611).
+  pub(in super::super) const fn is_user_boundary_snapshot_ready(&self) -> bool {
+    self.user_boundary_snapshot_ready
   }
 
   /// Returns whether the end of `/user` is on its way to the system guardian.
