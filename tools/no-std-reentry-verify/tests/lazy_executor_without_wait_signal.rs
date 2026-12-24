@@ -31,8 +31,15 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, executor::ShardBoundary, message::Envelope};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_system::ActorSystem,
+    setup::{ActorSystemSetup, ClockSetup},
+  },
+  executor::ShardBoundary,
+  message::Envelope,
+};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 // Links the host this crate defines.
 use no_std_reentry_verify as _;
 
@@ -120,6 +127,14 @@ impl ShardBoundary for FactoryBoundary {
   }
 }
 
+struct FixedClock;
+
+impl Clock for FixedClock {
+  fn monotonic(&self) -> Duration {
+    Duration::ZERO
+  }
+}
+
 #[test]
 fn a_task_submitted_while_the_executor_is_made_runs_on_the_executor_installed_first() {
   let (entered_tx, entered) = mpsc::channel();
@@ -133,7 +148,12 @@ fn a_task_submitted_while_the_executor_is_made_runs_on_the_executor_installed_fi
     entered: Mutex::new(entered_tx),
     release: Mutex::new(release_rx),
   });
-  let system = ActorSystem::new("LazyWithoutWaitSignal", Arc::new(FactoryBoundary { factory: Arc::clone(&factory) }));
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(FixedClock)));
+  let system = ActorSystem::with_setup(
+    "LazyWithoutWaitSignal",
+    Arc::new(FactoryBoundary { factory: Arc::clone(&factory) }),
+    setup,
+  );
   let context = system.execution_context();
 
   let first_context = Arc::clone(&context);

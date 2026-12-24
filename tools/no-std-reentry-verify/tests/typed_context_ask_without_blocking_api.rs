@@ -429,16 +429,14 @@ fn an_ask_that_times_out_before_its_request_is_made_names_no_request() {
 }
 
 // `scheduleOnce` throws out of `PromiseActorRef.apply`, before the request is
-// made (`AskSupport.scala:728`). The asker learns it by its outcome here.
+// made (`AskSupport.scala:728`), so `context.ask` panics synchronously before
+// calling `create_request`.
 #[test]
 fn an_ask_without_a_timeout_makes_no_request() {
   let closed = Arc::new(HandScheduler { closed: true, ..HandScheduler::default() });
   let asked = Asked::start_with(closed.setup(), "ask-is-refused", responder(), |reply_to| Question { reply_to });
 
-  let seen = asked.seen.lock().clone();
-  assert_eq!(seen.len(), 2, "{seen:?}");
-  assert_eq!(seen[0], "asked");
-  assert!(seen[1].starts_with("failed: Ask could not be scheduled on [Actor["), "{seen:?}");
+  asked.assert_seen(&["panicked"]);
   assert!(asked.reply_to.lock().is_none(), "the request was made");
   asked.assert_dead(&[]);
 }
