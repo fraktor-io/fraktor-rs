@@ -361,16 +361,21 @@ fn a_reserved_end_waits_for_the_next_run_that_a_calling_thread_has_in_hand() {
 /// and lets its mailbox fail when the actor has handled the message. The failure
 /// asks for a fatal shutdown, and the send catches it, as `sendMessage` does
 /// (`actor/dungeon/Dispatch.scala:136-148,172-179`).
-pub(super) fn fail_a_delivery(actor: &ActorRef) {
+pub(super) fn fail_a_delivery(executor: &Executor, actor: &ActorRef) {
   after_the_last_look(|| panic::resume_unwind(Box::new("the mailbox fails on purpose")));
-  let sent = panic::catch_unwind(AssertUnwindSafe(|| actor.tell("message", actor.no_sender())));
+  let sent = panic::catch_unwind(AssertUnwindSafe(|| {
+    Executor::lend(executor, |e| {
+      let _frame = InRunGuard::try_enter(e);
+      actor.tell("message", actor.no_sender());
+    });
+  }));
   assert!(sent.is_ok(), "the failure of the mailbox does not reach the sender");
 }
 
 /// Lets another thread [fail a delivery](fail_a_delivery) to `actor`.
-fn fail_a_delivery_on_another_thread(actor: &ActorRef) {
-  let actor = actor.clone();
-  thread::spawn(move || fail_a_delivery(&actor)).join().expect("the other thread sends its message");
+fn fail_a_delivery_on_another_thread(executor: &Arc<Executor>, actor: &ActorRef) {
+  let (executor, actor) = (Arc::clone(executor), actor.clone());
+  thread::spawn(move || fail_a_delivery(&executor, &actor)).join().expect("the other thread sends its message");
 }
 
 /// Lets the calling thread give up the fatal shutdown that it drives, once the
@@ -402,7 +407,7 @@ fn a_fatal_shutdown_does_not_wait_for_the_next_run_that_its_driver_has_in_hand()
   let (executor, late, note) = (Arc::clone(&bench.executor), own.clone(), Rc::clone(&given_up));
   after_the_last_look(move || {
     late.tell("late", late.no_sender());
-    fail_a_delivery_on_another_thread(&failing);
+    fail_a_delivery_on_another_thread(&executor, &failing);
     assert!(!end_has_started(&executor), "the shutdown waits for the run of this thread");
     note.replace(Some(give_up_an_endless_drive()));
   });
@@ -427,7 +432,7 @@ fn a_fatal_shutdown_does_not_wait_for_a_run_that_waits_for_its_driver() {
   let (frames, executor, late, note) =
     (Arc::clone(&bench.executor), Arc::clone(&bench.executor), own.clone(), Rc::clone(&waiting));
   after_the_last_look(move || {
-    fail_a_delivery_on_another_thread(&failing);
+    fail_a_delivery_on_another_thread(&executor, &failing);
     StopPoint::arm(
       move || !in_a_run_frame(&frames),
       move || {
@@ -681,4 +686,89 @@ fn fatal_run_end_orders_turn_mark_and_frame_across_all_paths() {
   }));
   assert!(bench.executor.is_terminated(), "system terminated after fatal drop");
   assert_eq!(callbacks.load(Ordering::Acquire), 1, "termination callback must run exactly once");
+}
+
+// #2658: A panic leaving a calling-thread run on the thread of an external
+// sender must release the actor's `ctdLock`, return the panic to the sender,
+// and leave the system open (`CallingThreadDispatcher.scala:258-338`,
+// `ActorSystem.scala:875-898,926-927`). When the sender is itself an actor
+// inside a system run, the system still terminates fatally.
+#[test]
+fn calling_thread_sender_panic_leaves_system_open_and_releases_lock() {
+  // 1. External sender on a system without a failure catcher: panic reaches
+  // the sender, lock is released, and the system stays open.
+  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals));
+  let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
+  let setup = ActorSystemSetup::empty()
+    .with_setup(prerequisites)
+    .with_setup(Dispatchers::new(vec![calling_thread]));
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
+  let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "CallingThreadSenderPanic")));
+  let parts = SystemParts::new("CallingThreadSenderPanic", &boundary, &setup, None);
+  let executor = Arc::new_cyclic(|own| {
+    let fatal = FatalErrorSettings::new(false);
+    Executor::new_for_system(root, boundary, parts, None, fatal, &setup, None, own.clone(), None)
+  });
+
+  struct PanicOnce {
+    should_panic: Arc<AtomicBool>,
+    received: Arc<AtomicUsize>,
+  }
+  impl Actor for PanicOnce {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      if self.should_panic.swap(false, Ordering::AcqRel) {
+        panic!("calling-thread sender panic");
+      }
+      self.received.fetch_add(1, Ordering::AcqRel);
+      Ok(())
+    }
+  }
+
+  let should_panic = Arc::new(AtomicBool::new(true));
+  let received = Arc::new(AtomicUsize::new(0));
+  let actor = executor
+    .try_spawn_user(
+      Props::new({
+        let should_panic = Arc::clone(&should_panic);
+        let received = Arc::clone(&received);
+        move || PanicOnce { should_panic: Arc::clone(&should_panic), received: Arc::clone(&received) }
+      })
+      .with_dispatcher(CALLING_THREAD),
+      None,
+    )
+    .unwrap();
+  executor.run_until_idle();
+
+  let panicked = panic::catch_unwind(AssertUnwindSafe(|| {
+    actor.tell("boom", actor.no_sender());
+  }));
+  assert!(panicked.is_err(), "panic must reach the external sender");
+  assert!(!executor.is_terminated(), "system must stay open after external sender panic");
+  assert!(!executor.fatal.load(Ordering::Acquire), "system must not be marked fatal");
+
+  // Another thread can immediately send to the same actor (ctdLock was released).
+  let actor_other = actor.clone();
+  thread::spawn(move || {
+    actor_other.tell("after", actor_other.no_sender());
+  })
+  .join()
+  .expect("ctdLock must be released before panic reaches sender");
+  assert_eq!(received.load(Ordering::Acquire), 1, "actor continues serving after external sender panic");
+
+  // 2. Sender is itself an actor inside a system run: system still terminates fatally.
+  struct ForwardingSender(ActorRef);
+  impl Actor for ForwardingSender {
+    fn receive(&mut self, _: &mut ActorContext<'_>, msg: Message) -> Result<(), ActorError> {
+      self.0.tell(msg, self.0.no_sender());
+      Ok(())
+    }
+  }
+  should_panic.store(true, Ordering::Release);
+  let sender_actor = executor.try_spawn_user(Props::new(move || ForwardingSender(actor.clone())), None).unwrap();
+  executor.run_until_idle();
+  sender_actor.tell("trigger", sender_actor.no_sender());
+  let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+    Executor::drain(&executor, |e| e.run_until_idle());
+  }));
+  assert!(executor.is_terminated(), "fatal panic inside a system run must still terminate the system");
 }
