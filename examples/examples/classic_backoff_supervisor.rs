@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSet
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::PoisonPill;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor;
@@ -217,9 +217,9 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let clock = Arc::new(ManualClock::new());
   let setup = ActorSystemSetup::empty()
     .with_setup(SchedulerSettings::new(TICK_STEP).with_ticks_per_wheel(64))
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
     .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut system = ActorSystem::with_setup("classic-backoff-supervisor", Arc::new(ChannelBoundary::new()), setup);
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
 
   run_on_stop(&mut system, &clock, out)?;
   run_on_failure(&mut system, &clock, out)?;

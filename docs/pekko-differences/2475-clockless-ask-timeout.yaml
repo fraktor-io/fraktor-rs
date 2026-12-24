@@ -1,0 +1,16 @@
+category: Temporary (goes when every system has a clock)
+topic: A timed ask on a system without a monotonic clock
+pekko_source: >-
+  No system of Pekko is without a clock. PromiseActorRef.apply reserves the ask deadline on the
+  system's scheduler via scheduleOnce:
+  actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-747
+current_behavior: >-
+  On a system whose boundary provides no monotonic clock and whose setup supplies neither a
+  ClockSetup nor a custom SchedulerSetup, LightArrayRevolverScheduler refuses delayed tasks
+  with ScheduleError::SchedulerShutDown ("cannot schedule delayed task without a monotonic clock"),
+  so a timed ask fails at creation instead of hanging forever without a ticking wheel.
+issue: '#2504'
+resolution_plan: >-
+  Once ActorSystem creation refuses a boundary without a monotonic clock (as in Pekko), no system
+  is without a clock and this entry is deleted.
+status: open

@@ -423,10 +423,11 @@ fn ask_pattern_fails_at_call_when_asked_system_scheduler_is_closed() {
   let scheduler = kit.system().scheduler();
   let target: TestProbe<Msg> = kit.create_test_probe();
   let target_ref = target.actor_ref().clone();
-  kit.shutdown_test_kit();
+  kit.system().classic().scheduler().close();
 
   let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
     let _ = ask_foo(&target_ref, Duration::from_secs(5), scheduler.as_ref(), "closed");
   }));
   assert!(panicked.is_err(), "AskPattern::ask must fail at call when the scheduler is shut down");
+  kit.shutdown_test_kit();
 }

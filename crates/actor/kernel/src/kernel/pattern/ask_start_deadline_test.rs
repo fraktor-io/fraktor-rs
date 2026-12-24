@@ -187,6 +187,7 @@ fn a_stop_of_the_address_cancels_the_reservation() {
   let mut ask = Started::new();
   let replier = ask.replier.as_ref().unwrap().clone();
   drop(replier.send_system_message(SystemMessage::Terminate));
+  drop(replier);
   ask.rig.system.run_until_idle();
   assert_eq!(ask.rig.armed(), 0, "stopping the reply address cancels the reservation");
   ask.assert_released();
@@ -194,8 +195,9 @@ fn a_stop_of_the_address_cancels_the_reservation() {
 
 #[test]
 fn the_end_of_the_asked_system_discards_the_reservation() {
-  let ask = Started::new();
+  let mut ask = Started::new();
   drop(ask.rig.system.terminate());
+  ask.rig.system.run_until_idle();
   assert_eq!(ask.rig.armed(), 0, "closing the scheduler discards pending ask deadlines");
   assert!(!ask.future.as_ref().unwrap().is_completed(), "terminating the system leaves a pending ask pending");
   ask.assert_released();

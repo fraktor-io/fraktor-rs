@@ -17,9 +17,15 @@
 //! Standalone request-reply (`ask` and `ask_with_status`) from outside a typed actor.
 
 use alloc::sync::Arc;
-use core::{any, time::Duration};
+use core::{
+  any,
+  future::Future,
+  pin::Pin,
+  task::{Context, Poll, Waker},
+  time::Duration,
+};
 
-use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
+use fraktor_actor_kernel::kernel::{actor::scheduler::ScheduleError, pattern::AskError, timing::timeout::Timeout};
 
 use crate::{
   actor_ref::ActorRef,
@@ -45,7 +51,9 @@ impl AskPattern {
   ///
   /// # Panics
   ///
-  /// Panics if `target` is not backed by a kernel actor reference (`AskPattern.scala:123-126`).
+  /// Panics if `target` is not backed by a kernel actor reference (`AskPattern.scala:123-126`)
+  /// or if the asked system's scheduler refuses the timeout reservation
+  /// (`AskSupport.scala:728`, `LightArrayRevolverScheduler.scala:188-210`).
   /// A panic of `create_request` reaches the caller, sends nothing and leaves
   /// the reply reference to the timeout.
   pub fn ask<Req: 'static, Res: Clone + Send + 'static>(
@@ -57,7 +65,7 @@ impl AskPattern {
     let classic_target = target.classic_ref().unwrap_or_else(|| {
       panic!("AskPattern only supports references backed by a kernel actor, got [{}]", target.path())
     });
-    let ask = classic_target.ask_with_reply_to_via(
+    let mut ask = classic_target.ask_with_reply_to_via(
       Timeout::new(timeout),
       any::type_name::<Req>(),
       |replier| {
@@ -66,8 +74,14 @@ impl AskPattern {
       },
       |request| target.tell(request),
     );
-    if let Some(refusal) = ask.scheduler_refusal() {
-      panic!("{refusal}");
+    if ask.is_completed() {
+      if let Poll::Ready(Err(AskError::Failed(cause))) =
+        Pin::new(&mut ask).poll(&mut Context::from_waker(Waker::noop()))
+      {
+        if cause.is::<ScheduleError>() {
+          panic!("{cause}");
+        }
+      }
     }
     TypedAskFuture::new(ask)
   }
@@ -81,7 +95,8 @@ impl AskPattern {
   ///
   /// # Panics
   ///
-  /// Panics if `target` is not backed by a kernel actor reference.
+  /// Panics if `target` is not backed by a kernel actor reference or if the
+  /// asked system's scheduler refuses the timeout reservation.
   pub fn ask_with_status<Req: 'static, Res: Clone + Send + 'static>(
     target: &ActorRef<Req>,
     timeout: Duration,

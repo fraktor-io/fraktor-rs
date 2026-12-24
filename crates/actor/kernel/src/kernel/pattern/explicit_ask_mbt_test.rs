@@ -19,8 +19,9 @@
 //! and against the explicit ask on behalf of a sender
 //! (`ask_with_reply_to_and_sender`), whose failures name the sender (#1304).
 
+use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::any::{type_name, Any};
 use core::fmt;
@@ -39,22 +40,28 @@ use spin::Mutex;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelection;
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::scheduler::ScheduleError;
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::Status;
 use crate::kernel::event::EventClass;
-use crate::kernel::message::Message;
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{AskError, AskFuture, NonPositiveAskTimeoutError};
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, dilated, ChannelBoundary, RunMutant};
 use crate::kernel::timing::timeout::Timeout;
+use fraktor_actor_port::supervision::FailureCatcher;
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::WakeSignal;
 
 const SPEC: &str = "../../crates/actor/bundle/specs/interface/explicit_ask_contract.qnt";
 const SEED: &str = "0x1776";
@@ -145,9 +152,67 @@ struct Fixture {
   sender: Option<ActorRef>,
 }
 
+struct StdThreadSpawner;
+
+impl ThreadSpawner for StdThreadSpawner {
+  fn spawn(&self, name: &str, body: Box<dyn FnOnce() + Send>) -> ActorResult<(), NoThread> {
+    thread::Builder::new()
+      .name(String::from(name))
+      .spawn(body)
+      .map(|_| ())
+      .map_err(|error| NoThread::new(Box::new(error)))
+  }
+}
+
+struct ThreadedBoundary(ChannelBoundary);
+
+impl ShardBoundary for ThreadedBoundary {
+  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
+    self.0.failure_catcher()
+  }
+
+  fn exit_on_fatal_error(&self) {
+    self.0.exit_on_fatal_error();
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.0.monotonic_time()
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::new(StdThreadSpawner))
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.0.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.0.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.0.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.0.has_pending()
+  }
+
+  fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
+    self.0.wake_signal()
+  }
+
+  fn close(&self) {
+    self.0.close();
+  }
+}
+
 impl Fixture {
   fn start() -> Result<Self> {
-    let mut system = ActorSystem::new("ExplicitAskMBT", Arc::new(ChannelBoundary::new()));
+    let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(Duration::from_millis(10)));
+    let mut system =
+      ActorSystem::with_setup("ExplicitAskMBT", Arc::new(ThreadedBoundary(ChannelBoundary::new())), setup);
     let dead_letters = Arc::new(Mutex::new(0));
     let counted = dead_letters.clone();
     let listener = system.function_ref("dead-letters", move |_: Option<&ActorRef>, message: Message| {

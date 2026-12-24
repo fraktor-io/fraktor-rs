@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSet
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::supervision::Directive;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureKind;
@@ -88,9 +88,9 @@ impl BackoffWorld {
     let clock = Arc::new(ManualClock::new());
     let setup = ActorSystemSetup::empty()
       .with_setup(SchedulerSettings::new(TICK_STEP).with_ticks_per_wheel(64))
+      .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
       .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
     let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     Self { system, clock }
   }
 

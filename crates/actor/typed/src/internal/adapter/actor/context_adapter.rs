@@ -24,7 +24,10 @@ use core::{
   convert::Infallible,
   error::Error,
   fmt,
+  future::Future,
+  pin::Pin,
   sync::atomic::{AtomicBool, Ordering},
+  task::{Context, Poll, Waker},
   time::Duration,
 };
 
@@ -34,6 +37,7 @@ use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
@@ -108,14 +112,20 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
   ) {
     let no_sender = self.classic.dead_letters();
     let anchor = request.target().classic_ref().unwrap_or_else(|| self.classic.self_ref());
-    let ask = anchor.ask_with_reply_to_via(
+    let mut ask = anchor.ask_with_reply_to_via(
       Timeout::new(timeout),
       request.request_type_name(),
       |replier| request.create(ActorRef::new(Arc::new(ErasedClassicRef::new(replier, no_sender, tell_erased)))),
       |send| drop(send()),
     );
-    if let Some(refusal) = ask.scheduler_refusal() {
-      panic!("{refusal}");
+    if ask.is_completed() {
+      if let Poll::Ready(Err(AskError::Failed(cause))) =
+        Pin::new(&mut ask).poll(&mut Context::from_waker(Waker::noop()))
+      {
+        if cause.is::<ScheduleError>() {
+          panic!("{cause}");
+        }
+      }
     }
     ask.on_complete(move |outcome| {
       on_complete(match outcome {

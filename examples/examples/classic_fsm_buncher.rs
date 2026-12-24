@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason;
 use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
 use fraktor_actor_kernel::kernel::actor::fsm::StateTimeout;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::PoisonPill;
 use fraktor_actor_kernel::kernel::actor::Props;
@@ -142,10 +142,11 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let (tx, rx) = mpsc::channel();
   let log = Arc::new(Mutex::new(tx));
 
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let mut system = ActorSystem::with_setup("classic-fsm-buncher", Arc::new(ChannelBoundary::new()), setup);
   let clock = ControlledClock::new();
-  system.set_clock(Arc::new(clock.clone()));
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(ClockSetup::new(Arc::new(clock.clone())));
+  let mut system = ActorSystem::with_setup("classic-fsm-buncher", Arc::new(ChannelBoundary::new()), setup);
 
   let batch_log = Arc::clone(&log);
   let target = system.function_ref("batch-target", move |_: Option<&ActorRef>, message: Message| {

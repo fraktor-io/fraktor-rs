@@ -38,7 +38,7 @@ use super::AskDeadline;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::scheduler::{
   Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
@@ -208,10 +208,6 @@ impl ManualSystem {
   pub(super) fn drive(&self) {
     while self.scheduler.next_tick() == TickOutcome::Advanced {}
   }
-
-  pub(super) fn tick_once(&self) {
-    let _ = self.scheduler.next_tick();
-  }
 }
 
 /// Shares the sender an ask used, so a test can reply to it.
@@ -345,11 +341,11 @@ fn death_watch_notification_to_ended_reply_address_goes_to_dead_letters_with_dea
   let dead = Arc::new(Mutex::new(Vec::new()));
   let recorded = Arc::clone(&dead);
   let listener = rig.system.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
-    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+    if let Some(letter) = message.downcast_ref::<SuppressedDeadLetter>() {
       recorded.lock().unwrap().push(letter.clone());
     }
   });
-  assert!(rig.system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+  assert!(rig.system.event_stream().subscribe(Some(listener), EventClass::of::<SuppressedDeadLetter>()));
 
   let ask_sender = AskSender::default();
   let captured = ask_sender.clone();
@@ -475,4 +471,43 @@ fn timeout_dispatches_pipe_to_on_dispatcher_instead_of_scheduler_thread() {
   observer.run_until_idle();
   assert_eq!(seen.lock().unwrap().len(), 1);
   assert!(is_timed_out_failure(&seen.lock().unwrap()[0]));
+}
+
+#[test]
+fn refused_expiry_does_not_clear_watchers_or_wedge_later_reply() {
+  use crate::kernel::pattern::temporary_reply::{ReplyOutcome, TemporaryReply};
+
+  let mut rig = ManualSystem::new("AskRefusedExpiry");
+  let ask_sender = AskSender::default();
+  let captured = ask_sender.clone();
+  let responder =
+    rig.system.function_ref("responder", move |sender: Option<&ActorRef>, _: Message| captured.set(sender));
+  let notices = Arc::new(Mutex::new(0_usize));
+  let noticed = Arc::clone(&notices);
+  let watcher = rig.system.function_ref("watcher", move |_: Option<&ActorRef>, _: Message| {
+    *noticed.lock().unwrap() += 1;
+  });
+
+  let deadline = AskDeadline::from_timeout(Timeout::new(TIMEOUT), &responder, "&str", None);
+  let slot = Arc::new(super::new_slot(super::AskState::new(deadline)));
+  let sink = super::AskSink { slot: Arc::clone(&slot), asked_system: None };
+  let reply = TemporaryReply::new(sink);
+  let address = rig.system.function_ref("temp-addr", |_: Option<&ActorRef>, _: Message| {});
+  TemporaryReply::route_system_message(
+    Some(&reply),
+    SystemMessage::Watch { watchee: address.clone(), watcher },
+    address.clone(),
+  );
+
+  // Mark system terminated in the ask lifecycle so expiry is refused.
+  slot.with(|state| {
+    assert!(state.lifecycle.terminate_system());
+  });
+  let cause = AskTimeoutException::timed_out(&responder, TIMEOUT, "&str", None);
+  assert!(reply.try_finish(ReplyOutcome::TimedOut(cause)).is_err(), "expiry after system termination must be refused");
+
+  // A subsequent reply must still succeed and notify the retained watcher.
+  assert!(reply.try_finish(ReplyOutcome::Reply(Message::new("late-ok"))).is_ok());
+  assert_eq!(*notices.lock().unwrap(), 1, "retained watcher must still be notified by the later reply");
+  assert!(ask_sender.sender.lock().unwrap().is_none());
 }

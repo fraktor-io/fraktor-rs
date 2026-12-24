@@ -17,7 +17,6 @@
 //! A system with a journal actor that only the replay drives, so that nothing happens
 //! between two steps.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
   mem,
   sync::{
@@ -30,8 +29,12 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, error::IllegalStateException, setup::ActorSystemSetup,
-    supervision::ActorError, Actor, ActorContext, Props,
+    actor_ref::ActorRef,
+    actor_system::ActorSystem,
+    error::IllegalStateException,
+    setup::{ActorSystemSetup, ClockSetup},
+    supervision::ActorError,
+    Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
   message::{Envelope, Message},

@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSet
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::Clock;
 use fraktor_examples::{
   classic_iot_tutorial::{DeviceMessage, IotActors, ManagerMessage, TemperatureReading},
@@ -169,12 +169,12 @@ fn run_tutorial_3_and_4(out: &mut dyn Write) -> io::Result<()> {
 
 fn run_tutorial_5(out: &mut dyn Write) -> io::Result<()> {
   writeln!(out, "[tutorial-5] device group query timeout aggregation")?;
+  let clock = Arc::new(ManualClock(AtomicU64::new(0)));
   let setup = ActorSystemSetup::empty()
     .with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32))
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
     .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut system = ActorSystem::with_setup("iot-query", Arc::new(ChannelBoundary::new()), setup);
-  let clock = Arc::new(ManualClock(AtomicU64::new(0)));
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
 
   let d1 = system.actor_of(IotActors::device_props("group-q", "device-1"));
   let d2 = system.actor_of(IotActors::device_props("group-q", "device-2"));

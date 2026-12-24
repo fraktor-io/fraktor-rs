@@ -17,7 +17,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSet
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_examples::{
   classic_aggregator::{AggregatedQuotes, Aggregator, Quote, RequestQuote},
@@ -36,12 +36,12 @@ struct Step {
 }
 
 fn setup() -> (ActorSystem, NoStdClock) {
+  let clock = NoStdClock::new();
   let setup = ActorSystemSetup::empty()
     .with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64))
+    .with_setup(ClockSetup::new(Arc::new(clock.clone())))
     .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let system = ActorSystem::with_setup("classic-quotes", Arc::new(ChannelBoundary::new()), setup);
-  let clock = NoStdClock::new();
-  system.set_clock(Arc::new(clock.clone()));
   (system, clock)
 }
 

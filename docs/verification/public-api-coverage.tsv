@@ -3597,7 +3597,6 @@ pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::await_result(&self, max
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::is_completed(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::on_complete(&self, callback: impl FnOnce(Result<Message, AskError>) + Send + 'static)	typed-context-ask
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::pipe_to(&self, recipient: ActorRef)	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::scheduler_refusal(&self) -> Option<String>	typed-context-ask
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::try_await_result(&self, max: Duration) -> Result<Message, AskError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::ErrorMessage::message(&self) -> &str	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::ErrorMessage::new(message: impl Into<String>) -> Self	gap-actor-time

@@ -51,6 +51,7 @@ mod tests;
 
 use alloc::format;
 const SHUTDOWN_MESSAGE: &str = "cannot enqueue after timer shutdown";
+const NO_CLOCK_MESSAGE: &str = "cannot schedule delayed task without a monotonic clock";
 
 /// Where the scheduler logs what its driver and its `close` report.
 pub(crate) type TimerTaskLog = Arc<dyn Fn(SchedulerLogEvent) + Send + Sync>;
@@ -209,6 +210,9 @@ impl SchedulerInner {
     }
     if self.is_closed() {
       return Err(ScheduleError::SchedulerShutDown(String::from(SHUTDOWN_MESSAGE)));
+    }
+    if !self.clock.has_clock() {
+      return Err(ScheduleError::SchedulerShutDown(String::from(NO_CLOCK_MESSAGE)));
     }
 
     check_max_delay(self.tick_duration, delay).map_err(ScheduleError::DelayTooLong)?;
@@ -652,17 +656,6 @@ impl LightArrayRevolverScheduler {
   ) -> Self {
     let clock = SchedulerClock::system_with_clock(boundary, installed_clock);
     Self { inner: Arc::new(SchedulerInner::new(settings, clock, failure_catcher, true)) }
-  }
-
-  /// Creates a new revolving-wheel scheduler with an optional [`FailureCatcher`]
-  /// reading its clock from `boundary`.
-  #[cfg(test)]
-  pub(crate) fn new_with_catcher(
-    settings: SchedulerSettings,
-    boundary: Arc<dyn ShardBoundary>,
-    failure_catcher: Option<Arc<dyn FailureCatcher>>,
-  ) -> Self {
-    Self::new_with_clock(settings, boundary, failure_catcher, None)
   }
 
   /// Returns a handle sharing the same underlying wheel state.

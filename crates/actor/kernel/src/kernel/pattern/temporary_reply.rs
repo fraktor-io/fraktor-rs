@@ -72,11 +72,7 @@ impl<S: ReplySink> TemporaryReply<S> {
   /// `alreadyCompleted` when the promise's `tryComplete` fails
   /// (`pattern/AskSupport.scala` L626-629).
   pub(crate) fn try_finish(&self, outcome: ReplyOutcome) -> Result<(), ReplyOutcome> {
-    let Some(watchers) = self.watchers.with(Option::take) else {
-      return Err(outcome);
-    };
-    self.sink.deliver(outcome, watchers);
-    Ok(())
+    self.sink.try_deliver(outcome, &mut || self.watchers.with(Option::take))
   }
 
   /// Sends a termination notice to each watcher in `watchers`, guarding each

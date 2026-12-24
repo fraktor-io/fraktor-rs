@@ -33,7 +33,12 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
+  actor::{
+    actor_system::ActorSystem,
+    setup::{ActorSystemSetup, ClockSetup},
+    supervision::ActorError,
+    Actor, ActorContext, Props,
+  },
   executor::ShardBoundary,
   message::{Envelope, Message},
 };
@@ -341,8 +346,8 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let boundary = Arc::new(CustomPortBoundary::new(Arc::clone(&wake_signal)));
   let lines = Arc::new(Mutex::new(Vec::new()));
 
-  let mut system = ActorSystem::new("custom-port", boundary);
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
+  let mut system = ActorSystem::with_setup("custom-port", boundary, setup);
 
   let actor_clock = Arc::clone(&clock);
   let actor_lines = Arc::clone(&lines);

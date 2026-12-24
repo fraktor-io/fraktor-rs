@@ -27,7 +27,12 @@ use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
+  actor::{
+    actor_system::ActorSystem,
+    setup::{ActorSystemSetup, ClockSetup},
+    supervision::ActorError,
+    Actor, ActorContext, Props,
+  },
   executor::ShardBoundary,
   message::Message,
   sync::Arc,
@@ -63,8 +68,8 @@ pub fn run_no_std_demo() -> Vec<String> {
   let boundary: Arc<dyn ShardBoundary> = Arc::from(Box::new(NoStdBoundary::new()) as Box<dyn ShardBoundary>);
   let log = Arc::new(Mutex::new(Vec::new()));
 
-  let mut system = ActorSystem::new("no-std-minimal", boundary);
-  system.set_clock(clock_port);
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock_port));
+  let mut system = ActorSystem::with_setup("no-std-minimal", boundary, setup);
 
   let actor_clock = clock.clone();
   let actor_log = Arc::clone(&log);

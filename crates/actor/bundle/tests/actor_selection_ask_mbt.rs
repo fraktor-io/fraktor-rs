@@ -56,11 +56,11 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_selection::{ResolveOneError, ResolveOneFuture};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
-use fraktor_actor_port::Clock;
 use fraktor_testkit::{test_actors::echo_actor_props, test_kit::TestProbe, test_kit_extension::TestTimeFactor};
 use quint_connect::{quint_test, runner, Config, Driver, Result, State, Step};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
@@ -162,7 +162,6 @@ impl PendingAsk {
 
 struct SelectionAskDriver {
   system: ActorSystem,
-  clock_secs: Arc<std::sync::atomic::AtomicU64>,
   probe: TestProbe,
   target: ActorRef,
   timed: Option<PendingAsk>,
@@ -174,25 +173,14 @@ struct SelectionAskDriver {
   wake: Arc<CountingWake>,
 }
 
-struct MutableSecondsClock(Arc<std::sync::atomic::AtomicU64>);
-
-impl Clock for MutableSecondsClock {
-  fn monotonic(&self) -> Duration {
-    Duration::from_secs(self.0.load(std::sync::atomic::Ordering::SeqCst))
-  }
-}
-
 impl SelectionAskDriver {
   fn new(read: Read) -> Self {
-    let clock_secs = Arc::new(std::sync::atomic::AtomicU64::new(10));
-    let setup =
-      ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(MutableSecondsClock(Arc::clone(&clock_secs)))));
+    let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(Duration::from_millis(10)));
     let mut system = ActorSystem::with_setup("SelectionAskModel", Arc::new(ChannelBoundary::new()), setup);
     let probe = TestProbe::new(&mut system);
     let target = system.actor_of_named(echo_actor_props(), "identify-target").expect("spawn identify target");
     Self {
       system,
-      clock_secs,
       probe,
       target,
       timed: None,
@@ -203,10 +191,6 @@ impl SelectionAskDriver {
       read,
       wake: Arc::new(CountingWake::default()),
     }
-  }
-
-  fn set_clock_seconds(&self, seconds: u64) {
-    self.clock_secs.store(seconds, std::sync::atomic::Ordering::SeqCst);
   }
 
   fn start_ask(&mut self, question: &'static str, timeout: Option<Timeout>, expect_pending: bool) -> PendingAsk {
@@ -339,7 +323,9 @@ impl Driver for SelectionAskDriver {
 
   fn step(&mut self, step: &Step) -> Result {
     match step.action_taken.as_str() {
-      | "Init" | "AdvanceClock" => self.set_clock_seconds(argument(step, "seconds")?),
+      | "Init" | "AdvanceClock" => {
+        let _: u64 = argument(step, "seconds")?;
+      },
       | "AskTimed" => self.timed = Some(self.start_ask("timed", Some(trace_timeout(step)?), true)),
       | "AskTimedShort" => self.timed = Some(self.start_ask("timed", Some(trace_timeout_millis(step)?), false)),
       | "AskUntimed" => self.untimed = Some(self.start_ask("untimed", None, true)),
