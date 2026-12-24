@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A `BroadcastHub` whose streams run in actors on threads.
+//! A `BroadcastHub` and a `PartitionHub` whose streams run in actors on threads.
 
 extern crate fraktor_actor;
 
@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  hub::broadcast::{BroadcastHub, BroadcastHubSource},
+  hub::{broadcast::BroadcastHub, partition::PartitionHub},
   interpreter::{Connection, GraphInterpreter},
   materializer::StreamMaterializer,
   operators::{SinkStage, SourceStage},
@@ -147,11 +147,7 @@ fn run(materializer: &StreamMaterializer, upstream: StageLogic, downstream: Stag
   materializer.materialize_interpreter(interpreter, None).expect("hosted");
 }
 
-fn run_hub(
-  materializer: &StreamMaterializer,
-  numbers: Numbers,
-  hub: &BroadcastHub<usize>,
-) -> BroadcastHubSource<usize> {
+fn run_hub<S>(materializer: &StreamMaterializer, numbers: Numbers, hub: &impl SinkStage<Mat = S>) -> S {
   let (env, attributes) = (MaterializationEnv::empty(), Attributes::none());
   let (logic, source) =
     hub.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a hub");
@@ -167,7 +163,7 @@ fn run_hub(
   source
 }
 
-fn run_consumer(materializer: &StreamMaterializer, source: &BroadcastHubSource<usize>, take: usize) -> Downstream {
+fn run_consumer(materializer: &StreamMaterializer, source: &impl SourceStage, take: usize) -> Downstream {
   let (env, attributes) = (MaterializationEnv::empty(), Attributes::none());
   let (logic, _) =
     source.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a consumer");
@@ -194,7 +190,7 @@ fn ends_when_the_actor_stops(name: &str, on_another_island: bool) -> [Option<Res
   let mut system = start_pooled(name);
   let (of_hub, of_consumers) = (materializer(&system), materializer(&system));
   let numbers = Numbers { next: 0, end: 3, completes: false, on_another_island };
-  let source = run_hub(&of_hub, numbers, &BroadcastHub::starting_after(2, 4).expect("a valid buffer size"));
+  let source = run_hub(&of_hub, numbers, &BroadcastHub::<usize>::starting_after(2, 4).expect("a valid buffer size"));
   let consumers = [(); 2].map(|()| run_consumer(&of_consumers, &source, usize::MAX));
   wait_until(&mut system, "every consumer reads", || consumers.iter().all(|c| c.seen().got == [0, 1, 2]));
   assert!(consumers.iter().all(|c| c.seen().end.is_none()), "a consumer ended before its hub");
@@ -233,7 +229,7 @@ fn many_consumers_on_threads_get_every_element_in_order() {
   let materializer = materializer(&system);
   let numbers = Numbers { next: 0, end: ELEMENTS, completes: true, on_another_island: false };
   let source =
-    run_hub(&materializer, numbers, &BroadcastHub::starting_after(CONSUMERS, 8).expect("a valid buffer size"));
+    run_hub(&materializer, numbers, &BroadcastHub::<usize>::starting_after(CONSUMERS, 8).expect("a valid buffer size"));
   let takes = |who: usize| if who.is_multiple_of(3) { 10 + who } else { usize::MAX };
   let consumers: Vec<_> = (0..CONSUMERS).map(|who| run_consumer(&materializer, &source, takes(who))).collect();
   wait_until(&mut system, "every consumer ends", || consumers.iter().all(|c| c.seen().end.is_some()));
@@ -241,6 +237,27 @@ fn many_consumers_on_threads_get_every_element_in_order() {
     let seen = consumer.seen();
     assert_eq!(seen.end, Some(Ok(())), "consumer {who}");
     assert!(seen.got.iter().copied().eq(0..takes(who).min(ELEMENTS)), "consumer {who} got {:?}", seen.got);
+  }
+  materializer.shutdown();
+}
+
+/// `Hub.scala:1391-1398, 1479-1487`: consumers take their elements on many threads while the hub hands out
+/// more. Nobody misses a wakeup, and the hub always hears of room in its small buffer.
+#[test]
+fn many_consumers_on_threads_get_the_elements_that_are_sent_to_them() {
+  const CONSUMERS: usize = 24;
+  const ELEMENTS: usize = 2_400;
+  let mut system = start_pooled("PartitionHubManyConsumers");
+  let materializer = materializer(&system);
+  let numbers = Numbers { next: 0, end: ELEMENTS, completes: true, on_another_island: false };
+  let hub = PartitionHub::new(|size, element: &usize| Ok(Some(element % size)), CONSUMERS, 8);
+  let source = run_hub(&materializer, numbers, &hub.expect("a valid buffer size"));
+  let consumers: Vec<_> = (0..CONSUMERS).map(|_| run_consumer(&materializer, &source, usize::MAX)).collect();
+  wait_until(&mut system, "every consumer ends", || consumers.iter().all(|c| c.seen().end.is_some()));
+  for (who, consumer) in consumers.iter().enumerate() {
+    let seen = consumer.seen();
+    assert_eq!(seen.end, Some(Ok(())), "consumer {who}");
+    assert!(seen.got.iter().copied().eq((who..ELEMENTS).step_by(CONSUMERS)), "consumer {who} got {:?}", seen.got);
   }
   materializer.shutdown();
 }

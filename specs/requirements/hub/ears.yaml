@@ -154,10 +154,43 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1332-1337
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1386
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+- id: EARS-SHB-022
+  parent: SRS-SHB-003
+  pattern: event_driven
+  text: 上流が完了した後、ほかの消費者が残りを読んでいる間に新しい消費者が登録されたとき、PartitionHub はその消費者を加えたまま、要素も完了も送らないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550
+- id: EARS-SHB-023
+  parent: SRS-SHB-003
+  pattern: event_driven
+  text: partitioner を呼ぶとき、PartitionHub は登録中の消費者の識別子と、各消費者を待つ要素の数を見せなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1088-1115
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1311-1330
+- id: EARS-SHB-024
+  parent: SRS-SHB-003
+  pattern: event_driven
+  text: 満杯になった後に、消費者が読んで残りの合計がバッファの半分になったか、読む要素がなくなったか、消費者が登録されたか、ほかの消費者を残して離脱したとき、PartitionHub は空きがあれば上流へ次の要素を求めなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1429
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1479-1487
+- id: EARS-SHB-025
+  parent: SRS-SHB-003
+  pattern: event_driven
+  text: ハブが登録に返事をする前に消費者が去ったとき、PartitionHub はその消費者を登録したままにし、partitioner に示し続けなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
 - id: EARS-SHB-016
   parent: SRS-SHB-000
   pattern: event_driven
-  text: 生産者か消費者がどのような終わり方で消えたとき、ハブはその登録を外し、残りの生産者と消費者を待たせないようにしなければならない。
+  text: ハブに知られた生産者か消費者がどのような終わり方で消えたとき、ハブはその登録を外し、残りの生産者と消費者を待たせないようにしなければならない。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:401-404

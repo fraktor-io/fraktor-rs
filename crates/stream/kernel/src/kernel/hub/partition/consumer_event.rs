@@ -14,12 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A consumer as its hub knows it (`Consumer`, `Hub.scala:573`).
+//! What a hub tells a consumer (`Hub.scala:1123-1126`).
 
-use super::consumer_event::ConsumerEvent;
-use crate::kernel::stage::callback::AsyncCallback;
+use crate::kernel::error::StreamError;
 
-pub(super) struct HubConsumer {
-  pub(super) id: u64,
-  pub(super) callback: AsyncCallback<ConsumerEvent>,
+pub(super) enum ConsumerEvent {
+  /// There is something in the queue of the consumer, which waits for it.
+  Wakeup,
+  /// The hub has ended, with its failure if any.
+  HubCompleted(Option<StreamError>),
+  /// The consumer is attached and has a queue.
+  Initialize,
 }

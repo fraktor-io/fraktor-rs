@@ -20,13 +20,12 @@ use alloc::boxed::Box;
 
 use super::{
   consumer_event::ConsumerEvent,
-  hub_consumer::HubConsumer,
   hub_event::HubEvent,
-  hub_shared::HubShared,
-  ring::{Ring, RingSlot},
+  ring::{Ring, RingSlot, SharedRing},
 };
 use crate::kernel::{
   error::StreamError,
+  hub::hub_consumer::HubConsumer,
   operators::SharedCore,
   shape::OutletId,
   stage::{callback::AsyncCallback, OutHandler, StageContext, StageLogic},
@@ -53,7 +52,7 @@ struct ConsumerCore<T> {
 /// Installs a consumer of `hub` on `logic`.
 pub(super) fn install<T: Clone + Send + Sync + 'static>(
   logic: &mut StageLogic,
-  hub: &Arc<HubShared<T>>,
+  hub: &Arc<SharedRing<T>>,
   demand_threshold: u32,
 ) {
   let id = hub.next_id();

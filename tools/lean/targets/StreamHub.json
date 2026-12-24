@@ -4,9 +4,7 @@
     "crates/stream/kernel-domain/src/lib.rs",
     "crates/stream/kernel-domain/src/hub.rs",
     "crates/stream/kernel-domain/src/hub/demand_signal.rs",
-    "crates/stream/kernel-domain/src/hub/partition_admission.rs",
     "crates/stream/kernel-domain/src/hub/partition_intake.rs",
-    "crates/stream/kernel-domain/src/hub/partition_route.rs",
     "crates/stream/kernel-domain/src/hub/producer_demand.rs"
   ],
   "src_dir": "product",
@@ -17,7 +15,7 @@
   "axioms_file": "product/StreamHub/Axioms.lean",
   "extract": {
     "crate_dir": "crates/stream/kernel-domain",
-    "start_from": "crate::hub::partition_intake::PartitionIntake::new,crate::hub::partition_intake::PartitionIntake::on_registrations,crate::hub::partition_intake::PartitionIntake::releases_waiting,crate::hub::partition_intake::PartitionIntake::has_started,crate::hub::partition_intake::PartitionIntake::admit,crate::hub::partition_route::PartitionRoute::judge,crate::hub::demand_signal::DemandSignal::new,crate::hub::demand_signal::DemandSignal::threshold_of,crate::hub::demand_signal::DemandSignal::on_element,crate::hub::producer_demand::ProducerDemand::new,crate::hub::producer_demand::ProducerDemand::take_one,crate::hub::producer_demand::ProducerDemand::add",
+    "start_from": "crate::hub::partition_intake::PartitionIntake::new,crate::hub::partition_intake::PartitionIntake::asks_at_once,crate::hub::partition_intake::PartitionIntake::on_registrations,crate::hub::partition_intake::PartitionIntake::routes,crate::hub::partition_intake::PartitionIntake::has_room,crate::hub::partition_intake::PartitionIntake::goes_on,crate::hub::partition_intake::PartitionIntake::is_half_full,crate::hub::demand_signal::DemandSignal::new,crate::hub::demand_signal::DemandSignal::threshold_of,crate::hub::demand_signal::DemandSignal::on_element,crate::hub::producer_demand::ProducerDemand::new,crate::hub::producer_demand::ProducerDemand::take_one,crate::hub::producer_demand::ProducerDemand::add",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

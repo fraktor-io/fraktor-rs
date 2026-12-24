@@ -12,10 +12,9 @@ import StreamHub
 #print axioms StreamHub.Proofs.partition_hub_needs_a_buffer
 #print axioms StreamHub.Proofs.new_intake_has_not_started
 #print axioms StreamHub.Proofs.start_counts_every_registration
-#print axioms StreamHub.Proofs.waiting_elements_go_out_after_the_start
-#print axioms StreamHub.Proofs.an_element_is_taken_only_when_it_can_be_published
-#print axioms StreamHub.Proofs.nothing_is_taken_before_the_start
-#print axioms StreamHub.Proofs.an_element_waits_only_without_consumers
-#print axioms StreamHub.Proofs.partition_buffer_stays_bounded
-#print axioms StreamHub.Proofs.an_element_goes_only_to_the_chosen_attached_consumer
-#print axioms StreamHub.Proofs.only_an_id_that_was_not_offered_is_unknown
+#print axioms StreamHub.Proofs.the_hub_asks_at_once_only_if_it_waits_for_nobody
+#print axioms StreamHub.Proofs.the_partitioner_chooses_only_with_consumers_after_the_start
+#print axioms StreamHub.Proofs.there_is_room_below_the_buffer_size
+#print axioms StreamHub.Proofs.the_hub_goes_on_only_with_room_after_the_start
+#print axioms StreamHub.Proofs.the_hub_hears_of_half_a_buffer
+#print axioms StreamHub.Proofs.half_a_buffer_lies_between_empty_and_full

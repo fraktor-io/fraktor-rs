@@ -141,11 +141,13 @@ negative_control_runs:
   partition_hub_contract::callBugShowsNoSizesTest:
     ears_ids: [EARS-SPH-001]
     breaks: [partition_hub_contract::invariant]
-    mbt_excluded_reason: "fraktor's hub does not show the queue sizes to its partitioner (#2557), so the replay reads them itself."
+    mbt_replays: [mbt-replays/stream-partition-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/partition_hub.rs::a_partition_hub_differs_from_each_broken_contract]
   partition_hub_contract::callBugHidesTheCancelledTest:
     ears_ids: [EARS-SPH-001]
     breaks: [partition_hub_contract::invariant]
-    mbt_excluded_reason: "The walks stop before a consumer that is cancelled early could be attached."
+    mbt_replays: [mbt-replays/stream-partition-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/partition_hub.rs::a_partition_hub_differs_from_each_broken_contract]
   partition_hub_contract::routeBugToAnotherTest:
     ears_ids: [EARS-SPH-002]
     breaks: [partition_hub_contract::invariant]
@@ -169,7 +171,8 @@ negative_control_runs:
   partition_hub_contract::deliverBugUnaskedTest:
     ears_ids: [EARS-SPH-003]
     breaks: [partition_hub_contract::invariant]
-    mbt_excluded_reason: "A consumer of fraktor's hub polls, so nothing comes unasked. So quint test alone checks this."
+    mbt_replays: [mbt-replays/stream-partition-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/partition_hub.rs::a_partition_hub_differs_from_each_broken_contract]
   partition_hub_contract::deliverBugForgetsConsumerTest:
     ears_ids: [EARS-SPH-003]
     breaks: [partition_hub_contract::invariant]
@@ -188,7 +191,8 @@ negative_control_runs:
   partition_hub_contract::askBugAfterTheLastLeftTest:
     ears_ids: [EARS-SPH-004]
     breaks: [partition_hub_contract::invariant]
-    mbt_excluded_reason: "fraktor's hub behaves like this, so the replay cannot tell the two apart yet."
+    mbt_replays: [mbt-replays/stream-partition-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/partition_hub.rs::a_partition_hub_differs_from_each_broken_contract]
   partition_hub_contract::askBugForgetsProducerTest:
     ears_ids: [EARS-SPH-004]
     breaks: [partition_hub_contract::invariant]
@@ -202,7 +206,8 @@ negative_control_runs:
   partition_hub_contract::attachBugPassesOverTest:
     ears_ids: [EARS-SPH-005]
     breaks: [partition_hub_contract::invariant]
-    mbt_excluded_reason: "fraktor's hub behaves like this, so the replay cannot tell the two apart yet."
+    mbt_replays: [mbt-replays/stream-partition-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/partition_hub.rs::a_partition_hub_differs_from_each_broken_contract]
   partition_hub_contract::completeBugKeepsWhatWaitsTest:
     ears_ids: [EARS-SPH-005]
     breaks: [partition_hub_contract::invariant]
@@ -210,7 +215,8 @@ negative_control_runs:
   partition_hub_contract::removeBugCancelledTest:
     ears_ids: [EARS-SPH-006]
     breaks: [partition_hub_contract::invariant]
-    mbt_excluded_reason: "The walks stop before a consumer that is cancelled early could be attached."
+    mbt_replays: [mbt-replays/stream-partition-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/partition_hub.rs::a_partition_hub_differs_from_each_broken_contract]
   partition_hub_contract::removeBugKeepsPlaceTest:
     ears_ids: [EARS-SPH-006]
     breaks: [partition_hub_contract::invariant]
@@ -224,7 +230,8 @@ negative_control_runs:
   partition_hub_contract::completeBugEndsNewcomerTest:
     ears_ids: [EARS-SPH-007]
     breaks: [partition_hub_contract::invariant]
-    mbt_excluded_reason: "fraktor's hub behaves like this (#2474), so the replay cannot tell the two apart yet."
+    mbt_replays: [mbt-replays/stream-partition-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/partition_hub.rs::a_partition_hub_differs_from_each_broken_contract]
   partition_hub_contract::completeBugDropsTheRestTest:
     ears_ids: [EARS-SPH-007]
     breaks: [partition_hub_contract::invariant]

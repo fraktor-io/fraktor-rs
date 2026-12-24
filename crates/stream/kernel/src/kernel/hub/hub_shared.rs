@@ -14,14 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a hub shares with the sources that it materialized (`HubState`, `Hub.scala:577-580`).
+//! What a hub shares with the sources that it materialized (`HubState`, `Hub.scala:571-574,1137-1140`).
 
 use alloc::vec::Vec;
 use core::mem;
 
 use portable_atomic::{AtomicU64, Ordering};
 
-use super::{hub_consumer::HubConsumer, hub_event::HubEvent, ring::Ring};
+use super::hub_consumer::HubConsumer;
 use crate::kernel::{
   error::StreamError,
   stage::callback::AsyncCallback,
@@ -30,29 +30,30 @@ use crate::kernel::{
 
 /// Whether the hub takes registrations.
 ///
-/// The ring is reachable only from an open hub and from the consumers that it registered, so the
+/// The buffer is reachable only from an open hub and from the consumers that it registered, so the
 /// elements go with the last of them, also when a materialized source is kept or is an element.
-enum HubState<T> {
-  Open { registrations: Vec<HubConsumer>, ring: Arc<Ring<T>> },
+enum HubState<B, C> {
+  Open { registrations: Vec<HubConsumer<C>>, buffer: Arc<B> },
   Closed(Option<StreamError>),
 }
 
 /// The callback of the hub once it has started, or who waits for it (`callbackPromise`).
-enum HubStart {
-  Waiting(Vec<AsyncCallback<AsyncCallback<HubEvent>>>),
-  Started(AsyncCallback<HubEvent>),
+enum HubStart<H> {
+  Waiting(Vec<AsyncCallback<AsyncCallback<H>>>),
+  Started(AsyncCallback<H>),
 }
 
-pub(super) struct HubShared<T> {
-  state: LockCell<HubState<T>>,
-  start: LockCell<HubStart>,
+/// The consumers read `B`, are told `C`, and tell the hub `H`.
+pub(super) struct HubShared<B, C, H> {
+  state: LockCell<HubState<B, C>>,
+  start: LockCell<HubStart<H>>,
   next_id: AtomicU64,
 }
 
-impl<T> HubShared<T> {
-  pub(super) fn new(ring: Arc<Ring<T>>) -> Self {
+impl<B, C, H: Send + 'static> HubShared<B, C, H> {
+  pub(super) fn new(buffer: Arc<B>) -> Self {
     Self {
-      state: LockCell::new(HubState::Open { registrations: Vec::new(), ring }),
+      state: LockCell::new(HubState::Open { registrations: Vec::new(), buffer }),
       start: LockCell::new(HubStart::Waiting(Vec::new())),
       next_id: AtomicU64::new(0),
     }
@@ -62,21 +63,21 @@ impl<T> HubShared<T> {
     self.next_id.fetch_add(1, Ordering::Relaxed)
   }
 
-  /// Adds `consumer` to the registrations and returns the ring that it will read, or how the hub
+  /// Adds `consumer` to the registrations and returns the buffer that it will read, or how the hub
   /// has ended.
-  pub(super) fn register(&self, consumer: HubConsumer) -> Result<Arc<Ring<T>>, Option<StreamError>> {
+  pub(super) fn register(&self, consumer: HubConsumer<C>) -> Result<Arc<B>, Option<StreamError>> {
     let mut consumer = Some(consumer);
     self.state.with(|state| match state {
-      | HubState::Open { registrations, ring } => {
+      | HubState::Open { registrations, buffer } => {
         registrations.extend(consumer.take());
-        Ok(ring.clone())
+        Ok(buffer.clone())
       },
       | HubState::Closed(failure) => Err(failure.clone()),
     })
   }
 
   /// Takes the waiting registrations, the latest one first.
-  pub(super) fn take_registrations(&self) -> impl Iterator<Item = HubConsumer> {
+  pub(super) fn take_registrations(&self) -> impl Iterator<Item = HubConsumer<C>> {
     let taken = self.state.with(|state| match state {
       | HubState::Open { registrations, .. } => mem::take(registrations),
       | HubState::Closed(_) => Vec::new(),
@@ -86,7 +87,7 @@ impl<T> HubShared<T> {
 
   /// Closes the hub with `failure` unless it is closed, and returns the registrations that waited
   /// and how the hub has ended.
-  pub(super) fn close(&self, failure: Option<StreamError>) -> (Vec<HubConsumer>, Option<StreamError>) {
+  pub(super) fn close(&self, failure: Option<StreamError>) -> (Vec<HubConsumer<C>>, Option<StreamError>) {
     let mut closed = Some(HubState::Closed(failure));
     let (before, end) = self.state.with(|state| {
       let before = match state {
@@ -107,7 +108,7 @@ impl<T> HubShared<T> {
   }
 
   /// Hands the callback of the started hub to everyone who waits for it.
-  pub(super) fn started(&self, hub: &AsyncCallback<HubEvent>) {
+  pub(super) fn started(&self, hub: &AsyncCallback<H>) {
     let before = self.start.with(|start| mem::replace(start, HubStart::Started(hub.clone())));
     if let HubStart::Waiting(waiting) = before {
       for on_ready in waiting {
@@ -117,7 +118,7 @@ impl<T> HubShared<T> {
   }
 
   /// Sends `event` to the hub, which has started.
-  pub(super) fn tell_hub(&self, event: HubEvent) {
+  pub(super) fn tell_hub(&self, event: H) {
     let hub = self.start.with(|start| match start {
       | HubStart::Started(hub) => Some(hub.clone()),
       | HubStart::Waiting(_) => None,
@@ -128,7 +129,7 @@ impl<T> HubShared<T> {
   }
 
   /// Invokes `on_ready` with the callback of the hub as soon as the hub has started.
-  pub(super) fn when_started(&self, on_ready: AsyncCallback<AsyncCallback<HubEvent>>) {
+  pub(super) fn when_started(&self, on_ready: AsyncCallback<AsyncCallback<H>>) {
     let mut on_ready = Some(on_ready);
     let hub = self.start.with(|start| match start {
       | HubStart::Waiting(waiting) => {

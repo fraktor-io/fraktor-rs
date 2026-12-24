@@ -20,17 +20,18 @@ use fraktor_stream_kernel::kernel::hub::broadcast::{BroadcastHub, BroadcastHubSo
 use quint_connect::{runner::run_test, Config, Driver, Result, Step};
 
 use super::{
-  audience::{Audience, Seen},
+  audience::{run_hub, Audience, Seen},
+  island::Island,
   replay::{
     assert_each_is_caught, observed, Broken, Compared, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
   },
 };
 
 #[derive(Default)]
-struct Broadcast(Option<Audience<BroadcastHubSource<i64>>>);
+struct Broadcast(Option<Audience<Island, BroadcastHubSource<i64>>>);
 
 impl Broadcast {
-  fn audience(&mut self) -> &mut Audience<BroadcastHubSource<i64>> {
+  fn audience(&mut self) -> &mut Audience<Island, BroadcastHubSource<i64>> {
     self.0.as_mut().expect("the walk has started")
   }
 }
@@ -42,7 +43,8 @@ impl Stage for Broadcast {
 
   fn start(&mut self, picks: Picks<'_>) {
     let hub = BroadcastHub::starting_after(picks.get("startAfter"), picks.get("buffer")).expect("a valid buffer size");
-    self.0 = Some(Audience::new(&hub, picks));
+    let (island, source) = run_hub(&hub);
+    self.0 = Some(Audience::new(island, source, picks));
   }
 
   fn settle(&mut self, _expected: &Seen) {
@@ -71,15 +73,7 @@ impl Driver for Replay<Broadcast> {
   }
 }
 
-const WALKS: Walks = Walks {
-  spec: "broadcast_hub_contract",
-  known: &[],
-  goes_into: None,
-  stopped: 0,
-  broken: None,
-  count: 1_000,
-  steps: 20,
-};
+const WALKS: Walks = Walks { spec: "broadcast_hub_contract", broken: None, count: 1_000, steps: 20 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
   let log = SharedLog::default();

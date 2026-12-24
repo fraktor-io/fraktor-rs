@@ -3,15 +3,15 @@ domain: hub
 domain_code: SHB
 quint:
   specs:
-  - spec: crates/stream/kernel/specs/hub.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal: [init, step, idle]
   - spec: crates/stream/bundle/specs/broadcast_hub_internals.qnt
     invariant_root: invariant
     step_action: step
     model_internal: [init, step]
   - spec: crates/stream/bundle/specs/merge_hub_internals.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal: [init, step]
+  - spec: crates/stream/bundle/specs/partition_hub_internals.qnt
     invariant_root: invariant
     step_action: step
     model_internal: [init, step]
@@ -185,158 +185,140 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
   SCN-SHB-007:
     quint_runs:
-    - hub::partitionRoutingTest
-    - hub::partitionWaitingElementsAreRoutedTest
-    - hub::partitionWaitsAgainWithoutConsumersTest
+    - partition_hub_internals::elementsGoToTheChosenTest
+    - partition_hub_internals::elementsWaitForTheFirstConsumerTest
+    - partition_hub_internals::wakeupIsNotLostTest
     quint_invariants:
-    - hub::partitionBufferBounded
-    - hub::partitionRoutesOnlyToActive
-    - hub::partitionElementsAccounted
-    - hub::partitionFollowsPartitioner
-    - hub::partitionWaitsOnlyWithoutConsumers
+    - partition_hub_internals::keepsTheContract
+    - partition_hub_internals::staysInTheBuffer
     quint_actions:
-    - hub::partitionRegister0
-    - hub::partitionRegister1
-    - hub::partitionProcessRegistrations
-    - hub::partitionPublishTo1
-    - hub::partitionPublishTo0
-    - hub::partitionOfferRefused
-    - hub::partitionConsume
-    - hub::partitionPublishDrop
-    - hub::partitionPublishWaitingFor1
-    - hub::partitionPublishWaitingForDrop
-    - hub::partitionUnregister0
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    - partition_hub_internals::consumerAsks
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
-    - crates/stream/kernel/tests/partition_hub_spec.rs::elements_that_waited_for_a_consumer_go_through_the_partitioner
-    - crates/stream/kernel/tests/partition_hub_spec.rs::drop_elements_with_negative_index
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
+    - crates/stream/testkit/tests/partition_hub_spec.rs::route_evenly
+    - crates/stream/testkit/tests/partition_hub_spec.rs::drop_elements_with_negative_index
+    - crates/stream/kernel/tests/fan_out_hub_actor_test.rs::many_consumers_on_threads_get_the_elements_that_are_sent_to_them
     pekko_sources:
-    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1339-1359
-    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1339-1368
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1391-1420
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1479-1487
   SCN-SHB-008:
     quint_runs:
-    - hub::partitionUnregisterTest
+    - partition_hub_internals::othersGoOnWithoutTheLeaverTest
     quint_invariants:
-    - hub::partitionRoutesOnlyToActive
+    - partition_hub_internals::keepsTheContract
+    - partition_hub_internals::keepsNoLeaver
     quint_actions:
-    - hub::partitionRegister0
-    - hub::partitionRegister1
-    - hub::partitionProcessRegistrations
-    - hub::partitionPublishTo0
-    - hub::partitionPublishTo1
-    - hub::partitionUnregister0
-    - hub::partitionConsume
-    - hub::partitionUnregister1
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    - partition_hub_internals::consumerAsks
+    - partition_hub_internals::consumerLeaves
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
+    - crates/stream/testkit/tests/partition_hub_release_spec.rs::a_hub_releases_what_waits_for_a_consumer_that_leaves
     pekko_sources:
-    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1430
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1429
   SCN-SHB-009:
     quint_runs:
-    - hub::partitionCloseNotifiesConsumersTest
+    - partition_hub_internals::failureReachesEverybodyTest
     quint_invariants:
-    - hub::partitionClosedNotifiesConsumers
-    - hub::partitionElementsAccounted
+    - partition_hub_internals::keepsTheContract
     quint_actions:
-    - hub::partitionRegister0
-    - hub::partitionProcessRegistrations
-    - hub::partitionPublishTo0
-    - hub::partitionUpstreamFail
-    - hub::partitionRegister1
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    - partition_hub_internals::producerFails
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
-    - crates/stream/kernel/tests/partition_hub_spec.rs::properly_signal_error_to_consumers
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
+    - crates/stream/testkit/tests/partition_hub_spec.rs::properly_signal_error_to_consumers
+    - crates/stream/testkit/tests/partition_hub_spec.rs::properly_signal_error_to_consumers_arriving_after_producer_finished
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1475
   SCN-SHB-010:
     quint_runs:
-    - hub::partitionUpstreamFinishTest
-    - hub::partitionUpstreamFinishWithoutConsumersTest
+    - partition_hub_internals::completesWithoutConsumersTest
+    - partition_hub_internals::completesAfterTheLastConsumerTest
     quint_invariants:
-    - hub::partitionElementsAccounted
-    - hub::partitionClosedNotifiesConsumers
+    - partition_hub_internals::keepsTheContract
     quint_actions:
-    - hub::partitionRegister0
-    - hub::partitionProcessRegistrations
-    - hub::partitionPublishTo0
-    - hub::partitionUpstreamFinish
-    - hub::partitionConsume
-    - hub::partitionConsumerCompletes
-    - hub::partitionRegister1
-    - hub::partitionPublishWaitingFor0
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    - partition_hub_internals::consumerAsks
+    - partition_hub_internals::producerCompletes
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
+    - crates/stream/testkit/tests/partition_hub_spec.rs::properly_signal_completion_to_consumers_arriving_after_producer_finished
+    - crates/stream/testkit/tests/partition_hub_spec.rs::remember_completion_for_materialisations_after_completion
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1521-1531
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550
   SCN-SHB-013:
     quint_runs:
-    - hub::partitionUnknownConsumerStopsTest
-    - hub::partitionWaitingForUnknownStopsTest
+    - partition_hub_internals::strangerEndsTheHubTest
+    - partition_hub_internals::partitionerFailureEndsTheHubTest
     quint_invariants:
-    - hub::partitionClosedNotifiesConsumers
-    - hub::partitionFollowsPartitioner
+    - partition_hub_internals::keepsTheContract
     quint_actions:
-    - hub::partitionRegister0
-    - hub::partitionRegister1
-    - hub::partitionProcessRegistrations
-    - hub::partitionPublishTo1
-    - hub::partitionPublishUnknown
-    - hub::partitionOfferRefused
-    - hub::partitionPublishWaitingFor0
-    - hub::partitionPublishWaitingFor1
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
-    - crates/stream/kernel/tests/partition_hub_spec.rs::an_unknown_consumer_id_stops_the_hub_and_completes_its_consumers
-    - crates/stream/kernel/tests/partition_hub_spec.rs::a_waiting_element_for_an_unknown_consumer_stops_the_hub
-    - crates/stream/kernel/tests/partition_hub_spec.rs::a_panic_of_the_partitioner_stops_the_hub
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1212-1236
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
   SCN-SHB-014:
     quint_runs:
-    - hub::partitionStartsAfterTwoConsumersTest
+    - partition_hub_internals::startsAfterTwoConsumersTest
     quint_invariants:
-    - hub::partitionStartsWithEnoughConsumers
+    - partition_hub_internals::keepsTheContract
+    - partition_hub_internals::staysInTheBuffer
     quint_actions:
-    - hub::partitionOfferRefused
-    - hub::partitionRegister0
-    - hub::partitionProcessRegistrations
-    - hub::partitionRegister1
-    - hub::partitionPublishTo1
-    - hub::partitionUnregister1
-    - hub::partitionPublishTo0
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    - partition_hub_internals::consumerAsks
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
-    - crates/stream/kernel/tests/partition_hub_spec.rs::work_in_the_happy_case_with_two_streams
-    - crates/stream/kernel/tests/partition_hub_spec.rs::the_number_of_consumers_counts_only_at_the_start
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
+    - crates/stream/testkit/tests/partition_hub_spec.rs::work_in_the_happy_case_with_two_streams
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1332-1337
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1386
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
   SCN-SHB-015:
     quint_runs:
-    - hub::partitionVanishedConsumerTest
     - broadcast_hub_internals::leavesBeforeItHearsTest
     - merge_hub_internals::producersComeAndGoTest
+    - partition_hub_internals::othersGoOnWithoutTheLeaverTest
     quint_invariants:
-    - hub::vanishedPeersAreForgotten
-    - hub::partitionElementsAccounted
     - broadcast_hub_internals::keepsNoLeaver
     - merge_hub_internals::keepsNoLeaver
+    - partition_hub_internals::keepsNoLeaver
     quint_actions:
-    - hub::partitionRegister0
-    - hub::partitionRegister1
-    - hub::partitionProcessRegistrations
-    - hub::partitionPublishTo0
-    - hub::partitionPublishTo1
-    - hub::partitionConsumerVanish0
     - broadcast_hub_internals::hubStarts
     - broadcast_hub_internals::consumerJoins
     - broadcast_hub_internals::consumerHandles
@@ -347,33 +329,34 @@ scenarios:
     - merge_hub_internals::producerGives
     - merge_hub_internals::producerEnds
     - merge_hub_internals::consumerAsks
-    mbt_replays: [mbt-replays/stream-hub.json, mbt-replays/stream-merge-hub.json, mbt-replays/stream-broadcast-hub.json]
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    - partition_hub_internals::consumerAsks
+    - partition_hub_internals::consumerLeaves
+    mbt_replays: [mbt-replays/stream-partition-hub.json, mbt-replays/stream-merge-hub.json, mbt-replays/stream-broadcast-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
     - crates/stream/testkit/tests/merge_hub_release_spec.rs::a_hub_forgets_the_producers_that_have_left
-    - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_partition_consumer_frees_its_queue
+    - crates/stream/testkit/tests/partition_hub_release_spec.rs::a_hub_forgets_the_consumers_that_have_left
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:401-404
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
   SCN-SHB-016:
     quint_runs:
-    - hub::partitionVanishedHubTest
     - broadcast_hub_internals::stopReachesEverybodyTest
     - merge_hub_internals::aStoppedHubReleasesEverybodyTest
+    - partition_hub_internals::stopReachesEverybodyTest
     quint_invariants:
-    - hub::partitionClosedNotifiesConsumers
     - broadcast_hub_internals::keepsTheContract
     - merge_hub_internals::keepsTheContract
+    - partition_hub_internals::keepsTheContract
     quint_actions:
-    - hub::partitionRegister0
-    - hub::partitionProcessRegistrations
-    - hub::partitionPublishTo0
-    - hub::partitionUpstreamFinish
-    - hub::partitionHubVanish
-    - hub::partitionRegister1
     - broadcast_hub_internals::hubStarts
     - broadcast_hub_internals::consumerJoins
     - broadcast_hub_internals::consumerHandles
@@ -385,12 +368,17 @@ scenarios:
     - merge_hub_internals::consumerAsks
     - merge_hub_internals::producerHandles
     - merge_hub_internals::hubIsStopped
-    mbt_replays: [mbt-replays/stream-hub.json, mbt-replays/stream-merge-hub.json, mbt-replays/stream-broadcast-hub.json]
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::hubIsStopped
+    mbt_replays: [mbt-replays/stream-partition-hub.json, mbt-replays/stream-merge-hub.json, mbt-replays/stream-broadcast-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
-    - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_hub_completes_its_consumers
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
+    - crates/stream/testkit/tests/partition_hub_spec.rs::notify_consumers_when_hub_materializer_is_shut_down
     - crates/stream/kernel/tests/merge_hub_actor_test.rs::producers_are_cancelled_when_the_actor_of_their_hub_stops
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
@@ -398,23 +386,24 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
   SCN-SHB-017:
     quint_runs:
-    - hub::partitionCountsConsumerThatLeftTest
-    - hub::partitionWaitingElementGoesWithItsConsumerTest
+    - partition_hub_internals::cancelledConsumerStaysTest
     quint_invariants:
-    - hub::partitionCountsEveryRegistration
+    - partition_hub_internals::keepsTheContract
+    - partition_hub_internals::staysInTheBuffer
     quint_actions:
-    - hub::partitionRegister0
-    - hub::partitionRegister1
-    - hub::partitionUnregister0
-    - hub::partitionProcessRegistrations
-    - hub::partitionPublishTo1
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    - partition_hub_internals::consumerAsks
+    - partition_hub_internals::consumerLeaves
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
-    - crates/stream/kernel/tests/partition_hub_spec.rs::a_consumer_that_left_before_it_was_attached_counts_at_the_start
-    - crates/stream/kernel/tests/partition_hub_spec.rs::a_consumer_that_left_before_it_was_attached_takes_its_waiting_elements
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
     pekko_sources:
-    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1430
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
   SCN-SHB-018:
     quint_runs:
     - broadcast_hub_internals::startsAfterTwoConsumersTest
@@ -487,67 +476,68 @@ scenarios:
     - crates/stream/testkit/tests/merge_hub_spec.rs::immediately_complete_if_no_producers_are_registered
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-261
+  SCN-SHB-022:
+    quint_runs:
+    - partition_hub_internals::newcomerDuringTheDrainWaitsTest
+    quint_invariants:
+    - partition_hub_internals::keepsTheContract
+    quint_actions:
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    - partition_hub_internals::consumerAsks
+    - partition_hub_internals::producerCompletes
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550
+  SCN-SHB-023:
+    quint_runs:
+    - partition_hub_internals::partitionerSeesTheQueueSizesTest
+    quint_invariants:
+    - partition_hub_internals::keepsTheContract
+    quint_actions:
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
+    - crates/stream/testkit/tests/partition_hub_spec.rs::be_able_to_use_as_fastest_consumer_router
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1088-1115
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1311-1330
+  SCN-SHB-024:
+    quint_runs:
+    - partition_hub_internals::hubHearsOfHalfABufferTest
+    - partition_hub_internals::hubWaitsForTheNextConsumerTest
+    quint_invariants:
+    - partition_hub_internals::keepsTheContract
+    - partition_hub_internals::staysInTheBuffer
+    quint_actions:
+    - partition_hub_internals::hubStarts
+    - partition_hub_internals::consumerJoins
+    - partition_hub_internals::consumerHandles
+    - partition_hub_internals::hubHandles
+    - partition_hub_internals::producerGives
+    - partition_hub_internals::consumerAsks
+    - partition_hub_internals::consumerLeaves
+    mbt_replays: [mbt-replays/stream-partition-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
+    - crates/stream/testkit/tests/partition_hub_spec.rs::backpressure
+    - crates/stream/testkit/tests/partition_hub_spec.rs::ensure_that_from_two_different_speed_consumers_the_slower_controls_the_rate
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1429
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1479-1487
 negative_control_runs:
-  hub::bugPartitionIgnoresBackpressureTest:
-    ears_ids:
-    - EARS-SHB-008
-    breaks:
-    - hub::partitionBufferBounded
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugRouteToUnregisteredTest:
-    ears_ids:
-    - EARS-SHB-009
-    breaks:
-    - hub::partitionRoutesOnlyToActive
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugPartitionCloseSkipsConsumerTest:
-    ears_ids:
-    - EARS-SHB-010
-    breaks:
-    - hub::partitionClosedNotifiesConsumers
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugPartitionFinishDropsBufferedTest:
-    ears_ids:
-    - EARS-SHB-011
-    breaks:
-    - hub::partitionElementsAccounted
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugWaitingSkipsPartitionerTest:
-    ears_ids:
-    - EARS-SHB-009
-    breaks:
-    - hub::partitionFollowsPartitioner
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugUnknownConsumerDropsTest:
-    ears_ids:
-    - EARS-SHB-014
-    breaks:
-    - hub::partitionFollowsPartitioner
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugStartsTooEarlyTest:
-    ears_ids:
-    - EARS-SHB-015
-    breaks:
-    - hub::partitionStartsWithEnoughConsumers
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugLeaverIsNotCountedTest:
-    ears_ids:
-    - EARS-SHB-015
-    breaks:
-    - hub::partitionCountsEveryRegistration
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugVanishedConsumerKeepsPartitionQueueTest:
-    ears_ids:
-    - EARS-SHB-016
-    breaks:
-    - hub::vanishedPeersAreForgotten
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugVanishedPartitionHubLeavesConsumerTest:
-    ears_ids:
-    - EARS-SHB-017
-    breaks:
-    - hub::partitionClosedNotifiesConsumers
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
   broadcast_hub_internals::bugLosesTheWakeupTest:
     ears_ids:
     - EARS-SHB-005
@@ -686,314 +676,349 @@ negative_control_runs:
     breaks:
     - merge_hub_internals::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  partition_hub_internals::bugIgnoresTheBufferTest:
+    ears_ids:
+    - EARS-SHB-008
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugLosesTheWakeupTest:
+    ears_ids:
+    - EARS-SHB-009
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugHidesTheQueueSizesTest:
+    ears_ids:
+    - EARS-SHB-023
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugKeepsThePendingTest:
+    ears_ids:
+    - EARS-SHB-009
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugStartsAtOnceTest:
+    ears_ids:
+    - EARS-SHB-015
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugReportsEveryReadTest:
+    ears_ids:
+    - EARS-SHB-024
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugKeepsThePlaceTest:
+    ears_ids:
+    - EARS-SHB-016
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugAsksWithoutConsumersTest:
+    ears_ids:
+    - EARS-SHB-024
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugPassesOverTheCancelledTest:
+    ears_ids:
+    - EARS-SHB-025
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugCompletesTheNewcomerTest:
+    ears_ids:
+    - EARS-SHB-022
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugStaysOpenWithoutConsumersTest:
+    ears_ids:
+    - EARS-SHB-011
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugStaysOpenAfterTheLastConsumerTest:
+    ears_ids:
+    - EARS-SHB-011
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugForgetsThePendingTest:
+    ears_ids:
+    - EARS-SHB-010
+    - EARS-SHB-017
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
+  partition_hub_internals::bugIgnoresAStrangerTest:
+    ears_ids:
+    - EARS-SHB-014
+    breaks:
+    - partition_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-partition-hub-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work in the happy case
   scenarios:
   - SCN-SHB-001
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: notify new producers if consumer cancels before first producer
   scenarios:
   - SCN-SHB-003
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: do not throw exceptions when upstream completes normally
   scenarios:
   - SCN-SHB-001
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: notify existing producers if consumer cancels after a few elements
   scenarios:
   - SCN-SHB-003
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: notify new producers if consumer cancels after a few elements
   scenarios:
   - SCN-SHB-003
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: respect buffer size
   scenarios:
   - SCN-SHB-011
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: cancel new producers when maxTotalBufferSize is exceeded
   scenarios:
   - SCN-SHB-002
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: allow new producers after elements are consumed from the aggregate buffer
   scenarios:
   - SCN-SHB-002
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: allow already admitted producers to continue when buffer is full
   scenarios:
   - SCN-SHB-002
   - SCN-SHB-011
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work with long streams
   scenarios:
   - SCN-SHB-001
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work with long streams when buffer size is 1
   scenarios:
   - SCN-SHB-001
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work with long streams when consumer is slower
   scenarios:
   - SCN-SHB-001
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work with long streams if one of the producers is slower
   scenarios:
   - SCN-SHB-001
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work with different producers separated over time
   scenarios:
   - SCN-SHB-001
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: keep working even if one of the producers fail
   scenarios:
   - SCN-SHB-001
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: complete after draining control is invoked and all connected producers complete
   scenarios:
   - SCN-SHB-002
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: immediately cancel new producers while draining
   scenarios:
   - SCN-SHB-002
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: immediately complete if no producers are registered
   scenarios:
   - SCN-SHB-021
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: send the same elements to consumers attaching around the same time
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: broadcast elements to downstream after at least one subscriber
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: broadcast all elements to all consumers
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: broadcast all elements to all consumers with hot upstream
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: broadcast all elements to all consumers with hot upstream even some subscriber
     unsubscribe
   scenarios:
   - SCN-SHB-006
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: send the same prefix to consumers attaching around the same time if one cancels
     earlier
   scenarios:
   - SCN-SHB-006
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: ensure that subsequent consumers see subsequent elements without gap
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: send the same elements to consumers of different speed attaching around the
     same time
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: send the same elements to consumers of attaching around the same time if the
     producer is slow
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: ensure that from two different speed consumers the slower controls the rate
   scenarios:
   - SCN-SHB-004
-  - SCN-SHB-007
-  gaps:
-  - GAP-SHB-001
+  - SCN-SHB-024
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: send the same elements to consumers attaching around the same time with a
     buffer size of one
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: be able to implement a keep-dropping-if-unsubscribed policy with a simple
     Sink.ignore
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: properly signal error to consumers
   scenarios:
   - SCN-SHB-005
   - SCN-SHB-009
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: properly signal completion to consumers arriving after producer finished
   scenarios:
   - SCN-SHB-005
   - SCN-SHB-010
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: remember completion for materialisations after completion
   scenarios:
   - SCN-SHB-005
   - SCN-SHB-010
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: properly signal error to consumers arriving after producer finished
   scenarios:
   - SCN-SHB-005
   - SCN-SHB-009
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: notify consumers when hub materializer is shut down
   scenarios:
   - SCN-SHB-005
   - SCN-SHB-009
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: handle cancelled Sink
   scenarios:
   - SCN-SHB-006
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: handle unregistration concurrent with registration
   scenarios:
   - SCN-SHB-006
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: deliver all elements in order to many consumers
   scenarios:
   - SCN-SHB-004
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: handle many consumers when some cancel mid-stream
   scenarios:
   - SCN-SHB-006
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work in the happy case with one stream
   scenarios:
   - SCN-SHB-007
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work in the happy case with two streams
   scenarios:
   - SCN-SHB-007
   - SCN-SHB-014
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: be able to use as round-robin router
   scenarios:
   - SCN-SHB-007
   - SCN-SHB-014
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: be able to use as sticky session router
   scenarios:
   - SCN-SHB-007
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: be able to use as fastest consumer router
   scenarios:
   - SCN-SHB-007
-  gaps:
-  - GAP-SHB-001
+  - SCN-SHB-023
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: route evenly
   scenarios:
   - SCN-SHB-007
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: route unevenly
   scenarios:
   - SCN-SHB-007
   - SCN-SHB-008
-  gaps:
-  - GAP-SHB-001
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: backpressure
   scenarios:
   - SCN-SHB-007
-  gaps:
-  - GAP-SHB-001
+  - SCN-SHB-024
+  gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: drop elements with negative index
   scenarios:
   - SCN-SHB-007
-  gaps:
-  - GAP-SHB-001
-gaps:
-- id: GAP-SHB-001
-  kind: unported-stage8
-  issue: '#77'
-  note: 段 8A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 8B 以降で実施
+  gaps: []
+gaps: []

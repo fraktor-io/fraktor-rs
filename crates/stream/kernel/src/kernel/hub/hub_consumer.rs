@@ -14,15 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a `PartitionHub` does with an offered element (`Hub.scala:1332-1359`).
+//! A consumer as its hub knows it (`Consumer`, `Hub.scala:567,1132`).
 
-/// Answer of a `PartitionHub` to an offered element.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PartitionAdmission {
-  /// Upstream keeps the element.
-  Refuse,
-  /// The hub keeps the element until a consumer is attached.
-  Wait,
-  /// The partitioner chooses a consumer for the element.
-  Route,
+use crate::kernel::stage::callback::AsyncCallback;
+
+/// `C` is what the hub tells it.
+pub(super) struct HubConsumer<C> {
+  pub(super) id: u64,
+  pub(super) callback: AsyncCallback<C>,
 }

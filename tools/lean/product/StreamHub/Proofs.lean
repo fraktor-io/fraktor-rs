@@ -1,7 +1,7 @@
 /-
-Proofs about `fraktor-stream-kernel-domain::hub` (#2470, #2471). The producers of a MergeHub follow
+Proofs about `fraktor-stream-kernel-domain::hub` (#2470, #2471, #2556). The producers of a MergeHub follow
 `crates/stream/bundle/specs/merge_hub_internals.qnt`, and the PartitionHub follows
-`crates/stream/kernel/specs/hub.qnt`. `Accounted size s d coming unread` is the invariant
+`crates/stream/bundle/specs/partition_hub_internals.qnt`. `Accounted size s d coming unread` is the invariant
 `demandIsAccounted` for one producer with a buffer of `size` elements: `s` is the count of the hub, `d`
 the demand of the producer, `coming` the demand on its way to it, and `unread` its elements in the queue.
 
@@ -17,16 +17,15 @@ the demand of the producer, `coming` the demand on its way to it, and `unread` i
 | `add_is_accounted` | `producerTakes`, `demandIsAccounted` |
 | `unread_never_exceeds_the_buffer` | `producerBufferKept` |
 | `demand_is_left_once_all_is_read` | `demandIsAccounted` (a producer never waits on an empty queue) |
-| `partition_hub_needs_a_buffer` | `Hub.scala:1282`, outside the model (`PARTITION_BUF` is positive) |
-| `new_intake_has_not_started` | `initStartingAfter` |
-| `start_counts_every_registration` | `partitionProcessRegistrations`, `partitionCountsEveryRegistration` |
-| `waiting_elements_go_out_after_the_start` | `partitionProcessRegistrations`, `partitionWaitsOnlyWithoutConsumers` |
-| `an_element_is_taken_only_when_it_can_be_published` | `partitionCanPublish`, `partitionOfferRefused` |
-| `nothing_is_taken_before_the_start` | `partitionStartsWithEnoughConsumers` |
-| `an_element_waits_only_without_consumers` | `partitionWait`, `partitionRoute`, `partitionWaitsOnlyWithoutConsumers` |
-| `partition_buffer_stays_bounded` | `partitionBufferBounded` |
-| `an_element_goes_only_to_the_chosen_attached_consumer` | `partitionRoute`, `partitionRoutesOnlyToActive`, `partitionFollowsPartitioner` |
-| `only_an_id_that_was_not_offered_is_unknown` | `partitionPublishUnknown` |
+| `partition_hub_needs_a_buffer` | `Hub.scala:1282`, outside the model (`buffer` is positive) |
+| `new_intake_has_not_started` | `opened` |
+| `start_counts_every_registration` | `hubTakes` (`RegistrationPending`) |
+| `the_hub_asks_at_once_only_if_it_waits_for_nobody` | `hubStarts` |
+| `the_partitioner_chooses_only_with_consumers_after_the_start` | `canRoute` |
+| `there_is_room_below_the_buffer_size` | `hubIsFull`, `givesFor` |
+| `the_hub_goes_on_only_with_room_after_the_start` | `tryPull`, `staysInTheBuffer` |
+| `the_hub_hears_of_half_a_buffer` | `serveOnce` (`TryPull`) |
+| `half_a_buffer_lies_between_empty_and_full` | `hubHearsOfHalfABufferTest` |
 -/
 import StreamHub.Types
 import StreamHub.Funs
@@ -176,93 +175,53 @@ theorem start_counts_every_registration (d : Intake) (attached : Usize) :
     constructor <;> intro h <;> scalar_tac
   cases h : d.initialized <;> simp [WP.spec_ok, h, hge]
 
-theorem waiting_elements_go_out_after_the_start (d : Intake) (attached : Usize) :
-    hub.partition_intake.PartitionIntake.releases_waiting d attached ⦃ r =>
+theorem the_hub_asks_at_once_only_if_it_waits_for_nobody (d : Intake) :
+    hub.partition_intake.PartitionIntake.asks_at_once d ⦃ r => r = true ↔ d.start_after.val = 0 ⦄ := by
+  unfold hub.partition_intake.PartitionIntake.asks_at_once
+  have hs : d.start_after = 0#usize ↔ d.start_after.val = 0 := by
+    constructor <;> intro h <;> scalar_tac
+  simp [WP.spec_ok, hs]
+
+theorem the_partitioner_chooses_only_with_consumers_after_the_start (d : Intake) (attached : Usize) :
+    hub.partition_intake.PartitionIntake.routes d attached ⦃ r =>
       r = true ↔ d.initialized = true ∧ 0 < attached.val ⦄ := by
-  unfold hub.partition_intake.PartitionIntake.releases_waiting
+  unfold hub.partition_intake.PartitionIntake.routes
   have hgt : attached > 0#usize ↔ 0 < attached.val := by
     constructor <;> intro h <;> scalar_tac
   cases h : d.initialized <;> simp [WP.spec_ok, hgt]
 
-/- All cases of `admit` in one formula. -/
-private theorem admit_eq (d : Intake) (isOpen : Bool) (buffered attached : Usize) :
-    hub.partition_intake.PartitionIntake.admit d isOpen buffered attached =
-      ok (if isOpen = true ∧ buffered.val < d.buffer_size.val ∧
-            (d.initialized = true ∨ d.start_after.val = 0)
-          then (if attached.val = 0 then .Wait else .Route) else .Refuse) := by
-  unfold hub.partition_intake.PartitionIntake.admit hub.partition_intake.PartitionIntake.has_started
-  have hs : d.start_after = 0#usize ↔ d.start_after.val = 0 := by
+theorem there_is_room_below_the_buffer_size (d : Intake) (buffered : Usize) :
+    hub.partition_intake.PartitionIntake.has_room d buffered ⦃ r =>
+      r = true ↔ buffered.val < d.buffer_size.val ⦄ := by
+  unfold hub.partition_intake.PartitionIntake.has_room
+  have hlt : buffered < d.buffer_size ↔ buffered.val < d.buffer_size.val := by
     constructor <;> intro h <;> scalar_tac
-  have ha : attached = 0#usize ↔ attached.val = 0 := by
+  simp [WP.spec_ok, hlt]
+
+/- So the element that the hub asks for still fits into the buffer. -/
+theorem the_hub_goes_on_only_with_room_after_the_start (d : Intake) (buffered : Usize) :
+    hub.partition_intake.PartitionIntake.goes_on d buffered ⦃ r =>
+      r = true ↔ d.initialized = true ∧ buffered.val < d.buffer_size.val ⦄ := by
+  unfold hub.partition_intake.PartitionIntake.goes_on hub.partition_intake.PartitionIntake.has_room
+  have hlt : buffered < d.buffer_size ↔ buffered.val < d.buffer_size.val := by
     constructor <;> intro h <;> scalar_tac
-  have hge : buffered ≥ d.buffer_size ↔ d.buffer_size.val ≤ buffered.val := by
+  cases h : d.initialized <;> simp [WP.spec_ok, hlt]
+
+theorem the_hub_hears_of_half_a_buffer (d : Intake) (buffered : Usize) :
+    hub.partition_intake.PartitionIntake.is_half_full d buffered ⦃ r =>
+      r = true ↔ buffered.val = half d.buffer_size.val ⦄ := by
+  unfold hub.partition_intake.PartitionIntake.is_half_full half
+  step as ⟨ i, hi ⟩
+  step as ⟨ i1, hi1 ⟩
+  step as ⟨ i2, hi2 ⟩
+  have he : buffered = i2 ↔ buffered.val = d.buffer_size.val / 2 + d.buffer_size.val % 2 := by
     constructor <;> intro h <;> scalar_tac
-  have hb : (buffered.val < d.buffer_size.val ∧ ¬ d.buffer_size.val ≤ buffered.val) ∨
-      (d.buffer_size.val ≤ buffered.val ∧ ¬ buffered.val < d.buffer_size.val) := by
-    scalar_tac
-  rcases hb with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> cases isOpen <;> cases d.initialized <;>
-    by_cases h3 : d.start_after.val = 0 <;> by_cases h4 : attached.val = 0 <;>
-    simp [hs, ha, hge, h1, h2, h3, h4]
+  simp [he]
 
-theorem an_element_is_taken_only_when_it_can_be_published
-    (d : Intake) (isOpen : Bool) (buffered attached : Usize) :
-    hub.partition_intake.PartitionIntake.admit d isOpen buffered attached ⦃ r =>
-      r ≠ .Refuse ↔ isOpen = true ∧ buffered.val < d.buffer_size.val ∧
-        (d.initialized = true ∨ d.start_after.val = 0) ⦄ := by
-  rw [admit_eq]
-  simp only [WP.spec_ok]
-  split_ifs with h ha
-  · exact ⟨fun _ => h, fun _ e => by cases e⟩
-  · exact ⟨fun _ => h, fun _ e => by cases e⟩
-  · exact ⟨fun e => absurd rfl e, fun hc => absurd hc h⟩
-
-theorem nothing_is_taken_before_the_start (d : Intake) (isOpen : Bool) (buffered attached : Usize)
-    (h : d.initialized = false) (hs : 0 < d.start_after.val) :
-    hub.partition_intake.PartitionIntake.admit d isOpen buffered attached ⦃ r => r = .Refuse ⦄ := by
-  rw [admit_eq]
-  simp only [WP.spec_ok]
-  have hc : ¬ (isOpen = true ∧ buffered.val < d.buffer_size.val ∧
-      (d.initialized = true ∨ d.start_after.val = 0)) := by
-    rintro ⟨_, _, hi | h0⟩
-    · simp [h] at hi
-    · scalar_tac
-  split_ifs
-  rfl
-
-theorem an_element_waits_only_without_consumers
-    (d : Intake) (isOpen : Bool) (buffered attached : Usize) :
-    hub.partition_intake.PartitionIntake.admit d isOpen buffered attached ⦃ r =>
-      (r = .Wait → attached.val = 0) ∧ (r = .Route → 0 < attached.val) ⦄ := by
-  rw [admit_eq]
-  simp only [WP.spec_ok]
-  split_ifs with h ha
-  · exact ⟨fun _ => ha, fun e => (by cases e)⟩
-  · exact ⟨fun e => (by cases e), fun _ => Nat.pos_of_ne_zero ha⟩
-  · exact ⟨fun e => (by cases e), fun e => (by cases e)⟩
-
-theorem partition_buffer_stays_bounded
-    (d : Intake) (isOpen : Bool) (buffered attached : Usize) :
-    hub.partition_intake.PartitionIntake.admit d isOpen buffered attached ⦃ r =>
-      r ≠ .Refuse → buffered.val + 1 ≤ d.buffer_size.val ⦄ := by
-  rw [admit_eq]
-  simp only [WP.spec_ok]
-  split_ifs with h ha
-  · exact fun _ => h.2.1
-  · exact fun _ => h.2.1
-  · exact fun e => absurd rfl e
-
-theorem an_element_goes_only_to_the_chosen_attached_consumer
-    (chosen : Option Usize) (offered attached : Bool) (id : Usize) :
-    hub.partition_route.PartitionRoute.judge chosen offered attached ⦃ r =>
-      r = .Deliver id ↔ chosen = some id ∧ offered = true ∧ attached = true ⦄ := by
-  unfold hub.partition_route.PartitionRoute.judge
-  cases chosen <;> cases offered <;> cases attached <;> simp [WP.spec_ok]
-
-theorem only_an_id_that_was_not_offered_is_unknown
-    (chosen : Option Usize) (offered attached : Bool) (id : Usize) :
-    hub.partition_route.PartitionRoute.judge chosen offered attached ⦃ r =>
-      r = .Unknown id ↔ chosen = some id ∧ offered = false ⦄ := by
-  unfold hub.partition_route.PartitionRoute.judge
-  cases chosen <;> cases offered <;> cases attached <;> simp [WP.spec_ok]
+/- Consumers that empty a full buffer pass this number, so the hub hears of the room. -/
+theorem half_a_buffer_lies_between_empty_and_full (size : Usize) (h : 0 < size.val) :
+    0 < half size.val ∧ half size.val ≤ size.val := by
+  unfold half
+  constructor <;> scalar_tac
 
 end StreamHub.Proofs

@@ -14,20 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The hubs of `Hub.scala`: [`broadcast`] and [`merge`], and the state shared by the peers of a
-//! [`PartitionHub`].
+//! The hubs of `Hub.scala`: [`broadcast`], [`merge`] and [`partition`].
 
 pub mod broadcast;
 pub mod merge;
+pub mod partition;
 
-mod hub_peer_status;
-mod hub_poll;
-mod partition_hub;
-mod partition_hub_consumer;
-mod partition_hub_source;
-
-pub use hub_peer_status::HubPeerStatus;
-pub use hub_poll::HubPoll;
-pub use partition_hub::PartitionHub;
-pub use partition_hub_consumer::PartitionHubConsumer;
-pub use partition_hub_source::PartitionHubSource;
+mod hub_consumer;
+mod hub_shared;

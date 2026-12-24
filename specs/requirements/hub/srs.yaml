@@ -31,7 +31,7 @@ requirements:
 - id: SRS-SHB-003
   parent: SRS-SHB-000
   title: PartitionHub の振り分けと背圧
-  description: 要素は partitioner が選んだ登録中の消費者にだけ配り、負の添字は捨て、バッファが満杯なら上流を止めること。
+  description: 要素は partitioner が選んだ登録中の消費者にだけ配り、partitioner には各消費者を待つ要素の数を見せ、負の添字は捨て、バッファが満杯なら上流を止めること。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1296-1480

@@ -14,11 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Start and admission of a `PartitionHub` (`Hub.scala:1332-1359,1383-1386,1403-1420`).
+//! When a `PartitionHub` asks its producer and calls its partitioner
+//! (`Hub.scala:1296,1332-1359,1383-1398,1411-1420,1479-1484`).
 
-use crate::hub::PartitionAdmission;
-
-/// Whether a `PartitionHub` has started, and which elements it takes.
+/// Whether a `PartitionHub` has started, and the size of its buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartitionIntake {
   start_after: usize,
@@ -36,37 +35,41 @@ impl PartitionIntake {
     Some(Self { start_after, buffer_size, initialized: false })
   }
 
+  /// Whether the hub asks for its first element without a consumer (`Hub.scala:1335-1336`).
+  #[must_use]
+  pub const fn asks_at_once(self) -> bool {
+    self.start_after == 0
+  }
+
   /// Counts the `attached` consumers after a registration. Once there are enough, the hub has started
-  /// for good (`Hub.scala:1412-1414`).
+  /// for good (`Hub.scala:1411-1413`).
   #[must_use]
   pub const fn on_registrations(self, attached: usize) -> Self {
     Self { initialized: self.initialized || attached >= self.start_after, ..self }
   }
 
-  /// Whether the elements that waited for a consumer are routed now (`Hub.scala:1348-1352,1415-1418`).
+  /// Whether the partitioner chooses a consumer now, or the elements wait (`Hub.scala:1348-1352`).
   #[must_use]
-  pub const fn releases_waiting(self, attached: usize) -> bool {
+  pub const fn routes(self, attached: usize) -> bool {
     self.initialized && attached > 0
   }
 
-  // A hub that needs no consumer pulls from the start (`Hub.scala:1335-1336`).
-  const fn has_started(self) -> bool {
-    self.initialized || self.start_after == 0
+  /// Whether another element fits behind the `buffered` ones (`Hub.scala:1339-1346`).
+  #[must_use]
+  pub const fn has_room(self, buffered: usize) -> bool {
+    buffered < self.buffer_size
   }
 
-  /// Judges an element that is offered while `buffered` elements are queued or waiting.
-  ///
-  /// `open` tells whether the hub still has an upstream. With a positive number of consumers to start
-  /// with, the hub takes nothing before that many were attached (`Hub.scala:1332-1337,1383-1386`).
+  /// Whether the hub asks again after news from a consumer (`Hub.scala:1383-1386`).
   #[must_use]
-  pub const fn admit(self, open: bool, buffered: usize, attached: usize) -> PartitionAdmission {
-    if !open || !self.has_started() || buffered >= self.buffer_size {
-      return PartitionAdmission::Refuse;
-    }
-    if attached == 0 {
-      PartitionAdmission::Wait
-    } else {
-      PartitionAdmission::Route
-    }
+  pub const fn goes_on(self, buffered: usize) -> bool {
+    self.initialized && self.has_room(buffered)
+  }
+
+  /// Whether a consumer that takes one of the `buffered` elements tells the hub. It does when they fill
+  /// half of the buffer, rounded up (`Hub.scala:1296,1479-1484`).
+  #[must_use]
+  pub const fn is_half_full(self, buffered: usize) -> bool {
+    buffered == self.buffer_size / 2 + self.buffer_size % 2
   }
 }

@@ -15,23 +15,19 @@
 // This file has been modified from the Apache Pekko original.
 
 //! `HubSpec.scala:421-795`: the cases of `BroadcastHub`.
-//!
-//! The hub and each consumer run in an interpreter of their own, as they do in Pekko, and exchange
-//! only messages. The tests run the interpreters in turns, so where Pekko sleeps until the consumers
-//! have probably attached, these tests know that they have.
 
 extern crate fraktor_actor;
 
-use std::{collections::VecDeque, iter};
+use std::iter;
 
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
   error::{AbruptTerminationError, StreamError},
   hub::broadcast::{BroadcastHub, BroadcastHubSource},
 };
-use fraktor_stream_testkit::testkit::{LinearStreamProbe, ProbeSignal, UpstreamSignal};
 
-const UNBOUNDED: u64 = u64::MAX / 2;
+use crate::hub_streams::{expect_all, settle, Consumer, Hub as Streams};
+
+type Hub = Streams<BroadcastHubSource<i32>>;
 
 fn te(message: &str) -> StreamError {
   StreamError::from_message(message)
@@ -43,131 +39,6 @@ fn hub_after(consumers: usize, buffer: usize) -> BroadcastHub<i32> {
 
 fn hub_of(buffer: usize) -> BroadcastHub<i32> {
   BroadcastHub::new(buffer).expect("a valid buffer size")
-}
-
-/// A hub behind a producer that gives an element for each request, once it may.
-struct Hub {
-  upstream: LinearStreamProbe<i32, i32>,
-  source: BroadcastHubSource<i32>,
-  items: VecDeque<i32>,
-  completes: bool,
-  open: bool,
-  requests: usize,
-}
-
-impl Hub {
-  /// `TestPublisher.probe().runWith(hub)`: the test sends the elements itself.
-  fn manual(hub: &BroadcastHub<i32>) -> Self {
-    let (upstream, source) = LinearStreamProbe::manual_to_sink(vec![], hub, &Attributes::none());
-    Self { upstream, source, items: VecDeque::new(), completes: false, open: true, requests: 0 }
-  }
-
-  /// `Source(items).runWith(hub)`.
-  fn fed(items: impl IntoIterator<Item = i32>, hub: &BroadcastHub<i32>) -> Self {
-    Self { items: items.into_iter().collect(), completes: true, ..Self::manual(hub) }
-  }
-
-  /// `Source.maybe.concat(items).runWith(hub)`: nothing comes before the test opens the source.
-  fn held_back(items: impl IntoIterator<Item = i32>, hub: &BroadcastHub<i32>) -> Self {
-    Self { open: false, ..Self::fed(items, hub) }
-  }
-
-  fn attach(&self) -> Consumer {
-    let (probe, _) = LinearStreamProbe::from_source_stage(&self.source, vec![], &Attributes::none());
-    Consumer { probe, received: Vec::new(), take: usize::MAX, end: None }
-  }
-
-  /// Runs what waits for the hub, and lets the producer answer. Returns whether anything happened.
-  fn turn(&mut self) -> bool {
-    let mut busy = self.upstream.run_async_inputs() > 0;
-    while let Some(signal) = self.upstream.poll_upstream_signal() {
-      busy = true;
-      assert!(matches!(signal, UpstreamSignal::Request), "the hub cancelled its producer");
-      self.requests += 1;
-    }
-    if self.open && self.requests > 0 {
-      if let Some(item) = self.items.pop_front() {
-        self.requests -= 1;
-        self.upstream.send_next(item);
-        busy = true;
-      }
-    }
-    if self.open && self.completes && self.items.is_empty() {
-      self.completes = false;
-      self.upstream.send_complete();
-      busy = true;
-    }
-    busy
-  }
-}
-
-/// A consumer and what it has got.
-struct Consumer {
-  probe: LinearStreamProbe<(), i32>,
-  received: Vec<i32>,
-  take: usize,
-  end: Option<Result<(), StreamError>>,
-}
-
-impl Consumer {
-  /// `runWith(Sink.seq)`.
-  fn seq(mut self) -> Self {
-    self.probe.request(UNBOUNDED);
-    self
-  }
-
-  /// `take(count).runWith(Sink.seq)`.
-  fn take(mut self, count: usize) -> Self {
-    self.take = count;
-    self.probe.request(count as u64);
-    self
-  }
-
-  fn turn(&mut self) -> bool {
-    let mut busy = self.probe.run_async_inputs() > 0;
-    while let Some(signal) = self.probe.poll_signal() {
-      busy = true;
-      match signal {
-        | ProbeSignal::Next(element) => self.received.push(element),
-        | ProbeSignal::Complete => self.end = Some(Ok(())),
-        | ProbeSignal::Error(error) => self.end = Some(Err(error)),
-      }
-    }
-    if self.end.is_none() && self.received.len() == self.take {
-      self.probe.cancel(None);
-      self.end = Some(Ok(()));
-    }
-    busy
-  }
-
-  fn failure(&self) -> String {
-    match &self.end {
-      | Some(Err(error)) => error.to_string(),
-      | other => panic!("expected a failure, got {other:?}"),
-    }
-  }
-}
-
-/// Runs the hub and `consumers` until none of them has anything left to do.
-fn settle(hub: &mut Hub, consumers: &mut [&mut Consumer]) {
-  loop {
-    let mut busy = hub.turn();
-    for consumer in consumers.iter_mut() {
-      busy |= consumer.turn();
-    }
-    if !busy {
-      return;
-    }
-  }
-}
-
-/// Runs everything and expects each consumer to have completed with its elements.
-fn expect_all(hub: &mut Hub, expected: &mut [(&mut Consumer, Vec<i32>)]) {
-  settle(hub, &mut expected.iter_mut().map(|(consumer, _)| &mut **consumer).collect::<Vec<_>>());
-  for (index, (consumer, elements)) in expected.iter().enumerate() {
-    assert_eq!(&consumer.received, elements, "consumer {index}");
-    assert!(matches!(consumer.end, Some(Ok(()))), "consumer {index} did not complete: {:?}", consumer.end);
-  }
 }
 
 fn range(from: i32, to: i32) -> Vec<i32> {

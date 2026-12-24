@@ -1,0 +1,18 @@
+{
+  "issue": 2474,
+  "behavior": "A consumer that joins while other consumers of a completed PartitionHub still read stays attached, and gets neither an element nor the completion",
+  "spec": "crates/stream/bundle/specs/partition_hub_internals.qnt",
+  "module": "partition_hub_internals",
+  "run": "newcomerDuringTheDrainWaitsTest",
+  "replay": "stream-partition-hub",
+  "evidence": {
+    "operation": "Complete the producer while an element waits for the first consumer, attach a second consumer that asks for one element, and let the first consumer read the rest",
+    "observation": "The first consumer completes, and the second one still waits",
+    "pending": {
+      "quint": "Locally, quint test passes the 16 runs and the 14 broken versions, and quint run --invariant=invariant found no violation. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "The positive replay has not run locally. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative control bugCompletesTheNewcomerTest (stream-partition-hub-mutants) names the step and the field in which the broken version differs. It has not run locally. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "The old PartitionHub had no stages to replay the run on. The contract test known_defect_2474_a_partition_hub_completes_a_consumer_that_joins_during_the_drain showed the defect on it. There is no CI record of it"
+    }
+  }
+}

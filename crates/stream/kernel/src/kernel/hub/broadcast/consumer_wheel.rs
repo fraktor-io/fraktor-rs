@@ -19,12 +19,12 @@
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::mem;
 
-use super::{consumer_event::ConsumerEvent, hub_consumer::HubConsumer};
-use crate::kernel::error::StreamError;
+use super::consumer_event::ConsumerEvent;
+use crate::kernel::{error::StreamError, hub::hub_consumer::HubConsumer};
 
 /// A bucket queue: twice as many slots as the buffer has, each with the consumers at its offset.
 pub(super) struct ConsumerWheel {
-  slots: Vec<BTreeMap<u64, HubConsumer>>,
+  slots: Vec<BTreeMap<u64, HubConsumer<ConsumerEvent>>>,
   mask: u32,
 }
 
@@ -34,13 +34,13 @@ impl ConsumerWheel {
     Self { slots: (0..size).map(|_| BTreeMap::new()).collect(), mask: size - 1 }
   }
 
-  pub(super) fn add(&mut self, consumer: HubConsumer, offset: u32) {
+  pub(super) fn add(&mut self, consumer: HubConsumer<ConsumerEvent>, offset: u32) {
     let index = self.index(offset);
     self.slots[index].insert(consumer.id, consumer);
   }
 
   /// Takes the consumer `id` out of the slot of `offset`, if it is there.
-  pub(super) fn remove(&mut self, id: u64, offset: u32) -> Option<HubConsumer> {
+  pub(super) fn remove(&mut self, id: u64, offset: u32) -> Option<HubConsumer<ConsumerEvent>> {
     let index = self.index(offset);
     let slot = &mut self.slots[index];
     let consumer = slot.remove(&id);

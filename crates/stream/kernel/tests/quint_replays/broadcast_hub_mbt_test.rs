@@ -20,29 +20,18 @@
 //! what each downstream has seen, whether the producer was asked, and how many messages wait for each
 //! stage.
 
-use std::{
-  io::Error,
-  sync::{Arc, Mutex, MutexGuard},
-};
+use std::io::Error;
 
-use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  error::StreamError,
-  hub::broadcast::{BroadcastHub, BroadcastHubSource},
-  interpreter::{Connection, GraphInterpreter},
-  operators::{SinkStage, SourceStage},
-  shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-};
+use fraktor_stream_kernel::kernel::hub::broadcast::{BroadcastHub, BroadcastHubSource};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-use crate::mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt};
+use crate::{
+  hub_audience::Audience,
+  mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt},
+};
 
 const SPEC: &str = "../bundle/specs/broadcast_hub_internals.qnt";
-const IN: InletId = InletId::new(0);
-const OUT: OutletId = OutletId::new(0);
-const EVENTS: usize = 1_000;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -60,183 +49,27 @@ struct Shown {
   end2: String,
 }
 
-/// What the stage on the other side of a hub or of a consumer has seen.
-#[derive(Default)]
-struct Seen {
-  asked: bool,
-  wanted: usize,
-  got: Vec<usize>,
-  end: &'static str,
-}
-
-#[derive(Clone, Default)]
-struct Peer(Arc<Mutex<Seen>>);
-
-impl Peer {
-  fn seen(&self) -> MutexGuard<'_, Seen> {
-    self.0.lock().expect("seen")
-  }
-}
-
-impl OutHandler for Peer {
-  fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.seen().asked = true;
-    Ok(())
-  }
-}
-
-impl InHandler for Peer {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element = cx.grab(IN)?;
-    let mut seen = self.seen();
-    seen.got.push(element);
-    if seen.wanted > seen.got.len() {
-      cx.pull(IN).map_err(StreamError::from_protocol)?;
-    }
-    Ok(())
-  }
-
-  fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.seen().end = "completed";
-    Ok(())
-  }
-
-  fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, _error: StreamError) -> Result<(), StreamError> {
-    self.seen().end = "failed";
-    Ok(())
-  }
-}
-
-/// A stage of the hub and its peer: the producer, stage 0, or the downstream of a consumer, stage 1.
-struct Island {
-  interpreter: GraphInterpreter,
-  peer: Peer,
-  side: usize,
-}
-
-impl Island {
-  fn new(stages: Vec<StageLogic>, peer: Peer, side: usize) -> Self {
-    let interpreter = GraphInterpreter::new(stages, vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
-    Self { interpreter, peer, side }
-  }
-
-  fn start(&mut self) {
-    self.interpreter.init();
-    self.interpreter.execute(EVENTS);
-  }
-
-  /// Lets the stage handle the message that has waited longest.
-  fn handle_one(&mut self) -> Result<(), String> {
-    match self.interpreter.run_async_inputs(1, EVENTS) {
-      | 1 => Ok(()),
-      | count => Err(format!("{count} messages were handled")),
-    }
-  }
-
-  fn act(&mut self, action: impl FnOnce(&mut StageContext<'_>)) -> Result<(), String> {
-    self.interpreter.with_stage_context(self.side, action).ok_or("the peer has stopped")?;
-    self.interpreter.execute(EVENTS);
-    Ok(())
-  }
-
-  fn waiting(&self) -> usize {
-    self.interpreter.async_inputs().len()
-  }
-}
-
-struct Harness {
-  hub: Island,
-  source: BroadcastHubSource<usize>,
-  consumers: Vec<Island>,
-}
+struct Harness(Audience<BroadcastHubSource<usize>>);
 
 impl Harness {
   fn new(start_after: usize, buffer: usize) -> Self {
-    let env = MaterializationEnv::empty();
-    let attributes = Attributes::none();
-    let stage = BroadcastHub::starting_after(start_after, buffer).expect("a valid buffer size");
-    let (logic, source) =
-      stage.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a hub");
-    let peer = Peer::default();
-    let mut producer = StageLogic::new(vec![], vec![0]);
-    producer.set_out_handler(0, Box::new(peer.clone()));
-    Self { hub: Island::new(vec![producer, logic], peer, 0), source, consumers: Vec::new() }
-  }
-
-  fn consumer(&mut self, who: usize) -> Result<&mut Island, String> {
-    self.consumers.get_mut(who).ok_or_else(|| format!("consumer {who} has not joined"))
-  }
-
-  fn joins(&mut self) {
-    let env = MaterializationEnv::empty();
-    let attributes = Attributes::none();
-    let (logic, _) =
-      self.source.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a consumer");
-    let peer = Peer::default();
-    let mut downstream = StageLogic::new(vec![0], vec![]);
-    downstream.set_in_handler(0, Box::new(peer.clone()));
-    let mut island = Island::new(vec![logic, downstream], peer, 1);
-    island.start();
-    self.consumers.push(island);
-  }
-
-  fn gives(&mut self, element: usize) -> Result<(), String> {
-    self.hub.peer.seen().asked = false;
-    let mut pushed = Ok(());
-    self.hub.act(|cx| pushed = cx.push(OUT, element))?;
-    pushed.map_err(|error| format!("the hub has not asked: {error:?}"))
-  }
-
-  fn asks(&mut self, who: usize, count: usize) -> Result<(), String> {
-    let consumer = self.consumer(who)?;
-    consumer.peer.seen().wanted += count;
-    let mut pulled = Ok(());
-    consumer.act(|cx| {
-      if !cx.has_been_pulled(IN) {
-        pulled = cx.pull(IN);
-      }
-    })?;
-    pulled.map_err(|error| format!("consumer {who} cannot ask: {error:?}"))
-  }
-
-  fn apply(&mut self, action: &str, who: usize, count: usize) -> Result<(), String> {
-    match action {
-      | "opened" => *self = Self::new(who, count),
-      | "hubStarts" => self.hub.start(),
-      | "hubHandles" => self.hub.handle_one()?,
-      | "consumerHandles" => self.consumer(who)?.handle_one()?,
-      | "producerGives" => self.gives(count)?,
-      | "producerCompletes" => self.hub.act(|cx| cx.complete(OUT))?,
-      | "producerFails" => self.hub.act(|cx| cx.fail(OUT, StreamError::from_message("failed")))?,
-      | "hubIsStopped" => self.hub.interpreter.finish(),
-      | "consumerJoins" => self.joins(),
-      | "asksFor" => self.asks(who, count)?,
-      | "leaves" => self.consumer(who)?.act(|cx| cx.cancel(IN, None))?,
-      | _ => return Err(format!("unsupported action: {action}")),
-    }
-    // An ended producer is not asked any more.
-    if matches!(action, "producerCompletes" | "producerFails" | "hubIsStopped") {
-      self.hub.peer.seen().asked = false;
-    }
-    Ok(())
+    Self(Audience::new(&BroadcastHub::starting_after(start_after, buffer).expect("a valid buffer size")))
   }
 
   fn observe(&self) -> Shown {
-    let waiting = |who: usize| self.consumers.get(who).map_or(0, Island::waiting);
-    let got = |who: usize| self.consumers.get(who).map_or_else(Vec::new, |c| c.peer.seen().got.clone());
-    let end = |who: usize| self.consumers.get(who).map_or_else(String::new, |c| c.peer.seen().end.into());
+    let audience = &self.0;
     Shown {
-      asked: self.hub.peer.seen().asked,
-      for_hub: self.hub.waiting(),
-      for0: waiting(0),
-      for1: waiting(1),
-      for2: waiting(2),
-      got0: got(0),
-      got1: got(1),
-      got2: got(2),
-      end0: end(0),
-      end1: end(1),
-      end2: end(2),
+      asked: audience.producer().asked,
+      for_hub: audience.for_hub(),
+      for0: audience.waiting(0),
+      for1: audience.waiting(1),
+      for2: audience.waiting(2),
+      got0: audience.got(0),
+      got1: audience.got(1),
+      got2: audience.got(2),
+      end0: audience.end(0),
+      end1: audience.end(1),
+      end2: audience.end(2),
     }
   }
 }
@@ -249,8 +82,12 @@ impl Driver for Harness {
   }
 
   fn step(&mut self, step: &Step) -> QuintResult {
-    let action: String = pick(step, "name");
-    self.apply(&action, pick(step, "who"), pick(step, "count")).map_err(|reason| Error::other(reason).into())
+    let (action, who, count): (String, _, _) = (pick(step, "name"), pick(step, "who"), pick(step, "count"));
+    if action == "opened" {
+      *self = Self::new(who, count);
+      return Ok(());
+    }
+    self.0.apply(&action, who, count).map_err(|reason| Error::other(reason).into())
   }
 }
 
