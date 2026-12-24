@@ -151,6 +151,20 @@ fn replay_hands_over_events_before_its_failure_across_all_modes() {
 }
 
 #[test]
+fn in_memory_journal_delete_messages_to_removes_rows_and_preserves_highest() {
+  let journal = InMemoryJournal::new();
+  let rows: Vec<_> = (1..=10).map(|seq| record("del", seq)).collect();
+  let batch = JournalWriteBatch::new("del".into(), rows).unwrap();
+  let waker = Waker::from(Arc::new(WakeCount::default()));
+  assert_eq!(drive(journal.write_messages(vec![batch]), &waker, || Ok::<(), ()>(())).unwrap(), Ok(vec![Ok(())]));
+  assert_eq!(journal.raw_record_count("del"), 10);
+
+  assert_eq!(drive(journal.delete_messages_to("del", 6), &waker, || Ok::<(), ()>(())).unwrap(), Ok(()));
+  assert_eq!(journal.raw_record_count("del"), 4);
+  assert_eq!(drive(journal.read_highest_sequence_nr("del", 0), &waker, || Ok::<(), ()>(())).unwrap(), Ok(10));
+}
+
+#[test]
 fn registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically() {
   assert!(test_time_factor() >= 1.0);
   for ms in [0u64, 10, 250] {

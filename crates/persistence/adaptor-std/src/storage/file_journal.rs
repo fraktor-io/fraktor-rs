@@ -417,10 +417,10 @@ fn decode_all_frames(data: &[u8]) -> Result<Vec<JournalFrame>, JournalError> {
 fn rewrite_frame(frame: JournalFrame, pid: &str, to_seq: u64, out: &mut Vec<u8>) -> Result<(), JournalError> {
   match frame {
     | JournalFrame::Batch(mut records) => {
-      for r in records.iter_mut().filter(|r| r.persistence_id == pid && r.sequence_nr <= to_seq) {
-        r.deleted = true;
+      records.retain(|r| r.persistence_id != pid || r.sequence_nr > to_seq);
+      if !records.is_empty() {
+        out.extend_from_slice(&encode_batch_frame(&records).map_err(io_err)?);
       }
-      out.extend_from_slice(&encode_batch_frame(&records).map_err(io_err)?);
     },
     | JournalFrame::HighWater { pid: ref p, highest } if p != pid => {
       out.extend_from_slice(&encode_high_water(p, highest).map_err(io_err)?);

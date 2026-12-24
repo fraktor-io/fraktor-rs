@@ -247,6 +247,11 @@ impl JournalTck {
     check((1, 4, NONE), &rows[3..4]);
     // A deleted event does not count towards the limit.
     check((1, NONE, 1), &rows[3..4]);
+    // Deleting between paged reads does not skip or duplicate surviving events.
+    target.expect_events(mode, "a", (1, 4, 2), &rows[3..4]);
+    target.delete_to(mode, "a", 4).expect("delete to 4 mid-replay");
+    target.expect_events(mode, "a", (5, 5, 2), &rows[4..5]);
+    assert_eq!(target.read_highest(mode, "a", 0), Ok(5));
     target.delete_to(mode, "a", NONE).expect("delete all");
     check((0, NONE, NONE), &[]);
   }

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay of `persistence_replay_budget.qnt` over the recovery of `PersistentActor` (#2424).
+//! Replay of `persistence_replay_budget_contract.qnt` over the recovery of `PersistentActor` (#2424, #2570).
 
 use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
 use fraktor_persistence_kernel::lifecycle::{
@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_replay_budget.qnt";
+const SPEC: &str = "specs/interface/persistence_replay_budget_contract.qnt";
 const LIVE: u64 = 3;
 const BATCH: u64 = 2;
 
@@ -104,6 +104,11 @@ impl Recovering {
     self.request(actor, events, next);
   }
 
+  fn delete_between_batches(&mut self, to: u64) {
+    let replaying = self.replaying.as_mut().expect("a replaying actor");
+    replaying.events.retain(|event| event.sequence_nr > to);
+  }
+
   /// Keeps the request for the next batch, if there is one.
   fn request(&mut self, actor: PersistentActor<String>, events: Vec<JournalRecord>, next: Option<PersistenceCommand>) {
     (self.observed.next_read, self.observed.remaining) = match &next {
@@ -136,6 +141,7 @@ impl Driver for Recovering {
     match step.action_taken.as_str() {
       | "Start" => self.start(pick(step, "deleted"), pick(step, "limit")),
       | "ReadBatch" => self.read_batch(pick(step, "fails")),
+      | "Delete" => self.delete_between_batches(pick(step, "toSeq")),
       | other => panic!("unexpected action {other}"),
     }
     Ok(())
@@ -151,12 +157,13 @@ impl State<Recovering> for Observation {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn recovery_replays_all_runs() {
-  let runs: [(&str, usize); 5] = [
+  let runs: [(&str, usize); 6] = [
     ("limitOfZeroTest", 1),
     ("deletedEventsDoNotCountTest", 4),
     ("limitAboveTheLiveEventsTest", 3),
     ("failureAtTheLimitTest", 2),
     ("failureBeforeTheLimitTest", 2),
+    ("deleteBetweenBatchesTest", 4),
   ];
   replay_mbt(SPEC, &runs, Recovering::default);
 }
@@ -164,7 +171,7 @@ fn recovery_replays_all_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn recovery_rejects_broken_traces() {
-  let mutants: [Mutant<'_>; 5] = [
+  let mutants: [Mutant<'_>; 6] = [
     Mutant {
       name: "BugCountsDeletedEvents",
       run: "partlyDeletedBatchStepTest",
@@ -199,6 +206,16 @@ fn recovery_rejects_broken_traces() {
       edits: &[("val following = end + 1", "val following = end + 2")],
       violates: ("limitCountsLiveEvents", "readBatch"),
       diverges: "limitAboveTheLiveEventsTest step 1 ReadBatch.nextRead: expected 4, got 3",
+    },
+    Mutant {
+      name: "BugDeleteShiftsNextRead",
+      run: "deleteBetweenBatchesTest",
+      edits: &[(
+        "replayed' = replayed,\n    nextRead' = nextRead,\n    prevNextRead' = nextRead,\n    status' = status,\n    recovered' = recovered,\n  }\n\n  action rest",
+        "replayed' = replayed,\n    nextRead' = nextRead + 1,\n    prevNextRead' = nextRead,\n    status' = status,\n    recovered' = recovered,\n  }\n\n  action rest",
+      )],
+      violates: ("deleteKeepsCursor", "deleteDuringReplay"),
+      diverges: "deleteBetweenBatchesTest step 2 Delete.nextRead: expected 4, got 3",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, Recovering::default);

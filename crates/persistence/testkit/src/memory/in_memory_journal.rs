@@ -74,7 +74,7 @@ impl InMemoryJournal {
     self.lock_state().control.inject_fault(fault);
   }
 
-  /// Returns the total raw record count (including deleted markers) stored for `persistence_id`.
+  /// Returns the number of stored records currently retained for `persistence_id`.
   #[must_use]
   pub fn raw_record_count(&self, persistence_id: &str) -> usize {
     self.lock_state().records.get(persistence_id).map_or(0, Vec::len)
@@ -144,9 +144,7 @@ impl InMemoryJournal {
       return Err(err);
     }
     if let Some(rows) = state.records.get_mut(pid) {
-      for row in rows.iter_mut().filter(|r| r.sequence_nr <= to_seq) {
-        row.deleted = true;
-      }
+      rows.retain(|r| r.sequence_nr > to_seq);
     }
     Ok(())
   }

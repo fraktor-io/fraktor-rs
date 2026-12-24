@@ -2046,7 +2046,7 @@
     ],
     "quint": [
       "crates/persistence/kernel/specs/interface/persistence_recovery_and_journal_contract.qnt#invariant",
-      "crates/persistence/kernel/specs/persistence_replay_budget.qnt#invariant"
+      "crates/persistence/kernel/specs/interface/persistence_replay_budget_contract.qnt#invariant"
     ],
     "scope": "Verify PersistentActor recovery (snapshot offer, empty-journal skip, paged replay with writer filter, same-page failure), stale/late reply rejection, timeouts, pending stop deferral, write rejection vs uncertain failure, retention criteria, and per-ID write coordination."
   },
