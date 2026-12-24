@@ -7,6 +7,7 @@
   "mode": "quint-connect",
   "negative_controls": [
     "actor-event-bus-order-publish-from-subscriber",
+    "actor-event-bus-order-self-subscribed",
     "actor-event-bus-order-stop-keeps-classifier",
     "actor-event-bus-order-subscription-order",
     "actor-event-bus-order-unsubscribe-all-keeps-classifier",

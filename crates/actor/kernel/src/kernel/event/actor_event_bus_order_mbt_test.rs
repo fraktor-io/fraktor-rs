@@ -102,6 +102,8 @@ struct ActorEventBusOrderState {
   last_unregister_debug: BTreeSet<i64>,
   #[serde(rename = "lastSenders")]
   last_senders: BTreeSet<(i64, String)>,
+  #[serde(rename = "lastSubscribeAccepted")]
+  last_subscribe_accepted: bool,
 }
 
 /// Each subscriber's rank with the sender its event carried.
@@ -308,6 +310,7 @@ struct ActorEventBusOrderDriver {
   walks: BTreeMap<i64, Vec<i64>>,
   last_unregister_debug: BTreeSet<i64>,
   last_senders: BTreeSet<(i64, String)>,
+  last_subscribe_accepted: bool,
 }
 
 impl ActorEventBusOrderDriver {
@@ -331,6 +334,7 @@ impl State<ActorEventBusOrderDriver> for ActorEventBusOrderState {
       before,
       last_unregister_debug: driver.last_unregister_debug.clone(),
       last_senders: driver.last_senders.clone(),
+      last_subscribe_accepted: driver.last_subscribe_accepted,
     })
   }
 }
@@ -341,6 +345,7 @@ impl Driver for ActorEventBusOrderDriver {
   fn step(&mut self, step: &Step) -> Result {
     self.last_senders.clear();
     self.last_unregister_debug.clear();
+    self.last_subscribe_accepted = false;
     if let Some(world) = self.world.as_mut() {
       world.clear_debug_log();
     }
@@ -350,11 +355,12 @@ impl Driver for ActorEventBusOrderDriver {
           old.system.terminate();
         }
       },
-      | "subscribe" | "bugSubscribe" => {
+      | "subscribe" | "bugSubscribe" | "bugSubscribeSelfSubscribed" => {
         let world = self.world()?;
         let (subscriber, classifier) = world.pair(pick_i64(step, "s")?, pick_i64(step, "c")?)?;
-        world.bus.subscribe(subscriber, classifier);
+        let accepted = world.bus.subscribe(subscriber, classifier);
         world.system.run_until_idle();
+        self.last_subscribe_accepted = accepted;
       },
       | "unsubscribe" | "bugUnsubscribeKeepsWatch" | "bugUnsubscribeDefersDebug" => {
         let world = self.world()?;
@@ -611,6 +617,25 @@ fn removing_a_self_subscription_keeps_the_existing_watch() {
   world.system.terminate();
 }
 
+// #2523, Pekko v2.0.0 event/EventBus.scala:319-320: while a classifier is
+// subscribed to itself, subscribing another actor answers false, logs nothing,
+// and delivers nothing to that actor; earlier subscribers stay, and later
+// subscribers succeed once the classifier unsubscribes itself.
+#[test]
+fn self_subscribed_classifier_refuses_later_subscribers_until_it_unsubscribes() {
+  let mut world = World::new();
+  assert!(world.subscribe(0, 2));
+  assert!(world.subscribe(3, 2));
+  world.clear_debug_log();
+  assert!(!world.subscribe(1, 2), "classifier subscribed to itself must refuse new subscribers");
+  assert!(world.take_debug_log().is_empty(), "refused subscribe must log nothing");
+  assert_eq!(world.walks()[&2], vec![0, 3], "earlier subscribers and self still receive events");
+  assert!(world.unsubscribe(3, 2));
+  assert!(world.subscribe(1, 2), "classifier accepts subscribers again after unsubscribing itself");
+  assert_eq!(world.walks()[&2], vec![0, 1]);
+  world.system.terminate();
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn actor_event_bus_order_matches_quint_spec() {
@@ -659,7 +684,7 @@ fn rust_rejects_traces_that_keep_the_stopped_subscriber_as_a_classifier() {
       main: None,
       init: None,
       step: Some(String::from("stepBugStopKeepsClassifier")),
-      max_samples: Some(SAMPLES),
+      max_samples: Some(SAMPLES * 3),
       max_steps: Some(STEPS),
       seed: String::from(SEED),
     },
@@ -765,6 +790,30 @@ fn rust_rejects_traces_that_defer_unregister_debug_until_the_last_pair() {
     ActorEventBusOrderDriver::default(),
     Some("bugUnsubscribeDefersDebug"),
     |model, rust| model.last_unregister_debug != rust.last_unregister_debug,
+    |observed| run_test(observed, config),
+  )]);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rust_rejects_traces_that_subscribe_to_a_self_subscribed_classifier() {
+  let config = Config {
+    test_name: String::from("actor_event_bus_order_stepBugSubscribeSelfSubscribed"),
+    gen_config: RunConfig {
+      spec: String::from(SPEC),
+      main: None,
+      init: None,
+      step: Some(String::from("stepBugSubscribeSelfSubscribed")),
+      max_samples: Some(SAMPLES),
+      max_steps: Some(STEPS),
+      seed: String::from(SEED),
+    },
+  };
+  assert_all_rejected([rejected_as_named(
+    "stepBugSubscribeSelfSubscribed",
+    ActorEventBusOrderDriver::default(),
+    Some("bugSubscribeSelfSubscribed"),
+    |model, rust| model.last_subscribe_accepted != rust.last_subscribe_accepted || model.members != rust.members,
     |observed| run_test(observed, config),
   )]);
 }

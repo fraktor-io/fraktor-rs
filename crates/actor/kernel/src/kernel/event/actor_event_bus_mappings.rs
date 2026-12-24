@@ -74,13 +74,16 @@ impl Mappings {
   }
 
   /// Adds the pair, and answers whether the unsubscriber processes `Register`,
-  /// or `None` when the pair is there already.
+  /// or `None` when the pair is there already or when `classifier` is among
+  /// its own subscribers (`event/EventBus.scala:319-320`).
   ///
   /// This starts no watch. [`Mappings::watch`] does so once the registration is
-  /// logged. A classifier that is among its own subscribers still takes others,
-  /// which Pekko refuses (`event/EventBus.scala:319-320`, #2523).
+  /// logged.
   pub(super) fn associate(&self, classifier: &ActorRef, subscriber: &ActorRef) -> Option<(Self, bool)> {
     let held = self.subscribers_of(classifier);
+    if held.binary_search_by(|existing| existing.compare_to(classifier)).is_ok() {
+      return None;
+    }
     let at = held.binary_search_by(|existing| existing.compare_to(subscriber)).err()?;
     let mut subscribers = held.to_vec();
     subscribers.insert(at, subscriber.clone());

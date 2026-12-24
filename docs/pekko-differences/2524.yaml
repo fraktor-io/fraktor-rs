@@ -29,7 +29,7 @@ current_behavior: >-
   fraktor does not lose the number. It watches such an actor and takes it out of
   the table when it stops. As long as no listener panics, the subscriptions, the
   answers of the calls and the deliveries are those that Pekko can have, apart
-  from #2523, #2598 and the order below. One outcome of Pekko does not occur
+  from #2598 and the order below. One outcome of Pekko does not occur
   here. An actor that stops while another thread subscribes it again can stay in
   Pekko's table for good, because an Unregister of its end also ends the new
   watch. fraktor takes it out, because the thread that tells an end calls no
