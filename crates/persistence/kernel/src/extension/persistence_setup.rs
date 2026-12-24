@@ -26,12 +26,16 @@ use fraktor_actor_kernel::kernel::actor::setup::Setup;
 
 use super::PluginSettings;
 
+/// Default `pekko.persistence.max-concurrent-recoveries` (`reference.conf:18`).
+const DEFAULT_MAX_CONCURRENT_RECOVERIES: usize = 50;
+
 /// The part of the system's setup that stands for the section
 /// `pekko.persistence` and for the sections of the plugins.
 ///
 /// Without a default journal, only actors that name their journal can persist.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct PersistenceSetup {
+  pub(super) max_concurrent_recoveries: usize,
   pub(super) journal: String,
   pub(super) snapshot_store: String,
   pub(super) auto_start_journals: Vec<String>,
@@ -40,11 +44,33 @@ pub struct PersistenceSetup {
   pub(super) plugins: BTreeMap<String, PluginSettings>,
 }
 
+impl Default for PersistenceSetup {
+  fn default() -> Self {
+    Self {
+      max_concurrent_recoveries: DEFAULT_MAX_CONCURRENT_RECOVERIES,
+      journal: String::new(),
+      snapshot_store: String::new(),
+      auto_start_journals: Vec::new(),
+      auto_start_snapshot_stores: Vec::new(),
+      publish_plugin_commands: false,
+      plugins: BTreeMap::new(),
+    }
+  }
+}
+
 impl PersistenceSetup {
-  /// Creates a setup without plugins and without defaults.
+  /// Creates a setup without plugins and without defaults, with `max-concurrent-recoveries = 50`.
   #[must_use]
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// Sets how many persistent actors may recover at the same time
+  /// (`pekko.persistence.max-concurrent-recoveries`, default `50`).
+  #[must_use]
+  pub const fn with_max_concurrent_recoveries(mut self, max_concurrent_recoveries: usize) -> Self {
+    self.max_concurrent_recoveries = max_concurrent_recoveries;
+    self
   }
 
   /// Stores the settings of a journal or a snapshot store under `config_path`,
