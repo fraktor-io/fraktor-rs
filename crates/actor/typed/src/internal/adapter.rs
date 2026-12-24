@@ -32,11 +32,8 @@ pub(crate) mod guardian;
 mod kernel_actor_system_view;
 pub(crate) mod logger;
 pub(crate) mod pipe;
-pub(crate) mod supervision;
-mod typed_children;
 
 pub(crate) use adapt_message::AdaptMessage;
 pub(crate) use adapt_with_registered_message_adapter::AdaptWithRegisteredMessageAdapter;
 pub(crate) use erased_watch_message::ErasedWatchMessage;
 pub(crate) use kernel_actor_system_view::KernelActorSystemView;
-pub(crate) use typed_children::TypedChildren;

@@ -6,7 +6,6 @@
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/actor/typed/src/internal/adapter/typed_children.rs",
     "crates/actor/typed/src/internal/adapter/actor/adapter_state.rs",
     "crates/actor/typed/src/internal/adapter/actor/context_adapter.rs"
   ],

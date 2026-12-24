@@ -1,4 +1,13 @@
 {
+  "actor-adapter-supervision": {
+    "mbt": [
+      "actor-adapter-supervision"
+    ],
+    "quint": [
+      "crates/actor/typed/specs/actor_adapter_supervision.qnt#invariant"
+    ],
+    "scope": "ActorKind, SupervisionContext, Props::with_actor_kind/actor_kind, and SupervisorStrategy::with_context_decider expose kernel watch state and child actor kind directly to ActorAdapter supervision without duplicate tables, verified by actor_adapter_supervision.qnt and its quint-connect replay."
+  },
   "actor-address": {
     "lean": [
       "tools/lean/product/Address/Proofs.lean#with_optional_host_port_preserves_fields",

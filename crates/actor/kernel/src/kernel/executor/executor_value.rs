@@ -115,6 +115,7 @@ use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::scheduler::WeakScheduler;
 use crate::kernel::actor::supervision::run_actor_hook;
 use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::supervision::ActorKind;
 use crate::kernel::actor::supervision::CauseLink;
 use crate::kernel::actor::supervision::DeathPactException;
 use crate::kernel::actor::supervision::Directive;
@@ -123,6 +124,7 @@ use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::supervision::FailureDescriptions;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::actor::supervision::HookOutcome;
+use crate::kernel::actor::supervision::SupervisionContext;
 use crate::kernel::actor::supervision::SupervisorStrategy;
 use crate::kernel::actor::system_guardian::RegisterTerminationHook;
 use crate::kernel::actor::system_guardian::TerminationHook;
@@ -294,6 +296,7 @@ pub(super) struct ActorEntry {
   pub(super) self_ref: ActorRef,
   pub(super) mailbox: Arc<Mailbox<ActorCell>>,
   pub(super) log_class: ActorLogClass,
+  pub(super) actor_kind: ActorKind,
   pub(super) tags: BTreeSet<String>,
   pub(super) supervision: Option<ParentEntry>,
   pub(super) function_ref_registration_closed: bool,
@@ -7097,7 +7100,9 @@ impl SharedTables {
     let previous = self.inner.with(|s| s.replace_user_guardian_failure_sender(child));
     drop(previous);
     let inputs = self.decision_inputs(self.user_guardian(), &failure, false);
-    let decision = self.choose_decision(&failure, &inputs);
+    let supervision_context =
+      SupervisionContext::new(self.non_cell_is_watching(self.user_guardian(), child), self.actor_kind_of(child));
+    let decision = self.choose_decision(supervision_context, &failure, &inputs);
     if !self.can_decide_user_failure(child, table_parent) {
       return;
     }
@@ -7165,7 +7170,8 @@ impl SharedTables {
       return;
     }
     let inputs = self.decision_inputs(&self_ref, &failure, cell.parent().is_some());
-    match self.choose_decision(&failure, &inputs) {
+    let supervision_context = self.supervision_context(cell, &failure.child);
+    match self.choose_decision(supervision_context, &failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {
         let domain_directive = directive.to_domain();
         match self.should_log_supervision_failure_catching(&strategy, &failure, domain_directive) {
@@ -7246,7 +7252,9 @@ impl SharedTables {
       return;
     }
     let inputs = self.decision_inputs(&parent, &failure, false);
-    match self.choose_decision(&failure, &inputs) {
+    let supervision_context =
+      SupervisionContext::new(self.non_cell_is_watching(&parent, &failure.child), self.actor_kind_of(&failure.child));
+    match self.choose_decision(supervision_context, &failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {
         let domain_directive = directive.to_domain();
         match self.should_log_supervision_failure_catching(&strategy, &failure, domain_directive) {
@@ -7312,9 +7320,30 @@ impl SharedTables {
     })
   }
 
+  fn non_cell_is_watching(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
+    self.inner.with(|s| {
+      s.non_cell_watching.iter().any(|entry| {
+        Self::same_watch_target(&entry.watcher, watcher) && Self::same_watch_target(&entry.watchee, target)
+      })
+    })
+  }
+
+  fn actor_kind_of(&self, actor: &ActorRef) -> ActorKind {
+    self.inner.with(|s| s.actors.get(&actor.key()).map(|entry| entry.actor_kind).unwrap_or(ActorKind::Classic))
+  }
+
+  fn supervision_context(&self, cell: &ActorCell, child: &ActorRef) -> SupervisionContext {
+    SupervisionContext::new(cell.is_watching_target(child), self.actor_kind_of(child))
+  }
+
   /// Chooses the directive for a failure from `inputs`, running a
   /// decider under the catcher when one is chosen.
-  fn choose_decision(&self, failure: &Failure, inputs: &DecisionInputs) -> Decision {
+  fn choose_decision(
+    &self,
+    supervision_context: SupervisionContext,
+    failure: &Failure,
+    inputs: &DecisionInputs,
+  ) -> Decision {
     let (child, kind) = (&failure.child, failure.kind);
     let cause = Self::failure_cause(failure);
     let selection = StrategySelection::select(StrategySelectionInput {
@@ -7338,13 +7367,13 @@ impl SharedTables {
     .unwrap_or_else(SupervisorStrategy::default_strategy);
     match selection {
       | StrategySelection::SpawnDeciderAllForOne => {
-        self.decide_with_catcher(strategy, child, &cause, AllForOne::Spawned)
+        self.decide_with_catcher(strategy, supervision_context, child, &cause, AllForOne::Spawned)
       },
       | StrategySelection::GoverningDeciderAllForOne => {
-        self.decide_with_catcher(strategy, child, &cause, AllForOne::Governing)
+        self.decide_with_catcher(strategy, supervision_context, child, &cause, AllForOne::Governing)
       },
       | StrategySelection::SpawnDeciderOneForOne | StrategySelection::GoverningDeciderOneForOne => {
-        self.decide_with_catcher(strategy, child, &cause, AllForOne::None)
+        self.decide_with_catcher(strategy, supervision_context, child, &cause, AllForOne::None)
       },
       | StrategySelection::SpawnPolicy | StrategySelection::GoverningPolicy | StrategySelection::DefaultPolicy => {
         Decision::Apply(strategy.decide(kind), strategy, AllForOne::None)
@@ -7357,11 +7386,12 @@ impl SharedTables {
   fn decide_with_catcher(
     &self,
     strategy: SupervisorStrategy,
+    supervision_context: SupervisionContext,
     child: &ActorRef,
     cause: &FailureCause,
     all_for_one: AllForOne,
   ) -> Decision {
-    match self.decide_catching(strategy.clone(), child, cause) {
+    match self.decide_catching(strategy.clone(), supervision_context, child, cause) {
       | Ok(directive) => Decision::Apply(directive, strategy, all_for_one),
       | Err((message, cause_type, payload)) => Decision::DeciderPanicked { message, cause_type, payload },
     }
@@ -7575,16 +7605,17 @@ impl SharedTables {
   fn decide_catching(
     &self,
     strategy: SupervisorStrategy,
+    supervision_context: SupervisionContext,
     child: &ActorRef,
     cause: &FailureCause,
   ) -> Result<Directive, DeciderFailure> {
     let catcher = self.failure_catcher();
     let Some(catcher) = catcher else {
-      return Ok(strategy.decide_for_child(child, cause));
+      return Ok(strategy.decide_for_child_with_context(supervision_context, child, cause));
     };
     let mut directive = Directive::Escalate;
     let outcome = catcher.run(&mut || {
-      directive = strategy.decide_for_child(child, cause);
+      directive = strategy.decide_for_child_with_context(supervision_context, child, cause);
     });
     match outcome {
       | RunOutcome::Completed => Ok(directive),

@@ -24,7 +24,7 @@ use fraktor_actor_kernel_domain::supervision::{RetryLimit, SupervisionDirective,
 
 use crate::kernel::{
   actor::actor_ref::ActorRef,
-  actor::supervision::{Directive, FailureCause, FailureKind, RestartLimit, RestartWindow},
+  actor::supervision::{Directive, FailureCause, FailureKind, RestartLimit, RestartWindow, SupervisionContext},
   actor::ActorContext,
   sync::Arc,
 };
@@ -33,18 +33,11 @@ use crate::kernel::{
 #[path = "supervisor_strategy_test.rs"]
 mod tests;
 
-/// Decides the directive for a failing child from the cause it raised.
-///
-/// Mirrors Pekko's `type Decider = PartialFunction[Throwable, Directive]`
-/// (`actor/FaultHandling.scala:251`), which a parent writes over the caught
-/// exception; the `sender()` of that function is the failing child. The port
-/// passes the child's handle as the first argument so a decider can read it
-/// without a borrowed context, which a failure has already unwound. The
-/// second argument is the cause, which a decider may match by its
-/// [`kind`](FailureCause::kind) or by the value it carries.
 use alloc::boxed::Box;
 use core::fmt;
-pub type Decider = dyn Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync;
+
+/// Decides the directive for a failing child with kernel supervision facts.
+type ContextDecider = dyn Fn(SupervisionContext, &ActorRef, &FailureCause) -> Directive + Send + Sync;
 
 /// Notified once a child of the strategy's owner has terminated.
 ///
@@ -119,7 +112,7 @@ fn default_directive(failure: FailureKind) -> Directive {
 #[derive(Clone)]
 pub struct SupervisorStrategy {
   policy: Policy,
-  decider: Option<Arc<Decider>>,
+  decider: Option<Arc<ContextDecider>>,
   decider_custom: bool,
   child_terminated: Option<Arc<ChildTerminated>>,
   logging_enabled: bool,
@@ -322,9 +315,9 @@ impl SupervisorStrategy {
   pub fn all_for_one_with_window(max_retries: RestartLimit, window: RestartWindow) -> Self {
     Self {
       policy: Policy::AllForOne { max_retries, window },
-      decider: Some(Arc::from(
-        Box::new(restart_on_exception) as Box<dyn Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync>
-      )),
+      decider: Some(Arc::from(Box::new(|_ctx: SupervisionContext, child: &ActorRef, cause: &FailureCause| {
+        restart_on_exception(child, cause)
+      }) as Box<ContextDecider>)),
       decider_custom: false,
       child_terminated: None,
       logging_enabled: true,
@@ -379,8 +372,24 @@ impl SupervisorStrategy {
   where
     D: Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync + 'static,
   {
-    self.decider =
-      Some(Arc::from(Box::new(decider) as Box<dyn Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync>));
+    self.decider = Some(Arc::from(Box::new(move |_ctx: SupervisionContext, child: &ActorRef, cause: &FailureCause| {
+      decider(child, cause)
+    }) as Box<ContextDecider>));
+    self.decider_custom = true;
+    self
+  }
+
+  /// Returns this strategy with a decider that also receives kernel facts
+  /// about the parent's watch state and the failing child's [`ActorKind`].
+  ///
+  /// Mirrors Pekko's `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-277`),
+  /// which queries `ActorCell.isWatching(ref)` and the child's actor class
+  /// directly from the kernel.
+  pub fn with_context_decider<D>(mut self, decider: D) -> Self
+  where
+    D: Fn(SupervisionContext, &ActorRef, &FailureCause) -> Directive + Send + Sync + 'static,
+  {
+    self.decider = Some(Arc::from(Box::new(decider) as Box<ContextDecider>));
     self.decider_custom = true;
     self
   }
@@ -525,7 +534,9 @@ impl SupervisorStrategy {
   {
     if self.decider.is_none() {
       self.decider =
-        Some(Arc::from(Box::new(decider) as Box<dyn Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync>));
+        Some(Arc::from(Box::new(move |_ctx: SupervisionContext, child: &ActorRef, cause: &FailureCause| {
+          decider(child, cause)
+        }) as Box<ContextDecider>));
       self.decider_custom = true;
     }
   }
@@ -571,11 +582,18 @@ impl SupervisorStrategy {
   /// the failing child's handle, and falls back to [`SupervisorStrategy::decide`]
   /// otherwise. Mirrors a Pekko `Decider`, whose `sender()` is the failing
   /// child. Restart limits are checked afterwards via [`Self::restart_permission`].
-  pub(crate) fn decide_for_child(&self, child: &ActorRef, cause: &FailureCause) -> Directive {
+  /// Returns the action to take for the failed `child` given kernel
+  /// [`SupervisionContext`] facts.
+  pub(crate) fn decide_for_child_with_context(
+    &self,
+    context: SupervisionContext,
+    child: &ActorRef,
+    cause: &FailureCause,
+  ) -> Directive {
     let Some(decider) = &self.decider else {
       return self.decide(cause.kind());
     };
-    decider(child, cause)
+    decider(context, child, cause)
   }
 
   /// Runs the child-terminated hook, if one is installed.

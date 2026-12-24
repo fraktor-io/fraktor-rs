@@ -37,7 +37,7 @@ mod tests;
 use fraktor_actor_kernel_domain::actor::DeploySetting;
 
 use crate::kernel::actor::deploy::{Deploy, DeployedRouter, DeploymentSection, Scope};
-use crate::kernel::actor::supervision;
+use crate::kernel::actor::supervision::{self, ActorKind};
 use crate::kernel::routing::router_config::CustomRouterConfig;
 use crate::kernel::routing::router_config::FromConfig;
 use crate::kernel::routing::router_config::GroupRouterConfig;
@@ -57,6 +57,7 @@ type ActorFactory = Arc<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send +
 pub struct Props {
   factory: ActorFactory,
   actor_log_class: ActorLogClass,
+  actor_kind: ActorKind,
   mailbox_requirement: Option<Arc<MailboxRequirement>>,
   dispatcher: Option<Arc<str>>,
   mailbox: Option<Arc<str>>,
@@ -260,6 +261,7 @@ impl Props {
       factory: Arc::from(Box::new(move |context: &mut ActorContext<'_>| Box::new(factory(context)) as Box<dyn Actor>)
         as Box<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync>),
       actor_log_class: ActorLogClass::of::<A>(),
+      actor_kind: ActorKind::Classic,
       mailbox_requirement: A::mailbox_requirement().map(Arc::new),
       dispatcher: None,
       mailbox: None,
@@ -553,12 +555,26 @@ impl Props {
     self
   }
 
+  /// Marks the [`ActorKind`] produced by this recipe.
+  #[must_use]
+  pub const fn with_actor_kind(mut self, actor_kind: ActorKind) -> Self {
+    self.actor_kind = actor_kind;
+    self
+  }
+
+  /// Returns the [`ActorKind`] produced by this recipe.
+  #[must_use]
+  pub const fn actor_kind(&self) -> ActorKind {
+    self.actor_kind
+  }
+
   /// Returns a copy of this recipe with any router configuration removed, for
   /// spawning individual routees under a router head.
   pub(crate) fn without_router(&self) -> Self {
     Self {
       factory: Arc::clone(&self.factory),
       actor_log_class: self.actor_log_class,
+      actor_kind: self.actor_kind,
       mailbox_requirement: self.mailbox_requirement.clone(),
       dispatcher: self.dispatcher.clone(),
       mailbox: self.mailbox.clone(),
@@ -584,6 +600,7 @@ impl Clone for Props {
     Self {
       factory: Arc::clone(&self.factory),
       actor_log_class: self.actor_log_class,
+      actor_kind: self.actor_kind,
       mailbox_requirement: self.mailbox_requirement.clone(),
       dispatcher: self.dispatcher.clone(),
       mailbox: self.mailbox.clone(),

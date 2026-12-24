@@ -562,6 +562,7 @@ impl SharedTables {
     #[cfg(feature = "test-support")] strategy: &SupervisorStrategy,
   ) -> Box<ActorEntry> {
     let log_class = props.actor_log_class();
+    let actor_kind = props.actor_kind();
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
     let activity = Arc::new(CellActivity::new());
@@ -574,6 +575,7 @@ impl SharedTables {
       self_ref: self_ref.clone(),
       mailbox,
       log_class,
+      actor_kind,
       tags,
       supervision: None,
       function_ref_registration_closed: false,

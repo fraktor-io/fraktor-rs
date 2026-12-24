@@ -9,7 +9,6 @@
     "crates/actor/typed/src/internal/adapter/actor/adapter.rs",
     "crates/actor/typed/src/internal/adapter/actor/adapter_state.rs",
     "crates/actor/typed/src/internal/adapter/actor/context_adapter.rs",
-    "crates/actor/typed/src/internal/adapter/typed_children.rs",
     "crates/actor/typed/src/internal/adapter/classic/message_ref.rs",
     "crates/actor/typed/src/adapter/classic/classic_actor_ref_ops.rs",
     "crates/actor/typed/src/adapter/classic/classic_actor_system_ops.rs",

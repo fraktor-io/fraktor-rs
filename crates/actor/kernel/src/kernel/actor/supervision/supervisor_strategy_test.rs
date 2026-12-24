@@ -24,14 +24,22 @@ use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::supervision::ActorKind;
 use crate::kernel::actor::supervision::Directive;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::actor::supervision::RestartLimit;
 use crate::kernel::actor::supervision::RestartWindow;
+use crate::kernel::actor::supervision::SupervisionContext;
 use crate::kernel::actor::supervision::SupervisorStrategy;
 use crate::kernel::tests::ChannelBoundary;
 use fraktor_actor_kernel_domain::supervision::RestartHistory;
+
+impl SupervisorStrategy {
+  fn decide_for_child(&self, child: &ActorRef, cause: &FailureCause) -> Directive {
+    self.decide_for_child_with_context(SupervisionContext::new(false, ActorKind::Classic), child, cause)
+  }
+}
 
 /// Builds a handle the decider tests pass in place of a failing child.
 use core::hint;
