@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Integration tests for `xtask spec-kind` owning-crate `specs/{interface,boundary,impl}/` layout,
+//! filename convention, and ratchet lockfile (`docs/verification/spec-layout.lock`) (#2782).
+
+use std::{
+  env, fs,
+  path::{Path, PathBuf},
+  process::{id, Command, Output},
+  sync::atomic::{AtomicU64, Ordering},
+};
+
+use workflow_verify::xtask_cli;
+
+static TREES: AtomicU64 = AtomicU64::new(0);
+
+fn write(root: &Path, path: &str, body: &str) {
+  let file = root.join(path);
+  fs::create_dir_all(file.parent().unwrap()).unwrap();
+  fs::write(file, body).unwrap();
+}
+
+fn git(root: &Path, args: &[&str]) {
+  let output = Command::new("git")
+    .current_dir(root)
+    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    .env("GIT_CONFIG_NOSYSTEM", "1")
+    .env_remove("GIT_DIR")
+    .env_remove("GIT_WORK_TREE")
+    .env_remove("GIT_INDEX_FILE")
+    .args(["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
+    .args(args)
+    .output()
+    .unwrap();
+  assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+}
+
+fn fresh_workspace() -> PathBuf {
+  let root = env::temp_dir().join(format!("spec-layout-{}-{}", id(), TREES.fetch_add(1, Ordering::Relaxed)));
+  fs::create_dir_all(&root).unwrap();
+  let pkg = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+  for (name, dir) in [("fraktor-actor", "crates/actor/bundle"), ("fraktor-actor-kernel", "crates/actor/kernel")] {
+    write(&root, &format!("{dir}/Cargo.toml"), &pkg(name));
+    write(&root, &format!("{dir}/src/lib.rs"), "");
+  }
+  write(
+    &root,
+    "Cargo.toml",
+    "[workspace]\nmembers = [\"crates/actor/bundle\", \"crates/actor/kernel\"]\nresolver = \"2\"\n",
+  );
+  for directory in ["mbt-replays", "quint-verify", "docs/pekko-differences"] {
+    fs::create_dir_all(root.join(directory)).unwrap();
+  }
+  git(&root, &["init", "-q", "-b", "main"]);
+  root
+}
+
+fn run_spec_kind(root: &Path, extra_args: &[&str], ci: bool) -> Output {
+  let mut cmd = xtask_cli();
+  cmd.arg("spec-kind").arg(root).args(extra_args);
+  for name in ["GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "MBT_BASE_SHA"] {
+    cmd.env_remove(name);
+  }
+  if ci {
+    cmd.env("GITHUB_ACTIONS", "true");
+  }
+  cmd.output().unwrap()
+}
+
+const CONFORMING_INTERFACE: &str = "\
+// spec-kind: interface
+// Pekko v2.0.0 ActorSystem.scala:10
+module actor_system_rules {
+  pure def contractHolds(n: int): bool = n >= 0
+}
+module actor_system_contract {
+  import actor_system_rules.*
+  var x: int
+  action init = x' = 0
+  action step = x' = x
+  val invariant = contractHolds(x)
+}
+";
+
+const CONFORMING_BOUNDARY: &str = "\
+// spec-kind: boundary
+// Pekko v2.0.0 Mailbox.scala:10
+module mailbox_rules {
+  type Contract = int
+  pure def contractHolds(c: Contract): bool = c >= 0
+}
+";
+
+const CONFORMING_IMPL: &str = "\
+// spec-kind: impl
+// Pekko v2.0.0 Mailbox.scala:20
+module scheduler_impl {
+  import mailbox_rules as contract from \"../boundary/mailbox_boundary\"
+  var seen: contract::Contract
+  var x: int
+  action init = all { seen' = 0, x' = 0 }
+  action step = all { seen' = seen, x' = x }
+  invariant contractKept = contract::contractHolds(seen)
+  val invariant = contractKept and x >= 0
+}
+";
+
+#[test]
+fn conforming_specs_pass_layout_check_cleanly() {
+  let root = fresh_workspace();
+  write(&root, "crates/actor/bundle/specs/interface/actor_system_contract.qnt", CONFORMING_INTERFACE);
+  write(&root, "crates/actor/kernel/specs/boundary/mailbox_boundary.qnt", CONFORMING_BOUNDARY);
+  write(&root, "crates/actor/kernel/specs/impl/scheduler_impl.qnt", CONFORMING_IMPL);
+  write(
+    &root,
+    "quint-verify/scheduler_impl.json",
+    r#"{"spec": "crates/actor/kernel/specs/impl/scheduler_impl.qnt", "main": "scheduler_impl", "invariant": "invariant"}"#,
+  );
+  let out = run_spec_kind(&root, &["--check-layout"], false);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(0), "stderr:\n{stderr}");
+  assert!(stderr.is_empty(), "expected no warnings or errors, got:\n{stderr}");
+}
+
+#[test]
+fn rejects_wrong_subdir_filename_and_owning_crate() {
+  let root = fresh_workspace();
+  // 1. Flat interface spec with wrong filename.
+  write(&root, "crates/actor/bundle/specs/flat_api.qnt", CONFORMING_INTERFACE);
+  // 2. Impl spec placed in bundle while kernel exists.
+  write(&root, "crates/actor/bundle/specs/impl/internal_impl.qnt", CONFORMING_IMPL);
+  // 3. Boundary spec in bundle whose positive replay targets fraktor-actor-kernel.
+  write(&root, "crates/actor/bundle/specs/boundary/kernel_port_boundary.qnt", CONFORMING_BOUNDARY);
+  write(&root, "crates/actor/kernel/tests/port_mbt.rs", "");
+  write(
+    &root,
+    "mbt-replays/port.json",
+    r#"{"spec": "crates/actor/bundle/specs/boundary/kernel_port_boundary.qnt", "source": "crates/actor/kernel/tests/port_mbt.rs", "target_crate": "fraktor-actor-kernel", "role": "positive"}"#,
+  );
+
+  let out = run_spec_kind(&root, &["--check-layout"], false);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1));
+  assert!(stderr.contains("[SPEC_LAYOUT_SUBDIR] crates/actor/bundle/specs/flat_api.qnt:"), "{stderr}");
+  assert!(stderr.contains("[SPEC_LAYOUT_FILENAME] crates/actor/bundle/specs/flat_api.qnt:"), "{stderr}");
+  assert!(stderr.contains("[SPEC_OWNING_CRATE] crates/actor/bundle/specs/impl/internal_impl.qnt:"), "{stderr}");
+  assert!(
+    stderr.contains("[SPEC_OWNING_CRATE] crates/actor/bundle/specs/boundary/kernel_port_boundary.qnt:"),
+    "{stderr}"
+  );
+}
+
+#[test]
+fn ratchet_warns_on_untouched_grandfathered_and_fails_on_touched_or_grown_or_unused() {
+  let root = fresh_workspace();
+  write(&root, "crates/actor/bundle/specs/legacy.qnt", CONFORMING_INTERFACE);
+  write(&root, "docs/verification/spec-layout.lock", "crates/actor/bundle/specs/legacy.qnt\n");
+  git(&root, &["add", "-A"]);
+  git(&root, &["commit", "-qm", "base"]);
+  git(&root, &["checkout", "-q", "-b", "feature"]);
+
+  // 1. Untouched grandfathered spec -> exit 0 with warning[...] + ::warning in CI.
+  let out = run_spec_kind(&root, &[], true);
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(0), "stderr:\n{stderr}");
+  assert!(stderr.contains("warning[spec-layout]: crates/actor/bundle/specs/legacy.qnt:"), "{stderr}");
+  assert!(stdout.contains("::warning title=spec-layout::crates/actor/bundle/specs/legacy.qnt:"), "{stdout}");
+
+  // 2. Touching the grandfathered spec without migrating -> SPEC_LAYOUT_TOUCHED error.
+  write(&root, "crates/actor/bundle/specs/legacy.qnt", &CONFORMING_INTERFACE.replace("x' = 0", "x' = 1"));
+  let touched = run_spec_kind(&root, &[], false);
+  let touched_err = String::from_utf8_lossy(&touched.stderr);
+  assert_eq!(touched.status.code(), Some(1));
+  assert!(touched_err.contains("[SPEC_LAYOUT_TOUCHED] crates/actor/bundle/specs/legacy.qnt:"), "{touched_err}");
+
+  // 3. Adding a new non-conforming spec and adding it to the lockfile -> LAYOUT_ROW_ADDED error.
+  write(&root, "crates/actor/bundle/specs/legacy.qnt", CONFORMING_INTERFACE);
+  write(&root, "crates/actor/bundle/specs/added.qnt", CONFORMING_INTERFACE);
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "crates/actor/bundle/specs/added.qnt\ncrates/actor/bundle/specs/legacy.qnt\n",
+  );
+  let added = run_spec_kind(&root, &[], false);
+  let added_err = String::from_utf8_lossy(&added.stderr);
+  assert_eq!(added.status.code(), Some(1));
+  assert!(added_err.contains("[LAYOUT_ROW_ADDED] crates/actor/bundle/specs/added.qnt:"), "{added_err}");
+
+  // 4. Migrating legacy.qnt without removing its lock row -> LAYOUT_ROW_UNUSED error.
+  fs::remove_file(root.join("crates/actor/bundle/specs/added.qnt")).unwrap();
+  fs::remove_file(root.join("crates/actor/bundle/specs/legacy.qnt")).unwrap();
+  write(&root, "crates/actor/bundle/specs/interface/legacy_contract.qnt", CONFORMING_INTERFACE);
+  write(&root, "docs/verification/spec-layout.lock", "crates/actor/bundle/specs/legacy.qnt\n");
+  let unused = run_spec_kind(&root, &[], false);
+  let unused_err = String::from_utf8_lossy(&unused.stderr);
+  assert_eq!(unused.status.code(), Some(1));
+  assert!(unused_err.contains("[LAYOUT_ROW_UNUSED] crates/actor/bundle/specs/legacy.qnt:"), "{unused_err}");
+
+  // 5. Emptying the lockfile after migration -> exit 0 with empty-spec-layout-lock warning.
+  write(&root, "docs/verification/spec-layout.lock", "# empty\n");
+  let empty = run_spec_kind(&root, &[], false);
+  let empty_err = String::from_utf8_lossy(&empty.stderr);
+  assert_eq!(empty.status.code(), Some(0), "{empty_err}");
+  assert!(empty_err.contains("warning[empty-spec-layout-lock]:"), "{empty_err}");
+
+  // 6. Deleting the lockfile while base still has it -> LAYOUT_LOCK_GONE error.
+  fs::remove_file(root.join("docs/verification/spec-layout.lock")).unwrap();
+  let gone = run_spec_kind(&root, &[], false);
+  let gone_err = String::from_utf8_lossy(&gone.stderr);
+  assert_eq!(gone.status.code(), Some(1));
+  assert!(gone_err.contains("[LAYOUT_LOCK_GONE] docs/verification/spec-layout.lock:"), "{gone_err}");
+
+  fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn kernel_impl_with_sibling_bundle_replay_has_no_catch22_and_import_only_edit_does_not_touch() {
+  let root = fresh_workspace();
+  // Kernel `impl` spec driven by a positive replay targeting sibling bundle `fraktor-actor`.
+  write(&root, "crates/actor/kernel/specs/boundary/mailbox_boundary.qnt", CONFORMING_BOUNDARY);
+  write(&root, "crates/actor/kernel/specs/impl/scheduler_impl.qnt", CONFORMING_IMPL);
+  write(
+    &root,
+    "quint-verify/scheduler_impl.json",
+    r#"{"spec": "crates/actor/kernel/specs/impl/scheduler_impl.qnt", "main": "scheduler_impl", "invariant": "invariant"}"#,
+  );
+  write(&root, "crates/actor/bundle/tests/scheduler_mbt.rs", "");
+  write(
+    &root,
+    "mbt-replays/scheduler.json",
+    r#"{"spec": "crates/actor/kernel/specs/impl/scheduler_impl.qnt", "source": "crates/actor/bundle/tests/scheduler_mbt.rs", "target_crate": "fraktor-actor", "role": "positive"}"#,
+  );
+
+  // Grandfathered importer in bundle that only updates its `import` path when another spec moves.
+  let grandfathered_base = "\
+// spec-kind: interface
+// Pekko v2.0.0 ActorSystem.scala:10
+module importer_rules {
+  import mailbox_rules.* from \"../kernel/specs/boundary/mailbox_boundary\"
+  pure def contractHolds(n: int): bool = n >= 0
+}
+";
+  write(&root, "crates/actor/bundle/specs/grandfathered_importer.qnt", grandfathered_base);
+  write(&root, "docs/verification/spec-layout.lock", "crates/actor/bundle/specs/grandfathered_importer.qnt\n");
+  git(&root, &["add", "-A"]);
+  git(&root, &["commit", "-qm", "base"]);
+  git(&root, &["checkout", "-q", "-b", "migrate-other"]);
+
+  // Update only the `import` path and a comment in `grandfathered_importer.qnt`.
+  let grandfathered_updated = "\
+// spec-kind: interface
+// Pekko v2.0.0 ActorSystem.scala:10
+// updated import path after dependency move
+module importer_rules {
+  import mailbox_rules.* from \"../../kernel/specs/boundary/mailbox_boundary\"
+  pure def contractHolds(n: int): bool = n >= 0
+}
+";
+  write(&root, "crates/actor/bundle/specs/grandfathered_importer.qnt", grandfathered_updated);
+
+  let out = run_spec_kind(&root, &[], false);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(0), "expected no Catch-22 and no SPEC_LAYOUT_TOUCHED:\n{stderr}");
+  assert!(!stderr.contains("SPEC_OWNING_CRATE"), "{stderr}");
+  assert!(!stderr.contains("SPEC_LAYOUT_TOUCHED"), "{stderr}");
+  assert!(stderr.contains("warning[spec-layout]: crates/actor/bundle/specs/grandfathered_importer.qnt:"), "{stderr}");
+
+  // Changing the imported module name, alias, or parameter MUST trigger SPEC_LAYOUT_TOUCHED.
+  let semantic_import_edit = "\
+// spec-kind: interface
+// Pekko v2.0.0 ActorSystem.scala:10
+module importer_rules {
+  import other_rules as alias_mod from \"../../kernel/specs/boundary/mailbox_boundary\"
+  pure def contractHolds(n: int): bool = n >= 0
+}
+";
+  write(&root, "crates/actor/bundle/specs/grandfathered_importer.qnt", semantic_import_edit);
+  let touched = run_spec_kind(&root, &[], false);
+  fs::remove_dir_all(&root).unwrap();
+  let touched_err = String::from_utf8_lossy(&touched.stderr);
+  assert_eq!(touched.status.code(), Some(1), "semantic import edit must fail SPEC_LAYOUT_TOUCHED:\n{touched_err}");
+  assert!(
+    touched_err.contains("[SPEC_LAYOUT_TOUCHED] crates/actor/bundle/specs/grandfathered_importer.qnt:"),
+    "{touched_err}"
+  );
+}
