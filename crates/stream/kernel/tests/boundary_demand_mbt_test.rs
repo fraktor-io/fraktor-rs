@@ -17,6 +17,8 @@
 //! 1:1 MBT replay of `crates/stream/kernel/specs/boundary_demand.qnt`
 //! against `BatchingActorInputBoundary`, `ActorOutputBoundary`, and `BoundaryDemand` (#1884).
 
+extern crate fraktor_actor;
+
 use std::{
   collections::BTreeMap,
   sync::{

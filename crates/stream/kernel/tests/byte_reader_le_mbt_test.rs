@@ -16,6 +16,8 @@
 
 //! Replay ByteReader reads across every split of the initial ByteString.
 
+extern crate fraktor_actor;
+
 use std::collections::BTreeMap;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;

@@ -17,6 +17,8 @@
 //! Property tests of `IdleTimeoutStage::check_interval` against Pekko v2.0.0
 //! `Timers.timeoutCheckInterval` (#1272).
 
+extern crate fraktor_actor;
+
 use std::time::Duration;
 
 use fraktor_stream_kernel::async_time::timers::IdleTimeoutStage;

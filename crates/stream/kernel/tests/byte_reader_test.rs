@@ -16,6 +16,8 @@
 
 //! Boundary tests of `ByteReader` (`ByteStringParser.scala:185-264`, #1900).
 
+extern crate fraktor_actor;
+
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel::kernel::io::{ByteReader, NeedMoreData};
 

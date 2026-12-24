@@ -16,6 +16,8 @@
 
 //! Replay ByteReader integer reads across every split of each input prefix.
 
+extern crate fraktor_actor;
+
 use std::collections::BTreeMap;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;

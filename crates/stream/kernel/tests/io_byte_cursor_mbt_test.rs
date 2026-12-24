@@ -16,6 +16,8 @@
 
 //! Replay ByteStringParser cursor runs through the public reader.
 
+extern crate fraktor_actor;
+
 use std::collections::BTreeMap;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;

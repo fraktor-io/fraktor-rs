@@ -17,6 +17,8 @@
 //! 1:1 MBT replay of `crates/stream/kernel/specs/virtual_publisher.qnt`
 //! against `VirtualPublisher` and `ActorOutputBoundary` (#1884).
 
+extern crate fraktor_actor;
+
 use std::{
   collections::BTreeMap,
   sync::{
