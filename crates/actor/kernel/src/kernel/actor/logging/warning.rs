@@ -125,6 +125,12 @@ impl Warning {
     }
   }
 
+  /// Returns this event with `message` as the message of its cause.
+  pub(crate) fn with_cause_message(mut self, message: String) -> Self {
+    self.cause_message = Some(message);
+    self
+  }
+
   /// Returns this event carrying `marker`.
   #[must_use]
   pub fn with_marker(mut self, marker: LogMarker) -> Self {

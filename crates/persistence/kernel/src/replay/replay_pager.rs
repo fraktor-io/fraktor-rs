@@ -22,9 +22,9 @@ use fraktor_persistence_port::journal::{JournalRecord, ReplayFailure, ReplayRead
 
 /// Tracks a fixed inclusive replay range across bounded [`ReplayRead`] pages.
 ///
-/// Charges raw rows before deletion filtering and event adaptation, continues at the
-/// next raw offset even after reaching `to_sequence_nr`, closes on empty success or
-/// exhausted budget, rejects stale attempts, and requires a matching batch
+/// Counts only rows that are not deleted towards the event limit, before event adaptation,
+/// continues at the next raw offset even after reaching `to_sequence_nr`, closes on empty
+/// success or a reached limit, rejects stale attempts, and requires a matching batch
 /// acknowledgement before issuing the next page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayPager {
@@ -41,7 +41,9 @@ pub struct ReplayPager {
 }
 
 impl ReplayPager {
-  /// Constructs a pager for `[from_sequence_nr, to_sequence_nr]` with at most `max_rows` raw rows.
+  /// Constructs a pager for `[from_sequence_nr, to_sequence_nr]` that replays at most
+  /// `max_events` rows that are not deleted. The result is that of a Pekko journal, which removes
+  /// its deleted rows (`InmemJournal.scala:128-137, 187-190`); the journals here mark them until #2570.
   #[must_use]
   pub fn new(
     persistence_id: String,
@@ -49,10 +51,10 @@ impl ReplayPager {
     batch_id: u64,
     from_sequence_nr: u64,
     to_sequence_nr: u64,
-    max_rows: u64,
+    max_events: u64,
     page_size: u64,
   ) -> Self {
-    let closed = from_sequence_nr > to_sequence_nr || max_rows == 0 || page_size == 0;
+    let closed = from_sequence_nr > to_sequence_nr || max_events == 0 || page_size == 0;
     Self {
       persistence_id,
       session_id,
@@ -60,7 +62,7 @@ impl ReplayPager {
       from_sequence_nr,
       to_sequence_nr,
       raw_offset: 0,
-      remaining_budget: max_rows,
+      remaining_budget: max_events,
       page_size,
       awaiting_ack: false,
       closed,
@@ -85,13 +87,16 @@ impl ReplayPager {
     self.raw_offset
   }
 
-  /// Returns the remaining raw row budget for this batch.
+  /// Returns how many more events this batch may replay.
   #[must_use]
   pub const fn remaining_budget(&self) -> u64 {
     self.remaining_budget
   }
 
   /// Returns the next bounded [`ReplayRead`] request, or `None` if closed or awaiting acknowledgement.
+  ///
+  /// It asks for a whole page even when fewer events are left, so that a long run of deleted rows
+  /// does not need one read for each row.
   #[must_use]
   pub fn next_read(&self) -> Option<ReplayRead<'_>> {
     if self.closed || self.awaiting_ack {
@@ -104,14 +109,15 @@ impl ReplayPager {
       from_sequence_nr: self.from_sequence_nr,
       to_sequence_nr: self.to_sequence_nr,
       raw_offset: self.raw_offset,
-      max: self.page_size.min(self.remaining_budget),
+      max: self.page_size,
     })
   }
 
   /// Processes a page result for `(session_id, batch_id)`.
   ///
   /// Returns `None` if the attempt is stale, the pager is closed, or a previous page is still
-  /// unacknowledged. Charges raw rows before deletion filtering or event adaptation.
+  /// unacknowledged. Drops the rows after the event limit, and with them a failure that comes only
+  /// after the limit was reached.
   pub fn accept_page(
     &mut self,
     session_id: u64,
@@ -125,7 +131,7 @@ impl ReplayPager {
       | Ok(rows) => {
         let raw_count = rows.len() as u64;
         self.raw_offset = self.raw_offset.saturating_add(raw_count);
-        self.remaining_budget = self.remaining_budget.saturating_sub(raw_count);
+        let rows = self.take_within_limit(rows);
         if raw_count == 0 || self.remaining_budget == 0 {
           self.closed = true;
         } else {
@@ -133,14 +139,26 @@ impl ReplayPager {
         }
         Some(Ok(rows))
       },
-      | Err(failure) => {
-        let raw_count = failure.prefix.len() as u64;
-        self.raw_offset = self.raw_offset.saturating_add(raw_count);
-        self.remaining_budget = self.remaining_budget.saturating_sub(raw_count);
+      | Err(ReplayFailure { prefix, cause }) => {
+        self.raw_offset = self.raw_offset.saturating_add(prefix.len() as u64);
         self.closed = true;
-        Some(Err(failure))
+        let prefix = self.take_within_limit(prefix);
+        Some(if self.remaining_budget == 0 { Ok(prefix) } else { Err(ReplayFailure { prefix, cause }) })
       },
     }
+  }
+
+  fn take_within_limit(&mut self, mut rows: Vec<JournalRecord>) -> Vec<JournalRecord> {
+    let mut kept = 0;
+    for row in &rows {
+      if self.remaining_budget == 0 {
+        break;
+      }
+      self.remaining_budget -= u64::from(!row.deleted);
+      kept += 1;
+    }
+    rows.truncate(kept);
+    rows
   }
 
   /// Acknowledges the last delivered page so the pager may emit the next [`ReplayRead`].

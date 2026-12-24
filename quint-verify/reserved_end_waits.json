@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/reserved_end_waits.qnt",
+  "main": "reserved_end_waits_induction",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 120
+}

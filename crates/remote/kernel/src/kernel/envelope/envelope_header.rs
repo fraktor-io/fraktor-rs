@@ -23,9 +23,9 @@ use fraktor_remote_kernel_domain::envelope_header::{FixedHeader, HeaderTag, LeWo
 
 use super::{EnvelopeError, HeaderRef};
 
-/// The header `HeaderBuilder` writes before the serialized message.
+/// The header `HeaderBuilder` writes before the serialized message, with literals of type `T`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EnvelopeHeader {
+pub struct EnvelopeHeader<T = String> {
   /// The protocol version.
   pub version: u8,
   /// The ActorRef compression table version.
@@ -37,16 +37,16 @@ pub struct EnvelopeHeader {
   /// The serializer identifier.
   pub serializer: u32,
   /// The sender; `None` is written and read as the empty literal (`emptyAsNull`).
-  pub sender: Option<HeaderRef>,
+  pub sender: Option<HeaderRef<T>>,
   /// The recipient; `None` is written and read as the empty literal (`emptyAsNull`).
-  pub recipient: Option<HeaderRef>,
+  pub recipient: Option<HeaderRef<T>>,
   /// The class manifest.
-  pub manifest: HeaderRef,
+  pub manifest: HeaderRef<T>,
   /// The remote-instrument metadata, when present.
   pub metadata: Option<Vec<u8>>,
 }
 
-impl EnvelopeHeader {
+impl<T: AsRef<str>> EnvelopeHeader<T> {
   /// Appends the header to `out` (`writeHeader`); the payload follows it.
   ///
   /// # Errors
@@ -59,10 +59,9 @@ impl EnvelopeHeader {
     if let Some(metadata) = &self.metadata {
       section += 4 + metadata.len();
     }
-    let absent = HeaderRef::Literal(String::new());
-    let sender_tag = Self::tag(self.sender.as_ref().unwrap_or(&absent), &mut literals, &mut section)?;
-    let recipient_tag = Self::tag(self.recipient.as_ref().unwrap_or(&absent), &mut literals, &mut section)?;
-    let manifest_tag = Self::tag(&self.manifest, &mut literals, &mut section)?;
+    let sender_tag = Self::tag(self.sender.as_ref(), &mut literals, &mut section)?;
+    let recipient_tag = Self::tag(self.recipient.as_ref(), &mut literals, &mut section)?;
+    let manifest_tag = Self::tag(Some(&self.manifest), &mut literals, &mut section)?;
     let fixed = FixedHeader {
       version: self.version,
       flags: if self.metadata.is_some() { FixedHeader::METADATA_PRESENT_FLAG } else { 0 },
@@ -85,6 +84,26 @@ impl EnvelopeHeader {
     Ok(())
   }
 
+  /// The tag of `reference`; no reference is written as the empty literal.
+  fn tag(reference: Option<&HeaderRef<T>>, literals: &mut Vec<u8>, section: &mut usize) -> Result<u32, EnvelopeError> {
+    let text = match reference {
+      | Some(HeaderRef::Compressed(index)) => return Ok(HeaderTag::compressed(*index)),
+      | Some(HeaderRef::Literal(text)) => text.as_ref(),
+      | None => "",
+    };
+    let length = u16::try_from(text.len()).map_err(|_| EnvelopeError::InvalidLiteral)?;
+    if !text.is_ascii() {
+      return Err(EnvelopeError::InvalidLiteral);
+    }
+    let offset = u32::try_from(*section).map_err(|_| EnvelopeError::InvalidLiteral)?;
+    literals.extend_from_slice(&length.to_le_bytes());
+    literals.extend_from_slice(text.as_bytes());
+    *section += 2 + text.len();
+    Ok(offset)
+  }
+}
+
+impl EnvelopeHeader {
   /// Reads the header at the start of `bytes` (`parseHeader`) and returns it with the offset of
   /// the payload. Literals are read in order after the metadata container, as `readLiteral` does.
   ///
@@ -118,23 +137,6 @@ impl EnvelopeHeader {
       metadata,
     };
     Ok((header, position))
-  }
-
-  fn tag(reference: &HeaderRef, literals: &mut Vec<u8>, section: &mut usize) -> Result<u32, EnvelopeError> {
-    match reference {
-      | HeaderRef::Compressed(index) => Ok(HeaderTag::compressed(*index)),
-      | HeaderRef::Literal(text) => {
-        let length = u16::try_from(text.len()).map_err(|_| EnvelopeError::InvalidLiteral)?;
-        if !text.is_ascii() {
-          return Err(EnvelopeError::InvalidLiteral);
-        }
-        let offset = u32::try_from(*section).map_err(|_| EnvelopeError::InvalidLiteral)?;
-        literals.extend_from_slice(&length.to_le_bytes());
-        literals.extend_from_slice(text.as_bytes());
-        *section += 2 + text.len();
-        Ok(offset)
-      },
-    }
   }
 
   fn reference(tag: u32, bytes: &[u8], position: &mut usize) -> Result<HeaderRef, EnvelopeError> {

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/persistence_retention.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_retention_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "persistence_retention_mbt_test::retention_rejects_broken_traces"
+}

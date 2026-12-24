@@ -31,3 +31,10 @@ requirements:
   pattern: event_driven
   text: When a callback panics, the executor shall replace the worker and hand its queue to the replacement.
   status: reverse-draft
+- id: EARS-FJE-006
+  parent: SRS-FJE-000
+  pattern: state_driven
+  text: While every worker has a task or is on its way to one, the executor shall report that it is at full throttle, and otherwise that it is not.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:72

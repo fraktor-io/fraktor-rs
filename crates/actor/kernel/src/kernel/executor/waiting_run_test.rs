@@ -14,19 +14,18 @@
 //! its mailbox while the system runs, and in the list of the system once the
 //! end has been asked for.
 
-use super::pooled_ticket_test::{pooled_executor, Counter, CountingLocks, Handling, HeldPool};
+use super::pooled_ticket_test::{pooled_executor, Counter, Handling, HeldPool};
 use super::*;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::pool::DispatcherPool;
 use crate::kernel::dispatch::{RunLimits, Throughput};
 use crate::kernel::executor::settle_attention::SettleAttention;
 use crate::kernel::sync::SpinLockFactory;
-use crate::kernel::tests::StdLockFactory;
+use crate::kernel::tests::{SectionLocks, StdLockFactory};
 use core::iter;
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use std::sync::Barrier;
 
 /// A system whose actors run on a pool that keeps each ticket until the test
@@ -98,17 +97,17 @@ fn send(actor: &ActorRef) {
 /// to an actor on an executor passes it by, on the way in and on the way out.
 #[test]
 fn a_message_takes_no_section_of_the_list_every_actor_shares() {
-  let locks = Arc::new(CountingLocks::default());
+  let locks = Arc::new(SectionLocks::default());
   let bench = Bench::with_locks("NoList", Arc::clone(&locks) as Arc<dyn LockFactory>);
   let actor = bench.idle_actor();
-  let list = locks.count_of(|| assert!(bench.executor.manual.is_empty()));
+  let list = locks.taken_by(|| assert!(bench.executor.manual.is_empty()));
 
-  let before = list.load(Ordering::SeqCst);
+  let before = list.count();
   send(&actor);
   assert!(bench.pool.run_next(), "the message hands the pool a ticket");
 
   assert_eq!(bench.received(), 1, "the ticket delivers the message");
-  assert_eq!(list.load(Ordering::SeqCst) - before, 0, "sections of the shared list");
+  assert_eq!(list.count() - before, 0, "sections of the shared list");
 }
 
 /// A guardian that stops reserves the end, and the end starts once the work
@@ -186,12 +185,28 @@ fn a_ticket_that_comes_after_the_close_finds_no_run() {
   assert_eq!(bench.received(), 0, "the closed system runs nothing");
 }
 
-/// Panics when it is dropped, once and not while the thread unwinds already.
-struct PanicsOnDrop;
+/// The boundary of a function reference that fails to close. A stop closes the
+/// function references after it has taken the actors out of their table and
+/// before it closes their mailboxes.
+struct FailsToClose;
 
-impl Drop for PanicsOnDrop {
-  fn drop(&mut self) {
-    assert!(thread::panicking(), "the drop of the task fails (expected)");
+impl ShardBoundary for FailsToClose {
+  fn post(&self, _: Envelope) {}
+
+  fn poll(&self) -> Option<Envelope> {
+    None
+  }
+
+  fn poll_within(&self, _: Duration) -> Option<Envelope> {
+    None
+  }
+
+  fn has_pending(&self) -> bool {
+    false
+  }
+
+  fn close(&self) {
+    panic!("the reference fails to close (expected)");
   }
 }
 
@@ -203,17 +218,14 @@ impl Drop for PanicsOnDrop {
 fn a_close_that_unwinds_before_the_mailboxes_close_leaves_no_run_behind() {
   let bench = Bench::new("UnwoundClose");
   let actor = bench.idle_actor();
-  let held = PanicsOnDrop;
-  let task = FnSchedulerTask::new(move || {
-    let _held = &held;
-  });
-  let scheduler = &bench.executor.scheduler;
-  scheduler.schedule_once(Duration::from_secs(3600), Arc::new(task), Arc::new(InlineTaskExecutor)).unwrap();
+  let path = bench.executor.system_guardian.path().with_child("failsToClose");
+  let reference = next_actor_ref(path, Arc::new(FailsToClose));
+  bench.executor.inner.with(|s| s.function_refs.push(reference));
   send(&actor);
 
   bench.executor.mark_fatal();
   let unwound = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| bench.executor.finish_fatal_if_idle()));
-  assert!(unwound.is_err(), "the close unwinds while it closes the scheduler");
+  assert!(unwound.is_err(), "the close unwinds before it closes the mailboxes");
   bench.lose_tickets();
   Executor::lend(&bench.executor, |_| ());
 
@@ -236,6 +248,48 @@ fn a_run_the_pool_refuses_twice_is_taken_back_from_its_mailbox() {
   send(&actor);
   bench.run_all();
   assert_eq!(bench.received(), 2);
+}
+
+/// The pool refuses the last run that the end of the system waits for, and the
+/// mailbox of that run has closed meanwhile. Nobody has to come by any more, so
+/// the refused sender looks after the end, although it reports no refusal.
+#[test]
+fn a_sender_the_pool_refuses_looks_after_the_end() {
+  let bench = Bench::new("RefusedLast");
+  let actor = bench.idle_actor();
+  let (executor, mailbox) = (Arc::clone(&bench.executor), bench.executor.mailbox_of(&actor).expect("the actor lives"));
+  let closes = Box::new(move || {
+    drop(mailbox.close());
+    drop(executor.manual.take_runs_of(&mailbox));
+    executor.reserve_termination();
+  });
+  bench.pool.next.lock().unwrap().extend([Handling::Refuse, Handling::RefuseAfter(closes)]);
+
+  send(&actor);
+
+  assert!(bench.end_has_begun(), "nothing is left that the end waits for");
+}
+
+/// The executor unwinds into a sender whose run is the last work that the end of
+/// the system waits for. The sender takes the run back, and nobody reports the
+/// failure, so the sender hands the end on.
+#[test]
+fn a_sender_whose_executor_unwinds_hands_the_end_on() {
+  let bench = Bench::new("UnwoundLast");
+  let actor = bench.idle_actor();
+  let executor = Arc::clone(&bench.executor);
+  let unwinds = Box::new(move || {
+    executor.reserve_termination();
+    executor.settle_after_run();
+    panic!("the pool fails (expected)");
+  });
+  bench.pool.next.lock().unwrap().push_back(Handling::Call(unwinds));
+
+  drop(std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| send(&actor))));
+
+  assert!(!bench.end_has_begun(), "the end has found the run and left itself to it");
+  bench.run_all();
+  assert!(bench.end_has_begun(), "a thread of the pool starts the end");
 }
 
 /// The pool refuses the work of the user guardian twice, and the slot keeps
@@ -282,9 +336,9 @@ impl Clock for WatchedClock {
   }
 }
 
-/// A decision about the end finds a message by its run, in the mailbox or in a
-/// run frame. So a ticket enters its frame before it takes the run. It looks
-/// for due timers in between, which lets the test look there.
+/// A ticket enters its frame before it takes the run, so one that finds the
+/// system closed leaves the run to the close. It looks for due timers in
+/// between, which lets the test look there.
 #[test]
 fn a_ticket_takes_its_run_inside_its_run_frame() {
   let bench = Bench::new("FrameFirst");
@@ -324,7 +378,7 @@ impl MailboxCell for NeverRun {
 struct Answering(bool);
 
 impl DispatcherExecutor for Answering {
-  fn execute(&self, ticket: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
     if self.0 {
       Ok(())
     } else {
@@ -346,11 +400,16 @@ struct HandOver {
 
 impl HandOver {
   fn new(accepts: bool) -> Self {
+    Self::on(Arc::new(Answering(accepts)), Box::new(|_| {}))
+  }
+
+  /// The runs go to `executor`, and `rejected` hears of its refusals.
+  fn on(executor: Arc<dyn DispatcherExecutor>, rejected: Box<dyn Fn(bool) + Send + Sync>) -> Self {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory).with_attention(Arc::clone(&attention)));
-    let pool = DispatcherPool::new(vec![Arc::new(Answering(accepts))], None, Box::new(|| {}));
-    manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
-    let reservations = Arc::new(ReservationTracker::new());
+    let pool = DispatcherPool::new(vec![executor], None, rejected);
+    manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
+    let reservations = Arc::new(ReservationTracker::new(&SpinLockFactory, Arc::clone(&attention)));
     let mailbox = Mailbox::for_actor(
       Arc::new(UnboundedQueue::new(&SpinLockFactory)),
       RunLimits::new(Throughput::new(5)),
@@ -404,6 +463,47 @@ impl HandOver {
   }
 }
 
+/// An executor that runs what the test gives it, once, and refuses every
+/// ticket.
+#[derive(Default)]
+struct RefusesAfter(Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+impl DispatcherExecutor for RefusesAfter {
+  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
+    let first = self.0.lock().unwrap().take();
+    if let Some(first) = first {
+      first();
+    }
+    Err(RejectedExecution::new(ticket))
+  }
+
+  fn shutdown(&self) {}
+}
+
+/// The mailbox, or the whole system, may close while the executor thinks about
+/// a ticket. Nothing is left to run then, so the refusal is not reported, and
+/// the sender does not learn of it either: it would report its receiver. The
+/// end of a system closes a mailbox, which gives its executor up, before it
+/// closes the list.
+#[test]
+fn a_refusal_is_reported_unless_the_mailbox_or_the_system_has_closed() {
+  let refused_after = |close: fn(&HandOver)| {
+    let (executor, reports) = (Arc::new(RefusesAfter::default()), Arc::new(Mutex::new(Vec::new())));
+    let heard = Arc::clone(&reports);
+    let record = Box::new(move |report| heard.lock().unwrap().push(report));
+    let system = Arc::new(HandOver::on(Arc::clone(&executor) as Arc<dyn DispatcherExecutor>, record));
+    let closing = Arc::clone(&system);
+    *executor.0.lock().unwrap() = Some(Box::new(move || close(&closing)));
+    let dispatched = system.manual.submit(ManualTask::Run(system.reserve()));
+    let reports = reports.lock().unwrap();
+    (reports.clone(), dispatched)
+  };
+
+  assert_eq!(refused_after(|_| ()), (vec![true], false), "both are open");
+  assert_eq!(refused_after(HandOver::close), (vec![false], true), "the mailbox has closed");
+  assert_eq!(refused_after(|system| drop(system.manual.close())), (vec![false], true), "the system has closed");
+}
+
 const RACES: usize = if cfg!(miri) { 1 } else { 2_000 };
 
 /// A close and a sender that leaves its run look for each other: the close
@@ -415,7 +515,7 @@ fn a_close_and_a_sender_leave_no_run_behind() {
     let system = HandOver::new(true);
     system.race(HandOver::close);
     assert!(!system.mailbox.has_waiting_run(), "no run waits in the closed mailbox");
-    assert_eq!((system.listed(), system.reservations.active_count()), (0, 0));
+    assert_eq!((system.listed(), system.reservations.live()), (0, 0));
   }
 }
 
@@ -427,7 +527,7 @@ fn the_end_finds_the_run_of_a_sender_that_did_not_see_it() {
     let system = HandOver::new(true);
     system.race(HandOver::end);
     assert!(!system.mailbox.has_waiting_run(), "no run waits where the end does not look");
-    assert_eq!((system.listed(), system.reservations.active_count()), (1, 1));
+    assert_eq!((system.listed(), system.reservations.live()), (1, 1));
   }
 }
 
@@ -459,6 +559,6 @@ fn a_refused_run_is_taken_back_or_keeps_a_ticket() {
     let scheduled = system.mailbox.status_for_replay().is_scheduled();
     assert!(!system.mailbox.has_waiting_run());
     assert_eq!((system.listed(), system.parked()), if scheduled { (1, 1) } else { (0, 0) });
-    assert_eq!(system.reservations.active_count(), usize::from(scheduled));
+    assert_eq!(system.reservations.live(), usize::from(scheduled));
   }
 }

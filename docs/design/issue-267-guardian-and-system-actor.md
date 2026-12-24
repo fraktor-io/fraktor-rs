@@ -117,8 +117,8 @@ Store the `/user` handle in the executor's `SharedTables` as a write-once `spin:
 | `Identify` | Executor replies. | Normal cell `Identify` handling. |
 | Watch delivery (`UserGuardianWatchDelivery`) | Executor runs the guardian hook. | Unused. Handled by the cell's death watch. |
 | Notifying watchers of the guardian | Executor notifies when the `/user` branch finishes. | Notifies when the cell finishes. Does not re-notify when the `/user` branch finishes. |
-| `user_guardian_*` flags | Used. | Unused. |
-| `stop_user_guardian` | Stops top-level actors and schedules termination if empty. | Same (top-level actors are the cell's children). The cell itself stops when `terminate` stops the `/user` branch. |
+| `user_guardian_*` flags | Used. | Used for the end of the system only. The cell itself knows when it refuses a child: it creates children until it handles its stop (`dungeon/Children.scala:313-314`). |
+| `stop_user_guardian` | Stops top-level actors and schedules termination if empty. | Asks the cell alone to stop (`dungeon/FaultHandling.scala:188`). The cell stops its children and then itself, and its end schedules termination. Once the cell has ended, nothing is left below `/user`, so termination is scheduled at once. |
 | Guardian termination | Executor calls `guardian_stopped`. | Cell termination (`finish_terminate`) calls `guardian_stopped` and schedules termination. |
 | Top-level child termination hook | Executor runs the guardian hook. | Not run. Handled by the cell's `ChildTerminated`. |
 | `ManualExecutor` `/user` turn | Orders envelopes addressed to the guardian. | Unused because messages to `/user` enter its mailbox. |
@@ -145,15 +145,18 @@ Store the `/user` handle in the executor's `SharedTables` as a write-once `spin:
 - `terminate()`: stops the `/user` cell. The cell stops its children before stopping itself. When the cell finishes, `/user` is considered down and shutdown proceeds to the `/system` phase. Order matches the default system (`/user` branch, `/system` branch, root).
 - Guardian self-stop (`context.stop(self)` or `PoisonPill`): upstream `/system` receives `Terminated(/user)` and enters shutdown. In fraktor, cell termination schedules system termination when the stopping cell is `/user`.
 - Guardian failure: the parent root strategy is `Stop`. Fraktor's root is a pseudo-guardian, so a failure on a cell whose parent is root is handled as `Stop`. `when_terminated` resolves with `Ok`.
+- An end that begins at `/system` or `/`, by a stop, a `PoisonPill` or a `Kill` (#2686): upstream root watches `/system` and stops after it (`ActorRefProvider.scala:327`, `:625`), and an actor that stops asks each of its children to stop (`dungeon/FaultHandling.scala:188`). So the cell is asked to stop too. In fraktor, `system_guardian_ended` marks root as stopping, tells the watchers of `/system`, and calls `stop_user_guardian`. A cell that is handling a message finishes it first and may create children meanwhile. They stop with the cell.
+- `when_terminated` resolves with an error only when root itself has failed. Pekko's `whenTerminated` never completes then, because nobody takes the notice of root's end after the failure (`ActorRefProvider.scala:462`, `:482-491`). #2688 removes this difference. Root has stopped once `/system` has ended, so it takes no `Kill` (which becomes a dead letter) and decides about no failure after that (`dungeon/FaultHandling.scala:200-203`).
 
 ### 4.6 MBT
 
-Add a new `crates/actor/bundle/specs/custom_guardian.qnt`. `system_termination.qnt` models the default system's shutdown stages (hooks, `/system` stage, failure ordering) in detail, and adding custom-guardian inputs there would duplicate the model.
+The model is `crates/actor/bundle/specs/custom_guardian.qnt`. `system_termination.qnt` models the default system's shutdown stages (hooks, `/system` stage, failure ordering) in detail, and adding custom-guardian inputs there would duplicate the model.
 
-- Inputs: external creation, message to guardian, guardian self-stop, `PoisonPill`, guardian failure, `terminate`.
-- Invariants: external creation is always rejected; system termination coincides with guardian termination; `post_stop` order is child, guardian, `/system` actor; root guardian never fails (`when_terminated` is `Ok`).
-- Replay: `crates/actor/bundle/tests/custom_guardian_mbt_test.rs` runs each trace on a system created with `with_guardian` and compares every step against the model.
-- Negative controls: `scripts/quint_fixtures/custom_guardian.py` writes one broken variant per invariant: `guardian_end_keeps_system` (system stays alive after guardian ends), `outside_accepted` (external creation succeeds), `reversed_end_order` (reversed shutdown order), and `root_fails` (root fails). Verify that the replay rejects each variant at the altered step.
+- Inputs: external creation, message to guardian, a message that keeps the guardian busy, the children it creates meanwhile, its return from that message or its failure in it, guardian self-stop, `PoisonPill`, guardian failure, `terminate`, and a stop, a `PoisonPill` or a `Kill` for `/system` and for root.
+- Invariants: external creation is always rejected; the guardian gets every child it asks for; system termination coincides with guardian termination and waits for nothing but a busy guardian; no child stops while the guardian goes on; `post_stop` order is child, guardian, `/system` actor when `/user` ends first, and `/system` actor, child, guardian when `/system` does; `when_terminated` is an error only when root has failed.
+- Replay: `crates/actor/bundle/tests/custom_guardian_mbt_test.rs` walks through the model with `quint-connect` on a system created with `with_guardian` and compares every step against the model. It does so twice: on a system driven by hand, where the guardian is never busy, and on a thread pool that nobody drives.
+- Negative controls: the broken steps are in the model (`brokenStep` and the `bug…Test` runs). Verify that the replay rejects each of them at the altered step.
+- Left open: when root is stopped or killed, upstream asks `/system` and `/user` at once. So the model says nothing about the place of the `/system` actor in the `post_stop` order then.
 
 Port case 19 to `crates/actor/bundle/tests/actor_system_spec.rs` (upstream `ActorSystemSpec.scala:394-411`). Place behavioral tests in `crates/actor/bundle/tests/custom_guardian_test.rs`.
 

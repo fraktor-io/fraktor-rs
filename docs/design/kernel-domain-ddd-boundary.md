@@ -94,7 +94,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 | `executor/calling_thread_lock_decision.rs` | `CallingThreadLockDecision` | CallingThreadLock | Extracted |
 | `executor/fatal_delivery_state.rs` | `FatalDeliveryState` | FatalDelivery | Extracted |
 | `executor/permit_acquire_decision.rs` | `PermitAcquireDecision` | PermitAcquire | Hand-written model (`rust_paths` empty) |
-| `executor/pool_drain_decision.rs` | `PoolDrainDecision` | PoolDrain | Extracted |
+| `executor/pool_drain_decision.rs`, `pool_drain_input.rs` | `PoolDrainDecision`, `PoolDrainInput` | PoolDrain | Extracted |
 | `executor/termination_settle_decision.rs`, `termination_settle_input.rs` | `TerminationSettleDecision`, `TerminationSettleInput` | TerminationSettle | Extracted |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`, `ReceiveTimeoutState`, `ReceiveTimeoutTask` | ReceiveTimeout | Extracted |
 | `routing/resizer_bounds.rs` | `ResizerBounds` | ResizerBounds | Hand-written model (`rust_paths` empty) |
@@ -214,9 +214,9 @@ Eleven files across W1, W3, W4, and W5 (10 VOs and 1 entity) can start without f
 
 ### 6.1 `actor/scheduler/round_up.rs` (free functions)
 
-- `round_up`, `wheel_deadline_for_ticks`, `wheel_deadline_rounded`, and `fixed_rate_next_deadline` are free functions belonging to no type and spanning two values (tick duration and delay). Under Section 2.4, they qualify as a domain service. Extracted proofs already exist under the RoundUp target.
+- `round_up`, `wheel_deadline_for_ticks`, and `wheel_deadline_rounded` are free functions belonging to no type and spanning two values (tick duration and delay). Under Section 2.4, they qualify as a domain service. Extracted proofs already exist under the RoundUp target.
 - Two options exist:
-  - Option 1 (recommended): Introduce a tick-duration VO (such as `TickDuration`) and make all four functions methods on it. This avoids creating a domain service.
+  - Option 1 (recommended): Introduce a tick-duration VO (such as `TickDuration`) and make all three functions methods on it. This avoids creating a domain service.
   - Option 2: Place them as a domain service in `fraktor_actor_kernel_domain::scheduler`.
 - Do not move the file until one option is approved.
 
@@ -273,7 +273,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/timing.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/lib.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 
-### 8.2 `kernel/actor` (93 files)
+### 8.2 `kernel/actor` (95 files)
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
@@ -317,11 +317,12 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/fsm/state.rs:28` | `UnhandledFunction`, `FsmStateParts`, `UnhandledChange`, `FsmState` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/stop_reason.rs:29` | `FsmStopReason` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
 | `crates/actor/kernel/src/kernel/actor/fsm/timeout.rs:28` | `FsmTimeout` | VO (no decision) | Keep in kernel | — | — | — | Time enum without decision logic. Consuming logic is embedded in FSM runtime (`fsm.rs`). Move together in the Wave that extracts the decision |
-| `crates/actor/kernel/src/kernel/actor/fsm/timer_flush.rs:39` | `TimerFlushGuard` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
+| `crates/actor/kernel/src/kernel/actor/fsm/named_timers.rs:48` | `TimerWatcher`, `NamedTimer`, `ConstructorCall`, `Stage`, `NamedTimers` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/actor/fsm/timer_port.rs:32` | `TimerRefusal`, `TimerPort` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/fsm/timer_mark.rs:23` | `FsmTimerMode`, `FsmTimerMark` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/actor/kernel/src/kernel/actor/fsm/transform_helper.rs:33` | `FsmTransformHelper` | Runtime mechanism | Keep in kernel | — | — | — | Holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs:37` | `TerminationHandler`, `Termination` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/actor/fsm/view.rs:140` | `FsmTimerEntry`, `FsmTimerOp`, `FsmTimerState`, `FsmView` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak) |
+| `crates/actor/kernel/src/kernel/actor/fsm/view.rs:50` | `FsmView` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/actor/function_ref.rs:51` | `FunctionRef` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
 | `crates/actor/kernel/src/kernel/routing/router_config/group_router_config.rs:31` | `GroupRouterConfig` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/actor/kernel/src/kernel/actor/identify.rs:27` | `Identify` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
@@ -363,7 +364,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/timer/entry.rs:24` | `TimerEntry` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/timer/mode.rs:23` | `TimerMode` | VO (no decision) | Keep in kernel | — | — | — | Time enum without decision logic. Consuming logic is embedded in runtime timer (`timer_scheduler_impl.rs`). Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/actor/timer/msg_header.rs:25` | `TimerMsgHeader` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `timer::owner_id` |
-| `crates/actor/kernel/src/kernel/actor/timer/owner_id.rs:27` | `TimerOwnerId` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
+| `crates/actor/kernel/src/kernel/actor/timer/owner_id.rs:28` | `TimerOwnerId` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc) |
 | `crates/actor/kernel/src/kernel/actor/timer/scheduler.rs:29` | `TimerScheduler` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/timer/scheduler_impl.rs:38` | `NotInfluenceCheck`, `TimerSchedulerImpl` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/transition.rs:25` | `Transition` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
@@ -393,7 +394,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs:29` | `UidSelector` | VO | Needs owner decision 6.2 (W2) | `fraktor_actor_kernel_domain::actor_ref::uid_selector` | fraktor-actor-kernel, tools/lean | ChildSelection: `from_raw_eq`, `any_eq`, `hash_zero_is_any` | Whole move (crate-internal). Waits on 6.2 together with `SingleChild` |
 | `crates/actor/kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs:37` | `WeakActorRef` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `endpoint` |
 
-### 8.5 `kernel/actor/actor_system` (48 files)
+### 8.5 `kernel/actor/actor_system` (47 files)
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
@@ -402,7 +403,6 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/actor_system/blocking/waits.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
 | `crates/actor/kernel/src/kernel/actor/actor_system/dispatchers.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
 | `crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
-| `crates/actor/kernel/src/kernel/actor/actor_system/fsm_timers.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
 | `crates/actor/kernel/src/kernel/actor/actor_system/guardians.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
 | `crates/actor/kernel/src/kernel/actor/actor_system/selection.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
 | `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:92` | `ActorSystem` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
@@ -575,7 +575,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/supervision/restart_window.rs:30` | `RestartWindow` | VO | Migration target W3 | `fraktor_actor_kernel_domain::supervision::restart_window` | fraktor-actor-kernel, fraktor-actor, fraktor-testkit | Add to RestartHistory: `window_truncated_to_millis`, `window_capped_at_i32_max_millis`, `unbounded_has_no_window` | Core extraction (public type) |
 | `crates/actor/kernel/src/kernel/actor/supervision/supervisor_strategy.rs:45` | `Decider`, `ChildTerminated`, `SupervisorStrategy`, `Policy` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures. However, `restart_on_exception` (`:61`) and `default_directive` (`:69`) are pure decisions moving in W3 as methods on `FailureKind` |
 
-### 8.14 `kernel/actor/test_support` (9 files)
+### 8.14 `kernel/actor/test_support` (8 files)
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
@@ -587,7 +587,6 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/test_support/fsm_handle.rs:52` | `FsmDataCloner`, `FsmSnapshot`, `FsmShared`, `FsmHandle` | Test support | Keep in kernel | — | — | — | Test harness |
 | `crates/actor/kernel/src/kernel/actor/test_support/fsm_state_timer_record.rs:25` | `FsmStateTimerRecord` | Test support | Keep in kernel | — | — | — | Test harness |
 | `crates/actor/kernel/src/kernel/actor/test_support/fsm_timer_kind.rs:25` | `FsmTimerKind` | Test support | Keep in kernel | — | — | — | Test harness |
-| `crates/actor/kernel/src/kernel/actor/test_support/fsm_timer_record.rs:27` | `FsmTimerRecord` | Test support | Keep in kernel | — | — | — | Test harness |
 
 ### 8.15 `kernel/bytes` (13 files)
 
@@ -704,17 +703,17 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/dispatch/unbounded_queue.rs:31` | `UnboundedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
 | `crates/actor/kernel/src/kernel/dispatch/unstarted_queue.rs:42` | `UnstartedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 
-### 8.18 `kernel/event` (8 files)
+### 8.18 `kernel/event` (7 files)
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/actor/kernel/src/kernel/event/actor_event_bus.rs:78` | `ActorEventBus`, `Subscriptions`, `SharedSubscriptions` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/event/actor_event_bus.rs:85` | `ActorEventBus`, `DebugEvents` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/event/actor_event_bus_mappings.rs:43` | `Mappings`, `SharedMappings` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/event/dead_letter_listener.rs:65` | `DeadLetterListener` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/event/event_class.rs:36` | `EventClass` | Runtime mechanism | Keep in kernel | — | — | — | Names a Rust runtime type via `core::any::TypeId`. Cannot be translated to Lean and is not a domain value |
 | `crates/actor/kernel/src/kernel/event/event_stream.rs:92` | `UnsubscriberNotice`, `EventStream`, `StreamSetup` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/event/event_stream_bus.rs:54` | `EventStreamBus`, `EventStreamBusWeak`, `InheritedBranches`, `ChannelEntry`, `BusState` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/event/lookup_event_bus.rs:23` | `Deliver`, `LookupEventBus` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/event/reentrant_guard.rs:39` | `LeaveSignal`, `ReentrantGuard`, `Holding`, `Entered` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/event/scanning_event_bus.rs:23` | `Matches`, `Deliver`, `ScanningEventBus` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 
 ### 8.19 `kernel/executor` (30 files)
@@ -725,7 +724,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/executor/cell/all_for_one_children.rs:33` | `AllForOneChildren` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `system_message` |
 | `crates/actor/kernel/src/kernel/executor/cell/child_table.rs:36` | `ChildRecord`, `ChildTable` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `supervisor_strategy` |
 | `crates/actor/kernel/src/kernel/executor/arrival_notice.rs:32` | `ArrivalNotice` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects |
-| `crates/actor/kernel/src/kernel/executor/boundary_gate.rs:39` | `BoundaryGate` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
+| `crates/actor/kernel/src/kernel/executor/boundary_gate.rs:41` | `BoundaryGate` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/executor/child_names.rs:35` | `ChildNames` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Entity candidate holding sequential anonymous child names. Candidate if Decision B passes (proposed theorem: `next_name_strictly_increases`) |
 | `crates/actor/kernel/src/kernel/executor/timing/clock_generation.rs:19` | `ClockGeneration` | VO (no decision) | Keep in kernel | — | — | — | Only increments a generation counter without comparison logic. Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/executor/dispatcher_execution_context.rs:50` | `BoundaryExecutorState`, `ResolvedExecutor`, `LookupState`, `DispatcherExecutionContext` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
@@ -735,7 +734,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/executor/executor_id.rs:28` | `ExecutorId` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/actor/kernel/src/kernel/executor/executor_value.rs`, `ActorKey` | `ActorKey`, `ActorEntry`, `WaitReason`, `ParentEntry`, `DecisionInputs`, `AllForOne`, `Decision`, `GuardianReceipt`, `FailurePayload`, `HookFailure`, `DeciderFailure`, `LocalDirective`, `TerminationFunction`, `TerminationCallback`, `SystemTerminationCallback`, `SystemTerminationCallbacks`, `StopChild`, `DeadLetterListenerActor`, `NonCellWatch`, `UnsubscriberFollowUp`, `DebugRecipients`, `DebugLane`, `UnsubscriberDeaths`, `PendingUnsubscriberDebug`, `PublicationGuard`, `CtdLockGuard`, `SyncFrameEntry`, `ExecutorState`, `ExecutorTimer`, `SharedTables`, `Executor`, `TerminationCallbackDriver`, `ForgetFailureOnUnwind`, `TerminationCallbackFailureOnUnwind`, `TerminationCallbackLoan`, `DeathReleaseGuard`, `InRunGuard`, `FrameGuard`, `SyncFrameGuard`, `CompleteOnUnwind`, `FatalOnUnwind`, `FinishOnDrop` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/executor/failed_message.rs:30` | `FailedMessage` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
-| `crates/actor/kernel/src/kernel/executor/timing/fsm_timers.rs:45` | `FsmTimerSlot`, `FsmClockSource`, `FsmTimerRequest`, `FsmScheduledTimer` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
+| `crates/actor/kernel/src/kernel/executor/timing/fsm_timers.rs:47` | `FsmTimerSlot`, `FsmScheduledTimer`, `FsmSchedulerTask` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/executor/function_boundary.rs:33` | `Handler`, `FunctionBoundary` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/executor/gated_executor.rs:78` | `GatedExecutor`, `CallingThreadContextGuard`, `CallingThreadRun`, `CallingThreadWaiter`, `Retake`, `ReuseRecord`, `WaitingPermit`, `WaitingState`, `Waiter`, `Permit`, `HolderRecord` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/executor/internal_task_executor.rs:47` | `ExecuteGuard`, `InternalTaskState`, `InFlightGuard`, `DeferredCompletionGuard`, `InternalTaskExecutor` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
@@ -852,14 +851,14 @@ Column definitions:
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/sync/lock_cell.rs:35` | `LockStorage`, `LockCell`, `StaticLockCell` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, trait objects, holds closures, trait definition (extension point / port) |
-| `crates/actor/kernel/src/kernel/sync/owner_record.rs:35` | `OwnerRecord`, `OwnerMark` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
-| `crates/actor/kernel/src/kernel/sync/reentrant_cell.rs:53` | `ReentrantCell`, `Holder`, `Entered`, `Suspended`, `Borrowed` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, trait objects |
-| `crates/actor/kernel/src/kernel/sync/reentrant_monitor.rs:44` | `ReentrantMonitor`, `Exit` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
+| `crates/actor/kernel/src/kernel/sync/owner_record.rs:34` | `OwnerRecord`, `OwnerMark` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
+| `crates/actor/kernel/src/kernel/sync/reentrant_cell.rs:45` | `LeaveSignal`, `ReentrantCell`, `Holder`, `Place`, `Entered`, `Suspended`, `Borrowed` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
+| `crates/actor/kernel/src/kernel/sync/set_once.rs:38` | `SetOnce` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
 | `crates/actor/kernel/src/kernel/sync/spin_lock_factory.rs:36` | `SpinLockFactory`, `SpinRawLock` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/sync/switch.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/sync/switch/locked_switch.rs:35` | `LockedSwitch` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/sync/switch/revert_guard.rs:31` | `RevertGuard` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
-| `crates/actor/kernel/src/kernel/sync/switch/switch_value.rs:46` | `Switch` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
+| `crates/actor/kernel/src/kernel/sync/switch/switch_value.rs:49` | `Switch` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
 
 ### 8.25 `kernel/text` (12 files)
 

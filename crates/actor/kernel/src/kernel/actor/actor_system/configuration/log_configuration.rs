@@ -33,7 +33,8 @@ const LOG_SOURCE_PREFIX: &str = "org.apache.pekko.actor.ActorSystemImpl";
 /// The class the system's own log lines carry, which is not an actor's.
 pub(crate) const SYSTEM_LOG_CLASS: i32 = 0;
 
-/// Returns the source of the log lines that the system `name` writes itself.
+/// Returns the log source of the lines the system `name` logs itself: Pekko's
+/// `getClass.getName + "(" + name + ")"` (`ActorSystem.scala:992-993`).
 pub(crate) fn system_log_source(name: &str) -> String {
   format!("{LOG_SOURCE_PREFIX}({name})")
 }

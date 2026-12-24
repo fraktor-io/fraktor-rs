@@ -56,7 +56,7 @@ impl JournalPort for StubPlugins {
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     ready(Ok(
       batches
         .into_iter()
@@ -76,7 +76,7 @@ impl JournalPort for StubPlugins {
     }))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
   }
 
@@ -94,13 +94,13 @@ impl SnapshotStorePort for StubPlugins {
   fn load_snapshot<'a>(&'a self, _: &'a str, _: SnapshotSelection) -> Self::LoadFuture<'a> {
     ready(Ok(None))
   }
-  fn save_snapshot(&mut self, _: SnapshotRecord) -> Self::SaveFuture<'_> {
+  fn save_snapshot(&self, _: SnapshotRecord) -> Self::SaveFuture<'_> {
     ready(Ok(()))
   }
-  fn delete_snapshot<'a>(&'a mut self, _: &'a str, _: u64, _: Option<u64>) -> Self::DeleteFuture<'a> {
+  fn delete_snapshot<'a>(&'a self, _: &'a str, _: u64, _: Option<u64>) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
   }
-  fn delete_snapshots<'a>(&'a mut self, _: &'a str, _: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+  fn delete_snapshots<'a>(&'a self, _: &'a str, _: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
     ready(Ok(()))
   }
 }
@@ -113,10 +113,10 @@ impl DurableStateStorePort for StubPlugins {
   fn get_object<'a>(&'a self, _: &'a str) -> Self::GetFuture<'a> {
     ready(Ok((None, 2)))
   }
-  fn upsert_object(&mut self, _: DurableStateRecord) -> Self::UpsertFuture<'_> {
+  fn upsert_object(&self, _: DurableStateRecord) -> Self::UpsertFuture<'_> {
     ready(Ok(()))
   }
-  fn delete_object<'a>(&'a mut self, _: &'a str, _: Option<u64>) -> Self::DeleteFuture<'a> {
+  fn delete_object<'a>(&'a self, _: &'a str, _: Option<u64>) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
   }
 }
@@ -129,10 +129,10 @@ impl DurableStateStorePort for Offline {
   fn get_object<'a>(&'a self, _: &'a str) -> Self::GetFuture<'a> {
     ready(Err(DurableStateError::Unavailable("offline".into())))
   }
-  fn upsert_object(&mut self, _: DurableStateRecord) -> Self::UpsertFuture<'_> {
+  fn upsert_object(&self, _: DurableStateRecord) -> Self::UpsertFuture<'_> {
     ready(Err(DurableStateError::Unavailable("offline".into())))
   }
-  fn delete_object<'a>(&'a mut self, _: &'a str, _: Option<u64>) -> Self::DeleteFuture<'a> {
+  fn delete_object<'a>(&'a self, _: &'a str, _: Option<u64>) -> Self::DeleteFuture<'a> {
     ready(Err(DurableStateError::Unavailable("offline".into())))
   }
 }
@@ -165,7 +165,7 @@ impl JournalPort for Offline {
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
 
-  fn write_messages(&mut self, _: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, _: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     ready(Err(JournalError::Unavailable("offline".into())))
   }
 
@@ -173,7 +173,7 @@ impl JournalPort for Offline {
     ready(Err(ReplayFailure { prefix: vec![], cause: JournalError::Unavailable("offline".into()) }))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
     ready(Err(JournalError::Unavailable("offline".into())))
   }
 
@@ -191,13 +191,13 @@ impl SnapshotStorePort for Offline {
   fn load_snapshot<'a>(&'a self, _: &'a str, _: SnapshotSelection) -> Self::LoadFuture<'a> {
     ready(Err(SnapshotError::Unavailable("offline".into())))
   }
-  fn save_snapshot(&mut self, _: SnapshotRecord) -> Self::SaveFuture<'_> {
+  fn save_snapshot(&self, _: SnapshotRecord) -> Self::SaveFuture<'_> {
     ready(Err(SnapshotError::Unavailable("offline".into())))
   }
-  fn delete_snapshot<'a>(&'a mut self, _: &'a str, _: u64, _: Option<u64>) -> Self::DeleteFuture<'a> {
+  fn delete_snapshot<'a>(&'a self, _: &'a str, _: u64, _: Option<u64>) -> Self::DeleteFuture<'a> {
     ready(Err(SnapshotError::Unavailable("offline".into())))
   }
-  fn delete_snapshots<'a>(&'a mut self, _: &'a str, _: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+  fn delete_snapshots<'a>(&'a self, _: &'a str, _: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
     ready(Err(SnapshotError::Unavailable("offline".into())))
   }
 }
@@ -205,15 +205,15 @@ impl SnapshotStorePort for Offline {
 struct MinimalRegistry;
 
 impl PersistencePluginRegistry for MinimalRegistry {
-  fn journal(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
+  fn journal(&self, _: &PersistencePluginId) -> Option<&dyn ErasedJournal> {
     None
   }
 
-  fn snapshot_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
+  fn snapshot_store(&self, _: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore> {
     None
   }
 
-  fn durable_state_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+  fn durable_state_store(&self, _: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore> {
     None
   }
 
@@ -225,26 +225,26 @@ impl PersistencePluginRegistry for MinimalRegistry {
 struct StubRegistry(PersistencePluginId, StubPlugins, Offline);
 
 impl PersistencePluginRegistry for StubRegistry {
-  fn journal(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
+  fn journal(&self, id: &PersistencePluginId) -> Option<&dyn ErasedJournal> {
     if id.as_str() == "offline" {
-      return Some(&mut self.2);
+      return Some(&self.2);
     }
-    (id == &self.0).then_some(&mut self.1)
+    (id == &self.0).then_some(&self.1)
   }
-  fn snapshot_store(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
+  fn snapshot_store(&self, id: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore> {
     if id.as_str() == "offline" {
-      return Some(&mut self.2);
+      return Some(&self.2);
     }
-    (id == &self.0).then_some(&mut self.1)
+    (id == &self.0).then_some(&self.1)
   }
   fn default_snapshot_store_id(&self) -> Option<&PersistencePluginId> {
     Some(&self.0)
   }
-  fn durable_state_store(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+  fn durable_state_store(&self, id: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore> {
     if id.as_str() == "offline" {
-      return Some(&mut self.2);
+      return Some(&self.2);
     }
-    (id == &self.0).then_some(&mut self.1)
+    (id == &self.0).then_some(&self.1)
   }
   fn default_durable_state_store_id(&self) -> Option<&PersistencePluginId> {
     Some(&self.0)
@@ -282,7 +282,7 @@ fn registry_selects_journals_and_preserves_partial_failures() {
   assert_send_sync_static::<dyn PersistencePluginRegistry>();
 
   let id = PersistencePluginId::new("fraktor.persistence.inmem").expect("valid");
-  let mut reg: Box<dyn PersistencePluginRegistry> = Box::new(StubRegistry(id.clone(), StubPlugins, Offline));
+  let reg: Box<dyn PersistencePluginRegistry> = Box::new(StubRegistry(id.clone(), StubPlugins, Offline));
   assert_eq!(reg.default_journal_id(), Some(&id));
 
   assert!(reg.journal(&PersistencePluginId::new("missing").unwrap()).is_none());
@@ -320,7 +320,7 @@ fn registry_selects_journals_and_preserves_partial_failures() {
 fn registry_returns_a_store_that_allows_shared_loads() {
   assert_send_sync_static::<dyn ErasedSnapshotStore>();
   let id = PersistencePluginId::new("snapshots").unwrap();
-  let mut reg = StubRegistry(id.clone(), StubPlugins, Offline);
+  let reg = StubRegistry(id.clone(), StubPlugins, Offline);
   assert_eq!(reg.default_snapshot_store_id(), Some(&id));
   assert!(reg.snapshot_store(&PersistencePluginId::new("missing").unwrap()).is_none());
   let key = String::from("p-1");
@@ -349,7 +349,7 @@ fn registry_returns_a_store_that_allows_shared_loads() {
 fn durable_lookup_preserves_tombstones_and_store_failures() {
   assert_send_sync_static::<dyn ErasedDurableStateStore>();
   let id = PersistencePluginId::new("state").unwrap();
-  let mut reg = StubRegistry(id.clone(), StubPlugins, Offline);
+  let reg = StubRegistry(id.clone(), StubPlugins, Offline);
   assert_eq!(reg.default_durable_state_store_id(), Some(&id));
   assert!(reg.durable_state_store(&PersistencePluginId::new("missing").unwrap()).is_none());
   let key = String::from("p-1");
@@ -416,7 +416,7 @@ fn selection_and_errors_match_specifications() {
 #[test]
 fn minimal_registry_defaults_return_none_without_overrides() {
   let id = PersistencePluginId::new("fraktor.persistence.inmem").expect("valid");
-  let mut reg: Box<dyn PersistencePluginRegistry> = Box::new(MinimalRegistry);
+  let reg: Box<dyn PersistencePluginRegistry> = Box::new(MinimalRegistry);
   assert_eq!(reg.default_journal_id(), None);
   assert_eq!(reg.default_snapshot_store_id(), None);
   assert_eq!(reg.default_durable_state_store_id(), None);

@@ -49,7 +49,7 @@ use crate::kernel::{
 use crate::kernel::actor::supervision::ActorError;
 use core::mem;
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 use std::eprintln;
 
@@ -214,21 +214,19 @@ fn testkit_a_send_that_wins_the_reservation_releases_its_run() {
   assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
 }
 
-type Ticket = Box<dyn FnOnce() + Send>;
-
 /// An executor without threads. It keeps each ticket until the test runs it.
 #[derive(Clone, Default)]
-struct HeldTickets(Arc<Mutex<VecDeque<Ticket>>>);
+struct HeldTickets(Arc<Mutex<VecDeque<Runnable>>>);
 
 impl HeldTickets {
   fn run_next(&self) -> bool {
     let ticket = self.0.lock().unwrap().pop_front();
-    ticket.map(|ticket| ticket()).is_some()
+    ticket.map(Runnable::run).is_some()
   }
 }
 
 impl DispatcherExecutor for HeldTickets {
-  fn execute(&self, ticket: Ticket) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
     self.0.lock().unwrap().push_back(ticket);
     Ok(())
   }

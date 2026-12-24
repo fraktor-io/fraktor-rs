@@ -30,8 +30,7 @@ const NO_OWNER: usize = usize::MAX;
 /// releases the lock, so a context that reads its own name here holds the
 /// lock further out on its call stack. Another context may read a stale name
 /// or no name, never its own. `GatedExecutor::is_held_by` (#688) rests on the
-/// same argument. A `LockCell` panics on a match (#1294); a
-/// `ReentrantMonitor` enters again (#1282).
+/// same argument. A `LockCell` panics on a match (#1294).
 pub(crate) struct OwnerRecord {
   owner: AtomicUsize,
 }
@@ -57,7 +56,13 @@ impl OwnerRecord {
   /// Returns the caller's execution context, as the execution host names
   /// it, or `None` when the host cannot tell contexts apart.
   pub(crate) fn caller() -> Option<usize> {
-    execution_context_id().filter(|context| *context != NO_OWNER)
+    Self::named(execution_context_id())
+  }
+
+  /// Returns `context`, or `None` when it is the number that names no
+  /// context (`ExecutionHost::context_id`).
+  pub(crate) fn named(context: Option<usize>) -> Option<usize> {
+    context.filter(|context| *context != NO_OWNER)
   }
 
   /// Returns whether `context` holds the lock further out on its call

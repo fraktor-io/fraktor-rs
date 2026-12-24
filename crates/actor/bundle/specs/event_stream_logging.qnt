@@ -12,22 +12,22 @@
 // name, so a second start is refused and one forwarder runs.
 //
 // (c) Correspondence with production code (`crates/actor/kernel/src/kernel/event/event_stream.rs`
-//     and `event/reentrant_guard.rs`):
+//     and `sync/reentrant_cell.rs`):
 //
 //   State variable  | Production state
 //   ----------------+---------------------------------------------------------
 //   level           | `StreamSetup.log_level` (1 = Error, 2 = Warning, 3 = Info, 4 = Debug)
 //   subs            | The levels whose channel the default logger is subscribed to
-//   owner, depth    | `ReentrantGuard` holding: the context that holds it (0 = free) and its entries
+//   owner, depth    | `Holder` of the guard, a `ReentrantCell`: the context that holds it (0 = free) and its entries
 //   frames[c]       | The `set_log_level` calls of context `c` in progress, outermost first
 //   nested          | Some call entered the guard while its own context already held it
-//   stuck           | A call waits for a guard its own context holds (never in production)
+//   stuck           | A call waits for a guard its own context holds (never for a context with a name)
 //   fwdStarted      | `StreamSetup.forwarder_started`
 //   forwarders      | Forwarders started (function references subscribed to `UnhandledMessage`)
 //
 //   Action               | Production code step
 //   ---------------------+---------------------------------------------------------
-//   setEnter(c, lvl)     | `set_log_level(lvl)`: `logging_guard.enter(context)`, then `logging_setup()` and `level_changes`
+//   setEnter(c, lvl)     | `set_log_level(lvl)`: `logging_guard.enter_as(context)`, then `logging_setup()` and `level_changes`
 //   setApply(c)          | `change_logger_subscriptions` for the next change of the innermost call of `c`
 //   setStore(c)          | `setup.lock().log_level = Some(lvl)`, then the entry is dropped
 //   fwdStart(f)          | `start_unhandled_message_forwarder`: check and mark under one `setup` lock
@@ -49,8 +49,8 @@
 //     before it changes the table is not modelled apart from it.
 //   - The loggers are fixed by the initial `start_default_loggers`; replacing them is
 //     covered by `event_stream_subscriptions.qnt`.
-//   - A caller that names no context (`ExecutionHost::context_id` and the boundary
-//     both `None`) panics on a held guard; that branch is a unit test of the guard.
+//   - A caller without a name (`ExecutionHost::context_id` and the boundary both
+//     `None`) counts as another context; `reentrant_lock.qnt` covers it.
 //   - Pekko makes no promise about the subscriptions after a nested call: the outer
 //     call keeps the changes it computed before the inner one ran. `loggersFollowTheLevel`
 //     is therefore checked only on traces without a nested entry.

@@ -33,12 +33,16 @@ impl RedeliveryPolicy {
   }
 
   /// Returns `true` when a delivery last sent at `sent_at` is overdue at `now`, that is when
-  /// `sent_at + redeliver_interval <= now`.
+  /// `sent_at + redeliver_interval <= now`. A delivery that was never sent (`None`) is overdue at
+  /// any time.
   #[must_use]
-  pub const fn is_overdue(self, sent_at: u64, now: u64) -> bool {
-    match now.checked_sub(self.redeliver_interval) {
-      | Some(deadline) => sent_at <= deadline,
-      | None => false,
+  pub const fn is_overdue(self, sent_at: Option<u64>, now: u64) -> bool {
+    match sent_at {
+      | None => true,
+      | Some(sent_at) => match now.checked_sub(self.redeliver_interval) {
+        | Some(deadline) => sent_at <= deadline,
+        | None => false,
+      },
     }
   }
 

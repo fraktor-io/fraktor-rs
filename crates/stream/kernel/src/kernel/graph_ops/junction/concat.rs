@@ -123,7 +123,7 @@ impl<T: Send + 'static> GraphStage for Concat<T> {
     let cursor = Arc::new(LockCell::new(ConcatCursor::new(index_u32(self.input_ports))));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Concat");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     for index in 0..self.input_ports {
       logic
         .set_in_handler(index, Box::new(ConcatInHandler::<T> { index, cursor: cursor.clone(), _marker: PhantomData }));

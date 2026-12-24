@@ -1,0 +1,18 @@
+category: Temporary (to be brought back to upstream)
+topic: A message of `watch_with` must have a type with `PartialEq`
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:52-66`, `:126-132` (`watchWith` takes `msg: Any`, and `checkWatchingSame` compares two messages with `!=`), `actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala:193`'
+current_behavior: >-
+  Pekko registers any object, because every JVM object has `equals`. An object whose class does not define
+  it is equal only to itself. Rust has no equality that every type has. `ActorContext::watch_with` and
+  `watch_with_display` of the classic API ask for `M: PartialEq`, and `watch_with` and `watch_with_debug` of the
+  typed API ask for `T: PartialEq`, where `T` is the message type of the actor. A program that registers a message
+  of another type does not compile. For a type with `PartialEq`, a second registration behaves as in Pekko: an equal
+  message changes nothing, and a different one fails the actor
+  (`crates/actor/bundle/tests/watch_with_redefinition_test.rs`, `mbt-replays/watch-with-registration.json`).
+  The failure has the text of Pekko's exception. Where Pekko prints `toString`, `watch_with` prints the type of a
+  message that it cannot print, and `watch_with_display` and `watch_with_debug` print the value.
+issue: '#2604'
+resolution_plan: >-
+  #2604 adds a method without the bound to both APIs. Two of its messages are the same only when they are one object,
+  as `equals` of a plain JVM class says. The PR of #2604 deletes this entry.
+status: open

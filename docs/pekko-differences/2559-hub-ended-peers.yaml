@@ -1,0 +1,10 @@
+category: 一時的（原典どおりに戻す）
+topic: Stream hubs keep the entry of every producer and consumer that has left
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:285-286,676-678,1260-1267,1422-1430'
+current_behavior: >-
+  Pekko removes a producer or consumer from its tables when it leaves. The fraktor hubs keep its entry
+  until the hub is dropped, so a long-lived hub with many short-lived peers uses more and more memory.
+issue: '#2559'
+resolution_plan: >-
+  Remove the entry of a peer that has left, and keep the ids unique.
+status: open

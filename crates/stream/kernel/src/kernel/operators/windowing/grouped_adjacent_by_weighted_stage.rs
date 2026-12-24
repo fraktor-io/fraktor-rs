@@ -181,7 +181,7 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> FlowStage for GroupedAdja
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("groupedAdjacentByWeighted");
     logic.set_supervision_decider(decider.clone());
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(effective);
     let handler =
       GroupedAdjacentInHandler { stage: self.clone(), decider, group: Vec::new(), weight: 0, current: None };
     logic.set_in_handler(0, Box::new(handler));

@@ -16,9 +16,11 @@
 //   (`TerminationSettleDecision::decide`).
 // - The outermost run of a pool thread then hands the envelopes waiting at
 //   the boundary to the pool once the end is asked for
-//   (`hand_boundary_to_pool`). No pool thread looks at the boundary
-//   otherwise, and the end waits for what comes in there, such as the
-//   answer of a hook.
+//   (`hand_boundary_to_pool`). What the library itself sends never waits
+//   there: it goes to the pool at once, before and after the end is asked
+//   for (`deliver_on_pool`, #2395, `pooled_boundary_delivery.qnt`). The
+//   `boundary` of this model holds only what a caller's own transport posts
+//   straight to the boundary, which the end may wait for.
 //
 // A request to end the system (`SystemLifecycle::request_end`, `reserve`,
 // `request_fatal_shutdown`) raises the attention in the same section of the

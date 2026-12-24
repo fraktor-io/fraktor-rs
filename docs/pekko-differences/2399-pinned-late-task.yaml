@@ -1,0 +1,24 @@
+category: Temporary (goes when a pinned dispatcher keeps Pekko's life of its executor)
+topic: The dispatcher of a named FSM timer that comes due after its pinned actor has stopped
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/actor/FSM.scala:138-150`
+  (a timer is a task of the scheduler on `context.dispatcher`),
+  `actor/src/main/scala/org/apache/pekko/dispatch/PinnedDispatcher.scala:28-60`
+  (a pinned dispatcher is a `Dispatcher` with one thread),
+  `actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-66, 103-118, 135-139`
+  (after its shutdown it makes its executor again for the next task)
+current_behavior: >-
+  A machine that keeps its own end from the FSM, as an actor does that overrides
+  `postStop` and does not call the one of the FSM, leaves its named timers on. The
+  executor of a pinned actor leaves the system's pools when the actor stops
+  (`DispatcherPool::remove`), so the default dispatcher sends the message of such a
+  timer then (`timing/pool_slot_executor.rs`). In Pekko a new thread of the pinned
+  dispatcher sends it. The message becomes a dead letter in both. No counted case
+  observes the difference, because none compares the thread that sends it.
+issue: '#2399'
+resolution_plan: >-
+  Give a pinned actor a dispatcher that makes its executor with the first task and
+  shuts it down after the `shutdown-timeout` (`LazyDispatcherExecutor::pinned`), as
+  #2399 asks, let the executor of the actor's timers hold that dispatcher, and delete
+  this entry.
+status: open

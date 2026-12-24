@@ -51,7 +51,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use serde::{de::IgnoredAny, Deserialize};
 
 use super::super::SharedTables;
-use super::with_catcher;
+use super::{system_guardian_deciding_with, with_catcher};
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
@@ -318,7 +318,8 @@ fn restart_requests(tables: &SharedTables, parent: &ActorRef, child: &ActorRef) 
   tables.with_parent_entry(parent, |entry| entry.child_record(child).map(|record| record.history.count())).flatten()
 }
 
-fn spawn_child(system: &ActorSystem, parent: &ActorRef, shared: &Shared, creations: &Arc<AtomicUsize>) -> ActorRef {
+/// The strategy of the parent: its decider answers from the script.
+fn scripted_strategy(shared: &Shared) -> SupervisorStrategy {
   let decider = {
     let shared = shared.clone();
     move |child: &ActorRef, failure: &FailureCause| {
@@ -335,6 +336,10 @@ fn spawn_child(system: &ActorSystem, parent: &ActorRef, shared: &Shared, creatio
       }
     }
   };
+  SupervisorStrategy::one_for_one(3).with_decider(decider)
+}
+
+fn spawn_child(system: &ActorSystem, parent: &ActorRef, shared: &Shared, creations: &Arc<AtomicUsize>) -> ActorRef {
   system.downgrade().spawn_child(
     parent,
     Props::new({
@@ -349,7 +354,7 @@ fn spawn_child(system: &ActorSystem, parent: &ActorRef, shared: &Shared, creatio
       }
     }),
     Some("child"),
-    SupervisorStrategy::one_for_one(3).with_decider(decider),
+    SupervisorStrategy::default_strategy(),
   )
 }
 
@@ -384,7 +389,9 @@ fn replay<'a>(run: &str, steps: &'a [Step]) -> Result<(), Rejection<'a>> {
   let mut system = with_catcher(run);
   let shared: Shared = Arc::new(Mutex::new(Script::of(run, steps)));
   let creations = Arc::new(AtomicUsize::new(0));
-  let parent = system.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
+  // The guardian decides in the run of the child, so a decider that panics
+  // is the model's `InlinePanic`.
+  let parent = system_guardian_deciding_with(system.executor_for_test(), scripted_strategy(&shared));
   let child = spawn_child(&system, &parent, &shared, &creations);
   system.run_until_idle();
 

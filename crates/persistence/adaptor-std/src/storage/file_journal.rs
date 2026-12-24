@@ -69,6 +69,9 @@ struct FileJournalCore {
 }
 
 /// Crash-safe file-based [`JournalPort`] storing checksummed append-only per-entity logs.
+///
+/// A deletion only marks the events. A recovery skips them, but their payload stays in the file, so do
+/// not rely on `delete_messages_to` to erase data.
 pub struct FileJournal {
   core: Arc<FileJournalCore>,
   executor: Arc<IoExecutor>,
@@ -301,7 +304,7 @@ impl JournalPort for FileJournal {
   type ReplayFuture<'a> = BlockingPortFuture<ReplayResult>;
   type WriteFuture<'a> = BlockingPortFuture<WriteResult>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let core = Arc::clone(&self.core);
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_write(batches))
   }
@@ -318,7 +321,7 @@ impl JournalPort for FileJournal {
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_replay(&owned))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, pid: &'a str, to_seq: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, pid: &'a str, to_seq: u64) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_delete(&pid, to_seq))
   }

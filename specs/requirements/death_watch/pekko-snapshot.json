@@ -183,6 +183,9 @@
     "actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala": {
       "lines": 1111
     },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala": {
+      "lines": 802
+    },
     "actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala": {
       "lines": 679
     },
@@ -191,6 +194,9 @@
     },
     "actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala": {
       "lines": 360
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala": {
+      "lines": 1070
     },
     "actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala": {
       "lines": 322

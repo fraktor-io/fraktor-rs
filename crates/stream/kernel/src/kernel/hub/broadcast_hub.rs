@@ -25,7 +25,14 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
+#[cfg(test)]
+#[path = "broadcast_hub_test.rs"]
+mod tests;
+
 /// Producer side of a `BroadcastHub`, at most `buffer_size` elements ahead of its slowest consumer.
+///
+/// Dropping the hub stops it like [`stop`](Self::stop), also while consumers still have elements to
+/// read after [`complete`](Self::complete).
 pub struct BroadcastHub<T> {
   state: Arc<LockCell<BroadcastHubState<T>>>,
 }
@@ -102,6 +109,14 @@ impl<T: Clone + Send + Sync + 'static> BroadcastHub<T> {
   #[must_use]
   pub fn is_closed(&self) -> bool {
     self.state.with(|state| state.closed.is_some())
+  }
+}
+
+impl<T> Drop for BroadcastHub<T> {
+  // Hub.scala:813-852: `postStop` runs however the operator ends.
+  fn drop(&mut self) {
+    let discarded = self.state.with(|state| state.close(None));
+    drop(discarded);
   }
 }
 

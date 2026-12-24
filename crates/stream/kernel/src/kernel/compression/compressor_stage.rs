@@ -125,7 +125,7 @@ impl FlowStage for CompressorStage {
     let state = SharedCore::new(CompressorState { compressor, auto_flush: self.auto_flush }, "Compressor");
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("Compressor");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     if let Some(error) = setup_failure {
       logic.set_pre_start(move |cx| {
         cx.fail_stage(error);

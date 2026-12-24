@@ -12,8 +12,9 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
+  envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteSerializerPort};
@@ -148,7 +149,12 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     let wire = frame_wire(magic_bytes, sid, &body, &mut hdr_a);
     let mut msgs = Vec::new();
     inbound_a
-      .receive(&wire, assoc, OwnControlLane, |_, m| msgs.push(m), |e| panic!("dropped: {e:?}"))
+      .receive(&wire, assoc, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message: m, .. } => msgs.push(m),
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(e) => panic!("dropped: {e:?}"),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("inbound a");
     msgs
   };
@@ -157,7 +163,12 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     let wire = frame_wire(magic_bytes, sid, &body, &mut hdr_b);
     let mut msgs = Vec::new();
     inbound_b
-      .receive(&wire, assoc, OwnControlLane, |_, m| msgs.push(m), |e| panic!("dropped: {e:?}"))
+      .receive(&wire, assoc, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message: m, .. } => msgs.push(m),
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(e) => panic!("dropped: {e:?}"),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("inbound b");
     msgs
   };
@@ -171,12 +182,12 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
   assert!(assoc_a.phase().passes_user_messages());
   assert!(assoc_b.phase().passes_user_messages());
 
-  assoc_a.offer("ping".to_owned()).expect("offer ping");
+  assoc_a.offer(OutboundEnvelope::new("ping".to_owned())).expect("offer ping");
   assoc_a.pull();
   assoc_a.push_next();
   assert_eq!(recv_b(&mut assoc_b), vec!["ping".to_owned()]);
 
-  assoc_b.offer("pong".to_owned()).expect("offer pong");
+  assoc_b.offer(OutboundEnvelope::new("pong".to_owned())).expect("offer pong");
   assoc_b.pull();
   assoc_b.push_next();
   assert_eq!(recv_a(&mut assoc_a), vec!["pong".to_owned()]);

@@ -346,7 +346,7 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> FlowStage for ScanA
       .get::<SupervisionStrategyAttribute>()
       .map_or_else(|| self.decider.clone(), |attr| attr.decider().clone());
     let mut logic = self.build_stage_logic_with_decider(in_conn, out_conn, decider);
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     Ok((logic, NotUsed))
   }
 }

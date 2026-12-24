@@ -33,8 +33,9 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
+  envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
   queue_distribution::{ActorSelectionQueueDistributor, SelectionEnvelope, SelectionPathElement},
 };
@@ -190,7 +191,7 @@ impl Actor for EchoGreeter {
 type FrameReceiver = mpsc::Receiver<(u8, Vec<u8>)>;
 type ReaderJoin = thread::JoinHandle<Result<usize, TcpTransportError>>;
 type SelectionAssoc = ArteryAssociation<
-  TestWire,
+  OutboundEnvelope<TestWire>,
   ControlConnection<TestWire, StdTcpConnection, TestSelectionSerializer>,
   StdRemoteTimer,
   StdRemoteClock,
@@ -243,7 +244,7 @@ impl SelectionPeer {
   }
 
   fn send(&mut self, msg: TestWire) {
-    self.assoc.offer(msg).expect("offer wire message");
+    self.assoc.offer(OutboundEnvelope::new(msg)).expect("offer wire message");
     self.assoc.pull();
     self.assoc.push_next();
   }
@@ -260,13 +261,12 @@ impl SelectionPeer {
     let mut out = Vec::new();
     self
       .inbound
-      .receive(
-        &wire,
-        &mut self.assoc,
-        OwnControlLane,
-        |env, m| out.push((env.header().origin_uid, m)),
-        |e| panic!("dropped envelope: {e:?}"),
-      )
+      .receive(&wire, &mut self.assoc, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { envelope: env, message: m } => out.push((env.header().origin_uid, m)),
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(e) => panic!("dropped envelope: {e:?}"),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("inbound receive");
     out
   }

@@ -18,9 +18,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
-
-type Task = Box<dyn FnOnce() + Send>;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
 /// The number of threads each executor starts.
 pub(crate) const THREADS: usize = 2;
@@ -49,11 +47,11 @@ impl JoinedThreadsFactory {
 
 /// A pool whose threads end when its queue closes.
 struct JoinedThreads {
-  queue: Mutex<Option<mpsc::Sender<Task>>>,
+  queue: Mutex<Option<mpsc::Sender<Runnable>>>,
 }
 
 impl DispatcherExecutor for JoinedThreads {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     match self.queue.lock().unwrap().as_ref() {
       | Some(queue) => queue.send(task).map_err(|refused| RejectedExecution::new(refused.0)),
       | None => Err(RejectedExecution::new(task)),
@@ -67,7 +65,7 @@ impl DispatcherExecutor for JoinedThreads {
 
 impl DispatcherExecutorFactory for JoinedThreadsFactory {
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    let (queue, tasks) = mpsc::channel::<Task>();
+    let (queue, tasks) = mpsc::channel::<Runnable>();
     let tasks = Arc::new(Mutex::new(tasks));
     let mut threads = self.threads.lock().unwrap();
     for number in 1..=THREADS {
@@ -75,7 +73,7 @@ impl DispatcherExecutorFactory for JoinedThreadsFactory {
       let worker = move || loop {
         let next = tasks.lock().unwrap().recv();
         match next {
-          | Ok(task) => task(),
+          | Ok(task) => task.run(),
           | Err(_) => return,
         }
       };

@@ -17,8 +17,6 @@
 //! One association with its outbound control lane (`Handshake.scala:81-335`,
 //! `Association.scala:289-328`).
 
-use alloc::{string::String, vec::Vec};
-
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::handshake::{
   CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition,
@@ -27,9 +25,8 @@ use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
 use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem};
 use crate::kernel::{
-  compression::{AssociationCompression, CompressionMessage, CompressionTable, TableKind},
+  compression::{AssociationCompression, CompressionMessage, TableKind},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
-  serialization::CompressionLimits,
 };
 
 /// The sans-IO association between the local system and one remote address.
@@ -287,18 +284,21 @@ where
   }
 
   /// Quarantines the peer: its UID is marked retired while `peer_uid` stays set
-  /// (`newQuarantined`, `ArteryTransport.scala:211-221`), its compression tables are dropped, and the
-  /// lane resets.
+  /// (`newQuarantined`, `ArteryTransport.scala:211-221`) and its compression tables are dropped,
+  /// whatever the state of the lane (`Association.scala:554-606`). A running lane resets, a stopped one
+  /// stays stopped. Without a known peer nothing happens.
   pub fn quarantine_peer(&mut self) {
-    if self.in_callback || !self.phase.is_running() || self.state.peer_uid().is_none() {
+    if self.state.peer_uid().is_none() {
       return;
     }
     self.state.retire_peer();
     if let Some(compression) = &mut self.compression {
       compression.on_quarantine();
     }
-    self.shut_down(HandshakePhase::Stopped);
-    self.reset_lane();
+    if self.phase.is_running() {
+      self.shut_down(HandshakePhase::Stopped);
+      self.reset_lane();
+    }
   }
 
   /// The local system's [`UniqueAddress`].
@@ -330,23 +330,25 @@ where
     self.compression.as_mut()
   }
 
-  /// Offers the peer a table of `manifests`, which it may use for the messages it sends here
-  /// (`runNextTableAdvertisement`, `InboundCompressions.scala:499-560`). The caller sends the returned
-  /// message on the control stream. `None` without a live peer or while another table is offered.
-  ///
-  /// The peer refuses a table above [`CompressionLimits::DEFAULT_MAX_ENTRIES`], so only the first
-  /// ones enter it and the others are sent uncompressed. Pekko collects no more than that
-  /// (`TopHeavyHitters(settings.Manifests.Max)`, `InboundCompressions.scala:137`).
+  /// The timer [`TimerKey::AdvertisementResend`] fired for `kind`, which the owner of the streams
+  /// schedules every `advertisement-interval` of that kind (`Codecs.scala:407-418`). Returns the
+  /// table to send on the control stream: the one on offer again, up to three times, or a new one of
+  /// what the messages of the peer carried most. An idle peer, and a lane that does not run, get no
+  /// new table (`InboundCompressions.scala:523-575`).
   #[must_use]
-  pub fn advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage> {
+  pub fn advertise_used(&mut self, kind: TableKind) -> Option<CompressionMessage> {
+    let lane_running = self.phase.is_running();
+    let (compression, local) = self.live_compression()?;
+    compression.next_advertisement(kind, local, lane_running)
+  }
+
+  /// The tables shared with a peer that is known and not quarantined, and the local address.
+  fn live_compression(&mut self) -> Option<(&mut AssociationCompression, &UniqueAddress)> {
     let peer = self.state.peer_uid()?;
-    let from = self.local.clone();
-    let tables = self.admitted_compression(peer)?.manifests_mut();
-    let manifests: Vec<String> = manifests.into_iter().take(CompressionLimits::DEFAULT_MAX_ENTRIES).collect();
-    let dictionary = (0..).zip(&manifests).map(|(id, manifest)| (manifest.clone(), id)).collect();
-    let version = tables.inbound_mut().advertise(manifests)?;
-    let table = CompressionTable::new(peer, version, dictionary);
-    Some(CompressionMessage::Advertisement { kind: TableKind::Manifest, from, table })
+    if !self.admit_user(peer) {
+      return None;
+    }
+    Some((self.compression.as_mut()?, &self.local))
   }
 
   /// Applies a compression message of `origin_uid` and returns the acknowledgement to send. A

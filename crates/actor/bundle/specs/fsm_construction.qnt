@@ -16,8 +16,8 @@
 // scheduled, the constructor fails, and nothing after the call happens.
 // Timers started in the constructor reach the scheduler whether or not
 // `initialize()` is called. `initialize()` in `preStart` runs after the
-// constructor's timers reached the scheduler; the port reports it at the
-// next message or the stop.
+// constructor's timers reached the scheduler, so `terminate` takes them back
+// at that call. The port calls the handler at the next message or the stop.
 //
 // The building phase has no actor. `start` creates it (the constructor
 // runs, then `preStart`); `message` sends it an ordinary message; `stop`
@@ -357,6 +357,10 @@ module fsm_construction {
     observedState' = observedState,
   }
 
+  // The timers the scheduler holds once the constructor and `preStart` ran.
+  val registeredAtStart: Set[str] =
+    if (hasLong) keptAtLong else if (initInPreStart) Set() else table
+
   // The actor starts: the timers of the table reach the scheduler, and the
   // handler `initialize()` found is called for a missing state. A rejected
   // start fails it with the timers started before that call registered,
@@ -367,7 +371,7 @@ module fsm_construction {
     phase == BUILDING,
     phase' = if (hasLong) FAILED else RUNNING,
     table' = table,
-    registered' = if (hasLong) keptAtLong else table,
+    registered' = registeredAtStart,
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -390,8 +394,7 @@ module fsm_construction {
     observedState' = if (not(hasLong) and not(failedAtInitialize) and not(initInPreStart)) currentState else 0,
   }
 
-  // The report of `initialize()` in `preStart`: the timers it ended leave
-  // the scheduler and the handler hears the failure.
+  // The report of `initialize()` in `preStart`: the handler hears the failure.
   def lateReport(cs: List[(int, int)]): List[(int, int)] =
     if (lateFailurePending and handler > 0) cs.append((handler, FAILURE)) else cs
 
@@ -401,7 +404,7 @@ module fsm_construction {
     phase == RUNNING,
     phase' = phase,
     table' = table,
-    registered' = if (lateFailurePending) Set() else registered,
+    registered' = registered,
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -431,7 +434,7 @@ module fsm_construction {
     phase == RUNNING,
     phase' = STOPPED,
     table' = Set(),
-    registered' = if (lateFailurePending or reason == NONE) Set() else registered,
+    registered' = if (reason == NONE) Set() else registered,
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -465,7 +468,7 @@ module fsm_construction {
     phase == BUILDING,
     phase' = if (hasLong) FAILED else RUNNING,
     table' = table,
-    registered' = if (hasLong) keptAtLong else table,
+    registered' = registeredAtStart,
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -494,7 +497,7 @@ module fsm_construction {
     phase == BUILDING,
     phase' = if (hasLong) FAILED else RUNNING,
     table' = table,
-    registered' = if (hasLong) keptAtLong else if (initialized) table else Set(),
+    registered' = if (hasLong or initialized) registeredAtStart else Set(),
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -554,7 +557,7 @@ module fsm_construction {
     phase == BUILDING,
     phase' = if (hasLong) FAILED else RUNNING,
     table' = table,
-    registered' = if (hasLong) Set() else table,
+    registered' = if (hasLong) Set() else registeredAtStart,
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -612,7 +615,7 @@ module fsm_construction {
     phase == RUNNING,
     phase' = phase,
     table' = table,
-    registered' = if (lateFailurePending) Set() else registered,
+    registered' = registered,
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -641,7 +644,7 @@ module fsm_construction {
     phase == BUILDING,
     phase' = if (hasLong) FAILED else RUNNING,
     table' = table,
-    registered' = if (hasLong) keptAtLong else table,
+    registered' = registeredAtStart,
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -668,7 +671,7 @@ module fsm_construction {
     phase == BUILDING,
     phase' = if (hasLong) FAILED else RUNNING,
     table' = table,
-    registered' = if (hasLong) keptAtLong else table,
+    registered' = registeredAtStart,
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -695,7 +698,7 @@ module fsm_construction {
     phase == BUILDING,
     phase' = if (hasLong) FAILED else RUNNING,
     table' = table,
-    registered' = if (hasLong) keptAtLong else table,
+    registered' = registeredAtStart,
     handler' = handler,
     heardBy' = heardBy,
     failedAtInitialize' = failedAtInitialize,
@@ -748,8 +751,7 @@ module fsm_construction {
   // Nothing reaches the scheduler while the actor is built.
   val buildingRegistersNothing = phase == BUILDING implies registered == Set()
   val runningRegistersConstructorTimers =
-    phase == RUNNING implies
-      registered == (if (initInPreStart and not(lateFailurePending)) Set() else table)
+    phase == RUNNING implies registered == (if (initInPreStart) Set() else table)
   // A stop with no recorded reason ends every timer.
   val stopWithoutFailureEndsTimers = (phase == STOPPED and not(failedAtInitialize)) implies registered == Set()
   // A failed start registered only timers the constructor started before
@@ -802,9 +804,9 @@ module fsm_construction {
 
   run initializeInPreStartIsReportedTest =
     init.then(register).then(startT).then(initMissingInPreStart).then(start)
-      .expect(registered == Set("T") and calls == List())
+      .expect(registered == Set() and calls == List())
       .then(message)
-      .expect(registered == Set() and calls == List((1, FAILURE)))
+      .expect(calls == List((1, FAILURE)))
 
   run lateTransHandlerIsNotCalledTest =
     init.then(initPresent).then(addTransHandler).then(start)

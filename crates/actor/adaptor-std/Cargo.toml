@@ -17,11 +17,18 @@ exclude = ["**/*.qnt"]
 [lints]
 workspace = true
 
+[features]
+# The callsites of the bundle's `tracing` logger (#1219).
+tracing = ["dep:tracing-core"]
+
 [dependencies]
 # Local time zone offsets for log timestamps (Pekko `Helpers.timestamp`, #304).
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-concatenated", "tzdb-bundle-platform"] }
 fraktor-actor-port = { workspace = true }
 getrandom = "0.3"
+# 0.1.36 is the first release with `FieldSet::value_set_all`, which takes the
+# values of a field set whose length is known only at run time (#1219).
+tracing-core = { version = "0.1.36", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
 quint-connect = "0.1.2"

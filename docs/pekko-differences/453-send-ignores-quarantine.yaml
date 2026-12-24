@@ -19,8 +19,13 @@ current_behavior: >-
   messages back and gives that answer, and no production code constructs it.
   HarmlessQuarantineSpec and ActorRefResolveCacheQuarantineSpec run against
   QuarantineAssociation, so their cases are not counted as ported.
+  HandshakeDenySpec, HandshakeFailureSpec, HandshakeRetrySpec and
+  LateConnectSpec run against AssociationRegistry, but the tests carry the
+  handshake messages by hand where Pekko runs two systems. Their cases are not
+  counted as ported either. See "Component or system" in
+  docs/guides/testing-and-verification.md.
 issue: '#453'
 resolution_plan: >-
   Decide quarantine, handshake and queueing in one outbound path, and run the
-  two specs through it, as described in #453.
+  six specs through it, as described in #453.
 status: open

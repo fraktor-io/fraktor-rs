@@ -5,7 +5,8 @@
   "target_crate": "mq-concurrency-domain",
   "target_files": [
     "tools/xtask/mq-concurrency-domain/src/lib.rs",
-    "tools/xtask/xtask/src/mq_concurrency.rs"
+    "tools/xtask/xtask/src/mq_concurrency.rs",
+    "tools/xtask/xtask/src/mq_concurrency/recount.rs"
   ],
   "role": "negative",
   "mode": "quint-connect",

@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
-  context::{AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
+  context::{AskRequest, ChildBehavior, EffectorScope, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
   internal::{supervision::SupervisorSignal, timer::TimerSchedulerImpl},
   logging::ActorLogger,
   props::Props,
@@ -275,5 +275,10 @@ pub trait ErasedActorContext {
   /// Returns the default stash capacity used while a supervisor waits for restart.
   fn restart_stash_capacity(&self) -> usize {
     1000
+  }
+
+  /// Returns the scope that says whether this actor runs inside an effector.
+  fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
+    None
   }
 }

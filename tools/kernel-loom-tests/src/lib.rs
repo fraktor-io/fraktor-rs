@@ -23,6 +23,7 @@ extern crate plain_portable_atomic as portable_atomic;
 extern crate std;
 
 #[path = "kernel_src"]
+#[allow(unfulfilled_lint_expectations, reason = "a model calls what the kernel itself does not call yet")]
 mod kernel_crate {
   pub mod kernel;
 }
@@ -36,11 +37,25 @@ pub mod bounded_wait;
 #[cfg(loom)]
 pub mod default_queue;
 #[cfg(loom)]
+pub mod end_waits;
+#[cfg(loom)]
+pub mod explore;
+#[cfg(loom)]
 pub mod loom_lock_factory;
+#[cfg(loom)]
+pub mod loom_wait_signal;
 #[cfg(loom)]
 mod numbered_envelope;
 #[cfg(loom)]
+pub mod quiet_host;
+#[cfg(loom)]
+pub mod reentrant_wait;
+#[cfg(loom)]
+pub mod set_once;
+#[cfg(loom)]
 pub mod shutdown_wake;
+#[cfg(loom)]
+pub mod team_wake_up;
 #[cfg(loom)]
 pub mod wake_up;
 

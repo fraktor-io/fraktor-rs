@@ -1,0 +1,23 @@
+category: Different construction, same behavior (Rust has no garbage collector)
+topic: The queue of the classic default mailbox
+pekko_source: >-
+  `actor/src/main/resources/reference.conf:678-682`,
+  `actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:533-562` and
+  `:677-689`
+current_behavior: >-
+  Users cannot see this difference. Pekko's `UnboundedMailbox` is a
+  `ConcurrentLinkedQueue`, from which several consumers can take envelopes at
+  the same time. fraktor's `UnboundedQueue` is a list with the latest envelope
+  in front, as Pekko's `DefaultSystemMessageQueue` is for system messages
+  (`Mailbox.scala:487-527`). A consumer takes the whole list at once and keeps
+  it in a buffer. In both queues, any number of senders add envelopes without a
+  lock, and the envelopes come out in the order of their arrival.
+issue: '#2412'
+resolution_plan: >-
+  None. When several consumers follow the links of one queue, a consumer can
+  still read a node that another one has just taken. On the JVM the garbage
+  collector keeps such a node. In Rust the kernel would need its own scheme to
+  free nodes safely, without `std` and without a new dependency. In
+  `UnboundedQueue` nobody else reaches the nodes that a consumer frees. See
+  section 8 of `docs/design/issue-95-lock-free-default-queue.md`.
+status: —

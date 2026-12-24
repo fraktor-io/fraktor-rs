@@ -118,6 +118,13 @@ impl DispatcherExecutor for ForkJoinExecutor {
     Ok(())
   }
 
+  /// Mirrors `PekkoForkJoinPool.atFullThrottle`
+  /// (`ForkJoinExecutorConfigurator.scala:72`). A worker that was woken and has
+  /// not claimed its task yet is active.
+  fn is_at_full_throttle(&self) -> bool {
+    self.shared.lock().is_at_full_throttle()
+  }
+
   fn shutdown(&self) {
     self.shared.lock().shut_down();
     self.shared.available.notify_all();
@@ -147,7 +154,8 @@ impl Shared {
     let worker = Arc::clone(shared);
     let work = move || {
       WORKER.set(Some((worker.id, slot)));
-      run_tasks(|| worker.take(slot), || worker.needs_a_worker() && Self::start_thread(&worker, slot).is_ok());
+      let first = worker.take(slot);
+      run_tasks(first, || worker.take(slot), || worker.needs_a_worker() && Self::start_thread(&worker, slot).is_ok());
     };
     thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
   }
@@ -163,11 +171,13 @@ impl Shared {
   /// pool is shut down and no task is left.
   fn take(&self, slot: usize) -> Option<Task> {
     let mut state = self.lock();
+    state.arrive(slot);
     loop {
       if let Some(task) = state.claim(slot) {
         return Some(task);
       }
       if state.is_shutdown() {
+        state.leave(slot);
         return None;
       }
       state.fall_asleep(slot);

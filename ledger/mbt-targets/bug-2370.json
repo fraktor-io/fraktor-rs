@@ -1,0 +1,8 @@
+{
+  "issue": 2370,
+  "behavior": "A function reference tells its end wherever in its stop the system is asked to end, and each watcher, also one that comes inside the stop, gets one notice of it, so the system can terminate. The defect was in the wait for what was below the reference, and since #2508 nothing is below one",
+  "spec": "crates/actor/bundle/specs/function_ref_end.qnt",
+  "module": "function_ref_end",
+  "run": "systemEndsInsideTheStopTest",
+  "replay": "function-ref-end"
+}

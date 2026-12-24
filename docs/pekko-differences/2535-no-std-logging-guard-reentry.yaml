@@ -1,0 +1,35 @@
+category: >-
+  Environment difference (a lock can let its holder in again only if something tells the holder from the
+  other callers. Kept with its reason and end condition under the owner's rule of 2026-12-23 for a
+  constraint that leaves one solution)
+topic: A change of the loggers of `EventStream` inside another one, when nothing names the caller
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/event/Logging.scala:51` (`guard` is a `ReentrantLock`).
+  `setLogLevel` takes it (:71-88), and so do the two other changes of the loggers (:104-109, :156-161)
+current_behavior: >-
+  The lock around a change of the loggers (`ReentrantCell` in `kernel/sync/reentrant_cell.rs`) knows its
+  holder by the name that the execution host gives the caller (`ExecutionHost::context_id`), or else by the
+  name that the boundary gives it (`ShardBoundary::reentry_context_id`). The hosts for std and wasm name
+  every caller. The host for embassy does so unless the application registers a provider that does not.
+  There a nested change enters again, as in Pekko
+  (`set_log_level_from_a_handler_inside_set_log_level_enters_again` in `event_stream_test.rs`).
+  When neither gives a name, as with the `NoopExecutionHost` of a bundle without std, the caller counts as
+  another one than the holder. A function reference that is called during a change and calls
+  `set_log_level` from inside is then treated like any other caller. If the host cannot block its callers,
+  it panics. If the host can, it waits for itself and never returns.
+  This is the one rule left. If such a caller counted as the holder, two contexts could change the loggers
+  at the same time. If it always panicked, a caller that only has to wait for another one would fail, too,
+  and Pekko waits there.
+  `reentrant_cell_test.rs` tests the rule (`a_context_without_a_name_counts_as_another_one_than_the_holder`),
+  the wait for another context (`a_context_that_its_host_does_not_name_waits_until_the_holder_leaves`), and
+  the panic
+  (`a_context_named_by_its_caller_fails_on_a_lock_of_another_one_when_its_host_cannot_block_it`).
+  docs/pekko-differences/1282.yaml and docs/pekko-differences/1767-no-std-reentry.yaml record the same
+  constraint for `Switch` and for the bounded blocking queue.
+issue: '#2535'
+resolution_plan: >-
+  Kept. For one host the difference ends when `ExecutionHost::context_id`, or the boundary's
+  `ShardBoundary::reentry_context_id`, names its callers. A host with a single context can return a
+  constant. For all of them it ends when every host without std, and every host that a user writes, names
+  its callers.
+status: —

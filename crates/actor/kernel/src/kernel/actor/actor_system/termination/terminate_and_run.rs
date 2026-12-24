@@ -14,10 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use super::end_wait::EndWait;
 use super::TerminationFuture;
 use crate::kernel::actor::actor_system::ActorSystem;
 
 use core::hint;
+
 impl ActorSystem {
   /// Starts the end of the system and drives it on the calling context until
   /// no work is left, then returns its end.
@@ -25,17 +27,27 @@ impl ActorSystem {
   /// An extension of the original: [`terminate`](Self::terminate) only starts
   /// the end, as Pekko's does, and this also does the driving that Pekko's
   /// dispatcher threads would do, the work of the dispatcher pools included.
+  /// While a thread of a pool still runs an actor, the call sleeps until that
+  /// run ends, without a limit. Inside the system's own work, such as an
+  /// actor's `receive`, it does not wait for other threads.
+  ///
   /// It returns when no work is left, so the returned future is not complete
   /// while something waits for an answer that has not arrived: a termination
   /// hook, or a task of an earlier phase of the coordinated shutdown. A
   /// caller that does not use it sees no change.
   pub fn terminate_and_run(&mut self) -> TerminationFuture {
     let end = self.terminate();
-    self.scheduler.fire_due_tasks();
-    self.drain_end_until_idle();
-    while self.is_terminated() && !end.is_completed() && !self.executor.is_in_deferred_completion() {
+    self.executor.fire_due_tasks_around(|| self.wait_for_the_end(|| false));
+    end
+  }
+
+  /// Moves the end of the system on until nothing is left that can. While only
+  /// work of other contexts can, it sleeps, without a limit, unless `enough`
+  /// holds.
+  pub(crate) fn wait_for_the_end(&self, enough: impl Fn() -> bool) {
+    // A platform without a signal cannot put the caller to sleep.
+    while !EndWait::new(self).run(&enough) {
       hint::spin_loop();
     }
-    end
   }
 }

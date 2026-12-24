@@ -28,6 +28,8 @@
 // - An accepted named mark hands its message to the current state function once
 //   (`FSM.scala:822-833,858-871`).
 // - A mark of an old generation is dropped (`FSM.scala:822-823`).
+// - A message that the cell of an actor handles itself carries no mark, so a
+//   cancel cannot drop it once it is queued (`FSM.scala:141-145`).
 // - The state timer is scheduled by the machine itself (`FSM.scala:901-904`,
 //   whose implicit sender is `self`, `Actor.scala:518`), so its mark has the
 //   machine as its sender.
@@ -54,7 +56,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::DeadLetter,
   fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout},
-  Actor, ActorContext, Props,
+  Actor, ActorContext, Kill, PoisonPill, Props,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
@@ -429,6 +431,34 @@ fn a_queued_mark_of_a_cancelled_named_timer_does_not_deliver_the_new_timer() {
   world.advance(DELAY);
   assert_eq!(*reports.lock().unwrap(), ["new"], "the new timer did not deliver its message exactly once");
   assert_eq!(world.requester_received(), Vec::<String>::new(), "the requester was sent the new timer's message");
+}
+
+/// On `Start` the machine starts "named" with no delay and cancels it at once.
+fn cancelling_timer_machine(message: Message) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new();
+  fsm.start_with(0, 0);
+  fsm.when(0, move |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
+    if event.is::<Start>() {
+      view.start_single_timer("named", message.clone(), Duration::ZERO);
+      view.cancel_timer("named");
+    }
+    Some(FsmState::stay())
+  });
+  fsm
+}
+
+// A message that the cell of an actor handles itself goes out without the
+// timer's mark (`FSM.scala:141-145`). Nothing tells the machine to drop it once it
+// waits in the mailbox, so the cancel comes too late.
+#[test]
+fn a_queued_message_for_the_cell_outlives_the_cancel_of_its_timer() {
+  for message in [Message::new(PoisonPill), Message::new(Kill)] {
+    let mut world = World::new();
+    let name = message.display_text();
+    let machine = world.spawn(move || cancelling_timer_machine(message.clone()));
+    world.request(&machine, Start);
+    assert!(world.system.is_actor_terminated(&machine), "the {name} of the cancelled timer did not end the machine");
+  }
 }
 
 // ---------------------------------------------------------------------------

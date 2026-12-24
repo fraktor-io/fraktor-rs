@@ -1,0 +1,33 @@
+category: Temporary
+topic: Deadlines of receive timeouts, FSM state timeouts and routers in one table per system, beside the scheduler
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78,
+  actor/src/main/scala/org/apache/pekko/actor/FSM.scala:901-904,
+  actor/src/main/scala/org/apache/pekko/routing/TailChopping.scala:91-106,
+  actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:728
+current_behavior: >-
+  In Pekko an actor, an FSM and a router each ask the system's one scheduler and keep the Cancellable it
+  returns. Tasks of one tick fire in the order they were asked for, and no table covers the deadlines of
+  all actors. In fraktor one table per system behind the executor's lock holds these deadlines
+  (receive_timeout_index, fsm_timer_index and scatter_gather_timeouts in executor_value.rs). The
+  deadlines of routers are in it only when the default dispatcher has no threads and the system was
+  given no scheduler (2635-router-deadlines-driven-by-hand.yaml). The executor looks at it after an
+  actor has run, when the system is driven and, for receive timeouts of actors on threads, in a task it
+  books for the earliest of them. The named timers of an FSM, the timers of ActorContext::timers() and
+  other scheduled work are on the scheduler's wheel. So that a drive that comes late still fires both in
+  the order of their time, it fires the table's deadlines that are earlier than a tick of the wheel
+  before it steps through that tick (SharedTables::fire_due_tasks in wheel_drive.rs). Until that drive
+  comes, the table's deadlines wait with the wheel's task (SharedTables::fire_due_timers). In one tick
+  the wheel's tasks go before the table's deadlines, whichever was asked for first. In three cases a
+  deadline of the table can still go before a task of the wheel that was due earlier. First, a system
+  with pools whose wheel no thread moves fires the table's deadlines without a drive, because its actors
+  run although nobody drives it. Second, a task may run an actor on the calling thread, and the end of
+  that run looks at the table before the other tasks of the same tick have run. Third, while the end of
+  a system runs its mailboxes, a deadline that comes due fires at once, and a task of the wheel that
+  comes due there waits until the mailboxes have run.
+issue: '#36'
+resolution_plan: >-
+  Ask the scheduler for each of them as Pekko does. The state timeouts go first (#2486), then the
+  receive timeouts (#36) and the deadlines of routers (#2635). The table, the rule in
+  SharedTables::fire_due_tasks, the three cases and this entry go away with the last of them.
+status: open

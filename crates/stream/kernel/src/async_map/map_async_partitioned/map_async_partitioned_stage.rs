@@ -281,7 +281,7 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> FlowS
     })));
     let mut logic = StageLogic::new(vec![i], vec![o]);
     logic.set_label("MapAsyncPartitioned");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let state = shared.clone();
     let callback = logic.async_callback(move |cx, id: u64| {
       handle(&state, cx, |buffer| {

@@ -24,7 +24,9 @@ use core::{
   any::{Any, TypeId},
 };
 
-use fraktor_actor_port::{sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{
+  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+};
 use portable_atomic::{AtomicUsize, Ordering};
 use spin::Mutex;
 
@@ -72,7 +74,7 @@ impl EventSink for RecordingSink {
   }
 }
 
-type TaskQueue = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+type TaskQueue = Arc<Mutex<Vec<Runnable>>>;
 
 struct RecordingFactory {
   created: Arc<AtomicUsize>,
@@ -110,7 +112,7 @@ impl DispatcherExecutorFactory for RecordingFactory {
 }
 
 impl DispatcherExecutor for RecordingExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.shutdown.load(Ordering::Acquire) > 0 {
       return Err(RejectedExecution::new(task));
     }
@@ -198,7 +200,7 @@ fn submits_to_boundary_executor_and_retries_once_on_rejection() {
   assert_eq!(created.load(Ordering::Relaxed), 1);
   assert!(!*ran.lock(), "task must not run inline on the caller when an executor exists");
   let task = queued.lock().pop().expect("task was queued after one retry");
-  task();
+  task.run();
   assert!(*ran.lock());
 }
 
@@ -254,6 +256,27 @@ fn double_rejection_reports_dispatcher_error_and_panics() {
   assert_eq!(events[0].message.as_deref(), Some(EXECUTE_TASK_REJECTED_TWICE));
 }
 
+/// The timer thread of Pekko hands the exception of a dispatcher that refuses a
+/// task to `reportFailure` and goes on (`LightArrayRevolverScheduler.scala:403-414`).
+#[test]
+fn a_refused_task_is_reported_to_its_dispatcher_without_unwinding() {
+  let (ctx, sink) = context_with_sink(None);
+  let slot = ctx.on_slot(0);
+
+  let ran = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&ran);
+  slot.execute_or_report(Box::new(move || {
+    count.fetch_add(1, Ordering::Release);
+  }));
+
+  assert_eq!(ran.load(Ordering::Acquire), 0, "the system that owned the slot is gone");
+
+  let events = sink.events.lock();
+  let reported: Vec<_> = events.iter().map(|event| (event.source.as_str(), event.message.as_deref())).collect();
+  assert_eq!(reported, [(DISPATCHER_LOG_SOURCE, Some(EXECUTE_TASK_REJECTED_TWICE)); 2]);
+  assert_eq!((events[0].cause_name.is_some(), events[1].cause_name.is_some()), (false, true));
+}
+
 #[test]
 fn context_releases_without_arc_cycles() {
   let (ctx, _sink) = context_with_sink(None);
@@ -307,7 +330,7 @@ fn pinned_context_uses_create_pinned_and_shuts_down_without_arc_cycles() {
   pinned_ctx.execute(Box::new(|| {}));
   assert_eq!(created.load(Ordering::Relaxed), 1);
   let task = queued.lock().pop().expect("task queued on pinned executor");
-  task();
+  task.run();
 
   root.shutdown();
   drop(pinned_ctx);
@@ -347,7 +370,7 @@ fn pinned_context_survives_shutdown_during_create_pinned_without_panicking() {
   assert_eq!(created.load(Ordering::Relaxed), 2, "stale creation retired and fresh pinned executor created");
   assert!(sink.events.lock().is_empty(), "must not report executeTask was rejected twice");
   let task = queued.lock().pop().expect("task queued on recreated pinned executor");
-  task();
+  task.run();
   assert!(*ran.lock());
 
   drop(pinned_ctx);
@@ -395,7 +418,7 @@ fn dropping_pinned_context_keeps_executor_alive_until_accepted_task_finishes() {
   assert_eq!(shutdowns.load(Ordering::Acquire), 0, "dropping pinned context must not shut down executor mid-task");
 
   let task = queued.lock().pop().expect("task queued on pinned executor");
-  task();
+  task.run();
   assert!(*ran.lock());
   assert_eq!(observed_shutdowns.load(Ordering::Acquire), 0, "executor must stay alive while task runs");
   assert_eq!(shutdowns.load(Ordering::Acquire), 1, "executor shuts down once task ends and context is gone");

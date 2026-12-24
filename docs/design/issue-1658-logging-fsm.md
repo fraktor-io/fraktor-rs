@@ -51,22 +51,22 @@ Scala's `trait LoggingFSM[S, D] extends FSM[S, D]` is a stackable trait, whereas
 
 ## 3. Where behavior lives
 
-- **When `debugEvent` is read**: Upstream reads it as a `val` during construction. Rust reads `enable_logging_fsm && debug_settings().fsm()` in `Fsm::resolve_debug_event` at the start of `pre_start` and `initialize_before_install` (the earliest point where context is available, before the initial transition).
+- **When `debugEvent` is read**: Upstream reads it as a `val` during construction. Rust reads `enable_logging_fsm && debug_settings().fsm()` in `Fsm::read_debug_event` at the start of `pre_start` and `initialize_before_install` (the earliest point where context is available, before the initial transition).
 - **Around `processEvent`**: In the three `receive` entry points (normal message, named timer, state timeout) and the test-support timer marker path, `offer_event` / `process_event` is bracketed by `before_processing` and `after_processing`. Before processing, it emits the `processing` line and appends `(state, data, event)` to the rolling log (before calling the state function, `FSM.scala:996-1000`). Afterward, it emits `transition <old> -> <new>` only when the state name changed. Rust's event re-presentation (re-delivering the same event to the newly entered state) happens within one delivery, so it logs and records only once.
-- **Timer log lines**: `setting [repeating ]timer '<name>'/<delay>: <msg>` is queued at the start of `FsmView::start_*` (before delay validation, matching upstream logging before `schedule` can throw, `FSM.scala:596-598`), and `canceling timer '<name>'` is queued in `FsmTimerState::cancel`, accumulated in call order in `FsmTimerState::debug_lines` and emitted at the start of `flush_timer_ops_result`. Because they flush after the state function and before the transition, line ordering matches upstream (processing -> setting -> transition). Stopping timers during `terminate` bypasses `FsmTimerState::cancel` and emits no lines (matching upstream `terminate` not calling `cancelTimer`). Starts and cancels via `TestFSMRef` go through the same path.
-- **Delay formatting**: Matches `FiniteDuration.toString` (`<length> <unit>`, plural when length != 1). Because Rust `Duration` carries no unit, `finite_duration_text` in `fsm_view.rs` selects the largest unit that divides evenly (matching `Duration.fromNanos`: `1.5.seconds` formats as `1500 milliseconds`, zero as `0 days`).
+- **Timer log lines**: The call that starts or cancels a timer logs `setting [repeating ]timer '<name>'/<delay>: <msg>` or `canceling timer '<name>'` itself (`NamedTimers::start`, `NamedTimers::cancel`). It logs before it asks the scheduler, as upstream logs before `schedule` can throw (`FSM.scala:596-598`), so line ordering matches upstream (processing -> setting -> transition). The calls of a constructor are carried out when the actor starts, and log then. Stopping timers during `terminate` goes through `NamedTimers::cancel_all` and emits no lines (matching upstream `terminate` not calling `cancelTimer`). Starts and cancels via `TestFSMRef` go through the same path.
+- **Delay formatting**: Matches `FiniteDuration.toString` (`<length> <unit>`, plural when length != 1). Because Rust `Duration` carries no unit, `finite_duration_text` in `named_timers.rs` selects the largest unit that divides evenly (matching `Duration.fromNanos`: `1.5.seconds` formats as `1500 milliseconds`, zero as `0 days`).
 - **Output path**: Upstream uses `log.debug` (emitted only when the log level is DEBUG). `ActorContext::log_debug` checks the event stream log level before forwarding to `Executor::publish_debug` (both event stream and sink, with the actor's class). Because `EventFilter` counts via the sink, it does not use the stream-only path from `LoggingReceive`.
 
 ## 4. Locking
 
 - `FsmLogReader` holds `Arc<LockCell<VecDeque<Arc<FsmLogEntry<S, D>>>>>`. Inside the lock, only `Arc` handles are pushed or popped. Cloning `S` and `D` (`get_log`) and dropping evicted entries happen outside the lock (`lock-callback` and the repository rule against dropping external objects while holding a lock). `fsm_log_reader_test.rs` verifies both that an evicted entry's `Drop` can reacquire the same lock without deadlocking and that dropping the last handle releases the log (`Weak::upgrade().is_none()`).
-- Timer log strings invoke user `Display`, so they are formatted outside `FsmTimerState`'s lock before being queued.
+- Timer log strings invoke user `Display`. The machine owns the table of its named timers, so no lock is held while they are formatted.
 
 ## 5. Tests
 
 - `crates/actor/bundle/tests/fsm_actor_spec.rs`: Both upstream cases with zero `#[ignore]`. Upstream `LoggingFSM[Int, Null]` data is represented by a test-local `Null` type displaying `null`.
 - `crates/actor/bundle/tests/fsm_logging_test.rs`: Negative controls (plain `Fsm` emits nothing even with `debug.fsm` on; `LoggingFSM` emits nothing with `debug.fsm` off; nothing emitted at INFO log level), plus repeating timer lines and `from state timeout` on state timeouts.
-- `fsm_view_test.rs` (delay formatting) and `fsm_log_reader_test.rs` (ordering, capacity limit, depth 0, release, evicted entry drop).
+- `named_timers_test.rs` (delay formatting) and `fsm_log_reader_test.rs` (ordering, capacity limit, depth 0, release, evicted entry drop).
 
 ## 6. MBT
 

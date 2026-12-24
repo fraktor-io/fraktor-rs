@@ -80,8 +80,7 @@ where
   /// only while no stop reason is recorded. It logs a failure reason,
   /// a missing state or an explicit `Failure` stop, before cancelling
   /// timers. It records the reason,
-  /// cancels every named timer (the live table, the executor's rows,
-  /// and the test handle's records) and the state timer's executor
+  /// cancels every named timer and the state timer's executor
   /// row, and keeps the state and data the stopping state carries. The
   /// state timer's slot itself is left as it stands, as Pekko cancels
   /// `timeoutFuture` without setting it back to `None`, and the state
@@ -125,14 +124,7 @@ where
       },
     };
     self.stop_reason = Some(reason);
-    let names: Vec<String> = self.timer_state.with(|state| state.timers.drain(..).map(|(name, _)| name).collect());
-    for name in &names {
-      context.cancel_fsm_named_timer(name, self.instance_id);
-      #[cfg(feature = "test-support")]
-      if let Some(handle) = &self.handle {
-        handle.remove_timer_record(name);
-      }
-    }
+    self.timers.get_mut().cancel_all();
     context.cancel_fsm_state_timer();
     // Pekko's `terminate` ends with `currentState = nextState`, so the
     // reason and, when the stopping state names one, the new state name
@@ -213,13 +205,7 @@ where
             handler(context, &current_state, &next_state, current_data, data.as_ref().unwrap_or(current_data));
           },
           | TransitionHandler::WithView(handler) => {
-            let view = FsmView::with_timers(
-              self.listeners.len(),
-              current_state.clone(),
-              self.timer_state.clone(),
-              Some(context.fsm_clock_source()),
-              context.scheduler_tick_duration(),
-            );
+            let view = FsmView::new(self.listeners.len(), current_state.clone(), &self.timers);
             handler(context, &view, &current_state, &next_state);
           },
         }
@@ -269,13 +255,7 @@ where
           handler(context, state, state, data, data);
         },
         | TransitionHandler::WithView(handler) => {
-          let view = FsmView::with_timers(
-            self.listeners.len(),
-            state.clone(),
-            self.timer_state.clone(),
-            Some(context.fsm_clock_source()),
-            context.scheduler_tick_duration(),
-          );
+          let view = FsmView::new(self.listeners.len(), state.clone(), &self.timers);
           handler(context, &view, state, state);
         },
       }

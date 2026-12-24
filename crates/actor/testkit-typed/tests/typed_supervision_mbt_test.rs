@@ -54,7 +54,7 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, behavior_test_kit::stubbed::StubbedActorContext, logging_test_kit::LoggingTestKit,
-  TestKitSettings,
+  test_probe::TestProbe, TestKitSettings,
 };
 use serde::Deserialize;
 
@@ -829,9 +829,11 @@ impl ReplayHarness {
             self.last_action = "startFailedPropagate".to_string();
           },
           | Ok(next) if !next.is_alive() => {
+            // The parent gets `Terminated`: `start_failure_signal_test` and
+            // `child_end_signal.qnt` check it on a real system.
             self.phase = "Failed".to_string();
             self.escalated = false;
-            self.child_failed_sent = true;
+            self.child_failed_sent = false;
             self.parent_error_logged = false;
             self.timers_active.store(false, Ordering::SeqCst);
             self.last_action = "startFailedStop".to_string();
@@ -976,12 +978,46 @@ impl ReplayHarness {
   }
 }
 
+/// What the parent of a replayed actor hears when the actor ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ending {
+  Terminated,
+  ChildFailed,
+}
+
+/// Spawns `child` under a parent that watches it, and hands what the parent
+/// hears to `heard`.
+fn spawn_under_parent<R: fmt::Debug + Send + 'static>(
+  kit: &ActorTestKit,
+  child: Behavior<Cmd>,
+  heard: impl Fn(Ending) -> R + Clone + Send + Sync + 'static,
+  probe: &TestProbe<R>,
+) -> ActorRef<Cmd> {
+  let children = kit.create_test_probe::<ActorRef<Cmd>>();
+  let (spawned, reports) = (children.actor_ref().clone(), probe.actor_ref().clone());
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    let child = ctx.spawn(child.clone(), "supervised");
+    ctx.watch(&child);
+    spawned.tell(child);
+    let (heard, reports) = (heard.clone(), reports.clone());
+    Behaviors::receive_signal(move |_ctx, signal| {
+      match signal {
+        | Signal::Terminated(_) => reports.tell(heard(Ending::Terminated)),
+        | Signal::ChildFailed(_) => reports.tell(heard(Ending::ChildFailed)),
+        | _ => return Behaviors::unhandled(),
+      }
+      Behaviors::same()
+    })
+  }));
+  children.receive_message()
+}
+
 /// Replays a `Stop` supervision run on a real `ActorTestKit` + user guardian
 /// and observes actual system-wide `LogLevel::Error` events via `LoggingTestKit`.
 fn replay_live_stop_run(run_name: &str, rows: &[Row], construction: Construction) -> Result<(), Box<Divergence>> {
   let first = rows.first().unwrap_or_else(|| panic!("{run_name}: empty trace"));
   let kit = ActorTestKit::new("TypedSupervisionLiveMbt");
-  let probe = kit.create_test_probe::<()>();
+  let probe = kit.create_test_probe::<Ending>();
   let error_count = Arc::new(AtomicUsize::new(0));
   let parent_logged = Arc::new(AtomicBool::new(false));
   let mut actor: Option<ActorRef<Cmd>> = None;
@@ -1002,7 +1038,7 @@ fn replay_live_stop_run(run_name: &str, rows: &[Row], construction: Construction
           | Construction::Supervise => Behaviors::supervise(inner).on_failure::<ErrA>(SupervisorStrategy::stop()),
           | Construction::Chained => inner.on_failure::<ErrA>(SupervisorStrategy::stop()),
         };
-        actor = Some(kit.spawn(behavior));
+        actor = Some(spawn_under_parent(&kit, behavior, |ending| ending, &probe));
         phase = "Running".to_string();
         last_action = "startOk".to_string();
       },
@@ -1025,10 +1061,9 @@ fn replay_live_stop_run(run_name: &str, rows: &[Row], construction: Construction
         .with_check_excess(false)
         .expect(kit.system(), || {
           target.tell(cmd);
-          probe.expect_terminated(target);
+          child_failed_sent = probe.receive_message() == Ending::ChildFailed;
         });
         phase = "Failed".to_string();
-        child_failed_sent = true;
         last_action = "failStop".to_string();
       },
       | other => panic!("{run_name} step {step_idx}: unsupported live action {other}"),
@@ -1094,13 +1129,14 @@ impl BehaviorInterceptor<Cmd, Box<dyn Any + Send>> for CmdToAny {
 fn replay_live_bypassed_run(run_name: &str, rows: &[Row], construction: Construction) -> Result<(), Box<Divergence>> {
   let first = rows.first().unwrap_or_else(|| panic!("{run_name}: empty trace"));
   let kit = ActorTestKit::new("TypedSupervisionBypassedMbt");
-  let probe = kit.create_test_probe::<&'static str>();
+  // `None` is the answer of a running actor to a `Cmd`.
+  let probe = kit.create_test_probe::<Option<Ending>>();
   let starts = Arc::new(AtomicUsize::new(0));
   let pre_restarts = Arc::new(AtomicUsize::new(0));
   let error_count = Arc::new(AtomicUsize::new(0));
   let mut actor: Option<ActorRef<Cmd>> = None;
   let mut phase = "Starting".to_string();
-  let mut alive = true;
+  let mut ending: Option<Ending> = None;
   let mut last_action = "init".to_string();
 
   for (step_idx, row) in rows.iter().enumerate() {
@@ -1119,7 +1155,7 @@ fn replay_live_bypassed_run(run_name: &str, rows: &[Row], construction: Construc
               if message.is::<Bypassed>() {
                 return Err(ActorError::from(ErrA));
               }
-              pong.tell("pong");
+              pong.tell(None);
               Ok(Behaviors::same())
             },
             move |_ctx, signal| {
@@ -1132,23 +1168,11 @@ fn replay_live_bypassed_run(run_name: &str, rows: &[Row], construction: Construc
         });
         let intercepted = Behaviors::intercept(|| CmdToAny, inner);
         let strategy = SupervisorStrategy::restart().with_stop_children(first.state.stop_children);
-        let spawned = kit.spawn(match construction {
+        let supervised = match construction {
           | Construction::Supervise => Behaviors::supervise(intercepted).on_failure::<ErrA>(strategy),
           | Construction::Chained => intercepted.on_failure::<ErrA>(strategy),
-        });
-        let target = spawned.clone();
-        let terminated = probe.actor_ref().clone();
-        kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
-          ctx.watch(&target);
-          let terminated = terminated.clone();
-          Behaviors::receive_signal(move |_ctx, signal| {
-            if matches!(signal, Signal::Terminated(_)) {
-              terminated.tell("terminated");
-            }
-            Behaviors::same()
-          })
-        }));
-        actor = Some(spawned);
+        };
+        actor = Some(spawn_under_parent(&kit, supervised, Some, &probe));
         phase = "Running".to_string();
         last_action = "startOk".to_string();
       },
@@ -1167,8 +1191,9 @@ fn replay_live_bypassed_run(run_name: &str, rows: &[Row], construction: Construc
         .expect(kit.system(), || {
           target.unsafe_upcast::<Bypassed>().tell(Bypassed);
           target.tell(Cmd::Ping);
-          alive = probe.receive_message() == "pong";
+          ending = probe.receive_message();
         });
+        let alive = ending.is_none();
         phase = if alive { "Running" } else { "Stopped" }.to_string();
         last_action = if alive { "failRestartImmediate" } else { "failMismatchEscalate" }.to_string();
       },
@@ -1191,9 +1216,9 @@ fn replay_live_bypassed_run(run_name: &str, rows: &[Row], construction: Construc
       unowned_signals_received: 0,
       timers_active: false,
       pre_restart_count: pre_restarts.load(Ordering::SeqCst) as i64,
-      escalated: !alive,
-      child_failed_sent: !alive,
-      parent_error_logged: !alive,
+      escalated: ending.is_some(),
+      child_failed_sent: ending == Some(Ending::ChildFailed),
+      parent_error_logged: ending.is_some(),
       error_log_count: error_count.load(Ordering::SeqCst) as i64,
       last_action: last_action.clone(),
     };

@@ -9,6 +9,14 @@
 // the latest message is at the front, and a mark in place of the front says
 // closed.
 //
+// Typed actors use this queue too, and there its shape is not Pekko's. Pekko
+// gives them an `AbstractNodeQueue`
+// (actor/src/main/java/org/apache/pekko/dispatch/AbstractNodeQueue.java:91-94,
+// :167-188). Its sender swaps the head and then links the previous head to its
+// own node, and its consumer waits for a sender that stops between the two
+// steps. The consumer here waits for no sender
+// (docs/pekko-differences/2412-typed-default-queue-shape.yaml).
+//
 // A sender puts its envelope in a node, links the node to the front it sees
 // (link), and makes the node the front with a compare-and-set (publish). When
 // the front has changed since, it links the node to the front there is now
@@ -26,7 +34,9 @@
 // envelope: a sender after its push, and a run at its end. A look reads the
 // front (glance). When no node is there, it reads the buffer and the front once
 // more under the consumer's lock (lookAgain). Whoever has that lock moves no
-// envelope meanwhile, so the second step sees the two at one moment.
+// envelope meanwhile, so the second step sees the two at one moment. Pekko's
+// consumer has no lock
+// (docs/pekko-differences/2416-default-queue-consumer-lock.yaml).
 //
 // Every sender sends one envelope, named after it.
 module unbounded_queue {

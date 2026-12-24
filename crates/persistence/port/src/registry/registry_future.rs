@@ -26,8 +26,6 @@ use core::{
 use crate::PortFuture;
 
 /// An operation borrowing a plugin selected through the registry.
-///
-/// Erasure preserves the plugin borrow, including exclusive access for writes and deletes.
 pub struct RegistryFuture<'a, T>(Pin<Box<dyn PortFuture<Output = T> + 'a>>);
 
 impl<'a, T> RegistryFuture<'a, T> {

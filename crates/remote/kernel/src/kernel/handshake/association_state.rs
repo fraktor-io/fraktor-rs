@@ -20,6 +20,8 @@ use alloc::collections::BTreeSet;
 
 use fraktor_remote_kernel_domain::handshake::HandshakeAcceptance;
 
+use super::RefusedOrigin;
+
 /// The peer UID the handshake established, the UIDs quarantine retired, and when the
 /// association was last used.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -89,5 +91,17 @@ impl AssociationState {
   #[must_use]
   pub fn is_known_origin(&self, origin_uid: u64) -> bool {
     HandshakeAcceptance::delivers(origin_uid, self.peer_uid, self.retired.contains(&origin_uid))
+  }
+
+  /// Why a user message from `origin_uid` is not delivered; `None` when it is.
+  #[must_use]
+  pub(crate) fn refusal(&self, origin_uid: u64) -> Option<RefusedOrigin> {
+    if self.is_known_origin(origin_uid) {
+      None
+    } else if self.retired.contains(&origin_uid) {
+      Some(RefusedOrigin::Quarantined)
+    } else {
+      Some(RefusedOrigin::Unknown)
+    }
   }
 }

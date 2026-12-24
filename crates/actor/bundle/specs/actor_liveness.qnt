@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
+//
+// actor_liveness: what another thread is told when it asks whether an actor has
+// ended, at each point of the actor's life (#2455). The question is
+// `ExecutorState::has_live_actor`
+// (crates/actor/kernel/src/kernel/executor/executor_value.rs). It stands behind
+// `ActorSystem::is_actor_terminated`, `ActorContext::is_terminated`,
+// `function_ref_watch`, `ActorEventBus::subscribe` and the wait of the
+// coordinated shutdown, and behind the lookup of a path
+// (`resolve_actor_ref`).
+//
+// A run takes the actor out of its mailbox and puts it back at its end. The
+// question looked for the actor in its mailbox, or in a frame, which is a
+// message or a hook that runs now. In between the actor is in neither, and it
+// was called ended.
+//
+// Pekko v2.0.0, in actor/src/main/scala/org/apache/pekko/:
+//   actor/dungeon/Dispatch.scala:71, `isTerminated`: the mailbox is closed.
+//     That does not depend on what the actor does now.
+//   dispatch/Mailbox.scala:142 (`isClosed`), :199 (`becomeClosed`): a closed
+//     mailbox stays closed.
+//   dispatch/Mailbox.scala:262-274 (`run`), :277-292 (`processMailbox`): a run
+//     takes one message after the other. The mailbox is open meanwhile.
+//   actor/dungeon/FaultHandling.scala:247-276, `finishTerminate`: `postStop`,
+//     then `dispatcher.detach`, which closes the mailbox, then the parent and
+//     the watchers are told. So the actor lives in `postStop`, and whoever is
+//     told of the end finds that it has ended.
+//   dispatch/AbstractDispatcher.scala:279-284, `unregister`: the close itself.
+//
+// Changed on purpose, with the reason:
+//   - The state has the place of the actor (`at`), and the answer does not look
+//     at it, except for a frame. Pekko has no such place: an `ActorCell` stays
+//     where it is, and a run only holds its mailbox. The kernel moves the cell
+//     out of the mailbox, so that a run needs no lock while the actor's code
+//     runs.
+//   - `cutsOff` has no original. A failure that must not be survived ends the
+//     system at once: the executor takes its table away and closes every
+//     mailbox. In Pekko the process exits, or `/user` is stopped like any other
+//     actor (actor/ActorSystem.scala:894-896). A frame that runs then goes on,
+//     so its actor lives until the frame returns, although its mailbox is
+//     closed (#102). It is one step here. In the code the table goes first, and
+//     a run between two messages may take one more until its mailbox closes.
+//   - The table of the executor (`inTable`) has no counterpart in the question.
+//     It is in the state because an actor stays in it for a while after its end.
+//
+// Outside of this model: `RepointableActorRef.isTerminated` answers `false` for
+// an actor that is not attached yet (actor/RepointableActorRef.scala:258-260).
+// Such an actor has an open mailbox here too. The answers for a function
+// reference are in `function_ref.qnt`. A guardian and an actor of another
+// system are called ended, which Pekko does not do (#2574). What happens between
+// a question and what the caller does with the answer is #2520.
+//
+// Rust-specific transitions:
+//   (1) in-flight: a run holds the actor and runs no code of it (`between`,
+//       `stopped`, `told`).
+//   (2) unwound before completion: a message or a hook that panics ends its
+//       frame in a `Drop`, so it leaves by the step of one that returns.
+//   (3) callback re-entry: a termination callback runs in `told`, and may ask.
+module actor_liveness {
+  type Actor = {
+    at: str,
+    // A message waits in the queue, and the actor has been asked to stop.
+    queued: bool,
+    stopping: bool,
+    mailboxClosed: bool,
+    inTable: bool,
+    // What another thread is told now, whether the path leads it to the actor,
+    // and whether one was told `ended` before.
+    live: bool,
+    found: bool,
+    saidEnded: bool,
+  }
+
+  // In its mailbox. No run has it.
+  pure val Parked = "parked"
+  // A run has it, and asks the queue for the next message.
+  pure val Between = "between"
+  // Its frames: `receive`, and `postStop`.
+  pure val Message = "message"
+  pure val Hook = "hook"
+  // `postStop` has returned. The mailbox is still open.
+  pure val Stopped = "stopped"
+  // The mailbox has closed, and the parent and the watchers are told.
+  pure val Told = "told"
+  // No run has it any more.
+  pure val Over = "over"
+
+  var actor: Actor
+
+  pure def runsAFrame(a: Actor): bool = Set(Message, Hook).contains(a.at)
+
+  // The question.
+  pure def isLive(a: Actor): bool = (a.inTable and not(a.mailboxClosed)) or runsAFrame(a)
+
+  // The question is answered by `answer`. A path is looked up in the table.
+  action answers(after: Actor, answer: bool): bool =
+    actor' = { ...after, live: answer, found: after.inTable and answer, saidEnded: actor.saidEnded or not(answer) }
+
+  // Another thread asks after each step.
+  action becomes(after: Actor): bool = answers(after, isLive(after))
+
+  action init = actor' = {
+    at: Parked, queued: false, stopping: false, mailboxClosed: false, inTable: true, live: true, found: true,
+    saidEnded: false,
+  }
+
+  // A message arrives. A closed mailbox refuses it.
+  action sends = all {
+    not(actor.queued),
+    not(actor.mailboxClosed),
+    becomes({ ...actor, queued: true }),
+  }
+
+  // The actor is asked to stop. The request waits like a message.
+  action asksToStop = all {
+    not(actor.stopping),
+    not(actor.mailboxClosed),
+    becomes({ ...actor, stopping: true }),
+  }
+
+  // A run takes the actor out of its mailbox. It looks at a request to stop
+  // before it asks for a message.
+  action startsRun = all {
+    actor.at == Parked,
+    actor.queued or actor.stopping,
+    becomes({ ...actor, at: if (actor.stopping) Hook else Between }),
+  }
+
+  // The run finds a message, and the actor receives it.
+  action takes = all {
+    actor.at == Between,
+    actor.queued,
+    becomes({ ...actor, at: Message, queued: false }),
+  }
+
+  // The run finds no message and puts the actor back. A closed mailbox does not
+  // take it back. When the actor has been asked to stop meanwhile, the next run
+  // starts at once.
+  action findsNothing = all {
+    actor.at == Between,
+    not(actor.queued),
+    becomes({ ...actor, at: if (actor.mailboxClosed) Over else if (actor.stopping) Hook else Parked }),
+  }
+
+  // `receive` returns, and the run goes on. A run that was cut off ends.
+  action receiveReturns = all {
+    actor.at == Message,
+    becomes({ ...actor, at: if (actor.mailboxClosed) Over else if (actor.stopping) Hook else Between }),
+  }
+
+  action postStopReturns = all {
+    actor.at == Hook,
+    becomes({ ...actor, at: if (actor.mailboxClosed) Over else Stopped }),
+  }
+
+  // The mailbox closes, and then the others are told. After an end of the
+  // system nobody is left to be told.
+  action closes = all {
+    actor.at == Stopped,
+    becomes({ ...actor, at: if (actor.mailboxClosed) Over else Told, mailboxClosed: true, queued: false }),
+  }
+
+  // The actor leaves the table, and its run ends.
+  action leaves = all {
+    actor.at == Told,
+    becomes({ ...actor, at: Over, inTable: false }),
+  }
+
+  // A failure that must not be survived ends the system under the actor.
+  action cutsOff = all {
+    not(actor.mailboxClosed),
+    becomes({ ...actor, at: if (actor.at == Parked) Over else actor.at, queued: false, mailboxClosed: true,
+              inTable: false }),
+  }
+
+  action step = any {
+    sends,
+    asksToStop,
+    startsRun,
+    takes,
+    findsNothing,
+    receiveReturns,
+    postStopReturns,
+    closes,
+    leaves,
+    cutsOff,
+  }
+
+  // The system goes on. A random trace of `step` ends early in `cutsOff`, so the
+  // replay takes longer ones from here.
+  action stepOfARunningSystem = any {
+    sends,
+    asksToStop,
+    startsRun,
+    takes,
+    findsNothing,
+    receiveReturns,
+    postStopReturns,
+    closes,
+    leaves,
+  }
+
+  // An actor that has not closed its mailbox lives, whatever it does now, and
+  // its path leads to it.
+  val anOpenMailboxMeansLive = not(actor.mailboxClosed) implies (actor.live and actor.found)
+
+  // Code of the actor runs only in an actor that lives.
+  val codeRunsInALiveActor = runsAFrame(actor) implies actor.live
+
+  // Whoever is told of the end finds that the actor has ended.
+  val whoIsToldFindsItEnded = Set(Told, Over).contains(actor.at) implies not(actor.live)
+
+  // An actor that has ended does not come back.
+  val anEndIsFinal = actor.saidEnded implies not(actor.live)
+
+  val invariant = all {
+    anOpenMailboxMeansLive,
+    codeRunsInALiveActor,
+    whoIsToldFindsItEnded,
+    anEndIsFinal,
+  }
+
+  // An actor in the middle of a run: it has received one message, and the run
+  // asks for the next.
+  action betweenTwoMessages =
+    init.then(sends).then(startsRun).then(takes).then(receiveReturns)
+
+  // The defect: the actor lives between two messages, and goes back to its
+  // mailbox.
+  run anActorLivesBetweenTwoMessagesTest =
+    betweenTwoMessages
+      .then(all { assert(actor.at == Between and actor.live), findsNothing })
+      .expect(actor.at == Parked and actor.live and not(actor.saidEnded) and invariant)
+
+  // The actor lives in `postStop` and after it, until its mailbox closes.
+  run anActorLivesUntilItsMailboxClosesTest =
+    init
+      .then(asksToStop)
+      .then(startsRun)
+      .then(all { assert(actor.at == Hook and actor.live), postStopReturns })
+      .then(all { assert(actor.at == Stopped and actor.live), closes })
+      .then(all { assert(actor.at == Told and actor.inTable and not(actor.live)), leaves })
+      .expect(actor.at == Over and not(actor.live) and invariant)
+
+  // A message that waits when the actor is asked to stop is not received.
+  run aRequestToStopGoesFirstTest =
+    init
+      .then(sends)
+      .then(asksToStop)
+      .then(startsRun)
+      .expect(actor.at == Hook and actor.queued and invariant)
+
+  // The end of the system closes the mailbox under a message. The actor lives
+  // until the message returns.
+  run aFrameOutlivesTheEndOfTheSystemTest =
+    init
+      .then(sends)
+      .then(startsRun)
+      .then(takes)
+      .then(cutsOff)
+      .then(all { assert(actor.mailboxClosed and actor.live), receiveReturns })
+      .expect(actor.at == Over and not(actor.live) and invariant)
+
+  // Between two messages nothing of the actor runs, so it ends with the system.
+  run anActorThatIsCutOffBetweenTwoMessagesHasEndedTest =
+    betweenTwoMessages
+      .then(cutsOff)
+      .then(all { assert(actor.at == Between and not(actor.live)), findsNothing })
+      .expect(actor.at == Over and not(actor.live) and invariant)
+
+  // Negative-control bug actions (#1876, not wired into `step`).
+
+  // The question before this change: is the actor in its mailbox, or in a frame?
+  pure def isThereBug(a: Actor): bool = a.at == Parked or runsAFrame(a)
+  // The question of Pekko alone, which knows no end that cuts a frame off.
+  pure def isOpenBug(a: Actor): bool = not(a.mailboxClosed)
+  // Is the actor in the table, or in a frame?
+  pure def isInTheTableBug(a: Actor): bool = a.inTable or runsAFrame(a)
+
+  // The watchers are told before the mailbox closes.
+  action tellsBugBeforeTheClose = all {
+    actor.at == Stopped,
+    becomes({ ...actor, at: Told }),
+  }
+
+  // The mailbox closes before `postStop`, and the question takes that for the
+  // end.
+  action startsRunBugClosesFirst = all {
+    actor.at == Parked,
+    actor.stopping,
+    answers({ ...actor, at: Hook, mailboxClosed: true }, false),
+  }
+
+  // Negative controls (#1876): broken transitions must violate `invariant`.
+
+  // The defect: a live actor is called ended between two messages.
+  run bugALiveActorIsCalledEndedTest =
+    betweenTwoMessages
+      .then(answers(actor, isThereBug(actor)))
+      .expect(not(anOpenMailboxMeansLive) and not(invariant))
+
+  // And the next question finds it alive again.
+  run bugAnEndIsTakenBackTest =
+    betweenTwoMessages
+      .then(answers(actor, isThereBug(actor)))
+      .then(findsNothing)
+      .expect(actor.live and not(anEndIsFinal) and not(invariant))
+
+  // An actor that was cut off is called ended while its code still runs.
+  run bugAFrameRunsInAnEndedActorTest =
+    init
+      .then(sends)
+      .then(startsRun)
+      .then(takes)
+      .then(cutsOff)
+      .then(answers(actor, isOpenBug(actor)))
+      .expect(not(codeRunsInALiveActor) and not(invariant))
+
+  // A watcher asks, and is told that the actor lives.
+  run bugAWatcherFindsItAliveTest =
+    init
+      .then(asksToStop)
+      .then(startsRun)
+      .then(postStopReturns)
+      .then(closes)
+      .then(answers(actor, isInTheTableBug(actor)))
+      .expect(not(whoIsToldFindsItEnded) and not(invariant))
+
+  run bugTheWatchersAreToldFirstTest =
+    init
+      .then(asksToStop)
+      .then(startsRun)
+      .then(postStopReturns)
+      .then(tellsBugBeforeTheClose)
+      .expect(not(whoIsToldFindsItEnded) and not(invariant))
+
+  run bugTheMailboxClosesBeforePostStopTest =
+    init
+      .then(asksToStop)
+      .then(startsRunBugClosesFirst)
+      .expect(not(codeRunsInALiveActor) and not(invariant))
+}

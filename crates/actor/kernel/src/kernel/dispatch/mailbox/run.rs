@@ -181,19 +181,63 @@ impl<C: MailboxCell> MailboxRun<C> {
 // a run that waits in it.
 impl<C: MailboxCell> Mailbox<C> {
   /// Reserves the mailbox and, when this call wins, hands the run to the
-  /// dispatcher.
-  pub(crate) fn schedule(mailbox: &Arc<Self>) {
-    if let Some(run) = Self::try_schedule(mailbox) {
-      mailbox.hand_over(ManualTask::Run(run));
+  /// dispatcher. Returns `false` when the dispatcher's executor refused the
+  /// ticket of this call twice ([`hand_over`](Self::hand_over)).
+  pub(crate) fn schedule(mailbox: &Arc<Self>) -> bool {
+    Self::try_schedule(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
+  }
+
+  /// Starts the actor on its dispatcher, once `Create` is queued: the mailbox
+  /// joins its balancing team, if it has one, and is scheduled for its first
+  /// run (`MessageDispatcher.attach`). Joining before `Create` is queued would
+  /// let the team run it for a normal message first.
+  pub(crate) fn attach(mailbox: &Arc<Self>) {
+    if let Some(team) = &mailbox.team {
+      team.join(mailbox);
+      // A close that came first found nobody to remove.
+      if mailbox.is_closed() {
+        team.leave(mailbox);
+      }
     }
+    Self::schedule(mailbox);
+  }
+
+  /// Reserves a run for a message just put on the queue: of this mailbox, or
+  /// of an idle one of its balancing team when this one cannot be reserved
+  /// (`BalancingDispatcher.dispatch`, `BalancingDispatcher.scala:106-109`).
+  pub(crate) fn reserve_for_message(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
+    Self::try_schedule(mailbox).or_else(|| mailbox.reserve_teammate())
+  }
+
+  /// Reserves an idle mailbox of the balancing team when a message is left on
+  /// its queue (`teamWork`). A mailbox without a team reserves nothing.
+  pub(crate) fn reserve_teammate(&self) -> Option<MailboxRun<C>> {
+    let team = self.team.as_ref()?;
+    let executor = self.executor();
+    let pool = executor.as_ref().and_then(|executor| executor.pool());
+    team.reserve_idle(|| pool.zip(self.pool_slot).is_some_and(|(pool, slot)| pool.is_at_full_throttle(slot)))
   }
 
   /// Hands `task` to the dispatcher of this mailbox. Without one (the system
   /// is gone), the task is dropped here, outside every lock.
-  pub(crate) fn hand_over(&self, task: ManualTask<C>) {
-    if let Some(executor) = self.executor() {
-      executor.submit(task);
-    }
+  ///
+  /// Returns `false` when the dispatcher's executor refused the ticket of this
+  /// call twice. The task itself may still run, when another ticket or the end of the
+  /// system has taken it. A caller that sends for an actor cell then reports the
+  /// receiver ([`SharedTables::report_rejected_send`]), as Pekko catches the
+  /// rejection in `actor/dungeon/Dispatch.scala:136-179`.
+  ///
+  /// The run reserved at the end of another one has no sender, and
+  /// [`ManualExecutor::submit_queued`] logs its rejection as uncaught.
+  ///
+  /// The start of an actor does not report it. Pekko does not catch it there
+  /// (`actor/dungeon/Dispatch.scala:130-134`), so it fails the caller of
+  /// `context.actorOf`, or the guardian after `system.actorOf`. That is not
+  /// done here yet (#2483).
+  ///
+  /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
+  pub(crate) fn hand_over(&self, task: ManualTask<C>) -> bool {
+    self.executor().is_none_or(|executor| executor.submit(task))
   }
 
   /// Returns the dispatcher of this mailbox, while its system is alive. The

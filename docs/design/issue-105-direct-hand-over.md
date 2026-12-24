@@ -51,11 +51,14 @@ the mailbox and the number. It does not own the run.
   without a number.
 - **A close** sets the closed flag, takes the number, and then takes the entries
   of the mailbox out of the list.
-- **The end of the system** decides by what the list holds. The first decision
-  after the end was asked for moves every waiting run into the list, in the same
-  section of the lock and before it reads the list. From then on runs go through
-  the list as before. Every close of the system raises the end flag and moves the
-  runs before it lets nobody in any more.
+- **The end of the system** decides by the count of the live work. A run holds its
+  place in the count from just before it is won until it is dropped, and a task for
+  a guardian from just before it enters the list until it is done, so no move hides
+  one ([#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480)). The first
+  decision after the end was asked for moves every waiting run into the list, in
+  the same section of the lock, so that a caller that finishes the end finds the
+  runs there. From then on runs go through the list as before. Every close of the
+  system raises the end flag and moves the runs before it lets nobody in any more.
 - **An actor that is not in the table yet** has its runs in the list, because the
   move goes through the table. Coming into the table allows its mailbox to keep a
   run.
@@ -128,6 +131,7 @@ of the file names the code of Pekko that it follows and each deliberate change.
 | `accept`, `unpark` | `ManualExecutor::dispatch` and the parked tickets |
 | `refuse`, `takesBack` | `RecoverHandOver`, `ManualExecutor::take_back` |
 | `enters`, `claims`, `pops` | `Executor::run_ticket`, `run_end_until_idle` |
+| `leavesG`, `frees` | `Executor::run_ticket_task`: a task for a guardian leaves the run frame, then gives its place in the count back |
 | `closing`, `stopInRun` | `Mailbox::close`, `ManualExecutor::take_runs_of` |
 | `decide` | `Executor::advance_end_once`, `gather_runs` |
 | `shut`, `stops`, `unwinds` | `close_routes`, `Executor::stop_all` |
@@ -167,11 +171,11 @@ others need a race and run on the model alone.
 | --- | --- | --- |
 | `oneRunPerMailbox` | a scheduled mailbox has its run in one place, an idle one has none | `boxOwnsRun`\* 5, `refusedStaysScheduled`\* 6 |
 | `oneRunner` | one worker at a time runs a mailbox | `loserRuns`\* 15 |
-| `sharesBalanced` | there are as many reservations as runs | `closeKeepsShare`\* 4, `refusedKeepsNumber`\* 6 |
+| `sharesBalanced` | there are as many reservations as pieces of live work | `guardianUncounted`\* 1, `closeKeepsShare`\* 4, `refusedKeepsNumber`\* 6 |
 | `numberHasABox` | somebody still knows every waiting number | `refusedLeaves`\* 6 |
 | `entryHasATicket` | every entry of the list has a ticket | `loserLeaves`\* 10, `closedLeavesNoBox` 15 |
 | `endFindsEveryRun` | after the move no mailbox keeps a number | `closeSkipsMove`\* 5, `storesOutsideTable` 7 |
-| `decisionSeesEveryRun` | no decision takes the system for idle while a run waits elsewhere | `decideDuringMove` 7, `casBeforeFrame` 11 |
+| `decisionSeesEveryRun` | no decision takes the system for idle while a piece of work is left | `decidesByList`\* 5 |
 | `refusalTakesItsOwn` | a refused sender takes back only its own run | `refusalByMailbox` 17, `mixedNumbers`\* |
 | `noStrandedMessage` | a message in an open mailbox has a run coming | `noLookAgain`\* 11 |
 | `closedKeepsNothing` | a closed mailbox keeps neither number nor entry | `noRecheck`\* 4, `closeKeepsNumber`\* 5, `gatherSplit` 7, `gatherIgnoresClose` 7 |
@@ -193,6 +197,8 @@ The schedule for `mixedNumbers` is a directed run of the model.
 - The model treats every access as one step for all threads. The syn-check rule
   keeps the memory order that this needs.
 - `run_until_idle` takes a task out of the list before it enters its run frame. A
-  decision in between sees neither. This is so without this change
-  ([#2322](https://github.com/fraktor-io/fraktor-rs/issues/2322)), and the model
-  leaves it out.
+  decision in between sees neither, but it reads the count, which still holds the
+  task ([#2322](https://github.com/fraktor-io/fraktor-rs/issues/2322)).
+  `crates/actor/bundle/specs/reserved_end_waits.qnt` covers this.
+- Who waits for the end, and how the last work wakes that caller, is in a model of
+  its own, [`system_end_waits.qnt`](../../crates/actor/bundle/specs/system_end_waits.qnt).

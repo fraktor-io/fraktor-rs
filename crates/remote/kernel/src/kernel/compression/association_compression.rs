@@ -19,45 +19,47 @@
 
 use alloc::string::String;
 
-use super::{CompressionMessage, PeerCompression, TableKind};
-use crate::kernel::control::UniqueAddress;
+use super::{counted_compression::CountedCompression, CompressionMessage, PeerCompression, TableKind};
+use crate::kernel::{
+  control::UniqueAddress,
+  envelope::{EnvelopeHeader, HeaderRef},
+};
 
 /// The actor-ref and class-manifest tables an association shares with its current peer. Both kinds
 /// are dropped together, so neither can outlive the peer incarnation it was built for.
 ///
 /// Actor refs are kept as the paths the envelope header carries (`HeaderRef::Literal`); resolving a
 /// path to an `ActorRef` belongs to the layer that knows the actor system.
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssociationCompression {
-  actor_refs: PeerCompression<String>,
-  manifests: PeerCompression<String>,
+  actor_refs: CountedCompression,
+  manifests: CountedCompression,
 }
 
 impl AssociationCompression {
   pub(crate) const fn new(peer_uid: u64) -> Self {
-    Self { actor_refs: PeerCompression::new(peer_uid), manifests: PeerCompression::new(peer_uid) }
+    Self { actor_refs: CountedCompression::new(peer_uid), manifests: CountedCompression::new(peer_uid) }
   }
 
   /// The actor-ref tables.
   #[must_use]
   pub const fn actor_refs(&self) -> &PeerCompression<String> {
-    &self.actor_refs
+    &self.actor_refs.tables
   }
 
   /// The actor-ref tables, mutably.
   pub const fn actor_refs_mut(&mut self) -> &mut PeerCompression<String> {
-    &mut self.actor_refs
+    &mut self.actor_refs.tables
   }
 
   /// The class-manifest tables.
   #[must_use]
   pub const fn manifests(&self) -> &PeerCompression<String> {
-    &self.manifests
+    &self.manifests.tables
   }
 
   /// The class-manifest tables, mutably.
   pub const fn manifests_mut(&mut self) -> &mut PeerCompression<String> {
-    &mut self.manifests
+    &mut self.manifests.tables
   }
 
   /// Applies a control message of the peer and returns the acknowledgement of a table that `local`
@@ -66,7 +68,7 @@ impl AssociationCompression {
   pub(crate) fn receive(&mut self, message: CompressionMessage, local: &UniqueAddress) -> Option<CompressionMessage> {
     match message {
       | CompressionMessage::Advertisement { kind, from, table } => {
-        let tables = self.tables_mut(kind);
+        let tables = &mut self.of_kind(kind).tables;
         if !tables.on_advertisement(from.uid(), table, local.uid()) {
           return None;
         }
@@ -74,37 +76,78 @@ impl AssociationCompression {
         Some(CompressionMessage::Ack { kind, from: local.clone(), version })
       },
       | CompressionMessage::Ack { kind, from, version } => {
-        self.tables_mut(kind).on_advertisement_ack(from.uid(), version);
+        self.of_kind(kind).tables.on_advertisement_ack(from.uid(), version);
         None
       },
     }
   }
 
-  const fn tables_mut(&mut self, kind: TableKind) -> &mut PeerCompression<String> {
+  const fn of_kind(&mut self, kind: TableKind) -> &mut CountedCompression {
     match kind {
       | TableKind::ActorRef => &mut self.actor_refs,
       | TableKind::Manifest => &mut self.manifests,
     }
   }
 
+  /// A frame of the ordinary stream looks its ids up. As in Pekko, a lookup alone puts the peer in use,
+  /// even when the id is unknown (`InboundCompressions.scala:129-130,140-141,145-146,178-179`).
+  pub(crate) fn look_up(&mut self, header: &EnvelopeHeader) {
+    let is_id = |reference: &HeaderRef| matches!(reference, HeaderRef::Compressed(_));
+    if [&header.recipient, &header.sender].into_iter().flatten().any(is_id) {
+      self.actor_refs.hit("");
+    }
+    if is_id(&header.manifest) {
+      self.manifests.hit("");
+    }
+  }
+
+  /// A frame of the ordinary stream carried `manifest` (`hitClassManifest`, `Codecs.scala:488-503`).
+  pub(crate) fn hit_manifest(&mut self, manifest: &str) {
+    self.manifests.hit(manifest);
+  }
+
+  /// A frame of the ordinary stream came from or went to the actor at `path` (`hitActorRef`,
+  /// `Codecs.scala:488-503`). A temporary actor is used once, so its path is not counted
+  /// (`InboundCompressions.scala:239-242`).
+  pub(crate) fn hit_actor_ref(&mut self, path: &str) {
+    self.actor_refs.hit(if Self::is_temporary(path) { "" } else { path });
+  }
+
+  /// Whether the first element of the serialized `path` is `temp` (`InternalActorRef.isTemporaryRef`).
+  fn is_temporary(path: &str) -> bool {
+    let elements = path.split_once("://").map_or(path, |(_, rest)| rest);
+    elements.split('/').nth(1) == Some("temp")
+  }
+
+  /// The advertisement timer of `kind` fired; returns the table to send, from `local`.
+  pub(crate) fn next_advertisement(
+    &mut self,
+    kind: TableKind,
+    local: &UniqueAddress,
+    may_offer: bool,
+  ) -> Option<CompressionMessage> {
+    let table = self.of_kind(kind).next_advertisement(may_offer)?;
+    Some(CompressionMessage::Advertisement { kind, from: local.clone(), table })
+  }
+
   /// A handshake registered `peer_uid`; the tables of another incarnation are dropped
   /// (`Association.scala:296-320`).
   pub(crate) fn on_handshake(&mut self, peer_uid: u64) {
-    self.actor_refs.on_new_incarnation(peer_uid);
-    self.manifests.on_new_incarnation(peer_uid);
+    if peer_uid != self.manifests().peer_uid() {
+      *self = Self::new(peer_uid);
+    }
   }
 
   /// The peer was quarantined; its tables are dropped in both directions
   /// (`Association.scala:585-586`).
   pub(crate) fn on_quarantine(&mut self) {
-    self.actor_refs.clear();
-    self.manifests.clear();
+    *self = Self::new(self.manifests().peer_uid());
   }
 
   /// The outbound lane restarted. Its new encoder starts from empty tables (`Codecs.scala:89`),
   /// while the inbound tables outlive the streams (`ArteryTransport.scala:308`).
   pub(crate) fn on_lane_restart(&mut self) {
-    self.actor_refs.clear_outbound();
-    self.manifests.clear_outbound();
+    self.actor_refs.tables.clear_outbound();
+    self.manifests.tables.clear_outbound();
   }
 }

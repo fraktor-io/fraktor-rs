@@ -434,12 +434,8 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       self.clear_behavior_on_failure();
     }
     if !self.behavior.is_alive() {
-      if let Some(cause) = self.behavior.failed_cause() {
-        if self.rethrow_typed_failure {
-          let described = classic.system().describe_failure(cause).unwrap_or_else(|| cause.clone());
-          return Err(ActorError::from(TypedActorFailedError::new(described)));
-        }
-      }
+      // Unlike `next`, a start does not hand a failed behavior's cause to the
+      // parent (`ActorAdapter.scala:303-311`): the parent sees `Terminated`.
       if let Some(callback) = self.behavior.post_stop_callback() {
         // Runs once, after `forget`, instead of when `PostStop` is interpreted.
         self.post_stop_callback = Some(callback);

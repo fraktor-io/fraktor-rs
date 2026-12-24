@@ -20,12 +20,14 @@
 //! Mirrors `org.apache.pekko.routing.TailChoppingRoutingLogic` and
 //! `TailChoppingRoutees` (`TailChopping.scala`).
 
+mod dispatched_routing_logic;
 mod reply;
 mod request;
 mod routees;
 mod routing_logic;
 mod state;
 
+pub(crate) use dispatched_routing_logic::DispatchedTailChoppingRoutingLogic;
 pub(crate) use reply::TailChoppingReply;
 pub(crate) use request::TailChoppingRequest;
 pub(crate) use routees::TailChoppingRoutees;

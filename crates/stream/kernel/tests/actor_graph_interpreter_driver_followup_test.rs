@@ -48,6 +48,7 @@ use fraktor_actor_port::Clock;
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
   kernel::{
+    attributes::Attributes,
     boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
     error::{SpecViolationError, StreamError},
     fusing::GraphInterpreterShell,
@@ -204,10 +205,10 @@ fn after_delay_interpreter() -> GraphInterpreter {
   src.set_out_handler(0, Box::new(NoopOut));
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(0, Box::new(DiscardIn));
-  sink.set_cancellation_strategy(CancellationStrategy::after_delay(
+  sink.set_attributes(&Attributes::cancellation_strategy(CancellationStrategy::after_delay(
     Duration::from_millis(20),
     CancellationStrategy::CompleteStage,
-  ));
+  )));
   sink.set_pre_start(|cx| {
     cx.set_keep_going(true);
     Ok(())

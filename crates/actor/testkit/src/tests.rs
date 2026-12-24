@@ -75,20 +75,27 @@ pub(crate) fn assert_rejects_mutants_with_start<D: Driver + Default>(
 pub(crate) fn assert_invariant_rejects<S>(spec: &str, seed: &str, steps: usize, mutant: &MbtMutant<S>) {
   let model = Mutant::new(mutant.name, spec, mutant.from, mutant.to);
   let trace = Path::new(model.spec()).with_extension("itf.json");
-  let output = Command::new("quint")
+  // Quint exits right after printing, and Node then drops what a full pipe has not taken yet. A
+  // regular file takes every write at once.
+  let printed = trace.with_extension("out");
+  let stdout = fs::File::create(&printed).expect("create the file for Quint's output");
+  let stderr = stdout.try_clone().expect("share the file for Quint's output");
+  let status = Command::new("quint")
     .args(["run", model.spec(), "--invariant=invariant", "--mbt", "--seed", seed, "--max-samples=200"])
     .arg(format!("--max-steps={steps}"))
     .arg("--out-itf")
     .arg(&trace)
     .env("NO_COLOR", "1")
     .env_remove("FORCE_COLOR")
-    .output()
+    .stdout(stdout)
+    .stderr(stderr)
+    .status()
     .expect("run Quint against the mutant");
-  let stdout = String::from_utf8_lossy(&output.stdout);
-  let stderr = String::from_utf8_lossy(&output.stderr);
+  let text = fs::read(&printed).expect("read Quint's output");
+  let text = String::from_utf8_lossy(&text);
   assert!(
-    output.status.code() == Some(1) && (stdout.contains("[violation]") || stderr.contains("[violation]")),
-    "{} must violate the invariant:\n{stdout}\n{stderr}",
+    status.code() == Some(1) && text.contains("[violation]"),
+    "{} must violate the invariant, but quint ended with {status}, stdout and stderr:\n{text}",
     mutant.name
   );
   let trace: serde_json::Value =

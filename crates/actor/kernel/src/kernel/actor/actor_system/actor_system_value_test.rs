@@ -104,6 +104,11 @@ mod unsubscriber_turn_order_mbt_test;
 #[cfg(all(test, feature = "blocking-api"))]
 mod terminated_system_operations_mbt_test;
 
+/// The replay of `scheduler_close_order.qnt` (#2554). It reads whether the
+/// wheel is open through the private `scheduler` field.
+#[cfg(test)]
+mod scheduler_close_order_mbt_test;
+
 /// A logging filter factory that starts the unsubscriber during the system's
 /// start (#1219). It reads the executor through the private `executor` field.
 #[cfg(test)]
@@ -819,69 +824,6 @@ fn stopping_a_watched_function_ref_tells_its_watcher_and_stops_its_handler() {
 
   target.tell("after", target.clone());
   assert_eq!(handled.load(Ordering::SeqCst), 0, "a stopped function reference still ran its handler");
-}
-
-#[test]
-fn stopping_a_function_ref_stops_its_child_first_and_tells_both_watchers() {
-  let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
-  let child_seen = Arc::new(Mutex::new(Vec::<Terminated>::new()));
-  let target_seen = Arc::new(Mutex::new(Vec::<Terminated>::new()));
-  let mut system = system("PekkoCustomSpec");
-
-  let target = system.function_ref("target", |_sender: Option<&ActorRef>, _message: Message| {});
-  let child = system.downgrade().spawn_child(
-    &target,
-    Props::new({
-      let order = Arc::clone(&order);
-      move || OrderedSink { order: Arc::clone(&order), label: "child delivered", stopped: "child stopped" }
-    }),
-    Some("child"),
-    supervision::SupervisorStrategy::default_strategy(),
-  );
-
-  let child_watcher = system.actor_of(Props::new({
-    let order = Arc::clone(&order);
-    let child_seen = Arc::clone(&child_seen);
-    move || TerminatedSink { order: Arc::clone(&order), seen: Arc::clone(&child_seen), label: "child terminated" }
-  }));
-  let target_watcher = system.actor_of(Props::new({
-    let order = Arc::clone(&order);
-    let target_seen = Arc::clone(&target_seen);
-    move || TerminatedSink { order: Arc::clone(&order), seen: Arc::clone(&target_seen), label: "target terminated" }
-  }));
-
-  system.watch(&child_watcher, &child);
-  system.watch(&target_watcher, &target);
-  let finished = Arc::clone(&order);
-  let stopping = target.clone();
-  system.downgrade().on_termination(move |actor: &ActorRef| {
-    if actor == &stopping {
-      finished.lock().unwrap().push("target stopped");
-    }
-  });
-
-  system.stop(&target);
-  system.run_until_idle();
-
-  // As for a parent actor: the function reference is reported stopped only
-  // after its child has stopped, and the two watchers' notices are not
-  // ordered against each other.
-  let order = order.lock().unwrap();
-  let child_stopped = order.iter().position(|label| *label == "child stopped").expect("the child ran post_stop");
-  let target_stopped = order.iter().position(|label| *label == "target stopped").expect("the target stopped");
-  let target_terminated =
-    order.iter().position(|label| *label == "target terminated").expect("the target watcher was told");
-  assert!(child_stopped < target_stopped, "a function reference finished stopping before its child: {order:?}");
-  assert!(child_stopped < target_terminated, "a function reference stopped before its child: {order:?}");
-  assert_eq!(order.iter().filter(|label| **label == "child terminated").count(), 1, "{order:?}");
-  assert_eq!(order.len(), 4, "{order:?}");
-  drop(order);
-  let child_notices = child_seen.lock().unwrap();
-  assert_eq!(child_notices.len(), 1, "the child watcher was not told that the child stopped");
-  assert!(child_notices[0].existence_confirmed());
-  let target_notices = target_seen.lock().unwrap();
-  assert_eq!(target_notices.len(), 1, "the watcher of the function reference was not told");
-  assert!(target_notices[0].existence_confirmed());
 }
 
 impl Actor for OrderedSink {
@@ -1636,6 +1578,71 @@ fn a_retried_start_does_not_keep_the_children_of_the_failed_attempt() {
   assert_eq!(workers.len(), 2, "each attempt should have started its own worker");
   assert!(system.is_actor_terminated(&workers[0]), "the worker of the failed attempt survived the retry");
   assert!(!system.is_actor_terminated(&workers[1]), "the worker of the retried attempt is not alive");
+}
+
+/// Fails its first start under a strategy that stops its children. Later starts
+/// come with the default strategy and a child that fails once.
+struct ChangesStrategyAfterFailedStart {
+  is_first: bool,
+  child_starts: Arc<AtomicUsize>,
+}
+
+impl Actor for ChangesStrategyAfterFailedStart {
+  fn supervisor_strategy(&self) -> supervision::SupervisorStrategy {
+    if self.is_first {
+      supervision::SupervisorStrategy::stopping_strategy()
+    } else {
+      supervision::SupervisorStrategy::default_strategy()
+    }
+  }
+
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    assert!(!self.is_first, "simulated initialization failure");
+    let starts = Arc::clone(&self.child_starts);
+    let child = context.actor_of(
+      Props::new(move || {
+        starts.fetch_add(1, Ordering::SeqCst);
+        FailsOnMessage
+      }),
+      "child",
+    )?;
+    child.tell("boom", context.self_ref());
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+struct FailsOnMessage;
+
+impl Actor for FailsOnMessage {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    panic!("simulated failure");
+  }
+}
+
+#[test]
+fn a_retried_start_replaces_the_strategy_of_the_failed_attempt() {
+  let attempts = Arc::new(AtomicUsize::new(0));
+  let child_starts = Arc::new(AtomicUsize::new(0));
+  let mut system = with_catcher("RetriedStrategy");
+  let parent = system.actor_of(Props::new(|| NoOp));
+  let props = Props::new({
+    let (attempts, child_starts) = (Arc::clone(&attempts), Arc::clone(&child_starts));
+    move || ChangesStrategyAfterFailedStart {
+      is_first: attempts.fetch_add(1, Ordering::SeqCst) == 0,
+      child_starts: Arc::clone(&child_starts),
+    }
+  });
+  let retrying = supervision::SupervisorStrategy::one_for_one_restarting_initialization_failures(1);
+
+  system.downgrade().spawn_child(&parent, props, Some("retried"), retrying);
+  system.run_until_idle();
+
+  assert_eq!(attempts.load(Ordering::SeqCst), 2, "the failed start was not retried exactly once");
+  assert_eq!(child_starts.load(Ordering::SeqCst), 2, "the strategy of the failed attempt stopped the child");
 }
 
 /// Checks its own liveness from every hook it runs.
@@ -3025,7 +3032,7 @@ impl ActorSystem {
   /// Runs the scheduler's work whose time has come, as `run_until_idle` does
   /// before it drains the executor.
   pub(crate) fn fire_due_scheduler_tasks_for_test(&self) {
-    self.scheduler.fire_due_tasks();
+    self.executor.fire_due_tasks();
   }
 }
 

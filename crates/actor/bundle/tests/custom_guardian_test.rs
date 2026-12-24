@@ -18,7 +18,7 @@
 // `guardianProps` of Pekko v2.0.0's `ActorSystemImpl`
 // (`ActorSystem.scala:827-834`). The guardian is the cell of `/user`
 // (`ActorRefProvider.scala:565-591`), its children are the top-level actors,
-// a top-level actor from outside is refused (`ActorSystem.scala:944-967`), and
+// a top-level actor from outside is refused (`ActorSystem.scala:944-968`), and
 // the system ends once the guardian has stopped: `/system` watches `/user`
 // (`ActorRefProvider.scala:346-357`, `:620-627`), and the root guardian stops
 // a failed `/user` (`ActorRefProvider.scala:525-529`).
@@ -28,15 +28,18 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Kill;
 use fraktor_actor_kernel::kernel::actor::PoisonPill;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
 
@@ -236,6 +239,108 @@ fn terminate_stops_the_guardian_after_its_children_and_before_system_actors() {
 
   assert!(system.is_terminated());
   assert_eq!(post_stops(&log), vec!["child:post_stop", "guardian:post_stop", "service:post_stop"]);
+}
+
+/// What ends a system.
+type End = fn(&mut ActorSystem);
+
+fn root_guardian(system: &ActorSystem) -> ActorRef {
+  system.resolve_actor_ref(&system.dead_letters().path().parent())
+}
+
+// `/` watches `/system` and stops with it (`ActorRefProvider.scala:327`, `:625`). It asks its
+// own children to stop (`dungeon/FaultHandling.scala:188`), so it asks the guardian, and the
+// guardian asks its child. Nobody asked the guardian, and the system never ended (#2686).
+#[test]
+fn the_guardian_stops_with_the_other_guardians() {
+  let ends: [(&str, End); 6] = [
+    ("stop of /system", |system| system.stop(&system.system_guardian())),
+    ("PoisonPill to /system", |system| system.system_guardian().tell(PoisonPill, system.dead_letters())),
+    ("Kill to /system", |system| system.system_guardian().tell(Kill, system.dead_letters())),
+    ("stop of /", |system| system.stop(&root_guardian(system))),
+    ("PoisonPill to /", |system| root_guardian(system).tell(PoisonPill, system.dead_letters())),
+    ("Kill to /", |system| root_guardian(system).tell(Kill, system.dead_letters())),
+  ];
+  for (way, end) in ends {
+    for has_service in [false, true] {
+      let log = Log::default();
+      let mut system = guarded_system("customGuardianEnd", &log);
+      if has_service {
+        let log = log.clone();
+        let service = Props::new(move || Leaf { name: "service", log: log.clone() });
+        system.system_actor_of(service, "service").expect("a free name below /system");
+        system.run_until_idle();
+      }
+      let outcome = system.when_terminated();
+
+      end(&mut system);
+      system.run_until_idle();
+
+      let when = format!("{way}, an actor below /system: {has_service}");
+      assert!(system.is_terminated(), "the system waits: {when}");
+      let (service, branch): (Vec<_>, Vec<_>) =
+        post_stops(&log).into_iter().partition(|entry| entry.starts_with("service"));
+      assert_eq!(branch, ["child:post_stop", "guardian:post_stop"], "{when}");
+      assert_eq!(service.len(), usize::from(has_service), "{when}");
+      assert_eq!(outcome.result().expect("completed").is_err(), way == "Kill to /", "{when}");
+    }
+  }
+}
+
+/// A guardian that stops the actor it is told, and starts two children after that.
+struct LateParent(Log);
+
+impl Actor for LateParent {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    context.stop(message.downcast_ref::<ActorRef>().expect("the actor to stop"));
+    let [named, unnamed] = ["named", "unnamed"].map(|name| {
+      let log = self.0.clone();
+      Props::new(move || Leaf { name, log: log.clone() })
+    });
+    context.actor_of(named, "named").expect("a free child name");
+    context.actor_of_anonymous(unnamed);
+    Ok(())
+  }
+}
+
+// The guardian refuses a child only once it has handled its `Terminate`
+// (`dungeon/Children.scala:313-314`), and it does that after its `receive`.
+#[test]
+fn the_guardian_starts_children_in_the_receive_that_ends_the_system() {
+  let log = Log::default();
+  let guardian_log = log.clone();
+  let props = Props::new(move || LateParent(guardian_log.clone()));
+  let setup = ActorSystemSetup::empty();
+  let mut system = ActorSystem::with_guardian("customGuardianLate", Arc::new(ChannelBoundary::new()), setup, props);
+
+  system.guardian().tell(system.system_guardian(), system.dead_letters());
+  system.run_until_idle();
+
+  assert!(system.is_terminated());
+  let mut entries = log.entries();
+  entries.sort();
+  assert_eq!(entries, ["named:post_stop", "named:pre_start", "unnamed:post_stop", "unnamed:pre_start"]);
+}
+
+// `/` asks only the children that it has left (`dungeon/FaultHandling.scala:188`).
+#[test]
+fn a_guardian_that_has_stopped_is_not_asked_to_stop() {
+  let log = Log::default();
+  let mut system = guarded_system("customGuardianLetters", &log);
+  let letters = Log::default();
+  let recorded = letters.clone();
+  let listener = system.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(letter) = message.downcast_ref::<SuppressedDeadLetter>() {
+      recorded.push(letter.recipient().path().to_string());
+    }
+  });
+  system.event_stream().subscribe(Some(listener), EventClass::of::<SuppressedDeadLetter>());
+
+  system.guardian().tell("stop", system.dead_letters());
+  system.run_until_idle();
+
+  assert!(system.is_terminated());
+  assert_eq!(letters.entries(), Vec::<String>::new());
 }
 
 // `TestActorRef` takes `system.guardian` as its supervisor when none is given

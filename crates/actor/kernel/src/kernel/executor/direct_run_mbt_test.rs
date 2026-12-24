@@ -31,7 +31,8 @@
 //! | `RunBox`, `RunTicket` | a thread of the executor runs a ticket, up to `receive` |
 //! | `Finish`, `StopInRun` | `receive` returns; the actor closes its mailbox first in `StopInRun` |
 //! | `Close` | `Mailbox::close` and `ManualExecutor::take_runs_of`, as a stop calls them |
-//! | `RequestEnd`, `Settle` | `reserve_termination`, `settle_after_run` |
+//! | `RequestEnd` | `reserve_termination`; the executor loses the ticket that lets the pool go on with the end |
+//! | `Settle` | `settle_after_run` |
 //! | `Shut` | a fatal close of the system while no run is active |
 //! | `Die` | the executor loses every ticket it holds |
 //!
@@ -44,13 +45,11 @@
 //!
 //! | fault | what checks the real code |
 //! |---|---|
-//! | `casBeforeFrame` | `a_ticket_takes_its_run_inside_its_run_frame` |
 //! | `storesOutsideTable` | `the_run_of_an_actor_outside_the_table_waits_in_the_list` |
 //! | `closedLeavesNoBox` | `a_sender_whose_run_is_gone_still_hands_its_ticket_over` |
 //! | `refusalByMailbox` | `a_refused_sender_takes_back_its_own_run_and_no_newer_one` |
 //! | `gatherIgnoresClose` | `a_move_hands_back_the_run_of_a_closed_mailbox` |
 //! | `gatherSplit` | `ManualExecutor::gather` takes and lists a run in one section of the list |
-//! | `decideDuringMove` | `Executor::gather_runs` needs the state that only the section of the decision has |
 //!
 //! `waiting_run_test.rs` lets a sender race with a close, with the end, and
 //! with an executor that refuses.
@@ -69,11 +68,11 @@ use alloc::{
 };
 use core::{
   cell::{Cell, RefCell},
-  ptr, result,
+  result,
   time::Duration,
 };
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use portable_atomic::Ordering;
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig, TestConfig},
@@ -113,7 +112,7 @@ const NO_MAILBOX: &str = "g";
 /// How long a thread gets to its next stop.
 const PATIENCE: Duration = Duration::from_secs(20);
 
-type Task = Box<dyn FnOnce() + Send>;
+type Task = Runnable;
 /// The mailbox of a run and the number of the run, counted from the start of
 /// the replay.
 type Named = (String, i64);
@@ -158,7 +157,8 @@ struct Seen {
   /// its name, and how many others.
   boxes: BTreeSet<Named>,
   tickets: i64,
-  /// The reservations the completion of the end waits for.
+  /// The reservations of the live work, the guardians' included. The
+  /// completion of the end waits for them.
   shares: i64,
   /// The active run frames.
   frames: i64,
@@ -312,7 +312,7 @@ impl AskingExecutor {
 
 impl DispatcherExecutor for AskingExecutor {
   fn execute(&self, task: Task) -> result::Result<(), RejectedExecution> {
-    let ticket = ptr::from_ref(&*task).cast::<()>() as usize;
+    let ticket = task.data() as usize;
     let answer = SEAT.with_borrow(|seat| {
       let Some(seat) = seat else { return Some(Answer::Take) };
       let again = seat.refused.take() == ticket;
@@ -351,7 +351,7 @@ impl Actor for AskingActor {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
     let answer = SEAT.with_borrow(|seat| seat.as_ref()?.stop(Stop::Receive(self.0)));
     if let Some(Answer::Return(Some(call))) = answer {
-      call();
+      call.run();
     }
     Ok(())
   }
@@ -377,7 +377,7 @@ impl Context {
     let thread = thread::spawn(move || {
       SEAT.set(Some(Seat { stops: stopped.clone(), answers: answered, refused: Cell::new(0) }));
       for call in inbox {
-        call();
+        call.run();
         stopped.send(Stop::CallEnds).expect("the replay waits for the end of a call");
       }
     });
@@ -422,7 +422,7 @@ impl System {
       .map(|index| executor.try_spawn_user(Props::new(move || AskingActor(index)), None).unwrap())
       .collect();
     while let Some(ticket) = tickets.taken() {
-      ticket();
+      ticket.run();
     }
     let mailboxes = actors
       .iter()
@@ -457,7 +457,7 @@ impl System {
   /// Returns the call that closes the mailbox `index` as a stop does.
   fn closes(&self, index: usize) -> Task {
     let (executor, mailbox) = (Arc::clone(&self.executor), Arc::clone(&self.mailboxes[index].0));
-    Box::new(move || {
+    Runnable::new(move || {
       drop(mailbox.close());
       drop(executor.manual.take_runs_of(&mailbox));
     })
@@ -554,7 +554,7 @@ impl Replay {
   /// [`call`](Self::call) with a call into the system.
   fn call_system(&mut self, c: i64, hands: Option<usize>, call: impl FnOnce(&Executor) + Send + 'static) -> Result {
     let executor = Arc::clone(&self.system.executor);
-    self.call(c, hands, Box::new(move || call(&executor)))
+    self.call(c, hands, Runnable::new(move || call(&executor)))
   }
 
   /// Lets `c` go on and files the ticket the executor took from it.
@@ -585,6 +585,18 @@ impl Replay {
       }
     }
     Ok(())
+  }
+
+  /// Lets `c` reserve the end. Outside every run the call also hands the pool
+  /// a ticket that names no run, so that a thread goes on with the end (#2543).
+  /// The model leaves out who drives the end (`guardian_stop.qnt` has that
+  /// ticket), so the executor loses it.
+  fn request_end(&mut self, c: i64) -> Result {
+    self.call_system(c, None, |system| system.reserve_termination())?;
+    if self.contexts[&c].place != (Place::InExecute { named: None, again: false }) {
+      return Err(missing("ticket for the end").into());
+    }
+    self.answer(c, Answer::Lose)
   }
 
   fn send(&mut self, c: i64, index: usize) -> Result {
@@ -620,7 +632,7 @@ impl Replay {
       list,
       boxes: self.boxes.keys().cloned().collect(),
       tickets: count(self.tickets.len()),
-      shares: count(executor.reservations.active_count()),
+      shares: count(executor.reservations.live()),
       frames: count(frames),
       ending: executor.settle_attention.is_end_raised(),
       gathered,
@@ -640,11 +652,15 @@ impl Replay {
       | "Send" => self.send(c, mailbox()?),
       | "SendGuardian" => {
         let work = ManualTask::Envelope(self.system.message());
-        self.call_system(c, None, move |system| system.manual.submit(work))
+        self.call_system(c, None, move |system| {
+          system.manual.submit(work);
+        })
       },
       | "Submit" => {
         let (index, run) = self.reserved.remove(&c).ok_or_else(|| missing("such run"))?;
-        self.call_system(c, Some(index), move |system| system.manual.submit(ManualTask::Run(run)))
+        self.call_system(c, Some(index), move |system| {
+          system.manual.submit(ManualTask::Run(run));
+        })
       },
       | "Accept" => self.answer(c, Answer::Take),
       | "Refuse" => self.answer(c, Answer::Refuse),
@@ -665,7 +681,7 @@ impl Replay {
         self.answer(c, Answer::Return(Some(self.system.closes(index))))
       },
       | "Close" => self.call(c, None, self.system.closes(mailbox()?)),
-      | "RequestEnd" => self.call_system(c, None, |system| system.reserve_termination()),
+      | "RequestEnd" => self.request_end(c),
       | "Settle" => self.call_system(c, None, |system| system.settle_after_run()),
       | "Shut" => self.call_system(c, None, |system| {
         system.mark_fatal();
@@ -757,9 +773,12 @@ const STEPS: [&str; 17] = [
 fn direct_run_matches_quint_spec() {
   for run in [
     "refusedTwiceTest",
+    "refusedLateTest",
     "closedLateTest",
     "closedBoxTest",
     "movedRunTest",
+    "wonRunTest",
+    "guardianWorkTest",
     "lostBoxTest",
     "secondMessageTest",
     "parkedTicketTest",
@@ -784,6 +803,10 @@ fn waiting(state: &Observed) -> i64 {
   state.0.as_ref().map_or(0, |seen| seen.mailboxes["a"].waiting)
 }
 
+fn shares(state: &Observed) -> Option<i64> {
+  state.0.as_ref().map(|seen| seen.shares)
+}
+
 fn list(state: &Observed) -> Option<&[Named]> {
   state.0.as_ref()?.list.as_deref()
 }
@@ -796,19 +819,19 @@ type Differs = fn(&Observed, &Observed) -> bool;
 
 /// The schedules on which a broken protocol and the real code part: the run of
 /// the broken model, the step at which they do, and how the two states differ.
-const CONTROLS: [(&str, &str, Differs); 14] = [
+const CONTROLS: [(&str, &str, Differs); 17] = [
   ("refusedStaysScheduledTest", "RefuseAgain", |model, real| {
     let bit = |state: &Observed| state.0.as_ref().and_then(|seen| seen.mailboxes["a"].scheduled);
     bit(model) == Some(true) && bit(real) == Some(false)
   }),
   ("refusedKeepsNumberTest", "RefuseAgain", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("refusedLeavesTest", "RefuseAgain", |model, real| waiting(model) == 1 && waiting(real) == 0),
+  ("closedLeavesTheEndTest", "RefuseAgain", |model, real| model.0.is_some() && real.0.is_none()),
   ("noRecheckTest", "Submit", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsNumberTest", "Close", |model, real| waiting(model) == 1 && waiting(real) == 0),
-  ("closeKeepsShareTest", "Close", |model, real| {
-    let shares = |state: &Observed| state.0.as_ref().map(|seen| seen.shares);
-    shares(model) == Some(1) && shares(real) == Some(0)
-  }),
+  ("closeKeepsShareTest", "Close", |model, real| shares(model) == Some(1) && shares(real) == Some(0)),
+  ("guardianUncountedTest", "SendGuardian", |model, real| shares(model) == Some(0) && shares(real) == Some(1)),
+  ("decidesByListTest", "Settle", |model, real| model.0.is_none() && shares(real) == Some(1)),
   ("loserLeavesTest", "RunBox", |model, real| {
     place(model, 11) == Some(&Place::Idle) && place(real, 11) == Some(&Place::InReceive("a".into()))
   }),

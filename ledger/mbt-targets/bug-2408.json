@@ -1,0 +1,18 @@
+{
+  "issue": 2408,
+  "behavior": "期限つきの ask は、質問を作って送る前に、始めるときに期限を1つ予約する。誰も ask を見なくても、future を捨てても、期限で AskTimedOut に決まり、その後の返事は dead letter に1回届く。返事・停止・期限切れ・ask 先の system の終了のどれでも予約は消える（Pekko v2.0.0 AskSupport.scala:717-747 の scheduleOnce と onComplete の cancel、LightArrayRevolverScheduler.scala:188-210）",
+  "spec": "crates/actor/bundle/specs/ask_await.qnt",
+  "module": "ask_await",
+  "run": "unseenExpiryTest",
+  "replay": "ask-await",
+  "evidence": {
+    "operation": "返事をしない宛先へ、手で進める時計と期限のタイマで期限 1 秒の ask を送る。future を一度も見ずに時計を期限の先へ進め、タイマの判定を走らせ、遅れた返事を送ってから、初めて future を poll する",
+    "observation": "ask を始めた時点で予約が1つあり、タイマが走ると0になる。最後の poll は AskTimedOut を返す。変異 start-reserves-nothing は Start の段の予約の数で、settle-forgets-reservation は Reply の段の予約の数で、本物の実装に退けられる",
+    "pending": {
+      "reach": "正の再生 ask-await の通過は CI の URL で埋める",
+      "quint": "負の対照の run armedOnlyOnLookViolatesInvariantTest・replyForgetsReservationViolatesInvariantTest が quint test で通る。CI の記録はまだない",
+      "rust": "再生 ask-await と ask-await-mutants を手元の cargo test で通した。CI の記録はまだない",
+      "before_fix": "直す前の実装では、ask_start_deadline_test の誰も見ない ask の3件（手で回す系・スレッドの系・Tokio）が Ok(\"late\") を返して落ちることを手元で確かめた。CI の記録はない"
+    }
+  }
+}

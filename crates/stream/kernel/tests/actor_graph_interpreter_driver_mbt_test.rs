@@ -49,7 +49,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::{Envelope, Message},
 };
-use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_stream_kernel::{
   async_time::{SharedClock, StageTimerRegistry, TimerHandler, TimerKey},
   kernel::{
@@ -332,12 +332,10 @@ impl Actor for Observed {
   }
 }
 
-type Task = Box<dyn FnOnce() + Send>;
-
 /// The interpreter actor's dispatcher in the replay: each queued task is one mailbox run of at
 /// most one message, so the replay sees which turns are pending and takes them one at a time.
 #[derive(Clone, Default)]
-struct StepExecutor(Arc<Mutex<VecDeque<Task>>>);
+struct StepExecutor(Arc<Mutex<VecDeque<Runnable>>>);
 impl StepExecutor {
   fn pending(&self) -> bool {
     !self.0.lock().unwrap().is_empty()
@@ -345,11 +343,11 @@ impl StepExecutor {
 
   fn step(&self) -> bool {
     let task = self.0.lock().unwrap().pop_front();
-    task.map(|run| run()).is_some()
+    task.map(Runnable::run).is_some()
   }
 }
 impl DispatcherExecutor for StepExecutor {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.lock().unwrap().push_back(task);
     Ok(())
   }
@@ -1083,8 +1081,8 @@ const INLINE: &str = "stream-test.inline-dispatcher";
 
 struct InlineExecutor;
 impl DispatcherExecutor for InlineExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
-    task();
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    task.run();
     Ok(())
   }
 
@@ -1185,7 +1183,10 @@ fn after_delay_graph(m: &Arc<Metrics>) -> GraphInterpreter {
   count_stop(&mut src, None, m.clone());
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(0, Box::new(Discard));
-  sink.set_cancellation_strategy(CancellationStrategy::after_delay(TIMER_DELAY, CancellationStrategy::CompleteStage));
+  sink.set_attributes(&Attributes::cancellation_strategy(CancellationStrategy::after_delay(
+    TIMER_DELAY,
+    CancellationStrategy::CompleteStage,
+  )));
   let metrics = m.clone();
   sink.set_pre_start(move |cx| {
     cx.cancel(IN0, None);
@@ -1388,7 +1389,10 @@ fn delayed_with_post_stop(stopped: &Arc<AtomicBool>) -> GraphInterpreter {
   src.set_out_handler(0, Box::new(TestOut(None, Arc::new(Metrics::default()))));
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(0, Box::new(Discard));
-  sink.set_cancellation_strategy(CancellationStrategy::after_delay(TIMER_DELAY, CancellationStrategy::CompleteStage));
+  sink.set_attributes(&Attributes::cancellation_strategy(CancellationStrategy::after_delay(
+    TIMER_DELAY,
+    CancellationStrategy::CompleteStage,
+  )));
   sink.set_pre_start(|cx| {
     cx.set_keep_going(true);
     Ok(())

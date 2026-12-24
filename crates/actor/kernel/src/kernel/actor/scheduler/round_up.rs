@@ -91,30 +91,3 @@ pub(crate) fn wheel_deadline_rounded(
   let ticks = delay.as_nanos().div_ceil(tick_duration.as_nanos());
   wheel_deadline_for_ticks(origin_nanos, at, ticks, tick_duration)
 }
-
-/// Computes the next `(deadline, expected_run_nanos)` for a `FixedRate` timer
-/// firing at `now`, mirroring Pekko's `LightArrayRevolverScheduler.schedule`:
-/// `drift = now - prev_expected`, `next_delay = max(delay - drift, 1 ns)`
-/// (without `roundUp`). An interval shorter than a tick uses that positive
-/// delay directly, so the executor needs a later clock reading to fire again.
-/// Intervals at least one tick long use `ticks = next_delay / tick_duration` (truncating).
-pub(crate) fn fixed_rate_next_deadline(
-  origin_nanos: i128,
-  now: Duration,
-  delay: Duration,
-  prev_expected_nanos: i128,
-  tick_duration: Duration,
-) -> Option<(Duration, i128)> {
-  let delay_nanos = i128::try_from(delay.as_nanos()).ok()?;
-  let next_expected = prev_expected_nanos.checked_add(delay_nanos)?;
-  let now_nanos = i128::try_from(now.as_nanos()).ok()?;
-  let drift_nanos = now_nanos.saturating_sub(prev_expected_nanos);
-  let raw_next_delay_nanos = delay_nanos.saturating_sub(drift_nanos).max(1) as u128;
-  if delay < tick_duration {
-    let next_delay = Duration::from_nanos(u64::try_from(raw_next_delay_nanos).ok()?);
-    return now.checked_add(next_delay).map(|deadline| (deadline, next_expected));
-  }
-  let ticks = if tick_duration.is_zero() { 0 } else { raw_next_delay_nanos / tick_duration.as_nanos() };
-  let deadline = wheel_deadline_for_ticks(origin_nanos, now, ticks, tick_duration)?;
-  Some((deadline, next_expected))
-}

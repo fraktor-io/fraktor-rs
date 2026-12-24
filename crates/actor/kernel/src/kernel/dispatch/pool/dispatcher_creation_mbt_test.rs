@@ -28,7 +28,7 @@
 //! (`initRacingHost`) are replayed by
 //! tools/no-std-reentry-verify/tests/dispatcher_creation_racing_mbt.rs.
 
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 use core::cell::Cell;
 use core::ptr;
 use core::time::Duration;
@@ -44,7 +44,7 @@ use spin::Mutex;
 use super::{dilated, Rig};
 use crate::kernel::dispatch::pool::PoolAttachment;
 use crate::kernel::sync::Arc;
-use fraktor_actor_port::DispatcherExecutor;
+use fraktor_actor_port::{DispatcherExecutor, Runnable};
 
 /// How long a caller stays in the factory at most, and how long a step may
 /// take to settle.
@@ -204,7 +204,7 @@ impl Callers {
     self.outcomes[caller] = RUNNING;
     self.threads[caller] = Some(thread::spawn(move || {
       CALLER.with(|slot| slot.set(Some(caller)));
-      CallerOutcome::Submitted(dispatcher.execute(Box::new(|| {})).is_ok())
+      CallerOutcome::Submitted(dispatcher.execute(Runnable::new(|| {})).is_ok())
     }));
   }
 

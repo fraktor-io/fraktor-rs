@@ -1,0 +1,13 @@
+{
+  "spec": "crates/edge/kernel/specs/edge_gateway_session.qnt",
+  "source": "crates/edge/adaptor-tokio/tests/tcp_gateway/session_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-edge-adaptor-tokio",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-edge-adaptor-tokio",
+  "target": "tcp_gateway",
+  "test": "session_mbt_test::tcp_gateway_rejects_each_mutant",
+  "job": "quint",
+  "step": "Edge TCP gateway MBT"
+}

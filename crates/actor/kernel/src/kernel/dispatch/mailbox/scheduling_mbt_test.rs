@@ -68,7 +68,7 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 
 use quint_connect::{Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
@@ -301,8 +301,8 @@ impl Pool {
     let pool = DispatcherPool::new(
       vec![Arc::clone(&executor) as Arc<dyn DispatcherExecutor>],
       None,
-      boxed::Box::new(move || {
-        counted.fetch_add(1, Ordering::Relaxed);
+      boxed::Box::new(move |report| {
+        counted.fetch_add(i64::from(report), Ordering::Relaxed);
       }),
     );
     let taken = Arc::new(AtomicI64::new(0));
@@ -311,7 +311,7 @@ impl Pool {
       pool,
       boxed::Box::new(move |_, named| {
         let takes = Arc::clone(&takes);
-        boxed::Box::new(move || {
+        Runnable::new(move || {
           if named.is_some_and(|named| named.claim().is_ok()) {
             takes.fetch_add(1, Ordering::Relaxed);
           }
@@ -327,7 +327,7 @@ impl Pool {
     let taken = self.taken.load(Ordering::Relaxed);
     let ticket = self.executor.tickets.lock().pop_front();
     if let Some(ticket) = ticket {
-      ticket();
+      ticket.run();
     }
     self.taken.load(Ordering::Relaxed) > taken
   }

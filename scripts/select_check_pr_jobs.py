@@ -53,8 +53,14 @@ JOBS: dict[str, Inputs] = {
         KERNEL_SOURCE_TESTS.crates, (*KERNEL_SOURCE_TESTS.paths, "scripts/condition_one_coverage.py")
     ),
     "fsm-timer-scan-coverage": KERNEL_SOURCE_TESTS,
-    # The model compiles the counter's one file with #[path], not the kernel crate.
-    "id-allocator": Inputs(paths=("crates/actor/kernel/src/kernel/id_allocator*.rs", "scripts/issue-263/*")),
+    # The model compiles the files of the two counters with #[path], not the kernel crate.
+    "id-allocator": Inputs(
+        paths=(
+            "crates/actor/kernel/src/kernel/id_allocator*.rs",
+            "crates/actor/kernel/src/kernel/sync/critical_u64*.rs",
+            "scripts/issue-263/*",
+        )
+    ),
     "execution-host-link-check": Inputs(
         frozenset({"fraktor-actor-kernel", "fraktor-actor-port"}), ("tools/execution-host-link-check/*",)
     ),

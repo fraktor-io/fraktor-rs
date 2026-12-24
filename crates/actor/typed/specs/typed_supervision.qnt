@@ -309,11 +309,14 @@ module typed_supervision {
         preRestartCount' = preRestartCount,
         lastAction' = "startFailedPropagate",
       } else if (strategy == "Stop" or backoffLimitReached) all {
+        // `ActorAdapter.preStart` only stops the actor when it has started as
+        // failed (`ActorAdapter.scala:303-311`), so the parent gets `Terminated`
+        // (`child_end_signal.qnt`).
         phase' = "Failed",
         escalated' = false,
-        childFailedSent' = true,
-        parentErrorLogged' = parentLogsTypedFailed,
-        errorLogCount' = errorLogCount + (if (parentLogsTypedFailed) 2 else 1),
+        childFailedSent' = false,
+        parentErrorLogged' = false,
+        errorLogCount' = errorLogCount + 1,
         restartCount' = restartCount,
         windowActive' = windowActive,
         activeChildren' = activeChildren,
@@ -879,7 +882,13 @@ module typed_supervision {
   val typedFailedSuppressesParentErrorLog: bool =
     (phase == "Failed") implies not(parentErrorLogged)
 
+  // The parent gets `ChildFailed` for every actor that failed, except one that
+  // its supervisor stopped because it failed to start.
+  val childFailedSentUnlessStartStopped: bool =
+    childFailedSent == ((phase == "Failed" or phase == "Stopped") and lastAction != "startFailedStop")
+
   val invariant: bool = all {
+    childFailedSentUnlessStartStopped,
     typeMismatchAlwaysEscalates,
     actorErrorWorksWithoutCatcher,
     restartLimitEnforced,
@@ -931,6 +940,11 @@ module typed_supervision {
     initWith("Restart", "ErrA", -1, true, false)
       .then(failOnStart("ErrA", "ActorError"))
       .expect(phase == "Stopped" and escalated and restartCount == 0 and invariant)
+
+  run startFailureUnderStopTerminatesTest =
+    initWith("Stop", "ErrA", -1, true, true)
+      .then(failOnStart("ErrA", "ActorError"))
+      .expect(phase == "Failed" and not(childFailedSent) and not(parentErrorLogged) and errorLogCount == 1 and invariant)
 
   run restartWaitsForChildTest =
     initWith("Restart", "ErrA", 1, true, false)

@@ -380,7 +380,7 @@ impl FlowStage for TcpConnectionStage {
     let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("tcpConnection");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     let outcome = Arc::new(LockCell::new(None));
     let core = SharedCore::new(
       TcpConnectionCore {

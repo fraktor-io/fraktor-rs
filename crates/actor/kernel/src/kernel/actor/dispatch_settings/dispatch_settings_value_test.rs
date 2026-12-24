@@ -211,6 +211,30 @@ fn stash_capacity_falls_back_but_mailbox_capacity_does_not() {
 }
 
 #[test]
+fn a_push_timeout_comes_from_the_section_that_chose_the_mailbox_and_then_from_the_default_mailbox() {
+  let [own, of_dispatcher, of_default] =
+    [1, 2, 3].map(|seconds| PushTimeout::from_duration(Duration::from_secs(seconds)));
+  let section = MailboxDefinition::bounded(1, 0);
+  let mut settings = DispatchSettings::new();
+  settings
+    .define_mailbox(DEFAULT_MAILBOX_ID, section.with_push_timeout(of_default))
+    .define_mailbox("own", section.with_push_timeout(own))
+    .define_mailbox("silent", section)
+    .define_dispatcher("dispatcher", section.with_push_timeout(of_dispatcher));
+  for (dispatcher, mailbox, expected) in [
+    (None, None, of_default),
+    (Some("dispatcher"), None, of_dispatcher),
+    (Some("dispatcher"), Some(""), of_dispatcher),
+    (Some("dispatcher"), Some("own"), own),
+    (Some("dispatcher"), Some("silent"), of_default),
+    (Some("dispatcher"), Some(DEFAULT_MAILBOX_ID), of_default),
+    (Some("dispatcher"), Some("bounded-capacity:1"), PushTimeout::ZERO),
+  ] {
+    assert_eq!(settings.resolve_push_timeout(dispatcher, mailbox), Ok(expected), "{dispatcher:?}, {mailbox:?}");
+  }
+}
+
+#[test]
 fn later_registration_wins_between_definition_and_alias() {
   // A name is either a definition or an alias: defining a name drops
   // its alias, and aliasing a name drops its definition, in both

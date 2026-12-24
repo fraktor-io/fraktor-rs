@@ -15,11 +15,9 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The inbound side of one Artery TCP connection (`ArteryTcpTransport.scala:329-360`,
-//! `Handshake.scala:242-335`).
+//! `ArteryTransport.scala:961-969,981-992`, `Handshake.scala:242-335`).
 
-use core::mem;
-
-use alloc::{string::String, vec::Vec};
+use alloc::vec::Vec;
 
 use fraktor_remote_kernel_domain::{
   envelope_header::ControlManifest,
@@ -27,46 +25,29 @@ use fraktor_remote_kernel_domain::{
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort};
 
-use super::{ConnectionError, ReplyRoute};
+use super::{ConnectionError, InboundEvent, InboundMessage, ReplyRoute};
 use crate::kernel::{
-  compression::InboundCompression,
   control::ControlCodec,
-  envelope::{EnvelopeDecoder, EnvelopeError, InboundEnvelope},
+  envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, InboundEnvelope},
   framing::{ChunkOutcome, TcpFramingDecoder},
   handshake::{ArteryAssociation, HandshakeOutlet},
-  quarantine::{InboundQuarantinedHandler, ThisActorSystemQuarantinedEvent},
+  quarantine::InboundQuarantinedHandler,
 };
 
-/// Cuts frames from one inbound connection, decodes their envelopes, runs the inbound handshake
-/// of the association, and hands the `Quarantined` control notices of its known peer to
-/// [`InboundQuarantinedHandler`] and its user envelopes to the caller.
+/// Cuts frames from one inbound connection, decodes them, runs the inbound handshake of the
+/// association, and checks the origin of every other message before it is handled or delivered.
 #[derive(Debug)]
 pub struct InboundConnection<S> {
   serializer: S,
   framing: TcpFramingDecoder,
   envelopes: EnvelopeDecoder,
-  quarantined_events: Vec<ThisActorSystemQuarantinedEvent>,
 }
 
 impl<S> InboundConnection<S> {
   /// Accepts the configured magics and frame limits and decodes user messages with `serializer`.
   #[must_use]
   pub fn new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self {
-    Self {
-      serializer,
-      framing: TcpFramingDecoder::new(accepted, limits),
-      envelopes: EnvelopeDecoder::new(),
-      quarantined_events: Vec::new(),
-    }
-  }
-
-  /// Takes all [`ThisActorSystemQuarantinedEvent`] notices published by inbound `Quarantined`
-  /// control frames since the last call (`ArteryTransport.scala:591-599`).
-  ///
-  /// Pekko publishes each event at once: take and publish them after every [`Self::receive`].
-  #[must_use]
-  pub fn take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent> {
-    mem::take(&mut self.quarantined_events)
+    Self { serializer, framing: TcpFramingDecoder::new(accepted, limits), envelopes: EnvelopeDecoder::new() }
   }
 
   /// Accepts the configured magics with the default Artery frame limits and decodes user messages
@@ -76,29 +57,41 @@ impl<S> InboundConnection<S> {
     Self::new(accepted, FrameLimits::DEFAULT, serializer)
   }
 
-  /// Reads frames and replies to handshakes through `reply`. For each admitted user frame,
-  /// resolves its manifest in the association's table for the peer and passes the original envelope
-  /// and decoded message to `deliver` once. Literal manifests bypass the table.
+  /// Reads frames and replies to handshakes through `reply`. For each user frame, resolves its
+  /// sender, recipient, and manifest in the association's tables for the peer and decodes the
+  /// message. Literal paths and manifests bypass the tables. Ids of any other origin are unknown, and
+  /// so are ids on the control and large streams, which have no tables
+  /// (`ArteryTcpTransport.scala:398`, `ArteryTransport.scala:977-979`).
   ///
-  /// An unknown manifest or a rejected payload goes to `dropped`, then reading continues
-  /// with the next frame (`Codecs.scala:462-489,671-711`). A compression table the peer advertises on
-  /// the control stream is installed and acknowledged through `reply`. Other Artery control messages
-  /// are reserved for the control pipeline (`ArteryTcpTransport.scala:358-360`).
+  /// Messages take the order of Pekko's stages (`ArteryTransport.scala:961-969,981-992`): decoding, the
+  /// handshake, the checks of the origin, and then the control messages or the delivery. The
+  /// serializer therefore also reads payloads of origins that are not admitted. `events` gets, at once
+  /// and in the order of the frames:
+  ///
+  /// - [`InboundEvent::Dropped`] for an unknown actor ref or manifest or a rejected payload, whatever
+  ///   its origin (`Codecs.scala:430-487,671-711`). Reading continues with the next frame.
+  /// - [`InboundEvent::Refused`] for every other message, except those of the handshake, whose origin
+  ///   is unknown or quarantined.
+  /// - [`InboundEvent::Delivered`] for a user message.
+  /// - [`InboundEvent::ThisActorSystemQuarantined`] for a `Quarantined` that names this system.
+  ///
+  /// A compression table that the peer advertises is installed and acknowledged through `reply`.
+  /// `Quarantined` and compression messages have an effect on the control stream only, where Pekko
+  /// attaches their observer (`ArteryTransport.scala:981-992`).
   ///
   /// # Errors
   ///
   /// The [`ConnectionError`] of the framing stage, which tears the connection down.
-  pub fn receive<M, O, T, C>(
+  pub fn receive<M, U, O, T, C>(
     &mut self,
     bytes: &[u8],
-    association: &mut ArteryAssociation<M, O, T, C>,
+    association: &mut ArteryAssociation<U, O, T, C>,
     mut reply: impl ReplyRoute<O>,
-    mut deliver: impl FnMut(&InboundEnvelope, M),
-    mut dropped: impl FnMut(EnvelopeError),
+    mut events: impl FnMut(InboundEvent<'_, M>),
   ) -> Result<(), ConnectionError>
   where
     S: RemoteSerializerPort<M>,
-    O: HandshakeOutlet<M>,
+    O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
@@ -110,10 +103,10 @@ impl<S> InboundConnection<S> {
       let Some(frame) = self.framing.poll_frame().map_err(ConnectionError::Framing)? else {
         return Ok(());
       };
-      let control = frame.stream == StreamId::Control;
+      let stream = frame.stream;
       let buffer: Vec<u8> = frame.bytes.to_vec();
-      if let Err(error) = self.dispatch(buffer, control, association, &mut reply, &mut deliver) {
-        dropped(error);
+      if let Err(error) = self.dispatch(buffer, stream, association, &mut reply, &mut events) {
+        events(InboundEvent::Dropped(error));
       }
       self.framing.consume_frame().map_err(ConnectionError::Framing)?;
     }
@@ -127,17 +120,17 @@ impl<S> InboundConnection<S> {
     self.framing.end_of_input().map_err(ConnectionError::Framing)
   }
 
-  fn dispatch<M, O, T, C>(
+  fn dispatch<M, U, O, T, C>(
     &mut self,
     buffer: Vec<u8>,
-    control: bool,
-    association: &mut ArteryAssociation<M, O, T, C>,
+    stream: StreamId,
+    association: &mut ArteryAssociation<U, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
-    deliver: &mut impl FnMut(&InboundEnvelope, M),
+    events: &mut impl FnMut(InboundEvent<'_, M>),
   ) -> Result<(), EnvelopeError>
   where
     S: RemoteSerializerPort<M>,
-    O: HandshakeOutlet<M>,
+    O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
@@ -145,74 +138,112 @@ impl<S> InboundConnection<S> {
       | Ok(()) => self.envelopes.decode(),
       | Err(_) => Err(EnvelopeError::NothingToDecode),
     };
-    let mut quarantined_events = Vec::new();
     let handled = decoded.and_then(|envelope| {
-      Self::handle(
-        envelope,
-        control,
-        association,
-        reply,
-        |event| quarantined_events.push(event),
-        |user, manifests| {
-          let message = user.deserialize(&self.serializer, manifests)?;
-          deliver(user, message);
-          Ok(())
-        },
-      )
+      let serializer = &self.serializer;
+      Self::handle(envelope, stream, association, reply, events, |user, manifest| {
+        user.deserialize(serializer, manifest)
+      })
     });
-    self.quarantined_events.extend(quarantined_events);
     self.envelopes.finish_delivery();
     handled
   }
 
-  fn handle<M, O, T, C>(
-    envelope: &InboundEnvelope,
-    control: bool,
-    association: &mut ArteryAssociation<M, O, T, C>,
+  fn handle<M, U, O, T, C>(
+    envelope: &mut InboundEnvelope,
+    stream: StreamId,
+    association: &mut ArteryAssociation<U, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
-    on_quarantined: impl FnOnce(ThisActorSystemQuarantinedEvent),
-    deliver: impl FnOnce(&InboundEnvelope, &mut InboundCompression<String>) -> Result<(), EnvelopeError>,
+    events: &mut impl FnMut(InboundEvent<'_, M>),
+    deserialize: impl FnOnce(&InboundEnvelope, &str) -> Result<M, EnvelopeError>,
   ) -> Result<(), EnvelopeError>
   where
-    O: HandshakeOutlet<M>,
+    O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
-    match ControlCodec::decode(envelope)? {
-      | Some(message) => {
-        if association.receive_handshake(message, control) {
-          // Handshake.scala:278-285: completeHandshake, then sendControl.
-          if let Some(response) = association.complete_handshake() {
-            reply.send(association.outlet_mut(), response);
-          }
-          association.finish_callback();
+    let control = stream == StreamId::Control;
+    let header = envelope.header();
+    let origin_uid = header.origin_uid;
+    let user = header.serializer != ControlManifest::ARTERY_SERIALIZER;
+    if let (false, StreamId::Ordinary, HeaderRef::Literal(manifest)) = (user, stream, &header.manifest) {
+      // The decoder counts before the handshake stage sees the frame (`Codecs.scala:488-503`).
+      if let Some(compression) = association.admitted_compression(origin_uid) {
+        compression.hit_manifest(manifest);
+      }
+    }
+    let message = if user {
+      InboundMessage::User(Self::decode_user(envelope, stream, association, deserialize)?)
+    } else if let Some(message) = ControlCodec::decode(envelope)? {
+      if association.receive_handshake(message, control) {
+        // Handshake.scala:278-285: completeHandshake, then sendControl.
+        if let Some(response) = association.complete_handshake() {
+          reply.send(association.outlet_mut(), response);
+        }
+        association.finish_callback();
+      }
+      return Ok(());
+    } else if let Some(quarantined) = ControlCodec::decode_quarantined(envelope)? {
+      InboundMessage::Quarantined(quarantined)
+    } else if let Some(message) = ControlCodec::decode_compression(envelope)? {
+      InboundMessage::Compression(message)
+    } else {
+      return Ok(());
+    };
+    if let Some(origin) = association.state().refusal(origin_uid) {
+      events(InboundEvent::Refused { envelope, message, origin });
+      return Ok(());
+    }
+    match message {
+      | InboundMessage::User(message) => events(InboundEvent::Delivered { envelope, message }),
+      | InboundMessage::Quarantined(notice) if control => {
+        let handler = InboundQuarantinedHandler::new(association.local().clone());
+        handler.handle_with(&notice, |event| events(InboundEvent::ThisActorSystemQuarantined(event)));
+      },
+      | InboundMessage::Compression(message) if control => {
+        if let Some(ack) = association.receive_compression(origin_uid, message) {
+          reply.send_compression(association.outlet_mut(), &ack);
         }
       },
-      | None => {
-        if control {
-          if let Some(quarantined) = ControlCodec::decode_quarantined(envelope)? {
-            // The origin is checked after decoding and before the observer
-            // (`ArteryTransport.scala:981-992`).
-            if association.admit_user(envelope.header().origin_uid) {
-              let handler = InboundQuarantinedHandler::new(association.local().clone());
-              handler.handle_with(&quarantined, on_quarantined);
-            }
-            return Ok(());
-          }
-          if let Some(message) = ControlCodec::decode_compression(envelope)? {
-            if let Some(ack) = association.receive_compression(envelope.header().origin_uid, message) {
-              reply.send_compression(association.outlet_mut(), &ack);
-            }
-            return Ok(());
-          }
-        }
-        if envelope.header().serializer != ControlManifest::ARTERY_SERIALIZER {
-          if let Some(compression) = association.admitted_compression(envelope.header().origin_uid) {
-            deliver(envelope, compression.manifests_mut().inbound_mut())?;
-          }
-        }
-      },
+      | InboundMessage::Quarantined(_) | InboundMessage::Compression(_) => {},
     }
     Ok(())
+  }
+
+  /// Resolves the ids of a user message, counts what it carries, and decodes it.
+  fn decode_user<M, U, O, T, C>(
+    envelope: &mut InboundEnvelope,
+    stream: StreamId,
+    association: &mut ArteryAssociation<U, O, T, C>,
+    deserialize: impl FnOnce(&InboundEnvelope, &str) -> Result<M, EnvelopeError>,
+  ) -> Result<M, EnvelopeError>
+  where
+    O: HandshakeOutlet<U>,
+    T: RemoteTimerPort,
+    C: RemoteClockPort,
+  {
+    let origin_uid = envelope.header().origin_uid;
+    // The control and large streams decode with `NoInboundCompressions`: they neither resolve ids nor
+    // count hits (`InboundCompressions.scala:615-633`).
+    let mut compression = match stream {
+      | StreamId::Ordinary => association.admitted_compression(origin_uid),
+      | StreamId::Control | StreamId::Large => None,
+    };
+    if let Some(tables) = compression.as_deref_mut() {
+      tables.look_up(envelope.header());
+    }
+    // Both tables are read before the message is dropped, as each may switch on its first use.
+    let actor_refs =
+      envelope.resolve_actor_refs(compression.as_deref_mut().map(|tables| tables.actor_refs_mut().inbound_mut()));
+    let manifest =
+      envelope.resolve_manifest(compression.as_deref_mut().map(|tables| tables.manifests_mut().inbound_mut()));
+    actor_refs?;
+    let manifest = manifest?;
+    if let Some(compression) = compression {
+      for path in [envelope.sender(), envelope.recipient()].into_iter().flatten() {
+        compression.hit_actor_ref(path);
+      }
+      compression.hit_manifest(&manifest);
+    }
+    deserialize(envelope, &manifest)
   }
 }

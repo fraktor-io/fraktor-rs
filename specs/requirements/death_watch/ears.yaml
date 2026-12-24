@@ -30,11 +30,12 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:168-192
   - id: EARS-DW-004
     parent: SRS-DW-002
-    pattern: state_driven
-    text: While an actor is in the stopping or stopped state, the actor shall keep its watch target set and undelivered termination notice reservations empty and shall send unwatch to its watch targets.
+    pattern: event_driven
+    text: When an actor begins to stop and again when it completes stopping, the actor shall send unwatch to its watch targets and shall empty its watch target set and undelivered termination notice reservations.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-212
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:166-181
   - id: EARS-DW-005
     parent: SRS-DW-002
@@ -154,3 +155,19 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:194-213
       - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-62
       - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:668-677
+  - id: EARS-DW-019
+    parent: SRS-DW-001
+    pattern: event_driven
+    text: When a watch or an unwatch is requested from outside the watcher's own run, the system shall send the request to the watcher as a system message, and the watcher shall register or cancel the watch in its own run.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:620-627
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:183-216
+  - id: EARS-DW-020
+    parent: SRS-DW-005
+    pattern: event_driven
+    text: When a watch message waits in the mailbox of its target behind the stop message, the system shall answer the watcher from deadLetters with a termination notice that does not confirm the target's existence.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-368
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:717-724

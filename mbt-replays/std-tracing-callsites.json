@@ -1,0 +1,19 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/std_tracing_callsites.qnt",
+  "source": "crates/actor/adaptor-std/src/tracing_callsites/runtime_callsite_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/tracing_callsites/runtime_callsite.rs"
+  ],
+  "role": "positive",
+  "negative_controls": [
+    "std-tracing-callsites-mutants"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-std",
+  "target": "fraktor_actor_adaptor_std",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "tracing_callsites::runtime_callsite::tests::runtime_callsite_mbt_test::std_tracing_callsites_match_quint_spec"
+}

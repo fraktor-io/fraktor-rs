@@ -14,24 +14,27 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The order of the stages that a `Quarantined` takes through an inbound connection: tests over the
-//! wire and the replay of `specs/remote_quarantine_notice.qnt`.
+//! The order of the stages that `Quarantined` and the tables for compression take through an inbound
+//! connection: tests over the wire and the replay of `specs/remote_quarantine_notice.qnt`.
 
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::CompressionMessage,
-  connection::{InboundConnection, OwnControlLane},
+  compression::{CompressionMessage, CompressionTable, TableKind},
+  connection::{InboundConnection, InboundEvent, InboundMessage, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::EnvelopeError,
   handshake::{
     ArteryAssociation, AssociationState, ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply,
-    HandshakeTransportSettings, OutboundItem,
+    HandshakeTransportSettings, OutboundItem, RefusedOrigin,
   },
   quarantine::{Quarantined, ThisActorSystemQuarantinedEvent},
 };
-use fraktor_remote_kernel_domain::framing::{FrameLength, StreamId, TcpMagic};
+use fraktor_remote_kernel_domain::{
+  compression_table::TableVersion,
+  framing::{FrameLength, StreamId, TcpMagic},
+};
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
 use quint_connect::{
@@ -44,7 +47,7 @@ const LOCAL_UID: u64 = 1;
 const PEER: u64 = 10;
 const OTHER_UID: u64 = 20;
 
-/// The control stream of these tests carries no user message.
+/// No stream of these tests carries a user message.
 struct NoUserMessages;
 
 impl RemoteSerializerPort<()> for NoUserMessages {
@@ -67,16 +70,21 @@ impl RemoteSerializerPort<()> for NoUserMessages {
   }
 }
 
-struct Discard;
+/// Counts the tables that this system acknowledged.
+#[derive(Default)]
+struct Acknowledged(usize);
 
-impl HandshakeOutlet<()> for Discard {
+impl HandshakeOutlet<()> for Acknowledged {
   fn push(&mut self, _: OutboundItem<()>) {}
 }
 
-impl ControlSender for Discard {
+impl ControlSender for Acknowledged {
   fn send_control(&mut self, _: HandshakeReply) {}
 
-  fn send_compression(&mut self, _: &CompressionMessage) {}
+  fn send_compression(&mut self, message: &CompressionMessage) {
+    assert!(matches!(message, CompressionMessage::Ack { .. }), "{message:?}");
+    self.0 += 1;
+  }
 }
 
 fn address(system: &str, port: u16) -> Address {
@@ -91,10 +99,22 @@ fn peer(uid: u64) -> UniqueAddress {
   UniqueAddress::new(address("peer", 2552), uid)
 }
 
-/// The local system with the control stream of one peer.
+const STREAMS: [StreamId; 3] = [StreamId::Control, StreamId::Ordinary, StreamId::Large];
+
+/// What one frame led to.
+#[derive(Debug, Default, PartialEq)]
+struct Received {
+  events: Vec<ThisActorSystemQuarantinedEvent>,
+  refused: Vec<(InboundMessage<()>, u64, RefusedOrigin)>,
+  dropped: Vec<EnvelopeError>,
+  acknowledged: usize,
+}
+
+/// The local system with the streams of one peer.
 struct System {
-  association: ArteryAssociation<(), Discard, FakeTimer, FakeClock>,
-  control: InboundConnection<NoUserMessages>,
+  association: ArteryAssociation<(), Acknowledged, FakeTimer, FakeClock>,
+  streams: [InboundConnection<NoUserMessages>; 3],
+  tables: u8,
 }
 
 impl System {
@@ -105,48 +125,69 @@ impl System {
       address("peer", 2552),
       HandshakeTransportSettings::DEFAULT.lane(StreamId::Control),
       AssociationState::new(),
-      Discard,
+      Acknowledged::default(),
       FakeTimer::new(clock.clone()),
       clock,
     );
-    let control = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], NoUserMessages);
-    let mut system = Self { association, control };
-    system.receive(&TcpMagic::DEFAULT.connection_header(StreamId::Control));
+    let streams = STREAMS.map(|_| InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], NoUserMessages));
+    let mut system = Self { association, streams, tables: 0 };
+    for stream in STREAMS {
+      assert_eq!(system.receive_on(stream, &TcpMagic::DEFAULT.connection_header(stream)), Received::default());
+    }
     system
   }
 
-  fn receive(&mut self, bytes: &[u8]) {
-    assert_eq!(self.receive_reporting(bytes), Vec::new(), "every frame decodes");
-  }
-
-  /// Receives `bytes` and returns why frames were dropped.
-  fn receive_reporting(&mut self, bytes: &[u8]) -> Vec<EnvelopeError> {
-    let mut errors = Vec::new();
-    self
-      .control
-      .receive(
-        bytes,
-        &mut self.association,
-        OwnControlLane,
-        |_, ()| panic!("no user message was sent"),
-        |error| errors.push(error),
-      )
+  fn receive_on(&mut self, stream: StreamId, bytes: &[u8]) -> Received {
+    let connection = STREAMS.iter().position(|&known| known == stream).expect("one of the streams");
+    let mut received = Received::default();
+    let before = self.association.outlet().0;
+    self.streams[connection]
+      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { .. } => panic!("no user message was sent"),
+        | InboundEvent::Refused { envelope, message, origin } => {
+          received.refused.push((message, envelope.header().origin_uid, origin));
+        },
+        | InboundEvent::Dropped(error) => received.dropped.push(error),
+        | InboundEvent::ThisActorSystemQuarantined(event) => received.events.push(event),
+      })
       .expect("well-formed framing");
-    errors
+    received.acknowledged = self.association.outlet().0 - before;
+    received
   }
 
   fn handshake(&mut self, uid: u64) {
     let request = HandshakeMessage::Request(HandshakeReq::new(peer(uid), address("local", 2551)));
-    self.receive(&ControlCodec::encode(&request, uid).expect("an encodable request"));
+    let frame = ControlCodec::encode(&request, uid).expect("an encodable request");
+    assert_eq!(self.receive_on(StreamId::Control, &frame), Received::default());
     assert_eq!(self.association.state().peer_uid(), Some(uid));
   }
 
-  /// Receives a `Quarantined` of `origin` that names `to`, and takes what was published.
-  fn notice(&mut self, origin: u64, to: UniqueAddress) -> Vec<ThisActorSystemQuarantinedEvent> {
-    let notice = Quarantined::new(peer(origin), to);
-    self.receive(&ControlCodec::encode_quarantined(&notice, origin).expect("an encodable notice"));
-    self.control.take_quarantined_events()
+  /// Receives a `Quarantined` of `origin` that names `to`.
+  fn notice(&mut self, origin: u64, stream: StreamId, to: UniqueAddress) -> Received {
+    self.receive_on(stream, &frame_of(&Quarantined::new(peer(origin), to), origin))
   }
+
+  /// Receives a table of `origin` that is newer than all before it.
+  fn table(&mut self, origin: u64, stream: StreamId) -> (CompressionMessage, Received) {
+    self.tables += 1;
+    let version = TableVersion::new(self.tables).expect("a valid version");
+    let table = CompressionTable::new(LOCAL_UID, version, vec![("m".to_owned(), 0)]);
+    let message = CompressionMessage::Advertisement { kind: TableKind::Manifest, from: peer(origin), table };
+    let frame = ControlCodec::encode_compression(&message, origin).expect("an encodable table");
+    (message, self.receive_on(stream, &frame))
+  }
+}
+
+fn frame_of(notice: &Quarantined, origin: u64) -> Vec<u8> {
+  ControlCodec::encode_quarantined(notice, origin).expect("an encodable notice")
+}
+
+fn published(event: ThisActorSystemQuarantinedEvent) -> Received {
+  Received { events: vec![event], ..Received::default() }
+}
+
+fn refused(message: InboundMessage<()>, uid: u64, origin: RefusedOrigin) -> Received {
+  Received { refused: vec![(message, uid, origin)], ..Received::default() }
 }
 
 fn event_of(origin: u64) -> ThisActorSystemQuarantinedEvent {
@@ -173,33 +214,46 @@ fn the_observer_comes_after_the_origin_checks() {
     system.handshake(PEER);
     system
   };
-  for (case, mut system, origin, seen) in [
-    ("new", new(), PEER, false),
-    ("known", known(), PEER, true),
-    ("known, other UID", known(), OTHER_UID, false),
-    ("quarantined", quarantined(), PEER, false),
-    ("quarantined, handshake", quarantined_again_known(), PEER, false),
+  for (case, mut system, origin, refusal) in [
+    ("new", new(), PEER, Some(RefusedOrigin::Unknown)),
+    ("known", known(), PEER, None),
+    ("known, other UID", known(), OTHER_UID, Some(RefusedOrigin::Unknown)),
+    ("quarantined", quarantined(), PEER, Some(RefusedOrigin::Quarantined)),
+    ("quarantined, handshake", quarantined_again_known(), PEER, Some(RefusedOrigin::Quarantined)),
   ] {
-    let expected = if seen { vec![event_of(origin)] } else { Vec::new() };
-    assert_eq!(system.notice(origin, this_system()), expected, "{case}");
-    assert_eq!(system.control.take_quarantined_events(), Vec::new(), "{case}: an event is taken once");
+    for stream in STREAMS {
+      let observed = stream == StreamId::Control;
+      let notice = InboundMessage::Quarantined(Quarantined::new(peer(origin), this_system()));
+      let expected = match refusal {
+        | Some(reason) => refused(notice, origin, reason),
+        | None if observed => published(event_of(origin)),
+        | None => Received::default(),
+      };
+      assert_eq!(system.notice(origin, stream, this_system()), expected, "{case} on {stream:?}");
+
+      let (table, received) = system.table(origin, stream);
+      let expected = match refusal {
+        | Some(reason) => refused(InboundMessage::Compression(table), origin, reason),
+        | None => Received { acknowledged: usize::from(observed), ..Received::default() },
+      };
+      assert_eq!(received, expected, "a table: {case} on {stream:?}");
+    }
   }
 }
 
-/// Decoding comes first, so a payload that does not decode is reported whatever its origin.
+/// The envelope decoder checks the payload of a control message, before the handshake and the origin are
+/// looked at.
 #[test]
-fn a_notice_is_decoded_before_its_origin_is_checked() {
-  let mut frame =
-    ControlCodec::encode_quarantined(&Quarantined::new(peer(PEER), this_system()), PEER).expect("an encodable notice");
+fn the_envelope_decoder_drops_a_control_payload_that_does_not_decode() {
+  let mut frame = frame_of(&Quarantined::new(peer(PEER), this_system()), PEER);
   frame.pop();
   let length = u32::try_from(frame.len() - FrameLength::WIDTH).expect("a short frame");
   frame[..FrameLength::WIDTH].copy_from_slice(&FrameLength::encode_header(length));
 
   let mut system = System::new();
   for case in ["new", "known"] {
-    let errors = system.receive_reporting(&frame);
-    assert_eq!(errors, [EnvelopeError::InvalidControlPayload], "{case}");
-    assert_eq!(system.control.take_quarantined_events(), Vec::new(), "{case}");
+    let expected = Received { dropped: vec![EnvelopeError::InvalidControlPayload], ..Received::default() };
+    assert_eq!(system.receive_on(StreamId::Control, &frame), expected, "{case}");
     system.handshake(PEER);
   }
 }
@@ -212,9 +266,13 @@ fn the_origin_is_the_uid_of_the_envelope() {
   system.handshake(PEER);
   for (envelope, message, seen) in [(PEER, OTHER_UID, true), (OTHER_UID, PEER, false)] {
     let notice = Quarantined::new(peer(message), this_system());
-    system.receive(&ControlCodec::encode_quarantined(&notice, envelope).expect("an encodable notice"));
-    let expected = if seen { vec![event_of(message)] } else { Vec::new() };
-    assert_eq!(system.control.take_quarantined_events(), expected, "envelope {envelope}, message {message}");
+    let received = system.receive_on(StreamId::Control, &frame_of(&notice, envelope));
+    let expected = if seen {
+      published(event_of(message))
+    } else {
+      refused(InboundMessage::Quarantined(notice), envelope, RefusedOrigin::Unknown)
+    };
+    assert_eq!(received, expected, "envelope {envelope}, message {message}");
   }
 }
 
@@ -227,8 +285,8 @@ fn the_observer_publishes_for_this_system_only() {
     (UniqueAddress::new(address("other", 2551), LOCAL_UID), false),
     (this_system(), true),
   ] {
-    let expected = if seen { vec![event_of(PEER)] } else { Vec::new() };
-    assert_eq!(system.notice(PEER, to.clone()), expected, "{to:?}");
+    let expected = if seen { published(event_of(PEER)) } else { Received::default() };
+    assert_eq!(system.notice(PEER, StreamId::Control, to.clone()), expected, "{to:?}");
   }
 }
 
@@ -295,6 +353,28 @@ fn pick<'de, T: Deserialize<'de>>(step: &Step, name: &str) -> T {
   T::deserialize(value.clone()).expect("a UID or a target")
 }
 
+fn stream(step: &Step, name: &str) -> StreamId {
+  match pick::<String>(step, name).as_str() {
+    | "control" => StreamId::Control,
+    | "ordinary" => StreamId::Ordinary,
+    | "large" => StreamId::Large,
+    | other => panic!("the driver does not know the stream `{other}`"),
+  }
+}
+
+/// The word of the spec for what one message led to.
+fn outcome_of(received: &Received) -> &'static str {
+  assert_eq!(received.dropped, [], "the message decodes");
+  match (received.events.as_slice(), received.refused.as_slice(), received.acknowledged) {
+    | ([], [], 0) => "ignored",
+    | ([_], [], 0) => "published",
+    | ([], [], 1) => "applied",
+    | ([], [(_, _, RefusedOrigin::Unknown)], 0) => "unknown",
+    | ([], [(_, _, RefusedOrigin::Quarantined)], 0) => "quarantined",
+    | _ => panic!("one message led to {received:?}"),
+  }
+}
+
 impl Driver for NoticeDriver {
   type State = ComparedState;
 
@@ -302,11 +382,19 @@ impl Driver for NoticeDriver {
     let action = step.action_taken.as_str();
     self.log.actions.borrow_mut().insert(action.to_owned());
     action.clone_into(&mut self.log.action.borrow_mut());
-    self.outcome = "none";
-    match action {
-      | init if init.starts_with("init") => self.system = System::new(),
-      | "receiveHandshake" => self.system.handshake(pick(step, "handshakeUid")),
-      | "quarantinePeer" => self.system.association.quarantine_peer(),
+    self.outcome = match action {
+      | init if init.starts_with("init") => {
+        self.system = System::new();
+        "none"
+      },
+      | "receiveHandshake" => {
+        self.system.handshake(pick(step, "handshakeUid"));
+        "none"
+      },
+      | "quarantinePeer" => {
+        self.system.association.quarantine_peer();
+        "none"
+      },
       | "receiveNotice" => {
         let to = match pick::<String>(step, "target").as_str() {
           | "thisSystem" => this_system(),
@@ -315,17 +403,14 @@ impl Driver for NoticeDriver {
           | other => panic!("the driver does not know the target `{other}`"),
         };
         let origin = pick(step, "noticeUid");
-        self.outcome = match self.system.notice(origin, to).as_slice() {
-          | [] => "ignored",
-          | [event] => {
-            assert_eq!(event, &event_of(origin));
-            "published"
-          },
-          | events => panic!("one notice led to {events:?}"),
-        };
+        outcome_of(&self.system.notice(origin, stream(step, "noticeStream"), to))
+      },
+      | "receiveTable" => {
+        let (_, received) = self.system.table(pick(step, "tableUid"), stream(step, "tableStream"));
+        outcome_of(&received)
       },
       | other => panic!("the driver does not know the action `{other}`"),
-    }
+    };
     Ok(())
   }
 }
@@ -356,26 +441,35 @@ fn remote_quarantine_notice_matches_quint_spec() {
   if let Err(error) = outcome {
     panic!("`{}` diverges on {:?}: {error:#}", log.action.borrow(), log.compared.borrow());
   }
-  let expected = ["init", "quarantinePeer", "receiveHandshake", "receiveNotice"];
+  let expected = ["init", "quarantinePeer", "receiveHandshake", "receiveNotice", "receiveTable"];
   assert_eq!(*log.actions.borrow(), expected.map(str::to_owned).into());
 }
 
-/// Every walk below breaks one rule. The replay must stop at a notice, and only on its outcome.
+/// Every walk below breaks one rule. The replay must stop at a message the rule is about, and only on its
+/// outcome.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_quarantine_notice_rejects_each_mutant() {
-  for (mutant, implementation, spec) in [
-    ("initBreaksKnownOriginRule", "ignored", "published"),
-    ("initBreaksQuarantineRule", "ignored", "published"),
-    ("initBreaksTargetRule", "ignored", "published"),
-    ("initBreaksPublication", "published", "ignored"),
+  let any = ["receiveNotice", "receiveTable"].as_slice();
+  let notice = ["receiveNotice"].as_slice();
+  let seen = ["published", "applied"].as_slice();
+  let refused = ["unknown", "quarantined"].as_slice();
+  for (mutant, actions, implementation, spec) in [
+    ("initBreaksKnownOriginRule", any, ["unknown"].as_slice(), ["published", "applied", "ignored"].as_slice()),
+    ("initBreaksQuarantineRule", any, &["quarantined"], &["published", "applied", "ignored"]),
+    ("initBreaksTargetRule", notice, &["ignored"], &["published"]),
+    ("initBreaksPublication", notice, &["published"], &["ignored"]),
+    ("initBreaksStreamRule", any, &["ignored"], seen),
+    ("initBreaksRefusal", any, refused, &["ignored"]),
+    ("initBreaksReason", any, &["quarantined"], &["unknown"]),
   ] {
     let (outcome, log) = replay(mutant);
     assert!(outcome.is_err(), "`{mutant}` agrees with the implementation");
-    assert_eq!(*log.action.borrow(), "receiveNotice", "`{mutant}`");
+    assert!(actions.contains(&log.action.borrow().as_str()), "`{mutant}` diverges at {:?}", log.action.borrow());
     let compared = log.compared.borrow();
     let (actual, expected) = compared.as_ref().expect("the replay compared a state");
-    assert_eq!((actual.outcome.as_str(), expected.outcome.as_str()), (implementation, spec), "`{mutant}`");
+    let outcomes = (actual.outcome.as_str(), expected.outcome.as_str());
+    assert!(implementation.contains(&outcomes.0) && spec.contains(&outcomes.1), "`{mutant}` diverges on {outcomes:?}");
     assert_eq!((actual.peer, &actual.retired), (expected.peer, &expected.retired), "`{mutant}`");
   }
 }

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/reentrant_lock.qnt",
+  "source": "crates/actor/kernel/src/kernel/sync/reentrant_cell_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::sync::reentrant_cell::tests::reentrant_cell_mbt_test::reentrant_lock_mbt_rejects_each_mutant"
+}

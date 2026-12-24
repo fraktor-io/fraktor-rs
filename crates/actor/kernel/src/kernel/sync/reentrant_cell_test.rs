@@ -14,26 +14,207 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::kernel::tests::dilated;
+use crate::kernel::tests::{dilated, finishes_within, CondvarSignal};
 use std::{
+  boxed::Box,
+  cell::{Cell, RefCell},
   panic::{self, AssertUnwindSafe},
+  rc::Rc,
+  string::String,
   sync::{mpsc, Arc},
-  thread,
-  time::Duration,
+  thread::{self, JoinHandle},
+  thread_local,
+  time::{Duration, Instant},
   vec,
   vec::Vec,
 };
 
-use super::ReentrantCell;
-use crate::kernel::sync::{OwnerRecord, SpinLockFactory};
-use fraktor_actor_port::sync::LockFactory;
+use super::{Entered, ReentrantCell};
+use crate::kernel::sync::SpinLockFactory;
+use fraktor_actor_port::{execution_host, sync::LockFactory, ExecutionHost, PanicPayload, WakeSignal};
 
 use core::mem;
+
+mod reentrant_cell_mbt_test;
+
 const PATIENCE: Duration = Duration::from_secs(5);
 const WINDOW: Duration = Duration::from_millis(100);
+const FAR_AWAY: Duration = Duration::from_secs(3600);
+
+/// The host of the test binary, but each thread may give its waits a clock and
+/// signals of its own, or lose its name.
+struct StagedHost;
+
+/// The clock and the signals of one thread's waits.
+trait Waits {
+  fn wait_time(&self) -> Option<Duration>;
+
+  fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>>;
+}
+
+thread_local! {
+  static HAS_NAME: Cell<bool> = const { Cell::new(true) };
+  static WAITS: RefCell<Option<Rc<dyn Waits>>> = const { RefCell::new(None) };
+}
+
+impl ExecutionHost for StagedHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    execution_host().catch(body)
+  }
+
+  fn resume(&self, payload: PanicPayload) -> ! {
+    execution_host().resume(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    if HAS_NAME.get() {
+      execution_host().context_id()
+    } else {
+      None
+    }
+  }
+
+  fn random_u64(&self) -> u64 {
+    execution_host().random_u64()
+  }
+
+  fn wait_time(&self) -> Option<Duration> {
+    staged_waits().map_or_else(|| execution_host().wait_time(), |waits| waits.wait_time())
+  }
+
+  fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>> {
+    staged_waits().map_or_else(|| execution_host().new_wait_signal(), |waits| waits.new_wait_signal())
+  }
+}
+
+/// What the calling thread gave its waits. A thread that ends has nothing any
+/// more.
+fn staged_waits() -> Option<Rc<dyn Waits>> {
+  WAITS.try_with(|waits| waits.borrow().clone()).ok().flatten()
+}
+
+/// Gives the waits of the calling thread their clock and signals.
+fn stage_waits(waits: Rc<dyn Waits>) {
+  WAITS.set(Some(waits));
+}
+
+/// Leaves the calling thread without a name, as on a host that cannot tell
+/// execution contexts apart.
+fn go_unnamed() {
+  HAS_NAME.set(false);
+}
 
 fn cell(value: Vec<u32>) -> ReentrantCell<Vec<u32>> {
-  ReentrantCell::new(SpinLockFactory.new_lock(), "reentrant_cell_test", value)
+  ReentrantCell::on_host(&StagedHost, SpinLockFactory.new_lock(), "reentrant_cell_test", value)
+}
+
+/// What the signal of a waiting thread sees.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Seen {
+  Asleep,
+  Raised,
+}
+
+/// A signal that tells the test what it sees. A wait on it lasts until a raise,
+/// however short the cell asks it to be, so that a raise that never comes shows.
+struct TellingSignal {
+  tell: mpsc::Sender<Seen>,
+  signal: CondvarSignal,
+}
+
+impl WakeSignal for TellingSignal {
+  fn notify(&self) {
+    self.tell.send(Seen::Raised).ok();
+    self.signal.notify();
+  }
+
+  fn wait(&self, _max: Duration) -> bool {
+    self.tell.send(Seen::Asleep).ok();
+    self.signal.wait(dilated(PATIENCE))
+  }
+}
+
+/// A signal whose wait unwinds.
+struct FailingSignal;
+
+impl WakeSignal for FailingSignal {
+  fn notify(&self) {}
+
+  fn wait(&self, _max: Duration) -> bool {
+    panic!("the wait fails");
+  }
+}
+
+/// A clock that stands still, if there is one, and what makes a signal.
+struct StillWaits<S> {
+  clock: Option<Duration>,
+  signal: S,
+}
+
+impl<S: Fn() -> Option<Box<dyn WakeSignal>>> Waits for StillWaits<S> {
+  fn wait_time(&self) -> Option<Duration> {
+    self.clock
+  }
+
+  fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>> {
+    (self.signal)()
+  }
+}
+
+fn on_a_host(clock: Option<Duration>, signal: impl Fn() -> Option<Box<dyn WakeSignal>> + 'static) {
+  stage_waits(Rc::new(StillWaits { clock, signal }));
+}
+
+fn telling(tell: &mpsc::Sender<Seen>) -> Box<dyn WakeSignal> {
+  Box::new(TellingSignal { tell: tell.clone(), signal: CondvarSignal::new() })
+}
+
+/// Another thread that takes the lock, and tells the test what its signal sees
+/// and which name stands on record while it holds the lock.
+struct Waiting {
+  seen: mpsc::Receiver<Seen>,
+  holder: mpsc::Receiver<Option<usize>>,
+  thread: JoinHandle<()>,
+}
+
+impl Waiting {
+  fn for_entry(cell: &Arc<ReentrantCell<Vec<u32>>>) -> Self {
+    Self::for_a_call(cell, ReentrantCell::enter)
+  }
+
+  fn for_a_call(
+    cell: &Arc<ReentrantCell<Vec<u32>>>,
+    enter: impl FnOnce(&ReentrantCell<Vec<u32>>) -> Entered<'_, Vec<u32>> + Send + 'static,
+  ) -> Self {
+    let cell = Arc::clone(cell);
+    let (tell, seen) = mpsc::channel();
+    let (hold, holder) = mpsc::channel();
+    let thread = thread::spawn(move || {
+      on_a_host(Some(Duration::ZERO), move || Some(telling(&tell)));
+      let _entered = enter(&cell);
+      let on_record = cell.holder.with(|holder| holder.context).expect("the lock is held");
+      hold.send(on_record).expect("the test waits");
+    });
+    Self { seen, holder, thread }
+  }
+
+  #[track_caller]
+  fn sees(&self, what: Seen) {
+    assert_eq!(self.seen.recv_timeout(dilated(PATIENCE)), Ok(what));
+  }
+
+  /// The thread takes the lock, and leaves. Returns the name on record.
+  #[track_caller]
+  fn goes_on(self) -> Option<usize> {
+    let on_record = self.holder.recv_timeout(dilated(PATIENCE)).expect("the waiting thread takes the lock");
+    self.thread.join().expect("the waiting thread");
+    on_record
+  }
+}
+
+/// A name that no thread of the test has.
+fn another_context() -> usize {
+  StagedHost.context_id().map_or(1, |me| me.wrapping_add(1))
 }
 
 #[test]
@@ -47,8 +228,7 @@ fn the_holder_enters_again_and_borrows_between_its_borrows() {
   }
   assert_eq!(*outer.borrow(), vec![1, 2, 3]);
   drop(outer);
-  let other = OwnerRecord::caller().map_or(1, |me| me.wrapping_add(1));
-  assert!(cell.try_take(1, Some(other)), "another context takes the lock after the outermost level");
+  assert!(cell.try_take(1, Some(another_context())), "another context takes the lock after the outermost level");
 }
 
 #[test]
@@ -155,9 +335,242 @@ fn a_level_given_back_by_a_context_that_does_not_hold_the_lock_panics() {
   let outer = cell.enter();
   let inner = cell.enter();
   let suspended = inner.suspend();
-  let other = OwnerRecord::caller().map_or(1, |me| me.wrapping_add(1));
-  assert!(cell.try_take(1, Some(other)), "another context holds the lock while it is suspended");
+  assert!(cell.try_take(1, Some(another_context())), "another context holds the lock while it is suspended");
   let given_back = panic::catch_unwind(AssertUnwindSafe(|| drop(outer)));
   assert!(given_back.is_err(), "the outer level is not this context's while the lock is suspended");
   mem::forget(suspended);
+}
+
+#[test]
+fn a_waiting_context_sleeps_until_the_holder_raises_it() {
+  let cell = Arc::new(cell(Vec::new()));
+  let held = cell.enter();
+  let waiting = Waiting::for_entry(&cell);
+  waiting.sees(Seen::Asleep);
+  drop(held);
+  waiting.sees(Seen::Raised);
+  waiting.goes_on();
+}
+
+#[test]
+fn a_waiting_context_goes_on_when_the_holder_unwinds() {
+  let cell = Arc::new(cell(Vec::new()));
+  let outer = cell.enter();
+  let inner = cell.enter();
+  let waiting = Waiting::for_entry(&cell);
+  waiting.sees(Seen::Asleep);
+  let unwound = panic::catch_unwind(AssertUnwindSafe(move || {
+    let _levels = (inner, outer);
+    panic!("the section fails");
+  }));
+  assert!(unwound.is_err(), "the panic itself propagates");
+  waiting.sees(Seen::Raised);
+  waiting.goes_on();
+  assert!(!cell.is_held(), "nobody holds the lock after both");
+}
+
+#[test]
+fn a_waiting_context_goes_on_when_the_holder_suspends_the_lock() {
+  let cell = Arc::new(cell(Vec::new()));
+  let outer = cell.enter();
+  let inner = cell.enter();
+  let waiting = Waiting::for_entry(&cell);
+  waiting.sees(Seen::Asleep);
+  let suspended = inner.suspend();
+  waiting.sees(Seen::Raised);
+  waiting.goes_on();
+  drop(suspended.resume());
+  assert!(cell.is_held(), "the outer level is held again");
+  drop(outer);
+  assert!(!cell.is_held(), "the outer level was the last one");
+}
+
+#[test]
+fn a_wait_with_a_limit_ends_without_the_lock_and_leaves_the_line() {
+  let cell = Arc::new(cell(Vec::new()));
+  let held = cell.enter();
+  let other = Arc::clone(&cell);
+  finishes_within(dilated(PATIENCE), "a wait with a limit", move || {
+    let start = Instant::now();
+    assert!(other.enter_within(dilated(WINDOW)).is_none(), "the lock is held for longer than the limit");
+    assert!(start.elapsed() >= dilated(WINDOW), "the wait lasted for the limit");
+  });
+  assert!(cell.holder.with(|holder| holder.waiting.is_empty()), "nobody waits any more");
+  drop(held);
+  assert!(!cell.is_held(), "a context that gave up holds nothing");
+}
+
+#[test]
+fn a_wait_with_a_limit_takes_the_lock_when_the_holder_leaves_in_time() {
+  let cell = Arc::new(cell(Vec::new()));
+  let held = cell.enter();
+  let other = Arc::clone(&cell);
+  let (tell, seen) = mpsc::channel();
+  let (enter, entered) = mpsc::channel();
+  thread::spawn(move || {
+    on_a_host(Some(Duration::ZERO), move || Some(telling(&tell)));
+    enter.send(other.enter_within(WINDOW).is_some()).expect("the test waits");
+  });
+  assert_eq!(seen.recv_timeout(dilated(PATIENCE)), Ok(Seen::Asleep));
+  drop(held);
+  assert_eq!(entered.recv_timeout(dilated(PATIENCE)), Ok(true), "the lock came free before the limit");
+}
+
+#[test]
+fn a_limit_does_not_matter_while_the_lock_is_free_or_held_by_the_caller() {
+  let cell = cell(Vec::new());
+  let outer = cell.enter_within(Duration::ZERO).expect("the lock is free");
+  let inner = cell.enter_within(Duration::ZERO).expect("the caller holds the lock");
+  inner.borrow().push(1);
+  drop(inner);
+  assert!(cell.is_held(), "the outer level is still held");
+  drop(outer);
+  assert!(!cell.is_held());
+}
+
+#[test]
+fn a_wait_with_a_limit_ends_at_once_on_a_host_without_a_signal_or_a_clock() {
+  let cell = Arc::new(cell(Vec::new()));
+  let _held = cell.enter();
+  for (host, clock, blocks) in
+    [("a host that cannot block a caller", Some(Duration::ZERO), false), ("a host without a clock", None, true)]
+  {
+    let other = Arc::clone(&cell);
+    finishes_within(dilated(PATIENCE), host, move || {
+      on_a_host(clock, move || blocks.then(|| Box::new(CondvarSignal::new()) as Box<dyn WakeSignal>));
+      assert!(other.enter_within(FAR_AWAY).is_none(), "nothing could end the wait at its limit");
+    });
+  }
+}
+
+#[test]
+fn a_context_that_its_host_cannot_block_still_gets_in() {
+  let cell = Arc::new(cell(Vec::new()));
+  let held = cell.enter();
+  let other = Arc::clone(&cell);
+  let (asked_tx, asked) = mpsc::channel();
+  let (enter, entered) = mpsc::channel();
+  thread::spawn(move || {
+    on_a_host(None, move || {
+      asked_tx.send(()).ok();
+      None
+    });
+    let _entered = other.enter();
+    enter.send(()).expect("the test waits");
+  });
+  asked.recv_timeout(dilated(PATIENCE)).expect("the context finds the lock held and asks its host for a signal");
+  drop(held);
+  entered.recv_timeout(dilated(PATIENCE)).expect("the context enters once the holder leaves");
+}
+
+#[test]
+fn a_wait_to_take_the_lock_back_that_unwinds_keeps_the_enclosing_levels() {
+  let cell = Arc::new(cell(Vec::new()));
+  let other = Arc::clone(&cell);
+  let (tell, seen) = mpsc::channel();
+  let (suspend, suspended) = mpsc::channel();
+  let (hold, held) = mpsc::channel::<()>();
+  let suspending = thread::spawn(move || {
+    let first = Cell::new(true);
+    on_a_host(Some(Duration::ZERO), move || {
+      Some(if first.replace(false) { Box::new(FailingSignal) } else { telling(&tell) })
+    });
+    let outer = other.enter();
+    let inner = other.enter().suspend();
+    suspend.send(()).expect("the test waits");
+    held.recv().expect("the test holds the lock");
+    let unwound = panic::catch_unwind(AssertUnwindSafe(|| drop(inner.resume())));
+    assert!(unwound.is_err(), "the failing wait unwinds");
+    outer.borrow().push(1);
+  });
+  suspended.recv_timeout(dilated(PATIENCE)).expect("the lock is suspended");
+  let entered = cell.enter();
+  hold.send(()).expect("the other thread waits");
+  assert_eq!(seen.recv_timeout(dilated(PATIENCE)), Ok(Seen::Asleep), "it waits for its enclosing level");
+  drop(entered);
+  suspending.join().expect("the enclosing level gives back what it holds");
+  assert!(!cell.is_held());
+}
+
+#[test]
+fn a_context_named_by_its_caller_enters_again_and_leaves_once_per_entry() {
+  let cell = cell(Vec::new());
+  let outer = cell.enter_as(Some(1));
+  let inner = cell.try_enter_as(Some(1)).expect("the holder enters again");
+  assert!(cell.try_enter_as(Some(2)).is_none(), "another context waits while the holder is inside");
+  drop(inner);
+  assert!(cell.try_enter_as(Some(2)).is_none(), "the holder still holds the lock after leaving the inner entry");
+  drop(outer);
+  assert!(cell.try_enter_as(Some(2)).is_some(), "the lock is free once the holder left every entry");
+}
+
+#[test]
+fn a_context_named_by_its_caller_waits_until_the_holder_leaves() {
+  let cell = Arc::new(cell(Vec::new()));
+  let held = cell.enter_as(Some(1));
+  let waiting = Waiting::for_a_call(&cell, |cell| cell.enter_as(Some(2)));
+  waiting.sees(Seen::Asleep);
+  drop(held);
+  waiting.sees(Seen::Raised);
+  assert_eq!(waiting.goes_on(), Some(2));
+}
+
+#[test]
+fn a_context_without_a_name_counts_as_another_one_than_the_holder() {
+  let cell = cell(Vec::new());
+  let held = cell.enter_as(None);
+  assert!(cell.try_enter_as(None).is_none(), "nothing says that the caller is the holder");
+  assert!(cell.try_enter_as(Some(1)).is_none(), "a context with a name waits for one without");
+  drop(held);
+  let _held = cell.try_enter_as(Some(1)).expect("leaving frees the lock");
+  assert!(cell.try_enter_as(None).is_none(), "a context without a name waits for one with a name");
+}
+
+#[test]
+fn a_context_that_its_host_does_not_name_waits_until_the_holder_leaves() {
+  let cell = Arc::new(cell(Vec::new()));
+  let held = cell.enter();
+  let waiting = Waiting::for_a_call(&cell, |cell| {
+    go_unnamed();
+    cell.enter()
+  });
+  waiting.sees(Seen::Asleep);
+  drop(held);
+  waiting.sees(Seen::Raised);
+  assert_eq!(waiting.goes_on(), None);
+}
+
+// Two contexts that both came with that number would else enter together.
+#[test]
+fn the_highest_number_names_no_context() {
+  let cell = Arc::new(cell(Vec::new()));
+  let held = cell.enter_as(Some(usize::MAX));
+  assert!(cell.try_enter_as(Some(usize::MAX)).is_none(), "the number does not name the holder");
+  let waiting = Waiting::for_a_call(&cell, |cell| cell.enter_as(Some(usize::MAX)));
+  waiting.sees(Seen::Asleep);
+  drop(held);
+  waiting.sees(Seen::Raised);
+  assert_eq!(waiting.goes_on(), None, "the number does not stand on record");
+}
+
+#[test]
+fn a_context_named_by_its_caller_fails_on_a_lock_of_another_one_when_its_host_cannot_block_it() {
+  for context in [Some(2), None] {
+    let cell = Arc::new(cell(Vec::new()));
+    let _held = cell.enter_as(Some(1));
+    let other = Arc::clone(&cell);
+    let failed = thread::spawn(move || {
+      on_a_host(None, || None);
+      drop(other.enter_as(context));
+    });
+    let payload = failed.join().expect_err("waiting would spin");
+    let message = payload.downcast_ref::<String>().map_or("", String::as_str);
+    assert!(
+      message.starts_with(
+        "reentrant_cell_test is held by another execution context (a caller without a name counts as one), and the \
+         execution host cannot block a caller"
+      ),
+      "{message}"
+    );
+  }
 }

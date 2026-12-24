@@ -25,7 +25,9 @@
 //! fails on the acknowledgement's timeout. The traces never let a second
 //! context enter while one holds the monitor, so one worker plays both of
 //! the model's contexts; the waiting of another context is tested in
-//! `crates/actor/bundle/tests/switch_extra_test.rs`.
+//! `crates/actor/bundle/tests/switch_extra_test.rs`. The switch sits on a
+//! lock of the tests' own factory, so the traces also run through
+//! [`Switch::with_lock_factory`](super::super::Switch::with_lock_factory).
 
 use crate::kernel::tests::dilated;
 use alloc::{format, vec::Vec};
@@ -39,7 +41,7 @@ use serde::Deserialize;
 use super::super::Switch;
 use crate::kernel::{
   sync::Arc,
-  tests::{assert_rejects_mutants_with_start, pick_bool, run_mbt, TraceMutant},
+  tests::{assert_rejects_mutants_with_start, pick_bool, run_mbt, StdLockFactory, TraceMutant},
 };
 
 use core::result;
@@ -205,10 +207,14 @@ struct SwitchDriver {
   reached: Arc<Reached>,
 }
 
+fn new_switch(start_on: bool) -> Arc<Switch> {
+  Arc::new(Switch::with_lock_factory(start_on, &StdLockFactory))
+}
+
 impl Default for SwitchDriver {
   fn default() -> Self {
     Self {
-      switch: Arc::new(Switch::new(false)),
+      switch: new_switch(false),
       worker: None,
       frames: Vec::new(),
       on_at_lock: false,
@@ -258,7 +264,7 @@ impl Driver for SwitchDriver {
       | "init" | "initOff" => {
         let start_on = if step.action_taken == "init" { pick_bool(step, "startOn")? } else { false };
         self.worker = None;
-        let switch = Arc::new(Switch::new(start_on));
+        let switch = new_switch(start_on);
         self.worker = Some(WorkerHandle::spawn(Arc::clone(&switch)));
         self.switch = switch;
         self.frames.clear();

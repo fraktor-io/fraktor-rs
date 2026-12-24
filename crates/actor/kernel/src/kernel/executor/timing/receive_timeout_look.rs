@@ -21,22 +21,29 @@
 //! `ReceiveTimeout` (`ReceiveTimeout.scala:74-78`). Here the executor's index
 //! judges every deadline, because a system without threads has nothing else to
 //! judge them, and the scheduler holds one task that looks at the index at the
-//! earliest deadline. The task only puts messages in mailboxes: the actors run
-//! on their dispatchers, so an actor of a calling-thread dispatcher is left out
-//! (`docs/pekko-differences/36-receive-timeout-calling-thread.yaml`).
+//! earliest deadline. The task only hands each message to the dispatcher of its
+//! actor, which puts it in the mailbox (#2493). An actor of a calling-thread
+//! dispatcher is left out
+//! (`docs/pekko-differences/2519-receive-timeout-calling-thread.yaml`).
 
 use alloc::boxed::Box;
 use core::time::Duration;
 
-use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::scheduler::{Cancellable, LightArrayRevolverScheduler, SchedulerTask, TaskExecutor};
+use super::receive_timeout::DueReceiveTimeout;
+use crate::kernel::actor::scheduler::wheel::WheelDue;
+use crate::kernel::actor::scheduler::{
+  Cancellable, InlineTaskExecutor, LightArrayRevolverScheduler, SchedulerTask, TaskExecutor,
+};
 use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables};
 use crate::kernel::sync::{Arc, Weak};
 
+#[cfg(test)]
+#[path = "receive_timeout_look_test.rs"]
+mod tests;
+
 /// A look noted under the executor's lock, to be booked outside it.
 pub(super) struct LookRequest {
-  /// The deadline, counted from the start of the wheel.
-  due_nanos: i64,
+  due: WheelDue,
   replaced: Option<Arc<dyn Cancellable>>,
   task: LookTask,
 }
@@ -46,7 +53,7 @@ enum LookStep {
   /// The clock was replaced after it was read.
   ClockMoved,
   /// A deadline came. Nothing is sent when its row was out of date.
-  Came(Option<(ActorRef, Duration)>),
+  Came(Option<DueReceiveTimeout>),
   /// No deadline has come. A look is to be booked unless one covers the next.
   Rest(Option<LookRequest>),
 }
@@ -57,13 +64,19 @@ impl ExecutorState {
     self.actors.get(&key).is_some_and(|entry| entry.mailbox.pool_slot().is_some())
   }
 
-  fn request_look(&mut self, at: Duration, scheduler: &LightArrayRevolverScheduler) -> Option<LookRequest> {
+  fn request_look(
+    &mut self,
+    now: Duration,
+    at: Duration,
+    scheduler: &LightArrayRevolverScheduler,
+  ) -> Option<LookRequest> {
     if self.receive_timeout_booking.covers(at) {
       return None;
     }
+    // A timeout too long for the scheduler was refused before it got a deadline.
+    let due = scheduler.due_time(now, at).ok()?;
     let (token, replaced) = self.receive_timeout_booking.book(at);
-    let due_nanos = scheduler.wheel_elapsed_nanos(at);
-    Some(LookRequest { due_nanos, replaced, task: LookTask { shared: self.self_shared.clone(), token } })
+    Some(LookRequest { due, replaced, task: LookTask { shared: self.self_shared.clone(), token } })
   }
 
   /// Takes the first deadline of an actor on threads if it has come by `now`.
@@ -75,7 +88,7 @@ impl ExecutorState {
     if row.0 <= now {
       LookStep::Came(self.take_receive_timeout(row))
     } else {
-      LookStep::Rest(self.request_look(row.0, scheduler))
+      LookStep::Rest(self.request_look(now, row.0, scheduler))
     }
   }
 }
@@ -84,25 +97,31 @@ impl SharedTables {
   /// Notes a look at the deadline that `key`'s actor now waits for, unless the
   /// booked one comes by then or the scheduler has no thread of its own to
   /// make it.
-  pub(super) fn request_look_for(&self, state: &mut ExecutorState, key: ActorKey) -> Option<LookRequest> {
+  pub(super) fn request_look_for(
+    &self,
+    state: &mut ExecutorState,
+    key: ActorKey,
+    now: Duration,
+  ) -> Option<LookRequest> {
     let &(deadline, _) = state.receive_timeout_indexed.get(&key)?;
     if state.receive_timeout_booking.covers(deadline) || !self.scheduler.drives_itself() || !state.runs_on_threads(key)
     {
       return None;
     }
-    state.request_look(deadline, &self.scheduler)
+    state.request_look(now, deadline, &self.scheduler)
   }
 
   /// Books the look of `request` on the scheduler.
   pub(super) fn book_look(&self, request: LookRequest) {
-    let LookRequest { due_nanos, replaced, task } = request;
+    let LookRequest { due, replaced, task } = request;
     if let Some(replaced) = replaced {
       replaced.cancel();
     }
     let token = task.token;
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(task) as Box<dyn SchedulerTask>);
-    let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(SchedulerThread) as Box<dyn TaskExecutor>);
-    let unused = match self.scheduler.schedule_at(due_nanos, task, inline) {
+    // The look runs on the scheduler's own thread, since it runs no actor.
+    let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
+    let unused = match self.scheduler.schedule_at(due, task, inline) {
       | Ok(booked) => self.inner.with(|state| state.receive_timeout_booking.keep(token, booked)),
       // The scheduler has shut down. No look is booked then.
       | Err(_) => self.inner.with(|state| state.receive_timeout_booking.come(token)).flatten(),
@@ -156,14 +175,5 @@ impl SchedulerTask for LookTask {
     if come.is_some() {
       shared.look_at_receive_timeouts();
     }
-  }
-}
-
-/// Runs a look on the scheduler's own thread, since it runs no actor.
-struct SchedulerThread;
-
-impl TaskExecutor for SchedulerThread {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    task();
   }
 }

@@ -34,7 +34,7 @@
 
 use std::boxed::Box;
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc as StdArc, Condvar, Mutex};
 use std::thread;
@@ -43,7 +43,8 @@ use std::vec::Vec;
 use std::{format, io, mem, result, thread_local};
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, ThreadFactory, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, ThreadFactory, WakeSignal,
+  WakeSignalFactory,
 };
 use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
@@ -52,6 +53,7 @@ use serde::Deserialize;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
@@ -67,16 +69,16 @@ use crate::kernel::tests::{
 const SPEC: &str = "../../crates/actor/bundle/specs/receive_timeout_booking.qnt";
 const SEED: &str = "0x24";
 /// The scheduler ticks every 10 ms, and the model counts half ticks.
-const HALF_TICK: u64 = 5;
-const TICK: u64 = 2 * HALF_TICK;
-const SCHEDULER: usize = 2;
+pub(super) const HALF_TICK: u64 = 5;
+pub(super) const TICK: u64 = 2 * HALF_TICK;
+pub(super) const SCHEDULER: usize = 2;
 /// The thread of the actor whose run sends what is due for the others.
-const BYSTANDER: usize = 3;
+pub(super) const BYSTANDER: usize = 3;
 const DISPATCHERS: [&str; 4] = ["first", "second", "", "bystander"];
 /// A real time that no step of a working replay needs.
 const GIVE_UP: Duration = Duration::from_secs(30);
 
-type Task = Box<dyn FnOnce() + Send>;
+pub(super) type Task = Runnable;
 
 thread_local! {
   /// Which thread of the model this one is.
@@ -84,40 +86,47 @@ thread_local! {
 }
 
 #[derive(Default)]
-struct StageState {
+pub(super) struct StageState {
   /// The replay is over: nothing is held any more.
   open: bool,
   /// The signal the scheduler's thread sleeps on, once it has slept.
   scheduler_signal: Option<u64>,
-  asleep: bool,
+  pub(super) asleep: bool,
   /// The scheduler's thread may take one turn.
   turn: bool,
   /// The threads that stop when they book a look.
   held_back: BTreeSet<usize>,
   /// The threads held in a booking.
-  booking: BTreeSet<usize>,
+  pub(super) booking: BTreeSet<usize>,
   running: BTreeSet<usize>,
-  now: u64,
+  pub(super) now: u64,
+  /// The dispatchers that refuse their tasks.
+  pub(super) refusing: BTreeSet<usize>,
   /// The tasks each dispatcher was given.
-  tasks: BTreeMap<usize, Vec<Task>>,
+  pub(super) tasks: BTreeMap<usize, Vec<Task>>,
+  /// Whether a task that a thread gives to another one waits in `handed`.
+  hands_over: bool,
+  /// The tasks each dispatcher was given by a thread that is not its own,
+  /// which wait for the replay to deliver them.
+  handed: BTreeMap<usize, VecDeque<Task>>,
 }
 
 /// Decides which thread of the system runs.
 #[derive(Default)]
-struct Stage {
+pub(super) struct Stage {
   state: Mutex<StageState>,
   changed: Condvar,
   signals: AtomicU64,
 }
 
 impl Stage {
-  fn with<R>(&self, change: impl FnOnce(&mut StageState) -> R) -> R {
+  pub(super) fn with<R>(&self, change: impl FnOnce(&mut StageState) -> R) -> R {
     let result = change(&mut self.state.lock().expect("lock the stage"));
     self.changed.notify_all();
     result
   }
 
-  fn wait_until(&self, what: &str, holds: impl Fn(&StageState) -> bool) {
+  pub(super) fn wait_until(&self, what: &str, holds: impl Fn(&StageState) -> bool) {
     let state = self.state.lock().expect("lock the stage");
     let (state, waited) =
       self.changed.wait_timeout_while(state, dilated(GIVE_UP), |state| !holds(state)).expect("wait on the stage");
@@ -132,7 +141,7 @@ impl Stage {
   }
 
   /// Lets a free scheduler's thread take in what was scheduled.
-  fn take_in(&self) {
+  pub(super) fn take_in(&self) {
     if self.with(|state| !state.booking.contains(&SCHEDULER)) {
       self.scheduler_turn();
     }
@@ -140,7 +149,19 @@ impl Stage {
 
   /// Runs the tasks of `thread`'s dispatcher on that thread until none is left
   /// or, with `holds`, it books a look.
-  fn run(self: &StdArc<Self>, thread: usize, holds: bool) {
+  pub(super) fn run(self: &StdArc<Self>, thread: usize, holds: bool) {
+    let stage = StdArc::clone(self);
+    self.run_on(thread, holds, move || loop {
+      let tasks = stage.with(|state| mem::take(state.tasks.entry(thread).or_default()));
+      if tasks.is_empty() {
+        break;
+      }
+      tasks.into_iter().for_each(Runnable::run);
+    });
+  }
+
+  /// Runs `body` as `thread` until it ends or, with `holds`, it books a look.
+  pub(super) fn run_on(self: &StdArc<Self>, thread: usize, holds: bool, body: impl FnOnce() + Send + 'static) {
     self.with(|state| {
       state.running.insert(thread);
       if holds {
@@ -150,19 +171,39 @@ impl Stage {
     let stage = StdArc::clone(self);
     thread::spawn(move || {
       THREAD.set(Some(thread));
-      loop {
-        let tasks = stage.with(|state| mem::take(state.tasks.entry(thread).or_default()));
-        if tasks.is_empty() {
-          break;
-        }
-        tasks.into_iter().for_each(|task| task());
-      }
+      body();
       stage.with(|state| {
         state.held_back.remove(&thread);
         state.running.remove(&thread)
       });
     });
     self.wait_for(thread);
+  }
+
+  /// Lets a thread held in a booking go on.
+  pub(super) fn release(&self, thread: usize) {
+    self.with(|state| {
+      state.asleep = false;
+      state.booking.remove(&thread)
+    });
+    if thread == SCHEDULER {
+      self.wait_until("the scheduler's thread sleeps or books again", |state| {
+        state.asleep || state.booking.contains(&SCHEDULER)
+      });
+    } else {
+      self.with(|state| state.asleep = !state.booking.contains(&SCHEDULER));
+      self.wait_for(thread);
+    }
+    self.take_in();
+  }
+
+  /// Holds nothing any more, and waits for the threads that run.
+  pub(super) fn let_go(&self) {
+    self.with(|state| {
+      state.open = true;
+      state.booking.clear();
+    });
+    self.wait_until("the runs end", |state| state.running.is_empty());
   }
 
   fn wait_for(&self, thread: usize) {
@@ -223,7 +264,7 @@ impl WakeSignalFactory for StageSignals {
 struct SchedulerThread(StdArc<Stage>);
 
 impl ThreadFactory for SchedulerThread {
-  fn spawn(&self, body: Task) {
+  fn spawn(&self, body: Box<dyn FnOnce() + Send>) {
     self.0.with(|state| state.held_back.insert(SCHEDULER));
     thread::spawn(move || {
       THREAD.set(Some(SCHEDULER));
@@ -276,8 +317,18 @@ struct StageExecutor {
 
 impl DispatcherExecutor for StageExecutor {
   fn execute(&self, task: Task) -> result::Result<(), RejectedExecution> {
-    self.stage.with(|state| state.tasks.entry(self.thread).or_default().push(task));
-    Ok(())
+    let given = THREAD.get().is_some_and(|giver| giver != self.thread);
+    self.stage.with(|state| {
+      if state.refusing.contains(&self.thread) {
+        return Err(RejectedExecution::new(task));
+      }
+      if given && state.hands_over {
+        state.handed.entry(self.thread).or_default().push_back(task);
+      } else {
+        state.tasks.entry(self.thread).or_default().push(task);
+      }
+      Ok(())
+    })
   }
 
   fn shutdown(&self) {}
@@ -319,6 +370,21 @@ impl Actor for Waiting {
   }
 }
 
+/// Starts a system whose `dispatchers` give their tasks to threads of `stage`.
+pub(super) fn staged_system(name: &str, stage: &StdArc<Stage>, dispatchers: &[(&str, usize)]) -> ActorSystem {
+  let mut configured = Dispatchers::with_defaults();
+  for &(id, thread) in dispatchers {
+    let executor = StageExecutor { thread, stage: StdArc::clone(stage) };
+    configured = configured.with_executor(id, Arc::new(executor), Throughput::new(5));
+  }
+  // The start of the system asks any other logger, and no thread has a turn yet.
+  let loggers = LoggersSetup::defaults().with_loggers(Vec::from([LoggerSpec::standard_out_logger()]));
+  let signals = DispatcherPrerequisites::new(Arc::new(StageSignals(StdArc::clone(stage))));
+  let setup = ActorSystemSetup::empty().with_setup(signals).with_setup(configured).with_setup(loggers);
+  let boundary = StageBoundary { mailbox: ChannelBoundary::new(), stage: StdArc::clone(stage) };
+  ActorSystem::with_setup(name, Arc::new(boundary), setup)
+}
+
 struct World {
   system: ActorSystem,
   stage: StdArc<Stage>,
@@ -329,15 +395,9 @@ struct World {
 impl World {
   fn new() -> Self {
     let stage = StdArc::new(Stage::default());
-    let mut dispatchers = Dispatchers::with_defaults();
-    for thread in [0, 1, BYSTANDER] {
-      let executor = StageExecutor { thread, stage: StdArc::clone(&stage) };
-      dispatchers = dispatchers.with_executor(DISPATCHERS[thread], Arc::new(executor), Throughput::new(5));
-    }
-    let signals = DispatcherPrerequisites::new(Arc::new(StageSignals(StdArc::clone(&stage))));
-    let setup = ActorSystemSetup::empty().with_setup(signals).with_setup(dispatchers);
-    let boundary = StageBoundary { mailbox: ChannelBoundary::new(), stage: StdArc::clone(&stage) };
-    let mut system = ActorSystem::with_setup("ReceiveTimeoutBooking", Arc::new(boundary), setup);
+    stage.with(|state| state.hands_over = true);
+    let dispatchers = [0, 1, BYSTANDER].map(|thread| (DISPATCHERS[thread], thread));
+    let mut system = staged_system("ReceiveTimeoutBooking", &stage, &dispatchers);
     let mut start = |thread: usize| {
       let handled = Arc::new(AtomicU64::new(0));
       let count = Arc::clone(&handled);
@@ -345,6 +405,11 @@ impl World {
       (system.actor_of(props.with_dispatcher(DISPATCHERS[thread])), handled)
     };
     let (actors, (bystander, _)) = ([start(0), start(1)], start(BYSTANDER));
+    // A dispatcher that loses its last actor schedules its own shutdown, which
+    // would look like a booking here. One more actor stays on each.
+    for thread in [0, 1] {
+      drop(start(thread));
+    }
     system.run_until_idle();
     for thread in [0, 1, BYSTANDER] {
       stage.run(thread, false);
@@ -369,27 +434,24 @@ impl World {
         self.run(actor()?, Message::new(SetTimeout(ReceiveTimeoutSetting::Finite(delay))), true);
       },
       | "TurnOff" => self.run(actor()?, Message::new(SetTimeout(ReceiveTimeoutSetting::Undefined)), false),
-      | "StopActor" => self.run(actor()?, Message::new(StopNow), false),
+      | "StopActor" => self.run(actor()?, Message::new(StopNow), true),
+      | "Deliver" => {
+        let actor = actor()?;
+        let given = self.stage.with(|state| {
+          let task = state.handed.get_mut(&actor).and_then(VecDeque::pop_front);
+          task.map(|task| state.tasks.entry(actor).or_default().push(task)).is_some()
+        });
+        if !given {
+          return Err(io::Error::other(format!("no send waits on the dispatcher of actor {actor}")).into());
+        }
+        self.stage.run(actor, false);
+        self.stage.take_in();
+      },
       | "OtherRun" => {
         self.bystander.tell(Nothing, self.system.dead_letters());
         self.stage.run(BYSTANDER, false);
       },
-      | "Keep" => {
-        let thread = pick_i64(step, "thread")? as usize;
-        self.stage.with(|state| {
-          state.asleep = false;
-          state.booking.remove(&thread)
-        });
-        if thread == SCHEDULER {
-          self.stage.wait_until("the scheduler's thread sleeps or books again", |state| {
-            state.asleep || state.booking.contains(&SCHEDULER)
-          });
-        } else {
-          self.stage.with(|state| state.asleep = !state.booking.contains(&SCHEDULER));
-          self.stage.wait_for(thread);
-        }
-        self.stage.take_in();
-      },
+      | "Keep" => self.stage.release(pick_i64(step, "thread")? as usize),
       | "Advance" => {
         let by = pick_i64(step, "by")? as u64;
         self.stage.with(|state| state.now += by * HALF_TICK);
@@ -407,24 +469,23 @@ impl World {
       let queued = actor.mailbox_endpoint().map_or(0, |mailbox| mailbox.number_of_messages());
       handled.load(Ordering::SeqCst) as i64 + queued as i64
     };
-    let booking = self.stage.with(|state| state.booking.iter().map(|&thread| thread as i64).collect());
-    Observed { settled: true, sent: self.actors.iter().map(sent).collect(), booking }
+    let (booking, handed) = self.stage.with(|state| {
+      let waiting = |actor| state.handed.get(&actor).map_or(0, |tasks| tasks.len() as i64);
+      (state.booking.iter().map(|&thread| thread as i64).collect(), [waiting(0), waiting(1)].into())
+    });
+    Observed { settled: true, handed, sent: self.actors.iter().map(sent).collect(), booking }
   }
 }
 
 impl Drop for World {
   fn drop(&mut self) {
-    self.stage.with(|state| {
-      state.open = true;
-      state.booking.clear();
-    });
-    self.stage.wait_until("the runs end", |state| state.running.is_empty());
+    self.stage.let_go();
   }
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "tag", content = "value")]
-enum Phase {
+pub(super) enum Phase {
   Idle,
   Looking,
   Noted(IgnoredAny),
@@ -432,13 +493,14 @@ enum Phase {
 }
 
 #[derive(Deserialize)]
-struct Placed {
-  due: i64,
+pub(super) struct Placed {
+  pub(super) due: i64,
 }
 
 #[derive(Deserialize)]
 struct Model {
   now: i64,
+  handed: BTreeMap<i64, i64>,
   sent: BTreeMap<i64, i64>,
   wheel: Vec<Placed>,
   phase: BTreeMap<i64, Phase>,
@@ -450,6 +512,8 @@ struct Model {
 struct Observed {
   /// Whether the model is where the real system comes to rest.
   settled: bool,
+  /// The sends that wait on the dispatcher of each actor.
+  handed: Vec<i64>,
   sent: Vec<i64>,
   /// The threads between the task they scheduled and the executor's lock.
   booking: BTreeSet<i64>,
@@ -463,6 +527,7 @@ impl From<Model> for Observed {
     let placed = model.phase.iter().filter(|(_, phase)| matches!(phase, Phase::Placed(_)));
     Self {
       settled: !task_comes && !in_flight,
+      handed: model.handed.into_values().collect(),
       sent: model.sent.into_values().collect(),
       booking: placed.map(|(&thread, _)| thread).collect(),
     }
@@ -471,7 +536,9 @@ impl From<Model> for Observed {
 
 impl PartialEq for Observed {
   fn eq(&self, other: &Self) -> bool {
-    !self.settled || !other.settled || (&self.sent, &self.booking) == (&other.sent, &other.booking)
+    !self.settled
+      || !other.settled
+      || (&self.handed, &self.sent, &self.booking) == (&other.handed, &other.sent, &other.booking)
   }
 }
 
@@ -501,7 +568,7 @@ impl Driver for BookingDriver {
   }
 }
 
-const RUNS: [&str; 9] = [
+const RUNS: [&str; 13] = [
   "idleActorTest",
   "earlierDeadlineTest",
   "laterDeadlineTest",
@@ -511,6 +578,10 @@ const RUNS: [&str; 9] = [
   "earlyLookTest",
   "adjacentDeadlinesTest",
   "otherRunTest",
+  "waitingSendTest",
+  "turnedOffAfterHandOverTest",
+  "stoppedAfterHandOverTest",
+  "stoppedActorLeavesItsLookTest",
 ];
 
 #[test]
@@ -525,6 +596,11 @@ fn receive_timeout_booking_matches_quint_spec() {
 
 fn held(observed: &Observed, thread: usize) -> bool {
   observed.booking.contains(&(thread as i64))
+}
+
+/// The timeouts that came for each actor, delivered or not.
+fn came(observed: &Observed) -> Vec<i64> {
+  observed.handed.iter().zip(&observed.sent).map(|(handed, sent)| handed + sent).collect()
 }
 
 const MUTANTS: &[RunMutant<'_, Observed>] = &[
@@ -562,7 +638,7 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
     to: "wheel: s.wheel.filter(t => t.token != s.token) }",
     run: "earlierDeadlineWhileBookingAgainTest",
     at: "Advance",
-    differs: |model, rust| model.sent == [1, 0] && rust.sent == [2, 0],
+    differs: |model, rust| came(model) == [1, 0] && came(rust) == [2, 0],
   },
   // A task that was replaced makes a look of its own.
   RunMutant {
@@ -577,10 +653,10 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   RunMutant {
     name: "sends-to-a-stopped-actor",
     from: "val left = NONE",
-    to: "val left = s.deadline.get(actor)",
+    to: "val left = st.deadline.get(actor)",
     run: "stoppedActorTest",
     at: "Look",
-    differs: |model, rust| model.sent == [1, 0] && rust.sent == [0, 0],
+    differs: |model, rust| came(model) == [1, 0] && came(rust) == [0, 0],
   },
   // A look sends deadlines that have not come.
   RunMutant {
@@ -589,7 +665,7 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
     to: "val reading = s.now + 100",
     run: "earlyLookTest",
     at: "Look",
-    differs: |model, rust| model.sent == [0, 1] && rust.sent == [0, 0],
+    differs: |model, rust| came(model) == [0, 1] && came(rust) == [0, 0],
   },
   // A look between two boundaries does not reach the very next one, as a delay
   // would not.
@@ -599,7 +675,43 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
     to: "pure def placedAt(at: int, now: int): int = if (at > boundary(now) + TICK) at else boundary(now) + TICK",
     run: "adjacentDeadlinesTest",
     at: "Advance",
-    differs: |model, rust| model.sent == [1, 0] && rust.sent == [1, 1],
+    differs: |model, rust| came(model) == [1, 0] && came(rust) == [1, 1],
+  },
+  // The scheduler's thread puts the message in the mailbox itself.
+  RunMutant {
+    name: "no-hand-over",
+    from: "      handed: Actors.mapBy(a => st.handed.get(a) + (if (due.contains(a)) 1 else 0)),",
+    to: "      sent: Actors.mapBy(a => st.sent.get(a) + (if (due.contains(a)) 1 else 0)),",
+    run: "idleActorTest",
+    at: "Look",
+    differs: |model, rust| model.sent == [1, 0] && rust.sent == [0, 0] && rust.handed == [1, 0],
+  },
+  // Turning the timeout off takes back a send that was handed over.
+  RunMutant {
+    name: "turn-off-takes-the-send-back",
+    from: "setting: s.setting.set(actor, NONE), deadline: s.deadline.set(actor, NONE) },\n    last' = TurnOff",
+    to: "setting: s.setting.set(actor, NONE), handed: s.handed.set(actor, 0) },\n    last' = TurnOff",
+    run: "turnedOffAfterHandOverTest",
+    at: "TurnOff",
+    differs: |model, rust| model.handed == [0, 0] && rust.handed == [1, 0],
+  },
+  // A send that comes after the stop still reaches the actor.
+  RunMutant {
+    name: "stopped-actor-gets-the-send",
+    from: "val arrives = s.alive.get(actor)",
+    to: "val arrives = true",
+    run: "stoppedAfterHandOverTest",
+    at: "Deliver",
+    differs: |model, rust| model.sent == [1, 0] && rust.sent == [0, 0],
+  },
+  // An actor that stops while its timeout is on its way does not book again.
+  RunMutant {
+    name: "stop-books-nothing",
+    from: "val checked = if (timeout == NONE) s",
+    to: "val checked = if (true) s",
+    run: "stoppedAfterHandOverTest",
+    at: "StopActor",
+    differs: |model, rust| !held(model, 0) && held(rust, 0),
   },
 ];
 

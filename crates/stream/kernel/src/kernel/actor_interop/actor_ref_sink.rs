@@ -126,7 +126,7 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefSink<T> {
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label(LABEL);
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let start_core = core.clone();
     // ActorRefSinkStage.scala:46-54 — watch the target through the stage actor, then pull.
     logic.set_pre_start(move |cx| {

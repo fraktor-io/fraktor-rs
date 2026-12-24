@@ -21,6 +21,12 @@
     もし 消費者が取り消す
     ならば どちらの生産者も取り消され、バッファの要素は捨てられる
 
+  @SCN-SHB-011 @EARS-SHB-012 @status:reverse-draft
+  シナリオ: MergeHub の生産者は自分のバッファが満ちると止まり、半分が読まれてから再開する
+    前提 MergeHub に登録済みの生産者がいて、生産者ごとのバッファが3要素である
+    もし 生産者が3要素を送り、消費者が1要素ずつ読む
+    ならば 生産者は2要素が読まれるまで次を送れず、読まれると2要素を送れる
+
   @SCN-SHB-004 @EARS-SHB-004 @EARS-SHB-005 @EARS-SHB-007 @status:reverse-draft
   シナリオ: BroadcastHub で最も遅い消費者が速さを決める
     前提 BroadcastHub に2つの消費者が登録され Initialize を受けている
@@ -40,10 +46,10 @@
     ならば 新しい消費者は動いた先頭から読み始める
 
   @SCN-SHB-007 @EARS-SHB-008 @EARS-SHB-009 @status:reverse-draft
-  シナリオ: PartitionHub が保留の要素を最初の消費者へ渡し、選ばれた消費者へ配り、負の添字を捨てる
-    前提 PartitionHub に消費者がいないまま要素が1つ届いている
-    もし 2つの消費者が登録し、要素を2つ目へ配り、負の添字の要素を出す
-    ならば 保留の要素は最初の消費者へ渡り、負の添字の要素は捨てられる
+  シナリオ: PartitionHub が保留の要素も partitioner に通して、選ばれた消費者へ配り、負の添字を捨てる
+    前提 PartitionHub に消費者がいないまま、2つ目の消費者へ行く要素と負の添字の要素が届いている
+    もし 2つの消費者が登録し、登録が処理される
+    ならば 保留の要素は2つ目の消費者へ渡り、負の添字の要素は捨てられる
 
   @SCN-SHB-008 @EARS-SHB-009 @status:reverse-draft
   シナリオ: PartitionHub の消費者が外れるとそのキューは消える
@@ -62,3 +68,33 @@
     前提 PartitionHub の消費者のキューに読み残しの要素がある
     もし 上流が完了し、消費者が残りを読み、止まった後に新しい消費者が来る
     ならば 消費者は残りの要素を受け取ってから完了し、後から来た消費者は即座に完了する
+
+  @SCN-SHB-013 @EARS-SHB-014 @status:reverse-draft
+  シナリオ: partitioner が登録されていない消費者を選ぶと PartitionHub は止まる
+    前提 PartitionHub に登録済みの消費者がいる
+    もし partitioner が登録されていない識別子を返すか、例外を投げる
+    ならば ハブはその誤りで失敗し、登録済みの消費者と後から来た消費者は完了する
+
+  @SCN-SHB-014 @EARS-SHB-015 @status:reverse-draft
+  シナリオ: PartitionHub は決めた数の消費者がそろうまで上流から受け取らない
+    前提 startAfterNrOfConsumers が2の PartitionHub に消費者が1つだけ登録されている
+    もし 上流が要素を出し、その後に2つ目の消費者が登録される
+    ならば 2つ目の登録が処理されるまで要素は受け取られず、その後は消費者が減っても受け取られる
+
+  @SCN-SHB-017 @EARS-SHB-015 @status:reverse-draft
+  シナリオ: 登録が処理される前に去った消費者も、始まりの数に入る
+    前提 startAfterNrOfConsumers が2の PartitionHub に消費者が2つ登録され、処理の前に1つが去っている
+    もし ハブが登録を処理する
+    ならば ハブは上流から要素を受け取り始め、残った消費者へ送る
+
+  @SCN-SHB-015 @EARS-SHB-016 @status:reverse-draft
+  シナリオ: 片付けずに消えた生産者と消費者をハブは待たない
+    前提 MergeHub に生産者が、BroadcastHub と PartitionHub に消費者が2つずつ登録されている
+    もし 生産者か消費者の1つが、終わりを告げずに消える
+    ならば 排水は完了し、残りの消費者は要素を受け取り続ける
+
+  @SCN-SHB-016 @EARS-SHB-017 @status:reverse-draft
+  シナリオ: 片付けずに消えたハブは登録中と登録待ちの相手を完了させる
+    前提 ハブに登録済みの相手と登録待ちの相手がいる
+    もし ハブが、終わりを告げずに消える
+    ならば どの相手も完了する

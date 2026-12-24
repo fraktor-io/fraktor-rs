@@ -20,13 +20,16 @@
 //! actor started, a start made while the actor runs, and `LoggingFSM`
 //! enabled after the start.
 
-use alloc::string::String;
+use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use spin::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::fsm::Fsm;
 use crate::kernel::actor::fsm::FsmState;
@@ -34,13 +37,16 @@ use crate::kernel::actor::fsm::FsmStopReason;
 use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::SubscribeTransitionCallBack;
 use crate::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
+use crate::kernel::actor::logging::{Debug, LogEvent, LogLevel};
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::test_support::fsm::FsmHandle;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Props;
+use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::{ChannelBoundary, HeldPayloads};
 
 use crate::kernel::actor::supervision::ActorError;
 const LONG: Duration = Duration::from_secs(60);
@@ -118,7 +124,7 @@ fn an_over_limit_start_keeps_the_timers_started_before_it() {
     fsm
   });
   assert!(run.system.is_actor_terminated(&run.actor), "the start fails as the constructor does");
-  assert!(run.handle.is_timer_active("A"), "A reached the executor");
+  assert!(run.handle.is_timer_active("A"), "A reached the scheduler");
   assert!(!run.handle.is_timer_active("B"));
   assert!(!run.handle.is_timer_active("C"));
   assert!(run.calls().is_empty(), "no handler hears a constructor failure");
@@ -171,19 +177,24 @@ fn a_stop_after_a_failed_initialize_leaves_the_later_timers() {
   assert!(run.handle.is_timer_active("U"));
 }
 
+type MachineCall = Box<dyn Fn(&mut Fsm<i32, i32>) + Send>;
+
 /// An actor that wraps a machine and calls its methods around it, as an FSM
 /// subclass calls `initialize` and the timer methods from `preStart` and
 /// from its own code.
 struct Wrapper {
   fsm: Fsm<i32, i32>,
   initialize_in_pre_start: bool,
-  after_pre_start: Option<fn(&mut Fsm<i32, i32>)>,
+  after_pre_start: Option<MachineCall>,
 }
+
+/// Asks a [`Wrapper`] to start the timer `T` with this message.
+struct Arm(Message);
 
 impl Actor for Wrapper {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     self.fsm.pre_start(context)?;
-    if let Some(after) = self.after_pre_start {
+    if let Some(after) = &self.after_pre_start {
       after(&mut self.fsm);
     }
     if self.initialize_in_pre_start {
@@ -193,8 +204,8 @@ impl Actor for Wrapper {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if message.downcast_ref::<&'static str>() == Some(&"arm") {
-      self.fsm.start_single_timer("T", Message::new("t"), LONG);
+    if let Some(Arm(timer)) = message.downcast_ref() {
+      self.fsm.start_single_timer("T", timer.clone(), LONG);
       return Ok(());
     }
     self.fsm.receive(context, message)
@@ -240,93 +251,108 @@ fn initialize_after_the_start_reports_a_missing_state() {
   drop(system.terminate());
 }
 
-// A start made while the actor runs reaches the executor at the next message
-// the machine receives, whatever it is.
+// A start made while the actor runs, outside a state function, reaches the
+// scheduler at its call, as Pekko's `startTimer` schedules.
 #[test]
-fn a_start_while_running_reaches_the_executor_on_a_subscription() {
+fn a_start_while_running_reaches_the_scheduler_at_its_call() {
   let mut system = ActorSystem::new("FsmConstruction", Arc::new(ChannelBoundary::new()));
-  let (log, handle) = (Log::default(), FsmHandle::new());
+  let (log, handle, timers) = (Log::default(), FsmHandle::new(), HeldPayloads::default());
   let actor = spawn_wrapper(&mut system, 1, false, &log, &handle);
-  actor.tell("arm", system.dead_letters());
+  actor.tell(Arm(Message::new(timers.make("T"))), system.dead_letters());
   system.run_until_idle();
-  actor.tell(SubscribeTransitionCallBack(system.dead_letters()), system.dead_letters());
+  assert!(handle.is_timer_active("T"));
+  assert_eq!(timers.still_held(), BTreeSet::from(["T"]), "the scheduler holds the timer's message");
+  system.stop(&actor);
   system.run_until_idle();
-  assert!(handle.is_timer_active("T"), "the subscription reflected the start");
-  drop(system.terminate());
-}
-
-// A machine made a `LoggingFSM` after its actor started keeps the
-// `debugEvent` the start read (`pekko.actor.debug.fsm` is off here).
-#[test]
-fn enabling_logging_after_the_start_keeps_the_debug_setting() {
-  let mut system = ActorSystem::new("FsmConstruction", Arc::new(ChannelBoundary::new()));
-  let seen: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
-  let answer = seen.clone();
-  struct Late {
-    fsm: Fsm<i32, i32>,
-    seen: Arc<Mutex<Option<bool>>>,
-  }
-  impl Actor for Late {
-    fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-      self.fsm.pre_start(context)?;
-      self.fsm.enable_logging_fsm();
-      *self.seen.lock() = Some(self.fsm.timer_state.with(|timers| timers.debug_event));
-      Ok(())
-    }
-
-    fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-      self.fsm.receive(context, message)
-    }
-  }
-  let _actor = system.actor_of(Props::new(move || Late { fsm: machine(1, &Log::default()), seen: answer.clone() }));
-  system.run_until_idle();
-  assert_eq!(*seen.lock(), Some(false));
+  assert!(timers.still_held().is_empty(), "the end of the machine takes the reservation back");
   drop(system.terminate());
 }
 
 fn spawn_with(
   system: &mut ActorSystem,
-  build: fn(&Log) -> Fsm<i32, i32>,
-  after_pre_start: fn(&mut Fsm<i32, i32>),
+  build: impl Fn(&Log) -> Fsm<i32, i32> + Send + Sync + 'static,
+  after_pre_start: impl Fn(&mut Fsm<i32, i32>) + Send + Sync + 'static,
   log: &Log,
   handle: &FsmHandle<i32, i32>,
 ) -> ActorRef {
-  let (log, handle) = (log.clone(), handle.clone());
+  let (log, handle, after) = (log.clone(), handle.clone(), Arc::new(after_pre_start));
   let actor = system.actor_of(Props::new(move || {
     let mut fsm = build(&log);
     fsm.attach_handle(handle.clone());
-    Wrapper { fsm, initialize_in_pre_start: false, after_pre_start: Some(after_pre_start) }
+    let after = after.clone();
+    let after = Box::new(move |fsm: &mut Fsm<i32, i32>| after(fsm));
+    Wrapper { fsm, initialize_in_pre_start: false, after_pre_start: Some(after) }
   }));
   system.run_until_idle();
   actor
 }
 
-// A cancel queued before a failed `initialize()` after the start still takes
-// back the reservation of a timer that already reached the executor, as
-// Pekko's `cancelTimer` cancels it at its call.
+/// How many debug lines tell of the timer `T` that a machine starts while it
+/// runs. `before` and `after` change the machine before and after its start.
+fn debug_lines_of_a_start(before: fn(&mut Fsm<i32, i32>), after: fn(&mut Fsm<i32, i32>)) -> usize {
+  let setup = ActorSystemSetup::empty().with_setup(DebugSettings::defaults().with_fsm(true));
+  let mut system = ActorSystem::with_setup("FsmConstruction", Arc::new(ChannelBoundary::new()), setup);
+  let lines = Log::default();
+  let recorded = lines.clone();
+  let recorder = system.function_ref("debug", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(event) = message.downcast_ref::<Debug>() {
+      recorded.lock().push(event.message().expect("a debug event carries a message").to_string());
+    }
+  });
+  let stream = system.event_stream();
+  stream.set_log_level(LogLevel::Debug);
+  assert!(stream.subscribe(Some(recorder), EventClass::of::<Debug>()));
+  let build = move |log: &Log| {
+    let mut fsm = machine(1, log);
+    before(&mut fsm);
+    fsm
+  };
+  let actor = spawn_with(&mut system, build, after, &Log::default(), &FsmHandle::new());
+  actor.tell(Arm(Message::new("t")), system.dead_letters());
+  system.run_until_idle();
+  drop(system.terminate());
+  let lines = lines.lock();
+  lines.iter().filter(|line| line.starts_with("setting timer 'T'")).count()
+}
+
+// Pekko's `LoggingFSM` reads `pekko.actor.debug.fsm` once, when the instance is
+// built (`FSM.scala:969`). A machine made a `LoggingFSM` after its actor
+// started keeps what the start read.
+#[test]
+fn enabling_logging_after_the_start_keeps_the_debug_setting() {
+  assert_eq!(debug_lines_of_a_start(Fsm::enable_logging_fsm, |_| {}), 1);
+  assert_eq!(debug_lines_of_a_start(|_| {}, Fsm::enable_logging_fsm), 0);
+}
+
+// A cancel made after the start, before a failed `initialize()`, takes back
+// the reservation of a timer the constructor started, as Pekko's `cancelTimer`
+// cancels it at its call.
 #[test]
 fn a_cancel_before_a_late_failed_initialize_takes_back_the_reservation() {
   let mut system = ActorSystem::new("FsmConstruction", Arc::new(ChannelBoundary::new()));
-  let (log, handle) = (Log::default(), FsmHandle::new());
+  let (log, handle, timers) = (Log::default(), FsmHandle::new(), HeldPayloads::default());
+  let reserved = Arc::new(Mutex::new(BTreeSet::new()));
+  let (made, held, seen) = (timers.clone(), timers.clone(), reserved.clone());
   let actor = spawn_with(
     &mut system,
-    |log| {
+    move |log| {
       let mut fsm = machine(NOWHERE, log);
-      fsm.start_single_timer("T", Message::new("t"), LONG);
+      fsm.start_single_timer("T", Message::new(made.make("T")), LONG);
       fsm
     },
-    |fsm| {
+    move |fsm| {
+      *seen.lock() = held.still_held();
       fsm.cancel_timer("T");
       fsm.initialize();
     },
     &log,
     &handle,
   );
-  assert_eq!(system.scheduled_fsm_timer_names(&actor), ["T"], "the constructor's start reached the executor");
+  assert_eq!(*reserved.lock(), BTreeSet::from(["T"]), "the start of the actor reserved the timer");
+  assert!(timers.still_held().is_empty(), "the cancel took the reservation back");
   system.stop(&actor);
   system.run_until_idle();
   assert_eq!(*log.lock(), ["Failure"]);
-  assert!(system.scheduled_fsm_timer_names(&actor).is_empty(), "the cancel took the reservation back");
   drop(system.terminate());
 }
 

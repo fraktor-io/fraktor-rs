@@ -24,7 +24,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fraktor_actor_port::DispatcherExecutor;
+use fraktor_actor_port::{DispatcherExecutor, Runnable};
 
 use super::{ForkJoinExecutor, ForkJoinState, Shared};
 
@@ -35,7 +35,7 @@ fn pool(threads: usize) -> Arc<ForkJoinExecutor> {
 }
 
 fn submit(pool: &ForkJoinExecutor, task: impl FnOnce() + Send + 'static) {
-  pool.execute(Box::new(task)).unwrap_or_else(|_| panic!("the pool takes tasks"));
+  pool.execute(Runnable::new(task)).unwrap_or_else(|_| panic!("the pool takes tasks"));
 }
 
 fn next<T>(received: &Receiver<T>) -> T {
@@ -202,10 +202,10 @@ fn a_refused_task_is_handed_back() {
   pool.shutdown();
   let (sent, received) = channel();
 
-  let refused = pool.execute(Box::new(move || sent.send(()).unwrap())).unwrap_err();
+  let refused = pool.execute(Runnable::new(move || sent.send(()).unwrap())).unwrap_err();
 
   assert!(received.try_recv().is_err(), "the pool ran a task it refused");
-  refused.into_task()();
+  refused.into_task().run();
   received.try_recv().expect("the refused task is the one handed in");
 }
 
@@ -243,7 +243,7 @@ fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
     started: AtomicU64::new(0),
   });
   let (sent, received) = channel();
-  shared.lock().enqueue(Some(0), Box::new(move || sent.send(thread_name()).unwrap()));
+  shared.lock().enqueue(Some(0), Runnable::new(move || sent.send(thread_name()).unwrap()));
 
   assert!(shared.needs_a_worker());
   shared.lock().shut_down();
@@ -257,4 +257,23 @@ fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
     thread::yield_now();
   }
   assert!(!shared.needs_a_worker());
+}
+
+#[test]
+fn a_pool_with_a_free_thread_is_not_at_full_throttle() {
+  let pool = pool(2);
+  let (sent, _received) = channel();
+  assert!(!pool.is_at_full_throttle(), "a new pool has no task");
+
+  let (one, _one_reports) = hold_worker(&pool, &sent);
+  let (two, _two_reports) = hold_worker(&pool, &sent);
+  assert!(pool.is_at_full_throttle(), "both threads run a task");
+
+  drop(one);
+  let deadline = Instant::now() + dilated(WAIT);
+  while pool.is_at_full_throttle() {
+    assert!(Instant::now() < deadline, "the thread without a task still counts as active");
+    thread::yield_now();
+  }
+  drop(two);
 }

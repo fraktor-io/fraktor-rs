@@ -26,7 +26,7 @@ use core::{mem, time::Duration};
 use std::{sync::mpsc, thread};
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 use serde::Deserialize;
@@ -156,7 +156,7 @@ struct CloseBeforeRegisterSkipsUnregister {
   close_before_register_skips_unregister_test: Vec<State>,
 }
 
-type Task = Box<dyn FnOnce() + Send>;
+type Task = Runnable;
 
 #[derive(Default)]
 struct Held {
@@ -171,7 +171,7 @@ impl Held {
       if tasks.is_empty() {
         return;
       }
-      tasks.into_iter().for_each(|task| task());
+      tasks.into_iter().for_each(Runnable::run);
     }
   }
 
@@ -397,9 +397,9 @@ fn divergence_drop_unclosed_mailbox(states: &[State]) -> Option<Divergence> {
     WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor)),
   );
-  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|| {}));
+  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|_| {}));
   let mut manual = Some(Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory)));
-  manual.as_ref().expect("manual").install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+  manual.as_ref().expect("manual").install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
   let mut actor: Option<ActorRef> = None;
   let mut mailbox: Option<Arc<Mailbox<ActorCell>>> = None;
 
@@ -481,9 +481,9 @@ fn divergence_close_before_register(states: &[State]) -> Option<Divergence> {
     WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor)),
   );
-  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|| {}));
+  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|_| {}));
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
-  manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+  manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
   let mut actor: Option<ActorRef> = None;
   let mut mailbox: Option<Arc<Mailbox<ActorCell>>> = None;
   let mut reg_thread: Option<thread::JoinHandle<()>> = None;
@@ -665,7 +665,7 @@ fn divergence(states: &[State]) -> Option<Divergence> {
             break;
           }
           for task in tasks {
-            task();
+            task.run();
           }
         });
         in_flight_thread = await_or_join_worker(
@@ -694,7 +694,7 @@ fn divergence(states: &[State]) -> Option<Divergence> {
         let tasks = held.drain_tasks();
         let handle = thread::spawn(move || {
           for task in tasks {
-            task();
+            task.run();
           }
         });
         in_flight_thread = await_or_join_worker(

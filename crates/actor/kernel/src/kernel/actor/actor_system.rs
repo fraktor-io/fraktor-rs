@@ -18,6 +18,8 @@
 
 #[cfg(test)]
 mod actor_system_name_pbt_test;
+#[cfg(test)]
+mod system_scheduler_drive_mbt_test;
 
 mod actor_name_arg;
 mod actor_name_arg_seal;
@@ -30,8 +32,6 @@ pub mod coordinated_shutdown;
 mod dispatchers;
 mod extension_reservation;
 mod extensions;
-#[cfg(feature = "test-support")]
-mod fsm_timers;
 mod guardians;
 mod invalid_actor_system_name_exception;
 mod platform;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use workflows_domain::{
   accepts_workflow, action_allowed, job_with_continue_on_error, main_cadence_fault, main_push_fault,
+  publisher_queue::{publisher_queue_fault, PublisherQueue, PublisherQueueFault},
   should_run_workflows, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault, Policy,
 };
 
@@ -52,6 +53,28 @@ fn workflow_selection_truth_table() {
   for bits in 0..16 {
     let selected = should_run_workflows(bits & 8 != 0, bits & 4 != 0, bits & 2 != 0, bits & 1 != 0);
     assert_eq!(selected, matches!(bits, 0 | 2 | 3 | 8..=15), "case {bits}");
+  }
+}
+
+#[test]
+fn publisher_queue_fault_truth_table() {
+  for bits in 0..32 {
+    let queue = PublisherQueue {
+      one_queue:    bits & 16 != 0,
+      keeps_own:    bits & 8 != 0,
+      keeps_active: bits & 4 != 0,
+      never_silent: bits & 2 != 0,
+      jobs_limited: bits & 1 != 0,
+    };
+    let expected = match bits {
+      | 0..=15 => Some(PublisherQueueFault::SplitQueue),
+      | 16..=23 => Some(PublisherQueueFault::ReplacesOwnRun),
+      | 24..=27 => Some(PublisherQueueFault::CancelsActive),
+      | 28 | 29 => Some(PublisherQueueFault::SilentRun),
+      | 30 => Some(PublisherQueueFault::LongJob),
+      | _ => None,
+    };
+    assert_eq!(publisher_queue_fault(&queue), expected, "case {bits}");
   }
 }
 

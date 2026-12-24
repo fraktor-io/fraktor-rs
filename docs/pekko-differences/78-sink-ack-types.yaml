@@ -1,0 +1,23 @@
+category: 環境の違い（Classic の利用者定義 ACK の型照合）
+topic: 背圧付き actorRef Sink が受け取る利用者定義の異型 ACK
+pekko_source: '`stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:53-65`'
+current_behavior: >-
+  Pekko v2.0.0 は ACK に設定した利用者定義の値と別個体の返信を比較するとき、設定側の
+  equals を1回呼ぶ。設定値と異なる型の返信も比較できる。
+  Rust の `ActorRefBackpressureSink::new` は、設定と同じ利用者型を値で照合する。
+  ID が同じでも設定と異なる利用者型の返信では、同型の一致する ACK を受け取るまで待つ。
+  Classic の呼び出し側が `new_with_ack_type::<Configured, Returned>` で返信型を指定すると、
+  設定型と指定した返信型の値を、設定側を左辺にした PartialEq で各返信につき1回比較する。
+  両入口とも対象外の利用者型の返信を無視し、Pekko の設定側1回に対して Rust は比較0回。
+  代替試験 `actor_ref_backpressure_sink_spec.rs` の
+  `explicit_ack_reply_type_compares_from_the_configured_value_once` と
+  `user_ack_types_compare_only_with_the_configured_type` は、
+  初回と完了前の ACK、異型の両方向、同型、設定型と指定型が同じ場合を公開 Sink で照合する。
+  `explicit_ack_type_with_no_value_accepts_every_reply` は ACK を指定しない場合の配送を照合する。
+issue: '#78'
+resolution_plan: >-
+  オーナー承認 のオーナー承認は、Classic Sink の利用者定義 ACK に適用する。
+  従来の入口は設定と異なる未指定の利用者型を無視し、型を指定する入口は指定した2型で照合する。
+  Scala プリミティブに対応する数値と文字、共有値を扱う Source、Typed ActorSink は
+  この承認の適用範囲外。
+status: —

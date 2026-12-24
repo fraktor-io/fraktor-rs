@@ -24,8 +24,6 @@
 
 #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
 use super::WasmManifest;
-#[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-use crate::kernel::sync::StaticLockCell;
 #[cfg(not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")))]
 use alloc::format;
 use core::ptr;
@@ -195,32 +193,31 @@ impl LibraryExtension {
 }
 
 #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-static MANIFEST: StaticLockCell<WasmManifest> = StaticLockCell::new_static("Wasm library entries", WasmManifest::new());
+static MANIFEST: WasmManifest = WasmManifest::new();
 
 #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
 impl LibraryExtension {
   /// Called only by the final module's registration list.
   #[doc(hidden)]
   pub fn expect_entries(entries: &'static [&'static Self]) {
-    MANIFEST.with(|manifest| manifest.expect_entries(entries));
+    MANIFEST.expect_entries(entries);
   }
 
   /// Links a static registration once, even if the embedder reruns constructors.
   #[doc(hidden)]
   pub fn collect(&'static self) {
-    MANIFEST.with(|manifest| manifest.collect(self));
+    MANIFEST.collect(self);
   }
 
   pub(crate) fn load_all_into(system: &mut ActorSystem) -> Result<(), ExtensionError> {
-    let manifest = MANIFEST.with(|entries| entries.clone());
     // Direct references keep both built-ins reachable across archive members.
     let builtins: [&Self; EXPECTED_FROM_FRAKTOR] = [&SENTINEL, &SERIALIZATION];
     if builtins.iter().any(|entry| entry.mark() != FRAKTOR_MARK)
-      || manifest.collected().iter().any(|entry| entry.mark() != LIBRARY_MARK)
+      || MANIFEST.collected().iter().any(|entry| entry.mark() != LIBRARY_MARK)
     {
       return Err(ExtensionError::new("LibraryExtensionsUnreadable", "invalid Wasm registration mark"));
     }
-    manifest.load_into(system)?;
+    MANIFEST.load_into(system)?;
     for entry in builtins {
       entry.register_into(system)?;
     }

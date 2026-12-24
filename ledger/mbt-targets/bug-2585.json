@@ -1,0 +1,18 @@
+{
+  "issue": 2585,
+  "behavior": "Every request to the Tokio supervisor has exactly one reply, also when the Tokio runtime that runs its call stops.",
+  "spec": "crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt",
+  "module": "persistence_supervised_runtime_stop",
+  "run": "stopTest",
+  "replay": "persistence-supervised-runtime-stop",
+  "evidence": {
+    "operation": "Without an order of the replies, submit a call and cancel it, submit a second call that waits for the store, submit a third call that the runtime never polls, and stop the runtime.",
+    "observation": "The first call keeps its one reply, and the other two end with RuntimeStopped. Each call has one reply.",
+    "pending": {
+      "reach": "The CI job for runtime_stop_replays_all_runs is known once the pull request is open.",
+      "quint": "The CI job for the invariants stoppedRuntimeLeavesNoWaitingCall and everyEndedCallHasOneReply is known once the pull request is open.",
+      "rust": "The CI job for runtime_stop_rejects_broken_traces is known once the pull request is open.",
+      "before_fix": "On main, the replay fails at stopTest step 7 StopRuntime.phases: the calls stay open and queued, and no reply arrives."
+    }
+  }
+}

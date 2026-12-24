@@ -22,7 +22,6 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
 use std::sync::Mutex;
-use std::thread;
 
 use super::*;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
@@ -58,7 +57,7 @@ fn cancelled() -> usize {
 /// Runs the captured decisions and their deliveries, as the timer would.
 fn run_the_timer() {
   let decisions = DECISIONS.with(|decisions| mem::take(&mut *decisions.borrow_mut()));
-  assert!(!decisions.is_empty(), "the stop armed its deadline");
+  assert!(!decisions.is_empty(), "the stop reserved its deadline");
   for decide in decisions {
     if let Some(delivery) = decide() {
       delivery();
@@ -97,11 +96,9 @@ const LONG: Duration = Duration::from_secs(60);
 #[test]
 fn a_stop_that_times_out_unwatches_the_target_at_the_deadline_unread() {
   let (target, seen) = recording_target();
-  let timeout = Duration::from_millis(1);
-  let _unread = graceful_stop_on(&target, timeout, Message::new(PoisonPill), CAPTURED);
+  let _unread = graceful_stop_on(&target, LONG, Message::new(PoisonPill), CAPTURED);
   let watcher = watcher_of(&seen);
 
-  thread::sleep(timeout * 5);
   run_the_timer();
 
   assert_eq!(*seen.lock().unwrap(), [Seen::Watch(watcher.clone()), Seen::Unwatch(watcher)]);

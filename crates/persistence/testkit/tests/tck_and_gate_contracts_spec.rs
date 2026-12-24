@@ -114,7 +114,7 @@ impl JournalPort for CorruptingJournal {
   type DeleteFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = PendingPortFuture<'a, Result<u64, JournalError>>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     self.inner.write_messages(batches)
   }
 
@@ -122,7 +122,7 @@ impl JournalPort for CorruptingJournal {
     CorruptingReplayFuture { inner: self.inner.replay_messages(read), corrupt: self.corrupt }
   }
 
-  fn delete_messages_to<'a>(&'a mut self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
     self.inner.delete_messages_to(pid, to)
   }
 

@@ -63,10 +63,11 @@ mod tests;
 /// The queue of normal messages behind one mailbox, or behind the mailboxes
 /// of a balancing team that share it.
 ///
-/// Mirrors `org.apache.pekko.dispatch.MessageQueue`. The queue does not know
-/// whether its mailbox is closed: the mailbox's gate decides that, so that a
-/// queue can be shared by mailboxes that close one by one. The adaptor may pass its own queue through a
-/// [`MessageQueueFactory`].
+/// Mirrors `org.apache.pekko.dispatch.MessageQueue`. The mailbox decides
+/// whether it is closed, not its queue, so mailboxes that close one by one can
+/// share a queue. A queue learns of the close only if it
+/// [closes on its drain](Self::closes_on_drain). The adaptor may pass its own
+/// queue through a [`MessageQueueFactory`].
 ///
 /// Putting an envelope on the queue takes two steps, so that no user code runs
 /// inside a lock (invariant I16): [`classify`](Self::classify) runs outside
@@ -77,6 +78,12 @@ mod tests;
 /// queue that [closes on its drain](Self::closes_on_drain) alone, and on any
 /// other between the sender's admission and its retirement, which a close
 /// waits for. So it only moves the envelope in and never drops one there.
+///
+/// The mailbox holds no lock of its own around any other call (#2528), so a
+/// queue may send any message to its own actor from there, a stop or a watch
+/// included. From `enqueue_classified` it may do so once the actor has started
+/// and, for a router, routes. On a calling-thread dispatcher a stop from there
+/// does not return yet (#2439).
 pub trait MessageQueue: Send + Sync {
   /// Gives `envelope` its place before it is queued. The default gives every
   /// envelope the same priority, for a queue that keeps arrival order.
@@ -134,10 +141,9 @@ pub trait MessageQueue: Send + Sync {
   ///
   /// Pekko has no function of its own for this either: a closing mailbox
   /// drains its `LinkedBlockingQueue`, and the drain signals `notFull`. A
-  /// fraktor mailbox drains inside its gate and calls this once it has left
-  /// the gate, so that no signal of a waiting sender runs inside the gate;
-  /// each woken sender then finds the mailbox closed. The default has no
-  /// waiting senders and does nothing.
+  /// fraktor mailbox calls this after the drain, outside its gate; each woken
+  /// sender then finds the mailbox closed. The default has no waiting senders
+  /// and does nothing.
   fn wake_waiting_senders(&self) {}
 
   /// Takes the next envelope, if there is one.

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/custom_guardian.qnt",
+  "source": "crates/actor/bundle/tests/custom_guardian_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "custom_guardian_mbt_test",
+  "test": "each_broken_run_of_a_busy_guardian_differs_at_its_input",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

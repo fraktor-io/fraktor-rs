@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/death_watch_delivery.qnt",
+  "source": "crates/actor/bundle/tests/outside_watch_threads_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "death-watch-outside-threads-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "outside_watch_threads_mbt_test",
+  "test": "threads_take_a_watch_from_outside_as_the_model_does",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

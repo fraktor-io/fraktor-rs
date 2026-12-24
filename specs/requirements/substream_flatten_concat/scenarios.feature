@@ -26,3 +26,15 @@
     前提 滞留 FutureSource と稼働 SubSinkInlet が各 1 件存在する
     もし 未実行 Drop による全滞留解放を実行する
     ならば droppedBeforeExecution が記録され全スロットが 0 となる
+
+  @SCN-SFC-005 @EARS-SFC-006 @status:reverse-draft
+  シナリオ: FlattenConcat は下流の要求ごとに先頭のソースへ 1 回だけ要素を求める
+    前提 FlattenConcat は parallelism=2 で、ソースが 2 件接続され、下流が 1 件要求している
+    もし 先頭のソースが 1 件送出して続き、下流が再び要求し、先頭のソースが最後の要素とともに終わる
+    ならば 送出の後は次の要求まで先頭に求めず、後続のソースには先頭になった時点で 1 回求める
+
+  @SCN-SFC-006 @EARS-SFC-007 @status:reverse-draft
+  シナリオ: 待っている間に終わったソースは下流の次の要求で取り除かれる
+    前提 FlattenConcat は parallelism=2 で、後続のソースが先頭の後ろで待つ間に終わり、上流も完了している
+    もし 先頭のソースが最後の要素とともに終わる
+    ならば ステージは完了せず、下流が次に要求した時点で完了する

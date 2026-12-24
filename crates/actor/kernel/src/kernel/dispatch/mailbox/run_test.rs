@@ -483,10 +483,7 @@ mod unwind {
     }
 
     fn take_run(&self) -> MailboxRun<Fragile> {
-      match ManualExecutor::pop(&self.executor) {
-        | Some((ManualTask::Run(run), None)) => run,
-        | _ => panic!("no run waits"),
-      }
+      ManualExecutor::pop_run(&self.executor).expect("no run waits")
     }
 
     fn run_unwinding(&self) {
@@ -623,7 +620,7 @@ mod single_system {
   use std::panic;
 
   use super::*;
-  use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
+  use crate::kernel::dispatch::calling_thread::ManualExecutor;
 
   #[derive(Clone, Copy)]
   enum DuringInvoke {
@@ -710,16 +707,12 @@ mod single_system {
     }
 
     fn run_to_idle(&mut self) {
-      let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&self.executor) else {
-        panic!("one run is pending")
-      };
+      let run = ManualExecutor::pop_run(&self.executor).expect("one run is pending");
       assert!(matches!(run.run(&mut self.events, None).outcome, RunOutcome::Idle));
     }
 
     fn run_unwinding(&mut self) {
-      let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&self.executor) else {
-        panic!("one run is pending")
-      };
+      let run = ManualExecutor::pop_run(&self.executor).expect("one run is pending");
       let Err(cause) = panic::catch_unwind(panic::AssertUnwindSafe(|| run.run(&mut self.events, None))) else {
         panic!("the run should unwind");
       };
@@ -1147,8 +1140,9 @@ mod close_cell_race {
   #[test]
   fn reservation_tracker_distinguishes_schedule_clone_from_again_move_and_drop() {
     use crate::kernel::dispatch::mailbox::ReservationTracker;
+    use crate::kernel::executor::SettleAttention;
 
-    let tracker = Arc::new(ReservationTracker::new());
+    let tracker = Arc::new(ReservationTracker::new(&SpinLockFactory, Arc::new(SettleAttention::new())));
     let executor = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
     let mailbox = Arc::new(
@@ -1166,23 +1160,23 @@ mod close_cell_race {
     assert!(mailbox.enqueue(envelope(1)).is_ok());
     assert!(mailbox.enqueue(envelope(2)).is_ok());
 
-    assert_eq!(tracker.active_count(), 0);
+    assert_eq!(tracker.live(), 0);
     let run = Mailbox::try_schedule(&mailbox).expect("work is queued");
-    assert_eq!(tracker.active_count(), 1, "try_schedule acquires one reservation");
+    assert_eq!(tracker.live(), 1, "try_schedule acquires one reservation");
     assert!(Mailbox::try_schedule(&mailbox).is_none());
-    assert_eq!(tracker.active_count(), 1, "a failed try_schedule must not leak a reservation");
+    assert_eq!(tracker.live(), 1, "a failed try_schedule must not leak a reservation");
 
     let report = run.run(&mut (), None);
     let RunOutcome::Again(again) = report.outcome else {
       panic!("second message must keep the reservation via Again move");
     };
     assert_eq!(report.delivered, 1);
-    assert_eq!(tracker.active_count(), 1, "Again moves the existing reservation without changing the count");
+    assert_eq!(tracker.live(), 1, "Again moves the existing reservation without changing the count");
 
     let final_report = again.run(&mut (), None);
     assert!(matches!(final_report.outcome, RunOutcome::Idle));
     assert_eq!(final_report.delivered, 1);
-    assert_eq!(tracker.active_count(), 0, "Idle drops the reservation and returns count to zero");
+    assert_eq!(tracker.live(), 0, "Idle drops the reservation and returns count to zero");
   }
 }
 

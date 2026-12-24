@@ -1,7 +1,6 @@
 {
   "files": {
     "tools/lean/product/CoreTime.lean": 3,
-    "tools/lean/product/PoolDrain/Proofs.lean": 5,
     "tools/lean/product/RoundUpModel.lean": 2,
     "tools/lean/product/StreamDomain/Proofs.lean": 23,
     "tools/lean/product/StreamStage6/Proofs.lean": 3,

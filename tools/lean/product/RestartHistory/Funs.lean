@@ -1289,28 +1289,15 @@ def actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpEq : core.cmp.Eq
     actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
-/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::plan]:
-    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 39:2-44:3
-    Visibility: public -/
-def actor.catch_up_turn.CatchUpTurn.plan
-  (budget : Option actor.catch_up_tick_budget.CatchUpTickBudget)
-  (behind : Std.U64) :
-  Result actor.catch_up_turn.CatchUpTurn
-  := do
-  match budget with
-  | none => actor.catch_up_turn.CatchUpTurn.new behind false
-  | some budget1 =>
-    actor.catch_up_tick_budget.CatchUpTickBudget.turn budget1 behind
-
 /-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::ticks]:
-    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 48:2-50:3
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 36:2-38:3
     Visibility: public -/
 def actor.catch_up_turn.CatchUpTurn.impl.ticks
   (self : actor.catch_up_turn.CatchUpTurn) : Result Std.U64 := do
   ok self.ticks
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::more_remains]:
-    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 55:2-57:3
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 43:2-45:3
     Visibility: public -/
 def actor.catch_up_turn.CatchUpTurn.impl.more_remains
   (self : actor.catch_up_turn.CatchUpTurn) : Result Bool := do
@@ -1555,6 +1542,22 @@ def actor.deploy_setting.DeploySettingString.name
     if b
     then ok actor.deploy_setting.DeploySetting.NotGiven
     else ok self
+
+/-- [fraktor_actor_kernel_domain::actor::idle_ticks::idle_ticks]:
+    Source: 'crates/actor/kernel-domain/src/actor/idle_ticks.rs', lines 39:0-47:1
+    Visibility: public -/
+def actor.idle_ticks.idle_ticks
+  (behind : Std.U64) (turn : Std.U64) (soonest : Option Std.U64) :
+  Result Std.U64
+  := do
+  match soonest with
+  | none => ok behind
+  | some soonest1 =>
+    let idle ← if soonest1 < behind
+                 then ok soonest1
+                 else ok behind
+    let i ← idle % turn
+    idle - i
 
 /-- [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/selection_anchor.rs', lines 27:9-27:14
@@ -2106,15 +2109,26 @@ def actor.wheel_slot.WheelSlot.for_task
   let i7 ← actor.wheel_slot.WheelSlot.bucket_of i6 wheel_mask
   ok { offset, bucket := i7 }
 
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::reaches]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 77:2-79:3
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.reaches
+  (behind : Std.U64) (delay_ticks : Std.I32) : Result Bool := do
+  let i ← lift (IScalar.cast .I64 core.num.I32.MAX)
+  let i1 ← lift (IScalar.cast .I64 delay_ticks)
+  let i2 ← i - i1
+  let i3 ← lift (IScalar.hcast .U64 i2)
+  ok (behind <= i3)
+
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::offset]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 73:2-75:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 84:2-86:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.impl.offset
   (self : actor.wheel_slot.WheelSlot) : Result Std.I32 := do
   ok self.offset
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::bucket]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 79:2-81:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 90:2-92:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.impl.bucket
   (self : actor.wheel_slot.WheelSlot) : Result Std.Usize := do
@@ -3897,6 +3911,154 @@ def
     =>
     ok true
 
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}::clone]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:9-25:14
+    Visibility: public -/
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.empty_reference_route.EmptyReferenceRoute) :
+  Result dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:9-25:14 -/
+@[reducible]
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCloneClone
+  : core.clone.Clone dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  := {
+  clone :=
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:16-25:20 -/
+@[reducible]
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreMarkerCopy
+  : core.marker.Copy dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  := {
+  cloneInst :=
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}::eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:22-25:31
+    Visibility: public -/
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute.eq
+  (self : dispatch.mailbox.empty_reference_route.EmptyReferenceRoute)
+  (other : dispatch.mailbox.empty_reference_route.EmptyReferenceRoute) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:22-25:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute
+  : core.cmp.PartialEq
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute := {
+  eq :=
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:22-25:31 -/
+@[reducible]
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:33-25:35 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpEq :
+  core.cmp.Eq dispatch.mailbox.empty_reference_route.EmptyReferenceRoute := {
+  partialEqInst :=
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}::decide]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 47:2-61:3
+    Visibility: public -/
+def dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.decide
+  (in_dead_letter : Bool)
+  (carriage : dispatch.mailbox.selection_carriage.SelectionCarriage)
+  (payload : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass) :
+  Result dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  := do
+  match payload with
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.DeadLetter =>
+    match carriage with
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Direct =>
+      if in_dead_letter
+      then ok dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Ignore
+      else
+        ok
+          dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Selected =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.FannedOut =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+  |
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.SuppressedDeadLetter
+    =>
+    match carriage with
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Direct =>
+      if in_dead_letter
+      then ok dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Ignore
+      else
+        ok
+          dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Selected =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.FannedOut =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Identify =>
+    match carriage with
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Direct =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.ReplyEmptyIdentity
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Selected =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.ReplyEmptyIdentity
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.FannedOut =>
+      ok dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Ignore
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Suppressed =>
+    ok
+      dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishSuppressedDeadLetter
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Plain =>
+    match carriage with
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Direct =>
+      if in_dead_letter
+      then ok dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Ignore
+      else
+        ok
+          dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Selected =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.FannedOut =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:9-23:14
     Visibility: public -/
@@ -4605,6 +4767,80 @@ def dispatch.mailbox.run_number.RunNumber.new
 def dispatch.mailbox.run_number.RunNumber.get
   (self : dispatch.mailbox.run_number.RunNumber) : Result Std.U64 := do
   ok self
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}::clone]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:9-23:14
+    Visibility: public -/
+def
+  dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.selection_carriage.SelectionCarriage) :
+  Result dispatch.mailbox.selection_carriage.SelectionCarriage
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:9-23:14 -/
+@[reducible]
+def dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCloneClone
+  : core.clone.Clone dispatch.mailbox.selection_carriage.SelectionCarriage := {
+  clone :=
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:16-23:20 -/
+@[reducible]
+def dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreMarkerCopy
+  : core.marker.Copy dispatch.mailbox.selection_carriage.SelectionCarriage := {
+  cloneInst :=
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage> for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}::eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:22-23:31
+    Visibility: public -/
+def
+  dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage.eq
+  (self : dispatch.mailbox.selection_carriage.SelectionCarriage)
+  (other : dispatch.mailbox.selection_carriage.SelectionCarriage) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage> for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:22-23:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage
+  : core.cmp.PartialEq dispatch.mailbox.selection_carriage.SelectionCarriage
+  dispatch.mailbox.selection_carriage.SelectionCarriage := {
+  eq :=
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:22-23:31 -/
+@[reducible]
+def
+  dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.selection_carriage.SelectionCarriage := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:33-23:35 -/
+@[reducible]
+impl_def dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpEq
+  : core.cmp.Eq dispatch.mailbox.selection_carriage.SelectionCarriage := {
+  partialEqInst :=
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpEq
+}
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:9-33:14
@@ -6268,7 +6504,7 @@ def executor.permit_acquire_decision.PermitAcquireDecision.decide
       else ok executor.permit_acquire_decision.PermitAcquireDecision.Refuse
 
 /-- [fraktor_actor_kernel_domain::executor::pool_drain_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}::clone]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 24:9-24:14
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 27:9-27:14
     Visibility: public -/
 def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreCloneClone.clone
   (self : executor.pool_drain_decision.PoolDrainDecision) :
@@ -6277,7 +6513,7 @@ def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 24:9-24:14 -/
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 27:9-27:14 -/
 @[reducible]
 def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreCloneClone :
   core.clone.Clone executor.pool_drain_decision.PoolDrainDecision := {
@@ -6286,7 +6522,7 @@ def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreCloneClone :
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_decision::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 24:16-24:20 -/
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 27:16-27:20 -/
 @[reducible]
 def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreMarkerCopy :
   core.marker.Copy executor.pool_drain_decision.PoolDrainDecision := {
@@ -6295,7 +6531,7 @@ def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreMarkerCopy :
 }
 
 /-- [fraktor_actor_kernel_domain::executor::pool_drain_decision::{impl core::fmt::Debug for fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}::fmt]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 24:22-24:27
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 27:22-27:27
     Visibility: public -/
 def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreFmtDebug.fmt
   (self : executor.pool_drain_decision.PoolDrainDecision)
@@ -6313,7 +6549,7 @@ def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreFmtDebug.fmt
     core.fmt.Formatter.write_str f (toStr "Idle")
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_decision::{impl core::fmt::Debug for fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 24:22-24:27 -/
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 27:22-27:27 -/
 @[reducible]
 def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreFmtDebug :
   core.fmt.Debug executor.pool_drain_decision.PoolDrainDecision := {
@@ -6321,7 +6557,7 @@ def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreFmtDebug :
 }
 
 /-- [fraktor_actor_kernel_domain::executor::pool_drain_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision> for fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}::eq]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 24:29-24:38
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 27:29-27:38
     Visibility: public -/
 def
   executor.pool_drain_decision.PoolDrainDecision.Insts.CoreCmpPartialEqPoolDrainDecision.eq
@@ -6334,7 +6570,7 @@ def
   ok (self1 = other1)
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision> for fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 24:29-24:38 -/
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 27:29-27:38 -/
 @[reducible]
 impl_def
   executor.pool_drain_decision.PoolDrainDecision.Insts.CoreCmpPartialEqPoolDrainDecision
@@ -6347,7 +6583,7 @@ impl_def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 24:29-24:38 -/
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 27:29-27:38 -/
 @[reducible]
 def
   executor.pool_drain_decision.PoolDrainDecision.Insts.CoreMarkerStructuralPartialEq
@@ -6356,7 +6592,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_decision::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 24:40-24:42 -/
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 27:40-27:42 -/
 @[reducible]
 impl_def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreCmpEq :
   core.cmp.Eq executor.pool_drain_decision.PoolDrainDecision := {
@@ -6367,29 +6603,144 @@ impl_def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreCmpEq :
 }
 
 /-- [fraktor_actor_kernel_domain::executor::pool_drain_decision::{fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}::decide]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 60:2-76:3
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 51:2-65:3
     Visibility: public -/
 def executor.pool_drain_decision.PoolDrainDecision.decide
-  (queue_empty : Bool) (in_flight_workers : Std.Usize)
-  (deferred_completions : Std.Usize) (worker_completed_since_drive : Bool)
-  (end_moves_elsewhere : Bool) :
+  (input : executor.pool_drain_input.PoolDrainInput) :
   Result executor.pool_drain_decision.PoolDrainDecision
   := do
-  if queue_empty
-  then
-    if in_flight_workers > 0#usize
-    then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+  if input.work_waits
+  then ok executor.pool_drain_decision.PoolDrainDecision.DrainQueued
+  else
+    if input.end_left
+    then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
     else
-      if deferred_completions > 0#usize
-      then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+      if input.inside_own_work
+      then ok executor.pool_drain_decision.PoolDrainDecision.Idle
       else
-        if worker_completed_since_drive
-        then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
+        if input.live_work > 0#usize
+        then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
         else
-          if end_moves_elsewhere
-          then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
-          else ok executor.pool_drain_decision.PoolDrainDecision.Idle
-  else ok executor.pool_drain_decision.PoolDrainDecision.DrainQueued
+          if input.in_flight_workers > 0#usize
+          then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+          else
+            if input.deferred_completions > 0#usize
+            then
+              ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+            else
+              if input.end_held
+              then
+                ok
+                  executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
+              else
+                if input.end_due
+                then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
+                else
+                  if input.completed_since_drive
+                  then
+                    ok executor.pool_drain_decision.PoolDrainDecision.Redrive
+                  else ok executor.pool_drain_decision.PoolDrainDecision.Idle
+
+/-- [fraktor_actor_kernel_domain::executor::pool_drain_input::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput}::clone]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_input.rs', lines 22:9-22:14
+    Visibility: public -/
+def executor.pool_drain_input.PoolDrainInput.Insts.CoreCloneClone.clone
+  (self : executor.pool_drain_input.PoolDrainInput) :
+  Result executor.pool_drain_input.PoolDrainInput
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_input::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_input.rs', lines 22:9-22:14 -/
+@[reducible]
+def executor.pool_drain_input.PoolDrainInput.Insts.CoreCloneClone :
+  core.clone.Clone executor.pool_drain_input.PoolDrainInput := {
+  clone := executor.pool_drain_input.PoolDrainInput.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_input::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_input.rs', lines 22:16-22:20 -/
+@[reducible]
+def executor.pool_drain_input.PoolDrainInput.Insts.CoreMarkerCopy :
+  core.marker.Copy executor.pool_drain_input.PoolDrainInput := {
+  cloneInst := executor.pool_drain_input.PoolDrainInput.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::executor::pool_drain_input::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput> for fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput}::eq]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_input.rs', lines 22:22-22:31
+    Visibility: public -/
+def
+  executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpPartialEqPoolDrainInput.eq
+  (self : executor.pool_drain_input.PoolDrainInput)
+  (other : executor.pool_drain_input.PoolDrainInput) :
+  Result Bool
+  := do
+  if self.work_waits = other.work_waits
+  then
+    if self.inside_own_work = other.inside_own_work
+    then
+      if self.end_held = other.end_held
+      then
+        if self.end_left = other.end_left
+        then
+          if self.end_due = other.end_due
+          then
+            if self.completed_since_drive = other.completed_since_drive
+            then
+              if self.live_work = other.live_work
+              then
+                if self.in_flight_workers = other.in_flight_workers
+                then
+                  ok (self.deferred_completions = other.deferred_completions)
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_input::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput> for fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_input.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def
+  executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpPartialEqPoolDrainInput
+  : core.cmp.PartialEq executor.pool_drain_input.PoolDrainInput
+  executor.pool_drain_input.PoolDrainInput := {
+  eq :=
+    executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpPartialEqPoolDrainInput.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpPartialEqPoolDrainInput
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_input::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_input.rs', lines 22:22-22:31 -/
+@[reducible]
+def
+  executor.pool_drain_input.PoolDrainInput.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq executor.pool_drain_input.PoolDrainInput
+  := {
+}
+
+/-- [fraktor_actor_kernel_domain::executor::pool_drain_input::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_input.rs', lines 22:33-22:35
+    Visibility: public -/
+def
+  executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : executor.pool_drain_input.PoolDrainInput) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_drain_input::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_input.rs', lines 22:33-22:35 -/
+@[reducible]
+def executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq : core.cmp.Eq
+  executor.pool_drain_input.PoolDrainInput := {
+  partialEqInst :=
+    executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpPartialEqPoolDrainInput
+  assert_fields_are_eq :=
+    executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq.assert_fields_are_eq
+}
 
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision}::clone]:
     Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 22:9-22:14

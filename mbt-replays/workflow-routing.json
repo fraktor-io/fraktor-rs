@@ -10,20 +10,19 @@
     "tools/xtask/xtask/src/check_workflows.rs"
   ],
   "role": "positive",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [
     "workflow-routing-fork",
     "workflow-routing-draft-heavy",
     "workflow-routing-hosted-heavy",
     "workflow-routing-pooled-entry",
     "workflow-routing-hourly-actor",
-    "workflow-routing-hourly-ref"
+    "workflow-routing-hourly-ref",
+    "workflow-routing-merge-group-lean"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflow_routing_mbt",
   "test": "replays_workflow_routing_trace",
   "job": "check",
-  "step": "Workflow replays",
-  "fixture": "tools/xtask/xtask/tests/data/workflow_routing.json",
-  "generator": "tools/xtask/examples/workflow_routing_trace.rs"
+  "step": "Workflow replays"
 }

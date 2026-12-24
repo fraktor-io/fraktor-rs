@@ -1,5 +1,6 @@
 import MailboxRouting.Proofs
 import MailboxRouting.WaitingRun
+import MailboxRouting.EmptyReference
 
 #print axioms MailboxRouting.Proofs.closed_routing_invariant
 #print axioms MailboxRouting.Proofs.closed_watch_answered
@@ -47,3 +48,12 @@ import MailboxRouting.WaitingRun
 #print axioms MailboxRouting.Proofs.waiting_run_claim_takes_exactly_its_run
 #print axioms MailboxRouting.Proofs.waiting_run_claim_refines
 #print axioms MailboxRouting.Proofs.waiting_run_old_number_claims_nothing
+#print axioms MailboxRouting.Proofs.empty_reference_tell_refines
+#print axioms MailboxRouting.Proofs.empty_reference_select_nobody_refines
+#print axioms MailboxRouting.Proofs.empty_reference_route_keeps_invariant
+#print axioms MailboxRouting.Proofs.empty_reference_invariant
+#print axioms MailboxRouting.Proofs.empty_reference_identify_answered
+#print axioms MailboxRouting.Proofs.empty_reference_dead_letter_not_published_again
+#print axioms MailboxRouting.Proofs.empty_reference_suppressed_published
+#print axioms MailboxRouting.Proofs.empty_reference_others_published
+#print axioms MailboxRouting.Proofs.empty_reference_at_most_one

@@ -4,6 +4,9 @@
     "remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala": {
       "lines": 1265
     },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala": {
+      "lines": 344
+    },
     "remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala": {
       "lines": 420
     },

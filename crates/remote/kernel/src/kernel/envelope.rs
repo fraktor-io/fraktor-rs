@@ -23,6 +23,7 @@ mod envelope_error;
 mod envelope_header;
 mod header_ref;
 mod inbound_envelope;
+mod outbound_envelope;
 
 pub use decode_result::DecodeResult;
 pub use decoder_phase::DecoderPhase;
@@ -31,3 +32,4 @@ pub use envelope_error::EnvelopeError;
 pub use envelope_header::EnvelopeHeader;
 pub use header_ref::HeaderRef;
 pub use inbound_envelope::InboundEnvelope;
+pub use outbound_envelope::OutboundEnvelope;

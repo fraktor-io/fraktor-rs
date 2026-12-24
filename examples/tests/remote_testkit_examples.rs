@@ -9,9 +9,9 @@ use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_remote_adaptor_std::RecordingFlightRecorder;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
-  envelope::EnvelopeError,
+  envelope::{EnvelopeError, OutboundEnvelope},
   event_log::RollingEventLog,
   failure_detector::{
     phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},
@@ -169,7 +169,14 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   assoc_a.pull();
   let chunks = tx_a.drain_chunks();
   assert_eq!(chunks.len(), 2);
-  in_b.receive(&chunks[0], &mut assoc_b, OwnControlLane, |_, _| {}, |_| {}).expect("connection header accepted");
+  in_b
+    .receive(&chunks[0], &mut assoc_b, OwnControlLane, |event| match event {
+      | InboundEvent::Delivered { .. } => {},
+      | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+      | InboundEvent::Dropped(_) => {},
+      | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+    })
+    .expect("connection header accepted");
   assert!(assoc_a.phase().retry_armed());
 
   // Advance clock by retry_interval, fire retry, and deliver after partition heal.
@@ -180,10 +187,24 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   assoc_a.on_timer(TimerKey::HandshakeRetry);
 
   for chunk in tx_a.drain_chunks() {
-    in_b.receive(&chunk, &mut assoc_b, OwnControlLane, |_, _| {}, |_| {}).expect("retry handshake req");
+    in_b
+      .receive(&chunk, &mut assoc_b, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { .. } => {},
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(_) => {},
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
+      .expect("retry handshake req");
   }
   for chunk in tx_b.drain_chunks() {
-    in_a.receive(&chunk, &mut assoc_a, OwnControlLane, |_, _| {}, |_| {}).expect("handshake rsp");
+    in_a
+      .receive(&chunk, &mut assoc_a, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { .. } => {},
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(_) => {},
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
+      .expect("handshake rsp");
   }
   assert!(assoc_a.phase().passes_user_messages());
   assert_eq!(assoc_a.state().peer_uid(), Some(22));
@@ -237,18 +258,32 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
 
   assoc_a.pull();
   for chunk in tx_a.drain_chunks() {
-    in_b.receive(&chunk, &mut assoc_b, OwnControlLane, |_, _| {}, |_| {}).expect("hs req");
+    in_b
+      .receive(&chunk, &mut assoc_b, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { .. } => {},
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(_) => {},
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
+      .expect("hs req");
   }
   for chunk in tx_b.drain_chunks() {
-    in_a.receive(&chunk, &mut assoc_a, OwnControlLane, |_, _| {}, |_| {}).expect("hs rsp");
+    in_a
+      .receive(&chunk, &mut assoc_a, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { .. } => {},
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(_) => {},
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
+      .expect("hs rsp");
   }
 
-  assoc_a.offer("reject".to_owned()).expect("offer rejected");
+  assoc_a.offer(OutboundEnvelope::new("reject".to_owned())).expect("offer rejected");
   assoc_a.pull();
   assoc_a.push_next();
   assert_eq!(assoc_a.outlet().connection().dropped_messages(), 1);
 
-  assoc_a.offer("payload-v1".to_owned()).expect("offer payload");
+  assoc_a.offer(OutboundEnvelope::new("payload-v1".to_owned())).expect("offer payload");
   assoc_a.pull();
   assoc_a.push_next();
 
@@ -256,7 +291,12 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
   let mut dropped = Vec::new();
   for chunk in tx_a.drain_chunks() {
     in_b
-      .receive(&chunk, &mut assoc_b, OwnControlLane, |_, msg| delivered.push(msg), |err| dropped.push(err))
+      .receive(&chunk, &mut assoc_b, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message: msg, .. } => delivered.push(msg),
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+      })
       .expect("mismatched manifest frame handled");
   }
   assert!(delivered.is_empty());

@@ -18,12 +18,15 @@
 
 use std::{
   collections::{BTreeMap, VecDeque},
+  future::pending,
   mem,
   sync::Arc,
   time::Duration,
 };
 
-use fraktor_persistence_kernel::{resolve_durable_state_store, resolve_journal, resolve_snapshot_store};
+use fraktor_persistence_kernel::{
+  resolve_durable_state_store, resolve_journal, resolve_snapshot_store, OperationTimeout, OperationTimeouts,
+};
 use fraktor_persistence_port::{
   durable_state::DurableStateRecord,
   journal::{JournalWriteBatch, ReplayFailure, ReplayRead},
@@ -32,45 +35,80 @@ use fraktor_persistence_port::{
 };
 use tokio::{
   select, spawn,
-  sync::{mpsc, watch, Mutex},
-  task::{JoinError, JoinHandle},
-  time::sleep,
+  sync::{mpsc, watch},
+  time::{sleep, Instant},
 };
 
 use crate::driver::{TokioDriver, TokioDriverError, TokioDriverShutdown};
 
-use super::{TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskReply};
+use super::{
+  pending_reply::{EndedCall, PendingReply},
+  plugin_mailbox::{start_now, PluginAnswer, PluginMailbox},
+  TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskReply,
+};
 
 #[cfg(test)]
 #[path = "tokio_task_supervisor_test.rs"]
 mod tests;
 
-struct SupervisedTaskContext<R> {
-  registry: Arc<Mutex<R>>,
-  request: TokioPersistenceRequest,
+struct SupervisedTaskContext {
+  /// `None` when the driver was shut down before the request.
+  answer: Option<PluginAnswer>,
   shutdown: TokioDriverShutdown,
   cancel_rx: watch::Receiver<bool>,
-  timeout: Option<Duration>,
-  session_id: u64,
-  request_id: u64,
-  reply_tx: mpsc::UnboundedSender<TokioTaskReply>,
+  limits: Limits,
+  reply: PendingReply,
 }
+
+/// The two limits of a request. The one that ends first fails it.
+struct Limits {
+  /// Starts when the plugin receives the call.
+  call: Option<Duration>,
+  requested: Instant,
+  /// Starts at `requested`.
+  recovery: Option<Duration>,
+}
+
+impl Limits {
+  fn new(request: &TokioPersistenceRequest, timeouts: &OperationTimeouts) -> Self {
+    Self { call: request.call_limit(timeouts), requested: Instant::now(), recovery: request.recovery_limit(timeouts) }
+  }
+}
+
+/// The kind and the identifier of a plugin.
+type PluginKey = (&'static str, Option<PersistencePluginId>);
 
 /// Supervises spawned `Send + 'static` Tokio tasks that own the plugin registry handle,
 /// request, and reply destination.
 ///
-/// Each spawned task resolves and awaits borrowed plugin operations inside its own task frame.
-/// Supervision guarantees exactly one terminal [`TokioTaskReply`] across completion, cancellation,
-/// panic, timeout, and shutdown, while [`Self::restart`] fences stale replies from older sessions.
+/// The calls share the registry, so a call starts without waiting for another call to end.
+/// By default the replies to the writes of one journal plugin still arrive in request order,
+/// see [`Self::with_write_response_global_order`].
+///
+/// As in Pekko, the calls to one plugin start in request order, so a recovery reads after the store
+/// has every earlier write. The calls to a durable state store do not wait for each other.
+/// Every call has the time limit of Pekko by default, see [`OperationTimeouts`]. The limit counts from the moment when
+/// the plugin receives the call. The limit of a recovery step counts from its request, so there the time behind other
+/// calls also counts. The Tokio runtime of the calls must have its timer enabled.
+/// The reply to a call that is cancelled or exceeds its limit arrives at once.
+/// The call itself goes on, and its late result is dropped, so such a write can still be stored.
+///
+/// When the Tokio runtime of the calls stops, every open call ends with
+/// [`TokioDriverError::RuntimeStopped`]. The result of such a write is unknown.
 pub struct TokioTaskSupervisor<R: PersistencePluginRegistry> {
-  registry: Arc<Mutex<R>>,
+  registry: Arc<R>,
   driver: TokioDriver,
+  timeouts: OperationTimeouts,
   session_id: u64,
   next_request_id: u64,
   in_flight: BTreeMap<u64, watch::Sender<bool>>,
+  mailboxes: BTreeMap<PluginKey, PluginMailbox>,
   buffered_replies: VecDeque<TokioTaskReply>,
-  reply_tx: mpsc::UnboundedSender<TokioTaskReply>,
-  reply_rx: mpsc::UnboundedReceiver<TokioTaskReply>,
+  write_response_global_order: bool,
+  /// The writes of each journal plugin whose replies wait for their turn, by request ID.
+  ordered_writes: BTreeMap<PersistencePluginId, BTreeMap<u64, Option<TokioTaskReply>>>,
+  reply_tx: mpsc::UnboundedSender<EndedCall>,
+  reply_rx: mpsc::UnboundedReceiver<EndedCall>,
 }
 
 impl<R: PersistencePluginRegistry> Drop for TokioTaskSupervisor<R> {
@@ -82,20 +120,44 @@ impl<R: PersistencePluginRegistry> Drop for TokioTaskSupervisor<R> {
 }
 
 impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
-  /// Creates a new supervisor owning `registry` behind an async lock and using `driver` settings.
+  /// Creates a new supervisor sharing `registry` with its tasks and using `driver` settings.
   #[must_use]
   pub fn new(registry: R, driver: TokioDriver) -> Self {
     let (reply_tx, reply_rx) = mpsc::unbounded_channel();
     Self {
-      registry: Arc::new(Mutex::new(registry)),
+      registry: Arc::new(registry),
       driver,
+      timeouts: OperationTimeouts::default(),
       session_id: 1,
       next_request_id: 1,
       in_flight: BTreeMap::new(),
+      mailboxes: BTreeMap::new(),
       buffered_replies: VecDeque::new(),
+      write_response_global_order: true,
+      ordered_writes: BTreeMap::new(),
       reply_tx,
       reply_rx,
     }
+  }
+
+  /// Replaces the time limit of each kind of storage call, which is [`OperationTimeouts::default`] otherwise.
+  ///
+  /// A driver with a timeout of its own ([`TokioDriver::with_timeout`]) applies that timeout to every call instead.
+  #[must_use]
+  pub const fn with_timeouts(mut self, timeouts: OperationTimeouts) -> Self {
+    self.timeouts = timeouts;
+    self
+  }
+
+  /// Sets whether the replies to the writes of one journal plugin arrive in the order of the requests.
+  ///
+  /// This is `write-response-global-order` of Pekko, which is on by default. A slow write then
+  /// holds back the replies to later writes, also those of other persistence IDs. When it is off,
+  /// each reply arrives as soon as its write ends.
+  #[must_use]
+  pub const fn with_write_response_global_order(mut self, enabled: bool) -> Self {
+    self.write_response_global_order = enabled;
+    self
   }
 
   /// Returns the active session identifier used to fence stale replies after restart.
@@ -116,18 +178,22 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
     &self.driver
   }
 
-  /// Spawns a supervised `Send + 'static` task for `request` using this supervisor's default timeout.
+  /// Spawns a supervised `Send + 'static` task for `request` with the timeout of this supervisor's driver, or
+  /// else with the limit for its kind of call (see [`Self::with_timeouts`]).
   ///
   /// Returns `(session_id, request_id)` identifying the spawned attempt.
   pub fn spawn_request(&mut self, request: TokioPersistenceRequest) -> (u64, u64) {
-    self.spawn_internal(request, self.driver.timeout())
+    let timeouts = self.driver.timeout().map_or(self.timeouts, uniform);
+    self.spawn_internal(request, &timeouts)
   }
 
   /// Spawns a supervised `Send + 'static` task for `request` with an explicit `timeout` override.
   ///
+  /// The timeout replaces both the limit of the call and the one of its recovery step.
+  ///
   /// Returns `(session_id, request_id)` identifying the spawned attempt.
   pub fn spawn_request_with_timeout(&mut self, request: TokioPersistenceRequest, timeout: Duration) -> (u64, u64) {
-    self.spawn_internal(request, Some(timeout))
+    self.spawn_internal(request, &uniform(timeout))
   }
 
   /// Requests cooperative cancellation of an in-flight task by `request_id`.
@@ -157,10 +223,28 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
   /// Callers may pass the reply to [`Self::accept_reply`] to verify stale-session and
   /// duplicate-completion fencing explicitly.
   pub async fn recv_raw(&mut self) -> Option<TokioTaskReply> {
-    if let Some(buffered) = self.buffered_replies.pop_front() {
-      return Some(buffered);
+    loop {
+      if let Some(reply) = self.buffered_replies.pop_front() {
+        return Some(reply);
+      }
+      let ended = self.reply_rx.recv().await?;
+      self.buffer(ended);
     }
-    self.reply_rx.recv().await
+  }
+
+  /// Buffers the reply of `ended`. The reply to an ordered write waits until each earlier write has ended,
+  /// like in the resequencer of a Pekko journal.
+  fn buffer(&mut self, ended: EndedCall) {
+    let writes = ended.ordered_by.as_ref().and_then(|journal| self.ordered_writes.get_mut(journal));
+    let Some(writes) = writes else {
+      self.buffered_replies.push_back(ended.reply);
+      return;
+    };
+    writes.insert(ended.reply.request_id, Some(ended.reply));
+    while let Some(reply) = writes.first_entry().and_then(|mut first| first.get_mut().take()) {
+      writes.pop_first();
+      self.buffered_replies.push_back(reply);
+    }
   }
 
   /// Validates `reply` against the active session and in-flight table.
@@ -191,117 +275,134 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
     if session_id != self.session_id || !self.in_flight.contains_key(&request_id) {
       return None;
     }
-    if let Some(pos) =
-      self.buffered_replies.iter().position(|reply| reply.session_id == session_id && reply.request_id == request_id)
-    {
-      if let Some(reply) = self.buffered_replies.remove(pos) {
+    self.buffered_replies.retain(|reply| reply.session_id == session_id);
+    let mut searched = 0;
+    loop {
+      let position = self.buffered_replies.iter().skip(searched).position(|reply| reply.request_id == request_id);
+      if let Some(position) = position {
+        let reply = self.buffered_replies.remove(searched + position)?;
         return self.accept_reply(reply);
       }
+      searched = self.buffered_replies.len();
+      let ended = self.reply_rx.recv().await?;
+      self.buffer(ended);
     }
-    while let Some(raw) = self.reply_rx.recv().await {
-      if raw.session_id == session_id && raw.request_id == request_id {
-        return self.accept_reply(raw);
-      }
-      if raw.session_id == self.session_id {
-        self.buffered_replies.push_back(raw);
-      }
-    }
-    None
   }
 
-  fn spawn_internal(&mut self, request: TokioPersistenceRequest, timeout: Option<Duration>) -> (u64, u64) {
+  fn spawn_internal(&mut self, request: TokioPersistenceRequest, timeouts: &OperationTimeouts) -> (u64, u64) {
     let session_id = self.session_id;
     let request_id = self.next_request_id;
     self.next_request_id = self.next_request_id.saturating_add(1);
     let (cancel_tx, cancel_rx) = watch::channel(false);
     self.in_flight.insert(request_id, cancel_tx);
 
-    let ctx = SupervisedTaskContext {
-      registry: Arc::clone(&self.registry),
-      request,
-      shutdown: self.driver.shutdown_handle().clone(),
-      cancel_rx,
-      timeout,
-      session_id,
-      request_id,
-      reply_tx: self.reply_tx.clone(),
-    };
+    let ordered_by = self.ordered_by(&request);
+    if let Some(journal) = &ordered_by {
+      self.ordered_writes.entry(journal.clone()).or_default().insert(request_id, None);
+    }
+    let reply = PendingReply::new(session_id, request_id, ordered_by, self.reply_tx.clone());
+    let limits = Limits::new(&request, timeouts);
+    let shutdown = self.driver.shutdown_handle().clone();
+    let answer = (!shutdown.is_triggered()).then(|| self.send(request));
+    let ctx = SupervisedTaskContext { answer, shutdown, cancel_rx, limits, reply };
     drop(spawn(supervise_task(ctx)));
     (session_id, request_id)
   }
+
+  /// The journal plugin whose earlier writes hold back the reply to `request`.
+  fn ordered_by(&self, request: &TokioPersistenceRequest) -> Option<PersistencePluginId> {
+    let is_ordered =
+      self.write_response_global_order && matches!(request, TokioPersistenceRequest::WriteMessages { .. });
+    let (_, plugin_id) = is_ordered.then(|| self.plugin_key(request)).flatten()?;
+    plugin_id
+  }
+
+  fn send(&mut self, request: TokioPersistenceRequest) -> PluginAnswer {
+    let Some(key) = self.plugin_key(&request) else {
+      // Pekko calls a durable state store without a plugin actor in between.
+      return start_now(execute_request(Arc::clone(&self.registry), request));
+    };
+    let mailbox = self.mailboxes.entry(key).or_insert_with(PluginMailbox::open);
+    if !mailbox.is_open() {
+      *mailbox = PluginMailbox::open();
+    }
+    mailbox.send(execute_request(Arc::clone(&self.registry), request))
+  }
+
+  /// The plugin whose mailbox orders `request`, or `None` for a durable state store.
+  fn plugin_key(&self, request: &TokioPersistenceRequest) -> Option<PluginKey> {
+    let (kind, plugin_id, default) = match request {
+      | TokioPersistenceRequest::WriteMessages { plugin_id, .. }
+      | TokioPersistenceRequest::ReplayMessages { plugin_id, .. }
+      | TokioPersistenceRequest::DeleteMessagesTo { plugin_id, .. }
+      | TokioPersistenceRequest::ReadHighestSequenceNr { plugin_id, .. } => {
+        ("journal", plugin_id, self.registry.default_journal_id())
+      },
+      | TokioPersistenceRequest::LoadSnapshot { plugin_id, .. }
+      | TokioPersistenceRequest::SaveSnapshot { plugin_id, .. }
+      | TokioPersistenceRequest::DeleteSnapshot { plugin_id, .. }
+      | TokioPersistenceRequest::DeleteSnapshots { plugin_id, .. } => {
+        ("snapshot-store", plugin_id, self.registry.default_snapshot_store_id())
+      },
+      | TokioPersistenceRequest::GetObject { .. }
+      | TokioPersistenceRequest::UpsertObject { .. }
+      | TokioPersistenceRequest::DeleteObject { .. } => return None,
+    };
+    Some((kind, plugin_id.as_ref().or(default).cloned()))
+  }
 }
 
-async fn supervise_task<R: PersistencePluginRegistry>(mut ctx: SupervisedTaskContext<R>) {
-  let outcome = if ctx.shutdown.is_triggered() {
-    Err(TokioDriverError::Shutdown)
-  } else if *ctx.cancel_rx.borrow() {
-    Err(TokioDriverError::Cancelled)
-  } else {
-    let worker = spawn(execute_request(ctx.registry, ctx.request));
-    await_supervised(worker, &ctx.shutdown, &mut ctx.cancel_rx, ctx.timeout).await
+const fn uniform(limit: Duration) -> OperationTimeouts {
+  OperationTimeouts::uniform(OperationTimeout::After(limit))
+}
+
+async fn supervise_task(mut ctx: SupervisedTaskContext) {
+  let outcome = match ctx.answer {
+    | Some(answer) => await_supervised(answer, &ctx.shutdown, &mut ctx.cancel_rx, &ctx.limits).await,
+    | None => Err(TokioDriverError::Shutdown),
   };
-  drop(ctx.reply_tx.send(TokioTaskReply { session_id: ctx.session_id, request_id: ctx.request_id, outcome }));
+  ctx.reply.send(outcome);
 }
 
 async fn await_supervised(
-  mut worker: JoinHandle<TokioPersistenceResponse>,
+  answer: PluginAnswer,
   shutdown: &TokioDriverShutdown,
   cancel_rx: &mut watch::Receiver<bool>,
-  timeout: Option<Duration>,
+  limits: &Limits,
 ) -> Result<TokioPersistenceResponse, TokioDriverError> {
   let wait_cancel = async {
     drop(cancel_rx.wait_for(|cancelled| *cancelled).await);
   };
-  match timeout {
-    | Some(limit) => select! {
-      biased;
-      () = shutdown.wait_triggered() => {
-        worker.abort();
-        Err(TokioDriverError::Shutdown)
-      },
-      () = wait_cancel => {
-        worker.abort();
-        Err(TokioDriverError::Cancelled)
-      },
-      joined = &mut worker => map_join_result(joined),
-      () = sleep(limit) => {
-        worker.abort();
-        Err(TokioDriverError::TimedOut)
-      },
-    },
-    | None => select! {
-      biased;
-      () = shutdown.wait_triggered() => {
-        worker.abort();
-        Err(TokioDriverError::Shutdown)
-      },
-      () = wait_cancel => {
-        worker.abort();
-        Err(TokioDriverError::Cancelled)
-      },
-      joined = &mut worker => map_join_result(joined),
-    },
-  }
-}
-
-fn map_join_result(
-  joined: Result<TokioPersistenceResponse, JoinError>,
-) -> Result<TokioPersistenceResponse, TokioDriverError> {
-  match joined {
-    | Ok(response) => Ok(response),
-    | Err(err) if err.is_panic() => Err(TokioDriverError::Panicked),
-    | Err(_) => Err(TokioDriverError::Cancelled),
+  let call_expired = async {
+    match (limits.call, answer.started.await) {
+      | (Some(limit), Ok(started)) => sleep(limit.saturating_sub(started.elapsed())).await,
+      | _ => pending().await,
+    }
+  };
+  let recovery_expired = async {
+    match limits.recovery {
+      | Some(limit) => sleep(limit.saturating_sub(limits.requested.elapsed())).await,
+      | None => pending().await,
+    }
+  };
+  select! {
+    biased;
+    () = shutdown.wait_triggered() => Err(TokioDriverError::Shutdown),
+    () = wait_cancel => Err(TokioDriverError::Cancelled),
+    answered = answer.response => answered.unwrap_or(Err(TokioDriverError::RuntimeStopped)),
+    () = call_expired => Err(TokioDriverError::TimedOut),
+    () = recovery_expired => Err(TokioDriverError::TimedOut),
   }
 }
 
 async fn execute_request<R: PersistencePluginRegistry>(
-  registry: Arc<Mutex<R>>,
+  registry: Arc<R>,
   request: TokioPersistenceRequest,
 ) -> TokioPersistenceResponse {
-  let mut guard = registry.lock().await;
+  let registry = registry.as_ref();
   match request {
     | TokioPersistenceRequest::WriteMessages { plugin_id, batches } => {
-      exec_write(&mut *guard, plugin_id.as_ref(), batches).await
+      exec_write(registry, plugin_id.as_ref(), batches).await
     },
     | TokioPersistenceRequest::ReplayMessages {
       plugin_id,
@@ -322,40 +423,40 @@ async fn execute_request<R: PersistencePluginRegistry>(
         raw_offset,
         max,
       };
-      exec_replay(&mut *guard, plugin_id.as_ref(), read).await
+      exec_replay(registry, plugin_id.as_ref(), read).await
     },
     | TokioPersistenceRequest::DeleteMessagesTo { plugin_id, persistence_id, to_sequence_nr } => {
-      exec_delete_messages(&mut *guard, plugin_id.as_ref(), &persistence_id, to_sequence_nr).await
+      exec_delete_messages(registry, plugin_id.as_ref(), &persistence_id, to_sequence_nr).await
     },
     | TokioPersistenceRequest::ReadHighestSequenceNr { plugin_id, persistence_id, from_sequence_nr } => {
-      exec_read_highest(&mut *guard, plugin_id.as_ref(), &persistence_id, from_sequence_nr).await
+      exec_read_highest(registry, plugin_id.as_ref(), &persistence_id, from_sequence_nr).await
     },
     | TokioPersistenceRequest::LoadSnapshot { plugin_id, persistence_id, selection } => {
-      exec_load_snapshot(&mut *guard, plugin_id.as_ref(), &persistence_id, selection).await
+      exec_load_snapshot(registry, plugin_id.as_ref(), &persistence_id, selection).await
     },
     | TokioPersistenceRequest::SaveSnapshot { plugin_id, snapshot } => {
-      exec_save_snapshot(&mut *guard, plugin_id.as_ref(), snapshot).await
+      exec_save_snapshot(registry, plugin_id.as_ref(), snapshot).await
     },
     | TokioPersistenceRequest::DeleteSnapshot { plugin_id, persistence_id, sequence_nr, timestamp_millis } => {
-      exec_delete_snapshot(&mut *guard, plugin_id.as_ref(), &persistence_id, sequence_nr, timestamp_millis).await
+      exec_delete_snapshot(registry, plugin_id.as_ref(), &persistence_id, sequence_nr, timestamp_millis).await
     },
     | TokioPersistenceRequest::DeleteSnapshots { plugin_id, persistence_id, selection } => {
-      exec_delete_snapshots(&mut *guard, plugin_id.as_ref(), &persistence_id, selection).await
+      exec_delete_snapshots(registry, plugin_id.as_ref(), &persistence_id, selection).await
     },
     | TokioPersistenceRequest::GetObject { plugin_id, persistence_id } => {
-      exec_get_object(&mut *guard, plugin_id.as_ref(), &persistence_id).await
+      exec_get_object(registry, plugin_id.as_ref(), &persistence_id).await
     },
     | TokioPersistenceRequest::UpsertObject { plugin_id, record } => {
-      exec_upsert_object(&mut *guard, plugin_id.as_ref(), record).await
+      exec_upsert_object(registry, plugin_id.as_ref(), record).await
     },
     | TokioPersistenceRequest::DeleteObject { plugin_id, persistence_id, expected_revision } => {
-      exec_delete_object(&mut *guard, plugin_id.as_ref(), &persistence_id, expected_revision).await
+      exec_delete_object(registry, plugin_id.as_ref(), &persistence_id, expected_revision).await
     },
   }
 }
 
 async fn exec_write<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   batches: Vec<JournalWriteBatch>,
 ) -> TokioPersistenceResponse {
@@ -366,7 +467,7 @@ async fn exec_write<R: PersistencePluginRegistry>(
 }
 
 async fn exec_replay<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   read: ReplayRead<'_>,
 ) -> TokioPersistenceResponse {
@@ -377,7 +478,7 @@ async fn exec_replay<R: PersistencePluginRegistry>(
 }
 
 async fn exec_delete_messages<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   to_sequence_nr: u64,
@@ -391,7 +492,7 @@ async fn exec_delete_messages<R: PersistencePluginRegistry>(
 }
 
 async fn exec_read_highest<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   from_sequence_nr: u64,
@@ -405,7 +506,7 @@ async fn exec_read_highest<R: PersistencePluginRegistry>(
 }
 
 async fn exec_load_snapshot<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   selection: SnapshotSelection,
@@ -417,7 +518,7 @@ async fn exec_load_snapshot<R: PersistencePluginRegistry>(
 }
 
 async fn exec_save_snapshot<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   snapshot: SnapshotRecord,
 ) -> TokioPersistenceResponse {
@@ -428,7 +529,7 @@ async fn exec_save_snapshot<R: PersistencePluginRegistry>(
 }
 
 async fn exec_delete_snapshot<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   sequence_nr: u64,
@@ -443,7 +544,7 @@ async fn exec_delete_snapshot<R: PersistencePluginRegistry>(
 }
 
 async fn exec_delete_snapshots<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   selection: SnapshotSelection,
@@ -457,7 +558,7 @@ async fn exec_delete_snapshots<R: PersistencePluginRegistry>(
 }
 
 async fn exec_get_object<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
 ) -> TokioPersistenceResponse {
@@ -468,7 +569,7 @@ async fn exec_get_object<R: PersistencePluginRegistry>(
 }
 
 async fn exec_upsert_object<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   record: DurableStateRecord,
 ) -> TokioPersistenceResponse {
@@ -479,7 +580,7 @@ async fn exec_upsert_object<R: PersistencePluginRegistry>(
 }
 
 async fn exec_delete_object<R: PersistencePluginRegistry>(
-  registry: &mut R,
+  registry: &R,
   plugin_id: Option<&PersistencePluginId>,
   persistence_id: &str,
   expected_revision: Option<u64>,

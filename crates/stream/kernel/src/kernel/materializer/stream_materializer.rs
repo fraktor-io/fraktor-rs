@@ -21,7 +21,7 @@ use core::{any::Any, mem};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_stream_kernel_domain::traversal::{MatOpKind, MatStackDelta};
-use portable_atomic::{AtomicBool, AtomicU64, Ordering};
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
   retained_registry::{CleanupFn, TimeoutFn},
@@ -45,7 +45,7 @@ use crate::{
   },
 };
 
-static SHELL_COUNTER: AtomicU64 = AtomicU64::new(1);
+static SHELL_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
 struct SnapshotRegistry {
   next_id: u64,
@@ -62,7 +62,6 @@ pub struct StreamMaterializer {
   supervisor: Option<StreamSupervisor>,
   supervisor_stopped: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
   clock: Option<SharedClock>,
-  clock_millis: Arc<AtomicU64>,
   snapshots: Arc<LockCell<SnapshotRegistry>>,
 }
 
@@ -87,7 +86,6 @@ impl StreamMaterializer {
       supervisor: None,
       supervisor_stopped: None,
       clock: None,
-      clock_millis: Arc::new(AtomicU64::new(0)),
       snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
     }
   }
@@ -106,7 +104,6 @@ impl StreamMaterializer {
       supervisor: None,
       supervisor_stopped: None,
       clock: None,
-      clock_millis: Arc::new(AtomicU64::new(0)),
       snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
     }
   }
@@ -131,7 +128,6 @@ impl StreamMaterializer {
       supervisor: self.supervisor.clone(),
       supervisor_stopped: self.supervisor_stopped.clone(),
       clock: self.clock.clone(),
-      clock_millis: self.clock_millis.clone(),
       snapshots: self.snapshots.clone(),
     }
   }
@@ -253,12 +249,12 @@ impl StreamMaterializer {
       .get::<DispatcherAttribute>()
       .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
     let topology = hosted_topology(&interpreter);
-    let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let mut shell = GraphInterpreterShell::with_interpreter(
-      shell_id,
-      stream_name.clone(),
-      interpreter.with_supervisor(supervisor.clone()),
-    );
+    let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed) as u64;
+    let actor_name = StreamSupervisor::next_interpreter_name();
+    let interpreter = interpreter
+      .with_supervisor(supervisor.clone())
+      .with_error_log_of(supervisor, supervisor.interpreter_path(&actor_name));
+    let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name.clone(), interpreter);
     let rollback_timers = timers.clone();
     if let Some(timers) = timers {
       shell = shell.with_timers(timers);
@@ -273,7 +269,7 @@ impl StreamMaterializer {
         release();
       }
     }));
-    let (actor_ref, abort_id) = match supervisor.spawn_interpreter(actor) {
+    let (actor_ref, abort_id) = match supervisor.spawn_interpreter(&actor_name, actor) {
       | Ok(spawned) => spawned,
       | Err(err) => {
         if let Some(timers) = rollback_timers.as_ref() {
@@ -376,7 +372,6 @@ impl StreamMaterializer {
   /// Advances all active subscription-timeout timers retained by this materializer to
   /// `elapsed_millis`, firing any expired timeout hooks strictly outside internal locks.
   pub fn advance_subscription_timeouts(&self, elapsed_millis: u64) {
-    self.clock_millis.fetch_max(elapsed_millis, Ordering::AcqRel);
     self.registry.advance_timeouts(elapsed_millis);
   }
 
@@ -395,7 +390,7 @@ impl StreamMaterializer {
       stream_attrs.subscription_timeout_mode(),
       stream_attrs.subscription_timeout_millis(),
     )?;
-    let created_at = self.clock_millis.load(Ordering::Acquire);
+    let created_at = self.registry.elapsed_millis();
     let weak_for_shutdown = Arc::downgrade(&bridge);
     let on_shutdown: CleanupFn = Box::new(move || {
       if let Some(b) = weak_for_shutdown.upgrade() {

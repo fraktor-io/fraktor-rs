@@ -21,17 +21,17 @@ use std::sync::Arc;
 
 use fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks;
 use fraktor_actor_adaptor_std::{
+  seed_retry_jitter,
   thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory},
   user_name, StdProcessExit, StdThreadFactory, SystemClock, UnwindCatcher,
 };
 use fraktor_actor_adaptor_tokio::{TokioChannel, TokioSignal};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
+use fraktor_actor_kernel::kernel::pattern::seed_calculate_delay;
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::{Clock, DispatcherExecutorFactory, ProcessExit, ThreadFactory, Transport, WakeSignal};
-
-use super::channel_boundary::seed_retry_jitter;
 
 pub(super) struct TokioBoundary {
   transport: TokioChannel<Envelope>,
@@ -40,7 +40,7 @@ pub(super) struct TokioBoundary {
 
 impl TokioBoundary {
   pub(super) fn new() -> Self {
-    seed_retry_jitter();
+    seed_retry_jitter(seed_calculate_delay);
     Self { transport: TokioChannel::new(), wait_clock: SystemClock::new() }
   }
 

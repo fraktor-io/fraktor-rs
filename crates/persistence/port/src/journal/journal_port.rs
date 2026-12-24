@@ -33,6 +33,10 @@ pub type ReplayResult = Result<Vec<JournalRecord>, ReplayFailure>;
 ///
 /// Start storage work on the first poll. A dropped write may have committed.
 /// Callers cannot infer that retrying is safe from cancellation alone.
+///
+/// Calls may overlap, so a plugin guards its own state. A write that waits for its store must
+/// not hold up the calls for other persistence IDs. As in Pekko, the persistent actor orders the
+/// writes of one persistence ID: it starts the next write after the previous one has completed.
 pub trait JournalPort: Send + Sync + 'static {
   /// Operation borrowing the journal while it persists owned batches.
   type WriteFuture<'a>: PortFuture<Output = WriteResult> + 'a
@@ -60,27 +64,7 @@ pub trait JournalPort: Send + Sync + 'static {
   /// - When it is uncertain whether events are stored, fail the whole call with the outer error.
   /// - Report connection problems of the store with the outer error, never as a rejection.
   /// - Any other number of decisions fails the write.
-  ///
-  /// Only the owner can start a write.
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::journal::JournalPort;
-  /// fn shared<J: JournalPort>(journal: &J) {
-  ///   drop(journal.write_messages(Vec::new()));
-  /// }
-  /// ```
-  ///
-  /// A live write future keeps the exclusive borrow.
-  ///
-  /// ```compile_fail,E0502
-  /// use fraktor_persistence_port::journal::JournalPort;
-  /// fn overlap<J: JournalPort>(journal: &mut J) {
-  ///   let write = journal.write_messages(Vec::new());
-  ///   drop(journal.read_highest_sequence_nr("orders", 0));
-  ///   drop(write);
-  /// }
-  /// ```
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_>;
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_>;
 
   /// Reads at most `read.max` raw records in storage replay order within the inclusive range.
   ///
@@ -95,17 +79,14 @@ pub trait JournalPort: Send + Sync + 'static {
   fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a>;
 
   /// Deletes all persisted records for `persistence_id` up to and including `to_sequence_nr`.
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::journal::JournalPort;
-  /// fn shared<J: JournalPort>(journal: &J) {
-  ///   drop(journal.delete_messages_to("orders", 1));
-  /// }
-  /// ```
-  fn delete_messages_to<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a>;
+  fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a>;
 
   /// Reads the highest persisted sequence number for `persistence_id`, returning zero if none exist.
   /// The search hint `from_sequence_nr` does not impose a lower bound on the result.
+  ///
+  /// It is highly recommended that this completes only after every outstanding write of
+  /// `persistence_id` has finished, dropped writes included (`AsyncWriteJournal.scala:500-506`).
+  /// Otherwise the actor can use a sequence number that such a write still stores.
   fn read_highest_sequence_nr<'a>(
     &'a self,
     persistence_id: &'a str,

@@ -40,7 +40,7 @@ use std::{format, sync::Mutex};
 
 use serde::Deserialize;
 
-use super::{catching_executor, death_watch_executor};
+use super::{catching_executor, death_watch_executor, run_popped_task};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -382,10 +382,10 @@ impl World {
         }
         break;
       };
-      if matches!(&task.0, ManualTask::Run(run) if run.is_for(&mailbox)) {
+      if matches!(&*task.0, ManualTask::Run(run) if run.is_for(&mailbox)) {
         assert!(self.held_watcher_run.replace(task).is_none(), "one run owns the scheduled watcher mailbox");
       } else {
-        executor.run_task(task, None);
+        run_popped_task(executor, task);
       }
     });
   }
@@ -407,7 +407,7 @@ impl World {
 
     self.defer_watcher = false;
     let task = self.held_watcher_run.take().expect("watcher run was deferred");
-    Executor::lend(&self.executor, |executor| executor.run_task(task, None));
+    Executor::lend(&self.executor, |executor| run_popped_task(executor, task));
     self.settle();
     assert!(!mailbox.has_system_messages(), "the watcher handled the deferred notification");
     assert!(self.executor.is_watching(&watcher, &new), "the old notice must leave the new incarnation watched");
@@ -457,7 +457,9 @@ impl World {
     let args = Self::arguments(action);
     match action.split('(').next().unwrap_or(action) {
       | "watch" | "watchForeignClosedFault" => {
-        self.executor_of(args[0]).watch(self.actor(args[0]), self.actor(args[1]))
+        self.executor_of(args[0]).in_context_of(self.actor(args[0]), |context| {
+          context.watch(self.actor(args[1]));
+        });
       },
       | "unwatch" => {
         let target = if args[1] == "c" {
@@ -467,7 +469,9 @@ impl World {
         } else {
           self.actor(args[1])
         };
-        self.executor_of(args[0]).unwatch(self.actor(args[0]), target);
+        self.executor_of(args[0]).in_context_of(self.actor(args[0]), |context| {
+          context.unwatch(target);
+        });
       },
       | "beginStop" => self.executor_of(args[0]).stop(self.actor(args[0])),
       | "restart" | "restartKeepWatchFault" => self.actor(args[0]).tell(FAIL, self.actor("d").clone()),

@@ -649,10 +649,10 @@ impl ReceiveTimeoutDriver {
 
   fn run_timer_not_influencing(&mut self) -> Result {
     self.push_front_and_run_one(Message::new(StartNotInfluenceTimerCmd))?;
-    self.executor.scheduler.fire_due_tasks();
+    self.executor.scheduler.fire_due_tasks(&|| {});
     self.clock.advance(Duration::from_secs(2));
     self.timeout_enqueues.lock().prioritize_next_timer = true;
-    self.executor.scheduler.fire_due_tasks();
+    self.executor.scheduler.fire_due_tasks(&|| {});
     self.timeout_enqueues.lock().prioritize_next_timer = false;
     let ran = self.executor.run_one();
     if !ran {
