@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-23-issue-2625-message-lost-during-creation",
+  "detected_at": "2026-12-23",
+  "summary": "A message from another thread that found an actor by its name before the actor had its Create ran first and vanished: no delivery, no dead letter, no failure.",
+  "detection_stage": "post-merge",
+  "detection_method": "other",
+  "target": "crates/actor/kernel/src/kernel/executor/spawn.rs",
+  "prevented_before_merge": false,
+  "is_negative_control": false,
+  "issue": 2625,
+  "pr": null,
+  "evidence": {
+    "detail": "Found by comparing the creation of an actor with Pekko v2.0.0 (actor/dungeon/Children.scala:313-350, actor/dungeon/Dispatch.scala:78-115). No model had a state in which others can find the actor while its Create is not queued yet. crates/actor/bundle/specs/actor_creation.qnt has it now, as its broken version ShowBeforeCreate. With the product code of the commit below, the test below counts 0 messages instead of 1.",
+    "commit": "7645e5de9cfba0cb734200c4bed43e30a370fee3",
+    "command": "cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api -- creation_window",
+    "test": "a_message_sent_while_the_actor_is_being_created_arrives"
+  }
+}

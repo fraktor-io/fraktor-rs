@@ -1,0 +1,8 @@
+{
+  "issue": 2625,
+  "behavior": "An actor that another thread finds by its name and sends to, while its creator is still at work, starts first and then gets the message once. The creator reserves the name, queues Create and the suspends of the parent, puts the actor into the table and in the place of the reservation in one section, and starts it last, as Pekko's makeChild and init do (actor/dungeon/Children.scala:313-350, actor/dungeon/Dispatch.scala:78-115)",
+  "spec": "crates/actor/bundle/specs/actor_creation.qnt",
+  "module": "actor_creation",
+  "run": "anEarlyMessageWaitsForTheStartTest",
+  "replay": "actor-creation"
+}

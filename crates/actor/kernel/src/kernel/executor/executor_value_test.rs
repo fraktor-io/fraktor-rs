@@ -40,6 +40,7 @@ use crate::kernel::dispatch::{
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
 
+mod actor_creation_mbt_test;
 mod actor_liveness_mbt_test;
 #[cfg(all(feature = "test-support", feature = "blocking-api"))]
 mod balancing_notice_mbt_test;
@@ -56,6 +57,7 @@ mod child_name_reservation_mbt_test;
 mod clock_switch_mbt_test;
 mod clock_switch_test;
 mod constructor_children_mbt_test;
+mod creation_window_test;
 mod deadline_order_test;
 mod death_watch_mbt_test;
 mod debug_subscriber_failure_mbt_test;
@@ -9623,30 +9625,19 @@ mod stage4c2_tests {
 
     let _existing = executor.spawn_named_child(&parent, Props::empty(), "dup").unwrap();
 
-    // 1. Name conflict path (`name_taken`): stored cell + mailbox must be dropped immediately.
+    // 1. Name conflict path (`name_taken`): refused before anything is built, and the recipe dropped immediately.
     let name_taken_drops = Arc::new(AtomicUsize::new(0));
     let token = DropCounter(Arc::clone(&name_taken_drops));
     let props = Props::new(move || {
       let _keep = &token;
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
-    let dup_result = executor.try_spawn_at(
-      executor.draft(parent.path().with_child("dup"), props, Some(&parent)).unwrap(),
-      Some(parent.clone()),
-      SupervisorStrategy::default_strategy(),
-      SpawnOrigin::Inherited,
-      ActorRefKind::Child,
-      true,
-    );
+    let dup_result = executor.draft(parent.path().with_child("dup"), props, Some(&parent)).map(|_| "drafted");
     let Err(ActorCreationError::InvalidName(taken)) = dup_result else {
       panic!("the name is taken: {dup_result:?}");
     };
     assert_eq!(taken.to_string(), "actor name [dup] is not unique!");
-    assert_eq!(
-      name_taken_drops.load(Ordering::SeqCst),
-      1,
-      "rejected name_taken spawn must break the mailbox <-> cell cycle"
-    );
+    assert_eq!(name_taken_drops.load(Ordering::SeqCst), 1, "rejected name_taken spawn must let go of the recipe");
 
     // 2. Commit rejection path (terminating / removed parent): stored cell + mailbox must be dropped immediately.
     executor.stop(&parent);

@@ -27,16 +27,30 @@ use alloc::vec::Vec;
 use core::slice;
 use std::sync::Mutex;
 
-use super::ActorTree;
+use super::{ActorTree, TreeNode};
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef, UidSelector};
 use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, SpinLockFactory};
+use crate::kernel::tests::{Rival, RivalLocks};
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::sync::{LockFactory, RawLock};
 
 impl ActorTree {
+  /// Returns whether a cell child of `parent_path` has `name`, or a child that
+  /// is being created.
+  pub(crate) fn has_child_name(&self, parent_path: &ActorPath, name: &str) -> bool {
+    self.state.with(|state| state.node(&parent_path.with_child(name)).is_some_and(TreeNode::name_is_taken))
+  }
+
+  /// Registers the cell `actor` as a creation does that nobody disturbs: it
+  /// reserves the name, and puts the cell in the place of the reservation.
+  pub(crate) fn try_insert_cell(&self, actor: ActorRef) -> Result<(), ActorRef> {
+    let Ok(mut name) = self.reserve_child(actor.path()) else { return Err(actor) };
+    name.init_child(actor);
+    Ok(())
+  }
+
   /// Returns whether the tree keeps a node for any path.
   fn holds_no_path(&self) -> bool {
     self.state.with(|state| state.roots.is_empty())
@@ -143,69 +157,88 @@ fn a_name_is_taken_until_its_cell_is_taken_out() {
   assert_eq!(system.children(&system.user), [second], "a cell that is gone takes no other one out");
 }
 
-/// What another thread does once the lock has been taken a number of times.
-type Rival = Arc<Mutex<Option<(usize, Box<dyn FnOnce() + Send>)>>>;
+/// Pekko passes over a reservation when it looks for a child
+/// (`dungeon/Children.scala:53-56, 230-243`) and when it lists them
+/// (`dungeon/ChildrenContainer.scala:62-74`).
+#[test]
+fn a_reserved_name_is_taken_but_belongs_to_no_child() {
+  let system = System::new();
+  let function = system.function_ref(&system.user, "a");
+  let path = function.path();
+  let Ok(name) = system.tree.reserve_child(path.clone()) else { panic!("a function reference leaves its name free") };
 
-/// Makes locks that let the rival run while nobody holds them.
-struct RivalLocks(Rival);
+  assert_eq!(system.tree.reserve_child(path.clone()).err(), Some(path), "one creation gets the name");
+  assert!(system.tree.has_child_name(&system.user.path(), "a"));
+  assert_eq!(system.tree.child_of(&system.user.path(), "a"), None);
+  assert_eq!(system.children(&system.user), []);
+  assert_eq!(system.tree.current_children_of(&system.user), []);
+  assert!(!system.tree.has_cell_children(&system.user.path()));
+  assert_eq!(system.single_child(&system.user, "a"), Some(function.clone()));
 
-impl LockFactory for RivalLocks {
-  fn new_lock(&self) -> Box<dyn RawLock> {
-    Box::new(RivalLock { lock: SpinLockFactory.new_lock(), rival: Arc::clone(&self.0) })
-  }
+  drop(name);
+  assert!(!system.tree.has_child_name(&system.user.path(), "a"), "a creation that failed gives the name back");
+  assert_eq!(system.single_child(&system.user, "a"), Some(function), "and takes nothing else out");
 }
 
-struct RivalLock {
-  lock: Box<dyn RawLock>,
-  rival: Rival,
+#[test]
+fn a_finished_child_takes_the_place_of_its_reservation() {
+  let system = System::new();
+  let actor = handle_at(system.user.path().with_child("a"));
+  let Ok(mut name) = system.tree.reserve_child(actor.path()) else { panic!("the name is free") };
+
+  name.init_child(actor.clone());
+  assert_eq!(system.children(&system.user), slice::from_ref(&actor));
+  assert!(system.tree.has_cell_children(&system.user.path()));
+
+  // The child ends, and another creation takes its name, before the first one is over.
+  system.tree.remove_cell(&actor);
+  assert!(!system.tree.has_cell_children(&system.user.path()));
+  let Ok(later) = system.tree.reserve_child(actor.path()) else { panic!("the reservation went with the child") };
+  drop(name);
+  assert!(system.tree.has_child_name(&system.user.path(), "a"), "the name belongs to the later creation");
+  drop(later);
 }
 
-impl RivalLock {
-  /// Runs the rival when its time has come, before the next section.
-  fn let_the_rival_in(&self) {
-    let mut rival = self.rival.lock().unwrap();
-    let due = match rival.as_mut() {
-      | Some((0, _)) => rival.take(),
-      | Some((sections, _)) => {
-        *sections -= 1;
-        None
-      },
-      | None => None,
-    };
-    drop(rival);
-    if let Some((_, step)) = due {
-      step();
-    }
-  }
+/// Pekko's `initChild` changes nothing without the reservation
+/// (`dungeon/Children.scala:169-179`).
+#[test]
+fn a_child_whose_reservation_is_gone_is_not_registered() {
+  let system = System::new();
+  let actor = handle_at(system.user.path().with_child("a"));
+  let Ok(mut name) = system.tree.reserve_child(actor.path()) else { panic!("the name is free") };
+
+  system.tree.clear();
+  name.init_child(actor);
+  drop(name);
+  assert!(system.tree.holds_no_path());
 }
 
-// SAFETY: `lock` keeps the contract; the rival runs before the section, while
-// this call does not hold the lock.
-unsafe impl RawLock for RivalLock {
-  fn lock(&self, section: &mut dyn FnMut()) {
-    self.let_the_rival_in();
-    self.lock.lock(section);
-  }
-
-  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    self.let_the_rival_in();
-    self.lock.try_lock(section)
-  }
+#[test]
+fn a_reservation_leaves_no_path_behind() {
+  let tree = ActorTree::new(&SpinLockFactory);
+  let path = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "LiveActors"))).with_child("user");
+  drop(tree.reserve_child(path));
+  assert!(tree.holds_no_path());
 }
 
 #[test]
 fn a_name_goes_to_one_cell_wherever_another_creation_comes_in_between() {
-  for sections in 0..4 {
+  for places_before in 0..4 {
     let rival = Rival::default();
     let tree = Arc::new(ActorTree::new(&RivalLocks(Arc::clone(&rival))));
     let parent = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "LiveActors"))).with_child("user");
     let [mine, theirs] = [(); 2].map(|()| handle_at(parent.with_child("contested")));
     let their_result = Arc::new(Mutex::new(None));
-    let step = {
-      let (tree, theirs, result) = (Arc::clone(&tree), theirs.clone(), Arc::clone(&their_result));
-      move || *result.lock().unwrap() = Some(tree.try_insert_cell(theirs))
-    };
-    *rival.lock().unwrap() = Some((sections, Box::new(step)));
+    let (their_tree, their_cell, result) = (Arc::clone(&tree), theirs.clone(), Arc::clone(&their_result));
+    let mut places_left = places_before;
+    *rival.lock().unwrap() = Some(Box::new(move || {
+      if places_left > 0 {
+        places_left -= 1;
+        return false;
+      }
+      *result.lock().unwrap() = Some(their_tree.try_insert_cell(their_cell.clone()));
+      true
+    }));
 
     let my_result = tree.try_insert_cell(mine.clone());
     while rival.lock().unwrap().is_some() {
@@ -214,8 +247,8 @@ fn a_name_goes_to_one_cell_wherever_another_creation_comes_in_between() {
 
     let their_result = their_result.lock().unwrap().take().expect("the rival ran");
     let (winner, loser) = if my_result.is_ok() { (mine, their_result) } else { (theirs, my_result) };
-    assert!(loser.is_err(), "both creations got the name after {sections} sections");
-    assert_eq!(tree.children_of(&parent), [winner], "the name went to one cell after {sections} sections");
+    assert!(loser.is_err(), "both creations got the name, {places_before} places before the other one");
+    assert_eq!(tree.children_of(&parent), [winner], "{places_before} places before the other creation");
   }
 }
 

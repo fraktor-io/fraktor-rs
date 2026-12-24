@@ -694,14 +694,17 @@ fn context_actor_of_configuration_rejection_does_not_report_a_failed_termination
   assert_configuration(recv.try_recv().unwrap(), UNKNOWN_MAILBOX);
 }
 
+/// `actorOf` looks at the form of the name, then `makeChild` at the parent, and
+/// the provider at the recipe (`dungeon/Children.scala:61-62, 313-329`).
 #[test]
-fn context_actor_of_reports_termination_before_invalid_name_and_configuration() {
+fn context_actor_of_reports_an_invalid_name_then_termination_then_configuration() {
   let mut spec = FraktorSpec::new("ChildTerminationHook");
   let system = spec.system_mut();
   let (send, recv) = mpsc::channel();
   let strategy = SupervisorStrategy::one_for_one(3).with_child_terminated(move |context, _, _| {
-    let rejected = context.actor_of(Props::empty().with_dispatcher(UNKNOWN_DISPATCHER), "");
-    send.send(rejected).unwrap();
+    for name in ["", "late"] {
+      send.send(context.actor_of(Props::empty().with_dispatcher(UNKNOWN_DISPATCHER), name)).unwrap();
+    }
   });
   let parent = system.actor_of(parent_props(strategy));
   in_context(system, &parent, |context| context.actor_of(Props::empty(), "child")).unwrap();
@@ -712,6 +715,7 @@ fn context_actor_of_reports_termination_before_invalid_name_and_configuration() 
     weak.stop(&parent);
     weak.run_until_idle();
   });
+  assert_invalid_name(recv.try_recv().unwrap(), InvalidActorNameException::empty_name());
   assert_illegal_state(recv.try_recv().unwrap(), IllegalStateException::terminating());
 }
 
@@ -1149,8 +1153,9 @@ fn context_actor_of_prioritizes_termination_and_name_errors_over_router_configur
   let (send, recv) = mpsc::channel();
   let bad_for_stop = bad_router;
   let strategy = SupervisorStrategy::one_for_one(3).with_child_terminated(move |context, _, _| {
-    let rejected = context.actor_of(bad_for_stop.clone(), "");
-    send.send(rejected).unwrap();
+    for name in ["", "late"] {
+      send.send(context.actor_of(bad_for_stop.clone(), name)).unwrap();
+    }
   });
   let parent = system.actor_of(parent_props(strategy));
   in_context(system, &parent, |context| context.actor_of(Props::empty(), "child")).unwrap();
@@ -1161,6 +1166,7 @@ fn context_actor_of_prioritizes_termination_and_name_errors_over_router_configur
     weak.stop(&parent);
     weak.run_until_idle();
   });
+  assert_invalid_name(recv.try_recv().unwrap(), InvalidActorNameException::empty_name());
   assert_illegal_state(recv.try_recv().unwrap(), IllegalStateException::terminating());
 }
 

@@ -78,12 +78,17 @@ fn stopping_actor() -> (Executor, ActorRef) {
   (executor, parent)
 }
 
-fn user_guardian_that_is_down() -> (Executor, ActorRef) {
+fn user_guardian_with_a_child() -> (Executor, ActorRef) {
   let executor = executor_on(Arc::new(ChannelBoundary::new()));
   executor.try_spawn_user(Props::empty(), Some("child")).unwrap();
   executor.run_until_idle();
-  executor.stop_user_guardian();
   let user = executor.user_guardian().clone();
+  (executor, user)
+}
+
+fn user_guardian_that_is_down() -> (Executor, ActorRef) {
+  let (executor, user) = user_guardian_with_a_child();
+  executor.stop_user_guardian();
   assert!(executor.guardian_is_down(&user) && !executor.is_terminated());
   (executor, user)
 }
@@ -133,23 +138,33 @@ fn a_guardian_of_the_user_takes_every_child_until_it_handles_its_stop() {
   }
 }
 
-/// `makeChild` asks whether the parent ends, reserves the name, and lets the
-/// provider verify the recipe last (`Children.scala:313-329`).
+/// `actorOf` and `attachChild` look at the form of the name first
+/// (`Children.scala:61-66`). `makeChild` asks whether the parent ends, reserves
+/// the name, and lets the provider verify the recipe last (`:313-329`).
 #[test]
-fn a_named_child_is_refused_for_its_parent_then_its_name_then_its_recipe() {
+fn a_named_child_is_refused_for_a_bad_name_then_its_parent_then_a_taken_name_then_its_recipe() {
   let creators: [(&str, CreateNamed); 2] = [
     ("the parent", |tables, parent, props, name| tables.spawn_named_child(parent, props, name)),
     ("another thread", |tables, parent, props, name| {
       tables.try_spawn_child_from_weak(parent, props, Some(name), SupervisorStrategy::default_strategy())
     }),
   ];
-  let refusals: [(MakeParent, &str, &str); 3] = [
+  let refusals: [(MakeParent, &str, &str); 8] = [
+    (stopping_actor, "", "actor name must not be empty"),
     (stopping_actor, "child", "cannot create children while terminating or terminated"),
     (actor_with_a_child, "child", "actor name [child] is not unique!"),
     (
       actor_with_a_child,
       "other",
       "Dispatcher [undefined] not configured for path pekko://ChildCreation/user/parent/other",
+    ),
+    (user_guardian_that_is_down, "", "actor name must not be empty"),
+    (user_guardian_that_is_down, "child", "cannot create children while terminating or terminated"),
+    (user_guardian_with_a_child, "child", "actor name [child] is not unique!"),
+    (
+      user_guardian_with_a_child,
+      "other",
+      "Dispatcher [undefined] not configured for path pekko://ChildCreation/user/other",
     ),
   ];
   for (creator, create) in creators {
