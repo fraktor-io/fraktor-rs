@@ -17,6 +17,8 @@
 //! Execution contexts that wrap another context, ported from
 //! `org.apache.pekko.util`.
 
+mod panic_report;
 mod serialized_suspendable_execution_context;
 
+pub(crate) use panic_report::{report_panic, report_panic_of};
 pub use serialized_suspendable_execution_context::SerializedSuspendableExecutionContext;

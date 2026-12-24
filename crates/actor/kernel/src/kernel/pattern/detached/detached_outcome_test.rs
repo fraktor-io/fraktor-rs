@@ -14,15 +14,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The waker of the one that waits is cloned, dropped and woken only while the lock
-//! of the outcome is free, because that is code of the caller. So is the drop of a
-//! result that nobody takes.
+//! The waker or the callback of the one that waits is cloned, dropped and called only
+//! while the lock of the outcome is free, because that is code of the caller. So is the
+//! drop of a result that nobody takes.
 
+use alloc::boxed::Box;
 use std::sync::Arc as StdArc;
 
 use portable_atomic::{AtomicUsize, Ordering};
 
 use super::DetachedOutcome;
+use crate::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
+use crate::kernel::pattern::detached::outcome_callback::OutcomeCallback;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::LockProbe;
 
@@ -98,4 +101,46 @@ fn a_result_that_nobody_takes_is_dropped_outside_the_lock() {
     assert_eq!(drops_outside.load(Ordering::Acquire), 1, "{order}");
     assert_eq!(Arc::strong_count(&outcome), 1, "the outcome keeps no result: {order}");
   }
+}
+
+/// A callback whose call wakes a waker of `probe`, and which drops that waker.
+fn probing(probe: &StdArc<LockProbe>) -> OutcomeCallback<u32> {
+  let waker = probe.waker();
+  let executor: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
+  OutcomeCallback::new(move |_| waker.wake_by_ref(), executor)
+}
+
+#[test]
+fn a_callback_is_called_and_dropped_outside_the_lock() {
+  let (outcome, probe) = probed();
+  assert!(outcome.poll(&probe.waker()).is_pending());
+  outcome.call(probing(&probe));
+  outcome.complete(Ok(7));
+
+  let (ended, ended_probe) = probed();
+  ended.complete(Ok(7));
+  ended.call(probing(&ended_probe));
+
+  let (abandoned, abandoned_probe) = probed();
+  abandoned.call(probing(&abandoned_probe));
+  abandoned.abandon();
+  abandoned.call(probing(&abandoned_probe));
+
+  // Each callback is dropped, and called where there is an outcome. The first one takes
+  // the place of a waker, which was cloned and dropped twice.
+  for (path, probe, calls) in [("later", probe, 5), ("at once", ended_probe, 2), ("never", abandoned_probe, 2)] {
+    assert_eq!((probe.calls(), probe.under_lock()), (calls, 0), "{path}");
+    assert_eq!(StdArc::strong_count(&probe), 1, "the outcome keeps no callback: {path}");
+  }
+}
+
+/// `on_complete` consumes the future, whose drop says that the waiter goes.
+#[test]
+fn a_callback_stays_when_its_future_goes() {
+  let (outcome, probe) = probed();
+  outcome.call(probing(&probe));
+  outcome.waiter_goes();
+  assert_eq!(probe.calls(), 0);
+  outcome.complete(Ok(7));
+  assert_eq!(probe.calls(), 2, "the callback is called and dropped");
 }

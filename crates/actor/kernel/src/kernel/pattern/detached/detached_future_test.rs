@@ -71,6 +71,10 @@ impl TaskExecutor for QueueDispatcher {
   }
 }
 
+fn inline() -> Arc<dyn TaskExecutor> {
+  Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>)
+}
+
 /// What a [`Step`] does when it is polled, besides counting the poll.
 enum Act {
   Wait,
@@ -252,12 +256,11 @@ fn a_dispatcher_without_threads_polls_again_without_nesting() {
       Poll::Pending
     }
   }
-  let dispatcher: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
   let waiter = Arc::new(CountingWaiter::default());
   // Nested polls of this many would overflow the stack of a test thread.
   let work = Depth { left: 200_000, running: Arc::default() };
 
-  let mut future = DetachedFuture::start(work, dispatcher);
+  let mut future = DetachedFuture::start(work, inline());
   assert_eq!(poll_with(&mut future, &waiter), Poll::Ready(Some(0)));
 }
 
@@ -465,4 +468,98 @@ fn a_result_that_nobody_takes_goes_with_what_it_holds() {
     }
     assert!(held.upgrade().is_none(), "the outcome keeps the store, waiter first: {goes_first}");
   }
+}
+
+/// The outcomes that a callback got, each with the drops of the work at that time.
+type Calls = Arc<Mutex<Vec<(Option<u32>, usize)>>>;
+
+/// Starts `store`'s work on `dispatcher` and leaves a callback for `executor`.
+fn call_back(store: &Arc<Store>, dispatcher: Arc<dyn TaskExecutor>, executor: Arc<dyn TaskExecutor>) -> Calls {
+  let calls = Calls::default();
+  let (log, work) = (Arc::clone(&calls), Arc::clone(store));
+  DetachedFuture::start(Step(Arc::clone(store)), dispatcher)
+    .on_complete(move |outcome| log.lock().push((outcome.ok(), work.dropped())), executor);
+  calls
+}
+
+/// `ActorContextImpl.scala:277-283`: with a parasitic executor, whoever completes the
+/// future runs the callback.
+#[test]
+fn the_poll_that_ends_the_work_calls_back_after_the_work_is_dropped() {
+  let (queue, dispatcher) = QueueDispatcher::shared();
+  let store = Store::scripted([Act::Wait, Act::End(7)]);
+  let calls = call_back(&store, dispatcher, inline());
+
+  store.wake();
+  assert!(calls.lock().is_empty(), "the work has not ended");
+  queue.take()();
+  assert_eq!(calls.lock().as_slice(), [(Some(7), 1)]);
+  assert_eq!(queue.len(), 0);
+}
+
+#[test]
+fn work_that_ended_before_calls_back_at_once() {
+  let (_queue, dispatcher) = QueueDispatcher::shared();
+  let calls = call_back(&Store::scripted([Act::End(7)]), dispatcher, inline());
+  assert_eq!(calls.lock().as_slice(), [(Some(7), 1)]);
+}
+
+/// `PipeToSupport.scala:30-36`: `andThen` runs the send as a task of its execution
+/// context, whether the future has completed or not.
+#[test]
+fn a_callback_is_a_task_of_its_executor() {
+  for script in [Vec::from([Act::End(7)]), Vec::from([Act::Wait, Act::End(7)])] {
+    let waits = script.len() > 1;
+    let (queue, dispatcher) = QueueDispatcher::shared();
+    let (callbacks, executor) = QueueDispatcher::shared();
+    let store = Store::scripted(script);
+    let calls = call_back(&store, dispatcher, executor);
+    if waits {
+      assert_eq!(callbacks.len(), 0, "the work has not ended");
+      store.wake();
+      queue.take()();
+    }
+    assert!(calls.lock().is_empty(), "the one that ends the work ran the callback");
+    callbacks.take()();
+    assert_eq!(calls.lock().as_slice(), [(Some(7), 1)]);
+  }
+}
+
+/// Nothing of the callback unwinds into the poll that ends the work.
+#[test]
+fn a_callback_that_fails_or_is_refused_is_reported_to_its_executor() {
+  let (queue, dispatcher) = QueueDispatcher::shared();
+  let (callbacks, executor) = QueueDispatcher::shared();
+  let store = Store::scripted([Act::Wait, Act::End(7)]);
+  DetachedFuture::start(Step(Arc::clone(&store)), dispatcher).on_complete(|_| panic!("the callback broke"), executor);
+  store.wake();
+  queue.take()();
+  callbacks.take()();
+  assert_eq!(callbacks.reported.lock().as_slice(), [Some(String::from("the callback broke"))]);
+
+  let (refusing, executor) = QueueDispatcher::shared();
+  refusing.refuses.store(true, Ordering::Release);
+  let (queue, dispatcher) = QueueDispatcher::shared();
+  let store = Store::scripted([Act::Wait, Act::End(7)]);
+  let calls = call_back(&store, dispatcher, executor);
+  store.wake();
+  queue.take()();
+  assert_eq!(refusing.reported.lock().as_slice(), [Some(String::from("executeTask was rejected twice!"))]);
+  assert!(calls.lock().is_empty(), "a refused callback is not run elsewhere");
+  assert_eq!(Arc::strong_count(&calls), 1, "a refused callback is dropped");
+  assert!(queue.reported.lock().is_empty(), "the dispatcher of the work did its part");
+}
+
+#[test]
+fn a_callback_goes_with_work_that_nothing_can_wake() {
+  let (_queue, dispatcher) = QueueDispatcher::shared();
+  let store = Store::scripted([Act::Wait]);
+  let calls = call_back(&store, dispatcher, inline());
+  assert_eq!(Arc::strong_count(&calls), 2);
+
+  let last = store.waker.lock().take();
+  drop(last);
+  assert_eq!(store.dropped(), 1);
+  assert_eq!(Arc::strong_count(&calls), 1, "the callback outlived the work");
+  assert!(calls.lock().is_empty());
 }

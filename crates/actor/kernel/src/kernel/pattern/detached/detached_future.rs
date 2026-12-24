@@ -22,6 +22,7 @@ use core::task::{Context, Poll};
 
 use super::detached_outcome::DetachedOutcome;
 use super::detached_run::DetachedRun;
+use super::outcome_callback::OutcomeCallback;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::sync::Arc;
@@ -86,6 +87,28 @@ impl<T: Send + 'static> DetachedFuture<T> {
     let outcome = Arc::new(DetachedOutcome::new());
     DetachedRun::start(work, dispatcher, Arc::clone(&outcome));
     Self { outcome }
+  }
+
+  /// Has `executor` call `callback` with the outcome.
+  ///
+  /// It stands for `onComplete` of a Scala `Future`. The one that ends the work hands
+  /// the call to `executor`, or the caller does when the work has ended already. With
+  /// an [`InlineTaskExecutor`](crate::kernel::actor::scheduler::InlineTaskExecutor) that
+  /// one also runs it, as under `ExecutionContext.parasitic`.
+  ///
+  /// A panic of `callback` is reported to `executor`. An executor that refuses the call
+  /// reports that, and the callback goes unheard. It also goes with work that nothing can
+  /// wake any more.
+  ///
+  /// # Panics
+  ///
+  /// Panics when a poll of this value has returned the outcome.
+  pub fn on_complete(
+    self,
+    callback: impl FnOnce(Result<T, ActorError>) + Send + 'static,
+    executor: Arc<dyn TaskExecutor>,
+  ) {
+    self.outcome.call(OutcomeCallback::new(callback, executor));
   }
 }
 
