@@ -133,7 +133,7 @@ module typed_delivery_retry {
     // If a gap is ahead (lost == n + 1) and a later message was already stashed
     // (sent > lost), deliver_stashed detects the gap and triggers Resend(n + 1).
     val triggersGap = lost == n + 1 and sent > lost
-    val hasNext = n < sent and lost != n + 1
+    val hasNext = n < sent and lost != n + 1 and (not(holding) or nextUnconfirmed <= sent)
     val nextDelivered = if (hasNext or triggersGap) n + 1 else 0
     val nextReceived = if (hasNext or triggersGap) n + 1 else received
     all {
