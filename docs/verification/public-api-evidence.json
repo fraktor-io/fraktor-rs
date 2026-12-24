@@ -4743,7 +4743,7 @@
       "stream-substream-groupby-split"
     ],
     "quint": [
-      "crates/stream/kernel/specs/substream_groupby_split.qnt#invariant"
+      "crates/stream/kernel/specs/interface/substream_groupby_split_contract.qnt#invariant"
     ],
     "scope": "Key-partitioned GroupBy and predicate-delimited Split (splitWhen / splitAfter) substream fan-out stages, including maxSubstreams accounting, closed-substream recreation, per-substream firstPush and backpressure ownership, the subscription timers of GroupBy, eager cancel, supervision, and parent pull re-entry guards."
   },

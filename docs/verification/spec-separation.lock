@@ -365,6 +365,8 @@ crates/stream/kernel/specs/graph_dsl_async_islands.qnt
 crates/stream/kernel/specs/graph_dsl_topology.qnt
 crates/stream/kernel/specs/graph_interpreter.qnt
 crates/stream/kernel/specs/graph_interpreter_abort.qnt
+crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt  # moved from crates/stream/kernel/specs/substream_flatten_concat.qnt
+crates/stream/kernel/specs/interface/substream_groupby_split_contract.qnt  # moved from crates/stream/kernel/specs/substream_groupby_split.qnt
 crates/stream/kernel/specs/io_compression.qnt
 crates/stream/kernel/specs/io_file.qnt
 crates/stream/kernel/specs/io_framing.qnt
@@ -395,8 +397,6 @@ crates/stream/kernel/specs/stream_timeout_stages.qnt
 crates/stream/kernel/specs/stream_timers_timeout.qnt
 crates/stream/kernel/specs/stream_typed_actor_flow.qnt
 crates/stream/kernel/specs/stream_typed_actor_flow_ordering.qnt
-crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt
-crates/stream/kernel/specs/substream_groupby_split.qnt
 crates/stream/kernel/specs/substream_lifecycle.qnt
 crates/stream/kernel/specs/substream_prefix_tail.qnt
 crates/stream/kernel/specs/supervision_recovery.qnt

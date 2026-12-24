@@ -29,7 +29,7 @@ use fraktor_stream_kernel::kernel::{
   operators::SourceStage,
   shape::InletId,
   stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
-  substream::{source::SubSource, SubstreamEvent, SubstreamHandle},
+  substream::{source::SubSource, SubstreamEvent},
 };
 
 use crate::substream_probe::Item;
@@ -102,54 +102,37 @@ pub(crate) struct Source {
   running: Mutex<Option<Island>>,
 }
 
-pub(crate) enum Consumer {
-  Handle(SubstreamHandle<Item>),
-  Source(Box<Source>),
-}
+pub(crate) struct Consumer(Box<Source>);
 
 impl Consumer {
   pub(crate) fn of_source(source: SubSource<Item>) -> Self {
-    Self::Source(Box::new(Source { source, running: Mutex::new(None) }))
+    Self(Box::new(Source { source, running: Mutex::new(None) }))
   }
 
   pub(crate) fn pull(&self) {
-    match self {
-      | Self::Handle(handle) => handle.pull(),
-      | Self::Source(source) => source.ask(|cx| cx.pull(IN).expect("one pull at a time")),
-    }
+    self.0.ask(|cx| cx.pull(IN).expect("one pull at a time"));
   }
 
   pub(crate) fn cancel(&self) {
-    match self {
-      | Self::Handle(handle) => handle.cancel(None),
-      | Self::Source(source) => source.ask(|cx| cx.cancel(IN, None)),
-    }
+    self.0.ask(|cx| cx.cancel(IN, None));
   }
 
   pub(crate) fn poll_event(&self) -> Option<SubstreamEvent<Item>> {
-    match self {
-      | Self::Handle(handle) => handle.poll_event(),
-      | Self::Source(source) => {
-        let mut running = source.running.lock().expect("island");
-        let island = running.as_mut()?;
-        island.settle();
-        let event = island.events.lock().expect("events").pop_front();
-        event
-      },
-    }
+    let mut running = self.0.running.lock().expect("island");
+    let island = running.as_mut()?;
+    island.settle();
+    let event = island.events.lock().expect("events").pop_front();
+    event
   }
 
   /// Whether the substream ended. A source that nobody materialized shows it in its `Debug` text only.
   pub(crate) fn is_closed(&self) -> bool {
-    match self {
-      | Self::Handle(handle) => handle.is_closed(),
-      | Self::Source(source) => match source.running.lock().expect("island").as_mut() {
-        | Some(island) => {
-          island.settle();
-          island.graph.is_completed()
-        },
-        | None => !format!("{:?}", source.source).contains("Uninitialized"),
+    match self.0.running.lock().expect("island").as_mut() {
+      | Some(island) => {
+        island.settle();
+        island.graph.is_completed()
       },
+      | None => !format!("{:?}", self.0.source).contains("Uninitialized"),
     }
   }
 }
