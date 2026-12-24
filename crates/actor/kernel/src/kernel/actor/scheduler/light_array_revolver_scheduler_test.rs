@@ -28,7 +28,6 @@ use core::time::Duration;
 use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
-use super::ClockCorrection;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
@@ -56,6 +55,7 @@ mod failure_catcher_replacement_mbt_test;
 
 use crate::kernel::actor::supervision::ActorError;
 use core::mem;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc;
 use std::sync::Mutex as StdMutex;
 use std::thread;
@@ -81,19 +81,6 @@ impl super::SchedulerInner {
     let replaced = self.failure_catcher.with(|slot| mem::replace(slot, catcher));
     drop(replaced);
   }
-}
-
-#[test]
-fn clock_correction_preserves_wrapped_time_across_replacements() {
-  let last_positive = Duration::from_nanos(i64::MAX as u64);
-  let one_nanosecond = Duration::from_nanos(1);
-  let first = ClockCorrection::ZERO.compose(ClockCorrection::between(last_positive, Duration::ZERO));
-  assert_eq!(first.apply(Duration::ZERO), i64::MAX);
-  assert_eq!(first.apply(one_nanosecond), i64::MIN);
-
-  let second = first.compose(ClockCorrection::between(one_nanosecond, Duration::ZERO));
-  assert_eq!(second.apply(Duration::ZERO), i64::MIN);
-  assert_eq!(second.apply(one_nanosecond), i64::MIN + 1);
 }
 
 struct ManualClock {
@@ -1910,7 +1897,7 @@ fn driver_failure_starts_new_thread_and_rethrows_on_old_thread() {
         thread::Builder::new()
           .name(thread_name.clone())
           .spawn(move || {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task)) {
+            if let Err(payload) = catch_unwind(AssertUnwindSafe(task)) {
               let msg = payload
                 .downcast_ref::<&str>()
                 .map(|s| String::from(*s))
@@ -2025,7 +2012,7 @@ fn driver_failure_when_new_thread_cannot_start_logs_clears_and_closes() {
         thread::Builder::new()
           .name(thread_name.clone())
           .spawn(move || {
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(task)).is_err() {
+            if catch_unwind(AssertUnwindSafe(task)).is_err() {
               uncaught.lock().push(thread_name);
             }
           })

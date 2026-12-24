@@ -29,7 +29,7 @@ use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
 
 use super::scheduled_tasks::ScheduledTasks;
-use super::wheel::{TickContext, TickDriver, WheelDue};
+use super::wheel::{SchedulerClock, TickContext, TickDriver, WheelDue};
 use super::wheel_state::WheelState;
 use super::{
   round_up, AtomicCancellable, Cancellable, NotCancellable, RepeatControl, ScheduleError, Scheduler, SchedulerLogEvent,
@@ -51,90 +51,6 @@ mod tests;
 
 use alloc::format;
 const SHUTDOWN_MESSAGE: &str = "cannot enqueue after timer shutdown";
-
-#[derive(Clone, Copy)]
-struct ClockCorrection(i64);
-
-impl ClockCorrection {
-  const ZERO: Self = Self(0);
-
-  fn between(previous_now: Duration, installed_now: Duration) -> Self {
-    Self((previous_now.as_nanos() as i64).wrapping_sub(installed_now.as_nanos() as i64))
-  }
-
-  fn compose(self, shift: Self) -> Self {
-    Self(self.0.wrapping_add(shift.0))
-  }
-
-  fn apply(self, now: Duration) -> i64 {
-    (now.as_nanos() as i64).wrapping_add(self.0)
-  }
-}
-
-#[derive(Clone)]
-struct InstalledClock {
-  clock: Arc<dyn Clock>,
-  correction: ClockCorrection,
-}
-
-/// The clock a scheduler reads until one is installed.
-#[derive(Clone)]
-enum ClockBase {
-  Standalone(Arc<dyn Clock>),
-  System(Arc<dyn ShardBoundary>),
-}
-
-/// The scheduler's clock: an installed clock, with the correction that keeps
-/// the scheduler's time continuous, or else its base.
-#[derive(Clone)]
-struct SchedulerClock {
-  base: ClockBase,
-  installed: Arc<LockCell<Option<InstalledClock>>>,
-}
-
-impl Clock for SchedulerClock {
-  fn monotonic(&self) -> Duration {
-    let (now, correction) = self.sample();
-    Duration::from_nanos(correction.apply(now) as u64)
-  }
-}
-
-impl SchedulerClock {
-  fn new(base: ClockBase) -> Self {
-    Self { base, installed: Arc::new(LockCell::new(SpinLockFactory.new_lock(), "SchedulerClock::installed", None)) }
-  }
-
-  fn sample(&self) -> (Duration, ClockCorrection) {
-    let sample = self.installed.with(|installed| installed.clone());
-    match sample {
-      | Some(sample) => (sample.clock.monotonic(), sample.correction),
-      | None => (self.base_now(), ClockCorrection::ZERO),
-    }
-  }
-
-  fn base_now(&self) -> Duration {
-    match &self.base {
-      | ClockBase::Standalone(clock) => clock.monotonic(),
-      | ClockBase::System(boundary) => boundary.monotonic_time().unwrap_or(Duration::ZERO),
-    }
-  }
-
-  fn replace(&self, clock: Arc<dyn Clock>, previous_now: Duration, installed_now: Duration) -> Option<InstalledClock> {
-    let shift = ClockCorrection::between(previous_now, installed_now);
-    self.installed.with(|installed| {
-      let prior = installed.as_ref().map_or(ClockCorrection::ZERO, |clock| clock.correction);
-      installed.replace(InstalledClock { clock, correction: prior.compose(shift) })
-    })
-  }
-
-  fn notify_scheduled(&self) {
-    if let ClockBase::System(boundary) = &self.base {
-      if let Some(signal) = boundary.wake_signal() {
-        signal.notify();
-      }
-    }
-  }
-}
 
 /// Where the scheduler logs what its driver and its `close` report.
 pub(crate) type TimerTaskLog = Arc<dyn Fn(SchedulerLogEvent) + Send + Sync>;
@@ -202,8 +118,8 @@ impl SchedulerInner {
     let (settings, tick_nanos, _warning) = settings.verified();
     let tick_duration = settings.tick_duration();
     let ticks_per_wheel = settings.ticks_per_wheel();
-    let start_nanos = if lazy_start { None } else { Some(clock.sample().0.as_nanos() as i64) };
-    let in_system = matches!(clock.base, ClockBase::System(_));
+    let start_nanos = if lazy_start { None } else { Some(clock.sample_nanos()) };
+    let in_system = clock.is_system();
     Self {
       tick_duration,
       clock,
@@ -236,12 +152,11 @@ impl SchedulerInner {
   }
 
   fn clock_nanos(&self) -> i64 {
-    self.clock.sample().0.as_nanos() as i64
+    self.clock.sample_nanos()
   }
 
   fn fixed_rate_clock_nanos(&self) -> i64 {
-    let (now, correction) = self.clock.sample();
-    correction.apply(now)
+    self.clock.corrected_nanos()
   }
 
   fn is_closed(&self) -> bool {
@@ -750,9 +665,7 @@ impl LightArrayRevolverScheduler {
   /// [`SchedulerSettings::error_on_tick_duration_verification_failed`] is on,
   /// or when the tick exceeds `i64::MAX` nanoseconds.
   pub fn new(settings: SchedulerSettings, clock: Arc<dyn Clock>) -> Self {
-    Self {
-      inner: Arc::new(SchedulerInner::new(settings, SchedulerClock::new(ClockBase::Standalone(clock)), None, false)),
-    }
+    Self { inner: Arc::new(SchedulerInner::new(settings, SchedulerClock::standalone(clock), None, false)) }
   }
 
   /// Creates a new revolving-wheel scheduler with an optional [`FailureCatcher`]
@@ -764,7 +677,7 @@ impl LightArrayRevolverScheduler {
     boundary: Arc<dyn ShardBoundary>,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
   ) -> Self {
-    let clock = SchedulerClock::new(ClockBase::System(boundary));
+    let clock = SchedulerClock::system(boundary);
     Self { inner: Arc::new(SchedulerInner::new(settings, clock, failure_catcher, true)) }
   }
 
@@ -921,14 +834,7 @@ impl LightArrayRevolverScheduler {
 
   /// Shares the clock used for timers, including subsequent clock replacements.
   pub(crate) fn monotonic_clock(&self) -> Option<Arc<dyn Clock>> {
-    let clock = &self.inner.clock;
-    let installed = clock.installed.with(|clock| clock.is_some());
-    let available = installed
-      || match &clock.base {
-        | ClockBase::Standalone(_) => true,
-        | ClockBase::System(boundary) => boundary.monotonic_time().is_some(),
-      };
-    available.then(|| Arc::from(Box::new(clock.clone()) as Box<dyn Clock>))
+    self.inner.clock.monotonic_clock()
   }
 
   /// Returns the wheel origin in the clock's duration coordinates for Executor timers.
@@ -981,13 +887,12 @@ impl LightArrayRevolverScheduler {
     previous_now: Duration,
     installed_now: Duration,
   ) -> Option<Arc<dyn Clock>> {
-    let old = self.inner.wheel.with(|wheel| {
+    self.inner.wheel.with(|wheel| {
       let old = self.inner.clock.replace(clock, previous_now, installed_now);
       wheel.rebase_clock(previous_now.as_nanos() as i64, installed_now.as_nanos() as i64);
       self.inner.clock_generation.fetch_add(1, Ordering::Release);
       old
-    });
-    old.map(|sample| sample.clock)
+    })
   }
 
   /// Advances the scheduler by a single step: ingests queued tasks and reports
