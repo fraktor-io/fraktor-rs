@@ -22,8 +22,8 @@
 //   winners               | Callers whose `init_unsubscriber` returned `true`
 //   initDebugs            | `Debug("EventStream", 0, "initialized unsubscriber to: ...")`
 //   loserDebugs           | `Debug("EventStream", 0, "not using unsubscriber ..., because already initialized with ...")`
-//   registeredBy[u]       | Subscribers for which `notify_unsubscriber(u, s, true)` posted `Register`
-//   registeredFromInit[u] | Subscribers posted from `register_initial_subscribers(u, subscribers)`
+//   registeredBy[u]       | Subscribers for which `Register` was sent to `u`'s mailbox via `tell`
+//   registeredFromInit[u] | Subscribers sent `Register` from `register_initial_subscribers(u, subscribers)`
 //
 //   Action                       | Production code step
 //   -----------------------------+---------------------------------------------------------
@@ -64,6 +64,8 @@
 //     delivery/unsubscribe/stop lifecycles (covered by
 //     `event_stream_unsubscriber.qnt`).
 module event_stream_init {
+  import event_stream_unsubscriber_rules as contract from "../../../bundle/specs/interface/event_stream_unsubscriber_contract"
+
   type CallerState =
     | Idle
     | CheckedEmpty
@@ -96,7 +98,16 @@ module event_stream_init {
   var loserDebugs: List[LoserDebug]
   var registeredBy: int -> Set[int]
   var registeredFromInit: int -> Set[int]
+  var seen: contract::Contract
   var lastAction: str
+
+  pure def track(
+    c: contract::Contract,
+    boundary: bool,
+    curSlot: int,
+    curWinners: Set[int],
+  ): contract::Contract =
+    contract::observe(c, curWinners.size() <= 1, false, false, not(boundary) and curSlot != 0)
 
   action initWith(boundary: bool, debugEnabled: bool): bool = all {
     hasBoundary' = boundary,
@@ -110,6 +121,7 @@ module event_stream_init {
     loserDebugs' = List(),
     registeredBy' = INIT_CALLERS.mapBy(_ => Set()),
     registeredFromInit' = INIT_CALLERS.mapBy(_ => Set()),
+    seen' = contract::fresh,
     lastAction' = "init",
   }
 
@@ -134,6 +146,7 @@ module event_stream_init {
     loserDebugs' = loserDebugs,
     registeredBy' = registeredBy,
     registeredFromInit' = registeredFromInit,
+    seen' = seen,
     lastAction' = "initNoBoundary",
   }
 
@@ -154,26 +167,31 @@ module event_stream_init {
     loserDebugs' = loserDebugs,
     registeredBy' = registeredBy,
     registeredFromInit' = registeredFromInit,
+    seen' = track(seen, hasBoundary, t, winners),
     lastAction' = "initInstall",
   }
 
   // t_snap: after releasing `setup.lock()`, snapshot `bus.subscribers()`,
-  // publish one initialization Debug when `debug` is enabled, post Register for
-  // each initial subscriber, and return `true`.
-  action initSnapshotAndRegister(t: int): bool = all {
-    callerState.get(t) == Installed,
-    winners' = winners.union(Set(t)),
-    initDebugs' = if (debug) initDebugs.append(t) else initDebugs,
-    registeredBy' = registeredBy.set(t, registeredBy.get(t).union(busSubs)),
-    registeredFromInit' = registeredFromInit.set(t, registeredFromInit.get(t).union(busSubs)),
-    callerState' = callerState.set(t, Won),
-    hasBoundary' = hasBoundary,
-    debug' = debug,
-    slot' = slot,
-    busSubs' = busSubs,
-    subState' = subState,
-    loserDebugs' = loserDebugs,
-    lastAction' = "initSnapshotAndRegister",
+  // publish one initialization Debug when `debug` is enabled, send `Register`
+  // for each initial subscriber, and return `true`.
+  action initSnapshotAndRegister(t: int): bool = {
+    val winnersAfter = winners.union(Set(t))
+    all {
+      callerState.get(t) == Installed,
+      winners' = winnersAfter,
+      initDebugs' = if (debug) initDebugs.append(t) else initDebugs,
+      registeredBy' = registeredBy.set(t, registeredBy.get(t).union(busSubs)),
+      registeredFromInit' = registeredFromInit.set(t, registeredFromInit.get(t).union(busSubs)),
+      callerState' = callerState.set(t, Won),
+      hasBoundary' = hasBoundary,
+      debug' = debug,
+      slot' = slot,
+      busSubs' = busSubs,
+      subState' = subState,
+      loserDebugs' = loserDebugs,
+      seen' = track(seen, hasBoundary, slot, winnersAfter),
+      lastAction' = "initSnapshotAndRegister",
+    }
   }
 
   // Loser path: under `setup.lock()`, observe `Some(present)`, release guard,
@@ -194,6 +212,7 @@ module event_stream_init {
     initDebugs' = initDebugs,
     registeredBy' = registeredBy,
     registeredFromInit' = registeredFromInit,
+    seen' = seen,
     lastAction' = "initReject",
   }
 
@@ -211,6 +230,7 @@ module event_stream_init {
     loserDebugs' = loserDebugs,
     registeredBy' = registeredBy,
     registeredFromInit' = registeredFromInit,
+    seen' = seen,
     lastAction' = "subscribeAdd",
   }
 
@@ -256,6 +276,7 @@ module event_stream_init {
       initDebugs' = initDebugs,
       loserDebugs' = loserDebugs,
       registeredFromInit' = registeredFromInit,
+      seen' = seen,
       lastAction' = "subscribeRegister",
     }
   }
@@ -276,6 +297,7 @@ module event_stream_init {
     loserDebugs' = loserDebugs,
     registeredBy' = registeredBy,
     registeredFromInit' = registeredFromInit,
+    seen' = seen,
     lastAction' = "bugCheckEmpty",
   }
 
@@ -292,6 +314,7 @@ module event_stream_init {
     loserDebugs' = loserDebugs,
     registeredBy' = registeredBy,
     registeredFromInit' = registeredFromInit,
+    seen' = track(seen, hasBoundary, t, winners),
     lastAction' = "bugStoreAfterCheck",
   }
 
@@ -311,17 +334,19 @@ module event_stream_init {
     loserDebugs' = loserDebugs,
     registeredBy' = registeredBy,
     registeredFromInit' = registeredFromInit,
+    seen' = seen,
     lastAction' = "bugSnapshotBeforeInstall",
   }
 
   action bugInstallFromSnapshot(t: int): bool = {
     val st = callerState.get(t)
     val snap = snapshotOf(st)
+    val winnersAfter = winners.union(Set(t))
     all {
       isSnapshotted(st),
       slot == 0,
       slot' = t,
-      winners' = winners.union(Set(t)),
+      winners' = winnersAfter,
       initDebugs' = if (debug) initDebugs.append(t) else initDebugs,
       registeredBy' = registeredBy.set(t, registeredBy.get(t).union(snap)),
       registeredFromInit' = registeredFromInit.set(t, registeredFromInit.get(t).union(snap)),
@@ -331,6 +356,7 @@ module event_stream_init {
       busSubs' = busSubs,
       subState' = subState,
       loserDebugs' = loserDebugs,
+      seen' = track(seen, hasBoundary, t, winnersAfter),
       lastAction' = "bugInstallFromSnapshot",
     }
   }
@@ -350,24 +376,29 @@ module event_stream_init {
     loserDebugs' = loserDebugs,
     registeredBy' = registeredBy,
     registeredFromInit' = registeredFromInit,
+    seen' = track(seen, hasBoundary, t, winners),
     lastAction' = "bugInstallBeforeBoundaryCheck",
   }
 
   // --- Negative control (iv): emitting init Debug even when `debug == false` ---
-  action bugInitEmitsDebugWhenDisabled(t: int): bool = all {
-    callerState.get(t) == Installed,
-    winners' = winners.union(Set(t)),
-    initDebugs' = initDebugs.append(t),
-    registeredBy' = registeredBy.set(t, registeredBy.get(t).union(busSubs)),
-    registeredFromInit' = registeredFromInit.set(t, registeredFromInit.get(t).union(busSubs)),
-    callerState' = callerState.set(t, Won),
-    hasBoundary' = hasBoundary,
-    debug' = debug,
-    slot' = slot,
-    busSubs' = busSubs,
-    subState' = subState,
-    loserDebugs' = loserDebugs,
-    lastAction' = "bugInitEmitsDebugWhenDisabled",
+  action bugInitEmitsDebugWhenDisabled(t: int): bool = {
+    val winnersAfter = winners.union(Set(t))
+    all {
+      callerState.get(t) == Installed,
+      winners' = winnersAfter,
+      initDebugs' = initDebugs.append(t),
+      registeredBy' = registeredBy.set(t, registeredBy.get(t).union(busSubs)),
+      registeredFromInit' = registeredFromInit.set(t, registeredFromInit.get(t).union(busSubs)),
+      callerState' = callerState.set(t, Won),
+      hasBoundary' = hasBoundary,
+      debug' = debug,
+      slot' = slot,
+      busSubs' = busSubs,
+      subState' = subState,
+      loserDebugs' = loserDebugs,
+      seen' = track(seen, hasBoundary, slot, winnersAfter),
+      lastAction' = "bugInitEmitsDebugWhenDisabled",
+    }
   }
 
   // --- Negative control (v): emitting loser Debug even when `debug == false` ---
@@ -386,6 +417,7 @@ module event_stream_init {
     initDebugs' = initDebugs,
     registeredBy' = registeredBy,
     registeredFromInit' = registeredFromInit,
+    seen' = seen,
     lastAction' = "bugRejectEmitsDebugWhenDisabled",
   }
 
@@ -514,8 +546,11 @@ module event_stream_init {
   val noLostRegistration =
     (quiescent and slot != 0) implies busSubs.subseteq(registeredBy.get(slot))
 
+  invariant contractKept = contract::contractHolds(seen)
+
   val invariant =
-    atMostOneWinner
+    contractKept
+    and atMostOneWinner
     and atMostOneInitDebug
     and slotHoldsWinner
     and onlyWinnerRegisters

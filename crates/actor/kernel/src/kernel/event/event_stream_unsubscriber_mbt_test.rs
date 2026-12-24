@@ -14,81 +14,47 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/event_stream_unsubscriber.qnt` traces
-//! against a real [`EventStream`] and its unsubscriber via `quint-connect`.
+//! Model-based tests that replay `specs/impl/event_stream_unsubscriber_impl.qnt` traces
+//! against a real [`EventStream`] and its `/system` [`EventStreamUnsubscriber`]
+//! actor via `quint-connect`.
 //!
-//! Each trace gets a system on a [`HoldingBoundary`], three function references
-//! as the subscribers 0 (the listener), 1, and 2, an actor of a second system
-//! as subscriber 3, and a stream made on the first system whose unsubscriber
-//! has not started. The boundary holds back the registration notices of the
-//! stream (`pending`) and lets the system see one only when the trace delivers
-//! it. Every other envelope goes through at once. A watch of subscriber 3
-//! crosses to the second system and its notice comes back, so after each step
-//! both systems run until neither has anything left to do.
+//! Each trace gets a manually driven [`ActorSystem`], three function references
+//! as subscribers 0, 1, and 2, an actor of a second system as subscriber 3
+//! (`FOREIGN`), and an additional `EventStream` whose unsubscriber has not
+//! started yet. Because `EventStreamUnsubscriber` runs as a real actor below
+//! `/system`, `post(t)` enqueues `Register` or
+//! `UnregisterIfNoMoreSubscribedChannels` directly into the actor's mailbox
+//! without running it, and `stop(s)` terminates the subscriber and enqueues
+//! `DeathWatchNotification` on the unsubscriber's system queue without running
+//! it. `drainMailbox` runs both systems until idle, draining the system queue
+//! ahead of normal mailbox messages in exact Pekko order.
 //!
-//! The unsubscriber is a function reference, and a function reference runs its
-//! handler when a message is posted to it. So the `Terminated` it receives is
-//! handled at once, where the model queues it in `terminatedQ` until
-//! `deliverTerminated`: of the model's orders, the implementation takes only
-//! those in which every `Terminated` is delivered as soon as it is queued. Until the queue is
-//! empty the subscription table of the model still holds a subscriber the
-//! implementation has already removed.
+//! The compared state at every step is `started` (whether the stream has an
+//! unsubscriber), `alive` (queried from each subscriber's owning system),
+//! `subscribed` (`bus.has_subscriptions`), and `watched` (`executor.is_watching`
+//! on the unsubscriber actor's cell).
 //!
-//! How the actions run, from this module inside `event_stream`:
-//!
-//! - `listenerSubscribesBeforeStart`: `subscribe` of subscriber 0.
-//! - `startUnsubscriber`: `start_unsubscriber`, then the registrations it
-//!   posted are delivered in the same step. The system's own start registers
-//!   inside the borrow it holds, which the model describes; a stream made
-//!   later posts them instead.
-//! - `startSystem(logDeadLetters, fault)`: `ActorSystem::with_setup` with the
-//!   traced setting. Subscriber 0 becomes the actor resolved at
-//!   `/system/deadLetterListener`, and the replay uses the system's stream.
-//! - `subscribeOnSystemStream(s)`: `EventStream::subscribe` on that stream,
-//!   then delivery of its registration notice.
-//! - `subscribe(t, s)`, `unsubscribe(t, s)`: the table change of the stream,
-//!   `bus.subscribe` or `bus.unsubscribe_all`. The notice waits with caller `t`.
-//! - `post(t)`: the notice of caller `t`, `register_with_unsubscriber` for a
-//!   subscribe and `notify_unsubscriber(.., false)` for an unsubscribe.
-//! - `deliverNoticeWith`, `deliverNoticeOwnedOnlyBug`: the first held notice is
-//!   let through, and the systems run until idle.
-//! - `deliverTerminated` and `deliverTerminatedWith`: the unsubscriber has
-//!   already handled `Terminated` during `stop`.
-//! - `stop(s)`: `ActorSystem::stop` of subscriber `s` on the system that owns
-//!   it, then a run until idle.
-//!
-//! The compared state, at every step: `started` (the stream has an
-//! unsubscriber), `alive` (asked of the system that owns each subscriber),
-//! `watched` (the executor's watch table for the unsubscriber), and `pending`
-//! (the notices the boundary holds, in order).
-//! `subscribed` (the subscription table) is compared where the model is
-//! quiescent (nothing posted or queued and no notice waiting with a caller),
-//! for the reason above. `terminatedQ`, `outbox`, `lockedBy`, `panicked`, and
-//! `lastAction` are not compared: the replay has one thread, so its lends are
-//! never refused.
-//!
-//! The negative controls replay delivery without the rechecks, a caller that
-//! watches at once under the executor's lock (`watchAndUnlockBug` runs the
-//! stream's post), and a delivery that watches only its own subscribers.
-//! The system startup controls skip the listener or unsubscriber, or keep a
-//! stopped actor subscribed. The replay uses the system's stream for all three.
+//! Negative controls replay broken step actions from a temporary copy of the
+//! spec whose `invariant contractKept =` is rewritten to `val contractKept =`
+//! so Quint produces the violating trace for Rust to reject on the exact
+//! diverging state field.
 
-use alloc::{
-  collections::{BTreeMap, BTreeSet},
-  format,
-  string::String,
-  vec::Vec,
-};
+use alloc::{collections::BTreeSet, format, string::String};
 use core::num::NonZeroU32;
+use std::{
+  env, fs,
+  io::{self, ErrorKind},
+  path::PathBuf,
+  process,
+};
 
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
 };
 use serde::Deserialize;
-use spin::Mutex;
 
-use super::super::{EventStream, UnsubscriberNotice};
+use super::super::EventStream;
 use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::actor_ref::ActorRef,
@@ -99,171 +65,39 @@ use crate::kernel::{
     Props,
   },
   event::EventClass,
-  executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
   sync::Arc,
   tests::{assert_all_rejected, pick_bool, pick_i64, rejected_as_named, run_mbt, run_mbt_with_step, ChannelBoundary},
 };
-use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::WakeSignal;
 
-use core::time::Duration;
-use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/event_stream_unsubscriber.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/event_stream_unsubscriber_impl.qnt";
+const CONTRACT_SPEC: &str = "../../crates/actor/bundle/specs/interface/event_stream_unsubscriber_contract.qnt";
 const SEED: &str = "0x431";
 const SAMPLES: usize = 60;
 const STEPS: usize = 16;
 const SYSTEM_NAME: &str = "EventStreamUnsubscriberMbt";
 const LISTENER: i64 = 0;
 const SYSTEM_SUBSCRIBER: i64 = 1;
+const FOREIGN: usize = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(tag = "tag")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
   Register,
   Unregister,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-struct Notice {
-  kind: Kind,
-  s: i64,
-}
-
-#[derive(Deserialize)]
-struct SpecState {
-  started: bool,
-  alive: BTreeSet<i64>,
-  subscribed: BTreeSet<i64>,
-  watched: BTreeSet<i64>,
-  pending: Vec<Notice>,
-  #[serde(rename = "terminatedQ")]
-  terminated_q: Vec<i64>,
-  outbox: BTreeMap<i64, Vec<Notice>>,
-  #[serde(rename = "lockedBy")]
-  locked_by: i64,
-}
-
-#[derive(Debug, Eq, Deserialize)]
-#[serde(from = "SpecState")]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 struct EventStreamUnsubscriberState {
   started: bool,
   alive: BTreeSet<i64>,
   subscribed: BTreeSet<i64>,
   watched: BTreeSet<i64>,
-  pending: Vec<Notice>,
-  quiescent: bool,
 }
-
-impl From<SpecState> for EventStreamUnsubscriberState {
-  fn from(spec: SpecState) -> Self {
-    let quiescent = spec.pending.is_empty()
-      && spec.terminated_q.is_empty()
-      && spec.outbox.values().all(Vec::is_empty)
-      && spec.locked_by == 0;
-    Self {
-      started: spec.started,
-      alive: spec.alive,
-      subscribed: spec.subscribed,
-      watched: spec.watched,
-      pending: spec.pending,
-      quiescent,
-    }
-  }
-}
-
-impl PartialEq for EventStreamUnsubscriberState {
-  fn eq(&self, other: &Self) -> bool {
-    self.started == other.started
-      && self.alive == other.alive
-      && self.watched == other.watched
-      && self.pending == other.pending
-      && (!(self.quiescent && other.quiescent) || self.subscribed == other.subscribed)
-  }
-}
-
-/// A boundary that holds back the registration notices until the replay lets
-/// one through, and passes everything else to a [`ChannelBoundary`].
-struct HoldingBoundary {
-  inner: ChannelBoundary,
-  held: Mutex<Vec<Envelope>>,
-}
-
-impl HoldingBoundary {
-  fn held_notices(&self) -> Vec<(bool, ActorRef)> {
-    self
-      .held
-      .lock()
-      .iter()
-      .filter_map(|envelope| envelope.message().downcast_ref::<UnsubscriberNotice>())
-      .map(|notice| (notice.register, notice.subscriber.clone()))
-      .collect()
-  }
-
-  /// Lets the first held envelope that `select` accepts through. Answers
-  /// whether there was one.
-  fn release_first(&self, select: impl Fn(&Message) -> bool) -> bool {
-    let released = {
-      let mut held = self.held.lock();
-      held.iter().position(|envelope| select(envelope.message())).map(|index| held.remove(index))
-    };
-    match released {
-      | Some(envelope) => {
-        self.inner.post(envelope);
-        true
-      },
-      | None => false,
-    }
-  }
-}
-
-impl ShardBoundary for HoldingBoundary {
-  fn monotonic_time(&self) -> Option<Duration> {
-    self.inner.monotonic_time()
-  }
-
-  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
-    self.inner.failure_catcher()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    let message = envelope.message();
-    if message.is::<UnsubscriberNotice>() {
-      self.held.lock().push(envelope);
-    } else {
-      self.inner.post(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
-  }
-
-  fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
-    self.inner.wake_signal()
-  }
-
-  fn close(&self) {
-    self.inner.close();
-  }
-}
-
-/// The id of the subscriber that the second system owns.
-const FOREIGN: usize = 3;
 
 struct World {
   system: ActorSystem,
-  /// The second system, which owns subscriber 3.
+  /// The second system, which owns subscriber 3 (`FOREIGN`).
   other: ActorSystem,
-  boundary: Arc<HoldingBoundary>,
   stream: EventStream,
   /// Subscribers 0, 1, 2, and 3, indexed by id.
   subscribers: [ActorRef; 4],
@@ -276,10 +110,10 @@ enum StreamTarget {
 
 impl World {
   fn new(target: StreamTarget) -> Self {
-    let boundary = Arc::new(HoldingBoundary { inner: ChannelBoundary::new(), held: Mutex::new(Vec::new()) });
+    let boundary = Arc::new(ChannelBoundary::new());
     let (mut system, stream, s0, s1) = match target {
       | StreamTarget::Additional => {
-        let mut system = ActorSystem::new(SYSTEM_NAME, boundary.clone());
+        let mut system = ActorSystem::new(SYSTEM_NAME, boundary);
         let stream = EventStream::new(system.downgrade(), false);
         let [s0, s1] =
           [0, 1].map(|s| system.function_ref(&format!("subscriber-{s}"), |_: Option<&ActorRef>, _: Message| {}));
@@ -287,7 +121,7 @@ impl World {
       },
       | StreamTarget::System(limit) => {
         let setup = ActorSystemSetup::empty().and(DeadLetterSettings::new(limit, None));
-        let mut system = ActorSystem::with_setup(SYSTEM_NAME, boundary.clone(), setup);
+        let mut system = ActorSystem::with_setup(SYSTEM_NAME, boundary, setup);
         let stream = system.event_stream();
         let listener_path =
           ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}/system/deadLetterListener")).expect("listener path");
@@ -299,7 +133,7 @@ impl World {
     let mut other = ActorSystem::new("EventStreamUnsubscriberMbtOther", Arc::new(ChannelBoundary::new()));
     let s2 = system.function_ref("subscriber-2", |_: Option<&ActorRef>, _: Message| {});
     let foreign = other.actor_of(Props::empty());
-    let mut world = Self { system, other, boundary, stream, subscribers: [s0, s1, s2, foreign] };
+    let mut world = Self { system, other, stream, subscribers: [s0, s1, s2, foreign] };
     world.settle();
     world
   }
@@ -312,15 +146,6 @@ impl World {
       self.other.run_until_idle();
     }
     self.system.run_until_idle();
-  }
-
-  /// The system that owns subscriber `index`.
-  fn owner_mut(&mut self, index: usize) -> &mut ActorSystem {
-    if index == FOREIGN {
-      &mut self.other
-    } else {
-      &mut self.system
-    }
   }
 
   fn owner(&self, index: usize) -> &ActorSystem {
@@ -338,31 +163,8 @@ impl World {
       .ok_or_else(|| io::Error::other(format!("unexpected subscriber `{s}`")).into())
   }
 
-  fn id_of(&self, subscriber: &ActorRef) -> Result<i64> {
-    self
-      .subscribers
-      .iter()
-      .position(|candidate| candidate == subscriber)
-      .map(|index| index as i64)
-      .ok_or_else(|| io::Error::other(format!("unexpected subscriber {}", subscriber.path())).into())
-  }
-
   fn unsubscriber(&self) -> Option<ActorRef> {
     self.stream.setup.with(|setup| setup.unsubscriber.clone())
-  }
-
-  fn settle_registration_notices(&mut self) {
-    while self.boundary.release_first(|message| message.is::<UnsubscriberNotice>()) {
-      self.settle();
-    }
-  }
-
-  fn deliver_first(&mut self, select: impl Fn(&Message) -> bool) -> Result {
-    if !self.boundary.release_first(select) {
-      return Err(io::Error::other("the boundary holds nothing to deliver").into());
-    }
-    self.settle();
-    Ok(())
   }
 }
 
@@ -378,7 +180,7 @@ impl Drop for World {
 #[derive(Default)]
 struct EventStreamUnsubscriberDriver {
   world: Option<World>,
-  /// The notice each caller thread has not posted yet.
+  /// The message each caller thread has not enqueued yet.
   outbox: [Option<(Kind, i64)>; 2],
 }
 
@@ -397,7 +199,7 @@ impl EventStreamUnsubscriberDriver {
   fn start_unsubscriber(&mut self) -> Result {
     let world = self.world()?;
     world.stream.start_unsubscriber();
-    world.settle_registration_notices();
+    world.settle();
     Ok(())
   }
 
@@ -416,7 +218,15 @@ impl EventStreamUnsubscriberDriver {
     let world = self.world()?;
     let subscriber = world.subscriber(pick_i64(step, "s")?)?;
     world.stream.subscribe(Some(subscriber), EventClass::of::<i32>());
-    world.settle_registration_notices();
+    world.settle();
+    Ok(())
+  }
+
+  fn stop_on_system_stream(&mut self, step: &Step) -> Result {
+    let world = self.world()?;
+    let subscriber = world.subscriber(pick_i64(step, "s")?)?;
+    world.system.stop(&subscriber);
+    world.settle();
     Ok(())
   }
 
@@ -440,10 +250,20 @@ impl EventStreamUnsubscriberDriver {
     let subscriber = world.subscriber(s)?;
     match kind {
       | Kind::Register => world.stream.register_with_unsubscriber(&subscriber),
-      | Kind::Unregister => {
-        let unsubscriber = world.unsubscriber().ok_or_else(|| io::Error::other("no unsubscriber to notify"))?;
-        world.stream.notify_unsubscriber(unsubscriber, &subscriber, false);
-      },
+      | Kind::Unregister => world.stream.unregister_if_no_more_subscribed_channels(&subscriber),
+    }
+    Ok(())
+  }
+
+  fn stop_subscriber(&mut self, s: i64) -> Result {
+    let world = self.world()?;
+    let subscriber = world.subscriber(s)?;
+    let index = usize::try_from(s).map_err(|_| io::Error::other(format!("unexpected subscriber `{s}`")))?;
+    if index == FOREIGN {
+      world.other.stop(&subscriber);
+      world.other.run_until_idle();
+    } else {
+      world.system.stop(&subscriber);
     }
     Ok(())
   }
@@ -469,17 +289,7 @@ impl State<EventStreamUnsubscriberDriver> for EventStreamUnsubscriberState {
         watched.insert(id);
       }
     }
-    let pending = world
-      .boundary
-      .held_notices()
-      .iter()
-      .map(|(register, subscriber)| {
-        let kind = if *register { Kind::Register } else { Kind::Unregister };
-        world.id_of(subscriber).map(|s| Notice { kind, s })
-      })
-      .collect::<Result<Vec<_>>>()?;
-    let quiescent = pending.is_empty() && driver.outbox.iter().all(Option::is_none);
-    Ok(Self { started: unsubscriber.is_some(), alive, subscribed, watched, pending, quiescent })
+    Ok(Self { started: unsubscriber.is_some(), alive, subscribed, watched })
   }
 }
 
@@ -503,25 +313,62 @@ impl Driver for EventStreamUnsubscriberDriver {
       | "startUnsubscriber" => self.start_unsubscriber(),
       | "startSystem" => self.start_system(step),
       | "subscribeOnSystemStream" => self.subscribe_on_system_stream(step),
+      | "stopOnSystemStream" => self.stop_on_system_stream(step),
       | "subscribe" => self.change_table(step, Kind::Register),
       | "unsubscribe" => self.change_table(step, Kind::Unregister),
-      | "post" | "watchAndUnlockBug" => self.post(pick_i64(step, "t")?),
-      | "lockToWatchBug" => Ok(()),
-      | "deliverNoticeWith" | "deliverNoticeOwnedOnlyBug" => {
-        self.world()?.deliver_first(|message| message.is::<UnsubscriberNotice>())
-      },
-      | "deliverTerminated" | "deliverTerminatedWith" => Ok(()),
-      | "stop" => {
-        let s = pick_i64(step, "s")?;
-        let world = self.world()?;
-        let subscriber = world.subscriber(s)?;
-        let index = usize::try_from(s).map_err(|_| io::Error::other(format!("unexpected subscriber `{s}`")))?;
-        world.owner_mut(index).stop(&subscriber);
-        world.settle();
+      | "post" | "postWatchesImmediatelyBug" => self.post(pick_i64(step, "t")?),
+      | "stop" => self.stop_subscriber(pick_i64(step, "s")?),
+      | "drainMailbox" | "drainMailboxWith" | "drainOwnedOnlyBug" => {
+        self.world()?.settle();
         Ok(())
       },
       | other => Err(io::Error::other(format!("unexpected unsubscriber action `{other}`")).into()),
     }
+  }
+}
+
+/// Temporary copy of [`SPEC`] with `invariant contractKept =` rewritten to
+/// `val contractKept =` so negative controls can generate traces that break
+/// the contract and verify Rust rejects them at the expected diverging state.
+struct NegativeControlSpec {
+  dir: PathBuf,
+  spec_path: PathBuf,
+}
+
+impl NegativeControlSpec {
+  fn prepare(label: &str) -> Self {
+    let base = env::temp_dir();
+    let pid = process::id();
+    let mut attempt = 0_u32;
+    let dir = loop {
+      let candidate = base.join(format!("fraktor-unsubscriber-neg-{label}-{pid}-{attempt}"));
+      match fs::create_dir(&candidate) {
+        | Ok(()) => break candidate,
+        | Err(err) if err.kind() == ErrorKind::AlreadyExists => attempt += 1,
+        | Err(err) => panic!("create temp dir {}: {err}", candidate.display()),
+      }
+    };
+    let source = fs::read_to_string(SPEC).expect("read unsubscriber spec");
+    fs::copy(CONTRACT_SPEC, dir.join("event_stream_unsubscriber_contract.qnt")).expect("copy contract spec");
+    let spec_path = dir.join("event_stream_unsubscriber_impl.qnt");
+    let relaxed = source
+      .replace(
+        "../../../bundle/specs/interface/event_stream_unsubscriber_contract",
+        "./event_stream_unsubscriber_contract",
+      )
+      .replace("invariant contractKept =", "val contractKept =");
+    fs::write(&spec_path, relaxed).expect("write negative control spec copy");
+    Self { dir, spec_path }
+  }
+
+  fn path_str(&self) -> String {
+    self.spec_path.to_str().expect("UTF-8 temp spec path").into()
+  }
+}
+
+impl Drop for NegativeControlSpec {
+  fn drop(&mut self) {
+    drop(fs::remove_dir_all(&self.dir));
   }
 }
 
@@ -531,10 +378,11 @@ fn assert_rust_rejects(
   at: Option<&str>,
   differs: fn(&EventStreamUnsubscriberState, &EventStreamUnsubscriberState) -> bool,
 ) {
+  let temp = NegativeControlSpec::prepare(step);
   let config = Config {
     test_name: format!("event_stream_unsubscriber_{step}"),
     gen_config: RunConfig {
-      spec: String::from(SPEC),
+      spec: temp.path_str(),
       main: None,
       init: None,
       step: Some(String::from(step)),
@@ -566,7 +414,7 @@ fn event_stream_unsubscriber_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn system_event_stream_matches_quint_through_subscriber_stop() {
   for step in ["stepSystemStart", "stepSystemStartOff"] {
-    run_mbt_with_step(step, SPEC, step, SEED, 1, 4, EventStreamUnsubscriberDriver::default());
+    run_mbt_with_step(step, SPEC, step, SEED, 1, 3, EventStreamUnsubscriberDriver::default());
   }
 }
 
@@ -599,10 +447,8 @@ fn rust_rejects_system_start_without_dead_letter_listener() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_system_stream_keeping_a_stopped_subscriber() {
-  assert_rust_rejects("stepBugSystemKeepsStoppedSubscriber", (1, 4), Some("deliverTerminatedWith"), |model, rust| {
-    model.quiescent
-      && rust.quiescent
-      && model.alive == rust.alive
+  assert_rust_rejects("stepBugSystemKeepsStoppedSubscriber", (1, 3), Some("stopOnSystemStream"), |model, rust| {
+    model.alive == rust.alive
       && !rust.alive.contains(&SYSTEM_SUBSCRIBER)
       && model.watched == rust.watched
       && model.subscribed == BTreeSet::from([LISTENER, SYSTEM_SUBSCRIBER])
@@ -612,15 +458,8 @@ fn rust_rejects_system_stream_keeping_a_stopped_subscriber() {
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
-fn rust_rejects_traces_that_watch_without_the_register_recheck() {
-  // The real executor rechecks before it watches.
-  assert_rust_rejects("stepBugNoRegisterRecheck", (SAMPLES, STEPS), None, |model, rust| model.watched != rust.watched);
-}
-
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_unwatch_without_the_unregister_recheck() {
-  // The real executor rechecks before it unwatches.
+  // The real EventStreamUnsubscriber actor rechecks `bus.has_subscriptions` before unwatching.
   assert_rust_rejects("stepBugNoUnregisterRecheck", (SAMPLES, STEPS), None, |model, rust| {
     model.watched != rust.watched
   });
@@ -628,24 +467,27 @@ fn rust_rejects_traces_that_unwatch_without_the_unregister_recheck() {
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
-fn rust_rejects_traces_that_watch_at_once_under_the_lock() {
-  // The real executor posts the notice instead of watching at once.
-  assert_rust_rejects("stepBugLockToWatchRegister", (1, 4), Some("watchAndUnlockBug"), |model, rust| {
-    model.watched == BTreeSet::from([1])
-      && rust.watched.is_empty()
-      && model.pending.is_empty()
-      && rust.pending == [Notice { kind: Kind::Register, s: 1 }]
+fn rust_rejects_traces_that_watch_immediately_on_post() {
+  // The real stream enqueues `Register` into the unsubscriber actor's mailbox rather than watching synchronously.
+  assert_rust_rejects("stepBugPostWatchesImmediately", (1, 3), Some("postWatchesImmediatelyBug"), |model, rust| {
+    model.watched == BTreeSet::from([1]) && rust.watched.is_empty()
   });
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_watch_only_the_subscribers_of_its_own_system() {
-  // The real executor watches a subscriber of another system as well.
-  assert_rust_rejects("stepBugOwnedOnlyForeignRegister", (1, 4), Some("deliverNoticeOwnedOnlyBug"), |model, rust| {
-    model.watched.is_empty()
-      && rust.watched == BTreeSet::from([FOREIGN as i64])
-      && model.pending.is_empty()
-      && rust.pending.is_empty()
+  // The real EventStreamUnsubscriber actor watches subscribers of other systems as well.
+  assert_rust_rejects("stepBugOwnedOnlyForeignRegister", (1, 4), Some("drainOwnedOnlyBug"), |model, rust| {
+    model.watched.is_empty() && rust.watched == BTreeSet::from([FOREIGN as i64])
+  });
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rust_rejects_traces_that_skip_register_watch_when_unsubscribed() {
+  // Pekko's EventStreamUnsubscriber watches unconditionally on `Register` (`EventStreamUnsubscriber.scala:28-47`).
+  assert_rust_rejects("stepBugRegisterRechecksOnCrossedNotice", (1, 6), Some("drainMailboxWith"), |model, rust| {
+    model.watched.is_empty() && rust.watched == BTreeSet::from([1]) && rust.subscribed.is_empty()
   });
 }

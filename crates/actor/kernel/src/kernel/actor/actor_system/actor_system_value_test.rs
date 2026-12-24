@@ -92,12 +92,6 @@ mod stage4b_tests;
 #[cfg(test)]
 mod pre_restart_exception_tests;
 
-/// The replay of `unsubscriber_turn_order.qnt` (#1429). It drives the executor
-/// through the private `executor` field, so that an unsubscriber debug
-/// publication stays open while its subscriber stops.
-#[cfg(test)]
-mod unsubscriber_turn_order_mbt_test;
-
 /// The replay of `terminated_system_operations.qnt`: each operation on a
 /// running and on a terminated system, as Pekko v2.0.0 does it. The ask
 /// family is built with `blocking-api` only.
@@ -3211,11 +3205,11 @@ fn the_system_stream_publishes_no_subscription_without_the_event_stream_debug_se
   assert!(subscription_debug_texts(ActorSystemSetup::empty()).is_empty());
 }
 
-/// A subscriber the unsubscriber watched at its start, which then subscribes
-/// again and stops before the executor takes that Register, gets the
-/// `watching` record of the Register before the records of its termination
-/// (#1429): the executor knows the unsubscriber's notices from its creation,
-/// not from the first notice it takes.
+/// A subscriber watched by the unsubscriber at its start, which then subscribes
+/// again and stops before the unsubscriber processes that `Register`, gets the
+/// `watching` record of the `Register` before the records of its termination:
+/// `DeathWatchNotification` appends `Terminated` behind `Register` in the
+/// unsubscriber actor's mailbox (#1429, #2446).
 #[test]
 fn a_subscriber_watched_at_the_unsubscriber_start_dies_after_its_posted_register() {
   let setup = ActorSystemSetup::empty().with_setup(DebugSettings::defaults().with_event_stream(true));
@@ -3232,15 +3226,11 @@ fn a_subscriber_watched_at_the_unsubscriber_start_dies_after_its_posted_register
   let debug_channel = event::EventClass::of::<Debug>();
   assert!(stream.subscribe(Some(recorder), debug_channel));
   assert!(stream.subscribe(Some(subscriber.clone()), crate::kernel::event::EventClass::of::<u8>()));
-  // The watches of a system start: made at once, with no notice.
-  let (unsubscriber, subscribers) = stream.start_unsubscriber_at_system_start();
-  Executor::lend(&system.executor, |executor| {
-    for watched in &subscribers {
-      executor.watch(&unsubscriber, watched);
-    }
-  });
-  assert!(stream.subscribe(Some(subscriber.clone()), crate::kernel::event::EventClass::of::<u16>()));
+  stream.start_unsubscriber();
+  system.run_until_idle();
+  records.lock().unwrap().clear();
 
+  assert!(stream.subscribe(Some(subscriber.clone()), crate::kernel::event::EventClass::of::<u16>()));
   system.stop(&subscriber);
   system.run_until_idle();
 
@@ -3250,13 +3240,13 @@ fn a_subscriber_watched_at_the_unsubscriber_start_dies_after_its_posted_register
   let position = |prefix: &str| records.iter().position(|record| record.starts_with(prefix));
   let (watching_at, unsubscribe_at) = (position(&watching), position(&unsubscribe));
   assert!(watching_at.is_some() && unsubscribe_at.is_some(), "records: {records:?}");
-  assert!(watching_at < unsubscribe_at, "the Terminated overtook the posted Register: {records:?}");
+  assert!(watching_at < unsubscribe_at, "the Terminated overtook the queued Register: {records:?}");
 }
 
-/// When the unsubscriber's handling of one held `Terminated` unwinds - a
-/// `Debug` subscriber that panics on its record - the deaths held behind it
-/// stay held and the next driver hands them over (#1429): the stopped
-/// subscriber after it is still taken out of the stream.
+/// When a `Debug` subscriber panics during the unsubscriber actor's handling of
+/// one `Terminated`, `/system` restarts `EventStreamUnsubscriber` with the
+/// default supervisor strategy so subsequent `Terminated` messages in its
+/// mailbox still unsubscribe the stopped subscribers behind it (#1429, #2446).
 #[test]
 fn a_panic_on_one_held_death_leaves_the_later_held_deaths_for_the_next_driver() {
   let setup = ActorSystemSetup::empty().with_setup(DebugSettings::defaults().with_event_stream(true));
@@ -3281,29 +3271,25 @@ fn a_panic_on_one_held_death_leaves_the_later_held_deaths_for_the_next_driver() 
   assert!(stream.subscribe(Some(recorder), debug_channel));
   assert!(stream.subscribe(Some(panicker), debug_channel));
   system.run_until_idle();
-  // Both Registers wait at the boundary when the subscribers stop, so both
-  // deaths are held and handed over together after the last Register.
   assert!(stream.subscribe(Some(first.clone()), crate::kernel::event::EventClass::of::<u8>()));
   assert!(stream.subscribe(Some(second.clone()), crate::kernel::event::EventClass::of::<u8>()));
   system.stop(&first);
   system.stop(&second);
-
-  let unwound = panic::catch_unwind(panic::AssertUnwindSafe(|| system.run_until_idle()));
-  assert!(unwound.is_err(), "the Debug subscriber did not panic");
   system.run_until_idle();
 
   let unsubscribe = format!("unsubscribe {second} ");
   let records = records.lock().unwrap();
   assert!(
     records.iter().any(|record| record.starts_with(&unsubscribe)),
-    "the death held behind the panic was lost: {records:?}"
+    "the death queued behind the panic was lost: {records:?}"
   );
+  assert!(!stream.bus().has_subscriptions(&second), "second must be unsubscribed after unsubscriber restart");
 }
 
-/// A death that reaches the unsubscriber while a driver is handing its held
-/// deaths over waits behind them (#1429): a `Debug` subscriber that stops a
-/// third subscriber on the first record does not start a second release that
-/// hands the second death over inside the first one's handling.
+/// A death that reaches the unsubscriber while it is processing an earlier
+/// `Terminated` waits behind the deaths already queued in its mailbox (#1429,
+/// #2446): a `Debug` subscriber that stops a third subscriber on the first
+/// record does not let the third death overtake the second.
 #[test]
 fn a_death_during_a_release_of_held_deaths_waits_behind_them() {
   let setup = ActorSystemSetup::empty().with_setup(DebugSettings::defaults().with_event_stream(true));
@@ -3341,19 +3327,16 @@ fn a_death_during_a_release_of_held_deaths_waits_behind_them() {
   system.run_until_idle();
 
   let records = records.lock().unwrap();
-  let naming = |actor: &ActorRef| {
-    let label = format!("{actor}");
-    records.iter().enumerate().filter(move |(_, record)| record.contains(&label)).map(|(at, _)| at)
-  };
-  let first_last = naming(&first).max();
-  let second_first = naming(&second)
-    .filter(|&at| !records[at].starts_with("subscribing"))
-    .filter(|&at| !records[at].starts_with("watching"))
-    .min();
-  let third_terminated = records.iter().position(|record| record.starts_with(&format!("unsubscribe {third} ")));
-  assert!(first_last.is_some() && second_first.is_some() && third_terminated.is_some(), "records: {records:?}");
-  assert!(first_last < second_first, "the second death was handed over inside the first one's handling: {records:?}");
-  assert!(second_first < third_terminated, "the later death overtook a held one: {records:?}");
+  let position = |prefix: &str| records.iter().position(|record| record.starts_with(prefix));
+  let first_removed = position(&format!("unsubscribing {first} from all channels"));
+  let second_terminated = position(&format!("unsubscribe {second} "));
+  let third_terminated = position(&format!("unsubscribe {third} "));
+  assert!(first_removed.is_some() && second_terminated.is_some() && third_terminated.is_some(), "records: {records:?}");
+  assert!(
+    first_removed < second_terminated,
+    "the second death started before the first finished unsubscribing: {records:?}"
+  );
+  assert!(second_terminated < third_terminated, "the later death overtook a queued one: {records:?}");
 }
 
 #[test]

@@ -1076,3 +1076,79 @@ fn start_default_loggers_keeps_subscriptions_consistent_when_debug_callback_reen
     }
   }
 }
+
+/// Design §4.12 (#2446): `EventStreamUnsubscriber` holds only an
+/// `EventStreamBusWeak`, so dropping a standalone `EventStream` while the
+/// system is still running frees its subscription table immediately, and
+/// dropping the system frees the system stream's table as well.
+#[test]
+fn unsubscriber_actor_holds_bus_weakly_without_reference_cycle() {
+  let mut system = ActorSystem::new("UnsubscriberWeakBus", Arc::new(ChannelBoundary::new()));
+  let system_bus_weak = system.event_stream().downgrade();
+
+  let standalone_bus_weak = {
+    let stream = EventStream::new(system.downgrade(), false);
+    stream.start_unsubscriber();
+    let actor = system.actor_of(Props::empty());
+    assert!(stream.subscribe(Some(actor), EventClass::of::<u32>()));
+    system.run_until_idle();
+    let unsubscriber = installed_unsubscriber(&stream);
+    assert!(
+      unsubscriber.mailbox_endpoint().is_some(),
+      "EventStreamUnsubscriber must be a real actor with a mailbox: {unsubscriber}"
+    );
+    stream.downgrade()
+  };
+
+  assert!(
+    standalone_bus_weak.upgrade().is_none(),
+    "live EventStreamUnsubscriber actor must not retain a dropped standalone EventStreamBus"
+  );
+  system.terminate_and_run();
+  drop(system);
+  assert!(
+    system_bus_weak.upgrade().is_none(),
+    "dropped ActorSystem must not leak its EventStreamBus via EventStreamUnsubscriber"
+  );
+}
+
+/// Pekko `EventStreamUnsubscriber.start` (`EventStreamUnsubscriber.scala:91-93`)
+/// publishes `registering unsubscriber with EventStream` from log source
+/// `EventStreamUnsubscriber` before `initUnsubscriber` publishes
+/// `initialized unsubscriber to: <unsubscriber>, registering <N> initial subscribers with it`.
+#[test]
+fn start_unsubscriber_publishes_registering_and_initialized_debug_lines_in_pekko_order() {
+  let mut system = ActorSystem::new("UnsubscriberStartLogs", Arc::new(ChannelBoundary::new()));
+  let stream = EventStream::new(system.downgrade(), true);
+  let (recorded_to, recorded) = mpsc::channel();
+  let observer = system.function_ref("observer", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(debug) = message.downcast_ref::<Debug>() {
+      recorded_to
+        .send((String::from(debug.log_source()), debug.log_class(), String::from(debug.message().unwrap_or_default())))
+        .ok();
+    }
+  });
+  assert!(stream.subscribe(Some(observer.clone()), EventClass::of::<Debug>()));
+
+  stream.start_unsubscriber();
+  system.run_until_idle();
+
+  let unsubscriber = installed_unsubscriber(&stream);
+  let events: Vec<(String, i32, String)> = recorded.try_iter().collect();
+  assert_eq!(
+    events,
+    vec![
+      (String::from("EventStreamUnsubscriber"), 0, String::from("registering unsubscriber with EventStream")),
+      (
+        String::from("EventStream"),
+        0,
+        format!("initialized unsubscriber to: {unsubscriber}, registering 1 initial subscribers with it"),
+      ),
+      (
+        String::from("EventStreamUnsubscriber"),
+        0,
+        format!("watching {observer} in order to unsubscribe from EventStream when it terminates"),
+      ),
+    ]
+  );
+}

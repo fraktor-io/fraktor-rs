@@ -121,12 +121,10 @@ crates/actor/bundle/specs/escalate_supervision.qnt
 crates/actor/bundle/specs/event_bus_classification.qnt
 crates/actor/bundle/specs/event_bus_cleanup.qnt
 crates/actor/bundle/specs/event_sink_replacement.qnt
-crates/actor/bundle/specs/event_stream_init.qnt
 crates/actor/bundle/specs/event_stream_logging.qnt
 crates/actor/bundle/specs/event_stream_subchannel.qnt
 crates/actor/bundle/specs/event_stream_subscriptions.qnt
 crates/actor/bundle/specs/event_stream_unsubscribe_order.qnt
-crates/actor/bundle/specs/event_stream_unsubscriber.qnt
 crates/actor/bundle/specs/executor_timer_deadline.qnt
 crates/actor/bundle/specs/explicit_ask.qnt
 crates/actor/bundle/specs/extension_registry.qnt
@@ -250,8 +248,6 @@ crates/actor/bundle/specs/tracing_logger_marker.qnt
 crates/actor/bundle/specs/tracing_logger_message.qnt
 crates/actor/bundle/specs/unbounded_queue.qnt
 crates/actor/bundle/specs/unstarted_queue.qnt
-crates/actor/bundle/specs/unsubscriber_delivery_order.qnt
-crates/actor/bundle/specs/unsubscriber_turn_order.qnt
 crates/actor/bundle/specs/user_guardian_supervision.qnt
 crates/actor/bundle/specs/watch_with_registration.qnt
 crates/actor/bundle/specs/watch_with_stash.qnt

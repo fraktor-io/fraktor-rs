@@ -23,6 +23,7 @@ mod event_class;
 mod event_stream;
 mod event_stream_bus;
 mod event_stream_logging;
+pub(crate) mod event_stream_unsubscriber;
 mod lookup_event_bus;
 mod scanning_event_bus;
 
@@ -31,7 +32,6 @@ pub(crate) use dead_letter_listener::dead_letter_info;
 pub use dead_letter_listener::DeadLetterListener;
 pub use event_class::EventClass;
 pub use event_stream::EventStream;
-pub(crate) use event_stream::UnsubscriberNotice;
 pub use event_stream_bus::EventStreamBus;
 pub(crate) use event_stream_bus::EventStreamBusWeak;
 pub use lookup_event_bus::LookupEventBus;

@@ -85,7 +85,7 @@ impl<'a> EndWait<'a> {
     let executor = &self.system.executor;
     executor.drain_internal_tasks();
     self.epoch = executor.pool_drain_epoch();
-    Executor::run_and_publish(executor, |executor| executor.run_end_until_idle());
+    Executor::lend(executor, |executor| executor.run_end_until_idle());
   }
 
   /// Decides what to do next. When that is to sleep, the signal is registered

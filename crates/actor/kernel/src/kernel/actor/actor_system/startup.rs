@@ -336,29 +336,12 @@ impl ActorSystem {
     if settings.limit() != DeadLetterLogLimit::Off {
       system.start_dead_letter_listener(settings);
     }
-    // The system's own start installs the unsubscriber directly,
-    // before the system is published: the handle is installed and the
-    // subscribers present are taken first, and the watches are then
-    // registered inside one borrow of the executor, so no notice is
-    // left at the boundary of a freshly created system.
-    let (unsubscriber, subscribers) = system.event_stream.start_unsubscriber_at_system_start();
-    let bus = system.event_stream.downgrade();
-    Executor::lend(&system.executor, |executor| {
-      for subscriber in &subscribers {
-        let subscribed = bus.upgrade().is_some_and(|bus| bus.has_subscriptions(subscriber));
-        if subscribed && executor.owns(subscriber) {
-          executor.watch(&unsubscriber, subscriber);
-        }
-      }
-    });
-    // The listener is now a real actor, so its initial `Create` waits on
-    // the manual dispatcher. Consume it before the system is published:
-    // a freshly built system that is driven by hand must leave no ready
-    // work behind. When the default dispatcher has an executor, the
-    // `Create` runs on its thread instead and nothing here waits for it,
-    // as Pekko's `systemActorOf` for the listener does not (#256).
-    // A logger that started the unsubscriber leaves the listener's watch
-    // behind a debug publication, which this drain sends.
+    system.event_stream.start_unsubscriber();
+    // Both the dead letter listener and the event stream unsubscriber are
+    // real actors whose initial `Create` and `Register` messages wait on
+    // the manual dispatcher when no pool backs their dispatchers. Consume
+    // them before the system is published so a manually driven system
+    // leaves no ready work behind (#256, #2446).
     system.run_until_idle();
     Ok(system)
   }
