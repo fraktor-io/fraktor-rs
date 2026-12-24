@@ -83,6 +83,7 @@ mod graceful_stop_spec;
 mod group_router_test;
 mod guardian_startup_spec;
 mod guardian_startup_test;
+mod guardian_stop_test;
 mod interaction_patterns_spec;
 mod interaction_patterns_test;
 mod intercept_spec;

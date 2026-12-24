@@ -71,7 +71,7 @@ The `message` field of `UnhandledMessage` and `DeadLetter` holds this carrier bo
 - `system_actor_of(behavior, name)` delegates to kernel `system_actor_of`.
 - Provides `terminate`, `when_terminated`, `name`, and `classic` (upstream `toClassic`).
 
-Upstream `GuardianStartupBehavior` defers starting the guardian behavior until the system is ready. Kernel `with_guardian` starts the cell of the guardian before the extensions, as upstream does, so the typed layer has a `GuardianStartupBehavior` of its own. S1 left it out, because `with_guardian` then started the cell after the extensions; #2720 added it.
+Upstream `GuardianStartupBehavior` defers starting the guardian behavior until the system is ready. Kernel `with_guardian` starts the cell of the guardian before the extensions, as upstream does, so the typed layer has a `GuardianStartupBehavior` of its own. S1 left it out, because `with_guardian` then started the cell after the extensions; #2720 added it. `GuardianStopInterceptor`, which upstream wraps around the user behavior there, terminates the system when a message or a signal stops the guardian, so that the coordinated shutdown runs (#2722).
 
 ### Test kit (upstream `ActorTestKit.scala`, `internal/TestKitUtils.scala`, `internal/TestProbeImpl.scala`, `TestKitSettings.scala`)
 

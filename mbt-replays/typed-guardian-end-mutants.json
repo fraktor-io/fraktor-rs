@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/typed/specs/guardian_end.qnt",
+  "source": "crates/actor/testkit-typed/tests/quint_replays/guardian_end_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "guardian_end_mbt_test::guardian_end_rejects_each_mutant",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}

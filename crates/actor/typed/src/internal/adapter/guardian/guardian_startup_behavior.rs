@@ -24,7 +24,10 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use crate::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
   context::ActorContext,
-  internal::{adapter::guardian::GuardianStart, supervision::StashedInput},
+  internal::{
+    adapter::guardian::{GuardianStart, GuardianStopInterceptor},
+    supervision::StashedInput,
+  },
   stash::{StashBuffer, StashOverflowException},
 };
 
@@ -66,7 +69,7 @@ impl<T: Send + 'static> GuardianStartupBehavior<T> {
 
   fn start(&self, ctx: &mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> {
     let mut early: VecDeque<_> = iter::from_fn(|| self.early.take_head()).collect();
-    let started = self.guardian.clone().start(ctx)?;
+    let started = Behaviors::intercept(GuardianStopInterceptor::new, self.guardian.clone()).start(ctx)?;
     StashedInput::unstash_all(ctx, started, &mut early)
   }
 }

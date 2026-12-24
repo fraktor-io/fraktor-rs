@@ -71,7 +71,7 @@ kernel が運び箱を複製する経路と、それぞれが見るもの：
 - `system_actor_of(behavior, name)` は kernel の `system_actor_of`。
 - `terminate`・`when_terminated`・`name`・`classic`（原典の `toClassic`）。
 
-原典の `GuardianStartupBehavior` は、系が出来上がるまで guardian の behavior の開始を遅らせる。kernel の `with_guardian` は原典と同じく拡張より前に guardian の cell を始めるので、typed の層にも `GuardianStartupBehavior` を置く。S1 の時は `with_guardian` が拡張の後で cell を始めていたので足さず、#2720 で足した。
+原典の `GuardianStartupBehavior` は、系が出来上がるまで guardian の behavior の開始を遅らせる。kernel の `with_guardian` は原典と同じく拡張より前に guardian の cell を始めるので、typed の層にも `GuardianStartupBehavior` を置く。S1 の時は `with_guardian` が拡張の後で cell を始めていたので足さず、#2720 で足した。原典がそこで利用者の behavior にかぶせる `GuardianStopInterceptor` も置く。メッセージか signal で guardian が止まる時に系の `terminate` を呼び、協調終了を走らせる（#2722）。
 
 ### テストキット（原典 `ActorTestKit.scala`、`internal/TestKitUtils.scala`、`internal/TestProbeImpl.scala`、`TestKitSettings.scala`）
 
