@@ -101,12 +101,16 @@ struct Bench {
 
 impl Bench {
   fn new(queue: Arc<dyn MessageQueue>, attempt_teamwork: bool) -> Self {
+    Self::with_locks(queue, attempt_teamwork, &SpinLockFactory)
+  }
+
+  fn with_locks(queue: Arc<dyn MessageQueue>, attempt_teamwork: bool, locks: &dyn LockFactory) -> Self {
     let full = Arc::new(AtomicBool::new(false));
     let executor = Arc::new(ManualExecutor::new(70, None, &SpinLockFactory));
     let pool = DispatcherPool::with_dispatchers(Vec::new(), None, None, Box::new(|_| {}));
     pool.add(Arc::new(Threads { full: Arc::clone(&full) }));
     executor.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
-    Self { executor, team: Arc::new(BalancingTeam::new(queue, attempt_teamwork, &SpinLockFactory)), full }
+    Self { executor, team: Arc::new(BalancingTeam::new(queue, attempt_teamwork, locks)), full }
   }
 
   fn unbounded() -> Self {
@@ -114,14 +118,9 @@ impl Bench {
   }
 
   fn mailbox(&self, queue: Arc<dyn MessageQueue>) -> Mailbox<Worker> {
-    self.mailbox_with(queue, &SpinLockFactory)
-  }
-
-  fn mailbox_with(&self, queue: Arc<dyn MessageQueue>, locks: &dyn LockFactory) -> Mailbox<Worker> {
     let mailbox = Mailbox::for_actor(
       queue,
       RunLimits::new(Throughput::new(5)),
-      locks,
       Arc::downgrade(&self.executor),
       Arc::new(|_: Envelope| {}),
     )
@@ -281,23 +280,26 @@ impl IntrudedLock {
 // SAFETY: every section runs inside the wrapped lock.
 unsafe impl RawLock for IntrudedLock {
   fn lock(&self, section: &mut dyn FnMut()) {
-    self.let_in();
     self.lock.lock(section);
+    self.let_in();
   }
 
   fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    self.let_in();
-    self.lock.try_lock(section)
+    let entered = self.lock.try_lock(section);
+    if entered {
+      self.let_in();
+    }
+    entered
   }
 }
 
 /// The close has left the team and has not closed the mailbox yet, when the
-/// attach comes in at the lock that the close takes for that.
+/// attach comes in right after the first `team.leave` unlocks.
 #[test]
 fn a_mailbox_that_joins_in_the_middle_of_its_close_does_not_stay_a_member() {
-  let bench = Bench::unbounded();
   let intruder = Intruder::default();
-  let mailbox = Arc::new(bench.mailbox_with(Arc::clone(bench.team.queue()), &intruder));
+  let bench = Bench::with_locks(Arc::new(UnboundedQueue::new(&SpinLockFactory)), true, &intruder);
+  let mailbox = Arc::new(bench.mailbox(Arc::clone(bench.team.queue())));
   let (joining, team) = (Arc::clone(&mailbox), Arc::clone(&bench.team));
   let joined = Arc::new(AtomicBool::new(false));
   let saw = Arc::clone(&joined);
@@ -344,7 +346,7 @@ fn a_member_that_was_dropped_unclosed_is_skipped() {
 
 /// An attached actor: it keeps what is sent until its guardian starts it.
 fn attached(bench: &Bench) -> Arc<Mailbox<Worker>> {
-  let unstarted = Arc::new(UnstartedQueue::shared(Arc::clone(bench.team.queue())));
+  let unstarted = Arc::new(UnstartedQueue::shared(Arc::clone(bench.team.queue()), &SpinLockFactory));
   let mailbox = bench.mailbox(Arc::new(Arc::clone(&unstarted)));
   Arc::new(mailbox.with_unstarted_queue(unstarted).with_deferred_start(true))
 }
@@ -412,7 +414,7 @@ fn an_ended_team_hands_back_what_it_held_and_takes_nothing() {
     assert_eq!(numbers(&bench.team.end()), [1]);
 
     let refused = Mailbox::send(&member, envelope(2)).expect_err("the system has ended");
-    assert_eq!(number(&refused), 2);
+    assert_eq!(numbers(&refused.into_vec()), [2]);
     let refused = Mailbox::send_first(&member, vec![envelope(3)]).expect_err("the system has ended");
     assert_eq!(numbers(&refused), [3]);
     assert!(!bench.team.queue().has_messages());
@@ -519,11 +521,11 @@ fn the_end_of_the_team_wakes_a_sender_that_waits_for_room() {
   send(&member, 1);
   let sender = {
     let member = Arc::clone(&member);
-    thread::spawn(move || Mailbox::send(&member, envelope(2)).map_err(|refused| number(&refused)))
+    thread::spawn(move || Mailbox::send(&member, envelope(2)).map_err(|refused| numbers(&refused.into_vec())))
   };
   waiting.recv_timeout(dilated(HUNG)).expect("the sender finds the queue full and waits");
 
   assert_eq!(numbers(&bench.team.end()), [1]);
 
-  assert_eq!(sender.join().expect("the sender"), Err(2));
+  assert_eq!(sender.join().expect("the sender"), Err(vec![2]));
 }

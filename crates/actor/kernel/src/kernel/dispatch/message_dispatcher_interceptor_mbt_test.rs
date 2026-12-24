@@ -419,7 +419,6 @@ fn divergence_drop_unclosed_mailbox(states: &[State]) -> Option<Divergence> {
           Mailbox::for_actor(
             queue,
             RunLimits::new(Throughput::new(1)),
-            &SpinLockFactory,
             Arc::downgrade(manual.as_ref().expect("manual")),
             refused,
           )
@@ -501,14 +500,8 @@ fn divergence_close_before_register(states: &[State]) -> Option<Divergence> {
         let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
         let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
         let mb = Arc::new(
-          Mailbox::for_actor(
-            queue,
-            RunLimits::new(Throughput::new(1)),
-            &SpinLockFactory,
-            Arc::downgrade(&manual),
-            refused,
-          )
-          .with_pool_slot(Some(0)),
+          Mailbox::for_actor(queue, RunLimits::new(Throughput::new(1)), Arc::downgrade(&manual), refused)
+            .with_pool_slot(Some(0)),
         );
         let path = ActorPath::from_string("pekko://CloseBeforeRegisterMbt").expect("valid path");
         let a = ActorRef::for_mailbox(1, path, Arc::clone(&mb));

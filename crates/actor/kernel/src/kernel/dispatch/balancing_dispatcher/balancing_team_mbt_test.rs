@@ -322,7 +322,6 @@ impl TeamDriver {
     let mailbox = Mailbox::for_actor(
       Arc::clone(team.queue()),
       RunLimits::new(Throughput::new(THROUGHPUT)),
-      &SpinLockFactory,
       Arc::downgrade(executor),
       Arc::new(|_: Envelope| panic!("the team refuses nothing")),
     )

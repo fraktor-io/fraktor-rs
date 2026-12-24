@@ -229,7 +229,6 @@ pub(super) fn mailbox(manual: &Arc<ManualExecutor<Probe>>) -> Arc<Mailbox<Probe>
     Mailbox::for_actor(
       Arc::new(UnboundedQueue::new(&SpinLockFactory)),
       RunLimits::new(Throughput::new(5)),
-      &SpinLockFactory,
       Arc::downgrade(manual),
       Mailbox::<Probe>::recording_refused_route(),
     )
@@ -486,7 +485,6 @@ fn a_refusing_slot_does_not_hold_back_the_tickets_of_another() {
       Mailbox::for_actor(
         Arc::new(UnboundedQueue::new(&SpinLockFactory)),
         RunLimits::new(Throughput::new(5)),
-        &SpinLockFactory,
         Arc::downgrade(&manual),
         Mailbox::<Probe>::recording_refused_route(),
       )

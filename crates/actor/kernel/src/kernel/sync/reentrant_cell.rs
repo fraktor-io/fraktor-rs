@@ -175,13 +175,6 @@ impl<T> ReentrantCell<T> {
   /// longer than `limit`, and returns `None` when another context holds the
   /// lock until then. Returns `None` at once when the host has no clock to
   /// end the wait with or cannot block the caller.
-  #[cfg_attr(
-    not(test),
-    expect(
-      dead_code,
-      reason = "#2439 ports `UnstartedCell`, whose `sendMessage` takes its lock so (`RepointableActorRef.scala:268`)"
-    )
-  )]
   pub(crate) fn enter_within(&self, limit: Duration) -> Option<Entered<'_, T>> {
     let context = self.caller();
     if !self.try_take(1, context) {

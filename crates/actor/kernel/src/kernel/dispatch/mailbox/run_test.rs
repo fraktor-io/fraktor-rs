@@ -51,7 +51,6 @@ use fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord;
 use fraktor_actor_port::Clock;
 
 use core::mem;
-use std::sync::TryLockError;
 
 impl<C> super::MailboxRun<C> {
   /// Returns the number of the run, for a replay that compares it with its
@@ -121,7 +120,7 @@ impl Fixture {
     let log = Arc::new(Mutex::new(Vec::new()));
     let cell = Recorder { log: Arc::clone(&log), on_message, enqueue_during_terminate: false };
     let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
-    Self { mailbox: Arc::new(Mailbox::new(cell, queue, limits, &SpinLockFactory)), log }
+    Self { mailbox: Arc::new(Mailbox::new(cell, queue, limits)), log }
   }
 
   fn send(&self, value: u32) {
@@ -464,7 +463,6 @@ mod unwind {
       let mailbox = Arc::new(Mailbox::for_actor(
         queue,
         limits,
-        &SpinLockFactory,
         Arc::downgrade(&executor),
         Arc::new(move |envelope: message::Envelope| {
           refused.lock().unwrap().push(envelope);
@@ -693,7 +691,6 @@ mod single_system {
       let mailbox = Arc::new(Mailbox::for_actor(
         queue,
         limits,
-        &SpinLockFactory,
         Arc::downgrade(&executor),
         Arc::new(|_| panic!("unexpected normal message rejection")),
       ));
@@ -918,7 +915,7 @@ mod single_system_allocation {
   fn a_system_message_takes_one_allocation_which_its_run_frees() {
     let (mailbox, setup) = measure(|| {
       let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
-      Arc::new(Mailbox::new(SystemOnlyCell, queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory))
+      Arc::new(Mailbox::new(SystemOnlyCell, queue, RunLimits::new(Throughput::new(5))))
     });
     let mut env = Invocations::default();
     let mut first_suspend = Phases::default();
@@ -965,73 +962,13 @@ mod single_system_allocation {
 
 mod close_cell_race {
   use std::boxed::Box;
-  use std::panic;
   use std::sync::atomic::{AtomicBool, Ordering};
-  use std::sync::{Arc as StdArc, Mutex};
-  use std::vec::Vec;
+  use std::sync::Arc as StdArc;
+  use std::thread;
 
   use super::*;
   use crate::kernel::dispatch::{calling_thread::ManualExecutor, message_queue::UnboundedQueue};
   use crate::kernel::sync::SpinLockFactory;
-  use fraktor_actor_port::sync::{LockFactory, RawLock};
-  use std::thread;
-
-  type HookSlot = StdArc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
-
-  struct HookedLockFactory {
-    hooks: Mutex<Vec<HookSlot>>,
-  }
-
-  impl HookedLockFactory {
-    fn new() -> Self {
-      Self { hooks: Mutex::new(Vec::new()) }
-    }
-
-    fn arm_last_lock(&self, hook: impl FnOnce() + Send + 'static) {
-      let slot = self.hooks.lock().unwrap().last().cloned().expect("at least one lock was created");
-      *slot.lock().unwrap() = Some(Box::new(hook));
-    }
-  }
-
-  struct HookedRawLock {
-    inner: Mutex<()>,
-    hook: HookSlot,
-  }
-
-  // SAFETY: `std::sync::Mutex` enforces mutual exclusion and acquire/release
-  // visibility across threads; poisoning is ignored per `RawLock`'s contract.
-  unsafe impl RawLock for HookedRawLock {
-    fn lock(&self, section: &mut dyn FnMut()) {
-      let hook = self.hook.lock().unwrap_or_else(|e| e.into_inner()).take();
-      if let Some(hook) = hook {
-        hook();
-      }
-      let _guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-      section();
-    }
-
-    fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-      let hook = self.hook.lock().unwrap_or_else(|e| e.into_inner()).take();
-      if let Some(hook) = hook {
-        hook();
-      }
-      let _guard = match self.inner.try_lock() {
-        | Ok(guard) => guard,
-        | Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        | Err(TryLockError::WouldBlock) => return false,
-      };
-      section();
-      true
-    }
-  }
-
-  impl LockFactory for HookedLockFactory {
-    fn new_lock(&self) -> Box<dyn RawLock> {
-      let hook: HookSlot = StdArc::new(Mutex::new(None));
-      self.hooks.lock().unwrap().push(StdArc::clone(&hook));
-      Box::new(HookedRawLock { inner: Mutex::new(()), hook })
-    }
-  }
 
   struct TrackedCell {
     dropped: StdArc<AtomicBool>,
@@ -1071,13 +1008,11 @@ mod close_cell_race {
 
   #[test]
   fn concurrent_close_before_cell_acquire_does_not_panic() {
-    let factory = StdArc::new(HookedLockFactory::new());
     let executor = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
     let mailbox = Arc::new(Mailbox::for_actor(
       queue,
       RunLimits::new(Throughput::new(5)),
-      factory.as_ref(),
       Arc::downgrade(&executor),
       Arc::new(|_| {}),
     ));
@@ -1086,10 +1021,7 @@ mod close_cell_race {
     assert!(mailbox.enqueue(envelope(1)).is_ok());
     let run = Mailbox::try_schedule(&mailbox).expect("work is queued");
 
-    let target = Arc::clone(&mailbox);
-    factory.arm_last_lock(move || {
-      fatal_close_on_other_thread(&target);
-    });
+    fatal_close_on_other_thread(&mailbox);
 
     let report = run.run(&mut (), None);
     assert!(matches!(report.outcome, RunOutcome::Idle));
@@ -1101,26 +1033,20 @@ mod close_cell_race {
 
   #[test]
   fn concurrent_close_before_cell_return_does_not_reinsert_cell() {
-    let factory = StdArc::new(HookedLockFactory::new());
     let executor = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
     let mailbox = Arc::new(Mailbox::for_actor(
       queue,
       RunLimits::new(Throughput::new(5)),
-      factory.as_ref(),
       Arc::downgrade(&executor),
       Arc::new(|_| {}),
     ));
     let dropped = StdArc::new(AtomicBool::new(false));
-    let factory_for_invoke = StdArc::clone(&factory);
     let mailbox_for_invoke = Arc::clone(&mailbox);
     mailbox.put_back_cell(Box::new(TrackedCell {
       dropped: StdArc::clone(&dropped),
       on_invoke: Some(Box::new(move || {
-        let target = Arc::clone(&mailbox_for_invoke);
-        factory_for_invoke.arm_last_lock(move || {
-          fatal_close_on_other_thread(&target);
-        });
+        fatal_close_on_other_thread(&mailbox_for_invoke);
       })),
     }));
     assert!(mailbox.enqueue(envelope(1)).is_ok());
@@ -1131,7 +1057,7 @@ mod close_cell_race {
     assert_eq!(report.delivered, 1);
     assert!(mailbox.is_closed());
     assert!(!mailbox.has_cell(), "a closed mailbox must never accept a returned cell");
-    assert!(dropped.load(Ordering::SeqCst), "the returned cell must be dropped outside the lock");
+    assert!(dropped.load(Ordering::SeqCst), "the returned cell must be dropped outside any lock");
   }
 
   #[test]
@@ -1143,14 +1069,8 @@ mod close_cell_race {
     let executor = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
     let mailbox = Arc::new(
-      Mailbox::for_actor(
-        queue,
-        RunLimits::new(Throughput::new(1)),
-        &SpinLockFactory,
-        Arc::downgrade(&executor),
-        Arc::new(|_| {}),
-      )
-      .with_reservations(Arc::clone(&tracker)),
+      Mailbox::for_actor(queue, RunLimits::new(Throughput::new(1)), Arc::downgrade(&executor), Arc::new(|_| {}))
+        .with_reservations(Arc::clone(&tracker)),
     );
     let dropped = StdArc::new(AtomicBool::new(false));
     mailbox.put_back_cell(Box::new(TrackedCell { dropped, on_invoke: None }));
@@ -1235,7 +1155,7 @@ mod std_locks {
     let seen = Arc::new(Mutex::new(vec::Vec::new()));
     let cell = Counter { seen: Arc::clone(&seen), running: Arc::new(AtomicBool::new(false)) };
     let queue = Arc::new(UnboundedQueue::new(&StdLockFactory));
-    let mailbox = Arc::new(Mailbox::new(cell, queue, RunLimits::new(Throughput::new(5)), &StdLockFactory));
+    let mailbox = Arc::new(Mailbox::new(cell, queue, RunLimits::new(Throughput::new(5))));
     let deadline = Instant::now() + dilated(Duration::from_secs(30));
     let (submit, submitted) = mpsc::channel::<MailboxRun<Counter>>();
     let submitted = Arc::new(Mutex::new(submitted));

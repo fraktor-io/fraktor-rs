@@ -24,7 +24,8 @@ use portable_atomic::{fence, Ordering};
 
 use crate::kernel::{
   dispatch::{
-    mailbox::{Mailbox, MailboxCell, MailboxRun, SenderAdmissions},
+    balancing_dispatcher::SenderAdmissions,
+    mailbox::{Mailbox, MailboxCell, MailboxRun},
     message_queue::{ClassifiedEnvelope, MessageQueue},
   },
   message::Envelope,

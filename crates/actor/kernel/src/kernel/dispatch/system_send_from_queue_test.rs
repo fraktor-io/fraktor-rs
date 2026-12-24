@@ -93,7 +93,6 @@ fn a_queue_stops_its_own_actor_from_every_method() {
   let mailbox = Arc::new(Mailbox::for_actor(
     Arc::clone(&queue) as Arc<dyn MessageQueue>,
     RunLimits::new(Throughput::new(5)),
-    &CheckedLocks,
     Arc::downgrade(&manual),
     Mailbox::<Keeper>::recording_refused_route(),
   ));

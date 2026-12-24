@@ -390,7 +390,7 @@ fn dropped_bound_mailbox_without_close_still_unregisters_once() {
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
   let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
   let mailbox = Arc::new(
-    Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory, Arc::downgrade(&manual), refused)
+    Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), Arc::downgrade(&manual), refused)
       .with_pool_slot(Some(0)),
   );
   let path = ActorPath::from_string("pekko://DropUnregister").expect("valid path");
@@ -507,7 +507,7 @@ fn panicking_register_still_finishes_lifecycle_so_later_close_unregisters() {
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
   let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
   let mailbox = Arc::new(
-    Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory, Arc::downgrade(&manual), refused)
+    Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), Arc::downgrade(&manual), refused)
       .with_pool_slot(Some(0)),
   );
   let path = ActorPath::from_string("pekko://PanicRegister").expect("valid path");

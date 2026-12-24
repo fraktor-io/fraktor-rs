@@ -78,7 +78,13 @@ pub fn wait_for_room_while_taken_and_closed(version: Version) {
   assert!(mailbox.enqueue(envelope(1)).is_ok(), "room for the first envelope");
   let sender = {
     let mailbox = Arc::clone(&mailbox);
-    thread::spawn(move || mailbox.enqueue(envelope(2)).err().map(|refused| number(&refused)))
+    thread::spawn(move || {
+      let mut refused = Vec::new();
+      if let Err(back) = mailbox.enqueue(envelope(2)) {
+        back.for_each(|envelope| refused.push(number(&envelope)));
+      }
+      refused
+    })
   };
   let consumer = thread::spawn(move || queue.dequeue().map(|taken| number(&taken)));
 
@@ -92,19 +98,7 @@ pub fn wait_for_room_while_taken_and_closed(version: Version) {
 }
 
 fn mailbox(queue: Arc<dyn MessageQueue>) -> Mailbox<NoCell> {
-  let mailbox = Mailbox::for_actor(
-    queue,
-    RunLimits::new(Throughput::new(1)),
-    &LoomLockFactory,
-    Weak::new(),
-    Arc::new(|_refused: Envelope| {}),
-  );
-  // Keep normal sends inside `Mailbox::gate` (`LockCell`) rather than the
-  // `SenderAdmissions` `portable_atomic` spin-wait (#2325), which loom cannot
-  // intercept or preempt and which would otherwise hide interleavings or spin
-  // forever if `close()` runs while a sender is preempted inside `admit()`.
-  mailbox.mark_routing_head();
-  mailbox
+  Mailbox::for_actor(queue, RunLimits::new(Throughput::new(1)), Weak::new(), Arc::new(|_refused: Envelope| {}))
 }
 
 /// The cell of a mailbox that no run reaches: the models only send, take

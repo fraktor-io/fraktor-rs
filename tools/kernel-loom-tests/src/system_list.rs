@@ -204,7 +204,6 @@ fn mailbox(executor: Weak<ManualExecutor<Recorder>>, deferred: bool) -> Arc<Mail
   let mailbox = Mailbox::for_actor(
     Arc::new(UnboundedQueue::new(&LoomLockFactory)),
     RunLimits::new(Throughput::new(1)),
-    &LoomLockFactory,
     executor,
     Arc::new(|_refused: Envelope| {}),
   )

@@ -14,9 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The senders of normal messages that put their envelope on the queue of
-//! one mailbox without its gate (#2325), where that queue would still take an
-//! envelope after its drain (#95).
+//! Tracks senders admitted to a balancing team's shared queue before system
+//! shutdown drains it.
 
 use core::hint;
 
@@ -31,21 +30,14 @@ const SEALED: usize = 1;
 /// What one admitted sender adds to the word.
 const ONE_SENDER: usize = 2;
 
-/// Admits the senders that put a normal message on a mailbox's queue
-/// without taking its gate, as `specs/mailbox_send_admission.qnt` writes. The
-/// actor that puts messages first and the guardian that moves what waited for
-/// the actor's start are such senders too (#2528). A queue that closes on its
-/// drain turns late senders away by itself, and its mailbox admits only those
-/// two.
+/// Admits senders putting messages onto a balancing team's shared queue before
+/// system shutdown seals and drains the team (`BalancingTeam::end`).
 ///
 /// One word holds both the seal and the count of admitted senders. A sender
-/// is admitted by one compare-and-set that adds itself to the count only
-/// while the word is unsealed, and it retires once its envelope is on the
-/// queue. A close seals the word inside the gate. Outside the gate it then
-/// waits until the senders admitted before the seal have retired, and only then
-/// drains the queue. A sender that comes after the seal is turned away without touching
-/// the count, so no number of them can hold the close back, and no envelope
-/// reaches the queue after the drain.
+/// is admitted by one compare-and-set only while the word is unsealed, and
+/// retires once its call returns. Shutdown seals the word and waits for the
+/// admitted senders to retire before draining the shared queue; late senders
+/// are turned away uncounted.
 pub(crate) struct SenderAdmissions(AtomicUsize);
 
 impl SenderAdmissions {

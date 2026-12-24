@@ -43,7 +43,7 @@ impl MailboxCell for Bystander {
 
 fn mailbox() -> Arc<Mailbox<Bystander>> {
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
-  Arc::new(Mailbox::new(Bystander, queue, RunLimits::new(Throughput::new(1)), &SpinLockFactory))
+  Arc::new(Mailbox::new(Bystander, queue, RunLimits::new(Throughput::new(1))))
 }
 
 /// Returns `mailbox` with three system messages, and the batch of its run,

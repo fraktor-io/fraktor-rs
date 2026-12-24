@@ -86,8 +86,11 @@ impl RoutedEndpoint {
   /// Creates a new `RoutedEndpoint` backed by `head_mailbox`, `router`, and
   /// `dead_letters`.
   pub(crate) fn new(head_mailbox: Arc<Mailbox<ActorCell>>, router: Router, dead_letters: ActorRef) -> Self {
-    head_mailbox.mark_routing_head();
-    let buffer_until_idle = AtomicBool::new(!head_mailbox.is_started());
+    let buffering = !head_mailbox.is_started();
+    if buffering {
+      head_mailbox.mark_routing_head();
+    }
+    let buffer_until_idle = AtomicBool::new(buffering);
     let router = LockCell::new(SpinLockFactory.new_lock(), "RoutedEndpoint::router", Arc::new(router));
     let starting = LockCell::new(SpinLockFactory.new_lock(), "RoutedEndpoint::starting", None);
     Self { head_mailbox, buffer_until_idle, router, dead_letters, resizable: None, starting }
@@ -286,7 +289,7 @@ impl RoutedEndpoint {
       match result {
         | Ok((None, dispatched)) => recipient.report_unless(dispatched, &self.head_mailbox),
         | Ok((routed, _)) => to_route = routed,
-        | Err(refused) => self.head_mailbox.route_refused(refused.with_recipient(recipient.clone())),
+        | Err(refused) => self.head_mailbox.route_refused_all(refused, recipient),
       }
     });
     // The routing runs outside the catch of the head, as the routees' cells
@@ -319,7 +322,7 @@ impl RoutedEndpoint {
       self.head_mailbox.observer.dispatch(recipient);
       match Mailbox::send(&self.head_mailbox, resize) {
         | Ok(dispatched) => recipient.report_unless(dispatched, &self.head_mailbox),
-        | Err(refused) => self.head_mailbox.route_refused(refused.with_recipient(recipient.clone())),
+        | Err(refused) => self.head_mailbox.route_refused_all(refused, recipient),
       }
     });
     Ok(())

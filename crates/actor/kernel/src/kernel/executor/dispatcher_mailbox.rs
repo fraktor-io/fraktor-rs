@@ -881,8 +881,8 @@ impl SharedTables {
     let build = move || Self::new_queue(&kind, bounded_capacity, push_timeout, &control, &*locks);
     let (queue, unstarted) = if attached {
       let unstarted = Arc::new(match &team {
-        | Some(team) => UnstartedQueue::shared(Arc::clone(team.queue())),
-        | None => UnstartedQueue::new(Box::new(build)),
+        | Some(team) => UnstartedQueue::shared(Arc::clone(team.queue()), &*self.locks),
+        | None => UnstartedQueue::new(Box::new(build), &*self.locks),
       });
       (Arc::from(Box::new(Arc::clone(&unstarted)) as Box<dyn MessageQueue>), Some(unstarted))
     } else if let Some(team) = &team {
@@ -896,8 +896,7 @@ impl SharedTables {
       RunLimits::new(pool.map_or(manual_throughput, |(_, throughput, _)| throughput))
     };
     let mailbox =
-      Mailbox::for_actor(queue, limits, &*self.locks, Arc::downgrade(&self.manual), Arc::clone(&self.refused_route))
-        .with_team(team);
+      Mailbox::for_actor(queue, limits, Arc::downgrade(&self.manual), Arc::clone(&self.refused_route)).with_team(team);
     let mailbox = match unstarted {
       | Some(unstarted) => mailbox.with_unstarted_queue(unstarted),
       | None => mailbox,
