@@ -2358,7 +2358,7 @@ pub fn fraktor_actor_kernel::kernel::actor::Actor::leave_delivery(&mut self, _to
 pub fn fraktor_actor_kernel::kernel::actor::Actor::mailbox_requirement() -> Option<MailboxRequirement> where Self: Sized	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::post_stop(&mut self) -> Result<(), ActorError>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Actor::post_stop_with_context(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::Actor::post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError>	last-messages
 pub fn fraktor_actor_kernel::kernel::actor::Actor::pre_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause, _message: Option<&Message>) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError>	gap-actor-executor
