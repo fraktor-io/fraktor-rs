@@ -707,17 +707,18 @@ impl ActorSystem {
 
 impl Drop for ActorSystem {
   fn drop(&mut self) {
-    if matches!(self.extensions, ExtensionAccess::Adapter { .. }) {
+    let ExtensionAccess::Owner(extensions) = &self.extensions else {
       return;
-    }
+    };
     // Mirrors `ActorSystem.close` (`ActorSystem.scala:1137-1141`): start the
     // end with `terminate()` (running every phase of `CoordinatedShutdown`),
     // mark the system abandoned so a root-failed system can close once every
     // actor has stopped, and wait up to `close-actor-system-timeout`. On a
     // pooled system, only the pool threads drive the work; if the limit
-    // passes, log a warning and keep the executor alive until background
-    // threads finish termination. On a caller-driven system, drive as far as
-    // possible within the limit and release waiting work once done.
+    // passes, log a warning and keep the executor and extension registry alive
+    // until background threads finish termination. On a caller-driven system,
+    // drive as far as possible within the limit and release waiting work once
+    // done.
     let limit = self.setup().get::<CoordinatedShutdownSettings>().map_or_else(
       || CoordinatedShutdownSettings::defaults().close_actor_system_timeout(),
       CoordinatedShutdownSettings::close_actor_system_timeout,
@@ -736,7 +737,7 @@ impl Drop for ActorSystem {
               self.name
             );
             self.event_stream().publish(Warning::new(system_log_source(&self.name), SYSTEM_LOG_CLASS, &message));
-            Executor::keep_alive_until_terminated(&self.executor);
+            Executor::keep_alive_until_terminated(&self.executor, Arc::clone(extensions));
           }
         } else {
           if !self.wait_for_bounded_drop(limit) {
