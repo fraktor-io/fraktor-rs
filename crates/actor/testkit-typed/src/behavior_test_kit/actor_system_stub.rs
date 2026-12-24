@@ -16,10 +16,14 @@
 
 //! Stubbed typed actor system used by `BehaviorTestKit`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+  atomic::{AtomicBool, Ordering},
+  Arc,
+};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_path::{ActorPath, RootActorPath},
+  scheduler::TaskExecutor,
   setup::ActorProtocol,
 };
 use fraktor_actor_kernel_domain::actor::Address;
@@ -28,7 +32,10 @@ use fraktor_actor_typed::{
   receptionist::ReceptionistCommand,
 };
 
-use crate::behavior_test_kit::test_inbox::{next_uid, TestInbox};
+use crate::behavior_test_kit::{
+  controlled_executor::ControlledExecutor,
+  test_inbox::{next_uid, TestInbox},
+};
 
 /// Default name used by [`StubbedActorContext`](crate::behavior_test_kit::stubbed::StubbedActorContext)
 /// for its stubbed system.
@@ -47,6 +54,7 @@ pub struct ActorSystemStub {
   path: ActorPath,
   terminated: AtomicBool,
   receptionist_inbox: TestInbox<ReceptionistCommand>,
+  controlled_executor: Arc<ControlledExecutor>,
 }
 
 impl ActorSystemStub {
@@ -62,7 +70,14 @@ impl ActorSystemStub {
     let root_path = RootActorPath::new(Address::new(protocol.as_str(), name));
     let path = root_path.with_child("user");
     let receptionist_inbox = TestInbox::at(root_path.with_child("receptionist"), next_uid());
-    Self { name: name.to_owned(), root_path, path, terminated: AtomicBool::new(false), receptionist_inbox }
+    Self {
+      name: name.to_owned(),
+      root_path,
+      path,
+      terminated: AtomicBool::new(false),
+      receptionist_inbox,
+      controlled_executor: Arc::default(),
+    }
   }
 
   /// Returns the name of this stubbed actor system.
@@ -122,6 +137,25 @@ impl ActorSystemStub {
     self.receptionist_inbox().actor_ref().clone()
   }
 
+  /// Returns the execution context that all actors of this system share.
+  ///
+  /// Mirrors `ActorSystemStub.executionContext`.
+  pub(crate) fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.controlled_executor.clone()
+  }
+
+  /// Runs the tasks that the actors of this system have handed to their
+  /// execution context.
+  ///
+  /// Mirrors `BehaviorTestKitImpl.runAllTasks` (`BehaviorTestKitImpl.scala:163-168`).
+  ///
+  /// # Panics
+  ///
+  /// Panics with the panic of a task, and keeps the tasks behind it.
+  pub(crate) fn run_all_tasks(&self) {
+    self.controlled_executor.run_all();
+  }
+
   /// Returns an actor reference that ignores all incoming messages.
   ///
   /// Mirrors `ActorSystemStub.ignoreRef`.
@@ -141,6 +175,12 @@ impl ActorSystemStub {
 impl Default for ActorSystemStub {
   fn default() -> Self {
     Self::new(DEFAULT_STUB_SYSTEM_NAME)
+  }
+}
+
+impl Drop for ActorSystemStub {
+  fn drop(&mut self) {
+    self.controlled_executor.discard_all();
   }
 }
 

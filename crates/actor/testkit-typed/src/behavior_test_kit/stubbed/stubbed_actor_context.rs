@@ -27,7 +27,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_path::{ActorPath, RootActorPath},
-  scheduler::Cancellable,
+  scheduler::{Cancellable, TaskExecutor},
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
@@ -496,6 +496,10 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
     self.system.as_ref()
   }
 
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.system.execution_context()
+  }
+
   fn current_behavior(&self) -> Behavior<T> {
     match &self.current {
       | Some(behavior) => behavior.clone(),
@@ -697,6 +701,10 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
 
   fn system(&self) -> &dyn ActorSystemView {
     self.system.as_ref()
+  }
+
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.system.execution_context()
   }
 
   fn on_unhandled(&mut self, message: Box<dyn Any + Send>) {

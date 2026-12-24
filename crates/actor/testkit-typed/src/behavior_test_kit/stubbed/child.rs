@@ -54,17 +54,19 @@ pub(crate) struct StubbedChild {
 }
 
 impl StubbedChild {
-  /// Creates the child at `path` with `uid` and starts `behavior` in it.
+  /// Creates the child at `path` with `uid`, starts `behavior` in it, and runs
+  /// the tasks of `system`, as the constructor of `BehaviorTestKitImpl` does in
+  /// Pekko's `StubbedActorContext.spawn`. The tasks that the parent has handed
+  /// over in its turn run here too.
   ///
   /// # Panics
   ///
-  /// Panics with the behavior's own panic when it fails to start, as the
-  /// constructor of `BehaviorTestKitImpl` throws in Pekko's
-  /// `StubbedActorContext.spawn`.
+  /// Panics with the behavior's own panic when it fails to start, and with the
+  /// panic of a task.
   pub(crate) fn new(behavior: ChildBehavior, path: ActorPath, uid: i32, system: Arc<ActorSystemStub>) -> Self {
     let queue = MessageQueue::default();
     let actor_ref = ActorRef::new(Arc::new(AnyInboxRef::new(path.clone(), uid, queue.clone())));
-    let mut context = StartingChild::new(actor_ref.clone(), path, uid, queue, system);
+    let mut context = StartingChild::new(actor_ref.clone(), path, uid, queue, Arc::clone(&system));
     // The child starts on its own actor thread, as its own test kit's
     // constructor runs it in Pekko, so its setup may use its context's log;
     // the guard is released on a panic as well.
@@ -72,15 +74,18 @@ impl StubbedChild {
       let _guard = context.enter_actor_thread();
       behavior.start(&mut context).unwrap_or_else(|err| panic!("child behavior failed to start: {err}"))
     };
+    system.run_all_tasks();
     Self { behavior: Some(behavior), actor_ref, started: Some((started, context)), test_kit: None }
   }
 
   /// Creates the child of a message adapter at `path` with `uid`, which
-  /// ignores every message.
+  /// ignores every message, and runs the tasks of `system` as [`Self::new`]
+  /// does (`StubbedActorContext.scala:175-189`).
   pub(crate) fn ignoring(path: ActorPath, uid: i32, system: Arc<ActorSystemStub>) -> Self {
     let queue = MessageQueue::default();
     let actor_ref = ActorRef::new(Arc::new(AnyInboxRef::new(path.clone(), uid, queue.clone())));
-    let context = StartingChild::new(actor_ref.clone(), path, uid, queue, system);
+    let context = StartingChild::new(actor_ref.clone(), path, uid, queue, Arc::clone(&system));
+    system.run_all_tasks();
     Self { behavior: None, actor_ref, started: Some((Box::new(()), context)), test_kit: None }
   }
 

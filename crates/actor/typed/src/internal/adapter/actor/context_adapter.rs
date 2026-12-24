@@ -35,6 +35,7 @@ use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
+use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
@@ -315,6 +316,10 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
   fn system(&self) -> &dyn ActorSystemView {
     self.system_view()
+  }
+
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.classic.dispatcher()
   }
 
   fn current_behavior(&self) -> Behavior<T> {
@@ -626,6 +631,10 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
 
   fn system(&self) -> &dyn ActorSystemView {
     self.system_view()
+  }
+
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.classic.dispatcher()
   }
 
   fn on_unhandled(&mut self, message: Box<dyn Any + Send>) {

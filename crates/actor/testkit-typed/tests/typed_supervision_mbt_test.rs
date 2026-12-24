@@ -35,7 +35,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    scheduler::Cancellable,
+    scheduler::{Cancellable, TaskExecutor},
     supervision::{ActorError, FailureCause},
   },
   message::Message,
@@ -224,6 +224,10 @@ impl ActorContext<Cmd> for ReplayContext {
     self.inner.system()
   }
 
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    ActorContext::execution_context(&self.inner)
+  }
+
   fn current_behavior(&self) -> Behavior<Cmd> {
     self.inner.current_behavior()
   }
@@ -387,6 +391,10 @@ impl erased::ErasedActorContext for ReplayContext {
 
   fn system(&self) -> &dyn ActorSystemView {
     self.inner.system()
+  }
+
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    ActorContext::execution_context(&self.inner)
   }
 
   fn on_unhandled(&mut self, message: Box<dyn any::Any + Send>) {

@@ -28,7 +28,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
+use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
@@ -85,6 +85,16 @@ pub trait ActorContext<T: 'static> {
   fn system(&self) -> &dyn ActorSystemView {
     panic!("ActorContext::system is not implemented for this context")
   }
+
+  /// Returns the dispatcher of this actor, as an execution context.
+  ///
+  /// Mirrors `ActorContext.executionContext`
+  /// (`scaladsl/ActorContext.scala:234-241`), which is the dispatcher of the
+  /// classic context (`internal/adapter/ActorContextAdapter.scala:138`). It
+  /// runs asynchronous tasks for the actor, and any thread may hand it one. A
+  /// task runs beside the actor, not in one of its turns: it may run while the
+  /// actor handles a message, and after the actor has stopped.
+  fn execution_context(&self) -> Arc<dyn TaskExecutor>;
 
   /// Returns the behavior the actor runs now.
   ///

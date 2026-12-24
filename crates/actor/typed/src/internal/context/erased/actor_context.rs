@@ -27,7 +27,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
+use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 use fraktor_actor_kernel::kernel::message::Message;
@@ -61,6 +61,11 @@ pub trait ErasedActorContext {
 
   /// Returns the actor system this actor belongs to.
   fn system(&self) -> &dyn ActorSystemView;
+
+  /// Returns the dispatcher of this actor, as
+  /// [`ActorContext::execution_context`](crate::context::ActorContext::execution_context)
+  /// does.
+  fn execution_context(&self) -> Arc<dyn TaskExecutor>;
 
   /// Records that the behavior left `message` unhandled.
   fn on_unhandled(&mut self, message: Box<dyn Any + Send>);

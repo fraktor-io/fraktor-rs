@@ -23,7 +23,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
+use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, TaskExecutor};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::Behavior,
@@ -45,6 +45,10 @@ pub(super) struct PlainContext<T: Send + 'static> {
 impl<T: Clone + PartialEq + Send + Sync + 'static> ActorContext<T> for PlainContext<T> {
   fn self_ref(&self) -> ActorRef<T> {
     self.inner.self_ref()
+  }
+
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.inner.execution_context()
   }
 
   fn current_behavior(&self) -> Behavior<T> {
