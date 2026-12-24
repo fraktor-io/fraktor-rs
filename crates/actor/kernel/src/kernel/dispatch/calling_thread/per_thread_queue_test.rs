@@ -40,7 +40,7 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::message_queue::{
   BoundedQueue, ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue, UnboundedQueue,
 };
-use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
+use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, SystemMessage};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{dilated, ChannelBoundary};
@@ -831,4 +831,116 @@ fn reentrant_enqueue_classified_during_concurrent_resume_does_not_deadlock() {
   assert!(seen.contains(&"outer"), "outer message must be delivered: {seen:?}");
   assert!(seen.contains(&"inner-reentrant"), "inner reentrant message must be delivered: {seen:?}");
   assert_eq!(seen.len(), 2, "expected both outer and inner messages: {seen:?}");
+}
+
+/// If a custom queue's `enqueue_classified()` sends a system message to its
+/// actor while another thread processes `SystemMessage::Resume` (holding
+/// `ctd_lock` and waiting for `calling_enqueues` to reach zero), the nested
+/// system send must not synchronously wait for `ctd_lock` and deadlock.
+#[test]
+fn reentrant_system_send_from_enqueue_classified_during_resume_does_not_deadlock() {
+  struct SystemSendEnqueueQueue {
+    inner: Arc<dyn MessageQueue>,
+    target: AllocArc<StdMutex<Option<ActorRef>>>,
+    trigger: AllocArc<AtomicBool>,
+    entered_enqueue: AllocArc<StdMutex<Option<mpsc::Sender<()>>>>,
+  }
+
+  impl MessageQueue for SystemSendEnqueueQueue {
+    fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+      let priority = envelope.priority();
+      let raw = envelope.into_envelope();
+      let is_outer = raw.message().downcast_ref::<&'static str>().is_some_and(|&label| label == "outer");
+      if is_outer && self.trigger.swap(false, Ordering::SeqCst) {
+        if let Some(tx) = self.entered_enqueue.lock().unwrap().take() {
+          let _ = tx.send(());
+        }
+        // Give the resuming thread time to acquire `ctd_lock`, enter `resume`,
+        // install `resume_owner`, and wait on `calling_enqueues`.
+        thread::sleep(dilated(Duration::from_millis(30)));
+        if let Some(actor) = self.target.lock().unwrap().clone() {
+          let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+          let _ = Mailbox::system_send(mailbox, SystemMessage::Terminate);
+        }
+      }
+      self.inner.enqueue_classified(ClassifiedEnvelope::new(raw, priority))
+    }
+
+    fn dequeue(&self) -> Option<Envelope> {
+      self.inner.dequeue()
+    }
+
+    fn has_messages(&self) -> bool {
+      self.inner.has_messages()
+    }
+
+    fn number_of_messages(&self) -> usize {
+      self.inner.number_of_messages()
+    }
+
+    fn drain(&self) -> Vec<Envelope> {
+      self.inner.drain()
+    }
+  }
+
+  struct SystemSendEnqueueFactory {
+    target: AllocArc<StdMutex<Option<ActorRef>>>,
+    trigger: AllocArc<AtomicBool>,
+    entered_enqueue: AllocArc<StdMutex<Option<mpsc::Sender<()>>>>,
+  }
+
+  impl MessageQueueFactory for SystemSendEnqueueFactory {
+    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+      Arc::from(Box::new(SystemSendEnqueueQueue {
+        inner: Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>),
+        target: AllocArc::clone(&self.target),
+        trigger: AllocArc::clone(&self.trigger),
+        entered_enqueue: AllocArc::clone(&self.entered_enqueue),
+      }) as Box<dyn MessageQueue>)
+    }
+  }
+
+  struct NoOp;
+  impl Actor for NoOp {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+  }
+
+  const SYS_MAILBOX: &str = "reentrant-sys-enqueue-mailbox";
+  let target = AllocArc::new(StdMutex::new(None));
+  let trigger = AllocArc::new(AtomicBool::new(false));
+  let (entered_tx, entered_rx) = mpsc::channel();
+  let entered_enqueue = AllocArc::new(StdMutex::new(Some(entered_tx)));
+  let factory = Arc::new(SystemSendEnqueueFactory {
+    target: AllocArc::clone(&target),
+    trigger: AllocArc::clone(&trigger),
+    entered_enqueue,
+  });
+  let dispatchers = Dispatchers::with_defaults()
+    .with_config_if_absent(DispatcherConfig { id: String::from(CALLING_ID), kind: DispatcherKind::CallingThread });
+  let mut mailboxes = DispatchSettings::default();
+  mailboxes.set_mailbox_kind(SYS_MAILBOX, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(mailboxes);
+  let mut system = ActorSystem::with_setup("CallingPerThreadReentrantSysSend", Arc::new(ChannelBoundary::new()), setup);
+
+  let actor = system.actor_of(Props::new(|| NoOp).with_dispatcher(CALLING_ID).with_mailbox(SYS_MAILBOX));
+  system.run_until_idle();
+
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  let no_sender = system.dead_letters();
+  *target.lock().unwrap() = Some(actor.clone());
+  assert!(mailbox.suspend(), "suspend actor");
+
+  trigger.store(true, Ordering::SeqCst);
+  let actor_s = actor.clone();
+  let sender_s = no_sender;
+  let sender_thread = thread::spawn(move || {
+    actor_s.tell("outer", sender_s);
+  });
+
+  entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("outer entered enqueue_classified");
+  assert!(Mailbox::system_send(mailbox, SystemMessage::Resume { cause: None }).is_ok());
+  sender_thread.join().unwrap();
+  assert!(mailbox.is_closed(), "reentrant Terminate system message must close the actor without deadlocking");
 }
