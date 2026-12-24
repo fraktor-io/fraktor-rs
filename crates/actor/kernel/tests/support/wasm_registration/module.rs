@@ -29,6 +29,7 @@ use fraktor_stream_kernel::kernel::{framing::JsonObjectParser, materializer::Sys
 #[cfg(lost)]
 mod broken {
   use fraktor_actor_kernel::kernel::actor::extension::LibraryExtension;
+  use fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER;
 
   #[used]
   #[unsafe(link_section = "fraktor.extensions.v1")]
@@ -40,10 +41,9 @@ mod broken {
   #[unsafe(link_section = ".init_array")]
   static INIT: extern "C" fn() = {
     extern "C" fn collect() {
-      static LIST: [&LibraryExtension; 3] =
-        [&first::ENTRY, &second::ENTRY, &fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER];
+      static LIST: [&LibraryExtension; 3] = [&first::ENTRY, &second::ENTRY, &SYSTEM_MATERIALIZER];
       first::ENTRY.collect();
-      fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER.collect();
+      SYSTEM_MATERIALIZER.collect();
       LibraryExtension::expect_entries(&LIST);
     }
     collect

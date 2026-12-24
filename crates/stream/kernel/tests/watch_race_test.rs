@@ -37,7 +37,7 @@ use std::{
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup, PoisonPill, Props},
-  dispatch::{Dispatchers, Throughput},
+  dispatch::{Dispatchers, Throughput, INTERNAL_DISPATCHER_ID},
 };
 use fraktor_actor_port::{
   sync::{LockFactory, RawLock},
@@ -146,7 +146,9 @@ unsafe impl RawLock for VisitedLock {
 }
 
 fn visited_system() -> ActorSystem {
-  let dispatchers = Dispatchers::with_defaults().with_executor(INLINE, Arc::new(InlineExecutor), Throughput::new(5));
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(INLINE, Arc::new(InlineExecutor), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(InlineExecutor), Throughput::new(5));
   let prerequisites = std_dispatcher_prerequisites().with_lock_factory(Arc::new(VisitedLocks));
   let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers);
   ActorSystem::with_setup("WatchRace", Arc::new(ChannelBoundary::new()), setup)

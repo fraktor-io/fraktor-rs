@@ -177,6 +177,25 @@ impl StreamMaterializer {
   /// Construct actor-backed stages with the same supervisor in their traversal factories.
   ///
   /// ```
+  /// # use fraktor_actor_port::ExecutionHost;
+  /// # struct Host;
+  /// # impl ExecutionHost for Host {
+  /// #   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), Box<dyn core::any::Any + Send>> {
+  /// #     body();
+  /// #     Ok(())
+  /// #   }
+  /// #   fn resume(&self, _payload: Box<dyn core::any::Any + Send>) -> ! {
+  /// #     panic!("resumed")
+  /// #   }
+  /// #   fn context_id(&self) -> Option<usize> {
+  /// #     None
+  /// #   }
+  /// #
+  /// #   fn random_u64(&self) -> u64 {
+  /// #     0x5eed
+  /// #   }
+  /// # }
+  /// # fraktor_actor_port::define_execution_host!(Host);
   /// use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
   /// use fraktor_stream_kernel::kernel::{
   ///   actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
