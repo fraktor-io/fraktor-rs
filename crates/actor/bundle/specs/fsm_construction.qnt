@@ -1,861 +1,591 @@
+// SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// FSM construction (crates/actor/kernel/src/kernel/actor/fsm/construction.rs).
-//
-// The model of what Pekko v2.0.0's FSM subclass does in its constructor
-// that #1209 and #1426 port (FSM.scala 553, 593, 611, 679-680, 690-701,
-// 886-888, 933-946). The constructor may start and cancel named timers,
-// register the termination handler, start a timer the scheduler rejects,
-// and call `initialize()`, in the constructor or in `preStart`.
-//
-// `initialize()` decides at the call: when the initial state has no state
-// function, `terminate` records a failure, ends the timers started so far,
-// and calls the handler registered so far; a handler registered later is
-// never called, and the recorded reason makes the `postStop` that follows
-// do nothing, so the timers started after it stay scheduled. A start the
-// scheduler rejects throws at its call: the timers started before it stay
-// scheduled, the constructor fails, and nothing after the call happens.
-// Timers started in the constructor reach the scheduler whether or not
-// `initialize()` is called. `initialize()` in `preStart` runs after the
-// constructor's timers reached the scheduler, so `terminate` takes them back
-// at that call. The port calls the handler at the next message or the stop.
-//
-// `terminate` cancels the state timer and leaves `timeoutFuture` as it is
-// (939), so `isStateTimerActive` answers the same after it.
-//
-// The building phase has no actor. `start` creates it (the constructor
-// runs, then `preStart`); `message` sends it an ordinary message; `stop`
-// stops it. The compared state is the phase, the handler calls as
-// (handler version, reason), and the timers the actor has registered with
-// the scheduler.
-//
-// Reasons: 0 none, 2 Shutdown, 3 Failure.
-module fsm_construction {
-  // 0 building, 1 running, 2 stopped, 3 failed to start.
-  var phase: int
-  // The timers the constructor has in its table.
-  var table: Set[str]
-  // The timers the actor has registered with the scheduler.
-  var registered: Set[str]
-  // The version of the handler `onTermination` holds now (0: none).
-  var handler: int
-  // The handler `initialize()` found for a missing state (0: none), and
-  // whether its call is still to be made when the actor starts.
-  var heardBy: int
-  var failedAtInitialize: bool
-  var initialized: bool
-  var reason: int
-  // A rejected start: whether the constructor made one, and the timers it
-  // had started before it.
-  var hasLong: bool
-  var keptAtLong: Set[str]
-  // `initialize()` in `preStart` on a missing state, waiting for its report.
-  var initInPreStart: bool
-  var lateFailurePending: bool
-  // Each handler call, as (handler version, reason).
-  var calls: List[(int, int)]
-  // Transition handlers registered so far (0..MAX_TRANS_HANDLER), whether
-  // state 1 has a state timeout registered, and the state last passed to
-  // `start_with` (1 or 2).
-  var transHandlers: int
-  var hasTimeout1: bool
-  var currentState: int
-  // Snapshot captured at `initPresent`: transition handler count, whether
-  // the initial state had a state timeout, and the initial state itself.
-  var initTransHandlers: int
-  var initTimeoutArmed: bool
-  var initState: int
-  // Observed initial transition once the actor starts: how many transition
-  // handlers heard it, which state it reported, whether the state timer is
-  // active, and the running actor's current state (0 when not running in a
-  // present state).
-  var observedInitHandlers: int
-  var observedInitState: int
-  var stateTimerActive: bool
-  var observedState: int
 
-  pure val BUILDING = 0
-  pure val RUNNING = 1
-  pure val STOPPED = 2
-  pure val FAILED = 3
-  pure val NONE = 0
-  pure val SHUTDOWN = 2
-  pure val FAILURE = 3
-  pure val MAX_HANDLER = 2
-  pure val MAX_TRANS_HANDLER = 2
+// The constructor of a finite state machine (#1209, #1426, #2761).
+//
+// The class of a machine names the first state, the state functions and the
+// handlers in its constructor. It may start timers there, and it calls
+// `initialize`, there or in `preStart`. Every call acts at the call: on the
+// scheduler, and on the handlers that are registered by then. What comes later in
+// the constructor does not change it, and neither does an exception. The places in
+// Pekko v2.0.0 are:
+// - `FSM.scala:478-488`: `startWith` puts a new state in place, which carries no
+//   stop reason.
+// - `FSM.scala:596-618`: `startTimer` and `cancelTimer`. The scheduler takes the
+//   timer inside the call. When it refuses the timer, the old one of the name is
+//   cancelled already.
+// - `FSM.scala:691-702`: `initialize` makes the move into the current state, and
+//   throws when there is none.
+// - `FSM.scala:755-763`: a state that is registered again without a timeout keeps
+//   the one it had.
+// - `FSM.scala:886-914`: `makeTransition`. A state without a state function ends
+//   the machine. Otherwise the transition handlers hear the move, unless the state
+//   came from a `stay`, and then the scheduler takes the timeout of the state.
+// - `FSM.scala:924-946`: `postStop` and `terminate`, which does nothing when the
+//   state carries a stop reason. It cancels every named timer and the state timeout
+//   that `timeoutFuture` holds, and leaves `timeoutFuture` as it is.
+// - `ActorCell.scala:641-702` and `dungeon/FaultHandling.scala:247-254`: an actor
+//   whose constructor or `preStart` throws is forgotten, so its `postStop` does not
+//   run.
+//
+// Deliberate changes:
+// - Time does not pass, so no timer comes due (`fsm_named_timers.qnt`,
+//   `fsm_timing.qnt`).
+// - An actor starts to run only with a first state. Without one, `postStop` throws.
+//
+// | spec | Rust |
+// |---|---|
+// | `StartTimer`, `RefuseTimer`, `CancelTimer` | `Fsm::start_single_timer`, `Fsm::cancel_timer` |
+// | `OnTermination`, `OnTransition`, `When`, `StartWith` | the methods of `Fsm` with these names |
+// | `Initialize` | `Fsm::initialize` |
+// | `Return`, `Throw` | the end of the actor's recipe, then of the `pre_start` of an actor that wraps the machine |
+// | `Stop` | `ActorSystem::stop` |
+// | `timers`, `timeouts` | what the machine has reserved on the `Scheduler` of the system |
+// | `timeoutFuture` | `FsmHandle::is_state_timer_active` |
+//
+// Rust-specific transitions (docs/guides/testing-and-verification.md 4.1): a recipe
+// that panics drops the machine it was building. The drop cancels no timer, as
+// `Throw` says. No handler can call the machine that calls it.
+module fsm_construction {
+  type Call =
+    | Init
+    | StartTimer({ name: str })
+    | RefuseTimer({ name: str })
+    | CancelTimer({ name: str })
+    | OnTermination
+    | OnTransition
+    | When({ state: int, hasTimeout: bool })
+    | StartWith({ state: int })
+    | Initialize
+    | Return
+    | Throw
+    | Stop
+
+  type World = {
+    // "constructor", "preStart", "running" or "stopped", and "failed" after an
+    // exception in one of the first two.
+    phase: str,
+    // The current state, which is zero before `startWith`, and the stop reason it
+    // carries: "", "failure" or "shutdown".
+    state: int,
+    reason: str,
+    // The states with a state function, and those of them with a timeout.
+    known: Set[int],
+    timed: Set[int],
+    // The number of the termination handler, which takes the place of the one
+    // before, and how many transition handlers there are.
+    termination: int,
+    transitions: int,
+    // What the scheduler still has to send: named timers, and state timeouts. The
+    // field `timeoutFuture` of the machine is "none", or it holds the last state
+    // timeout, which "stands" or is "cancelled".
+    timers: Set[str],
+    timeouts: int,
+    timeoutFuture: str,
+    // What handlers heard in the last call: the move into a state, which the first
+    // `handlers` ones hear, and the end of the machine in a state.
+    moves: Set[{ state: int, handlers: int }],
+    ends: Set[{ state: int, handler: int, reason: str }],
+  }
+
+  pure val NAMES = Set("T", "U")
+  pure val STATES = Set(1, 2)
+  // Two tell a handler that was there from one that came later.
+  pure val MAX_HANDLERS = 2
+  pure val TIMER_CALLS: Set[Call] = NAMES.map(name => StartTimer({ name: name }))
+    .union(NAMES.map(name => CancelTimer({ name: name })))
+  pure val REGISTRATIONS: Set[Call] = Set(OnTermination, OnTransition)
+    .union(STATES.map(state => StartWith({ state: state })))
+    .union(STATES.map(state => When({ state: state, hasTimeout: false })))
+    .union(STATES.map(state => When({ state: state, hasTimeout: true })))
+  pure val EXCEPTIONS: Set[Call] = NAMES.map(name => RefuseTimer({ name: name })).union(Set(Throw))
+
+  pure val NEW_MACHINE: World = {
+    phase: "constructor",
+    state: 0,
+    reason: "",
+    known: Set(),
+    timed: Set(),
+    termination: 0,
+    transitions: 0,
+    timers: Set(),
+    timeouts: 0,
+    timeoutFuture: "none",
+    moves: Set(),
+    ends: Set(),
+  }
+
+  // The last call, and the world it found.
+  var last: Call
+  var before: World
+  var world: World
+  // The calls that wait for the end of the constructor, in a broken version.
+  var waits: List[Call]
 
   action init = all {
-    phase' = BUILDING,
-    table' = Set(),
-    registered' = Set(),
-    handler' = 0,
-    heardBy' = 0,
-    failedAtInitialize' = false,
-    initialized' = false,
-    reason' = NONE,
-    hasLong' = false,
-    keptAtLong' = Set(),
-    initInPreStart' = false,
-    lateFailurePending' = false,
-    calls' = List(),
-    transHandlers' = 1,
-    hasTimeout1' = false,
-    currentState' = 1,
-    initTransHandlers' = 0,
-    initTimeoutArmed' = false,
-    initState' = 0,
-    observedInitHandlers' = 0,
-    observedInitState' = 0,
-    stateTimerActive' = false,
-    observedState' = 0,
+    last' = Init,
+    before' = NEW_MACHINE,
+    world' = NEW_MACHINE,
+    waits' = List(),
   }
 
-  action building(t: Set[str], h: int): bool = all {
-    phase == BUILDING,
-    not(hasLong),
-    phase' = phase,
-    table' = t,
-    registered' = registered,
-    handler' = h,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = lateFailurePending,
-    calls' = calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
+  // `defect` names the mistake of a broken version, and is empty otherwise.
+
+  // The actor ends without its machine.
+  pure def failed(w: World, defect: str): World = {
+    ...w,
+    phase: "failed",
+    timers: if (defect == "a throw drops the timers") Set() else w.timers,
   }
 
-  action startTimer(name: str): bool = building(table.union(Set(name)), handler)
-  action startT = startTimer("T")
-  action startU = startTimer("U")
-  action cancelT = building(table.exclude(Set("T")), handler)
-  action register = all { handler < MAX_HANDLER, building(table, handler + 1) }
-
-  action addTransHandler = all {
-    phase == BUILDING,
-    not(hasLong),
-    transHandlers < MAX_TRANS_HANDLER,
-    phase' = phase,
-    table' = table,
-    registered' = registered,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = lateFailurePending,
-    calls' = calls,
-    transHandlers' = transHandlers + 1,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
+  // `terminate`.
+  pure def terminated(w: World, reason: str, defect: str): World = {
+    val stands = w.timeoutFuture == "stands"
+    val isHeard = w.termination > 0 and not(defect == "nobody hears preStart" and w.phase == "preStart")
+    if (w.reason != "" and defect != "ends twice") w
+    else {
+      ...w,
+      reason: reason,
+      timers: if (defect == "an end keeps the timers") w.timers else Set(),
+      timeouts: if (stands) w.timeouts - 1 else w.timeouts,
+      timeoutFuture: if (stands) "cancelled" else w.timeoutFuture,
+      ends: if (isHeard) Set({ state: w.state, handler: w.termination, reason: reason }) else Set(),
+    }
   }
 
-  action setStateTimeout = all {
-    phase == BUILDING,
-    not(hasLong),
-    not(hasTimeout1),
-    phase' = phase,
-    table' = table,
-    registered' = registered,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = lateFailurePending,
-    calls' = calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = true,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
+  // `makeTransition(currentState)`. A state with a stop reason came from the `stay`
+  // of `terminate`.
+  pure def initialized(w: World, defect: str): World = {
+    val isTimed = w.timed.contains(w.state)
+    val isHeard = w.reason == "" or defect == "an ended state is heard"
+    if (w.state == 0) failed(w, defect)
+    else if (not(w.known.contains(w.state))) terminated(w, "failure", defect)
+    else {
+      ...w,
+      moves: if (isHeard) Set({ state: w.state, handlers: w.transitions }) else Set(),
+      timeouts:
+        if (not(isTimed)) w.timeouts
+        else if (defect == "a timeout replaces the last" and w.timeoutFuture == "stands") w.timeouts
+        else w.timeouts + 1,
+      timeoutFuture: if (isTimed) "stands" else w.timeoutFuture,
+    }
   }
 
-  action startWith2 = all {
-    phase == BUILDING,
-    not(hasLong),
-    not(failedAtInitialize),
-    not(initInPreStart),
-    currentState != 2,
-    phase' = phase,
-    table' = table,
-    registered' = registered,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = lateFailurePending,
-    calls' = calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = 2,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
+  // What `call` makes of the world.
+  pure def carriedOut(found: World, call: Call, defect: str): World = {
+    val w = { ...found, moves: Set(), ends: Set() }
+    match call {
+      | Init => w
+      | StartTimer(timer) => { ...w, timers: w.timers.union(Set(timer.name)) }
+      | RefuseTimer(timer) => failed({ ...w, timers: w.timers.exclude(Set(timer.name)) }, defect)
+      | CancelTimer(timer) => { ...w, timers: w.timers.exclude(Set(timer.name)) }
+      | OnTermination => { ...w, termination: w.termination + 1 }
+      | OnTransition => { ...w, transitions: w.transitions + 1 }
+      | When(registered) => {
+          ...w,
+          known: w.known.union(Set(registered.state)),
+          timed: if (registered.hasTimeout) w.timed.union(Set(registered.state)) else w.timed,
+        }
+      | StartWith(first) => {
+          ...w,
+          state: first.state,
+          reason: if (defect == "startWith keeps the reason") w.reason else "",
+        }
+      | Initialize => initialized(w, defect)
+      | Return => { ...w, phase: if (w.phase == "constructor") "preStart" else "running" }
+      | Throw => failed(w, defect)
+      | Stop => { ...terminated(w, "shutdown", defect), phase: "stopped" }
+    }
   }
 
-  // A start the scheduler rejects: the constructor fails at this call.
-  action startLong = all {
-    phase == BUILDING,
-    not(hasLong),
-    phase' = phase,
-    table' = table,
-    registered' = registered,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = reason,
-    hasLong' = true,
-    keptAtLong' = table,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = lateFailurePending,
-    calls' = calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
+  // Whether `call` throws an exception.
+  pure def throws(w: World, call: Call): bool = match call {
+    | RefuseTimer(_) => true
+    | Initialize => w.state == 0
+    | Throw => true
+    | _ => false
   }
 
-  // `initialize()` in the constructor with the initial state present: the
-  // transition runs when the actor starts, using the handlers, state timeout,
-  // and initial state captured at this call (`FSM.scala:690-701`).
-  action initPresent = all {
-    not(initialized),
-    not(initInPreStart),
-    phase == BUILDING,
-    not(hasLong),
-    phase' = phase,
-    table' = table,
-    registered' = registered,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = false,
-    initialized' = true,
-    reason' = reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = lateFailurePending,
-    calls' = calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = transHandlers,
-    initTimeoutArmed' = (currentState == 1 and hasTimeout1),
-    initState' = currentState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
+  pure def mayFollow(w: World, call: Call): bool = {
+    val isBuilding = w.phase == "constructor" or w.phase == "preStart"
+    match call {
+      | Init => false
+      | Stop => w.phase == "running"
+      | Return => isBuilding and (w.phase == "constructor" or w.state != 0)
+      | OnTermination => isBuilding and w.termination < MAX_HANDLERS
+      | OnTransition => isBuilding and w.transitions < MAX_HANDLERS
+      | _ => isBuilding
+    }
   }
 
-  // `initialize()` in the constructor with the initial state missing:
-  // `terminate` at the call.
-  action initMissing = all {
-    not(initialized),
-    not(initInPreStart),
-    currentState == 1,
-    phase == BUILDING,
-    not(hasLong),
-    phase' = phase,
-    table' = Set(),
-    registered' = registered,
-    handler' = handler,
-    heardBy' = handler,
-    failedAtInitialize' = true,
-    initialized' = true,
-    reason' = FAILURE,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = lateFailurePending,
-    calls' = calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
+  action take(call: Call, defect: str): bool = all {
+    mayFollow(world, call),
+    last' = call,
+    before' = world,
+    world' = carriedOut(world, call, defect),
+    waits' = waits,
   }
 
-  // The constructor leaves `initialize()` with the state missing to
-  // `preStart`.
-  action initMissingInPreStart = all {
-    not(initialized),
-    not(initInPreStart),
-    currentState == 1,
-    phase == BUILDING,
-    not(hasLong),
-    phase' = phase,
-    table' = table,
-    registered' = registered,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = true,
-    lateFailurePending' = lateFailurePending,
-    calls' = calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
+  // An exception ends the walk, so it comes seldom.
+  action step = {
+    nondet timerCall = TIMER_CALLS.oneOf()
+    nondet registration = REGISTRATIONS.oneOf()
+    nondet exception = EXCEPTIONS.oneOf()
+    nondet chance = 1.to(12).oneOf()
+    any {
+      take(timerCall, ""),
+      take(registration, ""),
+      all { world.state != 0 or chance == 1, take(Initialize, "") },
+      take(Return, ""),
+      take(Stop, ""),
+      all { chance == 1, take(exception, "") },
+    }
   }
 
-  // The timers the scheduler holds once the constructor and `preStart` ran.
-  val registeredAtStart: Set[str] =
-    if (hasLong) keptAtLong else if (initInPreStart) Set() else table
+  // What the last call had to do, by what it found.
+  val entersAState = last == Initialize and before.known.contains(before.state)
+  val findsNoStateFunction = last == Initialize and before.state != 0 and not(before.known.contains(before.state))
+  val endsTheMachine = before.reason == "" and (findsNoStateFunction or last == Stop)
+  val armsATimeout = entersAState and before.timed.contains(before.state)
 
-  // The actor starts: the timers of the table reach the scheduler, and the
-  // handler `initialize()` found is called for a missing state. A rejected
-  // start fails it with the timers started before that call registered,
-  // after the handler of an `initialize()` that came before it. For a
-  // present initial state, the initial transition uses what `initialize()`
-  // captured at its call.
-  action start = all {
-    phase == BUILDING,
-    phase' = if (hasLong) FAILED else RUNNING,
-    table' = table,
-    registered' = registeredAtStart,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = (initialized or initInPreStart),
-    reason' = if (initInPreStart and not(hasLong)) FAILURE else reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = (initInPreStart and not(hasLong)),
-    calls' = if (failedAtInitialize and heardBy > 0) calls.append((heardBy, FAILURE)) else calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTransHandlers else 0,
-    observedInitState' = if (not(hasLong) and initialized and not(failedAtInitialize) and initTransHandlers > 0) initState else 0,
-    stateTimerActive' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTimeoutArmed else false,
-    observedState' = if (not(hasLong) and not(failedAtInitialize) and not(initInPreStart)) currentState else 0,
+  // The scheduler has a timer from its start on, until a call takes it back. An
+  // exception takes nothing back, and neither does a stop after a failure.
+  val timersActAtTheCall = {
+    val started = match last { | StartTimer(timer) => Set(timer.name) | _ => Set() }
+    val takenBack = match last {
+      | RefuseTimer(timer) => Set(timer.name)
+      | CancelTimer(timer) => Set(timer.name)
+      | _ => if (endsTheMachine) NAMES else Set()
+    }
+    world.timers == before.timers.union(started).exclude(takenBack)
+  }
+  // `initialize` is heard by the transition handlers that were there, in the state
+  // that was the first one then.
+  val aMoveIsHeardAtTheCall = world.moves ==
+    (if (entersAState and before.reason == "") Set({ state: before.state, handlers: before.transitions }) else Set())
+  // The termination handler that was there hears why the machine ends. It hears no
+  // second reason until `startWith` names a new first state.
+  val anEndIsHeardOnce = {
+    val reason = if (last == Stop) "shutdown" else "failure"
+    world.ends == (
+      if (endsTheMachine and before.termination > 0)
+        Set({ state: before.state, handler: before.termination, reason: reason })
+      else Set())
+  }
+  val aReasonStaysUntilStartWith = world.reason == (match last {
+    | StartWith(_) => ""
+    | Stop => if (endsTheMachine) "shutdown" else before.reason
+    | _ => if (endsTheMachine) "failure" else before.reason
+  })
+  // `initialize` arms the timeout that the state had then, beside one that stands
+  // already. The end of the machine takes back the last one.
+  val timeoutsActAtTheCall = {
+    val takesOneBack = endsTheMachine and before.timeoutFuture == "stands"
+    and {
+      world.timeouts == before.timeouts + (if (armsATimeout) 1 else 0) - (if (takesOneBack) 1 else 0),
+      world.timeoutFuture ==
+        (if (armsATimeout) "stands" else if (takesOneBack) "cancelled" else before.timeoutFuture),
+    }
+  }
+  val onlyAnExceptionFails = (world.phase == "failed") == throws(before, last)
+
+  val invariant = and {
+    timersActAtTheCall,
+    aMoveIsHeardAtTheCall,
+    anEndIsHeardOnce,
+    aReasonStaysUntilStartWith,
+    timeoutsActAtTheCall,
+    onlyAnExceptionFails,
   }
 
-  // The report of `initialize()` in `preStart`: the handler hears the failure.
-  def lateReport(cs: List[(int, int)]): List[(int, int)] =
-    if (lateFailurePending and handler > 0) cs.append((handler, FAILURE)) else cs
-
-  // A subscription reaches the running actor (an ordinary message in a
-  // missing state would fail it, as Pekko's `processEvent` does).
-  action message = all {
-    phase == RUNNING,
-    phase' = phase,
-    table' = table,
-    registered' = registered,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = false,
-    calls' = lateReport(calls),
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
+  // Two broken versions let calls of the constructor wait until it returns, and
+  // drop them when it throws. In "initialize waits" that is `initialize`, which then
+  // goes by what is registered at the end. In "calls wait", the port before #2761,
+  // the calls for timers wait as well.
+  action takeLate(call: Call, defect: str): bool = {
+    val isBuilding = world.phase == "constructor"
+    val isLate = isBuilding and match call {
+      | Initialize => world.state != 0
+      | StartTimer(_) => defect == "calls wait"
+      | RefuseTimer(_) => defect == "calls wait"
+      | CancelTimer(_) => defect == "calls wait"
+      | _ => false
+    }
+    all {
+      mayFollow(world, call),
+      last' = call,
+      before' = world,
+      waits' = if (isLate) waits.append(call) else waits,
+      world' =
+        if (isLate) { ...world, moves: Set(), ends: Set() }
+        else if (isBuilding and call == Return) waits.foldl(carriedOut(world, Return, ""), (w, late) => {
+          val after = carriedOut(w, late, "")
+          if (w.phase == "failed") w
+          else { ...after, moves: w.moves.union(after.moves), ends: w.ends.union(after.ends) }
+        })
+        else carriedOut(world, call, ""),
+    }
   }
 
-  // A stop from outside: `postStop` runs `terminate` with `Shutdown`, which
-  // ends the timers and calls the handler, and does nothing when a reason is
-  // recorded, so the timers started after a failed `initialize()` stay.
-  action stop = all {
-    phase == RUNNING,
-    phase' = STOPPED,
-    table' = Set(),
-    registered' = if (reason == NONE) Set() else registered,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = if (reason == NONE) SHUTDOWN else reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = false,
-    calls' = if (lateFailurePending) lateReport(calls)
-      else if (reason == NONE and handler > 0) calls.append((handler, SHUTDOWN))
-      else calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = 0,
+  // The port before #2761 knew at the return who was registered when `initialize`
+  // was called. So this walk calls `initialize` once, in the constructor, and
+  // afterwards only starts and cancels timers and ends the constructor.
+  action waitingStep = {
+    val isInitialized = waits.indices().exists(i => waits[i] == Initialize)
+    nondet timerCall = TIMER_CALLS.oneOf()
+    nondet registration = REGISTRATIONS.oneOf()
+    nondet exception = EXCEPTIONS.oneOf()
+    nondet chance = 1.to(12).oneOf()
+    any {
+      takeLate(timerCall, "calls wait"),
+      all { not(isInitialized), takeLate(registration, "calls wait") },
+      all {
+        not(isInitialized) and world.phase == "constructor",
+        world.state != 0 or chance == 1,
+        takeLate(Initialize, "calls wait"),
+      },
+      takeLate(Return, "calls wait"),
+      takeLate(Stop, "calls wait"),
+      all { chance == 1 and (not(isInitialized) or exception == Throw), takeLate(exception, "calls wait") },
+    }
   }
 
-  // Defects the replay must reject (the behaviour before #1209, #1426, and
-  // the review of #1914).
+  pure val START_T: Call = StartTimer({ name: "T" })
+  pure val START_U: Call = StartTimer({ name: "U" })
+  pure val REFUSE_T: Call = RefuseTimer({ name: "T" })
+  pure val REFUSE_U: Call = RefuseTimer({ name: "U" })
+  pure val START_WITH_1: Call = StartWith({ state: 1 })
+  pure val START_WITH_2: Call = StartWith({ state: 2 })
+  pure val WHEN_1: Call = When({ state: 1, hasTimeout: false })
+  pure val WHEN_1_FOR_A_TIME: Call = When({ state: 1, hasTimeout: true })
+  pure val WHEN_2: Call = When({ state: 2, hasTimeout: false })
 
-  // The handler that hears a missing initial state is the one held when the
-  // actor starts, not the one held at `initialize()`.
-  action startBugLateHandler = all {
-    phase == BUILDING,
-    phase' = if (hasLong) FAILED else RUNNING,
-    table' = table,
-    registered' = registeredAtStart,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = (initialized or initInPreStart),
-    reason' = if (initInPreStart and not(hasLong)) FAILURE else reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = (initInPreStart and not(hasLong)),
-    calls' = if (failedAtInitialize and handler > 0) calls.append((handler, FAILURE)) else calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTransHandlers else 0,
-    observedInitState' = if (not(hasLong) and initialized and not(failedAtInitialize) and initTransHandlers > 0) initState else 0,
-    stateTimerActive' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTimeoutArmed else false,
-    observedState' = if (not(hasLong) and not(failedAtInitialize) and not(initInPreStart)) currentState else 0,
-  }
+  action makes(calls: List[Call], defect: str): bool = calls.length().reps(i => take(calls[i], defect))
 
-  // A machine whose constructor did not call `initialize()` never reflects
-  // its timers into the scheduler.
-  action startBugNeedsInitialize = all {
-    phase == BUILDING,
-    phase' = if (hasLong) FAILED else RUNNING,
-    table' = table,
-    registered' = if (hasLong or initialized) registeredAtStart else Set(),
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = (initialized or initInPreStart),
-    reason' = if (initInPreStart and not(hasLong)) FAILURE else reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = (initInPreStart and not(hasLong)),
-    calls' = if (failedAtInitialize and heardBy > 0) calls.append((heardBy, FAILURE)) else calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTransHandlers else 0,
-    observedInitState' = if (not(hasLong) and initialized and not(failedAtInitialize) and initTransHandlers > 0) initState else 0,
-    stateTimerActive' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTimeoutArmed else false,
-    observedState' = if (not(hasLong) and not(failedAtInitialize) and not(initInPreStart)) currentState else 0,
-  }
-
-  // A missing initial state leaves the timers started before `initialize()`.
-  action initMissingBugKeepsTimers = all {
-    not(initialized),
-    not(initInPreStart),
-    currentState == 1,
-    phase == BUILDING,
-    not(hasLong),
-    phase' = phase,
-    table' = table,
-    registered' = registered,
-    handler' = handler,
-    heardBy' = handler,
-    failedAtInitialize' = true,
-    initialized' = true,
-    reason' = FAILURE,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = lateFailurePending,
-    calls' = calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
-  }
-
-  // A rejected start drops the timers started before it.
-  action startBugLongDropsEarlier = all {
-    phase == BUILDING,
-    phase' = if (hasLong) FAILED else RUNNING,
-    table' = table,
-    registered' = if (hasLong) Set() else registeredAtStart,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = (initialized or initInPreStart),
-    reason' = if (initInPreStart and not(hasLong)) FAILURE else reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = (initInPreStart and not(hasLong)),
-    calls' = if (failedAtInitialize and heardBy > 0) calls.append((heardBy, FAILURE)) else calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTransHandlers else 0,
-    observedInitState' = if (not(hasLong) and initialized and not(failedAtInitialize) and initTransHandlers > 0) initState else 0,
-    stateTimerActive' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTimeoutArmed else false,
-    observedState' = if (not(hasLong) and not(failedAtInitialize) and not(initInPreStart)) currentState else 0,
-  }
-
-  // The stop after a failed `initialize()` ends the timers started after it.
-  action stopBugEndsLaterTimers = all {
-    phase == RUNNING,
-    phase' = STOPPED,
-    table' = Set(),
-    registered' = Set(),
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = if (reason == NONE) SHUTDOWN else reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = false,
-    calls' = if (lateFailurePending) lateReport(calls)
-      else if (reason == NONE and handler > 0) calls.append((handler, SHUTDOWN))
-      else calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = 0,
-  }
-
-  // `initialize()` in `preStart` ends the timers but never calls the handler.
-  action messageBugLateInitializeUnreported = all {
-    phase == RUNNING,
-    phase' = phase,
-    table' = table,
-    registered' = registered,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = initialized,
-    reason' = reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = false,
-    calls' = calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = observedInitHandlers,
-    observedInitState' = observedInitState,
-    stateTimerActive' = stateTimerActive,
-    observedState' = observedState,
-  }
-
-  // Defects before #1688: transition handlers, state timeout, or `start_with`
-  // registered after `initialize()` take effect on the initial transition.
-  action startBugLateTransHandler = all {
-    phase == BUILDING,
-    phase' = if (hasLong) FAILED else RUNNING,
-    table' = table,
-    registered' = registeredAtStart,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = (initialized or initInPreStart),
-    reason' = if (initInPreStart and not(hasLong)) FAILURE else reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = (initInPreStart and not(hasLong)),
-    calls' = if (failedAtInitialize and heardBy > 0) calls.append((heardBy, FAILURE)) else calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = if (not(hasLong) and initialized and not(failedAtInitialize)) transHandlers else 0,
-    observedInitState' = if (not(hasLong) and initialized and not(failedAtInitialize) and transHandlers > 0) initState else 0,
-    stateTimerActive' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTimeoutArmed else false,
-    observedState' = if (not(hasLong) and not(failedAtInitialize) and not(initInPreStart)) currentState else 0,
-  }
-
-  action startBugLateStateTimeout = all {
-    phase == BUILDING,
-    phase' = if (hasLong) FAILED else RUNNING,
-    table' = table,
-    registered' = registeredAtStart,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = (initialized or initInPreStart),
-    reason' = if (initInPreStart and not(hasLong)) FAILURE else reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = (initInPreStart and not(hasLong)),
-    calls' = if (failedAtInitialize and heardBy > 0) calls.append((heardBy, FAILURE)) else calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTransHandlers else 0,
-    observedInitState' = if (not(hasLong) and initialized and not(failedAtInitialize) and initTransHandlers > 0) initState else 0,
-    stateTimerActive' = if (not(hasLong) and initialized and not(failedAtInitialize) and initState == 1) hasTimeout1 else false,
-    observedState' = if (not(hasLong) and not(failedAtInitialize) and not(initInPreStart)) currentState else 0,
-  }
-
-  action startBugLateStartWith = all {
-    phase == BUILDING,
-    phase' = if (hasLong) FAILED else RUNNING,
-    table' = table,
-    registered' = registeredAtStart,
-    handler' = handler,
-    heardBy' = heardBy,
-    failedAtInitialize' = failedAtInitialize,
-    initialized' = (initialized or initInPreStart),
-    reason' = if (initInPreStart and not(hasLong)) FAILURE else reason,
-    hasLong' = hasLong,
-    keptAtLong' = keptAtLong,
-    initInPreStart' = initInPreStart,
-    lateFailurePending' = (initInPreStart and not(hasLong)),
-    calls' = if (failedAtInitialize and heardBy > 0) calls.append((heardBy, FAILURE)) else calls,
-    transHandlers' = transHandlers,
-    hasTimeout1' = hasTimeout1,
-    currentState' = currentState,
-    initTransHandlers' = initTransHandlers,
-    initTimeoutArmed' = initTimeoutArmed,
-    initState' = initState,
-    observedInitHandlers' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTransHandlers else 0,
-    observedInitState' = if (not(hasLong) and initialized and not(failedAtInitialize) and initTransHandlers > 0) currentState else 0,
-    stateTimerActive' = if (not(hasLong) and initialized and not(failedAtInitialize)) initTimeoutArmed else false,
-    observedState' = if (not(hasLong) and not(failedAtInitialize) and not(initInPreStart)) currentState else 0,
-  }
-
-  action step = any {
-    init,
-    startT,
-    startU,
-    cancelT,
-    register,
-    addTransHandler,
-    setStateTimeout,
-    startWith2,
-    startLong,
-    initPresent,
-    initMissing,
-    initMissingInPreStart,
-    start,
-    message,
-    stop,
-  }
-
-  // The handler is called at most once per actor.
-  val atMostOneCall = calls.length() <= 1
-  // A failure recorded at `initialize()` in the constructor is heard only by
-  // the handler held then.
-  val failureHeardByEarlyHandler = calls.indices().forall(i =>
-    (calls[i]._2 == FAILURE and failedAtInitialize) implies (calls[i]._1 == heardBy and heardBy > 0))
-  val preStartFailureReported =
-    (initInPreStart and ((phase == RUNNING and not(lateFailurePending)) or phase == STOPPED))
-      implies calls == (if (handler > 0) List((handler, FAILURE)) else List())
-  // Nothing reaches the scheduler while the actor is built.
-  val buildingRegistersNothing = phase == BUILDING implies registered == Set()
-  val runningRegistersConstructorTimers =
-    phase == RUNNING implies registered == (if (initInPreStart) Set() else table)
-  // A stop with no recorded reason ends every timer.
-  val stopWithoutFailureEndsTimers = (phase == STOPPED and not(failedAtInitialize)) implies registered == Set()
-  // A failed start registered only timers the constructor started before
-  // the rejected start.
-  val failedStartKeepsEarlierTimers = phase == FAILED implies registered == keptAtLong
-  // Initial transition uses only the transition handlers, state timeout, and
-  // initial state captured at `initialize()`, ignoring later registrations.
-  val initialTransitionUsesSnapshot =
-    (phase != BUILDING and initialized and not(failedAtInitialize) and not(initInPreStart) and not(hasLong))
-      implies (observedInitHandlers == initTransHandlers
-        and (initTransHandlers > 0 implies observedInitState == initState)
-        and stateTimerActive == initTimeoutArmed)
-
-  val invariant = atMostOneCall
-    and failureHeardByEarlyHandler
-    and preStartFailureReported
-    and buildingRegistersNothing
-    and runningRegistersConstructorTimers
-    and stopWithoutFailureEndsTimers
-    and failedStartKeepsEarlierTimers
-    and initialTransitionUsesSnapshot
+  // The termination handler.
 
   run lateHandlerIsNotCalledTest =
-    init.then(initMissing).then(register).then(start).then(stop)
-      .expect(calls == List())
+    init
+      .then(makes([START_WITH_1, Initialize], ""))
+      .expect(world.reason == "failure" and world.ends == Set())
+      .then(makes([OnTermination, Return, Return, Stop], ""))
+      .expect(world.ends == Set() and invariant)
 
   run earlyHandlerHearsTheFailureTest =
-    init.then(register).then(initMissing).then(register).then(start).then(stop)
-      .expect(calls == List((1, FAILURE)))
-
-  run timersWithoutInitializeTest =
-    init.then(startT).then(start)
-      .expect(registered == Set("T"))
-
-  run timersAfterAFailedInitializeStandTest =
-    init.then(startT).then(initMissing).then(startU).then(start)
-      .expect(registered == Set("U"))
-
-  run stopAfterAFailedInitializeKeepsLaterTimersTest =
-    init.then(initMissing).then(startU).then(start).then(stop)
-      .expect(phase == STOPPED and registered == Set("U"))
-
-  run longStartKeepsEarlierTimersTest =
-    init.then(startT).then(startLong).then(start)
-      .expect(phase == FAILED and registered == Set("T") and calls == List())
-
-  run failedInitializeBeforeLongStartIsHeardTest =
-    init.then(register).then(initMissing).then(startU).then(startLong).then(start)
-      .expect(phase == FAILED and registered == Set("U") and calls == List((1, FAILURE)))
+    init
+      .then(makes([START_WITH_1, OnTermination, Initialize], ""))
+      .expect(world.ends == Set({ state: 1, handler: 1, reason: "failure" }) and invariant)
+      .then(makes([OnTermination, Return, Return, Stop], ""))
+      .expect(world.ends == Set() and invariant)
 
   run initializeInPreStartIsReportedTest =
-    init.then(register).then(startT).then(initMissingInPreStart).then(start)
-      .expect(registered == Set() and calls == List())
-      .then(message)
-      .expect(calls == List((1, FAILURE)))
+    init
+      .then(makes([START_WITH_1, OnTermination, START_T, Return, Initialize], ""))
+      .expect(world.ends == Set({ state: 1, handler: 1, reason: "failure" }))
+      .expect(world.timers == Set() and invariant)
+
+  run startWithForgetsTheFailureTest =
+    init
+      .then(makes([START_WITH_1, OnTermination, Initialize, START_WITH_1, START_T, Return, Return, Stop], ""))
+      .expect(world.ends == Set({ state: 1, handler: 1, reason: "shutdown" }))
+      .expect(world.timers == Set() and invariant)
+
+  // The named timers.
+
+  run timersWithoutInitializeTest =
+    init.then(makes([START_T], "")).expect(world.timers == Set("T") and invariant)
+
+  run timersAfterAFailedInitializeStandTest =
+    init
+      .then(makes([START_WITH_1, START_T, Initialize], ""))
+      .expect(world.timers == Set())
+      .then(makes([START_U, Return, Return], ""))
+      .expect(world.timers == Set("U") and invariant)
+
+  run stopAfterAFailedInitializeKeepsLaterTimersTest =
+    init
+      .then(makes([START_WITH_1, Initialize, START_U, Return, Return, Stop], ""))
+      .expect(world.phase == "stopped" and world.timers == Set("U") and invariant)
+
+  run longStartKeepsEarlierTimersTest =
+    init
+      .then(makes([START_T, REFUSE_U], ""))
+      .expect(world.phase == "failed" and world.timers == Set("T") and invariant)
+
+  run refusedStartTakesTheOldTimerBackTest =
+    init
+      .then(makes([START_T, START_U, REFUSE_T], ""))
+      .expect(world.phase == "failed" and world.timers == Set("U") and invariant)
+
+  run failedInitializeBeforeLongStartIsHeardTest =
+    init
+      .then(makes([START_WITH_1, OnTermination, Initialize], ""))
+      .expect(world.ends == Set({ state: 1, handler: 1, reason: "failure" }))
+      .then(makes([START_U, REFUSE_T], ""))
+      .expect(world.phase == "failed" and world.timers == Set("U") and invariant)
+
+  // The move into the first state, and its timeout.
 
   run lateTransHandlerIsNotCalledTest =
-    init.then(initPresent).then(addTransHandler).then(start)
-      .expect(observedInitHandlers == 1 and observedInitState == 1)
+    init
+      .then(makes([START_WITH_1, WHEN_1, OnTransition, Initialize], ""))
+      .expect(world.moves == Set({ state: 1, handlers: 1 }) and invariant)
+      .then(makes([OnTransition, Return, Return], ""))
+      .expect(world.moves == Set() and invariant)
 
   run lateStateTimeoutIsNotArmedTest =
-    init.then(initPresent).then(setStateTimeout).then(start)
-      .expect(not(stateTimerActive) and observedInitState == 1)
+    init
+      .then(makes([START_WITH_1, WHEN_1, Initialize, WHEN_1_FOR_A_TIME, Return, Return], ""))
+      .expect(world.timeouts == 0 and world.timeoutFuture == "none" and invariant)
 
   run lateStartWithKeepsInitialStateTest =
-    init.then(initPresent).then(startWith2).then(start)
-      .expect(observedInitState == 1 and observedState == 2 and observedInitHandlers == 1)
+    init
+      .then(makes([START_WITH_1, WHEN_1_FOR_A_TIME, OnTransition, Initialize], ""))
+      .expect(world.moves == Set({ state: 1, handlers: 1 }))
+      .then(makes([START_WITH_2, Return, Return], ""))
+      .expect(world.state == 2 and world.timeouts == 1 and invariant)
+
+  run throwKeepsWhatTheConstructorDidTest =
+    init
+      .then(makes([START_WITH_1, WHEN_1_FOR_A_TIME, OnTransition, START_T, Initialize, Throw], ""))
+      .expect(world.phase == "failed" and world.timers == Set("T") and world.timeouts == 1 and invariant)
+
+  run secondInitializeArmsAnotherTimeoutTest =
+    init
+      .then(makes([START_WITH_1, WHEN_1_FOR_A_TIME, Initialize, OnTransition, Initialize], ""))
+      .expect(world.moves == Set({ state: 1, handlers: 1 }) and world.timeouts == 2)
+      .then(makes([Return, Return, Stop], ""))
+      .expect(world.timeouts == 1 and world.timeoutFuture == "cancelled" and invariant)
+
+  run endedStateIsEnteredSilentlyTest =
+    init
+      .then(makes([START_WITH_1, OnTransition, Initialize, WHEN_1_FOR_A_TIME, Initialize], ""))
+      .expect(world.moves == Set() and world.timeouts == 1 and invariant)
+
+  // Negative controls.
+
+  action makesLate(calls: List[Call], defect: str): bool = calls.length().reps(i => takeLate(calls[i], defect))
 
   run bugLateHandlerTest =
-    init.then(initMissing).then(register).then(startBugLateHandler)
-      .expect(calls == List((1, FAILURE)) and not(failureHeardByEarlyHandler))
-
-  run bugNeedsInitializeTest =
-    init.then(startT).then(startBugNeedsInitialize)
-      .expect(registered == Set() and not(runningRegistersConstructorTimers))
-
-  run bugKeepsTimersTest =
-    init.then(startT).then(initMissingBugKeepsTimers).then(start)
-      .expect(registered == Set("T"))
-
-  run bugLongDropsEarlierTest =
-    init.then(startT).then(startLong).then(startBugLongDropsEarlier)
-      .expect(registered == Set() and not(failedStartKeepsEarlierTimers))
-
-  run bugStopEndsLaterTimersTest =
-    init.then(initMissing).then(startU).then(start).then(stopBugEndsLaterTimers)
-      .expect(registered == Set())
-
-  run bugLateInitializeUnreportedTest =
-    init.then(register).then(initMissingInPreStart).then(start).then(messageBugLateInitializeUnreported)
-      .expect(calls == List() and not(preStartFailureReported))
+    init
+      .then(makesLate([START_WITH_1, Initialize, OnTermination, Return], "initialize waits"))
+      .expect(world.ends == Set({ state: 1, handler: 1, reason: "failure" }) and not(anEndIsHeardOnce))
 
   run bugLateTransHandlerTest =
-    init.then(initPresent).then(addTransHandler).then(startBugLateTransHandler)
-      .expect(observedInitHandlers == 2 and not(initialTransitionUsesSnapshot))
+    init
+      .then(makesLate([START_WITH_1, WHEN_1, Initialize, OnTransition, Return], "initialize waits"))
+      .expect(world.moves == Set({ state: 1, handlers: 1 }) and not(aMoveIsHeardAtTheCall))
 
   run bugLateStateTimeoutTest =
-    init.then(initPresent).then(setStateTimeout).then(startBugLateStateTimeout)
-      .expect(stateTimerActive and not(initialTransitionUsesSnapshot))
+    init
+      .then(makesLate([START_WITH_1, WHEN_1, Initialize, WHEN_1_FOR_A_TIME, Return], "initialize waits"))
+      .expect(world.timeouts == 1 and not(timeoutsActAtTheCall))
 
   run bugLateStartWithTest =
-    init.then(initPresent).then(startWith2).then(startBugLateStartWith)
-      .expect(observedInitState == 2 and not(initialTransitionUsesSnapshot))
+    init
+      .then(makesLate([START_WITH_1, Initialize, WHEN_2, OnTransition, START_WITH_2, Return], "initialize waits"))
+      .expect(world.moves == Set({ state: 2, handlers: 1 }) and not(aMoveIsHeardAtTheCall))
+
+  run bugInitializeWaitsTest =
+    init
+      .then(makesLate([START_WITH_1, WHEN_1_FOR_A_TIME, OnTransition, Initialize], "initialize waits"))
+      .expect(not(aMoveIsHeardAtTheCall) and not(timeoutsActAtTheCall))
+      .then(takeLate(Throw, "initialize waits"))
+      .expect(world.timeouts == 0)
+
+  run bugTimersWaitTest =
+    init
+      .then(takeLate(START_T, "calls wait"))
+      .expect(not(timersActAtTheCall))
+      .then(takeLate(Throw, "calls wait"))
+      .expect(world.timers == Set())
+
+  run bugLateInitializeUnreportedTest =
+    init
+      .then(makes([START_WITH_1, OnTermination, Return, Initialize], "nobody hears preStart"))
+      .expect(world.ends == Set() and not(anEndIsHeardOnce))
+
+  run bugKeepsTimersTest =
+    init
+      .then(makes([START_WITH_1, START_T, Initialize], "an end keeps the timers"))
+      .expect(world.timers == Set("T") and not(timersActAtTheCall))
+
+  run bugStopEndsLaterTimersTest =
+    init
+      .then(makes([START_WITH_1, Initialize, START_U, Return, Return, Stop], "ends twice"))
+      .expect(world.timers == Set() and not(timersActAtTheCall))
+
+  run bugLongDropsEarlierTest =
+    init
+      .then(makes([START_T, REFUSE_U], "a throw drops the timers"))
+      .expect(world.timers == Set() and not(timersActAtTheCall))
+
+  run bugStartWithKeepsTheReasonTest =
+    init
+      .then(makes([START_WITH_1, OnTermination, Initialize, START_WITH_1], "startWith keeps the reason"))
+      .expect(not(aReasonStaysUntilStartWith))
+      .then(makes([Return, Return, Stop], "startWith keeps the reason"))
+      .expect(world.ends == Set())
+
+  run bugEndedStateIsHeardTest =
+    init
+      .then(makes([START_WITH_1, OnTransition, Initialize, WHEN_1, Initialize], "an ended state is heard"))
+      .expect(world.moves == Set({ state: 1, handlers: 1 }) and not(aMoveIsHeardAtTheCall))
+
+  run bugTimeoutReplacesTheLastTest =
+    init
+      .then(makes([START_WITH_1, WHEN_1_FOR_A_TIME, Initialize, Initialize], "a timeout replaces the last"))
+      .expect(world.timeouts == 1 and not(timeoutsActAtTheCall))
+}
+
+// The proof by induction, for walks of any length. A trace starts with a new
+// machine, or in any world at all, and from there it makes one call.
+module fsm_construction_induction {
+  import fsm_construction as machine
+
+  // The trace has started in any world, and has not made its call.
+  var isAnywhere: bool
+
+  action anywhere = {
+    nondet phase = Set("constructor", "preStart", "running", "stopped", "failed").oneOf()
+    nondet state = machine::STATES.union(Set(0)).oneOf()
+    nondet reason = Set("", "failure", "shutdown").oneOf()
+    nondet known = machine::STATES.powerset().oneOf()
+    nondet timed = machine::STATES.powerset().oneOf()
+    nondet termination = 0.to(machine::MAX_HANDLERS).oneOf()
+    nondet transitions = 0.to(machine::MAX_HANDLERS).oneOf()
+    nondet timers = machine::NAMES.powerset().oneOf()
+    nondet timeouts = Int.oneOf()
+    nondet timeoutFuture = Set("none", "stands", "cancelled").oneOf()
+    all {
+      machine::last' = machine::Init,
+      machine::before' = machine::NEW_MACHINE,
+      machine::world' = {
+        phase: phase,
+        state: state,
+        reason: reason,
+        known: known,
+        timed: timed,
+        termination: termination,
+        transitions: transitions,
+        timers: timers,
+        timeouts: timeouts,
+        timeoutFuture: timeoutFuture,
+        moves: Set(),
+        ends: Set(),
+      },
+      machine::waits' = List(),
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, machine::init },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, isAnywhere' = false, machine::step }
+
+  // `isAnywhere or ...`. The checker takes the parts of a `forall` one by one,
+  // which is quicker.
+  val invariant = (if (isAnywhere) Set() else Set(true)).forall(_ => machine::invariant)
 }

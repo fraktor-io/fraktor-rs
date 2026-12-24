@@ -62,7 +62,7 @@ requirements:
   - id: SRS-FSM-005
     parent: SRS-FSM-000
     title: Initialization order and timer reservation during construction
-    description: Preserve the order of calls to initialize and the visibility of termination handlers in the constructor and in preStart. Keep timers started during construction active and maintain consistent reservations on failure, when a delay exceeds the limit, and on stop. Use the settings in effect when initialize was called for the initial transition.
+    description: Carry out each call of the constructor at the call, and leave it in effect if the constructor fails afterwards. Preserve the order of calls to initialize and the visibility of termination handlers in the constructor and in preStart. Keep timers started during construction active and maintain consistent reservations on failure, when a delay exceeds the limit, and on stop. Use the settings in effect when initialize was called for the initial transition.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:487-489
