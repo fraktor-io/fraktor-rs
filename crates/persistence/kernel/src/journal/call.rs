@@ -58,7 +58,7 @@ pub(super) fn start<T: Send + 'static>(
 }
 
 /// Runs `call` through `breaker`. A breaker that is open does not start it.
-pub(super) fn protected<T: Send + 'static>(
+pub(crate) fn protected<T: Send + 'static>(
   breaker: &CircuitBreaker,
   dispatcher: Arc<dyn TaskExecutor>,
   call: impl PortFuture<Output = Outcome<T>> + 'static,
@@ -110,7 +110,7 @@ pub(super) fn unprotected<T: Send + 'static>(
 /// Lets `call` go on until it has to wait, and then has `dispatcher` run
 /// `complete` with its outcome, also when it is there at once. In Pekko
 /// `onComplete` hands its callback to `context.dispatcher` in the same way.
-pub(super) fn complete_on<T: Send + 'static>(
+pub(crate) fn complete_on<T: Send + 'static>(
   dispatcher: Arc<dyn TaskExecutor>,
   call: impl Future<Output = Outcome<T>> + Send + 'static,
   complete: impl FnOnce(Outcome<T>) + Send + 'static,

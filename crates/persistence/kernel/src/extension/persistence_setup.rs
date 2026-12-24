@@ -25,9 +25,13 @@ use alloc::{
 use fraktor_actor_kernel::kernel::actor::setup::Setup;
 
 use super::PluginSettings;
+use crate::snapshot::{NoSnapshotStore, SnapshotStore};
 
 /// Default `pekko.persistence.max-concurrent-recoveries` (`reference.conf:18`).
 const DEFAULT_MAX_CONCURRENT_RECOVERIES: usize = 50;
+
+/// Built-in fallback snapshot store plugin path (`reference.conf:53-55`).
+const NO_SNAPSHOT_STORE: &str = "pekko.persistence.no-snapshot-store";
 
 /// The part of the system's setup that stands for the section
 /// `pekko.persistence` and for the sections of the plugins.
@@ -46,6 +50,11 @@ pub struct PersistenceSetup {
 
 impl Default for PersistenceSetup {
   fn default() -> Self {
+    let mut plugins = BTreeMap::new();
+    plugins.insert(
+      NO_SNAPSHOT_STORE.to_string(),
+      PluginSettings::new(|_, _| Ok(SnapshotStore::props(NoSnapshotStore::new))),
+    );
     Self {
       max_concurrent_recoveries: DEFAULT_MAX_CONCURRENT_RECOVERIES,
       journal: String::new(),
@@ -53,7 +62,7 @@ impl Default for PersistenceSetup {
       auto_start_journals: Vec::new(),
       auto_start_snapshot_stores: Vec::new(),
       publish_plugin_commands: false,
-      plugins: BTreeMap::new(),
+      plugins,
     }
   }
 }

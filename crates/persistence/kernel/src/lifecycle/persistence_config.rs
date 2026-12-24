@@ -55,6 +55,9 @@ pub struct PersistenceConfig {
   pub snapshot_plugin_id: Option<PersistencePluginId>,
   /// What to do when it is uncertain whether the journal stored a write.
   pub journal_failure_policy: JournalFailurePolicy,
+  /// Whether a snapshot load failure is ignored and recovery falls back to replaying all events
+  /// (`reference.conf:202`, `Eventsourced.scala:698-715`).
+  pub snapshot_is_optional: bool,
 }
 
 impl PersistenceConfig {
@@ -72,6 +75,7 @@ impl PersistenceConfig {
       journal_plugin_id: None,
       snapshot_plugin_id: None,
       journal_failure_policy: JournalFailurePolicy::Stop,
+      snapshot_is_optional: false,
     }
   }
 }

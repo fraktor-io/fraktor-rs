@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The actor of a snapshot store plugin (`SnapshotStore.scala:29-190`).
+
+use alloc::{boxed::Box, string::String};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    extension::ExtensionError,
+    scheduler::{InlineTaskExecutor, TaskExecutor},
+    supervision::ActorError,
+    Actor, ActorContext, Props,
+  },
+  event::EventStream,
+  message::Message,
+  pattern::circuit_breaker::CircuitBreaker,
+  serialization::{Serialization, SerializationExtension, SerializerId},
+  sync::Arc,
+};
+use fraktor_actor_port::execution_host;
+use fraktor_persistence_port::{
+  registry::ErasedSnapshotStore,
+  snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
+};
+
+use super::protocol::{
+  DeleteSnapshot, DeleteSnapshotFailure, DeleteSnapshotSuccess, DeleteSnapshots, DeleteSnapshotsResponse, LoadSnapshot,
+  LoadSnapshotFailed, LoadSnapshotResult, SaveSnapshot, SaveSnapshotFailure, SaveSnapshotSuccess, SelectedSnapshot,
+  SnapshotMetadata,
+};
+use crate::{
+  extension::Persistence,
+  journal::call::{complete_on, protected},
+};
+
+type ReceivePluginInternal =
+  Box<dyn FnMut(&mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send>;
+
+/// Runs a snapshot store plugin as an actor of the system (`SnapshotStore.scala:29-190`).
+///
+/// Calls the [`SnapshotStorePort`] methods behind a [`CircuitBreaker`] and pipes
+/// save/delete outcomes back through `self` so plugin-internal handlers can observe them
+/// before forwarding to the persistent actor.
+pub struct SnapshotStore {
+  store: Arc<dyn ErasedSnapshotStore>,
+  receive_plugin_internal: ReceivePluginInternal,
+  serialization: Arc<Serialization>,
+  breaker: CircuitBreaker,
+  published_commands: Option<EventStream>,
+}
+
+impl SnapshotStore {
+  /// Returns the recipe of the actor for a snapshot store that `create` makes, once for
+  /// each start of the actor.
+  ///
+  /// Only the [`Persistence`] extension can start this actor, because that is where the
+  /// actor finds its settings.
+  pub fn props<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static) -> Props {
+    Self::props_with_plugin_internal(create, |_, _, message| Ok(Some(message)))
+  }
+
+  /// Returns the recipe of an actor that hands other messages (and internal snapshot
+  /// responses) to `receive`, as `receivePluginInternal` does (`SnapshotStore.scala:43,131`).
+  pub fn props_with_plugin_internal<S: SnapshotStorePort>(
+    create: impl Fn() -> S + Send + Sync + 'static,
+    receive: impl Fn(&S, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static,
+  ) -> Props {
+    let receive = Arc::new(receive);
+    Props::with_context(move |context| {
+      let started = Self::start(context, || {
+        let store = Arc::new(create());
+        let (receive, internal) = (Arc::clone(&receive), Arc::clone(&store));
+        let receive: ReceivePluginInternal = Box::new(move |context, message| receive(&internal, context, message));
+        (store as Arc<dyn ErasedSnapshotStore>, receive)
+      });
+      StartedSnapshotStore(started.map_err(Some))
+    })
+  }
+
+  fn start(
+    context: &mut ActorContext<'_>,
+    create: impl FnOnce() -> (Arc<dyn ErasedSnapshotStore>, ReceivePluginInternal),
+  ) -> Result<Self, ExtensionError> {
+    let system = context.system();
+    let persistence = Persistence::get(&system)?;
+    let plugin = persistence.plugin_of(&context.self_ref())?;
+    let settings = plugin.settings().snapshot_store();
+    let clock = system.monotonic_clock().ok_or_else(|| {
+      ExtensionError::new("MissingMonotonicClock", "a snapshot store needs a clock for its circuit breaker")
+    })?;
+    let parasitic: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
+    let breaker = CircuitBreaker::new(context.scheduler(), parasitic, settings.circuit_breaker(), clock);
+    let serialization = system.extension(&SerializationExtension)?;
+    let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
+    let (store, receive_plugin_internal) = create();
+    Ok(Self { store, receive_plugin_internal, serialization, breaker, published_commands })
+  }
+
+  fn load(&self, context: &ActorContext<'_>, request: &LoadSnapshot) {
+    let persistent_actor = context.sender();
+    let self_ref = context.self_ref();
+    if is_none_criteria(request.criteria) {
+      persistent_actor.tell(LoadSnapshotResult { snapshot: None, to_sequence_nr: request.to_sequence_nr }, self_ref);
+      return;
+    }
+    let dispatcher = context.dispatcher();
+    let limited = SnapshotSelection {
+      max_sequence_nr: request.criteria.max_sequence_nr.min(request.to_sequence_nr),
+      ..request.criteria
+    };
+    let (store, serialization, persistence_id) =
+      (Arc::clone(&self.store), Arc::clone(&self.serialization), request.persistence_id.clone());
+    let to_sequence_nr = request.to_sequence_nr;
+    let call = async move {
+      let loaded = store.load_snapshot_erased(&persistence_id, limited).await?;
+      match loaded {
+        | None => Ok(None),
+        | Some(record) => decode_snapshot(&record, &serialization).map(Some),
+      }
+    };
+    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
+    complete_on(dispatcher, call, move |result| match result {
+      | Ok(snapshot) => persistent_actor.tell(LoadSnapshotResult { snapshot, to_sequence_nr }, self_ref),
+      | Err(cause) => persistent_actor.tell(LoadSnapshotFailed { cause }, self_ref),
+    });
+  }
+
+  fn save(&self, context: &ActorContext<'_>, request: &SaveSnapshot) {
+    let persistent_actor = context.sender();
+    let self_ref = context.self_ref();
+    let dispatcher = context.dispatcher();
+    let timestamp_millis = u64::try_from(execution_host().wall_clock_millis().unwrap_or(0)).unwrap_or(0);
+    let original_metadata = request.metadata.clone();
+    let saved_metadata = SnapshotMetadata { timestamp_millis, ..original_metadata.clone() };
+    let (store, serialization, payload) =
+      (Arc::clone(&self.store), Arc::clone(&self.serialization), request.snapshot.clone());
+    let record_metadata = saved_metadata.clone();
+    let call = async move {
+      let record = encode_snapshot(&record_metadata, &payload, &serialization)?;
+      store.save_snapshot_erased(record).await?;
+      Ok(())
+    };
+    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
+    complete_on(dispatcher, call, move |result| match result {
+      | Ok(()) => self_ref.tell(SaveSnapshotSuccess { metadata: saved_metadata }, persistent_actor),
+      | Err(cause) => self_ref.tell(SaveSnapshotFailure { metadata: original_metadata, cause }, persistent_actor),
+    });
+  }
+
+  fn delete_one(&self, context: &ActorContext<'_>, request: &DeleteSnapshot) {
+    let persistent_actor = context.sender();
+    let self_ref = context.self_ref();
+    let dispatcher = context.dispatcher();
+    let (store, metadata) = (Arc::clone(&self.store), request.metadata.clone());
+    let timestamp = (metadata.timestamp_millis != 0).then_some(metadata.timestamp_millis);
+    let (persistence_id, sequence_nr) = (metadata.persistence_id.clone(), metadata.sequence_nr);
+    let call = async move {
+      store.delete_snapshot_erased(&persistence_id, sequence_nr, timestamp).await?;
+      Ok(())
+    };
+    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
+    let (published, command) = (self.published_commands.clone(), request.clone());
+    complete_on(dispatcher, call, move |result| {
+      match result {
+        | Ok(()) => self_ref.tell(DeleteSnapshotSuccess { metadata }, persistent_actor),
+        | Err(cause) => self_ref.tell(DeleteSnapshotFailure { metadata, cause }, persistent_actor),
+      }
+      if let Some(stream) = published {
+        stream.publish(command);
+      }
+    });
+  }
+
+  fn delete_many(&self, context: &ActorContext<'_>, request: &DeleteSnapshots) {
+    let persistent_actor = context.sender();
+    let self_ref = context.self_ref();
+    let dispatcher = context.dispatcher();
+    let (store, persistence_id, criteria) =
+      (Arc::clone(&self.store), request.persistence_id.clone(), request.criteria);
+    let call = async move {
+      store.delete_snapshots_erased(&persistence_id, criteria).await?;
+      Ok(())
+    };
+    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
+    let (published, command) = (self.published_commands.clone(), request.clone());
+    complete_on(dispatcher, call, move |result| {
+      let response = match result {
+        | Ok(()) => DeleteSnapshotsResponse::Success { criteria },
+        | Err(cause) => DeleteSnapshotsResponse::Failure { criteria, cause },
+      };
+      self_ref.tell(response, persistent_actor);
+      if let Some(stream) = published {
+        stream.publish(command);
+      }
+    });
+  }
+
+  fn cleanup_failed_save(&self, context: &ActorContext<'_>, metadata: &SnapshotMetadata) {
+    let dispatcher = context.dispatcher();
+    let (store, persistence_id, sequence_nr) =
+      (Arc::clone(&self.store), metadata.persistence_id.clone(), metadata.sequence_nr);
+    let call = async move {
+      store.delete_snapshot_erased(&persistence_id, sequence_nr, None).await?;
+      Ok(())
+    };
+    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
+    complete_on(dispatcher, call, |_| {});
+  }
+
+  fn forward_internal(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let persistent_actor = context.sender();
+    let self_ref = context.self_ref();
+    let forwarded = message.clone();
+    let plugin_result = (self.receive_plugin_internal)(context, message);
+    persistent_actor.tell(forwarded, self_ref);
+    plugin_result.map(|_| ())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(request) = message.downcast_ref::<LoadSnapshot>() {
+      self.load(context, request);
+    } else if let Some(request) = message.downcast_ref::<SaveSnapshot>() {
+      self.save(context, request);
+    } else if message.is::<SaveSnapshotSuccess>()
+      || message.is::<DeleteSnapshotSuccess>()
+      || message.is::<DeleteSnapshotFailure>()
+      || message.is::<DeleteSnapshotsResponse>()
+    {
+      self.forward_internal(context, message)?;
+    } else if let Some(failure) = message.downcast_ref::<SaveSnapshotFailure>() {
+      let metadata = failure.metadata.clone();
+      let persistent_actor = context.sender();
+      let self_ref = context.self_ref();
+      let forwarded = message.clone();
+      let plugin_result = (self.receive_plugin_internal)(context, message);
+      if plugin_result.is_ok() {
+        self.cleanup_failed_save(context, &metadata);
+      }
+      persistent_actor.tell(forwarded, self_ref);
+      plugin_result.map(|_| ())?;
+    } else if let Some(request) = message.downcast_ref::<DeleteSnapshot>() {
+      self.delete_one(context, request);
+    } else if let Some(request) = message.downcast_ref::<DeleteSnapshots>() {
+      self.delete_many(context, request);
+    } else if let Some(unknown) = (self.receive_plugin_internal)(context, message)? {
+      context.unhandled(unknown);
+    }
+    Ok(())
+  }
+}
+
+fn is_none_criteria(criteria: SnapshotSelection) -> bool {
+  criteria == SnapshotSelection::none()
+    || (criteria.max_sequence_nr == 0
+      && criteria.max_timestamp_millis == 0
+      && criteria.min_sequence_nr == 0
+      && criteria.min_timestamp_millis == 0)
+}
+
+fn encode_snapshot(
+  metadata: &SnapshotMetadata,
+  payload: &Message,
+  serialization: &Serialization,
+) -> Result<SnapshotRecord, ActorError> {
+  let serializer = serialization.find_serializer_for(payload)?;
+  let bytes = serializer.to_binary(payload)?;
+  let manifest =
+    if let Some(string_manifest) = serializer.as_string_manifest() { string_manifest.manifest(payload) } else { String::new() };
+  Ok(SnapshotRecord {
+    persistence_id: metadata.persistence_id.clone(),
+    sequence_nr: metadata.sequence_nr,
+    timestamp_millis: metadata.timestamp_millis,
+    payload: bytes,
+    serializer_id: serializer.identifier().value(),
+    manifest,
+  })
+}
+
+fn decode_snapshot(record: &SnapshotRecord, serialization: &Serialization) -> Result<SelectedSnapshot, ActorError> {
+  let snapshot =
+    serialization.deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)?;
+  Ok(SelectedSnapshot {
+    metadata: SnapshotMetadata {
+      persistence_id: record.persistence_id.clone(),
+      sequence_nr: record.sequence_nr,
+      timestamp_millis: record.timestamp_millis,
+    },
+    snapshot,
+  })
+}
+
+/// A snapshot store, or why it could not start.
+struct StartedSnapshotStore(Result<SnapshotStore, Option<ExtensionError>>);
+
+impl Actor for StartedSnapshotStore {
+  fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    match &mut self.0 {
+      | Ok(_) => Ok(()),
+      | Err(failure) => failure.take().map_or(Ok(()), |failure| Err(failure.into())),
+    }
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    match &mut self.0 {
+      | Ok(store) => store.receive(context, message),
+      | Err(_) => Ok(()),
+    }
+  }
+}

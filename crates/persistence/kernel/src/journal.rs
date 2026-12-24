@@ -17,7 +17,7 @@
 //! The actor that runs a journal plugin, and the messages it takes.
 
 mod async_write_journal;
-mod call;
+pub(crate) mod call;
 mod journal_settings;
 #[doc(hidden)]
 pub mod protocol;

@@ -227,6 +227,11 @@ impl<M> PersistentActor<M> {
     }
     self.active_recovery_batch_id = None;
     match result {
+      | Err(_) if self.config.snapshot_is_optional => {
+        self.recovery_stage = RecoveryStage::AwaitingHighestSeqNr;
+        let cmd = self.read_highest_cmd();
+        (Vec::new(), vec![cmd])
+      },
       | Err(err) => {
         self.phase = EffectorPhase::Stopped;
         self.recovery_stage = RecoveryStage::Done;
