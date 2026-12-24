@@ -35,7 +35,6 @@ crates/actor/bundle/specs/actor_event_bus_order.qnt
 crates/actor/bundle/specs/actor_event_bus_swap.qnt
 crates/actor/bundle/specs/actor_liveness.qnt
 crates/actor/bundle/specs/actor_protocol_override.qnt
-crates/actor/bundle/specs/actor_selection_ask.qnt
 crates/actor/bundle/specs/actor_system_close.qnt
 crates/actor/bundle/specs/actor_system_lifecycle_status.qnt
 crates/actor/bundle/specs/actor_system_name.qnt
@@ -46,9 +45,7 @@ crates/actor/bundle/specs/actor_timers.qnt
 crates/actor/bundle/specs/actor_timers_cadence.qnt
 crates/actor/bundle/specs/adapter_creation.qnt
 crates/actor/bundle/specs/after_timeout.qnt
-crates/actor/bundle/specs/ask_await.qnt
 crates/actor/bundle/specs/ask_deadline_delivery.qnt
-crates/actor/bundle/specs/ask_pipe_timeout.qnt
 crates/actor/bundle/specs/ask_start.qnt
 crates/actor/bundle/specs/ask_temp_path.qnt
 crates/actor/bundle/specs/async_serializer_sync_call.qnt
@@ -110,8 +107,6 @@ crates/actor/bundle/specs/event_stream_logging.qnt
 crates/actor/bundle/specs/event_stream_subchannel.qnt
 crates/actor/bundle/specs/event_stream_subscriptions.qnt
 crates/actor/bundle/specs/event_stream_unsubscribe_order.qnt
-crates/actor/bundle/specs/executor_timer_deadline.qnt
-crates/actor/bundle/specs/explicit_ask.qnt
 crates/actor/bundle/specs/failure_catcher_replacement.qnt
 crates/actor/bundle/specs/failure_cause.qnt
 crates/actor/bundle/specs/fatal_delivery_contexts.qnt
@@ -140,7 +135,13 @@ crates/actor/bundle/specs/guardian_stop.qnt
 crates/actor/bundle/specs/guardian_strategy.qnt
 crates/actor/bundle/specs/hot_swap.qnt
 crates/actor/bundle/specs/index_reentry.qnt
+crates/actor/bundle/specs/interface/actor_selection_ask_contract.qnt  # moved from crates/actor/bundle/specs/actor_selection_ask.qnt
+crates/actor/bundle/specs/interface/ask_await_contract.qnt  # moved from crates/actor/bundle/specs/ask_await.qnt
+crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt  # moved from crates/actor/bundle/specs/ask_pipe_timeout.qnt
+crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt  # moved from crates/actor/bundle/specs/executor_timer_deadline.qnt
+crates/actor/bundle/specs/interface/explicit_ask_contract.qnt  # moved from crates/actor/bundle/specs/explicit_ask.qnt
 crates/actor/bundle/specs/interface/system_termination_contract.qnt  # moved from crates/actor/bundle/specs/system_termination.qnt
+crates/actor/bundle/specs/interface/temporary_reply_contract.qnt  # moved from crates/actor/bundle/specs/temporary_reply.qnt
 crates/actor/bundle/specs/lend_cell.qnt
 crates/actor/bundle/specs/listeners_order.qnt
 crates/actor/bundle/specs/lock_owner.qnt
@@ -204,7 +205,6 @@ crates/actor/bundle/specs/system_replay_tail.qnt
 crates/actor/bundle/specs/system_scheduler_drive.qnt
 crates/actor/bundle/specs/tail_chopping_router.qnt
 crates/actor/bundle/specs/temp_container.qnt
-crates/actor/bundle/specs/temporary_reply.qnt
 crates/actor/bundle/specs/terminate_from_receive.qnt
 crates/actor/bundle/specs/terminated_system_operations.qnt
 crates/actor/bundle/specs/termination_callback_end.qnt

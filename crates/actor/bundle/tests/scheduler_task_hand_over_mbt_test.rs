@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real-path `quint-connect` replay of `specs/scheduler_task_hand_over.qnt` (#2396).
+//! Real-path `quint-connect` replay of `specs/interface/scheduler_task_hand_over_contract.qnt` (#2396).
 
 use std::num::NonZeroUsize;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -33,7 +33,7 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/scheduler_task_hand_over.qnt";
+const SPEC: &str = "specs/interface/scheduler_task_hand_over_contract.qnt";
 const SEED: &str = "0x2396";
 const LIMIT: Duration = Duration::from_secs(3);
 

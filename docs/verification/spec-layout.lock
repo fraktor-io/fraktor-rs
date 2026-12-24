@@ -35,7 +35,6 @@ crates/actor/bundle/specs/actor_event_bus_order.qnt
 crates/actor/bundle/specs/actor_event_bus_swap.qnt
 crates/actor/bundle/specs/actor_liveness.qnt
 crates/actor/bundle/specs/actor_protocol_override.qnt
-crates/actor/bundle/specs/actor_selection_ask.qnt
 crates/actor/bundle/specs/actor_system_close.qnt
 crates/actor/bundle/specs/actor_system_lifecycle_status.qnt
 crates/actor/bundle/specs/actor_system_name.qnt
@@ -46,9 +45,7 @@ crates/actor/bundle/specs/actor_timers.qnt
 crates/actor/bundle/specs/actor_timers_cadence.qnt
 crates/actor/bundle/specs/adapter_creation.qnt
 crates/actor/bundle/specs/after_timeout.qnt
-crates/actor/bundle/specs/ask_await.qnt
 crates/actor/bundle/specs/ask_deadline_delivery.qnt
-crates/actor/bundle/specs/ask_pipe_timeout.qnt
 crates/actor/bundle/specs/ask_start.qnt
 crates/actor/bundle/specs/ask_temp_path.qnt
 crates/actor/bundle/specs/ask_timeout_diagnostic.qnt
@@ -78,8 +75,6 @@ crates/actor/bundle/specs/classic_per_session_child_example.qnt
 crates/actor/bundle/specs/classic_pipe_to_example.qnt
 crates/actor/bundle/specs/classic_stash_protocol.qnt
 crates/actor/bundle/specs/classic_tail_chopping_example.qnt
-crates/actor/bundle/specs/clock_switch.qnt
-crates/actor/bundle/specs/clock_switch_timer_start.qnt
 crates/actor/bundle/specs/closed_mailbox_routing.qnt
 crates/actor/bundle/specs/condition_one_clones.qnt
 crates/actor/bundle/specs/consistent_hashing_router.qnt
@@ -121,8 +116,6 @@ crates/actor/bundle/specs/event_stream_logging.qnt
 crates/actor/bundle/specs/event_stream_subchannel.qnt
 crates/actor/bundle/specs/event_stream_subscriptions.qnt
 crates/actor/bundle/specs/event_stream_unsubscribe_order.qnt
-crates/actor/bundle/specs/executor_timer_deadline.qnt
-crates/actor/bundle/specs/explicit_ask.qnt
 crates/actor/bundle/specs/extension_registry.qnt
 crates/actor/bundle/specs/failure_catcher_replacement.qnt
 crates/actor/bundle/specs/failure_cause.qnt
@@ -221,7 +214,6 @@ crates/actor/bundle/specs/system_replay_tail.qnt
 crates/actor/bundle/specs/system_scheduler_drive.qnt
 crates/actor/bundle/specs/tail_chopping_router.qnt
 crates/actor/bundle/specs/temp_container.qnt
-crates/actor/bundle/specs/temporary_reply.qnt
 crates/actor/bundle/specs/terminate_from_receive.qnt
 crates/actor/bundle/specs/terminated_system_operations.qnt
 crates/actor/bundle/specs/termination_callback_end.qnt

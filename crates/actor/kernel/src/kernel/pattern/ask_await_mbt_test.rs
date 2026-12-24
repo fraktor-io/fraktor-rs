@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `specs/ask_await.qnt` against a real ask with a
+//! Replays the runs of `specs/interface/ask_await_contract.qnt` against a real ask with a
 //! deadline on the asked system's scheduler that one task awaits through
 //! `.await` (#2449, #2475).
 //!
@@ -75,7 +75,7 @@ use crate::kernel::timing::timeout::Timeout;
 
 use super::super::AskFuture;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/ask_await.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/ask_await_contract.qnt";
 const SEED: &str = "0x2449";
 const RUNS: [&str; 16] = [
   "awaitReplyTest",

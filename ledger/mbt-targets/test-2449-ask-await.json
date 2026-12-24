@@ -2,7 +2,7 @@
   "issue": 2449,
   "tracking_issue": 2449,
   "behavior": "ask の future を .await した task は、ask が返事・Status::failure・期限切れのどれかで1回決まったときに1回だけ起こされ、次の poll でその結果（AskTimedOut か Failed か返事。WaitTimedOut は出ない）を受け取る。pending の poll は最後の poll の waker だけを持つ（別の waker で poll し直すと前の waker を放す）。期限は ask を始めるときに予約するので、誰も ask を見ていなくても期限で決まる（#2408）。期限を過ぎてからタイマが判定を走らせる前に poll が来ると ask を期限切れで決めタイマの判定を止める一方、返事が先に来れば原典どおり返事を採用してタイマの判定を止める。future を捨てると waker を放し、ask と期限は続く。起こすのは結果を記録してロックを放した後で、wake の中から poll し直すと結果が読める。ask 先の system の終了は、期限前なら期限を捨て、期限後なら期限切れで決める（Pekko v2.0.0 AskSupport.scala:615-630・727-745、LightArrayRevolverScheduler.scala:188-210。poll・waker・Drop は Rust 固有の経路）",
-  "spec": "crates/actor/bundle/specs/ask_await.qnt",
+  "spec": "crates/actor/bundle/specs/interface/ask_await_contract.qnt",
   "module": "ask_await",
   "run": "awaitReplyTest",
   "replay": "ask-await",

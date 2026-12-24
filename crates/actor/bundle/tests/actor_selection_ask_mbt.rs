@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the named runs of `specs/actor_selection_ask.qnt` on a real
+// Replays the named runs of `specs/interface/actor_selection_ask_contract.qnt` on a real
 // selection ask and `resolve_one` (the quint job). The negative control
 // (#1160) replays the run of each of four mutants of the spec, without the
 // runs' expectations: the second ask reuses the first one's sender, a clock
@@ -383,7 +383,7 @@ impl State<SelectionAskDriver> for Observation {
 }
 
 #[quint_test(
-  spec = "specs/actor_selection_ask.qnt",
+  spec = "specs/interface/actor_selection_ask_contract.qnt",
   test = "repliesAcrossClockReplacementTest",
   seed = "0x569",
   max_samples = 1
@@ -394,7 +394,7 @@ fn replies_across_clock_replacement() -> impl Driver {
 }
 
 #[quint_test(
-  spec = "specs/actor_selection_ask.qnt",
+  spec = "specs/interface/actor_selection_ask_contract.qnt",
   test = "identifyAfterZeroWaitTest",
   seed = "0x569",
   max_samples = 1
@@ -405,7 +405,7 @@ fn identify_after_zero_wait() -> impl Driver {
 }
 
 #[quint_test(
-  spec = "specs/actor_selection_ask.qnt",
+  spec = "specs/interface/actor_selection_ask_contract.qnt",
   test = "identifyAfterZeroWaitTest",
   seed = "0x569",
   max_samples = 1
@@ -416,7 +416,7 @@ fn identify_after_a_pending_poll_wakes_the_awaiting_task() -> impl Driver {
 }
 
 #[quint_test(
-  spec = "specs/actor_selection_ask.qnt",
+  spec = "specs/interface/actor_selection_ask_contract.qnt",
   test = "timedAskDeadlineExpiredTest",
   seed = "0x569",
   max_samples = 1
@@ -427,7 +427,7 @@ fn timed_ask_deadline_expired() -> impl Driver {
 }
 
 #[quint_test(
-  spec = "specs/actor_selection_ask.qnt",
+  spec = "specs/interface/actor_selection_ask_contract.qnt",
   test = "resolveMissingActorNotFoundTest",
   seed = "0x569",
   max_samples = 1
@@ -438,7 +438,7 @@ fn resolve_missing_actor_not_found() -> impl Driver {
 }
 
 #[quint_test(
-  spec = "specs/actor_selection_ask.qnt",
+  spec = "specs/interface/actor_selection_ask_contract.qnt",
   test = "resolveMissingActorNotFoundTest",
   seed = "0x569",
   max_samples = 1
@@ -631,7 +631,7 @@ struct Mutant {
   differs: fn(&Observation, &Observation) -> bool,
 }
 
-const SPEC: &str = "specs/actor_selection_ask.qnt";
+const SPEC: &str = "specs/interface/actor_selection_ask_contract.qnt";
 
 const MUTANTS: [Mutant; 4] = [
   // Both asks report the same sender.
