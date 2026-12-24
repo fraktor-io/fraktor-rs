@@ -2960,6 +2960,7 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_default_
 pub fn fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup::new<F>(factory: F) -> Self where F: Fn() -> Arc<dyn Scheduler> + Send + Sync + 'static	scheduler-setup-injection
 pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::and<S: Setup>(self, other: S) -> ActorSystemSetup where Self: Sized	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause(&self) -> Option<&Self>	stash-unstash-failure
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause_type(&self) -> &'static str	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::custom<T: Any + Send + Sync + fmt::Display + fmt::Debug + 'static>(value: T) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::downcast_ref<T: Any>(&self) -> Option<&T>	gap-actor-executor
@@ -2968,6 +2969,7 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::into_boxed_
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::is<T: Any>(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::message(message: impl Into<String>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::same_instance(&self, other: &Self) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::with_cause(self, cause: Self) -> Self	stash-unstash-failure
 pub fn fraktor_actor_kernel::kernel::actor::supervision::DeathPactException::dead(&self) -> &ActorRef	death-pact-supervision
 pub fn fraktor_actor_kernel::kernel::actor::supervision::DeathPactException::message(&self) -> &str	death-pact-supervision
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::actor_path(&self) -> Option<&ActorPath>	gap-actor-executor
@@ -4478,7 +4480,6 @@ pub fn fraktor_actor_typed::stash::StashBuffer::unstash(&self, ctx: &mut dyn Act
 pub fn fraktor_actor_typed::stash::StashBuffer::unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Behavior<T> where T: Clone + Send	stash-buffer-fifo
 pub fn fraktor_actor_typed::stash::StashOverflowException::message(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashOverflowException::new<M>(capacity: usize) -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed::stash::UnstashException::cause(&self) -> &ActorError	stash-unstash-failure
 pub fn fraktor_actor_typed::timer::TimerKey::new<K: Eq + Hash + fmt::Debug + Send + Sync + 'static>(key: K) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::cancel(&self, key: impl Into<TimerKey>)	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::cancel_all(&self)	gap-typed-runtime
@@ -9727,7 +9728,6 @@ pub struct fraktor_actor_typed::spawn_protocol::SpawnProtocol	spawn-protocol
 pub struct fraktor_actor_typed::stash::EffectorUnstash	persistence-typed-effector
 pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
-pub struct fraktor_actor_typed::stash::UnstashException	stash-unstash-failure
 pub struct fraktor_actor_typed::timer::TimerKey	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerScheduler<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed_domain::DeliveryDemand	typed-delivery

@@ -27,7 +27,7 @@ use core::{
 };
 
 use crate::kernel::{
-  actor::supervision::{ErrorCause, FailureDescriptions},
+  actor::supervision::{ErrorCause, FailureCause, FailureDescriptions},
   sync::Arc,
 };
 
@@ -80,6 +80,14 @@ impl PanicPayloadHolder {
       | None => "<panic>",
     }
   }
+}
+
+/// The value of an [`ActorError`] that has a cause.
+struct CausedValue {
+  value: Arc<dyn Any + Send + Sync>,
+  cause: ActorError,
+  /// `cause` as the parent of the failed actor reads it.
+  below: FailureCause,
 }
 
 /// Thin `core::error::Error` adapter returned by [`ActorError::into_boxed_error`].
@@ -175,6 +183,38 @@ impl ActorError {
     Self { value: Arc::from(holder), vtable: PanicPayloadHolder::VTABLE }
   }
 
+  /// Returns this failure raised around `cause`, which
+  /// [`cause`](Self::cause) leads to. Everything else about it stays.
+  ///
+  /// Mirrors the `cause` that `RuntimeException(message, cause)` takes.
+  #[must_use]
+  pub fn with_cause(self, cause: Self) -> Self {
+    let value = match self.value.as_ref().downcast_ref::<CausedValue>() {
+      | Some(caused) => Arc::clone(&caused.value),
+      | None => self.value,
+    };
+    let below = FailureCause::from_actor_error(cause.clone());
+    let caused: Box<dyn Any + Send + Sync> = Box::new(CausedValue { value, cause, below });
+    Self { value: Arc::from(caused), vtable: self.vtable }
+  }
+
+  /// Returns the failure below this one, whatever it is: an error that a hook
+  /// returned or the payload of a panic.
+  ///
+  /// Mirrors `Throwable.getCause`. [`Error::source`] of
+  /// [`as_error`](Self::as_error) leads only to values that are an [`Error`].
+  pub fn cause(&self) -> Option<&Self> {
+    self.value.as_ref().downcast_ref::<CausedValue>().map(|caused| &caused.cause)
+  }
+
+  /// The value of this failure, without its cause.
+  fn thrown(&self) -> &(dyn Any + Send + Sync) {
+    match self.value.as_ref().downcast_ref::<CausedValue>() {
+      | Some(caused) => caused.value.as_ref(),
+      | None => self.value.as_ref(),
+    }
+  }
+
   /// Returns this failure with the type name and the text `descriptions`
   /// give its panic payload, or `None` when it is not an undescribed panic
   /// payload or `descriptions` know nothing of it.
@@ -183,31 +223,35 @@ impl ActorError {
   /// (`Supervision.scala:103-107`); a panic payload has neither text nor
   /// name until the system describes it.
   pub(crate) fn described_by(&self, descriptions: &FailureDescriptions) -> Option<Self> {
-    let holder = self.value.as_ref().downcast_ref::<PanicPayloadHolder>()?;
+    let holder = self.thrown().downcast_ref::<PanicPayloadHolder>()?;
     if holder.description.is_some() {
       return None;
     }
     let description = holder.cause.with_any(|payload| descriptions.describe(payload)).ok().flatten()?;
     let described: Box<dyn Any + Send + Sync> =
       Box::new(PanicPayloadHolder { cause: holder.cause.clone(), description: Some(description) });
-    Some(Self { value: Arc::from(described), vtable: PanicPayloadHolder::VTABLE })
+    let described = Self { value: Arc::from(described), vtable: PanicPayloadHolder::VTABLE };
+    Some(match self.cause() {
+      | Some(cause) => described.with_cause(cause.clone()),
+      | None => described,
+    })
   }
 
   /// Returns whether the stored failure value has the concrete type `T`.
   pub fn is<T: Any>(&self) -> bool {
-    self.value.as_ref().is::<T>()
-      || self.value.as_ref().downcast_ref::<PanicPayloadHolder>().is_some_and(|holder| holder.cause.is::<T>())
+    self.thrown().is::<T>()
+      || self.thrown().downcast_ref::<PanicPayloadHolder>().is_some_and(|holder| holder.cause.is::<T>())
   }
 
   /// Borrows the stored failure value as `&T` when its concrete type is `T`.
   pub fn downcast_ref<T: Any>(&self) -> Option<&T> {
-    self.value.as_ref().downcast_ref::<T>()
+    self.thrown().downcast_ref::<T>()
   }
 
   /// Returns whether this is a caught panic whose payload no system has
   /// described yet.
   pub(crate) fn is_undescribed_panic(&self) -> bool {
-    self.value.as_ref().downcast_ref::<PanicPayloadHolder>().is_some_and(|holder| holder.description.is_none())
+    self.thrown().downcast_ref::<PanicPayloadHolder>().is_some_and(|holder| holder.description.is_none())
   }
 
   /// Returns the text of this failure, as `Throwable.getMessage`, or `None`
@@ -219,7 +263,7 @@ impl ActorError {
   /// Returns the Rust type name of the concrete failure value
   /// (`core::any::type_name::<E>()`), mirroring Pekko's `Throwable.getClass`.
   pub fn cause_type(&self) -> &'static str {
-    match self.value.as_ref().downcast_ref::<PanicPayloadHolder>().and_then(|holder| holder.description.as_ref()) {
+    match self.thrown().downcast_ref::<PanicPayloadHolder>().and_then(|holder| holder.description.as_ref()) {
       | Some((name, _)) => name,
       | None => (self.vtable.cause_type)(),
     }
@@ -231,7 +275,7 @@ impl ActorError {
   ///
   /// Returns `None` for non-`Error` values created with [`custom`](Self::custom).
   pub fn as_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
-    (self.vtable.as_error)(self.value.as_ref())
+    (self.vtable.as_error)(self.thrown())
   }
 
   /// Converts this failure into a boxed `core::error::Error + Send + Sync`
@@ -247,9 +291,12 @@ impl ActorError {
   }
 
   /// Moves the underlying shared `Arc` directly into [`ErrorCause::Shared`]
-  /// without allocating or locking.
+  /// without allocating or locking. A failure with a cause keeps it.
   pub(crate) fn into_error_cause(self) -> ErrorCause {
-    if let Some(holder) = self.value.as_ref().downcast_ref::<PanicPayloadHolder>() {
+    if let Some(caused) = self.value.as_ref().downcast_ref::<CausedValue>() {
+      let thrown = Self { value: Arc::clone(&caused.value), vtable: self.vtable }.into_error_cause();
+      ErrorCause::Caused { thrown: Arc::new(thrown), below: caused.below.clone() }
+    } else if let Some(holder) = self.value.as_ref().downcast_ref::<PanicPayloadHolder>() {
       holder.cause.clone()
     } else {
       ErrorCause::Shared(self.value)
@@ -281,12 +328,12 @@ impl<E: Error + Send + Sync + 'static> From<E> for ActorError {
 
 impl fmt::Display for ActorError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    (self.vtable.display)(self.value.as_ref(), formatter)
+    (self.vtable.display)(self.thrown(), formatter)
   }
 }
 
 impl fmt::Debug for ActorError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    (self.vtable.debug)(self.value.as_ref(), formatter)
+    (self.vtable.debug)(self.thrown(), formatter)
   }
 }

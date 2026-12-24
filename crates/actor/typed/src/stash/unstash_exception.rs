@@ -33,27 +33,15 @@ use crate::{behavior::Behavior, context::ActorContext, internal::supervision::Fa
 /// layer. The behavior itself stays with the actor context, which signals
 /// `PreRestart` or `PostStop` to it.
 ///
-/// Pekko's class is `private[pekko]`, and `Throwable.getCause` reaches the
-/// failure below. An [`ActorError`] has no such method, so the type is public:
-/// name it in [`ActorError::downcast_ref`] or in
-/// [`FailureCause::with_ref`](fraktor_actor_kernel::kernel::actor::supervision::FailureCause::with_ref)
-/// and read [`cause`](Self::cause).
+/// Pekko's class is `private[pekko]`, and a user reaches the failure below with
+/// `Throwable.getCause`, as here with [`ActorError::cause`].
 #[derive(Debug)]
-pub struct UnstashException {
+pub(crate) struct UnstashException {
   cause: ActorError,
   behavior: String,
 }
 
 impl UnstashException {
-  /// Returns the failure below this layer, which is another
-  /// [`UnstashException`] when the behavior failed inside an unstash of its
-  /// own.
-  ///
-  /// Mirrors `UnstashException.getCause`.
-  pub fn cause(&self) -> &ActorError {
-    &self.cause
-  }
-
   /// Runs `body`, in which `behavior` handles an unstashed message, and adds
   /// one layer to its failure, also to a panic.
   ///
@@ -66,7 +54,7 @@ impl UnstashException {
   ) -> Result<R, ActorError> {
     FailureMatcher::run_intercepted(|| body(ctx)).map_err(|cause| {
       let cause = ctx.log().describe_failure(&cause).unwrap_or(cause);
-      ActorError::from(Self { cause, behavior: format!("{behavior:?}") })
+      ActorError::from(Self { cause: cause.clone(), behavior: format!("{behavior:?}") }).with_cause(cause)
     })
   }
 
@@ -74,7 +62,7 @@ impl UnstashException {
   ///
   /// Mirrors `UnstashException.unwrap`.
   pub(crate) fn unwrap(error: &ActorError) -> &ActorError {
-    error.downcast_ref::<Self>().map_or(error, Self::cause)
+    error.downcast_ref::<Self>().map_or(error, |layer| &layer.cause)
   }
 
   /// Runs `body`, in which the behavior of an actor handles one input, and
@@ -107,7 +95,7 @@ impl fmt::Display for UnstashException {
 }
 
 impl Error for UnstashException {
-  /// Returns the [`cause`](UnstashException::cause) when it is an [`Error`]; a
+  /// Returns the failure below when it is an [`Error`]; a
   /// panic payload is not one.
   fn source(&self) -> Option<&(dyn Error + 'static)> {
     self.cause.as_error().map(|cause| cause as &(dyn Error + 'static))

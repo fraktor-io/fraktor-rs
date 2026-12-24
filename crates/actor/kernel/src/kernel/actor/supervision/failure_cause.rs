@@ -172,9 +172,11 @@ impl FailureCause {
     }
   }
 
-  /// Returns `getCause` of a wrapper: the cause it was raised around.
+  /// Returns `Throwable.getCause`: the cause that a wrapper was raised around,
+  /// or the [`ActorError::cause`] of the value that the actor raised.
   pub fn cause(&self) -> Option<&FailureCause> {
-    self.link().cause.as_ref()
+    let link = self.link();
+    link.cause.as_ref().or_else(|| link.value.as_ref().and_then(ErrorCause::below))
   }
 
   /// Returns `PostRestartException.originalCause`: the cause of the restart
