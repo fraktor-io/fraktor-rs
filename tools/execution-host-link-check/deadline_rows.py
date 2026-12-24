@@ -231,20 +231,20 @@ def _deadline_compat_scenarios(name: str, host: str, deadline: str, common: dict
 
 
 def real_kernel_scenarios(host: str, deadline: str) -> list[Scenario]:
-    """Control (iii) on the real kernel crate (real-kernel/): blocking-api on,
-    a host of the binary's own, and no ask. Registered with
-    `define_execution_host!(Host)`, the system start's read of the deadline
-    timer fails the link, naming the deadline symbol and not the host's;
-    registered with `(Host, deadlines)`, the binary links and starts a system."""
+    """Real kernel crate (real-kernel/) with blocking-api enabled and no ask.
+    Since #2475 moved ask deadlines onto the asked system's scheduler, the real
+    kernel no longer references the linked deadline timer symbol, so both a
+    host-only registration (`define_execution_host!(Host)`) and a paired
+    registration (`define_execution_host!(Host, deadlines)`) link and start a
+    system cleanly."""
     common = {"workspace": "real-kernel", "package": "real-kernel-user", "kind": "deadline"}
     return [
         Scenario(
             "real kernel: blocking-api, host only, no ask",
             (),
             ("start",),
-            MISSING,
-            symbols=(deadline,),
-            present=(host,),
+            selected(HOST_ONLY),
+            symbols=(host,),
             **common,
         ),
         Scenario(

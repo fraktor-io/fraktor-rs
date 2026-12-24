@@ -40,10 +40,15 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, scheduler::TaskExecutor},
+  actor::{
+    actor_system::ActorSystem,
+    scheduler::TaskExecutor,
+    setup::{ActorSystemSetup, ClockSetup},
+  },
   executor::ShardBoundary,
   message::Envelope,
 };
+use fraktor_actor_port::Clock;
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 // Links the host this crate defines.
 use no_std_reentry_verify as _;
@@ -291,6 +296,14 @@ struct Rig {
   outcomes: [&'static str; 2],
 }
 
+struct FixedClock;
+
+impl Clock for FixedClock {
+  fn monotonic(&self) -> Duration {
+    Duration::ZERO
+  }
+}
+
 impl Rig {
   fn new() -> Self {
     let (first, first_release) = mpsc::channel();
@@ -304,7 +317,9 @@ impl Rig {
       context: Mutex::new(None),
       reentry: Mutex::new("idle"),
     });
-    let system = ActorSystem::new("RacingHost", Arc::new(FactoryBoundary { factory: Arc::clone(&factory) }));
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(FixedClock)));
+    let system =
+      ActorSystem::with_setup("RacingHost", Arc::new(FactoryBoundary { factory: Arc::clone(&factory) }), setup);
     let context = system.execution_context();
     *factory.context.lock().unwrap() = Some(Arc::downgrade(&context));
     Self {

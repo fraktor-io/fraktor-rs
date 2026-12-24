@@ -34,7 +34,7 @@ use crate::kernel::actor::logging::{
   Info, LogEvent, LogLevel,
 };
 use crate::kernel::actor::scheduler::{
-  Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+  AlreadyCancelled, Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
@@ -56,7 +56,7 @@ impl Scheduler for TaggedScheduler {
     _task: Arc<dyn SchedulerTask>,
     _executor: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    Err(ScheduleError::SchedulerShutDown("tagged scheduler runs nothing".into()))
+    Ok(Arc::new(AlreadyCancelled))
   }
 
   fn schedule_with_fixed_delay(

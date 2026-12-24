@@ -140,10 +140,7 @@ impl LightArrayRevolverScheduler {
   /// clock. Without a budget it is always `false`, so the driver of a system
   /// without one behaves as before (#1710).
   pub(crate) fn is_catching_up(&self) -> bool {
-    self.inner.catch_up_tick_budget.is_some()
-      && !self.is_closed()
-      && self.inner.has_scheduled()
-      && self.ticks_behind() > 0
+    self.inner.catch_up_tick_budget.is_some() && self.needs_drive()
   }
 
   fn ticks_behind(&self) -> u64 {
