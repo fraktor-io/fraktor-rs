@@ -199,7 +199,7 @@ impl Host {
   fn persist(&mut self) -> &'static str {
     self.events += 1;
     let events = vec![event(self.events)];
-    let command = self.actor().persist(events).expect("a ready actor");
+    let command = self.actor().persist(events).expect("a ready actor").expect("a write command");
     let PersistenceCommand::WriteBatch { session_id, batch_id, batches } = command else {
       panic!("expected WriteBatch, got {command:?}");
     };

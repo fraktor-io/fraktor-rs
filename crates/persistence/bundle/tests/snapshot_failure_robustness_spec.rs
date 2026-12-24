@@ -195,7 +195,7 @@ impl Fixture {
 
   /// Persists `payload` and saves it as a snapshot, as the actors of the Pekko specification do for `Cmd`.
   async fn store(&mut self, actor: &mut PersistentActor<String>, payload: &str) {
-    let write = actor.persist(vec![event(payload)]).expect("a ready actor");
+    let write = actor.persist(vec![event(payload)]).expect("a ready actor").expect("a write command");
     self.run(actor, vec![write]).await;
     let snapshot = SnapshotRecord {
       persistence_id: PID.into(),

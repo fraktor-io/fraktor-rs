@@ -85,7 +85,8 @@ pub(crate) async fn run_actor(store: &SilentStore, persistence_id: &str) -> Pers
         commands.extend(actor.on_replay_page(session_id, batch_id, page).1);
         commands.extend(actor.ack_replay_batch(session_id, batch_id));
         if commands.is_empty() {
-          commands.push(actor.persist(vec![event(persistence_id)]).expect("a recovered actor"));
+          commands
+            .push(actor.persist(vec![event(persistence_id)]).expect("a recovered actor").expect("a write command"));
         }
       },
       | Ok(TokioPersistenceResponse::WriteMessages(written)) => {

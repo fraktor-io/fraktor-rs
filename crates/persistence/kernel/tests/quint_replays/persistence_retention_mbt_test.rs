@@ -83,7 +83,7 @@ impl Retention {
   fn persist(&mut self, seq: u64) {
     let actor = self.actor();
     let events = (actor.last_sequence_nr()..seq).map(|_| event()).collect();
-    let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(events) else {
+    let Ok(Some(PersistenceCommand::WriteBatch { session_id, batch_id, .. })) = actor.persist(events) else {
       panic!("a batch to write up to {seq}");
     };
     actor.on_write_result(session_id, batch_id, Ok(vec![Ok(())]));
@@ -94,7 +94,7 @@ impl Retention {
   /// Restarts the actor after a write that never reached the store.
   fn restart(&mut self) {
     let actor = self.actor();
-    let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(vec![event()]) else {
+    let Ok(Some(PersistenceCommand::WriteBatch { session_id, batch_id, .. })) = actor.persist(vec![event()]) else {
       panic!("a batch to write");
     };
     actor.on_timeout(session_id, batch_id);

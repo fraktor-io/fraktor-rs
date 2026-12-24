@@ -338,7 +338,7 @@ fn snapshot_4711_with_empty_journal_reads_no_page_and_writes_4712() {
   let (o, c) = actor.on_highest_sequence_nr(1, Ok(0));
   assert!(c.is_empty());
   assert_eq!(o, vec![PersistenceOutcome::RecoveryCompleted { highest_sequence_nr: 0, last_sequence_nr: 4711 }]);
-  let cmd = actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap();
+  let cmd = actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap();
   match cmd {
     | PersistenceCommand::WriteBatch { batches, .. } => {
       assert_eq!(batches[0].records()[0].sequence_nr, 4712);
@@ -411,7 +411,7 @@ fn stash_unstash_and_retention_work_end_to_end() {
   );
   assert_eq!(actor.pop_stashed(), Some("c1".into()));
 
-  let cmd = actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap();
+  let cmd = actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap().unwrap();
   let PersistenceCommand::WriteBatch { session_id, batch_id, .. } = cmd else { panic!("expected WriteBatch") };
   let _ = actor.on_write_result(session_id, batch_id, Ok(vec![Ok(())]));
   assert!(actor.snapshot_recommended());
@@ -445,6 +445,28 @@ fn ready_actor_with_stashed_command_does_not_deliver_newer_command_first() {
   assert_eq!(actor.pop_stashed(), None);
   // Once the stash is empty, a new command is immediately ready.
   assert_eq!(actor.on_command("D".into()), PersistenceOutcome::CommandReady("D".into()));
+}
+
+#[test]
+fn empty_persist_succeeds_when_ready_and_is_refused_when_not_ready() {
+  let mut config = PersistenceConfig::new("p1".into());
+  config.recovery = Recovery::None;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config, writer("w1"));
+
+  // Not ready yet (recovering): empty batch is still refused.
+  assert!(matches!(actor.persist(Vec::new()), Err(JournalError::Unavailable(_))));
+
+  let (_outcomes, cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr, got {cmds:?}");
+  };
+  let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+
+  // Ready: empty batch succeeds without emitting a write command or leaving Ready.
+  assert_eq!(actor.persist(Vec::new()), Ok(None));
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+  assert_eq!(actor.last_sequence_nr(), 0);
 }
 
 struct StubJournal;
@@ -602,7 +624,7 @@ fn write_failure_restarts_with_growing_delays_until_the_limit() {
   let _ = actor.on_highest_sequence_nr(*init_s, Ok(0));
 
   let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -621,7 +643,7 @@ fn write_failure_restarts_with_growing_delays_until_the_limit() {
   assert_eq!(actor.phase(), EffectorPhase::Ready);
 
   let PersistenceCommand::WriteBatch { session_id: s2, batch_id: b2, batches: batches2 } =
-    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -635,7 +657,7 @@ fn write_failure_restarts_with_growing_delays_until_the_limit() {
   };
   let _ = actor.on_highest_sequence_nr(*r2_s, Ok(2));
   let PersistenceCommand::WriteBatch { session_id: s3, batch_id: b3, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -660,7 +682,7 @@ fn an_error_of_a_single_batch_rejects_it_and_uses_its_numbers() {
     JournalError::InvalidSequence { expected_min: 1, actual: 0 },
   ];
   for (reason, first) in causes.into_iter().zip([1, 3, 5, 7, 9]) {
-    let persisted = actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap();
+    let persisted = actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap().unwrap();
     let PersistenceCommand::WriteBatch { session_id, batch_id, .. } = persisted else {
       panic!("expected WriteBatch, got {persisted:?}");
     };
@@ -697,7 +719,7 @@ fn answer_one_write(decisions: Vec<Result<(), JournalError>>) -> (Vec<Persistenc
   drop(actor.start());
   drop(actor.on_snapshot_loaded(1, Ok(None)));
   drop(actor.on_highest_sequence_nr(1, Ok(0)));
-  let command = actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap();
+  let command = actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap();
   let PersistenceCommand::WriteBatch { session_id, batch_id, .. } = command else {
     panic!("expected WriteBatch, got {command:?}");
   };
@@ -780,7 +802,7 @@ fn snapshot_saved_after_session_bump_still_emits_retention_deletes() {
   };
   let _ = actor.on_highest_sequence_nr(*init_s, Ok(0));
   let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -788,7 +810,7 @@ fn snapshot_saved_after_session_bump_still_emits_retention_deletes() {
   assert!(actor.snapshot_recommended());
 
   let PersistenceCommand::WriteBatch { session_id: s2, batch_id: b2, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -815,7 +837,7 @@ fn retaining_actor(delete_events: bool) -> PersistentActor<String> {
 /// Persists `events` events in one write.
 fn persist_events(actor: &mut PersistentActor<String>, events: usize) {
   let records = (0..events).map(|_| rec("p1", 0, "w1", false)).collect();
-  let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(records) else {
+  let Ok(Some(PersistenceCommand::WriteBatch { session_id, batch_id, .. })) = actor.persist(records) else {
     panic!("expected WriteBatch");
   };
   actor.on_write_result(session_id, batch_id, Ok(vec![Ok(())]));
@@ -877,7 +899,8 @@ fn a_restart_ends_retention() {
   let mut actor = retaining_actor(true);
   persist_events(&mut actor, 4);
   assert_eq!(deletions_after_save(&mut actor, 4), [("events", 2)]);
-  let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(vec![rec("p1", 0, "w1", false)])
+  let Ok(Some(PersistenceCommand::WriteBatch { session_id, batch_id, .. })) =
+    actor.persist(vec![rec("p1", 0, "w1", false)])
   else {
     panic!("expected WriteBatch");
   };
@@ -895,7 +918,8 @@ fn a_late_answer_during_a_save_does_not_skip_the_next_period() {
   let before_restart = actor.session_id();
   persist_events(&mut actor, 4);
   assert_eq!(deletions_after_save(&mut actor, 4), [("events", 2)]);
-  let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(vec![rec("p1", 0, "w1", false)])
+  let Ok(Some(PersistenceCommand::WriteBatch { session_id, batch_id, .. })) =
+    actor.persist(vec![rec("p1", 0, "w1", false)])
   else {
     panic!("expected WriteBatch");
   };
@@ -954,13 +978,13 @@ fn snapshot_save_clears_recommendation_after_non_triggering_event_and_ignores_st
   let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
 
   let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
   let _ = actor.on_write_result(s1, b1, Ok(vec![Ok(())]));
   let PersistenceCommand::WriteBatch { session_id: s1_next, batch_id: b1_next, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -973,7 +997,7 @@ fn snapshot_save_clears_recommendation_after_non_triggering_event_and_ignores_st
   assert!(!actor.snapshot_recommended());
 
   let PersistenceCommand::WriteBatch { session_id: s_fail, batch_id: b_fail, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -984,7 +1008,7 @@ fn snapshot_save_clears_recommendation_after_non_triggering_event_and_ignores_st
   };
   let _ = actor.on_highest_sequence_nr(*s2, Ok(3));
   let PersistenceCommand::WriteBatch { session_id: s2_w, batch_id: b2_w, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -1066,7 +1090,7 @@ fn recovery_none_reads_highest_sequence_nr_including_after_backoff() {
   assert_eq!(actor.last_sequence_nr(), 42);
 
   let PersistenceCommand::WriteBatch { session_id: ws1, batch_id: wb1, batches: b1 } =
-    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -1087,7 +1111,8 @@ fn recovery_none_reads_highest_sequence_nr_including_after_backoff() {
   let (bo_done, bo_done_cmds) = actor.on_highest_sequence_nr(*s2, Ok(43));
   assert!(bo_done_cmds.is_empty());
   assert_eq!(bo_done, vec![PersistenceOutcome::RecoveryCompleted { highest_sequence_nr: 43, last_sequence_nr: 43 }]);
-  let PersistenceCommand::WriteBatch { batches: b2, .. } = actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  let PersistenceCommand::WriteBatch { batches: b2, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -1108,7 +1133,7 @@ fn write_failure_backoff_preserves_stashed_commands_in_fifo_order() {
   let _ = actor.on_highest_sequence_nr(*s1, Ok(10));
 
   let PersistenceCommand::WriteBatch { session_id: ws1, batch_id: wb1, .. } =
-    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap().unwrap()
   else {
     panic!("expected WriteBatch");
   };
@@ -1144,7 +1169,7 @@ fn writing_actor(config: PersistenceConfig) -> (PersistentActor<u32>, u64, u64) 
   drop(actor.start());
   drop(actor.on_snapshot_loaded(1, Ok(None)));
   drop(actor.on_highest_sequence_nr(1, Ok(0)));
-  let command = actor.persist(vec![rec("p1", 0, "", false)]).unwrap();
+  let command = actor.persist(vec![rec("p1", 0, "", false)]).unwrap().unwrap();
   let PersistenceCommand::WriteBatch { session_id, batch_id, .. } = command else {
     panic!("expected WriteBatch, got {command:?}");
   };
@@ -1196,7 +1221,7 @@ fn a_restarted_actor_writes_as_its_new_writer() {
   let session_id = actor.session_id();
   drop(actor.on_snapshot_loaded(session_id, Ok(None)));
   drop(actor.on_highest_sequence_nr(session_id, Ok(0)));
-  let command = actor.persist(vec![rec("p1", 0, "", false)]).unwrap();
+  let command = actor.persist(vec![rec("p1", 0, "", false)]).unwrap().unwrap();
   let PersistenceCommand::WriteBatch { batches, .. } = command else {
     panic!("expected WriteBatch, got {command:?}");
   };

@@ -62,6 +62,7 @@ module persistence_recovery_and_journal {
     | StashCommand({ cmd: str })
     | PopStashed
     | RequestStop
+    | PersistEmpty
     | StartPersist
     | CommitWrite({ decisions: int })
     | RejectWrite({ cause: str })
@@ -506,6 +507,40 @@ module persistence_recovery_and_journal {
     lastOutcome' = "stopRequested",
   }
 
+  // Empty persist when ready writes nothing and keeps the actor ready (`Eventsourced.scala:427, 475`).
+  action persistEmpty = all {
+    lastAction' = PersistEmpty,
+    phase == "ready",
+    not(stopPending),
+    phase' = "ready",
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    usedSeq' = usedSeq,
+    replayFrom' = replayFrom,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
+    awaitingAck' = awaitingAck,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "emptyPersistNoop",
+  }
+
   action startPersist = all {
     lastAction' = StartPersist,
     phase == "ready",
@@ -858,6 +893,7 @@ module persistence_recovery_and_journal {
     },
     popStashed,
     requestStop,
+    persistEmpty,
     startPersist,
     all {
       phase == "persisting",
@@ -902,6 +938,7 @@ module persistence_recovery_and_journal {
   val snapshotRecommendationMatchesCoverage =
     snapshotRecommended == (lastRecommendedSeq > lastSavedSnapshotSeq)
   val readyNeverJumpsStash = not(lastOutcome == "commandReady" and stashedCount > 0)
+  val emptyPersistStaysReady = (lastOutcome == "emptyPersistNoop") implies (phase == "ready")
   val invariant =
     positionAtLeastHighest
       and noBatchOnEmptySnapshot
@@ -916,6 +953,7 @@ module persistence_recovery_and_journal {
       and numberIsNotReused
       and snapshotRecommendationMatchesCoverage
       and readyNeverJumpsStash
+      and emptyPersistStaysReady
 
   run snapshotFourReplayTest =
     init.then(start(false)).then(acceptSnapshot(4)).then(receiveHighest(15))
@@ -1027,6 +1065,17 @@ module persistence_recovery_and_journal {
       .then(stashCommand("c2"))
       .then(popStashed).then(popStashed)
       .expect(invariant and phase == "ready" and stashedCount == 0 and deliveredCommands == ["c1", "c2"])
+
+  run emptyPersistNoopTest =
+    init.then(start(true)).then(receiveHighest(0))
+      .then(persistEmpty)
+      .expect(invariant and phase == "ready" and lastSeq == 0 and lastOutcome == "emptyPersistNoop")
+
+  run emptyPersistTest =
+    init.then(start(true)).then(receiveHighest(0))
+      .then(persistEmpty)
+      .then(startPersist).then(commitWrite(1))
+      .expect(invariant and phase == "ready" and lastSeq == 1)
 
   run overlappingSnapshotRecommendationTest =
     init.then(start(true)).then(receiveHighest(0))

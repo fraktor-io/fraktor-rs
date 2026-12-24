@@ -110,9 +110,16 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
     let (outcomes, commands) = match message {
       | StoreMessage::Persist(events) => {
         let records = events.iter().map(|event| self.encode(event)).collect::<Result<Vec<_>, _>>()?;
-        let write = state.actor.persist(records).map_err(EffectorError::PersistFailed)?;
-        state.in_flight = events;
-        (Vec::new(), [write].into())
+        match state.actor.persist(records).map_err(EffectorError::PersistFailed)? {
+          | Some(write) => {
+            state.in_flight = events;
+            (Vec::new(), [write].into())
+          },
+          | None => {
+            self.reply(ctx, StoreReply::Persisted(Vec::new()));
+            (Vec::new(), Vec::new())
+          },
+        }
       },
       | StoreMessage::HighestRead { plugins, session_id, result } => {
         state.plugins = Some(plugins);
