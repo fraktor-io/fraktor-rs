@@ -18,66 +18,68 @@
 //! The kernel's own implementation of the dead letter trampoline port.
 
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DeadLetterJob, DeadLetterTrampoline};
 
-use crate::kernel::sync::{LockCell, SpinLockFactory};
+use crate::kernel::sync::{LockCell, OwnerRecord, SpinLockFactory};
 
-/// The kernel's trampoline: one flag and one queue behind a lock,
-/// shared by every publication of one actor system.
+/// The kernel's default dead-letter trampoline: one FIFO queue per active
+/// execution context behind a short lock.
 ///
-/// The lock is held only while a job is taken from or added to the queue,
-/// never while a job runs, so a publication raised inside a job queues
-/// instead of waiting on the lock. This is the trampoline for an
-/// environment driven by one execution subject: with several threads a
-/// job queued by one thread may run on the thread that is already
-/// running the queue.
-use core::mem;
+/// The lock is held only while taking or enqueuing a job, never while a job
+/// runs. Each execution context named by the host (`OwnerRecord::caller`)
+/// runs its own outermost publication synchronously on the originating thread,
+/// matching Apache Pekko v2.0.0 (`ActorRef.scala:705-715`,
+/// `EventBus.scala:174-187`), while nested publications on the same context
+/// queue onto that context's own deque. On a host that cannot name contexts
+/// (`None`), all publications share the single `None` slot.
 pub(crate) struct SharedTrampoline {
   state: LockCell<SharedState>,
 }
 
 struct SharedState {
-  running: bool,
-  queue: VecDeque<DeadLetterJob>,
+  active: Vec<(Option<usize>, VecDeque<DeadLetterJob>)>,
 }
 
 impl SharedTrampoline {
   pub(crate) fn new() -> Self {
-    let state = SharedState { running: false, queue: VecDeque::new() };
+    let state = SharedState { active: Vec::new() };
     Self { state: LockCell::new(SpinLockFactory.new_lock(), "SharedTrampoline::state", state) }
   }
 }
 
 impl DeadLetterTrampoline for SharedTrampoline {
   fn run(&self, job: DeadLetterJob) {
+    let context = OwnerRecord::caller();
     let first = self.state.with(|state| {
-      if state.running {
-        state.queue.push_back(job);
+      if let Some((_, queue)) = state.active.iter_mut().find(|(id, _)| *id == context) {
+        queue.push_back(job);
         None
       } else {
-        state.running = true;
+        state.active.push((context, VecDeque::new()));
         Some(job)
       }
     });
     let Some(job) = first else {
       return;
     };
-    let mut guard = SharedGuard { state: &self.state, armed: true };
+    let mut guard = SharedGuard { state: &self.state, context, armed: true };
     job();
     loop {
-      // The empty check and clearing the flag happen inside one lock
-      // section: a job another thread queues in between would otherwise
-      // be left in a queue nobody runs, with the flag already down. What
-      // is still queued on the normal path stays queued for the next
-      // outermost run; only an unwind discards it (the guard below).
-      let next = self.state.with(|state| match state.queue.pop_front() {
-        | Some(next) => Some(next),
-        | None => {
-          state.running = false;
-          None
-        },
+      let next = self.state.with(|state| {
+        let index = state.active.iter().position(|(id, _)| *id == context);
+        let Some(index) = index else {
+          return None;
+        };
+        match state.active[index].1.pop_front() {
+          | Some(next) => Some(next),
+          | None => {
+            state.active.swap_remove(index);
+            None
+          },
+        }
       });
       match next {
         | Some(next) => next(),
@@ -89,13 +91,14 @@ impl DeadLetterTrampoline for SharedTrampoline {
   }
 }
 
-/// On an unwind, clears the flag and discards whatever is still queued,
-/// so a panicking subscriber does not leave every later publication of
-/// the system queued for ever. The queued jobs are taken out under the
-/// lock and dropped after it is released: dropping one while holding it
-/// could re-enter this trampoline and wait on the lock for ever.
+/// On an unwind, removes only this context's active slot and discards only
+/// its queued jobs, leaving every other execution context's publications
+/// intact. The queued jobs are taken out under the lock and dropped after it
+/// is released: dropping one while holding it could re-enter this trampoline
+/// and wait on the lock for ever.
 struct SharedGuard<'a> {
   state: &'a LockCell<SharedState>,
+  context: Option<usize>,
   armed: bool,
 }
 
@@ -105,8 +108,11 @@ impl Drop for SharedGuard<'_> {
       return;
     }
     let queued = self.state.with(|state| {
-      state.running = false;
-      mem::take(&mut state.queue)
+      state
+        .active
+        .iter()
+        .position(|(id, _)| *id == self.context)
+        .map(|index| state.active.swap_remove(index).1)
     });
     drop(queued);
   }

@@ -22,6 +22,7 @@
 //! (`actor/dungeon/FaultHandling.scala:259-267`).
 
 use std::{
+  panic::{self, AssertUnwindSafe},
   sync::{mpsc, Arc, Mutex},
   thread,
 };
@@ -93,7 +94,7 @@ fn stop_while_another_letter_is_published(mut house: House) -> (Vec<Shown>, Vec<
 }
 
 #[test]
-fn a_watcher_hears_of_the_stop_after_the_letters_when_each_thread_publishes_its_own() {
+fn a_watcher_hears_of_the_stop_after_the_letters_by_default() {
   for pool in [Pool::ForkJoin, Pool::ThreadPool] {
     let activity = Arc::<Activity>::default();
     let house = House::open(pool.dispatchers(&activity), DispatchSettings::new(), activity);
@@ -101,15 +102,50 @@ fn a_watcher_hears_of_the_stop_after_the_letters_when_each_thread_publishes_its_
   }
 }
 
-/// Shows a known defect, not wanted behaviour. A system publishes its dead letters through one queue
-/// for all threads unless the user installs another trampoline, so a letter waits for the thread that
-/// is publishing already, and the watcher hears of the stop first (#2663). The fix makes this test
-/// fail; then delete it, and `House::open` no longer has to install a trampoline.
 #[test]
-fn known_defect_2663_a_watcher_hears_of_the_stop_before_the_letters_by_default() {
-  for pool in [Pool::ForkJoin, Pool::ThreadPool] {
-    let activity = Arc::<Activity>::default();
-    let house = House::with_default_publication(pool.dispatchers(&activity), DispatchSettings::new(), activity);
-    assert_eq!(stop_while_another_letter_is_published(house), (vec![Shown::Stop], vec![Shown::Letter]));
+fn panicking_subscriber_on_one_thread_does_not_drop_other_threads_dead_letters() {
+  let activity = Arc::<Activity>::default();
+  let mut house = House::open(Pool::ThreadPool.dispatchers(&activity), DispatchSettings::new(), activity);
+  let work = |name: &str| Work { name: name.to_owned(), nth: 0 };
+  let (entered, has_entered) = mpsc::channel();
+  let (release, released) = mpsc::channel::<()>();
+  let released = Mutex::new(released);
+  let subscriber = house.system.function_ref("panics-on-boom", move |_, message| {
+    let work = message.downcast_ref::<DeadLetter>().and_then(|letter| letter.message().downcast_ref::<Work>());
+    if work.is_some_and(|work| work.name == "boom") {
+      entered.send(()).ok();
+      released.lock().expect("no subscriber has panicked").recv().ok();
+      panic!("intentional subscriber panic");
+    }
+  });
+  house.system.event_stream().subscribe(Some(subscriber), EventClass::of::<DeadLetter>());
+
+  let nowhere_a = house.system.dead_letters();
+  let boom = work("boom");
+  let panicking_thread = thread::spawn(move || {
+    let result = panic::catch_unwind(AssertUnwindSafe(move || {
+      nowhere_a.tell(boom, nowhere_a.no_sender());
+    }));
+    assert!(result.is_err(), "subscriber must panic");
+  });
+  has_entered.recv().expect("panicking subscriber entered");
+
+  let nowhere_b = house.system.dead_letters();
+  let other = work("other-thread");
+  let other_thread = thread::spawn(move || nowhere_b.tell(other, nowhere_b.no_sender()));
+  other_thread.join().expect("other thread published synchronously");
+
+  drop(release);
+  panicking_thread.join().expect("panicking thread finished");
+
+  let mut saw_other = false;
+  while let Ok(event) = house.next_event() {
+    if let Event::Letter { work, .. } = event {
+      if work.name == "other-thread" {
+        saw_other = true;
+        break;
+      }
+    }
   }
+  assert!(saw_other, "dead letter from another thread must not be dropped when a subscriber panics");
 }
