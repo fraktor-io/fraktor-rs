@@ -17,9 +17,9 @@
 //! The queues and the sleeping workers of a
 //! [`ForkJoinExecutor`](super::ForkJoinExecutor), all behind its one lock.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, io};
 
-use fraktor_actor_port::executor::TaskPeekingMode;
+use fraktor_actor_port::{executor::TaskPeekingMode, RejectedExecution};
 
 use super::{
   fork_join_decision::{next_streak, prefers_local, wakes_peer},
@@ -32,18 +32,6 @@ mod tests;
 
 /// A task with its place in the order of all submissions.
 type Ticket = (u64, Task);
-
-/// What [`ForkJoinState::enqueue_or_spawn`] tells the executor to do after
-/// queueing a task.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum EnqueueAction {
-  /// No sleeping thread needs a signal and no new thread needs to be started.
-  None,
-  /// Notify one sleeping worker via the condition variable.
-  Wake,
-  /// Start a new worker thread for the given idle slot.
-  Spawn(usize),
-}
 
 /// What one worker owns: the tasks its callbacks submitted, how many of them
 /// it claimed in a row, whether a thread is currently spawned for it, and
@@ -134,23 +122,52 @@ impl ForkJoinState {
     self.slots[slot].spawned = false;
   }
 
-  /// Rolls back a lazy spawn reservation when the operating system refuses the
-  /// thread before it can enter `arrive`.
-  pub(super) fn spawn_failed(&mut self, slot: usize) {
-    if self.slots[slot].spawned && !self.slots[slot].arrived {
-      self.slots[slot].spawned = false;
-      self.starting = self.starting.saturating_sub(1);
-    }
-  }
-
   /// Returns whether at least one worker thread is currently live or starting.
   pub(super) fn has_live_worker(&self) -> bool {
     self.slots.iter().any(|slot| slot.spawned)
   }
 
-  /// Queues `task` and decides whether to wake a sleeping worker or lazily
-  /// start a new worker thread on an idle slot (up to configured parallelism).
-  pub(super) fn enqueue_or_spawn(&mut self, origin: Option<usize>, task: Task) -> EnqueueAction {
+  /// Queues `task` under the pool's lock, waking a sleeping worker or lazily
+  /// starting a new worker thread via `start` on an idle slot (up to
+  /// configured parallelism). Returns `true` when the caller should notify one
+  /// sleeping worker.
+  pub(super) fn submit(
+    &mut self,
+    origin: Option<usize>,
+    task: Task,
+    start: impl FnOnce(usize) -> io::Result<()>,
+  ) -> Result<bool, RejectedExecution> {
+    if self.shutdown {
+      return Err(RejectedExecution::new(task));
+    }
+    let next_pending = self.pending + 1;
+    let wakes = wakes_peer(next_pending, self.asleep, self.signalled);
+    if wakes {
+      self.push_task(origin, task);
+      self.asleep -= 1;
+      self.signalled += 1;
+      return Ok(true);
+    }
+    if self.asleep == 0 && self.signalled + self.starting < next_pending {
+      if let Some(slot) = self.slots.iter().position(|slot| !slot.spawned) {
+        match start(slot) {
+          | Ok(()) => {
+            self.slots[slot].spawned = true;
+            self.starting += 1;
+          },
+          | Err(error) => {
+            if !self.has_live_worker() {
+              return Err(RejectedExecution::new(task).with_cause(Box::new(error)));
+            }
+          },
+        }
+      }
+    }
+    self.push_task(origin, task);
+    Ok(false)
+  }
+
+  fn push_task(&mut self, origin: Option<usize>, task: Task) {
     self.submitted += 1;
     let ticket = (self.submitted, task);
     match origin {
@@ -161,20 +178,6 @@ impl ForkJoinState {
       | None => self.outside.push_back(ticket),
     }
     self.pending += 1;
-    let wakes = wakes_peer(self.pending, self.asleep, self.signalled);
-    if wakes {
-      self.asleep -= 1;
-      self.signalled += 1;
-      return EnqueueAction::Wake;
-    }
-    if self.asleep == 0 && self.signalled + self.starting < self.pending {
-      if let Some(slot) = self.slots.iter().position(|slot| !slot.spawned) {
-        self.slots[slot].spawned = true;
-        self.starting += 1;
-        return EnqueueAction::Spawn(slot);
-      }
-    }
-    EnqueueAction::None
   }
 
   /// Takes the next task of the worker `slot`: from its own queue first (oldest

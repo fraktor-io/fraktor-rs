@@ -88,6 +88,10 @@ impl ThreadPoolState {
     }
   }
 
+  pub(super) const fn is_shutdown(&self) -> bool {
+    self.shutdown
+  }
+
   pub(super) const fn shut_down(&mut self) {
     self.shutdown = true;
   }
