@@ -47,9 +47,8 @@
 // Outside of this model: `RepointableActorRef.isTerminated` answers `false` for
 // an actor that is not attached yet (actor/RepointableActorRef.scala:258-260).
 // Such an actor has an open mailbox here too. The answers for a function
-// reference are in `function_ref.qnt`. A guardian and an actor of another
-// system are called ended, which Pekko does not do (#2574). What happens between
-// a question and what the caller does with the answer is #2520.
+// reference are in `function_ref.qnt`. What happens between a question and what
+// the caller does with the answer is #2520.
 //
 // Rust-specific transitions:
 //   (1) in-flight: a run holds the actor and runs no code of it (`between`,
@@ -90,6 +89,10 @@ module actor_liveness {
   pure val Over = "over"
 
   var actor: Actor
+  // Guardian liveness (#2574, ActorRefProvider.scala:545-605): a built-in
+  // guardian lives until its termination is told or the system is cut off.
+  var guardianTold: bool
+  var guardianLive: bool
 
   pure def runsAFrame(a: Actor): bool = Set(Message, Hook).contains(a.at)
 
@@ -98,15 +101,22 @@ module actor_liveness {
 
   // The question is answered by `answer`. A path lookup walks the parent's
   // children container (`ActorRefProvider.scala:636-655`, `Children.scala:230-245`).
-  action answers(after: Actor, answer: bool): bool =
-    actor' = { ...after, live: answer, found: after.heldByParent, saidEnded: actor.saidEnded or not(answer) }
+  action answers(after: Actor, answer: bool): bool = all {
+    actor' = { ...after, live: answer, found: after.heldByParent, saidEnded: actor.saidEnded or not(answer) },
+    guardianTold' = guardianTold,
+    guardianLive' = guardianLive,
+  }
 
   // Another thread asks after each step.
   action becomes(after: Actor): bool = answers(after, isLive(after))
 
-  action init = actor' = {
-    at: Parked, queued: false, stopping: false, mailboxClosed: false, inTable: true, heldByParent: true,
-    live: true, found: true, saidEnded: false,
+  action init = all {
+    actor' = {
+      at: Parked, queued: false, stopping: false, mailboxClosed: false, inTable: true, heldByParent: true,
+      live: true, found: true, saidEnded: false,
+    },
+    guardianTold' = false,
+    guardianLive' = true,
   }
 
   // A message arrives. A closed mailbox refuses it.
@@ -232,12 +242,16 @@ module actor_liveness {
   // An actor that has ended does not come back.
   val anEndIsFinal = actor.saidEnded implies not(actor.live)
 
+  // A guardian lives while running and ends once its termination is told (#2574).
+  val guardianLivenessMatchesTold = guardianLive == not(guardianTold)
+
   val invariant = all {
     anOpenMailboxMeansLive,
     lookupMatchesParentContainer,
     codeRunsInALiveActor,
     whoIsToldFindsItEnded,
     anEndIsFinal,
+    guardianLivenessMatchesTold,
   }
 
   // An actor in the middle of a run: it has received one message, and the run
@@ -376,6 +390,8 @@ module actor_liveness {
       found: false,
       saidEnded: true,
     },
+    guardianTold' = guardianTold,
+    guardianLive' = guardianLive,
   }
 
   run bugLookupAsksForLiveActorTest =
@@ -385,4 +401,30 @@ module actor_liveness {
       .then(postStopReturns)
       .then(closesBugLookupNeedsLive)
       .expect(actor.heldByParent and not(actor.found) and not(lookupMatchesParentContainer) and not(invariant))
+
+  // #2574: a guardian lives while the system runs and becomes terminated once
+  // its end is told (`ActorRefProvider.scala:545-605`).
+  action guardianEnds = all {
+    not(guardianTold),
+    actor' = actor,
+    guardianTold' = true,
+    guardianLive' = false,
+  }
+
+  action bugGuardianCalledEndedWhileRunning = all {
+    not(guardianTold),
+    actor' = actor,
+    guardianTold' = false,
+    guardianLive' = false,
+  }
+
+  run guardianLivesUntilItEndsTest =
+    init
+      .then(all { assert(guardianLive and not(guardianTold) and invariant), guardianEnds })
+      .expect(not(guardianLive) and guardianTold and invariant)
+
+  run bugGuardianCalledEndedWhileRunningTest =
+    init
+      .then(bugGuardianCalledEndedWhileRunning)
+      .expect(not(guardianTold) and not(guardianLive) and not(guardianLivenessMatchesTold) and not(invariant))
 }
