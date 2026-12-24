@@ -7,8 +7,8 @@
 // src/test, documentation paths below docs/src/main/paradox/. "Code only" marks what the code does and
 // no document promises. "On the jar" marks what was also seen on the published jar of 2.0.0.
 //
-// What a journal and a snapshot store have to do when they are called is stated in
-// persistence_plugin_contract.qnt, and the recovery and the snapshots in
+// What a journal has to do when it is called is stated in persistence_journal_plugin_contract.qnt, what a
+// snapshot store has to do in persistence_snapshot_plugin_contract.qnt, and the recovery in
 // persistence_recovery_contract.qnt. Together they say that an event whose handler ran comes back: the
 // handler runs only after the journal said "stored" (here), the journal says so only when a replay shows
 // the event (plugin), and the actor is given all that a replay shows (recovery).
@@ -21,9 +21,14 @@
 // 2. Tell it what happens, with the functions under "What users do", "What Pekko shows" and "What the
 //    journal answers". A step in which nothing of this happens keeps `s`.
 //    A turn of the actor is one step: `handle`, `tell` or `recover` with all calls of the handler, and
-//    `tell` for each deferred call whose handler ran within the turn. `beginWrite` is the moment when a
-//    request leaves the actor. Its journal is called in a turn of its own, so from outside the call can
-//    be seen later, even after the actor has stopped.
+//    `tell` for each deferred call whose handler ran within the turn. Every message that reaches `receive`
+//    is a command, also the answer to a saved snapshot, and what comes too late for a recovery that a
+//    restart has broken off (Eventsourced.scala:621-622, 730-731 and 839-840, on the jar).
+//    `beginWrite` is the moment when a request leaves the actor. Its journal is called in a turn of its
+//    own, so from outside the call can be seen later, even after the actor has stopped. A request that has
+//    only deferred calls is not told here, and `quiet` is false while its answer is on the way.
+//    `restart` is for a handler that threw, `restartFromOutside` for the failure of another child
+//    (AllForOneStrategy). Give a call of more than two events as one of two.
 //    Pass the commands, senders, numbers and requests of your own system, never those that `s` expects.
 //    Only the identity of a new event comes from here: it is `s.asked.length()`.
 // 3. Check `contractHolds(s, quiet)`. `quiet` says that your system has no step left, whatever users,
@@ -57,13 +62,13 @@
 // - `failureIsTheEnd`. After a failed write `onPersistFailure` is called once, with the first event of the
 //   write, and the actor stops: persistence.md:88-89 and 422-429, Eventsourced.scala:901-908,
 //   EventSourcedActorFailureSpec.scala:212-231. Deferred calls ahead of that event still run their
-//   handler, and nothing more is written, also not what `onPersistFailure` asks for (code only, on the
-//   jar): journal/AsyncWriteJournal.scala:303-315, Eventsourced.scala:924-927.
+//   handler (code only, on the jar): journal/AsyncWriteJournal.scala:303-315.
 // - `answersInOrder`. The actor hears the answers of its journal in the order of the requests, whichever
 //   the store completes first: reference.conf:159-173, journal/AsyncWriteJournal.scala:251-252 and
 //   579-600, journal/AsyncWriteJournalResponseOrderSpec.scala:65-81. One incarnation has one request open
 //   at a time, so its user sees this only after a restart: the answers to the former incarnation come
-//   first.
+//   first. A deferred call waits for the later ones that are handed over together with it as well (code
+//   only, on the jar): lines 271-301.
 // - `keptUntilTheStop`. A command becomes a dead letter only when the actor has stopped, and then all that
 //   wait do (code only): Eventsourced.scala:309-313. Their order is not promised. After a failed `persist`
 //   the command that the failure released comes behind the others that were stashed (lines 905-907 and
@@ -79,7 +84,9 @@
 //   persistence.md:450-455, journal/AsyncWriteJournal.scala:454-459, Eventsourced.scala:423-442.
 // - `oneWriteAtATime`. The next request comes after the last one is completed: persistence.md:464-468,
 //   journal/AsyncWriteJournal.scala:494-495, Eventsourced.scala:362-367 and 920-922,
-//   PersistentActorJournalProtocolSpec.scala:204-218.
+//   PersistentActorJournalProtocolSpec.scala:204-218. A failed one is never completed, so nothing is
+//   written after it, also not what `onPersistFailure` asks for (code only, on the jar):
+//   Eventsourced.scala:924-927.
 // - `requestTakesAllThatWaits`. It has everything that was asked for until then: persistence.md:462-468,
 //   persistence/src/main/resources/reference.conf:113-116, Eventsourced.scala:846-853,
 //   PersistentActorJournalProtocolSpec.scala:219-254.
@@ -106,13 +113,13 @@
 //   (persistence.md:89-91). What `onPersistRejected` itself persists or defers is handed over only when the
 //   next handler ends (Eventsourced.scala:893-900: no call of `flushBatch`), and it holds the commands in
 //   the same late way. On the jar.
-//
-// - The internal stash keeps the order of the commands (persistence.md:225-230). When a hold ends, one
-//   command leaves the stash (Eventsourced.scala:989-992), and a restart puts all others in front of it
-//   (line 282). That happens when `onPersistRejected` throws, since the command leaves the stash before
-//   that call (lines 898-899), and when the failure of another child restarts the actor just then
-//   (AllForOneStrategy). On the jar. Afterwards nothing is said about the order (`loose`). The rules see
-//   the first case. A model with the second one sets `loose` at such a restart.
+// - The internal stash keeps the order of the commands (persistence.md:225-230). But they leave it one by
+//   one: the first when a hold ends, and one more after each turn (Eventsourced.scala:958, 963 and
+//   989-992). A restart puts all that are still in there in front of the one that has just left (line 282),
+//   so that B, C and A follow instead of A, B and C (`moved`). It happens when `onPersistRejected` throws,
+//   since the command leaves the stash before that call (lines 898-899), and when the failure of another
+//   child restarts the actor after any turn, as long as the stash is not empty. Every other turn that
+//   throws empties the stash first. On the jar.
 //
 // Where Pekko promises less than one might expect:
 //
@@ -120,15 +127,19 @@
 //   persistence.md:425-426. A write that the circuit breaker gives up after `call-timeout` has failed for
 //   the actor, although the store may still finish it: reference.conf:129-133,
 //   actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:837-853.
-// - A restart while an answer is still to come (`lateAnswers`, on the jar). The message that completes a
-//   request has no instance id, so the new incarnation takes it for its own
-//   (Eventsourced.scala:920-922). Then a second write can go out while the first is open, and the two
-//   incarnations can use one sequence number. If the handler of `RecoveryCompleted` calls `persist` or
-//   `defer` as well, the late answers come out of the stash and the next command is not taken out after
-//   them (lines 834-843 and 882-891): commands can be stuck, or be overtaken by newer ones (`loose`).
-// - A deferred call that is handed over together with a later `persist` waits for that write as well
-//   (journal/AsyncWriteJournal.scala:271-301, on the jar). The contract lets it run earlier, too. If only
-//   deferred calls wait, the journal is not called at all (lines 248-253).
+// - A restart while a request is underway (on the jar). The message that completes a request has no
+//   instance id, so the new incarnation takes it for its own (Eventsourced.scala:920-922). Each such
+//   restart lets one more request go out at a time (`slots`), and the incarnations can use one sequence
+//   number. The answers come in the order of the requests: when the actor has heard of its last one, the
+//   others are over, and it has one request open at a time again.
+// - If the handler of `RecoveryCompleted` calls `persist` or `defer` after such a restart, late answers can
+//   be in the stash, and no command follows one of them out of it (lines 834-843, 882-891 and 920-922, on
+//   the jar). The commands that are in there keep their order, but newer ones can overtake them, and
+//   without newer ones they stay there (`strays`).
+// - After such a restart the contract does not say with which request a deferred call goes, if the stored
+//   ones come from a later turn. It may then run its handler earlier than the code does. If only deferred
+//   calls wait, the journal actor gets a request and the plugin is not called
+//   (journal/AsyncWriteJournal.scala:248-253).
 // - Nothing is said about the order between a command that waits and the handler of a `persistAsync`
 //   event, once both can run. The code takes the commands that were stashed first
 //   (Eventsourced.scala:989-992, actor/src/main/scala/org/apache/pekko/actor/Stash.scala:209-212).
@@ -152,10 +163,12 @@
 // a rejection throws (849-857), a PoisonPill waits for the journal (883-886), and commands wait for a
 // snapshot (900-916). Stashed commands are lost at a restart: typed/persistence.md:676-678.
 //
-// How it was checked. TLC has searched the whole system with two commands and three events (1,159,366
-// states, depth 25). The published jar of 2.0.0 has played 4,000 walks of `settledStep` with up to six
-// commands and ten events, compared after every step, and 3,600 histories of the jar under random users,
-// stores and schedules keep `contractHolds`.
+// How it was checked. TLC has searched two smaller systems completely, one with two commands and two
+// events (169,823 states, depth 20) and one with one command and three events (1,446,142 states, depth
+// 23). The published jar of 2.0.0 has played 3,000 walks of `settledStep` with up to six commands and ten
+// events, compared after every step, and 3,000 histories of the jar under random users, stores and
+// schedules keep `contractHolds`. Every exception in the rules is needed: without it, some of these
+// histories break them.
 //
 // Changed on purpose: nothing a user can observe. That an actor handles one message at a time, and that a
 // send does not wait, is stated in crates/actor/bundle/specs/mailbox_contract.qnt, so a turn and a send
@@ -163,7 +176,7 @@
 
 // The contract as pure functions. This is the module to import.
 module persistence_write_rules {
-  // One call in a handler. Two events stand for any higher number.
+  // One call in a handler. Its size is 1 or 2, and two events stand for any higher number.
   type Call = { stored: bool, holds: bool, size: int }
 
   pure val persist: Call = { stored: true, holds: true, size: 1 }
@@ -175,10 +188,11 @@ module persistence_write_rules {
 
   // One event of a call.
   type Event = {
-    // Its place among all events that the actor ever asked for, and that of the first event in its
-    // atomic write.
+    // Its place among all events that the actor ever asked for, that of the first event in its atomic
+    // write, and that of the first event that is handed over together with it for certain.
     id: int,
     unit: int,
+    batch: int,
     // Its sequence number. A deferred event is not stored and has 0.
     number: int,
     // Commands wait for its handler.
@@ -192,7 +206,9 @@ module persistence_write_rules {
   // The sender while the actor handles `RecoveryCompleted`.
   pure val Nobody = -1
 
-  // An event that the journal is asked to write. `write` is the first event of that request.
+  // An event that the journal is asked to write. In the list of all, `write` is the first event of that
+  // request.
+  type Written = { id: int, unit: int, number: int }
   type Entry = { id: int, unit: int, number: int, write: int }
 
   // What the actor hears about an event. "handled": its handler runs. "rejected": `onPersistRejected`.
@@ -210,15 +226,17 @@ module persistence_write_rules {
 
   type Contract = {
     observed: Observation,
-    // What users have done: how many commands they sent, and the events that the actor asked for.
+    // What users have done: how many commands they sent, those that wait, and the events that the actor
+    // asked for.
     sent: int,
+    waiting: Set[int],
     asked: List[Event],
     // What the journal has answered. Requests and atomic writes have the name of their first event.
     open: Set[int],
     failed: Set[int],
     rejected: Set[int],
     // What the rules remember. How long the lists were when this incarnation began.
-    since: { asked: int, told: int, entries: int },
+    since: { sent: int, asked: int, told: int, entries: int },
     // How many events were ready to be handed over at the end of the last turn, and when the last request
     // began. Only calls in `onPersistRejected` are not ready at the end of their turn.
     ready: int,
@@ -229,24 +247,31 @@ module persistence_write_rules {
     // Commands wait, and how many events hold them as Pekko counts.
     held: bool,
     holders: int,
-    // A command began although commands had to wait.
-    early: bool,
-    // An incarnation ended with events that could have been handed over.
-    lost: bool,
-    // The last turn was an `onPersistRejected` that ended the hold.
+    // The commands that waited when the last hold ended. They leave the stash one by one.
+    stash: Set[int],
+    // The last turn was an `onPersistRejected`, which lets one command out of the stash even if it throws.
     released: bool,
-    // Answers to a former incarnation may still come.
-    lateAnswers: bool,
-    // Nothing more is promised about the order of the commands, and whether they wait for a handler.
-    loose: bool,
+    // (m, n): a restart can have put command m behind command n.
+    moved: Set[(int, int)],
+    // How many requests can be unanswered at a time.
+    slots: int,
+    // The events of former incarnations whose answers can still come, and whether such answers were in the
+    // stash when a recovery ended with a hold.
+    late: Set[int],
+    strays: bool,
+    // What went wrong: a command began although commands had to wait, or before one that had to come
+    // first, or an incarnation ended with events that could have been handed over.
+    early: bool,
+    overtaken: bool,
+    lost: bool,
   }
 
   pure val fresh: Contract = {
     observed: { handled: List(), told: List(), entries: List(), deadLetters: Set(), stopped: false },
-    sent: 0, asked: List(), open: Set(), failed: Set(), rejected: Set(),
-    since: { asked: 0, told: 0, entries: 0 }, ready: 0, taken: 0, last: 0,
-    recovering: true, held: true, holders: 0,
-    early: false, lost: false, released: false, lateAnswers: false, loose: false,
+    sent: 0, waiting: Set(), asked: List(), open: Set(), failed: Set(), rejected: Set(),
+    since: { sent: 0, asked: 0, told: 0, entries: 0 }, ready: 0, taken: 0, last: 0,
+    recovering: true, held: true, holders: 0, stash: Set(), released: false, moved: Set(),
+    slots: 1, late: Set(), strays: false, early: false, overtaken: false, lost: false,
   }
 
   pure def isStored(event: Event): bool = event.number > 0
@@ -266,19 +291,66 @@ module persistence_write_rules {
     c.observed.told.indices().exists(i => c.observed.told[i].how == "failed")
 
   pure def mustWait(c: Contract): bool =
-    (c.held and not(c.loose)) or c.recovering or c.observed.stopped or heardOfAFailure(c)
+    c.held or c.recovering or c.observed.stopped or heardOfAFailure(c)
+
+  // Command `newer` can begin although `older` waits. Either a restart has put it in front, or a late answer
+  // keeps `older` in the stash, and `newer` is not in there: it came after the last restart, and no newer
+  // one has passed it.
+  pure def mayPass(c: Contract, older: int, newer: int): bool = or {
+    (older, newer).in(c.moved),
+    and {
+      c.strays, older.in(c.stash), newer >= c.since.sent,
+      c.observed.handled.indices().forall(i => c.observed.handled[i] < newer),
+    },
+  }
+  pure def mayBeNext(c: Contract, command: int): bool = command.in(c.waiting) and
+    c.waiting.forall(older => older < command implies mayPass(c, older, command))
 
   // All that is ready has left the actor, or waits behind something that is still open.
   pure def handedOver(c: Contract): bool = heardOfAFailure(c) or unheard(c).forall(id =>
     (id == nextOutcome(c) and id < c.ready and isStored(c.asked[id])) implies isWritten(c, id))
 
-  pure def ask(c: Contract, call: Call, sender: int): Contract = {
+  // The answer to a request comes when this one and all before it are completed.
+  pure def isAnswered(c: Contract, write: int): bool = c.open.forall(other => other > write)
+
+  // The same for all stored events that were handed over together with this one.
+  pure def isAnsweredAbout(c: Contract, id: int): bool = c.asked.indices().forall(other =>
+    (isStored(c.asked[other]) and isAsked(c, id, event => event.batch == c.asked[other].batch)) implies
+      c.observed.entries.indices().exists(i =>
+        c.observed.entries[i].id == other and isAnswered(c, c.observed.entries[i].write)))
+
+  // The requests of all incarnations that have no answer. A failed one has given its slot up. When every
+  // slot is taken, the actor waits for a request of its own.
+  pure def unanswered(c: Contract): Set[int] =
+    c.observed.entries.indices().map(i => c.observed.entries[i].write)
+      .filter(write => not(isAnswered(c, write)) and not(write.in(c.failed)))
+  pure def isBusy(c: Contract): bool = unanswered(c).size() >= c.slots
+
+  // The requests that the actor can be waiting for, each as the first event that was handed over with it:
+  // it has heard nothing of them, or they have failed. One that has only deferred calls is not seen from
+  // outside. It can have left the actor if nothing in front of it is unwritten.
+  pure def underway(c: Contract): Set[int] = {
+    val seen = c.asked.indices().filter(id => and {
+      c.observed.entries.indices().exists(i => c.observed.entries[i].write == id),
+      c.asked[id].batch >= nextOutcome(c) or (id.in(c.failed) and id >= c.since.asked),
+    }).map(id => c.asked[id].batch)
+    val unseen = unheard(c).filter(id => and {
+      id < c.ready, c.asked[id].batch == id,
+      unheard(c).forall(other => (isStored(c.asked[other]) and c.asked[other].batch <= id) implies
+        (c.asked[other].batch < id and isWritten(c, other))),
+    })
+    seen.union(unseen)
+  }
+
+  // `kept` is the first event that has certainly not left the actor yet.
+  pure def ask(c: Contract, call: Call, sender: int, kept: int): Contract = {
     val id = c.asked.length()
     // Whatever is open are deferred calls of this turn, and their handlers have run by now.
     val atOnce = not(call.stored) and unheard(c).forall(other => c.asked[other].atOnce)
+    val joins = isAsked(c, id - 1, event => not(event.atOnce) and event.id >= kept)
     val event = {
-      id: id, unit: id, number: if (call.stored) c.last + 1 else 0,
-      holds: call.holds, atOnce: atOnce, sender: sender,
+      id: id, unit: id, batch: if (joins) c.asked[id - 1].batch else id,
+      number: if (call.stored) c.last + 1 else 0, holds: call.holds, atOnce: atOnce, sender: sender,
     }
     val events =
       if (call.size == 1) List(event) else List(event, { ...event, id: id + 1, number: c.last + 2 })
@@ -287,25 +359,35 @@ module persistence_write_rules {
       holders: if (call.holds and not(atOnce)) c.holders + call.size else c.holders,
     }
   }
-  pure def askAll(c: Contract, calls: List[Call], sender: int): Contract =
-    calls.foldl(c, (x, call) => ask(x, call, sender))
+  pure def askAll(c: Contract, calls: List[Call], sender: int, kept: int): Contract =
+    calls.foldl(c, (x, call) => ask(x, call, sender, kept))
+  pure def keptBack(c: Contract): int = if (isBusy(c)) c.taken else c.ready
 
   // What users do. The new command is `c.sent`.
-  pure def send(c: Contract): Contract = { ...c, sent: c.sent + 1 }
+  pure def send(c: Contract): Contract =
+    { ...c, sent: c.sent + 1, waiting: c.waiting.union(Set(c.sent)) }
 
   // What Pekko shows. The handler of a command runs and makes these calls. What the handler of a deferred
   // event calls, if it runs at once, counts as a call of the handler around it.
   pure def handle(c: Contract, command: int, calls: List[Call]): Contract = {
+    // A command that a late answer lets pass was not in the stash, so no newer one is.
+    val passes = c.waiting.exists(older => older < command and not((older, command).in(c.moved)))
     val after = askAll({
-      ...c, early: c.early or mustWait(c),
+      ...c, early: c.early or mustWait(c), overtaken: c.overtaken or not(mayBeNext(c, command)),
+      waiting: c.waiting.exclude(Set(command)),
+      stash: c.stash.filter(other => if (passes) other < command else other != command),
       observed: { ...c.observed, handled: c.observed.handled.append(command) },
-    }, calls, command)
+    }, calls, command, keptBack(c))
     { ...after, held: after.holders > 0, ready: after.asked.length(), released: false }
   }
 
   // The actor hears about an event, and the handler makes these calls.
   pure def tell(c: Contract, told: Told, calls: List[Call]): Contract = {
     val atOnce = isAsked(c, told.id, event => event.atOnce)
+    // Answers come in the order of the requests, so those to former incarnations are over, unless they are
+    // in the stash. If nothing else is underway, one request at a time is all again.
+    val isInOrder = not(atOnce) and not(c.strays)
+    val isLast = isInOrder and underway(c).forall(id => id <= told.id)
     // Only an actor that holds commands counts down.
     pure def settle(x: Contract): Contract = {
       val holders =
@@ -313,58 +395,81 @@ module persistence_write_rules {
         else x.holders
       {
         ...x, holders: holders, held: x.held and holders > 0,
-        released: if (atOnce) x.released else told.how == "rejected" and x.held and holders == 0,
+        stash: if (x.held and holders == 0) x.waiting else x.stash,
+        released: if (atOnce) x.released else told.how == "rejected",
+        slots:
+          if (told.how == "failed") unanswered(c).size() else if (isLast and x.slots > 1) 1 else x.slots,
+        late: if (isInOrder) Set() else x.late,
         observed: { ...x.observed, told: x.observed.told.append(told) },
       }
     }
     if (told.how == "handled") {
-      val after = settle(askAll(c, calls, told.sender))
+      val after = settle(askAll(c, calls, told.sender, keptBack(c)))
       { ...after, ready: if (atOnce) c.ready else after.asked.length() }
-    } else askAll(settle(c), calls, told.sender)
+    } else askAll(settle(c), calls, told.sender, c.ready)
   }
 
   // A request leaves the actor.
-  pure def beginWrite(c: Contract, request: List[Entry]): Contract = {
-    ...c, open: c.open.union(Set(request.head().write)), taken: c.ready,
-    observed: { ...c.observed, entries: c.observed.entries.concat(request) },
+  pure def beginWrite(c: Contract, request: List[Written]): Contract = {
+    ...c, open: c.open.union(Set(request.head().id)), taken: c.ready,
+    observed: { ...c.observed, entries: request.foldl(c.observed.entries, (entries, event) =>
+      entries.append({
+        id: event.id, unit: event.unit, number: event.number, write: request.head().id,
+      })) },
   }
 
-  // An incarnation ends and forgets what it has not heard about.
+  // An incarnation ends and forgets what it has not heard about. Answers can still come.
   pure def forget(c: Contract): Contract = {
-    ...c, lost: c.lost or not(handedOver(c)), holders: 0,
+    ...c, lost: c.lost or not(handedOver(c)), holders: 0, stash: Set(), released: false, strays: false,
+    ready: c.asked.length(), taken: c.asked.length(),
+    slots: if (underway(c) == Set()) c.slots else c.slots + 1,
+    late: c.late.union(unheard(c).filter(id => id == nextOutcome(c) and id < c.ready)),
     since: {
-      asked: c.asked.length(), told: c.observed.told.length(), entries: c.observed.entries.length(),
+      sent: c.sent, asked: c.asked.length(), told: c.observed.told.length(),
+      entries: c.observed.entries.length(),
     },
   }
 
-  pure def restart(c: Contract): Contract = {
-    ...forget(c), recovering: true, held: true, released: false,
-    lateAnswers: c.lateAnswers or unheard(c) != Set(),
-    loose: c.loose or (c.released and c.observed.handled.length() + 1 < c.sent),
+  // The commands in the stash go in front of the one that has just left it, if there is one.
+  pure def startAgain(c: Contract, oneHasLeft: bool): Contract = {
+    ...forget(c), recovering: true, held: true,
+    moved: if (oneHasLeft and not(c.held))
+      c.moved.union(tuples(c.stash.filter(command => mayBeNext(c, command)), c.stash)) else c.moved,
   }
+  // The supervisor restarts the actor because its last turn threw. That empties the stash in order, except
+  // for `onPersistRejected`.
+  pure def restart(c: Contract): Contract = startAgain(c, c.released)
+  // The supervisor restarts the actor for any other reason.
+  pure def restartFromOutside(c: Contract): Contract = startAgain(c, true)
 
   // The recovery has found `last` as the highest sequence number. The handler of `RecoveryCompleted`
   // makes these calls.
   pure def recover(c: Contract, last: int, calls: List[Call]): Contract = {
-    val after = askAll({ ...c, recovering: false, last: last }, calls, Nobody)
+    val after = askAll({ ...c, recovering: false, last: last }, calls, Nobody, c.ready)
     val held = after.holders > 0
-    { ...after, held: held, ready: after.asked.length(), loose: c.loose or (held and c.lateAnswers) }
+    {
+      ...after, held: held, ready: after.asked.length(),
+      strays: held and c.late.exists(id => isAnsweredAbout(c, id)),
+    }
   }
 
   // The actor stops, whoever asked for it.
   pure def stop(c: Contract): Contract =
     { ...forget(c), observed: { ...c.observed, stopped: true } }
 
-  pure def toDeadLetters(c: Contract, commands: Set[int]): Contract =
-    { ...c, observed: { ...c.observed, deadLetters: c.observed.deadLetters.union(commands) } }
+  pure def toDeadLetters(c: Contract, commands: Set[int]): Contract = {
+    ...c, waiting: c.waiting.exclude(commands),
+    observed: { ...c.observed, deadLetters: c.observed.deadLetters.union(commands) },
+  }
 
   // What the journal says. The request is completed, and these atomic writes of it are rejected.
   pure def answerWrite(c: Contract, write: int, units: Set[int]): Contract =
     { ...c, open: c.open.exclude(Set(write)), rejected: c.rejected.union(units) }
 
-  // The request has failed, or the circuit breaker gives up.
-  pure def failWrite(c: Contract, write: int): Contract =
-    { ...c, open: c.open.exclude(Set(write)), failed: c.failed.union(Set(write)) }
+  // The request has failed, or the circuit breaker gives up. The actor never takes it for completed.
+  pure def failWrite(c: Contract, write: int): Contract = {
+    ...c, open: c.open.exclude(Set(write)), failed: c.failed.union(Set(write)), slots: c.slots - 1,
+  }
 
   pure def saidOf(c: Contract, entry: Entry): str =
     if (entry.write.in(c.open)) "open"
@@ -372,16 +477,8 @@ module persistence_write_rules {
     else if (entry.unit.in(c.rejected)) "rejected"
     else "handled"
 
-  // The answer to a request comes when this one and all before it are completed.
-  pure def isAnswered(c: Contract, write: int): bool = c.open.forall(other => other > write)
-
   // The promises to the user of the actor.
-  pure def commandsInOrder(c: Contract): bool = c.observed.handled.indices().forall(i => and {
-    c.observed.handled[i] < c.sent,
-    if (c.loose)
-      c.observed.handled.indices().forall(j => i != j implies c.observed.handled[i] != c.observed.handled[j])
-    else c.observed.handled[i] == i,
-  })
+  pure def commandsInOrder(c: Contract): bool = not(c.overtaken)
 
   pure def holdObeyed(c: Contract): bool = not(c.early)
 
@@ -406,18 +503,16 @@ module persistence_write_rules {
       else told.how == "handled")
   })
 
-  pure def answersInOrder(c: Contract): bool = c.observed.told.indices().forall(i =>
-    c.observed.entries.indices().forall(j => c.observed.entries[j].id == c.observed.told[i].id implies
-      isAnswered(c, c.observed.entries[j].write)))
+  pure def answersInOrder(c: Contract): bool = c.observed.told.indices().forall(i => {
+    val told = c.observed.told[i]
+    isAsked(c, told.id, event => event.atOnce) or isAnsweredAbout(c, told.id)
+  })
 
   // Only `defer` and `deferAsync` in `onPersistFailure` itself can still run their handler.
-  pure def failureIsTheEnd(c: Contract): bool = and {
+  pure def failureIsTheEnd(c: Contract): bool =
     c.observed.told.indices().forall(i => c.observed.told[i].how == "failed" implies
       c.observed.told.indices().forall(j =>
-        j > i implies isAsked(c, c.observed.told[j].id, event => event.atOnce))),
-    c.lateAnswers or c.failed.forall(write => write >= c.since.asked implies
-      c.observed.entries.indices().forall(i => c.observed.entries[i].write <= write)),
-  }
+        j > i implies isAsked(c, c.observed.told[j].id, event => event.atOnce)))
 
   pure def keptUntilTheStop(c: Contract): bool = c.observed.deadLetters.forall(command => and {
     c.observed.stopped, command < c.sent,
@@ -442,10 +537,7 @@ module persistence_write_rules {
         c.observed.entries[j].id == id and c.observed.entries[j].write == entry.write))
   })
 
-  pure def oneWriteAtATime(c: Contract): bool = c.lateAnswers or {
-    val ofThisIncarnation = c.open.filter(write => write >= c.since.asked)
-    ofThisIncarnation.forall(a => ofThisIncarnation.forall(b => a == b))
-  }
+  pure def oneWriteAtATime(c: Contract): bool = unanswered(c).size() <= c.slots
 
   pure def requestTakesAllThatWaits(c: Contract): bool = c.asked.indices().forall(id =>
     (id >= c.since.asked and id < c.taken and isStored(c.asked[id])) implies isWritten(c, id))
@@ -460,12 +552,13 @@ module persistence_write_rules {
       (if (isStored(c.asked[id])) entry.id == id else entry.write >= c.since.asked)
   })
 
-  // The end of a recovery is promised in persistence_recovery_contract.qnt.
+  // The end of a recovery is promised in persistence_recovery_contract.qnt. Only a late answer can leave
+  // commands in the stash of an actor that does not hold them, until it gets another one.
   pure def nothingWaitsForADriver(c: Contract, quiet: bool): bool = quiet implies (
-    if (c.observed.stopped) c.observed.handled.length() + c.observed.deadLetters.size() == c.sent
+    if (c.observed.stopped) c.waiting == Set()
     else c.recovering or and {
       not(heardOfAFailure(c)),
-      mustWait(c) or c.loose or c.observed.handled.length() == c.sent,
+      mustWait(c) or c.waiting.subseteq(if (c.strays) c.stash else Set()),
       unheard(c).forall(id =>
         (id == nextOutcome(c) and id < c.ready) implies waitsForTheJournal(c, id)),
     })
@@ -501,7 +594,7 @@ module persistence_write_contract {
   pure val Scripts: Set[List[Call]] = Set(
     List(), List(persist), List(persistAll), List(persistAsync), List(defer), List(deferAsync),
     List(persistAsync, persist), List(persistAsync, defer), List(persistAsync, deferAsync),
-    List(persist, persistAsync),
+    List(persist, persistAsync), List(deferAsync, persistAsync),
   )
 
   // How a handler ends. It returns, or it throws and the supervisor decides about the actor. A resumed
@@ -513,20 +606,16 @@ module persistence_write_contract {
   // What is still to come of the last ending, or "none". Only a broken version falls "asleep".
   var verdict: str
 
-  val waiting: Set[int] = Commands.filter(n => and {
-    n < s.sent, not(n.in(s.observed.deadLetters)),
-    s.observed.handled.indices().forall(i => s.observed.handled[i] != n),
-  })
-  val mayBegin: Set[int] = waiting.filter(n => and {
-    verdict == "none", not(mustWait(s)), s.loose or n == s.observed.handled.length(),
+  val mayBegin: Set[int] = s.waiting.filter(command => and {
+    verdict == "none", not(mustWait(s)), mayBeNext(s, command),
   })
 
   // What the actor can hear about an event.
   pure def outcomeOf(c: Contract, id: int): str = {
     val entries = c.observed.entries.select(entry => entry.id == id)
-    if (not(isStored(c.asked[id]))) "handled"
-    else if (entries.length() == 0 or not(isAnswered(c, entries.head().write))) "open"
-    else saidOf(c, entries.head())
+    if (not(isAnsweredAbout(c, id))) "open"
+    else if (isStored(c.asked[id])) saidOf(c, entries.head())
+    else "handled"
   }
   val due: Set[Told] = unheard(s).filter(id => and {
     verdict == "none", not(heardOfAFailure(s)), id == nextOutcome(s), id < s.ready,
@@ -539,10 +628,7 @@ module persistence_write_contract {
   })
   val mine: Set[int] = s.observed.entries.indices().map(i => s.observed.entries[i].write)
     .filter(write => write >= s.since.asked and not(isAnswered(s, write)))
-  val mayWrite = and {
-    unwritten.length() > 0, mine == Set() or s.lateAnswers,
-    s.failed.forall(write => write < s.since.asked),
-  }
+  val mayWrite = unwritten.length() > 0 and not(isBusy(s)) and not(heardOfAFailure(s))
 
   val mustStop = verdict == "stopped" or (heardOfAFailure(s) and not(s.observed.stopped))
   val quiet = and {
@@ -577,15 +663,13 @@ module persistence_write_contract {
   action change(after: Contract): bool = all { s' = after, verdict' = verdict }
   action end(after: Contract): bool = all { s' = after, verdict' = "none" }
 
-  pure def requestOf(events: List[Event]): List[Entry] = events.foldl(List(), (request, event) =>
-    request.append({
-      id: event.id, unit: event.unit, number: event.number, write: events.head().id,
-    }))
+  pure def requestOf(events: List[Event]): List[Written] = events.foldl(List(), (request, event) =>
+    request.append({ id: event.id, unit: event.unit, number: event.number }))
   action writeBegins = all { mayWrite, change(beginWrite(s, requestOf(unwritten))) }
 
   action actorRestarts = all { verdict == "restarted", handedOver(s), end(restart(s)) }
 
-  action actorStops = all { mustStop, handedOver(s), end(toDeadLetters(stop(s), waiting)) }
+  action actorStops = all { mustStop, handedOver(s), end(toDeadLetters(stop(s), s.waiting)) }
 
   // An event of an open or failed write can be stored or not, so a recovery may find its number.
   val found: Set[int] = {
@@ -617,28 +701,34 @@ module persistence_write_contract {
     change(if (s.observed.stopped) toDeadLetters(send(s), Set(s.sent)) else send(s)),
   }
   action userStopsActor =
-    all { not(s.observed.stopped), handedOver(s), end(toDeadLetters(stop(s), waiting)) }
+    all { not(s.observed.stopped), handedOver(s), end(toDeadLetters(stop(s), s.waiting)) }
+  // Another child of an AllForOneStrategy fails.
+  action siblingFails = all {
+    verdict == "none", not(s.recovering), not(s.observed.stopped), not(mustStop), handedOver(s),
+    end(restartFromOutside(s)),
+  }
 
   action init = all { s' = fresh, verdict' = "none" }
   action step = any {
     commandBegins(Scripts, Endings), outcomeIsTold(Scripts, Endings), writeBegins,
     actorRestarts, actorStops, recoveryEnds(found, Scripts), writeSucceeds, writeFails,
-    commandArrives, userStopsActor,
+    commandArrives, userStopsActor, siblingFails,
   }
 
   // The part of `step` with one possible outcome, for the replay. Users and the journal act only when the
   // system has no step of its own left, and commands that wait go first, as in the code (see the header).
-  // Three things are left to `step`: calls that store something behind a deferred call, which can go with
-  // this request or with the next one, what a late answer to a former incarnation can bring forward, and
-  // the order of the commands after a restart out of `onPersistRejected`.
+  // Three things are left to `step`: calls that store something while it is not certain whether a request
+  // is underway, a hold at the end of a recovery with late answers in the stash, and the order of the
+  // commands after a restart out of `onPersistRejected`.
   pure def storing(calls: List[Call]): bool = calls.indices().exists(i => calls[i].stored)
   pure def holding(calls: List[Call]): bool = calls.indices().exists(i => calls[i].holds)
   val settledScripts =
-    if (unheard(s).exists(id => not(isStored(s.asked[id]))) or (s.lateAnswers and mine != Set()))
+    if (not(isBusy(s)) and (unheard(s).exists(id => not(isStored(s.asked[id]))) or mine != Set()))
       Scripts.filter(calls => not(storing(calls)))
     else Scripts
   val settledEndings =
-    if (due.exists(told => told.how == "rejected") and waiting.size() > 1) Endings.exclude(Set("restarted"))
+    if (due.exists(told => told.how == "rejected") and s.waiting.size() > 1)
+      Endings.exclude(Set("restarted"))
     else Endings
   action settledStep = any {
     writeBegins,
@@ -649,11 +739,14 @@ module persistence_write_contract {
         all { mayBegin == Set(), outcomeIsTold(settledScripts, settledEndings) },
         actorRestarts,
         actorStops,
-        recoveryEnds(found.filter(n => found.forall(m => n <= m)),
-          Scripts.filter(calls => not(s.lateAnswers and holding(calls)))),
+        recoveryEnds(found.filter(n => found.forall(m => n <= m)), Scripts.filter(calls =>
+          not(holding(calls)) or s.late.forall(id => not(isAnsweredAbout(s, id))))),
       },
     },
-    all { quiet, not(s.recovering), any { commandArrives, userStopsActor, writeSucceeds, writeFails } },
+    all {
+      quiet, not(s.recovering),
+      any { commandArrives, userStopsActor, siblingFails, writeSucceeds, writeFails },
+    },
   }
 
   val invariant = contractHolds(s, quiet)
@@ -662,16 +755,20 @@ module persistence_write_contract {
   val isAwake = verdict == "none" and not(s.observed.stopped)
   val nextInLine = unheard(s).filter(id => id == nextOutcome(s))
 
-  action beginBugIgnoresHold = all {
-    isAwake, not(s.recovering), mustWait(s), waiting != Set(),
-    end(handle(s, s.observed.handled.length(), List())),
+  action beginBugIgnoresHold = {
+    nondet command = s.waiting.filter(n => s.waiting.forall(m => n <= m)).oneOf()
+    all { isAwake, not(s.recovering), mustWait(s), end(handle(s, command, List())) }
   }
   action beginBugNewestFirst = all {
-    isAwake, not(mustWait(s)), waiting.size() > 1, end(handle(s, s.sent - 1, List())),
+    isAwake, not(mustWait(s)), s.waiting.size() > 1, end(handle(s, s.sent - 1, List())),
   }
   action beginBugRepeatsTheLast = all {
     isAwake, not(mustWait(s)), s.observed.handled.length() > 0,
     end(handle(s, s.observed.handled[s.observed.handled.length() - 1], List())),
+  }
+  action beginBugFallsAsleep = {
+    nondet command = mayBegin.oneOf()
+    all { s' = handle(s, command, List()), verdict' = "asleep" }
   }
   // Commands wait for `persistAsync` as they do for `persist`.
   action beginBugAsyncHolds = {
@@ -725,11 +822,7 @@ module persistence_write_contract {
   }
 
   action writeBugSecondWrite =
-    all { unwritten.length() > 0, mine != Set(), change(beginWrite(s, requestOf(unwritten))) }
-  action writeBugAfterAFailure = all {
-    unwritten.length() > 0, s.failed.exists(write => write >= s.since.asked),
-    change(beginWrite(s, requestOf(unwritten))),
-  }
+    all { unwritten.length() > 0, isBusy(s), change(beginWrite(s, requestOf(unwritten))) }
   action writeBugSplitsTheUnit = all {
     mayWrite, unwritten.length() > 1, unwritten[1].unit == unwritten[0].unit,
     change(beginWrite(s, requestOf(List(unwritten.head())))),
@@ -763,8 +856,8 @@ module persistence_write_contract {
     all { verdict == "restarted", not(handedOver(s)), end(restart(s)) }
   // A restart empties the stash.
   action restartBugDropsTheCommands =
-    all { verdict == "restarted", handedOver(s), waiting != Set(), end(toDeadLetters(restart(s), waiting)) }
-  action stopBugDropsTheCommands = all { mustStop, handedOver(s), waiting != Set(), end(stop(s)) }
+    all { verdict == "restarted", s.waiting != Set(), end(toDeadLetters(restart(s), s.waiting)) }
+  action stopBugDropsTheCommands = all { mustStop, handedOver(s), s.waiting != Set(), end(stop(s)) }
 
   // Steps of the runs below, with the calls that the handler makes.
   action starts(calls: List[Call]): bool = recoveryEnds(Set(0), Set(calls))
@@ -773,6 +866,7 @@ module persistence_write_contract {
   action hears(calls: List[Call]): bool = outcomeIsTold(Set(calls), Set("returned"))
   action answers(write: int, units: Set[int]): bool =
     all { write.in(s.open), change(answerWrite(s, write, units)) }
+  action fails(write: int): bool = all { write.in(s.open), change(failWrite(s, write)) }
   pure def handled(id: int, sender: int): Told = { id: id, how: "handled", sender: sender }
 
   run commandsWaitForPersistTest =
@@ -804,6 +898,16 @@ module persistence_write_contract {
       .then(hears(List())).then(hears(List())).then(hears(List()))
       .expect(invariant and quiet and
         s.observed.told == List(handled(0, 0), handled(1, 1), handled(2, 1), handled(3, 2)))
+
+  run deferredWaitsForTheNextWriteTest =
+    init.then(starts(List())).then(commandArrives).then(handles(List(persistAsync))).then(writeBegins)
+      .then(commandArrives).then(handles(List(deferAsync)))
+      .then(commandArrives).then(handles(List(persistAsync)))
+      .then(answers(0, Set())).then(writeBegins).then(hears(List()))
+      .expect(invariant and quiet and s.observed.told == List(handled(0, 0)))
+      .then(answers(2, Set())).then(hears(List())).then(hears(List()))
+      .expect(invariant and quiet and
+        s.observed.told == List(handled(0, 0), handled(1, 1), handled(2, 2)))
 
   run deferredRunsWithinTheTurnTest =
     init.then(starts(List(deferAsync))).then(commandArrives).then(handles(List(defer)))
@@ -844,7 +948,7 @@ module persistence_write_contract {
     init.then(starts(List())).then(commandArrives).then(commandArrives)
       .then(handlesAnd(List(persistAsync), "restarted"))
       .expect(not(handedOver(s))).then(writeBegins).then(actorRestarts)
-      .expect(invariant and s.lateAnswers and s.observed.entries.length() == 1)
+      .expect(invariant and s.slots == 2 and s.observed.entries.length() == 1)
       .then(starts(List())).then(answers(0, Set())).then(handles(List()))
       .expect(invariant and quiet and s.observed.handled == List(0, 1) and s.observed.told == List())
 
@@ -878,13 +982,31 @@ module persistence_write_contract {
       .then(change(handle(s, 2, List()))).then(change(handle(s, 1, List())))
       .expect(invariant and quiet and s.observed.handled == List(0, 2, 1))
 
+  run restartFromOutsideChangesTheOrderTest =
+    init.then(starts(List())).then(commandArrives).then(handles(List(persist))).then(writeBegins)
+      .then(commandArrives).then(commandArrives).then(answers(0, Set())).then(hears(List()))
+      .then(siblingFails).then(starts(List()))
+      .then(change(handle(s, 2, List()))).then(change(handle(s, 1, List())))
+      .expect(invariant and quiet and s.observed.handled == List(0, 2, 1))
+
+  run restartDuringAHoldKeepsTheOrderTest =
+    init.then(starts(List())).then(commandArrives).then(handles(List(persist))).then(writeBegins)
+      .then(commandArrives).then(commandArrives).then(siblingFails).then(starts(List()))
+      .expect(invariant and mayBegin == Set(1))
+      .then(handles(List())).then(handles(List()))
+      .expect(invariant and quiet and s.observed.handled == List(0, 1, 2))
+
   run lateAnswerLetsASecondWriteGoTest =
     init.then(starts(List())).then(commandArrives).then(handlesAnd(List(persistAsync), "restarted"))
       .then(writeBegins).then(actorRestarts).then(starts(List()))
       .then(commandArrives).then(handles(List(persistAsync))).then(writeBegins)
-      .then(commandArrives).then(handles(List(persistAsync))).then(answers(0, Set())).then(writeBegins)
+      .then(commandArrives).then(handles(List(persistAsync)))
+      .expect(quiet).then(answers(0, Set())).then(writeBegins)
       .expect(invariant and s.open == Set(1, 2) and
         s.observed.entries[0].number == s.observed.entries[1].number)
+      .then(answers(1, Set())).then(hears(List())).expect(s.slots == 2)
+      .then(answers(2, Set())).then(hears(List()))
+      .expect(invariant and quiet and s.slots == 1)
 
   run answerWaitsForTheFormerIncarnationTest =
     init.then(starts(List())).then(commandArrives).then(handlesAnd(List(persistAsync), "restarted"))
@@ -907,6 +1029,13 @@ module persistence_write_contract {
       .then(beginBugIgnoresHold)
       .expect(commandsInOrder(s) and not(holdObeyed(s)))
 
+  // The same after a restart out of `onPersistRejected`, which has changed the order.
+  run beginBugIgnoresHoldAfterARestartTest =
+    init.then(starts(List(persist))).then(writeBegins).then(commandArrives).then(commandArrives)
+      .then(answers(0, Set(0))).then(outcomeIsTold(Set(List()), Set("restarted"))).then(actorRestarts)
+      .then(starts(List())).then(change(handle(s, 1, List(persist)))).then(beginBugIgnoresHold)
+      .expect(commandsInOrder(s) and not(holdObeyed(s)))
+
   run beginBugIgnoresTheFailureTest =
     init.then(starts(List())).then(commandArrives).then(handles(List(persistAsync))).then(writeBegins)
       .then(writeFails).then(hears(List())).then(commandArrives).then(beginBugIgnoresHold)
@@ -914,6 +1043,35 @@ module persistence_write_contract {
 
   run beginBugNewestFirstTest =
     init.then(starts(List())).then(commandArrives).then(commandArrives).then(beginBugNewestFirst)
+      .expect(holdObeyed(s) and not(commandsInOrder(s)))
+
+  // A restart moves one command behind the others, which keep their order, and none is forgotten.
+  run beginBugNewestFirstAfterARejectionTest =
+    init.then(starts(List(persist))).then(writeBegins)
+      .then(commandArrives).then(commandArrives).then(commandArrives)
+      .then(answers(0, Set(0))).then(outcomeIsTold(Set(List()), Set("restarted"))).then(actorRestarts)
+      .then(starts(List())).then(beginBugNewestFirst)
+      .expect(holdObeyed(s) and not(commandsInOrder(s)))
+
+  run beginBugNewestFirstAfterAnotherChildFailedTest =
+    init.then(starts(List(persist))).then(writeBegins)
+      .then(commandArrives).then(commandArrives).then(commandArrives)
+      .then(answers(0, Set())).then(hears(List())).then(siblingFails)
+      .then(starts(List())).then(beginBugNewestFirst)
+      .expect(holdObeyed(s) and not(commandsInOrder(s)))
+
+  run beginBugFallsAsleepTest =
+    init.then(starts(List(persist))).then(writeBegins).then(commandArrives).then(commandArrives)
+      .then(answers(0, Set(0))).then(outcomeIsTold(Set(List()), Set("restarted"))).then(actorRestarts)
+      .then(starts(List())).then(beginBugFallsAsleep)
+      .expect(commandsInOrder(s) and not(nothingWaitsForADriver(s, quiet)))
+
+  // Commands that a late answer keeps in the stash keep their order as well.
+  run beginBugNewestFirstInTheStashTest =
+    init.then(starts(List())).then(commandArrives).then(commandArrives).then(commandArrives)
+      .then(handlesAnd(List(persistAsync), "restarted")).then(writeBegins).then(actorRestarts)
+      .then(answers(0, Set())).then(starts(List(persist))).then(writeBegins).then(answers(1, Set()))
+      .then(hears(List())).expect(contractHolds(s, true) and s.strays).then(beginBugNewestFirst)
       .expect(holdObeyed(s) and not(commandsInOrder(s)))
 
   run beginBugRepeatsTheLastTest =
@@ -939,6 +1097,13 @@ module persistence_write_contract {
     init.then(starts(List())).then(commandArrives).then(handles(List(persist))).then(writeBegins)
       .then(tellBugBeforeTheAnswer)
       .expect(handlersInCallOrder(s) and not(toldWhatTheJournalAnswered(s)))
+
+  // A deferred call does not wait for the write behind it.
+  run tellBugDeferredTooEarlyTest =
+    init.then(starts(List())).then(commandArrives).then(handles(List(persistAsync))).then(writeBegins)
+      .then(commandArrives).then(handles(List(deferAsync, persistAsync))).then(answers(0, Set()))
+      .then(writeBegins).then(hears(List())).expect(invariant).then(tellBugBeforeTheAnswer)
+      .expect(handlersInCallOrder(s) and not(answersInOrder(s)))
 
   run tellBugOvertakesTest =
     init.then(starts(List())).then(commandArrives).then(handlesAnd(List(persistAsync), "restarted"))
@@ -986,8 +1151,32 @@ module persistence_write_contract {
   run writeBugAfterAFailureTest =
     init.then(starts(List())).then(commandArrives).then(handles(List(persistAsync))).then(writeBegins)
       .then(commandArrives).then(handles(List(persistAsync))).then(writeFails)
-      .then(writeBugAfterAFailure)
-      .expect(oneWriteAtATime(s) and not(failureIsTheEnd(s)))
+      .then(writeBugSecondWrite)
+      .expect(writesInCallOrder(s) and not(oneWriteAtATime(s)))
+
+  // The same after a restart. One late answer lets one more request go, and not two.
+  run writeBugTwoForOneLateAnswerTest =
+    init.then(starts(List())).then(commandArrives).then(handlesAnd(List(persistAsync), "restarted"))
+      .then(writeBegins).then(actorRestarts).then(starts(List(persistAsync))).then(writeBegins)
+      .then(commandArrives).then(handles(List(persistAsync))).then(answers(0, Set())).then(writeBegins)
+      .then(commandArrives).then(handles(List(persistAsync))).expect(invariant).then(writeBugSecondWrite)
+      .expect(writesInCallOrder(s) and not(oneWriteAtATime(s)))
+
+  run writeBugBeforeTheLateAnswerTest =
+    init.then(starts(List())).then(commandArrives).then(handlesAnd(List(persistAsync), "restarted"))
+      .then(writeBegins).then(actorRestarts).then(starts(List(persistAsync))).then(writeBegins)
+      .then(fails(1)).then(commandArrives).then(handles(List(persistAsync)))
+      .expect(invariant).then(writeBugSecondWrite)
+      .expect(writesInCallOrder(s) and not(oneWriteAtATime(s)))
+
+  // No answer comes for what never left the actor.
+  run writeBugWithoutALateAnswerTest =
+    init.then(starts(List())).then(commandArrives).then(handles(List(persist))).then(writeBegins)
+      .then(answers(0, Set(0))).then(outcomeIsTold(Set(List(persistAsync)), Set("restarted")))
+      .then(actorRestarts).then(starts(List(persistAsync))).then(writeBegins)
+      .then(commandArrives).then(handles(List(persistAsync)))
+      .expect(invariant).then(writeBugSecondWrite)
+      .expect(writesInCallOrder(s) and not(oneWriteAtATime(s)))
 
   run writeBugSplitsTheUnitTest =
     init.then(starts(List())).then(commandArrives).then(handles(List(persistAll)))
