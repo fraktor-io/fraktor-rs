@@ -14,7 +14,11 @@
 // 1. Carry one more variable, `var s: Contract`, which starts as `start(..)` with the two settings.
 // 2. Tell it what happens, with the functions under "What users do" and "What the hub does", in the
 //    order in which the hub handles it. A step in which nothing of this happens keeps `s`. Pass the
-//    elements and the places that your own hub gives out, never those that `s` expects.
+//    elements and the places that your own hub gives out, never those that `s` expects. A consumer
+//    joins when its registration enters the list of the hub. One step attaches all that one signal
+//    attaches, because Pekko begins with the newest (Hub.scala:655-656 and 922). `heardAll` is yours to
+//    derive: no word of a consumer is on its way to the hub. With `false` the place is checked less
+//    closely.
 // 3. Check `contractHolds(s, quiet)`. `quiet` says that your system has no step left, whatever users
 //    have still to do. Write it from the conditions of your own steps.
 //
@@ -85,8 +89,8 @@
 // - the checks of the two settings (Hub.scala:543-546).
 //
 // How far the checks go. Apalache covers every walk of three steps from `init`, which may start with
-// a consumer in place. `quint run` samples walks of 20 steps. The runs at the end play the longer scenarios
-// and the broken versions.
+// a consumer in place. `quint run` samples walks of 20 steps. The runs at the end play the longer
+// scenarios and the broken versions.
 
 // The contract as pure functions. This is the module to import.
 module broadcast_hub_rules {
@@ -188,7 +192,8 @@ module broadcast_hub_rules {
     producerEnd: if (c.producerEnd == Open) Stopped else c.producerEnd,
   }
 
-  // A consumer joins when its stream starts. It leaves when it cancels or fails, and wants nothing more.
+  // A consumer joins when its registration enters the list of the hub (Hub.scala:917-927). It leaves
+  // when it cancels or fails, and wants nothing more.
   pure def join(c: Contract, who: int): Contract = { ...c, joined: c.joined.union(Set(who)) }
   pure def askFor(c: Contract, who: int, more: int): Contract =
     hear({ ...c, wanted: c.wanted.setBy(who, n => n + more) }, who)
@@ -547,6 +552,14 @@ module broadcast_hub_contract {
       .then(connects).then(hubAsks).then(givesOne).then(deliveryTo(0))
       .then(leaveOf(1)).then(removalOf(1)).then(hubAsks)
       .expect(invariant and quiet and s.observed.producer == Asked)
+
+  // HubSpec.scala:474-485. A consumer that has left does not count.
+  run leaverDoesNotCountForTheStartTest =
+    opened(2, 2).then(connects).then(leaveOf(0)).then(removalOf(0)).then(connects)
+      .expect(invariant and quiet and s.observed.producer == NotAsked)
+      .then(connects).then(hubAsks).then(givesOne)
+      .then(askOf(1, 1)).then(deliveryTo(1)).then(askOf(2, 1)).then(deliveryTo(2))
+      .expect(invariant and s.observed.received == got(1, List(0)).union(got(2, List(0))))
 
   // HubSpec.scala:537-550.
   run slowestLimitsTheProducerTest =

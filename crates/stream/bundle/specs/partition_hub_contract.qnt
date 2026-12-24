@@ -16,7 +16,7 @@
 // 2. Tell it what happens, with the functions under "What users do" and "What the hub does", in the
 //    order in which the hub handles it. A step in which nothing of this happens keeps `s`. Pass the
 //    elements that your own queues give out and the queue sizes that your own hub shows, never those
-//    that `s` expects.
+//    that `s` expects. A consumer joins when its registration enters the list of the hub.
 // 3. Check `contractHolds(s, quiet)`. `quiet` says that your system has no step left, whatever users
 //    have still to do. Write it from the conditions of your own steps.
 //
@@ -44,11 +44,11 @@
 //   there is one: Hub.scala:1361-1368, 1391-1398 and 1537-1567, HubSpec.scala:865-898.
 // - `bufferLimitsTheProducer`. The producer is asked only while fewer than `bufferSize` elements wait
 //   in total: Hub.scala:1038-1039 and 1344-1346, stream-dynamic.md:208-210, HubSpec.scala:932-973. It
-//   is asked again, if there is room, after each element that it gave, when a consumer has to wait, when
-//   a consumer is attached, and when one leaves others behind: Hub.scala:1339-1342 and 1391-1429 (code).
-//   When the last one leaves a full buffer, the next consumer has to come first: Hub.scala:1426-1427
-//   (code). `startAfterNrOfConsumers` holds the producer back until that many are attached, once:
-//   Hub.scala:1335-1336 and 1411-1420.
+//   is asked again, if there is room, after each element that it gave, when a consumer has to wait,
+//   when a consumer is attached, and when one leaves others behind: Hub.scala:1339-1342 and 1391-1429
+//   (code). When the last one leaves a full buffer, the next consumer has to come first:
+//   Hub.scala:1426-1427 (code). `startAfterNrOfConsumers` holds the producer back until that many are
+//   attached, once: Hub.scala:1335-1336 and 1411-1420.
 // - `newcomersAreAttached`. Consumers may join at any time: Hub.scala:1000-1001,
 //   stream-dynamic.md:208. With one consumer the hub attaches all that have joined by then:
 //   Hub.scala:1403-1409 (code).
@@ -58,8 +58,8 @@
 //   element: Hub.scala:1020-1021 and 1370-1381, HubSpec.scala:895-897 and 927-929. When the producer
 //   fails, each consumer fails, also one that has not asked, and what waits is skipped:
 //   Hub.scala:1019-1020 and 1433-1444, HubSpec.scala:975-1012. A consumer that joins after the end sees
-//   the same end: Hub.scala:1021-1022 and 1521-1531, HubSpec.scala:1014-1053. When the stream of the hub
-//   is stopped, every consumer ends: Hub.scala:1446-1477, HubSpec.scala:1067-1088.
+//   the same end: Hub.scala:1021-1022 and 1521-1531, HubSpec.scala:1014-1053. When the stream of the
+//   hub is stopped, every consumer ends: Hub.scala:1446-1477, HubSpec.scala:1067-1088.
 // - `partitionerFailureEndsTheHub`. When the partitioner throws or names a consumer that is not
 //   attached, the producer is cancelled and every consumer completes at once: Hub.scala:1210-1233 and
 //   1446-1477 (code). Nothing else makes the hub cancel its producer.
@@ -106,8 +106,8 @@
 // - the checks of the settings (Hub.scala:1280-1282).
 //
 // How far the checks go. Apalache covers every walk of three steps from `init`, which may start with
-// a consumer in place. `quint run` samples walks of 20 steps. The runs at the end play the longer scenarios
-// and the broken versions.
+// a consumer in place. `quint run` samples walks of 20 steps. The runs at the end play the longer
+// scenarios and the broken versions.
 
 // The contract as pure functions. This is the module to import.
 module partition_hub_rules {
@@ -239,19 +239,20 @@ module partition_hub_rules {
     producerEnd: if (c.producerEnd == Open) Stopped else c.producerEnd,
   }
 
-  // The answer of the partitioner to the last call. A negative one drops the element. For one that is
-  // neither negative nor an attached consumer, use `failPartitioner`.
-  pure def choose(c: Contract, who: int): Contract = look(
-    if (who < 0) c
-    else {
-      ...c, size: c.size.setBy(who, n => n + 1),
-      chosen: c.chosen.union(Set({ element: c.partitioned - 1, who: who })),
-    }
-  )
+  // The partitioner throws, or the hub does because the choice was a consumer that is not attached.
   pure def failPartitioner(c: Contract): Contract =
     { ...c, partitionerFailed: true, over: Completed }
+  // The answer of the partitioner to the last call. A negative one drops the element.
+  pure def choose(c: Contract, who: int): Contract =
+    if (who < 0) look(c)
+    else if (not(who.in(c.attached))) failPartitioner(c)
+    else look({
+      ...c, size: c.size.setBy(who, n => n + 1),
+      chosen: c.chosen.union(Set({ element: c.partitioned - 1, who: who })),
+    })
 
-  // A consumer joins when its stream starts. It leaves when it cancels or fails, and wants nothing more.
+  // A consumer joins when its registration enters the list of the hub (Hub.scala:1521-1531). It leaves
+  // when it cancels or fails, and wants nothing more.
   pure def join(c: Contract, who: int): Contract = { ...c, joined: c.joined.union(Set(who)) }
   pure def askFor(c: Contract, who: int, more: int): Contract = {
     val after = { ...c, wanted: c.wanted.setBy(who, n => n + more) }
@@ -502,7 +503,7 @@ module partition_hub_contract {
   action partitionerChooses = { nondet who = s.attached.oneOf() routeTo(who) }
   action partitionerDrops = all { canCall, change(choose(called, -1)) }
   action routeToStranger(who: int): bool =
-    all { canCall, not(who.in(s.attached)), change(failPartitioner(called)) }
+    all { canCall, not(who.in(s.attached)), change(choose(called, who)) }
   action partitionerNamesStranger = { nondet who = Consumers.oneOf() routeToStranger(who) }
   action partitionerThrows = all { canCall, change(failPartitioner(called)) }
 
@@ -582,6 +583,15 @@ module partition_hub_contract {
   action routeBugToAnother(who: int, other: int): bool = all {
     canCall, who != other,
     changeTo(choose(called, who), waiting.union(Set({ element: s.partitioned, who: other }))),
+  }
+
+  // The hub drops an element for a consumer that is not attached, and goes on.
+  action routeBugIgnoresStranger = {
+    nondet who = Consumers.exclude(s.attached).oneOf()
+    all {
+      canCall, s' = choose(called, who), waiting' = waiting, halfTaken' = halfTaken,
+      lost' = lost.union(s.attached).union(Set(Producer)),
+    }
   }
 
   action deliverBugOvertakes = {
@@ -725,6 +735,12 @@ module partition_hub_contract {
       .then(leaveOf(1)).then(removalOf(1)).then(arrivesFor(0)).then(hubAsks)
       .expect(invariant and quiet and s.given == 2)
 
+  // A consumer that has left does not count.
+  run leaverDoesNotCountForTheStartTest =
+    opened(2, 2).then(connects).then(leaveOf(0)).then(removalOf(0)).then(connects)
+      .expect(invariant and quiet and s.observed.producer == NotAsked)
+      .then(connects).then(hubAsks).expect(invariant and quiet)
+
   run elementsWaitForTheFirstConsumerTest =
     opened(0, 2).then(hubAsks).then(givesOne).then(hubAsks).then(givesOne)
       .expect(invariant and quiet and s.partitioned == 0)
@@ -858,6 +874,10 @@ module partition_hub_contract {
     opened(2, 1).then(connects).then(connects).then(askOf(1, 1)).then(hubAsks).then(givesOne)
       .then(routeBugToAnother(0, 1)).then(deliveryTo(1))
       .expect(not(elementsGoToTheChosen(s)))
+
+  run routeBugIgnoresStrangerTest =
+    opened(0, 2).then(connects).then(hubAsks).then(givesOne).then(routeBugIgnoresStranger)
+      .expect(quiet and not(partitionerFailureEndsTheHub(s, quiet)) and not(everybodyEnds(s, quiet)))
 
   run deliverBugOvertakesTest =
     opened(0, 2).then(connects).then(arrivesFor(0)).then(arrivesFor(0)).then(askOf(0, 1))

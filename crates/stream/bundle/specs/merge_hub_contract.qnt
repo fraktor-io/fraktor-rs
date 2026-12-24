@@ -14,7 +14,9 @@
 // 1. Carry one more variable, `var s: Contract`, which starts as `start(..)` with the two settings.
 // 2. Tell it what happens, with the functions under "What users do" and "What the hub does". A step in
 //    which nothing of this happens keeps `s`. Pass the elements that your own queue takes and gives
-//    out, never those that `s` expects.
+//    out, never those that `s` expects. When its consumer leaves, tell `leave`. When your hub handles
+//    that, tell `close`, before it cancels anybody. When your hub ends by itself, tell `endWith` as
+//    soon as its consumer sees that, and `close` before it if a producer sees it earlier.
 // 3. Check `contractHolds(s, quiet)`. `quiet` says that your system has no step left, whatever users
 //    have still to do. Write it from the conditions of your own steps.
 //
@@ -64,10 +66,16 @@
 // - The drain begins some time after the call: Hub.scala:245-253, HubSpec.scala:351 and 388. A producer
 //   that joins meanwhile is taken on or refused. `beginDrain` is the moment itself. Users do not see
 //   it, but it lies between the call and the first producer that is refused for it.
+// - The hub ends some time after its consumer has left: Hub.scala:346-348 and 386-397. A producer that
+//   joins meanwhile is asked, and cancelled when the hub ends (run on the published pekko-stream
+//   2.0.0). `close` is the moment itself.
 // - The hub looks at the drain, at its own end and at the buffer when a producer joins, not when it is
-//   told about the producer: Hub.scala:384-400. So what held at any moment since the producer joined can
-//   decide. A producer that is taken on in the moment in which a drain finds nothing more to wait for
-//   is cancelled again, and what it has handed over is lost. `late` holds such producers.
+//   told about the producer: Hub.scala:384-400. So what held at any moment since the producer joined
+//   can decide. A producer that is taken on in the moment in which a drain finds nothing more to wait
+//   for is cancelled again, and what it has handed over is lost. `late` holds such producers, until one
+//   of their elements arrives. The hub looks for that moment only while the consumer waits, or before
+//   any producer has connected: Hub.scala:228-261. At any other time it finds the producer in its queue
+//   and serves it (run on the published pekko-stream 2.0.0).
 // - `maxTotalBufferSize` limits newcomers only. The elements that wait can be more than that:
 //   Hub.scala:94-95 and 385.
 //
@@ -78,8 +86,8 @@
 // - the line in the log when a producer fails (Hub.scala:417-423).
 //
 // How far the checks go. Apalache covers every walk of three steps from `init`, which may start with
-// producers in place. `quint run` samples walks of 20 steps. The runs at the end play the longer scenarios
-// and the broken versions.
+// producers in place. `quint run` samples walks of 20 steps. The runs at the end play the longer
+// scenarios and the broken versions.
 
 // The contract as pure functions. This is the module to import.
 module merge_hub_rules {
@@ -110,9 +118,10 @@ module merge_hub_rules {
     wanted: int,
     consumerGone: bool,
     drainCalled: bool,
-    // What the rules remember. The drain has begun; the producers that the hub has taken on; those of
-    // them that a drain need not wait for.
+    // What the rules remember. The drain has begun; the hub has ended; the producers that the hub has
+    // taken on; those of them that a drain need not wait for.
     draining: bool,
+    closed: bool,
     takenOn: Set[str],
     late: Set[str],
     // Producers that joined after the drain had begun or the hub had ended, and those that since they
@@ -130,12 +139,12 @@ module merge_hub_rules {
     observed: { asking: Set(), cancelled: Set(), received: List(), end: Open },
     perProducer: perProducer, total: total,
     joined: Set(), given: List(), finished: Set(), wanted: 0, consumerGone: false, drainCalled: false,
-    draining: false, takenOn: Set(), late: Set(),
+    draining: false, closed: false, takenOn: Set(), late: Set(),
     tooLate: Set(), foundRoom: Set(), foundReason: Set(),
     room: Map(), delivered: Map(),
   }
 
-  pure def isOver(c: Contract): bool = c.consumerGone or c.observed.end != Open
+  pure def isOver(c: Contract): bool = c.closed or c.observed.end != Open
   pure def waitingFor(c: Contract): int = c.given.length() - c.observed.received.length()
   pure def isFull(c: Contract): bool = c.total > 0 and waitingFor(c) >= c.total
   pure def consumerWaits(c: Contract): bool = c.wanted > c.observed.received.length()
@@ -165,10 +174,13 @@ module merge_hub_rules {
     c.takenOn.exclude(c.late).subseteq(c.finished),
     c.given.indices().forall(i => i < c.observed.received.length() or c.given[i].from.in(c.late)),
   }
+  // The hub notices that only while the consumer waits, or if no producer ever connected.
+  pure def mayComplete(c: Contract): bool =
+    isDrained(c) and (consumerWaits(c) or c.takenOn.subseteq(c.late))
 
-  // What users do. A producer hands over an element only when it is asked. Its end, by completion or by
-  // failure, reaches the hub after the hub has decided about it (Hub.scala:384-400). The hub has ended
-  // when its consumer cancels or fails, or when somebody stops its stream.
+  // What users do. A producer joins before it looks at the state of the hub, and hands over an element
+  // only when it is asked. Its end, by completion or by failure, reaches the hub after the hub has
+  // decided about it (Hub.scala:384-400).
   pure def join(c: Contract, producer: str): Contract = meet({
     ...c,
     joined: c.joined.union(Set(producer)),
@@ -194,8 +206,9 @@ module merge_hub_rules {
   }
 
   pure def askFor(c: Contract, more: int): Contract = { ...c, wanted: c.wanted + more }
+  // The consumer cancels or fails, or somebody stops the stream of the hub. The hub does not know yet.
   pure def leave(c: Contract): Contract =
-    meet({ ...c, consumerGone: true, wanted: c.observed.received.length() })
+    { ...c, consumerGone: true, wanted: c.observed.received.length() }
   pure def callDrain(c: Contract): Contract = { ...c, drainCalled: true }
 
   // What the hub does. It takes a producer on by asking it for the first time.
@@ -203,7 +216,7 @@ module merge_hub_rules {
     ...c,
     takenOn: c.takenOn.union(Set(producer)),
     late:
-      if (isDrained(c) and not(producer.in(c.takenOn))) c.late.union(Set(producer)) else c.late,
+      if (mayComplete(c) and not(producer.in(c.takenOn))) c.late.union(Set(producer)) else c.late,
     observed: { ...c.observed, asking: c.observed.asking.union(Set(producer)) },
   }
 
@@ -220,6 +233,8 @@ module merge_hub_rules {
     val due = count == portion(c)
     meet({
       ...c,
+      // An element shows that the hub knows its producer, and so a drain waits for it.
+      late: c.late.exclude(Set(element.from)),
       delivered: c.delivered.put(element.from, if (due) 0 else count),
       room: if (due) c.room.setBy(element.from, n => n + portion(c)) else c.room,
       observed: { ...c.observed, received: c.observed.received.append(element) },
@@ -227,6 +242,8 @@ module merge_hub_rules {
   }
 
   pure def beginDrain(c: Contract): Contract = meet({ ...c, draining: true })
+  pure def close(c: Contract): Contract = meet({ ...c, closed: true })
+  // The consumer sees the end of the hub.
   pure def endWith(c: Contract, end: End): Contract =
     meet({ ...c, observed: { ...c.observed, end: end } })
 
@@ -253,22 +270,24 @@ module merge_hub_rules {
     quiet implies undecided(c) == Set(),
   }
 
-  // The consumer waits for an element when the hub completes, or no producer ever connected.
   pure def onlyADrainEnds(c: Contract): bool = match c.observed.end {
-    | Open => true
-    | Completed => isDrained(c) and (consumerWaits(c) or c.takenOn.subseteq(c.late))
+    | Open => c.closed implies (c.consumerGone or mayComplete(c))
+    | Completed => mayComplete(c)
     | Failed => false
   }
 
-  pure def drainEnds(c: Contract, quiet: bool): bool = (quiet and not(isOver(c))) implies and {
-    c.drainCalled implies c.draining,
-    not(and {
-      c.draining, connected(c) == Set(), waitingFor(c) == 0, consumerWaits(c) or c.takenOn == Set(),
-    }),
+  pure def drainEnds(c: Contract, quiet: bool): bool = quiet implies and {
+    c.closed implies (c.consumerGone or c.observed.end != Open),
+    not(isOver(c)) implies and {
+      c.drainCalled implies c.draining,
+      not(and {
+        c.draining, connected(c) == Set(), waitingFor(c) == 0, consumerWaits(c) or c.takenOn == Set(),
+      }),
+    },
   }
 
   pure def everyProducerIsReleased(c: Contract, quiet: bool): bool =
-    (quiet and isOver(c)) implies
+    (quiet and (isOver(c) or c.consumerGone)) implies
       c.joined.forall(p => p.in(c.finished) or p.in(c.observed.cancelled))
 
   pure def contractHolds(c: Contract, quiet: bool): bool = and {
@@ -291,8 +310,8 @@ module merge_hub_contract {
 
   var s: Contract
   var waiting: List[Element]
-  // Producers of which this system has lost track, or "drain" for the call. Only a broken version loses
-  // one.
+  // Producers of which this system has lost track, "drain" for the call, or "consumer" for its leaving.
+  // Only a broken version loses one.
   var lost: Set[str]
 
   // Some producers are connected from the start, so that a few steps lead to every kind of end.
@@ -317,16 +336,19 @@ module merge_hub_contract {
   val canBeginDrain = and {
     s.drainCalled, not(s.draining), not(isOver(s)), not("drain".in(lost)),
   }
-  val canComplete = and {
-    s.draining, not(isOver(s)), waiting.length() == 0,
-    connected(s) == Set() and s.takenOn.intersect(lost) == Set(),
+  val isDrainedNow = and {
+    s.draining, waiting.length() == 0, connected(s) == Set() and s.takenOn.intersect(lost) == Set(),
     consumerWaits(s) or s.takenOn == Set(),
   }
+  val canComplete = and {
+    s.observed.end == Open, not(s.consumerGone), not("consumer".in(lost)), s.closed or isDrainedNow,
+  }
+  val canClose = s.consumerGone and not(isOver(s)) and not("consumer".in(lost))
   val canCancel =
     if (isOver(s)) s.joined.exclude(s.finished).exclude(s.observed.cancelled).exclude(lost) else Set()
   val quiet = and {
     newcomers == Set(), canAsk == Set(), canCancel == Set(),
-    not(canDeliver), not(canBeginDrain), not(canComplete),
+    not(canDeliver), not(canBeginDrain), not(canComplete), not(canClose),
   }
 
   action change(after: Contract, left: List[Element]): bool =
@@ -345,6 +367,7 @@ module merge_hub_contract {
   action hubDelivers = all { canDeliver, change(deliver(s, waiting.head()), waiting.tail()) }
   action drainBegins = all { canBeginDrain, change(beginDrain(s), waiting) }
   action hubCompletes = all { canComplete, change(endWith(s, Completed), waiting) }
+  action hubCloses = all { canClose, change(close(s), List()) }
   action release(p: str): bool = all { p.in(canCancel), change(cancel(s, p), waiting) }
   action hubCancels = { nondet p = canCancel.oneOf() release(p) }
 
@@ -361,25 +384,26 @@ module merge_hub_contract {
   action producerCompletes = { nondet p = connected(s).oneOf() finishOf(p) }
   action producerFails = { nondet p = connected(s).oneOf() finishOf(p) }
 
-  action askOf(more: int): bool = all { not(isOver(s)), change(askFor(s, more), waiting) }
+  val consumerIsThere = not(isOver(s)) and not(s.consumerGone)
+  action askOf(more: int): bool = all { consumerIsThere, change(askFor(s, more), waiting) }
   action consumerAsks =
     all { s.wanted <= MaxElements, nondet more = Set(1, 2).oneOf() askOf(more) }
-  action consumerCancels = all { not(isOver(s)), change(leave(s), List()) }
-  action consumerFails = all { not(isOver(s)), change(leave(s), List()) }
-  action hubIsStopped = all { not(isOver(s)), change(leave(s), List()) }
+  action consumerCancels = all { consumerIsThere, change(leave(s), waiting) }
+  action consumerFails = all { consumerIsThere, change(leave(s), waiting) }
+  action hubIsStopped = all { consumerIsThere, change(leave(s), waiting) }
 
   action drainIsCalled = all { not(s.drainCalled), change(callDrain(s), waiting) }
 
   // The choices are nested, so that few of the random walks end soon.
   action step = any {
-    hubTakesOn, hubRefuses, hubAsks, hubDelivers, drainBegins, hubCompletes, hubCancels,
+    hubTakesOn, hubRefuses, hubAsks, hubDelivers, drainBegins, hubCompletes, hubCloses, hubCancels,
     producerJoins, producerGives, any { producerCompletes, producerFails }, consumerAsks,
     any { drainIsCalled, any { consumerCancels, consumerFails, hubIsStopped } },
   }
 
   // The part of `step` with one possible outcome: users act only when the hub has no step left.
   action settledStep = any {
-    hubTakesOn, hubRefuses, hubAsks, hubDelivers, drainBegins, hubCompletes, hubCancels,
+    hubTakesOn, hubRefuses, hubAsks, hubDelivers, drainBegins, hubCompletes, hubCloses, hubCancels,
     all {
       quiet,
       any {
@@ -481,6 +505,18 @@ module merge_hub_contract {
     not(consumerWaits(s)), change(endWith(s, Completed), waiting),
   }
 
+  // The hub has taken a producer on in time and ends as if it had not.
+  action drainBugOverlooksNewcomer = all {
+    s.draining, not(isOver(s)), connected(s) != Set(), waiting.length() > 0, consumerWaits(s),
+    change(endWith(s, Completed), List()),
+  }
+
+  // The hub has ended, and its consumer never hears of it.
+  action completeBugIsNotTold = all { canComplete, changeAndLose(close(s), "consumer") }
+
+  action closeBugWithoutReason = all { consumerIsThere, change(close(s), List()) }
+  action closeBugIsNotNoticed = all { canClose, changeAndLose(s, "consumer") }
+
   action endBugForgetsProducer = { nondet p = canCancel.oneOf() changeAndLose(s, p) }
 
   pure def a(n: int): Element = { from: "a", nth: n }
@@ -503,7 +539,8 @@ module merge_hub_contract {
       .then(giveOf("a")).then(askAgain("a")).then(giveOf("a")).then(askAgain("a")).then(giveOf("a"))
       .expect(invariant and quiet and s.observed.asking == Set())
       .then(askOf(1)).then(hubDelivers).expect(invariant and quiet and s.observed.asking == Set())
-      .then(askOf(1)).then(hubDelivers).then(askAgain("a")).then(giveOf("a")).then(askAgain("a")).then(giveOf("a"))
+      .then(askOf(1)).then(hubDelivers)
+      .then(askAgain("a")).then(giveOf("a")).then(askAgain("a")).then(giveOf("a"))
       .expect(invariant and quiet and s.observed.asking == Set())
       .then(askOf(1)).then(hubDelivers).expect(invariant and quiet and s.observed.asking == Set())
       .then(askOf(1)).then(hubDelivers).then(askAgain("a"))
@@ -514,7 +551,8 @@ module merge_hub_contract {
     opened(2, 1).then(connects("a")).then(giveOf("a")).then(joinOf("b")).then(refuse("b"))
       .expect(invariant and s.observed.cancelled == Set("b"))
       .then(askAgain("a")).then(giveOf("a")).expect(invariant and quiet)
-      .then(askOf(2)).then(hubDelivers).then(hubDelivers).then(joinOf("c")).then(takeOn("c")).then(askAgain("a"))
+      .then(askOf(2)).then(hubDelivers).then(hubDelivers)
+      .then(joinOf("c")).then(takeOn("c")).then(askAgain("a"))
       .expect(invariant and quiet and s.observed.asking == Set("a", "c"))
 
   // HubSpec.scala:308-319.
@@ -544,7 +582,8 @@ module merge_hub_contract {
   run drainRefusesNewcomersTest =
     opened(1, 0).then(connects("a")).then(askOf(1)).then(drainIsCalled).then(drainBegins)
       .then(joinOf("b")).then(refuse("b"))
-      .expect(invariant and quiet and s.observed.cancelled == Set("b") and s.observed.asking == Set("a"))
+      .expect(invariant and quiet and
+        s.observed.cancelled == Set("b") and s.observed.asking == Set("a"))
 
   // HubSpec.scala:410-418.
   run unusedHubCompletesAtOnceTest =
@@ -555,17 +594,37 @@ module merge_hub_contract {
     opened(1, 0).then(drainIsCalled).then(joinOf("a")).then(takeOn("a")).then(drainBegins)
       .expect(invariant and quiet and s.observed.asking == Set("a"))
 
-  // The hub looked for the drain before it began and enters the producer after the drain has looked.
+  // The producer looked for the drain before it began, and registers after the hub has looked for
+  // producers. The hub does that when the drain begins, if none ever connected or the consumer waits.
   run newcomerAfterTheLastLookTest =
     opened(1, 0).then(drainIsCalled).then(joinOf("a")).then(drainBegins)
       .then(change(ask(s, "a"), waiting)).then(change(endWith(s, Completed), waiting))
       .expect(invariant and not(quiet) and s.late == Set("a"))
       .then(release("a")).expect(invariant and quiet)
 
+  run newcomerWhileTheConsumerWaitsTest =
+    opened(1, 0).then(connects("a")).then(askOf(1)).then(finishOf("a")).then(drainIsCalled)
+      .then(joinOf("b")).then(drainBegins).then(change(ask(s, "b"), waiting)).then(giveOf("b"))
+      .then(change(endWith(s, Completed), List()))
+      .expect(invariant and s.late == Set("b"))
+
+  // The consumer has left, and the hub does not know it yet.
+  run newcomerBeforeTheEndTest =
+    opened(1, 0).then(consumerCancels).then(joinOf("a")).then(takeOn("a")).then(hubCloses)
+      .expect(invariant and not(quiet))
+      .then(release("a")).expect(invariant and quiet)
+
+  // A producer may see the end of the hub before the consumer does.
+  run producerSeesTheEndFirstTest =
+    opened(1, 0).then(drainIsCalled).then(joinOf("a")).then(drainBegins)
+      .then(change(ask(s, "a"), waiting)).then(change(close(s), waiting)).then(release("a"))
+      .expect(invariant and not(quiet))
+      .then(hubCompletes).expect(invariant and quiet)
+
   // HubSpec.scala:56-63 and 75-100.
   run endReleasesEveryProducerTest =
     opened(1, 0).then(connects("a")).then(connects("b")).then(finishOf("b")).then(consumerCancels)
-      .expect(not(quiet))
+      .expect(not(quiet)).then(hubCloses).expect(not(quiet))
       .then(release("a")).expect(invariant and quiet and s.observed.cancelled == Set("a"))
       .then(joinOf("c")).then(refuse("c"))
       .expect(invariant and quiet and s.observed.cancelled == Set("a", "c"))
@@ -616,7 +675,7 @@ module merge_hub_contract {
       .expect(not(newcomersAreDecided(s, quiet)))
 
   run joinBugTakenOnAfterTheEndTest =
-    opened(1, 0).then(consumerCancels).then(joinOf("a")).then(joinBugTakenOnTooLate)
+    opened(1, 0).then(consumerCancels).then(hubCloses).then(joinOf("a")).then(joinBugTakenOnTooLate)
       .expect(not(newcomersAreDecided(s, quiet)))
 
   run joinBugIgnoresTotalTest =
@@ -654,7 +713,35 @@ module merge_hub_contract {
       .then(drainBugCompletesUnasked)
       .expect(not(onlyADrainEnds(s)))
 
+  // The hub has asked `b` before the consumer asked again, so `b` is in its queue.
+  run drainBugOverlooksNewcomerTest =
+    opened(1, 0).then(connects("a")).then(giveOf("a")).then(askOf(1)).then(hubDelivers)
+      .then(finishOf("a")).then(drainIsCalled).then(joinOf("b")).then(drainBegins)
+      .then(change(ask(s, "b"), waiting)).then(giveOf("b")).then(askOf(1))
+      .then(drainBugOverlooksNewcomer)
+      .expect(not(onlyADrainEnds(s)))
+
+  // The hub serves a newcomer that came late, and then ends as if it did not know it.
+  run drainBugForgetsNewcomerTest =
+    opened(1, 0).then(connects("a")).then(askOf(2)).then(finishOf("a")).then(drainIsCalled)
+      .then(joinOf("b")).then(drainBegins).then(change(ask(s, "b"), waiting))
+      .then(giveOf("b")).then(hubDelivers).then(askAgain("b")).then(giveOf("b"))
+      .expect(invariant).then(drainBugOverlooksNewcomer)
+      .expect(not(onlyADrainEnds(s)))
+
+  run completeBugIsNotToldTest =
+    opened(1, 0).then(drainIsCalled).then(drainBegins).then(completeBugIsNotTold)
+      .expect(quiet and not(drainEnds(s, quiet)))
+
+  run closeBugWithoutReasonTest =
+    opened(1, 0).then(connects("a")).then(closeBugWithoutReason)
+      .expect(not(onlyADrainEnds(s)))
+
+  run closeBugIsNotNoticedTest =
+    opened(1, 0).then(connects("a")).then(consumerCancels).then(closeBugIsNotNoticed)
+      .expect(quiet and not(everyProducerIsReleased(s, quiet)))
+
   run endBugForgetsProducerTest =
-    opened(1, 0).then(connects("a")).then(consumerCancels).then(endBugForgetsProducer)
+    opened(1, 0).then(connects("a")).then(consumerCancels).then(hubCloses).then(endBugForgetsProducer)
       .expect(quiet and not(everyProducerIsReleased(s, quiet)))
 }
