@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // spec-kind: impl
 // The mailbox of one actor and the dispatcher that schedules it on a pool of
 // worker threads (docs/design/issue-234-multithread-executor.md, section 5).
@@ -24,9 +25,6 @@
 // - One fetch_or sets the scheduled bit, also in a mailbox that has just
 //   closed, where the bit means nothing. Pekko's compare-and-set leaves a
 //   closed status alone.
-// - A run that unwinds puts the system messages that it has not handled back on
-//   their list
-//   (docs/pekko-differences/2440-system-messages-kept-on-unwind.yaml).
 // - After a fatal failure, the end of the system closes the mailboxes that are
 //   still open (closeOutside). A mailbox and its actor refer to each other, and
 //   only a close frees them. In Pekko the garbage collector does that, and only
@@ -176,6 +174,8 @@
 //   quint run --backend=typescript --invariant=invariant --max-steps=60 \
 //     --max-samples=20000 crates/actor/bundle/specs/mailbox_scheduling.qnt
 module mailbox_scheduling {
+  import mailbox_scheduling_rules as contract from "../boundary/mailbox_scheduling_boundary"
+
   pure val SENDERS = Set("s1", "s2")
   pure val WORKERS = Set("w1", "w2")
   // Who sends system messages from outside the actor (another actor or the system).
@@ -273,6 +273,16 @@ module mailbox_scheduling {
   var senders: str -> Sender
   // The controllers and the parent.
   var regs: str -> Registrant
+  var seen: contract::Contract
+
+  pure def track(c: contract::Contract, wk: str -> Worker, s: State): contract::Contract =
+    contract::observe(
+      c,
+      WORKERS.filter(w => Set(Running, Invoking, Finishing).contains(wk.get(w).phase)).size() > 1,
+      WORKERS.exists(w => wk.get(w).phase == Invoking and s.closed),
+      WORKERS.exists(w => wk.get(w).phase == Invoking and s.suspendCount > 0),
+      s.foreignCallUnderLock or s.reentryUnderLock,
+    )
 
   // Mailbox.canBeScheduledForExecution: an open mailbox runs for any message,
   // a suspended one only for a system message, a closed one never.
@@ -399,7 +409,9 @@ module mailbox_scheduling {
   // An open mailbox keeps the actor: in its slot or with the run.
   val openMailboxKeepsTheActor = not(st.closed) implies Set(InSlot, WithRun).contains(st.cell)
 
-  val invariant = atMostOneRunner and scheduledMatchesTheRun and noStrandedMessage and noInvokeWhileSuspended
+  invariant contractKept = contract::contractHolds(seen)
+
+  val invariant = contractKept and atMostOneRunner and scheduledMatchesTheRun and noStrandedMessage and noInvokeWhileSuspended
     and noInvokeAfterClose and closedHoldsNothing and throughputRespected and messagesConserved
     and systemMessagesConserved and submittedWithWorkOrStaleRead and settledMeansIdle and systemBeforeNormal
     and noSystemSinceDrain and lossOnlyWhenFatal
@@ -420,6 +432,7 @@ module mailbox_scheduling {
     workers' = WORKERS.mapBy(_ => { phase: Free, batch: 0, drained: false, drainMark: 0, drain: DNone, sawWork: false }),
     senders' = SENDERS.mapBy(_ => { phase: SReady, left: SENDS_PER_SENDER, sawWork: false }),
     regs' = CONTROLLERS.union(Set(PARENT)).mapBy(_ => { phase: RIdle, sawWork: false }),
+    seen' = contract::fresh,
   }
 
   action init = initWith(Fixed)
@@ -432,6 +445,7 @@ module mailbox_scheduling {
     workers' = workers,
     regs' = regs,
     mode' = mode,
+    seen' = track(seen, workers, after),
   }
 
   // ActorRef.tell. The fixed mailbox checks `closed` and enqueues under one
@@ -484,6 +498,7 @@ module mailbox_scheduling {
     senders' = senders,
     regs' = regs,
     mode' = mode,
+    seen' = track(seen, workers, after),
   }
 
   action setReg(r: str, phase: RegPhase, sawWork: bool, after: State): bool = all {
@@ -492,6 +507,7 @@ module mailbox_scheduling {
     workers' = workers,
     senders' = senders,
     mode' = mode,
+    seen' = track(seen, workers, after),
   }
 
   // systemEnqueue, which does not wait for a close that holds the gate; then
@@ -543,12 +559,16 @@ module mailbox_scheduling {
 
   // ---- workers -----------------------------------------------------------
 
-  action setWorkerTo(w: str, wk: Worker, after: State): bool = all {
-    workers' = workers.set(w, wk),
-    st' = after,
-    senders' = senders,
-    regs' = regs,
-    mode' = mode,
+  action setWorkerTo(w: str, wk: Worker, after: State): bool = {
+    val nextWorkers = workers.set(w, wk)
+    all {
+      workers' = nextWorkers,
+      st' = after,
+      senders' = senders,
+      regs' = regs,
+      mode' = mode,
+      seen' = track(seen, nextWorkers, after),
+    }
   }
 
   action setWorker(w: str, phase: WorkerPhase, batch: int, after: State): bool =
@@ -753,13 +773,14 @@ module mailbox_scheduling {
   }
 
   // A system message panics with no catcher while the run empties the system
-  // queue: that message is lost with its effect, the rest stay queued.
+  // queue: that message and the remaining messages of the taken batch are lost,
+  // matching Pekko's local-variable batch (`Mailbox.scala:305-318`).
   action panicSystem(w: str): bool = all {
     phaseOf(w) == Running,
     not(st.closed),
     workers.get(w).drain == DDraining,
     st.sys.length() > 0,
-    unwind(w, { ...st, sys: st.sys.tail(), sysLostToFatal: st.sysLostToFatal + 1 }),
+    unwind(w, { ...st, sys: [], sysLostToFatal: st.sysLostToFatal + st.sys.length() }),
   }
 
   // A system message fails under the catcher (systemInvoke catches each one).
@@ -1047,14 +1068,13 @@ module mailbox_scheduling {
       .then(finishRegister("w1")).then(finishFetchOr("w1"))
       .expect(st.submitted == 1 and st.scheduled and st.lostToFatal == 1 and st.queue == 1 and st.fatal and invariant)
 
-  // A panic in the middle of the system messages leaves the rest to the next
-  // run, which handles them before any normal message.
-  run panicInTheDrainLeavesTheRestToTheNextRunTest =
+  // A panic in the middle of the system messages drops the remainder of the
+  // taken batch, matching Pekko (`Mailbox.scala:305-318`).
+  run panicInTheDrainDropsTheRestOfTheBatchTest =
     initWith(Fixed).then(control("c1", Resume)).then(control("c2", Suspend)).then(regRead("c1")).then(regFetchOr("c1"))
       .then(take("w1")).then(beginDrain("w1")).then(panicSystem("w1"))
-      .then(finishRegister("w1")).then(finishFetchOr("w1"))
-      .expect(st.sys.length() == 1 and st.submitted == 1 and invariant)
-      .then(take("w2")).then(drainDone("w2")).fail()
+      .then(finishRegister("w1"))
+      .expect(st.sys.length() == 0 and st.sysLostToFatal == 2 and st.submitted == 0 and st.fatal and invariant)
 
   // A Resume lost to a panic with no catcher leaves the actor suspended, but
   // the mailbox is not settled: the system owes its termination, which closes

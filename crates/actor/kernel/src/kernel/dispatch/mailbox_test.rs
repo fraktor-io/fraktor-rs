@@ -32,7 +32,6 @@ use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::RunOutcome;
-use crate::kernel::dispatch::mailbox::SystemBatchGuard;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::RunLimits;
@@ -214,12 +213,9 @@ fn check(ops: &[Op], shared: bool) {
         }
       },
       | Op::SystemTake(member) => {
-        // A run that handles one message and leaves the rest of its batch.
-        let mut batch = SystemBatchGuard::new(&members[member]);
-        batch.refill();
-        if batch.next_message().is_some() {
-          tally.system_handled[member] += 1;
-        }
+        // A run drains the waiting batch of system messages.
+        let batch = members[member].system.take().reversed();
+        tally.system_handled[member] += batch.count();
       },
       | Op::Close(member) => {
         let was_closed = members[member].is_closed();

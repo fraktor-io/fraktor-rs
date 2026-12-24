@@ -33,7 +33,6 @@ mod run_outcome;
 mod run_ref;
 mod run_report;
 mod status;
-mod system_batch_guard;
 mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
@@ -76,12 +75,14 @@ pub(crate) use run_outcome::RunOutcome;
 pub(crate) use run_ref::RunRef;
 pub(crate) use run_report::RunReport;
 pub(crate) use status::MailboxStatus;
-use system_batch_guard::SystemBatchGuard;
 use waiting_run::WaitingRun;
 
 #[cfg(test)]
 #[path = "mailbox_test.rs"]
 mod tests;
+
+#[cfg(test)]
+mod system_message_list_mbt_test;
 
 /// The mailbox of one actor: its lock-free status word, its atomic cell slot,
 /// its queue of normal messages, its lock-free list of system messages, and its
@@ -995,23 +996,26 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Handles every waiting system message (Pekko's
   /// `processAllSystemMessages`, `Mailbox.scala:303-347`). The run takes the
-  /// whole list at once and handles its messages in the order they came.
-  /// Messages sent meanwhile wait on the list and form the next batch, which
-  /// the run takes before the next normal message.
+  /// whole list at once into a local batch and handles its messages in the
+  /// order they came. Messages sent meanwhile wait on the list and form the
+  /// next batch, which the run takes before the next normal message.
   ///
   /// When the mailbox closes meanwhile, the close hands over what the list
   /// holds, and the run then hands the rest of its batch to the cell's closed
-  /// route, one message at a time and in order, instead of invoking it. A call
-  /// that unwinds leaves the rest with the guard, which puts it back ahead of
-  /// newer arrivals.
+  /// route, one message at a time and in order, instead of invoking it. If a
+  /// call unwinds, the remaining messages in the local batch are dropped as in
+  /// Pekko (`Mailbox.scala:305-318`), while any newer messages that arrived on
+  /// the list stay for the next run.
   pub(crate) fn process_all_system_messages(&self, cell: &mut C, env: &mut C::Env<'_>) {
-    let mut batch = SystemBatchGuard::new(self);
-    loop {
-      batch.refill();
-      let Some(message) = batch.next_message() else { break };
+    let mut batch = self.system.take().reversed();
+    while !self.status.is_closed() {
+      let Some(message) = batch.next() else { break };
       cell.system_invoke(env, self, message);
+      if batch.is_empty() && !self.status.is_closed() {
+        batch = self.system.take().reversed();
+      }
     }
-    for message in batch.into_rest() {
+    for message in batch {
       cell.route_closed_system_message(env, self, message);
     }
   }

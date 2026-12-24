@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/system_message_list.qnt",
+  "spec": "crates/actor/kernel/specs/impl/system_message_list_impl.qnt",
   "main": "system_message_list_induction",
   "invariant": "invariant",
   "max_steps": 1,

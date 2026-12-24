@@ -150,7 +150,6 @@ crates/actor/bundle/specs/lock_take_release.qnt
 crates/actor/bundle/specs/logging_filter_marker.qnt
 crates/actor/bundle/specs/mailbox_close_drain.qnt
 crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
-crates/actor/bundle/specs/mailbox_scheduling.qnt
 crates/actor/bundle/specs/mailbox_throughput.qnt
 crates/actor/bundle/specs/message_buffer.qnt
 crates/actor/bundle/specs/named_execution_context.qnt
@@ -204,7 +203,6 @@ crates/actor/bundle/specs/supervisor_misc_lifecycle.qnt
 crates/actor/bundle/specs/supervisor_strategy.qnt
 crates/actor/bundle/specs/switch.qnt
 crates/actor/bundle/specs/system_end_waits.qnt
-crates/actor/bundle/specs/system_message_list.qnt
 crates/actor/bundle/specs/system_replay_tail.qnt
 crates/actor/bundle/specs/system_scheduler_drive.qnt
 crates/actor/bundle/specs/tail_chopping_router.qnt

@@ -526,24 +526,27 @@ mod unwind {
     assert_eq!(*fixture.seen.lock().unwrap(), [15]);
   }
 
-  // A panic leaves the rest of the batch that the run had taken on the list,
-  // so the next run does not skip it.
+  // A panic among taken system messages drops the remaining messages of that
+  // local batch, matching Pekko's `processAllSystemMessages` (`Mailbox.scala:305-318`),
+  // while leaving the mailbox free to run subsequent arrivals.
   #[test]
-  fn a_panic_among_system_messages_leaves_the_rest_to_the_next_run() {
+  fn a_panic_among_system_messages_drops_the_rest_of_the_taken_batch() {
     let fixture = Fixture::new();
     assert!(Mailbox::system_send(&fixture.mailbox, SystemMessage::Create).is_ok());
     assert!(fixture.mailbox.system_enqueue(SystemMessage::Resume { cause: None }).is_ok());
 
     fixture.run_unwinding();
 
-    assert!(fixture.mailbox.has_system_messages(), "the panic lost the rest of the batch");
+    assert!(!fixture.mailbox.has_system_messages(), "the panic drops the rest of the taken batch");
+    assert!(fixture.executor.is_empty(), "no extra run waits once the taken batch was dropped");
+    assert!(Mailbox::system_send(&fixture.mailbox, SystemMessage::Suspend).is_ok());
     let run = fixture.take_run();
     assert!(matches!(run.run(&mut (), None).outcome, RunOutcome::Idle));
-    assert!(!fixture.mailbox.has_system_messages(), "the next run skipped the queued message");
+    fixture.mailbox.with_cell(|cell| assert_eq!(cell.system_seen, ["attempt", "new"])).unwrap();
   }
 
   #[test]
-  fn issue323_open_unwind_runs_the_old_system_tail_before_a_new_arrival() {
+  fn an_open_unwind_drops_the_taken_tail_and_reschedules_new_arrivals() {
     let fixture = Fixture::new();
     fixture.mailbox.with_cell_mut(|cell| cell.enqueue_during_failure = true).unwrap();
     assert!(Mailbox::system_send(&fixture.mailbox, SystemMessage::Create).is_ok());
@@ -562,16 +565,13 @@ mod unwind {
 
     assert!(!fixture.mailbox.is_closed());
     assert!(fixture.mailbox.has_cell());
-    assert!(fixture.mailbox.has_system_messages());
+    assert!(fixture.mailbox.has_system_messages(), "messages arriving during the failure stay queued");
     fixture.mailbox.with_cell(|cell| assert_eq!(cell.system_seen, ["attempt"])).unwrap();
     let next = fixture.take_run();
     assert!(fixture.executor.is_empty(), "exactly one run was rescheduled");
 
     assert!(matches!(next.run(&mut (), None).outcome, RunOutcome::Idle));
-    fixture
-      .mailbox
-      .with_cell(|cell| assert_eq!(cell.system_seen, ["attempt", "first old", "second old", "new"]))
-      .unwrap();
+    fixture.mailbox.with_cell(|cell| assert_eq!(cell.system_seen, ["attempt", "new"])).unwrap();
     assert!(!fixture.mailbox.has_system_messages());
     assert!(fixture.executor.is_empty());
   }

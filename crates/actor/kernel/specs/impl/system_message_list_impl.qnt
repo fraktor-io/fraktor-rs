@@ -1,5 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
 // spec-kind: impl
-// #2439: the system messages of one mailbox lie on a list without a lock.
+// #2439, #2440: the system messages of one mailbox lie on a list without a lock.
 //
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/dispatch:
 // - `DefaultSystemMessageQueue` (Mailbox.scala:487-527). A sender puts its
@@ -9,53 +10,30 @@
 //   :146-171) and the end of `run` (Mailbox.scala:262-272). A sender that has
 //   put its message on the list, and a run that has cleared the scheduled bit,
 //   look at whether the mailbox needs a run.
-// - `processAllSystemMessages` (Mailbox.scala:303-347). The run handles what it
-//   took in the order it came, and takes the list again once nothing is left.
-//   Once the mailbox is closed, it sends the rest to dead letters.
+// - `processAllSystemMessages` (Mailbox.scala:303-347). The run keeps the batch
+//   it took in a local variable, handles messages in FIFO order, and takes the
+//   list again once nothing is left. Once the mailbox is closed, it sends the
+//   rest to dead letters. If a call unwinds (fatal error), the remaining taken
+//   messages in the local variable are dropped, while newer arrivals remain on
+//   the list for the next run.
 // - `becomeClosed` and `cleanUp` (Mailbox.scala:199-211 and :354-368). A close
 //   sets the closed bit, and then puts the mark in place of the list.
 // - The two orders of the lists (sysmsg/SystemMessage.scala:29-46 and :61-185).
 //
-// Changed on purpose: a run that unwinds puts the rest of what it took back on
-// the list, ahead of what has come since (gather, putBack). In Pekko the rest
-// is a local variable, and a fatal error loses it, so that a `Watch` in it is
-// never answered. docs/pekko-differences/2440-system-messages-kept-on-unwind.yaml
-// records the difference.
+// Changed on purpose: a sender that meets the mark gets its message back and
+// sends it to dead letters. Pekko's `systemEnqueue` sends it there itself, on
+// the same thread.
 //
-// Also changed on purpose: a sender that meets the mark gets its message back
-// and sends it to dead letters. Pekko's `systemEnqueue` sends it there itself,
-// on the same thread.
-//
-// The start of an actor that has waited for its parent takes the same steps as
-// a run that unwinds (`Mailbox::point_and_enqueue_create`). Nobody runs the
-// actor yet, so its parent is alone in taking from the list, and a sender leaves
-// the run to it. The parent has `Create` in its hands. It gathers what has come,
-// puts it back behind `Create`, and looks at whether the mailbox needs a run.
-// Pekko too makes the cell with its `Create` only then, and replays what has
-// waited (RepointableActorRef.scala:112-142 and :224-250).
-//
-// Left out: normal messages and the suspend count, which mailbox_scheduling.qnt
-// describes, and nodes that get the address of a freed one, which
-// unbounded_queue.qnt describes for the same list. So a run ends once it finds
-// the list empty, and a link names the message at the front.
-//
-// A sender links its message to the front it sees (link), and makes the message
-// the front with a compare-and-set (publish). When the front has changed since,
-// it links the message to the front there is now and tries again. It may stop
-// between the two steps for any time.
-//
-// A close from outside may come at any time, also between two messages of a
-// run. A message may also close the mailbox itself, as `Terminate` does.
-//
-// Every sender sends one message, named after it.
+// Left out: normal messages and the suspend count, which
+// mailbox_scheduling_impl.qnt describes, and nodes that get the address of a
+// freed one, which unbounded_queue.qnt describes for the same list. So a run
+// ends once it finds the list empty, and a link names the message at the front.
 //
 // `quint verify` checks `system_message_list_induction`, at the end of this
 // file. It takes one step from every state that has the facts below, so it
-// covers traces of any length. Three senders are enough for one message in the
-// hands of the run, one on the list, and one whose sender is on its way.
+// covers traces of any length.
 module system_message_list {
-  // Integers and one record per message, because Apalache is slow on tagged
-  // unions, maps and lists.
+  import system_message_list_rules as contract from "../boundary/system_message_list_boundary"
 
   // Where a message is.
   type Stage = int
@@ -70,47 +48,33 @@ module system_message_list {
   pure val DeadLettered: Stage = 5
   // Handed back to its sender, who sends it to dead letters.
   pure val Refused: Stage = 6
-  // Dropped by a run that unwinds in a closed mailbox.
+  // Dropped when an unwinding run drops the remainder of its local batch.
   pure val Dropped: Stage = 7
   // On its way to nobody, which happens only in the broken versions.
   pure val Lost: Stage = 8
 
-  // What the front and a link hold: nothing, the name of a message, or the
-  // mark.
+  // What the front and a link hold: nothing, the name of a message, or the mark.
   pure val NoMessage = 0
   pure val Mark = 4
   pure def isMessage(front: int): bool = front != NoMessage and front != Mark
 
   type Message = {
     stage: Stage,
-    // The front that the message is linked to.
     earlier: int,
-    // Its place from the first message on, counted along the links when it
-    // gets on the list.
     place: int,
-    // Its place among all that were published (ghost).
     arrival: int,
   }
 
   pure val SENDERS = 3
-  // Who acts from outside: the senders, and whoever closes the mailbox.
   pure val OUTSIDERS = 1.to(SENDERS + 1)
 
   // Where the run of the mailbox is. The scheduled bit is set except in NoRun.
   type Run = int
   pure val NoRun: Run = 0
-  // It waits for a thread.
   pure val Waits: Run = 1
-  // It takes and handles messages.
   pure val Handles: Run = 2
-  // The message in its hands has set the closed bit and puts the mark next.
   pure val Closes: Run = 3
-  // It unwinds with messages left, and takes what has come since.
-  pure val Gathers: Run = 4
-  // It unwinds, and puts everything it has back.
-  pure val PutsBack: Run = 5
-  // It clears the scheduled bit next.
-  pure val Ends: Run = 6
+  pure val Ends: Run = 4
 
   // What handling a message comes to.
   type Outcome = int
@@ -128,10 +92,8 @@ module system_message_list {
   pure val EraseTheMark: Mode = 5
   pure val LatestFirst: Mode = 6
   pure val LoseTheRestOnClose: Mode = 7
-  pure val LoseTheRestOnUnwind: Mode = 8
-  pure val RestBehindNewerOnes: Mode = 9
-  pure val OverwriteNewerOnes: Mode = 10
-  pure val NoLookAfterTheRun: Mode = 11
+  pure val KeepTheRestOnUnwind: Mode = 8
+  pure val NoLookAfterTheRun: Mode = 9
   pure val replayMode = Normal
 
   type Action =
@@ -144,33 +106,24 @@ module system_message_list {
     | RouteRest
     | SetClosedBit
     | PutMark
-    | Gather
-    | PutBack
     | ClearBit
 
   var lastAction: Action
   var front: int
-  // The message of each sender.
   var m1: Message
   var m2: Message
   var m3: Message
-  // How many messages were published, how many of these are not on the list any
-  // more because the run took them, and how many of these it has no more. The
-  // run has the places from `gone + 1` to `taken`.
   var published: int
   var taken: int
   var gone: int
-  // The closed bit of the status word, and whether the close has put the mark.
   var closed: bool
   var marked: bool
   var theRun: Run
-  // How many senders and ended runs have yet to look at whether the mailbox
-  // needs a run.
   var looks: int
+  var seen: contract::Contract
 
   def message(s: int): Message = if (s == 1) m1 else if (s == 2) m2 else m3
 
-  // The place on the list of the message `name`, or 0 when it is not there.
   def placeOf(name: int): int =
     if (isMessage(name) and message(name).stage == Listed) message(name).place else 0
 
@@ -189,6 +142,7 @@ module system_message_list {
     marked' = false,
     theRun' = NoRun,
     looks' = 0,
+    seen' = contract::fresh,
   }
 
   // ---- a sender ------------------------------------------------------------
@@ -212,12 +166,11 @@ module system_message_list {
       m1' = if (s == 1) linked else m1,
       m2' = if (s == 2) linked else m2,
       m3' = if (s == 3) linked else m3,
+      seen' = seen,
       sends(Link({ s: s }), front, published, looks),
     }
   }
 
-  // The new front leads to the message it is linked to, and on from there. What
-  // the list held beyond that place is lost.
   pure def reached(m: Message, behind: int): Message =
     if (m.stage == Listed and m.place > behind) { ...m, stage: Lost } else m
 
@@ -235,6 +188,12 @@ module system_message_list {
       m1' = if (s == 1) mine else reached(m1, behind),
       m2' = if (s == 2) mine else reached(m2, behind),
       m3' = if (s == 3) mine else reached(m3, behind),
+      seen' = contract::observe(
+        seen,
+        succeeds and m.earlier != front,
+        not(refused) and m.earlier == Mark,
+        succeeds and mode == NoLookAfterThePush,
+      ),
       sends(
         Publish({ s: s }),
         if (succeeds) s else front,
@@ -261,8 +220,6 @@ module system_message_list {
     closed' = closed,
   }
 
-  // Somebody who has pushed a message, or cleared the scheduled bit, looks at
-  // the status and at the list, and sets the bit when a run is needed.
   action look(mode: Mode): bool = {
     val needed = theRun == NoRun and not(closed) and isMessage(front) and mode != LookPastTheList
     all {
@@ -272,17 +229,21 @@ module system_message_list {
       m1' = m1,
       m2' = m2,
       m3' = m3,
+      seen' = contract::observe(
+        seen,
+        false,
+        false,
+        theRun == NoRun and not(closed) and isMessage(front) and mode == LookPastTheList,
+      ),
       runs(Look, front, taken, gone, if (needed) Waits else theRun),
     }
   }
 
-  // A message once the run has taken the whole list.
   def takenOff(m: Message, mode: Mode): Message =
     if (m.stage != Listed) m
     else if (mode == LatestFirst) { ...m, stage: Taken, place: taken + published + 1 - m.place }
     else { ...m, stage: Taken }
 
-  // The run has nothing left and takes the list. It ends when it finds none.
   action take(mode: Mode): bool = {
     val found = isMessage(front)
     all {
@@ -291,6 +252,12 @@ module system_message_list {
       m2' = takenOff(m2, mode),
       m3' = takenOff(m3, mode),
       nobodyLooks,
+      seen' = contract::observe(
+        seen,
+        found and mode == LatestFirst,
+        not(found) and mode == EraseTheMark and front == Mark,
+        false,
+      ),
       runs(
         Take,
         if (found or mode == EraseTheMark) NoMessage else front,
@@ -301,16 +268,16 @@ module system_message_list {
     }
   }
 
-  // The messages in the hands of the run, but for the first of them, get
-  // `nextStage`.
   def restGets(m: Message, nextStage: Stage): Message =
     if (m.stage == Taken and m.place > gone + 1) { ...m, stage: nextStage } else m
 
-  // The first message in the hands of the run is handled. The run sees the
-  // closed bit before each one.
+  // The first message in the hands of the run is handled. If handling unwinds,
+  // the rest of the taken local batch is dropped as in Pekko (`Mailbox.scala:305-318`),
+  // while messages arriving on the list stay for the next run.
   action handle(outcome: Outcome, mode: Mode): bool = {
-    val losesTheRest = outcome == Unwinds and mode == LoseTheRestOnUnwind
-    val rest = if (losesTheRest) Lost else Taken
+    val dropsTheRest = outcome == Unwinds and mode != KeepTheRestOnUnwind
+    val keepsBroken = outcome == Unwinds and mode == KeepTheRestOnUnwind and taken > gone + 1
+    val rest = if (dropsTheRest) Dropped else Taken
     def after(m: Message): Message =
       if (m.stage == Taken and m.place == gone + 1) { ...m, stage: Handled } else restGets(m, rest)
     all {
@@ -322,22 +289,21 @@ module system_message_list {
       m3' = after(m3),
       looks' = looks,
       closed' = (outcome == ClosesTheMailbox),
+      seen' = contract::observe(seen, false, false, keepsBroken),
       runs(
         Handle({ outcome: outcome }),
         front,
         taken,
-        if (losesTheRest) taken else gone + 1,
+        if (dropsTheRest) taken else gone + 1,
         if (outcome == ClosesTheMailbox) Closes
         else if (outcome == Returns) Handles
-        else if (losesTheRest or taken == gone + 1) Ends
-        else Gathers,
+        else Ends,
       ),
     }
   }
 
   def allTakenGet(m: Message, nextStage: Stage): Message = if (m.stage == Taken) { ...m, stage: nextStage } else m
 
-  // The run sees the closed bit and sends the rest to dead letters.
   action routeRest(mode: Mode): bool = {
     val nextStage = if (mode == LoseTheRestOnClose) Lost else DeadLettered
     all {
@@ -348,61 +314,11 @@ module system_message_list {
       m2' = allTakenGet(m2, nextStage),
       m3' = allTakenGet(m3, nextStage),
       nobodyLooks,
+      seen' = contract::observe(seen, mode == LoseTheRestOnClose, false, false),
       runs(RouteRest, front, taken, taken, Ends),
     }
   }
 
-  // The run unwinds. It takes what has come since, behind the rest that it has.
-  action gather(mode: Mode): bool = {
-    def behindTheRest(m: Message): Message =
-      if (mode != RestBehindNewerOnes) takenOff(m, mode)
-      else if (m.stage == Listed) { ...m, stage: Taken, place: m.place - (taken - gone) }
-      else if (m.stage == Taken) { ...m, place: m.place + (published - taken) }
-      else m
-    all {
-      theRun == Gathers,
-      m1' = behindTheRest(m1),
-      m2' = behindTheRest(m2),
-      m3' = behindTheRest(m3),
-      nobodyLooks,
-      runs(
-        Gather,
-        if (isMessage(front)) NoMessage else front,
-        if (isMessage(front)) published else taken,
-        gone,
-        PutsBack,
-      ),
-    }
-  }
-
-  // The run puts all it has back with one compare-and-set, if the list is still
-  // empty. A closed list hands it back, and the unwinding run drops it.
-  action putBack(mode: Mode): bool = {
-    val refused = front == Mark
-    val succeeds = front == NoMessage or (not(refused) and mode == OverwriteNewerOnes)
-    def after(m: Message): Message =
-      if (refused) allTakenGet(m, Dropped)
-      else if (succeeds and m.stage == Listed) { ...m, stage: Lost }
-      else if (succeeds) allTakenGet(m, Listed)
-      else m
-    val latest = if (m1.stage == Taken and m1.place == taken) 1 else if (m2.stage == Taken and m2.place == taken) 2 else 3
-    all {
-      theRun == PutsBack,
-      m1' = after(m1),
-      m2' = after(m2),
-      m3' = after(m3),
-      nobodyLooks,
-      runs(
-        PutBack,
-        if (succeeds) latest else front,
-        if (succeeds) gone else taken,
-        if (refused) taken else gone,
-        if (refused or succeeds) Ends else Gathers,
-      ),
-    }
-  }
-
-  // The run clears the scheduled bit, and has yet to look once more.
   action clearBit(mode: Mode): bool = all {
     theRun == Ends,
     looks' = if (mode == NoLookAfterTheRun) looks else looks + 1,
@@ -410,6 +326,7 @@ module system_message_list {
     m1' = m1,
     m2' = m2,
     m3' = m3,
+    seen' = contract::observe(seen, false, false, mode == NoLookAfterTheRun),
     runs(ClearBit, front, taken, gone, NoRun),
   }
 
@@ -425,9 +342,9 @@ module system_message_list {
     marked' = nextMarked,
     theRun' = nextRun,
     looks' = looks,
+    seen' = seen,
   }
 
-  // The first step of a close from outside.
   action setClosedBit: bool = all {
     not(closed),
     m1' = m1,
@@ -436,8 +353,6 @@ module system_message_list {
     closes(SetClosedBit, front, marked, theRun),
   }
 
-  // The second step of whoever set the closed bit: the mark takes the place of
-  // the list, whose messages go to dead letters.
   action putMark: bool = {
     def after(m: Message): Message = if (m.stage == Listed) { ...m, stage: DeadLettered } else m
     all {
@@ -450,8 +365,6 @@ module system_message_list {
     }
   }
 
-  // Senders differ only by name, so they link their messages in the order of
-  // their names.
   def linksNext(s: int): bool = s == 1 or message(s - 1).stage != Unsent
 
   action step = any {
@@ -472,49 +385,42 @@ module system_message_list {
       handle(outcome, replayMode)
     },
     routeRest(replayMode),
-    gather(replayMode),
-    putBack(replayMode),
     clearBit(replayMode),
     putMark,
   }
 
   // ---- invariants ----------------------------------------------------------
 
-  // The front is the latest message, so the list leads to all that the run has
-  // not taken.
   val theFrontLeadsToAll =
     (if (isMessage(front)) placeOf(front) else if (front == Mark) published else taken) == published
 
-  // Every published message has its place in the order of arrival, and is in one
-  // place: gone from the hands of the run, still there, or on the list. The run
-  // handles them in that order and skips none. None is lost.
   def inOrder(m: Message): bool =
     if (m.stage == Listed) m.place == m.arrival and taken < m.place
     else if (m.stage == Taken) m.place == m.arrival and gone < m.place and m.place <= taken
     else if (m.stage == Handled) m.place == m.arrival and m.place <= gone
-    else if (m.stage == DeadLettered or m.stage == Dropped) m.place == m.arrival and (m.place <= gone or taken < m.place)
+    else if (m.stage == DeadLettered) m.place == m.arrival and (m.place <= gone or taken < m.place)
+    else if (m.stage == Dropped) m.place == m.arrival and m.place <= gone
     else m.arrival == 0
   val firstInFirstHandled = inOrder(m1) and inOrder(m2) and inOrder(m3)
 
-  // The mark stays for good, nothing lies on a list that has it, and whoever is
-  // turned away or sent to dead letters finds the mailbox closed.
   def staysOut(m: Message): bool = and {
     m.stage == Listed implies not(marked),
-    Set(DeadLettered, Refused, Dropped).contains(m.stage) implies closed,
+    Set(DeadLettered, Refused).contains(m.stage) implies closed,
   }
   val closedForGood = and {
     marked implies (closed and front == Mark),
     staysOut(m1) and staysOut(m2) and staysOut(m3),
   }
 
-  // A message on the list of an open mailbox has a run that takes it, or
-  // somebody has yet to look. What a run has taken stays with a run.
   val nothingIsStranded = and {
     (not(closed) and isMessage(front)) implies (theRun != NoRun or looks > 0),
-    taken > gone implies Set(Handles, Closes, Gathers, PutsBack).contains(theRun),
+    taken > gone implies Set(Handles, Closes).contains(theRun),
   }
 
+  invariant contractKept = contract::contractHolds(seen)
+
   val invariant = all {
+    contractKept,
     theFrontLeadsToAll,
     firstInFirstHandled,
     closedForGood,
@@ -525,16 +431,12 @@ module system_message_list {
 
   def isAt(s: int, stage: Stage, place: int): bool = message(s).stage == stage and message(s).place == place
 
-  // Whoever has yet to act has acted, and the mailbox is idle.
   val settled = theRun == NoRun and looks == 0 and (closed implies marked)
 
-  // Two messages were on the list, and their run has taken them.
   run twoAreTakenTest =
     init.then(link(1)).then(publish(1, Normal)).then(look(Normal)).then(link(2)).then(publish(2, Normal))
       .then(take(Normal))
 
-  // A sender that stopped before its compare-and-set holds up neither another
-  // sender nor the run, and its message comes after theirs.
   run aStoppedSenderHoldsUpNobodyTest =
     init.then(link(1)).then(link(2)).then(publish(2, Normal)).then(look(Normal)).then(take(Normal))
       .then(handle(Returns, Normal)).then(take(Normal))
@@ -544,9 +446,6 @@ module system_message_list {
       .then(publish(1, Normal)).then(clearBit(Normal)).then(look(Normal)).then(take(Normal))
       .expect(isAt(3, Taken, 2) and isAt(1, Taken, 3) and invariant)
 
-  // A message that comes while the run ends gets a run from whoever looks
-  // last: its sender finds the scheduled bit set, and the ended run looks once
-  // more.
   run aMessageAtTheEndOfARunGetsARunTest =
     init.then(link(1)).then(publish(1, Normal)).then(look(Normal)).then(take(Normal)).then(handle(Returns, Normal))
       .then(take(Normal))
@@ -557,9 +456,6 @@ module system_message_list {
       .then(take(Normal)).then(handle(Returns, Normal)).then(take(Normal)).then(clearBit(Normal)).then(look(Normal))
       .expect(isAt(2, Handled, 2) and settled and invariant)
 
-  // The first message closes the mailbox. What came after it goes to dead
-  // letters: the second message from the hands of the run, and the third from
-  // the list.
   run aMessageThatClosesTheMailboxTest =
     twoAreTakenTest.then(link(3)).then(publish(3, Normal)).then(handle(ClosesTheMailbox, Normal))
       .expect(theRun == Closes and closed and isAt(3, Listed, 3) and invariant)
@@ -568,16 +464,12 @@ module system_message_list {
       .then(clearBit(Normal)).then(look(Normal)).then(look(Normal)).then(look(Normal))
       .expect(settled and front == Mark and invariant)
 
-  // A close waits for no sender, and the sender on its way gets its message
-  // back.
   run aStoppedSenderIsRefusedAfterTheCloseTest =
     init.then(link(1)).then(link(2)).then(publish(2, Normal)).then(setClosedBit)
       .expect(isAt(2, Listed, 1) and front == 2 and invariant)
       .then(putMark).then(publish(1, Normal)).then(publish(1, Normal))
       .expect(isAt(2, DeadLettered, 1) and m1.stage == Refused and invariant)
 
-  // The mailbox closes from outside while its run has messages. The run sends
-  // the rest to dead letters, and the mark stays when it takes the list again.
   run aCloseFromOutsideLeavesTheRestToTheRunTest =
     twoAreTakenTest.then(handle(Returns, Normal)).then(setClosedBit).then(putMark).then(routeRest(Normal))
       .expect(isAt(1, Handled, 1) and isAt(2, DeadLettered, 2) and theRun == Ends and invariant)
@@ -588,41 +480,25 @@ module system_message_list {
       .then(link(2)).then(publish(2, Normal))
       .expect(m2.stage == Refused and invariant)
 
-  // The run takes messages that a close from outside has not reached yet. Then
-  // they are its own to send to dead letters.
   run aRunTakesTheListBeforeTheMarkTest =
     init.then(link(1)).then(publish(1, Normal)).then(look(Normal)).then(setClosedBit).then(take(Normal)).then(putMark)
       .expect(isAt(1, Taken, 1) and theRun == Handles and invariant)
       .then(routeRest(Normal))
       .expect(isAt(1, DeadLettered, 1) and theRun == Ends and invariant)
 
-  // The run unwinds with the second message in its hands. A sender on its way
-  // comes between the two steps of the put-back, and its message ends up behind
-  // the rest. The next run goes on with the rest.
-  run theRestGoesBackAheadOfNewerOnesTest =
-    twoAreTakenTest.then(link(3)).then(handle(Unwinds, Normal)).then(gather(Normal)).then(publish(3, Normal))
-      .expect(theRun == PutsBack and isAt(2, Taken, 2) and isAt(3, Listed, 3) and invariant)
-      .then(putBack(Normal)).expect(theRun == Gathers and front == 3 and invariant)
-      .then(gather(Normal)).then(putBack(Normal))
-      .expect(isAt(2, Listed, 2) and isAt(3, Listed, 3) and front == 3 and theRun == Ends and invariant)
+  // The run unwinds with the second message in its local batch: the second
+  // message is dropped, while a third message arriving on the list is handled
+  // by the next run (Pekko `Mailbox.scala:305-318`).
+  run anUnwindingRunDropsTheRestAndNextRunTakesNewerOnesTest =
+    twoAreTakenTest.then(link(3)).then(publish(3, Normal)).then(handle(Unwinds, Normal))
+      .expect(isAt(1, Handled, 1) and isAt(2, Dropped, 2) and isAt(3, Listed, 3) and theRun == Ends and invariant)
       .then(clearBit(Normal)).then(look(Normal)).then(take(Normal)).then(handle(Returns, Normal))
-      .expect(isAt(2, Handled, 2) and isAt(3, Taken, 3) and invariant)
+      .expect(isAt(3, Handled, 3) and invariant)
 
-  // The third sender saw the second message at the front. The run took that
-  // message and put it back, so the compare-and-set succeeds.
-  run aMessagePutBackIsTheFrontAgainTest =
-    init.then(link(1)).then(publish(1, Normal)).then(look(Normal)).then(link(2)).then(publish(2, Normal)).then(link(3))
-      .then(take(Normal)).then(handle(Unwinds, Normal)).then(gather(Normal)).then(putBack(Normal))
-      .expect(front == 2 and message(3).earlier == 2)
-      .then(publish(3, Normal))
-      .expect(isAt(2, Listed, 2) and isAt(3, Listed, 3) and front == 3 and invariant)
-
-  // The mailbox closes under a run that unwinds. Nobody is left to send the
-  // rest to dead letters, and the run drops it.
-  run anUnwindingRunDropsTheRestOnceClosedTest =
-    twoAreTakenTest.then(handle(Unwinds, Normal)).then(gather(Normal)).then(setClosedBit).then(putMark)
-      .then(putBack(Normal))
-      .expect(isAt(2, Dropped, 2) and front == Mark and theRun == Ends and invariant)
+  // A close after an unwinding run still leaves the dropped message accounted for.
+  run anUnwindingRunDropsTheRestWhenClosedTest =
+    twoAreTakenTest.then(handle(Unwinds, Normal)).then(setClosedBit).then(putMark)
+      .expect(isAt(1, Handled, 1) and isAt(2, Dropped, 2) and front == Mark and theRun == Ends and invariant)
 
   // ---- the broken versions -------------------------------------------------
 
@@ -636,7 +512,6 @@ module system_message_list {
       .then(publish(1, IgnoreAChangedFront))
       .expect(not(firstInFirstHandled) and not(theFrontLeadsToAll) and m2.stage == Lost)
 
-  // The run was over before the message came, so only its sender can look.
   run noLookAfterThePushTest =
     init.then(link(1)).expect(invariant)
       .then(publish(1, NoLookAfterThePush))
@@ -647,8 +522,6 @@ module system_message_list {
       .then(look(LookPastTheList))
       .expect(not(nothingIsStranded) and isAt(1, Listed, 1))
 
-  // The mailbox closed from outside, and its run takes the list. The next
-  // sender is told that its message is on its way, and nobody takes it.
   run eraseTheMarkTest =
     init.then(link(1)).then(publish(1, Normal)).then(look(Normal)).then(setClosedBit).then(putMark).expect(invariant)
       .then(take(EraseTheMark))
@@ -666,23 +539,10 @@ module system_message_list {
       .then(routeRest(LoseTheRestOnClose))
       .expect(not(firstInFirstHandled) and m2.stage == Lost)
 
-  // What a fatal error does to the rest in Pekko.
-  run loseTheRestOnUnwindTest =
-    twoAreTakenTest.expect(invariant).then(handle(Unwinds, LoseTheRestOnUnwind))
-      .expect(not(firstInFirstHandled) and m2.stage == Lost)
+  run keepTheRestOnUnwindTest =
+    twoAreTakenTest.expect(invariant).then(handle(Unwinds, KeepTheRestOnUnwind))
+      .expect(not(nothingIsStranded) and isAt(2, Taken, 2))
 
-  run restBehindNewerOnesTest =
-    twoAreTakenTest.then(handle(Unwinds, Normal)).then(link(3)).then(publish(3, Normal)).expect(invariant)
-      .then(gather(RestBehindNewerOnes))
-      .expect(not(firstInFirstHandled) and isAt(3, Taken, 2) and isAt(2, Taken, 3))
-
-  run overwriteNewerOnesTest =
-    twoAreTakenTest.then(handle(Unwinds, Normal)).then(gather(Normal)).then(link(3)).then(publish(3, Normal))
-      .expect(invariant).then(putBack(OverwriteNewerOnes))
-      .expect(not(firstInFirstHandled) and m3.stage == Lost)
-
-  // The sender looked while the scheduled bit was set, so only the run can look
-  // after it cleared the bit.
   run noLookAfterTheRunTest =
     init.then(link(1)).then(publish(1, Normal)).then(look(Normal)).then(take(Normal)).then(handle(Returns, Normal))
       .then(take(Normal)).then(link(2)).then(publish(2, Normal)).then(look(Normal)).expect(invariant)
@@ -695,7 +555,6 @@ module system_message_list {
   pure val FRONTS = NoMessage.to(Mark)
   pure val PLACES = 0.to(SENDERS)
 
-  // What the steps rely on besides the invariant.
   def isKnown(m: Message): bool = and {
     m.place == m.arrival and m.arrival <= published,
     (m.stage == Linked and m.earlier == Mark) implies marked,
@@ -708,7 +567,6 @@ module system_message_list {
     looks >= 0,
     front == Mark implies marked,
     isMessage(front) implies taken < published,
-    Set(Gathers, PutsBack).contains(theRun) implies gone < taken,
     isKnown(m1) and isKnown(m2) and isKnown(m3),
     PLACES.forall(place =>
       (1 <= place and place <= published) implies Set(m1.arrival, m2.arrival, m3.arrival).contains(place)
@@ -717,7 +575,6 @@ module system_message_list {
 
   run theFactsHoldAtTheStartTest = init.expect(facts)
 
-  // Any values of the right types. A place is the arrival, as the facts say.
   action anyState: bool = {
     nondet stage1 = STAGES.oneOf()
     nondet stage2 = STAGES.oneOf()
@@ -749,6 +606,7 @@ module system_message_list {
       marked' = anyMarked,
       theRun' = anyRun,
       looks' = anyLooks,
+      seen' = contract::fresh,
     }
   }
 }
@@ -769,5 +627,5 @@ module system_message_list_induction {
     stepped' = true,
   }
 
-  val invariant = stepped implies list::facts
+  val invariant = (stepped implies list::facts) and list::contractKept
 }

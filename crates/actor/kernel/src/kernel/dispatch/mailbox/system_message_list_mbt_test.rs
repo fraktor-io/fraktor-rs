@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/system_message_list.qnt` traces
-//! against the system messages of a real mailbox via `quint-connect` (#2439).
+//! Model-based tests that replay `specs/impl/system_message_list_impl.qnt` traces
+//! against the system messages of a real mailbox via `quint-connect` (#2439, #2440).
 //!
 //! Each step of the model is a step of the real calls:
 //!
@@ -24,26 +24,11 @@
 //! - Whoever looks at whether the mailbox needs a run calls
 //!   `Mailbox::try_schedule`, which sets the scheduled bit and hands the run
 //!   out.
-//! - The run takes the list, gets each message and gives up the rest through
-//!   its `SystemBatchGuard`. When it unwinds, the replay takes the two steps of
-//!   the guard's put-back, `gather` and `publish_rest`, one at a time.
+//! - The run takes the list into a local batch and handles messages in FIFO
+//!   order. On unwind, the local batch is dropped as in Pekko
+//!   (`Mailbox.scala:305-318`), while newer arrivals stay on the list.
 //! - A close takes the two steps of `Mailbox::close` that change the status and
 //!   the list.
-//!
-//! After each step the driver compares the front and the front each sender on
-//! its way is linked to, the phase of each sender, what the run holds, what
-//! was handled, sent to dead letters and dropped, where the run is, and the
-//! two bits of the status word.
-//!
-//! The nodes of all messages are there from the start, so no message gets the
-//! address of a node that was freed. The replay of `specs/unbounded_queue.qnt`
-//! shows what the list does then.
-//!
-//! Two broken versions stay in the model. In `noLookAfterThePushTest` a sender
-//! does not look after its push, and in `noLookAfterTheRunTest` a run does not
-//! look after it has cleared the bit. The replay takes `Mailbox::system_send`
-//! and `MailboxRun::run` apart and looks by itself, so it cannot tell. The
-//! tests of the runs (`run_test.rs`) make these calls whole.
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -61,20 +46,20 @@ use std::io;
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
-use super::{mailbox, Bystander};
-use crate::kernel::dispatch::mailbox::{Mailbox, SystemBatchGuard};
-use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, Next};
+use crate::kernel::dispatch::message_queue::UnboundedQueue;
+use crate::kernel::dispatch::{RunLimits, SystemMessage, Throughput};
+use crate::kernel::message::Envelope;
 use crate::kernel::sync::atomic_list::{AtomicList, EarliestFirst, ListNode, CLOSED, NONE};
-use crate::kernel::sync::Arc;
+use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{
   assert_all_rejected, assert_rejects_mutants_with_start, named_mbt_config, pick_i64, rejected_as_named, run_mbt,
   TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/system_message_list.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/system_message_list_impl.qnt";
 const SEED: &str = "0x2439";
 const SAMPLES: usize = 3_000;
-// Enough for every mutant that shows in random traces.
 const MUTANT_SAMPLES: usize = 1_000;
 const STEPS: usize = 20;
 
@@ -99,6 +84,23 @@ const DROPPED: i64 = 7;
 // Only a mutant loses a message.
 const LOST: i64 = 8;
 
+struct Bystander;
+
+impl MailboxCell for Bystander {
+  type Env<'a> = ();
+
+  fn invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _envelope: Envelope) -> Next {
+    Next::Continue
+  }
+
+  fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _message: SystemMessage) {}
+}
+
+fn mailbox() -> Arc<Mailbox<Bystander>> {
+  let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
+  Arc::new(Mailbox::new(Bystander, queue, RunLimits::new(Throughput::new(1)), &SpinLockFactory))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
   Idle,
@@ -113,8 +115,6 @@ enum RunStep {
   Waits,
   Handles,
   Closes,
-  Gathers,
-  PutsBack,
   Ends,
 }
 
@@ -171,9 +171,7 @@ impl<'de> Deserialize<'de> for ListState {
       | 1 => RunStep::Waits,
       | 2 => RunStep::Handles,
       | 3 => RunStep::Closes,
-      | 4 => RunStep::Gathers,
-      | 5 => RunStep::PutsBack,
-      | 6 => RunStep::Ends,
+      | 4 => RunStep::Ends,
       | other => panic!("unexpected run {other}"),
     };
     Ok(Self {
@@ -200,10 +198,8 @@ struct Reached {
   refused: AtomicUsize,
   /// A look that made the mailbox run again after a run had ended.
   run_again: AtomicUsize,
-  /// A put-back that met a message that had come since it took the list.
-  overtaken: AtomicUsize,
-  /// A put-back that a closed list refused.
-  put_back_refused: AtomicUsize,
+  /// An unwinding run that dropped remaining taken messages.
+  dropped_on_unwind: AtomicUsize,
 }
 
 fn mismatch(what: String) -> io::Error {
@@ -246,14 +242,11 @@ fn read(batch: Batch) -> (Vec<i64>, Batch) {
 struct ListDriver {
   reached: Arc<Reached>,
   mailbox: Arc<Mailbox<Bystander>>,
-  /// The nodes of the senders that have yet to begin, and the address of every
-  /// node.
   unsent: BTreeMap<i64, Box<ListNode<SystemMessage>>>,
   address: BTreeMap<i64, usize>,
   on_their_way: BTreeMap<i64, Box<ListNode<SystemMessage>>>,
   phase: BTreeMap<i64, Phase>,
   batch: Batch,
-  /// Whose messages `batch` holds.
   held: Vec<i64>,
   handled: Vec<i64>,
   routed_by_the_run: Vec<i64>,
@@ -332,8 +325,6 @@ impl ListDriver {
   fn look(&mut self) {
     self.looks -= 1;
     if let Some(run) = Mailbox::try_schedule(&self.mailbox) {
-      // The driver takes the steps of this run itself. Its drop leaves the
-      // scheduled bit as it is.
       drop(run);
       self.run = RunStep::Waits;
       if self.ended_runs > 0 {
@@ -342,44 +333,50 @@ impl ListDriver {
     }
   }
 
-  /// Lets the run go on with what it holds.
-  fn with_batch<R>(&mut self, go_on: impl FnOnce(&mut SystemBatchGuard<'_, Bystander>) -> R) -> R {
-    let mut guard = SystemBatchGuard { mailbox: &self.mailbox, batch: mem::take(&mut self.batch) };
-    let result = go_on(&mut guard);
-    let batch = guard.into_rest();
-    self.holds(batch);
-    result
-  }
-
   fn holds(&mut self, batch: Batch) {
     (self.held, self.batch) = read(batch);
   }
 
   fn take(&mut self) {
-    self.with_batch(|guard| guard.refill());
+    if self.batch.is_empty() {
+      let taken = self.mailbox.system.take().reversed();
+      self.holds(taken);
+    }
     self.run = if self.batch.is_empty() { RunStep::Ends } else { RunStep::Handles };
   }
 
   fn handle(&mut self, outcome: i64) -> Result {
-    let message = self.with_batch(|guard| guard.next_message());
+    let message = if self.mailbox.status.is_closed() { None } else { self.batch.next() };
     let message = message.ok_or_else(|| mismatch("the run gets no message".into()))?;
     self.handled.push(sender_of(&message));
-    self.run = match outcome {
-      | RETURNS => RunStep::Handles,
-      | CLOSES_THE_MAILBOX => {
-        self.set_closed_bit()?;
-        RunStep::Closes
+    let rest = mem::take(&mut self.batch);
+    match outcome {
+      | RETURNS => {
+        self.holds(rest);
+        self.run = RunStep::Handles;
       },
-      | UNWINDS if self.batch.is_empty() => RunStep::Ends,
-      | UNWINDS => RunStep::Gathers,
+      | CLOSES_THE_MAILBOX => {
+        self.holds(rest);
+        self.set_closed_bit()?;
+        self.run = RunStep::Closes;
+      },
+      | UNWINDS => {
+        let dropped: Vec<i64> = rest.map(|message| sender_of(&message)).collect();
+        if !dropped.is_empty() {
+          self.reached.dropped_on_unwind.fetch_add(1, Ordering::Relaxed);
+        }
+        self.dropped.extend(dropped);
+        self.held.clear();
+        self.run = RunStep::Ends;
+      },
       | other => return Err(mismatch(format!("unexpected outcome {other} of a message")).into()),
-    };
+    }
     Ok(())
   }
 
   fn route_rest(&mut self) -> Result {
-    if let Some(message) = self.with_batch(|guard| guard.next_message()) {
-      return Err(mismatch(format!("the run of a closed mailbox gets {message:?}")).into());
+    if !self.mailbox.status.is_closed() {
+      return Err(mismatch("route_rest called while mailbox is open".into()).into());
     }
     let rest = mem::take(&mut self.batch);
     self.routed_by_the_run.extend(rest.map(|message| sender_of(&message)));
@@ -404,30 +401,6 @@ impl ListDriver {
     }
   }
 
-  fn gather(&mut self) {
-    let gathered = self.mailbox.system.gather(mem::take(&mut self.batch));
-    self.holds(gathered);
-    self.run = RunStep::PutsBack;
-  }
-
-  fn put_back(&mut self) {
-    let refused = self.mailbox.system.publish_rest(mem::take(&mut self.batch));
-    self.held.clear();
-    self.run = RunStep::Ends;
-    match refused {
-      | ControlFlow::Break(Ok(())) => {},
-      | ControlFlow::Break(Err(rest)) => {
-        self.reached.put_back_refused.fetch_add(1, Ordering::Relaxed);
-        self.dropped.extend(rest.map(|message| sender_of(&message)));
-      },
-      | ControlFlow::Continue(rest) => {
-        self.reached.overtaken.fetch_add(1, Ordering::Relaxed);
-        self.holds(rest);
-        self.run = RunStep::Gathers;
-      },
-    }
-  }
-
   fn clear_bit(&mut self) {
     self.mailbox.set_as_idle();
     self.run = RunStep::NoRun;
@@ -447,7 +420,6 @@ impl State<ListDriver> for ListState {
         .collect::<Result<_>>()?,
       batch: driver.held.clone(),
       handled: driver.handled.clone(),
-      // The run has what came before anything that the close finds.
       dead_letters: [&driver.routed_by_the_run[..], &driver.routed_by_the_close].concat(),
       dropped: driver.dropped.clone(),
       run: driver.run,
@@ -477,8 +449,6 @@ impl Driver for ListDriver {
       | "Take" => self.take(),
       | "Handle" => self.handle(pick_i64(step, "outcome")?)?,
       | "RouteRest" => self.route_rest()?,
-      | "Gather" => self.gather(),
-      | "PutBack" => self.put_back(),
       | "ClearBit" => self.clear_bit(),
       | "SetClosedBit" => self.set_closed_bit()?,
       | "PutMark" => self.put_mark(),
@@ -500,16 +470,16 @@ fn system_message_list_mbt() {
     "aCloseFromOutsideLeavesTheRestToTheRunTest",
     "theMarkStaysWhenTheListIsTakenTest",
     "aRunTakesTheListBeforeTheMarkTest",
-    "theRestGoesBackAheadOfNewerOnesTest",
-    "aMessagePutBackIsTheFrontAgainTest",
-    "anUnwindingRunDropsTheRestOnceClosedTest",
+    "anUnwindingRunDropsTheRestAndNextRunTakesNewerOnesTest",
+    "anUnwindingRunDropsTheRestWhenClosedTest",
   ] {
     let driver = ListDriver { reached: Arc::clone(&in_the_runs), ..ListDriver::default() };
     run_test(driver, named_mbt_config(SPEC, run, SEED)).unwrap_or_else(|err| panic!("{run}: {err:#}"));
   }
-  // A random trace hardly ever gets this far before the mailbox closes.
-  assert!(in_the_runs.overtaken.load(Ordering::Relaxed) > 0, "no run put a message between the steps of a put-back");
-  assert!(in_the_runs.put_back_refused.load(Ordering::Relaxed) > 0, "no run closed the list under a put-back");
+  assert!(
+    in_the_runs.dropped_on_unwind.load(Ordering::Relaxed) > 0,
+    "no run unwound with remaining taken messages to drop"
+  );
   let driver = ListDriver::default();
   let reached = Arc::clone(&driver.reached);
   run_mbt("system_message_list_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
@@ -566,22 +536,10 @@ fn system_message_list_mbt_rejects_each_mutant() {
       "RouteRest",
     ),
     (
-      mutant("loseTheRestOnUnwindTest", "pure val replayMode = LoseTheRestOnUnwind", |model, rust| {
-        (model.run, rust.run) == (RunStep::Ends, RunStep::Gathers) && model.batch.is_empty() && !rust.batch.is_empty()
+      mutant("keepTheRestOnUnwindTest", "pure val replayMode = KeepTheRestOnUnwind", |model, rust| {
+        !model.batch.is_empty() && rust.batch.is_empty() && model.dropped.len() < rust.dropped.len()
       }),
       "Handle",
-    ),
-    (
-      mutant("restBehindNewerOnesTest", "pure val replayMode = RestBehindNewerOnes", |model, rust| {
-        model.batch != rust.batch && model.batch.len() == rust.batch.len()
-      }),
-      "Gather",
-    ),
-    (
-      mutant("overwriteNewerOnesTest", "pure val replayMode = OverwriteNewerOnes", |model, rust| {
-        (model.run, rust.run) == (RunStep::Ends, RunStep::Gathers) && model.front != rust.front
-      }),
-      "PutBack",
     ),
   ];
   assert_all_rejected(controls.iter().map(|(control, at)| {
@@ -589,11 +547,7 @@ fn system_message_list_mbt_rejects_each_mutant() {
       run_test(driver, named_mbt_config(SPEC, control.name, SEED))
     })
   }));
-  // A message hardly ever comes in a random trace while a run puts its rest
-  // back, so the mutants of the put-back show in their own runs alone.
-  let shows_in_random_traces = |at: &str| !["Gather", "PutBack"].contains(&at);
-  let mutants: Vec<Mutant> =
-    controls.into_iter().filter(|(_, at)| shows_in_random_traces(at)).map(|(mutant, _)| mutant).collect();
+  let mutants: Vec<Mutant> = controls.into_iter().map(|(mutant, _)| mutant).collect();
   assert_rejects_mutants_with_start(
     "system_message_list",
     SPEC,

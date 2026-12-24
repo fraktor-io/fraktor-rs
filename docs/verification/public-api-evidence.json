@@ -1594,7 +1594,7 @@
     "quint": [
       "crates/actor/bundle/specs/closed_mailbox_routing.qnt#invariant",
       "crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt#invariant",
-      "crates/actor/bundle/specs/mailbox_scheduling.qnt#invariant"
+      "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt#invariant"
     ],
     "scope": "Closed-mailbox system message routing, rejected/overflow user-envelope dead-letter routing (#57), and every query and step of MailboxStatusWord in fraktor-actor-kernel-domain, among them that a closed word stays closed and that one caller at a time gets the run (#2439)."
   },

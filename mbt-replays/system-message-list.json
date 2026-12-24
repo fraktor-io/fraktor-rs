@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/system_message_list.qnt",
+  "spec": "crates/actor/kernel/specs/impl/system_message_list_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
@@ -12,5 +12,5 @@
   "negative_controls": [
     "system-message-list-mutants"
   ],
-  "test": "kernel_crate::kernel::dispatch::mailbox::system_batch_guard::tests::system_message_list_mbt_test::system_message_list_mbt"
+  "test": "kernel_crate::kernel::dispatch::mailbox::system_message_list_mbt_test::system_message_list_mbt"
 }
