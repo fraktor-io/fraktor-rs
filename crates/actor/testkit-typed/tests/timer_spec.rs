@@ -476,3 +476,47 @@ fn discards_timer_msg_when_with_timers_block_throws() {
     &[-1],
   );
 }
+
+// TimerSchedulerImpl.scala:163-188: discarded timer messages emit debug logs.
+#[test]
+fn logs_debug_when_discarding_removed_and_old_generation_timers() {
+  let (clock, kit) = SchedulerClock::start("TimerSpecDiscardDebugLogs");
+  let probe = kit.create_test_probe::<Event>();
+  let monitor = probe.actor_ref().clone();
+
+  let actor = kit.spawn(Behaviors::with_timers(move |timers: TimerScheduler<Command>| {
+    let monitor = monitor.clone();
+    Behaviors::receive_message(move |command| {
+      match command {
+        | Command::Cancel => {
+          // Schedule a zero-delay timer so its TimerMsg is enqueued before cancel runs.
+          timers.start_single_timer("k", Command::Tick(1), Duration::ZERO);
+          timers.cancel("k");
+        },
+        | Command::Bump => {
+          // Schedule a zero-delay timer, then replace it with a new generation.
+          timers.start_single_timer("k", Command::Tick(2), Duration::ZERO);
+          timers.start_single_timer("k", Command::Tick(3), INTERVAL);
+        },
+        | Command::Tick(n) => monitor.tell(Event::Tock(n)),
+        | Command::End => return Behaviors::stopped(),
+        | _ => return Behaviors::unhandled(),
+      }
+      Behaviors::same()
+    })
+  }));
+
+  LoggingTestKit::debug("that has been removed, discarding").expect(kit.system(), || {
+    send(&kit, &actor, Command::Cancel);
+  });
+  probe.expect_no_message_within(Duration::ZERO);
+
+  LoggingTestKit::debug("from old generation").expect(kit.system(), || {
+    send(&kit, &actor, Command::Bump);
+  });
+  clock.elapse_and_run(&kit, INTERVAL);
+  probe.expect_message(Event::Tock(3));
+
+  send(&kit, &actor, Command::End);
+  probe.expect_terminated(&actor);
+}

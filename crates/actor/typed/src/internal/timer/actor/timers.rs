@@ -16,7 +16,7 @@
 
 //! The timers of a typed actor on the actor system.
 
-use alloc::{sync::Arc, vec::Vec};
+use alloc::{format, sync::Arc, vec::Vec};
 use core::{
   any::Any,
   mem,
@@ -35,6 +35,7 @@ use crate::{
     actor::{ActorTimer, ActorTimersHandle},
     ErasedTimerPayload, TimerGeneration, TimerInterceptDecision, TimerMsg, TimerSchedulerImpl,
   },
+  logging::{ActorLogger, LogLevel},
   timer::TimerKey,
 };
 
@@ -187,22 +188,44 @@ impl<T: Clone + Send + Sync + 'static> TimerSchedulerImpl<T> for ActorTimers<T> 
 }
 
 impl<T: Clone + Send + Sync + 'static> ActorTimersHandle<T> for ActorTimers<T> {
-  fn intercept(&self, msg: &TimerMsg) -> Option<T> {
+  fn intercept(&self, log: &dyn ActorLogger, msg: &TimerMsg) -> Option<T> {
     let mut timers = self.timers.lock();
     let index_opt = timers.1.iter().position(|timer| timer.key == *msg.key());
-    let (active_generation, repeat) = match index_opt {
-      | Some(index) => (timers.1[index].generation, timers.1[index].repeat),
-      | None => (0, false),
+    let Some(index) = index_opt else {
+      drop(timers);
+      if log.is_enabled(LogLevel::Debug) {
+        log.debug(&format!("Received timer [{:?}] that has been removed, discarding", msg.key()));
+      }
+      return None;
     };
+    let active_generation = timers.1[index].generation;
+    let repeat = timers.1[index].repeat;
     let decision = TimerInterceptDecision::decide(self.owner, msg.owner(), active_generation, msg.generation(), repeat);
     // The message is cloned once the lock is released.
-    let msg = match (decision, index_opt) {
-      | (TimerInterceptDecision::DeliverAndKeep, Some(index)) => Arc::clone(&timers.1[index].msg),
-      | (TimerInterceptDecision::DeliverAndRemove, Some(index)) => timers.1.remove(index).msg,
-      | (TimerInterceptDecision::Drop, _) | (_, None) => return None,
+    let delivered = match decision {
+      | TimerInterceptDecision::DeliverAndKeep => Some(Arc::clone(&timers.1[index].msg)),
+      | TimerInterceptDecision::DeliverAndRemove => Some(timers.1.remove(index).msg),
+      | TimerInterceptDecision::Drop => None,
     };
     drop(timers);
-    Some(Arc::try_unwrap(msg).unwrap_or_else(|shared| T::clone(&shared)))
+    match delivered {
+      | Some(msg) => Some(Arc::try_unwrap(msg).unwrap_or_else(|shared| T::clone(&shared))),
+      | None => {
+        if log.is_enabled(LogLevel::Debug) {
+          if msg.owner() != self.owner {
+            log.debug(&format!("Received timer [{:?}] from old restarted instance, discarding", msg.key()));
+          } else {
+            log.debug(&format!(
+              "Received timer [{:?}] from old generation [{}], expected generation [{}], discarding",
+              msg.key(),
+              msg.generation(),
+              active_generation
+            ));
+          }
+        }
+        None
+      },
+    }
   }
 
   fn cancel_every_timer(&self) {

@@ -16,7 +16,7 @@
 
 //! The timers of a typed actor, seen by the actor that runs them.
 
-use crate::internal::timer::TimerMsg;
+use crate::{internal::timer::TimerMsg, logging::ActorLogger};
 
 /// What the actor asks of its timers: the message a fired timer stands for,
 /// and to cancel them all when the behavior stops or restarts.
@@ -26,7 +26,7 @@ use crate::internal::timer::TimerMsg;
 pub(crate) trait ActorTimersHandle<T: 'static>: Send + Sync {
   /// Returns the message of the timer `msg` stands for, or `None` when `msg`
   /// came from a cancelled, replaced or older timer.
-  fn intercept(&self, msg: &TimerMsg) -> Option<T>;
+  fn intercept(&self, log: &dyn ActorLogger, msg: &TimerMsg) -> Option<T>;
 
   /// Cancels every active timer.
   fn cancel_every_timer(&self);
