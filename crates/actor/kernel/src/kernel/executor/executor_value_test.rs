@@ -12194,7 +12194,7 @@ fn deferred_pool_failure_and_stop_releases_mailbox_endpoint_and_resources() {
   let user_guardian = executor.user_guardian();
   let stopping_parent = executor
     .try_spawn_child_from_weak(
-      &user_guardian,
+      user_guardian,
       Props::empty(),
       Some("parent"),
       SupervisorStrategy::one_for_one(0).with_decider(|_, _| Directive::Stop),
