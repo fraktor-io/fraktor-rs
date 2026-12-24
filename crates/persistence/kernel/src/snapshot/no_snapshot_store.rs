@@ -40,10 +40,10 @@ impl NoSnapshotStore {
 }
 
 impl SnapshotStorePort for NoSnapshotStore {
-  type LoadFuture<'a> = Ready<Result<Option<SnapshotRecord>, SnapshotError>>;
-  type SaveFuture<'a> = Ready<Result<(), SnapshotError>>;
   type DeleteFuture<'a> = Ready<Result<(), SnapshotError>>;
   type DeleteManyFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type LoadFuture<'a> = Ready<Result<Option<SnapshotRecord>, SnapshotError>>;
+  type SaveFuture<'a> = Ready<Result<(), SnapshotError>>;
 
   fn load_snapshot<'a>(&'a self, _persistence_id: &'a str, _criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
     ready(Ok(None))
