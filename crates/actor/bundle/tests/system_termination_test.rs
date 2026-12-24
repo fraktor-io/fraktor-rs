@@ -37,11 +37,14 @@ use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
+use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, RejectedExecutionException, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::logging::{
   Error, EventSink, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitialized,
 };
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::DeadLetter,
@@ -49,7 +52,8 @@ use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, FunctionRef, Kill, PoisonPill, Props, Terminated, UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 
 /// A record kept outside every system, so ending a system cannot empty it.
 use core::any::{Any, TypeId};
@@ -2806,4 +2810,182 @@ fn register_on_termination_does_not_strand_callbacks_on_reentrant_termination() 
   );
   assert!(entries.iter().any(|entry| entry == "post_stop:driver"));
   assert!(entries.iter().any(|entry| entry == "post_stop:partner"));
+}
+
+// #2657: a panicking function reference watching a stopping actor must not
+// leave the actor in the table or prevent the system from taking further
+// messages and completing termination (`actor/dungeon/FaultHandling.scala:247-276`,
+// `actor/ActorCell.scala:542-544`, `actor/dungeon/FaultHandling.scala:321-323`).
+#[test]
+fn issue2657_panicking_function_watcher_keeps_system_running_and_completes_termination() {
+  struct StopSelfOrLog(Log);
+
+  impl Actor for StopSelfOrLog {
+    fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if message.downcast_ref::<&'static str>() == Some(&"stop") {
+        let me = context.self_ref().clone();
+        context.stop(&me);
+      } else if let Some(text) = message.downcast_ref::<&'static str>() {
+        self.0.push(*text);
+      }
+      Ok(())
+    }
+  }
+
+  #[derive(Default)]
+  struct DebugSink(Log);
+
+  impl EventSink for DebugSink {
+    fn publish(&self, event: &dyn LogEvent) {
+      if event.level() == LogLevel::Debug {
+        if let Some(msg) = event.message() {
+          self.0.push(msg);
+        }
+      }
+    }
+
+    fn as_any(&self) -> &(dyn Any + Send + Sync) {
+      self
+    }
+  }
+
+  let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
+  let mut system = ActorSystem::with_setup("WatchPanicCatcher", Arc::new(ChannelBoundary::new()), setup);
+  let debug_sink = Arc::new(DebugSink::default());
+  system.set_event_sink(Arc::clone(&debug_sink) as Arc<dyn EventSink>);
+
+  let callbacks = Arc::new(AtomicUsize::new(0));
+  system
+    .register_on_termination({
+      let callbacks = Arc::clone(&callbacks);
+      move || {
+        callbacks.fetch_add(1, Ordering::SeqCst);
+      }
+    })
+    .expect("live system accepts registration");
+
+  let log = Log::default();
+  let first = system
+    .actor_of_named(Props::new({ let log = log.clone(); move || StopSelfOrLog(log.clone()) }), "first")
+    .expect("free name");
+  let second = system
+    .actor_of_named(Props::new({ let log = log.clone(); move || StopSelfOrLog(log.clone()) }), "second")
+    .expect("free name");
+  let panicking_watcher = system.function_ref("panicking-watcher", |_: Option<&ActorRef>, _: Message| {
+    panic!("watcher boom");
+  });
+  system.watch(&panicking_watcher, &first);
+  system.run_until_idle();
+
+  first.tell("stop", first.no_sender());
+  let unwound = panic::catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).is_err();
+  assert!(!unwound, "panicking watcher must not unwind to caller when failure catcher is installed");
+  assert!(!system.is_terminated(), "system must stay running after panicking watcher");
+  assert!(system.is_actor_terminated(&first), "first actor must be removed from actor table");
+
+  let debugs = debug_sink.0.entries();
+  assert!(
+    debugs.iter().any(|entry| entry.contains("dropping Failed(&str: watcher boom) from unknown child Actor[fraktor://WatchPanicCatcher/user/first#")),
+    "parent must drop Failed from unknown child at debug level, got: {debugs:?}"
+  );
+
+  second.tell("still-alive", second.no_sender());
+  system.run_until_idle();
+  assert_eq!(log.entries(), ["still-alive"]);
+
+  let terminated = system.when_terminated();
+  system.terminate_and_run();
+  assert!(system.is_terminated(), "system termination must complete");
+  assert!(terminated.is_completed(), "when_terminated future must complete");
+  assert_eq!(callbacks.load(Ordering::SeqCst), 1, "termination callback must run once");
+}
+
+// #2657: a panicking function reference watching `/user` must not prevent
+// `when_terminated`, termination callbacks, or `/system` actors' `post_stop`
+// from completing without another call into the system.
+#[test]
+fn issue2657_panicking_function_watcher_of_user_guardian_completes_termination() {
+  let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
+  let mut system = ActorSystem::with_setup("UserWatchPanic", Arc::new(ChannelBoundary::new()), setup);
+  let log = Log::default();
+  let callbacks = Arc::new(AtomicUsize::new(0));
+  system
+    .register_on_termination({
+      let callbacks = Arc::clone(&callbacks);
+      move || {
+        callbacks.fetch_add(1, Ordering::SeqCst);
+      }
+    })
+    .expect("live system accepts registration");
+
+  let _daemon = system.system_actor_of(node("daemon", &[], &log), "daemon").expect("free name");
+  let user_path = ActorPath::from_string("fraktor://UserWatchPanic/user").expect("valid path");
+  let user = system.resolve_actor_ref(&user_path);
+  let panicking_watcher = system.function_ref("user-panicking-watcher", |_: Option<&ActorRef>, _: Message| {
+    panic!("user watcher boom");
+  });
+  system.watch(&panicking_watcher, &user);
+  system.run_until_idle();
+
+  let terminated = system.when_terminated();
+  let unwound = panic::catch_unwind(AssertUnwindSafe(|| system.terminate_and_run())).is_err();
+  assert!(!unwound, "panicking /user watcher must not unwind to caller");
+  assert!(system.is_terminated(), "system must terminate without another call");
+  assert!(terminated.is_completed(), "when_terminated future must complete");
+  assert_eq!(callbacks.load(Ordering::SeqCst), 1, "termination callback must run once");
+  assert_eq!(log.entries(), ["post_stop:daemon"]);
+}
+
+// #2657: without a failure catcher, a panicking function watcher stays fatal
+// and the termination that the fatal panic starts still completes.
+#[test]
+fn issue2657_panicking_function_watcher_without_catcher_stays_fatal_and_completes_termination() {
+  struct NoCatcherBoundary {
+    inner: ChannelBoundary,
+  }
+
+  impl ShardBoundary for NoCatcherBoundary {
+    fn post(&self, envelope: Envelope) {
+      self.inner.post(envelope);
+    }
+
+    fn poll(&self) -> Option<Envelope> {
+      self.inner.poll()
+    }
+
+    fn poll_within(&self, max: Duration) -> Option<Envelope> {
+      self.inner.poll_within(max)
+    }
+
+    fn has_pending(&self) -> bool {
+      self.inner.has_pending()
+    }
+
+    fn is_closed(&self) -> bool {
+      self.inner.is_closed()
+    }
+
+    fn close(&self) {
+      self.inner.close();
+    }
+  }
+
+  let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
+  let boundary = Arc::new(NoCatcherBoundary { inner: ChannelBoundary::new() });
+  let mut system = ActorSystem::with_setup("WatchPanicNoCatcher", boundary, setup);
+  let log = Log::default();
+  let first = start(&mut system, "first", &[], &log);
+  let panicking_watcher = system.function_ref("panicking-watcher", |_: Option<&ActorRef>, _: Message| {
+    panic!("fatal watcher boom");
+  });
+  system.watch(&panicking_watcher, &first);
+  system.run_until_idle();
+
+  let terminated = system.when_terminated();
+  system.stop(&first);
+  let unwound = panic::catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).is_err();
+  assert!(unwound, "without a failure catcher, watcher panic must stay fatal and unwind");
+  system.run_until_idle();
+  assert!(system.is_terminated(), "termination started by fatal watcher panic must complete");
+  assert!(terminated.is_completed(), "when_terminated future must complete");
 }
