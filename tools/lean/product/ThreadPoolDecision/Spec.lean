@@ -1,13 +1,13 @@
 /-! How a thread pool counts its threads, and what it decides from that, translated from
-`crates/actor/adaptor-std/specs/std_thread_pool.qnt` (#2399).
+`crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt` (#2399).
 
 What is translated:
 
-| `std_thread_pool.qnt` | here |
+| `std_thread_pool_contract.qnt` | here |
 |---|---|
 | `poolSize`, `vacant` | `Count` |
 | what `growWith`, `runsTask`, `looks`, and `panics` do to them | `Count.added`, `Count.occupied`, `Count.vacated`, `Count.removed` |
-| `startsThread`, `mayExpire`, `isFull`, `limitOf` | the same names |
+| `startsThread`, `mayExpire`, `isFull`, `limitOf`, `boundedSubmitOutcome` | the same names |
 | the sections of the lock, for any number of threads and tasks | `Pool`, `Step` |
 | `countsMatch`, `withinLimits`, `queueHasThread`, `growsBeforeQueueing` | `Sound` |
 -/
@@ -42,6 +42,35 @@ def isFull (vacant : Nat) : Bool := decide (vacant = 0)
 
 /-- `limitOf`: the most threads of a pool whose queue takes every task. -/
 def limitOf (core : Nat) : Nat := if core = 0 then 1 else core
+
+/-- Pure submission outcome (`boundedSubmitOutcome` in
+`crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt`,
+Pekko `AbstractDispatcher.scala:567-593`, `ThreadPoolBuilder.scala:316-321`). -/
+inductive SubmitOutcome where
+  | rejected
+  | startThread
+  | queue
+  | runOnCaller
+  deriving DecidableEq, Repr
+
+/-- `boundedSubmitOutcome` (`queueCap = none` represents unbounded `task-queue-size = -1`). -/
+def boundedSubmitOutcome
+    (closed : Bool) (size core maxPool queued : Nat) (queueCap : Option Nat) : SubmitOutcome :=
+  if closed then .rejected
+  else if startsThread size core then .startThread
+  else match queueCap with
+    | none => .queue
+    | some cap =>
+      if queued < cap then .queue
+      else if size < maxPool then .startThread
+      else .runOnCaller
+
+/-- Thread upper bound for bounded or unbounded pools (`threadLimit` in
+`crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt`). -/
+def effectiveLimit (core maxPool : Nat) (queueCap : Option Nat) : Nat :=
+  match queueCap with
+  | none => limitOf core
+  | some _ => max (limitOf core) maxPool
 
 /-! ### A pool of any size
 

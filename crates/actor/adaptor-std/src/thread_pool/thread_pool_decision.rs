@@ -18,8 +18,10 @@
 //! and what it decides from that (#2399).
 //!
 //! Mirrors `growWith`, `runsTask`, `looks`, `panics`, `startsThread`,
-//! `mayExpire`, and `isFull` in
+//! `mayExpire`, `isFull`, and `boundedSubmitOutcome` in
 //! `crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt`.
+
+use super::submit_decision::SubmitDecision;
 
 /// The threads of a pool, and how many of them are vacant. A vacant thread runs
 /// no task: it has just started, or it waits for a task.
@@ -81,5 +83,40 @@ impl ThreadCount {
   #[must_use]
   pub(super) const fn may_expire(self, core: usize, core_timeout: bool) -> bool {
     core_timeout || self.size > core
+  }
+
+  /// Decides how to handle a submitted task under the pool's lock.
+  ///
+  /// Mirrors `boundedSubmitOutcome` in
+  /// `crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt` (#2399),
+  /// matching Pekko's `ThreadPoolExecutorConfigurator` and
+  /// `SaneRejectedExecutionHandler` (`AbstractDispatcher.scala:567-593`,
+  /// `ThreadPoolBuilder.scala:316-321`).
+  #[must_use]
+  pub(super) const fn decide_submit(
+    self,
+    shutdown: bool,
+    core: usize,
+    max_pool: usize,
+    queued: usize,
+    queue_cap: Option<usize>,
+  ) -> SubmitDecision {
+    if shutdown {
+      return SubmitDecision::Rejected;
+    }
+    if self.starts_thread(core) {
+      return SubmitDecision::StartThread;
+    }
+    let has_room = match queue_cap {
+      | None => true,
+      | Some(cap) => queued < cap,
+    };
+    if has_room {
+      return SubmitDecision::Queue;
+    }
+    if self.size < max_pool {
+      return SubmitDecision::StartThread;
+    }
+    SubmitDecision::RunOnCaller
   }
 }

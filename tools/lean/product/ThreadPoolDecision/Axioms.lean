@@ -7,6 +7,13 @@ import ThreadPoolDecision
 #print axioms ThreadPoolDecision.Proofs.is_full_spec
 #print axioms ThreadPoolDecision.Proofs.starts_thread_spec
 #print axioms ThreadPoolDecision.Proofs.may_expire_spec
+#print axioms ThreadPoolDecision.Proofs.decide_submit_spec
+#print axioms ThreadPoolDecision.Proofs.bounded_submit_closed_rejects
+#print axioms ThreadPoolDecision.Proofs.bounded_submit_open_never_rejects
+#print axioms ThreadPoolDecision.Proofs.bounded_submit_unbounded_never_runs_on_caller
+#print axioms ThreadPoolDecision.Proofs.bounded_submit_queue_respects_capacity
+#print axioms ThreadPoolDecision.Proofs.bounded_submit_growth_respects_max_pool
+#print axioms ThreadPoolDecision.Proofs.bounded_submit_caller_runs_iff_saturated
 #print axioms ThreadPoolDecision.Proofs.limit_is_positive
 #print axioms ThreadPoolDecision.Proofs.growth_stays_within_the_limit
 #print axioms ThreadPoolDecision.Proofs.a_queued_task_finds_the_core

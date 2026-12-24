@@ -1,6 +1,7 @@
 {
   "rust_paths": [
-    "crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs"
+    "crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs",
+    "crates/actor/adaptor-std/src/thread_pool/submit_decision.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -10,7 +11,7 @@
   "axioms_file": "product/ThreadPoolDecision/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/adaptor-std",
-    "start_from": "crate::thread_pool::thread_pool_decision::ThreadCount::NONE,crate::thread_pool::thread_pool_decision::ThreadCount::added,crate::thread_pool::thread_pool_decision::ThreadCount::occupied,crate::thread_pool::thread_pool_decision::ThreadCount::vacated,crate::thread_pool::thread_pool_decision::ThreadCount::removed,crate::thread_pool::thread_pool_decision::ThreadCount::is_full,crate::thread_pool::thread_pool_decision::ThreadCount::starts_thread,crate::thread_pool::thread_pool_decision::ThreadCount::may_expire",
+    "start_from": "crate::thread_pool::thread_pool_decision::ThreadCount::NONE,crate::thread_pool::thread_pool_decision::ThreadCount::added,crate::thread_pool::thread_pool_decision::ThreadCount::occupied,crate::thread_pool::thread_pool_decision::ThreadCount::vacated,crate::thread_pool::thread_pool_decision::ThreadCount::removed,crate::thread_pool::thread_pool_decision::ThreadCount::is_full,crate::thread_pool::thread_pool_decision::ThreadCount::starts_thread,crate::thread_pool::thread_pool_decision::ThreadCount::may_expire,crate::thread_pool::thread_pool_decision::ThreadCount::decide_submit",
     "rustc_cap_lints": true,
     "cargo_args": [
       "-p",

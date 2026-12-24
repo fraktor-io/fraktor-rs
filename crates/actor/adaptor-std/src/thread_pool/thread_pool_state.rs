@@ -19,12 +19,16 @@
 use std::{
   collections::{BTreeMap, VecDeque},
   fmt, io,
+  num::NonZeroUsize,
   time::Duration,
 };
 
 use fraktor_actor_port::RejectedExecution;
 
-use super::{thread_pool_config::ThreadPoolConfig, thread_pool_decision::ThreadCount, worker_loop::Task};
+use super::{
+  submit_decision::SubmitDecision, thread_pool_config::ThreadPoolConfig, thread_pool_decision::ThreadCount,
+  worker_loop::Task,
+};
 
 #[cfg(test)]
 #[path = "thread_pool_state_test.rs"]
@@ -69,7 +73,6 @@ pub(super) struct ThreadPoolState {
   handed: BTreeMap<u64, Task>,
   queue: VecDeque<Task>,
   threads: ThreadCount,
-  live_threads: usize,
   /// The number of the newest thread.
   newest: u64,
   shutdown: bool,
@@ -82,7 +85,6 @@ impl ThreadPoolState {
       handed: BTreeMap::new(),
       queue: VecDeque::new(),
       threads: ThreadCount::NONE,
-      live_threads: 0,
       newest: 0,
       shutdown: false,
     }
@@ -115,21 +117,22 @@ impl ThreadPoolState {
     task: Task,
     start: impl FnOnce(u64) -> io::Result<()>,
   ) -> Result<SubmitOutcome, RejectedExecution> {
-    if self.shutdown {
-      return Err(RejectedExecution::new(task));
+    let queue_cap = self.config.task_queue_size().map(NonZeroUsize::get);
+    match self.threads.decide_submit(
+      self.shutdown,
+      self.config.core(),
+      self.config.effective_max_pool_size(),
+      self.queue.len(),
+      queue_cap,
+    ) {
+      | SubmitDecision::Rejected => Err(RejectedExecution::new(task)),
+      | SubmitDecision::StartThread => self.spawn_with_task(task, start),
+      | SubmitDecision::Queue => {
+        self.queue.push_back(task);
+        Ok(SubmitOutcome::Queued)
+      },
+      | SubmitDecision::RunOnCaller => Ok(SubmitOutcome::RunOnCaller(task)),
     }
-    if self.threads.starts_thread(self.config.core()) {
-      return self.spawn_with_task(task, start);
-    }
-    let queue_full = self.config.task_queue_size().is_some_and(|cap| self.queue.len() >= cap.get());
-    if !queue_full {
-      self.queue.push_back(task);
-      return Ok(SubmitOutcome::Queued);
-    }
-    if self.live_threads < self.config.effective_max_pool_size() {
-      return self.spawn_with_task(task, start);
-    }
-    Ok(SubmitOutcome::RunOnCaller(task))
   }
 
   fn spawn_with_task(
@@ -142,7 +145,6 @@ impl ThreadPoolState {
       return Err(RejectedExecution::new(task).with_cause(Box::new(error)));
     }
     self.threads = self.threads.added();
-    self.live_threads += 1;
     self.handed.insert(number, task);
     Ok(SubmitOutcome::Started)
   }
@@ -178,7 +180,6 @@ impl ThreadPoolState {
     let may_expire = self.threads.may_expire(self.config.core(), self.config.allows_core_timeout());
     if self.shutdown || (timed_out && may_expire) {
       self.threads = self.threads.removed();
-      self.live_threads -= 1;
       return Next::End;
     }
     Next::Sleep(may_expire.then(|| self.config.keep_alive_time()))
@@ -201,13 +202,11 @@ impl ThreadPoolState {
     self.threads = self.threads.vacated();
     if self.shutdown && self.queue.is_empty() {
       self.threads = self.threads.removed();
-      self.live_threads -= 1;
       return Ok(());
     }
     let started = start(self.next_number());
     if started.is_err() {
       self.threads = self.threads.removed();
-      self.live_threads -= 1;
     }
     started
   }
