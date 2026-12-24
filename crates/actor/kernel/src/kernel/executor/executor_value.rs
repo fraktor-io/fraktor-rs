@@ -6283,14 +6283,25 @@ impl SharedTables {
     for guardian in [&self.root_guardian, self.user_guardian(), &self.system_guardian] {
       self.collect_branch_mailboxes_held(guardian, &mut mailboxes, &mut held);
     }
+    let mut frontier = Vec::new();
     for weak in orphaned.values() {
       if let Some(actor) = weak.upgrade() {
-        if actor.actor_node().is_some_and(|node| node.is_active()) {
-          if let Some(mailbox) = actor.mailbox_endpoint() {
-            mailboxes.push(Arc::clone(mailbox));
-          }
-        }
+        let index = held.len();
         held.push(actor);
+        frontier.push(index);
+      }
+    }
+    while let Some(index) = frontier.pop() {
+      if held[index].actor_node().is_some_and(|node| node.is_active()) {
+        if let Some(mailbox) = held[index].mailbox_endpoint() {
+          mailboxes.push(Arc::clone(mailbox));
+        }
+      }
+      let children = held[index].children_hub().map(|hub| hub.installed_children()).unwrap_or_default();
+      for child in children {
+        let child_index = held.len();
+        held.push(child);
+        frontier.push(child_index);
       }
     }
     (mailboxes, held)

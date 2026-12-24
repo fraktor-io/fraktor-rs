@@ -12114,3 +12114,55 @@ fn abort_rejected_router_head_tracks_detached_routees_and_guards_active_count_on
   unwind_exec.run_until_idle();
   assert!(weak_unwind_head.upgrade().is_none(), "unwinding rejected router abort must not retain cycle");
 }
+
+#[test]
+fn gather_runs_collects_descendants_of_orphaned_stopping_routee() {
+  use self::pooled_ticket_test::{pooled_executor, HeldPool};
+
+  let pool = HeldPool::default();
+  let executor =
+    pooled_executor("OrphanedDescendantGather", &Arc::new(ChannelBoundary::new()), &pool, Arc::new(SpinLockFactory));
+  let head = executor.try_spawn_user(Props::empty(), Some("router-head")).expect("router head");
+  while pool.run_next() {}
+  let routee = executor.spawn_named_child(&head, Props::empty(), "routee").expect("routee");
+  while pool.run_next() {}
+  // Leave the grandchild's accepted pooled ticket unexecuted in `HeldPool`.
+  let grandchild = executor.spawn_named_child(&routee, Props::empty(), "grandchild").expect("grandchild");
+  let weak_head = head.mailbox_weak();
+  let weak_routee = routee.mailbox_weak();
+  let weak_grandchild = grandchild.mailbox_weak();
+
+  executor.abort_rejected_router_head(&head, None);
+  let (mailboxes, held) = executor.inner.with(|s| executor.collect_all_mailboxes_held(&s.orphaned_stopping));
+  let grandchild_mailbox = grandchild.mailbox_endpoint().expect("grandchild mailbox");
+  assert!(
+    mailboxes.iter().any(|mailbox| Arc::ptr_eq(mailbox, grandchild_mailbox)),
+    "collect_all_mailboxes_held must gather descendants of orphaned_stopping actors"
+  );
+  drop(mailboxes);
+  drop(held);
+
+  // Termination must gather the grandchild's pending pooled run into `manual`
+  // even though its accepted `HeldPool` ticket was never executed.
+  executor.begin_termination();
+  executor.settle_attention.raise_end();
+  executor.advance_end(true, false);
+  assert!(
+    executor.manual.has_queued_run_for(grandchild.mailbox_endpoint().expect("grandchild mailbox")),
+    "gather_runs must move orphaned grandchild's pending run into the termination queue"
+  );
+  loop {
+    let ran_manual = executor.run_one();
+    let ran_pool = pool.run_next();
+    if !ran_manual && !ran_pool {
+      break;
+    }
+  }
+  assert!(executor.is_terminated(), "system must terminate without hanging on orphaned descendant ticket");
+  assert_eq!(executor.user_children.active_count(), 0, "all user branch actors must be accounted for");
+
+  drop((head, routee, grandchild));
+  assert!(weak_head.upgrade().is_none(), "aborted head must not retain Mailbox <-> ActorCell cycle");
+  assert!(weak_routee.upgrade().is_none(), "orphaned routee must not retain Mailbox <-> ActorCell cycle");
+  assert!(weak_grandchild.upgrade().is_none(), "orphaned grandchild must not retain Mailbox <-> ActorCell cycle");
+}
