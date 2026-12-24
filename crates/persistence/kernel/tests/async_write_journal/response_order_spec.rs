@@ -17,7 +17,7 @@
 //! Port of Pekko v2.0.0
 //! `persistence/src/test/scala/org/apache/pekko/persistence/journal/AsyncWriteJournalResponseOrderSpec.scala`.
 //!
-//! All three cases are ported here.
+//! All three cases are ported here, with one more for the order of the responses.
 
 use std::{collections::BTreeSet, ops::RangeInclusive, time::Duration};
 
@@ -114,6 +114,17 @@ fn write_responses_come_in_request_order_if_global_response_order_is_enabled() {
   spec.spec.test_kit_mut().expect_no_message(max);
   spec.complete([1]);
   assert_eq!(spec.receive_ids(18), (1..=9).collect::<Vec<_>>());
+}
+
+/// The same for other orders of completion, which Pekko does not test.
+#[test]
+fn write_responses_come_in_request_order_whichever_write_ends_first() {
+  for first in 1..=5 {
+    let mut spec = Spec::new(WITH_GLOBAL_ORDER);
+    spec.write_all(1..=5);
+    spec.complete((first..=5).chain((1..first).rev()));
+    assert_eq!(spec.receive_ids(10), [1, 2, 3, 4, 5], "write {first} ends first");
+  }
 }
 
 // AsyncWriteJournal must: return write responses as soon as the operation is complete if global

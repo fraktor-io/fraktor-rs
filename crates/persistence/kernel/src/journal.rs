@@ -21,8 +21,13 @@ mod call;
 mod journal_settings;
 #[doc(hidden)]
 pub mod protocol;
+mod replay;
+mod replay_filter;
+mod replay_filter_settings;
+mod replay_forwarder;
 mod resequencer;
 mod write_request;
 
 pub use async_write_journal::AsyncWriteJournal;
 pub use journal_settings::JournalSettings;
+pub use replay_filter_settings::ReplayFilterSettings;

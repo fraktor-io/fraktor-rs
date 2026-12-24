@@ -16,7 +16,7 @@
 
 //! The actor of a journal.
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, format, vec::Vec};
 use core::future::ready;
 
 use fraktor_actor_kernel::kernel::{
@@ -37,7 +37,10 @@ use fraktor_persistence_port::{journal::JournalPort, registry::ErasedJournal};
 
 use super::{
   call::{complete_on, protected, unprotected},
-  protocol::{DeleteMessagesFailure, DeleteMessagesSuccess, DeleteMessagesTo, WriteMessages},
+  protocol::{
+    DeleteMessagesFailure, DeleteMessagesSuccess, DeleteMessagesTo, ReplayBatchResponse, ReplayResponse, WriteMessages,
+  },
+  replay::{EventReader, Replays},
   resequencer::Resequencer,
   write_request::{atomic_writes, prepare, store, Responses, Stored},
   JournalSettings,
@@ -53,8 +56,6 @@ type ReceivePluginInternal =
 /// that a Pekko journal implements are those of [`JournalPort`]. This actor calls
 /// them in its turns, behind a circuit breaker, and the dispatcher of the actor
 /// runs what they return.
-///
-/// Replaying events is not part of this actor yet.
 pub struct AsyncWriteJournal {
   journal: Arc<dyn ErasedJournal>,
   receive_plugin_internal: ReceivePluginInternal,
@@ -65,6 +66,7 @@ pub struct AsyncWriteJournal {
   resequencer: ActorRef,
   /// The place of the next response among all responses to writes.
   next_response: u64,
+  replays: Replays,
   /// Where to tell which commands were handled, for tests.
   published_commands: Option<EventStream>,
 }
@@ -118,16 +120,27 @@ impl AsyncWriteJournal {
     let resequencer = context.actor_of_anonymous(Props::new(Resequencer::new));
     let serialization = system.extension(&SerializationExtension)?;
     let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
+    let batch_size = settings.replay_batch_size();
+    if batch_size == 0 {
+      let message = format!("requirement failed: replay-batch-size must be greater than 0, but was [{batch_size}]");
+      return Err(ExtensionError::new("IllegalArgumentException", message));
+    }
+    system.register_dead_letter_suppression::<ReplayResponse>();
+    system.register_dead_letter_suppression::<ReplayBatchResponse>();
     let (journal, receive_plugin_internal) = create();
+    let adapters = plugin.adapters();
+    let reader = EventReader::new(Arc::clone(&journal), Arc::clone(&adapters), Arc::clone(&serialization));
+    let replays = Replays::new(reader, breaker.clone(), settings.clone(), published_commands.clone());
     Ok(Self {
       journal,
       receive_plugin_internal,
-      adapters: plugin.adapters(),
+      adapters,
       serialization,
       settings,
       breaker,
       resequencer,
       next_response: 1,
+      replays,
       published_commands,
     })
   }
@@ -198,8 +211,10 @@ impl AsyncWriteJournal {
       self.write(context, message);
     } else if let Some(request) = message.downcast_ref::<DeleteMessagesTo>() {
       self.delete(context, request);
-    } else if let Some(unknown) = (self.receive_plugin_internal)(context, message)? {
-      context.unhandled(unknown);
+    } else if !self.replays.receive(context, &message)? {
+      if let Some(unknown) = (self.receive_plugin_internal)(context, message)? {
+        context.unhandled(unknown);
+      }
     }
     Ok(())
   }

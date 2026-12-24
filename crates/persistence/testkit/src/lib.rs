@@ -29,6 +29,8 @@
   clippy::needless_doctest_main
 )]
 
+extern crate fraktor_actor as _;
+
 use std::{env, time::Duration};
 
 pub mod fault;

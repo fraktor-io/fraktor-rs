@@ -16,6 +16,10 @@
 
 //! What the judgments of a journal decide at their limits.
 
+extern crate std;
+
+use std::vec::Vec;
+
 use super::{ReplaySession, ResponseOrder};
 
 #[test]
@@ -66,4 +70,51 @@ fn only_an_awaited_acknowledgement_counts() {
   assert_eq!(session.acknowledge(), None);
   let acknowledged = session.complete_batch(10, 10).and_then(ReplaySession::acknowledge).expect("awaited");
   assert_eq!(acknowledged.acknowledge(), None);
+}
+
+/// Splits a request into batches and reads them from a store with the events 1 to `highest`.
+fn read_in_batches((from, to): (u64, u64), max: u64, highest: u64, batch_size: u64) -> Vec<u64> {
+  let mut events = Vec::new();
+  let mut session = ReplaySession::new(from, to, max, highest);
+  while let Some(batch) = session {
+    let end = batch.batch_end(batch_size);
+    let limit = usize::try_from(batch.remaining()).expect("a small limit");
+    let read: Vec<u64> = (batch.next()..=end).filter(|number| *number > 0).take(limit).collect();
+    let replayed = u64::try_from(read.len()).expect("a small batch");
+    events.extend(read);
+    session = batch.complete_batch(end, replayed).and_then(ReplaySession::acknowledge);
+  }
+  events
+}
+
+#[test]
+fn batches_of_any_size_read_what_one_replay_reads() {
+  for highest in 0..=5 {
+    for (from, to) in (0..=6).flat_map(|from| (0..=6).map(move |to| (from, to))) {
+      for max in 0..=6 {
+        let limit = usize::try_from(max).expect("a small limit");
+        let at_once: Vec<u64> = (from.max(1)..=to.min(highest)).take(limit).collect();
+        for batch_size in 1..=6 {
+          let in_batches = read_in_batches((from, to), max, highest, batch_size);
+          assert_eq!(in_batches, at_once, "{from} to {to} of {highest}, {max} at most, by {batch_size}");
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn responses_are_delivered_by_their_numbers_whatever_comes_first() {
+  for first in 1..=5 {
+    let mut order = ResponseOrder::new();
+    let (mut waiting, mut delivered) = (Vec::new(), Vec::new());
+    for number in (first..=5).chain((1..first).rev()) {
+      waiting.push(number);
+      while let Some((next, number)) = waiting.iter().find_map(|number| Some((order.deliver(*number)?, *number))) {
+        order = next;
+        delivered.push(number);
+      }
+    }
+    assert_eq!(delivered, [1, 2, 3, 4, 5], "response {first} came first");
+  }
 }

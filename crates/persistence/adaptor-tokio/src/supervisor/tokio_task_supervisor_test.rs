@@ -25,6 +25,7 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult},
   PersistencePluginId,
 };
+use fraktor_persistence_testkit as _;
 use tokio::{
   sync::{oneshot, watch},
   time::Instant,

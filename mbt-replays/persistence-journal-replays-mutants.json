@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/persistence_journal_replays.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/journal_actor/journal_replays_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "journal_actor::journal_replays_mbt_test::batched_replays_leave_each_broken_model_where_it_differs"
+}
