@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/kernel/specs/persistence_snapshot_store.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/snapshot_store_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-snapshot-store-mutants"
+  ],
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "snapshot_store_mbt_test::snapshot_store_follows_the_model"
+}
