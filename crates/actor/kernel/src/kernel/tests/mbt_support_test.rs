@@ -328,13 +328,22 @@ fn reject_each_mutant<D: Driver>(
   assert_all_rejected(mutants.iter().map(|&(&TraceMutant { name, from, to, differs }, at)| {
     assert_eq!(source.matches(from).count(), 1, "the {name} mutation names one place in {}", target.spec);
     let dir = TempDir::new(&format!("fraktor-actor-mutant-{name}"));
+    let spec_subdir = dir.path().join("spec");
+    fs::create_dir(&spec_subdir).expect("create mutant spec directory");
     for line in source.lines() {
-      if let Some(stem) = line.split("from \"./").nth(1).and_then(|rest| rest.split('"').next()) {
-        let sibling = format!("{stem}.qnt");
-        fs::copy(spec_dir.join(&sibling), dir.path().join(&sibling)).expect("copy imported contract spec");
+      if let Some(rel) = line.split("from \"").nth(1).and_then(|rest| rest.split('"').next()) {
+        if rel.starts_with("./") || (rel.starts_with("../") && !rel[3..].contains("..")) {
+          let rel_file = format!("{rel}.qnt");
+          let src = spec_dir.join(&rel_file);
+          let dst = spec_subdir.join(&rel_file);
+          if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent).expect("create imported contract directory");
+          }
+          fs::copy(&src, &dst).expect("copy imported contract spec");
+        }
       }
     }
-    let path = dir.path().join(&file);
+    let path = spec_subdir.join(&file);
     let mutated = source.replacen(from, to, 1).replace("invariant contractKept =", "val contractKept =");
     fs::write(&path, mutated).expect("write the mutant");
     let path = path.to_str().expect("a UTF-8 temporary path");

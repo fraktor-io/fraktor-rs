@@ -14,16 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A custom queue that sends `stop` or `watch` to its own actor from one of
-//! its methods, on the library's own host.
+//! A custom queue that sends `stop`, `watch`, or a normal message to its own
+//! actor from one of its methods, on the library's own host (#2439).
 //!
-//! In Pekko v2.0.0 such a send only puts a system message on the mailbox and
-//! returns. A started actor's mailbox calls its queue outside every lock
-//! (`Mailbox.scala:106`, `354-368`; `Dispatcher.scala:80-98`), and an
-//! unstarted cell calls it under a lock that the same thread may take again
-//! (`RepointableActorRef.scala:214`, `224-250`, `292-303`). A failure here
-//! ends the process or never returns, so each case runs again in a child
-//! process of this binary.
+//! In Pekko v2.0.0 a started actor's mailbox calls its queue outside every
+//! lock (`Mailbox.scala:106`, `354-368`; `Dispatcher.scala:80-98`), and an
+//! unstarted cell calls it under a re-entrant lock (`RepointableActorRef.scala:214`,
+//! `224-250`, `267-303`). A failure here ends the process or never returns, so
+//! each case runs in a child process of this binary.
 
 use std::env;
 use std::io;
@@ -37,6 +35,7 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -44,13 +43,19 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated
 use fraktor_actor_kernel::kernel::dispatch::message_queue::{
   ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue,
 };
-use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::dispatch::{
+  DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+};
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_port::sync::LockFactory;
+use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const IN_CHILD: &str = "FRAKTOR_CUSTOM_QUEUE_OWN_ACTOR_CHILD";
 const MAILBOX: &str = "sends-to-its-actor";
+const ROUTER_HEAD_DISPATCHER: &str = "calling-thread-router-head";
 
 #[derive(Clone, Copy, PartialEq)]
 enum At {
@@ -63,6 +68,7 @@ enum At {
 enum Send {
   Stop,
   Watch,
+  Tell(&'static str),
 }
 
 /// What the queue does once, and where it finds its actor.
@@ -93,6 +99,7 @@ impl Plan {
       | Send::Stop => system.stop(own),
       // The watcher gets the message, so the actor of the queue is the one that watches (#2410).
       | Send::Watch => system.watch(own, self.bystander.get().unwrap()),
+      | Send::Tell(text) => own.tell(text, own.no_sender()),
     }
   }
 }
@@ -102,6 +109,8 @@ struct Queue {
   plan: Arc<Plan>,
 }
 
+// Intentionally leaves `closes_on_drain()` at its default `false` to match a
+// custom queue written for Pekko's `MessageQueue` contract.
 impl MessageQueue for Queue {
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
     self.plan.at(At::Enqueue);
@@ -140,7 +149,7 @@ impl MessageQueueFactory for Factory {
   }
 }
 
-type Reports = Arc<Mutex<mpsc::Sender<&'static str>>>;
+type Reports = Arc<Mutex<mpsc::Sender<String>>>;
 
 /// The actor behind the queue.
 struct Child(Reports);
@@ -150,7 +159,8 @@ impl Actor for Child {
     match message.downcast_ref::<&str>() {
       | Some(&"stash") => context.stash(),
       | Some(&"unstash") => context.unstash_all(),
-      | _ => self.0.lock().unwrap().send("received").unwrap(),
+      | Some(text) => self.0.lock().unwrap().send(format!("received:{text}")).unwrap(),
+      | None => self.0.lock().unwrap().send("received".to_string()).unwrap(),
     }
     Ok(())
   }
@@ -160,13 +170,17 @@ impl Actor for Child {
 struct Parent {
   events: Reports,
   children: Arc<Mutex<mpsc::Sender<ActorRef>>>,
+  dispatcher: Option<&'static str>,
   child: Option<ActorRef>,
 }
 
 impl Actor for Parent {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let events = Arc::clone(&self.events);
-    let props = Props::new(move || Child(Arc::clone(&events))).with_mailbox(MAILBOX);
+    let mut props = Props::new(move || Child(Arc::clone(&events))).with_mailbox(MAILBOX);
+    if let Some(dispatcher) = self.dispatcher {
+      props = props.with_dispatcher(dispatcher);
+    }
     let child = context.actor_of(props, "child").unwrap();
     context.watch(&child);
     self.children.lock().unwrap().send(child.clone()).unwrap();
@@ -176,9 +190,37 @@ impl Actor for Parent {
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<Terminated>().is_some() {
-      self.events.lock().unwrap().send("terminated").unwrap();
+      self.events.lock().unwrap().send("terminated".to_string()).unwrap();
     } else {
       context.stop(self.child.as_ref().unwrap());
+    }
+    Ok(())
+  }
+}
+
+/// Watches an externally spawned actor and reports its termination.
+struct Watcher(Reports);
+
+impl Actor for Watcher {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.downcast_ref::<Terminated>().is_some() {
+      self.0.lock().unwrap().send("terminated".to_string()).unwrap();
+    } else if let Some(target) = message.downcast_ref::<ActorRef>() {
+      context.watch(target);
+      self.0.lock().unwrap().send("watching".to_string()).unwrap();
+    }
+    Ok(())
+  }
+}
+
+struct DeadLetterObserver(Reports);
+
+impl Actor for DeadLetterObserver {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      if let Some(text) = letter.message().downcast_ref::<&str>() {
+        self.0.lock().unwrap().send(format!("dead:{text}")).unwrap();
+      }
     }
     Ok(())
   }
@@ -196,19 +238,26 @@ struct Stage {
   system: ActorSystem,
   plan: Arc<Plan>,
   events: Reports,
-  seen: mpsc::Receiver<&'static str>,
+  seen: mpsc::Receiver<String>,
 }
 
 impl Stage {
-  /// A system whose default dispatcher runs on two threads.
+  /// A system whose default dispatcher runs on two threads, with calling-thread
+  /// dispatchers registered for synchronous re-entrancy tests.
   fn new() -> Self {
     let plan = Arc::new(Plan::default());
     let mut settings = DispatchSettings::new();
     let factory = Arc::new(Factory(Arc::clone(&plan)));
-    settings.set_mailbox_kind(MAILBOX, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+    settings.set_mailbox_kind(MAILBOX, MailboxKind::Custom(Arc::clone(&factory) as _, MailboxSemantics::Unbounded));
+    settings
+      .set_dispatcher_mailbox_kind(ROUTER_HEAD_DISPATCHER, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
     let setup = ActorSystemSetup::empty().with_setup(settings).with_setup(std_dispatcher_prerequisites());
     let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).unwrap()));
-    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let dispatchers = Dispatchers::new(vec![
+      DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread },
+      DispatcherConfig { id: ROUTER_HEAD_DISPATCHER.to_string(), kind: DispatcherKind::CallingThread },
+    ])
+    .with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
     let setup = setup.with_setup(dispatchers);
     let mut system = ActorSystem::with_setup("CustomQueue", Arc::new(ChannelBoundary::new()), setup);
     let bystander = system.actor_of(Props::new(|| Bystander));
@@ -219,17 +268,29 @@ impl Stage {
   }
 
   fn family(&mut self) -> (ActorRef, ActorRef) {
+    self.family_with_dispatcher(None)
+  }
+
+  fn family_with_dispatcher(&mut self, dispatcher: Option<&'static str>) -> (ActorRef, ActorRef) {
     let (children, started) = mpsc::channel();
     let (events, children) = (Arc::clone(&self.events), Arc::new(Mutex::new(children)));
     let parent = self.system.actor_of(Props::new(move || Parent {
       events: Arc::clone(&events),
       children: Arc::clone(&children),
+      dispatcher,
       child: None,
     }));
     self.system.run_until_idle();
     let child = started.recv_timeout(limit()).expect("the child starts");
     self.plan.own.set(child.clone()).ok().unwrap();
     (parent, child)
+  }
+
+  fn observe_dead_letters(&mut self) {
+    let events = Arc::clone(&self.events);
+    let observer = self.system.actor_of(Props::new(move || DeadLetterObserver(Arc::clone(&events))));
+    assert!(self.system.event_stream().subscribe(Some(observer), EventClass::of::<DeadLetter>()));
+    self.system.run_until_idle();
   }
 
   fn arm(&self, at: At, send: Send) {
@@ -240,9 +301,13 @@ impl Stage {
     target.tell(text, self.system.dead_letters());
   }
 
-  fn expect(&mut self, event: &str) {
+  fn next_event(&mut self) -> String {
     self.system.run_until_idle();
-    assert_eq!(self.seen.recv_timeout(limit()), Ok(event));
+    self.seen.recv_timeout(limit()).expect("expected event within timeout")
+  }
+
+  fn expect(&mut self, event: &str) {
+    assert_eq!(self.next_event(), event);
   }
 }
 
@@ -326,6 +391,104 @@ fn enqueue_of_a_kept_message_may_watch_its_actor() {
     stage.plan.own.set(actor.clone()).ok().unwrap();
     stage.tell(&actor, "kept");
     drop(start);
-    stage.expect("received");
+    stage.expect("received:kept");
+  });
+}
+
+/// On `CallingThreadDispatcher`, a custom non-closing queue stopping its own
+/// actor from inside `enqueue_classified` runs `Mailbox::close` synchronously
+/// on the sending thread. `close` must not wait for the active sender, and the
+/// late envelope must still be routed to dead letters once (#2439).
+#[test]
+fn calling_thread_enqueue_may_stop_its_actor() {
+  in_a_child_process("calling_thread_enqueue_may_stop_its_actor", || {
+    let mut stage = Stage::new();
+    stage.observe_dead_letters();
+    let (_parent, child) = stage.family_with_dispatcher(Some(CALLING_THREAD_DISPATCHER_ID));
+    stage.arm(At::Enqueue, Send::Stop);
+    stage.tell(&child, "late-on-ctd");
+    let first = stage.next_event();
+    let second = stage.next_event();
+    let mut pair = [first, second];
+    pair.sort();
+    assert_eq!(pair, ["dead:late-on-ctd", "terminated"]);
+  });
+}
+
+/// On `CallingThreadDispatcher`, a custom non-closing queue watching another
+/// actor on behalf of its own actor from `enqueue_classified` must not deadlock
+/// (#2439).
+#[test]
+fn calling_thread_enqueue_may_watch_its_actor() {
+  in_a_child_process("calling_thread_enqueue_may_watch_its_actor", || {
+    let mut stage = Stage::new();
+    let (_parent, child) = stage.family_with_dispatcher(Some(CALLING_THREAD_DISPATCHER_ID));
+    stage.arm(At::Enqueue, Send::Watch);
+    stage.tell(&child, "after-watch");
+    stage.expect("received:after-watch");
+  });
+}
+
+/// A custom queue on a `CallingThreadDispatcher` router head may stop its own
+/// router while startup buffering is still active (`RoutingStartup`), without
+/// holding any mailbox lock around the queue call (#2439).
+#[test]
+fn calling_thread_router_head_enqueue_may_stop_its_actor() {
+  in_a_child_process("calling_thread_router_head_enqueue_may_stop_its_actor", || {
+    let mut stage = Stage::new();
+    let (events, plan) = (Arc::clone(&stage.events), Arc::clone(&stage.plan));
+    let watcher_events = Arc::clone(&events);
+    let watcher = stage.system.actor_of(Props::new(move || Watcher(Arc::clone(&watcher_events))));
+    let router_props = Props::new(move || Child(Arc::clone(&events)))
+      .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(ROUTER_HEAD_DISPATCHER));
+    let start = plan.start.lock().unwrap();
+    let router = stage.system.actor_of(router_props);
+    stage.plan.own.set(router.clone()).ok().unwrap();
+    watcher.tell(router.clone(), stage.system.dead_letters());
+    stage.expect("watching");
+    stage.arm(At::Enqueue, Send::Stop);
+    stage.tell(&router, "buffered-for-router");
+    drop(start);
+    stage.expect("terminated");
+  });
+}
+
+/// During `UnstartedQueue::build_and_move`, a custom queue may send a normal
+/// message to its own actor on the moving thread (re-entering `move_lock`),
+/// and both messages arrive in FIFO order (#2439).
+#[test]
+fn enqueue_of_a_kept_message_may_send_normal_message_to_its_actor() {
+  in_a_child_process("enqueue_of_a_kept_message_may_send_normal_message_to_its_actor", || {
+    let mut stage = Stage::new();
+    let (events, plan) = (Arc::clone(&stage.events), Arc::clone(&stage.plan));
+    stage.arm(At::Enqueue, Send::Tell("reentrant"));
+    let start = plan.start.lock().unwrap();
+    let actor = stage.system.actor_of(Props::new(move || Child(Arc::clone(&events))).with_mailbox(MAILBOX));
+    stage.plan.own.set(actor.clone()).ok().unwrap();
+    stage.tell(&actor, "kept");
+    drop(start);
+    stage.expect("received:kept");
+    stage.expect("received:reentrant");
+  });
+}
+
+/// During `UnstartedQueue::build_and_move`, a custom queue may stop its own
+/// actor without deadlocking on `move_lock` or `close` (#2439).
+#[test]
+fn enqueue_of_a_kept_message_may_stop_its_actor() {
+  in_a_child_process("enqueue_of_a_kept_message_may_stop_its_actor", || {
+    let mut stage = Stage::new();
+    let (events, plan) = (Arc::clone(&stage.events), Arc::clone(&stage.plan));
+    let watcher_events = Arc::clone(&events);
+    let watcher = stage.system.actor_of(Props::new(move || Watcher(Arc::clone(&watcher_events))));
+    let start = plan.start.lock().unwrap();
+    let actor = stage.system.actor_of(Props::new(move || Child(Arc::clone(&events))).with_mailbox(MAILBOX));
+    stage.plan.own.set(actor.clone()).ok().unwrap();
+    watcher.tell(actor.clone(), stage.system.dead_letters());
+    stage.expect("watching");
+    stage.arm(At::Enqueue, Send::Stop);
+    stage.tell(&actor, "kept-before-stop");
+    drop(start);
+    stage.expect("terminated");
   });
 }

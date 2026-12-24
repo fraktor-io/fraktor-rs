@@ -148,10 +148,8 @@ crates/actor/bundle/specs/lock_owner.qnt
 crates/actor/bundle/specs/lock_take_release.qnt
 crates/actor/bundle/specs/logging_filter_marker.qnt
 crates/actor/bundle/specs/mailbox_close_drain.qnt
-crates/actor/bundle/specs/mailbox_closing_queue.qnt
 crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
 crates/actor/bundle/specs/mailbox_scheduling.qnt
-crates/actor/bundle/specs/mailbox_send_admission.qnt
 crates/actor/bundle/specs/mailbox_throughput.qnt
 crates/actor/bundle/specs/message_buffer.qnt
 crates/actor/bundle/specs/named_execution_context.qnt
@@ -224,7 +222,6 @@ crates/actor/bundle/specs/thread_names.qnt
 crates/actor/bundle/specs/token_bucket.qnt
 crates/actor/bundle/specs/top_level_attach.qnt
 crates/actor/bundle/specs/unbounded_queue.qnt
-crates/actor/bundle/specs/unstarted_queue.qnt
 crates/actor/bundle/specs/user_guardian_supervision.qnt
 crates/actor/bundle/specs/watch_with_registration.qnt
 crates/actor/bundle/specs/watch_with_stash.qnt

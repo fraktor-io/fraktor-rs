@@ -1,14 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
 // spec-kind: impl
-// #95, #2528: a send to a mailbox whose queue closes on its drain, as the
-// default queue does (unbounded_queue.qnt).
+// #95, #2528, #2439: a send to a mailbox whose queue closes on its drain, as
+// the default queue does (`unbounded_queue.qnt`).
 //
-// A close turns the mailbox's status closed inside the gate, leaves the gate,
-// and then drains its queue. A send takes no gate: it hands its message to the
-// queue whatever the status says. A message that reaches the queue before the
-// drain is taken by the drain, and a sender that comes after the drain gets its
-// message back; both go to dead letters. So the mailbox neither counts its
-// senders nor waits for them. It does both for a queue that would still take
-// a message after its drain (mailbox_send_admission.qnt).
+// A close turns the mailbox's status closed atomically and then drains its
+// queue without holding any mailbox lock. A send takes no mailbox lock: it
+// hands its message to the queue whatever the status says. A message that
+// reaches the queue before the drain is taken by the drain, and a sender that
+// comes after the drain gets its message back; both go to dead letters. So the
+// mailbox needs neither a post-drain check nor a second drain for this queue.
+// It uses both for a queue that does not close on its drain
+// (`mailbox_send_admission.qnt`).
 //
 // A sender that gets its message back looks at the status, because a bounded
 // queue also hands a message back when it is full, and then its sender waits
@@ -18,45 +20,48 @@
 //
 // The queue may be the user's, and its drain may send a system message to its
 // own mailbox, as it does here. The mailbox is closed and turns the message
-// away. That takes no gate since #2439, but the drain may do more, and a normal
-// message to a router's head takes the gate. So the drain is sure of an answer
-// only if the close does not hold the gate around it (#2528).
+// away immediately, because the mailbox holds no lock around any queue call.
 //
-// In Pekko v2.0.0 a send does not look at the status either: a closed mailbox
-// drains its queue to dead letters with `cleanUp`, outside every lock, and
-// later sends go to the dead letter mailbox
-// (actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106, :354-370,
-// :542-550). A system message to a closed mailbox goes to dead letters too
-// (:500-512). The gate has no counterpart in Pekko; #2439 removes it.
-// The model is stricter than Pekko on purpose for a sender that read the
-// mailbox before the close. In Pekko its message can reach the old queue after
-// the drain, and then nobody reads it (AbstractDispatcher.scala:279-285,
-// Dispatcher.scala:80-84). Here the sender gets it back
-// (docs/pekko-differences/2412-late-send-to-closing-mailbox.yaml).
+// In Pekko v2.0.0 (commit 9fbd2283b1cf701c90a1223bf621942c191db61f) a send
+// does not look at the status either: a closed mailbox drains its queue to
+// dead letters with `cleanUp`, outside every lock, and later sends go to the
+// dead letter mailbox (`actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106`,
+// `:354-370`, `:542-550`). A system message to a closed mailbox goes to dead
+// letters too (`:500-512`).
+//
+// Changed on purpose: the model is stricter than Pekko for a sender that read
+// the mailbox before the close. In Pekko its message can reach the old queue
+// after the drain, and then nobody reads it (`AbstractDispatcher.scala:279-285`,
+// `Dispatcher.scala:80-84`). Here the queue closes on its drain and hands the
+// envelope back to the sender
+// (`docs/pekko-differences/2412-late-send-to-closing-mailbox.yaml`,
+// `docs/pekko-differences/2412-message-queue-closes-on-drain.yaml`).
 //
 // After each send the sender reserves the mailbox: it reads whether a run
 // would have work and sets the scheduled bit, and only the reservation that
 // turned the bit on hands a run out (one step here, two in
-// mailbox_scheduling.qnt). The run lowers the bit when it ends, and then
-// reserves the mailbox again for what is left (Mailbox.scala:262-272,
-// MailboxRun::run).
+// `mailbox_scheduling.qnt`). The run lowers the bit when it ends, and then
+// reserves the mailbox again for what is left (`Mailbox.scala:262-272`,
+// `MailboxRun::run`).
 //
-// Before each message the run looks at the status (lookAtTheStatus), and then
-// it takes what the queue hands it (takeMessage). A close may come between the
-// two, so a run may take one message after the status has closed, and no more.
-// Pekko's run does the same (Mailbox.scala:283-284).
+// Before each message the run looks at the status (`lookAtTheStatus`), and
+// then it takes what the queue hands it (`takeMessage`). A close may come
+// between the two, so a run may take one message after the status has closed,
+// and no more. Pekko's run does the same (`Mailbox.scala:283-284`).
 //
 // An attached actor waits for its guardian, which builds the queue and starts
-// the actor (one step here, its parts are in unstarted_queue.qnt). Until then
-// a send takes the gate, where it looks at the status, and the mailbox runs
-// nothing. The mailbox may close before its queue is built. Nobody drains that
-// queue later, so the sends go on taking the gate, and the status turns them
-// away. What was kept goes to dead letters: the drain takes it, or the guardian
-// hands it back if it comes between the two steps of the close.
+// the actor (one step here; its parts are in `unstarted_queue.qnt`). Until
+// then a send checks the status, and the mailbox runs nothing. The mailbox may
+// close before its queue is built. Nobody drains that queue later, so `settled`
+// stays false and the status turns later sends away. What was kept goes to
+// dead letters: the drain takes it, or the guardian hands it back if it comes
+// between the two steps of the close.
 //
 // Every sender sends one message, named after it. A message ends handled by
 // the run, drained by the close, or refused to dead letters, once.
 module mailbox_closing_queue {
+  import mailbox_queue_rules as contract from "../boundary/mailbox_queue_boundary"
+
   // Integers and one record per sender, because Apalache is slow on tagged
   // unions, maps and lists.
   type SenderPhase = int
@@ -97,12 +102,12 @@ module mailbox_closing_queue {
   pure val Rescheduling: RunnerPhase = 3
 
   // What the mailbox said to the system message that its queue sent from inside
-  // the drain. The numbers are those of mailbox_send_admission.qnt, where an open
-  // mailbox takes the message (1).
+  // the drain. The numbers are those of `mailbox_send_admission.qnt`, where an
+  // open mailbox takes the message (1).
   type Answer = int
   pure val NotAsked: Answer = 0
   pure val TurnedAway: Answer = 2
-  // The queue waits for a gate that its caller holds.
+  // The queue waits for a lock that its caller holds.
   pure val NoAnswer: Answer = 3
 
   type Mode = int
@@ -137,7 +142,7 @@ module mailbox_closing_queue {
   var s2: Sender
   // Whether the actor's queue is built and the actor started.
   var built: bool
-  // Whether a send goes to the queue without the gate.
+  // Whether a send goes directly to the real queue.
   var settled: bool
   var closer: CloserPhase
   // Whether the queue that takes the sends is closed.
@@ -152,12 +157,51 @@ module mailbox_closing_queue {
   // How many messages the run took from a mailbox whose status had closed
   // (ghost).
   var takenOnceClosed: int
+  var seen: contract::Contract
 
   def sender(s: str): Sender = if (s == "s1") s1 else s2
 
-  def howMany(stage: Stage): int = (if (s1.stage == stage) 1 else 0) + (if (s2.stage == stage) 1 else 0)
+  pure def countStage(e1: Sender, e2: Sender, stage: Stage): int =
+    (if (e1.stage == stage) 1 else 0) + (if (e2.stage == stage) 1 else 0)
+
+  def howMany(stage: Stage): int = countStage(s1, s2, stage)
 
   pure val idle: Sender = { phase: Idle, stage: Unsent, place: 0, arrival: 0 }
+
+  pure def senderInOrder(e: Sender, e1: Sender, e2: Sender): bool =
+    if (e.stage == Handled) e.arrival == e.place
+    else if (e.stage == Drained) e.arrival == countStage(e1, e2, Handled) + e.place
+    else if (e.stage == Queued) e.arrival == countStage(e1, e2, Handled) + countStage(e1, e2, Drained) + e.place
+    else e.arrival == 0
+
+  pure def track(
+    c: contract::Contract,
+    e1: Sender,
+    e2: Sender,
+    nextSettled: bool,
+    nextCloser: CloserPhase,
+    nextAnswer: Answer,
+    nextPending: int,
+    nextRunner: RunnerPhase,
+  ): contract::Contract = {
+    val runs = nextPending + (if (nextRunner == Running or nextRunner == Taking) 1 else 0)
+    val queuedCount = countStage(e1, e2, Queued)
+    val orderOk = senderInOrder(e1, e1, e2) and senderInOrder(e2, e1, e2)
+    val refusalOk = countStage(e1, e2, Refused) > 0 implies (if (nextSettled) nextCloser == Closed else nextCloser != Open)
+    val drainEmptyOk = nextCloser == Closed implies queuedCount == 0
+    contract::observe(
+      c,
+      nextCloser != Open,
+      nextCloser == Closed,
+      queuedCount,
+      runs,
+      nextAnswer == NoAnswer,
+      orderOk,
+      refusalOk,
+      true,
+      drainEmptyOk,
+    )
+  }
 
   action initWith(attached: bool): bool = all {
     lastAction' = Init({ attached: attached }),
@@ -173,16 +217,12 @@ module mailbox_closing_queue {
     runner' = Waiting,
     waitsForRoom' = false,
     takenOnceClosed' = 0,
+    seen' = contract::fresh,
   }
 
   action init = {
     nondet attached = Set(false, true).oneOf()
     initWith(attached)
-  }
-
-  action senderSets(s: str, e: Sender): bool = all {
-    s1' = if (s == "s1") e else s1,
-    s2' = if (s == "s2") e else s2,
   }
 
   action sendersKeep = all { s1' = s1, s2' = s2, waitsForRoom' = waitsForRoom }
@@ -196,16 +236,6 @@ module mailbox_closing_queue {
     answer' = answer,
   }
 
-  // The reservation: a started, open mailbox whose queue holds a message, with
-  // the scheduled bit down, hands out one run.
-  action reserveIf(starts: bool): bool = {
-    val handsOut = starts and closer == Open and howMany(Queued) > 0 and not(scheduled)
-    all {
-      scheduled' = (scheduled or handsOut),
-      pendingRuns' = if (handsOut) pendingRuns + 1 else pendingRuns,
-    }
-  }
-
   // ---- the guardian --------------------------------------------------------
 
   pure def handedBack(e: Sender): Sender =
@@ -213,64 +243,92 @@ module mailbox_closing_queue {
 
   // What was kept moves to the queue, in order, and the mailbox is reserved for
   // it. Once the status has closed, the guardian hands to dead letters what the
-  // drain has not taken, and the sends go on taking the gate.
-  action build(mode: Mode): bool = all {
-    not(built),
-    lastAction' = Build,
-    built' = true,
-    settled' = (closer == Open or mode == BuildOpen),
-    queueClosed' = false,
-    s1' = if (closer == Open) s1 else handedBack(s1),
-    s2' = if (closer == Open) s2 else handedBack(s2),
-    waitsForRoom' = waitsForRoom,
-    reserveIf(true),
-    runnerIs(runner),
-    closer' = closer,
-    answer' = answer,
+  // drain has not taken, and `settled` stays false.
+  action build(mode: Mode): bool = {
+    val nextSettled = closer == Open or mode == BuildOpen
+    val e1 = if (closer == Open) s1 else handedBack(s1)
+    val e2 = if (closer == Open) s2 else handedBack(s2)
+    val handsOut = closer == Open and countStage(e1, e2, Queued) > 0 and not(scheduled)
+    val nextPending = if (handsOut) pendingRuns + 1 else pendingRuns
+    all {
+      not(built),
+      lastAction' = Build,
+      built' = true,
+      settled' = nextSettled,
+      queueClosed' = false,
+      s1' = e1,
+      s2' = e2,
+      waitsForRoom' = waitsForRoom,
+      scheduled' = (scheduled or handsOut),
+      pendingRuns' = nextPending,
+      runnerIs(runner),
+      closer' = closer,
+      answer' = answer,
+      seen' = track(seen, e1, e2, nextSettled, closer, answer, nextPending, runner),
+    }
   }
 
   // ---- a sender ------------------------------------------------------------
 
-  // Until the queue takes the sends without the gate, the status turns a sender
-  // away, and afterwards only the queue does.
+  // Until the real queue takes over, the status turns a sender away, and
+  // afterwards only the drained queue does.
   action send(s: str, mode: Mode): bool = {
     val refuses =
       if (not(settled)) closer != Open
       else (queueClosed and mode != AcceptAfterTheDrain) or (closer == Closing and mode == RefuseOnceClosed)
     val arrived = howMany(Queued) + howMany(Handled) + howMany(Drained)
+    val nextS =
+      if (refuses) { ...sender(s), phase: Done, stage: Refused }
+      else { phase: Reserving, stage: Queued, place: howMany(Queued) + 1, arrival: arrived + 1 }
+    val e1 = if (s == "s1") nextS else s1
+    val e2 = if (s == "s2") nextS else s2
     all {
       sender(s).phase == Idle,
       lastAction' = Send({ s: s }),
-      senderSets(s,
-        if (refuses) { ...sender(s), phase: Done, stage: Refused }
-        else { phase: Reserving, stage: Queued, place: howMany(Queued) + 1, arrival: arrived + 1 }),
+      s1' = e1,
+      s2' = e2,
       waitsForRoom' = (waitsForRoom or (refuses and (closer == Open or mode == WaitForRoomOnceRefused))),
       mailboxKeeps,
       runKeeps,
+      seen' = track(seen, e1, e2, settled, closer, answer, pendingRuns, runner),
     }
   }
 
-  action reserve(s: str): bool = all {
-    sender(s).phase == Reserving,
-    lastAction' = Reserve({ s: s }),
-    senderSets(s, { ...sender(s), phase: Done }),
-    waitsForRoom' = waitsForRoom,
-    reserveIf(built),
-    runnerIs(runner),
-    mailboxKeeps,
+  action reserve(s: str): bool = {
+    val nextS = { ...sender(s), phase: Done }
+    val e1 = if (s == "s1") nextS else s1
+    val e2 = if (s == "s2") nextS else s2
+    val handsOut = built and closer == Open and howMany(Queued) > 0 and not(scheduled)
+    val nextPending = if (handsOut) pendingRuns + 1 else pendingRuns
+    all {
+      sender(s).phase == Reserving,
+      lastAction' = Reserve({ s: s }),
+      s1' = e1,
+      s2' = e2,
+      waitsForRoom' = waitsForRoom,
+      scheduled' = (scheduled or handsOut),
+      pendingRuns' = nextPending,
+      runnerIs(runner),
+      mailboxKeeps,
+      seen' = track(seen, e1, e2, settled, closer, answer, nextPending, runner),
+    }
   }
 
   // ---- the run -------------------------------------------------------------
 
-  action startRun = all {
-    runner == Waiting,
-    pendingRuns > 0,
-    lastAction' = StartRun,
-    runnerIs(Running),
-    pendingRuns' = pendingRuns - 1,
-    scheduled' = scheduled,
-    mailboxKeeps,
-    sendersKeep,
+  action startRun = {
+    val nextPending = pendingRuns - 1
+    all {
+      runner == Waiting,
+      pendingRuns > 0,
+      lastAction' = StartRun,
+      runnerIs(Running),
+      pendingRuns' = nextPending,
+      scheduled' = scheduled,
+      mailboxKeeps,
+      sendersKeep,
+      seen' = track(seen, s1, s2, settled, closer, answer, nextPending, Running),
+    }
   }
 
   action lookAtTheStatus(mode: Mode): bool = all {
@@ -282,6 +340,7 @@ module mailbox_closing_queue {
     pendingRuns' = pendingRuns,
     mailboxKeeps,
     sendersKeep,
+    seen' = track(seen, s1, s2, settled, closer, answer, pendingRuns, Taking),
   }
 
   def taken(e: Sender): Sender =
@@ -291,20 +350,25 @@ module mailbox_closing_queue {
 
   // The queue may have nothing for the run, also because the close has drained
   // it since the run looked at the status.
-  action takeMessage = all {
-    runner == Taking,
-    lastAction' = TakeMessage,
-    s1' = taken(s1),
-    s2' = taken(s2),
-    waitsForRoom' = waitsForRoom,
-    runner' = Running,
-    takenOnceClosed' = if (closer != Open and howMany(Queued) > 0) takenOnceClosed + 1 else takenOnceClosed,
-    scheduled' = scheduled,
-    pendingRuns' = pendingRuns,
-    mailboxKeeps,
+  action takeMessage = {
+    val e1 = taken(s1)
+    val e2 = taken(s2)
+    all {
+      runner == Taking,
+      lastAction' = TakeMessage,
+      s1' = e1,
+      s2' = e2,
+      waitsForRoom' = waitsForRoom,
+      runner' = Running,
+      takenOnceClosed' = if (closer != Open and howMany(Queued) > 0) takenOnceClosed + 1 else takenOnceClosed,
+      scheduled' = scheduled,
+      pendingRuns' = pendingRuns,
+      mailboxKeeps,
+      seen' = track(seen, e1, e2, settled, closer, answer, pendingRuns, Running),
+    }
   }
 
-  // The end of a run lowers the scheduled bit (setAsIdle).
+  // The end of a run lowers the scheduled bit (`setAsIdle`).
   action endRun = all {
     runner == Running,
     lastAction' = EndRun,
@@ -313,17 +377,24 @@ module mailbox_closing_queue {
     pendingRuns' = pendingRuns,
     mailboxKeeps,
     sendersKeep,
+    seen' = track(seen, s1, s2, settled, closer, answer, pendingRuns, Rescheduling),
   }
 
   // and then reserves the mailbox again when work is left
-  // (registerForExecution after setAsIdle).
-  action rescheduleRun(mode: Mode): bool = all {
-    runner == Rescheduling,
-    lastAction' = RescheduleRun,
-    runnerIs(Waiting),
-    reserveIf(mode != SkipReschedule),
-    mailboxKeeps,
-    sendersKeep,
+  // (`registerForExecution` after `setAsIdle`).
+  action rescheduleRun(mode: Mode): bool = {
+    val handsOut = (mode != SkipReschedule) and closer == Open and howMany(Queued) > 0 and not(scheduled)
+    val nextPending = if (handsOut) pendingRuns + 1 else pendingRuns
+    all {
+      runner == Rescheduling,
+      lastAction' = RescheduleRun,
+      runnerIs(Waiting),
+      scheduled' = (scheduled or handsOut),
+      pendingRuns' = nextPending,
+      mailboxKeeps,
+      sendersKeep,
+      seen' = track(seen, s1, s2, settled, closer, answer, nextPending, Waiting),
+    }
   }
 
   // ---- the close -----------------------------------------------------------
@@ -343,21 +414,28 @@ module mailbox_closing_queue {
     answer' = answer,
     sendersKeep,
     runKeeps,
+    seen' = track(seen, s1, s2, settled, Closing, answer, pendingRuns, runner),
   }
 
   // The drain waits for nobody.
-  action drain(mode: Mode): bool = all {
-    closer == Closing,
-    lastAction' = Drain,
-    built' = built,
-    settled' = settled,
-    closer' = Closed,
-    queueClosed' = true,
-    answer' = if (mode == DrainInsideTheGate) NoAnswer else TurnedAway,
-    s1' = drained(s1, mode),
-    s2' = drained(s2, mode),
-    waitsForRoom' = waitsForRoom,
-    runKeeps,
+  action drain(mode: Mode): bool = {
+    val e1 = drained(s1, mode)
+    val e2 = drained(s2, mode)
+    val nextAnswer = if (mode == DrainInsideTheGate) NoAnswer else TurnedAway
+    all {
+      closer == Closing,
+      lastAction' = Drain,
+      built' = built,
+      settled' = settled,
+      closer' = Closed,
+      queueClosed' = true,
+      answer' = nextAnswer,
+      s1' = e1,
+      s2' = e2,
+      waitsForRoom' = waitsForRoom,
+      runKeeps,
+      seen' = track(seen, e1, e2, settled, Closed, nextAnswer, pendingRuns, runner),
+    }
   }
 
   action step = any {
@@ -375,18 +453,16 @@ module mailbox_closing_queue {
 
   // ---- invariants ----------------------------------------------------------
 
+  invariant contractKept = contract::contractHolds(seen)
+
   // Every message that reached the queue is handled, drained, or still queued,
   // once and in the order of arrival.
-  def inOrder(e: Sender): bool =
-    if (e.stage == Handled) e.arrival == e.place
-    else if (e.stage == Drained) e.arrival == howMany(Handled) + e.place
-    else if (e.stage == Queued) e.arrival == howMany(Handled) + howMany(Drained) + e.place
-    else e.arrival == 0
-  val firstInFirstOut = inOrder(s1) and inOrder(s2)
+  val firstInFirstOut = senderInOrder(s1, s1, s2) and senderInOrder(s2, s1, s2)
 
   val nothingQueuedAfterTheDrain = closer == Closed implies howMany(Queued) == 0
 
-  // The queue turns a sender away, not the status, once sends skip the gate.
+  // The queue turns a sender away, not the status, once sends go straight to
+  // the real queue.
   val refusedOnlyAfterTheDrain =
     howMany(Refused) > 0 implies (if (settled) closer == Closed else closer != Open)
 
@@ -416,6 +492,7 @@ module mailbox_closing_queue {
       (s1.phase == Reserving or s2.phase == Reserving)
 
   val invariant = all {
+    contractKept,
     firstInFirstOut,
     nothingQueuedAfterTheDrain,
     refusedOnlyAfterTheDrain,

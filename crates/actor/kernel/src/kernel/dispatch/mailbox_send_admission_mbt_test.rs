@@ -15,30 +15,27 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based tests that replay `specs/mailbox_send_admission.qnt` traces
-//! against a real mailbox via `quint-connect` (#2325, #2528).
+//! against a real mailbox via `quint-connect` (#2325, #2528, #2439).
 //!
-//! The mailbox counts its senders for a queue that does not close on its
-//! drain, so its queue here is a bounded one with room for every sender (#95).
+//! For a queue that does not close on its drain (here a `BoundedQueue` with
+//! room for every sender), `Mailbox::close` neither holds any lock nor waits
+//! for senders inside the queue. Instead, `close` runs its first drain, sets
+//! `drained` (`SeqCst`), and runs a conditional second drain if messages
+//! arrived in between; any sender whose enqueue completes after `drained` is
+//! set drains the late envelopes itself for dead letters.
 //!
 //! s1 sends with the real `Mailbox::enqueue`, and s2 puts its message first
-//! with the real `Mailbox::enqueue_first`, each on a thread of its own. The
-//! thread stops inside the queue before and after the queue takes the message,
-//! which is between its admission and its retirement. In between the queue
-//! sends a system message to its own mailbox. The close is the real
-//! `Mailbox::close` on another thread, and stops where the queue is drained.
-//! A mailbox that held its gate around a call of the queue, or while the close
-//! waits for a sender, would leave the queue without an answer, and the replay
-//! fails on a thread that neither stops nor ends.
+//! with the real `Mailbox::enqueue_first`, each on a thread of its own. Each
+//! sender pauses inside the queue before (`At::Put`) and after (`At::HasPut`)
+//! pushing, while the queue sends a system message to its own mailbox. The
+//! close runs `Mailbox::close` on another thread, pausing before (`At::Drain`)
+//! and after (`At::HasDrained`) the first drain so traces can interleave sends
+//! across every close window.
 //!
 //! A reservation is the real `Mailbox::reserve`, a run takes from the real
 //! queue only when the real status lets it, and the end of a run lowers the
 //! real scheduled bit and reserves again with the real `Mailbox::reserve`, as
 //! `MailboxRun::run` does.
-//!
-//! After each step the driver compares the closed bit, the count of admitted
-//! senders and the count at the seal, the queue, where each message is, the
-//! phase of each sender, of the close and of the run, the scheduled bit, the
-//! runs handed out, and what the mailbox answered its queue with the model.
 
 use alloc::{
   boxed::Box,
@@ -53,7 +50,7 @@ use core::{
   sync::atomic::{AtomicUsize, Ordering},
   time::Duration,
 };
-use std::{env, io, thread};
+use std::{env, io};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
@@ -67,6 +64,7 @@ use crate::kernel::{
     actor_ref::{next_actor_ref, ActorRef},
   },
   dispatch::{
+    mailbox::Refused,
     message_queue::{BoundedQueue, MessageQueue},
     RunLimits, Throughput,
   },
@@ -79,11 +77,11 @@ use crate::kernel::{
   },
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/mailbox_send_admission.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt";
 const SEED: &str = "0x2325";
-// Enough random traces for one to end a run with a message left (#2366).
+// Enough random traces for every race window (second drain, late drain, run end) (#2366).
 const SAMPLES: usize = 3_000;
-const STEPS: usize = 16;
+const STEPS: usize = 18;
 // A close that waited for a sender on this thread would never return, so a
 // replay that runs past this fails instead of hanging the job.
 const DEADLINE: Duration = Duration::from_secs(300);
@@ -92,8 +90,6 @@ const SENDERS: [&str; 2] = ["s1", "s2"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct AdmissionState {
   closed: bool,
-  announced: i64,
-  sealed_at: i64,
   queue: Vec<String>,
   senders: BTreeMap<String, String>,
   fate: BTreeMap<String, String>,
@@ -113,8 +109,6 @@ impl<'de> Deserialize<'de> for AdmissionState {
     #[serde(rename_all = "camelCase")]
     struct Spec {
       closed: bool,
-      announced: i64,
-      sealed_at: i64,
       q_len: i64,
       q0: i64,
       q1: i64,
@@ -136,7 +130,7 @@ impl<'de> Deserialize<'de> for AdmissionState {
     };
     let sender_phase = |phase: i64| match phase {
       | 0 => "Idle".to_string(),
-      | 1 => "Admitted".to_string(),
+      | 1 => "Sending".to_string(),
       | 2 => "Pushed".to_string(),
       | 3 => "Reserving".to_string(),
       | 4 => "Done".to_string(),
@@ -153,8 +147,9 @@ impl<'de> Deserialize<'de> for AdmissionState {
     };
     let closer_name = |closer: i64| match closer {
       | 0 => "Open".to_string(),
-      | 1 => "Sealed".to_string(),
-      | 2 => "Drained".to_string(),
+      | 1 => "Closing".to_string(),
+      | 2 => "Draining".to_string(),
+      | 3 => "Closed".to_string(),
       | other => panic!("unexpected closer phase {other}"),
     };
     let runner_name = |runner: i64| match runner {
@@ -178,8 +173,6 @@ impl<'de> Deserialize<'de> for AdmissionState {
       BTreeMap::from([("s1".to_string(), fate_name(spec.s1_fate)), ("s2".to_string(), fate_name(spec.s2_fate))]);
     Ok(Self {
       closed: spec.closed,
-      announced: spec.announced,
-      sealed_at: spec.sealed_at,
       queue,
       senders,
       fate,
@@ -192,12 +185,14 @@ impl<'de> Deserialize<'de> for AdmissionState {
   }
 }
 
-/// What the replayed traces reached, so the test can tell that they met
-/// the close from every side.
+/// What the replayed traces reached, so the test can verify every race window
+/// was exercised against the real mailbox.
 #[derive(Default)]
 struct Reached {
   refused: AtomicUsize,
   drained: AtomicUsize,
+  second_drained: AtomicUsize,
+  late_drained: AtomicUsize,
   rescheduled: AtomicUsize,
   put_while_closing: AtomicUsize,
   put_ahead: AtomicUsize,
@@ -208,15 +203,15 @@ struct AdmissionDriver {
   mailbox: Arc<Mailbox<Keeper>>,
   way_back: Arc<WayBack>,
   sender: ActorRef,
-  // The senders on their way, which end with the message they got back.
-  on_their_way: BTreeMap<String, Stopping<Option<Envelope>>>,
+  // The senders on their way, which end with any envelopes they got back.
+  on_their_way: BTreeMap<String, Stopping<Option<Vec<Envelope>>>>,
   // The messages on the real queue, in the order the run would take them.
   queue: Vec<String>,
   senders: BTreeMap<String, String>,
   fate: BTreeMap<String, String>,
   closing: Option<Stopping<Vec<Envelope>>>,
+  expected_drained: Vec<String>,
   closer: String,
-  sealed_at: i64,
   pending_runs: i64,
   runner: String,
 }
@@ -231,7 +226,6 @@ impl Default for AdmissionDriver {
     let mailbox = Arc::new(Mailbox::for_actor(
       Arc::from(Box::new(queue) as Box<dyn MessageQueue>),
       RunLimits::new(Throughput::new(5)),
-      &SpinLockFactory,
       Weak::new(),
       Mailbox::<Keeper>::recording_refused_route(),
     ));
@@ -246,8 +240,8 @@ impl Default for AdmissionDriver {
       senders: phase_map("Idle"),
       fate: phase_map("Unsent"),
       closing: None,
+      expected_drained: Vec::new(),
       closer: "Open".to_string(),
-      sealed_at: 0,
       pending_runs: 0,
       runner: "Waiting".to_string(),
     }
@@ -267,10 +261,6 @@ fn named(envelope: &Envelope) -> Result<String> {
 }
 
 impl AdmissionDriver {
-  fn announced(&self) -> i64 {
-    i64::try_from(self.mailbox.admissions.announced()).expect("a small count")
-  }
-
   /// The real reservation of a sender or of the end of a run.
   fn reserve(&mut self) {
     if self.mailbox.reserve() {
@@ -282,27 +272,29 @@ impl AdmissionDriver {
     map.insert(who.to_string(), value.to_string());
   }
 
-  /// Starts the send of `who`, which stops inside the queue or gets its
-  /// message back.
-  fn announce(&mut self, who: String) -> Result {
+  /// Starts the send of `who`, which either refuses immediately (when closed)
+  /// or stops inside the queue before pushing (`At::Put`).
+  fn check_closed(&mut self, who: String) -> Result {
     let envelope = Envelope::without_recipient(Message::new(who.clone()), self.sender.clone());
     let mailbox = Arc::clone(&self.mailbox);
     let puts_first = who == "s2";
     let sending = Stopping::start(&[At::Put, At::HasPut], move || {
       if puts_first {
-        mailbox.enqueue_first(vec![envelope]).err().and_then(|mut refused| refused.pop())
+        mailbox.enqueue_first(vec![envelope]).err()
       } else {
-        mailbox.enqueue(envelope).err()
+        mailbox.enqueue(envelope).err().map(Refused::into_vec)
       }
     });
     if sending.next_stop()? == Some(At::Put) {
-      Self::set(&mut self.senders, &who, "Admitted");
+      Self::set(&mut self.senders, &who, "Sending");
       self.on_their_way.insert(who, sending);
       return Ok(());
     }
-    match sending.ends()? {
-      | Some(refused) if named(&refused)? == who => {},
-      | _ => return Err(mismatch(format!("{who} neither reached the queue nor got its message back")).into()),
+    let refused =
+      sending.ends()?.ok_or_else(|| mismatch(format!("{who} neither reached the queue nor got refused")))?;
+    let names: Vec<String> = refused.iter().map(named).collect::<Result<_>>()?;
+    if names != [who.clone()] {
+      return Err(mismatch(format!("{who} got {names:?} back on pre-close refusal")).into());
     }
     self.reached.refused.fetch_add(1, Ordering::Relaxed);
     Self::set(&mut self.senders, &who, "Refused");
@@ -329,12 +321,28 @@ impl AdmissionDriver {
     Ok(())
   }
 
-  fn retire(&mut self, who: &str) -> Result {
+  fn finish_push(&mut self, who: &str) -> Result {
     let sending = self.on_their_way.remove(who).ok_or_else(|| mismatch(format!("{who} is not on its way")))?;
-    if sending.goes_on()?.is_some() || sending.ends()?.is_some() {
-      return Err(mismatch(format!("{who} got its message back from the queue that took it")).into());
+    if let Some(at) = sending.goes_on()? {
+      return Err(mismatch(format!("{who} stopped unexpectedly at {at:?} after HasPut")).into());
     }
-    Self::set(&mut self.senders, who, "Reserving");
+    match sending.ends()? {
+      | None => {
+        Self::set(&mut self.senders, who, "Reserving");
+      },
+      | Some(late) => {
+        let names: Vec<String> = late.iter().map(named).collect::<Result<_>>()?;
+        if names != self.queue {
+          return Err(mismatch(format!("{who} late-drained {names:?}, expected {:?}", self.queue)).into());
+        }
+        self.reached.late_drained.fetch_add(names.len(), Ordering::Relaxed);
+        for name in names {
+          Self::set(&mut self.fate, &name, "DeadLetter");
+        }
+        self.queue.clear();
+        Self::set(&mut self.senders, who, "Refused");
+      },
+    }
     Ok(())
   }
 
@@ -352,31 +360,52 @@ impl AdmissionDriver {
     Ok(())
   }
 
-  /// Starts the close, and returns once it has left the gate.
-  fn seal(&mut self) {
-    self.sealed_at = self.announced();
+  /// Starts `Mailbox::close` and stops right before the first `queue.drain()`.
+  fn close(&mut self) -> Result {
     let mailbox = Arc::clone(&self.mailbox);
-    self.closing = Some(Stopping::start(&[At::Drain], move || mailbox.close().messages));
-    while !self.mailbox.admissions.is_sealed() {
-      thread::yield_now();
+    let closing = Stopping::start(&[At::Drain, At::HasDrained], move || mailbox.close().messages);
+    if closing.next_stop()? != Some(At::Drain) {
+      return Err(mismatch("the close did not reach its first drain".into()).into());
     }
-    self.mailbox.gate.with(|_| {});
-    self.closer = "Sealed".to_string();
+    self.closing = Some(closing);
+    self.closer = "Closing".to_string();
+    Ok(())
   }
 
-  // `Mailbox::close` drains only once every sender admitted before the seal
-  // has retired; until then the close is still waiting.
-  fn drain(&mut self) -> Result {
-    if self.announced() > 0 {
-      return Ok(());
+  /// Runs the first `queue.drain()` without waiting for senders, pausing
+  /// before `self.drained.store(true, SeqCst)`.
+  fn first_drain(&mut self) -> Result {
+    let closing = self.closing.as_ref().ok_or_else(|| mismatch("no close is on its way".into()))?;
+    if closing.goes_on()? != Some(At::HasDrained) {
+      return Err(mismatch("the close did not finish its first drain".into()).into());
     }
-    let closing = self.closing.take().ok_or_else(|| mismatch("no close is on its way".into()))?;
-    for envelope in closing.ends_from(At::Drain)? {
+    for who in self.queue.drain(..) {
       self.reached.drained.fetch_add(1, Ordering::Relaxed);
-      Self::set(&mut self.fate, &named(&envelope)?, "DrainedOut");
+      Self::set(&mut self.fate, &who, "DrainedOut");
+      self.expected_drained.push(who);
     }
-    self.queue.clear();
-    self.closer = "Drained".to_string();
+    self.closer = "Draining".to_string();
+    Ok(())
+  }
+
+  /// Publishes `drained = true` (`SeqCst`), runs the conditional second drain
+  /// if any sender pushed during `Draining`, and finishes `Mailbox::close`.
+  fn finish_close(&mut self) -> Result {
+    let closing = self.closing.take().ok_or_else(|| mismatch("no close is on its way".into()))?;
+    let mut next = closing.goes_on()?;
+    while next.is_some() {
+      next = closing.goes_on()?;
+    }
+    let actual: Vec<String> = closing.ends()?.iter().map(named).collect::<Result<_>>()?;
+    for who in self.queue.drain(..) {
+      self.reached.second_drained.fetch_add(1, Ordering::Relaxed);
+      Self::set(&mut self.fate, &who, "DrainedOut");
+      self.expected_drained.push(who);
+    }
+    if actual != self.expected_drained {
+      return Err(mismatch(format!("close drained {actual:?}, expected {:?}", self.expected_drained)).into());
+    }
+    self.closer = "Closed".to_string();
     Ok(())
   }
 }
@@ -386,13 +415,8 @@ impl State<AdmissionDriver> for AdmissionState {
     if driver.mailbox.number_of_messages() != driver.queue.len() {
       return Err(io::Error::other("the real queue holds another number of messages").into());
     }
-    if driver.announced() > 0 && driver.closing.as_ref().is_some_and(|closing| closing.has_stopped().is_some()) {
-      return Err(mismatch("the close drains while a sender is on its way".into()).into());
-    }
     Ok(Self {
       closed: driver.mailbox.is_closed(),
-      announced: driver.announced(),
-      sealed_at: driver.sealed_at,
       queue: driver.queue.clone(),
       senders: driver.senders.clone(),
       fate: driver.fate.clone(),
@@ -419,9 +443,9 @@ impl Driver for AdmissionDriver {
         let reached = Arc::clone(&self.reached);
         *self = Self { reached, ..Self::default() };
       },
-      | "Announce" => self.announce(who()?)?,
+      | "CheckClosed" => self.check_closed(who()?)?,
       | "Push" => self.push(&who()?)?,
-      | "Retire" => self.retire(&who()?)?,
+      | "FinishPush" => self.finish_push(&who()?)?,
       | "Reserve" => {
         self.reserve();
         Self::set(&mut self.senders, &who()?, "Done");
@@ -443,8 +467,9 @@ impl Driver for AdmissionDriver {
         }
         self.runner = "Waiting".to_string();
       },
-      | "Seal" => self.seal(),
-      | "Drain" => self.drain()?,
+      | "Close" => self.close()?,
+      | "FirstDrain" => self.first_drain()?,
+      | "FinishClose" => self.finish_close()?,
       | other => return Err(io::Error::other(format!("unexpected mailbox send admission action `{other}`")).into()),
     }
     Ok(())
@@ -456,9 +481,11 @@ impl Driver for AdmissionDriver {
 fn mailbox_send_admission_mbt() {
   finishes_within(dilated(DEADLINE), "the replay of mailbox_send_admission", || {
     for run in [
-      "drainTakesTheMessageOfAnAdmittedSenderTest",
-      "aSenderAfterTheCloseIsRefusedUncountedTest",
-      "aQueueCallsBackWhileTheCloseWaitsTest",
+      "closePassesAHeldSenderTest",
+      "secondDrainTakesAMessageBetweenDrainsTest",
+      "aSenderAfterTheCloseIsRefusedImmediatelyTest",
+      "aQueueCallsBackWhileTheClosePassesTest",
+      "twoLateSendersLoseNothingAfterCloseTest",
       "theActorPutsItsMessageFirstTest",
       "theDrainTakesWhatTheActorPutFirstTest",
       "racingSendersHandOutOneRunTest",
@@ -472,10 +499,12 @@ fn mailbox_send_admission_mbt() {
     run_mbt("mailbox_send_admission_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
     if env::var("QUINT_SEED").is_err() {
       assert!(reached.refused.load(Ordering::Relaxed) > 0, "the traces never refused a sender after the close");
-      assert!(reached.drained.load(Ordering::Relaxed) > 0, "the traces never drained a message");
+      assert!(reached.drained.load(Ordering::Relaxed) > 0, "the traces never drained a message in the first drain");
+      assert!(reached.second_drained.load(Ordering::Relaxed) > 0, "the traces never hit the second drain");
+      assert!(reached.late_drained.load(Ordering::Relaxed) > 0, "the traces never late-drained on the sender thread");
       assert!(reached.rescheduled.load(Ordering::Relaxed) > 0, "the traces never reserved again at the end of a run");
       let called_back = reached.put_while_closing.load(Ordering::Relaxed);
-      assert!(called_back > 0, "no queue called its mailbox back while the close waited");
+      assert!(called_back > 0, "no queue called its mailbox back while the close passed it");
       assert!(reached.put_ahead.load(Ordering::Relaxed) > 0, "the actor never put its message ahead of another");
     }
   });
@@ -492,30 +521,32 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
     let controls = [
       (
         Mutant {
-          name: "drainEarlyTest",
+          name: "skipLateDrainTest",
           from: "pure val replayMode = Normal",
-          to: "pure val replayMode = DrainEarly",
-          differs: |model, rust| model.closer == "Drained" && rust.closer == "Sealed" && rust.announced == 1,
+          to: "pure val replayMode = SkipLateDrain",
+          differs: |model, rust| rust.closer == "Closed" && !model.queue.is_empty() && rust.queue.is_empty(),
         },
-        "Drain",
+        "FinishPush",
       ),
       (
         Mutant {
-          name: "skipCountTest",
+          name: "skipSecondDrainTest",
           from: "pure val replayMode = Normal",
-          to: "pure val replayMode = SkipCount",
-          differs: |model, rust| (model.announced, rust.announced) == (0, 1),
+          to: "pure val replayMode = SkipSecondDrain",
+          differs: |model, rust| rust.closer == "Closed" && !model.queue.is_empty() && rust.queue.is_empty(),
         },
-        "Announce",
+        "FinishClose",
       ),
       (
         Mutant {
-          name: "countRefusalTest",
+          name: "skipPreCloseCheckTest",
           from: "pure val replayMode = Normal",
-          to: "pure val replayMode = CountRefusal",
-          differs: |model, rust| (model.announced, rust.announced) == (1, 0),
+          to: "pure val replayMode = SkipPreCloseCheck",
+          differs: |model, rust| {
+            rust.closed && SENDERS.iter().any(|s| model.senders[*s] == "Sending" && rust.senders[*s] == "Refused")
+          },
         },
-        "Announce",
+        "CheckClosed",
       ),
       (
         Mutant {
@@ -524,7 +555,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
           to: "pure val replayMode = KeepQueue",
           differs: |model, rust| model.queue == ["s1"] && rust.queue.is_empty(),
         },
-        "Drain",
+        "FirstDrain",
       ),
       (
         Mutant {
@@ -548,9 +579,9 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
       ),
       (
         Mutant {
-          name: "waitInsideTheGateTest",
+          name: "blockInsideQueueTest",
           from: "pure val replayMode = Normal",
-          to: "pure val replayMode = WaitInsideTheGate",
+          to: "pure val replayMode = BlockInsideQueue",
           differs: |model, rust| rust.closed && (model.answer, rust.answer) == (Answer::Never, Answer::TurnedAway),
         },
         "Push",

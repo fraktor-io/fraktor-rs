@@ -64,7 +64,7 @@ use crate::kernel::tests::{
   rejected_as_named, run_mbt, TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/mailbox_closing_queue.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt";
 const SEED: &str = "0x95";
 const SAMPLES: usize = 3_000;
 const STEPS: usize = 16;
@@ -231,7 +231,7 @@ impl ClosingDriver {
   fn new(attached: bool) -> Self {
     let root = RootActorPath::new(Address::new("fraktor", "mailbox-closing-queue-mbt"));
     let default_queue = || Arc::from(Box::new(UnboundedQueue::new(&SpinLockFactory)) as Box<dyn MessageQueue>);
-    let unstarted = attached.then(|| Arc::new(UnstartedQueue::new(Box::new(default_queue))));
+    let unstarted = attached.then(|| Arc::new(UnstartedQueue::new(Box::new(default_queue), &SpinLockFactory)));
     let queue = match &unstarted {
       | Some(unstarted) => Arc::from(Box::new(Arc::clone(unstarted)) as Box<dyn MessageQueue>),
       | None => default_queue(),
@@ -239,7 +239,7 @@ impl ClosingDriver {
     let calling = Arc::new(CallingQueue::new(queue));
     let limits = RunLimits::new(Throughput::new(5));
     let refused = Mailbox::<Keeper>::recording_refused_route();
-    let mailbox = Mailbox::for_actor(Arc::clone(&calling) as _, limits, &SpinLockFactory, Weak::new(), refused);
+    let mailbox = Mailbox::for_actor(Arc::clone(&calling) as _, limits, Weak::new(), refused);
     let mailbox = Arc::new(match unstarted {
       | Some(unstarted) => mailbox.with_unstarted_queue(unstarted).with_deferred_start(true),
       | None => mailbox,
@@ -297,13 +297,16 @@ impl ClosingDriver {
         self.queue.push(name.clone());
         Sender::Reserving
       },
-      | Err(refused) if name_of(&refused) == name => {
+      | Err(refused) => {
+        let refused = refused.into_one();
+        if name_of(&refused) != name {
+          return Err(mismatch(format!("{name} got the message of {} back", name_of(&refused))).into());
+        }
         self.reached.refused.fetch_add(1, Ordering::Relaxed);
         self.reached.refused_by_a_late_queue.fetch_add(usize::from(self.built_late), Ordering::Relaxed);
         self.refused.insert(name.clone());
         Sender::Refused
       },
-      | Err(refused) => return Err(mismatch(format!("{name} got the message of {} back", name_of(&refused))).into()),
     };
     self.phase.insert(name, phase);
     Ok(())
@@ -366,7 +369,7 @@ impl State<ClosingDriver> for ClosingState {
       drained: driver.drained.clone(),
       refused: driver.refused.clone(),
       built: driver.mailbox.is_pointed(),
-      settled: driver.mailbox.sends_without_gate(),
+      settled: driver.mailbox.is_settled(),
       closer: driver.closer,
       closed: driver.mailbox.is_closed(),
       scheduled: driver.mailbox.status.is_scheduled(),
