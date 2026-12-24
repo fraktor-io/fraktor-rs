@@ -424,3 +424,35 @@ fn ng_nested_src_checks_outer_crate_root_declarations() {
     assert_case(&root, "crates/pkg", exp, label);
   }
 }
+
+#[test]
+fn ng_library_extension_keeps_test_exemption_while_unknown_item_macro_fails_closed() {
+  for (label, body, expect_flagged) in [
+    (
+      "library-extension-unqualified",
+      "use fraktor_actor_kernel::{kernel::sync::Arc, library_extension};\n\
+       library_extension!(pub SYSTEM_MATERIALIZER => SystemMaterializerId);\n",
+      false,
+    ),
+    ("unknown-item-macro", "unknown_item_macro!(pub SYSTEM_MATERIALIZER => SystemMaterializerId);\n", true),
+    (
+      "raw-ident-local-redefinition",
+      "macro_rules! r#library_extension { () => { mod secret; }; }\n\
+       library_extension!();\n",
+      true,
+    ),
+  ] {
+    let root = temp_case(
+      label,
+      &[
+        ("crates/pkg/src/lib.rs", "pub mod kernel;\n"),
+        ("crates/pkg/src/kernel.rs", "mod a;\nmod t;\n"),
+        ("crates/pkg/src/kernel/a.rs", body),
+        ("crates/pkg/src/kernel/t.rs", "#[cfg(test)]\n#[path = \"t_test.rs\"]\nmod tests;\n"),
+        ("crates/pkg/src/kernel/t_test.rs", "use std::time::Duration;\n"),
+      ],
+    );
+    let exp: &[&str] = if expect_flagged { &["crates/pkg/src/kernel/t_test.rs"] } else { &[] };
+    assert_case(&root, "crates/pkg", exp, label);
+  }
+}
