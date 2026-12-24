@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use std::env;
+use std::{
+  env::{self, VarError},
+  result,
+};
 
 use anyhow::{bail, Result};
 
@@ -41,11 +44,18 @@ impl ReplayMode {
   ///
   /// # Errors
   ///
-  /// Returns an error if `FRAKTOR_MBT_MODE` is set to a non-empty unrecognized value.
+  /// Returns an error if `FRAKTOR_MBT_MODE` is non-UTF-8 or set to a non-empty unrecognized value.
   pub fn from_env() -> Result<Self> {
-    match env::var(Self::ENV_VAR) {
+    Self::from_env_result(env::var(Self::ENV_VAR))
+  }
+
+  fn from_env_result(value: result::Result<String, VarError>) -> Result<Self> {
+    match value {
       | Ok(raw) if !raw.trim().is_empty() => Self::parse(&raw),
-      | _ => Ok(Self::Live),
+      | Ok(_) | Err(VarError::NotPresent) => Ok(Self::Live),
+      | Err(VarError::NotUnicode(raw)) => {
+        bail!("invalid non-UTF-8 `{}` value `{raw:?}` (expected `cache` or `live`)", Self::ENV_VAR)
+      },
     }
   }
 }

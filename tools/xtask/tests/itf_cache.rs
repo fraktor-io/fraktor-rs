@@ -193,3 +193,42 @@ fn generate_then_verify_and_catch_all_drift_and_tamper_modes() {
   assert!(!missing_trace.status.success(), "missing trace must fail verify");
   assert!(String::from_utf8_lossy(&missing_trace.stderr).contains("[MISSING_TRACE] demo/single"));
 }
+
+#[test]
+fn verify_rejects_traversal_paths_before_touching_filesystem() {
+  let outer = TempDir::new().expect("outer tempdir");
+  let root = outer.path().join("repo");
+  fs::create_dir_all(&root).expect("create repo root");
+
+  // Place real files outside `root` so a buggy verifier that reads before schema validation would
+  // either read them or hit raw I/O errors instead of `[INVALID_ENTRY]`.
+  write_file(outer.path(), "outside.qnt", "module outside {}\n");
+  write_file(outer.path(), "outside.json", "{\"states\":[{\"x\":0}]}\n");
+
+  let dummy_hash = "0000000000000000000000000000000000000000000000000000000000000000";
+  let manifest = json!({
+    "schema_version": 1,
+    "entries": {
+      "escape/both": {
+        "spec": "../outside.qnt",
+        "trace": "../outside.json",
+        "kind": "run",
+        "qnt_closure_hash": dummy_hash,
+        "itf_json_hash": dummy_hash
+      }
+    }
+  });
+  write_file(
+    &root,
+    "itf-cache/manifest.json",
+    &format!("{}\n", serde_json::to_string_pretty(&manifest).expect("format manifest")),
+  );
+
+  let output = xtask_cli().args(["itf-cache", "verify", "--root"]).arg(&root).output().expect("run verify");
+  assert!(!output.status.success(), "traversal paths must fail verify");
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("[INVALID_ENTRY] escape/both: `spec` must be a safe repo-relative `.qnt` path"), "{stderr}");
+  assert!(stderr.contains("[INVALID_ENTRY] escape/both: `trace` must be a safe repo-relative `.json` path"), "{stderr}");
+  assert!(!stderr.contains("[QNT_DRIFT]"), "must reject before reading outside files: {stderr}");
+  assert!(!stderr.contains("[TRACE_TAMPER]"), "must reject before reading outside files: {stderr}");
+}

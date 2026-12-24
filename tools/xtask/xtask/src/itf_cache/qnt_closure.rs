@@ -15,10 +15,10 @@ pub(crate) fn collect_qnt_closure(
   repo_root: &Path,
   root_spec: &str,
 ) -> Result<BTreeMap<String, Vec<u8>>, QntClosureError> {
-  if !is_safe_rel_path(root_spec) {
+  if !is_safe_rel_path(root_spec) || !root_spec.ends_with(".qnt") {
     return Err(QntClosureError::ParseFailed {
       path: root_spec.to_owned(),
-      detail: "unsafe repository-relative spec path".to_owned(),
+      detail: "unsafe or non-.qnt repository-relative spec path".to_owned(),
     });
   }
   let mut files = BTreeMap::new();
