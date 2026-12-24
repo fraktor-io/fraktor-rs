@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerS
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, LightArrayRevolverScheduler, Scheduler};
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
@@ -96,8 +96,7 @@ impl World {
   }
 
   fn start(setup: ActorSystemSetup, clock: ControlledClock) -> Self {
-    let system = ActorSystem::with_setup("HandDrivenTiming", Arc::new(ChannelBoundary::new()), setup);
-    system.set_clock(Arc::new(clock.clone()));
+    let system = ActorSystem::with_setup("HandDrivenTiming", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
     Self { system, clock, ran: Arc::default() }
   }
 
@@ -268,8 +267,7 @@ fn a_wait_for_work_ends_when_a_timer_comes_due() {
   let factor = TestTimeFactor::from_env();
   let timer = TICK * 5;
   for target in ["an actor", "a function"] {
-    let mut system = ActorSystem::new("WaitForATimer", Arc::new(ChannelBoundary::new()));
-    system.set_clock(Arc::new(RunningClock(Instant::now())));
+    let mut system = ActorSystem::with_setup("WaitForATimer", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(RunningClock(Instant::now())))));
     let target_ref = match target {
       | "an actor" => system.actor_of(Props::new(|| Sink)),
       | _ => system.function_ref("sink", |_: Option<&ActorRef>, _: Message| {}),
@@ -287,8 +285,7 @@ fn a_wait_for_work_ends_when_a_timer_comes_due() {
 #[test]
 fn a_wait_for_work_notices_a_timer_that_another_thread_starts() {
   let factor = TestTimeFactor::from_env();
-  let mut system = ActorSystem::new("WaitForAnotherThread", Arc::new(ChannelBoundary::new()));
-  system.set_clock(Arc::new(RunningClock(Instant::now())));
+  let mut system = ActorSystem::with_setup("WaitForAnotherThread", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(RunningClock(Instant::now())))));
   let actor = system.actor_of(Props::new(|| Sink));
   system.run_until_idle();
   let (scheduler, executor, sender) = (system.scheduler(), system.default_task_executor(), system.dead_letters());

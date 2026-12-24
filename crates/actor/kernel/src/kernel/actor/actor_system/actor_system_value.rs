@@ -142,16 +142,6 @@ impl ActorSystem {
     Executor::lend(&self.executor, |executor| executor.set_event_sink(sink));
   }
 
-  /// Installs the monotonic clock a time-windowed supervisor strategy reads.
-  ///
-  /// Mirrors the `System.nanoTime` clock a Pekko `withinTimeRange` reads. The
-  /// standard channel boundary supplies a clock. A custom boundary can supply
-  /// its own time, or the caller can install this override before starting
-  /// actors supervised with a finite window.
-  pub fn set_clock(&self, clock: Arc<dyn Clock>) {
-    Executor::lend(&self.executor, |executor| executor.set_clock(clock));
-  }
-
   /// Returns the random uid the system drew when it started.
   ///
   /// Mirrors `ActorSystem.uid` (`provider.systemUid`), which Pekko marks

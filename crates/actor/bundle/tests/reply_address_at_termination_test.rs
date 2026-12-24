@@ -36,6 +36,7 @@
 //! These cases are not ported from a single Pekko spec file and are not
 //! counted in the ledger.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -286,12 +287,12 @@ struct ScatterGatherFixture {
 // routee's system.
 fn start_scatter_gather(name: &str) -> ScatterGatherFixture {
   let mut asking = ActorSystem::new(&format!("{name}Asking"), Arc::new(ChannelBoundary::new()));
-  let mut watching = ActorSystem::new(&format!("{name}Watching"), Arc::new(ChannelBoundary::new()));
   // The deadline of each ask rides on the scheduler of the routee's system,
   // as Pekko's `ref.ask` takes the routee's provider (`AskSupport.scala` L379,
   // L725).
   let clock = Arc::new(ManualClock::default());
-  watching.set_clock(clock.clone());
+  let watching_setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
+  let mut watching = ActorSystem::with_setup(&format!("{name}Watching"), Arc::new(ChannelBoundary::new()), watching_setup);
 
   let reply_addresses = Shared::<ActorRef>::default();
   let notices = Shared::<Terminated>::default();
@@ -416,9 +417,8 @@ fn a_scatter_gather_whose_routee_system_terminated_stays_pending_past_within_and
   // The pool, the asker and the watcher live in the gathering system; the
   // routee, and with it the deadline, live in the routee system.
   let mut gathering = ActorSystem::new("ScatterGatherRouteeTerminatedGathering", Arc::new(ChannelBoundary::new()));
-  let mut routee_system = ActorSystem::new("ScatterGatherRouteeTerminatedRoutee", Arc::new(ChannelBoundary::new()));
   let clock = Arc::new(ManualClock::default());
-  routee_system.set_clock(clock.clone());
+  let mut routee_system = ActorSystem::with_setup("ScatterGatherRouteeTerminatedRoutee", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
 
   let reply_addresses = Shared::<ActorRef>::default();
   let notices = Shared::<Terminated>::default();

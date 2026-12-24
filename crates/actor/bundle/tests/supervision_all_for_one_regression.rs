@@ -24,6 +24,7 @@
 // (`ActorCell.scala:615-618`): the sender of the message the actor is still
 // handling, and dead letters when there is none.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::any::type_name;
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -454,9 +455,8 @@ impl Clock for ControlledClock {
 #[test]
 fn a_restart_window_includes_its_boundary_and_reopens_after_expiry() {
   for elapsed in [10, 11] {
-    let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
     let clock = Arc::new(ControlledClock(AtomicUsize::new(0)));
-    spec.system().set_clock(clock.clone());
+    let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
     let supervisor = spec
       .system_mut()
       .actor_of(supervisor_props(SupervisorStrategy::all_for_one(1, RestartWindow::Within(Duration::from_secs(10)))));
@@ -477,9 +477,8 @@ fn a_restart_window_includes_its_boundary_and_reopens_after_expiry() {
 
 #[test]
 fn a_new_siblings_unused_allowance_does_not_replace_an_older_childs_history() {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = Arc::new(ControlledClock(AtomicUsize::new(0)));
-  spec.system().set_clock(clock.clone());
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let supervisor = spec
     .system_mut()
     .actor_of(supervisor_props(SupervisorStrategy::all_for_one(1, RestartWindow::Within(Duration::from_secs(10)))));
@@ -1325,9 +1324,8 @@ fn an_all_for_one_without_a_maximum_or_window_restarts_all_siblings_without_limi
 #[test]
 fn an_all_for_one_with_a_finite_window_and_omitted_limit_allows_one_restart_per_window() {
   for elapsed in [10, 11] {
-    let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
     let clock = Arc::new(ControlledClock(AtomicUsize::new(0)));
-    spec.system().set_clock(clock.clone());
+    let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
     let supervisor = spec.system_mut().actor_of(supervisor_props(SupervisorStrategy::all_for_one_with_window(
       RestartLimit::unlimited(),
       RestartWindow::Within(Duration::from_secs(10)),

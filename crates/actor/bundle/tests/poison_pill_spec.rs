@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::any::Any;
 use core::fmt::Debug;
 use core::time::Duration;
@@ -331,8 +332,7 @@ fn timer_fsm(context: &mut ActorContext<'_>, received: Arc<Mutex<Vec<String>>>) 
 #[test]
 fn fsm_timer_unwraps_poison_pill_and_delivers_string_literal_to_handler() {
   let clock = ManualClock::default();
-  let mut system = ActorSystem::new("FsmPoisonPillTimers", Arc::new(ChannelBoundary::new()));
-  system.set_clock(Arc::new(clock.clone()));
+  let mut system = ActorSystem::with_setup("FsmPoisonPillTimers", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
   let no_sender = system.dead_letters();
 
   let zero_log = Arc::new(Mutex::new(Vec::new()));

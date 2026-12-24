@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 
 use std::sync::atomic::AtomicU64;
@@ -72,9 +73,9 @@ struct World {
 impl World {
   fn new() -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
-    let mut system = ActorSystem::with_failure_catcher(SPEC_SYSTEM_NAME, boundary, Arc::new(UnwindCatcher));
     let clock = ManualClock::new();
-    system.set_clock(Arc::new(clock.clone()));
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let mut system = ActorSystem::with_setup_and_failure_catcher(SPEC_SYSTEM_NAME, boundary, setup, Arc::new(UnwindCatcher));
     let log: Log = Log::default();
     let dead_letters: Arc<Mutex<Vec<ActorRef>>> = Arc::new(Mutex::new(Vec::new()));
     let dl_sink = dead_letters.clone();

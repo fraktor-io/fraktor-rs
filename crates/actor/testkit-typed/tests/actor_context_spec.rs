@@ -935,10 +935,7 @@ fn an_actor_context_schedule_once_delivers_message_in_real_system() {
 // drops its message once cancelled.
 #[test]
 fn an_actor_context_schedule_once_cancelled_sends_nothing_in_real_system() {
-  let kit = ActorTestKit::new("RealSystemScheduleOnceCancelSpec");
-  // The clock stands still between the reservation and its cancellation, so the
-  // reservation cannot come due first however long the thread is paused.
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit("RealSystemScheduleOnceCancelSpec");
   let cancelled_delay = Duration::from_millis(20);
   let after_delay = Duration::from_millis(40);
   let probe = kit.create_test_probe::<String>();

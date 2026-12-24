@@ -7,6 +7,7 @@
 //! `spin::Mutex`, boundary close semantics, and `Result`/`ActorError`
 //! supervision recovery under `panic = "abort"`.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
   cell::RefCell,
   collections::{BTreeMap, VecDeque},
@@ -446,8 +447,7 @@ fn embassy_profile_rp2350_and_reduced_scheduler_wheel_fire_timers() {
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
   let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), rp2350));
-  let mut system = ActorSystem::with_setup("embassy-rp2350-timers", boundary, rp2350.actor_system_setup());
-  system.set_clock(Arc::new(EmbassyClock::new(host.clone())));
+  let mut system = ActorSystem::with_setup("embassy-rp2350-timers", boundary, rp2350.actor_system_setup().with_setup(ClockSetup::new(Arc::new(EmbassyClock::new(host.clone())))));
   let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
 
   let delay = Duration::from_millis(30);
@@ -689,8 +689,7 @@ fn actor_error_supervision_recovers_under_panic_abort_contract() {
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
   let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), profile));
-  let mut system = ActorSystem::with_setup("embassy-supervision", boundary, profile.actor_system_setup());
-  system.set_clock(Arc::new(EmbassyClock::new(host.clone())));
+  let mut system = ActorSystem::with_setup("embassy-supervision", boundary, profile.actor_system_setup().with_setup(ClockSetup::new(Arc::new(EmbassyClock::new(host.clone())))));
   let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
 
   let pre_restarts = Arc::new(AtomicUsize::new(0));

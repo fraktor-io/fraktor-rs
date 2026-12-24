@@ -30,8 +30,8 @@ impl ActorSystem {
   ///
   /// Mirrors `ActorSystem.uptime` (`ActorSystem.scala:576`), which counts
   /// from the time the system was created. The port reads the monotonic
-  /// time of the system's shard boundary, so a clock installed with
-  /// [`set_clock`](Self::set_clock) for the timers does not move it. On a
+  /// time of the system's shard boundary, so a clock fixed with
+  /// [`ClockSetup`](crate::kernel::actor::setup::ClockSetup) for the timers does not move it. On a
   /// boundary that reports no platform time, no time can be seen to pass,
   /// and the uptime stays 0.
   pub fn uptime(&self) -> u64 {

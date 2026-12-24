@@ -17,7 +17,7 @@ module actor_selection_ask {
     resolution: ResolveResult,
   }
   type Command = Init({ seconds: int })
-    | AskTimed({ seconds: int }) | AskTimedShort({ millis: int }) | AskUntimed | ReplaceClock({ seconds: int })
+    | AskTimed({ seconds: int }) | AskTimedShort({ millis: int }) | AskUntimed | AdvanceClock({ seconds: int })
     | ReplyTimed({ message: str }) | ReplyUntimed({ message: str }) | PollTimed | ExpireTimed
     | Resolve({ seconds: int }) | ResolveMissing({ seconds: int }) | PollResolve
     | DeliverIdentify
@@ -96,11 +96,11 @@ module actor_selection_ask {
     deadlineElapsed' = deadlineElapsed,
   }
 
-  action replaceClock = all {
+  action advanceClock = all {
     actorClock == InitialClock,
     observed.timed != NoAsk or observed.untimed != NoAsk or observed.resolution == IdentifyQueued,
     actorClock' = ReplacementClock,
-    command' = ReplaceClock({ seconds: ReplacementClock }),
+    command' = AdvanceClock({ seconds: ReplacementClock }),
     observed' = observed,
     targetPresent' = targetPresent,
     deadlineElapsed' = deadlineElapsed,
@@ -161,7 +161,7 @@ module actor_selection_ask {
   }
 
   action step = any {
-    askTimed, askTimedShort, askUntimed, resolve, resolveMissing, replaceClock,
+    askTimed, askTimedShort, askUntimed, resolve, resolveMissing, advanceClock,
     replyUntimed, pollTimed, replyTimed, expireTimed, pollResolve, deliverIdentify,
     idle,
   }
@@ -230,7 +230,7 @@ module actor_selection_ask {
   run repliesAcrossClockReplacementTest = init
     .then(askTimed)
     .then(askUntimed)
-    .then(replaceClock)
+    .then(advanceClock)
     .then(replyUntimed)
     .then(pollTimed)
     .expect(observed.timed == WaitLimit and observed.untimed == Reply(UntimedReply))
@@ -239,7 +239,7 @@ module actor_selection_ask {
 
   run identifyAfterZeroWaitTest = init
     .then(resolve)
-    .then(replaceClock)
+    .then(advanceClock)
     .then(pollResolve)
     .expect(observed.resolution == WaitLimitWithIdentifyQueued)
     .then(deliverIdentify)
@@ -257,7 +257,7 @@ module actor_selection_ask {
   // Negative-control tests: each defect action must break invariant.
   run clockReplacementBugExpiresTimedAskTest = init
     .then(askTimed)
-    .then(replaceClock)
+    .then(advanceClock)
     .then(pollTimedBugExpiresOnClockReplacement)
     .expect(not(invariant))
 
@@ -282,7 +282,7 @@ module actor_selection_ask {
 
   run liveTargetBugReturnsNotFoundTest = init
     .then(resolve)
-    .then(replaceClock)
+    .then(advanceClock)
     .then(deliverLiveBugReturnsNotFound)
     .expect(not(invariant))
 }

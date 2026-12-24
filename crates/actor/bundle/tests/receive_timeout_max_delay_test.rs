@@ -24,7 +24,9 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
 use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
@@ -77,13 +79,13 @@ struct World {
 impl World {
   fn new(catcher: bool) -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
-    let mut system = if catcher {
-      ActorSystem::with_failure_catcher(SYSTEM_NAME, boundary, Arc::new(UnwindCatcher))
-    } else {
-      ActorSystem::without_failure_catcher(SYSTEM_NAME, boundary)
-    };
     let clock = ManualClock::new();
-    system.set_clock(Arc::new(clock.clone()));
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let mut system = if catcher {
+      ActorSystem::with_setup_and_failure_catcher(SYSTEM_NAME, boundary, setup, Arc::new(UnwindCatcher))
+    } else {
+      ActorSystem::with_setup(SYSTEM_NAME, boundary, setup.with_setup(FatalErrorSettings::new(false)))
+    };
     let errors: ErrorLog = Arc::new(Mutex::new(Vec::new()));
     let captured = errors.clone();
     let listener = system.function_ref("error-listener", move |_: Option<&ActorRef>, message: Message| {

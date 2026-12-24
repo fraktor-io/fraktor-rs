@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
@@ -78,13 +78,13 @@ impl System {
 
   pub(crate) fn without_clock(name: &str, config: CircuitBreakersConfig) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(config);
+    let clock = Arc::new(ReplayClock::default());
+    let setup = setup.with_setup(ClockSetup::new(clock.clone()));
     let system = ActorSystem::with_setup(name, Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
-    Self { system, clock: Arc::new(ReplayClock::default()) }
+    Self { system, clock }
   }
 
-  pub(crate) fn install_clock(&self) {
-    self.system.set_clock(self.clock.clone());
-  }
+  pub(crate) fn install_clock(&self) {}
 
   pub(crate) fn advance(&mut self, millis: u64) {
     self.system.run_until_idle();

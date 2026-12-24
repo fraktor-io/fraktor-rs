@@ -21,7 +21,7 @@
 use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::fsm::{Fsm, FsmState, FsmView, StateTimeout};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::tests::{CondvarSignal, SectionLocks, StdLockFactory, UnwindCatcher};
@@ -125,6 +125,20 @@ pub(super) fn pooled_executor(
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {
   executor_on(name, boundary, Arc::new(pool.clone()), Throughput::new(5), locks)
+}
+
+/// An executor whose default dispatcher runs on `pool` with a fixed `clock`.
+pub(super) fn pooled_executor_with_clock(
+  name: &str,
+  boundary: &Arc<ChannelBoundary>,
+  pool: &HeldPool,
+  locks: Arc<dyn LockFactory>,
+  clock: Arc<dyn Clock>,
+) -> Arc<Executor> {
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(ClockSetup::new(clock));
+  executor_set_up(None, name, boundary, setup, locks)
 }
 
 /// An executor whose default dispatcher runs on the pools `factory` makes and
@@ -257,9 +271,14 @@ fn timed_machine(who: &'static str, named: usize, clock: &Arc<ControlledClock>, 
 fn a_machine_ends_and_arms_its_timers_without_the_lock_of_the_tables() {
   let (pool, locks) = (HeldPool::default(), Arc::new(SectionLocks::default()));
   let factory = Arc::clone(&locks) as Arc<dyn LockFactory>;
-  let executor = pooled_executor("TimerLocks", &Arc::new(ChannelBoundary::new()), &pool, factory);
   let clock = Arc::new(ControlledClock(Mutex::new(Duration::ZERO)));
-  executor.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+  let executor = pooled_executor_with_clock(
+    "TimerLocks",
+    &Arc::new(ChannelBoundary::new()),
+    &pool,
+    factory,
+    Arc::clone(&clock) as Arc<dyn Clock>,
+  );
   let drive_at = |millis: u64| {
     *clock.0.lock().unwrap() = Duration::from_millis(millis);
     executor.fire_due_tasks_around(|| while pool.run_next() {});

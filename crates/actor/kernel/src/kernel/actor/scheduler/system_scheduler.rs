@@ -24,7 +24,7 @@ use fraktor_actor_port::thread::ThreadFactory;
 use super::{LightArrayRevolverScheduler, Scheduler};
 use crate::kernel::actor::actor_system::configuration::{SchedulerSettings, Settings};
 use crate::kernel::actor::logging::LogPublisher;
-use crate::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup, SchedulerSetup};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
 
@@ -64,7 +64,8 @@ impl SystemScheduler {
     }
     let settings = setup.get::<SchedulerSettings>().copied().unwrap_or_else(SchedulerSettings::defaults);
     let (settings, _, tick_duration_warning) = settings.verified();
-    let wheel = Arc::new(LightArrayRevolverScheduler::new_with_catcher(settings, Arc::clone(boundary), catcher));
+    let clock = setup.get::<ClockSetup>().map(ClockSetup::clock);
+    let wheel = Arc::new(LightArrayRevolverScheduler::new_with_clock(settings, Arc::clone(boundary), catcher, clock));
     Self { wheel, custom, tick_duration_warning }
   }
 }

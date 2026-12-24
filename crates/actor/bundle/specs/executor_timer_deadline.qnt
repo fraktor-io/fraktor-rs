@@ -287,19 +287,16 @@ module executor_timer_deadline {
     { nondet delay = Set(1, 10, 11).oneOf(); reservePair(delay) },
     { nondet period = Periods.oneOf(); armRepeat(period) },
     { nondet by = Set(1, 3, 10, 35).oneOf(); advance(by) },
-    { nondet at = Set(0, 1, 100).oneOf(); replaceClock(at) },
-    { nondet at = Set(0, 1, 100).oneOf(); switchClockDuringTick(at) },
     drive,
     cancel,
   }
 
   // The walks of the replay that the general step seldom reaches: a repeating
-  // timer over many drives, the longest delay of a tick that is not the default
-  // one, and a clock switch while the pair is pending.
+  // timer over many drives, and the longest delay of a tick that is not the default
+  // one.
   action repeatStep = any {
     { nondet period = Periods.oneOf(); armRepeat(period) },
     { nondet by = Set(1, 3, 10, 35).oneOf(); advance(by) },
-    { nondet at = Set(0, 1, 100).oneOf(); replaceClock(at) },
     drive,
   }
 
@@ -307,13 +304,6 @@ module executor_timer_deadline {
 
   action limitStep = any {
     { nondet delay = Set(MaxTicks * SlowTick, (MaxTicks + 1) * SlowTick).oneOf(); reservePair(delay) },
-    drive,
-  }
-
-  action switchStep = any {
-    { nondet delay = Set(1, 10, 11).oneOf(); reservePair(delay) },
-    { nondet by = Set(1, 3, 9).oneOf(); advance(by) },
-    { nondet at = Set(0, 1, 100).oneOf(); switchClockDuringTick(at) },
     drive,
   }
 
@@ -367,11 +357,6 @@ module executor_timer_deadline {
     .then(startWheel).then(advance(3)).then(reservePair(10))
     .expect(reservedFor(10, Accepted(20)) and invariant)
 
-  run executorStartsWheelAndClockSwitchPreservesPhaseTest = init
-    .then(armRepeat(3)).then(advance(3)).then(replaceClock(100)).then(reservePair(10))
-    .expect(reservedFor(10, Accepted(117)) and waitsFor == Set(AtTick(107)) and invariant)
-    .then(advance(7)).then(drive).expect(sent == 2 and invariant)
-
   // A period below a tick leaves no tick to wait for, whatever the clock reads.
   run shortPeriodSendsInEveryDriveTest = init
     .then(armRepeat(3)).then(advance(9)).then(drive).expect(sent == 0 and invariant)
@@ -386,10 +371,6 @@ module executor_timer_deadline {
     .expect(sent == 2 and waitsFor == Set(AtTick(50)) and invariant)
 
   run roundsReceiveTimeoutTest = init.then(reservePair(1)).expect(reservedFor(1, Accepted(10)))
-
-  run clockSwitchDuringTickTest = init
-    .then(reservePair(10)).then(advance(9)).then(switchClockDuringTick(0))
-    .expect(not(s.switchedTickFired))
 
   run acceptsConfiguredLimitTest = initWithTick(20)
     .then(reservePair(MaxTicks * 20)).expect(reservedFor(MaxTicks * 20, Accepted(MaxTicks * 20)))
@@ -421,10 +402,6 @@ module executor_timer_deadline {
   run bugReservationKeepsTheFloorTest = init
     .then(reservePairWith(10, KeepsTheFloor)).expect(not(floorCoversTheReceiveTimeout) and not(invariant))
     .then(advance(10)).then(drive).expect(indexed(s.pair) == Set(10))
-
-  run bugClockSwitchStaleReadingTest = init
-    .then(reservePair(10)).then(advance(9)).then(switchClockDuringTickWith(0, ReadsTheOldClock))
-    .expect(s.switchedTickFired and not(switchedTickMatchesRebasedDeadline) and not(invariant))
 
   // Any state at all, with one of the ticks and periods of the model. The proof
   // by induction starts here.
@@ -496,7 +473,7 @@ module executor_timer_deadline_induction {
     isAnywhere,
     deadline::invariant,
     isAnywhere' = false,
-    any { deadline::step, deadline::repeatStep, deadline::limitStep, deadline::switchStep },
+    any { deadline::step, deadline::repeatStep, deadline::limitStep },
   }
 
   // `isAnywhere or ...`. The checker takes the parts of a `forall` one by one,

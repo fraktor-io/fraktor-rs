@@ -34,7 +34,7 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::Clock;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -149,9 +149,9 @@ impl World {
       Behaviors::ignore()
     });
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32));
-    let system = ActorSystem::with_setup(guardian, "TypedReceiveTimeoutMbt", Arc::new(ChannelBoundary::new()), setup);
     let clock = ControlledClock::default();
-    system.classic().set_clock(Arc::new(clock.clone()));
+    let setup = setup.with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let system = ActorSystem::with_setup(guardian, "TypedReceiveTimeoutMbt", Arc::new(ChannelBoundary::new()), setup);
     system.classic().downgrade().run_until_idle();
     let target = slot.lock().unwrap_or_else(PoisonError::into_inner).take().expect("the guardian spawned the target");
     Self { system, target, clock }

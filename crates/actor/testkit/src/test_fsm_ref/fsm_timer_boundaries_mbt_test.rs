@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::fsm::{
   Fsm, FsmState, FsmTimeout, FsmView, SubscribeTransitionCallBack, Transition,
 };
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
@@ -154,9 +154,8 @@ struct World {
 impl World {
   fn new() -> Self {
     let settings = SchedulerSettings::new(TICK);
-    let mut system = TracedSystem::new("FsmTimerBoundaries", ActorSystemSetup::empty().with_setup(settings));
     let clock = Arc::new(ManualClock::default());
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let mut system = TracedSystem::new("FsmTimerBoundaries", (ActorSystemSetup::empty().with_setup(settings)).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
     let notes = Shared::default();
     let (of_machine, observed) = (Arc::clone(&notes), Arc::clone(&notes));
     let fsm = TestFsmRef::new(&mut system, move |context| machine(context, &of_machine));

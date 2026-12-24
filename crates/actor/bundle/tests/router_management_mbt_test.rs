@@ -31,7 +31,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -150,9 +150,8 @@ struct Harness {
 impl Harness {
   fn start(name: &str, initial_count: usize) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64));
-    let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
     let clock = Arc::new(ManualClock { nanos: AtomicU64::new(0) });
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
 
     let stopped_paths = Arc::new(Mutex::new(BTreeSet::new()));
     let head_alive = Arc::new(AtomicBool::new(true));

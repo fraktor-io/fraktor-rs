@@ -16,6 +16,7 @@
 
 //! Replays `typed_scheduler_adapter.qnt` through a real actor system's scheduler.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -167,9 +168,9 @@ struct World {
 
 impl World {
   fn new(view: impl FnOnce(&ActorSystem<()>) -> View) -> Self {
-    let mut system = ActorSystem::new(Behaviors::empty(), "TypedSchedulerAdapter", Arc::new(ChannelBoundary::new()));
     let clock = Arc::new(ManualClock::default());
-    system.classic().set_clock(clock.clone());
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
+    let mut system = ActorSystem::with_setup(Behaviors::empty(), "TypedSchedulerAdapter", Arc::new(ChannelBoundary::new()), setup);
     system.run_until_idle();
     Self {
       view: view(&system),

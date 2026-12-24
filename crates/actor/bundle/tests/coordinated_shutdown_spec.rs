@@ -53,7 +53,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::scheduler::Scheduler;
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::PoisonPill;
 use fraktor_actor_kernel::kernel::actor::Terminated;
 use fraktor_actor_kernel::kernel::event::EventClass;
@@ -384,9 +384,8 @@ impl Shutdown {
     let settings = CoordinatedShutdownSettings::try_from(config).expect("the phases are valid");
     let setup =
       ActorSystemSetup::empty().with_setup(settings).with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32));
-    let mut system = ActorSystem::with_setup("CoordinatedShutdownSpec", Arc::new(ChannelBoundary::new()), setup);
     let clock = Arc::new(ManualClock { nanos: AtomicU64::new(0) });
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let mut system = ActorSystem::with_setup("CoordinatedShutdownSpec", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
     let logs = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&logs);
     let collector = system.function_ref("coordinatedShutdownLogs", move |_: Option<&ActorRef>, message: Message| {

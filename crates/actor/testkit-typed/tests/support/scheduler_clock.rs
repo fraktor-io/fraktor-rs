@@ -16,6 +16,7 @@
 
 //! A clock that a test moves by hand for the real scheduler of a test kit.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
   sync::{
     atomic::{AtomicU64, Ordering},
@@ -44,12 +45,11 @@ impl Clock for SchedulerClock {
 }
 
 impl SchedulerClock {
-  /// Replaces the clock of `kit`'s system, which also stops the thread that
-  /// ticks its scheduler by the wall clock.
-  pub(crate) fn install(kit: &ActorTestKit) -> Arc<Self> {
+  /// Creates an `ActorTestKit` whose system uses this manual clock from startup.
+  pub(crate) fn kit(name: &str) -> (ActorTestKit, Arc<Self>) {
     let clock = Arc::new(Self::default());
-    kit.system().classic().set_clock(clock.clone());
-    clock
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
+    (ActorTestKit::with_setup(name, setup), clock)
   }
 
   /// Moves the clock by `remaining`, a tick at a time, and runs the

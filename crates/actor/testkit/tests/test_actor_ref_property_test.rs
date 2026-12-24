@@ -37,6 +37,7 @@
 // The default CallingThread dispatcher delivers `tell` synchronously on the
 // caller's thread (`CallingThreadDispatcher.scala:232-246`, #259, #1972).
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -938,9 +939,8 @@ impl Actor for RestartingParent {
 
 impl ReadDeadlines {
   fn new() -> Self {
-    let spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
     let clock = Arc::new(SecondsClock::default());
-    spec.system().set_clock(clock.clone());
+    let spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
     Self { spec, clock, constructions: Arc::default(), starts: Arc::default(), deliveries: Arc::default() }
   }
 

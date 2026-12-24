@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::PoisonPill;
@@ -77,9 +77,8 @@ impl Clock for ManualClock {
 /// A system whose scheduler runs on a clock only the test moves.
 fn new_manual_clock_system(name: &str) -> (ActorSystem, Arc<ManualClock>) {
   let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64));
-  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
   let clock = Arc::new(ManualClock { nanos: AtomicU64::new(0) });
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
   (system, clock)
 }
 

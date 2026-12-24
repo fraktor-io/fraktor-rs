@@ -196,39 +196,6 @@ fn schedule_once_zero_delay_executes_immediately_and_is_not_cancellable() {
 }
 
 #[test]
-fn a_standalone_scheduler_follows_a_replaced_clock() {
-  let step = Duration::from_millis(10);
-  let first = Arc::new(ManualClock::new(0));
-  let scheduler = LightArrayRevolverScheduler::new(SchedulerSettings::new(step), Arc::clone(&first) as Arc<dyn Clock>);
-  let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
-  assert_eq!(drain_until_sleep(&scheduler), step);
-  let ran = Arc::new(AtomicUsize::new(0));
-  let ran_clone = Arc::clone(&ran);
-  let _scheduled = scheduler
-    .schedule_once(
-      Duration::from_millis(15),
-      Arc::new(FnSchedulerTask::new(move || {
-        ran_clone.fetch_add(1, Ordering::SeqCst);
-      })),
-      executor,
-    )
-    .expect("schedule_once");
-
-  let second = Arc::new(ManualClock::new(1_000_000_000_000));
-  let retired = scheduler.replace_clock(Arc::clone(&second) as Arc<dyn Clock>, first.monotonic(), second.monotonic());
-  assert!(retired.is_none(), "a standalone scheduler had no installed clock");
-  first.advance(Duration::from_secs(1));
-  drain_until_sleep(&scheduler);
-  assert_eq!(ran.load(Ordering::SeqCst), 0, "the replaced clock no longer drives the scheduler");
-
-  for _ in 0..4 {
-    second.advance(step);
-    drain_until_sleep(&scheduler);
-  }
-  assert_eq!(ran.load(Ordering::SeqCst), 1, "the installed clock drives the scheduler");
-}
-
-#[test]
 fn a_due_time_is_refused_where_a_delay_is_and_does_not_come_at_once() {
   let tick = Duration::from_millis(10);
   let clock = Arc::new(ManualClock::new(0));
@@ -251,65 +218,6 @@ fn a_due_time_is_refused_where_a_delay_is_and_does_not_come_at_once() {
     clock.advance(tick);
   }
   assert_eq!(ran.load(Ordering::SeqCst), 0);
-}
-
-/// Where a clock is replaced on the way of a task that has a due time.
-#[derive(Clone, Copy, Debug)]
-enum Switch {
-  BeforeItIsScheduled,
-  BeforeTheWheelTakesItIn,
-  OnTheWheel,
-}
-
-#[test]
-fn a_due_time_keeps_its_tick_when_the_clock_is_replaced() {
-  let ms = Duration::from_millis;
-  // Milliseconds of the clocks installed one after the other: earlier, later,
-  // between two ticks, and two clocks in a row.
-  let clocks: [&[u64]; 4] = [&[0], &[7_000_000], &[1_003], &[5_004, 2]];
-  for at in [Switch::BeforeItIsScheduled, Switch::BeforeTheWheelTakesItIn, Switch::OnTheWheel] {
-    for installed in clocks {
-      let mut clock = Arc::new(ManualClock::new(1_000_000_000));
-      let scheduler =
-        LightArrayRevolverScheduler::new(SchedulerSettings::new(ms(10)), Arc::clone(&clock) as Arc<dyn Clock>);
-      drain_until_sleep(&scheduler);
-      clock.advance(ms(3));
-      let due = scheduler.due_time(clock.monotonic(), clock.monotonic() + ms(47)).expect("a near time");
-      let mut switch = || {
-        for &millis in installed {
-          let next = Arc::new(ManualClock::new(ms(millis).as_nanos() as u64));
-          drop(scheduler.replace_clock(Arc::clone(&next) as Arc<dyn Clock>, clock.monotonic(), next.monotonic()));
-          clock = next;
-        }
-      };
-      let ran = Arc::new(AtomicUsize::new(0));
-      let count = Arc::clone(&ran);
-      let task = Arc::new(FnSchedulerTask::new(move || {
-        count.fetch_add(1, Ordering::SeqCst);
-      }));
-
-      if matches!(at, Switch::BeforeItIsScheduled) {
-        switch();
-      }
-      drop(scheduler.schedule_at(due, task, Arc::new(InlineTaskExecutor::new())).expect("the scheduler runs"));
-      match at {
-        | Switch::BeforeItIsScheduled => {},
-        | Switch::BeforeTheWheelTakesItIn => switch(),
-        | Switch::OnTheWheel => {
-          drain_until_sleep(&scheduler);
-          switch();
-        },
-      }
-
-      drain_until_sleep(&scheduler);
-      clock.advance(ms(46));
-      drain_until_sleep(&scheduler);
-      assert_eq!(ran.load(Ordering::SeqCst), 0, "{at:?} {installed:?}: a millisecond early");
-      clock.advance(ms(1));
-      drain_until_sleep(&scheduler);
-      assert_eq!(ran.load(Ordering::SeqCst), 1, "{at:?} {installed:?}: at the tick");
-    }
-  }
 }
 
 #[test]

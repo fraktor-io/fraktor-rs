@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{
   Directive, GuardianSupervisorStrategy, RestartLimit, RestartWindow, SupervisorStrategy,
@@ -162,6 +162,15 @@ where
   ActorSystem::with_setup(SYSTEM_NAME, boundary, setup)
 }
 
+fn system_with_clock<F>(boundary: Arc<dyn ShardBoundary>, create: F, clock: Arc<dyn Clock>) -> ActorSystem
+where
+  F: Fn() -> SupervisorStrategy + Send + Sync + 'static,
+{
+  let setup =
+    ActorSystemSetup::empty().with_setup(GuardianSupervisorStrategy::new(create)).with_setup(ClockSetup::new(clock));
+  ActorSystem::with_setup(SYSTEM_NAME, boundary, setup)
+}
+
 fn system(create: impl Fn() -> SupervisorStrategy + Send + Sync + 'static) -> ActorSystem {
   system_with(Arc::new(ChannelBoundary::new()), create)
 }
@@ -274,14 +283,13 @@ fn a_windowed_user_guardian_strategy_without_a_clock_refuses_the_top_level_actor
   }
 }
 
-// T7b (2): the same system takes the top-level actor once a clock is set
-// after it is built and before the actor is started.
+// T7b (2): the same system takes the top-level actor when a clock is fixed
+// in its setup at creation (#2504).
 #[test]
-fn a_windowed_user_guardian_strategy_with_a_clock_set_after_the_system_takes_the_top_level_actor() {
+fn a_windowed_user_guardian_strategy_with_a_clock_setup_takes_the_top_level_actor() {
   let log = new_log();
   let boundary = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new() });
-  let mut system = system_with(boundary, windowed_strategy);
-  system.set_clock(Arc::new(FixedClock));
+  let mut system = system_with_clock(boundary, windowed_strategy, Arc::new(FixedClock));
 
   let a = system.try_actor_of(member("a", &log), Some("a")).expect("a is started");
   system.run_until_idle();
@@ -291,7 +299,7 @@ fn a_windowed_user_guardian_strategy_with_a_clock_set_after_the_system_takes_the
 #[test]
 fn weak_child_creation_under_a_windowed_user_guardian_requires_a_clock() {
   let boundary = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new() });
-  let mut system = system_with(boundary, windowed_strategy);
+  let system = system_with(boundary, windowed_strategy);
   let guardian = user_guardian(&system);
   let weak = system.downgrade();
   let spawn = || weak.try_spawn_child(&guardian, Props::empty(), Some("child"), SupervisorStrategy::default_strategy());
@@ -299,16 +307,21 @@ fn weak_child_creation_under_a_windowed_user_guardian_requires_a_clock() {
   let failure = catch_unwind(AssertUnwindSafe(spawn)).expect_err("weak child creation accepted a missing clock");
   assert_eq!(panic_text(failure.as_ref()), "a finite restart window needs a monotonic clock");
 
-  system.set_clock(Arc::new(FixedClock));
-  let child = spawn().expect("weak child creation succeeds with a clock");
-  system.run_until_idle();
-  assert!(!system.is_actor_terminated(&child));
+  let boundary_with_clock = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new() });
+  let mut with_clock = system_with_clock(boundary_with_clock, windowed_strategy, Arc::new(FixedClock));
+  let guardian_with_clock = user_guardian(&with_clock);
+  let child = with_clock
+    .downgrade()
+    .try_spawn_child(&guardian_with_clock, Props::empty(), Some("child"), SupervisorStrategy::default_strategy())
+    .expect("weak child creation succeeds with a clock");
+  with_clock.run_until_idle();
+  assert!(!with_clock.is_actor_terminated(&child));
 }
 
 #[test]
 fn test_actor_creation_under_a_windowed_user_guardian_requires_a_clock() {
   let boundary = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new() });
-  let mut system = system_with(boundary, windowed_strategy);
+  let system = system_with(boundary, windowed_strategy);
   let weak = system.downgrade();
   let handle = ActorHandle::new();
   let spawn = || weak.try_spawn_test_actor(None, Props::empty(), Some("child"), handle.clone());
@@ -316,10 +329,15 @@ fn test_actor_creation_under_a_windowed_user_guardian_requires_a_clock() {
   let failure = catch_unwind(AssertUnwindSafe(spawn)).expect_err("test actor creation accepted a missing clock");
   assert_eq!(panic_text(failure.as_ref()), "a finite restart window needs a monotonic clock");
 
-  system.set_clock(Arc::new(FixedClock));
-  spawn().expect("test actor creation succeeds with a clock");
-  system.run_until_idle();
-  assert!(handle.has_started());
+  let boundary_with_clock = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new() });
+  let mut with_clock = system_with_clock(boundary_with_clock, windowed_strategy, Arc::new(FixedClock));
+  let handle_with_clock = ActorHandle::new();
+  with_clock
+    .downgrade()
+    .try_spawn_test_actor(None, Props::empty(), Some("child"), handle_with_clock.clone())
+    .expect("test actor creation succeeds with a clock");
+  with_clock.run_until_idle();
+  assert!(handle_with_clock.has_started());
 }
 
 // T8 (second half): a child started under `/user` with a stopping strategy

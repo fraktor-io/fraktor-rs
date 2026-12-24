@@ -39,7 +39,7 @@ use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::StateTimeout;
 use crate::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
 use crate::kernel::actor::logging::{Debug, LogEvent, LogLevel};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::test_support::fsm::FsmHandle;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
@@ -181,16 +181,18 @@ impl Run {
     build: impl Fn(&mut ActorContext<'_>, &Log) -> Machine + Send + Sync + 'static,
     in_pre_start: impl Fn(&mut Machine, &mut ActorContext<'_>) + Send + Sync + 'static,
   ) -> Self {
-    Self::spawn_in(ActorSystem::new("FsmConstruction", Arc::new(ChannelBoundary::new())), build, in_pre_start)
+    let clock = Arc::new(HandClock::default());
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
+    let system = ActorSystem::with_setup("FsmConstruction", Arc::new(ChannelBoundary::new()), setup);
+    Self::spawn_in(system, clock, build, in_pre_start)
   }
 
   fn spawn_in(
     mut system: ActorSystem,
+    clock: Arc<HandClock>,
     build: impl Fn(&mut ActorContext<'_>, &Log) -> Machine + Send + Sync + 'static,
     in_pre_start: impl Fn(&mut Machine, &mut ActorContext<'_>) + Send + Sync + 'static,
   ) -> Self {
-    let clock = Arc::new(HandClock::default());
-    system.set_clock(clock.clone());
     let (log, handle, in_pre_start) = (Log::default(), FsmHandle::new(), Arc::new(in_pre_start));
     let (machine_log, machine_handle) = (log.clone(), handle.clone());
     let actor = system.actor_of(Props::with_context(move |context| {
@@ -492,7 +494,10 @@ fn a_late_failed_initialize_cancels_the_state_timer() {
 /// How many debug lines tell of the timer `T` that a machine starts while it
 /// runs. `change` changes the machine in its recipe.
 fn debug_lines_of_a_start(change: fn(&mut Machine)) -> usize {
-  let setup = ActorSystemSetup::empty().with_setup(DebugSettings::defaults().with_fsm(true));
+  let clock = Arc::new(HandClock::default());
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DebugSettings::defaults().with_fsm(true))
+    .with_setup(ClockSetup::new(clock.clone()));
   let mut system = ActorSystem::with_setup("FsmConstruction", Arc::new(ChannelBoundary::new()), setup);
   let lines = Log::default();
   let recorded = lines.clone();
@@ -509,7 +514,7 @@ fn debug_lines_of_a_start(change: fn(&mut Machine)) -> usize {
     change(&mut fsm);
     fsm
   };
-  let mut run = Run::spawn_in(system, build, |_fsm, _context| {});
+  let mut run = Run::spawn_in(system, clock, build, |_fsm, _context| {});
   run.send(Arm(Message::new("t")));
   drop(run);
   let lines = lines.lock();

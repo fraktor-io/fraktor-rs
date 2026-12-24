@@ -69,7 +69,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::SubscribeTransitionCallBack;
 use fraktor_actor_kernel::kernel::actor::fsm::Transition;
 use fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, EventSink, LogEvent, LogLevel, Warning};
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmTimerKind};
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -204,18 +204,23 @@ struct World {
 
 impl World {
   fn new() -> Self {
-    let setup = ActorSystemSetup::empty().and(Dispatchers::new(vec![DispatcherConfig {
-      id: CALLING_THREAD_DISPATCHER_ID.to_string(),
-      kind: DispatcherKind::CallingThread,
-    }]));
+    let clock = ManualClock::new();
+    Self::with_clock(clock.clone(), Arc::new(clock))
+  }
+
+  fn with_clock(clock: ManualClock, installed_clock: Arc<dyn Clock>) -> Self {
+    let setup = ActorSystemSetup::empty()
+      .and(Dispatchers::new(vec![DispatcherConfig {
+        id: CALLING_THREAD_DISPATCHER_ID.to_string(),
+        kind: DispatcherKind::CallingThread,
+      }]))
+      .with_setup(ClockSetup::new(installed_clock));
     let mut system = ActorSystem::with_setup_and_failure_catcher(
       CLOCK_SYSTEM_NAME,
       Arc::new(ChannelBoundary::new()),
       setup,
       Arc::new(UnwindCatcher),
     );
-    let clock = ManualClock::new();
-    system.set_clock(Arc::new(clock.clone()));
     let dead: Log = Log::default();
     let sink = dead.clone();
     let collector = system.function_ref("collector", move |_: Option<&ActorRef>, message: Message| {
@@ -941,12 +946,13 @@ impl Clock for FailClockRead {
 }
 
 fn reserved_timer_reports_after_failed_restart(payload: RestartTimerPayload) -> (usize, usize) {
-  let mut world = World::new();
+  let clock = ManualClock::new();
   let reads_until_failure = Arc::new(Mutex::new(0));
-  world.system.set_clock(Arc::new(FailClockRead {
-    clock: world.clock.clone(),
+  let installed = Arc::new(FailClockRead {
+    clock: clock.clone(),
     reads_until_failure: Arc::clone(&reads_until_failure),
-  }));
+  });
+  let mut world = World::with_clock(clock, installed);
   let arming = Arc::clone(&reads_until_failure);
   let instances = AtomicUsize::new(0);
   let actor = world.spawn(

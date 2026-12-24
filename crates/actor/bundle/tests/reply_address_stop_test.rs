@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::error::ActorKilledException;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -84,7 +85,11 @@ struct Fixture {
 
 impl Fixture {
   fn new() -> Self {
-    let mut system = ActorSystem::new("ReplyAddressStop", Arc::new(ChannelBoundary::new()));
+    Self::with_setup(ActorSystemSetup::empty())
+  }
+
+  fn with_setup(setup: ActorSystemSetup) -> Self {
+    let mut system = ActorSystem::with_setup("ReplyAddressStop", Arc::new(ChannelBoundary::new()), setup);
     let observed = Arc::new(Mutex::new(Observed::default()));
     let responder = system.actor_of({
       let observed = observed.clone();
@@ -152,9 +157,8 @@ fn check_ask_stop(via: StopVia) {
 }
 
 fn check_scatter_gather_stop(via: StopVia) {
-  let mut fixture = Fixture::new();
   let clock = Arc::new(ManualClock::default());
-  fixture.system.set_clock(clock.clone());
+  let mut fixture = Fixture::with_setup(ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let within = Duration::from_secs(5);
   let pool = fixture
     .system

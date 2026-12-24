@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use fraktor_actor_adaptor_tokio::{TokioClock, TokioSignal, TokioSpawner};
 use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem, DriveControl};
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::Terminated;
 use fraktor_actor_port::TaskSpawner;
 use tokio::runtime::Handle;
@@ -79,8 +79,12 @@ pub fn spawn_system<T>(
 ) -> (SpawnedActorSystem, T) {
   let boundary = Arc::new(TokioBoundary::new());
   let control = Arc::new(DriveControl::new(boundary.signal()));
+  let setup = if setup.get::<ClockSetup>().is_none() {
+    setup.with_setup(ClockSetup::new(Arc::new(TokioClock::new(handle))))
+  } else {
+    setup
+  };
   let mut system = ActorSystem::with_setup(name, boundary, setup);
-  system.set_clock(Arc::new(TokioClock::new(handle)));
   let initialized = initialize(&mut system);
   let terminated = system.when_terminated();
   let tasks = TokioSpawner::new(handle);

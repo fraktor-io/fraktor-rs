@@ -52,7 +52,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::receive_timeout::{NotInfluenceReceiveTimeout, ReceiveTimeout, ReceiveTimeoutSetting};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{Dispatchers, DEFAULT_DISPATCHER_ID};
@@ -267,8 +267,7 @@ impl World {
     let setup = ActorSystemSetup::empty()
       .with_setup(SchedulerSettings::new(TICK))
       .with_setup(Dispatchers::with_defaults().with_executor_settings(DEFAULT_DISPATCHER_ID, one_message));
-    let mut system = ActorSystem::with_setup("SystemSchedulerDrive", Arc::new(boundary), setup);
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let mut system = ActorSystem::with_setup("SystemSchedulerDrive", Arc::new(boundary), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
     system.register_not_influence_receive_timeout::<Payload>();
     system.register_not_influence_receive_timeout::<StartTimer>();
     system.register_not_influence_receive_timeout::<Work>();

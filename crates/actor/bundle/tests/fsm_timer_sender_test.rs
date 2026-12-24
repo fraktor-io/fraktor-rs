@@ -41,6 +41,7 @@
 // actor a state function tells explicitly), and the machine are three
 // different actors. Every case runs on a manual clock.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 
 use std::sync::atomic::AtomicBool;
@@ -116,9 +117,8 @@ struct World {
 
 impl World {
   fn new() -> Self {
-    let mut system = ActorSystem::new(SPEC_SYSTEM_NAME, Arc::new(ChannelBoundary::new()));
     let clock = ManualClock::new();
-    system.set_clock(Arc::new(clock.clone()));
+    let mut system = ActorSystem::with_setup(SPEC_SYSTEM_NAME, Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
     let (collector, dead) = recorder::<DeadLetter>(&mut system, "collector");
     system.event_stream().subscribe(Some(collector), EventClass::of::<DeadLetter>());
     let requester_received: Received<String> = Received::default();

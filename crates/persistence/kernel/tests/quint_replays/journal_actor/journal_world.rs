@@ -17,6 +17,7 @@
 //! A system with a journal actor that only the replay drives, so that nothing happens
 //! between two steps.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
   mem,
   sync::{
@@ -130,9 +131,8 @@ impl JournalWorld {
     });
     let setup = PersistenceSetup::new().with_plugin(JOURNAL, plugin.with_journal(settings));
     let setup = ActorSystemSetup::empty().with_setup(setup);
-    let mut system = ActorSystem::with_setup("JournalWorld", Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
     let clock = HandClock::default();
-    system.set_clock(Arc::new(clock.clone()));
+    let mut system = ActorSystem::with_setup("JournalWorld", Arc::new(ManualBoundary(ChannelBoundary::new())), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
     let messages = Messages::default();
     let kept = Arc::clone(&messages);
     let listener = system.actor_of(Props::new(move || Listener(Arc::clone(&kept))));

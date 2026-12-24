@@ -29,6 +29,7 @@
 // keeps the case deterministic: the listener reads the clock the test
 // installed, and the resume happens on the first event after the deadline.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::num::NonZeroU32;
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering;
@@ -97,9 +98,8 @@ impl Actor for UnhandledActor {
 // 'pekko.log-dead-letters', and then re-enable"
 #[test]
 fn suspend_dead_letters_logging_at_the_limit_and_re_enable() {
-  let mut spec = FraktorSpec::new("DeadLetterSuspensionSpec");
   let clock = Arc::new(ManualClock::new());
-  spec.system_mut().set_clock(clock.clone());
+  let mut spec = FraktorSpec::with_setup("DeadLetterSuspensionSpec", ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let limit = DeadLetterLogLimit::Count(NonZeroU32::new(4).expect("4 is not zero"));
   spec.system_mut().start_dead_letter_listener(DeadLetterSettings::new(limit, Some(Duration::from_secs(2))));
 

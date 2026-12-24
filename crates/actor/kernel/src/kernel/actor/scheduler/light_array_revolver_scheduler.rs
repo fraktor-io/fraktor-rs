@@ -104,7 +104,6 @@ pub(super) struct SchedulerInner {
   pub(super) in_system: AtomicBool,
   /// The number of ticks in one turn of the wheel.
   pub(super) ticks_per_wheel: u64,
-  clock_generation: AtomicU64,
   pub(super) catch_up_tick_budget: Option<CatchUpTickBudget>,
 }
 
@@ -135,7 +134,6 @@ impl SchedulerInner {
       stopped: AtomicBool::new(false),
       queue: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::queue", ScheduledTasks::new()),
       scheduled_count: AtomicU64::new(0),
-      clock_generation: AtomicU64::new(0),
       in_system: AtomicBool::new(in_system),
       catch_up_tick_budget: settings.catch_up_tick_budget(),
       wheel: LockCell::new(
@@ -156,7 +154,7 @@ impl SchedulerInner {
   }
 
   fn fixed_rate_clock_nanos(&self) -> i64 {
-    self.clock.corrected_nanos()
+    self.clock.sample_nanos()
   }
 
   fn is_closed(&self) -> bool {
@@ -239,11 +237,7 @@ impl SchedulerInner {
   }
 
   pub(super) fn drives_itself(&self) -> bool {
-    match self.driver.get() {
-      | Some(TickDriver::Background) => true,
-      | Some(TickDriver::PlatformClock) => self.clock_generation.load(Ordering::Acquire) == 0,
-      | Some(TickDriver::Manual) | None => false,
-    }
+    matches!(self.driver.get(), Some(TickDriver::Background | TickDriver::PlatformClock))
   }
 
   /// Returns how many tasks were scheduled so far.
@@ -273,62 +267,39 @@ impl SchedulerInner {
   }
 
   /// Takes `step` on the wheel with the [`scheduled_count`](Self::scheduled_count)
-  /// and the time read after it. A clock installed in between moves the wheel to
-  /// its own time, so both are read again.
+  /// and the time read after it.
   pub(super) fn on_wheel_now<R>(&self, step: fn(&Self, &mut WheelState, u64, i64) -> R) -> R {
-    loop {
-      let generation = self.clock_generation.load(Ordering::Acquire);
-      let scheduled = self.scheduled_count();
-      let now_nanos = self.clock_nanos();
-      let taken = self.wheel.with(|wheel| {
-        let current = generation == self.clock_generation.load(Ordering::Relaxed);
-        current.then(|| step(self, wheel, scheduled, now_nanos))
-      });
-      if let Some(taken) = taken {
-        return taken;
-      }
-    }
+    let scheduled = self.scheduled_count();
+    let now_nanos = self.clock_nanos();
+    self.wheel.with(|wheel| step(self, wheel, scheduled, now_nanos))
   }
 
   fn next_tick(&self, driver: TickDriver) -> TickOutcome {
     if self.is_closed() {
       return TickOutcome::Stopped;
     }
-    let (sleep_nanos, tasks_to_run) = loop {
-      let generation = self.clock_generation.load(Ordering::Acquire);
-      let scheduled = self.scheduled_count();
-      let platform_clock = matches!(driver, TickDriver::PlatformClock);
-      let now_nanos = if platform_clock {
-        // An installed clock may be driven by hand. Its caller owns the ticks.
-        if generation != 0 {
-          return TickOutcome::Stopped;
-        }
-        if !self.has_scheduled() {
-          return TickOutcome::Sleep(self.tick_duration);
-        }
-        self.clock.base_now().as_nanos() as i64
-      } else {
-        self.clock_nanos()
-      };
-      let stepped = self.wheel.with(|wheel| {
-        if generation != self.clock_generation.load(Ordering::Relaxed) {
-          return None;
-        }
-        if platform_clock {
-          wheel.skip_empty_ticks(now_nanos);
-        }
-        let sleep_time = wheel.sleep_time_nanos(now_nanos);
-        if sleep_time > 0 {
-          let immediate = self.queue.with(|queue| wheel.ingest_queue(queue.take_up_to(scheduled), now_nanos));
-          Some((Some(sleep_time), immediate))
-        } else {
-          Some((None, wheel.advance_bucket()))
-        }
-      });
-      if let Some(stepped) = stepped {
-        break stepped;
+    let scheduled = self.scheduled_count();
+    let platform_clock = matches!(driver, TickDriver::PlatformClock);
+    let now_nanos = if platform_clock {
+      if !self.has_scheduled() {
+        return TickOutcome::Sleep(self.tick_duration);
       }
+      self.clock.base_now().as_nanos() as i64
+    } else {
+      self.clock_nanos()
     };
+    let (sleep_nanos, tasks_to_run) = self.wheel.with(|wheel| {
+      if platform_clock {
+        wheel.skip_empty_ticks(now_nanos);
+      }
+      let sleep_time = wheel.sleep_time_nanos(now_nanos);
+      if sleep_time > 0 {
+        let immediate = self.queue.with(|queue| wheel.ingest_queue(queue.take_up_to(scheduled), now_nanos));
+        (Some(sleep_time), immediate)
+      } else {
+        (None, wheel.advance_bucket())
+      }
+    });
 
     self.run_tasks(driver, tasks_to_run);
 
@@ -670,16 +641,28 @@ impl LightArrayRevolverScheduler {
   }
 
   /// Creates a new revolving-wheel scheduler with an optional [`FailureCatcher`]
-  /// whose wheel origin is captured lazily on first use, avoiding eager clock
-  /// reads during [`ActorSystem`](crate::kernel::actor::actor_system::ActorSystem)
-  /// construction.
+  /// and an optional fixed [`Clock`] whose wheel origin is captured lazily on
+  /// first use, avoiding eager clock reads during
+  /// [`ActorSystem`](crate::kernel::actor::actor_system::ActorSystem) construction.
+  pub(crate) fn new_with_clock(
+    settings: SchedulerSettings,
+    boundary: Arc<dyn ShardBoundary>,
+    failure_catcher: Option<Arc<dyn FailureCatcher>>,
+    installed_clock: Option<Arc<dyn Clock>>,
+  ) -> Self {
+    let clock = SchedulerClock::system_with_clock(boundary, installed_clock);
+    Self { inner: Arc::new(SchedulerInner::new(settings, clock, failure_catcher, true)) }
+  }
+
+  /// Creates a new revolving-wheel scheduler with an optional [`FailureCatcher`]
+  /// reading its clock from `boundary`.
+  #[cfg(test)]
   pub(crate) fn new_with_catcher(
     settings: SchedulerSettings,
     boundary: Arc<dyn ShardBoundary>,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
   ) -> Self {
-    let clock = SchedulerClock::system(boundary);
-    Self { inner: Arc::new(SchedulerInner::new(settings, clock, failure_catcher, true)) }
+    Self::new_with_clock(settings, boundary, failure_catcher, None)
   }
 
   /// Returns a handle sharing the same underlying wheel state.
@@ -833,7 +816,7 @@ impl LightArrayRevolverScheduler {
     }
   }
 
-  /// Shares the clock used for timers, including subsequent clock replacements.
+  /// Shares the clock used for timers.
   pub(crate) fn monotonic_clock(&self) -> Option<Arc<dyn Clock>> {
     self.inner.clock.monotonic_clock()
   }
@@ -875,25 +858,6 @@ impl LightArrayRevolverScheduler {
       return Err(ScheduleError::SchedulerShutDown(String::from(SHUTDOWN_MESSAGE)));
     }
     self.inner.enqueue(TaskHolder::due_at(task, due, executor).with_catcher(self.inner.failure_catcher()))
-  }
-
-  /// Installs the system clock and preserves its wheel and fixed-rate time bases.
-  /// Returns the old clock so the caller can release it outside its lock.
-  ///
-  /// `previous_now` must be a time of the clock that is installed now. The
-  /// caller checks that under the lock that all clock switches take (#2301).
-  pub(crate) fn replace_clock(
-    &self,
-    clock: Arc<dyn Clock>,
-    previous_now: Duration,
-    installed_now: Duration,
-  ) -> Option<Arc<dyn Clock>> {
-    self.inner.wheel.with(|wheel| {
-      let old = self.inner.clock.replace(clock, previous_now, installed_now);
-      wheel.rebase_clock(previous_now.as_nanos() as i64, installed_now.as_nanos() as i64);
-      self.inner.clock_generation.fetch_add(1, Ordering::Release);
-      old
-    })
   }
 
   /// Advances the scheduler by a single step: ingests queued tasks and reports

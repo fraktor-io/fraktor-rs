@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -84,14 +84,14 @@ impl Clock for ManualClock {
 
 fn system_with_clock(setup: ActorSystemSetup) -> (ActorSystem, Arc<ManualClock>) {
   let setup = setup.with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32));
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let setup = setup.with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
   let system = ActorSystem::with_setup_and_failure_catcher(
     "TimerSpec",
     Arc::new(ChannelBoundary::new()),
     setup,
     Arc::new(UnwindCatcher),
   );
-  let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   (system, clock)
 }
 

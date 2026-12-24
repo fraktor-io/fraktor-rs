@@ -72,8 +72,6 @@ crates/actor/bundle/specs/circuit_breaker.qnt
 crates/actor/bundle/specs/circuit_breaker_drop_reentrancy.qnt
 crates/actor/bundle/specs/circuit_breaker_registry.qnt
 crates/actor/bundle/specs/classic_stash_protocol.qnt
-crates/actor/bundle/specs/clock_switch.qnt
-crates/actor/bundle/specs/clock_switch_timer_start.qnt
 crates/actor/bundle/specs/closed_mailbox_routing.qnt
 crates/actor/bundle/specs/condition_one_clones.qnt
 crates/actor/bundle/specs/consistent_hashing_router.qnt

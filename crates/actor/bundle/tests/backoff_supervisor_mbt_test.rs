@@ -32,7 +32,7 @@ use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::supervision::Directive;
 use fraktor_actor_kernel::kernel::actor::supervision::RestartLimit;
@@ -387,14 +387,14 @@ struct World {
 impl World {
   fn new(config: &Config) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64));
+    let clock = Arc::new(ManualClock::new());
+    let setup = setup.with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
     let mut system = ActorSystem::with_setup_and_failure_catcher(
       "BackoffSupervisorMbt",
       Arc::new(ChannelBoundary::new()),
       setup,
       Arc::new(UnwindCatcher),
     );
-    let clock = Arc::new(ManualClock::new());
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     let starts = Arc::new(AtomicUsize::new(0));
     let recorded_parent_msg = Arc::new(Mutex::new(None));
     let random_factor = if config.stopped_handling == "handler" { JITTER_RANDOM_FACTOR } else { 0.0 };

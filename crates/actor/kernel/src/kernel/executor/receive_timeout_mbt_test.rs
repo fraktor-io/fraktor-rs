@@ -495,11 +495,10 @@ struct ReceiveTimeoutDriver {
 
 impl Default for ReceiveTimeoutDriver {
   fn default() -> Self {
-    let executor = catching_executor("DeathWatch");
+    let clock = Arc::new(MbtClock::new());
+    let executor = catching_executor_with_clock("DeathWatch", clock.clone());
     let dead_letter_bus = EventStreamBus::new();
     executor.set_dead_letter_bus(dead_letter_bus.downgrade());
-    let clock = Arc::new(MbtClock::new());
-    executor.set_clock(clock.clone());
     executor.register_not_influence_receive_timeout(TypeId::of::<NotInfluencingMsg>());
     executor.register_not_influence_receive_timeout(TypeId::of::<NotInfluencingSetTimeoutCmd>());
     executor.register_not_influence_receive_timeout(TypeId::of::<MultiNotInfluencingSetTimeoutCmd>());

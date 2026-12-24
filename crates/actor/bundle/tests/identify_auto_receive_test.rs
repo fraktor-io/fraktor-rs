@@ -24,6 +24,7 @@
 // - `actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala` (`invoke`, `autoReceiveMessage`)
 // - `actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala` (`EmptyLocalActorRef.specialHandle`, `DeadLetterActorRef.!`, `FunctionRef`)
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -550,9 +551,8 @@ impl Actor for TimeoutWatcher {
 
 #[test]
 fn r10_identify_preserves_receive_timeout_and_function_ref_does_not_auto_reply() {
-  let mut spec = FraktorSpec::new("IdentifyR10TimeoutAndFunctionRef");
   let clock = ControlledClock::new(Duration::from_secs(10));
-  spec.system().set_clock(Arc::new(clock.clone()));
+  let mut spec = FraktorSpec::with_setup("IdentifyR10TimeoutAndFunctionRef", ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
 
   // (a) `ReceiveTimeout` fires on schedule even while `Identify` messages arrive and reply.
   let mut timeout_probe = TestProbe::new(spec.system_mut());

@@ -43,6 +43,7 @@
 // `NotCancellable`, so a later cancel or reschedule cannot take it back, and
 // every check that schedules a zero timeout sends its own `ReceiveTimeout(0)`.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -118,9 +119,8 @@ fn delivered(deliveries: &Deliveries) -> Vec<Duration> {
 
 // A system whose clock reads 10s and moves only by hand.
 fn spec_with_clock() -> (FraktorSpec, ControlledClock) {
-  let spec = FraktorSpec::new(SYSTEM_NAME);
   let clock = ControlledClock::new(Duration::from_secs(10));
-  spec.system().set_clock(Arc::new(clock.clone()));
+  let spec = FraktorSpec::with_setup(SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
   (spec, clock)
 }
 
