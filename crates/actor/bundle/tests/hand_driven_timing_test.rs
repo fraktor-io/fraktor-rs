@@ -87,9 +87,12 @@ impl World {
   fn on_injected_wheel(settings: SchedulerSettings) -> Self {
     let clock = ControlledClock::default();
     let read = clock.clone();
-    let wheel =
-      move || Arc::new(LightArrayRevolverScheduler::new(settings, Arc::new(read.clone()))) as Arc<dyn Scheduler>;
-    Self::start(ActorSystemSetup::empty().with_setup(SchedulerSetup::new(wheel)), clock)
+    Self::start(
+      ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move |_, _, _| {
+        Arc::new(LightArrayRevolverScheduler::new(settings, Arc::new(read.clone()))) as Arc<dyn Scheduler>
+      })),
+      clock,
+    )
   }
 
   fn start(setup: ActorSystemSetup, clock: ControlledClock) -> Self {

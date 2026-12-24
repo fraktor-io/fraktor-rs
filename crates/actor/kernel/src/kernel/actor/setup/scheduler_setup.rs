@@ -19,6 +19,10 @@
 use alloc::boxed::Box;
 use core::fmt;
 
+use fraktor_actor_port::thread::ThreadFactory;
+
+use crate::kernel::actor::actor_system::configuration::Settings;
+use crate::kernel::actor::logging::LogPublisher;
 use crate::kernel::actor::scheduler::Scheduler;
 use crate::kernel::actor::setup::Setup;
 use crate::kernel::sync::Arc;
@@ -27,16 +31,17 @@ use crate::kernel::sync::Arc;
 #[path = "scheduler_setup_test.rs"]
 mod tests;
 
-type SchedulerFactory = dyn Fn() -> Arc<dyn Scheduler> + Send + Sync;
+type SchedulerFactory = dyn Fn(&Settings, LogPublisher, Arc<dyn ThreadFactory>) -> Arc<dyn Scheduler> + Send + Sync;
 
 /// Installs a custom [`Scheduler`] implementation in an actor system.
 ///
 /// Mirrors Pekko's `pekko.scheduler.implementation` setting without HOCON:
-/// each system started with this setup calls the factory once for its own
-/// scheduler, as `ActorSystemImpl.createScheduler` instantiates the configured
-/// class per system (`ActorSystem.scala:1177-1185`). `ActorSystem::scheduler`,
-/// actor contexts, timers, receive timeouts, and internal executor and
-/// dispatcher deadlines then run on that scheduler.
+/// each system started with this setup calls the factory once with the
+/// system's [`Settings`], the system's log, and a copy of the system's thread
+/// factory named `<system>-scheduler`, as `ActorSystemImpl.createScheduler`
+/// instantiates the configured class per system (`ActorSystem.scala:1177-1185`).
+/// `ActorSystem::scheduler`, actor contexts, timers, receive timeouts, and
+/// internal executor and dispatcher deadlines then run on that scheduler.
 #[derive(Clone)]
 pub struct SchedulerSetup {
   factory: Arc<SchedulerFactory>,
@@ -47,14 +52,19 @@ impl SchedulerSetup {
   /// system started with it.
   pub fn new<F>(factory: F) -> Self
   where
-    F: Fn() -> Arc<dyn Scheduler> + Send + Sync + 'static,
+    F: Fn(&Settings, LogPublisher, Arc<dyn ThreadFactory>) -> Arc<dyn Scheduler> + Send + Sync + 'static,
   {
     Self { factory: Arc::from(Box::new(factory) as Box<SchedulerFactory>) }
   }
 
   /// Instantiates a fresh scheduler from the configured factory.
-  pub(crate) fn create_scheduler(&self) -> Arc<dyn Scheduler> {
-    (self.factory)()
+  pub(crate) fn create_scheduler(
+    &self,
+    settings: &Settings,
+    log: LogPublisher,
+    thread_factory: Arc<dyn ThreadFactory>,
+  ) -> Arc<dyn Scheduler> {
+    (self.factory)(settings, log, thread_factory)
   }
 }
 

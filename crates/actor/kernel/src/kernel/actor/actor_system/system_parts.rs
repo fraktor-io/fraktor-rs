@@ -17,12 +17,15 @@
 //! What an actor system makes before its first actor.
 
 use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
 
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::sync::LockFactory;
+use fraktor_actor_port::thread::ThreadFactory;
 
 use crate::kernel::actor::actor_system::configuration::{
-  system_log_source, DebugSettings, LoggingSettings, SYSTEM_LOG_CLASS,
+  system_log_source, DebugSettings, LoggingSettings, Settings, SYSTEM_LOG_CLASS,
 };
 use crate::kernel::actor::actor_system::SystemPlatform;
 use crate::kernel::actor::logging::filter::LoggingFilter;
@@ -81,10 +84,17 @@ impl SystemParts {
     );
     let mut platform = SystemPlatform::read(&Arc::downgrade(boundary), name);
     if let Some(catcher) = failure_catcher.clone() {
-      platform =
-        platform.with_uncaught_handler(catcher, event_stream.bus(), event_stream.log_level_handle(), system_log);
+      platform = platform.with_uncaught_handler(
+        catcher,
+        event_stream.bus(),
+        event_stream.log_level_handle(),
+        system_log.clone(),
+      );
     }
-    let scheduler = SystemScheduler::new(setup, boundary, failure_catcher);
+    let settings = Settings::new(String::from(name), setup.clone(), boundary.user_name());
+    let scheduler_threads: Arc<dyn ThreadFactory> =
+      Arc::from(Box::new(platform.thread_factory().with_name(&format!("{name}-scheduler"))) as Box<dyn ThreadFactory>);
+    let scheduler = SystemScheduler::new(setup, &settings, system_log, scheduler_threads, boundary, failure_catcher);
     Self { platform, locks, event_stream, logging_filter, scheduler }
   }
 }

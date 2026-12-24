@@ -149,7 +149,7 @@ fn the_cell_drops_the_terminated_that_an_injected_scheduler_brings_to_an_fsm() {
     let scheduler = Arc::new(ManualScheduler::new());
     let setup = quiet_setup().with_setup(SchedulerSetup::new({
       let scheduler = Arc::clone(&scheduler);
-      move || Arc::clone(&scheduler) as Arc<dyn Scheduler>
+      move |_, _, _| Arc::clone(&scheduler) as Arc<dyn Scheduler>
     }));
     let system = ActorSystem::with_setup("fsmTimer", Arc::new(ChannelBoundary::new()), setup);
     drops_each(timer, system, || scheduler.time_passes(PERIOD));

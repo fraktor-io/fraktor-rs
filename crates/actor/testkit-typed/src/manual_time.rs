@@ -51,7 +51,7 @@ impl ManualTime {
   /// Mirrors `ManualTime.config`.
   pub fn config() -> ActorSystemSetup {
     ActorSystemSetup::empty()
-      .with_setup(SchedulerSetup::new(|| Arc::new(ManualScheduler::new()) as Arc<dyn ClassicScheduler>))
+      .with_setup(SchedulerSetup::new(|_, _, _| Arc::new(ManualScheduler::new()) as Arc<dyn ClassicScheduler>))
   }
 
   /// Obtains the [`ManualTime`] controller for `system`.

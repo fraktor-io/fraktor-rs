@@ -40,7 +40,7 @@ use std::{
   collections::{BTreeMap, BTreeSet, VecDeque},
   panic::{catch_unwind, AssertUnwindSafe},
   result,
-  sync::Arc,
+  sync::{Arc, Mutex},
   thread::{self, JoinHandle},
   time::Duration,
 };
@@ -379,6 +379,8 @@ struct Scene {
   system: Option<ActorSystem>,
   /// Owns the log subscriber so it keeps working after `system` ends and is dropped.
   observer: ActorSystem,
+  /// The copy of the system's thread factory handed to the user's scheduler.
+  scheduler_factory: Option<Factory>,
   /// The factories in the hands of the user, by the names that the walk gives them.
   held: BTreeMap<String, Factory>,
   askers: Vec<JoinHandle<()>>,
@@ -392,7 +394,8 @@ impl Scene {
     let mut observer = ActorSystem::with_setup(
       "observer",
       Arc::new(ChannelBoundary::new()),
-      ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|| Arc::new(SilentScheduler) as Arc<dyn Scheduler>)),
+      ActorSystemSetup::empty()
+        .with_setup(SchedulerSetup::new(|_, _, _| Arc::new(SilentScheduler) as Arc<dyn Scheduler>)),
     );
     let log_board = Arc::clone(&board);
     let listener = observer.function_ref("error-log", move |_sender, message| {
@@ -420,8 +423,13 @@ impl Scene {
       Arc::new(DefaultLoggingFilter::new(stream)) as Arc<dyn LoggingFilter>
     }));
     let has_users_scheduler = start.scheduler == "UsersScheduler";
+    let captured_factory = Arc::new(Mutex::new(None::<Factory>));
     if has_users_scheduler {
-      setup = setup.with_setup(SchedulerSetup::new(|| Arc::new(SilentScheduler) as Arc<dyn Scheduler>));
+      let slot = Arc::clone(&captured_factory);
+      setup = setup.with_setup(SchedulerSetup::new(move |_settings, _log, threads| {
+        *slot.lock().unwrap() = Some(threads);
+        Arc::new(SilentScheduler) as Arc<dyn Scheduler>
+      }));
     }
     let boundary = Arc::new(SpawnerBoundary::new(ChannelBoundary::new(), platform, Some(Arc::new(NoExit))));
     let started = catch_unwind(AssertUnwindSafe(|| ActorSystem::try_with_setup("sys", boundary, setup)));
@@ -447,7 +455,17 @@ impl Scene {
       }
     };
     let held = system.iter().map(|system| (String::from("sys"), factory_of(system))).collect();
-    Self { board, is_up: system.is_some(), system, observer, held, askers: Vec::new(), is_overdue: false }
+    let scheduler_factory = captured_factory.lock().unwrap().take();
+    Self {
+      board,
+      is_up: system.is_some(),
+      system,
+      observer,
+      scheduler_factory,
+      held,
+      askers: Vec::new(),
+      is_overdue: false,
+    }
   }
 
   fn wait_for(&mut self, n: usize, shown: impl Fn(&Request) -> bool) {
@@ -515,6 +533,10 @@ impl Scene {
         let name = pick::<String>(step, "name");
         let copy = monitorable(&self.held[&factory()]).with_name(&name);
         self.held.insert(name, Arc::new(copy));
+      },
+      | "userTakesTheSchedulersFactory" => {
+        let factory = self.scheduler_factory.take().expect("the user's scheduler received a thread factory");
+        self.held.insert(String::from("sys-scheduler"), factory);
       },
       | "userEndsSystem" | "endBugAsksTheFactory" => self.end_system(),
       | "userLetsGo" => {
@@ -697,7 +719,7 @@ fn follow_walks(init: &str, step: &str, count: usize) -> Trail {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn the_threads_of_a_system_keep_the_contract() {
-  let trail = follow_walks("init", "any { stepWithoutPools, taskFails }", 800);
+  let trail = follow_walks("init", "any { stepWithoutPools, taskFails, userTakesTheSchedulersFactory }", 800);
   trail.assert_replayed_to_the_end();
   let differences = trail.differences();
   assert!(differences.is_empty(), "the system leaves the model: {differences:#?}");
@@ -718,7 +740,10 @@ fn the_threads_of_a_system_keep_the_contract() {
   let every_step = ["DefaultScheduler", "UsersScheduler"]
     .into_iter()
     .flat_map(|scheduler| actions.iter().map(move |action| format!("{scheduler}: {action}")))
-    .chain([String::from("DefaultScheduler: initRefused")])
+    .chain([
+      String::from("DefaultScheduler: initRefused"),
+      String::from("UsersScheduler: userTakesTheSchedulersFactory"),
+    ])
     .collect();
   assert_eq!(trail.taken(), every_step);
 }

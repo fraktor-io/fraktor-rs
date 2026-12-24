@@ -19,9 +19,11 @@
 use alloc::string::String;
 use core::any::Any;
 use fraktor_actor_port::supervision::FailureCatcher;
+use fraktor_actor_port::thread::ThreadFactory;
 
 use super::{LightArrayRevolverScheduler, Scheduler};
-use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
+use crate::kernel::actor::actor_system::configuration::{SchedulerSettings, Settings};
+use crate::kernel::actor::logging::LogPublisher;
 use crate::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
@@ -36,10 +38,15 @@ pub(crate) struct SystemScheduler {
 impl SystemScheduler {
   pub(crate) fn new(
     setup: &ActorSystemSetup,
+    settings: &Settings,
+    log: LogPublisher,
+    thread_factory: Arc<dyn ThreadFactory>,
     boundary: &Arc<dyn ShardBoundary>,
     catcher: Option<Arc<dyn FailureCatcher>>,
   ) -> Self {
-    let custom = setup.get::<SchedulerSetup>().map(SchedulerSetup::create_scheduler);
+    let custom = setup
+      .get::<SchedulerSetup>()
+      .map(|scheduler_setup| scheduler_setup.create_scheduler(settings, log, thread_factory));
     if let Some(scheduler) = &custom {
       #[cfg(target_has_atomic = "ptr")]
       {

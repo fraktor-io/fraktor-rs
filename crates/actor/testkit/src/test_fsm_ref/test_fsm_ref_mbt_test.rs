@@ -240,7 +240,7 @@ impl World {
   fn new(start: i64) -> Self {
     let scheduler = Arc::new(HeldScheduler::default());
     let held = Arc::clone(&scheduler);
-    let supplied = SchedulerSetup::new(move || Arc::clone(&held) as Arc<dyn Scheduler>);
+    let supplied = SchedulerSetup::new(move |_, _, _| Arc::clone(&held) as Arc<dyn Scheduler>);
     let mut system = TracedSystem::new("TestFsmRef", ActorSystemSetup::empty().with_setup(supplied));
     let notes = Shared::default();
     let of_machine = Arc::clone(&notes);

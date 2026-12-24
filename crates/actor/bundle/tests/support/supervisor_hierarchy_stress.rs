@@ -1139,7 +1139,7 @@ fn run_survive_being_stressed_inner() {
     .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::new("Silent", Props::new(|| SilentLogger))]))
     .with_setup(SchedulerSetup::new({
       let scheduler = Arc::clone(&scheduler);
-      move || Arc::clone(&scheduler) as Arc<dyn Scheduler>
+      move |_, _, _| Arc::clone(&scheduler) as Arc<dyn Scheduler>
     }));
 
   let system = ActorSystem::with_setup(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), setup);

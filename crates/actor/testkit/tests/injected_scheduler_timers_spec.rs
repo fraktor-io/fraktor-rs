@@ -81,7 +81,7 @@ impl ShardBoundary for ClocklessBoundary {
 
 fn manual_setup(manual: &Arc<ManualScheduler>) -> ActorSystemSetup {
   let installed = Arc::clone(manual);
-  ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&installed) as Arc<dyn Scheduler>))
+  ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move |_, _, _| Arc::clone(&installed) as Arc<dyn Scheduler>))
 }
 
 fn send<M: Send + Sync + 'static>(system: &mut ActorSystem, target: &ActorRef, msg: M) {

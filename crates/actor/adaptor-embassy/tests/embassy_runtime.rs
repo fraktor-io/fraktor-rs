@@ -817,7 +817,7 @@ fn the_end_completes_when_the_scheduler_of_the_user_panics_in_its_close() {
     let host = Arc::new(FakeEmbassyHost::default());
     let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
     let boundary = Arc::new(EmbassyBoundary::new(host, signal));
-    let setup = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|| Arc::new(FailsToClose)));
+    let setup = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|_, _, _| Arc::new(FailsToClose)));
     let mut system = ActorSystem::with_setup("embassy-close-panics", boundary, setup);
     if with_callback {
       system.register_on_termination(|| {}).unwrap();

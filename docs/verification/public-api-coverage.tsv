@@ -2953,7 +2953,7 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::with_setup<
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::new() -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_default_execution_context(mut self, context: Arc<dyn TaskExecutor>) -> Self	gap-actor-config
-pub fn fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup::new<F>(factory: F) -> Self where F: Fn() -> Arc<dyn Scheduler> + Send + Sync + 'static	scheduler-setup-injection
+pub fn fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup::new<F>(factory: F) -> Self where F: Fn(&Settings, LogPublisher, Arc<dyn ThreadFactory>) -> Arc<dyn Scheduler> + Send + Sync + 'static	scheduler-setup-injection
 pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::and<S: Setup>(self, other: S) -> ActorSystemSetup where Self: Sized	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause(&self) -> Option<&Self>	stash-unstash-failure
