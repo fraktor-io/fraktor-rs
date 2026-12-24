@@ -336,8 +336,9 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
   fn send_to_dead_letters(&mut self, message: T) {
     let own = self.classic.self_ref();
-    let letter = DeadLetter::from_message(CarriedMessage::new(message).into_message(), own.clone(), own.clone());
-    self.classic.dead_letters().tell(letter, own);
+    let dead_letters = self.classic.dead_letters();
+    let letter = DeadLetter::from_message(CarriedMessage::new(message).into_message(), dead_letters.clone(), own);
+    dead_letters.tell(letter, dead_letters.no_sender());
   }
 
   fn children(&self) -> Vec<ActorRef<Infallible>> {
@@ -647,8 +648,9 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
 
   fn send_to_dead_letters(&mut self, message: Box<dyn Any + Send>) {
     let own = self.classic.self_ref();
-    let letter = DeadLetter::from_message(CarriedMessage::new(message).into_message(), own.clone(), own.clone());
-    self.classic.dead_letters().tell(letter, own);
+    let dead_letters = self.classic.dead_letters();
+    let letter = DeadLetter::from_message(CarriedMessage::new(message).into_message(), dead_letters.clone(), own);
+    dead_letters.tell(letter, dead_letters.no_sender());
   }
 
   fn children(&self) -> Vec<ActorRef<Infallible>> {
