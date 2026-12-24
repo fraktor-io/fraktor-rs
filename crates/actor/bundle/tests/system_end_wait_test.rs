@@ -354,3 +354,37 @@ fn terminate_and_run_sleeps_while_a_pool_thread_runs_the_termination_callbacks()
   let (completed, _system) = ended.recv_timeout(soon()).expect("the call returns once the callback has run");
   assert!(completed && ran.load(Ordering::SeqCst), "the system has ended when the call returns");
 }
+
+#[test]
+fn drop_respects_close_timeout_and_continues_on_background_threads() {
+  let sleeps = Arc::new(Sleeps::default());
+  let limit = dilated(Duration::from_millis(80));
+  let config = CoordinatedShutdownConfig {
+    run_by_actor_system_terminate: false,
+    close_actor_system_timeout: limit,
+    ..Default::default()
+  };
+  let shutdown = CoordinatedShutdownSettings::try_from(config).expect("valid shutdown settings");
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(WatchedSignals(Arc::clone(&sleeps)))))
+    .with_setup(shutdown)
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, thread_pool(2), Throughput::new(5)));
+  let mut system = ActorSystem::with_setup("DropTimeout", Arc::new(ChannelBoundary::new()), setup);
+  let stopped = Arc::new(AtomicUsize::new(0));
+  let (gate, entered, let_go) = Gate::new();
+  let held = Arc::clone(&stopped);
+  let actor = system.actor_of(Props::new(move || Held { gate: Arc::clone(&gate), stopped: Arc::clone(&held) }));
+  actor.tell("go", system.dead_letters());
+  entered.recv_timeout(soon()).expect("the actor runs on the pool");
+  let end = system.when_terminated();
+
+  let ended = on_the_waiter(move || drop(system));
+  // Drop must return after `close_actor_system_timeout` even while the actor is held.
+  ended.recv_timeout(soon()).expect("drop returns once close-actor-system-timeout passes");
+  assert!(!end.is_completed(), "system is still terminating while actor is held");
+
+  // Releasing the actor lets background threads finish termination and complete `when_terminated`.
+  let_go.send(()).expect("actor waits to be released");
+  await_condition("background threads finish termination after drop timeout", || end.is_completed());
+  assert_eq!(stopped.load(Ordering::SeqCst), 1, "the actor stopped on background threads");
+}
