@@ -31,7 +31,7 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/fatal_run_end.qnt";
+const SPEC: &str = "specs/impl/fatal_run_end.qnt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]

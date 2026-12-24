@@ -42,7 +42,7 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/coordinated_shutdown_dispatcher.qnt";
+const SPEC: &str = "specs/impl/coordinated_shutdown_dispatcher.qnt";
 const SYSTEM_NAME: &str = "ShutdownDispatcherMbt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
