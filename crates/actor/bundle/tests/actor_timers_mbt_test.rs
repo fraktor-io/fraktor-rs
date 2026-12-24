@@ -289,6 +289,7 @@ impl Actor for TimerActor {
     _reason: &supervision::FailureCause,
     message: Option<&Message>,
   ) -> Result<(), ActorError> {
+    context.unstash_all();
     let active = !Self::active(context).is_empty();
     // The failing message must reach `pre_restart` as the payload the timer
     // carried (or the command that threw); a timer message the actor did not

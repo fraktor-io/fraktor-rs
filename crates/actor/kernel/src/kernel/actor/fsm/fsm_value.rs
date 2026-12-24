@@ -770,6 +770,7 @@ where
     // left behind by a machine that recorded one fires once at the
     // stopped actor. The plain `post_stop` cleanup runs as well, so a
     // stop through either hook leaves the same state behind.
+    context.unstash_all();
     self.terminate(context, FsmState::stay(), FsmStopReason::Shutdown);
     self.post_stop()
   }
