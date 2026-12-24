@@ -19,6 +19,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 
 use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
@@ -129,16 +130,13 @@ fn driver_drop_closes_scheduler_and_runs_task_run_on_close() {
 #[test]
 fn panicking_step_is_recovered_and_later_tasks_still_run() {
   let (tx, rx) = mpsc::channel();
-  let wheel = Arc::new(
-    ScriptedTick::new(None)
-      .then(TickOutcome::Advanced, Some(Box::new(|| panic!("step exploded"))))
-      .then(
-        TickOutcome::Advanced,
-        Some(Box::new(move || {
-          tx.send(42u32).expect("receiver waits for later task");
-        })),
-      ),
-  );
+  let wheel =
+    Arc::new(ScriptedTick::new(None).then(TickOutcome::Advanced, Some(Box::new(|| panic!("step exploded")))).then(
+      TickOutcome::Advanced,
+      Some(Box::new(move || {
+        tx.send(42u32).expect("receiver waits for later task");
+      })),
+    ));
   let driver = RevolverSchedulerDriver::start(Arc::clone(&wheel));
 
   assert_eq!(
@@ -148,4 +146,52 @@ fn panicking_step_is_recovered_and_later_tasks_still_run() {
   );
   driver.close();
   assert!(wheel.is_closed());
+}
+
+#[test]
+fn close_gives_up_on_a_step_that_does_not_end() {
+  let (release, held) = mpsc::channel::<()>();
+  let (started, running) = mpsc::channel();
+  let work: Work = Box::new(move || {
+    started.send(()).unwrap();
+    held.recv().ok();
+  });
+  let wheel = Arc::new(ScriptedTick::new(None).then(TickOutcome::Advanced, Some(work)));
+  let driver = Arc::new(RevolverSchedulerDriver::start(wheel));
+  running.recv().unwrap();
+
+  let (closed, done) = mpsc::channel();
+  let closing = Arc::clone(&driver);
+  thread::spawn(move || {
+    closing.close();
+    closed.send(()).ok();
+  });
+  let in_time = done.recv_timeout(dilated(Duration::from_secs(8))).is_ok();
+  release.send(()).unwrap();
+  let after_the_step = done.recv_timeout(dilated(Duration::from_secs(8))).is_ok();
+
+  assert!(in_time, "close had not returned after 8 s; it returned once the step had ended: {after_the_step}");
+}
+
+#[test]
+fn drop_gives_up_on_a_step_that_does_not_end() {
+  let (release, held) = mpsc::channel::<()>();
+  let (started, running) = mpsc::channel();
+  let work: Work = Box::new(move || {
+    started.send(()).unwrap();
+    held.recv().ok();
+  });
+  let wheel = Arc::new(ScriptedTick::new(None).then(TickOutcome::Advanced, Some(work)));
+  let driver = RevolverSchedulerDriver::start(wheel);
+  running.recv().unwrap();
+
+  let (dropped, done) = mpsc::channel();
+  thread::spawn(move || {
+    drop(driver);
+    dropped.send(()).ok();
+  });
+  let in_time = done.recv_timeout(dilated(Duration::from_secs(8))).is_ok();
+  release.send(()).unwrap();
+
+  assert!(in_time, "dropping the driver had not returned after 8 s");
 }

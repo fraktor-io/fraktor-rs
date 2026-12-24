@@ -20,7 +20,7 @@ use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc as StdArc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
 
@@ -33,17 +33,30 @@ const MIN_SLEEP_ADJUSTMENT: Duration = Duration::from_millis(10);
 #[cfg(not(windows))]
 const MIN_SLEEP_ADJUSTMENT: Duration = Duration::from_millis(1);
 
+/// Default limit `close` waits for a running step before giving up, matching
+/// Apache Pekko v2.0.0 `pekko.scheduler.shutdown-timeout = 5s`
+/// (`actor/src/main/resources/reference.conf:971-975`,
+/// `LightArrayRevolverScheduler.scala:188-210`).
+const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+
+struct DriverState {
+  stopped: bool,
+  exited: bool,
+}
+
 /// Drives a scheduler's wheel on a dedicated OS thread, through the
 /// [`SchedulerTick`] port alone.
 ///
 /// Mirrors the timer thread loop of Pekko's `LightArrayRevolverScheduler`,
-/// waking immediately when [`close`](Self::close) or [`Drop`] stops the driver.
+/// waking immediately when [`close`](Self::close) or [`Drop`] stops the driver
+/// and waiting at most the shutdown timeout for an in-flight step.
 /// The driver decides only when to call the next step; what a step does stays
 /// the scheduler's.
 pub struct RevolverSchedulerDriver {
   scheduler: StdArc<dyn SchedulerTick>,
-  wake: StdArc<(Mutex<bool>, Condvar)>,
+  wake: StdArc<(Mutex<DriverState>, Condvar)>,
   handle: Mutex<Option<JoinHandle<()>>>,
+  shutdown_timeout: Duration,
 }
 
 impl RevolverSchedulerDriver {
@@ -54,7 +67,7 @@ impl RevolverSchedulerDriver {
   /// Panics if the OS refuses to spawn the scheduler thread.
   pub fn start<S: SchedulerTick + 'static>(scheduler: StdArc<S>) -> Self {
     let scheduler: StdArc<dyn SchedulerTick> = scheduler;
-    let wake = StdArc::new((Mutex::new(false), Condvar::new()));
+    let wake = StdArc::new((Mutex::new(DriverState { stopped: false, exited: false }), Condvar::new()));
     let worker_scheduler = StdArc::clone(&scheduler);
     let worker_wake = StdArc::clone(&wake);
     let handle = thread::Builder::new()
@@ -63,21 +76,28 @@ impl RevolverSchedulerDriver {
         Self::run_loop(&*worker_scheduler, &worker_wake);
       })
       .expect("failed to spawn fraktor-scheduler thread");
-    Self { scheduler, wake, handle: Mutex::new(Some(handle)) }
+    Self { scheduler, wake, handle: Mutex::new(Some(handle)), shutdown_timeout: DEFAULT_SHUTDOWN_TIMEOUT }
   }
 
-  fn run_loop(scheduler: &dyn SchedulerTick, wake: &(Mutex<bool>, Condvar)) {
-    struct CloseOnExit<'a> {
+  fn run_loop(scheduler: &dyn SchedulerTick, wake: &(Mutex<DriverState>, Condvar)) {
+    struct ExitGuard<'a> {
       scheduler: &'a dyn SchedulerTick,
+      wake: &'a (Mutex<DriverState>, Condvar),
     }
-    impl Drop for CloseOnExit<'_> {
+    impl Drop for ExitGuard<'_> {
       fn drop(&mut self) {
         if !self.scheduler.is_closed() {
           self.scheduler.close();
         }
+        let (lock, condvar) = self.wake;
+        {
+          let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+          state.exited = true;
+        }
+        condvar.notify_all();
       }
     }
-    let _close_on_exit = CloseOnExit { scheduler };
+    let _exit_guard = ExitGuard { scheduler, wake };
     let (lock, condvar) = wake;
     loop {
       let step = panic::catch_unwind(AssertUnwindSafe(|| scheduler.next_tick()));
@@ -86,7 +106,7 @@ impl RevolverSchedulerDriver {
         | Ok(TickOutcome::Sleep(duration)) => {
           let sleep_for = duration.max(MIN_SLEEP_ADJUSTMENT);
           let guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-          if *guard || scheduler.is_closed() {
+          if guard.stopped || scheduler.is_closed() {
             break;
           }
           let wait_result = condvar.wait_timeout(guard, sleep_for);
@@ -96,7 +116,7 @@ impl RevolverSchedulerDriver {
         | Err(payload) => {
           report_step_panic(&payload);
           let guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-          if *guard || scheduler.is_closed() {
+          if guard.stopped || scheduler.is_closed() {
             break;
           }
         },
@@ -104,25 +124,49 @@ impl RevolverSchedulerDriver {
     }
   }
 
-  /// Closes the underlying scheduler, wakes the driver thread, and waits for it
-  /// to exit. Calling `close` more than once is idempotent.
+  /// Closes the underlying scheduler, wakes the driver thread, and waits up to
+  /// the shutdown timeout (5 s by default) for it to exit. Calling `close`
+  /// more than once is idempotent.
   pub fn close(&self) {
     self.scheduler.close();
     let (lock, condvar) = &*self.wake;
     {
-      let mut stopped = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      *stopped = true;
+      let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      state.stopped = true;
     }
     condvar.notify_all();
     let join_handle = {
       let mut slot = self.handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
       slot.take()
     };
-    if let Some(handle) = join_handle {
-      if handle.thread().id() != thread::current().id() {
-        drop(handle.join());
+    let Some(handle) = join_handle else {
+      return;
+    };
+    if handle.thread().id() == thread::current().id() {
+      return;
+    }
+    let deadline = Instant::now() + self.shutdown_timeout;
+    let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    while !state.exited {
+      let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+        eprintln!(
+          "RevolverSchedulerDriver: close timed out after {:?} waiting for scheduler thread to stop",
+          self.shutdown_timeout
+        );
+        return;
+      };
+      let (next_state, wait_result) = condvar.wait_timeout(state, remaining).unwrap_or_else(|p| p.into_inner());
+      state = next_state;
+      if wait_result.timed_out() && !state.exited {
+        eprintln!(
+          "RevolverSchedulerDriver: close timed out after {:?} waiting for scheduler thread to stop",
+          self.shutdown_timeout
+        );
+        return;
       }
     }
+    drop(state);
+    drop(handle.join());
   }
 }
 

@@ -50,6 +50,11 @@ const SETTLE: Duration = Duration::from_millis(100);
 /// The window the last step of a negative control gives the real side, so a
 /// slow thread cannot hide the divergence.
 const NEGATIVE_WINDOW: Duration = Duration::from_millis(1500);
+/// Upper bound on negative-control convergence wait, strictly below
+/// `RevolverSchedulerDriver`'s fixed 5 s shutdown timeout (#2654) so a high
+/// `FRAKTOR_TEST_TIME_FACTOR` does not let a healthy `close` time out and
+/// match the `CloseSkipsJoin` broken model.
+const NEGATIVE_CONVERGE_CAP: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(5);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -136,6 +141,7 @@ impl SchedulerTick for SteeredTick {
 
 struct Replay {
   window: Duration,
+  converge_limit: Duration,
   tick: Arc<SteeredTick>,
   commands: Option<Sender<Command>>,
   driver: Option<Arc<RevolverSchedulerDriver>>,
@@ -161,6 +167,7 @@ impl Replay {
     let watch = Arc::downgrade(&driver);
     Self {
       window: dilated(SETTLE),
+      converge_limit: dilated(CONVERGE),
       tick,
       commands: Some(commands),
       driver: Some(driver),
@@ -229,7 +236,7 @@ impl Replay {
   /// Waits until the real driver reaches `expected`, and stays there for a
   /// while, or until the limit passes.
   fn converge(&self, expected: &Observed) -> Observed {
-    let limit = Instant::now() + dilated(CONVERGE);
+    let limit = Instant::now() + self.converge_limit;
     loop {
       let actual = self.actual();
       if &actual == expected {
@@ -282,6 +289,7 @@ fn replay(name: &str, negative: bool) -> Result<(), Diverged> {
   for (index, row) in rows.iter().enumerate() {
     if negative && index + 1 == rows.len() {
       replay.window = dilated(NEGATIVE_WINDOW);
+      replay.converge_limit = dilated(CONVERGE).min(NEGATIVE_CONVERGE_CAP);
     }
     replay.step(&row.action);
     replay.check(index, &row.action, &row.s)?;
