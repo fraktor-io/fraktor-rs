@@ -430,13 +430,13 @@ struct InitialResize {
 }
 
 impl Resizer for InitialResize {
-  fn is_time_for_resize(&self, message_counter: u64) -> bool {
-    message_counter == 0
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    Ok(message_counter == 0)
   }
 
-  fn resize(&self, _current_routees: &[Routee]) -> i32 {
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
     self.latch.fetch_add(1, Ordering::SeqCst);
-    self.size
+    Ok(self.size)
   }
 }
 

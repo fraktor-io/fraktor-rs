@@ -162,8 +162,8 @@ impl RoutingLogic for NoRoutees {
 struct MyRouter;
 
 impl CustomRouterConfig for MyRouter {
-  fn create_router(&self) -> Router {
-    Router::new(Arc::new(NoRoutees), Vec::new())
+  fn create_router(&self) -> Result<Router, ActorError> {
+    Ok(Router::new(Arc::new(NoRoutees), Vec::new()))
   }
 }
 

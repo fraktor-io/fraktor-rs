@@ -24,7 +24,10 @@ use fraktor_actor_port::{sync::LockFactory, Clock};
 
 use super::{OptimalSizeExploringResizer, ResizeRecord, Resizer, Routee, UnderUtilizationStreak};
 use crate::kernel::{
-  actor::deploy::{DeployError, OptimalSizeExploringResizerSection},
+  actor::{
+    deploy::{DeployError, OptimalSizeExploringResizerSection},
+    supervision::ActorError,
+  },
   execution_host,
   sync::{Arc, LockCell, SpinLockFactory},
 };
@@ -300,13 +303,13 @@ impl DefaultOptimalSizeExploringResizer {
 }
 
 impl Resizer for DefaultOptimalSizeExploringResizer {
-  fn is_time_for_resize(&self, _message_counter: u64) -> bool {
+  fn is_time_for_resize(&self, _message_counter: u64) -> Result<bool, ActorError> {
     let now_nanos = duration_to_nanos(self.now());
     let check_time_nanos = self.state.with(|state| state.record.check_time().map(duration_to_nanos));
-    self.policy().is_time_for_resize(check_time_nanos, now_nanos)
+    Ok(self.policy().is_time_for_resize(check_time_nanos, now_nanos))
   }
 
-  fn resize(&self, current_routees: &[Routee]) -> i32 {
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
     let current_size = len_as_int(current_routees.len());
     let now_nanos = duration_to_nanos(self.now());
     let explore_roll = random_f64();
@@ -333,7 +336,7 @@ impl Resizer for DefaultOptimalSizeExploringResizer {
         | OptimalResizerAction::Optimize => self.optimize_from_log(&state.performance_log, current_size),
       }
     });
-    policy.clamp_delta(current_size, proposed_change)
+    Ok(policy.clamp_delta(current_size, proposed_change))
   }
 
   fn clamp(&self, proposed_size: i32) -> i32 {
@@ -346,7 +349,7 @@ impl Resizer for DefaultOptimalSizeExploringResizer {
 }
 
 impl OptimalSizeExploringResizer for DefaultOptimalSizeExploringResizer {
-  fn report_message_count(&self, current_routees: &[Routee], message_counter: u64) {
+  fn report_message_count(&self, current_routees: &[Routee], message_counter: u64) -> Result<(), ActorError> {
     let now = self.now();
     let now_nanos = duration_to_nanos(now);
     let current_size_u32 = u32::try_from(current_routees.len()).unwrap_or(u32::MAX);
@@ -402,6 +405,7 @@ impl OptimalSizeExploringResizer for DefaultOptimalSizeExploringResizer {
 
       state.record = ResizeRecord::new(new_streak, message_counter, total_queue_length, Some(now));
     });
+    Ok(())
   }
 }
 

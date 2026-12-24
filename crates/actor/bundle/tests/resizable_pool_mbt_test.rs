@@ -103,19 +103,19 @@ struct Difference {
 struct StepResizer;
 
 impl Resizer for StepResizer {
-  fn is_time_for_resize(&self, message_counter: u64) -> bool {
-    message_counter.is_multiple_of(2)
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    Ok(message_counter.is_multiple_of(2))
   }
 
-  fn resize(&self, current_routees: &[Routee]) -> i32 {
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
     let routees = i32::try_from(current_routees.len()).unwrap();
-    if routees < 2 {
+    Ok(if routees < 2 {
       2 - routees
     } else if routees < 4 {
       1
     } else {
       0
-    }
+    })
   }
 
   fn clamp(&self, proposed_size: i32) -> i32 {
@@ -124,15 +124,26 @@ impl Resizer for StepResizer {
 }
 
 /// A resizer that throws when it resizes, so the pool's initial resize throws.
-struct ThrowingResizer;
+struct ThrowingResizer(Failure);
+
+/// How the resizer of a run fails. The model has one failure, and an error a
+/// resizer returns is the same one as a value it throws.
+#[derive(Clone, Copy, Debug)]
+enum Failure {
+  Returned,
+  Thrown,
+}
 
 impl Resizer for ThrowingResizer {
-  fn is_time_for_resize(&self, _message_counter: u64) -> bool {
-    true
+  fn is_time_for_resize(&self, _message_counter: u64) -> Result<bool, ActorError> {
+    Ok(true)
   }
 
-  fn resize(&self, _current_routees: &[Routee]) -> i32 {
-    panic!("the resizer cannot resize")
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+    match self.0 {
+      | Failure::Returned => Err(ActorError::message("the resizer cannot resize")),
+      | Failure::Thrown => panic!("the resizer cannot resize"),
+    }
   }
 }
 
@@ -144,11 +155,11 @@ struct SendingResizer {
 }
 
 impl Resizer for SendingResizer {
-  fn is_time_for_resize(&self, message_counter: u64) -> bool {
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
     StepResizer.is_time_for_resize(message_counter)
   }
 
-  fn resize(&self, current_routees: &[Routee]) -> i32 {
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
     if !self.sent.swap(true, Ordering::AcqRel) {
       let path = ActorPath::from_string("fraktor://ResizablePool/user/parent/router").expect("a valid path");
       let pool = self.system.resolve_actor_ref(&path);
@@ -310,13 +321,13 @@ fn sending_at_start_pool(delivered: &Arc<AtomicUsize>) -> (ActorSystem, ActorRef
   (system, router)
 }
 
-fn build_pool(steps: &[Step], delivered: &Arc<AtomicUsize>) -> (ActorSystem, ActorRef) {
+fn build_pool(steps: &[Step], delivered: &Arc<AtomicUsize>, failure: Failure) -> (ActorSystem, ActorRef) {
   match steps.first().map(|step| step.action.as_str()) {
     | Some("initFromSection") => section_pool(delivered),
     | Some("initRefusedAtStart") => refusing_pool(delivered),
     | Some("initThrowingResizer") => {
       let mut system = ActorSystem::new("ResizablePool", Arc::new(ChannelBoundary::new()));
-      let pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(ThrowingResizer);
+      let pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(ThrowingResizer(failure));
       let router = system.actor_of_named(routee_props(delivered).with_router(pool), "router").unwrap();
       (system, router)
     },
@@ -333,9 +344,9 @@ fn build_pool(steps: &[Step], delivered: &Arc<AtomicUsize>) -> (ActorSystem, Act
 
 // Quint counts routed messages at send time. Drain a fresh copy of the prefix to observe
 // those deliveries without running a pending resize between sends in the original run.
-fn prefix_deliveries(steps: &[Step], end: usize) -> usize {
+fn prefix_deliveries(steps: &[Step], end: usize, failure: Failure) -> usize {
   let delivered = Arc::new(AtomicUsize::new(0));
-  let (mut system, router) = build_pool(steps, &delivered);
+  let (mut system, router) = build_pool(steps, &delivered, failure);
   system.run_until_idle();
   for step in &steps[..=end] {
     apply(&mut system, &router, &step.action);
@@ -391,8 +402,13 @@ fn routee_counter(system: &mut ActorSystem) -> impl Fn(&ActorRef) -> usize + use
 }
 
 fn replay(steps: &[Step]) -> Result<(), Difference> {
+  replay_failing_with(steps, Failure::Returned)?;
+  replay_failing_with(steps, Failure::Thrown)
+}
+
+fn replay_failing_with(steps: &[Step], failure: Failure) -> Result<(), Difference> {
   let delivered = Arc::new(AtomicUsize::new(0));
-  let (mut system, router) = build_pool(steps, &delivered);
+  let (mut system, router) = build_pool(steps, &delivered, failure);
   let terminated = Arc::new(Mutex::new(false));
   let _watcher = system.actor_of(Props::new({
     let target = router.clone();
@@ -409,7 +425,7 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
     let actual = Pool {
       routees: if head_alive { count(&router) } else { 0 },
       head_alive,
-      delivered: if drained { delivered.load(Ordering::Acquire) } else { prefix_deliveries(steps, index) },
+      delivered: if drained { delivered.load(Ordering::Acquire) } else { prefix_deliveries(steps, index, failure) },
     };
     let model = Pool { routees: step.pool.routees, head_alive: step.pool.head_alive, delivered: step.pool.delivered };
     if actual != model {

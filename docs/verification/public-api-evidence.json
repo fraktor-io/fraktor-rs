@@ -3025,6 +3025,14 @@
     ],
     "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, and stop replayed against remote_watcher.qnt through the runtime, with negative controls naming the action and the fields that differ."
   },
+  "resizable-pool": {
+    "quint": [
+      "crates/actor/bundle/specs/resizable_pool.qnt#counterCountsNormalMessages",
+      "crates/actor/bundle/specs/resizable_pool.qnt#flagMatchesPendingResize",
+      "crates/actor/bundle/specs/resizable_pool.qnt#refusedPoolIsNotCreated"
+    ],
+    "scope": "resizer に時機と増減を尋ねる公開経路。通常のメッセージごとの計数、進行中の resize の印、最初の resize の失敗によるプールの拒否を確かめる。"
+  },
   "resizer-variant-view": {
     "exclude": "pure-dto-accessor",
     "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"

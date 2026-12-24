@@ -26,8 +26,11 @@ use core::{
   fmt,
 };
 
+use fraktor_actor_port::PanicPayload;
+
 use crate::kernel::{
   actor::supervision::{ErrorCause, FailureCause, FailureDescriptions},
+  execution_host::catch_unwind,
   sync::Arc,
 };
 
@@ -143,6 +146,12 @@ impl PartialEq for ActorError {
 impl Eq for ActorError {}
 
 impl ActorError {
+  /// Runs `body`, and returns its failure as a payload whether it returned the
+  /// error or raised it on a host that catches panics.
+  pub(crate) fn catch<R>(body: impl FnOnce() -> Result<R, Self>) -> Result<R, PanicPayload> {
+    catch_unwind(body)?.map_err(|error| Box::new(error) as PanicPayload)
+  }
+
   /// Creates an [`ActorError`] carrying a human-readable message.
   pub fn message(message: impl Into<String>) -> Self {
     Self::from(MessageError(message.into()))

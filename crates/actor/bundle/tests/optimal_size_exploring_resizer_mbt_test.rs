@@ -214,7 +214,7 @@ impl Harness {
             for routee in self.routees.iter().take(busy_count) {
               send_one(routee, &dl);
             }
-            self.resizer.report_message_count(&self.routees, self.message_counter);
+            self.resizer.report_message_count(&self.routees, self.message_counter).unwrap();
           }
         }
       },
@@ -228,7 +228,7 @@ impl Harness {
             }
             self.message_counter += 3;
             let had_log = !self.resizer.performance_log().is_empty();
-            self.resizer.report_message_count(&self.routees, self.message_counter);
+            self.resizer.report_message_count(&self.routees, self.message_counter).unwrap();
             let has_log = !self.resizer.performance_log().is_empty();
             if !had_log && has_log && !self.perf_log_seeded {
               // Seed the optimal size entry (upperBound + 2 = 8) faster than current size,

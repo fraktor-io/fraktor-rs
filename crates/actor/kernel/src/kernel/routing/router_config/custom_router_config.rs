@@ -18,7 +18,11 @@
 
 use core::fmt;
 
-use crate::kernel::routing::Router;
+use crate::kernel::{
+  actor::supervision::{ActorError, IntoCallbackResult},
+  routing::Router,
+  sync::Arc,
+};
 
 /// A router whose logic and routees the user writes.
 ///
@@ -34,7 +38,20 @@ pub trait CustomRouterConfig: Send + Sync {
   ///
   /// Mirrors `RouterConfig.createRouter`: called once for each actor
   /// created with this configuration.
-  fn create_router(&self) -> Router;
+  ///
+  /// # Errors
+  ///
+  /// A returned error refuses the actor with a `ConfigurationException` that
+  /// keeps it as the cause, as an exception thrown inside the `try` of
+  /// `ActorRefProvider.scala:745-762` does. A panic the host can catch is
+  /// treated the same.
+  fn create_router(&self) -> Result<Router, ActorError>;
+}
+
+impl<E> IntoCallbackResult<Arc<dyn CustomRouterConfig>, E> for Arc<dyn CustomRouterConfig> {
+  fn into_callback_result(self) -> Result<Self, E> {
+    Ok(self)
+  }
 }
 
 impl PartialEq for dyn CustomRouterConfig {

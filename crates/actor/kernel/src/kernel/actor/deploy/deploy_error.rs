@@ -20,6 +20,7 @@ use alloc::string::String;
 use core::fmt;
 
 use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::collections::wildcard_index::WildcardIndexError;
 
 /// An error from building a [`Deployer`](super::Deployer) or
@@ -58,6 +59,26 @@ pub enum DeployError {
     /// The key of the section that named it.
     key: String,
   },
+  /// The function registered for the router failed.
+  ///
+  /// Mirrors the same `IllegalArgumentException`, which keeps what the
+  /// router's constructor threw as its cause (`Deployer.scala:296-318`).
+  ///
+  /// The original wraps every exception but an `IllegalArgumentException` and
+  /// a `ConfigException`, which it throws as they are (`Deployer.scala:309`,
+  /// `:314`). A factory's error has no such classes, so this variant holds
+  /// each one, and `cause` tells them apart.
+  ///
+  /// `Display` gives the original's message without the cause, as
+  /// `getMessage` does. Read `cause` for the reason.
+  RouterInstantiation {
+    /// The selection string that names the router.
+    selection: String,
+    /// The key of the section that named it.
+    key: String,
+    /// What the function failed with.
+    cause: ActorError,
+  },
   /// A resizer value failed the constructor's validation.
   ///
   /// Mirrors the `IllegalArgumentException` of `DefaultResizer`.
@@ -84,7 +105,7 @@ impl fmt::Display for DeployError {
       | Self::WrongType { key, value } => {
         write!(formatter, "wrong type for {key}: {value} cannot be read as a 32-bit integer")
       },
-      | Self::UnsupportedRouter { selection, key } => {
+      | Self::UnsupportedRouter { selection, key } | Self::RouterInstantiation { selection, key, .. } => {
         write!(formatter, "cannot instantiate router [{selection}], defined in [{key}]")
       },
       | Self::InvalidResizer { reason } | Self::ResizerInitialization { reason } => write!(formatter, "{reason}"),

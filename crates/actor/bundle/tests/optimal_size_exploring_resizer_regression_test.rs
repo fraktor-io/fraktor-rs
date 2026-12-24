@@ -98,7 +98,7 @@ fn explore_step_matches_pekko_exclusive_upper_bound() {
   let mut saw_one = false;
   let mut saw_two = false;
   for _ in 0..200 {
-    let delta = resizer.resize(&current);
+    let delta = resizer.resize(&current).unwrap();
     assert!(delta.abs() == 1 || delta.abs() == 2, "Pekko v2.0.0 nextInt(3) clamped to >= 1 must yield 1 or 2: {delta}");
     if delta.abs() == 1 {
       saw_one = true;
@@ -131,7 +131,7 @@ fn optimize_includes_current_size_in_right_adjacent_range() {
   let current = routees(&mut system, 10);
   // Pekko v2.0.0: left takes (9, 8) and right takes (10, 11) including current_size=10;
   // fastest in 8..=11 is 10 -> 0.
-  assert_eq!(resizer.resize(&current), 0);
+  assert_eq!(resizer.resize(&current).unwrap(), 0);
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn optimize_movement_handles_i32_max_without_overflow() {
   let mut log = BTreeMap::new();
   log.insert(i32::MAX, Duration::from_nanos(1));
   resizer.set_performance_log(log);
-  assert_eq!(resizer.resize(&[]), 1_073_741_824);
+  assert_eq!(resizer.resize(&[]).unwrap(), 1_073_741_824);
 }
 
 #[test]

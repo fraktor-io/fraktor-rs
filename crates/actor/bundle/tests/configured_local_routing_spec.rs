@@ -78,8 +78,8 @@ impl Actor for CountingRoutee {
 struct MyRouter(BTreeMap<String, String>);
 
 impl CustomRouterConfig for MyRouter {
-  fn create_router(&self) -> Router {
-    Router::new(Arc::new(MyRoutingLogic(self.0.clone())), Vec::new())
+  fn create_router(&self) -> Result<Router, ActorError> {
+    Ok(Router::new(Arc::new(MyRoutingLogic(self.0.clone())), Vec::new()))
   }
 }
 

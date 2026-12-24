@@ -19,6 +19,7 @@
 use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::{
+  actor::supervision::ActorError,
   routing::{DefaultOptimalSizeExploringResizer, ResizeRecord, Resizer, Routee},
   sync::{Arc, SharedU64},
 };
@@ -73,10 +74,10 @@ impl ResizablePool {
   /// it is time and no resize was in progress, which this call starts.
   ///
   /// Mirrors the condition of `ResizablePoolCell.sendMessage`. A message
-  /// whose resize another one already started still takes its counter.
-  pub(crate) fn starts_resize(&self) -> bool {
-    self.resizer.is_time_for_resize(self.resize_counter.fetch_add(1, Ordering::AcqRel))
-      && self.resize_in_progress.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok()
+  /// whose resize another one already started still takes its counter, and so does one whose check fails.
+  pub(crate) fn starts_resize(&self) -> Result<bool, ActorError> {
+    let due = self.resizer.is_time_for_resize(self.resize_counter.fetch_add(1, Ordering::AcqRel))?;
+    Ok(due && self.resize_in_progress.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok())
   }
 
   /// Reports the current routees and message counter to an
@@ -85,9 +86,10 @@ impl ResizablePool {
   ///
   /// Mirrors `ResizablePoolCell.tryReportMessageCount`
   /// (`routing/Resizer.scala:330-335`).
-  pub(crate) fn try_report_message_count(&self, current_routees: &[Routee]) {
-    if let Some(exploring) = self.resizer.as_optimal_size_exploring() {
-      exploring.report_message_count(current_routees, self.resize_counter.load(Ordering::Acquire));
+  pub(crate) fn try_report_message_count(&self, current_routees: &[Routee]) -> Result<(), ActorError> {
+    match self.resizer.as_optimal_size_exploring() {
+      | Some(exploring) => exploring.report_message_count(current_routees, self.resize_counter.load(Ordering::Acquire)),
+      | None => Ok(()),
     }
   }
 
@@ -107,7 +109,7 @@ impl ResizablePool {
   }
 
   /// Runs `resize` when a resize is in progress, and ends it afterwards,
-  /// even when `resize` panics.
+  /// even when `resize` fails or panics.
   ///
   /// Mirrors `ResizablePoolCell.resize(initial = false)`, whose `finally`
   /// clears the flag. Returns `None` when no resize was in progress.

@@ -20,6 +20,7 @@ use fraktor_actor_kernel_domain::routing::ResizerBounds;
 
 use super::deploy_error::DeployError;
 use crate::kernel::{
+  actor::supervision::ActorError,
   dispatch::mailbox::MailboxStatus,
   routing::{Resizer, Routee},
 };
@@ -281,13 +282,13 @@ impl DefaultResizer {
 impl Resizer for DefaultResizer {
   /// Mirrors `DefaultResizer.isTimeForResize`: every `messages_per_resize`
   /// messages, starting with the initial resize.
-  fn is_time_for_resize(&self, message_counter: u64) -> bool {
-    self.bounds().is_time_for_resize(message_counter)
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    Ok(self.bounds().is_time_for_resize(message_counter))
   }
 
   /// Mirrors `DefaultResizer.resize`, which is [`DefaultResizer::capacity`].
-  fn resize(&self, current_routees: &[Routee]) -> i32 {
-    self.capacity(current_routees)
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
+    Ok(self.capacity(current_routees))
   }
 
   /// Mirrors `DefaultResizer.clamp`: the proposed size kept between the

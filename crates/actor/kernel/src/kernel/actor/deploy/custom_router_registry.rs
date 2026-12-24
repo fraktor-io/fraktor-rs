@@ -22,11 +22,12 @@ use alloc::string::String;
 use core::fmt;
 
 use super::deployment_section::DeploymentSection;
+use crate::kernel::actor::supervision::{ActorError, IntoCallbackResult};
 use crate::kernel::routing::router_config::CustomRouterConfig;
 use crate::kernel::sync::Arc;
 
 /// A function that creates a user's router from a section.
-type RouterFactory = Arc<dyn Fn(&DeploymentSection) -> Arc<dyn CustomRouterConfig> + Send + Sync>;
+type RouterFactory = Arc<dyn Fn(&DeploymentSection) -> Result<Arc<dyn CustomRouterConfig>, ActorError> + Send + Sync>;
 
 /// The user's routers, each under the name a section's `router` gives.
 ///
@@ -52,22 +53,35 @@ impl CustomRouterRegistry {
 
   /// Registers `factory` under `name`, replacing any function
   /// registered under it before.
+  ///
+  /// `factory` returns the router, or a `Result` when it can fail
+  /// ([`IntoCallbackResult`]). An error it returns, or a panic the host can catch, refuses the
+  /// deployment with
+  /// [`DeployError::RouterInstantiation`](super::DeployError::RouterInstantiation).
   #[must_use]
-  pub fn with_router<F>(mut self, name: &str, factory: F) -> Self
+  pub fn with_router<F, R>(mut self, name: &str, factory: F) -> Self
   where
-    F: Fn(&DeploymentSection) -> Arc<dyn CustomRouterConfig> + Send + Sync + 'static,
+    F: Fn(&DeploymentSection) -> R + Send + Sync + 'static,
+    R: IntoCallbackResult<Arc<dyn CustomRouterConfig>>,
   {
+    let factory = move |section: &DeploymentSection| factory(section).into_callback_result();
     self.factories.insert(
       String::from(name),
-      Arc::from(Box::new(factory) as Box<dyn Fn(&DeploymentSection) -> Arc<dyn CustomRouterConfig> + Send + Sync>),
+      Arc::from(Box::new(factory)
+        as Box<dyn Fn(&DeploymentSection) -> Result<Arc<dyn CustomRouterConfig>, ActorError> + Send + Sync>),
     );
     self
   }
 
   /// Creates the router registered under `name` from `section`, or
   /// `None` when nothing is registered under it.
-  pub(crate) fn create(&self, name: &str, section: &DeploymentSection) -> Option<Arc<dyn CustomRouterConfig>> {
-    self.factories.get(name).map(|factory| factory(section))
+  pub(crate) fn create(
+    &self,
+    name: &str,
+    section: &DeploymentSection,
+  ) -> Option<Result<Arc<dyn CustomRouterConfig>, ActorError>> {
+    let factory = self.factories.get(name)?;
+    Some(ActorError::catch(|| factory(section)).map_err(ActorError::from_panic_payload))
   }
 }
 
