@@ -23,7 +23,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use fraktor_actor_port::{DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{
+  CompletionSignal, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal,
+};
 
 /// The next thread's name. It starts at 1 and only grows, so it never
 /// reaches `usize::MAX`, which names no context.
@@ -74,6 +76,29 @@ impl WakeSignal for TestWaitSignal {
   }
 }
 
+/// A one-shot completion signal on a condition variable, matching
+/// `CondvarCompletionSignal` in `fraktor-actor-adaptor-std`.
+#[derive(Default)]
+struct TestCompletionSignal {
+  done: Mutex<bool>,
+  wakeup: Condvar,
+}
+
+impl CompletionSignal for TestCompletionSignal {
+  fn notify(&self) {
+    let mut done = self.done.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *done = true;
+    self.wakeup.notify_all();
+  }
+
+  fn wait(&self) {
+    let mut done = self.done.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    while !*done {
+      done = self.wakeup.wait(done).unwrap_or_else(|poisoned| poisoned.into_inner());
+    }
+  }
+}
+
 /// The host of the kernel's unit tests: it catches and raises panics with the
 /// standard library, names each thread, and gives blocking waits a clock and
 /// a signal.
@@ -104,6 +129,10 @@ impl ExecutionHost for KernelTestHost {
 
   fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>> {
     Some(Box::new(TestWaitSignal::default()))
+  }
+
+  fn new_completion_signal(&self) -> Option<Box<dyn CompletionSignal>> {
+    Some(Box::new(TestCompletionSignal::default()))
   }
 }
 
