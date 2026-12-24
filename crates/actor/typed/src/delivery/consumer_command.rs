@@ -25,4 +25,5 @@ pub(super) enum ConsumerCommand<T> {
   Register(ActorRef<ProducerController<T>>),
   Sequenced(SequencedMessage<T>),
   Confirm,
+  Retry,
 }

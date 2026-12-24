@@ -17,6 +17,7 @@
 //! Producer controller entry points.
 
 use alloc::string::String;
+use core::time::Duration;
 
 use super::{ConsumerController, ProducerCommand, ProducerConnection, RequestNext};
 use crate::{
@@ -24,19 +25,47 @@ use crate::{
   behavior::{Behavior, Behaviors},
 };
 
+/// Default interval for resending the first unconfirmed message
+/// (`pekko.reliable-delivery.producer-controller.durable-queue.resend-first-interval = 1s`).
+const DEFAULT_RESEND_FIRST_INTERVAL: Duration = Duration::from_secs(1);
+
 /// The command protocol and behavior factory for a local producer controller.
 #[derive(Clone, Debug)]
 pub struct ProducerController<T>(pub(super) ProducerCommand<T>);
 
 impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
-  /// Creates a controller for a single producer and consumer pair.
+  /// Creates a controller for a single producer and consumer pair with the
+  /// default Pekko `resend-first-interval` of 1 second.
   #[must_use]
   pub fn create(producer_id: impl Into<String>) -> Behavior<Self> {
+    Self::with_resend_first_interval(producer_id, DEFAULT_RESEND_FIRST_INTERVAL)
+  }
+
+  /// Creates a controller that resends the first unconfirmed message every
+  /// `resend_first_interval` until it is confirmed.
+  ///
+  /// # Panics
+  ///
+  /// Panics if `resend_first_interval` is zero.
+  #[must_use]
+  pub fn with_resend_first_interval(producer_id: impl Into<String>, resend_first_interval: Duration) -> Behavior<Self> {
+    assert!(!resend_first_interval.is_zero(), "delivery requires a positive resend_first_interval");
     let id = producer_id.into();
-    Behaviors::setup(move |ctx| {
-      let send_to = ctx.message_adapter(|message| Self(ProducerCommand::Send(message)));
-      let ask_to = ctx.message_adapter(|message| Self(ProducerCommand::SendWithConfirmation(message)));
-      ProducerConnection { id: id.clone(), self_ref: ctx.self_ref(), send_to, ask_to }.behavior(None, None)
+    Behaviors::with_timers(move |timers| {
+      let id = id.clone();
+      Behaviors::setup(move |ctx| {
+        let send_to = ctx.message_adapter(|message| Self(ProducerCommand::Send(message)));
+        let ask_to = ctx.message_adapter(|message| Self(ProducerCommand::SendWithConfirmation(message)));
+        ProducerConnection {
+          id: id.clone(),
+          self_ref: ctx.self_ref(),
+          send_to,
+          ask_to,
+          timers: timers.clone(),
+          resend_first_interval,
+        }
+        .behavior(None, None)
+      })
     })
   }
 

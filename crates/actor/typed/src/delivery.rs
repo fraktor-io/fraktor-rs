@@ -14,16 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Local point-to-point delivery with producer demand and explicit confirmation.
+//! Point-to-point reliable delivery with producer demand, gap detection,
+//! timer-driven retries, bounded consumer stashing, and explicit confirmation.
 //!
 //! A producer that sends through [`RequestNext::ask_next_to`] is told each
 //! message's sequence number once the consumer confirms it.
 //!
-//! A registered consumer that stops can be replaced; the producer resends the
-//! messages the consumer has not confirmed yet. A producer controller can be
-//! replaced too: the consumer controller switches when the first message of the
-//! new one arrives. Recovery after transport loss and durable queues are outside
-//! this protocol.
+//! A registered consumer that stops can be replaced; the producer sends only
+//! the first unconfirmed message until that confirmation arrives, then resends
+//! the rest. A producer controller can be replaced too: the consumer controller
+//! switches when the first message of the new one arrives. Durable queues and
+//! chunking are outside this module.
 
 use alloc::{format, string::String};
 
