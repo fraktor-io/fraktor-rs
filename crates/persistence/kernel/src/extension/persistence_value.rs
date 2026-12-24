@@ -16,7 +16,12 @@
 
 //! The persistence plugins of one actor system.
 
-use alloc::{borrow::ToOwned, format, string::{String, ToString}, vec::Vec};
+use alloc::{
+  borrow::ToOwned,
+  format,
+  string::{String, ToString},
+  vec::Vec,
+};
 use core::cell::RefCell;
 
 use fraktor_actor_kernel::kernel::{
@@ -29,12 +34,11 @@ use fraktor_actor_kernel::kernel::{
   sync::{Arc, LendCell},
 };
 
-use crate::{adapter::EventAdapters, permitter::RecoveryPermitter};
-
 use super::{
   lazy_value::LazyValue, plugin_holder::PluginHolder, plugin_holder_extension_id::PluginHolderExtensionId,
   PersistenceExtension, PersistenceSetup, PluginSettings,
 };
+use crate::{adapter::EventAdapters, permitter::RecoveryPermitter};
 
 /// The plugin that takes the place of a snapshot store that is not configured.
 const NO_SNAPSHOT_STORE: &str = "pekko.persistence.no-snapshot-store";

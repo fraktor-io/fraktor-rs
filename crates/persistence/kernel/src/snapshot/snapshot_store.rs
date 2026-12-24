@@ -189,8 +189,7 @@ impl SnapshotStore {
     let persistent_actor = context.sender();
     let self_ref = context.self_ref();
     let dispatcher = context.dispatcher();
-    let (store, persistence_id, criteria) =
-      (Arc::clone(&self.store), request.persistence_id.clone(), request.criteria);
+    let (store, persistence_id, criteria) = (Arc::clone(&self.store), request.persistence_id.clone(), request.criteria);
     let call = async move {
       store.delete_snapshots_erased(&persistence_id, criteria).await?;
       Ok(())
@@ -278,8 +277,11 @@ fn encode_snapshot(
 ) -> Result<SnapshotRecord, ActorError> {
   let serializer = serialization.find_serializer_for(payload)?;
   let bytes = serializer.to_binary(payload)?;
-  let manifest =
-    if let Some(string_manifest) = serializer.as_string_manifest() { string_manifest.manifest(payload) } else { String::new() };
+  let manifest = if let Some(string_manifest) = serializer.as_string_manifest() {
+    string_manifest.manifest(payload)
+  } else {
+    String::new()
+  };
   Ok(SnapshotRecord {
     persistence_id: metadata.persistence_id.clone(),
     sequence_nr: metadata.sequence_nr,

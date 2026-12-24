@@ -100,7 +100,6 @@ impl RecoveryPermitter {
   }
 }
 
-
 impl Actor for RecoveryPermitter {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<RequestRecoveryPermit>() {
@@ -128,4 +127,3 @@ impl DiagnosticActorLogging for RecoveryPermitter {
     &mut self.log
   }
 }
-
