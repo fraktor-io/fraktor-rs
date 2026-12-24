@@ -17,8 +17,12 @@
 //! Per-thread message queue for `CallingThreadDispatcher`
 //! (`CallingThreadDispatcher.scala:117-133`, `:209-221`, `:349-376`, #2613).
 
-use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
-use core::time::Duration;
+use alloc::{
+  boxed::Box,
+  collections::{BTreeMap, VecDeque},
+  vec::Vec,
+};
+use core::{mem, time::Duration};
 
 use fraktor_actor_port::sync::LockFactory;
 
@@ -50,6 +54,7 @@ pub(crate) struct CallingThreadQueue {
   factory: QueueFactory,
   context_key: ContextKeyFn,
   queues: LockCell<BTreeMap<usize, Arc<dyn MessageQueue>>>,
+  overflow: LockCell<BTreeMap<usize, VecDeque<Envelope>>>,
 }
 
 impl CallingThreadQueue {
@@ -63,7 +68,12 @@ impl CallingThreadQueue {
   ) -> Self {
     let mut initial_map = BTreeMap::new();
     initial_map.insert((context_key)(), initial);
-    Self { factory, context_key, queues: LockCell::new(locks.new_lock(), "CallingThreadQueue::queues", initial_map) }
+    Self {
+      factory,
+      context_key,
+      queues: LockCell::new(locks.new_lock(), "CallingThreadQueue::queues", initial_map),
+      overflow: LockCell::new(locks.new_lock(), "CallingThreadQueue::overflow", BTreeMap::new()),
+    }
   }
 
   fn own_queue(&self) -> Arc<dyn MessageQueue> {
@@ -82,6 +92,26 @@ impl CallingThreadQueue {
 
   fn all_queues(&self) -> Vec<Arc<dyn MessageQueue>> {
     self.queues.with(|map| map.values().cloned().collect())
+  }
+
+  fn pop_own_overflow(&self) -> Option<Envelope> {
+    let key = (self.context_key)();
+    self.overflow.with(|map| {
+      let envelope = map.get_mut(&key).and_then(VecDeque::pop_front);
+      if map.get(&key).is_some_and(VecDeque::is_empty) {
+        map.remove(&key);
+      }
+      envelope
+    })
+  }
+
+  fn has_own_overflow(&self) -> bool {
+    let key = (self.context_key)();
+    self.overflow.with(|map| map.get(&key).is_some_and(|queue| !queue.is_empty()))
+  }
+
+  fn push_own_overflow(&self, own_key: usize, envelope: Envelope) {
+    self.overflow.with(|map| map.entry(own_key).or_default().push_back(envelope));
   }
 }
 
@@ -105,15 +135,16 @@ impl MessageQueue for CallingThreadQueue {
   }
 
   fn dequeue(&self) -> Option<Envelope> {
-    self.existing_own_queue().and_then(|queue| queue.dequeue())
+    self.existing_own_queue().and_then(|queue| queue.dequeue()).or_else(|| self.pop_own_overflow())
   }
 
   fn has_messages(&self) -> bool {
     self.all_queues().iter().any(|queue| queue.has_messages())
+      || self.overflow.with(|map| map.values().any(|queue| !queue.is_empty()))
   }
 
   fn has_own_messages(&self) -> bool {
-    self.existing_own_queue().is_some_and(|queue| queue.has_messages())
+    self.existing_own_queue().is_some_and(|queue| queue.has_messages()) || self.has_own_overflow()
   }
 
   fn gather_other_threads(&self) {
@@ -121,15 +152,30 @@ impl MessageQueue for CallingThreadQueue {
     let others: Vec<Arc<dyn MessageQueue>> = self
       .queues
       .with(|map| map.iter().filter(|&(&key, _)| key != own_key).map(|(_, queue)| Arc::clone(queue)).collect());
-    if others.is_empty() {
+    let other_overflow: Vec<Envelope> = self.overflow.with(|map| {
+      let keys: Vec<usize> = map.keys().copied().filter(|&key| key != own_key).collect();
+      let mut moved = Vec::new();
+      for key in keys {
+        if let Some(queue) = map.remove(&key) {
+          moved.extend(queue);
+        }
+      }
+      moved
+    });
+    if others.is_empty() && other_overflow.is_empty() {
       return;
     }
     let own = self.own_queue();
     for other in others {
       while let Some(envelope) = other.dequeue() {
         if let Err(refused) = own.enqueue(envelope) {
-          drop(refused);
+          self.push_own_overflow(own_key, refused);
         }
+      }
+    }
+    for envelope in other_overflow {
+      if let Err(refused) = own.enqueue(envelope) {
+        self.push_own_overflow(own_key, refused);
       }
     }
   }
@@ -139,7 +185,9 @@ impl MessageQueue for CallingThreadQueue {
   }
 
   fn number_of_messages(&self) -> usize {
-    self.all_queues().iter().map(|queue| queue.number_of_messages()).sum()
+    let queued: usize = self.all_queues().iter().map(|queue| queue.number_of_messages()).sum();
+    let overflow: usize = self.overflow.with(|map| map.values().map(VecDeque::len).sum());
+    queued + overflow
   }
 
   fn drain(&self) -> Vec<Envelope> {
@@ -147,6 +195,11 @@ impl MessageQueue for CallingThreadQueue {
     for queue in self.all_queues() {
       drained.extend(queue.drain());
     }
+    self.overflow.with(|map| {
+      for (_, queue) in mem::take(map) {
+        drained.extend(queue);
+      }
+    });
     drained
   }
 

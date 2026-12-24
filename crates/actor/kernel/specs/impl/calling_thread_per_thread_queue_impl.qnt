@@ -17,6 +17,8 @@
 //   - `OneSharedQueue`: thread 2's send returns immediately while thread 1
 //     runs, and thread 1 handles thread 2's message on thread 1.
 module calling_thread_per_thread_queue_impl {
+  import calling_thread_per_thread_queue_rules as contract from "../boundary/calling_thread_per_thread_queue_boundary"
+
   type Mode = Fixed | OneSharedQueue
 
   type State = {
@@ -32,8 +34,9 @@ module calling_thread_per_thread_queue_impl {
   }
 
   var s: State
+  var seen: contract::Contract
 
-  action initWith(mode: Mode): bool =
+  action initWith(mode: Mode): bool = all {
     s' = {
       mode: mode,
       suspended: false,
@@ -44,7 +47,9 @@ module calling_thread_per_thread_queue_impl {
       q2: 0,
       handledByT1: 0,
       handledByT2: 0,
-    }
+    },
+    seen' = contract::fresh,
+  }
 
   action init = initWith(Fixed)
 
@@ -56,6 +61,7 @@ module calling_thread_per_thread_queue_impl {
     not(s.t2Waiting),
     s.handledByT1 + s.handledByT2 < 2,
     s' = { ...s, t1Running: true, q1: s.q1 + 1 },
+    seen' = seen,
   }
 
   action t2SendWhileT1Runs: bool = all {
@@ -63,9 +69,15 @@ module calling_thread_per_thread_queue_impl {
     not(s.t2Waiting),
     s.q2 == 0,
     if (s.mode == OneSharedQueue) {
-      s' = { ...s, q1: s.q1 + 1, t2ReturnedEarly: true }
+      all {
+        s' = { ...s, q1: s.q1 + 1, t2ReturnedEarly: true },
+        seen' = contract::observe(seen, true),
+      }
     } else {
-      s' = { ...s, q2: s.q2 + 1, t2Waiting: true }
+      all {
+        s' = { ...s, q2: s.q2 + 1, t2Waiting: true },
+        seen' = contract::observe(seen, false),
+      }
     },
   }
 
@@ -91,6 +103,7 @@ module calling_thread_per_thread_queue_impl {
         handledByT1: s.handledByT1 + s.q1,
       }
     },
+    seen' = seen,
   }
 
   action suspendActor: bool = all {
@@ -98,6 +111,7 @@ module calling_thread_per_thread_queue_impl {
     not(s.t1Running),
     not(s.t2Waiting),
     s' = { ...s, suspended: true },
+    seen' = seen,
   }
 
   action sendWhileSuspended(thread: int): bool = all {
@@ -108,6 +122,7 @@ module calling_thread_per_thread_queue_impl {
     } else {
       s' = { ...s, q2: s.q2 + 1 }
     },
+    seen' = seen,
   }
 
   action resumeOnT1: bool = all {
@@ -119,9 +134,13 @@ module calling_thread_per_thread_queue_impl {
       q2: 0,
       handledByT1: s.handledByT1 + s.q1 + s.q2,
     },
+    seen' = seen,
   }
 
-  action idle: bool = s' = s
+  action idle: bool = all {
+    s' = s,
+    seen' = seen,
+  }
 
   action step = any {
     t1StartSend,
@@ -134,8 +153,12 @@ module calling_thread_per_thread_queue_impl {
     idle,
   }
 
+  invariant contractKept = contract::contractHolds(seen)
   val neverReturnsEarly = not(s.t2ReturnedEarly)
-  val invariant = neverReturnsEarly
+  val invariant = all {
+    contractKept,
+    neverReturnsEarly,
+  }
 
   run twoThreadsKeepOwnQueuesTest =
     initWith(Fixed)

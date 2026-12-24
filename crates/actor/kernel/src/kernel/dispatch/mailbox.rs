@@ -602,7 +602,7 @@ impl<C: MailboxCell> Mailbox<C> {
 
   fn has_run_to_make(&self) -> bool {
     let has_normal = || {
-      if self.runs_on_calling_thread() {
+      if self.runs_on_calling_thread() && self.ctd_lock.is_held_by(self.queue.calling_context_key()) {
         self.queue.has_own_messages()
       } else {
         self.queue.has_messages()

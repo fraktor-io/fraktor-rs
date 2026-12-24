@@ -268,12 +268,9 @@ fn run_static_system_child(marker_path: PathBuf, call_process_exit: bool) {
   let mut system = ActorSystem::with_setup("static-exit-child-system", boundary, setup);
   let cs = system.register_extension(&CoordinatedShutdownId).expect("CoordinatedShutdown extension");
 
-  cs.add_task("before-service-unbind", "write-marker", move || {
-    let marker = marker_path.clone();
-    async move {
-      append_marker(&marker, "coordinated_task");
-      Ok(())
-    }
+  cs.add_task("before-service-unbind", "write-marker", move || async move {
+    append_marker(&marker_path, "coordinated_task");
+    Ok(())
   })
   .expect("register coordinated shutdown task");
 
