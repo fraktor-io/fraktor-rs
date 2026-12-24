@@ -17,9 +17,8 @@
 //! What an actor system takes from its platform: the time it has been up
 //! and the factory of its threads.
 
-use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use crate::kernel::sync::Arc;
-use alloc::boxed::Box;
 use fraktor_actor_port::thread::ThreadFactory;
 
 #[cfg(test)]
@@ -51,6 +50,20 @@ impl ActorSystem {
   ///
   /// [`MonitorableThreadFactory`]: crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory
   pub fn thread_factory(&self) -> Arc<dyn ThreadFactory> {
-    Arc::from(Box::new(self.platform.thread_factory().clone()) as Box<dyn ThreadFactory>)
+    self.platform.shared_thread_factory()
+  }
+}
+
+impl WeakActorSystem {
+  /// Returns the factory of the system's threads, as
+  /// [`ActorSystem::thread_factory`] does, from a handle an actor holds.
+  ///
+  /// Mirrors `context.system.threadFactory`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone.
+  pub fn thread_factory(&self) -> Arc<dyn ThreadFactory> {
+    self.upgrade().platform().shared_thread_factory()
   }
 }
