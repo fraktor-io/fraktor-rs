@@ -2,14 +2,16 @@
 // spec-kind: interface
 //
 // The stage reference registration of an actor-backed stage on the stream supervisor's cell,
-// raced with the supervisor's stop, the system's end and the materializer's shutdown (#1898).
+// raced with the supervisor's stop, the system's end and the materializer's shutdown (#1898, #2787).
 //
 // `owner` is the supervisor cell. `Stopping` is the window between its `Terminate` and its
 // `finishTerminate`, while its children (the interpreters in Pekko) are still stopping. The cell
 // still takes references then (`Children.scala:81-95` adds without checking the cell), and
 // `finishTerminate` closes the table and ends every reference on it after `postStop`
-// (`FaultHandling.scala:247-260`, `Children.scala:115-120`). A registration after that is
-// refused: that is this port's contract, where Pekko adds a reference nothing ever stops.
+// (`FaultHandling.scala:247-260`, `Children.scala:115-120`). `StreamSupervisor.postStop` sets
+// `haveShutDown = true` (`ActorMaterializerImpl.scala:250`, `PhasedFusingActorMaterializer.scala:450`),
+// so `materializerOpen` becomes `false` once `owner` reaches `Stopped`. A registration after that
+// is refused: that is this port's contract, where Pekko adds a reference nothing ever stops.
 //
 // `materialization` is one traversal that registers one stage reference from its factory.
 // `returnTraversal` is the materializer's check after the factory: a stopped supervisor or a
@@ -27,7 +29,18 @@
 module actor_ref_materializer_supervisor {
   type Owner = Open | Stopping | Stopped
   type Materialization = Pending | Registered | Rejected | Finished | Released
+  type Action =
+    | Init
+    | TryRegister
+    | BeginStop
+    | EndStop
+    | EndSystem
+    | ShutdownMaterializer
+    | ReturnTraversal
+    | ReleaseStage
+    | Idle
 
+  var lastAction: Action
   var owner: Owner
   var materialization: Materialization
   var materializerOpen: bool
@@ -35,6 +48,7 @@ module actor_ref_materializer_supervisor {
   var reclaimed: int
 
   action init = all {
+    lastAction' = Init,
     owner' = Open,
     materialization' = Pending,
     materializerOpen' = true,
@@ -45,6 +59,7 @@ module actor_ref_materializer_supervisor {
   // The stage factory registers its reference on the supervisor's cell.
   action tryRegister = all {
     materialization == Pending,
+    lastAction' = TryRegister,
     owner' = owner,
     materialization' = if (owner != Stopped) Registered else Rejected,
     materializerOpen' = materializerOpen,
@@ -54,6 +69,7 @@ module actor_ref_materializer_supervisor {
 
   action beginStop = all {
     owner == Open,
+    lastAction' = BeginStop,
     owner' = Stopping,
     materialization' = materialization,
     materializerOpen' = materializerOpen,
@@ -63,9 +79,10 @@ module actor_ref_materializer_supervisor {
 
   action endStop = all {
     owner == Stopping,
+    lastAction' = EndStop,
     owner' = Stopped,
     materialization' = materialization,
-    materializerOpen' = materializerOpen,
+    materializerOpen' = false,
     registrations' = registrations,
     reclaimed' = registrations,
   }
@@ -73,15 +90,17 @@ module actor_ref_materializer_supervisor {
   // The owning system ends: every cell stops, the supervisor's included.
   action endSystem = all {
     owner != Stopped,
+    lastAction' = EndSystem,
     owner' = Stopped,
     materialization' = materialization,
-    materializerOpen' = materializerOpen,
+    materializerOpen' = false,
     registrations' = registrations,
     reclaimed' = registrations,
   }
 
   action shutdownMaterializer = all {
     materializerOpen,
+    lastAction' = ShutdownMaterializer,
     owner' = owner,
     materialization' = materialization,
     materializerOpen' = false,
@@ -91,6 +110,7 @@ module actor_ref_materializer_supervisor {
 
   action returnTraversal = all {
     materialization == Registered,
+    lastAction' = ReturnTraversal,
     owner' = owner,
     materialization' = if (owner == Stopped or not(materializerOpen)) Rejected else Finished,
     materializerOpen' = materializerOpen,
@@ -100,6 +120,7 @@ module actor_ref_materializer_supervisor {
 
   action releaseStage = all {
     materialization == Finished,
+    lastAction' = ReleaseStage,
     owner' = owner,
     materialization' = Released,
     materializerOpen' = materializerOpen,
@@ -108,6 +129,7 @@ module actor_ref_materializer_supervisor {
   }
 
   action idle = all {
+    lastAction' = Idle,
     owner' = owner,
     materialization' = materialization,
     materializerOpen' = materializerOpen,
@@ -130,9 +152,10 @@ module actor_ref_materializer_supervisor {
   action bugEndStopKeepsReference = all {
     owner == Stopping,
     registrations == 1,
+    lastAction' = EndStop,
     owner' = Stopped,
     materialization' = materialization,
-    materializerOpen' = materializerOpen,
+    materializerOpen' = false,
     registrations' = registrations,
     reclaimed' = reclaimed,
   }
@@ -142,6 +165,7 @@ module actor_ref_materializer_supervisor {
   val atMostOneRegistration = registrations.in(0.to(1))
   val reclaimedAtMostOnce = reclaimed.in(0.to(registrations))
   val stoppedOwnerKeepsNoReference = (owner == Stopped) implies (registrations == reclaimed)
+  val stoppedOwnerClosesMaterializer = (owner == Stopped) implies not(materializerOpen)
   val rejectedTraversalKeepsNoReference = (materialization == Rejected) implies (registrations == reclaimed)
   val releasedStageKeepsNoReference = (materialization == Released) implies (registrations == reclaimed)
 
@@ -149,6 +173,7 @@ module actor_ref_materializer_supervisor {
     atMostOneRegistration,
     reclaimedAtMostOnce,
     stoppedOwnerKeepsNoReference,
+    stoppedOwnerClosesMaterializer,
     rejectedTraversalKeepsNoReference,
     releasedStageKeepsNoReference,
   }
@@ -157,41 +182,41 @@ module actor_ref_materializer_supervisor {
     init.then(beginStop).then(tryRegister)
       .expect(owner == Stopping and materialization == Registered and registrations == 1 and reclaimed == 0)
       .then(endStop)
-      .expect(owner == Stopped and materialization == Registered and registrations == 1 and reclaimed == 1)
+      .expect(owner == Stopped and materialization == Registered and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 
   run stopThenRegisterTest =
     init.then(beginStop).then(endStop).then(tryRegister)
-      .expect(owner == Stopped and materialization == Rejected and registrations == 0 and reclaimed == 0)
+      .expect(owner == Stopped and materialization == Rejected and not(materializerOpen) and registrations == 0 and reclaimed == 0)
 
   run registrationBeforeStopTest =
     init.then(tryRegister).then(returnTraversal).then(beginStop).then(endStop)
-      .expect(materialization == Finished and registrations == 1 and reclaimed == 1)
+      .expect(materialization == Finished and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 
   run stopDuringMaterializationTest =
     init.then(tryRegister).then(beginStop).then(endStop).then(returnTraversal)
-      .expect(materialization == Rejected and registrations == 1 and reclaimed == 1)
+      .expect(materialization == Rejected and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 
   run stoppingOwnerFinishesTraversalTest =
     init.then(tryRegister).then(beginStop).then(returnTraversal).then(endStop)
-      .expect(materialization == Finished and registrations == 1 and reclaimed == 1)
+      .expect(materialization == Finished and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 
   run releaseBeforeStopTest =
     init.then(tryRegister).then(returnTraversal).then(releaseStage).then(beginStop).then(endStop)
-      .expect(materialization == Released and registrations == 1 and reclaimed == 1)
+      .expect(materialization == Released and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 
   run systemEndBeforeRegistrationTest =
     init.then(endSystem).then(tryRegister)
-      .expect(owner == Stopped and materialization == Rejected and registrations == 0 and reclaimed == 0)
+      .expect(owner == Stopped and materialization == Rejected and not(materializerOpen) and registrations == 0 and reclaimed == 0)
 
   run systemEndAfterRegistrationTest =
     init.then(tryRegister).then(returnTraversal).then(endSystem)
-      .expect(materialization == Finished and registrations == 1 and reclaimed == 1)
+      .expect(materialization == Finished and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 
   run systemEndDuringMaterializationTest =
     init.then(tryRegister).then(endSystem).then(returnTraversal)
-      .expect(materialization == Rejected and registrations == 1 and reclaimed == 1)
+      .expect(materialization == Rejected and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 
   run shutdownDuringMaterializationTest =
     init.then(tryRegister).then(shutdownMaterializer).then(returnTraversal)
-      .expect(owner == Open and materialization == Rejected and registrations == 1 and reclaimed == 1)
+      .expect(owner == Open and materialization == Rejected and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 }
