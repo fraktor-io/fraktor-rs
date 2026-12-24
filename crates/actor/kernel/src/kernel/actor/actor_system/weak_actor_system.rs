@@ -51,6 +51,7 @@ use crate::kernel::sync::Weak;
 use fraktor_actor_kernel_domain::actor::Address;
 #[cfg(feature = "test-support")]
 use fraktor_actor_port::supervision::RunOutcome;
+use fraktor_actor_port::Clock;
 
 use crate::kernel::actor::actor_path::ActorPath;
 /// A handle to an actor system that does not keep it alive.
@@ -523,6 +524,11 @@ impl WeakActorSystem {
   /// Returns the system's [`EventStream`] while the system is still alive.
   pub fn event_stream(&self) -> Option<EventStream> {
     self.executor.upgrade().and_then(|executor| executor.event_stream())
+  }
+
+  /// Returns the monotonic clock backing this system's scheduler, when available.
+  pub fn monotonic_clock(&self) -> Option<Arc<dyn Clock>> {
+    self.scheduler.upgrade().and_then(|scheduler| scheduler.monotonic_clock())
   }
 
   /// Returns the tick duration of the system's scheduler, as the

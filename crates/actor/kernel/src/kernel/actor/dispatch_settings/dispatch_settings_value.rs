@@ -52,6 +52,7 @@ const UNBOUNDED_CONTROL_AWARE: &str = "pekko.actor.mailbox.unbounded-control-awa
 const BOUNDED_CONTROL_AWARE: &str = "pekko.actor.mailbox.bounded-control-aware-queue-based";
 const LOGGER_QUEUE: &str = "pekko.actor.mailbox.logger-queue";
 const TYPED_DEFAULT_MAILBOX: &str = "pekko.actor.typed.default-mailbox";
+const STREAM_DEFAULT_MAILBOX: &str = "pekko.stream.materializer.mailbox";
 
 static BUILTIN_MAILBOX_KINDS: &[(&str, MailboxKind)] = &[
   ("unbounded", MailboxKind::Unbounded),
@@ -68,6 +69,9 @@ static BUILTIN_MAILBOX_KINDS: &[(&str, MailboxKind)] = &[
   // `pekko.actor.typed.default-mailbox` of actor-typed's `reference.conf`,
   // a `SingleConsumerOnlyUnboundedMailbox`.
   (TYPED_DEFAULT_MAILBOX, MailboxKind::SingleConsumerOnlyUnboundedMailbox),
+  // `pekko.stream.materializer.mailbox` of stream's `reference.conf:28-30`,
+  // a `SingleConsumerOnlyUnboundedMailbox`.
+  (STREAM_DEFAULT_MAILBOX, MailboxKind::SingleConsumerOnlyUnboundedMailbox),
 ];
 
 /// The original's `MaxDispatcherAliasDepth`.
