@@ -22,9 +22,12 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::{
+  actor::scheduler::{InlineTaskExecutor, TaskExecutor},
+  pattern::detached::DetachedFuture,
+};
 use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 
-use super::DetachedTask;
 use crate::{
   async_map::StageFuture,
   kernel::{
@@ -32,6 +35,7 @@ use crate::{
     operators::SourceStage,
     shape::OutletId,
     stage::{CreateContext, OutHandler, StageContext, StageLogic, WakeGate},
+    stage_actor::StreamSupervisor,
     supervision::SupervisionDecider,
     sync::{Arc, LockCell},
     traversal::NotUsed,
@@ -88,6 +92,7 @@ struct ResourceCore<R, T> {
   read: ReadFn<R, T>,
   close: CloseFn<R>,
   decider: SupervisionDecider,
+  executor: Option<Arc<dyn TaskExecutor>>,
   slots: LockCell<Slots<R, T>>,
 }
 
@@ -185,19 +190,24 @@ impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
       return;
     }
     let close = self.close.clone();
-    DetachedTask::spawn(async move {
-      let finished = match step {
-        | Some(step) => step.await.ok(),
-        | None => None,
-      };
-      let created = match finished {
-        | Some(Step::Created(resource)) => Some(resource),
-        | _ => None,
-      };
-      if let Some(resource) = resource.or(created) {
-        drop(close(resource).await);
-      }
-    });
+    let dispatcher =
+      self.executor.clone().unwrap_or_else(|| Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>));
+    drop(DetachedFuture::start(
+      async move {
+        let finished = match step {
+          | Some(step) => step.await.ok(),
+          | None => None,
+        };
+        let created = match finished {
+          | Some(Step::Created(resource)) => Some(resource),
+          | _ => None,
+        };
+        if let Some(resource) = resource.or(created) {
+          drop(close(resource).await);
+        }
+      },
+      dispatcher,
+    ));
   }
 }
 
@@ -221,11 +231,13 @@ impl<R: Send + 'static, T: Send + 'static> SourceStage for UnfoldResourceSourceA
     logic.set_label("UnfoldResourceSourceAsync");
     logic.set_attributes(cx.inherited());
     let decider = cx.inherited().supervision_decider();
+    let executor = cx.env().supervisor().map(StreamSupervisor::task_executor);
     let core = Arc::new(ResourceCore {
       create: self.create.clone(),
       read: self.read.clone(),
       close: self.close.clone(),
       decider,
+      executor,
       slots: LockCell::new(Slots { resource: None, step: None, wake: None }),
     });
     let woken = core.clone();

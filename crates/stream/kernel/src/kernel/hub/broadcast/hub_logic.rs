@@ -18,6 +18,11 @@
 
 use alloc::boxed::Box;
 
+use fraktor_actor_kernel::kernel::{
+  actor::scheduler::{InlineTaskExecutor, TaskExecutor},
+  pattern::detached::DetachedFuture,
+};
+
 use super::{
   consumer_event::ConsumerEvent,
   consumer_wheel::ConsumerWheel,
@@ -27,7 +32,7 @@ use super::{
 use crate::kernel::{
   error::{StreamDetachedError, StreamError},
   hub::hub_consumer::HubConsumer,
-  operators::{lazy_future_unfold::DetachedTask, SharedCore},
+  operators::SharedCore,
   shape::InletId,
   stage::{InHandler, StageContext, StageLogic},
   sync::Arc,
@@ -58,10 +63,15 @@ struct HubCore<T> {
   /// The offset of the slowest consumer, as far as the hub knows.
   head: u32,
   initialized: bool,
+  executor: Option<Arc<dyn TaskExecutor>>,
 }
 
 /// Installs the hub on `logic` and returns what its sources share with it.
-pub(super) fn install<T: Send + Sync + 'static>(logic: &mut StageLogic, settings: HubSettings) -> Arc<SharedRing<T>> {
+pub(super) fn install<T: Send + Sync + 'static>(
+  logic: &mut StageLogic,
+  settings: HubSettings,
+  executor: Option<Arc<dyn TaskExecutor>>,
+) -> Arc<SharedRing<T>> {
   let ring = Arc::new(Ring::new(settings.buffer_size));
   let shared = Arc::new(SharedRing::new(ring.clone()));
   let core = SharedCore::new(
@@ -73,6 +83,7 @@ pub(super) fn install<T: Send + Sync + 'static>(logic: &mut StageLogic, settings
       active_consumers: 0,
       head: FIRST_OFFSET,
       initialized: false,
+      executor,
     },
     "BroadcastHub",
   );
@@ -176,14 +187,19 @@ impl<T: Send + Sync + 'static> HubCore<T> {
     self.wheel.add(consumer, start_from);
     let initialized = callback.invoke_with_feedback(ConsumerEvent::Initialize(start_from));
     let shared = self.shared.clone();
-    DetachedTask::spawn(async move {
-      let Err(error) = initialized.await else {
-        return;
-      };
-      if error.downcast_ref::<StreamDetachedError>().is_some() {
-        shared.tell_hub(HubEvent::Unregister { id, previous: start_from, last: start_from });
-      }
-    });
+    let dispatcher =
+      self.executor.clone().unwrap_or_else(|| Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>));
+    drop(DetachedFuture::start(
+      async move {
+        let Err(error) = initialized.await else {
+          return;
+        };
+        if error.downcast_ref::<StreamDetachedError>().is_some() {
+          shared.tell_hub(HubEvent::Unregister { id, previous: start_from, last: start_from });
+        }
+      },
+      dispatcher,
+    ));
   }
 
   fn unregister(&mut self, id: u64, previous: u32, last: u32, cx: &mut StageContext<'_>) -> Result<(), StreamError> {

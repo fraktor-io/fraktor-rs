@@ -27,6 +27,7 @@ use crate::kernel::{
   io::IllegalArgumentError,
   operators::SinkStage,
   stage::{CreateContext, StageLogic},
+  stage_actor::StreamSupervisor,
 };
 
 const DEFAULT_BUFFER_SIZE: u32 = 256;
@@ -105,7 +106,8 @@ impl<T: Clone + Send + Sync + 'static> SinkStage for BroadcastHub<T> {
     let mut logic = StageLogic::new([in_conn].into(), [].into());
     logic.set_label("BroadcastHub");
     logic.set_attributes(cx.inherited());
-    let shared = hub_logic::install(&mut logic, self.settings);
+    let executor = cx.env().supervisor().map(StreamSupervisor::task_executor);
+    let shared = hub_logic::install(&mut logic, self.settings, executor);
     Ok((logic, BroadcastHubSource::new(shared, self.settings)))
   }
 }
