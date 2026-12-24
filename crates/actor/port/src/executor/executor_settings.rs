@@ -16,11 +16,9 @@
 
 //! Executor and throughput settings of a dispatcher configuration section.
 
-use core::num::NonZeroUsize;
-use core::time::Duration;
+use core::{num::NonZeroUsize, time::Duration};
 
-use super::core_size_source::CoreSizeSource;
-use super::{ExecutorKind, FixedPoolSize};
+use super::{core_size_source::CoreSizeSource, ExecutorKind, FixedPoolSize, TaskPeekingMode, TaskQueueType};
 
 #[cfg(test)]
 #[path = "executor_settings_test.rs"]
@@ -54,6 +52,8 @@ pub struct ExecutorSettings {
   pub parallelism_factor: Option<f64>,
   /// `fork-join-executor.parallelism-max`.
   pub parallelism_max: Option<usize>,
+  /// `fork-join-executor.task-peeking-mode`.
+  pub task_peeking_mode: Option<TaskPeekingMode>,
   /// `thread-pool-executor.keep-alive-time`, read in whole milliseconds.
   pub keep_alive_time: Option<Duration>,
   /// `thread-pool-executor.allow-core-timeout`.
@@ -66,6 +66,16 @@ pub struct ExecutorSettings {
   pub core_pool_size_factor: Option<f64>,
   /// `thread-pool-executor.core-pool-size-max`.
   pub core_pool_size_max: Option<usize>,
+  /// `thread-pool-executor.max-pool-size-min`.
+  pub max_pool_size_min: Option<usize>,
+  /// `thread-pool-executor.max-pool-size-factor`.
+  pub max_pool_size_factor: Option<f64>,
+  /// `thread-pool-executor.max-pool-size-max`.
+  pub max_pool_size_max: Option<usize>,
+  /// `thread-pool-executor.task-queue-size` (`< 1` means unbounded).
+  pub task_queue_size: Option<i32>,
+  /// `thread-pool-executor.task-queue-type` (`linked` or `array`).
+  pub task_queue_type: Option<TaskQueueType>,
   /// `throughput` (messages handled per mailbox run; 0 counts as 1).
   pub throughput: Option<u32>,
   /// `attempt-teamwork` of a balancing dispatcher: whether a message for a
@@ -82,12 +92,18 @@ impl ExecutorSettings {
       parallelism_min: None,
       parallelism_factor: None,
       parallelism_max: None,
+      task_peeking_mode: None,
       keep_alive_time: None,
       allow_core_timeout: None,
       fixed_pool_size: None,
       core_pool_size_min: None,
       core_pool_size_factor: None,
       core_pool_size_max: None,
+      max_pool_size_min: None,
+      max_pool_size_factor: None,
+      max_pool_size_max: None,
+      task_queue_size: None,
+      task_queue_type: None,
       throughput: None,
       attempt_teamwork: None,
     }
@@ -118,6 +134,13 @@ impl ExecutorSettings {
   #[must_use]
   pub const fn with_parallelism_max(mut self, max: usize) -> Self {
     self.parallelism_max = Some(max);
+    self
+  }
+
+  /// Sets `fork-join-executor.task-peeking-mode`.
+  #[must_use]
+  pub const fn with_task_peeking_mode(mut self, mode: TaskPeekingMode) -> Self {
+    self.task_peeking_mode = Some(mode);
     self
   }
 
@@ -165,6 +188,41 @@ impl ExecutorSettings {
     self
   }
 
+  /// Sets `thread-pool-executor.max-pool-size-min`.
+  #[must_use]
+  pub const fn with_max_pool_size_min(mut self, min: usize) -> Self {
+    self.max_pool_size_min = Some(min);
+    self
+  }
+
+  /// Sets `thread-pool-executor.max-pool-size-factor`.
+  #[must_use]
+  pub const fn with_max_pool_size_factor(mut self, factor: f64) -> Self {
+    self.max_pool_size_factor = Some(factor);
+    self
+  }
+
+  /// Sets `thread-pool-executor.max-pool-size-max`.
+  #[must_use]
+  pub const fn with_max_pool_size_max(mut self, max: usize) -> Self {
+    self.max_pool_size_max = Some(max);
+    self
+  }
+
+  /// Sets `thread-pool-executor.task-queue-size` (`< 1` means unbounded).
+  #[must_use]
+  pub const fn with_task_queue_size(mut self, size: i32) -> Self {
+    self.task_queue_size = Some(size);
+    self
+  }
+
+  /// Sets `thread-pool-executor.task-queue-type`.
+  #[must_use]
+  pub const fn with_task_queue_type(mut self, queue_type: TaskQueueType) -> Self {
+    self.task_queue_type = Some(queue_type);
+    self
+  }
+
   /// Sets `throughput`.
   #[must_use]
   pub const fn with_throughput(mut self, throughput: u32) -> Self {
@@ -189,12 +247,18 @@ impl ExecutorSettings {
       parallelism_min: self.parallelism_min.or(fallback.parallelism_min),
       parallelism_factor: self.parallelism_factor.or(fallback.parallelism_factor),
       parallelism_max: self.parallelism_max.or(fallback.parallelism_max),
+      task_peeking_mode: self.task_peeking_mode.or(fallback.task_peeking_mode),
       keep_alive_time: self.keep_alive_time.or(fallback.keep_alive_time),
       allow_core_timeout: self.allow_core_timeout.or(fallback.allow_core_timeout),
       fixed_pool_size: self.fixed_pool_size.or(fallback.fixed_pool_size),
       core_pool_size_min: self.core_pool_size_min.or(fallback.core_pool_size_min),
       core_pool_size_factor: self.core_pool_size_factor.or(fallback.core_pool_size_factor),
       core_pool_size_max: self.core_pool_size_max.or(fallback.core_pool_size_max),
+      max_pool_size_min: self.max_pool_size_min.or(fallback.max_pool_size_min),
+      max_pool_size_factor: self.max_pool_size_factor.or(fallback.max_pool_size_factor),
+      max_pool_size_max: self.max_pool_size_max.or(fallback.max_pool_size_max),
+      task_queue_size: self.task_queue_size.or(fallback.task_queue_size),
+      task_queue_type: self.task_queue_type.or(fallback.task_queue_type),
       throughput: self.throughput.or(fallback.throughput),
       attempt_teamwork: self.attempt_teamwork.or(fallback.attempt_teamwork),
     }
@@ -205,8 +269,12 @@ impl ExecutorSettings {
   pub const fn has_executor_overrides(&self) -> bool {
     self.executor.is_some()
       || self.has_parallelism()
+      || self.task_peeking_mode.is_some()
       || self.fixed_pool_size.is_some()
       || self.has_core_bounds()
+      || self.has_max_bounds()
+      || self.task_queue_size.is_some()
+      || self.task_queue_type.is_some()
       || self.keep_alive_time.is_some()
       || self.allow_core_timeout.is_some()
   }
@@ -217,6 +285,10 @@ impl ExecutorSettings {
 
   const fn has_core_bounds(&self) -> bool {
     self.core_pool_size_min.is_some() || self.core_pool_size_factor.is_some() || self.core_pool_size_max.is_some()
+  }
+
+  const fn has_max_bounds(&self) -> bool {
+    self.max_pool_size_min.is_some() || self.max_pool_size_factor.is_some() || self.max_pool_size_max.is_some()
   }
 
   /// Returns the number of threads of a `fork-join-executor`, which `scaled`
@@ -255,6 +327,38 @@ impl ExecutorSettings {
       )),
     }
   }
+
+  /// Returns the maximum number of threads of a `thread-pool-executor`: its
+  /// `fixed-pool-size`, or what `scaled` computes from the `max-pool-size` keys
+  /// when that is `off` or not set (`AbstractDispatcher.scala:582-593`,
+  /// `reference.conf:560-571`).
+  ///
+  /// Returns `None` when `self` names another executor, or names none and has none
+  /// of these keys. The factory then keeps its own number.
+  #[must_use]
+  pub fn resolve_max_pool_size(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<usize> {
+    match CoreSizeSource::select(self.executor, self.fixed_pool_size, self.has_max_bounds()) {
+      | CoreSizeSource::Factory => None,
+      | CoreSizeSource::Fixed(threads) => Some(threads),
+      | CoreSizeSource::Bounds => Some(scaled(
+        self.max_pool_size_min.unwrap_or(DEFAULT_THREAD_POOL_MIN),
+        self.max_pool_size_factor.unwrap_or(DEFAULT_THREAD_POOL_FACTOR),
+        self.max_pool_size_max.unwrap_or(DEFAULT_THREAD_POOL_MAX),
+      )),
+    }
+  }
+
+  /// Returns the resolved `task-queue-size` of a `thread-pool-executor`:
+  /// `Some(Some(cap))` for a positive bounded capacity, `Some(None)` for `< 1`
+  /// (unbounded, `reference.conf:574`), or `None` when unset or when another
+  /// executor is named (`AbstractDispatcher.scala:567-578`).
+  #[must_use]
+  pub fn resolve_task_queue_size(&self) -> Option<Option<NonZeroUsize>> {
+    if matches!(self.executor, Some(ExecutorKind::Default | ExecutorKind::ForkJoin)) {
+      return None;
+    }
+    self.task_queue_size.map(|size| usize::try_from(size).ok().and_then(NonZeroUsize::new))
+  }
 }
 
 impl PartialEq for ExecutorSettings {
@@ -264,12 +368,18 @@ impl PartialEq for ExecutorSettings {
       && self.parallelism_min == other.parallelism_min
       && f64_eq(self.parallelism_factor, other.parallelism_factor)
       && self.parallelism_max == other.parallelism_max
+      && self.task_peeking_mode == other.task_peeking_mode
       && self.keep_alive_time == other.keep_alive_time
       && self.allow_core_timeout == other.allow_core_timeout
       && self.fixed_pool_size == other.fixed_pool_size
       && self.core_pool_size_min == other.core_pool_size_min
       && f64_eq(self.core_pool_size_factor, other.core_pool_size_factor)
       && self.core_pool_size_max == other.core_pool_size_max
+      && self.max_pool_size_min == other.max_pool_size_min
+      && f64_eq(self.max_pool_size_factor, other.max_pool_size_factor)
+      && self.max_pool_size_max == other.max_pool_size_max
+      && self.task_queue_size == other.task_queue_size
+      && self.task_queue_type == other.task_queue_type
       && self.throughput == other.throughput
       && self.attempt_teamwork == other.attempt_teamwork
   }

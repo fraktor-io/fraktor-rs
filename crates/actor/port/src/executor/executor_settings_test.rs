@@ -16,10 +16,9 @@
 
 //! Unit tests for the merge of executor settings and for the sizes they give.
 
-use core::num::NonZeroUsize;
-use core::time::Duration;
+use core::{num::NonZeroUsize, time::Duration};
 
-use super::{ExecutorKind, ExecutorSettings, FixedPoolSize};
+use super::{ExecutorKind, ExecutorSettings, FixedPoolSize, TaskPeekingMode, TaskQueueType};
 
 const LIFE: ExecutorSettings =
   ExecutorSettings::empty().with_keep_alive_time(Duration::from_secs(5)).with_allow_core_timeout(false);
@@ -164,4 +163,23 @@ fn each_setting_of_a_section_goes_ahead_of_the_fallback() {
   let expected = own.with_allow_core_timeout(false).with_core_pool_size_max(4);
   assert_eq!(own.with_fallback(fallback), expected);
   assert_eq!(ExecutorSettings::empty().with_fallback(fallback), fallback);
+}
+
+#[test]
+fn bounded_queue_and_max_pool_size_settings_resolve_and_merge() {
+  let settings = ExecutorSettings::empty()
+    .with_executor(ExecutorKind::ThreadPool)
+    .with_max_pool_size_min(2)
+    .with_max_pool_size_max(4)
+    .with_task_queue_size(10)
+    .with_task_queue_type(TaskQueueType::Array)
+    .with_task_peeking_mode(TaskPeekingMode::Lifo);
+  assert!(settings.has_executor_overrides());
+  assert_eq!(settings.resolve_max_pool_size(|min, _, _| min), Some(2));
+  assert_eq!(settings.resolve_task_queue_size(), Some(NonZeroUsize::new(10)));
+
+  let unbounded = ExecutorSettings::empty().with_task_queue_size(-1);
+  assert_eq!(unbounded.resolve_task_queue_size(), Some(None));
+  assert_eq!(unbounded.with_fallback(settings).task_queue_size, Some(-1));
+  assert_eq!(unbounded.with_fallback(settings).task_queue_type, Some(TaskQueueType::Array));
 }

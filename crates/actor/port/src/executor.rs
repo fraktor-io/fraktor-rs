@@ -21,7 +21,11 @@ mod core_size_source;
 mod executor_kind;
 mod executor_settings;
 mod fixed_pool_size;
+mod task_peeking_mode;
+mod task_queue_type;
 
 pub use executor_kind::ExecutorKind;
 pub use executor_settings::ExecutorSettings;
 pub use fixed_pool_size::FixedPoolSize;
+pub use task_peeking_mode::TaskPeekingMode;
+pub use task_queue_type::TaskQueueType;
