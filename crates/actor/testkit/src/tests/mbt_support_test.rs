@@ -33,7 +33,7 @@ use std::{
 };
 
 use quint_connect::{
-  runner::{run_test, Config, RunConfig},
+  runner::{run_test, Config, RunConfig, TestConfig},
   Driver, Result, State, Step,
 };
 use serde::{Deserialize, Deserializer};
@@ -61,6 +61,48 @@ pub(crate) fn run_mbt<D: Driver>(
     },
   };
   run_test(driver, config)
+}
+
+/// The traces of a spec that [`replay_mbt`] plays.
+#[derive(Clone, Copy)]
+pub(crate) enum Traces<'a> {
+  /// `samples` random walks from `seed`, of at most `steps` steps of the action
+  /// `step` of the module `main`.
+  Walks { main: &'a str, step: &'a str, seed: &'a str, samples: usize, steps: usize },
+  /// The run `run` of the module `main`, once. The run takes no
+  /// nondeterministic pick, so its seed does not matter.
+  Run { main: &'a str, run: &'a str },
+}
+
+/// Replays `traces` of `spec` against `driver`. With `edits`, the traces are
+/// those of a broken version, a [`Mutant`] of the spec.
+pub(crate) fn replay_mbt<D: Driver>(spec: &str, edits: &[(&str, &str)], traces: Traces<'_>, driver: D) -> Result {
+  let (main, name) = match traces {
+    | Traces::Walks { main, step, .. } => (main, step),
+    | Traces::Run { main, run } => (main, run),
+  };
+  let mutant = (!edits.is_empty()).then(|| Mutant::with_edits(name, spec, edits));
+  let spec = String::from(mutant.as_ref().map_or(spec, Mutant::spec));
+  let (test_name, main) = (format!("{main}::{name}"), Some(String::from(main)));
+  match traces {
+    | Traces::Walks { step, seed, samples, steps, .. } => {
+      let gen_config = RunConfig {
+        spec,
+        main,
+        init: None,
+        step: Some(String::from(step)),
+        max_samples: Some(samples),
+        max_steps: Some(steps),
+        seed: String::from(seed),
+      };
+      run_test(driver, Config { test_name, gen_config })
+    },
+    | Traces::Run { run, .. } => {
+      let gen_config =
+        TestConfig { spec, main, test: String::from(run), max_samples: Some(1), seed: String::from("0x1") };
+      run_test(driver, Config { test_name, gen_config })
+    },
+  }
 }
 
 struct TempDir {
@@ -110,12 +152,21 @@ pub(crate) struct Mutant {
 impl Mutant {
   /// Copies `spec` with its only occurrence of `from` replaced by `to`.
   pub(crate) fn new(name: &str, spec: &str, from: &str, to: &str) -> Self {
-    let text = fs::read_to_string(spec).expect("read the spec");
-    assert_eq!(text.matches(from).count(), 1, "the mutation `{name}` names one place in {spec}");
+    Self::with_edits(name, spec, &[(from, to)])
+  }
+
+  /// Copies `spec` with the only occurrence of the first text of each edit
+  /// replaced by the second.
+  pub(crate) fn with_edits(name: &str, spec: &str, edits: &[(&str, &str)]) -> Self {
+    let mut text = fs::read_to_string(spec).expect("read the spec");
+    for (from, to) in edits {
+      assert_eq!(text.matches(from).count(), 1, "the mutation `{name}` names one place in {spec}");
+      text = text.replace(from, to);
+    }
     let dir = TempDir::new(&format!("fraktor-testkit-mbt-{name}"));
     let file = PathBuf::from(spec).file_name().map(PathBuf::from).expect("the spec names a file");
     let spec = dir.path().join(file);
-    fs::write(&spec, text.replace(from, to)).expect("write the mutant");
+    fs::write(&spec, text).expect("write the mutant");
     Self { _dir: dir, spec }
   }
 
@@ -140,7 +191,9 @@ struct Divergence {
 }
 
 pub(super) struct RejectionExpectation<'a, S> {
-  pub(super) at: Option<&'a str>,
+  /// Every failing trace first differs after one of these actions. An empty
+  /// list allows every action.
+  pub(super) at: &'a [&'a str],
   pub(super) differs: fn(&S, &S) -> bool,
   pub(super) is_trace_start: fn(&Step) -> bool,
   pub(super) expected_traces: Option<usize>,
@@ -199,11 +252,11 @@ impl<S> Observation<S> {
   fn verdict(
     &self,
     name: &str,
-    at: Option<&str>,
+    at: &[&str],
     expected_traces: Option<usize>,
     replay_result: Result,
   ) -> result::Result<(), String> {
-    let expected_at = at.map_or_else(String::new, |action| format!(" after {action}"));
+    let expected_at = if at.is_empty() { String::new() } else { format!(" after {}", at.join(" or ")) };
     if let Err(error) = replay_result {
       return Err(format!("{name}: expected a rejection{expected_at}, got replay error `{error:#}`"));
     }
@@ -224,7 +277,10 @@ impl<S> Observation<S> {
     let mut unexpected: Vec<String> = self
       .divergences
       .iter()
-      .filter(|divergence| !(at.is_none_or(|action| divergence.action == action) && divergence.expected))
+      .filter(|divergence| {
+        let allowed = at.is_empty() || at.contains(&divergence.action.as_str());
+        !(allowed && divergence.expected)
+      })
       .map(|divergence| {
         format!(
           "after {}\nmodel: {}\nimplementation: {}",
@@ -323,8 +379,19 @@ pub(crate) fn assert_rejected_as_named<D: Driver>(
   differs: fn(&D::State, &D::State) -> bool,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) {
-  let expectation =
-    RejectionExpectation { at: None, differs, is_trace_start: default_trace_start, expected_traces: None };
+  assert_rejected_at(name, driver, &[], differs, replay);
+}
+
+/// [`assert_rejected_as_named`] where the first difference also comes after one
+/// of the actions `at`.
+pub(crate) fn assert_rejected_at<D: Driver>(
+  name: &str,
+  driver: D,
+  at: &[&str],
+  differs: fn(&D::State, &D::State) -> bool,
+  replay: impl FnOnce(ObservedDriver<D>) -> Result,
+) {
+  let expectation = RejectionExpectation { at, differs, is_trace_start: default_trace_start, expected_traces: None };
   assert_rejected_with_expectation(name, driver, expectation, replay);
 }
 
@@ -339,7 +406,7 @@ pub(crate) fn assert_rejected_as_named_with_start<D: Driver>(
   expected_traces: Option<usize>,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) {
-  let expectation = RejectionExpectation { at: None, differs, is_trace_start, expected_traces };
+  let expectation = RejectionExpectation { at: &[], differs, is_trace_start, expected_traces };
   assert_rejected_with_expectation(name, driver, expectation, replay);
 }
 

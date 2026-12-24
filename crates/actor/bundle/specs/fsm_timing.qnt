@@ -2267,3 +2267,172 @@ module fsm_timing {
       .then(bugWhenUnhandledIgnored)
       .expect(unhandledDispatch == "default" and not(unhandledMatchesInstalledHandler) and not(invariant))
 }
+
+// The runs that the replays on a real machine play
+// (`crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs` and
+// `fsm_timing_clock_mbt_test.rs`). `quint test` does not record which action a
+// step takes, so `act` leaves it in `command` with its arguments, under the
+// names that `quint run --mbt` gives them in a walk of `fsm_timing::step`. The
+// run of the same name with `Test` in `fsm_timing` says what each one shows.
+module fsm_timing_replay {
+  import fsm_timing.*
+
+  type Move = { kind: TransitionKind, target: int, ov: TimeoutOverride }
+  type Received = { i: int, kind: TransitionKind, target: int, ov: TimeoutOverride }
+  type Command =
+    | Init
+    | InitWithTick({ tickMs: int })
+    | InitWithState({ initialState: int, ov: TimeoutOverride })
+    | ReceiveOrdinary(Move)
+    | ReceiveOrdinaryReplying(Move)
+    | ReceiveStop
+    | ReceiveStopReplying
+    | ReplaceWhenUnhandled({ handler: UnhandledHandler })
+    | ReceiveUnhandled({ unhandledEv: UnhandledEvent })
+    | StartNamedTimer({ name: str, repeat: bool })
+    | NamedTimerDue({ name: str })
+    | StateTimerDue
+    | ReceiveNamedMark(Received)
+    | ReceiveStateMark(Received)
+    | StopActor
+    | RestartActor
+    | StartTimedPoisonPill({ name: str, delayMs: int })
+    | StartZeroRepeat({ name: str, mode: RepeatMode })
+    | CancelInFailingHandler({ name: str, site: CancelSite })
+    | AdvanceTimedClock({ nowMs: int })
+    | SetStateTimed({ target: int, ov: TimeoutOverride, delayMs: int })
+
+  var command: Command
+
+  action act(does: Command): bool = all {
+    command' = does,
+    match does {
+      | Init => init
+      | InitWithTick(c) => initWithTick(c.tickMs)
+      | InitWithState(c) => initWithState(c.initialState, c.ov)
+      | ReceiveOrdinary(c) => receiveOrdinary(c.kind, c.target, c.ov)
+      | ReceiveOrdinaryReplying(c) => receiveOrdinaryReplying(c.kind, c.target, c.ov, [1, 2])
+      | ReceiveStop => receiveStop
+      | ReceiveStopReplying => receiveStopReplying(Normal, [1, 2])
+      | ReplaceWhenUnhandled(c) => replaceWhenUnhandled(c.handler)
+      | ReceiveUnhandled(c) => receiveUnhandled(c.unhandledEv)
+      | StartNamedTimer(c) => startNamedTimer(c.name, c.repeat)
+      | NamedTimerDue(c) => namedTimerDue(c.name)
+      | StateTimerDue => stateTimerDue
+      | ReceiveNamedMark(c) => receiveNamedMark(namedMarks[c.i], c.kind, c.target, c.ov)
+      | ReceiveStateMark(c) => receiveStateMark(stateMarks[c.i], c.kind, c.target, c.ov)
+      | StopActor => stopActor
+      | RestartActor => restartActor
+      | StartTimedPoisonPill(c) => startTimedPoisonPill(c.name, c.delayMs)
+      | StartZeroRepeat(c) => startZeroRepeat(c.name, c.mode)
+      | CancelInFailingHandler(c) => cancelInFailingHandler(c.name, c.site)
+      | AdvanceTimedClock(c) => advanceTimedClock(c.nowMs)
+      | SetStateTimed(c) => setStateTimed(c.target, c.ov, c.delayMs)
+    },
+  }
+
+  action goes(target: int, ov: TimeoutOverride): bool = act(ReceiveOrdinary({ kind: Goto, target: target, ov: ov }))
+  action arms(target: int, delayMs: int): bool =
+    act(SetStateTimed({ target: target, ov: OverrideAfter, delayMs: delayMs }))
+  action pill(name: str, delayMs: int): bool = act(StartTimedPoisonPill({ name: name, delayMs: delayMs }))
+  action clockTo(nowMs: int): bool = act(AdvanceTimedClock({ nowMs: nowMs }))
+
+  run recordedReasonKeepsTimer =
+    act(Init)
+      .then(goes(SNonExistent, NoOverride))
+      .then(act(StartNamedTimer({ name: "a", repeat: true })))
+      .then(goes(SNonExistent, NoOverride))
+
+  run recordedReasonKeepsTimerUntilItFires =
+    recordedReasonKeepsTimer
+      .then(act(NamedTimerDue({ name: "a" })))
+      .then(act(ReceiveNamedMark({ i: 0, kind: Goto, target: SWithTimeoutA, ov: NoOverride })))
+
+  run fsmStateStopRecordsNormal =
+    act(Init)
+      .then(goes(SWithTimeoutA, NoOverride))
+      .then(act(StartNamedTimer({ name: "a", repeat: true })))
+      .then(act(ReceiveStop))
+
+  run restartAcceptsPriorStateMarkInUnarmedState =
+    act(Init)
+      .then(goes(SWithTimeoutA, NoOverride))
+      .then(act(StateTimerDue))
+      .then(act(RestartActor))
+      .then(goes(SNoTimeout, NoOverride))
+      .then(act(ReceiveStateMark({ i: 0, kind: Goto, target: SWithTimeoutB, ov: OverrideInfinite })))
+
+  run stopKeepsStateTimerSlot = act(Init).then(goes(SWithTimeoutA, NoOverride)).then(act(StopActor))
+
+  run namedPayloadOnlyAtMachine =
+    act(Init)
+      .then(act(StartNamedTimer({ name: "a", repeat: false })))
+      .then(act(NamedTimerDue({ name: "a" })))
+      .then(act(ReceiveNamedMark({ i: 0, kind: Stay, target: SNoTimeout, ov: NoOverride })))
+
+  run initializeArms = act(InitWithState({ initialState: SWithTimeoutA, ov: NoOverride }))
+
+  run initializeArmsDefaultTimeout =
+    initializeArms
+      .then(act(StateTimerDue))
+      .then(act(ReceiveStateMark({ i: 0, kind: Goto, target: SNoTimeout, ov: NoOverride })))
+
+  run initializeOnMissingStateArmsNothing = act(InitWithState({ initialState: SNonExistent, ov: NoOverride }))
+
+  run replyingOnStopDeliversBeforeTerminate =
+    act(Init).then(goes(SWithTimeoutA, NoOverride)).then(act(ReceiveStopReplying))
+
+  run replyingOnMissingStateDeliversNothing =
+    act(Init).then(act(ReceiveOrdinaryReplying({ kind: Goto, target: SNonExistent, ov: NoOverride })))
+
+  run whenUnhandledReplacementOverwritesPrevious =
+    act(Init)
+      .then(act(ReplaceWhenUnhandled({ handler: CustomUnhandledA })))
+      .then(act(ReceiveUnhandled({ unhandledEv: UnhandledEventA })))
+      .then(act(ReplaceWhenUnhandled({ handler: CustomUnhandledB })))
+      .then(act(ReceiveUnhandled({ unhandledEv: UnhandledEventA })))
+      .then(act(ReceiveUnhandled({ unhandledEv: UnhandledEventB })))
+      .then(act(RestartActor))
+      .then(act(ReceiveUnhandled({ unhandledEv: UnhandledEventB })))
+
+  run cancelBeforePanicDoesNotDeliver =
+    act(Init)
+      .then(pill("a", 50))
+      .then(act(CancelInFailingHandler({ name: "a", site: ReceiveHandler })))
+      .then(clockTo(60))
+
+  run cancelFromFailingTestTransitionDoesNotDeliver =
+    act(Init)
+      .then(pill("a", 50))
+      .then(act(CancelInFailingHandler({ name: "a", site: TestTransition })))
+      .then(clockTo(60))
+
+  run zeroFixedDelayCancelsOldReservation =
+    act(Init).then(pill("a", 50)).then(act(StartZeroRepeat({ name: "a", mode: FixedDelay }))).then(clockTo(60))
+
+  run zeroFixedRateCancelsOldReservation =
+    act(Init).then(pill("a", 50)).then(act(StartZeroRepeat({ name: "a", mode: FixedRate }))).then(clockTo(60))
+
+  run namedDelayLimit(start: Command, tickMs: int): bool =
+    act(start)
+      .then(pill("b", delayLimitMs(tickMs) + tickMs))
+      .then(pill("a", delayLimitMs(tickMs)))
+      .then(clockTo(delayLimitMs(tickMs) - tickMs))
+      .then(clockTo(delayLimitMs(tickMs)))
+
+  run defaultTickNamedDelayLimit = namedDelayLimit(Init, DefaultTickMs)
+  run configuredTickNamedDelayLimit = namedDelayLimit(InitWithTick({ tickMs: CustomTickMs }), CustomTickMs)
+
+  run stateDeadlineRefusedAfterTransition =
+    act(InitWithTick({ tickMs: CustomTickMs }))
+      .then(arms(SNonExistent, delayLimitMs(CustomTickMs) + CustomTickMs))
+      .then(arms(SWithTimeoutA, delayLimitMs(CustomTickMs) + CustomTickMs))
+
+  run stateDeadlineCheckedAfterTransition =
+    stateDeadlineRefusedAfterTransition.then(arms(SWithTimeoutB, delayLimitMs(CustomTickMs)))
+
+  run infiniteTimeoutSkipsDelayCheck =
+    act(InitWithTick({ tickMs: CustomTickMs }))
+      .then(act(SetStateTimed({ target: SWithTimeoutA, ov: OverrideInfinite, delayMs: 0 })))
+      .then(goes(SWithTimeoutB, OverrideInfinite))
+}

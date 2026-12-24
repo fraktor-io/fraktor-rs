@@ -1,15 +1,13 @@
 {
   "spec": "crates/actor/bundle/specs/fsm_timer_boundaries.qnt",
-  "source": "crates/actor/bundle/tests/fsm_timing_mbt_test.rs",
-  "package": "fraktor-actor",
-  "target": "fsm_timing_mbt_test",
-  "test": "fsm_timer_boundaries_reject_pekko_mutants",
-  "job": "check",
-  "step": "cargo test",
-  "fixture": "crates/actor/bundle/tests/fsm_timer_boundary_traces.json",
-  "generator": "scripts/fsm_timer_boundary_traces.py",
+  "source": "crates/actor/testkit/src/test_fsm_ref/fsm_timer_boundaries_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
   "role": "negative",
-  "mode": "fixture"
+  "test": "test_fsm_ref::fsm_timer_boundaries_mbt_test::fsm_timer_boundaries_rejects_each_broken_step"
 }

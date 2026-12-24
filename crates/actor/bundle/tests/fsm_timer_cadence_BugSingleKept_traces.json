@@ -1,3 +1,0 @@
-{
-"singleTimerLeavesTheTableTest":[{"action":"init","w":{"now":0,"delivered":0,"active":false}},{"action":"startSingleTimer","w":{"now":0,"delivered":0,"active":true}},{"action":"fireTimer","w":{"now":2,"delivered":1,"active":true}}]
-}

@@ -9,9 +9,9 @@
     "operation": "単発と反復を開始する各 run で仮想時計を二つの期限に進める。",
     "observation": "タイマー表、予約、ペイロードを処理した FSM が見た送信元を照合する。",
     "pending": {
-      "reach": "登録済みの Rust 再生が正の run を実行する。CI ジョブは未公開。",
+      "reach": "登録済みの Rust 再生が step を seed 0x2474、200 本、最大 12 段の乱択で実行し、仕様のすべての手を取ったことを検査する。CI ジョブは未公開。",
       "quint": "specs/requirements/fsm/evidence-2474.md の手順で bugSingleStaysInTableTest、bugSingleFiresTwiceTest、bugRepeatLeavesTableTest、bugNamedInheritsSenderTest が破る不変条件を検査する。CI ジョブは未公開。",
-      "rust": "対応する mutants の再生が、同じ操作の観測差で変異を退ける。CI ジョブは未公開。"
+      "rust": "再生 fsm-timer-boundaries-mutants が、仕様の壊れた手順（stepSingleTable から stepStopState まで）を観測差で退ける。CI ジョブは未公開。"
     }
   }
 }

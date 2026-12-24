@@ -9,8 +9,7 @@
     "operation": "10 ms の系で、上限を 1 tick 超えるタイマーと上限ちょうどのタイマーを開始する",
     "observation": "上限超過は tooFar で失敗して表に載らず、上限ちょうどの PoisonPill は期限に届く",
     "reach": {
-      "fixture_key": "timer_boundaries",
-      "detail": "defaultTickNamedDelayLimitTest の開始 2 回と期限前後の生存状態を照合した",
+      "detail": "defaultTickNamedDelayLimitTest の開始 2 回と期限前後の生存状態を照合した（固定トレースから再生していた版の job の記録）",
       "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
     },
     "quint": {
@@ -23,8 +22,7 @@
     "rust": {
       "target": "bug-362",
       "replay": "fsm-timing-boundary-mutants",
-      "fixture_key": "timer_boundaries",
-      "detail": "startTimedPoisonPill で M38 は成功して名前 b を表に残すが、実装は tooFar で失敗して表は空になる",
+      "detail": "startTimedPoisonPill で M38 は成功して名前 b を表に残すが、実装は tooFar で失敗して表は空になる（固定トレースから再生していた版の job の記録）",
       "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
     },
     "before_fix": {

@@ -20,6 +20,21 @@
 
 mod test_fsm_ref_impl;
 
+#[cfg(test)]
+mod fsm_timer_boundaries_mbt_test;
+#[cfg(test)]
+mod fsm_timer_cadence_mbt_test;
+#[cfg(test)]
+mod fsm_timing_clock_mbt_test;
+#[cfg(test)]
+mod fsm_timing_mbt_test;
+#[cfg(test)]
+mod held_scheduler_test;
+#[cfg(test)]
+mod test_fsm_ref_mbt_test;
+#[cfg(test)]
+mod traced_system_test;
+
 use core::marker::PhantomData;
 use core::time::Duration;
 

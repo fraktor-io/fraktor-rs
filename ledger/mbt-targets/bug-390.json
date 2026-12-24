@@ -8,13 +8,10 @@
   "evidence": {
     "operation": "状態9の機械に set_state(Some(1)) を呼び、続けて名前を省いて上限を超える期限で set_state を呼ぶ",
     "observation": "1本目で状態1へ移り、2本目は状態1へ遷移してから panic する",
-    "reach": {
-      "fixture_key": "runs"
-    },
     "pending": {
-      "reach": "再生 test-fsm-ref-runs の fixture の `runs` が setStateFromAStateWithoutFunctionTest の形を本物の機械で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "reach": "再生 test-fsm-ref-runs が test_fsm_ref_replay の replayStep を seed 0x181、200 本、最大 25 段の乱択で TestFsmRef に再生し、状態9から始まる機械も含めて、移る set_state と、移ってから panic する set_state の手を取ったことを検査する。手元の cargo test で通したが、CI の記録はまだない",
       "quint": "bug action の bugQueueSetState・bugProcessSetState を使う bugQueuedSetStateTest が、不変条件 callerPanicMatchesMove を破ることを expect(not(...)) で示す。CI の記録はまだない",
-      "rust": "再生 test-fsm-ref-before-fixes が fixture の `runs` を退ける。fixture の `runs` の bug_queued_set_state を、1本目の段で、bug の形はスナップショットが9のままと期待し、機械は状態1へ移っている食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "rust": "再生 test-fsm-ref-before-fixes が queuedStep の乱択を退ける。bugQueueSetState の段で、bug の形はスナップショットが前の状態のままと期待し、機械は呼んだ側で移り終えている。手元の cargo test で通したが、CI の記録はまだない",
       "before_fix": "修正前（#474 の前）の set_state は制御メッセージを送り、遷移先と panic の判定を非同期のスナップショットで決めた（#390 の本文）。bug action はこの形を写す。修正前のコミットでの実行はしていない"
     }
   }

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/fsm_timing.qnt",
+  "source": "crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "fsm-timing-stop-reason-mutants"
+  ],
+  "test": "test_fsm_ref::fsm_timing_mbt_test::fsm_timing_replays_stop_reasons"
+}

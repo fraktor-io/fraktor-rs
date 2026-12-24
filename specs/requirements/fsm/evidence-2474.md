@@ -1,6 +1,6 @@
 # FSM verification for #2474
 
-The [requirements ledger](links.yaml) links each scenario to its Quint runs and Rust replays. Rust replays the correct runs. For negative controls, it performs the same operations and checks where the first observation differs from the value the mutant specifies.
+The [requirements ledger](links.yaml) links each scenario to its Quint runs and Rust replays. Rust replays runs and random walks of the correct model. For negative controls, it performs the same operations and checks where the first observation differs from the value the mutant specifies.
 
 ## Full verification and negative controls
 

@@ -312,14 +312,6 @@ mbt-replays/forward-trace-unpinned-ref-allowed.json
 mbt-replays/forward-trace.json
 mbt-replays/frequency-list-mutants.json
 mbt-replays/frequency-list.json
-mbt-replays/fsm-timer-boundaries-mutants.json
-mbt-replays/fsm-timer-boundaries.json
-mbt-replays/fsm-timer-cadence-mutants.json
-mbt-replays/fsm-timer-cadence.json
-mbt-replays/fsm-timing-before-fixes.json
-mbt-replays/fsm-timing-boundaries.json
-mbt-replays/fsm-timing-boundary-mutants.json
-mbt-replays/fsm-timing-fix-runs.json
 mbt-replays/gha-expr-negative.json
 mbt-replays/gha-expr.json
 mbt-replays/guardian-delivery-mutants.json
@@ -946,12 +938,8 @@ mbt-replays/test-actor-ref-held-mutants.json
 mbt-replays/test-actor-ref-held.json
 mbt-replays/test-actor-ref-mutants.json
 mbt-replays/test-actor-ref.json
-mbt-replays/test-fsm-ref-before-fixes.json
 mbt-replays/test-fsm-ref-decision-mutants.json
 mbt-replays/test-fsm-ref-decision.json
-mbt-replays/test-fsm-ref-mutants.json
-mbt-replays/test-fsm-ref-runs.json
-mbt-replays/test-fsm-ref.json
 mbt-replays/test-probe-poison-pill-mutants.json
 mbt-replays/test-probe-poison-pill-sender-mutants.json
 mbt-replays/test-probe-poison-pill.json

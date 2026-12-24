@@ -34,10 +34,7 @@ REQUIRED = (
     "scripts/termination_callback_end_traces.py --check",
     "scripts/test_fsm_ref_decision_fixtures.py --check",
     "scripts/test_fsm_ref_receive_traces.py --check",
-    "scripts/fsm_timing_traces.py --check",
     "tools/xtask/draft-ready/generate.sh --check",
-    "scripts/fsm_timer_boundary_traces.py --check",
-    "scripts/test_fsm_ref_traces.py --check",
 )
 
 
@@ -77,7 +74,7 @@ class FixtureShards(unittest.TestCase):
         checks = quint_fixture_checks.CHECKS
         shards = quint_fixture_checks.SHARDS
         dropped = checks[:-1]
-        self.assertEqual(coverage(dropped, shards), (["scripts/test_fsm_ref_traces.py --check"], []))
+        self.assertEqual(coverage(dropped, shards), (["tools/xtask/draft-ready/generate.sh --check"], []))
         repeated = (*checks, (1, checks[0][1]))
         self.assertEqual(coverage(repeated, shards), ([], [" ".join(checks[0][1])]))
         half = tuple(entry for entry in checks if entry[1][-1] != "--shard=2/3")

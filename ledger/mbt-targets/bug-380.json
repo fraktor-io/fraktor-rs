@@ -8,13 +8,10 @@
   "evidence": {
     "operation": "状態9の機械に、遷移の手続きが単発のタイマ a を始める set_state(Some(1)) を呼ぶ",
     "observation": "呼び出しが返った直後に is_timer_active(\"a\") が真",
-    "reach": {
-      "fixture_key": "runs"
-    },
     "pending": {
-      "reach": "再生 test-fsm-ref-runs の fixture の `runs` が setStateReservesTransitionTimerTest の形を本物の機械で再生する。手元の cargo test で通したが、CI の記録はまだない",
-      "quint": "変異 transition_timer_deferred（遷移の手続きが始めたタイマを表に入れない）は、setStateReservesTransitionTimerTest の expect(invariant) で不変条件 transitionTimerIsReserved（I14）を破って落ちる。setStateStartingTimer は step に入れていないので、quint run の乱択では届かない。CI の記録はまだない",
-      "rust": "再生 test-fsm-ref-before-fixes が fixture の `runs` を退ける。fixture の `runs` の transition_timer_deferred を、setStateStartingTimer の段で、変異は表が空と期待し、機械は a を持つ食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "reach": "再生 test-fsm-ref-runs が test_fsm_ref_replay の replayStep を seed 0x181、200 本、最大 25 段の乱択で TestFsmRef に再生し、遷移の手続きがタイマーを始める set_state の手を取ったことを検査する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異 transition-timer-deferred（遷移の手続きが始めたタイマを表に入れない）は、setStateReservesTransitionTimerTest の expect(invariant) で不変条件 transitionTimerIsReserved（I14）を破って落ちる。setStateStartingTimer は step に入れていないので、quint run の乱択では届かない。CI の記録はまだない",
+      "rust": "再生 test-fsm-ref-before-fixes が変異 transition-timer-deferred を退ける。setStateStartingTimer の段で、変異は表にタイマーが無いと期待し、機械は持っている。手元の cargo test で通したが、CI の記録はまだない",
       "before_fix": "修正前（#474 の前）の FsmControl::SetState は on_transition_with_view が張ったタイマを pending_ops に積むだけで、次のメッセージまで届けなかった（#380 の本文）。変異はこの形を写す。修正前のコミットでの実行はしていない"
     }
   }
