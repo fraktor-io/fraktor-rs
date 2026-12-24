@@ -330,7 +330,8 @@ impl LazyDispatcherExecutor {
     executor
   }
 
-  /// Runs `task` on the executor, as an inhabitant until it ends, and tries
+  /// Runs `task` on the executor, as an inhabitant that keeps the dispatcher
+  /// until it ends (`taskCleanup`, `AbstractDispatcher.scala:262`), and tries
   /// once more when the executor refuses it or a concurrent `terminate()`
   /// retires the generation before acceptance (`unbatchedExecute`,
   /// `Dispatcher.executeTask`).
@@ -340,8 +341,13 @@ impl LazyDispatcherExecutor {
   /// Returns the task when the executor cannot be obtained or refuses it
   /// twice. Its inhabitant leaves when the returned task is dropped.
   pub(crate) fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    // Only the drop of the dispatcher itself finds it gone. The task is refused
+    // then, before it counts as an inhabitant that nothing would remove.
+    let Some(target) = self.this.upgrade() else {
+      return Err(RejectedExecution::new(task));
+    };
     self.attach();
-    let cleanup = TaskCleanup { target: self.this.clone() };
+    let cleanup = TaskCleanup { target };
     let invocation = Runnable::new(move || {
       let cleanup = cleanup;
       task.run();
@@ -440,14 +446,12 @@ impl Drop for LazyDispatcherExecutor {
 /// The inhabitant of a task: it leaves when the task ends, or when the task
 /// is dropped without running.
 struct TaskCleanup {
-  target: Weak<LazyDispatcherExecutor>,
+  target: Arc<LazyDispatcherExecutor>,
 }
 
 impl Drop for TaskCleanup {
   fn drop(&mut self) {
-    if let Some(target) = self.target.upgrade() {
-      target.detach();
-    }
+    self.target.detach();
   }
 }
 

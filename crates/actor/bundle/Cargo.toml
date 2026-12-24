@@ -116,6 +116,11 @@ name = "balancing_team_pool_mbt"
 path = "tests/balancing_team_pool_mbt.rs"
 required-features = ["std"]
 
+[[test]]
+name = "dispatcher_after_drop_mbt"
+path = "tests/dispatcher_after_drop_mbt.rs"
+required-features = ["std"]
+
 # Tests defining #[global_allocator] must remain standalone binaries.
 [[test]]
 name = "byte_string_input_stream_no_copy_test"

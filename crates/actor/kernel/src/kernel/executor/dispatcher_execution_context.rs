@@ -23,8 +23,6 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::time::Duration;
 
-use portable_atomic::{AtomicBool, Ordering};
-
 use super::actor_cell::ActorCell;
 use super::executor_value::ACTOR_LOG_CLASS;
 use crate::kernel::actor::logging::{Error, EventSink};
@@ -35,7 +33,7 @@ use crate::kernel::dispatch::{
 };
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, ignore_unwind};
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
+use crate::kernel::sync::{Arc, LockCell, SetOnce, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutorFactory, RejectedExecution, Runnable};
 
@@ -53,13 +51,11 @@ pub(crate) const TASK_INVOCATION_LOG_SOURCE: &str = "TaskInvocation";
 pub(crate) const EXECUTE_TASK_REJECTED_TWICE: &str = "executeTask was rejected twice!";
 
 enum ResolvedExecutor {
-  /// The default slot of the system's pools.
-  PoolDefault(Arc<ManualExecutor<ActorCell>>),
-  /// A slot of the system's pools other than the default one.
+  /// A dispatcher, whether or not its system still exists.
+  Dispatcher(Arc<LazyDispatcherExecutor>),
+  /// The executor of a pinned actor, by its slot of the system's pools.
   PoolSlot(Arc<ManualExecutor<ActorCell>>, usize),
-  /// The executor the boundary's factory makes.
-  Boundary(Arc<LazyDispatcherExecutor>),
-  /// The system that owned the pools is gone.
+  /// The system that owned the executor of a pinned actor is gone.
   Gone,
   Inline,
 }
@@ -71,12 +67,12 @@ enum ResolvedExecutor {
 ///
 /// When the system has an installed
 /// [`DispatcherPool`](crate::kernel::dispatch::pool::DispatcherPool) with a default
-/// slot, tasks are submitted to that pool's default dispatcher. Otherwise,
+/// slot, tasks are submitted to the default dispatcher of that pool. Otherwise,
 /// when the shard boundary provides a [`DispatcherExecutorFactory`], the
 /// tasks run on a [`LazyDispatcherExecutor`] of that factory. A task on a
 /// thread pool dispatcher keeps it alive while it runs. The dispatcher
-/// creates its executor on demand, including after system termination, and
-/// shuts it down once idle (#1513). On a `no_std` boundary with neither a pool
+/// creates its executor on demand, also after its system has terminated or is
+/// dropped, and shuts it down once idle (#1513, #2699). On a `no_std` boundary with neither a pool
 /// nor a factory, tasks run inline and catch panics through the execution host.
 pub(crate) struct DispatcherExecutionContext {
   pool_name: String,
@@ -87,7 +83,10 @@ pub(crate) struct DispatcherExecutionContext {
   boundary_executor: LockCell<Option<Arc<LazyDispatcherExecutor>>>,
   scheduler: WeakScheduler,
   shutdown_timeout: LockCell<Duration>,
-  pool_backed: AtomicBool,
+  /// The default dispatcher, once the system has made one with threads. The
+  /// context holds it, so that tasks still run after the system is dropped
+  /// (#2699).
+  default_dispatcher: SetOnce<Arc<LazyDispatcherExecutor>>,
   /// Live dedicated pinned execution-context dispatchers created via
   /// `on_pinned`, tracked weakly so system termination shuts them down without
   /// retaining dropped contexts or adding `DispatcherPool` slots (#154).
@@ -98,11 +97,12 @@ pub(crate) struct DispatcherExecutionContext {
 
 /// A dispatcher other than the default one, used as an execution context.
 enum Bound {
-  /// The thread pool dispatcher whose executor is this slot of the pools.
+  /// The executor of a pinned actor, which is this slot of the pools until
+  /// the actor stops.
   Slot(usize),
-  /// A dedicated single-thread lazy dispatcher for a pinned execution context
-  /// (`PinnedDispatcherConfigurator.dispatcher()`, `Dispatchers.scala:395-404`).
-  Dedicated(Arc<LazyDispatcherExecutor>),
+  /// The dispatcher itself, as a Pekko `ExecutionContext` is the
+  /// `MessageDispatcher`: it outlives its system for whoever holds it (#2699).
+  Dispatcher(Arc<LazyDispatcherExecutor>),
   /// The calling-thread dispatcher, which runs each task on the thread that
   /// hands it over (`CallingThreadDispatcher.executeTask`,
   /// `testkit/.../CallingThreadDispatcher.scala:248`).
@@ -110,9 +110,10 @@ enum Bound {
 }
 
 impl DispatcherExecutionContext {
-  /// Creates an execution context backed by `manual`'s default dispatcher
-  /// executor, or lazily by `boundary_factory` when `manual` has no pool,
-  /// whose idle executor `scheduler` times out.
+  /// Creates the execution context of the default dispatcher: the one that
+  /// [`install_default`](Self::install_default) gives, and else one that
+  /// `boundary_factory` makes executors for, whose idle executor `scheduler`
+  /// times out. `manual` has the pinned actors' executors.
   pub(crate) fn new(
     pool_name: String,
     manual: Weak<ManualExecutor<ActorCell>>,
@@ -137,7 +138,7 @@ impl DispatcherExecutionContext {
         "DispatcherExecutionContext::shutdown_timeout",
         DEFAULT_SHUTDOWN_TIMEOUT,
       ),
-      pool_backed: AtomicBool::new(false),
+      default_dispatcher: SetOnce::new(),
       pinned_executors: LockCell::new(
         SpinLockFactory.new_lock(),
         "DispatcherExecutionContext::pinned_executors",
@@ -147,14 +148,22 @@ impl DispatcherExecutionContext {
     }
   }
 
-  /// The execution context of the thread pool dispatcher whose executor is
-  /// `slot` of the system's pools, reporting failures where this one does.
+  /// The execution context of the dispatcher that is `slot` of the system's
+  /// pools, reporting failures where this one does. It holds a thread pool
+  /// dispatcher, and only names the executor of a pinned actor.
   ///
   /// Mirrors a `MessageDispatcher` used as an `ExecutionContext`
   /// (`AbstractDispatcher.scala:142, 208-218`): a task is an inhabitant of the
   /// dispatcher until it ends, and makes its executor again after a shutdown.
   pub(super) fn on_slot(&self, slot: usize) -> Self {
-    self.bound_to(Bound::Slot(slot))
+    let dispatcher = self.manual.upgrade().and_then(|manual| manual.pool()?.dispatcher(slot));
+    dispatcher.map_or_else(|| self.bound_to(Bound::Slot(slot)), |dispatcher| self.on_dispatcher(dispatcher))
+  }
+
+  /// The execution context of `dispatcher`, which it holds, reporting failures
+  /// where this one does.
+  pub(super) fn on_dispatcher(&self, dispatcher: Arc<LazyDispatcherExecutor>) -> Self {
+    self.bound_to(Bound::Dispatcher(dispatcher))
   }
 
   /// The execution context of a pinned dispatcher lookup: tasks run on the
@@ -167,7 +176,7 @@ impl DispatcherExecutionContext {
       list.retain(|entry| entry.strong_count() > 0);
       list.push(weak);
     });
-    self.bound_to(Bound::Dedicated(dispatcher))
+    self.on_dispatcher(dispatcher)
   }
 
   /// The execution context of the calling-thread dispatcher: a task runs on
@@ -195,7 +204,7 @@ impl DispatcherExecutionContext {
         "DispatcherExecutionContext::shutdown_timeout",
         DEFAULT_SHUTDOWN_TIMEOUT,
       ),
-      pool_backed: AtomicBool::new(true),
+      default_dispatcher: SetOnce::new(),
       pinned_executors: LockCell::new(
         SpinLockFactory.new_lock(),
         "DispatcherExecutionContext::pinned_executors",
@@ -218,9 +227,7 @@ impl DispatcherExecutionContext {
   /// Returns whether the system has installed threads for its default
   /// dispatcher.
   pub(super) fn has_default_pool(&self) -> bool {
-    let installed =
-      |manual: Arc<ManualExecutor<ActorCell>>| manual.pool().is_some_and(|pool| pool.has_default_executor());
-    self.pool_backed.load(Ordering::Acquire) || self.manual.upgrade().is_some_and(installed)
+    self.bound.is_some() || self.default_dispatcher.get().is_some()
   }
 
   /// Returns whether work that the caller has for this dispatcher leaves the
@@ -232,11 +239,10 @@ impl DispatcherExecutionContext {
     self.has_default_pool() || (self.boundary_factory.is_some() && self.scheduler.is_ticking_here())
   }
 
-  /// Records that the system installed a default dispatcher pool executor, so
-  /// submissions after the system shuts down or is dropped are rejected rather
-  /// than falling back to inline execution.
-  pub(crate) fn mark_pool_backed(&self) {
-    self.pool_backed.store(true, Ordering::Release);
+  /// Gives the default `dispatcher` that the system made. Tasks run on it
+  /// from now on, also after the system is dropped, and never inline.
+  pub(crate) fn install_default(&self, dispatcher: Arc<LazyDispatcherExecutor>) {
+    drop(self.default_dispatcher.set(Box::new(dispatcher)));
   }
 
   /// Sets the `shutdown-timeout` of the boundary executor the context makes,
@@ -277,25 +283,19 @@ impl DispatcherExecutionContext {
           | None => ResolvedExecutor::Gone,
         };
       },
-      | Some(Bound::Dedicated(dispatcher)) => return ResolvedExecutor::Boundary(Arc::clone(dispatcher)),
+      | Some(Bound::Dispatcher(dispatcher)) => return ResolvedExecutor::Dispatcher(Arc::clone(dispatcher)),
       | Some(Bound::CallingThread) => return ResolvedExecutor::Inline,
       | None => {},
     }
-    if let Some(manual) = self.manual.upgrade() {
-      if manual.pool().is_some_and(|pool| pool.has_default_executor()) {
-        self.pool_backed.store(true, Ordering::Release);
-        return ResolvedExecutor::PoolDefault(manual);
-      }
-    }
-    if self.pool_backed.load(Ordering::Acquire) {
-      return ResolvedExecutor::Gone;
+    if let Some(dispatcher) = self.default_dispatcher.get() {
+      return ResolvedExecutor::Dispatcher(Arc::clone(dispatcher));
     }
     let Some(factory) = self.boundary_factory.as_ref() else {
       return ResolvedExecutor::Inline;
     };
     let existing = self.boundary_executor.with(|slot| slot.as_ref().map(Arc::clone));
     if let Some(dispatcher) = existing {
-      return ResolvedExecutor::Boundary(dispatcher);
+      return ResolvedExecutor::Dispatcher(dispatcher);
     }
     let made = LazyDispatcherExecutor::new(
       self.pool_name.clone(),
@@ -311,21 +311,15 @@ impl DispatcherExecutionContext {
       },
     });
     drop(spare);
-    ResolvedExecutor::Boundary(chosen)
+    ResolvedExecutor::Dispatcher(chosen)
   }
 
   /// Wraps `task` as `TaskInvocation.run` does (`AbstractDispatcher.scala:58-63`):
-  /// a panic is logged and goes no further. `keep_alive` is released once the task
-  /// has ended.
-  pub(super) fn invocation(
-    &self,
-    task: Box<dyn FnOnce() + Send>,
-    keep_alive: Option<Arc<LazyDispatcherExecutor>>,
-  ) -> Runnable {
+  /// a panic is logged and goes no further.
+  pub(super) fn invocation(&self, task: Box<dyn FnOnce() + Send>) -> Runnable {
     let event_stream = Arc::clone(&self.event_stream);
     let event_sink = Arc::clone(&self.event_sink);
     Runnable::new(move || {
-      let keep_alive = keep_alive;
       if let Err(payload) = catch_unwind(task) {
         let (cause_type, message) = describe_panic_payload(payload.as_ref());
         // `TaskInvocation.run` logs `e.getMessage`, which is also the cause's
@@ -340,7 +334,6 @@ impl DispatcherExecutionContext {
         .with_captured_cause(ErrorCause::from_payload(payload));
         publish_error(&event_stream, &event_sink, error);
       }
-      drop(keep_alive);
     })
   }
 
@@ -356,21 +349,13 @@ impl DispatcherExecutionContext {
 impl TaskExecutor for DispatcherExecutionContext {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
     let resolved = self.resolve_executor();
-    let keep_alive = match (&self.bound, &resolved) {
-      | (Some(Bound::Dedicated(_)), ResolvedExecutor::Boundary(dispatcher)) => Some(Arc::clone(dispatcher)),
-      | _ => None,
-    };
-    let invocation = self.invocation(task, keep_alive);
+    let invocation = self.invocation(task);
     let refused = match resolved {
-      | ResolvedExecutor::PoolDefault(manual) => match manual.pool() {
-        | Some(pool) => pool.execute_default(invocation).err(),
-        | None => None,
-      },
       | ResolvedExecutor::PoolSlot(manual, slot) => match manual.pool() {
         | Some(pool) => pool.execute_on(slot, invocation).err(),
         | None => None,
       },
-      | ResolvedExecutor::Boundary(dispatcher) => dispatcher.execute(invocation).err(),
+      | ResolvedExecutor::Dispatcher(dispatcher) => dispatcher.execute(invocation).err(),
       | ResolvedExecutor::Gone => Some(RejectedExecution::new(invocation)),
       | ResolvedExecutor::Inline => {
         invocation.run();

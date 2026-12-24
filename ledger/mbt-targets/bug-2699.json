@@ -1,0 +1,8 @@
+{
+  "issue": 2699,
+  "behavior": "A dispatcher that somebody still holds as an execution context runs a task after its system is dropped, on an executor that it makes again, and shuts that executor down once the task has ended",
+  "spec": "crates/actor/bundle/specs/dispatcher_lifecycle.qnt",
+  "module": "dispatcher_lifecycle",
+  "run": "taskAfterDropShutsDownTest",
+  "replay": "dispatcher-after-drop"
+}

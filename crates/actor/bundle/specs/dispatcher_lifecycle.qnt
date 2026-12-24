@@ -29,6 +29,19 @@
 // `terminate` is fraktor's system termination, which shuts every executor
 // down after the scheduler closed (design doc §4.3 T7).
 //
+// Who holds the dispatcher (#2699): its system, whoever has it as an
+// execution context (`contextHeld`), and each task until it has ended, as
+// `taskCleanup` refers to its dispatcher (`AbstractDispatcher.scala:208-218,
+// 262`). Pekko needs no step for this. A reference keeps a dispatcher there,
+// and `ActorSystem.dispatcher` is the `MessageDispatcher` itself, so a task
+// runs whatever became of the system (`Dispatcher.scala:52-55, 103-118,
+// 135-139`). Two steps are therefore only fraktor's:
+// - `dropSystem`: the `ActorSystem` value is dropped, which terminates it when
+//   nobody has. A system ends once: an executor made after the end stays up for
+//   its tasks when the value is dropped. The actors go with the system, so the
+//   inhabitants left are tasks.
+// - `dropContext`: the last execution context is dropped.
+//
 // Rust-specific transitions (docs/guides/testing-and-verification.md 4.1):
 // - in-flight: the timer fires between any two other steps, including an
 //   attach that has not yet asked for its executor (`use`).
@@ -45,6 +58,10 @@
 //   inhabitants (`noShutdownWithInhabitants`).
 // - `forgetSchedule`: the last inhabitant leaves without scheduling a
 //   shutdown, so an idle executor lives forever (`idleExecutorIsScheduled`).
+// - `goneWithSystem`: a context only names the dispatcher, which goes with its
+//   system, and a later task is refused (`noStranded`, the bug of #2699).
+// - `taskHoldsNothing`: a task does not keep its dispatcher, whose executor
+//   shuts down under it with the last context (`noShutdownWithInhabitants`).
 module dispatcher_lifecycle {
   pure val UNSCHEDULED = 0
   pure val SCHEDULED = 1
@@ -68,6 +85,9 @@ module dispatcher_lifecycle {
   var badShutdown: bool
   var badCreate: bool
   var stranded: bool
+  var terminated: bool
+  var systemAlive: bool
+  var contextHeld: bool
 
   pure def stay(l: Lifecycle): Outcome = { next: l, step: "Nothing" }
 
@@ -118,6 +138,13 @@ module dispatcher_lifecycle {
 
   val current: Lifecycle = { inhabitants: inhabitants, schedule: schedule, live: live }
 
+  // The system and the holders of the dispatcher stay as they are.
+  action sameHolders: bool = all {
+    terminated' = terminated,
+    systemAlive' = systemAlive,
+    contextHeld' = contextHeld,
+  }
+
   // Applies `o`, and the timer a `ScheduleShutdown` asks for: the scheduler
   // takes it while open, and refuses it once closed.
   action settle(o: Outcome, timersLeft: int, open: bool, forced: bool): bool = {
@@ -138,6 +165,44 @@ module dispatcher_lifecycle {
     }
   }
 
+  // An inhabitant of `l` asks for the executor.
+  action take(l: Lifecycle): bool = {
+    val gone = mode == "goneWithSystem" and not(systemAlive)
+    val o = if (gone) stay(l) else ensureExecutor(mode, l, shutdowns)
+    all {
+      inhabitants' = o.next.inhabitants,
+      schedule' = o.next.schedule,
+      live' = o.next.live,
+      timers' = timers,
+      schedulerOpen' = schedulerOpen,
+      shutdowns' = shutdowns,
+      badShutdown' = badShutdown,
+      badCreate' = (badCreate or (o.step == "CreateExecutor" and o.next.inhabitants == 0)),
+      stranded' = (stranded or gone or not(o.next.live)),
+      mode' = mode,
+    }
+  }
+
+  // The end of the system: it closes its scheduler, which runs the waiting
+  // action and refuses another, and then shuts the executor down.
+  action endSystem: bool = {
+    val fired = if (timers > 0) timerFired(mode, current) else stay(current)
+    val closed = if (fired.step == "ScheduleShutdown") scheduleRefused(fired.next) else fired
+    val ended = terminateLifecycle(closed.next)
+    all {
+      inhabitants' = ended.next.inhabitants,
+      schedule' = ended.next.schedule,
+      live' = ended.next.live,
+      timers' = 0,
+      schedulerOpen' = false,
+      shutdowns' = if (live) shutdowns + 1 else shutdowns,
+      badShutdown' = (badShutdown or (closed.step == "ShutdownExecutor" and closed.next.inhabitants > 0)),
+      badCreate' = badCreate,
+      stranded' = stranded,
+      mode' = mode,
+    }
+  }
+
   action initWith(m: str): bool = all {
     mode' = m,
     inhabitants' = 0,
@@ -149,42 +214,37 @@ module dispatcher_lifecycle {
     badShutdown' = false,
     badCreate' = false,
     stranded' = false,
+    terminated' = false,
+    systemAlive' = true,
+    contextHeld' = true,
   }
 
   action init = initWith("fixed")
   action initNoRecreate = initWith("noRecreate")
   action initIgnoreInhabitants = initWith("ignoreInhabitants")
   action initForgetSchedule = initWith("forgetSchedule")
+  action initGoneWithSystem = initWith("goneWithSystem")
+  action initTaskHoldsNothing = initWith("taskHoldsNothing")
 
   // An actor attaches, or a task is handed to the dispatcher.
-  action arrive = all { inhabitants < MAX_INHABITANTS, settle(attach(current), timers, schedulerOpen, false) }
-
-  // An inhabitant asks for the executor, to hand it a mailbox run or a task.
-  action use = all {
-    inhabitants > 0,
-    val o = ensureExecutor(mode, current, shutdowns)
-    all {
-      inhabitants' = o.next.inhabitants,
-      schedule' = o.next.schedule,
-      live' = o.next.live,
-      timers' = timers,
-      schedulerOpen' = schedulerOpen,
-      shutdowns' = shutdowns,
-      badShutdown' = badShutdown,
-      badCreate' = (badCreate or (o.step == "CreateExecutor" and o.next.inhabitants == 0)),
-      stranded' = (stranded or not(o.next.live)),
-      mode' = mode,
-    },
+  action arrive = all {
+    systemAlive or contextHeld,
+    inhabitants < MAX_INHABITANTS,
+    settle(attach(current), timers, schedulerOpen, false),
+    sameHolders,
   }
 
+  // An inhabitant asks for the executor, to hand it a mailbox run or a task.
+  action use = all { inhabitants > 0, take(current), sameHolders }
+
   // An actor detaches, or a task ends.
-  action leave = all { inhabitants > 0, settle(detach(mode, current), timers, schedulerOpen, false) }
+  action leave = all { inhabitants > 0, settle(detach(mode, current), timers, schedulerOpen, false), sameHolders }
 
   // The scheduler runs the shutdown action after `shutdown-timeout`.
-  action fire = all { timers > 0, settle(timerFired(mode, current), timers - 1, schedulerOpen, false) }
+  action fire = all { timers > 0, settle(timerFired(mode, current), timers - 1, schedulerOpen, false), sameHolders }
 
   // The scheduler is dropped with the shutdown action still pending.
-  action dropTimer = all { timers > 0, settle(scheduleRefused(current), timers - 1, false, false) }
+  action dropTimer = all { timers > 0, settle(scheduleRefused(current), timers - 1, false, false), sameHolders }
 
   // The system closes its scheduler, which runs the waiting action at once
   // (`TaskRunOnClose`); a timer it asks for again is refused.
@@ -192,12 +252,64 @@ module dispatcher_lifecycle {
     schedulerOpen,
     if (timers > 0) settle(timerFired(mode, current), timers - 1, false, false)
     else settle(stay(current), timers, false, false),
+    sameHolders,
   }
 
   // The system shuts every executor down after closing its scheduler.
-  action terminate = all { not(schedulerOpen), settle(terminateLifecycle(current), timers, schedulerOpen, true) }
+  action terminate = all {
+    systemAlive,
+    not(schedulerOpen),
+    settle(terminateLifecycle(current), timers, schedulerOpen, true),
+    terminated' = true,
+    systemAlive' = systemAlive,
+    contextHeld' = contextHeld,
+  }
 
-  action step = any { arrive, use, leave, fire, dropTimer, closeScheduler, terminate }
+  // The `ActorSystem` value is dropped, terminated or not.
+  action dropSystem = all {
+    systemAlive,
+    if (terminated) settle(stay(current), timers, schedulerOpen, false) else endSystem,
+    terminated' = true,
+    systemAlive' = false,
+    contextHeld' = contextHeld,
+  }
+
+  // The last execution context of the dispatcher is dropped. Without a holder
+  // the dispatcher goes, and shuts down the executor it has.
+  action dropContext = {
+    val busy = inhabitants > 0 and mode != "taskHoldsNothing"
+    val o = if (systemAlive or busy or not(live)) stay(current)
+            else { next: { ...current, live: false }, step: "ShutdownExecutor" }
+    all {
+      contextHeld,
+      settle(o, timers, schedulerOpen, false),
+      terminated' = terminated,
+      systemAlive' = systemAlive,
+      contextHeld' = false,
+    }
+  }
+
+  action step = any { arrive, use, leave, fire, dropTimer, closeScheduler, terminate, dropSystem, dropContext }
+
+  // The walks that are replayed on a real system, whose dispatcher has no
+  // actor and a `shutdown-timeout` that no walk reaches. A task that is handed
+  // over arrives and asks for the executor in one call.
+  action submit = all { contextHeld, inhabitants < MAX_INHABITANTS, take(attach(current).next), sameHolders }
+
+  // The system terminates, and its value stays.
+  action terminateSystem = all {
+    systemAlive,
+    not(terminated),
+    endSystem,
+    terminated' = true,
+    systemAlive' = systemAlive,
+    contextHeld' = contextHeld,
+  }
+
+  // Nothing happens. Without this step a walk would end once nobody is left.
+  action rests = all { settle(stay(current), timers, schedulerOpen, false), sameHolders }
+
+  action keptStep = any { submit, leave, terminateSystem, dropSystem, dropContext, rests }
 
   // A shutdown action waits in the scheduler exactly while the dispatcher is
   // not UNSCHEDULED.
@@ -281,6 +393,44 @@ module dispatcher_lifecycle {
       .expect(not(live) and shutdowns == 1 and timers == 0 and not(schedulerOpen) and invariant)
       .then(arrive).then(use).then(leave)
       .expect(not(live) and shutdowns == 2 and timers == 0 and schedule == UNSCHEDULED and invariant)
+
+  // #2699: the system is dropped, and then a task runs on the dispatcher that
+  // a context holds. The executor is made again, and shuts down after it.
+  run taskAfterDropShutsDownTest =
+    init.then(submit).then(leave).then(dropSystem)
+      .expect(not(live) and shutdowns == 1 and invariant)
+      .then(submit)
+      .expect(live and not(stranded) and invariant)
+      .then(leave)
+      .expect(not(live) and inhabitants == 0 and shutdowns == 2 and schedule == UNSCHEDULED and invariant)
+
+  // The same after a system that was terminated before its value is dropped.
+  run taskAfterTerminateAndDropShutsDownTest =
+    init.then(terminateSystem).then(dropSystem).then(submit).then(leave)
+      .expect(not(live) and not(stranded) and shutdowns == 1 and invariant)
+
+  // The end shuts down the executor that it finds. The one made after it for a
+  // task stays up when the value of the system is dropped.
+  run taskAfterTerminateOutlivesTheDropTest =
+    init.then(submit).then(terminateSystem).then(submit).then(dropSystem)
+      .expect(live and inhabitants == 2 and shutdowns == 1 and invariant)
+      .then(leave).then(leave)
+      .expect(not(live) and shutdowns == 2 and invariant)
+
+  // The task is the last holder: the executor stays up until it has ended.
+  run taskHoldsItsDispatcherTest =
+    init.then(dropSystem).then(submit).then(dropContext)
+      .expect(live and inhabitants == 1 and shutdowns == 0 and invariant)
+      .then(leave)
+      .expect(not(live) and shutdowns == 1 and invariant)
+
+  run goneWithSystemStrandsTest =
+    initGoneWithSystem.then(dropSystem).then(submit)
+      .expect(stranded and not(invariant))
+
+  run taskHoldsNothingShutsBusyTest =
+    initTaskHoldsNothing.then(dropSystem).then(submit).then(dropContext)
+      .expect(not(live) and inhabitants == 1 and not(invariant))
 
   run noRecreateStrandsTest =
     initNoRecreate.then(arrive).then(use).then(leave).then(fire).then(arrive).then(use)
