@@ -33,12 +33,16 @@
 //   one that waits never gets an answer, as with a promise that nobody completes.
 //   Its waker is let go then: a garbage collector frees a circle of the promise and
 //   the one that waits, and Rust does not.
+// - `pollReturns` after `waiterGoes`: the result is dropped at once, where a Scala
+//   promise keeps it, because a garbage collector frees a circle through it as well.
 //
 // Rust-specific transitions (docs/guides/testing-and-verification.md 4.1):
 // - in-flight: a wake comes between any two steps, also while a poll runs on
 //   another thread, the first poll on the caller included.
 //   Not modelled: a wake between the drop of a refused poll and the refusal. The code
 //   then ends the work or lets the new poll have it, and both are steps of this model.
+//   Not modelled: a waiter that goes between the end of the work and its next poll.
+//   A unit test has it (`a_result_that_nobody_takes_goes_with_what_it_holds`).
 // - unrun Drop: `turnLost` drops a poll that its dispatcher took and never ran.
 // - re-entry: a wake from inside a poll is `wake` while `polling` is 1. That a
 //   dispatcher without threads does not nest its polls is a unit test
@@ -55,6 +59,9 @@
 //   one that waits behind (`goneWorkKeepsNoWaiter`).
 // - `forgetsRefusal`: a poll that the dispatcher refuses is gone, and the work waits
 //   on for a wake that may never come (`noWakeIsLost`).
+// - `keepsResult`: a result that nobody waits for any more stays in the outcome, and
+//   a store that it holds keeps the work's waker, and so the outcome
+//   (`unclaimedResultGoes`).
 module detached_future {
   // The polls that run now, and those that wait at the dispatcher.
   var polling: int
@@ -75,11 +82,13 @@ module detached_future {
   // one has been woken.
   var waiterHeld: bool
   var waiterWakes: int
+  // Whether the outcome keeps a result that nobody can take any more.
+  var resultKept: bool
   var systemUp: bool
   var mode: str
 
   pure val MODES = Set("correct", "losesWakeDuringPoll", "pollsTwice", "endsWithWaiter", "endsWithSystem", "keepsWaiter",
-    "forgetsRefusal")
+    "forgetsRefusal", "keepsResult")
 
   // The work starts with a poll on its caller. The wakes that come during it are
   // `wake`, too.
@@ -97,6 +106,7 @@ module detached_future {
     waiterWakes' = 0,
     systemUp' = true,
     mode' = m,
+    resultKept' = false,
   }
 
   action init = initWith("correct")
@@ -106,6 +116,7 @@ module detached_future {
   action initEndsWithSystem = initWith("endsWithSystem")
   action initKeepsWaiter = initWith("keepsWaiter")
   action initForgetsRefusal = initWith("forgetsRefusal")
+  action initKeepsResult = initWith("keepsResult")
 
   // Whether the dispatcher takes a poll.
   def takes: bool = systemUp or mode != "endsWithSystem"
@@ -131,6 +142,7 @@ module detached_future {
     waiterWakes' = waiterWakes,
     systemUp' = systemUp,
     mode' = mode,
+    resultKept' = resultKept,
   }
 
   // A thread of the dispatcher begins the poll that waits there.
@@ -150,6 +162,7 @@ module detached_future {
     waiterWakes' = waiterWakes,
     systemUp' = systemUp,
     mode' = mode,
+    resultKept' = resultKept,
   }
 
   // The poll ends and the work goes on. A wake that came meanwhile hands the next
@@ -170,9 +183,10 @@ module detached_future {
     waiterWakes' = waiterWakes,
     systemUp' = systemUp,
     mode' = mode,
+    resultKept' = resultKept,
   }
 
-  action workEnds = all {
+  action workEnds(kept: bool): bool = all {
     polling == 1,
     polling' = 0,
     ended' = true,
@@ -187,11 +201,13 @@ module detached_future {
     waiterWakes' = if (waiterHeld) waiterWakes + 1 else waiterWakes,
     systemUp' = systemUp,
     mode' = mode,
+    resultKept' = kept,
   }
 
-  // The work returns, or it panics, which is its outcome as well.
-  action pollReturns = workEnds
-  action pollPanics = workEnds
+  // The work returns, or it panics, which is its outcome as well. A result that
+  // nobody waits for goes.
+  action pollReturns = workEnds(not(waiting) and mode == "keepsResult")
+  action pollPanics = workEnds(false)
 
   // The dispatcher refuses the poll that a wake asks for. That failure is the outcome
   // of the work, which goes at once.
@@ -212,6 +228,7 @@ module detached_future {
     waiting' = waiting,
     systemUp' = systemUp,
     mode' = mode,
+    resultKept' = resultKept,
   }
 
   // A wake between two polls.
@@ -249,6 +266,7 @@ module detached_future {
     waiterWakes' = waiterWakes,
     systemUp' = systemUp,
     mode' = mode,
+    resultKept' = resultKept,
   }
 
   // The one that waits goes, as at a call timeout. It has the future once the first
@@ -270,6 +288,7 @@ module detached_future {
     waiterWakes' = waiterWakes,
     systemUp' = systemUp,
     mode' = mode,
+    resultKept' = resultKept,
   }
 
   // The system terminates and is dropped.
@@ -288,6 +307,7 @@ module detached_future {
     waiting' = waiting,
     answered' = answered,
     mode' = mode,
+    resultKept' = resultKept,
   }
 
   // The store lets go of its waker between two polls. Nothing else holds the work
@@ -308,6 +328,7 @@ module detached_future {
     waiterWakes' = waiterWakes,
     systemUp' = systemUp,
     mode' = mode,
+    resultKept' = resultKept,
   }
 
   // Nothing is left to happen to the work.
@@ -326,6 +347,7 @@ module detached_future {
     waiterWakes' = waiterWakes,
     systemUp' = systemUp,
     mode' = mode,
+    resultKept' = resultKept,
   }
 
   action step = any {
@@ -361,6 +383,9 @@ module detached_future {
   // Work that is gone keeps nothing of the one that waits.
   val goneWorkKeepsNoWaiter = released implies not(waiterHeld)
 
+  // The result may hold what wakes the work, and so its own outcome.
+  val unclaimedResultGoes = not(resultKept)
+
   val invariant = all {
     oneTurnAtATime,
     noWakeIsLost,
@@ -368,6 +393,7 @@ module detached_future {
     outcomeArrives,
     waiterIsWokenOnce,
     goneWorkKeepsNoWaiter,
+    unclaimedResultGoes,
   }
 
   run wakeDuringPollIsSeenTest =
@@ -387,7 +413,7 @@ module detached_future {
       .then(wake)
       .then(pollBegins)
       .then(pollReturns)
-      .expect(ended and not(answered))
+      .expect(ended and not(answered) and not(resultKept))
 
   run workOutlivesItsSystemTest =
     init
@@ -463,4 +489,8 @@ module detached_future {
 
   run keepsWaiterTest =
     initKeepsWaiter.then(pollPends).then(storeForgets).expect(not(goneWorkKeepsNoWaiter))
+
+  run keepsResultTest =
+    initKeepsResult.then(pollPends).then(waiterGoes).then(wake).then(pollBegins).then(pollReturns)
+      .expect(not(unclaimedResultGoes))
 }

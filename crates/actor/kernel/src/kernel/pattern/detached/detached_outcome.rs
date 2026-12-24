@@ -22,6 +22,7 @@ use core::task::{Poll, Waker};
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::sync::{LockCell, SpinLockFactory};
 
 #[cfg(test)]
@@ -32,8 +33,8 @@ enum OutcomeState<T> {
   Running(Option<Waker>),
   Ended(Result<T, ActorError>),
   Taken,
-  /// The work went without an outcome, and none will come.
-  Abandoned,
+  /// One side has gone: the work without an outcome, or the one that waited.
+  Closed,
 }
 
 /// The place where a detached future leaves its outcome, and where the one that
@@ -48,12 +49,19 @@ impl<T> DetachedOutcome<T> {
     Self { state: LockCell::new(SpinLockFactory.new_lock(), "DetachedOutcome::state", OutcomeState::Running(None)) }
   }
 
-  /// Keeps `outcome` and wakes the one that waits.
+  /// Keeps `outcome` and wakes the one that waits. When that one has gone, `outcome`
+  /// is dropped: it may own what holds a waker of the work, and so this outcome.
   pub(super) fn complete(&self, outcome: Result<T, ActorError>) {
-    let previous = self.state.with(|state| mem::replace(state, OutcomeState::Ended(outcome)));
-    if let OutcomeState::Running(Some(waker)) = previous {
+    let mut outcome = Some(outcome);
+    let previous = self.state.with(|state| match state {
+      | OutcomeState::Closed => None,
+      | _ => outcome.take().map(|outcome| mem::replace(state, OutcomeState::Ended(outcome))),
+    });
+    if let Some(OutcomeState::Running(Some(waker))) = previous {
       waker.wake();
     }
+    // Nobody is left to see a failure of that drop.
+    ignore_unwind(|| drop(outcome));
   }
 
   /// Lets go of the one that waits, for work that goes without an outcome. That one
@@ -65,7 +73,7 @@ impl<T> DetachedOutcome<T> {
         return None;
       };
       let waker = waker.take();
-      *state = OutcomeState::Abandoned;
+      *state = OutcomeState::Closed;
       waker
     });
     drop(waker);
@@ -83,23 +91,20 @@ impl<T> DetachedOutcome<T> {
       let next = match state {
         | OutcomeState::Running(_) => OutcomeState::Running(waker.take()),
         | OutcomeState::Ended(_) | OutcomeState::Taken => OutcomeState::Taken,
-        | OutcomeState::Abandoned => OutcomeState::Abandoned,
+        | OutcomeState::Closed => OutcomeState::Closed,
       };
       mem::replace(state, next)
     });
     match previous {
-      | OutcomeState::Running(_) | OutcomeState::Abandoned => Poll::Pending,
+      | OutcomeState::Running(_) | OutcomeState::Closed => Poll::Pending,
       | OutcomeState::Ended(outcome) => Poll::Ready(outcome),
       | OutcomeState::Taken => panic!("DetachedFuture polled after it ended"),
     }
   }
 
-  /// Lets go of the waker, for a waiter that goes.
-  pub(super) fn forget_waiter(&self) {
-    let waker = self.state.with(|state| match state {
-      | OutcomeState::Running(waker) => waker.take(),
-      | OutcomeState::Ended(_) | OutcomeState::Taken | OutcomeState::Abandoned => None,
-    });
-    drop(waker);
+  /// Lets go of the waker, or of an outcome that was not taken, for a waiter that goes.
+  pub(super) fn waiter_goes(&self) {
+    let previous = self.state.with(|state| mem::replace(state, OutcomeState::Closed));
+    drop(previous);
   }
 }

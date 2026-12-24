@@ -425,3 +425,44 @@ fn work_that_goes_without_an_outcome_lets_go_of_the_one_that_waits() {
   assert_eq!(store.dropped(), 1);
   assert_released(owner, "a poll that never ran");
 }
+
+/// A store that keeps the waker of its work, and that the work returns. The one that
+/// waits goes before the work ends, or after it and without the result.
+#[test]
+fn a_result_that_nobody_takes_goes_with_what_it_holds() {
+  #[derive(Default)]
+  struct Kept {
+    waker: Mutex<Option<Waker>>,
+  }
+  struct Returning(Option<Arc<Kept>>);
+  impl Future for Returning {
+    type Output = Arc<Kept>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Arc<Kept>> {
+      let store = self.0.as_ref().expect("the work has not ended");
+      let first = store.waker.lock().replace(context.waker().clone()).is_none();
+      if first {
+        return Poll::Pending;
+      }
+      Poll::Ready(self.0.take().expect("the work has not ended"))
+    }
+  }
+
+  for goes_first in [true, false] {
+    let (queue, dispatcher) = QueueDispatcher::shared();
+    let store = Arc::new(Kept::default());
+    let held = Arc::downgrade(&store);
+    let future = DetachedFuture::start(Returning(Some(Arc::clone(&store))), dispatcher);
+    let waker = store.waker.lock().clone().expect("the work left a waker");
+    waker.wake();
+    drop(store);
+    if goes_first {
+      drop(future);
+      queue.take()();
+    } else {
+      queue.take()();
+      drop(future);
+    }
+    assert!(held.upgrade().is_none(), "the outcome keeps the store, waiter first: {goes_first}");
+  }
+}

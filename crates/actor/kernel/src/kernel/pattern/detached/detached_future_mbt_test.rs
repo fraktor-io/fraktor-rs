@@ -26,7 +26,7 @@
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
-use alloc::sync::Arc;
+use alloc::sync::{Arc, Weak};
 use core::future::Future;
 use core::pin::Pin;
 use core::result;
@@ -128,12 +128,14 @@ struct Work {
   seen: Arc<Mutex<Seen>>,
   begun: mpsc::Sender<()>,
   ends: mpsc::Receiver<End>,
+  result: Weak<()>,
 }
 
 impl Future for Work {
-  type Output = ();
+  /// Counted by the walk, which has the only other one.
+  type Output = Option<Arc<()>>;
 
-  fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
+  fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
     let previous = {
       let mut seen = self.seen.lock().unwrap();
       seen.polling += 1;
@@ -147,7 +149,7 @@ impl Future for Work {
     self.seen.lock().unwrap().polling -= 1;
     match end {
       | End::Pends => Poll::Pending,
-      | End::Returns => Poll::Ready(()),
+      | End::Returns => Poll::Ready(self.result.upgrade()),
       | End::Panics => panic!("the walk ends the work with a panic"),
     }
   }
@@ -209,6 +211,8 @@ impl ArcWake for Waiter {
   }
 }
 
+type Detached = DetachedFuture<Option<Arc<()>>>;
+
 /// One walk: the system, the work, and the one that waits for it.
 struct Walk {
   system: Option<ActorSystem>,
@@ -217,10 +221,11 @@ struct Walk {
   begun: mpsc::Receiver<()>,
   ends: mpsc::Sender<End>,
   /// The thread of the poll that runs. The first one returns the future.
-  polling: Option<JoinHandle<Option<DetachedFuture<()>>>>,
-  waiting: Option<DetachedFuture<()>>,
+  polling: Option<JoinHandle<Option<Detached>>>,
+  waiting: Option<Detached>,
   waiter: Arc<Waiter>,
   answered: bool,
+  result: Arc<()>,
 }
 
 impl Walk {
@@ -234,7 +239,8 @@ impl Walk {
     let context = dispatcher_of_an_actor(&mut system, &turns)?;
     let seen = Arc::<Mutex<Seen>>::default();
     let ((begin, begun), (end, ends)) = (mpsc::channel(), mpsc::channel());
-    let work = Work { seen: Arc::clone(&seen), begun: begin, ends };
+    let result = Arc::new(());
+    let work = Work { seen: Arc::clone(&seen), begun: begin, ends, result: Arc::downgrade(&result) };
     let polling = Some(thread::spawn(move || Some(DetachedFuture::start(work, context))));
     let walk = Self {
       system: Some(system),
@@ -246,6 +252,7 @@ impl Walk {
       waiting: None,
       waiter: Arc::default(),
       answered: false,
+      result,
     };
     walk.begun.recv_timeout(dilated(HUNG))?;
     Ok(walk)
@@ -339,6 +346,7 @@ struct Observed {
   answered: bool,
   waiter_held: bool,
   waiter_wakes: usize,
+  result_kept: bool,
 }
 
 #[derive(Default)]
@@ -356,6 +364,7 @@ impl State<DetachedDriver> for Observed {
       answered: walk.answered,
       waiter_held: Arc::strong_count(&walk.waiter) > 1,
       waiter_wakes: walk.waiter.wakes.load(Ordering::Acquire),
+      result_kept: Arc::strong_count(&walk.result) > 1,
     })
   }
 }
@@ -414,6 +423,12 @@ fn a_detached_future_leaves_each_broken_model_where_it_differs() {
         model.released && !real.released
       }),
       "waiterGoes",
+    ),
+    (
+      mutant("keepsResult", "action init = initWith(\"keepsResult\")", |model, real| {
+        model.result_kept && !real.result_kept
+      }),
+      "pollReturns",
     ),
   ];
   assert_rejects_mutants_at("detached_future", SPEC, None, (SEED, SAMPLES, STEPS), &mutants, DetachedDriver::default);

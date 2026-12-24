@@ -36,7 +36,7 @@ mod tests;
 /// runs its method up to the first asynchronous step on the thread of its actor,
 /// and each later poll is a task of the dispatcher. The work goes on when this
 /// value is dropped, and when the actor system ends or is dropped, as long as
-/// something still holds a waker of it.
+/// something still holds a waker of it. A result that nobody waits for is dropped.
 ///
 /// A panic of the work is its outcome, as an exception fails a Scala `Future`. So is
 /// the failure of a dispatcher that refuses a poll, and the work is then dropped.
@@ -99,6 +99,6 @@ impl<T> Future for DetachedFuture<T> {
 
 impl<T> Drop for DetachedFuture<T> {
   fn drop(&mut self) {
-    self.outcome.forget_waiter();
+    self.outcome.waiter_goes();
   }
 }
