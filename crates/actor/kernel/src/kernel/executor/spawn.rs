@@ -53,10 +53,11 @@ use crate::kernel::{
       ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException,
       UnsupportedOperationException,
     },
-    supervision::SupervisorStrategy,
+    supervision::{ErrorCause, SupervisorStrategy},
     Props,
   },
   dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage},
+  execution_host::{catch_unwind, describe_panic_payload, resume_panic},
   message::Envelope,
   sync::{Arc, LockCell},
 };
@@ -101,11 +102,11 @@ enum Verdict {
 /// scheduled (`dispatch/Dispatcher.scala:146-171`), so nothing ever runs the
 /// actor. Here the end of the system runs what is left in the mailbox itself,
 /// and this mark keeps it from creating the actor.
-struct FailStartOnUnwind<'a>(&'a Mailbox<ActorCell>);
+pub(super) struct FailStartOnUnwind<'a>(&'a Mailbox<ActorCell>);
 
 impl FailStartOnUnwind<'_> {
   /// Runs `start`, which hands the actor of `mailbox` to its dispatcher.
-  fn guard(mailbox: &Arc<Mailbox<ActorCell>>, start: impl FnOnce(&Arc<Mailbox<ActorCell>>)) {
+  pub(super) fn guard(mailbox: &Arc<Mailbox<ActorCell>>, start: impl FnOnce(&Arc<Mailbox<ActorCell>>)) {
     let failed = FailStartOnUnwind(mailbox);
     start(mailbox);
     mem::forget(failed);
@@ -202,7 +203,14 @@ impl SharedTables {
       self.abort_unstarted_child(child.key());
       return;
     }
-    self.point_child(child.key());
+    if let Err(payload) = catch_unwind(|| self.point_child(child.key())) {
+      // The guardian fails with it, and waits only for actors that have started
+      // (`dungeon/Children.scala:132-146`).
+      self.abort_unstarted_child(child.key());
+      let (cause_name, message) = describe_panic_payload(payload.as_ref());
+      self.guardian_failed(guardian, cause_name, message.as_deref(), Some(ErrorCause::from_payload(payload)));
+      return;
+    }
     // A pool whose routee was refused failed the guardian inside the turn,
     // as Pekko's `handleSupervise` throws before the log.
     let stopping = guardian == self.user_guardian() && self.inner.with(|s| s.lifecycle.is_user_guardian_stopping());
@@ -570,18 +578,15 @@ impl SharedTables {
     origin: SpawnOrigin,
     suspends: usize,
   ) {
-    let deferred = origin.is_deferred();
-    if !deferred {
-      for _ in 0..suspends {
-        self_ref.catch_send(mailbox, || {
-          FailStartOnUnwind::guard(mailbox, |mailbox| self_ref.report_unless(Mailbox::schedule(mailbox), mailbox));
-        });
-      }
-    }
-    mailbox.observer.notify_registered();
-    if deferred {
+    if origin.is_deferred() {
       return;
     }
+    for _ in 0..suspends {
+      self_ref.catch_send(mailbox, || {
+        FailStartOnUnwind::guard(mailbox, |mailbox| self_ref.report_unless(Mailbox::schedule(mailbox), mailbox));
+      });
+    }
+    mailbox.observer.notify_registered();
     FailStartOnUnwind::guard(mailbox, Mailbox::attach);
     // A guardian has no turn and logs here.
     if parent.and_then(ActorRef::mailbox_endpoint).is_none() {
@@ -892,7 +897,11 @@ impl SharedTables {
     } else if parent.mailbox_endpoint().is_some() {
       self.send_system(parent, SystemMessage::Supervise { child: child.clone() });
     } else {
-      self.point_child(child.key());
+      // `/` has no turn in which it could start the child, or fail with it.
+      if let Err(payload) = catch_unwind(|| self.point_child(child.key())) {
+        self.abort_unstarted_child(child.key());
+        resume_panic(payload);
+      }
       if self.is_guardian(parent) {
         self.publish_now_supervising(parent, &child);
       }
@@ -909,12 +918,22 @@ impl SharedTables {
     self.try_spawn_child_from_weak(&system_guardian, props, Some(name), SupervisorStrategy::default_strategy())
   }
 
-  pub(super) fn handle_supervise(&self, parent: &ActorRef, child: &ActorRef) {
-    if self.is_terminating(parent) {
+  /// Handles a child's `Supervise` in the run of its parent `cell`
+  /// (`ActorCell.scala:712-733`): a parent that stops leaves the child
+  /// unstarted. Any other starts it and logs `now supervising`.
+  ///
+  /// A start that panics fails the parent (`ActorCell.scala:541-544`). The child
+  /// then keeps its name and never starts, and the parent does not wait for it
+  /// (`dungeon/Children.scala:132-146`).
+  pub(super) fn handle_supervise(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, child: &ActorRef) {
+    let parent = cell.self_ref();
+    if self.is_terminating(&parent) {
       self.abort_unstarted_child(child.key());
-    } else {
-      self.point_child(child.key());
-      self.publish_now_supervising(parent, child);
+      return;
+    }
+    match catch_unwind(|| self.point_child(child.key())) {
+      | Ok(()) => self.publish_now_supervising(&parent, child),
+      | Err(payload) => self.fail_with_panic(cell, mailbox, payload),
     }
   }
 
@@ -982,8 +1001,9 @@ impl SharedTables {
         },
         | None => {},
       }
-      child.open_routing_if_empty();
-      FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
+      child.open_routing_if_empty_after(|| {
+        FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
+      });
     }
   }
 

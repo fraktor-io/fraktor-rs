@@ -15,11 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 //! What reaches an actor around its creation: a message from another thread
-//! that finds the actor by its name before its creator is done, the end of its
-//! parent, what comes when its dispatcher fails to register it, and what comes
-//! before its parent starts it or throws it away.
+//! that finds the actor by its name before its creator is done, its start by its
+//! parent, the end of its parent, what comes when its dispatcher fails to register
+//! it, and what comes before its parent starts it or throws it away.
 
-use super::pooled_ticket_test::{executor_with, pooled_executor, Counter, Handling, HeldPool};
+use super::pooled_ticket_test::{executor_under, executor_with, pooled_executor, Counter, Handling, HeldPool};
 use super::*;
 use crate::kernel::actor::dead_letter::{AnyDeadLetter, SuppressedDeadLetter};
 use crate::kernel::actor::logging::{EventSink, LogEvent};
@@ -28,6 +28,7 @@ use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::dispatch::{Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::event::{EventClass, EventStreamBus};
 use crate::kernel::executor::dispatcher_execution_context::DISPATCHER_LOG_SOURCE;
+use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
 use crate::kernel::tests::{Rival, RivalLocks, StdLockFactory};
 use alloc::boxed::Box;
 use core::any::Any;
@@ -95,6 +96,18 @@ impl MessageDispatcherInterceptor for FailsToRegister {
   }
 }
 
+/// A system whose default dispatcher runs on the pool and fails to register the
+/// actor named "unlucky". `look` is what it does with the actor before.
+fn system_that_fails_to_register(look: fn(&ActorRef)) -> (HeldPool, Arc<Executor>) {
+  let pool = HeldPool::default();
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
+    .with_interceptor(DEFAULT_DISPATCHER_ID, Arc::new(FailsToRegister(look)));
+  let locks = Arc::new(StdLockFactory);
+  let executor = executor_with("FailedRegistration", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
+  (pool, executor)
+}
+
 /// A system with one actor that its dispatcher has failed to register.
 struct FailedRegistration {
   pool: HeldPool,
@@ -106,12 +119,8 @@ struct FailedRegistration {
 impl FailedRegistration {
   /// `look` is what `register` does with the actor before it fails.
   fn new(look: fn(&ActorRef)) -> Self {
-    let (pool, received) = (HeldPool::default(), Arc::new(AtomicUsize::new(0)));
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
-      .with_interceptor(DEFAULT_DISPATCHER_ID, Arc::new(FailsToRegister(look)));
-    let locks = Arc::new(StdLockFactory);
-    let executor = executor_with("FailedRegistration", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
+    let (pool, executor) = system_that_fails_to_register(look);
+    let received = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&received);
     let props = Props::new(move || Counter(Arc::clone(&counter)));
     let created =
@@ -157,6 +166,185 @@ fn a_system_ends_with_an_actor_that_failed_to_register() {
   system.run_all();
 
   assert!(system.executor.is_terminated(), "the actor stops, and then the system ends");
+}
+
+/// Notes the names of the actors a dispatcher registers.
+struct Registered(Arc<Mutex<Vec<String>>>);
+
+impl MessageDispatcherInterceptor for Registered {
+  fn register(&self, actor: &ActorRef) {
+    self.0.lock().unwrap().push(actor.path().name().to_string());
+  }
+}
+
+/// A system whose default dispatcher runs on the pool and notes whom it
+/// registers. `guardian` is `/user`, if there is one.
+fn system_that_notes_registrations(guardian: Option<Props>) -> (HeldPool, Arc<Executor>, Arc<Mutex<Vec<String>>>) {
+  let (pool, registered) = (HeldPool::default(), Arc::new(Mutex::new(Vec::new())));
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
+    .with_interceptor(DEFAULT_DISPATCHER_ID, Arc::new(Registered(Arc::clone(&registered))));
+  let (boundary, locks) = (Arc::new(ChannelBoundary::new()), Arc::new(StdLockFactory));
+  let executor = executor_under(guardian, "Registration", &boundary, dispatchers, locks);
+  (pool, executor, registered)
+}
+
+/// The guardian that a system is given starts with its system
+/// (`ActorRefProvider.scala:565-591`), and its dispatcher registers it then.
+#[test]
+fn a_dispatcher_registers_a_given_guardian() {
+  let (_pool, _executor, registered) = system_that_notes_registrations(Some(Props::new(|| Guardian)));
+
+  assert_eq!(*registered.lock().unwrap(), ["user"]);
+}
+
+/// A dispatcher registers an actor as the actor starts
+/// (`dispatch/AbstractDispatcher.scala:196-199`). A child that its parent starts does
+/// so in the turn of the parent (`RepointableActorRef.scala:112-142`).
+#[test]
+fn a_dispatcher_registers_a_child_when_the_child_starts() {
+  let (pool, executor, registered) = system_that_notes_registrations(None);
+  let parent = executor.try_spawn_user(Props::new(|| Guardian), Some("parent")).unwrap();
+  while pool.run_next() {}
+
+  let strategy = SupervisorStrategy::default_strategy();
+  executor.try_spawn_child_from_weak(&parent, Props::new(|| Guardian), Some("later"), strategy).unwrap();
+  assert_eq!(*registered.lock().unwrap(), ["parent"], "the child waits for its parent");
+  assert!(pool.run_next(), "the parent takes `Supervise`");
+  assert_eq!(*registered.lock().unwrap(), ["parent", "later"]);
+
+  executor.spawn_named_child(&parent, Props::new(|| Guardian), "now").unwrap();
+  assert_eq!(*registered.lock().unwrap(), ["parent", "later", "now"], "nobody has run the child yet");
+}
+
+/// Makes the pool panic as it is asked for the next run.
+fn panic_at_the_next_run(pool: &HeldPool) {
+  let no_thread = || std_panic::resume_unwind(Box::new("the pool has no thread"));
+  pool.next.lock().unwrap().push_back(Handling::Call(Box::new(no_thread)));
+}
+
+/// Children whose start panics: `register` does, for an actor and for a pool that
+/// has made its routee by then, or the executor that is asked for the first run.
+fn children_that_fail_to_start() -> [(&'static str, Props); 3] {
+  let pool = Props::new(|| Guardian).with_router(RouterConfig::new(PoolKind::RoundRobin, 1));
+  [("unlucky", Props::new(|| Guardian)), ("unlucky", pool), ("without-a-thread", Props::new(|| Guardian))]
+}
+
+/// A start that throws in the turn of the parent fails the parent
+/// (`ActorCell.scala:541-544`). The child stays in its parent and has not started
+/// (`RepointableActorRef.scala:129-131`), and the parent waits for it no more than
+/// Pekko's does (`dungeon/Children.scala:132-146`).
+#[test]
+fn a_child_that_fails_to_start_fails_the_parent_that_starts_it() {
+  for (name, props) in children_that_fail_to_start() {
+    let (pool, executor) = system_that_fails_to_register(|_| {});
+    let (_bus, letters) = collect_dead_letters(&executor);
+    let created = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&created);
+    let above = Props::new(move || {
+      counter.fetch_add(1, Ordering::SeqCst);
+      Guardian
+    });
+    let parent = executor.try_spawn_user(above, None).unwrap();
+    while pool.run_next() {}
+
+    let strategy = SupervisorStrategy::default_strategy();
+    let child = executor.try_spawn_child_from_weak(&parent, props, Some(name), strategy);
+    let child = child.expect("the creator does not see the failure");
+    if name != "unlucky" {
+      panic_at_the_next_run(&pool);
+    }
+    while pool.run_next() {}
+
+    assert_eq!(created.load(Ordering::SeqCst), 2, "the parent of {name} has restarted");
+    assert_eq!(executor.actor_tree().child_of(&parent.path(), name), Some(child.clone()), "the child stays");
+    assert!(!executor.mailbox_of(&child).unwrap().is_started(), "{name} has not started");
+
+    executor.stop(&parent);
+    while pool.run_next() {}
+    assert!(!executor.has_entry(&parent) && !executor.has_entry(&child), "both go");
+    let letters = texts_of(&letters, &child);
+    let got = |text: &str| letters.iter().any(|letter| letter == text);
+    assert!(got("Suspend") && !got("Create"), "{name} was sent {letters:?}");
+    executor.begin_termination();
+    while pool.run_next() {}
+    assert!(executor.is_terminated(), "nothing holds the end of the system up");
+  }
+}
+
+/// A deferred router keeps its unstarted endpoint until `cell.start()` returns
+/// (`RepointableActorRef.scala:121-123`). If `register` panics, messages sent
+/// during `register` or after it stay buffered in the unstarted mailbox instead
+/// of reaching the routees.
+#[test]
+fn a_deferred_router_that_fails_to_register_keeps_messages_buffered() {
+  let (pool, executor) = system_that_fails_to_register(|actor| actor.tell("during-register", actor.no_sender()));
+  let (_bus, letters) = collect_dead_letters(&executor);
+  let parent = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
+  while pool.run_next() {}
+
+  let received = Arc::new(AtomicUsize::new(0));
+  let counter = Arc::clone(&received);
+  let router_props =
+    Props::new(move || Counter(Arc::clone(&counter))).with_router(RouterConfig::new(PoolKind::RoundRobin, 1));
+  let strategy = SupervisorStrategy::default_strategy();
+  let router = executor.try_spawn_child_from_weak(&parent, router_props, Some("unlucky"), strategy).unwrap();
+  while pool.run_next() {}
+
+  assert!(!executor.mailbox_of(&router).unwrap().is_started(), "the router has not started");
+  router.tell("after-panic", router.no_sender());
+  while pool.run_next() {}
+  assert_eq!(received.load(Ordering::SeqCst), 0, "no message escapes to the routees");
+
+  executor.stop(&parent);
+  while pool.run_next() {}
+  let normal_letters = texts_of(&letters, &router).into_iter().filter(|text| text == "a normal message").count();
+  assert_eq!(normal_letters, 2, "both buffered messages become dead letters when the router goes");
+  executor.begin_termination();
+  while pool.run_next() {}
+  assert!(executor.is_terminated(), "nothing holds the end of the system up");
+}
+
+/// `/` stops a guardian that fails (`ActorRefProvider.scala:525-529`), and the
+/// system ends behind `/user`.
+#[test]
+fn an_actor_that_fails_to_start_in_the_turn_of_user_ends_the_system() {
+  for (name, props) in children_that_fail_to_start() {
+    let (pool, executor) = system_that_fails_to_register(|_| {});
+
+    let actor = executor.try_attach_user(props, Some(name));
+    assert!(actor.is_ok(), "the creator does not see the failure");
+    assert!(!executor.is_terminated());
+    if name != "unlucky" {
+      panic_at_the_next_run(&pool);
+    }
+    while pool.run_next() {}
+
+    assert!(executor.is_terminated(), "`/user` has failed with {name}");
+  }
+}
+
+/// `/` has no turn here, so whoever creates an actor there starts it, and gets
+/// what the start throws.
+#[test]
+fn an_actor_below_the_root_that_fails_to_start_leaves_nothing_behind() {
+  for (name, props) in children_that_fail_to_start() {
+    let (pool, executor) = system_that_fails_to_register(|_| {});
+    let (root, strategy) = (executor.root_guardian().clone(), SupervisorStrategy::default_strategy());
+    if name != "unlucky" {
+      panic_at_the_next_run(&pool);
+    }
+
+    let created = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
+      executor.try_spawn_child_from_weak(&root, props, Some(name), strategy)
+    }));
+
+    assert!(created.is_err(), "the creator of {name} sees the failure");
+    assert_eq!(executor.actor_tree().child_of(&root.path(), name), None);
+    executor.begin_termination();
+    while pool.run_next() {}
+    assert!(executor.is_terminated(), "nothing holds the end of the system up");
+  }
 }
 
 /// Notes where each event comes from.
@@ -214,8 +402,7 @@ fn a_pool_that_panics_for_an_inherited_suspend_does_not_fail_the_creator() {
   let reports = Arc::new(Mutex::new(Vec::new()));
   executor.set_event_sink(Arc::new(Sources(Arc::clone(&reports))));
   executor.mailbox_of(&parent).unwrap().suspend();
-  let no_thread = || std_panic::resume_unwind(Box::new("the pool has no thread"));
-  pool.next.lock().unwrap().push_back(Handling::Call(Box::new(no_thread)));
+  panic_at_the_next_run(&pool);
   let created = Arc::new(AtomicUsize::new(0));
   let counter = Arc::clone(&created);
   let props = Props::new(move || {
@@ -312,15 +499,14 @@ fn a_parent_puts_create_ahead_of_what_its_child_has_got() {
   assert!(matches!(mailbox.queued_system_messages().as_slice(), [SystemMessage::Create, SystemMessage::Suspend]));
 }
 
-/// The parent has not made a `Create` for a child that it throws away, so only
-/// what others have sent becomes a dead letter.
-#[test]
-fn an_actor_thrown_away_unstarted_sends_no_create_to_dead_letters() {
-  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "ThrownAway")));
-  let executor = Executor::new(root, Arc::new(ChannelBoundary::new()));
+/// Dead letters by their recipient: a system message, or "a normal message".
+type Letters = Arc<Mutex<Vec<(ActorRef, String)>>>;
+
+/// Collects the dead letters of `executor` as long as the bus lives.
+fn collect_dead_letters(executor: &Executor) -> (EventStreamBus, Letters) {
   let bus = EventStreamBus::new();
   executor.set_dead_letter_bus(bus.downgrade());
-  let letters = Arc::new(Mutex::new(Vec::new()));
+  let letters = Letters::default();
   let seen = Arc::clone(&letters);
   let collector = executor.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
     let letter = AnyDeadLetter::from_message(&message).expect("a dead letter");
@@ -332,6 +518,21 @@ fn an_actor_thrown_away_unstarted_sends_no_create_to_dead_letters() {
   });
   bus.subscribe(Some(collector.clone()), EventClass::of::<DeadLetter>());
   bus.subscribe(Some(collector), EventClass::of::<SuppressedDeadLetter>());
+  (bus, letters)
+}
+
+/// Returns what of `letters` was sent to `actor`.
+fn texts_of(letters: &Letters, actor: &ActorRef) -> Vec<String> {
+  letters.lock().unwrap().iter().filter(|(to, _)| to == actor).map(|(_, text)| text.clone()).collect()
+}
+
+/// The parent has not made a `Create` for a child that it throws away, so only
+/// what others have sent becomes a dead letter.
+#[test]
+fn an_actor_thrown_away_unstarted_sends_no_create_to_dead_letters() {
+  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "ThrownAway")));
+  let executor = Executor::new(root, Arc::new(ChannelBoundary::new()));
+  let (_bus, letters) = collect_dead_letters(&executor);
   let parent = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
   executor.run_until_idle();
 
@@ -343,7 +544,5 @@ fn an_actor_thrown_away_unstarted_sends_no_create_to_dead_letters() {
   executor.run_until_idle();
 
   assert!(!executor.has_entry(&child), "the stopping parent throws the child away");
-  let letters = letters.lock().unwrap();
-  let of_the_child: Vec<&str> = letters.iter().filter(|(to, _)| *to == child).map(|(_, text)| text.as_str()).collect();
-  assert_eq!(of_the_child, ["Suspend", "a normal message"], "of all letters {letters:?}");
+  assert_eq!(texts_of(&letters, &child), ["Suspend", "a normal message"]);
 }

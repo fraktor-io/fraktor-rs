@@ -42,7 +42,7 @@ use fraktor_actor_kernel_domain::{
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
   sync::LockFactory,
-  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory, Runnable,
+  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload, Runnable,
 };
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::AtomicU64;
@@ -66,7 +66,7 @@ use super::{
   internal_task_executor::{DeferredCompletionGuard, InternalTaskExecutor},
   routing::DeferredPool,
   settle_attention::SettleAttention,
-  spawn::SpawnOrigin,
+  spawn::{FailStartOnUnwind, SpawnOrigin},
   timer_floor::TimerFloor,
   timing::{
     ClockGeneration, NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
@@ -2271,10 +2271,20 @@ impl SharedTables {
 
   /// Starts the guardian the system was given: its `Create` is queued, so the
   /// next drive runs its `pre_start`. Does nothing for the built-in guardian.
+  ///
+  /// It is a `LocalActorRef` (`ActorRefProvider.scala:565-591`), so it has started
+  /// even when its dispatcher fails to register or to run it, and can be stopped.
   pub(crate) fn start_user_guardian(&self) {
-    if self.has_provided_user_guardian() {
-      self.point_child(self.user_guardian().key());
+    if let Some(mailbox) = self.provided_guardian_mailbox() {
+      if mailbox.point() {
+        mailbox.observer.notify_registered();
+        FailStartOnUnwind::guard(&mailbox, Mailbox::attach);
+      }
     }
+  }
+
+  fn provided_guardian_mailbox(&self) -> Option<Arc<Mailbox<ActorCell>>> {
+    self.has_provided_user_guardian().then(|| self.mailbox_of(self.user_guardian())).flatten()
   }
 
   /// Returns the failure catcher the system started with.
@@ -3700,7 +3710,7 @@ impl SharedTables {
       | SystemMessage::Recreate { cause } => self.fault_recreate(cell, mailbox, cause),
       | SystemMessage::Failed(failure) => self.handle_failed(cell, mailbox, *failure),
       | SystemMessage::Terminate => self.handle_terminate(cell, mailbox),
-      | SystemMessage::Supervise { child } => self.handle_supervise(&cell.self_ref(), &child),
+      | SystemMessage::Supervise { child } => self.handle_supervise(cell, mailbox, &child),
       | SystemMessage::Watch { watchee, watcher } => self.add_watcher(cell, mailbox, watchee, watcher),
       | SystemMessage::Unwatch { watchee, watcher } => self.rem_watcher(cell, watchee, watcher),
       | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
@@ -3709,7 +3719,8 @@ impl SharedTables {
     }
   }
 
-  /// Releases a child whose parent stopped before processing `Supervise`.
+  /// Releases a child that never starts: its parent has stopped, or its start
+  /// panicked under a guardian without a cell.
   pub(super) fn abort_unstarted_child(&self, child: ActorKey) {
     let entry = self.inner.with(|s| {
       s.actors.get(&child).filter(|entry| !entry.mailbox.is_started())?;
@@ -3735,7 +3746,14 @@ impl SharedTables {
     if let Some(mut cell) = drain.cell.take() {
       self.unwatch_watched_actors(&mut cell);
     }
-    for message in drain.system {
+    // A router whose start panicked had started its routees. Upstream nobody stops
+    // them any more. Here they would hold up the end of the system.
+    let children = entry.supervision.iter().flat_map(|family| family.children.iter()).map(|record| &record.child);
+    for routee in children.filter(|child| Self::has_started(child)) {
+      self.stop(routee);
+    }
+    // A start that panicked has left its `Create`, which nobody has sent.
+    for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
       self.route_drained_system_message(message, child.clone());
     }
     self.leave_to_dead_letters(drain.messages, child);
@@ -3971,26 +3989,35 @@ impl SharedTables {
   }
 
   /// Asks every child of `parent` to stop and records the wait for started children.
+  ///
+  /// Nobody waits for a child that has not started, or whose start panicked
+  /// (`dungeon/Children.scala:132-146`). When `parent` ends, such a child never
+  /// starts any more. Upstream it goes with its parent; here it leaves the table
+  /// of all actors, too.
   pub(super) fn stop_children_and_wait(&self, parent: &ActorRef, reason: WaitReason) -> bool {
-    let (children, waits, displaced) = self.inner.with(|s| {
+    let parent_ends = matches!(reason, WaitReason::Termination);
+    let (started, unstarted, displaced) = self.inner.with(|s| {
       let Some(entry) = s.parent_entry(parent) else {
-        return (Vec::new(), false, None);
+        return (Vec::new(), Vec::new(), None);
       };
-      let children: Vec<_> = entry.children.iter().map(|record| record.child.clone()).collect();
-      let dying: Vec<_> = children
-        .iter()
-        .filter(|child| child.mailbox_endpoint().is_none_or(|mailbox| mailbox.is_started()))
-        .cloned()
-        .collect();
-      let waits = !dying.is_empty();
+      let children = entry.children.iter().map(|record| record.child.clone());
+      let (started, unstarted): (Vec<_>, Vec<_>) = children.partition(Self::has_started);
+      let dying = started.clone();
       let displaced = s.parent_entry_mut(parent).and_then(|entry| entry.wait_for_children(reason, dying));
-      (children, waits, displaced)
+      (started, unstarted, displaced)
     });
     drop(displaced);
-    for child in &children {
+    for child in &started {
       self.stop(child);
     }
-    waits
+    for child in &unstarted {
+      if parent_ends {
+        self.abort_unstarted_child(child.key());
+      } else {
+        self.stop(child);
+      }
+    }
+    !started.is_empty()
   }
 
   /// Completes system work for calling-thread children that a calling-thread
@@ -4144,7 +4171,7 @@ impl SharedTables {
   /// Asks `target` to stop on behalf of `owner`, marking a started child in
   /// `owner`'s table first.
   pub(crate) fn stop_from_context(&self, owner: &ActorRef, target: &ActorRef) {
-    if target.mailbox_endpoint().is_none_or(|mailbox| mailbox.is_started()) {
+    if Self::has_started(target) {
       self.inner.with(|s| {
         if let Some(entry) = s.parent_entry_mut(owner) {
           entry.mark_dying(target);
@@ -4152,6 +4179,12 @@ impl SharedTables {
       });
     }
     self.stop(target);
+  }
+
+  /// Returns whether whoever stops `child` waits for it
+  /// (`dungeon/Children.scala:139-142`).
+  fn has_started(child: &ActorRef) -> bool {
+    child.mailbox_endpoint().is_none_or(|mailbox| mailbox.is_started())
   }
 
   /// Handles `Terminate` (Pekko's `FaultHandling.terminate`).
@@ -6834,6 +6867,25 @@ impl SharedTables {
     }
     self.route_undeliverable(message, sender, recipient);
     true
+  }
+
+  /// Fails `cell` with the panic that its handling of a system message raised
+  /// (`ActorCell.scala:541-544`).
+  pub(super) fn fail_with_panic(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, payload: PanicPayload) {
+    let (cause_type, message) = execution_host::describe_panic_payload(payload.as_ref());
+    let failure = Failure {
+      child: cell.self_ref(),
+      kind: FailureKind::MessageHandling,
+      cause_name: cause_type,
+      message,
+      cause_type,
+      cause_payload: Some(ErrorCause::from_payload(payload)),
+      original_actor: None,
+      initialization_path: None,
+      restart_cause: None,
+      escalation: false,
+    };
+    self.handle_invoke_failure(cell, mailbox, failure, &[]);
   }
 
   /// Handles a failure of `cell` inside its own run (Pekko's `handleInvokeFailure`).
