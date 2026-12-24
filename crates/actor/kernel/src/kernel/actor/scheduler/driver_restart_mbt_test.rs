@@ -165,8 +165,7 @@ impl Replay {
     let driver_failed_logs = Arc::new(AtomicI64::new(0));
     let goes_on_logs = Arc::new(AtomicI64::new(0));
     let restart_failed_logs = Arc::new(AtomicI64::new(0));
-    let (df, go, rf) =
-      (Arc::clone(&driver_failed_logs), Arc::clone(&goes_on_logs), Arc::clone(&restart_failed_logs));
+    let (df, go, rf) = (Arc::clone(&driver_failed_logs), Arc::clone(&goes_on_logs), Arc::clone(&restart_failed_logs));
     scheduler.set_timer_task_log(Arc::new(move |event| match event {
       | SchedulerLogEvent::DriverFailed { .. } => {
         df.fetch_add(1, Ordering::SeqCst);

@@ -63,11 +63,7 @@ impl CallingThreadQueue {
   ) -> Self {
     let mut initial_map = BTreeMap::new();
     initial_map.insert((context_key)(), initial);
-    Self {
-      factory,
-      context_key,
-      queues: LockCell::new(locks.new_lock(), "CallingThreadQueue::queues", initial_map),
-    }
+    Self { factory, context_key, queues: LockCell::new(locks.new_lock(), "CallingThreadQueue::queues", initial_map) }
   }
 
   fn own_queue(&self) -> Arc<dyn MessageQueue> {

@@ -1996,10 +1996,7 @@ fn driver_failure_starts_new_thread_and_rethrows_on_old_thread() {
 
   assert_eq!(*seen_threads.lock(), [String::from("lars-scheduler-1"), String::from("lars-scheduler-2")]);
   assert_eq!(*uncaught.lock(), [(String::from("lars-scheduler-1"), String::from("report failure exploded"))]);
-  assert_eq!(
-    *logged.lock(),
-    [String::from("driver failed: report failure exploded"), String::from("driver goes on")]
-  );
+  assert_eq!(*logged.lock(), [String::from("driver failed: report failure exploded"), String::from("driver goes on")]);
 }
 
 /// When the replacement LARS thread cannot start, Pekko logs
