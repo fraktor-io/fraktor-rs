@@ -2322,9 +2322,8 @@ impl SharedTables {
         let (old_clock, _) = self.clock.with(|slot| mem::replace(slot, installed));
         let mut dropped = Vec::new();
         if let Some(previous_now) = previous_now.filter(|_| self.custom_scheduler.is_none()) {
-          let delta_nanos = (installed_now.as_nanos() as i128).saturating_sub(previous_now.as_nanos() as i128);
           s.rebase_receive_timeouts(previous_now, installed_now);
-          s.rebase_fsm_timers(previous_now, installed_now, delta_nanos, &mut dropped);
+          s.rebase_fsm_timers(previous_now, installed_now, &mut dropped);
           s.rebase_scatter_gather_timeouts(previous_now, installed_now);
         }
         Some((old_clock, old_scheduler_clock, dropped))
@@ -2347,7 +2346,7 @@ impl SharedTables {
 
   /// Returns the monotonic time of the installed clock, or of the
   /// boundary when no clock is installed, or `None` when neither exists.
-  pub(super) fn now_opt(&self) -> Option<Duration> {
+  pub(crate) fn now_opt(&self) -> Option<Duration> {
     self.now_with_generation().map(|(now, _)| now)
   }
 
@@ -2435,7 +2434,7 @@ impl SharedTables {
             self.fire_one_receive_timeout(latest, generation);
           },
           | ExecutorTimer::Fsm => {
-            self.fire_one_fsm_timer(now, latest, generation);
+            self.fire_one_fsm_timer(latest, generation);
           },
           | ExecutorTimer::ScatterGather(key) => {
             let expire = self.inner.with(|state| state.remove_scatter_gather_timeout((deadline, key)));

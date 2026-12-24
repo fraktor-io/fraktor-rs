@@ -38,7 +38,7 @@ use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS},
-    logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, LogEvent, Warning},
+    logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, LogEvent, LogLevel, Warning},
     UnhandledMessage,
   },
   dispatch::DispatchFailureReporting,
@@ -127,6 +127,15 @@ impl SharedTables {
     if let Some(sink) = sink {
       sink.publish(&error);
     }
+  }
+
+  /// Returns whether the event stream's log level admits the debug level.
+  ///
+  /// Mirrors `LoggingAdapter.isDebugEnabled`, which a logger reads before it
+  /// formats a debug line, so a line that would not be published is not
+  /// built.
+  pub(crate) fn is_debug_enabled(&self) -> bool {
+    self.event_stream().and_then(|stream| stream.log_level()).is_some_and(|level| level >= LogLevel::Debug)
   }
 
   /// Publishes a debug event that names `source` as its source, as an actor

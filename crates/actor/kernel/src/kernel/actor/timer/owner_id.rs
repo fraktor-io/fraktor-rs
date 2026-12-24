@@ -14,16 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Identity of a `TimerSchedulerImpl` instance.
+//! Identity of an instance that owns timers.
 
 use crate::kernel::sync::Arc;
 
-/// Tells one `TimerSchedulerImpl` incarnation apart from every other.
+/// Tells one instance of a `TimerSchedulerImpl` or of a finite state machine
+/// apart from every other.
 ///
-/// Mirrors the reference-identity `owner` check in Pekko's
-/// `TimerSchedulerImpl`. Two identities are equal when they are clones of the
-/// same one. A scheduled message holds a clone, so the allocation of an old
-/// incarnation is not reused while one of its messages can still arrive.
+/// Mirrors the reference-identity `owner` check in Pekko's `TimerSchedulerImpl`
+/// and `FSM`. Two identities are equal when they are clones of the same one. A
+/// scheduled message holds a clone, so the allocation of an old incarnation is
+/// not reused while one of its messages can still arrive.
 #[derive(Clone, Debug)]
 pub(crate) struct TimerOwnerId(Arc<()>);
 

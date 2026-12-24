@@ -946,9 +946,9 @@ fn reserved_timer_reports_after_failed_restart(payload: RestartTimerPayload) -> 
       if number == 2 {
         let arming = Arc::clone(&arming);
         fsm.on_transition(move |_: &mut ActorContext<'_>, _: &u8, _: &u8| {
-          // Let the valid named timer reach the index normally. Fail the
-          // later clock read for a valid state timeout, outside the callback.
-          *arming.lock().unwrap() = 2;
+          // The call that started the named timer has read the clock. The next
+          // read is the one for the state timeout, outside the callback.
+          *arming.lock().unwrap() = 1;
         });
         fsm.when_with_state_timeout(1, Some(Duration::from_secs(1)), |_, _, _, _| None);
       }
@@ -1653,7 +1653,7 @@ fn when_unhandled_still_handles_events_in_registered_state() {
 
 // ---------------------------------------------------------------------------
 // #424: `StateTimeout` mark matches by generation alone (Pekko FSM.scala:818-821),
-// while named timer marks keep `instance_id` (`owner eq this`) matching (:822-823).
+// while named timer marks also need their owner (`owner eq this`, :822-823).
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1878,12 +1878,11 @@ fn issue424_stale_named_timer_after_restart_is_still_dropped_despite_matching_na
       fsm.when(1, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
         match event.downcast_ref::<&'static str>().copied() {
           | Some("arm") => {
-            // Queue "boom" before the handler returns so that the flushed
-            // Duration::ZERO Named(inst=1, name="t", gen=1) lands behind it:
-            // [ "boom", Named(inst=1, name="t", gen=1) ].
-            view.start_single_timer("t", Message::new("old-tick"), Duration::ZERO);
+            // A delay of zero sends the message at the call, so it waits behind
+            // "boom": [ "boom", Named(inst=1, name="t", gen=1) ].
             let self_ref = context.self_ref();
             self_ref.tell("boom", self_ref.clone());
+            view.start_single_timer("t", Message::new("old-tick"), Duration::ZERO);
             Some(FsmState::stay())
           },
           | Some("boom") => panic!("trigger restart while Named(name=\"t\", gen=1) is queued"),

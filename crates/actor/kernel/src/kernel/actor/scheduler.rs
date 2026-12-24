@@ -47,7 +47,7 @@ pub use light_array_revolver_scheduler::LightArrayRevolverScheduler;
 pub(crate) use not_cancellable::NotCancellable;
 pub use repeat_control::RepeatControl;
 pub(crate) use repeating_message_task::RepeatingMessageTask;
-pub(crate) use round_up::{fixed_rate_next_deadline, round_up, wheel_deadline_rounded};
+pub(crate) use round_up::{round_up, wheel_deadline_rounded};
 pub use schedule_error::ScheduleError;
 pub(crate) use scheduler_log_event::SchedulerLogEvent;
 pub use scheduler_task::SchedulerTask;

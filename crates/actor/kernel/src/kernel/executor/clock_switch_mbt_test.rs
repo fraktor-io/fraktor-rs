@@ -41,7 +41,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 
-use super::clock_switch_test::{ClockSwitchWorld, HeldSwitch, Stop, KINDS};
+use super::clock_switch_test::{ClockSwitchWorld, HeldThread, Stop, KINDS};
 use crate::kernel::tests::{assert_all_rejected, pick_i64, rejected_as_named, run_mbt_with_step};
 
 const SPEC: &str = "../../crates/actor/bundle/specs/clock_switch.qnt";
@@ -87,7 +87,7 @@ fn every_kind_at<'de, D: Deserializer<'de>>(deserializer: D) -> result::Result<F
 
 /// A switching thread and the name the spec gives to where it stands.
 struct Switching {
-  thread: HeldSwitch,
+  thread: HeldThread,
   phase: &'static str,
 }
 

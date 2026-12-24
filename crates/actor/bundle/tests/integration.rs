@@ -180,6 +180,7 @@ mod fsm_termination_test;
 mod fsm_test;
 mod fsm_timer_immediate_reflection_test;
 mod fsm_timer_max_delay_test;
+mod fsm_timer_pool_test;
 mod fsm_timer_sender_test;
 mod fsm_timing_property_test;
 mod fsm_timing_spec;

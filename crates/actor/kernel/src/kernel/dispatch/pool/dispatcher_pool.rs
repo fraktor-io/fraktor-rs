@@ -391,7 +391,13 @@ impl DispatcherPool {
 
   /// Returns whether the pool has a slot for the work of no mailbox.
   pub(crate) fn has_default_executor(&self) -> bool {
-    self.default_slot.is_some_and(|slot| self.slots.with(|slots| slots.executors.contains_key(&slot)))
+    self.default_slot.is_some_and(|slot| self.has_executor(slot))
+  }
+
+  /// Returns whether `slot` has an executor. A pinned actor's leaves the pool
+  /// when the actor stops.
+  pub(crate) fn has_executor(&self, slot: usize) -> bool {
+    self.slots.with(|slots| slots.executors.contains_key(&slot))
   }
 
   /// Hands `task` directly to the executor of `default_slot`, without taking
