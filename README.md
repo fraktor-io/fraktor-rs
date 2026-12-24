@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.png" alt="fraktor-rs logo" width="180" />
+</p>
+
 # fraktor-rs
 
 A typed-first actor, stream, remoting, and persistence runtime for Rust. It pairs `no_std` kernels and a Port and Adaptor architecture with formal verification in Quint, model-based testing (MBT), and Lean 4.

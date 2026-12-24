@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.png" alt="fraktor-rs logo" width="180" />
+</p>
+
 # fraktor-rs
 
 Rust 向けの型付き（Typed ファースト）アクター・ストリーム・リモート・永続化ランタイムです。`no_std` 対応のカーネルと Port & Adaptor 構成を備え、Quint・モデルベーステスト（MBT）・Lean 4 による形式検証を組み合わせて開発しています。
