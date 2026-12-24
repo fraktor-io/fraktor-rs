@@ -1492,10 +1492,10 @@ impl Executor {
       if let Some(guardian_strategy) = setup.get::<GuardianSupervisorStrategy>() {
         shared.set_guardian_strategy(guardian_strategy.create());
       }
-      shared.apply_dispatch_setup(setup, waits);
       if let Some(deployer) = setup.get::<Deployer>() {
         shared.set_deployer(deployer.clone());
       }
+      shared.apply_dispatch_setup(setup, waits);
       if let Some(guardian) = guardian {
         shared.install_user_guardian(guardian);
       }

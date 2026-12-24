@@ -198,8 +198,7 @@ impl SharedTables {
   /// has `dispatchers`: the default id, or the dispatcher an alias of it in
   /// the system's `DispatchSettings` leads to, as
   /// [`resolve_dispatcher_id_in`](Self::resolve_dispatcher_id_in) resolves
-  /// it once `dispatchers` is installed. An alias that leads nowhere leaves
-  /// the default id, which creation then refuses.
+  /// it once `dispatchers` is installed.
   fn default_dispatcher_under(&self, dispatchers: &Dispatchers) -> String {
     self.inner.with(|s| {
       match s

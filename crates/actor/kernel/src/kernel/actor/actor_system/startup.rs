@@ -44,6 +44,8 @@ use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
 use crate::kernel::actor::dead_letter::DeadLetterSettings;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
+use crate::kernel::actor::deploy::Deployer;
+use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::error::ConfigurationException;
 use crate::kernel::actor::extension::ExtensionError;
 use crate::kernel::actor::extension::ExtensionPreparation;
@@ -62,6 +64,8 @@ use crate::kernel::actor::Props;
 use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::dispatch::Dispatchers;
+use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use crate::kernel::dispatch::INTERNAL_DISPATCHER_ID;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
@@ -229,6 +233,7 @@ impl ActorSystem {
       dispatchers.validate_shutdown_timeouts(parts.scheduler.wheel.tick_duration())?;
       dispatchers.validate_interceptors()?;
     }
+    Self::validate_startup_dispatchers(&setup)?;
     // Pekko makes the scheduler, and so starts its thread, before the
     // provider, dispatchers, guardians, loggers, and extensions
     // (ActorSystem.scala:996-1017, LightArrayRevolverScheduler.scala:267, 373).
@@ -356,6 +361,32 @@ impl ActorSystem {
     // behind a debug publication, which this drain sends.
     system.run_until_idle();
     Ok(system)
+  }
+
+  /// Validates that both `pekko.actor.internal-dispatcher` and
+  /// `pekko.actor.default-dispatcher` resolve to concrete dispatchers,
+  /// matching Pekko's eager lookup in `Dispatchers.internalDispatcher`
+  /// (`Dispatchers.scala:136`) and `ActorSystemImpl.dispatcher`
+  /// (`ActorSystem.scala:1029`, `Dispatchers.scala:129, 149-189`).
+  fn validate_startup_dispatchers(setup: &ActorSystemSetup) -> Result<(), ConfigurationException> {
+    let Some(settings) = setup.get::<DispatchSettings>() else {
+      return Ok(());
+    };
+    let dispatchers = setup.get::<Dispatchers>().cloned().unwrap_or_default();
+    let deployer = setup.get::<Deployer>();
+    let fallback_exists = |target: &str| {
+      dispatchers.has_dispatcher(target) || deployer.is_some_and(|deployer| deployer.has_pool_dispatcher(target))
+    };
+    for id in [INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID] {
+      match settings.resolve_dispatcher_with_fallback(id, fallback_exists) {
+        | Ok(Some(("", _))) => {
+          return Err(ConfigurationException::new(format!("the dispatcher [{id}] leads to the empty dispatcher name")));
+        },
+        | Ok(_) => {},
+        | Err(error) => return Err(ConfigurationException::new(error.to_string())),
+      }
+    }
+    Ok(())
   }
 
   /// Starts the thread of the default scheduler, if the platform has threads and
