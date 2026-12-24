@@ -37,6 +37,7 @@ use super::{
 use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
+use crate::kernel::actor::supervision::{ActorError, IntoCallbackResult};
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, random_u64};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 
@@ -124,7 +125,8 @@ impl CircuitBreakerShared {
   }
 
   /// Pekko checks the exact class or the immediate completion cause's class
-  /// (CircuitBreaker.scala:747-752).
+  /// (CircuitBreaker.scala:747-752). A panic has the class of the value it
+  /// raised, as far as the payload tells it.
   pub(crate) fn ignores_failure<E: 'static>(&self, error: &CircuitBreakerError<E>) -> bool {
     if self.exception_allowlist.is_empty() {
       return false;
@@ -133,6 +135,7 @@ impl CircuitBreakerShared {
       | CircuitBreakerError::Failed(error) => (error as &dyn Any)
         .downcast_ref::<CircuitBreakerException>()
         .map_or(CircuitBreakerFailureClass::Direct(any::type_name::<E>()), CircuitBreakerException::class),
+      | CircuitBreakerError::Panicked(error) => CircuitBreakerFailureClass::Direct(error.cause_type()),
       | CircuitBreakerError::Timeout(_) => CircuitBreakerFailureClass::Direct(CircuitBreakerException::TIMEOUT_CLASS),
       | CircuitBreakerError::Open(_) | CircuitBreakerError::Unscheduled(_) => return false,
     };
@@ -307,13 +310,16 @@ impl CircuitBreakerShared {
 
   /// Runs `settle`, a part of a call's settlement that Pekko runs as a timer
   /// task or as a completion callback on `parasitic` or the breaker's
-  /// executor (`CircuitBreaker.scala:814-853`), and reports a panic in it,
-  /// as those report a callback that throws (`Promise.scala`,
-  /// `Transformation.handleFailure`) and go on. What `settle` did before the
-  /// panic stays done. A host that cannot catch a panic lets it unwind.
-  pub(crate) fn settle_reported(&self, settle: impl FnOnce()) {
-    if let Err(payload) = catch_unwind(settle) {
-      self.report_settlement_panic(payload);
+  /// executor (`CircuitBreaker.scala:814-853`), and reports an `Err` it
+  /// returns or a panic in it, as those report a callback that throws
+  /// (`Promise.scala`, `Transformation.handleFailure`) and go on. What
+  /// `settle` did before it failed stays done. A host that cannot catch a
+  /// panic lets it unwind; an `Err` is reported on every host.
+  pub(crate) fn settle_reported<R: IntoCallbackResult<()>>(&self, settle: impl FnOnce() -> R) {
+    match catch_unwind(|| settle().into_callback_result()) {
+      | Ok(Ok(())) => {},
+      | Ok(Err(error)) => report_callback_failure(&*self.executor, error),
+      | Err(payload) => self.report_settlement_panic(payload),
     }
   }
 
@@ -377,7 +383,7 @@ impl CircuitBreakerShared {
 
   fn run_listeners(&self, listeners: Vec<TransitionListener>) {
     for listener in listeners {
-      self.executor.execute(Box::new(move || listener.as_ref()()));
+      self.execute_listener(move || listener.as_ref()());
     }
   }
 
@@ -402,7 +408,30 @@ impl CircuitBreakerShared {
     }
     let elapsed = self.now().saturating_sub(start);
     for listener in listeners {
-      self.executor.execute(Box::new(move || listener(elapsed)));
+      self.execute_listener(move || listener(elapsed));
     }
   }
+
+  /// Runs `listener` on the breaker's executor, which gets the `Err` it
+  /// returns as it gets a listener's exception in Pekko. The task holds the
+  /// executor weakly: a queued task that held it would keep an executor nobody
+  /// drives alive through its own queue.
+  fn execute_listener(&self, listener: impl FnOnce() -> Result<(), ActorError> + Send + 'static) {
+    let executor = Arc::downgrade(&self.executor);
+    self.executor.execute(Box::new(move || {
+      if let Err(error) = listener() {
+        if let Some(executor) = executor.upgrade() {
+          report_callback_failure(&*executor, error);
+        }
+      }
+    }));
+  }
+}
+
+/// Reports the failure a user callback returned, with the failure as its
+/// cause. A report that panics ends the report and not what made it.
+fn report_callback_failure(executor: &dyn TaskExecutor, error: ActorError) {
+  let message = error.text();
+  let cause_type = error.cause_type();
+  ignore_unwind(|| executor.report_failure_with_cause(message.as_deref(), cause_type, Some(Box::new(error))));
 }

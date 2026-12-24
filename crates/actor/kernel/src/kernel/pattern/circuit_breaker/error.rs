@@ -21,15 +21,17 @@ use core::fmt;
 
 use super::CircuitBreakerOpenException;
 use crate::kernel::actor::scheduler::ScheduleError;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::routing::TimeoutException;
 
 /// The failure of a call through a circuit breaker.
 ///
 /// A Pekko call fails its future with `CircuitBreakerOpenException`, with the
 /// breaker's `TimeoutException`, or with the body's own exception, and throws
-/// the scheduler's exception when the scheduler refuses its call timer; the
-/// four are the variants here.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// the scheduler's exception when the scheduler refuses its call timer. The
+/// body's exception is [`Failed`](Self::Failed) when the body returns it and
+/// [`Panicked`](Self::Panicked) when the body raises it.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CircuitBreakerError<E> {
   /// The breaker refused the call.
   Open(CircuitBreakerOpenException),
@@ -37,6 +39,9 @@ pub enum CircuitBreakerError<E> {
   Timeout(TimeoutException),
   /// The body failed.
   Failed(E),
+  /// The body panicked, on a host that catches panics. Two panics are equal
+  /// when they are the same instance, as Pekko's `Throwable`s are.
+  Panicked(ActorError),
   /// The scheduler refused the call timer, so the body never ran.
   Unscheduled(ScheduleError),
 }
@@ -57,11 +62,20 @@ impl<E> CircuitBreakerError<E> {
     matches!(self, Self::Timeout(_))
   }
 
-  /// Returns the body's failure, if the body failed.
+  /// Returns the failure the body returned, if it returned one.
   #[must_use]
   pub const fn as_failed(&self) -> Option<&E> {
     match self {
       | Self::Failed(error) => Some(error),
+      | _ => None,
+    }
+  }
+
+  /// Returns the failure the body raised as a panic, if it raised one.
+  #[must_use]
+  pub const fn as_panicked(&self) -> Option<&ActorError> {
+    match self {
+      | Self::Panicked(error) => Some(error),
       | _ => None,
     }
   }
@@ -73,6 +87,7 @@ impl<E: fmt::Display> fmt::Display for CircuitBreakerError<E> {
       | Self::Open(open) => fmt::Display::fmt(open, formatter),
       | Self::Timeout(timeout) => fmt::Display::fmt(timeout, formatter),
       | Self::Failed(error) => fmt::Display::fmt(error, formatter),
+      | Self::Panicked(error) => fmt::Display::fmt(error, formatter),
       | Self::Unscheduled(error) => fmt::Display::fmt(error, formatter),
     }
   }

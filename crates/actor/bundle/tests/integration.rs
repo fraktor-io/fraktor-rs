@@ -106,6 +106,7 @@ mod calling_thread_nested_hook_test;
 mod calling_thread_unwind_test;
 mod channel_boundary_test;
 mod child_terminated_siblings_test;
+mod circuit_breaker_body_panic_test;
 mod circuit_breaker_mt_spec;
 mod circuit_breaker_spec;
 mod circuit_breaker_stress_spec;

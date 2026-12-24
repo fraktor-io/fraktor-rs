@@ -129,7 +129,7 @@ fn new_breaker() -> Fixture {
 
 /// Returns true if the breaker is open.
 fn failing_call(breaker: &CircuitBreaker) -> bool {
-  let call = breaker.call_with_circuit_breaker(|| ready(Err::<(), _>("FAIL")));
+  let call = breaker.call_with_circuit_breaker(|| Ok(ready(Err::<(), _>("FAIL"))));
   matches!(block_on(call), Err(CircuitBreakerError::Open(_)))
 }
 
@@ -158,10 +158,12 @@ fn test_calls_with_breaker(breaker: &CircuitBreaker) -> Vec<String> {
   let mut running = Vec::with_capacity(NUMBER_OF_TEST_CALLS);
   for _ in 0..NUMBER_OF_TEST_CALLS {
     let active = Arc::clone(&a_few_active);
-    let call = breaker.call_with_circuit_breaker(move || async move {
-      active.count_down();
-      assert!(active.ready(await_limit()), "a few calls run at once");
-      Ok::<_, ()>("succeed")
+    let call = breaker.call_with_circuit_breaker(move || {
+      Ok(async move {
+        active.count_down();
+        assert!(active.ready(await_limit()), "a few calls run at once");
+        Ok::<_, ()>("succeed")
+      })
     });
     let refused = Arc::clone(&a_few_active);
     running.push(thread::spawn(move || match block_on(call) {
@@ -240,7 +242,7 @@ fn recovers_and_resets_the_breaker_after_the_reset_timeout() {
       closed.fetch_add(1, Ordering::SeqCst);
     }
   });
-  assert_eq!(block_on(fixture.breaker.call_with_circuit_breaker(|| ready(Ok::<_, ()>("succeed")))), Ok("succeed"));
+  assert_eq!(block_on(fixture.breaker.call_with_circuit_breaker(|| Ok(ready(Ok::<_, ()>("succeed"))))), Ok("succeed"));
   assert_eq!(closed.load(Ordering::SeqCst), 1);
 
   let result = test_calls_with_breaker(&fixture.breaker);

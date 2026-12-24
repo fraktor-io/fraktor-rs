@@ -501,7 +501,8 @@ module circuit_breaker {
       else callSucceeds(judged, judged.phase),
   }
 
-  // Under std the executor reports the panic and the probe remains taken.
+  // The judgment fails: it returns `Err`, or panics on a host that catches
+  // panics. The executor reports the failure and the probe remains taken.
   action timeoutPanic(i: int): bool = all {
     0 <= i,
     i < cb.calls.length(),

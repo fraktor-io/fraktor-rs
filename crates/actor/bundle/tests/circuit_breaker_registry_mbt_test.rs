@@ -196,7 +196,7 @@ impl Replay {
   }
 
   fn call(&self, key: usize, kind: &str, judgment: &str) -> &'static str {
-    let body = || ready(body_result(kind));
+    let body = || Ok(ready(body_result(kind)));
     let breaker = self.breaker(key);
     let call = match judgment {
       | "DefaultJudgment" => breaker.call_with_circuit_breaker(body),
@@ -211,7 +211,15 @@ impl Replay {
     self.pending_body_ready.store(false, Ordering::Release);
     let ready = self.pending_body_ready.clone();
     let mut call = self.breaker(key).call_with_circuit_breaker(|| {
-      poll_fn(move |_| if ready.load(Ordering::Acquire) { Poll::Ready(body_result("allowed")) } else { Poll::Pending })
+      Ok(poll_fn(
+        move |_| {
+          if ready.load(Ordering::Acquire) {
+            Poll::Ready(body_result("allowed"))
+          } else {
+            Poll::Pending
+          }
+        },
+      ))
     });
     assert!(Pin::new(&mut call).poll(&mut Context::from_waker(Waker::noop())).is_pending());
     self.pending_key = Some(key);
@@ -321,6 +329,7 @@ fn returned(result: Result<(), CircuitBreakerError<CircuitBreakerException>>) ->
   match result {
     | Ok(()) => "ok",
     | Err(CircuitBreakerError::Failed(_)) => "failed",
+    | Err(CircuitBreakerError::Panicked(error)) => panic!("the modeled body panicked: {error:?}"),
     | Err(CircuitBreakerError::Timeout(_)) => "timeout",
     | Err(CircuitBreakerError::Open(_)) => "refused",
     | Err(CircuitBreakerError::Unscheduled(error)) => panic!("scheduler refused the modeled call: {error:?}"),

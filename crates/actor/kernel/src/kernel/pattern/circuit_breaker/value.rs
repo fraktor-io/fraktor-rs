@@ -31,6 +31,7 @@ use super::{
 };
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId};
 use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
+use crate::kernel::actor::supervision::{ActorError, IntoCallbackResult};
 use crate::kernel::actor::ClassicActorSystemProvider;
 use crate::kernel::sync::Arc;
 
@@ -49,6 +50,11 @@ mod tests;
 /// as it lives, so a listener that holds a clone of the breaker keeps it alive;
 /// a listener holds a [`WeakCircuitBreaker`] from [`downgrade`](Self::downgrade)
 /// instead.
+///
+/// A listener returns `()` or a `Result<(), ActorError>`. An `Err` is reported
+/// to `executor`, as Pekko's `ExecutionContext` reports a listener that throws
+/// (`CircuitBreaker.scala:674`, `:786`), and the breaker goes on. It needs no
+/// host that catches panics, so it is the way to fail in `no_std`.
 #[derive(Clone)]
 pub struct CircuitBreaker {
   shared: Arc<CircuitBreakerShared>,
@@ -150,13 +156,19 @@ impl CircuitBreaker {
   /// With a call timeout an allowlisted exception is returned to the caller
   /// and counted as a success. Other failed bodies or timeouts count as
   /// failures. A zero call timeout counts all failed bodies as failures.
-  pub fn call_with_circuit_breaker<T, E, F>(&self, body: impl FnOnce() -> F) -> CircuitBreakerCall<T, E>
+  ///
+  /// A `body` that fails before it has a future returns `Err`, which counts
+  /// when the call is made and ends it as the same failure of the future
+  /// would (Pekko's `materialize`, `CircuitBreaker.scala:806-808`). A panic of
+  /// `body` or of its future ends the call with
+  /// [`CircuitBreakerError::Panicked`] where the host catches panics.
+  pub fn call_with_circuit_breaker<T, E, F>(&self, body: impl FnOnce() -> Result<F, E>) -> CircuitBreakerCall<T, E>
   where
     T: Send + 'static,
     E: Send + 'static,
     F: Future<Output = Result<T, E>> + Send + 'static,
   {
-    self.call(body, default_failure)
+    self.call(body, |breaker, outcome| Ok(default_failure(breaker, outcome)))
   }
 
   /// Calls `body` through the breaker, counting the outcomes for which
@@ -165,29 +177,37 @@ impl CircuitBreaker {
   /// judges the timeout; with a zero call timeout, the body's own success or
   /// failure decides, as in Pekko.
   ///
+  /// `define_failure` returns a `bool` or a `Result<bool, ActorError>`. An
+  /// `Err` is reported to the breaker's executor and counts the call neither
+  /// way, as Pekko's completion callback that throws (`:828-835`).
+  ///
   /// When the scheduler refuses the call timer, the call ends with
   /// [`CircuitBreakerError::Unscheduled`] and `body` is never called, as
   /// Pekko's `scheduleOnce` throws before the body is evaluated
   /// (`CircuitBreaker.scala:837-843`). The breaker is left as the refused
   /// call found it: a half-open probe stays taken, as in Pekko, until
   /// [`succeed`](Self::succeed) or [`fail`](Self::fail) moves the breaker on.
-  pub fn call_with_circuit_breaker_defining_failure<T, E, F>(
+  pub fn call_with_circuit_breaker_defining_failure<T, E, F, R>(
     &self,
-    body: impl FnOnce() -> F,
-    define_failure: impl Fn(&Result<T, CircuitBreakerError<E>>) -> bool + Send + Sync + 'static,
+    body: impl FnOnce() -> Result<F, E>,
+    define_failure: impl Fn(&Result<T, CircuitBreakerError<E>>) -> R + Send + Sync + 'static,
   ) -> CircuitBreakerCall<T, E>
   where
     T: Send + 'static,
     E: Send + 'static,
     F: Future<Output = Result<T, E>> + Send + 'static,
+    R: IntoCallbackResult<bool>,
   {
-    self.call(body, move |_, outcome| define_failure(outcome))
+    self.call(body, move |_, outcome| define_failure(outcome).into_callback_result())
   }
 
   fn call<T, E, F>(
     &self,
-    body: impl FnOnce() -> F,
-    define_failure: impl Fn(&CircuitBreakerShared, &Result<T, CircuitBreakerError<E>>) -> bool + Send + Sync + 'static,
+    body: impl FnOnce() -> Result<F, E>,
+    define_failure: impl Fn(&CircuitBreakerShared, &Result<T, CircuitBreakerError<E>>) -> Result<bool, ActorError>
+      + Send
+      + Sync
+      + 'static,
   ) -> CircuitBreakerCall<T, E>
   where
     T: Send + 'static,
@@ -208,6 +228,12 @@ impl CircuitBreaker {
   /// Runs `body` on the calling thread through the breaker (Pekko's
   /// `withSyncCircuitBreaker`).
   ///
+  /// Pekko makes an exception of `body` a failed future and throws it to the
+  /// caller out of `Await.result` (`CircuitBreaker.scala:409-415`). Here the
+  /// caller gets the same failure as a value: [`CircuitBreakerError::Failed`]
+  /// for an error `body` returns and [`CircuitBreakerError::Panicked`] for a
+  /// panic the host catches. The breaker counts it in both cases.
+  ///
   /// The call ends with [`CircuitBreakerError::Timeout`] only when its call
   /// timer settles the call before the body's outcome does: the body and the
   /// timer race for the one completion, as Pekko's `Promise` does, so a timer
@@ -220,7 +246,7 @@ impl CircuitBreaker {
   /// # Errors
   ///
   /// Returns the refusal of the breaker, the call timeout, the scheduler's
-  /// refusal of the call timer, or the body's failure.
+  /// refusal of the call timer, or the body's failure or panic.
   pub fn call_with_sync_circuit_breaker<T, E>(
     &self,
     body: impl FnOnce() -> Result<T, E>,
@@ -229,36 +255,41 @@ impl CircuitBreaker {
     T: 'static,
     E: 'static,
   {
-    self.call_sync(body, default_failure)
+    self.call_sync(body, |breaker, outcome| Ok(default_failure(breaker, outcome)))
   }
 
   /// Runs `body` on the calling thread through the breaker, counting the
   /// outcomes for which `define_failure` answers `true` as failures. With a
   /// call timeout, `define_failure` also judges the timeout; with a zero call
   /// timeout it is never called and the body's own success or failure
-  /// decides, as in Pekko. The call timer races `body` as in
+  /// decides, as in Pekko. An `Err` of `define_failure` is reported and counts
+  /// the call neither way. The call timer races `body` as in
   /// [`call_with_sync_circuit_breaker`](Self::call_with_sync_circuit_breaker).
   ///
   /// # Errors
   ///
   /// Returns the refusal of the breaker, the call timeout, the scheduler's
-  /// refusal of the call timer, or the body's failure.
-  pub fn call_with_sync_circuit_breaker_defining_failure<T, E>(
+  /// refusal of the call timer, or the body's failure or panic.
+  pub fn call_with_sync_circuit_breaker_defining_failure<T, E, R>(
     &self,
     body: impl FnOnce() -> Result<T, E>,
-    define_failure: impl Fn(&Result<T, CircuitBreakerError<E>>) -> bool + Send + Sync + 'static,
+    define_failure: impl Fn(&Result<T, CircuitBreakerError<E>>) -> R + Send + Sync + 'static,
   ) -> Result<T, CircuitBreakerError<E>>
   where
     T: 'static,
     E: 'static,
+    R: IntoCallbackResult<bool>,
   {
-    self.call_sync(body, move |_, outcome| define_failure(outcome))
+    self.call_sync(body, move |_, outcome| define_failure(outcome).into_callback_result())
   }
 
   fn call_sync<T: 'static, E: 'static>(
     &self,
     body: impl FnOnce() -> Result<T, E>,
-    define_failure: impl Fn(&CircuitBreakerShared, &Result<T, CircuitBreakerError<E>>) -> bool + Send + Sync + 'static,
+    define_failure: impl Fn(&CircuitBreakerShared, &Result<T, CircuitBreakerError<E>>) -> Result<bool, ActorError>
+      + Send
+      + Sync
+      + 'static,
   ) -> Result<T, CircuitBreakerError<E>> {
     match self.shared.admit() {
       | Ok(origin) => {
@@ -309,48 +340,73 @@ impl CircuitBreaker {
   /// `:897-899`): the scheduler refuses the reset, or the backed-off reset
   /// timeout is a finite duration beyond range. The breaker is open all the
   /// same, and the failure goes to the executor's `report_failure`.
-  pub fn on_open(&self, callback: impl Fn() + Send + Sync + 'static) -> &Self {
-    self.shared.add_transition_listener(CircuitBreakerPhase::Open, Arc::from(Box::new(callback) as Box<TransitionFn>));
+  pub fn on_open<R: IntoCallbackResult<()>>(&self, callback: impl Fn() -> R + Send + Sync + 'static) -> &Self {
+    self.shared.add_transition_listener(
+      CircuitBreakerPhase::Open,
+      Arc::from(Box::new(move || callback().into_callback_result()) as Box<TransitionFn>),
+    );
     self
   }
 
   /// Runs `callback` each time the breaker becomes half-open.
-  pub fn on_half_open(&self, callback: impl Fn() + Send + Sync + 'static) -> &Self {
-    self
-      .shared
-      .add_transition_listener(CircuitBreakerPhase::HalfOpen, Arc::from(Box::new(callback) as Box<TransitionFn>));
+  pub fn on_half_open<R: IntoCallbackResult<()>>(&self, callback: impl Fn() -> R + Send + Sync + 'static) -> &Self {
+    self.shared.add_transition_listener(
+      CircuitBreakerPhase::HalfOpen,
+      Arc::from(Box::new(move || callback().into_callback_result()) as Box<TransitionFn>),
+    );
     self
   }
 
   /// Runs `callback` each time the breaker closes.
-  pub fn on_close(&self, callback: impl Fn() + Send + Sync + 'static) -> &Self {
-    self
-      .shared
-      .add_transition_listener(CircuitBreakerPhase::Closed, Arc::from(Box::new(callback) as Box<TransitionFn>));
+  pub fn on_close<R: IntoCallbackResult<()>>(&self, callback: impl Fn() -> R + Send + Sync + 'static) -> &Self {
+    self.shared.add_transition_listener(
+      CircuitBreakerPhase::Closed,
+      Arc::from(Box::new(move || callback().into_callback_result()) as Box<TransitionFn>),
+    );
     self
   }
 
   /// Runs `callback` with the elapsed time of each call that counts as a success.
-  pub fn on_call_success(&self, callback: impl Fn(Duration) + Send + Sync + 'static) -> &Self {
-    self.shared.add_call_success_listener(Arc::from(Box::new(callback) as Box<CallFn>));
+  pub fn on_call_success<R: IntoCallbackResult<()>>(
+    &self,
+    callback: impl Fn(Duration) -> R + Send + Sync + 'static,
+  ) -> &Self {
+    self.shared.add_call_success_listener(Arc::from(
+      Box::new(move |elapsed| callback(elapsed).into_callback_result()) as Box<CallFn>
+    ));
     self
   }
 
   /// Runs `callback` with the elapsed time of each call whose body fails.
-  pub fn on_call_failure(&self, callback: impl Fn(Duration) + Send + Sync + 'static) -> &Self {
-    self.shared.add_call_failure_listener(Arc::from(Box::new(callback) as Box<CallFn>));
+  pub fn on_call_failure<R: IntoCallbackResult<()>>(
+    &self,
+    callback: impl Fn(Duration) -> R + Send + Sync + 'static,
+  ) -> &Self {
+    self.shared.add_call_failure_listener(Arc::from(
+      Box::new(move |elapsed| callback(elapsed).into_callback_result()) as Box<CallFn>
+    ));
     self
   }
 
   /// Runs `callback` with the elapsed time of each call that times out.
-  pub fn on_call_timeout(&self, callback: impl Fn(Duration) + Send + Sync + 'static) -> &Self {
-    self.shared.add_call_timeout_listener(Arc::from(Box::new(callback) as Box<CallFn>));
+  pub fn on_call_timeout<R: IntoCallbackResult<()>>(
+    &self,
+    callback: impl Fn(Duration) -> R + Send + Sync + 'static,
+  ) -> &Self {
+    self.shared.add_call_timeout_listener(Arc::from(
+      Box::new(move |elapsed| callback(elapsed).into_callback_result()) as Box<CallFn>
+    ));
     self
   }
 
   /// Runs `callback` each time the breaker refuses a call.
-  pub fn on_call_breaker_open(&self, callback: impl Fn() + Send + Sync + 'static) -> &Self {
-    self.shared.add_breaker_open_listener(Arc::from(Box::new(callback) as Box<TransitionFn>));
+  pub fn on_call_breaker_open<R: IntoCallbackResult<()>>(
+    &self,
+    callback: impl Fn() -> R + Send + Sync + 'static,
+  ) -> &Self {
+    self
+      .shared
+      .add_breaker_open_listener(Arc::from(Box::new(move || callback().into_callback_result()) as Box<TransitionFn>));
     self
   }
 }
