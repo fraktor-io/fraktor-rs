@@ -27,9 +27,10 @@ use crate::kernel::sync::Arc;
 /// The id of an extension: the key the registry counts it under, and the
 /// factory that creates it.
 ///
-/// Mirrors `org.apache.pekko.actor.ExtensionId`. Extensions are keyed by
-/// the id's **type**: two values of the same id type are the same id, and
-/// the second registration returns the instance the first created. An id
+/// Mirrors `org.apache.pekko.actor.ExtensionId`. Pekko tells ids apart by
+/// their identity. Here two values of the same id type are the same id, and
+/// the second registration returns the instance the first created, unless
+/// their [`instance_name`](Self::instance_name) tells them apart. An id
 /// that counts its creations therefore carries the counter inside the id
 /// value, so that tests running in parallel in one binary do not
 /// contaminate each other the way a global counter would.
@@ -52,6 +53,15 @@ pub trait ExtensionId: Any + Send + Sync {
   /// A panic propagates to the caller and leaves the id marked as being
   /// created. Pekko keeps the thrown exception and rethrows it.
   fn create_extension(&self, system: &mut ActorSystem) -> Result<Self::Ext, ExtensionError>;
+
+  /// Tells this id apart from others of its type.
+  ///
+  /// Most id types stand for a Pekko `object` and have one id, so the default
+  /// is an empty name. A type whose values are ids of their own, as the
+  /// `PluginHolderExtensionId` of Pekko's persistence is, names each of them.
+  fn instance_name(&self) -> &str {
+    ""
+  }
 
   /// Supplies the failure to keep if a lookup re-enters this creation.
   ///

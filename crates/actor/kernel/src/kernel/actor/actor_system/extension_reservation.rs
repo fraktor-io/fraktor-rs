@@ -16,19 +16,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use core::any::TypeId;
-
 use crate::kernel::actor::actor_system::ExtensionRegistry;
+use crate::kernel::actor::extension::ExtensionKey;
 use crate::kernel::actor::extension::{ExtensionEntry, ExtensionError};
 
 /// Records a failed factory if control unwinds before it publishes a result.
 pub(super) struct ExtensionReservation<'a> {
   registry: &'a dyn ExtensionRegistry,
-  key: Option<TypeId>,
+  key: Option<&'a ExtensionKey>,
 }
 
 impl<'a> ExtensionReservation<'a> {
-  pub(super) const fn new(registry: &'a dyn ExtensionRegistry, key: TypeId) -> Self {
+  pub(super) const fn new(registry: &'a dyn ExtensionRegistry, key: &'a ExtensionKey) -> Self {
     Self { registry, key: Some(key) }
   }
 

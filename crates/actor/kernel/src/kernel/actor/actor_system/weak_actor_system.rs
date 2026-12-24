@@ -269,11 +269,11 @@ impl WeakActorSystem {
   /// # Panics
   ///
   /// Panics when the system has already been dropped.
-  pub fn extension<E: ExtensionId>(&self, _id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
+  pub fn extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let executor = self.upgrade();
     let extensions = executor.extension_registry().ok_or_else(ExtensionError::not_registered)?;
     let caller = extensions.classic_caller(&executor);
-    extensions.lookup_waiting::<E>(caller)
+    extensions.lookup_waiting(id, caller)
   }
 
   /// Returns an extension or creates it from a non-owning system handle.
