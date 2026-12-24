@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// DeathWatch.scala checkWatchingSame keeps the first equal message.
+// spec-kind: boundary
+// DeathWatch.scala:126-132 (checkWatchingSame) keeps the first equal message.
 // A deferred signal sent to a terminated recipient goes to dead letters
 // ("deadRestart", "deadReset"). Both signals have DeadLetterSuppression
 // (Supervision.scala:202-207), so each is a SuppressedDeadLetter
 // (ActorRef.scala:688-690) and never a DeadLetter, which the log would show.
+//
+// These lines are of Pekko v2.0.0, which has no counterpart for the erased
+// context that takes the calls: the JVM erases the message type, so its one
+// ActorContext also serves a caller that does not know the type. Changed on
+// purpose: the caller brings the comparison, which Pekko makes with `!=` (:128).
 module erased_context_effects {
   var events: List[str]
 

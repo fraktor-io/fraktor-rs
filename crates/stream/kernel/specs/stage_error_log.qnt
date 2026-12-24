@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// spec-kind: protocol
+// spec-kind: interface
 // Which failures of a stage the interpreter logs, and at which level.
 //
 // Pekko v2.0.0: `impl/fusing/GraphInterpreter.scala:358-376` (`init`), `:454-485`
