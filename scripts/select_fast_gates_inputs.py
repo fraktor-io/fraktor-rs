@@ -162,7 +162,6 @@ GATE_INPUTS = {
         "docs/design/quint-lean-coverage.md",
         "docs/verification/mbt-fixture-exceptions.md",
         "*.qnt",
-        "tools/opencode-router/*",
         "*_test.py",
         "*.sh",
         "package.json",
@@ -399,5 +398,4 @@ SLOW_TEST_INPUTS = {
         "Cargo.toml",
         "Cargo.lock",
     ),
-    "tools/opencode-router/opencode_router_test.py": ("tools/opencode-router/*",),
 }

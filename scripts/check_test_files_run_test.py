@@ -143,8 +143,8 @@ class TestFilesRunTests(unittest.TestCase):
         )
 
     def test_a_file_no_runner_names_is_reported(self):
-        self.write("tools/opencode-router/opencode_router_test.py", "")
-        self.assertEqual(self.unrun()["tools/opencode-router/opencode_router_test.py"], "どの検査からも流れていない")
+        self.write("tools/example/example_test.py", "")
+        self.assertEqual(self.unrun()["tools/example/example_test.py"], "どの検査からも流れていない")
 
     def test_a_longer_name_does_not_count_for_a_shorter_one(self):
         self.write("scripts/report_qnt_gaps_test.py", "")
