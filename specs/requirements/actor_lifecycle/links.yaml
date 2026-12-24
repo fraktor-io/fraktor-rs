@@ -191,23 +191,23 @@ scenarios:
     - termination_callback_end::registerOnTerminationRejectedAfterEndTest
     - termination_callback_end::registerOnTerminationDuringShutdownTest
     - termination_callback_end::registerOnTerminationFailureReportedTest
-    - system_termination::callbacksRunInReverseTest
-    - system_termination::aCallbackIsRefusedAfterTheEndTest
-    - system_termination::aCallbackThatRegistersAnotherIsRefusedTest
+    - system_termination_contract::callbacksRunInReverseTest
+    - system_termination_contract::aCallbackIsRefusedAfterTheEndTest
+    - system_termination_contract::aCallbackThatRegistersAnotherIsRefusedTest
     quint_invariants:
     - termination_callback_end::registeredCallbacksRunInReverseOrder
     - termination_callback_end::registeredCallbacksRunOnlyOnEnd
     - termination_callback_end::postTerminationRegistrationRejected
     - termination_callback_end::callbackFailureReportedOnceAndReturns
-    - system_termination::runsTheCallbacksAtTheEnd
-    - system_termination::refusesCallbacksFromTheEndOn
-    - system_termination::dropsWhatItRefuses
+    - system_termination_contract::runsTheCallbacksAtTheEnd
+    - system_termination_contract::refusesCallbacksFromTheEndOn
+    - system_termination_contract::dropsWhatItRefuses
     quint_actions:
     - termination_callback_end::registerCb1
     - termination_callback_end::registerCb2
     - termination_callback_end::registerAfterEnd
     - termination_callback_end::registerCbFail
-    - system_termination::registerCallback
+    - system_termination_contract::registerCallback
     mbt_replays:
     - mbt-replays/termination-callback-end.json
     - mbt-replays/termination-callback-end-callback-failure.json
@@ -259,23 +259,23 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:237-251
   SCN-LC-006:
     quint_runs:
-    - system_termination::aMessageEndsTheSystemTest
-    - last_messages::postStopReachesTheReferenceTest
-    - last_messages::aRemovedReferenceHearsNothingTest
-    - last_messages::aReplyFollowsTheEndTest
-    - last_messages::theEndOfTheSystemIsNoOtherEndTest
+    - system_termination_contract::aMessageEndsTheSystemTest
+    - last_messages_contract::postStopReachesTheReferenceTest
+    - last_messages_contract::aRemovedReferenceHearsNothingTest
+    - last_messages_contract::aReplyFollowsTheEndTest
+    - last_messages_contract::theEndOfTheSystemIsNoOtherEndTest
     quint_invariants:
-    - system_termination::endsInOrder
-    - last_messages::hearsPostStop
-    - last_messages::losesOnlyAfterItsEnd
-    - last_messages::tellsItsWatchersLast
-    - last_messages::repliesAfterTheNotices
-    - last_messages::repliesInItsOwnName
+    - system_termination_contract::endsInOrder
+    - last_messages_contract::hearsPostStop
+    - last_messages_contract::losesOnlyAfterItsEnd
+    - last_messages_contract::tellsItsWatchersLast
+    - last_messages_contract::repliesAfterTheNotices
+    - last_messages_contract::repliesInItsOwnName
     quint_actions:
-    - system_termination::tellLeaf
-    - last_messages::tellFromOutside
-    - last_messages::remove
-    - last_messages::stopBy
+    - system_termination_contract::tellLeaf
+    - last_messages_contract::tellFromOutside
+    - last_messages_contract::remove
+    - last_messages_contract::stopBy
     mbt_replays:
     - mbt-replays/system-termination.json
     - mbt-replays/system-termination-threads.json
@@ -356,29 +356,29 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:303-329
   SCN-LC-010:
     quint_runs:
-    - system_termination::actorsThatHaveStoppedStopNoMoreTest
-    - system_termination::systemWaitsForItsHooksTest
-    - system_termination::systemWaitsForNobodyElseTest
-    - system_termination::aHookStopsBeforeTheEndTest
-    - system_termination::aHookStopsInsteadOfAnAnswerTest
-    - system_termination::systemHandlesNothingElseWhileItWaitsTest
-    - system_termination::failureOfSystemEndsTheSystemTest
-    - system_termination::aPoisonPillForTheRootEndsTheSystemTest
-    - system_termination::aFailureOfSystemEndsItsWaitTest
+    - system_termination_contract::actorsThatHaveStoppedStopNoMoreTest
+    - system_termination_contract::systemWaitsForItsHooksTest
+    - system_termination_contract::systemWaitsForNobodyElseTest
+    - system_termination_contract::aHookStopsBeforeTheEndTest
+    - system_termination_contract::aHookStopsInsteadOfAnAnswerTest
+    - system_termination_contract::systemHandlesNothingElseWhileItWaitsTest
+    - system_termination_contract::failureOfSystemEndsTheSystemTest
+    - system_termination_contract::aPoisonPillForTheRootEndsTheSystemTest
+    - system_termination_contract::aFailureOfSystemEndsItsWaitTest
     quint_invariants:
-    - system_termination::endsInOrder
-    - system_termination::runsEveryPostStop
-    - system_termination::stopsFromBelow
-    - system_termination::tellsEachHookOnce
-    - system_termination::waitsOnlyForLivingHooks
-    - system_termination::waitsForEveryHook
-    - system_termination::keepsItsActorsWhileItWaits
+    - system_termination_contract::endsInOrder
+    - system_termination_contract::runsEveryPostStop
+    - system_termination_contract::stopsFromBelow
+    - system_termination_contract::tellsEachHookOnce
+    - system_termination_contract::waitsOnlyForLivingHooks
+    - system_termination_contract::waitsForEveryHook
+    - system_termination_contract::keepsItsActorsWhileItWaits
     quint_actions:
-    - system_termination::registerHook
-    - system_termination::answerHook
-    - system_termination::stopHook
-    - system_termination::stopActor
-    - system_termination::end
+    - system_termination_contract::registerHook
+    - system_termination_contract::answerHook
+    - system_termination_contract::stopHook
+    - system_termination_contract::stopActor
+    - system_termination_contract::end
     mbt_replays:
     - mbt-replays/system-termination.json
     - mbt-replays/system-termination-threads.json
@@ -914,16 +914,16 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
   SCN-LC-029:
     quint_runs:
-    - system_termination::nothingCompletesAfterAFailureOfTheRootTest
-    - system_termination::aFailureOfTheRootEndsTheWaitOfSystemTest
+    - system_termination_contract::nothingCompletesAfterAFailureOfTheRootTest
+    - system_termination_contract::aFailureOfTheRootEndsTheWaitOfSystemTest
     - custom_guardian::nothingCompletesAfterAKillOfTheRootTest
     - custom_guardian::aBusyGuardianStopsAfterAKillOfTheRootTest
     quint_invariants:
-    - system_termination::completesUnlessTheRootHasFailed
+    - system_termination_contract::completesUnlessTheRootHasFailed
     - custom_guardian::completesUnlessTheRootHasFailed
     quint_actions:
-    - system_termination::end
-    - system_termination::registerCallback
+    - system_termination_contract::end
+    - system_termination_contract::registerCallback
     - custom_guardian::end
     mbt_replays:
     - mbt-replays/system-termination.json
@@ -1164,218 +1164,218 @@ negative_control_runs:
     - mbt-replays/termination-callback-end-callback-failure-defects.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
-  system_termination::bugNobodyRunsItsPostStopTest:
+  system_termination_contract::bugNobodyRunsItsPostStopTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::runsEveryPostStop
+    - system_termination_contract::runsEveryPostStop
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  system_termination::bugSystemWaitsForNobodyTest:
+  system_termination_contract::bugSystemWaitsForNobodyTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::tellsEachHookOnce
-    - system_termination::waitsForEveryHook
+    - system_termination_contract::tellsEachHookOnce
+    - system_termination_contract::waitsForEveryHook
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  system_termination::bugAHookIsToldTwiceTest:
+  system_termination_contract::bugAHookIsToldTwiceTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::tellsEachHookOnce
+    - system_termination_contract::tellsEachHookOnce
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  system_termination::bugSystemWaitsForAStoppedHookTest:
+  system_termination_contract::bugSystemWaitsForAStoppedHookTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::waitsOnlyForLivingHooks
+    - system_termination_contract::waitsOnlyForLivingHooks
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  system_termination::bugSystemIgnoresTheStopOfAHookTest:
+  system_termination_contract::bugSystemIgnoresTheStopOfAHookTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::waitsOnlyForLivingHooks
+    - system_termination_contract::waitsOnlyForLivingHooks
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  system_termination::bugSystemStopsAnActorWhileItWaitsTest:
+  system_termination_contract::bugSystemStopsAnActorWhileItWaitsTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::keepsItsActorsWhileItWaits
+    - system_termination_contract::keepsItsActorsWhileItWaits
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  system_termination::bugUserStopsBeforeAFailedSystemTest:
+  system_termination_contract::bugUserStopsBeforeAFailedSystemTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::endsInOrder
+    - system_termination_contract::endsInOrder
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:525-529
-  system_termination::bugCallbacksRunInTheirOrderTest:
+  system_termination_contract::bugCallbacksRunInTheirOrderTest:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - system_termination::endsInOrder
+    - system_termination_contract::endsInOrder
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:215-235
-  system_termination::bugCallbacksRunTwiceTest:
+  system_termination_contract::bugCallbacksRunTwiceTest:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - system_termination::endsInOrder
+    - system_termination_contract::endsInOrder
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:215-235
-  system_termination::bugTheEndCompletesBeforeTheCallbacksTest:
+  system_termination_contract::bugTheEndCompletesBeforeTheCallbacksTest:
     ears_ids:
     - EARS-LC-005
     breaks:
-    - system_termination::endsInOrder
+    - system_termination_contract::endsInOrder
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:237-251
-  system_termination::bugTheEndDoesNotWaitForTheMessageTest:
+  system_termination_contract::bugTheEndDoesNotWaitForTheMessageTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::endsInOrder
+    - system_termination_contract::endsInOrder
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1135
-  system_termination::bugACallbackIsAcceptedFromACallbackTest:
+  system_termination_contract::bugACallbackIsAcceptedFromACallbackTest:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - system_termination::refusesCallbacksFromTheEndOn
+    - system_termination_contract::refusesCallbacksFromTheEndOn
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:266-289
-  system_termination::bugARefusedCallbackIsNotDroppedTest:
+  system_termination_contract::bugARefusedCallbackIsNotDroppedTest:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - system_termination::dropsWhatItRefuses
+    - system_termination_contract::dropsWhatItRefuses
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1115-1119
-  system_termination::bugTheEndCompletesAfterAFailureOfTheRootTest:
+  system_termination_contract::bugTheEndCompletesAfterAFailureOfTheRootTest:
     ears_ids:
     - EARS-LC-024
     breaks:
-    - system_termination::completesUnlessTheRootHasFailed
+    - system_termination_contract::completesUnlessTheRootHasFailed
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:455-494
-  system_termination::bugACallbackIsRefusedAfterAFailureOfTheRootTest:
+  system_termination_contract::bugACallbackIsRefusedAfterAFailureOfTheRootTest:
     ears_ids:
     - EARS-LC-024
     breaks:
-    - system_termination::refusesCallbacksFromTheEndOn
+    - system_termination_contract::refusesCallbacksFromTheEndOn
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
-  system_termination::bugAStoppedRootNeverCompletesTheEndTest:
+  system_termination_contract::bugAStoppedRootNeverCompletesTheEndTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::completesUnlessTheRootHasFailed
+    - system_termination_contract::completesUnlessTheRootHasFailed
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:455-494
-  system_termination::bugAFailedSystemTellsItsHooksTest:
+  system_termination_contract::bugAFailedSystemTellsItsHooksTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - system_termination::tellsEachHookOnce
+    - system_termination_contract::tellsEachHookOnce
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  last_messages::bugAReferenceEndsBeforePostStopTest:
+  last_messages_contract::bugAReferenceEndsBeforePostStopTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - last_messages::hearsPostStop
+    - last_messages_contract::hearsPostStop
     mbt_replays:
     - mbt-replays/last-messages-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  last_messages::bugTheEndOfTheSystemSkipsPostStopTest:
+  last_messages_contract::bugTheEndOfTheSystemSkipsPostStopTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - last_messages::tellsItsWatchersLast
+    - last_messages_contract::tellsItsWatchersLast
     mbt_replays:
     - mbt-replays/last-messages-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  last_messages::bugTheReplyComesFirstTest:
+  last_messages_contract::bugTheReplyComesFirstTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - last_messages::repliesAfterTheNotices
+    - last_messages_contract::repliesAfterTheNotices
     mbt_replays:
     - mbt-replays/last-messages-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  last_messages::bugTheReplyNamesItsReceiverTest:
+  last_messages_contract::bugTheReplyNamesItsReceiverTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - last_messages::repliesInItsOwnName
+    - last_messages_contract::repliesInItsOwnName
     mbt_replays:
     - mbt-replays/last-messages-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:680-685
-  last_messages::bugAReferenceRunsAfterItsEndTest:
+  last_messages_contract::bugAReferenceRunsAfterItsEndTest:
     ears_ids:
     - EARS-LC-006
     breaks:
-    - last_messages::losesOnlyAfterItsEnd
+    - last_messages_contract::losesOnlyAfterItsEnd
     mbt_replays:
     - mbt-replays/last-messages-mutants.json
     pekko_sources:
