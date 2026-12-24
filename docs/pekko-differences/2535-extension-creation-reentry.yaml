@@ -1,0 +1,23 @@
+category: >-
+  Environment difference (the port names the context of a caller, so the registry recognises a call that would
+  wait for itself)
+topic: The creation of the typed adapter, or of another classic extension, asks for the same extension again
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1209-1218` (`findExtension` finds the latch of
+  its own creation, waits for it up to `creation-timeout`, and throws an `IllegalStateException` that names a
+  cyclic initialization as a possible cause)
+current_behavior: >-
+  Both report a failure to the inner call. When the execution host names its contexts, fraktor returns the
+  in-progress `ExtensionError` at once instead of after `creation-timeout`. The rule is the same for
+  `ActorSystem::cached_adapter` and `ActorSystem::register_extension` (`ExtensionCaller` in
+  `fraktor-actor-kernel-domain`). When neither the host nor the boundary names the context, the call to
+  `cached_adapter` waits for `creation-timeout`, as in Pekko, or gets the in-progress error at once if the
+  host cannot wait either. `askAgain` in `crates/actor/bundle/specs/adapter_creation.qnt` models the call, and
+  `a_call_from_inside_returns_where_the_host_neither_names_nor_blocks` in
+  `crates/actor/kernel/tests/adapter_creation_mbt_test.rs` tests a host that does neither.
+  `2598-typed-extension-reentry.yaml` records the same for the typed registration, whose wait has no deadline.
+issue: '#2535'
+resolution_plan: >-
+  Kept. A host that cannot block a caller cannot wait for the timeout, and one that can would only report the
+  same failure later.
+status: —

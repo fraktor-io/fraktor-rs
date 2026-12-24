@@ -21,6 +21,7 @@ use core::convert::Infallible;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 
 use crate::{
   actor_ref::ActorRef, actor_system::ActorSystem, adapter::PropsAdapter, behavior::Behavior,
@@ -43,7 +44,19 @@ pub trait ClassicActorSystemOps {
   /// The adapter shares the classic system's lifecycle. Dropping the classic
   /// owner terminates the system, and calling [`ActorSystem::terminate`] on
   /// the adapter requests termination of that same system.
-  fn to_typed(&self) -> Arc<ActorSystem<Infallible>>;
+  ///
+  /// # Errors
+  ///
+  /// Only the first conversion of a system creates the adapter, and calls one
+  /// after the other do not fail. A context that calls this while another one
+  /// is still creating the adapter waits up to the system's
+  /// `creation-timeout`, and gets an [`ExtensionError`] where Pekko throws. On
+  /// an execution host that cannot block its callers it gets the error at
+  /// once. There, select
+  /// [`Receptionist::preparation`](crate::receptionist::Receptionist::preparation)
+  /// in the setup of the system, which creates the adapter at its start, or
+  /// convert the system once before you share it.
+  fn to_typed(&self) -> Result<Arc<ActorSystem<Infallible>>, ExtensionError>;
 
   /// Spawns `behavior` as a child of the user guardian, under a name the
   /// system generates.
@@ -52,13 +65,23 @@ pub trait ClassicActorSystemOps {
   ///
   /// # Panics
   ///
-  /// Panics once the system has terminated, or when the system refuses
-  /// `props`, as Pekko throws.
+  /// Panics once the system has terminated or when the system refuses `props`,
+  /// as Pekko throws. Use [`spawn`](Self::spawn) to get an error instead. A
+  /// typed adapter that could not be created does not fail this call, see
+  /// [`spawn`](Self::spawn).
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>;
 
   /// Spawns `behavior` as a child of the user guardian named `name`.
   ///
   /// Mirrors `ClassicActorSystemOps.spawn(behavior, name, props)`.
+  ///
+  /// The actor starts even when the typed adapter of the system could not be
+  /// created. Pekko does not touch the adapter here
+  /// (`ActorRefFactoryAdapter.scala:45-65`): the context of the actor looks it
+  /// up when the actor asks for its system (`ActorContextAdapter.scala:65`), so
+  /// the failure shows there. In fraktor
+  /// [`as_typed_system`](crate::actor_system::ActorSystemView::as_typed_system)
+  /// then returns `None`, and [`to_typed`](Self::to_typed) returns the failure.
   ///
   /// # Errors
   ///
@@ -74,15 +97,17 @@ pub trait ClassicActorSystemOps {
 }
 
 impl ClassicActorSystemOps for ClassicActorSystem {
-  fn to_typed(&self) -> Arc<ActorSystem<Infallible>> {
-    let adapter = self.cached_adapter(ActorSystem::from_classic);
+  fn to_typed(&self) -> Result<Arc<ActorSystem<Infallible>>, ExtensionError> {
+    let adapter = self.cached_adapter(ActorSystem::from_classic)?;
     if let Ok(registry) = TypedExtensionRegistry::try_for_weak(&self.downgrade()) {
       registry.bind_typed_system(&adapter);
     }
-    adapter
+    Ok(adapter)
   }
 
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T> {
+    // The context of the actor finds the typed system only after a conversion.
+    // A failure is kept, and shows where the actor asks for that system.
     drop(self.to_typed());
     let child = self.actor_of(PropsAdapter::props(behavior, props));
     let no_sender = child.no_sender();
@@ -95,6 +120,7 @@ impl ClassicActorSystemOps for ClassicActorSystem {
     name: &str,
     props: &Props,
   ) -> Result<ActorRef<T>, ActorCreationError> {
+    // As in `spawn_anonymous`.
     drop(self.to_typed());
     let child = self.try_actor_of(PropsAdapter::props(behavior, props), Some(name))?;
     let no_sender = child.no_sender();

@@ -11,6 +11,6 @@
   "package": "fraktor-actor-kernel",
   "target": "lend_cell_mbt_test",
   "job": "quint",
-  "step": "Lend cell MBT",
+  "step": "Actor kernel MBT",
   "test": "lend_cell_mbt"
 }

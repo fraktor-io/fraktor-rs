@@ -378,12 +378,14 @@
   },
   "classic-cached-adapter": {
     "mbt": [
+      "adapter-creation",
       "classic-actor-system-to-typed"
     ],
     "quint": [
+      "crates/actor/bundle/specs/adapter_creation.qnt#invariant",
       "crates/actor/typed/specs/classic_actor_system_to_typed.qnt#adaptConcurrently"
     ],
-    "scope": "型付きアダプタを再生成しないことを変換の公開経路で確認する。"
+    "scope": "One context creates the adapter of a system. The others wait for it up to the creation timeout, or get an error at once where the host cannot block them, and a creation that panicked is kept. The adapter-creation MBT replay runs adapter_creation.qnt against ActorSystem::cached_adapter with one thread for each context. classic-actor-system-to-typed checks through to_typed that no later conversion creates another adapter."
   },
   "classic-fsm-construction": {
     "mbt": [

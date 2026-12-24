@@ -76,31 +76,31 @@ fn create(system: WeakActorSystem, props: Props) -> Result<PreparedActor, Extens
     .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))
 }
 
-fn prepare_actor(system: &WeakActorSystem) -> Result<(), ExtensionError> {
+fn prepare_actor(system: &ActorSystem) -> Result<(), ExtensionError> {
   observe("prepare");
-  system.register_typed_extension_with(&PreparedId, |system| create(system.clone(), Props::empty()))?;
+  system.downgrade().register_typed_extension_with(&PreparedId, |system| create(system.clone(), Props::empty()))?;
   Ok(())
 }
 
-fn prepare_actor_another_way(system: &WeakActorSystem) -> Result<(), ExtensionError> {
+fn prepare_actor_another_way(system: &ActorSystem) -> Result<(), ExtensionError> {
   observe("prepare another way");
-  system.register_typed_extension_with(&PreparedId, |system| create(system.clone(), Props::empty()))?;
+  system.downgrade().register_typed_extension_with(&PreparedId, |system| create(system.clone(), Props::empty()))?;
   Ok(())
 }
 
-fn prepare_invalid_actor(system: &WeakActorSystem) -> Result<(), ExtensionError> {
+fn prepare_invalid_actor(system: &ActorSystem) -> Result<(), ExtensionError> {
   observe("prepare");
   system.register_on_termination(|| TERMINATED.set(true)).expect("startup has not started termination");
-  system.register_typed_extension_with(&PreparedId, |system| {
+  system.downgrade().register_typed_extension_with(&PreparedId, |system| {
     create(system.clone(), Props::empty().with_dispatcher("missing-preparation-dispatcher"))
   })?;
   Ok(())
 }
 
-fn prepare_panicking_actor(system: &WeakActorSystem) -> Result<(), ExtensionError> {
+fn prepare_panicking_actor(system: &ActorSystem) -> Result<(), ExtensionError> {
   observe("prepare");
   system.register_on_termination(|| TERMINATED.set(true)).expect("startup has not started termination");
-  system.register_typed_extension_with(&PreparedId, |_| {
+  system.downgrade().register_typed_extension_with(&PreparedId, |_| {
     observe("factory");
     panic!("{PREPARATION_PANIC}")
   })?;
@@ -128,9 +128,9 @@ impl ExtensionId for OtherId {
   }
 }
 
-fn prepare_other(system: &WeakActorSystem) -> Result<(), ExtensionError> {
+fn prepare_other(system: &ActorSystem) -> Result<(), ExtensionError> {
   observe("other");
-  system.register_typed_extension_with(&OtherId, |_| Ok(OtherExtension))?;
+  system.downgrade().register_typed_extension_with(&OtherId, |_| Ok(OtherExtension))?;
   Ok(())
 }
 
@@ -144,7 +144,7 @@ impl ExtensionId for FailingId {
   }
 }
 
-fn prepare_failing(system: &WeakActorSystem) -> Result<(), ExtensionError> {
+fn prepare_failing(system: &ActorSystem) -> Result<(), ExtensionError> {
   observe("failing");
   system.register_on_termination(|| TERMINATED.set(true)).expect("startup has not started termination");
   Err(ExtensionError::new("PreparationFailed", "the third extension cannot be prepared"))

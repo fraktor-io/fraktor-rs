@@ -103,7 +103,7 @@ impl LiveSystem {
   fn act(&mut self, action: &str) {
     match action {
       | "adapt" => {
-        let view = self.owner.as_ref().expect("the classic owner is alive").to_typed();
+        let view = self.owner.as_ref().expect("the classic owner is alive").to_typed().expect("the system converts");
         self.remember(view);
       },
       | "adaptConcurrently" => {
@@ -111,7 +111,8 @@ impl LiveSystem {
         self.remember(view);
       },
       | "roundTrip" => {
-        let view = self.held.as_ref().expect("the typed view is held").to_classic().to_typed();
+        let view =
+          self.held.as_ref().expect("the typed view is held").to_classic().to_typed().expect("the system converts");
         self.remember(view);
       },
       | "dropView" => drop(self.held.take().expect("the typed view is held")),
@@ -133,7 +134,7 @@ impl LiveSystem {
       view
         .to_classic()
         .register_on_termination(move || {
-          let again = callback_view.to_classic().to_typed();
+          let again = callback_view.to_classic().to_typed().expect("the system converts");
           assert!(Arc::ptr_eq(&callback_view, &again));
         })
         .expect("termination callbacks are still accepted");
@@ -255,7 +256,7 @@ fn watch_guardian_stop(system: &mut ClassicActorSystem) -> Arc<AtomicBool> {
 fn concurrent_first_conversions_get_one_adapter() {
   let system = ClassicActorSystem::new("ConcurrentAdapter", Arc::new(ChannelBoundary::new()));
   let adapter = convert_concurrently(&system);
-  assert!(Arc::ptr_eq(&adapter, &system.to_typed()));
+  assert!(Arc::ptr_eq(&adapter, &system.to_typed().expect("the system converts")));
 }
 
 #[test]
@@ -277,7 +278,7 @@ fn convert_concurrently(system: &ClassicActorSystem) -> Arc<TypedSystem> {
   let barrier = Barrier::new(2);
   let convert = || {
     barrier.wait();
-    system.to_typed()
+    system.to_typed().expect("the system converts")
   };
   let (left, right) = thread::scope(|scope| {
     let first = scope.spawn(convert);
@@ -310,7 +311,8 @@ fn concurrent_first_conversions_run_only_one_factory() {
       let _initializing = initializing.expect("adapter factory entered concurrently");
       classic.guardian()
     });
-    assert!(Arc::ptr_eq(&first.join().expect("the first conversion succeeds"), &second));
+    let first = first.join().expect("the first conversion ends").expect("the system converts");
+    assert!(Arc::ptr_eq(&first, &second.expect("the second conversion waits for the first")));
   });
 }
 
@@ -327,7 +329,7 @@ fn adapted_termination_runs_tasks_registered_on_the_classic_system() {
     })
     .expect("the phase accepts the task");
 
-  let adapter = classic.to_typed();
+  let adapter = classic.to_typed().expect("the system converts");
   adapter.terminate();
   classic.terminate();
   classic.run_until_idle();
@@ -342,7 +344,7 @@ impl Extension for ReenterOnDrop {}
 
 impl Drop for ReenterOnDrop {
   fn drop(&mut self) {
-    let again = self.0.to_classic().to_typed();
+    let again = self.0.to_classic().to_typed().expect("the system converts");
     assert!(Arc::ptr_eq(&self.0, &again));
   }
 }
@@ -353,7 +355,7 @@ impl ExtensionId for ReenterOnDropId {
   type Ext = ReenterOnDrop;
 
   fn create_extension(&self, system: &mut ClassicActorSystem) -> Result<Self::Ext, ExtensionError> {
-    Ok(ReenterOnDrop(system.to_typed()))
+    Ok(ReenterOnDrop(system.to_typed()?))
   }
 }
 

@@ -220,8 +220,12 @@ fn default_to_stop_supervision_for_spawn_anonymous_from_context() {
 fn default_to_stop_for_supervision_of_system_actor_of() {
   let mut spec = new_spec();
   let mut probe = TestProbe::new(spec.system_mut());
-  let under_test =
-    spec.system().to_typed().system_actor_of(probed_behavior(probe.ref_handle()), "s1").expect("system_actor_of s1");
+  let under_test = spec
+    .system()
+    .to_typed()
+    .expect("the system has a typed view")
+    .system_actor_of(probed_behavior(probe.ref_handle()), "s1")
+    .expect("system_actor_of s1");
   let under_test_classic = under_test.to_classic().expect("system actor has classic ref");
   spec.test_kit_mut().watch(&under_test_classic);
   under_test.tell("throw");

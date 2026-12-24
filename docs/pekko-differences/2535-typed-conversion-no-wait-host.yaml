@@ -1,0 +1,32 @@
+category: >-
+  Environment difference (every lock and wait of the kernel goes through the port, and a host that cannot
+  block a caller, such as a `no_std` one, gives the kernel no wait signal)
+topic: Two contexts convert the same unprepared classic system to typed for the first time at once, on a host that cannot wait
+pekko_source: >-
+  `actor-typed/src/main/resources/reference.conf:36` (every classic system with typed on its classpath loads
+  `LoadTypedExtensions`) and
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorSystemAdapter.scala:180-182`
+  (which creates the adapter while the system starts); `internal/adapter/AdapterExtension.scala:25-34`, then
+  `ActorSystemAdapter.scala:145-159` with the shortcut `typedSystem` of
+  `actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:853`, then `ActorSystemAdapter.scala:161-171`
+  (the adapter is an extension); `ActorSystem.scala:1209-1218` (a later caller waits on the latch up to
+  `creation-timeout`, then throws)
+current_behavior: >-
+  A system that a typed constructor creates, and a classic system whose setup has `Receptionist::preparation()`,
+  create the adapter while they start, as Pekko does, so no later call meets its creation on any host. A
+  classic system without that setup creates the adapter at the first `to_typed`, `spawn` or `spawn_anonymous`
+  (`2598-classic-system-does-not-load-receptionist.yaml` says why it is not prepared by itself). For such a
+  system on a host whose `ExecutionHost::new_wait_signal` returns `None`, a context that calls `to_typed`
+  while another context is still creating the adapter gets an in-progress `ExtensionError` at once. The first
+  context succeeds, and every later call returns the same typed system. A host that can wait sleeps up to
+  `creation-timeout` and then returns the system or a failure, as Pekko does. To avoid the failure, select
+  the preparation, or convert the system once before sharing it with another context.
+  `crates/actor/bundle/specs/adapter_creation.qnt` models both kinds of host.
+  `conversions_report_an_adapter_in_the_making_and_a_failed_one` and
+  `classic_system_that_selects_the_preparation_shares_the_receptionist_without_a_wait_signal` in
+  `crates/actor/typed/tests/receptionist_initialization_test.rs` test the error and the prepared system.
+issue: '#2535'
+resolution_plan: >-
+  Kept, because a kernel without `std` has no other way to block a caller. The difference ends for a host once
+  its `ExecutionHost::new_wait_signal` returns a signal, and for all hosts if the port requires one.
+status: —

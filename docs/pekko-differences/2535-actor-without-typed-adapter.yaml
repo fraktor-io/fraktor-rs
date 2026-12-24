@@ -1,0 +1,22 @@
+category: >-
+  API difference (the context of an actor gives a view of its system that does not own the system, and the
+  handle to the typed system is an optional part of that view)
+topic: An actor asks for its typed system after the creation of the typed adapter failed
+pekko_source: >-
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:65`
+  (`context.system` looks the adapter up when the actor asks for it) and
+  `actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1220` (a creation that failed is thrown again).
+  `internal/adapter/ActorRefFactoryAdapter.scala:45-65` (`spawn` and `spawnAnonymous` do not touch the adapter)
+current_behavior: >-
+  `ClassicActorSystemOps::spawn` and `spawn_anonymous` start the actor in both cases, as in Pekko. Where Pekko
+  throws the kept failure from `context.system`, `ActorContext::system` still returns the view of the system,
+  whose name, receptionist and event stream do not need the adapter, and its `as_typed_system` returns `None`.
+  `ClassicActorSystemOps::to_typed` returns the kept failure. The adapter only wraps handles that exist, so
+  its creation fails only when it panics.
+  `conversions_report_an_adapter_in_the_making_and_a_failed_one` in
+  `crates/actor/typed/tests/receptionist_initialization_test.rs` tests both calls and the view.
+issue: '#2535'
+resolution_plan: >-
+  Kept while `ActorSystemView::as_typed_system` returns an `Option`. The difference ends if it returns the
+  failure of the creation instead.
+status: —

@@ -104,7 +104,7 @@ fn classic_watching_typed_supports_creating_watching_and_messaging() {
 #[test]
 fn classic_watching_typed_supports_converting_classic_actor_system_to_typed() {
   let mut spec = FraktorSpec::new("ClassicToTypedSystem");
-  let typed_system: Arc<ActorSystem<Infallible>> = spec.system().to_typed();
+  let typed_system: Arc<ActorSystem<Infallible>> = spec.system().to_typed().expect("the system has a typed view");
   let _scheduler = typed_system.scheduler();
   spec.terminate();
 }

@@ -218,7 +218,7 @@ impl LiveReplay {
       setup = setup.with_setup(ExtensionCreationTimeout::new(dilated(Duration::from_millis(250))));
     }
     let system = ActorSystem::with_setup("extension-mbt", Arc::new(Boundary::default()), setup);
-    let adapter = system.cached_adapter(|view| view);
+    let adapter = system.cached_adapter(|view| view).expect("the system has an adapter");
     let weak = system.downgrade();
     let (entered, observe_entry) = channel();
     let (actions, observe_action) = channel();

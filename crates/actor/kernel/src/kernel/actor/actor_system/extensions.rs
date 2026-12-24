@@ -31,7 +31,6 @@ use core::{any::Any, mem, time::Duration};
 
 use fraktor_actor_kernel_domain::extension::ExtensionCaller;
 use fraktor_actor_port::{execution_host, sync::LockFactory};
-use spin::Once;
 
 use super::extension_reservation::ExtensionReservation;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{CoordinatedShutdown, CoordinatedShutdownId};
@@ -47,12 +46,21 @@ use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 
 struct ActorSystemExtensions {
   entries: LockCell<BTreeMap<ExtensionKey, ExtensionEntry>>,
-  adapter: AdapterSlot,
   creation_timeout: Duration,
   setup: ActorSystemSetup,
 }
 
-type AdapterSlot = Once<Box<dyn Any + Send + Sync>>;
+/// The key of the typed adapter among the extensions of its system.
+///
+/// Mirrors the two `AdapterExtension`s of Pekko, which stand for one adapter.
+/// `toTyped` asks the one of `internal/adapter/AdapterExtension.scala:25-34`,
+/// which calls `ActorSystemAdapter.apply` (`ActorSystemAdapter.scala:145-159`),
+/// which asks the one of `ActorSystemAdapter.scala:161-171`. The adapter is an
+/// extension, so that its creation follows the rules of every other one.
+/// Pekko's shortcut past the lookup, `ActorSystemImpl.typedSystem`
+/// (`ActorSystem.scala:853`), has no counterpart.
+struct AdapterKey;
+
 type ImmediateExtension<E, S> = Option<(S, Result<Arc<<E as ExtensionId>::Ext>, ExtensionError>)>;
 
 // The library_extension! macro links register_extension even in a binary
@@ -82,7 +90,6 @@ pub(crate) trait ExtensionRegistry: Send + Sync {
     caller: ExtensionCaller,
     fail_on_reentry: bool,
   ) -> Result<Option<ExtensionEntry>, ExtensionError>;
-  fn adapter(&self) -> &AdapterSlot;
   /// The setup the system was created with.
   fn setup(&self) -> &ActorSystemSetup;
 }
@@ -97,7 +104,6 @@ impl ExtensionAccess {
     let creation_timeout = setup.get::<ExtensionCreationTimeout>().copied().unwrap_or_default();
     let registry: Box<dyn ExtensionRegistry> = Box::new(ActorSystemExtensions {
       entries: LockCell::new(SpinLockFactory.new_lock(), "ActorSystem::extensions", BTreeMap::new()),
-      adapter: Once::new(),
       creation_timeout: creation_timeout.duration(),
       setup: setup.clone(),
     });
@@ -206,12 +212,18 @@ impl ExtensionRegistry for ActorSystemExtensions {
     }
   }
 
-  fn adapter(&self) -> &AdapterSlot {
-    &self.adapter
-  }
-
   fn setup(&self) -> &ActorSystemSetup {
     &self.setup
+  }
+}
+
+impl Drop for ActorSystemExtensions {
+  /// Drops the adapter after the extensions, which may use it as they go.
+  fn drop(&mut self) {
+    let mut entries = self.entries.with(mem::take);
+    let adapter = entries.remove(&ExtensionKey::of_type::<AdapterKey>());
+    drop(entries);
+    drop(adapter);
   }
 }
 
@@ -466,34 +478,69 @@ impl ActorSystem {
 
   /// Gets or installs the typed adapter for this system.
   ///
-  /// Concurrent callers wait for one initializer and get its adapter.
-  /// The typed crate supplies `create` to assemble the adapter from existing
-  /// handles. It must only wrap those handles: driving the executor may run
-  /// callbacks that re-enter this conversion while initialization is pending.
+  /// Mirrors `AdapterExtension(system).adapter`: the first caller creates the
+  /// adapter, and everyone else gets that one. The typed crate supplies
+  /// `create` to assemble the adapter from existing handles. It must only wrap
+  /// those handles: driving the executor may run callbacks that re-enter this
+  /// conversion while initialization is pending.
+  ///
+  /// # Errors
+  ///
+  /// Another context that comes while `create` runs waits up to the system's
+  /// creation timeout, and gets an error after it. It gets an in-progress error
+  /// at once when its execution host has no wait signal. So does a call that
+  /// `create` itself makes. If `create` panics, the panic propagates, and
+  /// waiters and later callers get the kept failure, as Pekko keeps the
+  /// `Throwable`. A view that `create` got and that outlives the system gets an
+  /// `ActorSystemGone` error.
   ///
   /// # Panics
   ///
   /// Panics if the caller uses a different adapter type for the same system.
   #[doc(hidden)]
-  pub fn cached_adapter<A: Any + Send + Sync>(&self, create: impl FnOnce(Self) -> A) -> Arc<A> {
+  pub fn cached_adapter<A: Any + Send + Sync>(&self, create: impl FnOnce(Self) -> A) -> Result<Arc<A>, ExtensionError> {
+    let key = ExtensionKey::of_type::<AdapterKey>();
     let extensions = match &self.extensions {
       | ExtensionAccess::Owner(extensions) => extensions,
-      | ExtensionAccess::Adapter { instance, .. } => {
-        return instance
-          .downcast_ref::<Weak<A>>()
-          .expect("the system already has an adapter of another type")
-          .upgrade()
-          .expect("the adapter is alive while its system is borrowed");
+      | ExtensionAccess::Adapter { extensions, instance } => {
+        let instance = instance.downcast_ref::<Weak<A>>().expect("the system already has an adapter of another type");
+        if let Some(adapter) = instance.upgrade() {
+          return Ok(adapter);
+        }
+        // `create` is still running, or it panicked, or the system is gone.
+        // The entry tells which.
+        let entry = extensions.upgrade().and_then(|extensions| extensions.get(&key));
+        return entry.map_or_else(|| Err(ExtensionError::system_gone()), Self::adapter_of);
       },
     };
-    let stored = extensions.adapter().call_once(|| {
-      let adapter = Arc::new_cyclic(|this| {
-        let access =
-          ExtensionAccess::Adapter { extensions: Arc::downgrade(extensions), instance: Box::new(this.clone()) };
-        create(self.adapter_view(access))
-      });
-      Box::new(adapter)
-    });
-    stored.downcast_ref::<Arc<A>>().expect("the system already has an adapter of another type").clone()
+    // Several contexts may share the system here, so a caller without a name
+    // must not count as the one that creates the adapter.
+    let caller = ExtensionCaller::Weak(self.executor.effective_context_id());
+    let entry = match extensions.reserve_or_wait(&key, caller, ExtensionRegistrationMode::ClassicDeadline, None)? {
+      | Some(entry) => entry,
+      | None => {
+        let mut reservation = ExtensionReservation::new(&**extensions, &key);
+        let adapter = Arc::new_cyclic(|this| {
+          let access =
+            ExtensionAccess::Adapter { extensions: Arc::downgrade(extensions), instance: Box::new(this.clone()) };
+          create(self.adapter_view(access))
+        });
+        let created = ExtensionEntry::Created(Arc::from(Box::new(adapter) as Box<dyn Any + Send + Sync>));
+        let entry = extensions.publish(&key, &created);
+        reservation.finish();
+        entry
+      },
+    };
+    Self::adapter_of(entry)
+  }
+
+  fn adapter_of<A: Any + Send + Sync>(entry: ExtensionEntry) -> Result<Arc<A>, ExtensionError> {
+    match entry {
+      | ExtensionEntry::Created(adapter) => {
+        Ok(Arc::clone(adapter.downcast_ref::<Arc<A>>().expect("the system already has an adapter of another type")))
+      },
+      | ExtensionEntry::Failed(error) => Err(error),
+      | ExtensionEntry::Creating { .. } => Err(ExtensionError::in_progress()),
+    }
   }
 }

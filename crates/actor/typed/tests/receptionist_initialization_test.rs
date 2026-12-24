@@ -22,6 +22,7 @@
 use std::{
   cell::{Cell, RefCell},
   collections::{hash_map::RandomState, VecDeque},
+  convert::Infallible,
   env,
   hash::{BuildHasher, Hasher},
   panic::{self, AssertUnwindSafe},
@@ -37,7 +38,7 @@ use std::{
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
-    actor_system::{ActorSystem as ClassicSystem, WeakActorSystem},
+    actor_system::ActorSystem as ClassicSystem,
     deploy::{Deployer, DeploymentSection},
     extension::{Extension, ExtensionCreationTimeout, ExtensionError, ExtensionId, ExtensionPreparation},
     setup::ActorSystemSetup,
@@ -55,6 +56,8 @@ use fraktor_actor_typed::{
   actor_system::ActorSystem,
   adapter::classic::ClassicActorSystemOps,
   behavior::Behaviors,
+  context::ActorContext,
+  props::Props,
   receptionist::{Receptionist, ReceptionistCommand},
 };
 
@@ -325,7 +328,7 @@ fn classic_system_keeps_its_receptionist_lazy_on_every_host() {
       let classic = ClassicSystem::new("receptionist-v4-classic", Arc::new(Boundary::default()));
       let path = receptionist_path(&classic);
       assert!(classic.resolve_actor_ref(&path).is_terminated(), "a classic system does not start the receptionist");
-      let first = classic.to_typed().receptionist();
+      let first = classic.to_typed().unwrap().receptionist();
       assert_eq!(first.path(), &path);
       assert_eq!(Receptionist::get(&classic).actor_ref(), &first);
     });
@@ -349,13 +352,13 @@ impl Contest {
     });
     let classic = Arc::new(ClassicSystem::with_setup(name, Arc::new(Boundary::default()), setup));
     if occupied {
-      classic.to_typed().system_actor_of(Behaviors::empty::<()>(), "localReceptionist").unwrap();
+      classic.to_typed().unwrap().system_actor_of(Behaviors::empty::<()>(), "localReceptionist").unwrap();
     }
     let (hold, entered, release) = hold(panics);
     let owner = Arc::clone(&classic);
     let leader = spawn(mode, move || {
       HOLD.with(|slot| *slot.borrow_mut() = Some(hold));
-      access(|| owner.to_typed().receptionist())
+      access(|| owner.to_typed().unwrap().receptionist())
     });
     receive(&entered, "the leader is spawning the receptionist");
     let (waiting, follower_waits) = mpsc::channel();
@@ -372,7 +375,7 @@ impl Contest {
     self.release.send(()).unwrap();
     let leader = receive(&self.leader, "the leader returned").unwrap();
     let follower = receive(&self.follower, "the follower returned").unwrap();
-    let later = access(|| self.classic.to_typed().receptionist());
+    let later = access(|| self.classic.to_typed().unwrap().receptionist());
     (leader, follower, later)
   }
 }
@@ -423,10 +426,10 @@ fn known_reentry_returns_without_waiting_on_itself() {
     let nested = Arc::clone(&classic);
     NESTED.with(|slot| {
       *slot.borrow_mut() = Some(Box::new(move || {
-        nested_result.send(access(|| nested.to_typed().receptionist())).unwrap();
+        nested_result.send(access(|| nested.to_typed().unwrap().receptionist())).unwrap();
       }));
     });
-    let outer = access(|| classic.to_typed().receptionist());
+    let outer = access(|| classic.to_typed().unwrap().receptionist());
     let nested = receive(&nested_seen, "the nested access returned");
     assert!(nested.unwrap_err().contains("ExtensionInProgress"));
     assert_eq!(outer.unwrap().path(), &receptionist_path(&classic));
@@ -443,7 +446,7 @@ fn no_signal_follower_of_an_unprepared_classic_system_gets_the_in_progress_failu
     let follower = receive(&contest.follower, "the follower returned while the leader is held").unwrap();
     contest.release.send(()).unwrap();
     let leader = receive(&contest.leader, "the leader returned").unwrap();
-    let later = access(|| contest.classic.to_typed().receptionist());
+    let later = access(|| contest.classic.to_typed().unwrap().receptionist());
     let path = receptionist_path(&contest.classic);
     assert!(follower.unwrap_err().contains("ExtensionInProgress"));
     assert_eq!(leader.unwrap().path(), &path);
@@ -455,7 +458,7 @@ fn no_signal_follower_of_an_unprepared_classic_system_gets_the_in_progress_failu
 fn sequential_first_access_of_an_unprepared_classic_system_works_without_a_wait_signal() {
   on_host(HostMode::NoSignal, || {
     let classic = ClassicSystem::new("receptionist-v4-sequential", Arc::new(Boundary::default()));
-    let first = classic.to_typed().receptionist();
+    let first = classic.to_typed().unwrap().receptionist();
     assert_eq!(first.path(), &receptionist_path(&classic));
     assert_eq!(Receptionist::get(&classic).actor_ref(), &first);
   });
@@ -468,18 +471,60 @@ fn classic_system_that_selects_the_preparation_shares_the_receptionist_without_a
     let classic = Arc::new(ClassicSystem::with_setup("receptionist-v4-opt-in", Arc::new(Boundary::default()), setup));
     let path = receptionist_path(&classic);
     assert!(!classic.resolve_actor_ref(&path).is_terminated(), "prepared while the classic system started");
+    let adapter = classic.cached_adapter(|_| -> ActorSystem<Infallible> { panic!("the start creates the adapter") });
+    assert!(adapter.is_ok(), "the adapter is there before the first conversion");
     let gate = Arc::new(Barrier::new(2));
     let callers = [Arc::clone(&classic), Arc::clone(&classic)].map(|classic| {
       let gate = Arc::clone(&gate);
       spawn(HostMode::NoSignal, move || {
         gate.wait();
-        (classic.to_typed().receptionist(), Receptionist::get(&*classic).actor_ref().clone())
+        (classic.to_typed().unwrap().receptionist(), Receptionist::get(&*classic).actor_ref().clone())
       })
     });
     for caller in callers {
       let (adapted, got) = receive(&caller, "concurrent first access").unwrap();
       assert_eq!(adapted.path(), &path);
       assert_eq!(got, adapted);
+    }
+  });
+}
+
+/// The adapter that a context without a wait signal finds in the making, and
+/// what a panic of that context leaves.
+#[test]
+fn conversions_report_an_adapter_in_the_making_and_a_failed_one() {
+  on_host(HostMode::NoSignal, || {
+    let mut classic = Arc::new(ClassicSystem::new("conversion-nosignal", Arc::new(Boundary::default())));
+    let (hold, entered, release) = hold(true);
+    let owner = Arc::clone(&classic);
+    let leader = spawn(HostMode::NoSignal, move || {
+      let created = owner.cached_adapter(|_| -> ActorSystem<Infallible> {
+        hold.entered.send(()).unwrap();
+        receive(&hold.release, "release of the held conversion");
+        panic!("{INJECTED_PANIC}")
+      });
+      created.is_ok()
+    });
+    receive(&entered, "the leader is creating the adapter");
+    assert_eq!(classic.to_typed().err().unwrap().cause_name(), "ExtensionInProgress");
+
+    release.send(()).unwrap();
+    assert_eq!(receive(&leader, "the leader ended"), Err(INJECTED_PANIC.to_owned()));
+    assert_eq!(classic.to_typed().err().unwrap().cause_name(), "ExtensionCreationPanicked");
+    let classic = Arc::get_mut(&mut classic).expect("the leader has let go of the system");
+    let (seen, sees) = mpsc::channel();
+    let reports_its_system = || {
+      let seen = seen.clone();
+      Behaviors::setup(move |context: &mut dyn ActorContext<()>| {
+        seen.send(context.system().as_typed_system().is_some()).unwrap();
+        Behaviors::empty()
+      })
+    };
+    classic.spawn(reports_its_system(), "named", &Props::empty()).expect("the adapter is not asked for");
+    classic.spawn_anonymous(reports_its_system(), &Props::empty());
+    classic.run_until_idle();
+    for actor in ["the named actor", "the anonymous actor"] {
+      assert!(!receive(&sees, actor), "{actor} finds a typed system whose creation failed");
     }
   });
 }
@@ -498,8 +543,8 @@ impl ExtensionId for CallerExtensionId {
   }
 }
 
-fn prepare_caller_extension(system: &WeakActorSystem) -> Result<(), ExtensionError> {
-  system.register_typed_extension_with(&CallerExtensionId, |_| Ok(CallerExtension)).map(drop)
+fn prepare_caller_extension(system: &ClassicSystem) -> Result<(), ExtensionError> {
+  system.downgrade().register_typed_extension_with(&CallerExtensionId, |_| Ok(CallerExtension)).map(drop)
 }
 
 /// The typed constructor adds the receptionist's preparation to the caller's

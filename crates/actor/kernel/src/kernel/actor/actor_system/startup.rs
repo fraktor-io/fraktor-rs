@@ -294,7 +294,7 @@ impl ActorSystem {
     // panicking factory unwinds out of the constructor, and dropping the
     // half-started system terminates it.
     if let Some(preparation) = system.setup.get::<ExtensionPreparation>().cloned() {
-      if let Err(error) = preparation.run(&system.downgrade()) {
+      if let Err(error) = preparation.run(&system) {
         let message = format!("extension preparation failed: {error}");
         system.terminate();
         return Err(ConfigurationException::with_thrown(message, ErrorCause::from_payload(Box::new(error))));

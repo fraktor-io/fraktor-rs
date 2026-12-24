@@ -79,7 +79,7 @@ fn failed_registration_releases_the_serializer_outside_the_registry_lock() {
   let dropped_during_creation = Arc::clone(&dropped);
 
   let setup = SerializationSetup::new(move |cx| {
-    let view = cx.system().cached_adapter(|system| system);
+    let view = cx.system().cached_adapter(|system| system).expect("the system has an adapter");
     let probe = Arc::new(DropProbe {
       system: Arc::downgrade(&view),
       dropped_during_creation: Arc::clone(&dropped_during_creation),

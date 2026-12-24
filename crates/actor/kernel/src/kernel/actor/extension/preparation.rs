@@ -22,12 +22,12 @@ use fraktor_actor_kernel_domain::extension::PreparationOrder;
 
 use super::{ExtensionError, ExtensionId};
 use crate::kernel::actor::{
-  actor_system::WeakActorSystem,
+  actor_system::ActorSystem,
   setup::{ActorSystemSetup, Setup},
 };
 
 /// How an extension is prepared on a system that is starting.
-type Prepare = fn(&WeakActorSystem) -> Result<(), ExtensionError>;
+type Prepare = fn(&ActorSystem) -> Result<(), ExtensionError>;
 
 /// The extensions an actor system prepares once while it starts.
 ///
@@ -50,8 +50,11 @@ pub struct ExtensionPreparation {
 
 impl ExtensionPreparation {
   /// Creates a setup that prepares the extension of `E` with `prepare`.
+  ///
+  /// `prepare` gets the system that is starting, as `createExtension` gets the
+  /// `ExtendedActorSystem` in Pekko (`ActorSystem.scala:1233`).
   #[must_use]
-  pub fn new<E: ExtensionId>(prepare: fn(&WeakActorSystem) -> Result<(), ExtensionError>) -> Self {
+  pub fn new<E: ExtensionId>(prepare: fn(&ActorSystem) -> Result<(), ExtensionError>) -> Self {
     Self { order: PreparationOrder::new(TypeId::of::<E>(), prepare) }
   }
 
@@ -71,7 +74,7 @@ impl ExtensionPreparation {
     setup.with_setup(Self { order })
   }
 
-  pub(crate) fn run(&self, system: &WeakActorSystem) -> Result<(), ExtensionError> {
+  pub(crate) fn run(&self, system: &ActorSystem) -> Result<(), ExtensionError> {
     self.order.steps().iter().try_for_each(|(_, prepare)| prepare(system))
   }
 }
