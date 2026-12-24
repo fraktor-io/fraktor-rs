@@ -2980,6 +2980,19 @@ impl SharedTables {
   ///
   /// When a child failure was escalated, the second event keeps the
   /// exception wrapper of that failure.
+  fn publish_guardian_shutdown_notice(&self, cause_name: &str, cause_payload: Option<ErrorCause>) {
+    let mut first = Error::with_cause_name(
+      cause_name,
+      "LocalActorRefProvider".to_string(),
+      ACTOR_LOG_CLASS,
+      "guardian failed, shutting down system",
+    );
+    if let Some(cause) = cause_payload {
+      first = first.with_captured_cause(cause);
+    }
+    self.publish_failure_event(first);
+  }
+
   fn publish_guardian_failure(
     &self,
     guardian: &ActorRef,
@@ -2988,16 +3001,7 @@ impl SharedTables {
     cause_payload: Option<ErrorCause>,
     failure: Option<&Failure>,
   ) {
-    let mut first = Error::with_cause_name(
-      cause_name,
-      "LocalActorRefProvider".to_string(),
-      ACTOR_LOG_CLASS,
-      "guardian failed, shutting down system",
-    );
-    if let Some(cause) = cause_payload.clone() {
-      first = first.with_captured_cause(cause);
-    }
-    self.publish_failure_event(first);
+    self.publish_guardian_shutdown_notice(cause_name, cause_payload.clone());
     // The root guardian's strategy logs `guardian failed` through its
     // LoggingAdapter and then the `Stop` through `logFailure`
     // (ActorRefProvider.scala:525-529, FaultHandling.scala:404-427).
@@ -6858,6 +6862,13 @@ impl SharedTables {
       SupervisionContext::new(self.non_cell_is_watching(&parent, &failure.child), self.actor_kind_of(&failure.child));
     match self.choose_decision(supervision_context, &failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {
+        if Self::same_watch_target(&parent, &self.root_guardian) {
+          // `LocalActorRefProvider.rootGuardianStrategy` logs this notice in
+          // its decider before `SupervisorStrategy.logFailure` logs the
+          // guardian's own failure (ActorRefProvider.scala:525-529,
+          // actor/FaultHandling.scala:404-427).
+          self.publish_guardian_shutdown_notice(failure.cause_name, failure.cause_payload.clone());
+        }
         let domain_directive = directive.to_domain();
         match self.should_log_supervision_failure_catching(&strategy, &failure, domain_directive) {
           | Ok(true) => self.log_supervision_failure(&failure, domain_directive),
