@@ -34,14 +34,16 @@ use std::{
   cell::RefCell,
   collections::{BTreeMap, BTreeSet},
   env, io,
+  num::NonZeroUsize,
   panic::resume_unwind,
   rc::Rc,
   result,
   sync::{
+    atomic::{AtomicBool, Ordering},
     mpsc::{channel, Receiver, Sender},
     Arc, Weak,
   },
-  thread,
+  thread::{self, ThreadId},
   time::{Duration, Instant},
 };
 
@@ -76,6 +78,7 @@ struct Observed {
   done: BTreeSet<i64>,
   panicked: BTreeSet<i64>,
   rejected: BTreeSet<i64>,
+  caller_ran: BTreeSet<i64>,
   /// The numbers of the threads that ran a task, and how many of them ended.
   threads: BTreeSet<i64>,
   ended: usize,
@@ -91,6 +94,7 @@ impl Observed {
       ("an idle thread ended", self.ended > self.panicked.len()),
       ("a third thread ran a task", self.threads.len() == 3),
       ("a late task was refused", !self.rejected.is_empty()),
+      ("a task ran on the caller thread", !self.caller_ran.is_empty()),
     ];
     scenes.into_iter().filter_map(|(scene, shown)| shown.then_some(scene))
   }
@@ -115,6 +119,8 @@ enum Event {
   },
   Returned(i64),
   Panicked(i64),
+  /// A task executed synchronously on the calling thread (`RunOnCaller`).
+  RanOnCaller(i64),
   /// A pool thread that ran a task has ended.
   ThreadEnded,
 }
@@ -139,20 +145,36 @@ fn thread_number() -> i64 {
 }
 
 /// A task that follows the orders at its gate. A closed gate ends it, because the
-/// walk is over.
-fn gated(task: i64, pool: Weak<ThreadPoolExecutor>, events: Sender<Event>) -> Runnable {
+/// walk is over. If the executor runs the task synchronously inside `execute` on
+/// `caller_id` (`RunOnCaller`), it reports completion immediately without blocking
+/// on a gate.
+fn gated(
+  task: i64,
+  pool: Weak<ThreadPoolExecutor>,
+  events: Sender<Event>,
+  caller_id: ThreadId,
+  in_execute: Arc<AtomicBool>,
+) -> Runnable {
   Runnable::new(move || {
+    let report = |event| events.send(event).unwrap_or(());
+    if thread::current().id() == caller_id && in_execute.load(Ordering::Acquire) {
+      report(Event::RanOnCaller(task));
+      return;
+    }
     END_NOTICE.with(|notice| {
       notice.borrow_mut().get_or_insert_with(|| EndNotice(events.clone()));
     });
-    let report = |event| events.send(event).unwrap_or(());
     let (gate, orders) = channel();
     report(Event::Started { task, thread: thread_number(), gate });
     for order in orders {
       match order {
         | Order::Submit(next) => {
           let handle = pool.upgrade().expect("the replay keeps a handle while a task submits");
-          let taken = handle.execute(gated(next, Weak::clone(&pool), events.clone())).is_ok();
+          let executing = Arc::new(AtomicBool::new(true));
+          let taken = handle
+            .execute(gated(next, Weak::clone(&pool), events.clone(), thread::current().id(), Arc::clone(&executing)))
+            .is_ok();
+          executing.store(false, Ordering::Release);
           // The replay drops the last handle, not this thread.
           drop(handle);
           report(Event::Submitted { task: next, taken });
@@ -174,33 +196,41 @@ fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
   Ok(T::deserialize(picked.clone())?)
 }
 
+/// Whether `step` is the initial state of a walk. Quint's `--mbt` simulator
+/// occasionally stamps the previous trace's `replayStep` name onto state 0,
+/// while still populating the `start` / `startBroken` `core` pick only on state 0.
+fn is_start(step: &Step) -> bool {
+  step.action_taken.starts_with("start") || pick::<usize>(step, "core").is_ok()
+}
+
 /// The pool of a walk, as the picks of the first step describe it.
 #[derive(Clone, Copy, Debug)]
 struct Setup {
   core: usize,
+  max_pool: usize,
+  queue_cap: Option<NonZeroUsize>,
   core_timeout: bool,
   times_out: bool,
 }
 
 impl Setup {
   fn of(step: &Step) -> Result<Self> {
-    let (core, core_timeout, times_out) = (pick(step, "core")?, pick(step, "coreTimeout")?, pick(step, "timesOut")?);
-    Ok(Self { core, core_timeout, times_out })
+    let core: usize = pick(step, "core")?;
+    let max_pool: usize = pick(step, "maxPool")?;
+    let raw_cap: i64 = pick(step, "queueCap")?;
+    let queue_cap = if raw_cap < 0 { None } else { NonZeroUsize::new(usize::try_from(raw_cap)?) };
+    let core_timeout: bool = pick(step, "coreTimeout")?;
+    let times_out: bool = pick(step, "timesOut")?;
+    Ok(Self { core, max_pool, queue_cap, core_timeout, times_out })
   }
 
   fn config(self) -> ThreadPoolConfig {
     let keep_alive_time = if self.times_out { SHORT } else { LONG };
-    ThreadPoolConfig::new(self.core).with_keep_alive_time(keep_alive_time).with_allow_core_timeout(self.core_timeout)
-  }
-
-  /// The most threads of the pool.
-  fn limit(self) -> usize {
-    self.core.max(1)
-  }
-
-  /// Whether an idle thread of the open pool is still there at the next input.
-  fn keeps_idle_threads(self) -> bool {
-    !self.times_out || (!self.core_timeout && self.core > 0)
+    ThreadPoolConfig::new(self.core)
+      .with_max_pool_size(self.max_pool)
+      .with_task_queue_size(self.queue_cap)
+      .with_keep_alive_time(keep_alive_time)
+      .with_allow_core_timeout(self.core_timeout)
   }
 }
 
@@ -216,6 +246,12 @@ struct Replay {
   submitted: usize,
   released: usize,
   closed: bool,
+  /// Expected settled counts of the real executor after applying inputs.
+  expected_live: usize,
+  expected_live_ran: usize,
+  expected_running: usize,
+  expected_queued: usize,
+  expected_ended: usize,
 }
 
 impl Replay {
@@ -231,6 +267,11 @@ impl Replay {
       submitted: 0,
       released: 0,
       closed: false,
+      expected_live: 0,
+      expected_live_ran: 0,
+      expected_running: 0,
+      expected_queued: 0,
+      expected_ended: 0,
     }
   }
 
@@ -246,18 +287,81 @@ impl Replay {
     }
   }
 
+  fn record_submit(&mut self) {
+    if self.closed {
+      return;
+    }
+    if self.expected_live < self.setup.core || self.expected_live == 0 {
+      self.expected_live += 1;
+      self.expected_running += 1;
+      self.expected_live_ran += 1;
+    } else if self.expected_running < self.expected_live {
+      self.expected_running += 1;
+      self.expected_live_ran = self.expected_live_ran.max(self.expected_running);
+    } else if self.setup.queue_cap.is_none_or(|cap| self.expected_queued < cap.get()) {
+      self.expected_queued += 1;
+    } else if self.expected_live < self.setup.max_pool {
+      self.expected_live += 1;
+      self.expected_running += 1;
+      self.expected_live_ran += 1;
+    }
+  }
+
+  fn record_return(&mut self) {
+    self.expected_running -= 1;
+    if self.expected_queued > 0 {
+      self.expected_queued -= 1;
+      self.expected_running += 1;
+    } else if self.closed || (self.setup.times_out && (self.setup.core_timeout || self.expected_live > self.setup.core))
+    {
+      self.expected_live -= 1;
+      self.expected_live_ran -= 1;
+      self.expected_ended += 1;
+    }
+  }
+
+  fn record_panic(&mut self) {
+    self.expected_running -= 1;
+    self.expected_live_ran -= 1;
+    self.expected_ended += 1;
+    if self.closed && self.expected_queued == 0 {
+      self.expected_live -= 1;
+    } else if self.expected_queued > 0 {
+      self.expected_queued -= 1;
+      self.expected_running += 1;
+      self.expected_live_ran += 1;
+    } else if self.closed || (self.setup.times_out && (self.setup.core_timeout || self.expected_live > self.setup.core))
+    {
+      self.expected_live -= 1;
+    }
+  }
+
+  fn record_close(&mut self) {
+    self.closed = true;
+    self.expected_ended += self.expected_live_ran.saturating_sub(self.expected_running);
+    self.expected_live_ran = self.expected_running;
+    self.expected_live = self.expected_running;
+  }
+
   fn submit(&mut self) -> Result {
     let task = self.next_task()?;
     let pool = self.pool()?;
-    let taken = pool.execute(gated(task, Arc::downgrade(pool), self.sender.clone())).is_ok();
+    let executing = Arc::new(AtomicBool::new(true));
+    let taken = pool
+      .execute(gated(task, Arc::downgrade(pool), self.sender.clone(), thread::current().id(), Arc::clone(&executing)))
+      .is_ok();
+    executing.store(false, Ordering::Release);
     self.count(task, taken);
+    self.record_submit();
     Ok(())
   }
 
   /// The running task that the step picks submits the next one.
   fn submit_from(&mut self, step: &Step) -> Result {
     let next = self.next_task()?;
-    self.order(step, Order::Submit(next))
+    self.order(step, Order::Submit(next))?;
+    self.record_submit();
+    Ok(())
   }
 
   fn next_task(&mut self) -> Result<i64> {
@@ -267,7 +371,14 @@ impl Replay {
 
   fn release(&mut self, step: &Step, order: Order) -> Result {
     self.released += 1;
-    self.order(step, order)
+    let is_panic = matches!(order, Order::Panic);
+    self.order(step, order)?;
+    if is_panic {
+      self.record_panic();
+    } else {
+      self.record_return();
+    }
+    Ok(())
   }
 
   fn order(&self, step: &Step, order: Order) -> Result {
@@ -294,25 +405,21 @@ impl Replay {
         self.observed.running.remove(&task);
         self.observed.panicked.insert(task);
       },
+      | Event::RanOnCaller(task) => {
+        self.observed.done.insert(task);
+        self.observed.caller_ran.insert(task);
+      },
       | Event::ThreadEnded => self.observed.ended += 1,
     }
   }
 
-  /// Whether a thread without a task stays until the next input.
-  fn keeps_idle_threads(&self) -> bool {
-    !self.closed && self.setup.keeps_idle_threads()
-  }
-
   /// Whether every report that the inputs so far lead to has come.
   fn is_settled(&self) -> bool {
-    let Observed { running, taken, done, panicked, rejected, threads, ended, .. } = &self.observed;
-    let released = done.len() + panicked.len();
-    // A thread whose task panicked ends in any case.
-    let gone = if self.keeps_idle_threads() { panicked.len() } else { threads.len().saturating_sub(running.len()) };
+    let Observed { running, taken, done, panicked, rejected, caller_ran, ended, .. } = &self.observed;
     taken + rejected.len() == self.submitted
-      && released == self.released
-      && running.len() == self.setup.limit().min(taken.saturating_sub(released))
-      && *ended == gone
+      && done.len() + panicked.len() == self.released + caller_ran.len()
+      && running.len() == self.expected_running
+      && *ended == self.expected_ended
   }
 
   /// Waits for the reports, up to the limit, and returns whether all of them came.
@@ -338,8 +445,7 @@ impl Replay {
   /// one. A task reports its end before the pool counts the thread as vacant.
   fn is_full(&self, limit: Instant) -> bool {
     let Some(pool) = &self.pool else { return true };
-    let threads = self.setup.limit().min(self.observed.taken);
-    let expected = !self.keeps_idle_threads() || self.observed.running.len() >= threads;
+    let expected = self.expected_running >= self.expected_live;
     while pool.is_at_full_throttle() != expected && Instant::now() < limit {
       thread::yield_now();
     }
@@ -349,8 +455,10 @@ impl Replay {
   /// Gives the threads the input of a step and returns whether they came to rest
   /// in time.
   fn apply(&mut self, step: &Step) -> Result<bool> {
+    if is_start(step) {
+      return Ok(self.settle());
+    }
     match step.action_taken.as_str() {
-      | "start" | "startBroken" => {},
       | "replaySubmit" => self.submit()?,
       | "replayBurst" => {
         self.submit()?;
@@ -366,11 +474,11 @@ impl Replay {
       | "replayStay" => thread::sleep(dilated(SHORT * 5)),
       | "replayClose" => {
         self.pool()?.shutdown();
-        self.closed = true;
+        self.record_close();
       },
       | "replayDrop" => {
         self.pool = None;
-        self.closed = true;
+        self.record_close();
       },
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -397,8 +505,22 @@ impl Divergence {
     let differences = [
       (answers(model) < answers(real), "a task that submits gets no answer"),
       (model.taken > real.taken, "a late task is taken"),
+      (
+        model.taken < real.taken && !real.caller_ran.is_empty(),
+        "an overflow task is rejected instead of running on caller",
+      ),
+      (model.caller_ran.len() > real.caller_ran.len(), "a task runs on caller instead of growing to max pool"),
+      (
+        model.caller_ran.len() < real.caller_ran.len() && model.running.len() > real.running.len(),
+        "a pool grows past max pool instead of running on caller",
+      ),
+      (
+        model.caller_ran.len() < real.caller_ran.len(),
+        "a task is queued past bounded capacity instead of running on caller",
+      ),
       (model.running.len() < real.running.len(), "a task that was taken does not run"),
       (model.running.len() > real.running.len(), "more tasks run than the core has threads"),
+      (model.running != real.running, "a different task runs"),
       (model.threads != real.threads, "a task gets another thread"),
       (model.ended > real.ended, "a thread ends that has to stay"),
       (model.ended < real.ended, "a thread stays that has to end"),
@@ -428,12 +550,16 @@ struct Walks {
 impl Walks {
   /// Notes the action that comes next. Returns whether to replay it.
   fn enter(&mut self, step: &Step) -> bool {
-    if step.action_taken.starts_with("start") {
+    let starting = is_start(step);
+    if starting {
       self.count += 1;
       self.diverged = false;
       self.mode = pick(step, "mode").map_or_else(|_| String::new(), |Named { tag }| tag);
+      let label = if self.mode.is_empty() { "start" } else { "startBroken" };
+      label.clone_into(&mut self.input);
+    } else {
+      step.action_taken.trim_start_matches("replay").clone_into(&mut self.input);
     }
-    step.action_taken.trim_start_matches("replay").clone_into(&mut self.input);
     !self.diverged
   }
 
@@ -502,7 +628,7 @@ impl Driver for PoolDriver {
     if !self.walks.borrow_mut().enter(step) {
       return Ok(());
     }
-    if step.action_taken.starts_with("start") {
+    if is_start(step) {
       // The pool of the last walk goes with its replay.
       self.replay = Some(Replay::new(Setup::of(step)?));
     }
@@ -557,6 +683,7 @@ fn std_thread_pool_matches_quint_spec() {
     "Stay",
     "Submit",
     "a late task was refused",
+    "a task ran on the caller thread",
     "a third thread ran a task",
     "an idle thread ended",
     "start",
@@ -573,21 +700,33 @@ const MUTANTS: &[(&str, &str, &str)] = &[
   ("CoreExpires", "a thread ends that has to stay", "Finish Repeat"),
   ("CoreExpires", "a pool with a vacant thread is full", "Panic"),
   ("CountAfterStart", "more tasks run than the core has threads", "Burst"),
+  ("CountAfterStart", "a pool grows past max pool instead of running on caller", "Burst"),
   ("CountAfterStart", "a task gets another thread", "Burst"),
   ("DropQueuedOnShutdown", "a task that was taken does not run", "Finish Panic Repeat"),
   ("EmptyIsFree", "a pool without a vacant thread is not full", "startBroken"),
+  ("GrowPastMaxPool", "a pool grows past max pool instead of running on caller", "Burst Reenter Repeat Submit"),
   ("NeverExpires", "a thread stays that has to end", "Finish Repeat"),
   ("NeverExpires", "a pool without a vacant thread is not full", "Panic"),
+  ("NoGrowthPastCore", "a task runs on caller instead of growing to max pool", "Burst Reenter Repeat Submit"),
   ("NoReplacementAfterPanic", "a task that was taken does not run", "Panic"),
   ("NoReplacementAfterPanic", "a pool with a vacant thread is full", "Panic"),
   ("NoReplacementAfterPanic", "a task gets another thread", "Burst Reenter Repeat Submit"),
   ("PanicCountsTwice", "a task that was taken does not run", "Burst Reenter Submit"),
+  ("PanicCountsTwice", "a task runs on caller instead of growing to max pool", "Burst Reenter Repeat Submit"),
+  ("PanicCountsTwice", "a different task runs", "Burst"),
   ("PanicCountsTwice", "a thread ends that has to stay", "Finish"),
   ("PanicCountsTwice", "a task gets another thread", "Repeat Submit"),
   ("PanicCountsTwice", "a pool with a vacant thread is full", "Panic Submit"),
   ("PanicKeepsBusy", "a pool with a vacant thread is full", "Panic"),
   ("PanicKeepsBusy", "a pool without a vacant thread is not full", "Burst Close Panic"),
+  ("QueuePastCapacity", "a task that was taken does not run", "Burst Reenter Repeat Submit"),
+  (
+    "QueuePastCapacity",
+    "a task is queued past bounded capacity instead of running on caller",
+    "Burst Reenter Repeat Submit",
+  ),
   ("ReentrantExecuteBlocks", "a task that submits gets no answer", "Reenter Repeat"),
+  ("RejectOnOverflow", "an overflow task is rejected instead of running on caller", "Burst Reenter Repeat Submit"),
   ("ReuseIdleBelowCore", "a task that was taken does not run", "Burst"),
   ("ReuseIdleBelowCore", "a task gets another thread", "Submit"),
   ("SilentQueue", "a task that was taken does not run", "Burst Reenter Submit"),
