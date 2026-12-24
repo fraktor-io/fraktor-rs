@@ -23,11 +23,11 @@
 //! Child supervision and delayed pointing for [`SharedTables`].
 
 use alloc::{boxed::Box, format, string::ToString};
-use core::any::type_name;
 
 use super::{
   super::{
     executor_value::{ActorKey, SharedTables},
+    guardian::Guardian,
     routing::DeferredPool,
     ActorCell,
   },
@@ -40,12 +40,63 @@ use crate::kernel::{
     supervision::{ErrorCause, FailureKind},
   },
   dispatch::{mailbox::Mailbox, Failure},
-  execution_host::catch_unwind,
+  execution_host::{catch_unwind, describe_panic_payload},
   message::Envelope,
   sync::Arc,
 };
 
 impl SharedTables {
+  /// Handles a child's `Supervise` in the turn of the built-in `guardian`
+  /// (Pekko's `ActorCell.supervise`, `ActorCell.scala:712-733`): a guardian that
+  /// has begun to stop leaves the child unstarted. Any other puts it in its
+  /// place, starts it and logs `now supervising`.
+  pub(in crate::kernel::executor) fn supervise_attached(&self, guardian: &ActorRef, child: &ActorRef) {
+    let which = if guardian == self.user_guardian() { Guardian::User } else { Guardian::System };
+    // One section, because a guardian that begins to stop finds the children it
+    // has to wait for in the tree.
+    let takes_child = self.inner.with(|s| {
+      let takes_child = !self.is_terminated() && !s.lifecycle.refuses_children(which);
+      if takes_child {
+        self.tree.init_child(child);
+      }
+      takes_child
+    });
+    if !takes_child {
+      self.abort_unstarted_child(child.key());
+      return;
+    }
+    match catch_unwind(|| self.point_child(child.key())) {
+      | Ok(Ok(())) => {},
+      | Ok(Err(rejected)) => {
+        // The guardian fails with the rejection, and waits only for actors
+        // that have started (`dungeon/Children.scala:132-146`,
+        // `ActorRefProvider.scala:525-529`).
+        self.abort_unstarted_child(child.key());
+        let message = rejected.to_string();
+        self.guardian_failed(
+          guardian,
+          "RejectedExecutionException",
+          Some(&message),
+          Some(ErrorCause::from_payload(Box::new(rejected))),
+        );
+        return;
+      },
+      | Err(payload) => {
+        // The guardian fails with it, and waits only for actors that have started
+        // (`dungeon/Children.scala:132-146`).
+        self.abort_unstarted_child(child.key());
+        let (cause_name, message) = describe_panic_payload(payload.as_ref());
+        self.guardian_failed(guardian, cause_name, message.as_deref(), Some(ErrorCause::from_payload(payload)));
+        return;
+      },
+    }
+    // A pool whose routee was refused failed the guardian inside the turn,
+    // as Pekko's `handleSupervise` throws before the log.
+    if !self.guardian_is_down(guardian) {
+      self.publish_now_supervising(guardian, child);
+    }
+  }
+
   /// Handles a child's `Supervise` in the run of its parent `cell`
   /// (`ActorCell.scala:712-733`): a parent that stops leaves the child
   /// unstarted. Any other puts it in its place, starts it and logs
@@ -54,7 +105,7 @@ impl SharedTables {
   /// A start that panics fails the parent (`ActorCell.scala:541-544`). The child
   /// then keeps its name and never starts, and the parent does not wait for it
   /// (`dungeon/Children.scala:132-146`).
-  pub(in super::super) fn handle_supervise(
+  pub(in crate::kernel::executor) fn handle_supervise(
     &self,
     cell: &mut ActorCell,
     mailbox: &Mailbox<ActorCell>,
@@ -75,7 +126,7 @@ impl SharedTables {
           kind: FailureKind::MessageHandling,
           cause_name: "RejectedExecutionException",
           message: Some(message),
-          cause_type: type_name::<RejectedExecutionException>(),
+          cause_type: core::any::type_name::<RejectedExecutionException>(),
           cause_payload: Some(ErrorCause::from_payload(Box::new(rejected))),
           original_actor: None,
           initialization_path: None,
@@ -96,7 +147,7 @@ impl SharedTables {
     }
   }
 
-  pub(in super::super) fn point_child(&self, child: ActorKey) -> Result<(), RejectedExecutionException> {
+  pub(in crate::kernel::executor) fn point_child(&self, child: ActorKey) -> Result<(), RejectedExecutionException> {
     let pending = self.inner.with(|s| {
       let entry = s.actors.get_mut(&child)?;
       Some((entry.self_ref.clone(), Arc::clone(&entry.mailbox), entry.deferred_pool.take()))

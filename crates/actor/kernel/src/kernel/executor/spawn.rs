@@ -54,11 +54,11 @@ use crate::kernel::{
       ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException,
       UnsupportedOperationException,
     },
-    supervision::{ErrorCause, FailureKind, SupervisorStrategy},
+    supervision::SupervisorStrategy,
     Props,
   },
-  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, Failure, SystemMessage},
-  execution_host::{catch_unwind, describe_panic_payload, resume_panic},
+  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage},
+  execution_host::{catch_unwind, resume_panic},
   sync::{Arc, LockCell},
 };
 
@@ -244,57 +244,6 @@ impl SharedTables {
   /// instead of refusing it (`RepointableActorRef.scala:112-121`).
   pub(crate) fn try_attach_user(&self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError> {
     self.try_start_user(props, name, SpawnOrigin::Attach)
-  }
-
-  /// Handles a child's `Supervise` in the turn of the built-in `guardian`
-  /// (Pekko's `ActorCell.supervise`, `ActorCell.scala:712-733`): a guardian that
-  /// has begun to stop leaves the child unstarted. Any other puts it in its
-  /// place, starts it and logs `now supervising`.
-  pub(super) fn supervise_attached(&self, guardian: &ActorRef, child: &ActorRef) {
-    let which = if guardian == self.user_guardian() { Guardian::User } else { Guardian::System };
-    // One section, because a guardian that begins to stop finds the children it
-    // has to wait for in the tree.
-    let takes_child = self.inner.with(|s| {
-      let takes_child = !self.is_terminated() && !s.lifecycle.refuses_children(which);
-      if takes_child {
-        self.tree.init_child(child);
-      }
-      takes_child
-    });
-    if !takes_child {
-      self.abort_unstarted_child(child.key());
-      return;
-    }
-    match catch_unwind(|| self.point_child(child.key())) {
-      | Ok(Ok(())) => {},
-      | Ok(Err(rejected)) => {
-        // The guardian fails with the rejection, and waits only for actors
-        // that have started (`dungeon/Children.scala:132-146`,
-        // `ActorRefProvider.scala:525-529`).
-        self.abort_unstarted_child(child.key());
-        let message = rejected.to_string();
-        self.guardian_failed(
-          guardian,
-          "RejectedExecutionException",
-          Some(&message),
-          Some(ErrorCause::from_payload(Box::new(rejected))),
-        );
-        return;
-      },
-      | Err(payload) => {
-        // The guardian fails with it, and waits only for actors that have started
-        // (`dungeon/Children.scala:132-146`).
-        self.abort_unstarted_child(child.key());
-        let (cause_name, message) = describe_panic_payload(payload.as_ref());
-        self.guardian_failed(guardian, cause_name, message.as_deref(), Some(ErrorCause::from_payload(payload)));
-        return;
-      },
-    }
-    // A pool whose routee was refused failed the guardian inside the turn,
-    // as Pekko's `handleSupervise` throws before the log.
-    if !self.guardian_is_down(guardian) {
-      self.publish_now_supervising(guardian, child);
-    }
   }
 
   fn try_start_user(
@@ -529,7 +478,7 @@ impl SharedTables {
 
   /// Keeps what the queue of an attached actor threw, for its `Create` to
   /// raise as the failure of its initialization.
-  fn hold_creation_failure(mailbox: &Mailbox<ActorCell>, creation_failure: Option<PanicPayload>) {
+  pub(super) fn hold_creation_failure(mailbox: &Mailbox<ActorCell>, creation_failure: Option<PanicPayload>) {
     if let Some(payload) = creation_failure {
       let unheld = mailbox.fail_cell_creation(payload);
       debug_assert!(unheld.is_none(), "an attached actor waits unstarted with its cell in the mailbox");
