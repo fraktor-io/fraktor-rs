@@ -711,12 +711,13 @@ impl Drop for ActorSystem {
       return;
     }
     // Mirrors `ActorSystem.close` (`ActorSystem.scala:1137-1141`): start the
-    // end with `terminate()` (running every phase of `CoordinatedShutdown`)
-    // and wait up to `close-actor-system-timeout`. On a pooled system, only
-    // the pool threads drive the work; if the limit passes, log a warning and
-    // keep the executor alive until background threads finish termination. On
-    // a caller-driven system, drive as far as possible within the limit and
-    // release waiting work if it has not ended.
+    // end with `terminate()` (running every phase of `CoordinatedShutdown`),
+    // mark the system abandoned so a root-failed system can close once every
+    // actor has stopped, and wait up to `close-actor-system-timeout`. On a
+    // pooled system, only the pool threads drive the work; if the limit
+    // passes, log a warning and keep the executor alive until background
+    // threads finish termination. On a caller-driven system, drive as far as
+    // possible within the limit and release waiting work once done.
     let limit = self.setup().get::<CoordinatedShutdownSettings>().map_or_else(
       || CoordinatedShutdownSettings::defaults().close_actor_system_timeout(),
       CoordinatedShutdownSettings::close_actor_system_timeout,
@@ -725,8 +726,11 @@ impl Drop for ActorSystem {
     execution_host::settle_unwind(
       || {
         self.terminate();
+        self.executor.abandon();
         if self.executor.try_hand_end_to_pool() {
-          if !self.wait_for_pooled_drop(limit) {
+          if self.wait_for_pooled_drop(limit) {
+            self.executor.release_waiting_work();
+          } else {
             let message = format!(
               "ActorSystem [{}] did not terminate within [{limit:?}] during drop; continuing termination on background threads",
               self.name
@@ -734,9 +738,10 @@ impl Drop for ActorSystem {
             self.event_stream().publish(Warning::new(system_log_source(&self.name), SYSTEM_LOG_CLASS, &message));
             Executor::keep_alive_until_terminated(&self.executor);
           }
-        } else if !self.wait_for_bounded_drop(limit) {
-          self.executor.abandon();
-          self.executor.clear_pending_internal_tasks();
+        } else {
+          if !self.wait_for_bounded_drop(limit) {
+            self.executor.clear_pending_internal_tasks();
+          }
           self.executor.release_waiting_work();
         }
       },

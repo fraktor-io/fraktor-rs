@@ -950,21 +950,26 @@ fn coordinated_shutdown_second_terminate_under_future_lock_does_not_poll_or_dead
   worker.join().expect("worker thread panicked");
 }
 
-// #1229: Dropping `ActorSystem` while holding an application mutex that an
-// in-flight pooled shutdown task is waiting to acquire must not spin waiting
-// for that task after `final_terminate()`.
+// #1229, #2778: Dropping `ActorSystem` while holding an application mutex that
+// an in-flight pooled shutdown task is waiting to acquire must not deadlock or
+// spin past `close-actor-system-timeout`, and releasing the mutex lets
+// background threads finish termination.
 #[test]
 fn coordinated_shutdown_drop_under_future_lock_does_not_wait_for_active_pool_task() {
   let (done_tx, done_rx) = mpsc::channel();
   let worker = thread::spawn(move || {
     let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
     let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let limit = TestTimeFactor::from_env().dilated(Duration::from_millis(80));
+    let shutdown = CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(limit);
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(shutdown)
       .with_setup(dispatchers);
     let mut system =
       ActorSystem::with_setup("CoordinatedShutdownDropUnderLock", Arc::new(ChannelBoundary::new()), setup);
     let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+    let end = system.when_terminated();
 
     let app_lock = Arc::new(Mutex::new(()));
     let (started_tx, started_rx) = mpsc::channel();
@@ -981,10 +986,15 @@ fn coordinated_shutdown_drop_under_future_lock_does_not_wait_for_active_pool_tas
     started_rx
       .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
       .expect("shutdown task started on pool");
-    // Drop `system` while still holding `app_lock`; must not spin waiting for
-    // the pool worker blocked on `app_lock`.
+    // Drop `system` while still holding `app_lock`; must return once
+    // `close-actor-system-timeout` elapses rather than deadlocking on `app_lock`.
     drop(system);
     drop(held);
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    while !end.is_completed() {
+      assert!(Instant::now() < deadline, "background threads did not finish termination after releasing app_lock");
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+    }
     let _ = done_tx.send(());
   });
   done_rx

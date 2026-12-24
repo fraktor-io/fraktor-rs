@@ -218,6 +218,27 @@ fn dropping_a_failed_system_frees_it() {
   wait_until("nobody holds the system", || left.upgrade().is_none());
 }
 
+#[test]
+fn dropping_a_failed_pooled_system_frees_it() {
+  let threads = Arc::new(JoinedThreadsFactory::default());
+  let boundary = Arc::new(ChannelBoundary::new());
+  let left = Arc::downgrade(&boundary);
+  let factory = || Arc::clone(&threads) as Arc<dyn DispatcherExecutorFactory>;
+  let long = dilated(60_000);
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, factory(), Throughput::new(5))
+    .with_shutdown_timeout(DEFAULT_DISPATCHER_ID, long);
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup(THREADED, boundary, setup);
+  system.actor_of(Props::new(|| Idle));
+  fail_the_root(&mut system);
+
+  assert_returns(move || drop(system));
+
+  wait_until("the drop ends every thread", || threads.running(&[THREADED]) == 0);
+  wait_until("nobody holds the pooled system", || left.upgrade().is_none());
+}
+
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<&'static str>>>);
 
