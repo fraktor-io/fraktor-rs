@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/send_failure.qnt",
+  "source": "crates/actor/testkit-typed/tests/quint_replays/send_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "send-failure-mutants"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "send_failure_mbt_test::send_failure_matches_quint_spec",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}

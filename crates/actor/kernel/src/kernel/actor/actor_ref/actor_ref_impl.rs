@@ -25,6 +25,7 @@ use core::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::AtomicU64;
 use portable_atomic::{AtomicI32, Ordering};
@@ -545,17 +546,56 @@ impl ActorRef {
   pub(crate) fn send_message(&self, message: Message, sender: ActorRef) {
     match &self.endpoint {
       | Endpoint::Mailbox(mailbox) => {
-        mailbox.observer.dispatch(self);
-        match Mailbox::send(mailbox, Envelope::without_recipient(message, sender)) {
-          | Ok(dispatched) => self.report_unless(dispatched, mailbox),
-          | Err(refused) => mailbox.route_refused(refused.with_recipient(self.clone())),
-        }
+        self.catch_send(mailbox, || {
+          mailbox.observer.dispatch(self);
+          match Mailbox::send(mailbox, Envelope::without_recipient(message, sender)) {
+            | Ok(dispatched) => self.report_unless(dispatched, mailbox),
+            | Err(refused) => mailbox.route_refused(refused.with_recipient(self.clone())),
+          }
+        });
       },
       | Endpoint::Boundary(boundary) => boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::GatedBoundary(gated) => gated.gate.send_to_nobody(self, message, sender),
       | Endpoint::RoutedBoundary(routed) => routed.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::DeadLetters(dead_letters) => dead_letters.boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::Routed(routed) => routed.send_message(self, message, sender),
+    }
+  }
+
+  /// Runs `send`, a send to this actor through `mailbox`, and logs a panic in
+  /// it, which so never reaches the sender.
+  ///
+  /// Mirrors `catch handleException` around every send of Pekko's cell
+  /// (`actor/dungeon/Dispatch.scala:136-179,226-228`): the classification of
+  /// an envelope, the queue, the dispatcher, and, once the actor has stopped,
+  /// the dead letters all run inside it. Pekko passes a fatal `Throwable` on to
+  /// the sender (`NonFatal`, line 142). A Rust panic does not say whether it is
+  /// fatal, so this catches every panic. Without a failure catcher the kernel
+  /// cannot catch, and the panic unwinds to the sender.
+  pub(crate) fn catch_send(&self, mailbox: &Mailbox<ActorCell>, send: impl FnOnce()) {
+    let Some(catcher) = mailbox.failure_catcher() else {
+      return send();
+    };
+    let mut send = Some(send);
+    let outcome = catcher.run(&mut || {
+      if let Some(send) = send.take() {
+        send();
+      }
+    });
+    if matches!(outcome, RunOutcome::Failed { .. }) {
+      self.report_failed_send(mailbox, outcome, catcher);
+    }
+  }
+
+  /// Logs what a send through `mailbox` threw. Once the system is gone nobody
+  /// is left to log it, and only the caught value is dropped.
+  #[cold]
+  fn report_failed_send(&self, mailbox: &Mailbox<ActorCell>, failure: RunOutcome, catcher: &dyn FailureCatcher) {
+    let shared = mailbox.executor().and_then(|executor| executor.system_tables());
+    match (shared, failure) {
+      | (Some(shared), failure) => shared.report_failed_send(self, failure, catcher),
+      | (None, RunOutcome::Failed { payload: Some(payload), .. }) => SharedTables::drop_caught(payload, catcher),
+      | (None, _) => {},
     }
   }
 
@@ -582,26 +622,8 @@ impl ActorRef {
   /// message to the caller's dead-letter route.
   pub(crate) fn send_system_message(&self, message: SystemMessage) -> Result<bool, SystemMessage> {
     match &self.endpoint {
-      | Endpoint::Mailbox(mailbox) => match Mailbox::system_send(mailbox, message) {
-        | Ok(dispatched) => {
-          self.report_unless(dispatched, mailbox);
-          Ok(true)
-        },
-        | Err(refused) => {
-          mailbox.route_refused_system(refused, self.clone());
-          Ok(false)
-        },
-      },
-      | Endpoint::Routed(routed) => match Mailbox::system_send(routed.head_mailbox(), message) {
-        | Ok(dispatched) => {
-          self.report_unless(dispatched, routed.head_mailbox());
-          Ok(true)
-        },
-        | Err(refused) => {
-          routed.head_mailbox().route_refused_system(refused, self.clone());
-          Ok(false)
-        },
-      },
+      | Endpoint::Mailbox(mailbox) => Ok(self.send_system_to(mailbox, message)),
+      | Endpoint::Routed(routed) => Ok(self.send_system_to(routed.head_mailbox(), message)),
       | Endpoint::RoutedBoundary(routed) => {
         (routed.system_route)(message, self.clone());
         Ok(false)
@@ -626,6 +648,21 @@ impl ActorRef {
         }
       },
     }
+  }
+
+  /// Sends a system message to `mailbox` of this actor, and returns whether it
+  /// was queued there. A panic after it was queued, in a run on this thread,
+  /// does not take it back.
+  fn send_system_to(&self, mailbox: &Arc<Mailbox<ActorCell>>, message: SystemMessage) -> bool {
+    let mut queued = false;
+    self.catch_send(mailbox, || match mailbox.system_enqueue(message) {
+      | Ok(()) => {
+        queued = true;
+        self.report_unless(Mailbox::schedule(mailbox), mailbox);
+      },
+      | Err(refused) => mailbox.route_refused_system(refused, self.clone()),
+    });
+    queued
   }
 
   /// Sends this actor a `DeathWatchNotification` saying that `actor` has

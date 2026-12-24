@@ -426,7 +426,9 @@ impl TaskExecutor for PanicsOnce {
 }
 
 /// A context that unwinds out of `execute` leaves the default dispatcher
-/// able to hand its next tasks over.
+/// able to hand its next tasks over. The panic does not reach the sender:
+/// `sendMessage` catches what `registerForExecution` lets through
+/// (`Dispatcher.scala:146-171`, `dungeon/Dispatch.scala:172-179`).
 #[test]
 fn the_default_dispatcher_hands_tasks_over_after_its_context_panicked() {
   let armed = Arc::new(atomic::AtomicBool::new(false));
@@ -440,8 +442,8 @@ fn the_default_dispatcher_hands_tasks_over_after_its_context_panicked() {
   let first = system.actor_of(thread_name_echo(&names));
   armed.store(true, atomic::Ordering::SeqCst);
   let sender = system.dead_letters();
-  let unwound = panic::catch_unwind(panic::AssertUnwindSafe(|| first.tell("lost", sender.clone())));
-  assert!(unwound.is_err(), "the context panicked on the task it was handed");
+  first.tell("lost", sender.clone());
+  assert!(!armed.load(atomic::Ordering::SeqCst), "the context panicked on the task it was handed");
   let (second_names, second_named) = mpsc::channel();
   let second = system.actor_of(thread_name_echo(&second_names));
   second.tell("after the panic", sender);

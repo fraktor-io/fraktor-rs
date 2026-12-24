@@ -1143,7 +1143,7 @@ pub(crate) struct SharedTables {
   clock: LockCell<(Option<Arc<dyn Clock>>, ClockGeneration)>,
   /// The failure catcher the system started with. It never changes, so a
   /// message delivery reads it without a lock (#2299).
-  catcher: Option<Arc<dyn FailureCatcher>>,
+  pub(super) catcher: Option<Arc<dyn FailureCatcher>>,
   pub(super) routes_closed: Arc<AtomicBool>,
   /// Whether a settle can find anything to do, raised by the lifecycle in
   /// the sections of `inner` that ask for the end, so the end of a run
@@ -3858,18 +3858,19 @@ impl SharedTables {
       if !self.is_terminating(&self_ref) {
         let notice = Terminated::new(actor.clone(), existence_confirmed, address_terminated);
         let envelope = Envelope::without_recipient(Message::new(notice), actor.clone());
-        mailbox.observer.dispatch(&self_ref);
-        match mailbox.enqueue(envelope) {
-          | Ok(()) => {
-            self.record_queued_notice(cell.death_watch_mut(), mailbox, key, &mut custom);
-            self_ref.report_unless(Self::wake_teammate(mailbox), mailbox);
-          },
-          | Err(refused) => {
-            if !mailbox.is_closed() {
-              cell.death_watch_mut().retain_uncounted(key, &mut custom);
-            }
-            mailbox.route_refused(refused.with_recipient(self_ref));
-          },
+        let mut queued = false;
+        self_ref.catch_send(mailbox, || {
+          mailbox.observer.dispatch(&self_ref);
+          match mailbox.enqueue(envelope) {
+            | Ok(()) => queued = true,
+            | Err(refused) => mailbox.route_refused(refused.with_recipient(self_ref.clone())),
+          }
+        });
+        if queued {
+          self.record_queued_notice(cell.death_watch_mut(), mailbox, key, &mut custom);
+          self_ref.catch_send(mailbox, || self_ref.report_unless(Self::wake_teammate(mailbox), mailbox));
+        } else if !mailbox.is_closed() {
+          cell.death_watch_mut().retain_uncounted(key, &mut custom);
         }
       }
     }
@@ -4064,10 +4065,10 @@ impl SharedTables {
       }
       return;
     };
-    match Mailbox::system_send(&mailbox, SystemMessage::Terminate) {
+    target.catch_send(&mailbox, || match Mailbox::system_send(&mailbox, SystemMessage::Terminate) {
       | Ok(dispatched) => target.report_unless(dispatched, &mailbox),
       | Err(message) => self.route_closed_system_message(message, target.clone()),
-    }
+    });
   }
 
   /// Asks `target` to stop on behalf of the system, as `ActorSystem::stop`
@@ -4789,7 +4790,7 @@ impl SharedTables {
   /// Drops a caught failure's `payload` under `catcher`. A `Drop` that
   /// panics yields a new value, which is dropped the same way up to three
   /// times; the last one is let go without running its `Drop`.
-  pub(super) fn drop_caught(payload: Box<dyn Any + Send>, catcher: &dyn FailureCatcher) {
+  pub(crate) fn drop_caught(payload: Box<dyn Any + Send>, catcher: &dyn FailureCatcher) {
     let mut later = payload;
     for _ in 0..3 {
       let mut slot = Some(later);
@@ -6788,21 +6789,24 @@ impl SharedTables {
     // receiver is open (`BalancingDispatcher.scala:106-109`).
     let team_member = || recipient.mailbox_endpoint().filter(|mailbox| mailbox.has_team()).map(Arc::clone);
     if let Some(mailbox) = self.mailbox_of(&recipient).or_else(team_member) {
-      mailbox.observer.dispatch(&recipient);
-      match mailbox.enqueue(Envelope::without_recipient(message, sender)) {
-        | Ok(()) => {
-          if let Some(run) = Mailbox::reserve_for_message(&mailbox) {
-            if mailbox.pool_slot().is_some() {
-              // Its dispatcher runs it on a thread of its own (#256).
-              recipient.report_unless(mailbox.hand_over(ManualTask::Run(run)), &mailbox);
-            } else {
-              self.run_mailbox(run, budget);
-            }
-          }
-        },
-        | Err(refused) => {
-          mailbox.route_refused(refused.with_recipient(recipient));
-        },
+      let mut queued = false;
+      recipient.catch_send(&mailbox, || {
+        mailbox.observer.dispatch(&recipient);
+        match mailbox.enqueue(Envelope::without_recipient(message, sender)) {
+          | Ok(()) => queued = true,
+          | Err(refused) => mailbox.route_refused(refused.with_recipient(recipient.clone())),
+        }
+      });
+      let run = if queued { Mailbox::reserve_for_message(&mailbox) } else { None };
+      if let Some(run) = run {
+        if mailbox.pool_slot().is_some() {
+          // Its dispatcher runs it on a thread of its own (#256).
+          recipient.catch_send(&mailbox, || {
+            recipient.report_unless(mailbox.hand_over(ManualTask::Run(run)), &mailbox);
+          });
+        } else {
+          self.run_mailbox(run, budget);
+        }
       }
       return true;
     }

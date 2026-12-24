@@ -51,6 +51,9 @@ mod debug;
 mod rejection;
 mod scheduler;
 
+/// The text of a send that failed (`actor/dungeon/Dispatch.scala:145`).
+const FAILED_SEND: &str = "swallowing exception during message send";
+
 impl SharedTables {
   /// Reports `failure`, a panic that no actor answers for, as Pekko's uncaught
   /// exception handler does: the system logs it with the name of the thread
@@ -63,6 +66,21 @@ impl SharedTables {
     let text = format!("Uncaught error from thread [{}]", execution_host().current_thread_name().unwrap_or_default());
     let source = system_log_source(self.root.root().address().system());
     let error = Error::with_cause_and_message(String::from(cause_type), message, source, SYSTEM_LOG_CLASS, Some(&text));
+    self.report_caught_failure(error, payload, catcher);
+  }
+
+  /// Reports `failure`, what a send to `receiver` threw, as the cell of the
+  /// receiver does in Pekko (`actor/dungeon/Dispatch.scala:136-148`): an error
+  /// with the path of the receiver, whose cause is what was caught. A completed
+  /// send reports nothing.
+  pub(crate) fn report_failed_send(&self, receiver: &ActorRef, failure: RunOutcome, catcher: &dyn FailureCatcher) {
+    let RunOutcome::Failed { message, cause_type, payload } = failure else {
+      return;
+    };
+    let source = receiver.path().to_string();
+    let error =
+      Error::with_cause_and_message(String::from(cause_type), message, source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
+        .with_diagnostics(empty_mdc(), self.actor_log_class(receiver));
     self.report_caught_failure(error, payload, catcher);
   }
 
@@ -115,18 +133,22 @@ impl SharedTables {
   }
 
   /// Publishes `error` as the default dispatcher's `reportFailure` does
-  /// (`AbstractDispatcher.scala:220-224`): through
-  /// [`DispatchFailureReporting`] to the event stream, and to an installed
-  /// sink.
+  /// (`AbstractDispatcher.scala:220-224`): to the event stream and to an
+  /// installed sink, both under the guard of [`DispatchFailureReporting`]. A
+  /// subscriber or a sink that sends to an actor can fail again on the same
+  /// context, and that failure goes to the standard output
+  /// (`AbstractDispatcher.scala:93-102`).
   pub(super) fn report_dispatch_failure(&self, error: Error) {
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      DispatchFailureReporting::report(&stream, error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
-    }
+    DispatchFailureReporting::report_with(self.effective_context_id(), error, |error| {
+      let stream = self.inner.with(|s| s.event_stream.clone());
+      if let Some(stream) = stream {
+        stream.publish(error.clone());
+      }
+      let sink = self.event_sink.with(|sink| sink.clone());
+      if let Some(sink) = sink {
+        sink.publish(&error);
+      }
+    });
   }
 
   /// Returns whether the event stream's log level admits the debug level.

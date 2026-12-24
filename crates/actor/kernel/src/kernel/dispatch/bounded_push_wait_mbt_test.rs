@@ -44,7 +44,7 @@ use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
 use super::{Keeper, Mailbox};
-use crate::kernel::dispatch::mailbox::Offer;
+use crate::kernel::dispatch::mailbox::offer::Offer;
 use crate::kernel::{
   actor::actor_path::{ActorPath, RootActorPath},
   actor::actor_ref::next_actor_ref,

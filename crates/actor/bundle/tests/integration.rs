@@ -305,6 +305,7 @@ mod scheduler_in_termination_callback_test;
 mod scheduler_settings_max_delay_test;
 mod scheduler_spec;
 mod segmented_recency_list_spec;
+mod send_panic_test;
 mod serialization_contract_test;
 mod serialization_identifiers_test;
 mod serialization_ownership_test;

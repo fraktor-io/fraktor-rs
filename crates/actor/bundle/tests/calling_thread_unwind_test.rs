@@ -18,8 +18,9 @@
 //! the mailbox again for a later drive, and does not run it again inside the
 //! unwind (#259): a queue that keeps failing would otherwise recurse until
 //! the stack runs out before the failure reaches the system's fatal handling.
-//! Pekko's `runQueue` stops at the failure and rethrows it to the sender
-//! (`CallingThreadDispatcher.scala:279-306`).
+//! Pekko's `runQueue` stops at the failure and rethrows it
+//! (`CallingThreadDispatcher.scala:279-306`) to the send, whose cell catches
+//! and logs it (`actor/dungeon/Dispatch.scala:136-148,172-179`).
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -124,6 +125,7 @@ fn a_run_that_unwinds_out_of_its_queue_does_not_run_again_inside_the_unwind() {
   failures.store(1, Ordering::SeqCst);
   let sent = catch_unwind(AssertUnwindSafe(|| target.tell("first", target.clone())));
 
-  assert!(sent.is_err(), "the failure of the queue reaches the sender");
+  assert!(sent.is_ok(), "the cell of the receiver keeps the failure of the queue from the sender");
+  assert_eq!(failures.load(Ordering::SeqCst), 0, "the queue failed");
   assert_eq!(handled.load(Ordering::SeqCst), 0, "the run ran again inside the unwind of the failed one");
 }

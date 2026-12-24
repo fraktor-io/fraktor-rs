@@ -253,21 +253,27 @@ impl RoutedEndpoint {
   }
 
   fn send_started(&self, recipient: &ActorRef, message: Message, sender: ActorRef) {
-    let envelope = Envelope::without_recipient(message, sender);
-    let result = if Self::is_management_message(envelope.message()) {
-      self.head_mailbox.observer.dispatch(recipient);
-      Mailbox::send(&self.head_mailbox, envelope).map(|dispatched| (None, dispatched))
-    } else {
-      Mailbox::send_for_routing(&self.head_mailbox, &self.buffer_until_idle, envelope)
-    };
-    match result {
-      | Ok((Some(envelope), _)) => {
-        self.send_resize_if_time(recipient);
-        let (message, sender) = envelope.into_message();
-        self.route_message(message, sender);
-      },
-      | Ok((None, dispatched)) => recipient.report_unless(dispatched, &self.head_mailbox),
-      | Err(refused) => self.head_mailbox.route_refused(refused.with_recipient(recipient.clone())),
+    let mut to_route = None;
+    recipient.catch_send(&self.head_mailbox, || {
+      let envelope = Envelope::without_recipient(message, sender);
+      let result = if Self::is_management_message(envelope.message()) {
+        self.head_mailbox.observer.dispatch(recipient);
+        Mailbox::send(&self.head_mailbox, envelope).map(|dispatched| (None, dispatched))
+      } else {
+        Mailbox::send_for_routing(&self.head_mailbox, &self.buffer_until_idle, envelope)
+      };
+      match result {
+        | Ok((None, dispatched)) => recipient.report_unless(dispatched, &self.head_mailbox),
+        | Ok((routed, _)) => to_route = routed,
+        | Err(refused) => self.head_mailbox.route_refused(refused.with_recipient(recipient.clone())),
+      }
+    });
+    // The routing runs outside the catch of the head, as the routees' cells
+    // catch for themselves (`RoutedActorCell.scala`, `sendMessage`).
+    if let Some(envelope) = to_route {
+      self.send_resize_if_time(recipient);
+      let (message, sender) = envelope.into_message();
+      self.route_message(message, sender);
     }
   }
 
@@ -286,12 +292,14 @@ impl RoutedEndpoint {
     if !pool.starts_resize() {
       return;
     }
-    let resize = Envelope::without_recipient(Message::new(Resize), recipient.clone());
-    self.head_mailbox.observer.dispatch(recipient);
-    match Mailbox::send(&self.head_mailbox, resize) {
-      | Ok(dispatched) => recipient.report_unless(dispatched, &self.head_mailbox),
-      | Err(refused) => self.head_mailbox.route_refused(refused.with_recipient(recipient.clone())),
-    }
+    recipient.catch_send(&self.head_mailbox, || {
+      let resize = Envelope::without_recipient(Message::new(Resize), recipient.clone());
+      self.head_mailbox.observer.dispatch(recipient);
+      match Mailbox::send(&self.head_mailbox, resize) {
+        | Ok(dispatched) => recipient.report_unless(dispatched, &self.head_mailbox),
+        | Err(refused) => self.head_mailbox.route_refused(refused.with_recipient(recipient.clone())),
+      }
+    });
   }
 
   /// Routes a normal message the head buffered before it started, taking its

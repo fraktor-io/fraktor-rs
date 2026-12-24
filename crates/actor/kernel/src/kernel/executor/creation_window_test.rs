@@ -196,6 +196,43 @@ fn every_inherited_suspend_asks_for_a_run_before_the_start() {
   assert!(!pool.run_next(), "the pool has refused every run");
 }
 
+/// The cell of the child catches what its suspend throws
+/// (`dungeon/Dispatch.scala:151-153`), so the creator goes on. The mailbox stays
+/// scheduled (`dispatch/Dispatcher.scala:146-171`), and nothing ever runs it.
+/// Here the start asks the pool once more, and that run does not create the
+/// actor either (#2568).
+#[test]
+fn a_pool_that_panics_for_an_inherited_suspend_does_not_fail_the_creator() {
+  let pool = HeldPool::default();
+  let locks = Arc::new(StdLockFactory);
+  let executor = pooled_executor("PanickingSuspend", &Arc::new(ChannelBoundary::new()), &pool, locks);
+  let parent = executor.try_spawn_user(Props::new(|| Counter(Arc::default())), None).unwrap();
+  while pool.run_next() {}
+  let reports = Arc::new(Mutex::new(Vec::new()));
+  executor.set_event_sink(Arc::new(Sources(Arc::clone(&reports))));
+  executor.mailbox_of(&parent).unwrap().suspend();
+  let no_thread = || std_panic::resume_unwind(Box::new("the pool has no thread"));
+  pool.next.lock().unwrap().push_back(Handling::Call(Box::new(no_thread)));
+  let created = Arc::new(AtomicUsize::new(0));
+  let counter = Arc::clone(&created);
+  let props = Props::new(move || {
+    counter.fetch_add(1, Ordering::SeqCst);
+    Counter(Arc::default())
+  });
+
+  let child = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
+    executor.spawn_named_child(&parent, props, "child").expect("a free name")
+  }));
+
+  let child = child.expect("the panic stays with the child");
+  assert_eq!(*reports.lock().unwrap(), [child.path().to_string()]);
+  while pool.run_next() {}
+  executor.begin_termination();
+  while pool.run_next() {}
+  assert!(executor.is_terminated(), "the system ends with the child");
+  assert_eq!(created.load(Ordering::SeqCst), 0, "nothing creates the actor");
+}
+
 /// Creates an actor through each entry of `/user`, one started at once and one
 /// that waits for the turn of `/user`, each with and without another child of
 /// `/user`. Another thread stops `/user` as soon as `now` finds the time right

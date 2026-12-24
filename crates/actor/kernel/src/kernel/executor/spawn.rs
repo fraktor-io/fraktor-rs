@@ -92,6 +92,32 @@ enum Verdict {
   Overridden(Option<Box<Deploy>>, Option<String>),
 }
 
+/// Marks the start of the actor of this mailbox as failed when a panic unwinds
+/// out of its hand-over to its dispatcher.
+///
+/// `ActorCell.start` attaches the actor outside of `catch handleException`
+/// (`actor/dungeon/Dispatch.scala:130-134`). When the executor of the
+/// dispatcher cannot be made, `registerForExecution` leaves the mailbox
+/// scheduled (`dispatch/Dispatcher.scala:146-171`), so nothing ever runs the
+/// actor. Here the end of the system runs what is left in the mailbox itself,
+/// and this mark keeps it from creating the actor.
+struct FailStartOnUnwind<'a>(&'a Mailbox<ActorCell>);
+
+impl FailStartOnUnwind<'_> {
+  /// Runs `start`, which hands the actor of `mailbox` to its dispatcher.
+  fn guard(mailbox: &Arc<Mailbox<ActorCell>>, start: impl FnOnce(&Arc<Mailbox<ActorCell>>)) {
+    let failed = FailStartOnUnwind(mailbox);
+    start(mailbox);
+    mem::forget(failed);
+  }
+}
+
+impl Drop for FailStartOnUnwind<'_> {
+  fn drop(&mut self) {
+    self.0.fail_start();
+  }
+}
+
 impl SpawnOrigin {
   /// Returns whether the actor waits for its parent's `Supervise` before it starts.
   pub(super) fn is_deferred(self) -> bool {
@@ -547,14 +573,16 @@ impl SharedTables {
     let deferred = origin.is_deferred();
     if !deferred {
       for _ in 0..suspends {
-        self_ref.report_unless(Mailbox::schedule(mailbox), mailbox);
+        self_ref.catch_send(mailbox, || {
+          FailStartOnUnwind::guard(mailbox, |mailbox| self_ref.report_unless(Mailbox::schedule(mailbox), mailbox));
+        });
       }
     }
     mailbox.observer.notify_registered();
     if deferred {
       return;
     }
-    Mailbox::attach(mailbox);
+    FailStartOnUnwind::guard(mailbox, Mailbox::attach);
     // A guardian has no turn and logs here.
     if parent.and_then(ActorRef::mailbox_endpoint).is_none() {
       if let Some(guardian) = self.guardian_at(&self_ref.path().parent()) {
@@ -917,7 +945,7 @@ impl SharedTables {
         Self::hold_creation_failure(&mailbox, Some(failure));
         drop(pool);
         child.clear_routed_routees();
-        Mailbox::point_and_enqueue_create(&mailbox);
+        FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
         return;
       }
       match pool {
@@ -934,7 +962,7 @@ impl SharedTables {
               | None => Some(DeferredPool::Retry(retry)),
             });
             drop(displaced);
-            Mailbox::point_and_enqueue_create(&mailbox);
+            FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
             return;
           }
         },
@@ -955,7 +983,7 @@ impl SharedTables {
         | None => {},
       }
       child.open_routing_if_empty();
-      Mailbox::point_and_enqueue_create(&mailbox);
+      FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
     }
   }
 

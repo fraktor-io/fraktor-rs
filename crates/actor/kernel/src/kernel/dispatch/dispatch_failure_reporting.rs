@@ -80,12 +80,21 @@ impl DispatchFailureReporting {
   where
     E: LogEvent + Any + Send + Sync,
   {
+    Self::report_with(context, event, |event| event_stream.publish(event));
+  }
+
+  /// Hands `event`, a report made on `context`, to `publish`, or writes it to
+  /// the standard output when that context is already publishing a report.
+  ///
+  /// The guard holds until `publish` returns or unwinds, whatever it calls
+  /// besides an event stream.
+  pub(crate) fn report_with<E: LogEvent>(context: Option<usize>, event: E, publish: impl FnOnce(E)) {
     let Some(context) = context.filter(|context| *context != NO_CONTEXT) else {
-      event_stream.publish(event);
+      publish(event);
       return;
     };
     match Publishing::enter(context) {
-      | Some(_publishing) => event_stream.publish(event),
+      | Some(_publishing) => publish(event),
       | None => StandardOutLogger.print(&event),
     }
   }
