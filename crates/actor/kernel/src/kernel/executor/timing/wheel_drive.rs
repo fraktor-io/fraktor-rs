@@ -43,6 +43,14 @@ impl SharedTables {
     self.scheduler.fire_due_tasks_in_turn(&|| self.fire_timers_before_next_tick());
   }
 
+  /// [`fire_due_tasks_in_turn`](Self::fire_due_tasks_in_turn), skipped when a
+  /// background thread already drives the scheduler wheel.
+  pub(crate) fn fire_due_tasks_in_turn_if_manual(&self) {
+    if !self.scheduler.drives_itself() {
+      self.fire_due_tasks_in_turn();
+    }
+  }
+
   /// Runs the due tasks of the wheel and then `drain`, and starts over when
   /// another task has come due by the end of it.
   pub(crate) fn fire_due_tasks_around(&self, drain: impl Fn()) {

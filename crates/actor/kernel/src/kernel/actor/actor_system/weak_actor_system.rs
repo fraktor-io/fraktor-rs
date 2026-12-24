@@ -961,6 +961,15 @@ impl WeakActorSystem {
     Self::drive_one(&executor)
   }
 
+  /// Like [`Self::run_one`], without stepping a scheduler wheel that already
+  /// has its own background thread.
+  pub(crate) fn run_one_without_stealing_scheduler(&self) -> bool {
+    let executor = self.upgrade();
+    executor.fire_due_tasks_in_turn_if_manual();
+    executor.drain_internal_tasks();
+    Self::drive_one(&executor)
+  }
+
   /// Like [`Self::run_one`], without firing due scheduler tasks on the
   /// caller's thread. On a system without pools, a receive timeout that is
   /// due waits as long as such a task does.
