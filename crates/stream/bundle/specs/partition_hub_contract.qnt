@@ -668,9 +668,10 @@ module partition_hub_contract {
     changeAndLose(s, who)
   }
 
-  action concludeBugMixesUpTheEnds = {
+  // The consumer sees another end than the hub has had.
+  action concludeBugMixesUpTheEnds(end: End): bool = {
     nondet who = canConclude.oneOf()
-    change(conclude(s, who, if (s.over == Failed) Completed else Failed))
+    all { s.over != end, change(conclude(s, who, end)) }
   }
 
   action cancelBugForgetsProducer = all { canCancel, changeAndLose(s, Producer) }
@@ -817,6 +818,14 @@ module partition_hub_contract {
       .then(hubCancels).then(endOf(0))
       .expect(invariant and quiet and s.observed.completed == Set(0))
 
+  // A consumer that another one's registration has attached does not know of the hub yet. It gets
+  // neither elements nor the end.
+  run nothingBeforeTheAnswerTest =
+    opened(0, 2).then(consumerJoins).then(change(attach(s, 0))).then(arrivesFor(0))
+      .then(askOf(0, 2)).then(change(deliver(s, 0, 0))).expect(not(elementsGoToTheChosen(s)))
+      .then(producerCompletes).expect(not(mayComplete(s, 0)))
+      .then(change(answer(s, 0))).expect(elementsGoToTheChosen(s) and mayComplete(s, 0))
+
   run callBugTooEarlyTest =
     opened(0, 1).then(hubAsks).then(givesOne).then(callBugTooEarly)
       .expect(not(partitionerIsCalled(s, quiet)))
@@ -927,8 +936,16 @@ module partition_hub_contract {
     opened(0, 1).then(connects).then(producerFails).then(concludeBugForgetsConsumer)
       .expect(quiet and not(everybodyEnds(s, quiet)))
 
-  run concludeBugMixesUpTheEndsTest =
-    opened(0, 1).then(connects).then(producerFails).then(concludeBugMixesUpTheEnds)
+  run failureLooksLikeCompletionTest =
+    opened(0, 1).then(connects).then(producerFails).then(concludeBugMixesUpTheEnds(Completed))
+      .expect(not(everybodyEnds(s, quiet)))
+
+  run completionLooksLikeFailureTest =
+    opened(0, 1).then(producerCompletes).then(consumerJoins).then(concludeBugMixesUpTheEnds(Failed))
+      .expect(not(everybodyEnds(s, quiet)))
+
+  run completionLooksLikeAStopTest =
+    opened(0, 1).then(producerCompletes).then(consumerJoins).then(concludeBugMixesUpTheEnds(Stopped))
       .expect(not(everybodyEnds(s, quiet)))
 
   run cancelBugForgetsProducerTest =

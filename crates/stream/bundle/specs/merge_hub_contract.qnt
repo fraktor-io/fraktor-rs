@@ -291,7 +291,8 @@ module merge_hub_contract {
 
   var s: Contract
   var waiting: List[Element]
-  // Producers of which this system has lost track. Only a broken version loses one.
+  // Producers of which this system has lost track, or "drain" for the call. Only a broken version loses
+  // one.
   var lost: Set[str]
 
   // Some producers are connected from the start, so that a few steps lead to every kind of end.
@@ -313,7 +314,9 @@ module merge_hub_contract {
     if (isOver(s)) Set()
     else connected(s).exclude(s.observed.asking).exclude(lost).filter(p => s.room.get(p) > 0)
   val canDeliver = not(isOver(s)) and consumerWaits(s) and waiting.length() > 0
-  val canBeginDrain = s.drainCalled and not(s.draining) and not(isOver(s))
+  val canBeginDrain = and {
+    s.drainCalled, not(s.draining), not(isOver(s)), not("drain".in(lost)),
+  }
   val canComplete = and {
     s.draining, not(isOver(s)), waiting.length() == 0,
     connected(s) == Set() and s.takenOn.intersect(lost) == Set(),
@@ -460,6 +463,8 @@ module merge_hub_contract {
     waiting.length() == 0, change(endWith(s, Completed), waiting),
   }
 
+  action drainBugIsNotNoticed = all { canBeginDrain, changeAndLose(s, "drain") }
+
   action drainBugIgnoresConnected = all {
     s.draining, not(isOver(s)), connected(s) != Set(), waiting.length() == 0, consumerWaits(s),
     change(endWith(s, Completed), waiting),
@@ -537,7 +542,7 @@ module merge_hub_contract {
 
   // HubSpec.scala:369-408.
   run drainRefusesNewcomersTest =
-    opened(1, 0).then(connects("a")).then(drainIsCalled).then(drainBegins)
+    opened(1, 0).then(connects("a")).then(askOf(1)).then(drainIsCalled).then(drainBegins)
       .then(joinOf("b")).then(refuse("b"))
       .expect(invariant and quiet and s.observed.cancelled == Set("b") and s.observed.asking == Set("a"))
 
@@ -629,6 +634,10 @@ module merge_hub_contract {
   run completeBugWithoutDrainTest =
     opened(1, 0).then(connects("a")).then(finishOf("a")).then(askOf(1)).then(completeBugWithoutDrain)
       .expect(not(onlyADrainEnds(s)))
+
+  run drainBugIsNotNoticedTest =
+    opened(1, 0).then(connects("a")).then(drainIsCalled).then(drainBugIsNotNoticed)
+      .expect(quiet and not(drainEnds(s, quiet)))
 
   run drainBugIgnoresConnectedTest =
     opened(1, 0).then(connects("a")).then(askOf(1)).then(drainIsCalled).then(drainBegins)

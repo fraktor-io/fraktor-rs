@@ -490,9 +490,10 @@ module broadcast_hub_contract {
     changeAndLose(s, who)
   }
 
-  action failBugLooksCompleted = {
+  // The consumer sees another end than the hub has had.
+  action concludeBugMixesUpTheEnds(end: End): bool = {
     nondet who = canConclude.oneOf()
-    all { s.over == Failed, change(conclude(s, who, Completed)) }
+    all { s.over != end, change(conclude(s, who, end)) }
   }
 
   // What the document says: elements are buffered before enough consumers have come.
@@ -636,6 +637,21 @@ module broadcast_hub_contract {
       .expect(leaversAreRemoved(s, true) and slowestLimitsTheProducer(s, true))
       .then(change(remove(s, 0))).expect(leaversAreRemoved(s, true))
 
+  // A consumer may be attached before it knows of the hub, or know of it before. Until both have
+  // happened it gets neither elements nor the end.
+  run nothingBeforeTheAnswerTest =
+    opened(0, 2).then(hubAsks).then(givesOne).then(consumerJoins).then(change(attach(s, 0, 0, true)))
+      .then(askOf(0, 2)).then(change(deliver(s, 0, 0))).expect(not(everyElementInOrder(s)))
+      .then(producerCompletes).expect(not(mayComplete(s, 0)))
+      .then(change(answer(s, 0))).expect(everyElementInOrder(s) and mayComplete(s, 0))
+      .then(consumerJoins).then(change(answer(s, 1))).then(change({ ...s, given: 0 })).then(askOf(1, 1))
+      .expect(not(mayComplete(s, 1)))
+      .then(change(attach(s, 1, 0, true))).expect(mayComplete(s, 1))
+
+  run deliverBugInventsOneTest =
+    opened(0, 2).then(connects).then(askOf(0, 1)).then(change(deliver(s, 0, 0)))
+      .expect(not(everyElementInOrder(s)))
+
   run deliverBugSkipsOneTest =
     opened(0, 2).then(connects).then(hubAsks).then(givesOne).then(hubAsks).then(givesOne)
       .then(askOf(0, 1)).then(deliverBugSkipsOne)
@@ -691,8 +707,16 @@ module broadcast_hub_contract {
     opened(0, 1).then(connects).then(producerFails).then(concludeBugForgetsConsumer)
       .expect(quiet and not(everybodyEnds(s, quiet)))
 
-  run failBugLooksCompletedTest =
-    opened(0, 1).then(connects).then(producerFails).then(failBugLooksCompleted)
+  run failureLooksLikeCompletionTest =
+    opened(0, 1).then(connects).then(producerFails).then(concludeBugMixesUpTheEnds(Completed))
+      .expect(not(everybodyEnds(s, quiet)))
+
+  run completionLooksLikeFailureTest =
+    opened(0, 1).then(producerCompletes).then(consumerJoins).then(concludeBugMixesUpTheEnds(Failed))
+      .expect(not(everybodyEnds(s, quiet)))
+
+  run completionLooksLikeAStopTest =
+    opened(0, 1).then(producerCompletes).then(consumerJoins).then(concludeBugMixesUpTheEnds(Stopped))
       .expect(not(everybodyEnds(s, quiet)))
 
   run askBugBeforeTheStartTest =
