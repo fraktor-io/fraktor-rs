@@ -510,6 +510,7 @@ fn r7_cross_system_watch_function_ref_and_guardian() {
   let fref_a = fref_a_slot.lock().unwrap().take().expect("watching function ref");
   let dual_target_b = sys_b.actor_of(Props::new(|| Passive));
   fref_a_seen.lock().unwrap().clear();
+  // External `ActorSystem::watch` on a `FunctionRef` is ignored (#2624); only `function_ref_watch` takes effect.
   sys_a.watch(&fref_a.as_actor_ref(), &dual_target_b);
   sys_a.function_ref_watch(&fref_a, &dual_target_b);
   sys_b.run_until_idle();
@@ -519,7 +520,7 @@ fn r7_cross_system_watch_function_ref_and_guardian() {
   assert_eq!(
     *fref_a_seen.lock().unwrap(),
     vec![ObservedTerminated { target: dual_target_b, existence_confirmed: true, address_terminated: false }],
-    "the two watch APIs deliver a single cross-system notice"
+    "function_ref_watch delivers a single cross-system notice while external watch is ignored"
   );
 
   let mut notices = Vec::new();
@@ -532,17 +533,25 @@ fn r7_cross_system_watch_function_ref_and_guardian() {
     sys_b.run_until_idle();
     if remove_ordinary {
       sys_a.downgrade().unwatch(&fref_a.as_actor_ref(), &target);
+      expected.push(vec![ObservedTerminated {
+        target: target.clone(),
+        existence_confirmed: true,
+        address_terminated: false,
+      }]);
     } else {
       sys_a.function_ref_unwatch(&fref_a, &target);
+      expected.push(Vec::new());
     }
     sys_b.run_until_idle();
     sys_b.stop(&target);
     sys_b.run_until_idle();
     sys_a.run_until_idle();
     notices.push(mem::take(&mut *fref_a_seen.lock().unwrap()));
-    expected.push(vec![ObservedTerminated { target, existence_confirmed: true, address_terminated: false }]);
   }
-  assert_eq!(notices, expected, "removing either registration leaves the other watch active");
+  assert_eq!(
+    notices, expected,
+    "external unwatch does not remove function_ref_watch, while function_ref_unwatch removes it"
+  );
 
   // Normal Drop terminates SysB and enqueues the guardian notice for SysA.
   drop(sys_b);

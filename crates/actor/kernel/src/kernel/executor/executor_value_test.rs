@@ -32,6 +32,7 @@ use crate::kernel::actor::error::{ActorCreationError, InvalidActorNameException,
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::Actor;
+use crate::kernel::actor::FunctionRef;
 use crate::kernel::dispatch::{
   mailbox::AcquireCell,
   message_queue::{BoundedQueue, MessageQueue},
@@ -886,8 +887,8 @@ fn stopping_a_function_watcher_releases_its_cross_system_target_once() {
     ));
 
     other.watch(&watcher, &target);
+    assert!(!owner.is_watching(&watcher, &target), "external watch on an actor's FunctionRef is refused (#2624)");
     owner.function_ref_watch(&function, &target);
-    assert!(owner.is_watching(&watcher, &target));
     assert!(owner.function_ref_is_watching(&function, &target));
     commands.lock().unwrap().clear();
 
@@ -896,18 +897,17 @@ fn stopping_a_function_watcher_releases_its_cross_system_target_once() {
     } else {
       owner.remove_function_ref(&parent, &function);
     }
-    assert_eq!(*commands.lock().unwrap(), ["unwatch"], "stopping sends one Unwatch for both registrations");
+    assert_eq!(*commands.lock().unwrap(), ["unwatch"], "stopping sends Unwatch for the function ref watch");
     commands.lock().unwrap().clear();
 
-    other.watch(&watcher, &target);
+    // After stop, FunctionRef::watch still sends Watch as in Pekko (#2624).
     owner.function_ref_watch(&function, &target);
-    assert!(commands.lock().unwrap().is_empty(), "a stopped watcher must not register again");
-    assert!(!owner.is_watching(&watcher, &target));
-    assert!(!owner.function_ref_is_watching(&function, &target));
+    assert_eq!(*commands.lock().unwrap(), ["watch"], "a stopped FunctionRef still sends Watch");
+    commands.lock().unwrap().clear();
 
     // An explicit unwatch is the caller's request and sends its own Unwatch,
     // as Pekko's FunctionRef.unwatch does whether or not a watch was held.
-    other.unwatch(&watcher, &target);
+    owner.function_ref_unwatch(&function, &target);
     assert_eq!(*commands.lock().unwrap(), ["unwatch"]);
 
     drop(watcher);
@@ -11665,9 +11665,9 @@ fn resolve_actor_ref_checks_path_uid_and_preserves_uid_on_empty_ref() {
 #[test]
 fn resolve_actor_ref_finds_stopped_child_until_parent_handles_termination() {
   struct HoldParent {
-    child_tx: std::sync::mpsc::Sender<ActorRef>,
-    entered_tx: std::sync::mpsc::Sender<()>,
-    release_rx: Arc<std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
+    child_tx: mpsc::Sender<ActorRef>,
+    entered_tx: mpsc::Sender<()>,
+    release_rx: Arc<Mutex<Option<mpsc::Receiver<()>>>>,
   }
 
   impl Actor for HoldParent {
@@ -11688,10 +11688,10 @@ fn resolve_actor_ref_finds_stopped_child_until_parent_handles_termination() {
 
   let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("fraktor", "ResolveStoppedChild")));
   let executor = Executor::new(root, Arc::new(ChannelBoundary::new()));
-  let (child_tx, child_rx) = std::sync::mpsc::channel();
-  let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-  let (release_tx, release_rx) = std::sync::mpsc::channel();
-  let release_rx = Arc::new(std::sync::Mutex::new(Some(release_rx)));
+  let (child_tx, child_rx) = mpsc::channel();
+  let (entered_tx, entered_rx) = mpsc::channel();
+  let (release_tx, release_rx) = mpsc::channel();
+  let release_rx = Arc::new(Mutex::new(Some(release_rx)));
   let parent = executor
     .try_spawn_user(
       Props::new(move || HoldParent {
@@ -11709,7 +11709,7 @@ fn resolve_actor_ref_finds_stopped_child_until_parent_handles_termination() {
   // Hold parent inside receive on a worker thread.
   parent.tell(1_u32, executor.dead_letters());
   let shared_for_parent = executor.shared_arc();
-  let parent_thread = std::thread::spawn(move || shared_for_parent.run_until_idle());
+  let parent_thread = thread::spawn(move || shared_for_parent.run_until_idle());
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("parent entered receive");
 
   // Stop the child while parent is busy; child closes its mailbox and sends DWN to parent.
@@ -11732,4 +11732,158 @@ fn resolve_actor_ref_finds_stopped_child_until_parent_handles_termination() {
   assert!(resolved_after_removal.is_terminated());
   assert_eq!(resolved_after_removal.uid(), 0);
   executor.stop_all();
+}
+
+// #2624, Pekko v2.0.0 ActorRef.scala:833-839,918-928,958-1062:
+// 1. External watch/unwatch on an actor's FunctionRef logs Warning and does not watch.
+// 2. Self watch/unwatch on a FunctionRef logs Error and does not watch.
+// 3. A stopped FunctionRef calling FunctionRef::watch still sends Watch, and Terminated goes to dead letters.
+// 4. Stopping a FunctionRef notifies remote watchers before local watchers.
+// 5. Stopping a FunctionRef drops its captured closure even while handles remain.
+#[test]
+fn function_ref_watch_matches_pekko_2624_rules() {
+  use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
+  use crate::kernel::actor::logging::{Error as LogError, LogEvent, Warning as LogWarning};
+  use crate::kernel::event::EventClass;
+  use core::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+
+  let mut system = ActorSystem::new("FuncRef2624", Arc::new(ChannelBoundary::new()));
+  let mut other_system = ActorSystem::new("FuncRef2624Remote", Arc::new(ChannelBoundary::new()));
+  let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
+  let errors = Arc::new(Mutex::new(Vec::<String>::new()));
+  let dead_letters = Arc::new(Mutex::new(Vec::<ActorRef>::new()));
+
+  let w_log = Arc::clone(&warnings);
+  let e_log = Arc::clone(&errors);
+  let dl_log = Arc::clone(&dead_letters);
+  let log_listener = system.function_ref("logListener", move |_, msg: Message| {
+    if let Some(w) = msg.downcast_ref::<LogWarning>().and_then(LogEvent::message) {
+      w_log.lock().unwrap().push(w.to_string());
+    } else if let Some(e) = msg.downcast_ref::<LogError>().and_then(LogEvent::message) {
+      e_log.lock().unwrap().push(e.to_string());
+    } else if let Some(dl) = msg.downcast_ref::<SuppressedDeadLetter>() {
+      if let Some(t) = dl.message().downcast_ref::<Terminated>() {
+        dl_log.lock().unwrap().push(t.target().clone());
+      }
+    }
+  });
+  let stream = system.event_stream();
+  stream.subscribe(Some(log_listener.clone()), EventClass::of::<LogWarning>());
+  stream.subscribe(Some(log_listener.clone()), EventClass::of::<LogError>());
+  stream.subscribe(Some(log_listener), EventClass::of::<SuppressedDeadLetter>());
+
+  struct HolderActor {
+    dropped: Arc<AtomicBool>,
+    tx: mpsc::Sender<FunctionRef>,
+    held: Option<FunctionRef>,
+  }
+  impl Actor for HolderActor {
+    fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      struct DropFlag(Arc<AtomicBool>);
+      impl Drop for DropFlag {
+        fn drop(&mut self) {
+          self.0.store(true, AtomicOrdering::SeqCst);
+        }
+      }
+      let flag = DropFlag(Arc::clone(&self.dropped));
+      let fref = ctx.add_function_ref(move |_, _| {
+        let _keep = &flag;
+      });
+      self.tx.send(fref.clone()).ok();
+      self.held = Some(fref);
+      Ok(())
+    }
+
+    fn receive(&mut self, ctx: &mut ActorContext<'_>, _msg: Message) -> Result<(), ActorError> {
+      if let Some(fref) = self.held.take() {
+        ctx.remove_function_ref(&fref);
+      }
+      Ok(())
+    }
+  }
+
+  let dropped = Arc::new(AtomicBool::new(false));
+  let (tx, rx) = mpsc::channel();
+  let dropped_for_actor = Arc::clone(&dropped);
+  let parent = system.actor_of(Props::new(move || HolderActor {
+    dropped: Arc::clone(&dropped_for_actor),
+    tx: tx.clone(),
+    held: None,
+  }));
+  let target = system.actor_of(Props::empty());
+  system.run_until_idle();
+  let func_ref = rx.recv().expect("function ref from parent");
+  let func_actor = func_ref.as_actor_ref();
+  let weak = system.downgrade();
+
+  // 1. External watch & unwatch on actor's FunctionRef -> Warning, no watch.
+  weak.watch(&func_actor, &target);
+  weak.unwatch(&func_actor, &target);
+  system.run_until_idle();
+  assert!(
+    warnings.lock().unwrap().iter().any(|m| m.contains("externally triggered watch from")),
+    "expected externally triggered watch warning, got {:?}",
+    warnings.lock().unwrap()
+  );
+  assert!(
+    warnings.lock().unwrap().iter().any(|m| m.contains("externally triggered unwatch from")),
+    "expected externally triggered unwatch warning, got {:?}",
+    warnings.lock().unwrap()
+  );
+
+  // 2. Self watch & unwatch -> Error, no watch.
+  weak.function_ref_watch(&func_ref, &func_actor);
+  weak.function_ref_unwatch(&func_ref, &func_actor);
+  system.run_until_idle();
+  assert!(
+    errors.lock().unwrap().iter().any(|m| m.contains("BUG: illegal Watch(")),
+    "expected BUG: illegal Watch error, got {:?}",
+    errors.lock().unwrap()
+  );
+  assert!(
+    errors.lock().unwrap().iter().any(|m| m.contains("BUG: illegal Unwatch(")),
+    "expected BUG: illegal Unwatch error, got {:?}",
+    errors.lock().unwrap()
+  );
+
+  // 4. Remote watchers notified before local watchers when FunctionRef ends.
+  let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+  let order_local = Arc::clone(&order);
+  let order_remote = Arc::clone(&order);
+  let local_watcher = system.function_ref("localWatcher", move |_, msg: Message| {
+    if msg.downcast_ref::<Terminated>().is_some() {
+      order_local.lock().unwrap().push("local");
+    }
+  });
+  let remote_watcher = other_system.function_ref("remoteWatcher", move |_, msg: Message| {
+    if msg.downcast_ref::<Terminated>().is_some() {
+      order_remote.lock().unwrap().push("remote");
+    }
+  });
+  // Register local first, then remote.
+  system.watch(&local_watcher, &func_actor);
+  other_system.watch(&remote_watcher, &func_actor);
+  system.run_until_idle();
+  other_system.run_until_idle();
+
+  // Stop func_ref via parent while we still hold `func_ref` and `func_actor`.
+  parent.tell(1_u32, system.dead_letters());
+  system.run_until_idle();
+  other_system.run_until_idle();
+  assert_eq!(*order.lock().unwrap(), vec!["remote", "local"], "remote watchers must be told before local watchers");
+
+  // 5. Captured closure dropped on stop even while `func_ref` handle is still alive.
+  assert!(dropped.load(AtomicOrdering::SeqCst), "captured function must be dropped when FunctionRef stops");
+
+  // 3. Stopped FunctionRef calling watch still sends Watch, and Terminated goes to dead letters.
+  weak.function_ref_watch(&func_ref, &target);
+  system.stop(&target);
+  system.run_until_idle();
+  assert!(
+    dead_letters.lock().unwrap().contains(&target),
+    "Terminated for target watched by stopped FunctionRef must go to dead letters"
+  );
+
+  other_system.terminate();
+  system.terminate();
 }

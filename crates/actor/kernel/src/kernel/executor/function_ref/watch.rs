@@ -68,19 +68,13 @@ impl SharedTables {
 
   fn function_ref_watch_here(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
     let watcher = watcher.as_actor_ref();
-    let is_watching = self.inner.with(|s| {
-      if self.is_stopped_own_function(s, &watcher) {
-        return false;
-      }
+    self.inner.with(|s| {
       if !s.function_watching.iter().any(|(held, watched)| held == &watcher && Self::same_watch_target(watched, target))
       {
         s.function_watching.push((watcher.clone(), target.clone()));
       }
-      true
     });
-    if is_watching {
-      self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher });
-    }
+    self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher });
     target.clone()
   }
 

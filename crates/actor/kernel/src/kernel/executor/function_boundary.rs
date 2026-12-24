@@ -27,7 +27,8 @@ use crate::kernel::executor::ArrivalNotice;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
-use crate::kernel::sync::Arc;
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use fraktor_actor_port::sync::LockFactory;
 
 /// The handler that a function reference runs for each delivered message.
 pub(crate) type Handler = Arc<dyn Fn(&ActorRef, Message) + Send + Sync>;
@@ -49,14 +50,19 @@ pub(crate) type Handler = Arc<dyn Fn(&ActorRef, Message) + Send + Sync>;
 /// finished, and its effect on the test actor's queue stays. The same holds for
 /// `ChannelBoundary`, where a post that takes the lock first is accepted.
 pub(crate) struct FunctionBoundary {
-  handler: Handler,
+  handler: LockCell<Option<Handler>>,
   open: AtomicBool,
   dead_letters: Option<ActorRef>,
   name_recipient: bool,
+  drop_handler_on_close: bool,
   arrivals: Option<Arc<ArrivalNotice>>,
 }
 
 impl FunctionBoundary {
+  fn handler_cell(handler: Handler) -> LockCell<Option<Handler>> {
+    LockCell::new(SpinLockFactory.new_lock(), "FunctionBoundary::handler", Some(handler))
+  }
+
   /// Wraps the function of a function reference, which takes its sender as
   /// an `Option` as Pekko's `FunctionRef` takes a sender that may be `null`.
   pub(crate) fn function_handler<H>(handler: H) -> Handler
@@ -68,7 +74,14 @@ impl FunctionBoundary {
   }
 
   pub(crate) fn new(handler: Handler) -> Self {
-    Self { handler, open: AtomicBool::new(true), dead_letters: None, name_recipient: false, arrivals: None }
+    Self {
+      handler: Self::handler_cell(handler),
+      open: AtomicBool::new(true),
+      dead_letters: None,
+      name_recipient: false,
+      drop_handler_on_close: false,
+      arrivals: None,
+    }
   }
 
   /// Returns the boundary that tells `arrivals` each time its handler has
@@ -85,10 +98,11 @@ impl FunctionBoundary {
   /// without a lock, so the post path stays lock-free.
   pub(crate) fn new_with_dead_letters(handler: Handler, dead_letters: ActorRef) -> Self {
     Self {
-      handler,
+      handler: Self::handler_cell(handler),
       open: AtomicBool::new(true),
       dead_letters: Some(dead_letters),
       name_recipient: false,
+      drop_handler_on_close: true,
       arrivals: None,
     }
   }
@@ -101,10 +115,11 @@ impl FunctionBoundary {
   /// the dead letters handle names itself.
   pub(crate) fn new_naming_recipient(handler: Handler, dead_letters: ActorRef) -> Self {
     Self {
-      handler,
+      handler: Self::handler_cell(handler),
       open: AtomicBool::new(true),
       dead_letters: Some(dead_letters),
       name_recipient: true,
+      drop_handler_on_close: false,
       arrivals: None,
     }
   }
@@ -112,7 +127,9 @@ impl FunctionBoundary {
 
 impl ShardBoundary for FunctionBoundary {
   fn post(&self, envelope: Envelope) {
-    if !self.open.load(Ordering::Acquire) {
+    let handler =
+      if self.open.load(Ordering::Acquire) { self.handler.with(|slot| slot.as_ref().map(Arc::clone)) } else { None };
+    let Some(handler) = handler else {
       let (recipient, message, sender) = envelope.into_parts();
       // A dead letter that cannot be delivered is dropped, as the
       // dead letters route itself drops one: wrapping it again and
@@ -144,9 +161,10 @@ impl ShardBoundary for FunctionBoundary {
         },
       }
       return;
-    }
+    };
     let (_, message, sender) = envelope.into_parts();
-    (self.handler)(&sender, message);
+    handler(&sender, message);
+    drop(handler);
     if let Some(arrivals) = &self.arrivals {
       arrivals.notify();
     }
@@ -166,6 +184,10 @@ impl ShardBoundary for FunctionBoundary {
 
   fn close(&self) {
     self.open.store(false, Ordering::Release);
+    if self.drop_handler_on_close {
+      let dropped = self.handler.with(Option::take);
+      drop(dropped);
+    }
   }
 
   fn is_closed(&self) -> bool {

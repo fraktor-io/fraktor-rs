@@ -92,6 +92,14 @@ struct Pair {
 
 impl Pair {
   fn new(kind: Kind) -> Self {
+    Self::with_watcher(kind, false)
+  }
+
+  fn new_system(kind: Kind) -> Self {
+    Self::with_watcher(kind, true)
+  }
+
+  fn with_watcher(kind: Kind, system_watcher: bool) -> Self {
     let (locks, pool) = (Arc::new(SectionLocks::default()), HeldPool::default());
     let system = |name| {
       let factory = Arc::clone(&locks) as Arc<dyn LockFactory>;
@@ -104,15 +112,23 @@ impl Pair {
     } else {
       home.try_spawn_user(Props::empty(), None).unwrap()
     };
+    let parent = if system_watcher { None } else { Some(executor.try_spawn_user(Props::empty(), None).unwrap()) };
     while pool.run_next() {}
     let told = Arc::new(Mutex::new(Vec::new()));
     let (log, watched) = (Arc::clone(&told), target.clone());
-    let watcher = executor.function_ref("watcher", move |_: Option<&ActorRef>, message: Message| {
-      if let Some(ended) = message.downcast_ref::<Terminated>().filter(|ended| ended.target() == &watched) {
-        log.lock().unwrap().push((ended.existence_confirmed(), ended.address_terminated()));
-      }
-    });
-    Self { executor, watcher: FunctionRef::new(watcher), home, target, pool, told }
+    let watcher = match parent {
+      | Some(parent) => executor.add_function_ref(&parent, move |_: Option<&ActorRef>, message: Message| {
+        if let Some(ended) = message.downcast_ref::<Terminated>().filter(|ended| ended.target() == &watched) {
+          log.lock().unwrap().push((ended.existence_confirmed(), ended.address_terminated()));
+        }
+      }),
+      | None => FunctionRef::new(executor.function_ref("watcher", move |_: Option<&ActorRef>, message: Message| {
+        if let Some(ended) = message.downcast_ref::<Terminated>().filter(|ended| ended.target() == &watched) {
+          log.lock().unwrap().push((ended.existence_confirmed(), ended.address_terminated()));
+        }
+      })),
+    };
+    Self { executor, watcher, home, target, pool, told }
   }
 
   fn call(&self, call: Call) -> impl FnOnce() + Send + 'static {
@@ -268,7 +284,7 @@ fn a_reference_that_watches_twice_hears_once_until_both_watches_are_over() {
   let outside: fn(&Pair) = |pair| pair.executor.unwatch(&pair.watcher.as_actor_ref(), &pair.target);
   for kind in KINDS {
     for (ends, notices) in [(vec![], 1), (vec![own], 1), (vec![outside], 1), (vec![own, outside], 0)] {
-      let pair = Pair::new(kind);
+      let pair = Pair::new_system(kind);
       pair.executor.watch(&pair.watcher.as_actor_ref(), &pair.target);
       pair.call(Call::Watch)();
       pair.run()();
@@ -290,7 +306,7 @@ fn a_watch_from_outside_keeps_its_place_among_the_calls_of_the_reference() {
   let outside_ends: fn(&Pair) = |pair| pair.executor.unwatch(&pair.watcher.as_actor_ref(), &pair.target);
   for kind in KINDS {
     for (calls, notices) in [(vec![own, own_ends, outside], 1), (vec![outside, own, own_ends, outside_ends], 0)] {
-      let pair = Pair::new(kind);
+      let pair = Pair::new_system(kind);
       calls.iter().for_each(|call| call(&pair));
       pair.run()();
       assert_eq!(pair.is_listed(), notices == 1, "{kind:?}: the target has handled {} calls", calls.len());
@@ -381,8 +397,12 @@ impl Replay {
   fn note(&mut self) {
     let call = self.calls.pop_front().expect("the model has a call left");
     let was_watching = self.pair.is_watching();
+    let was_live = self.pair.executor.is_live(&self.pair.watcher.as_actor_ref());
     let mut owner = step_by_step(self.pair.call(call));
-    while self.pair.is_watching() == was_watching && owner.next() {}
+    while self.pair.is_watching() == was_watching
+      && self.pair.executor.is_live(&self.pair.watcher.as_actor_ref()) == was_live
+      && owner.next()
+    {}
     self.owner = Some(owner);
   }
 
@@ -477,7 +497,7 @@ fn function_ref_watch_rejects_each_mutant() {
       (
         Mutant {
           name: "an-ended-target-does-not-answer",
-          from: "if (target.ended and message == AddWatcher) 1 else 0",
+          from: "if (target.ended and message == AddWatcher and isLive) 1 else 0",
           to: "0",
           differs: |model, rust| model.notices < rust.notices,
         },
