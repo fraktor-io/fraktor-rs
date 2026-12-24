@@ -357,6 +357,12 @@ impl Trail {
   fn differences(&self) -> BTreeSet<(String, Vec<&'static str>)> {
     self.0.borrow().differences.keys().cloned().collect()
   }
+
+  /// Fails when the threads were too slow once: no walk was replayed after that.
+  fn assert_replayed_to_the_end(&self) {
+    let steps = self.0.borrow();
+    assert!(!steps.gave_up, "the threads were too slow at {}, and no walk was replayed after it", steps.current);
+  }
 }
 
 /// A state of the model, or what the replay sees with the trail to note it in.
@@ -484,6 +490,7 @@ fn every_input() -> BTreeSet<String> {
 fn assert_walks_agree(trail: &Trail, expected: &BTreeSet<String>) {
   let steps = trail.0.borrow();
   assert!(steps.differences.is_empty(), "the system leaves the model: {:#?}", steps.differences);
+  trail.assert_replayed_to_the_end();
   let missing: Vec<_> = expected.difference(&steps.inputs).collect();
   assert!(missing.is_empty(), "no walk has these inputs: {missing:?}");
 }
@@ -524,6 +531,7 @@ fn differences_of_the_broken_steps() -> BTreeSet<(String, Vec<&'static str>)> {
 fn each_broken_step_differs_at_its_input_when_driven_by_hand() {
   let trail = follow_walks(Host::ByHand, "initComplete", "brokenStep", 500, 1);
   assert_eq!(trail.differences(), differences_of_the_broken_steps());
+  trail.assert_replayed_to_the_end();
 }
 
 #[test]
@@ -531,4 +539,5 @@ fn each_broken_step_differs_at_its_input_when_driven_by_hand() {
 fn each_broken_step_differs_at_its_input_on_threads() {
   let trail = follow_walks(Host::Threads, "initComplete", "brokenStep", 500, 1);
   assert_eq!(trail.differences(), differences_of_the_broken_steps());
+  trail.assert_replayed_to_the_end();
 }
