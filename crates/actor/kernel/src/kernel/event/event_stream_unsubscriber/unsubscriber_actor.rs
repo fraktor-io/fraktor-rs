@@ -106,6 +106,8 @@ impl Actor for EventStreamUnsubscriber {
       self.handle_unregister(context, unregister);
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
       self.handle_terminated(context, terminated);
+    } else {
+      context.unhandled(message);
     }
     Ok(())
   }

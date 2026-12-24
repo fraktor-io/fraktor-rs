@@ -688,14 +688,11 @@ fn debug_subscriber_panic_allows_later_system_stream_cleanup() {
   let panics = Arc::new(AtomicUsize::new(0));
   let count = panics.clone();
   let collector = system.function_ref("collector", move |_: Option<&ActorRef>, message: Message| {
-    if message
+    let is_first_watching = message
       .downcast_ref::<Debug>()
       .is_some_and(|event| event.message().is_some_and(|text| text.starts_with("watching ")))
-    {
-      if count.fetch_add(1, Ordering::SeqCst) == 0 {
-        panic!("watching subscriber failed");
-      }
-    }
+      && count.fetch_add(1, Ordering::SeqCst) == 0;
+    assert!(!is_first_watching, "watching subscriber failed");
   });
   debug_stream.subscribe(Some(collector), EventClass::of::<Debug>());
   // Pekko publishes Debug from the EventStreamUnsubscriber actor below `/system`
@@ -1332,9 +1329,9 @@ fn init_unsubscriber_publishes_debug_before_watching_initial_subscribers() {
   let stream = EventStream::new(system.downgrade(), true);
   let (collector, events) = debug_collector(&mut system, "debugCollector");
   let actor = system.actor_of(echo_actor_props());
-  assert!(stream.subscribe(Some(collector.clone()), EventClass::of::<Debug>()));
+  assert!(stream.subscribe(Some(collector), EventClass::of::<Debug>()));
   assert!(stream.subscribe(Some(actor.clone()), EventClass::of::<i32>()));
-  assert!(stream.subscribe(Some(actor.clone()), EventClass::of::<bool>()));
+  assert!(stream.subscribe(Some(actor), EventClass::of::<bool>()));
   system.run_until_idle();
   events.lock().unwrap().clear();
 
@@ -1377,7 +1374,7 @@ fn init_unsubscriber_with_debug_disabled_emits_no_debug_events_and_watches_subsc
   let actor = system.actor_of(echo_actor_props());
   assert!(stream.subscribe(Some(collector), EventClass::of::<Debug>()));
   assert!(stream.subscribe(Some(actor.clone()), EventClass::of::<i32>()));
-  assert!(stream.subscribe(Some(actor.clone()), EventClass::of::<bool>()));
+  assert!(stream.subscribe(Some(actor), EventClass::of::<bool>()));
 
   stream.publish(Debug::new(String::from("Probe"), 7, "debug-channel-alive"));
   system.run_until_idle();
@@ -1438,8 +1435,8 @@ fn concurrent_init_unsubscriber_elects_single_winner_and_reports_losers() {
     let stream = EventStream::new(system.downgrade(), true);
     let (collector, events) = debug_collector(&mut system, "debugCollector");
     let subject = system.actor_of(echo_actor_props());
-    assert!(stream.subscribe(Some(collector.clone()), EventClass::of::<Debug>()));
-    assert!(stream.subscribe(Some(subject.clone()), EventClass::of::<i32>()));
+    assert!(stream.subscribe(Some(collector), EventClass::of::<Debug>()));
+    assert!(stream.subscribe(Some(subject), EventClass::of::<i32>()));
     system.run_until_idle();
     events.lock().unwrap().clear();
 
