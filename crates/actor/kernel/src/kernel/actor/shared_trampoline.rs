@@ -69,10 +69,7 @@ impl DeadLetterTrampoline for SharedTrampoline {
     job();
     loop {
       let next = self.state.with(|state| {
-        let index = state.active.iter().position(|(id, _)| *id == context);
-        let Some(index) = index else {
-          return None;
-        };
+        let index = state.active.iter().position(|(id, _)| *id == context)?;
         match state.active[index].1.pop_front() {
           | Some(next) => Some(next),
           | None => {

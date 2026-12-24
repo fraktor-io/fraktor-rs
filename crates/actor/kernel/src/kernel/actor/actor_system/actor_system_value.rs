@@ -634,7 +634,7 @@ impl ActorSystem {
       match coordinated.filter(|coordinated| coordinated.terminates_system()) {
         | Some(coordinated) => {
           let (_future, started) = coordinated.run_from_reporting_start(ActorSystemTerminateReason, None);
-          if started && !self.executor.has_pool() {
+          if started && !self.executor.try_hand_end_to_pool() {
             self.executor.drain_internal_tasks();
           }
         },
@@ -725,7 +725,7 @@ impl Drop for ActorSystem {
     execution_host::settle_unwind(
       || {
         self.terminate();
-        if self.executor.has_pool() {
+        if self.executor.try_hand_end_to_pool() {
           if !self.wait_for_pooled_drop(limit) {
             let message = format!(
               "ActorSystem [{}] did not terminate within [{limit:?}] during drop; continuing termination on background threads",
