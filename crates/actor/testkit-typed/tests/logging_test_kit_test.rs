@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_typed::{
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
   logging::{LogLevel, LogOptions, TraceLogEvent},
 };
@@ -335,6 +335,51 @@ fn dead_letter_info_names_the_typed_command() {
   assert!(stream.subscribe(Some(subscriber.clone()), EventClass::of::<Info>()));
 
   actor.tell(Command::Ping);
+  classic.run_until_idle();
+  let info = receive.try_recv().expect("dead letter listener must publish an Info for the stopped actor");
+  stream.unsubscribe_all(Some(subscriber));
+  kit.shutdown_test_kit();
+
+  let message_class = any::type_name::<Command>();
+  assert!(
+    info.message().is_some_and(|text| text.starts_with(&format!("Message [{message_class}]"))),
+    "{}",
+    info.message().expect("the event carries a message")
+  );
+  assert_eq!(info.marker_name(), Some("pekkoDeadLetter"));
+  assert_eq!(info.marker_property("pekkoMessageClass"), Some(&MdcValue::from(message_class)));
+}
+
+#[test]
+fn dead_letter_info_names_the_typed_command_for_self_ref_behind_interceptor() {
+  enum Command {
+    Ping,
+  }
+
+  let mut kit = ActorTestKit::new("TypedDeadLetterInterceptedSelfRef");
+  let probe = kit.create_test_probe();
+  let probe_ref = probe.actor_ref().clone();
+  let behavior = Behaviors::supervise(Behaviors::setup(move |ctx| {
+    probe_ref.tell(ctx.self_ref());
+    Behaviors::ignore::<Command>()
+  }))
+  .on_failure::<std::io::Error>(SupervisorStrategy::restart());
+  let actor = kit.spawn(behavior);
+  let self_ref = probe.receive_message();
+  kit.stop(&actor);
+
+  let classic = kit.system().classic().downgrade();
+  let stream = kit.system().classic().event_stream();
+  let source = self_ref.path().to_string();
+  let (send, receive) = mpsc::channel();
+  let subscriber = classic.function_ref("dead-letter-info", move |_: Option<&ClassicActorRef>, message: Message| {
+    if let Some(info) = message.downcast_ref::<Info>().filter(|info| info.log_source() == source) {
+      send.send(info.clone()).expect("dead letter log receiver is alive");
+    }
+  });
+  assert!(stream.subscribe(Some(subscriber.clone()), EventClass::of::<Info>()));
+
+  self_ref.tell(Command::Ping);
   classic.run_until_idle();
   let info = receive.try_recv().expect("dead letter listener must publish an Info for the stopped actor");
   stream.unsubscribe_all(Some(subscriber));

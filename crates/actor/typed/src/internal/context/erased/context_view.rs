@@ -165,7 +165,11 @@ impl<U: Send + 'static> ErasedContextView<'_, U> {
 
 impl<U: Send + 'static> ActorContext<U> for ErasedContextView<'_, U> {
   fn self_ref(&self) -> ActorRef<U> {
-    self.erased.self_ref().typed()
+    if !self.heterogeneous_boundary && self.erased.self_message_type() == Some(TypeId::of::<U>()) {
+      self.erased.self_ref().typed_child()
+    } else {
+      self.erased.self_ref().typed()
+    }
   }
 
   fn system(&self) -> &dyn ActorSystemView {
@@ -399,6 +403,10 @@ impl<U: Send + 'static> ActorContext<U> for ErasedContextView<'_, U> {
 impl<U: Send + 'static> ErasedActorContext for ErasedContextView<'_, U> {
   fn self_ref(&self) -> ActorRef<Box<dyn Any + Send>> {
     self.erased.self_ref()
+  }
+
+  fn self_message_type(&self) -> Option<TypeId> {
+    self.erased.self_message_type()
   }
 
   fn system(&self) -> &dyn ActorSystemView {
