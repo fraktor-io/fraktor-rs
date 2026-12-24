@@ -47,15 +47,15 @@
 
   @SCN-SHB-007 @EARS-SHB-008 @EARS-SHB-009 @status:reverse-draft
   シナリオ: PartitionHub が保留の要素も partitioner に通して、選ばれた消費者へ配り、負の添字を捨てる
-    前提 PartitionHub に消費者がいないまま、2つ目の消費者へ行く要素と負の添字の要素が届いている
-    もし 2つの消費者が登録し、登録が処理される
-    ならば 保留の要素は2つ目の消費者へ渡り、負の添字の要素は捨てられる
+    前提 PartitionHub に消費者がいないまま、要素が2つ届いている
+    もし 1つ目の消費者が登録され、その後に別の消費者への要素と負の添字の要素が届く
+    ならば 保留の要素は選ばれた消費者へ順に渡り、負の添字の要素は捨てられる
 
   @SCN-SHB-008 @EARS-SHB-009 @status:reverse-draft
   シナリオ: PartitionHub の消費者が外れるとそのキューは消える
-    前提 PartitionHub の2つの消費者のキューに要素がある
-    もし 消費者が順に外れる
-    ならば 外れた消費者のキューは空になり、要素は配られない
+    前提 PartitionHub に消費者が2つあり、1つのキューに要素がある
+    もし その消費者が外れる
+    ならば キューの要素は配られずに空きになり、残りの消費者は次の要素を受け取る
 
   @SCN-SHB-009 @EARS-SHB-010 @status:reverse-draft
   シナリオ: PartitionHub の失敗が登録中の消費者と後から来た消費者に届く
@@ -78,14 +78,14 @@
   @SCN-SHB-014 @EARS-SHB-015 @status:reverse-draft
   シナリオ: PartitionHub は決めた数の消費者がそろうまで上流から受け取らない
     前提 startAfterNrOfConsumers が2の PartitionHub に消費者が1つだけ登録されている
-    もし 上流が要素を出し、その後に2つ目の消費者が登録される
-    ならば 2つ目の登録が処理されるまで要素は受け取られず、その後は消費者が減っても受け取られる
+    もし 2つ目の消費者が登録される
+    ならば 2つ目の登録が処理されるまでハブは要素を求めず、その後に求める
 
-  @SCN-SHB-017 @EARS-SHB-015 @status:reverse-draft
-  シナリオ: 登録が処理される前に去った消費者も、始まりの数に入る
-    前提 startAfterNrOfConsumers が2の PartitionHub に消費者が2つ登録され、処理の前に1つが去っている
-    もし ハブが登録を処理する
-    ならば ハブは上流から要素を受け取り始め、残った消費者へ送る
+  @SCN-SHB-017 @EARS-SHB-025 @status:reverse-draft
+  シナリオ: ハブの返事の前に去った消費者は PartitionHub に残る
+    前提 PartitionHub に消費者が登録され、ハブが返事をする前に去っている
+    もし 別の消費者が登録され、去った消費者へ行く要素が届く
+    ならば partitioner は両方の消費者を見せられ、要素は去った消費者のキューに残る
 
   @SCN-SHB-015 @EARS-SHB-016 @status:reverse-draft
   シナリオ: 片付けずに消えた生産者と消費者をハブは待たない
@@ -122,3 +122,21 @@
     前提 MergeHub に生産者がいない
     もし 排水を始める
     ならば 消費者は要素を求めなくても完了を受け取り、後から来た生産者は取り消される
+
+  @SCN-SHB-022 @EARS-SHB-022 @status:reverse-draft
+  シナリオ: PartitionHub の完了の後に来た消費者は、ハブが開いている間は待つ
+    前提 PartitionHub の上流が完了し、消費者のキューに読み残しの要素がある
+    もし 新しい消費者が登録され、先の消費者が残りを読み切る
+    ならば 先の消費者は完了し、新しい消費者は要素も完了も受け取らない
+
+  @SCN-SHB-023 @EARS-SHB-023 @status:reverse-draft
+  シナリオ: PartitionHub の partitioner は消費者ごとの待ちの数を見る
+    前提 PartitionHub に消費者が2つあり、1つ目を2つの要素が待っている
+    もし 次の要素が届く
+    ならば partitioner は1つ目に2つ、2つ目に0個の要素が待つと知らされる
+
+  @SCN-SHB-024 @EARS-SHB-008 @EARS-SHB-024 @status:reverse-draft
+  シナリオ: 満杯だった PartitionHub は、半分まで読まれるか次の消費者が来るまで求めない
+    前提 バッファが3要素の PartitionHub が満杯である
+    もし 消費者が要素を1つずつ読む
+    ならば 1つ目ではハブは求めず、残りが半分になった2つ目で上流へ求める

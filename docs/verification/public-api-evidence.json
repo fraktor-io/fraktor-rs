@@ -1928,6 +1928,31 @@
     ],
     "scope": "Move the effector through recovery, ready, persisting and stopping phases and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4."
   },
+  "persistence-failure-backoff": {
+    "lean": [
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#new_accepts_only_ordered_positive_delays",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_refines",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_within_bounds",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_never_falls",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_is_maximum_once_doubling_passes_it",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_reaches_maximum",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#stop_policy_never_restarts",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#requested_stop_never_restarts",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#restarts_iff_may_restart",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#restart_has_next_attempt_and_delay",
+      "tools/lean/product/JournalFailureRestart/Proofs.lean#attempts_stay_within_limit"
+    ],
+    "mbt": [
+      "persistence-write-failure"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
+    ],
+    "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum. The replay compares the attempt and the delay after each step."
+  },
   "persistence-journal-port": {
     "mbt": [
       "persistence-journal-plugin-contract"
@@ -2125,6 +2150,15 @@
       "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_refuse_a_blank_persistence_id"
     ],
     "scope": "Store events in their journal form with the configured writer, clock, journal plugin, and adapter manifest, and fold what the adapter reads back over the initial state."
+  },
+  "persistence-write-failure": {
+    "mbt": [
+      "persistence-write-failure"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
+    ],
+    "scope": "After an uncertain write, PersistentActor stops by default or waits for a restart as a new writer. It hands over stashed commands only when it stops. A late record of an earlier writer does not remove confirmed events, as long as replay has seen that writer before."
   },
   "pipe-poll-state": {
     "lean": [
@@ -3414,6 +3448,17 @@
     ],
     "scope": "容量 3 を [1, 2, 3] で埋めると、try_stash(4) は Err(StashOverflowException) を返す。続く for_each の列は [1, 2, 3] のままで、unstash_all は 1、2、3 の順に配送して空にする。実 ActorSystem で stash_buffer_replays_overflow_and_preservation が照合する。内部の満杯判定を空き容量の計算に替えた対照でも同じ公開観測を得た（docs/design/srs-ears-gherkin-pilot.md の「StashBuffer の公開観測と対照」）。"
   },
+  "stash-unstash-failure": {
+    "pbt": [
+      "crates/actor/testkit-typed/tests/unstash_failure_test.rs#a_described_panic_keeps_its_text_through_an_unstash",
+      "crates/actor/testkit-typed/tests/unstash_failure_test.rs#the_inner_layer_of_a_described_panic_shows_its_text"
+    ],
+    "quint": [
+      "crates/actor/typed/specs/restart_stash.qnt#invariant",
+      "crates/actor/typed/specs/restart_stash.qnt#nestedFailureTest"
+    ],
+    "scope": "Each unstash adds one layer to the failure of the message it hands out, and a supervisor and the actor adapter each look below one. The restart_stash replay names what the parent sees: the failure, or the layer of an inner unstash. The tests of unstash_failure_test.rs hand out by unstash_all and by try_unstash_all, one and two unstashes deep, and reach the failure below that layer through cause and source."
+  },
   "std-condvar-factories": {
     "mbt": [
       "std-condvar-factories"
@@ -3527,17 +3572,6 @@
       "std-thread-pool-factory"
     ],
     "scope": "ThreadPoolExecutorFactory::new and with_config read back their threads, and default_blocking_io_dispatcher has 16. create makes a pool as the factory is configured, and create_pinned one whose only thread stays. create_with_settings takes the fixed-pool-size, the core-pool-size bounds, the keep-alive-time, and the allow-core-timeout of a dispatcher's section, key by key, then those of the fallback section, then the factory's, and refuses a fixed size of 0 and a core that times out after less than a millisecond. A ForkJoinExecutorFactory does the same when the section names the thread-pool-executor. The std-thread-pool-factory MBT replays these on real pools: it counts the threads that run tasks at the same time, and watches whether the idle ones end."
-  },
-  "stash-unstash-failure": {
-    "pbt": [
-      "crates/actor/testkit-typed/tests/unstash_failure_test.rs#a_described_panic_keeps_its_text_through_an_unstash",
-      "crates/actor/testkit-typed/tests/unstash_failure_test.rs#the_inner_layer_of_a_described_panic_shows_its_text"
-    ],
-    "quint": [
-      "crates/actor/typed/specs/restart_stash.qnt#invariant",
-      "crates/actor/typed/specs/restart_stash.qnt#nestedFailureTest"
-    ],
-    "scope": "Each unstash adds one layer to the failure of the message it hands out, and a supervisor and the actor adapter each look below one. The restart_stash replay names what the parent sees: the failure, or the layer of an inner unstash. The tests of unstash_failure_test.rs hand out by unstash_all and by try_unstash_all, one and two unstashes deep, and reach the failure below that layer through cause and source."
   },
   "stored-value": {
     "exclude": "pure-dto-accessor",
@@ -4195,27 +4229,6 @@
     ],
     "scope": "GraphTerminalSource::completed and ::failed signal once at startup or on the first lazy pull. The replay checks error messages, graph completion and the entire probe log across idle execution, demand and cancellation before demand."
   },
-  "stream-hub": {
-    "lean": [
-      "tools/lean/product/StreamHub/Proofs.lean#partition_hub_needs_a_buffer",
-      "tools/lean/product/StreamHub/Proofs.lean#new_intake_has_not_started",
-      "tools/lean/product/StreamHub/Proofs.lean#start_counts_every_registration",
-      "tools/lean/product/StreamHub/Proofs.lean#waiting_elements_go_out_after_the_start",
-      "tools/lean/product/StreamHub/Proofs.lean#an_element_is_taken_only_when_it_can_be_published",
-      "tools/lean/product/StreamHub/Proofs.lean#nothing_is_taken_before_the_start",
-      "tools/lean/product/StreamHub/Proofs.lean#an_element_waits_only_without_consumers",
-      "tools/lean/product/StreamHub/Proofs.lean#partition_buffer_stays_bounded",
-      "tools/lean/product/StreamHub/Proofs.lean#an_element_goes_only_to_the_chosen_attached_consumer",
-      "tools/lean/product/StreamHub/Proofs.lean#only_an_id_that_was_not_offered_is_unknown"
-    ],
-    "mbt": [
-      "stream-hub"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/hub.qnt#invariant"
-    ],
-    "scope": "PartitionHub start after a number of consumers, waiting elements, routing, unknown consumers, unregistration, completion and failure; handles of hubs and peers that are dropped without cleanup."
-  },
   "stream-io-byte-cursor": {
     "mbt": [
       "stream-io-byte-cursor"
@@ -4400,6 +4413,27 @@
     ],
     "scope": "実 Supervisor に結び付けた Materializer で、両 actorRef Source と別の系からの登録を、Supervisor の停止の前・途中・後、系の終了、Materializer の停止、同じ名前の作り直しと競わせる。停止を始めた Supervisor への登録は拒否し、途中停止は既存のエラーを返し、先に登録された参照は一度だけ終了する。"
   },
+  "stream-merge-hub": {
+    "lean": [
+      "tools/lean/product/StreamHub/Proofs.lean#threshold_is_half_rounded_up",
+      "tools/lean/product/StreamHub/Proofs.lean#empty_buffer_is_rejected",
+      "tools/lean/product/StreamHub/Proofs.lean#new_demand_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#take_one_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#take_one_refuses_only_without_demand",
+      "tools/lean/product/StreamHub/Proofs.lean#on_element_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#demand_goes_out_in_portions",
+      "tools/lean/product/StreamHub/Proofs.lean#add_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#unread_never_exceeds_the_buffer",
+      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read"
+    ],
+    "mbt": [
+      "stream-merge-hub"
+    ],
+    "quint": [
+      "crates/stream/bundle/specs/merge_hub_internals.qnt#invariant"
+    ],
+    "scope": "The messages between a MergeHub and its producers, one at a time: registration and elements in one queue, demand in portions of half a buffer, admission by the total buffer, wakeup, draining with and without producers, producers that complete or fail, a consumer that leaves, and stop."
+  },
   "stream-monitor-watch-termination": {
     "mbt": [
       "stream-monitor-watch-termination"
@@ -4461,6 +4495,26 @@
       "crates/stream/kernel/specs/io_framing.qnt#noNestedParse"
     ],
     "scope": "出力しない解析を設定上限で止め、再入の pull を現在の解析が戻るまで遅らせる。"
+  },
+  "stream-partition-hub": {
+    "lean": [
+      "tools/lean/product/StreamHub/Proofs.lean#partition_hub_needs_a_buffer",
+      "tools/lean/product/StreamHub/Proofs.lean#new_intake_has_not_started",
+      "tools/lean/product/StreamHub/Proofs.lean#start_counts_every_registration",
+      "tools/lean/product/StreamHub/Proofs.lean#the_hub_asks_at_once_only_if_it_waits_for_nobody",
+      "tools/lean/product/StreamHub/Proofs.lean#the_partitioner_chooses_only_with_consumers_after_the_start",
+      "tools/lean/product/StreamHub/Proofs.lean#there_is_room_below_the_buffer_size",
+      "tools/lean/product/StreamHub/Proofs.lean#the_hub_goes_on_only_with_room_after_the_start",
+      "tools/lean/product/StreamHub/Proofs.lean#the_hub_hears_of_half_a_buffer",
+      "tools/lean/product/StreamHub/Proofs.lean#half_a_buffer_lies_between_empty_and_full"
+    ],
+    "mbt": [
+      "stream-partition-hub"
+    ],
+    "quint": [
+      "crates/stream/bundle/specs/partition_hub_internals.qnt#invariant"
+    ],
+    "scope": "The messages between a PartitionHub and its consumers, one at a time: start after a number of consumers, elements that wait for the first one, the partitioner with the ids and queue sizes, reports at half a buffer, wakeup, leaving before and after the answer of the hub, a partitioner that fails or names a consumer that is not attached, completion with and without consumers and newcomers in between, failure and stop."
   },
   "stream-port-cancel-discards": {
     "lean": [
@@ -5792,61 +5846,6 @@
       "crates/persistence/kernel/specs/persistence_plugins.qnt#invariant"
     ],
     "scope": "The contract covers which plugin an id names, the defaults, the plugins that start with the extension, the refused mistakes, and the warning. Its replay leaves out callers that bring a configuration of their own, because the extension does not take one yet. The internal model covers how callers that ask for the event adapters or the actor of one plugin at the same time share them, and what a failure of either leaves behind. The replay runs one thread for each caller. LoadPluginSpec is in crates/persistence/kernel/tests/load_plugin_spec.rs. The defaults, the plugins that start with the extension, and the dispatcher of a plugin are in crates/persistence/kernel/tests/persistence_plugins_test.rs, and extensions told apart by name are in crates/actor/bundle/tests/named_extension_test.rs."
-  },
-  "persistence-write-failure": {
-    "mbt": [
-      "persistence-write-failure"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
-    ],
-    "scope": "After an uncertain write, PersistentActor stops by default or waits for a restart as a new writer. It hands over stashed commands only when it stops. A late record of an earlier writer does not remove confirmed events, as long as replay has seen that writer before."
-  },
-  "persistence-failure-backoff": {
-    "lean": [
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#new_accepts_only_ordered_positive_delays",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_refines",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_within_bounds",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_never_falls",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_is_maximum_once_doubling_passes_it",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_reaches_maximum",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#stop_policy_never_restarts",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#requested_stop_never_restarts",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#restarts_iff_may_restart",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#restart_has_next_attempt_and_delay",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#attempts_stay_within_limit"
-    ],
-    "mbt": [
-      "persistence-write-failure"
-    ],
-    "pbt": [
-      "crates/persistence/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
-    ],
-    "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum. The replay compares the attempt and the delay after each step."
-  },
-  "stream-merge-hub": {
-    "lean": [
-      "tools/lean/product/StreamHub/Proofs.lean#threshold_is_half_rounded_up",
-      "tools/lean/product/StreamHub/Proofs.lean#empty_buffer_is_rejected",
-      "tools/lean/product/StreamHub/Proofs.lean#new_demand_is_accounted",
-      "tools/lean/product/StreamHub/Proofs.lean#take_one_is_accounted",
-      "tools/lean/product/StreamHub/Proofs.lean#take_one_refuses_only_without_demand",
-      "tools/lean/product/StreamHub/Proofs.lean#on_element_is_accounted",
-      "tools/lean/product/StreamHub/Proofs.lean#demand_goes_out_in_portions",
-      "tools/lean/product/StreamHub/Proofs.lean#add_is_accounted",
-      "tools/lean/product/StreamHub/Proofs.lean#unread_never_exceeds_the_buffer",
-      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read"
-    ],
-    "mbt": [
-      "stream-merge-hub"
-    ],
-    "quint": [
-      "crates/stream/bundle/specs/merge_hub_internals.qnt#invariant"
-    ],
-    "scope": "The messages between a MergeHub and its producers, one at a time: registration and elements in one queue, demand in portions of half a buffer, admission by the total buffer, wakeup, draining with and without producers, producers that complete or fail, a consumer that leaves, and stop."
   },
   "persistence-journal-actor": {
     "mbt": [

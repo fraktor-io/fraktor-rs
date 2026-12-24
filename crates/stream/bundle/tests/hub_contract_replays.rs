@@ -16,7 +16,7 @@
 
 //! Replays the contracts of the stream hubs against the real hubs, through the public API only.
 //!
-//! A BroadcastHub, a MergeHub and each of their users are stages on interpreters of their own, as Pekko's
+//! Each hub and each of its users are stages on interpreters of their own, as Pekko's
 //! materializer would run them.
 
 extern crate fraktor_actor;
@@ -33,6 +33,5 @@ mod hub_contract {
   mod island;
   mod merge_hub;
   mod partition_hub;
-  mod polled_audience;
   mod replay;
 }

@@ -16,7 +16,7 @@
 
 //! The source that a [`BroadcastHub`](super::BroadcastHub) materializes.
 
-use super::{consumer_logic, hub_logic::HubSettings, hub_shared::HubShared};
+use super::{consumer_logic, hub_logic::HubSettings, ring::SharedRing};
 use crate::kernel::{
   error::StreamError,
   operators::SourceStage,
@@ -27,7 +27,7 @@ use crate::kernel::{
 
 /// Attaches one more consumer to its hub each time it is materialized.
 pub struct BroadcastHubSource<T> {
-  hub: Arc<HubShared<T>>,
+  hub: Arc<SharedRing<T>>,
   settings: HubSettings,
 }
 
@@ -38,7 +38,7 @@ impl<T> Clone for BroadcastHubSource<T> {
 }
 
 impl<T> BroadcastHubSource<T> {
-  pub(super) const fn new(hub: Arc<HubShared<T>>, settings: HubSettings) -> Self {
+  pub(super) const fn new(hub: Arc<SharedRing<T>>, settings: HubSettings) -> Self {
     Self { hub, settings }
   }
 }

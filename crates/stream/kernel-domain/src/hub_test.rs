@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{DemandSignal, PartitionAdmission, PartitionIntake, PartitionRoute, ProducerDemand};
+use super::{DemandSignal, PartitionIntake, ProducerDemand};
 
 fn take(demand: ProducerDemand, count: usize) -> ProducerDemand {
   (0..count).fold(demand, |demand, _| demand.take_one().expect("demand is left"))
@@ -54,35 +54,43 @@ fn a_partition_hub_needs_a_buffer() {
   assert_eq!(PartitionIntake::new(0, 0), None);
 }
 
-// Hub.scala:1332-1337, :1383-1386, :1412-1414.
+// Hub.scala:1335-1336, 1348-1352, 1411-1413.
 #[test]
-fn a_partition_hub_takes_nothing_before_enough_consumers_were_attached() {
+fn a_partition_hub_starts_once_with_enough_consumers() {
   let intake = PartitionIntake::new(2, 4).expect("a positive size");
+  assert!(!intake.asks_at_once());
   let one = intake.on_registrations(1);
-  assert_eq!(one.admit(true, 0, 1), PartitionAdmission::Refuse);
-  assert!(!one.releases_waiting(1));
+  assert!(!one.routes(1) && !one.goes_on(0));
 
   let started = one.on_registrations(2);
-  assert_eq!(started.admit(true, 0, 2), PartitionAdmission::Route);
-  assert_eq!(started.on_registrations(1).admit(true, 0, 1), PartitionAdmission::Route);
+  assert!(started.routes(2) && started.goes_on(0));
+  assert!(started.routes(1), "the number counts for the start only");
+  assert!(started.on_registrations(1).routes(1));
 }
 
-// Hub.scala:1339-1352.
 #[test]
-fn an_element_waits_without_consumers_and_is_refused_by_a_full_or_closed_hub() {
+fn elements_wait_while_nobody_is_attached() {
   let intake = PartitionIntake::new(0, 2).expect("a positive size");
-  assert_eq!(intake.admit(true, 1, 0), PartitionAdmission::Wait);
-  assert_eq!(intake.admit(true, 2, 0), PartitionAdmission::Refuse);
-  assert_eq!(intake.admit(false, 0, 0), PartitionAdmission::Refuse);
-  assert!(!intake.on_registrations(0).releases_waiting(0));
-  assert!(intake.on_registrations(1).releases_waiting(1));
+  assert!(intake.asks_at_once() && !intake.routes(0));
+  assert!(!intake.goes_on(0), "nobody has been attached");
+  let started = intake.on_registrations(1);
+  assert!(started.routes(1) && !started.routes(0));
 }
 
-// Hub.scala:1212-1236, :1353-1357.
+// Hub.scala:1339-1346, 1383-1386.
 #[test]
-fn an_element_goes_only_to_the_attached_consumer_that_was_chosen() {
-  assert_eq!(PartitionRoute::judge(None, false, false), PartitionRoute::Discard);
-  assert_eq!(PartitionRoute::judge(Some(7), true, true), PartitionRoute::Deliver(7));
-  assert_eq!(PartitionRoute::judge(Some(7), true, false), PartitionRoute::Discard);
-  assert_eq!(PartitionRoute::judge(Some(7), false, false), PartitionRoute::Unknown(7));
+fn a_full_partition_hub_does_not_go_on() {
+  let started = PartitionIntake::new(0, 2).expect("a positive size").on_registrations(1);
+  assert_eq!([0, 1, 2, 3].map(|buffered| started.has_room(buffered)), [true, true, false, false]);
+  assert_eq!([0, 1, 2, 3].map(|buffered| started.goes_on(buffered)), [true, true, false, false]);
+}
+
+// Hub.scala:1296, 1479-1484.
+#[test]
+fn a_partition_hub_hears_of_half_a_buffer_rounded_up() {
+  for (size, half) in [(1, 1), (2, 1), (3, 2), (8, 4), (usize::MAX, usize::MAX / 2 + 1)] {
+    let intake = PartitionIntake::new(0, size).expect("a positive size");
+    assert!(intake.is_half_full(half), "size {size}");
+    assert!(!intake.is_half_full(half - 1) && !intake.is_half_full(half + 1), "size {size}");
+  }
 }

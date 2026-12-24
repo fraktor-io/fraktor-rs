@@ -1,0 +1,18 @@
+{
+  "issue": 2556,
+  "behavior": "A PartitionHub that was full asks its producer again only when half of its buffer has been read, when a consumer has nothing to read, or when a consumer joins or leaves",
+  "spec": "crates/stream/bundle/specs/partition_hub_internals.qnt",
+  "module": "partition_hub_internals",
+  "run": "hubHearsOfHalfABufferTest",
+  "replay": "stream-partition-hub",
+  "evidence": {
+    "operation": "Fill a buffer of three elements and let the consumer read them one at a time",
+    "observation": "The hub gets no message after the first element, and asks its producer after the second one",
+    "pending": {
+      "quint": "Locally, quint test passes the 16 runs and the 14 broken versions, and quint run --invariant=invariant found no violation. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "The positive replay has not run locally. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative control bugReportsEveryReadTest (stream-partition-hub-mutants) names the step and the field in which the broken version differs. It has not run locally. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "The old PartitionHub had no stages to replay the run on. The contract test known_defect_2556_a_partition_hub_asks_before_half_the_buffer_is_taken showed the defect on it. There is no CI record of it"
+    }
+  }
+}

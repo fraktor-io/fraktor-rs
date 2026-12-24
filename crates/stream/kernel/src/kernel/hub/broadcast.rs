@@ -24,10 +24,8 @@ mod broadcast_hub_source;
 mod consumer_event;
 mod consumer_logic;
 mod consumer_wheel;
-mod hub_consumer;
 mod hub_event;
 mod hub_logic;
-mod hub_shared;
 mod ring;
 
 pub use broadcast_hub::BroadcastHub;

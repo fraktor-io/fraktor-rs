@@ -17,113 +17,120 @@
 //! Replays `partition_hub_contract.qnt` against a PartitionHub.
 
 use std::{
-  panic,
-  sync::mpsc::{self, Receiver, Sender},
+  sync::{
+    mpsc::{self, Receiver, Sender},
+    Mutex,
+  },
   thread,
   time::Duration,
 };
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  hub::{HubPeerStatus, HubPoll, PartitionHub, PartitionHubConsumer, PartitionHubSource},
+  hub::partition::{ConsumerInfo, PartitionHub, PartitionHubSource},
+  stage::StageContext,
 };
-use quint_connect::{runner::run_test, Config, Driver, Result, Step};
+use quint_connect::{runner::run_test, Config, Driver, Result as Replayed, Step};
 use serde::Deserialize;
 
 use super::{
-  polled_audience::{Audience, Call, Hub, Reader, Seen, Shown},
+  audience::{run_hub, Audience, Call, HubIsland, Seen, Shown},
+  island::Peer,
   replay::{
-    assert_each_is_caught, observed, Broken, Compared, Defect, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
+    assert_each_is_caught, observed, Broken, Compared, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
   },
 };
 use crate::support::TestTime;
 
-impl Reader for PartitionHubConsumer<i64> {
-  fn status(&self) -> HubPeerStatus {
-    self.status()
-  }
-
-  fn poll(&self) -> HubPoll<i64> {
-    self.poll()
-  }
-
-  fn cancel(&self) {
-    self.cancel();
-  }
-}
-
-/// What the operator of the hub is told to do.
+/// What the thread of the hub is told to do.
 enum Order {
-  ProcessRegistrations,
-  Offer(i64),
-  Complete,
-  Fail(StreamError),
+  Act(Box<dyn FnOnce(&mut StageContext<'_>) + Send>),
+  HandleMessages,
   Stop,
 }
 
-/// What the partitioner is asked.
-struct Question {
-  element: i64,
-  ids: Vec<usize>,
-}
-
 enum Answer {
-  Choose(usize),
+  Choose(u64),
   Drop,
-  Panic,
+  Fail,
 }
 
 enum Report {
-  Asked(Question),
-  Done { taken: bool, has_ended: bool },
+  /// The partitioner has been called and waits for its answer.
+  Called(Call),
+  /// The order is carried out. So many messages were handled.
+  Done(usize),
 }
 
-/// The operator of a hub, on a thread of its own. The partitioner waits there until the walk says what
-/// it answers.
+/// A hub on a thread of its own. Its partitioner waits there until the walk says what it answers.
 struct Operator {
   orders: Sender<Order>,
   answers: Sender<Answer>,
   reports: Receiver<Report>,
-  source: PartitionHubSource<i64>,
-  /// The identifiers of the consumers in the order in which they joined.
-  ids: Vec<usize>,
+  producer: Peer,
   /// The partitioner waits for the answer to this.
-  question: Option<Question>,
-  has_ended: bool,
+  question: Option<Call>,
+}
+
+/// Starts a hub, and returns its source.
+fn operator(start_after: usize, buffer: usize) -> (Operator, PartitionHubSource<i64>) {
+  let (orders, received) = mpsc::channel();
+  let (answers, answered) = mpsc::channel();
+  let (report, reports) = mpsc::channel();
+  let (start, started) = mpsc::channel();
+  thread::spawn(move || {
+    let of_partitioner = Mutex::new(Some((report.clone(), answered)));
+    let partitioner = move || {
+      let (report, answered) = of_partitioner.lock().expect("the channels").take().expect("one hub is started");
+      move |consumers: &ConsumerInfo<'_>, element: &i64| ask_the_walk(consumers, *element, &report, &answered)
+    };
+    let hub = PartitionHub::stateful(partitioner, start_after, buffer).expect("a valid buffer size");
+    let (mut island, source) = run_hub(&hub);
+    start.send((island.peer.clone(), source)).expect("the walk waits for the hub");
+    for order in received {
+      let mut handled = 0;
+      match order {
+        | Order::Act(action) => island.act(action),
+        | Order::HandleMessages => handled = island.handle_messages(),
+        | Order::Stop => island.stop(),
+      }
+      // Nobody listens after the end of a walk.
+      report.send(Report::Done(handled)).ok();
+    }
+  });
+  let (producer, source) = started.recv().expect("the hub starts");
+  (Operator { orders, answers, reports, producer, question: None }, source)
+}
+
+fn ask_the_walk(
+  consumers: &ConsumerInfo<'_>,
+  element: i64,
+  report: &Sender<Report>,
+  answered: &Receiver<Answer>,
+) -> Result<Option<u64>, StreamError> {
+  let ids: Vec<u64> = consumers.consumer_ids().collect();
+  let shown = ids.iter().map(|&id| Ok(Shown { id, queue_size: consumers.queue_size(id)? }));
+  let call = Call {
+    element,
+    consumers: shown.collect::<Result<_, StreamError>>()?,
+    ascending: ids.windows(2).all(|pair| pair[0] < pair[1]),
+  };
+  // Nobody listens or answers after the end of a walk.
+  report.send(Report::Called(call)).ok();
+  match answered.recv() {
+    | Ok(Answer::Choose(id)) => Ok(Some(id)),
+    | Ok(Answer::Fail) => Err(StreamError::from_message("the replay lets the partitioner fail")),
+    | Ok(Answer::Drop) | Err(_) => Ok(None),
+  }
 }
 
 impl Operator {
-  fn new(start_after: usize, buffer: usize) -> Self {
-    let (orders, received) = mpsc::channel();
-    let (answers, answered) = mpsc::channel();
-    let (report, reports) = mpsc::channel();
-    let asks = report.clone();
-    let hub = PartitionHub::new(start_after, buffer, move |ids: &[usize], element: &i64| {
-      // Nobody listens or answers after the end of a walk.
-      asks.send(Report::Asked(Question { element: *element, ids: ids.to_vec() })).ok();
-      match answered.recv() {
-        | Ok(Answer::Choose(id)) => Some(id),
-        | Ok(Answer::Panic) => panic::resume_unwind(Box::new("the replay lets the partitioner panic")),
-        | Ok(Answer::Drop) | Err(_) => None,
-      }
-    });
-    let source = hub.source();
-    thread::spawn(move || operate(hub, &received, &report));
-    Self { orders, answers, reports, source, ids: Vec::new(), question: None, has_ended: false }
-  }
-
-  /// The identifier of the consumer `who`, or one that no consumer has.
-  fn id_of(&self, who: usize) -> usize {
-    self.ids.get(who).copied().unwrap_or(usize::MAX)
-  }
-
-  /// Returns whether the hub has taken the element, if the order was to offer one. The operator hears
-  /// nothing while its partitioner waits for an answer.
-  fn tell(&mut self, order: Order) -> bool {
+  /// The thread hears nothing while the partitioner waits for its answer.
+  fn tell(&mut self, order: Order) -> usize {
     if self.question.is_some() {
-      return false;
+      return 0;
     }
-    self.orders.send(order).expect("the operator runs until the hub is stopped");
+    self.orders.send(order).expect("the thread runs until the end of the walk");
     self.wait()
   }
 
@@ -132,71 +139,34 @@ impl Operator {
     self.wait();
   }
 
-  /// Waits until the hub has done what it was told, or asks its partitioner.
-  fn wait(&mut self) -> bool {
+  /// Waits until the order is carried out or the partitioner is called.
+  fn wait(&mut self) -> usize {
     let limit = TestTime::dilated(Duration::from_secs(20));
-    match self.reports.recv_timeout(limit).expect("the operator reports") {
-      | Report::Asked(question) => {
-        self.question = Some(question);
-        true
+    match self.reports.recv_timeout(limit).expect("the thread reports") {
+      | Report::Called(call) => {
+        self.question = Some(call);
+        0
       },
-      | Report::Done { taken, has_ended } => {
-        self.has_ended = has_ended;
-        taken
-      },
+      | Report::Done(handled) => handled,
     }
   }
 }
 
-fn operate(mut hub: PartitionHub<i64>, orders: &Receiver<Order>, reports: &Sender<Report>) {
-  for order in orders {
-    let mut taken = true;
-    match order {
-      | Order::ProcessRegistrations => hub.process_registrations(),
-      | Order::Offer(element) => taken = hub.offer(element).is_ok(),
-      | Order::Complete => hub.complete(),
-      | Order::Fail(error) => hub.fail(error),
-      | Order::Stop => {
-        drop(hub);
-        reports.send(Report::Done { taken, has_ended: true }).ok();
-        return;
-      },
-    }
-    reports.send(Report::Done { taken, has_ended: hub.is_stopped() }).ok();
-  }
-}
-
-impl Hub for Operator {
-  type Reader = PartitionHubConsumer<i64>;
-
-  fn register(&mut self) -> Self::Reader {
-    let consumer = self.source.register();
-    self.ids.push(consumer.id());
-    consumer
+impl HubIsland for Operator {
+  fn producer(&self) -> &Peer {
+    &self.producer
   }
 
-  fn process_registrations(&mut self) {
-    self.tell(Order::ProcessRegistrations);
+  fn act(&mut self, action: impl FnOnce(&mut StageContext<'_>) + Send + 'static) {
+    self.tell(Order::Act(Box::new(action)));
   }
 
-  fn offer(&mut self, element: i64) -> bool {
-    self.tell(Order::Offer(element))
-  }
-
-  fn complete(&mut self) {
-    self.tell(Order::Complete);
-  }
-
-  fn fail(&mut self, error: StreamError) {
-    self.tell(Order::Fail(error));
+  fn handle_messages(&mut self) -> usize {
+    self.tell(Order::HandleMessages)
   }
 
   fn stop(&mut self) {
     self.tell(Order::Stop);
-  }
-
-  fn has_ended(&self) -> bool {
-    self.has_ended
   }
 }
 
@@ -207,36 +177,20 @@ struct Choice {
 }
 
 #[derive(Default)]
-struct Partition(Option<Audience<Operator>>);
+struct Partition(Option<Audience<Operator, PartitionHubSource<i64>>>);
 
 impl Partition {
-  fn audience(&self) -> &Audience<Operator> {
-    self.0.as_ref().expect("the walk has started")
-  }
-
-  fn audience_mut(&mut self) -> &mut Audience<Operator> {
+  fn audience(&mut self) -> &mut Audience<Operator, PartitionHubSource<i64>> {
     self.0.as_mut().expect("the walk has started")
   }
 
-  /// Notes what the partitioner is asked. Returns whether it is asked anything.
-  ///
-  /// fraktor does not show it the queue sizes (#2557), so they are read from the consumers while it
-  /// waits.
-  fn see_question(&mut self) -> bool {
-    let audience = self.audience_mut();
-    let Some(Question { element, ids }) = audience.hub.question.take() else { return false };
-    let shown = ids.iter().filter_map(|id| {
-      let who = audience.hub.ids.iter().position(|known| known == id)?;
-      Some(Shown { id: who, queue_size: audience.handle(who).map_or(0, PartitionHubConsumer::queued) })
-    });
-    let call = Call { element, consumers: shown.collect(), ascending: ids.windows(2).all(|pair| pair[0] < pair[1]) };
-    audience.seen.call = call;
-    true
-  }
-
+  /// Shows what the partitioner is asked, if it is asked anything, and answers.
   fn answer(&mut self, answer: Answer) {
-    if self.see_question() {
-      self.audience_mut().hub.answer(answer);
+    let audience = self.audience();
+    if let Some(call) = audience.hub.question.take() {
+      audience.seen.call = call;
+      audience.hub.answer(answer);
+      audience.run();
     }
   }
 }
@@ -258,34 +212,31 @@ impl Stage for Partition {
   ];
 
   fn start(&mut self, picks: Picks<'_>) {
-    let start_after = picks.get("startAfter");
-    let hub = Operator::new(start_after, picks.get("buffer"));
-    self.0 = Some(Audience::new(hub, start_after, picks));
+    let (operator, source) = operator(picks.get("startAfter"), picks.get("buffer"));
+    self.0 = Some(Audience::new(operator, source, picks));
   }
 
-  fn settle(&mut self, expected: &Seen) {
-    let mut is_called = self.see_question();
-    if !is_called {
-      self.audience_mut().settle(expected);
-      // A hub that takes an element without having asked for it differs already.
-      is_called = self.audience().seen.producer == expected.producer && self.see_question();
-    }
-    self.audience_mut().seen.called_at_rest = is_called;
+  fn settle(&mut self, _expected: &Seen) {
+    let audience = self.audience();
+    audience.settle();
+    audience.seen.called_at_rest = audience.hub.question.is_some();
   }
 
+  /// The number of a consumer in the spec is its identifier.
   fn perform(&mut self, action: &str, picks: Picks<'_>) {
-    let id = || self.audience().hub.id_of(picks.get("who"));
     match action {
-      | "partitionerChooses" | "partitionerNamesStranger" => self.answer(Answer::Choose(id())),
+      | "partitionerChooses" | "partitionerNamesStranger" => self.answer(Answer::Choose(picks.get("who"))),
       | "partitionerDrops" => self.answer(Answer::Drop),
-      | "partitionerThrows" => self.answer(Answer::Panic),
-      | "hubDelivers" => self.audience_mut().read(picks.get::<Choice>("w").who),
-      | other => self.audience_mut().perform(other, picks),
+      | "partitionerThrows" => self.answer(Answer::Fail),
+      | "hubDelivers" => {
+        self.audience().show_element(picks.get::<Choice>("w").who);
+      },
+      | other => self.audience().perform(other, picks),
     }
   }
 
   fn observation(&self) -> Seen {
-    self.audience().seen.clone()
+    self.0.as_ref().expect("the walk has started").seen.clone()
   }
 }
 
@@ -296,21 +247,13 @@ impl Driver for Replay<Partition> {
     observed()
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &Step) -> Replayed {
     self.play(step);
     Ok(())
   }
 }
 
-const WALKS: Walks = Walks {
-  spec: "partition_hub_contract",
-  known: &[COMPLETES_NEWCOMERS, FORGETS_THE_CANCELLED, ASKS_AT_ONCE, ASKS_WITHOUT_CONSUMERS],
-  goes_into: None,
-  stopped: 200,
-  broken: None,
-  count: 1_000,
-  steps: 20,
-};
+const WALKS: Walks = Walks { spec: "partition_hub_contract", broken: None, count: 1_000, steps: 20 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
   let log = SharedLog::default();
@@ -346,77 +289,15 @@ fn a_partition_hub_keeps_the_contract() {
   ]);
 }
 
-/// The hub completes a consumer that joins while others still take the rest (#2474).
-const COMPLETES_NEWCOMERS: Defect =
-  Defect { met: "(canAttach and s.producerEnd == Completed)", shown: &[(AT_REST, &["completed"])] };
-
-#[test]
-#[ignore = "requires the repository's pinned quint on PATH"]
-fn known_defect_2474_a_partition_hub_completes_a_consumer_that_joins_during_the_drain() {
-  replay(Walks { goes_into: Some(COMPLETES_NEWCOMERS), ..WALKS }).assert_divergence(COMPLETES_NEWCOMERS.shown);
-}
-
-/// The hub never attaches a consumer that is cancelled before its answer. Pekko does so with the next
-/// newcomer, and the partitioner can choose it from then on (Hub.scala:1403-1409 and 1552-1555). What
-/// it chose for that consumer keeps its place in the buffer, so Pekko also asks later.
-const FORGETS_THE_CANCELLED: Defect = Defect {
-  met: "(canAttach and pending.exists(k => k.in(s.left)))",
-  shown: &[
-    (AT_REST, &["producer"]),
-    ("partitionerChooses", &["call"]),
-    ("partitionerDrops", &["call"]),
-    ("partitionerNamesStranger", &["call"]),
-    ("partitionerThrows", &["call"]),
-  ],
-};
-
-#[test]
-#[ignore = "requires the repository's pinned quint on PATH"]
-fn known_defect_a_partition_hub_forgets_a_consumer_that_is_cancelled_before_its_answer() {
-  replay(Walks { goes_into: Some(FORGETS_THE_CANCELLED), ..WALKS }).assert_divergence(FORGETS_THE_CANCELLED.shown);
-}
-
-/// The hub asks as soon as one place is free, and not only at half the buffer (#2556).
-const ASKS_AT_ONCE: Defect = Defect {
-  met: "(quiet and s.over == Open and s.producerEnd == Open and s.begun and s.attached != Set() and \
-        s.observed.producer == NotAsked and hasRoom(s))",
-  shown: &[(AT_REST, &["producer"])],
-};
-
-#[test]
-#[ignore = "requires the repository's pinned quint on PATH"]
-fn known_defect_2556_a_partition_hub_asks_before_half_the_buffer_is_taken() {
-  replay(Walks { goes_into: Some(ASKS_AT_ONCE), ..WALKS }).assert_divergence(ASKS_AT_ONCE.shown);
-}
-
-/// The hub asks at once when the last consumer has left a full buffer. Pekko waits for the next one
-/// (Hub.scala:1422-1429).
-const ASKS_WITHOUT_CONSUMERS: Defect = Defect {
-  met: "(quiet and s.over == Open and s.producerEnd == Open and s.begun and s.attached == Set() and \
-        s.observed.producer == NotAsked and hasRoom(s))",
-  shown: &[(AT_REST, &["producer"])],
-};
-
-#[test]
-#[ignore = "requires the repository's pinned quint on PATH"]
-fn known_defect_a_partition_hub_asks_after_its_last_consumer_left_a_full_buffer() {
-  replay(Walks { goes_into: Some(ASKS_WITHOUT_CONSUMERS), ..WALKS }).assert_divergence(ASKS_WITHOUT_CONSUMERS.shown);
-}
-
-/// These broken versions are left out, because fraktor's hub does not differ from them:
-/// - `completeBugEndsNewcomer` is how the hub behaves (`COMPLETES_NEWCOMERS`).
-/// - `attachBugPassesOver`, `callBugHidesTheCancelled` and `removeBugCancelled` are how the hub behaves,
-///   or are behind it (`FORGETS_THE_CANCELLED`).
-/// - `askBugAfterTheLastLeft` is how the hub behaves (`ASKS_WITHOUT_CONSUMERS`).
-/// - `completeBugKeepsWhatWaits` attaches a newcomer that is completed at once. No user sees more.
-/// - `callBugShowsNoSizes`: the replay reads the queue sizes itself, because the hub does not show them
-///   (#2557).
-/// - `deliverBugUnasked` cannot happen: a consumer of fraktor's hub polls.
-const BROKEN: [Broken; 22] = [
+/// All broken versions of the spec but `completeBugKeepsWhatWaits`. It attaches a newcomer that is
+/// completed at once, and no user sees more.
+const BROKEN: [Broken; 29] = [
   Broken::new("callBugTooEarly", &["partitionerDrops"], &[("callBugTooEarly", &["call"])]),
   Broken::new("callBugForgetsElement", &[], &[(AT_REST, &["call"])]),
   Broken::new("callBugSkipsOne", &["partitionerDrops"], &[("callBugSkipsOne", &["call"])]),
   Broken::new("callBugReversesTheOrder", &["partitionerDrops"], &[("callBugReversesTheOrder", &["call"])]),
+  Broken::new("callBugShowsNoSizes", &["partitionerDrops"], &[("callBugShowsNoSizes", &["call"])]),
+  Broken::new("callBugHidesTheCancelled", &["partitionerDrops"], &[("callBugHidesTheCancelled", &["call"])]),
   Broken {
     action: "routeBugToAnother",
     call: "{ nondet who = s.attached.oneOf() nondet other = s.attached.oneOf() routeBugToAnother(who, other) }",
@@ -424,8 +305,8 @@ const BROKEN: [Broken; 22] = [
     caught: &[
       (AT_REST, &["received"]),
       (AT_REST, &["producer", "received"]),
+      (AT_REST, &["received", "completed"]),
       ("hubDelivers", &["received"]),
-      ("hubDelivers", &["received", "completed"]),
       ("routeBugToAnother", &["call"]),
       ("partitionerChooses", &["call"]),
       ("partitionerDrops", &["call"]),
@@ -433,7 +314,11 @@ const BROKEN: [Broken; 22] = [
       ("partitionerThrows", &["call"]),
     ],
   },
-  Broken::new("routeBugIgnoresStranger", &["partitionerNamesStranger"], &[(AT_REST, &["producer", "completed"])]),
+  Broken::new(
+    "routeBugIgnoresStranger",
+    &["partitionerNamesStranger"],
+    &[(AT_REST, &["producer"]), (AT_REST, &["producer", "completed"])],
+  ),
   Broken::new("deliverBugOvertakes", &["hubDelivers"], &[("deliverBugOvertakes", &["received"])]),
   Broken::new(
     "deliverBugKeepsIt",
@@ -441,16 +326,21 @@ const BROKEN: [Broken; 22] = [
     &[
       ("deliverBugKeepsIt", &["received"]),
       ("hubDelivers", &["received"]),
-      ("hubDelivers", &["received", "completed"]),
       ("partitionerChooses", &["call"]),
       ("partitionerDrops", &["call"]),
       ("partitionerNamesStranger", &["call"]),
       ("partitionerThrows", &["call"]),
     ],
   ),
-  Broken::new("deliverBugForgetsConsumer", &[], &[(AT_REST, &["received"]), (AT_REST, &["producer", "received"])]),
-  Broken::new("askBugBeforeTheStart", &["hubAsks"], &[("producerGives", &["producer"])]),
-  Broken::new("askBugWhileFull", &["hubAsks"], &[("producerGives", &["producer"])]),
+  Broken::new("deliverBugUnasked", &["hubDelivers"], &[("deliverBugUnasked", &["received"])]),
+  Broken::new(
+    "deliverBugForgetsConsumer",
+    &[],
+    &[(AT_REST, &["received"]), (AT_REST, &["producer", "received"]), (AT_REST, &["received", "completed"])],
+  ),
+  Broken::new("askBugBeforeTheStart", &["hubAsks"], &[("askBugBeforeTheStart", &["producer"])]),
+  Broken::new("askBugWhileFull", &["hubAsks"], &[("askBugWhileFull", &["producer"])]),
+  Broken::new("askBugAfterTheLastLeft", &["hubAsks"], &[("askBugAfterTheLastLeft", &["producer"])]),
   Broken::new("askBugForgetsProducer", &[], &[(AT_REST, &["producer"])]),
   Broken::new(
     "attachBugForgetsNewcomer",
@@ -458,9 +348,39 @@ const BROKEN: [Broken; 22] = [
     &[
       (AT_REST, &["call"]),
       (AT_REST, &["producer"]),
+      ("hubAsks", &["producer"]),
+      ("hubConcludes", &["completed"]),
       (AT_REST, &["completed"]),
       (AT_REST, &["failed"]),
       (AT_REST, &["stopped"]),
+      ("partitionerChooses", &["call"]),
+      ("partitionerDrops", &["call"]),
+      ("partitionerNamesStranger", &["call"]),
+      ("partitionerThrows", &["call"]),
+    ],
+  ),
+  Broken::new(
+    "attachBugPassesOver",
+    &["hubAttaches"],
+    &[
+      (AT_REST, &["call"]),
+      (AT_REST, &["producer"]),
+      ("hubAsks", &["producer"]),
+      ("hubConcludes", &["completed"]),
+      ("partitionerChooses", &["call"]),
+      ("partitionerDrops", &["call"]),
+      ("partitionerNamesStranger", &["call"]),
+      ("partitionerThrows", &["call"]),
+    ],
+  ),
+  Broken::new(
+    "removeBugCancelled",
+    &["hubRemoves"],
+    &[
+      (AT_REST, &["call"]),
+      (AT_REST, &["producer"]),
+      ("hubAsks", &["producer"]),
+      ("hubConcludes", &["completed"]),
       ("partitionerChooses", &["call"]),
       ("partitionerDrops", &["call"]),
       ("partitionerNamesStranger", &["call"]),
@@ -472,7 +392,8 @@ const BROKEN: [Broken; 22] = [
     &[],
     &[
       (AT_REST, &["producer"]),
-      ("producerGives", &["producer"]),
+      (AT_REST, &["completed"]),
+      ("hubAsks", &["producer"]),
       ("partitionerChooses", &["call"]),
       ("partitionerDrops", &["call"]),
       ("partitionerNamesStranger", &["call"]),
@@ -485,14 +406,18 @@ const BROKEN: [Broken; 22] = [
     really: &["hubRemoves"],
     caught: &[
       ("hubDelivers", &["received"]),
-      ("hubDelivers", &["received", "completed"]),
       ("partitionerChooses", &["call"]),
       ("partitionerDrops", &["call"]),
       ("partitionerNamesStranger", &["call"]),
       ("partitionerThrows", &["call"]),
     ],
   },
-  Broken::new("completeBugDropsTheRest", &["hubConcludes"], &[("completeBugDropsTheRest", &["received", "completed"])]),
+  Broken::new("completeBugEndsNewcomer", &["hubConcludes"], &[("completeBugEndsNewcomer", &["completed"])]),
+  Broken::new(
+    "completeBugDropsTheRest",
+    &["hubConcludes"],
+    &[(AT_REST, &["received"]), ("completeBugDropsTheRest", &["completed"])],
+  ),
   Broken::new(
     "concludeBugForgetsConsumer",
     &[],

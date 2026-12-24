@@ -56,7 +56,7 @@ def hub.demand_signal.DemandSignal.on_element
   else ok ({ self with until_next := self.threshold }, some self.threshold)
 
 /-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::new]:
-    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 32:2-37:3
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 31:2-36:3
     Visibility: public -/
 def hub.partition_intake.PartitionIntake.new
   (start_after : Std.Usize) (buffer_size : Std.Usize) :
@@ -66,8 +66,15 @@ def hub.partition_intake.PartitionIntake.new
   then ok none
   else ok (some { start_after, buffer_size, initialized := false })
 
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::asks_at_once]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 40:2-42:3
+    Visibility: public -/
+def hub.partition_intake.PartitionIntake.asks_at_once
+  (self : hub.partition_intake.PartitionIntake) : Result Bool := do
+  ok (self.start_after = 0#usize)
+
 /-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::on_registrations]:
-    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 42:2-44:3
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 47:2-49:3
     Visibility: public -/
 def hub.partition_intake.PartitionIntake.on_registrations
   (self : hub.partition_intake.PartitionIntake) (attached : Std.Usize) :
@@ -77,10 +84,10 @@ def hub.partition_intake.PartitionIntake.on_registrations
   then ok self
   else ok { self with initialized := (attached >= self.start_after) }
 
-/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::releases_waiting]:
-    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 48:2-50:3
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::routes]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 53:2-55:3
     Visibility: public -/
-def hub.partition_intake.PartitionIntake.releases_waiting
+def hub.partition_intake.PartitionIntake.routes
   (self : hub.partition_intake.PartitionIntake) (attached : Std.Usize) :
   Result Bool
   := do
@@ -88,52 +95,37 @@ def hub.partition_intake.PartitionIntake.releases_waiting
   then ok (attached > 0#usize)
   else ok false
 
-/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::has_started]:
-    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 53:2-55:3 -/
-def hub.partition_intake.PartitionIntake.has_started
-  (self : hub.partition_intake.PartitionIntake) : Result Bool := do
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::has_room]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 59:2-61:3
+    Visibility: public -/
+def hub.partition_intake.PartitionIntake.has_room
+  (self : hub.partition_intake.PartitionIntake) (buffered : Std.Usize) :
+  Result Bool
+  := do
+  ok (buffered < self.buffer_size)
+
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::goes_on]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 65:2-67:3
+    Visibility: public -/
+def hub.partition_intake.PartitionIntake.goes_on
+  (self : hub.partition_intake.PartitionIntake) (buffered : Std.Usize) :
+  Result Bool
+  := do
   if self.initialized
-  then ok true
-  else ok (self.start_after = 0#usize)
+  then hub.partition_intake.PartitionIntake.has_room self buffered
+  else ok false
 
-/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::admit]:
-    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 62:2-71:3
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::is_half_full]:
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 72:2-74:3
     Visibility: public -/
-def hub.partition_intake.PartitionIntake.admit
-  (self : hub.partition_intake.PartitionIntake) («open» : Bool)
-  (buffered : Std.Usize) (attached : Std.Usize) :
-  Result hub.partition_admission.PartitionAdmission
+def hub.partition_intake.PartitionIntake.is_half_full
+  (self : hub.partition_intake.PartitionIntake) (buffered : Std.Usize) :
+  Result Bool
   := do
-  if «open»
-  then
-    let b ← hub.partition_intake.PartitionIntake.has_started self
-    if b
-    then
-      if buffered >= self.buffer_size
-      then ok hub.partition_admission.PartitionAdmission.Refuse
-      else
-        if attached = 0#usize
-        then ok hub.partition_admission.PartitionAdmission.Wait
-        else ok hub.partition_admission.PartitionAdmission.Route
-    else ok hub.partition_admission.PartitionAdmission.Refuse
-  else ok hub.partition_admission.PartitionAdmission.Refuse
-
-/-- [fraktor_stream_kernel_domain::hub::partition_route::{fraktor_stream_kernel_domain::hub::partition_route::PartitionRoute}::judge]:
-    Source: 'crates/stream/kernel-domain/src/hub/partition_route.rs', lines 36:2-43:3
-    Visibility: public -/
-def hub.partition_route.PartitionRoute.judge
-  (chosen : Option Std.Usize) (offered : Bool) (attached : Bool) :
-  Result hub.partition_route.PartitionRoute
-  := do
-  match chosen with
-  | none => ok hub.partition_route.PartitionRoute.Discard
-  | some id =>
-    if offered
-    then
-      if attached
-      then ok (hub.partition_route.PartitionRoute.Deliver id)
-      else ok hub.partition_route.PartitionRoute.Discard
-    else ok (hub.partition_route.PartitionRoute.Unknown id)
+  let i ← self.buffer_size / 2#usize
+  let i1 ← self.buffer_size % 2#usize
+  let i2 ← i + i1
+  ok (buffered = i2)
 
 /-- [fraktor_stream_kernel_domain::hub::producer_demand::{fraktor_stream_kernel_domain::hub::producer_demand::ProducerDemand}::new]:
     Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 28:2-30:3

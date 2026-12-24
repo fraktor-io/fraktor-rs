@@ -17,15 +17,11 @@
 //! Pure judgments of the stream hubs (`Hub.scala`, #2470, #2471).
 
 mod demand_signal;
-mod partition_admission;
 mod partition_intake;
-mod partition_route;
 mod producer_demand;
 
 pub use demand_signal::DemandSignal;
-pub use partition_admission::PartitionAdmission;
 pub use partition_intake::PartitionIntake;
-pub use partition_route::PartitionRoute;
 pub use producer_demand::ProducerDemand;
 
 #[cfg(test)]

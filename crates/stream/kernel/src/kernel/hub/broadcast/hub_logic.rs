@@ -21,13 +21,12 @@ use alloc::boxed::Box;
 use super::{
   consumer_event::ConsumerEvent,
   consumer_wheel::ConsumerWheel,
-  hub_consumer::HubConsumer,
   hub_event::HubEvent,
-  hub_shared::HubShared,
-  ring::{Ring, RingSlot, FIRST_OFFSET},
+  ring::{Ring, RingSlot, SharedRing, FIRST_OFFSET},
 };
 use crate::kernel::{
   error::{StreamDetachedError, StreamError},
+  hub::hub_consumer::HubConsumer,
   operators::{lazy_future_unfold::DetachedTask, SharedCore},
   shape::InletId,
   stage::{InHandler, StageContext, StageLogic},
@@ -52,7 +51,7 @@ impl HubSettings {
 
 struct HubCore<T> {
   settings: HubSettings,
-  shared: Arc<HubShared<T>>,
+  shared: Arc<SharedRing<T>>,
   ring: Arc<Ring<T>>,
   wheel: ConsumerWheel,
   active_consumers: usize,
@@ -62,9 +61,9 @@ struct HubCore<T> {
 }
 
 /// Installs the hub on `logic` and returns what its sources share with it.
-pub(super) fn install<T: Send + Sync + 'static>(logic: &mut StageLogic, settings: HubSettings) -> Arc<HubShared<T>> {
+pub(super) fn install<T: Send + Sync + 'static>(logic: &mut StageLogic, settings: HubSettings) -> Arc<SharedRing<T>> {
   let ring = Arc::new(Ring::new(settings.buffer_size));
-  let shared = Arc::new(HubShared::new(ring.clone()));
+  let shared = Arc::new(SharedRing::new(ring.clone()));
   let core = SharedCore::new(
     HubCore {
       settings,
@@ -170,7 +169,7 @@ impl<T: Send + Sync + 'static> HubCore<T> {
 
   /// Lets `consumer` read from the head on. A consumer that stopped before it heard of that cannot
   /// unregister itself, so the hub does it.
-  fn attach(&mut self, consumer: HubConsumer) {
+  fn attach(&mut self, consumer: HubConsumer<ConsumerEvent>) {
     let (id, start_from) = (consumer.id, self.head);
     let callback = consumer.callback.clone();
     self.active_consumers += 1;

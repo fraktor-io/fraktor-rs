@@ -21,7 +21,14 @@ use core::mem;
 
 use portable_atomic::{AtomicU32, Ordering};
 
-use crate::kernel::sync::{Arc, LockCell};
+use super::{consumer_event::ConsumerEvent, hub_event::HubEvent};
+use crate::kernel::{
+  hub::hub_shared::HubShared,
+  sync::{Arc, LockCell},
+};
+
+/// What a hub shares with its sources.
+pub(super) type SharedRing<T> = HubShared<Ring<T>, ConsumerEvent, HubEvent>;
 
 /// The last offset before the counter overflows, so that a mistake with the overflow shows at once.
 pub(super) const FIRST_OFFSET: u32 = u32::MAX;

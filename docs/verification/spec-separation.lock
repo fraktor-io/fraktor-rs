@@ -379,7 +379,6 @@ crates/stream/kernel/specs/graph_dsl_async_islands.qnt
 crates/stream/kernel/specs/graph_dsl_topology.qnt
 crates/stream/kernel/specs/graph_interpreter.qnt
 crates/stream/kernel/specs/graph_interpreter_abort.qnt
-crates/stream/kernel/specs/hub.qnt
 crates/stream/kernel/specs/io_compression.qnt
 crates/stream/kernel/specs/io_file.qnt
 crates/stream/kernel/specs/io_framing.qnt
