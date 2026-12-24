@@ -3617,14 +3617,21 @@ impl SharedTables {
   /// so that its name is free again (`ActorRefProvider.scala:752-762`,
   /// `dungeon/Children.scala:322-335`).
   pub(super) fn abort_rejected_router_head(&self, head: &ActorRef, parent: Option<&ActorRef>) {
+    if !self.is_local(head) {
+      return;
+    }
     let Some(node) = head.actor_node() else {
       return;
     };
     if !node.claim_inactive() {
       return;
     }
+    // Keep `active_in_branch` decrement and `orphaned_stopping` pruning
+    // unwind-safe once `claim_inactive` succeeds.
+    let active_guard = ActiveBranchGuard { shared: self, branch: node.branch(), key: head.key() };
     let Some(mailbox) = head.mailbox_endpoint() else {
-      self.branch_hub(node.branch()).dec_active();
+      drop(active_guard);
+      self.check_guardian_branch_progress();
       return;
     };
     if let Some(pool) = node.take_deferred_pool() {
@@ -3644,21 +3651,14 @@ impl SharedTables {
       self.unwatch_watched_actors(&mut cell);
     }
     let (children, leftover_fn_refs) = node.children().clear_on_terminate();
-    drop(leftover_fn_refs);
-    for routee in children {
-      if Self::has_started(&routee) {
-        self.stop(&routee);
-      } else {
-        self.abort_unstarted_child(&routee);
-      }
-    }
+    self.teardown_leftover_children(children, leftover_fn_refs);
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
       self.route_drained_system_message(message, head.clone());
     }
     Self::wake_teammate(mailbox);
     self.publish_envelopes_to_dead_letters(drain.messages, head);
     self.run_termination_callbacks(head);
-    self.branch_hub(node.branch()).dec_active();
+    drop(active_guard);
     self.check_guardian_branch_progress();
   }
 
