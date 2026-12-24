@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The settings of one persistence plugin.
+
+use alloc::{
+  boxed::Box,
+  string::{String, ToString},
+};
+use core::{any::type_name, fmt};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{extension::ExtensionError, Props},
+  dispatch::DEFAULT_DISPATCHER_ID,
+  sync::Arc,
+};
+
+use crate::adapter::EventAdapterSettings;
+
+type PluginFactory = dyn Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync;
+
+/// What the configuration of a journal or a snapshot store holds below the path
+/// of the plugin.
+///
+/// A Rust program has no class loader, so a factory stands where the
+/// configuration of Pekko names the class of the plugin actor. What only one
+/// plugin knows belongs to its factory.
+#[derive(Clone)]
+pub struct PluginSettings {
+  create: Arc<PluginFactory>,
+  factory_name: &'static str,
+  dispatcher: String,
+  event_adapters: EventAdapterSettings,
+}
+
+impl PluginSettings {
+  /// Creates the settings of a plugin whose actor runs on the default
+  /// dispatcher and that has no event adapters.
+  ///
+  /// `create` describes the actor of the plugin. Like the constructor of a
+  /// plugin in Pekko (`Persistence.scala:405-419`), it gets the settings of the
+  /// plugin and the path that they are stored under.
+  pub fn new<F>(create: F) -> Self
+  where
+    F: Fn(&Self, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static,
+  {
+    Self {
+      create: Arc::from(Box::new(create) as Box<PluginFactory>),
+      factory_name: type_name::<F>(),
+      dispatcher: DEFAULT_DISPATCHER_ID.to_string(),
+      event_adapters: EventAdapterSettings::new(),
+    }
+  }
+
+  /// Runs the plugin on the dispatcher called `dispatcher`, as
+  /// `plugin-dispatcher` does.
+  #[must_use]
+  pub fn with_dispatcher(mut self, dispatcher: &str) -> Self {
+    self.dispatcher = dispatcher.to_string();
+    self
+  }
+
+  /// Uses `event_adapters` for the events of a journal.
+  #[must_use]
+  pub fn with_event_adapters(mut self, event_adapters: EventAdapterSettings) -> Self {
+    self.event_adapters = event_adapters;
+    self
+  }
+
+  pub(super) const fn event_adapters(&self) -> &EventAdapterSettings {
+    &self.event_adapters
+  }
+
+  pub(super) const fn factory_name(&self) -> &'static str {
+    self.factory_name
+  }
+
+  pub(super) fn props(&self, config_path: &str) -> Result<Props, ExtensionError> {
+    Ok((self.create)(self, config_path)?.with_dispatcher(&self.dispatcher))
+  }
+}
+
+impl fmt::Debug for PluginSettings {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter
+      .debug_struct("PluginSettings")
+      .field("factory", &self.factory_name)
+      .field("dispatcher", &self.dispatcher)
+      .field("event_adapters", &self.event_adapters)
+      .finish()
+  }
+}

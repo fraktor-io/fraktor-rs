@@ -530,9 +530,11 @@ name = "fraktor-persistence-kernel"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor",
+ "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
  "fraktor-persistence-domain",
  "fraktor-persistence-port",
+ "fraktor-testkit",
  "quint-connect",
  "serde",
  "serde_json",

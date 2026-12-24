@@ -27,7 +27,7 @@ use std::{
 };
 
 use quint_connect::{
-  runner::{run_test, Config as Replay, TestConfig},
+  runner::{run_test, Config as Replay, RunConfig, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
@@ -148,12 +148,58 @@ where
     gen_config: TestConfig { spec: spec.into(), main: None, test: run.into(), max_samples: Some(1), seed: SEED.into() },
   };
   let result = run_test(Observed { driver, progress: Rc::clone(&progress) }, config);
-  let divergence = progress.divergence.take();
-  match (result, divergence) {
+  verdict(run, &progress, result)
+}
+
+fn verdict(run: &str, progress: &Progress, result: QuintResult) -> Result<usize, String> {
+  match (result, progress.divergence.take()) {
     | (Ok(()), None) => Ok(progress.steps.get()),
     | (Err(_), Some(divergence)) => Err(format!("{run} {divergence}")),
     | (result, _) => panic!("{run}: the replay stopped without a divergence: {result:?}"),
   }
+}
+
+/// Random walks through one step relation of a spec, from its `init`.
+pub(crate) struct Walks<'a> {
+  /// What a copy of the spec reads differently.
+  pub(crate) edits: &'a [(&'a str, &'a str)],
+  /// An action, or an expression of actions.
+  pub(crate) step: &'a str,
+  pub(crate) count: usize,
+  pub(crate) steps: usize,
+}
+
+/// Replays `walks` over `driver` and returns their number of states, or the first divergence.
+pub(crate) fn run_mbt<D>(spec: &str, walks: &Walks<'_>, driver: D) -> Result<usize, String>
+where
+  D: Driver,
+  D::State: Serialize + DeserializeOwned,
+{
+  let source = fs::read_to_string(spec).expect("read the spec");
+  let copy = SpecCopy::new(spec, "walks", &edited(spec, &source, walks.edits));
+  let progress = Rc::new(Progress::default());
+  let config = Replay {
+    test_name: walks.step.into(),
+    gen_config: RunConfig {
+      spec: copy.path().into(),
+      main: None,
+      init: None,
+      step: Some(walks.step.into()),
+      max_samples: Some(walks.count),
+      max_steps: Some(walks.steps),
+      seed: SEED.into(),
+    },
+  };
+  let result = run_test(Observed { driver, progress: Rc::clone(&progress) }, config);
+  verdict(walks.step, &progress, result)
+}
+
+/// `source` of `spec` with each of `edits` made, which has to name one place.
+fn edited(spec: &str, source: &str, edits: &[(&str, &str)]) -> String {
+  edits.iter().fold(source.to_owned(), |edited, (before, after)| {
+    assert_eq!(edited.matches(before).count(), 1, "`{before}` names one place in {spec}");
+    edited.replacen(before, after, 1)
+  })
 }
 
 /// Asserts that the production code follows each run, given with its number of states.
@@ -182,11 +228,7 @@ where
   for Mutant { name, run, edits, violates: (term, action), diverges } in mutants {
     let unmutated = replay(unexpecting.path(), run, driver());
     assert!(unmutated.is_ok(), "{name}: {run} diverges without the mutation: {unmutated:?}");
-    let mut edited = source.clone();
-    for (before, after) in *edits {
-      assert_eq!(edited.matches(before).count(), 1, "{name}: `{before}` names one place in {spec}");
-      edited = edited.replacen(before, after, 1);
-    }
+    let edited = edited(spec, &source, edits);
     let broken = SpecCopy::new(spec, name, &edited);
     let by_invariant = broken.violation("invariant").unwrap_or_else(|| panic!("{name}: the invariant holds"));
     let by_term = broken.violation(term).unwrap_or_else(|| panic!("{name}: {term} holds"));
