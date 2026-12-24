@@ -15,7 +15,7 @@ requirements:
 - id: SRS-SHB-001
   parent: SRS-SHB-000
   title: MergeHub の生産者の受け入れと排水
-  description: 新しい生産者を排水中・停止後・総バッファ満杯では受け入れず、消費者が止まれば登録待ちを含む生産者を取り消し、排水は空になってから完了すること。
+  description: 新しい生産者を排水中・停止後・総バッファ満杯では受け入れず、生産者は登録の処理を待たずに送り始め、消費者が止まれば登録待ちを含む生産者を取り消し、排水は空になってから完了すること。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:227-362

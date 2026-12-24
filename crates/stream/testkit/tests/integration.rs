@@ -86,6 +86,8 @@ mod lifecycle_interpreter_spec;
 mod linear_traversal_builder_spec;
 mod materializer_state_spec;
 mod materializer_with_attributes_spec;
+mod merge_hub_release_spec;
+mod merge_hub_spec;
 mod resizable_multi_reader_ring_buffer_spec;
 mod retry_flow_spec;
 mod reverse_arrow_spec;

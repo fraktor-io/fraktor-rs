@@ -1256,6 +1256,8 @@ pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Unzip::new() -
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Zip::new() -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipLatest::new(eager_complete: bool) -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::id(&self) -> usize	stream-hub
+pub const fn fraktor_stream_kernel::kernel::hub::merge::MergeHub::with_draining(self) -> DrainingMergeHub<T>	stream-merge-hub
+pub const fn fraktor_stream_kernel::kernel::hub::merge::ProducerFailed::cause(&self) -> &StreamError	stream-merge-hub
 pub const fn fraktor_stream_kernel::kernel::interpreter::Connection::has_any_payload(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::interpreter::Connection::has_available_element(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::interpreter::Connection::in_owner(&self) -> Option<(usize, usize)>	gap-stream-runtime
@@ -1568,14 +1570,16 @@ pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::add_availabl
 pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::offer(self, available: bool, priority: u64) -> PriorityPick	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::start(random: u64, total: u64) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::graph_ops::WireTapBranch::controls_upstream(self) -> bool	stream-wire-tap-branch-decision
+pub const fn fraktor_stream_kernel_domain::hub::DemandSignal::new(buffer_size: usize) -> Option<Self>	stream-merge-hub
+pub const fn fraktor_stream_kernel_domain::hub::DemandSignal::on_element(self) -> (Self, Option<usize>)	stream-merge-hub
 pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::admit(self, open: bool, buffered: usize, attached: usize) -> PartitionAdmission	stream-hub
 pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::new(start_after: usize, buffer_size: usize) -> Option<Self>	stream-hub
 pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::on_registrations(self, attached: usize) -> Self	stream-hub
 pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::releases_waiting(self, attached: usize) -> bool	stream-hub
 pub const fn fraktor_stream_kernel_domain::hub::PartitionRoute::judge(chosen: Option<usize>, offered: bool, attached: bool) -> Self	stream-hub
-pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::new(buffer_size: usize) -> Option<Self>	stream-hub
-pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::on_read(self) -> Self	stream-hub
-pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::take_one(self) -> Option<Self>	stream-hub
+pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::add(self, more: usize) -> Self	stream-merge-hub
+pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::new(buffer_size: usize) -> Self	stream-merge-hub
+pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::take_one(self) -> Option<Self>	stream-merge-hub
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::abort(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::new(chase_limit: u32, events_remaining: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::try_consume(self) -> Option<Self>	gap-stream-domain
@@ -5927,17 +5931,6 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::try_new(ou
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::with_eager_cancel(mut self, eager_cancel: bool) -> Self	stream-fanout-routing-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-fanout-routing-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipAll::new(this_elem: A, that_elem: B) -> Self	stream-zip-unzip-alignment
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::buffered(&self) -> usize	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::cancel(&self)	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::drain_and_complete(&self)	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::is_stopped(&self) -> bool	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::new(per_producer_buffer_size: usize, max_total_buffer_size: usize) -> Self	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::process_registration(&self) -> bool	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::producer(&self) -> MergeHubProducer<T>	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHub::pull(&self) -> HubPoll<T>	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHubProducer::finish(&self)	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHubProducer::push(&self, element: T) -> Result<(), T>	stream-hub
-pub fn fraktor_stream_kernel::kernel::hub::MergeHubProducer::status(&self) -> HubPeerStatus	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::buffered(&self) -> usize	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::complete(&mut self)	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHub::fail(&mut self, error: StreamError)	stream-hub
@@ -5954,6 +5947,9 @@ pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::status(&self) -
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubSource::register(&self) -> PartitionHubConsumer<T>	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::new(buffer_size: usize) -> Result<Self, StreamError>	stream-broadcast-hub
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::starting_after(consumers: usize, buffer_size: usize) -> Result<Self, StreamError>	stream-broadcast-hub
+pub fn fraktor_stream_kernel::kernel::hub::merge::DrainingControl::drain_and_complete(&self)	stream-merge-hub
+pub fn fraktor_stream_kernel::kernel::hub::merge::MergeHub::new(per_producer_buffer_size: usize) -> Result<Self, StreamError>	stream-merge-hub
+pub fn fraktor_stream_kernel::kernel::hub::merge::MergeHub::with_max_total_buffer(per_producer_buffer_size: usize, max_total_buffer_size: usize) -> Result<Self, StreamError>	stream-merge-hub
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_all(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_delivered_slot(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::deliver_slot(&mut self)	gap-stream-runtime
@@ -9235,6 +9231,7 @@ pub mod fraktor_stream_kernel::kernel::graph_ops::junction	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops::zip_unzip	namespace
 pub mod fraktor_stream_kernel::kernel::hub	namespace
 pub mod fraktor_stream_kernel::kernel::hub::broadcast	namespace
+pub mod fraktor_stream_kernel::kernel::hub::merge	namespace
 pub mod fraktor_stream_kernel::kernel::interpreter	namespace
 pub mod fraktor_stream_kernel::kernel::io	namespace
 pub mod fraktor_stream_kernel::kernel::io::input_stream_sink	stream-converter-input-sink
@@ -10121,6 +10118,7 @@ pub struct fraktor_stream_kernel::kernel::error::BufferOverflowError	gap-stream-
 pub struct fraktor_stream_kernel::kernel::error::MessageStreamError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::NeverMaterializedError	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::error::NoMoreElementsNeededError	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::error::NormalShutdownError	stream-merge-hub
 pub struct fraktor_stream_kernel::kernel::error::SpecViolationError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::StreamDetachedError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::StreamError	gap-stream-runtime
@@ -10181,13 +10179,16 @@ pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Unzip<A, B>	stre
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Zip<A, B>	stream-zip-unzip-alignment
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipAll<A, B>	stream-zip-unzip-alignment
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipLatest<A, B>	stream-zip-unzip-alignment
-pub struct fraktor_stream_kernel::kernel::hub::MergeHub<T>	stream-hub
-pub struct fraktor_stream_kernel::kernel::hub::MergeHubProducer<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::PartitionHub<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::PartitionHubConsumer<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::PartitionHubSource<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub<T>	stream-broadcast-hub
 pub struct fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHubSource<T>	stream-broadcast-hub
+pub struct fraktor_stream_kernel::kernel::hub::merge::DrainingControl	stream-merge-hub
+pub struct fraktor_stream_kernel::kernel::hub::merge::DrainingMergeHub<T>	stream-merge-hub
+pub struct fraktor_stream_kernel::kernel::hub::merge::MergeHub<T>	stream-merge-hub
+pub struct fraktor_stream_kernel::kernel::hub::merge::MergeHubSink<T>	stream-merge-hub
+pub struct fraktor_stream_kernel::kernel::hub::merge::ProducerFailed	stream-merge-hub
 pub struct fraktor_stream_kernel::kernel::interpreter::Connection	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::GraphInterpreter	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot	gap-stream-runtime
@@ -10341,8 +10342,9 @@ pub struct fraktor_stream_kernel_domain::graph_ops::PartitionDownstreams	gap-str
 pub struct fraktor_stream_kernel_domain::graph_ops::PortBounds	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel_domain::graph_ops::PortSlot	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::graph_ops::PriorityDraw	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::hub::DemandSignal	stream-merge-hub
 pub struct fraktor_stream_kernel_domain::hub::PartitionIntake	stream-hub
-pub struct fraktor_stream_kernel_domain::hub::ProducerDemand	stream-hub
+pub struct fraktor_stream_kernel_domain::hub::ProducerDemand	stream-merge-hub
 pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
 pub struct fraktor_stream_kernel_domain::interpreter::EventBudget	gap-stream-domain

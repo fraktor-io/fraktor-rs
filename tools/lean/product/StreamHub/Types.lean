@@ -20,6 +20,13 @@ set_option maxRecDepth 2048
 
 namespace fraktor_stream_kernel_domain
 
+/-- [fraktor_stream_kernel_domain::hub::demand_signal::DemandSignal]
+    Source: 'crates/stream/kernel-domain/src/hub/demand_signal.rs', lines 21:0-24:1
+    Visibility: public -/
+structure hub.demand_signal.DemandSignal where
+  threshold : Std.Usize
+  until_next : Std.Usize
+
 /-- [fraktor_stream_kernel_domain::hub::partition_admission::PartitionAdmission]
     Source: 'crates/stream/kernel-domain/src/hub/partition_admission.rs', lines 21:0-28:1
     Visibility: public -/
@@ -47,11 +54,9 @@ inductive hub.partition_route.PartitionRoute where
 | Unknown : Std.Usize → hub.partition_route.PartitionRoute
 
 /-- [fraktor_stream_kernel_domain::hub::producer_demand::ProducerDemand]
-    Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 21:0-25:1
+    Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 21:0-23:1
     Visibility: public -/
 structure hub.producer_demand.ProducerDemand where
-  buffer_size : Std.Usize
   remaining : Std.Usize
-  until_next_signal : Std.Usize
 
 end fraktor_stream_kernel_domain

@@ -1,8 +1,8 @@
 {
   "issue": 2473,
   "behavior": "A producer whose handle is dropped without cleanup leaves its hub, so draining completes after its buffered elements have been read.",
-  "spec": "crates/stream/kernel/specs/hub.qnt",
-  "module": "hub",
-  "run": "mergeVanishedActiveProducerTest",
-  "replay": "stream-hub"
+  "spec": "crates/stream/bundle/specs/merge_hub_internals.qnt",
+  "module": "merge_hub_internals",
+  "run": "producersComeAndGoTest",
+  "replay": "stream-merge-hub"
 }

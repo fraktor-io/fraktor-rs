@@ -20,26 +20,20 @@
 //! message between them is handled. Then a step of the hub in the spec shows one thing that the hub
 //! has really done, and at rest everything is shown that is left.
 
-use std::{
-  collections::BTreeSet,
-  sync::{Arc, Mutex, MutexGuard},
-};
+use std::collections::BTreeSet;
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  interpreter::{Connection, GraphInterpreter},
   operators::{SinkStage, SourceStage},
-  shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, MaterializationEnv, StageContext, StageLogic},
 };
 use serde::Deserialize;
 
-use super::replay::{Observation, Picks};
-
-const IN: InletId = InletId::new(0);
-const OUT: OutletId = OutletId::new(0);
-const EVENTS: usize = 1_000;
+use super::{
+  island::{Island, Peer, IN, OUT},
+  replay::{Observation, Picks},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
@@ -75,89 +69,6 @@ impl Observation for Seen {
       ("stopped", self.stopped != other.stopped),
     ];
     parts.into_iter().filter(|(_, differs)| *differs).map(|(name, _)| name).collect()
-  }
-}
-
-/// What the producer or the downstream of a consumer has really seen.
-#[derive(Default)]
-struct Received {
-  asked: bool,
-  cancelled: bool,
-  wanted: usize,
-  got: Vec<i64>,
-  /// Whether the stream failed, once it has ended.
-  end: Option<bool>,
-}
-
-#[derive(Clone, Default)]
-struct Peer(Arc<Mutex<Received>>);
-
-impl Peer {
-  fn events(&self) -> MutexGuard<'_, Received> {
-    self.0.lock().expect("events")
-  }
-}
-
-impl OutHandler for Peer {
-  fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.events().asked = true;
-    Ok(())
-  }
-
-  fn on_downstream_finish(
-    &mut self,
-    _cx: &mut StageContext<'_>,
-    _cause: Option<StreamError>,
-  ) -> Result<(), StreamError> {
-    self.events().cancelled = true;
-    Ok(())
-  }
-}
-
-impl InHandler for Peer {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element = cx.grab(IN)?;
-    let mut events = self.events();
-    events.got.push(element);
-    if events.wanted > events.got.len() {
-      cx.pull(IN).map_err(StreamError::from_protocol)?;
-    }
-    Ok(())
-  }
-
-  fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.events().end = Some(false);
-    Ok(())
-  }
-
-  fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, _error: StreamError) -> Result<(), StreamError> {
-    self.events().end = Some(true);
-    Ok(())
-  }
-}
-
-/// The stage of a hub or of a consumer, and the stage of its user.
-struct Island {
-  interpreter: GraphInterpreter,
-  user: usize,
-  peer: Peer,
-}
-
-impl Island {
-  fn start(stages: Vec<StageLogic>, user: usize, peer: Peer) -> Self {
-    let mut interpreter = GraphInterpreter::new(stages, vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
-    interpreter.init();
-    interpreter.execute(EVENTS);
-    Self { interpreter, user, peer }
-  }
-
-  fn act(&mut self, action: impl FnOnce(&mut StageContext<'_>)) {
-    self.interpreter.with_stage_context(self.user, action).expect("the user of the stage is there");
-    self.interpreter.execute(EVENTS);
-  }
-
-  fn stop(&mut self) {
-    self.interpreter.try_abort(StreamError::from_message("the replay stops the stream"));
   }
 }
 
@@ -223,7 +134,7 @@ impl<S: SourceStage> Audience<S> {
   fn run(&mut self) {
     loop {
       let islands = self.consumers.iter_mut().map(|consumer| &mut consumer.island).chain([&mut self.hub]);
-      let handled: usize = islands.map(|island| island.interpreter.run_async_inputs(EVENTS, EVENTS)).sum();
+      let handled: usize = islands.map(|island| island.handle_messages()).sum();
       if handled == 0 {
         return;
       }

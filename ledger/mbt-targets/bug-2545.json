@@ -1,0 +1,18 @@
+{
+  "issue": 2545,
+  "behavior": "A new MergeHub producer registers itself in the queue of its elements and asks its upstream at once, for as many elements as its buffer holds, before the hub has read anything",
+  "spec": "crates/stream/bundle/specs/merge_hub_internals.qnt",
+  "module": "merge_hub_internals",
+  "run": "sendsBeforeTheHubReadsTest",
+  "replay": "stream-merge-hub",
+  "evidence": {
+    "operation": "Run a producer with a buffer of two elements on the sink of a hub that has not started, give two elements, then start the hub and ask it for one",
+    "observation": "The producer is asked twice before the hub starts, and the consumer gets the first element with its first request",
+    "pending": {
+      "quint": "Locally, quint test passes the 12 runs and the 11 broken versions. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "The positive replay has not run locally. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative control bugAsksAfterRegistrationTest (stream-merge-hub-mutants) names the step and the field in which the broken version differs. It has not run locally. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "The old MergeHub had no stages to replay the run on. The contract test known_defect_2545_a_merge_hub_does_not_take_producers_on_by_itself showed the defect on it. There is no CI record of it"
+    }
+  }
+}

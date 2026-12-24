@@ -137,7 +137,8 @@ negative_control_runs:
   merge_hub_contract::deliverBugUnaskedTest:
     ears_ids: [EARS-SMH-002]
     breaks: [merge_hub_contract::invariant]
-    mbt_excluded_reason: "The consumer of fraktor's hub pulls, so nothing comes unasked. So quint test alone checks this."
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
   merge_hub_contract::askBugWithoutRoomTest:
     ears_ids: [EARS-SMH-003]
     breaks: [merge_hub_contract::invariant]

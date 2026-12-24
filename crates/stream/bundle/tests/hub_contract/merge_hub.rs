@@ -16,15 +16,27 @@
 
 //! Replays `merge_hub_contract.qnt` against a MergeHub.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  mem::take,
+};
 
-use fraktor_stream_kernel::kernel::hub::{HubPeerStatus, HubPoll, MergeHub, MergeHubProducer};
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  hub::merge::{DrainingControl, MergeHub, MergeHubSink},
+  operators::{SinkStage, SourceStage},
+  stage::{CreateContext, MaterializationEnv, StageLogic},
+};
 use quint_connect::{runner::run_test, Config, Driver, Result, Step};
 use serde::Deserialize;
 
-use super::replay::{
-  assert_each_is_caught, observed, Broken, Compared, Defect, Observation, Outcome, Picks, Replay, SharedLog, Stage,
-  Walks, AT_REST,
+use super::{
+  island::{Island, Peer, IN, OUT},
+  replay::{
+    assert_each_is_caught, observed, Broken, Compared, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks,
+    AT_REST,
+  },
 };
 
 /// The `nth` element of the producer `from`.
@@ -65,129 +77,141 @@ impl Observation for Seen {
 }
 
 struct Producer {
-  /// Dropped when the producer fails.
-  handle: Option<MergeHubProducer<Element>>,
+  island: Island,
+  /// Tells its elements from those of the others.
+  number: i64,
   given: i64,
-  finished: bool,
 }
 
+/// Elements of a producer are `PER_PRODUCER * number + nth`.
+const PER_PRODUCER: i64 = 1_000;
+
+/// A hub with its consumer, and its producers.
+///
+/// Each of them runs on an interpreter of its own. After an action of a user, every message between
+/// them is handled. Then a step of the hub in the spec shows one thing that the hub has really done,
+/// and at rest everything is shown that is left.
 struct Merge {
-  /// Dropped when somebody stops the hub.
-  hub: Option<MergeHub<Element>>,
-  takes_producers_on: bool,
+  hub: Island,
+  sink: MergeHubSink<i64>,
+  control: DrainingControl,
   producers: BTreeMap<String, Producer>,
-  wanted: usize,
-  consumer_is_there: bool,
   seen: Seen,
 }
 
 impl Merge {
-  fn new(per_producer: usize, total: usize, takes_producers_on: bool) -> Self {
-    Self {
-      hub: Some(MergeHub::new(per_producer, total)),
-      takes_producers_on,
-      producers: BTreeMap::new(),
-      wanted: 0,
-      consumer_is_there: true,
-      seen: Seen::default(),
+  fn new(per_producer: usize, total: usize) -> Self {
+    let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
+    let hub = MergeHub::with_max_total_buffer(per_producer, total).expect("a valid buffer size").with_draining();
+    let (logic, (sink, control)) =
+      hub.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a hub");
+    let peer = Peer::default();
+    let mut consumer = StageLogic::new(vec![0], vec![]);
+    consumer.set_in_handler(0, Box::new(peer.clone()));
+    let hub = Island::start(vec![logic, consumer], 1, peer);
+    Self { hub, sink, control, producers: BTreeMap::new(), seen: Seen::default() }
+  }
+
+  /// Handles messages until none is left.
+  fn run(&mut self) {
+    loop {
+      let islands = self.producers.values_mut().map(|producer| &mut producer.island).chain([&mut self.hub]);
+      let handled: usize = islands.map(Island::handle_messages).sum();
+      if handled == 0 {
+        return;
+      }
     }
   }
 
   fn join(&mut self, name: String) {
-    // Without the hub there is nothing left to join.
-    let handle = self.hub.as_ref().map(MergeHub::producer);
-    self.producers.insert(name, Producer { handle, given: 0, finished: false });
+    let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
+    let (logic, _) =
+      self.sink.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a producer");
+    let peer = Peer::default();
+    let mut upstream = StageLogic::new(vec![], vec![0]);
+    upstream.set_out_handler(0, Box::new(peer.clone()));
+    let number = self.producers.len() as i64;
+    self.producers.insert(name, Producer { island: Island::start(vec![upstream, logic], 0, peer), number, given: 0 });
   }
 
-  /// Lets the operator of the hub look for new producers, and this one for the answer.
-  fn decide(&mut self, name: &str) {
-    self.process_registrations();
-    self.look_at_hub(name);
-    if self.status_of(name).is_some_and(|status| matches!(status, HubPeerStatus::Active)) {
+  fn ask(&mut self, more: usize) {
+    self.hub.peer.events().wanted += more;
+    if more > 0 {
+      self.hub.act(|cx| {
+        if !cx.has_been_pulled(IN) {
+          cx.pull(IN).expect("an open stream");
+        }
+      });
+    }
+  }
+
+  fn producer(&mut self, name: &str) -> &mut Producer {
+    self.producers.get_mut(name).expect("the producer has joined")
+  }
+
+  /// A producer gives nothing that it has not been asked for.
+  fn give(&mut self, name: &str) {
+    self.seen.asking.remove(name);
+    let producer = self.producer(name);
+    let was_asked = take(&mut producer.island.peer.events().asked);
+    if was_asked {
+      let element = PER_PRODUCER * producer.number + producer.given;
+      producer.given += 1;
+      producer.island.act(|cx| cx.push(OUT, element).expect("the hub has asked"));
+    }
+  }
+
+  fn finish(&mut self, name: &str, failure: Option<StreamError>) {
+    self.seen.asking.remove(name);
+    let island = &mut self.producer(name).island;
+    // A broken spec may let a producer end that the hub has already cancelled.
+    if island.peer.events().cancelled {
+      return;
+    }
+    island.act(|cx| match failure {
+      | Some(error) => cx.fail(OUT, error),
+      | None => cx.complete(OUT),
+    });
+    island.peer.events().asked = false;
+  }
+
+  /// Shows whether the hub asks this producer or has cancelled it.
+  fn show_producer(&mut self, name: &str) {
+    let events = self.producers[name].island.peer.events();
+    if events.cancelled {
+      self.seen.asking.remove(name);
+      self.seen.cancelled.insert(name.to_owned());
+    } else if events.asked {
       self.seen.asking.insert(name.to_owned());
     }
   }
 
-  fn process_registrations(&self) {
-    while self.takes_producers_on && self.hub.as_ref().is_some_and(MergeHub::process_registration) {}
+  /// Shows the next element that the consumer has got, if there is one.
+  fn show_element(&mut self) -> bool {
+    let Some(&element) = self.hub.peer.events().got.get(self.seen.received.len()) else {
+      return false;
+    };
+    let from = self.producers.iter().find(|(_, producer)| producer.number == element / PER_PRODUCER);
+    let from = from.expect("a producer that has joined").0.clone();
+    self.seen.received.push(Element { from, nth: element % PER_PRODUCER });
+    true
   }
 
-  fn status_of(&self, name: &str) -> Option<HubPeerStatus> {
-    self.producers[name].handle.as_ref().map(MergeHubProducer::status)
-  }
-
-  /// A producer that has not finished sees whether the hub has cancelled it.
-  fn look_at_hub(&mut self, name: &str) {
-    if self.producers[name].finished {
-      return;
-    }
-    if self.status_of(name).is_none_or(|status| matches!(status, HubPeerStatus::Completed | HubPeerStatus::Failed(_))) {
-      self.seen.asking.remove(name);
-      self.seen.cancelled.insert(name.to_owned());
-    }
-  }
-
-  /// Returns whether the hub has taken the next element of this producer.
-  fn push(&mut self, name: &str) -> bool {
-    let producer = self.producers.get_mut(name).expect("the producer has joined");
-    let element = Element { from: name.to_owned(), nth: producer.given };
-    let taken = producer.handle.as_ref().is_some_and(|handle| handle.push(element).is_ok());
-    producer.given += i64::from(taken);
-    taken
-  }
-
-  fn pull(&mut self) {
-    let Some(hub) = &self.hub else { return };
-    if !self.consumer_is_there || self.wanted == 0 {
-      return;
-    }
-    match hub.pull() {
-      | HubPoll::Element(element) => {
-        self.wanted -= 1;
-        self.seen.received.push(element);
-      },
-      | HubPoll::Empty => {},
-      | HubPoll::Completed => self.end(End::Completed),
-      | HubPoll::Failed(_) => self.end(End::Failed),
-    }
-  }
-
-  /// A consumer that is gone gets nothing any more.
-  fn look_after_leaving(&mut self) {
-    let Some(hub) = self.hub.as_ref().filter(|_| !self.consumer_is_there) else { return };
-    if let HubPoll::Element(element) = hub.pull() {
-      self.seen.received.push(element);
-    }
-  }
-
-  fn look_for_the_end(&mut self) {
-    if self.consumer_is_there && self.hub.as_ref().is_some_and(MergeHub::is_stopped) {
-      self.end(End::Completed);
-    }
-  }
-
-  fn end(&mut self, end: End) {
-    self.consumer_is_there = false;
-    self.seen.end = end;
-  }
-
-  fn finish(&mut self, name: &str) -> &mut Producer {
-    self.seen.asking.remove(name);
-    let producer = self.producers.get_mut(name).expect("the producer has joined");
-    producer.finished = true;
-    producer
+  fn show_end(&mut self) {
+    self.seen.end = match self.hub.peer.events().end {
+      | None => End::Open,
+      | Some(false) => End::Completed,
+      | Some(true) => End::Failed,
+    };
   }
 }
 
-struct MergeStage {
-  /// Whether somebody calls `process_registration`.
-  takes_producers_on: bool,
-  merge: Option<Merge>,
-}
+#[derive(Default)]
+struct MergeStage(Option<Merge>);
 
 impl MergeStage {
   fn merge(&mut self) -> &mut Merge {
-    self.merge.as_mut().expect("the walk has started")
+    self.0.as_mut().expect("the walk has started")
   }
 }
 
@@ -198,81 +222,52 @@ impl Stage for MergeStage {
     &["hubTakesOn", "hubRefuses", "hubAsks", "hubDelivers", "drainBegins", "hubCompletes", "hubCloses", "hubCancels"];
 
   fn start(&mut self, picks: Picks<'_>) {
-    let mut merge = Merge::new(picks.get("perProducer"), picks.get("total"), self.takes_producers_on);
+    let mut merge = Merge::new(picks.get("perProducer"), picks.get("total"));
     for name in picks.find::<BTreeSet<String>>("here").unwrap_or_default() {
       merge.join(name.clone());
-      merge.decide(&name);
+      merge.show_producer(&name);
     }
-    merge.wanted = picks.find("more").unwrap_or_default();
-    self.merge = Some(merge);
+    merge.ask(picks.find("more").unwrap_or_default());
+    merge.run();
+    self.0 = Some(merge);
   }
 
-  fn settle(&mut self, expected: &Seen) {
+  fn settle(&mut self, _expected: &Seen) {
     let merge = self.merge();
-    merge.process_registrations();
-    merge.pull();
-    merge.look_for_the_end();
-    merge.look_after_leaving();
+    while merge.show_element() {}
+    merge.show_end();
     let names: Vec<String> = merge.producers.keys().cloned().collect();
-    for name in names {
-      merge.look_at_hub(&name);
-      let is_there = !merge.producers[&name].finished && !merge.seen.cancelled.contains(&name);
-      if is_there && !expected.asking.contains(&name) && merge.push(&name) {
-        merge.seen.asking.insert(name);
-      }
-    }
+    names.iter().for_each(|name| merge.show_producer(name));
   }
 
   fn perform(&mut self, action: &str, picks: Picks<'_>) {
     let merge = self.merge();
     let name = || picks.get::<String>("p");
+    let failure = || StreamError::from_message("the replay lets this stream fail");
     match action {
-      | "hubTakesOn" | "hubRefuses" => merge.decide(&name()),
-      // The next element shows whether this is true.
-      | "hubAsks" => {
-        merge.seen.asking.insert(name());
-      },
-      | "hubDelivers" => merge.pull(),
-      // The call has done it, or the consumer by leaving.
+      // Nobody sees these.
       | "drainBegins" | "hubCloses" => {},
-      | "hubCompletes" => {
-        merge.pull();
-        merge.look_for_the_end();
+      | "hubTakesOn" | "hubRefuses" | "hubAsks" | "hubCancels" => merge.show_producer(&name()),
+      | "hubDelivers" => {
+        merge.show_element();
       },
-      | "hubCancels" => merge.look_at_hub(&name()),
+      | "hubCompletes" => merge.show_end(),
       | "producerJoins" => merge.join(name()),
-      | "producerGives" => {
-        // A hub that does not take the element has not asked for it.
-        if merge.push(&name()) {
-          merge.seen.asking.remove(&name());
-        }
-      },
-      | "producerCompletes" => {
-        if let Some(handle) = &merge.finish(&name()).handle {
-          handle.finish();
-        }
-      },
-      | "producerFails" => merge.finish(&name()).handle = None,
-      | "consumerAsks" => merge.wanted += picks.get::<usize>("more"),
-      | "consumerCancels" | "consumerFails" => {
-        merge.consumer_is_there = false;
-        merge.hub.as_ref().expect("nobody has stopped the hub").cancel();
-      },
-      | "hubIsStopped" => {
-        merge.consumer_is_there = false;
-        merge.hub = None;
-      },
-      | "drainIsCalled" => {
-        if let Some(hub) = &merge.hub {
-          hub.drain_and_complete();
-        }
-      },
+      | "producerGives" => merge.give(&name()),
+      | "producerCompletes" => merge.finish(&name(), None),
+      | "producerFails" => merge.finish(&name(), Some(failure())),
+      | "consumerAsks" => merge.ask(picks.get("more")),
+      | "consumerCancels" => merge.hub.act(|cx| cx.cancel(IN, None)),
+      | "consumerFails" => merge.hub.act(|cx| cx.cancel(IN, Some(failure()))),
+      | "hubIsStopped" => merge.hub.stop(),
+      | "drainIsCalled" => merge.control.drain_and_complete(),
       | other => panic!("no user performs `{other}`"),
     }
+    merge.run();
   }
 
   fn observation(&self) -> Seen {
-    self.merge.as_ref().expect("the walk has started").seen.clone()
+    self.0.as_ref().expect("the walk has started").seen.clone()
   }
 }
 
@@ -289,24 +284,12 @@ impl Driver for Replay<MergeStage> {
   }
 }
 
-const WALKS: Walks = Walks {
-  spec: "merge_hub_contract",
-  known: &[WAITS_FOR_A_PULL],
-  goes_into: None,
-  stopped: 50,
-  broken: None,
-  count: 1_000,
-  steps: 20,
-};
-
-fn replay_on(stage: fn() -> MergeStage, walks: Walks) -> Outcome<Seen> {
-  let log = SharedLog::default();
-  let replayed = walks.runs().try_for_each(|run| run_test(Replay::new(stage(), walks, &log), run));
-  Outcome::new(walks, replayed, &log)
-}
+const WALKS: Walks = Walks { spec: "merge_hub_contract", broken: None, count: 1_000, steps: 20 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
-  replay_on(|| MergeStage { takes_producers_on: true, merge: None }, walks)
+  let log = SharedLog::default();
+  let replayed = walks.runs().try_for_each(|run| run_test(Replay::new(MergeStage::default(), walks, &log), run));
+  Outcome::new(walks, replayed, &log)
 }
 
 #[test]
@@ -335,52 +318,27 @@ fn a_merge_hub_keeps_the_contract() {
   ]);
 }
 
-/// The hub takes no producer on until somebody calls `process_registration` (#2545). Pekko has no such
-/// call, so here nobody makes it.
-#[test]
-#[ignore = "requires the repository's pinned quint on PATH"]
-fn known_defect_2545_a_merge_hub_does_not_take_producers_on_by_itself() {
-  replay_on(|| MergeStage { takes_producers_on: false, merge: None }, WALKS)
-    .assert_divergence(&[("init", &["asking"]), ("hubTakesOn", &["asking"])]);
-}
-
-/// The drain ends a hub that nobody ever used only when the consumer pulls. Pekko ends it at once
-/// (Hub.scala:245-261).
-const WAITS_FOR_A_PULL: Defect =
-  Defect { met: "(s.draining and s.takenOn == Set() and not(consumerWaits(s)))", shown: &[("hubCompletes", &["end"])] };
-
-#[test]
-#[ignore = "requires the repository's pinned quint on PATH"]
-fn known_defect_a_merge_hub_that_nobody_used_ends_only_with_a_pull() {
-  replay(Walks { goes_into: Some(WAITS_FOR_A_PULL), ..WALKS }).assert_divergence(WAITS_FOR_A_PULL.shown);
-}
-
-/// `deliverBugUnasked` is left out: the consumer of fraktor's hub pulls, so nothing comes unasked.
-const BROKEN: [Broken; 22] = [
+const BROKEN: [Broken; 23] = [
+  Broken::new("deliverBugUnasked", &["hubDelivers"], &[("deliverBugUnasked", &["received"])]),
   Broken::new("deliverBugNewestFirst", &["hubDelivers"], &[("deliverBugNewestFirst", &["received"])]),
   Broken::new(
     "deliverBugTwice",
     &["hubDelivers"],
-    &[
-      ("deliverBugTwice", &["received"]),
-      ("deliverBugTwice", &["received", "end"]),
-      ("hubDelivers", &["received"]),
-      ("hubDelivers", &["received", "end"]),
-    ],
+    &[("deliverBugTwice", &["received"]), ("hubDelivers", &["received"])],
   ),
-  Broken::new("askBugWithoutRoom", &["hubAsks"], &[("producerGives", &["asking"])]),
+  Broken::new(
+    "askBugWithoutRoom",
+    &["hubAsks"],
+    &[("askBugWithoutRoom", &["asking"]), ("askBugWithoutRoom", &["asking", "cancelled"])],
+  ),
   Broken::new("askBugForgetsProducer", &[], &[(AT_REST, &["asking"]), (AT_REST, &["cancelled"]), (AT_REST, &["end"])]),
   Broken::new(
     "failBugDropsWhatWaits",
     &["producerFails"],
-    &[(AT_REST, &["received"]), ("hubDelivers", &["received"]), ("hubCompletes", &["received", "end"])],
+    &[(AT_REST, &["received"]), (AT_REST, &["cancelled"]), ("hubDelivers", &["received"]), ("hubCompletes", &["end"])],
   ),
-  Broken::new("failBugIsNotNoticed", &["producerFails"], &[(AT_REST, &["end"])]),
-  Broken::new(
-    "failBugReachesConsumer",
-    &["producerFails", "hubCompletes"],
-    &[("failBugReachesConsumer", &["end"]), ("failBugReachesConsumer", &["received", "end"])],
-  ),
+  Broken::new("failBugIsNotNoticed", &["producerFails"], &[(AT_REST, &["end"]), (AT_REST, &["cancelled"])]),
+  Broken::new("failBugReachesConsumer", &["producerFails", "hubCompletes"], &[("failBugReachesConsumer", &["end"])]),
   Broken::new(
     "joinBugRefusedWithoutReason",
     &["hubRefuses"],
@@ -400,17 +358,16 @@ const BROKEN: [Broken; 22] = [
   Broken::new(
     "drainBugDropsWhatWaits",
     &["hubCompletes"],
-    &[("drainBugDropsWhatWaits", &["end"]), ("drainBugDropsWhatWaits", &["received", "end"])],
+    &[("drainBugDropsWhatWaits", &["end"]), (AT_REST, &["received"])],
   ),
   Broken::new("drainBugCompletesUnasked", &["hubCompletes"], &[("drainBugCompletesUnasked", &["end"])]),
-  Broken::new("drainBugOverlooksNewcomer", &["hubCompletes"], &[("drainBugOverlooksNewcomer", &["received", "end"])]),
+  Broken::new("drainBugOverlooksNewcomer", &["hubCompletes"], &[("drainBugOverlooksNewcomer", &["end"])]),
   Broken::new("completeBugIsNotTold", &[], &[(AT_REST, &["end"])]),
   Broken::new(
     "closeBugWithoutReason",
     &[],
     &[
       ("hubCompletes", &["end"]),
-      ("hubCompletes", &["received", "end"]),
       ("hubCancels", &["cancelled"]),
       ("hubCancels", &["asking", "cancelled"]),
       ("hubRefuses", &["asking", "cancelled"]),

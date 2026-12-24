@@ -24,6 +24,7 @@ extern crate fraktor_actor;
 mod hub_contract {
   mod audience;
   mod broadcast_hub;
+  mod island;
   mod merge_hub;
   mod replay;
 }

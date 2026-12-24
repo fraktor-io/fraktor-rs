@@ -25,11 +25,11 @@ pub enum HubPeerStatus {
   Pending,
   /// Attached and exchanging elements with the hub.
   Active,
-  /// Completed by the hub (`HubCompleted(None)`, or `MergeHub.Cancel` for a producer).
+  /// Completed by the hub (`HubCompleted(None)`).
   Completed,
   /// Failed by the hub (`HubCompleted(Some(ex))`).
   Failed(StreamError),
-  /// Detached by the peer itself (producer finished or consumer cancelled).
+  /// Detached by the peer itself (it cancelled).
   Detached,
 }
 

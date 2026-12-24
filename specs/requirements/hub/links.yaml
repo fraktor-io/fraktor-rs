@@ -11,6 +11,10 @@ quint:
     invariant_root: invariant
     step_action: step
     model_internal: [init, step]
+  - spec: crates/stream/bundle/specs/merge_hub_internals.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal: [init, step]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -20,78 +24,89 @@ ledger:
 scenarios:
   SCN-SHB-001:
     quint_runs:
-    - hub::mergeHappyPathTest
+    - merge_hub_internals::elementsArriveInTheirOrderTest
+    - merge_hub_internals::producersComeAndGoTest
     quint_invariants:
-    - hub::mergeNoAdmissionWhileDraining
+    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals::keepsNoLeaver
     quint_actions:
-    - hub::mergeProducerStart0
-    - hub::mergeProducerStart1
-    - hub::mergeProcessRegister
-    - hub::mergeProducerPush0
-    - hub::mergeConsumerPull
-    - hub::mergeProducerFinish
-    mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    - merge_hub_internals::hubStarts
+    - merge_hub_internals::producerJoins
+    - merge_hub_internals::producerGives
+    - merge_hub_internals::consumerAsks
+    - merge_hub_internals::producerHandles
+    - merge_hub_internals::producerEnds
+    mbt_replays: [mbt-replays/stream-merge-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
+    - crates/stream/testkit/tests/merge_hub_spec.rs::work_in_the_happy_case
+    - crates/stream/testkit/tests/merge_hub_spec.rs::keep_working_even_if_one_of_the_producers_fail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-298
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
   SCN-SHB-002:
     quint_runs:
-    - hub::mergeAdmissionAndDrainingTest
+    - merge_hub_internals::aFullHubRefusesNewcomersTest
+    - merge_hub_internals::aDrainWaitsForItsProducersTest
+    - merge_hub_internals::aDrainReadsWhatWaitsTest
     quint_invariants:
-    - hub::mergeNoAdmissionWhileDraining
-    - hub::mergeDrainCompletesWhenEmpty
+    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals::keepsNoLeaver
     quint_actions:
-    - hub::mergeProducerStart0
-    - hub::mergeProducerStart1
-    - hub::mergeProcessRegister
-    - hub::mergeProducerPush0
-    - hub::mergeStartDraining
-    - hub::mergeConsumerPull
-    - hub::mergeProducerFinish
-    - hub::mergeDrainComplete
-    mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    - merge_hub_internals::hubStarts
+    - merge_hub_internals::producerJoins
+    - merge_hub_internals::producerGives
+    - merge_hub_internals::consumerAsks
+    - merge_hub_internals::producerHandles
+    - merge_hub_internals::producerEnds
+    - merge_hub_internals::drainIsCalled
+    - merge_hub_internals::hubHandles
+    mbt_replays: [mbt-replays/stream-merge-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
+    - crates/stream/testkit/tests/merge_hub_spec.rs::cancel_new_producers_when_max_total_buffer_size_is_exceeded
+    - crates/stream/testkit/tests/merge_hub_spec.rs::complete_after_draining_control_is_invoked_and_all_connected_producers_complete
+    - crates/stream/testkit/tests/merge_hub_spec.rs::immediately_cancel_new_producers_while_draining
     pekko_sources:
-    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:184-190
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-261
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:302
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-398
   SCN-SHB-003:
     quint_runs:
-    - hub::mergeConsumerCancelTest
+    - merge_hub_internals::everybodyIsReleasedTest
     quint_invariants:
-    - hub::mergeStopCancelsProducers
+    - merge_hub_internals::keepsTheContract
     quint_actions:
-    - hub::mergeProducerStart0
-    - hub::mergeProducerStart1
-    - hub::mergeProcessRegister
-    - hub::mergeProducerPush0
-    - hub::mergeConsumerCancel
-    mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    - merge_hub_internals::hubStarts
+    - merge_hub_internals::producerJoins
+    - merge_hub_internals::producerGives
+    - merge_hub_internals::consumerAsks
+    - merge_hub_internals::producerHandles
+    - merge_hub_internals::consumerLeaves
+    mbt_replays: [mbt-replays/stream-merge-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
+    - crates/stream/testkit/tests/merge_hub_spec.rs::notify_existing_producers_if_consumer_cancels_after_a_few_elements
+    - crates/stream/testkit/tests/merge_hub_spec.rs::notify_new_producers_if_consumer_cancels_before_first_producer
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
   SCN-SHB-011:
     quint_runs:
-    - hub::mergeRespectsProducerBufferTest
-    - hub::mergeProducersHaveOwnBuffersTest
+    - merge_hub_internals::portionsOfHalfTheBufferTest
     quint_invariants:
-    - hub::mergeQueueCounted
-    - hub::mergeProducerBufferBounded
-    - hub::mergeDemandAccounted
+    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals::demandIsAccounted
     quint_actions:
-    - hub::mergeProducerStart0
-    - hub::mergeProducerStart1
-    - hub::mergeProcessRegister
-    - hub::mergeProducerPush0
-    - hub::mergeProducerPush1
-    - hub::mergeProducerPushRefused0
-    - hub::mergeConsumerPull
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - merge_hub_internals::hubStarts
+    - merge_hub_internals::producerJoins
+    - merge_hub_internals::producerGives
+    - merge_hub_internals::consumerAsks
+    - merge_hub_internals::producerHandles
+    mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
-    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
-    - crates/stream/kernel/tests/merge_hub_spec.rs::a_producer_waits_until_half_of_its_buffer_is_read
-    - crates/stream/kernel/tests/merge_hub_spec.rs::an_admitted_producer_goes_on_when_the_total_buffer_is_full
+    - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
+    - crates/stream/testkit/tests/merge_hub_spec.rs::respect_buffer_size
+    - crates/stream/testkit/tests/merge_hub_spec.rs::allow_already_admitted_producers_to_continue_when_buffer_is_full
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:201-217
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
@@ -307,27 +322,15 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
   SCN-SHB-015:
     quint_runs:
-    - hub::mergeVanishedProducersTest
-    - hub::mergeVanishedActiveProducerTest
     - hub::partitionVanishedConsumerTest
     - broadcast_hub_internals::leavesBeforeItHearsTest
+    - merge_hub_internals::producersComeAndGoTest
     quint_invariants:
     - hub::vanishedPeersAreForgotten
-    - hub::mergeDrainCompletesWhenEmpty
     - hub::partitionElementsAccounted
     - broadcast_hub_internals::keepsNoLeaver
+    - merge_hub_internals::keepsNoLeaver
     quint_actions:
-    - hub::mergeProducerStart0
-    - hub::mergeProducerStart1
-    - hub::mergeProducerVanish0
-    - hub::mergeProcessRegister
-    - hub::mergeProducerPush0
-    - hub::mergeProducerPush1
-    - hub::mergeStartDraining
-    - hub::mergeConsumerPull
-    - hub::mergeConsumerWaits
-    - hub::mergeProducerFinish
-    - hub::mergeDrainComplete
     - hub::partitionRegister0
     - hub::partitionRegister1
     - hub::partitionProcessRegistrations
@@ -339,11 +342,17 @@ scenarios:
     - broadcast_hub_internals::consumerHandles
     - broadcast_hub_internals::hubHandles
     - broadcast_hub_internals::consumerLeaves
-    mbt_replays: [mbt-replays/stream-hub.json, mbt-replays/stream-broadcast-hub.json]
+    - merge_hub_internals::hubStarts
+    - merge_hub_internals::producerJoins
+    - merge_hub_internals::producerGives
+    - merge_hub_internals::producerEnds
+    - merge_hub_internals::consumerAsks
+    mbt_replays: [mbt-replays/stream-hub.json, mbt-replays/stream-merge-hub.json, mbt-replays/stream-broadcast-hub.json]
     rust_tests:
+    - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
-    - crates/stream/kernel/tests/hub_drop_spec.rs::draining_completes_without_the_dropped_producers
+    - crates/stream/testkit/tests/merge_hub_release_spec.rs::a_hub_forgets_the_producers_that_have_left
     - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_partition_consumer_frees_its_queue
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:401-404
@@ -351,19 +360,14 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
   SCN-SHB-016:
     quint_runs:
-    - hub::mergeVanishedHubTest
     - hub::partitionVanishedHubTest
     - broadcast_hub_internals::stopReachesEverybodyTest
+    - merge_hub_internals::aStoppedHubReleasesEverybodyTest
     quint_invariants:
-    - hub::mergeStopCancelsProducers
     - hub::partitionClosedNotifiesConsumers
     - broadcast_hub_internals::keepsTheContract
+    - merge_hub_internals::keepsTheContract
     quint_actions:
-    - hub::mergeProducerStart0
-    - hub::mergeProcessRegister
-    - hub::mergeProducerPush0
-    - hub::mergeProducerStart1
-    - hub::mergeHubVanish
     - hub::partitionRegister0
     - hub::partitionProcessRegistrations
     - hub::partitionPublishTo0
@@ -375,11 +379,19 @@ scenarios:
     - broadcast_hub_internals::consumerHandles
     - broadcast_hub_internals::hubHandles
     - broadcast_hub_internals::hubIsStopped
-    mbt_replays: [mbt-replays/stream-hub.json, mbt-replays/stream-broadcast-hub.json]
+    - merge_hub_internals::hubStarts
+    - merge_hub_internals::producerJoins
+    - merge_hub_internals::producerGives
+    - merge_hub_internals::consumerAsks
+    - merge_hub_internals::producerHandles
+    - merge_hub_internals::hubIsStopped
+    mbt_replays: [mbt-replays/stream-hub.json, mbt-replays/stream-merge-hub.json, mbt-replays/stream-broadcast-hub.json]
     rust_tests:
+    - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
-    - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_hub_completes_its_peers
+    - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_hub_completes_its_consumers
+    - crates/stream/kernel/tests/merge_hub_actor_test.rs::producers_are_cancelled_when_the_actor_of_their_hub_stops
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:813-852
@@ -422,49 +434,60 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:612-618
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:671-674
+  SCN-SHB-019:
+    quint_runs:
+    - merge_hub_internals::aWaitingHubIsWokenTest
+    - merge_hub_internals::anElementWaitsForARequestTest
+    quint_invariants:
+    - merge_hub_internals::keepsTheContract
+    quint_actions:
+    - merge_hub_internals::hubStarts
+    - merge_hub_internals::producerJoins
+    - merge_hub_internals::producerGives
+    - merge_hub_internals::consumerAsks
+    - merge_hub_internals::producerHandles
+    - merge_hub_internals::hubHandles
+    mbt_replays: [mbt-replays/stream-merge-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-299
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:306-343
+  SCN-SHB-020:
+    quint_runs:
+    - merge_hub_internals::sendsBeforeTheHubReadsTest
+    quint_invariants:
+    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals::demandIsAccounted
+    quint_actions:
+    - merge_hub_internals::hubStarts
+    - merge_hub_internals::producerJoins
+    - merge_hub_internals::producerGives
+    - merge_hub_internals::consumerAsks
+    - merge_hub_internals::producerHandles
+    mbt_replays: [mbt-replays/stream-merge-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:229-335
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-399
+  SCN-SHB-021:
+    quint_runs:
+    - merge_hub_internals::aDrainWithoutProducersEndsAtOnceTest
+    quint_invariants:
+    - merge_hub_internals::keepsTheContract
+    quint_actions:
+    - merge_hub_internals::drainIsCalled
+    - merge_hub_internals::hubStarts
+    - merge_hub_internals::hubHandles
+    - merge_hub_internals::producerJoins
+    mbt_replays: [mbt-replays/stream-merge-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
+    - crates/stream/testkit/tests/merge_hub_spec.rs::immediately_complete_if_no_producers_are_registered
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-261
 negative_control_runs:
-  hub::bugAdmitWhileDrainingTest:
-    ears_ids:
-    - EARS-SHB-001
-    breaks:
-    - hub::mergeNoAdmissionWhileDraining
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugAdmitAfterProducerSwapWhileDrainingTest:
-    ears_ids:
-    - EARS-SHB-001
-    breaks:
-    - hub::mergeNoAdmissionWhileDraining
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugStopLeavesQueuedRegisterTest:
-    ears_ids:
-    - EARS-SHB-002
-    breaks:
-    - hub::mergeStopCancelsProducers
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugDrainCompletesWithBufferedTest:
-    ears_ids:
-    - EARS-SHB-003
-    breaks:
-    - hub::mergeDrainCompletesWhenEmpty
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugPushWithoutDemandTest:
-    ears_ids:
-    - EARS-SHB-012
-    breaks:
-    - hub::mergeProducerBufferBounded
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugDemandAfterEveryReadTest:
-    ears_ids:
-    - EARS-SHB-012
-    breaks:
-    - hub::mergeDemandAccounted
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugDemandToOtherProducerTest:
-    ears_ids:
-    - EARS-SHB-012
-    breaks:
-    - hub::mergeDemandAccounted
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
   hub::bugPartitionIgnoresBackpressureTest:
     ears_ids:
     - EARS-SHB-008
@@ -513,23 +536,11 @@ negative_control_runs:
     breaks:
     - hub::partitionCountsEveryRegistration
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugVanishedProducerStaysLiveTest:
-    ears_ids:
-    - EARS-SHB-016
-    breaks:
-    - hub::vanishedPeersAreForgotten
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
   hub::bugVanishedConsumerKeepsPartitionQueueTest:
     ears_ids:
     - EARS-SHB-016
     breaks:
     - hub::vanishedPeersAreForgotten
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  hub::bugVanishedMergeHubLeavesProducerTest:
-    ears_ids:
-    - EARS-SHB-017
-    breaks:
-    - hub::mergeStopCancelsProducers
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
   hub::bugVanishedPartitionHubLeavesConsumerTest:
     ears_ids:
@@ -609,6 +620,72 @@ negative_control_runs:
     breaks:
     - broadcast_hub_internals::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  merge_hub_internals::bugForgetsToWaitTest:
+    ears_ids:
+    - EARS-SHB-019
+    breaks:
+    - merge_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugAsksAfterRegistrationTest:
+    ears_ids:
+    - EARS-SHB-020
+    breaks:
+    - merge_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugSignalsEveryElementTest:
+    ears_ids:
+    - EARS-SHB-012
+    breaks:
+    - merge_hub_internals::demandIsAccounted
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugAdmitsWhenFullTest:
+    ears_ids:
+    - EARS-SHB-001
+    breaks:
+    - merge_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugAdmitsWhileDrainingTest:
+    ears_ids:
+    - EARS-SHB-001
+    breaks:
+    - merge_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugFailsWithItsProducerTest:
+    ears_ids:
+    - EARS-SHB-016
+    breaks:
+    - merge_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugDropsWhatWaitsTest:
+    ears_ids:
+    - EARS-SHB-003
+    breaks:
+    - merge_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugCompletesOnlyWhenAskedTest:
+    ears_ids:
+    - EARS-SHB-021
+    breaks:
+    - merge_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugKeepsTheLeaverTest:
+    ears_ids:
+    - EARS-SHB-016
+    breaks:
+    - merge_hub_internals::keepsNoLeaver
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugForgetsThePendingTest:
+    ears_ids:
+    - EARS-SHB-002
+    breaks:
+    - merge_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
+  merge_hub_internals::bugForgetsTheConnectedTest:
+    ears_ids:
+    - EARS-SHB-002
+    breaks:
+    - merge_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work in the happy case
@@ -717,7 +794,7 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: immediately complete if no producers are registered
   scenarios:
-  - SCN-SHB-002
+  - SCN-SHB-021
   gaps:
   - GAP-SHB-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
