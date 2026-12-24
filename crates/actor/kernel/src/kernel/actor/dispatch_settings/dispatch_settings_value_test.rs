@@ -270,14 +270,39 @@ fn mailbox_kinds_follow_dispatcher_aliases_and_preserve_definitions() {
   assert_eq!(settings.mailbox_kind("m1").map(MailboxKind::semantics), Some(MailboxSemantics::UnboundedDeque));
   let (terminal, _) = settings.resolve_dispatcher_with_fallback("a1", |_| false).unwrap().unwrap();
   assert_eq!(
-    settings.dispatcher_mailbox_kind(terminal).map(MailboxKind::semantics),
+    settings.dispatcher_mailbox_kind(terminal, CapacityLimit::Unlimited).as_deref().map(MailboxKind::semantics),
     Some(MailboxSemantics::BoundedControlAware)
   );
 
   // Aliasing drops a previously registered dispatcher mailbox kind.
   settings.define_dispatcher("d2", MailboxDefinition::default()).alias_dispatcher("d1", "d2");
   let (terminal, _) = settings.resolve_dispatcher_with_fallback("d1", |_| false).unwrap().unwrap();
-  assert!(settings.dispatcher_mailbox_kind(terminal).is_none());
+  assert!(settings.dispatcher_mailbox_kind(terminal, CapacityLimit::Unlimited).is_none());
+}
+
+#[test]
+fn named_dispatcher_without_mailbox_type_falls_back_to_default_mailbox_not_default_dispatcher_kind() {
+  let mut settings = DispatchSettings::new();
+  settings
+    .set_mailbox_kind(DEFAULT_MAILBOX_ID, MailboxKind::Unbounded)
+    .set_dispatcher_mailbox_kind(DEFAULT_DISPATCHER_ID, MailboxKind::UnboundedControlAware)
+    .define_dispatcher("plain", MailboxDefinition::default());
+
+  // Naming default-dispatcher itself uses its own configured mailbox-type.
+  assert_eq!(
+    settings
+      .dispatcher_mailbox_kind(DEFAULT_DISPATCHER_ID, CapacityLimit::Unlimited)
+      .as_deref()
+      .map(MailboxKind::semantics),
+    Some(MailboxSemantics::UnboundedControlAware)
+  );
+  // A named dispatcher that omits mailbox-type still enters lookup(id) because
+  // default-dispatcher sets mailbox-type, but Mailboxes.config(id) falls back
+  // to default-mailbox rather than default-dispatcher.
+  assert_eq!(
+    settings.dispatcher_mailbox_kind("plain", CapacityLimit::Unlimited).as_deref().map(MailboxKind::semantics),
+    Some(MailboxSemantics::Unbounded)
+  );
 }
 
 #[test]

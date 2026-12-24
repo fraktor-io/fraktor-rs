@@ -91,7 +91,7 @@ impl Replay {
       .define_dispatcher("one", MailboxDefinition::bounded(1, 0))
       .set_dispatcher_mailbox_kind("one", kind.clone())
       .set_dispatcher_executor_settings("one", ExecutorSettings::empty().with_throughput(1));
-    let dispatcher = settings.dispatcher_mailbox_kind("one");
+    let dispatcher = settings.dispatcher_mailbox_kind("one", CapacityLimit::from_count(1));
     let requirement = settings.dispatcher_mailbox_requirement("one", true).unwrap();
     let shared =
       settings.select_mailbox(None, dispatcher, None, requirement, CapacityLimit::from_count(1), PushTimeout::DEFAULT);

@@ -255,11 +255,23 @@ impl DispatchSettings {
     }
   }
 
-  /// Returns the `mailbox-type` configured for dispatcher `name`, falling back
-  /// to the default dispatcher's `mailbox-type` (`Dispatchers.scala:225-232`,
-  /// `Mailboxes.scala:168-170`).
-  pub(crate) fn dispatcher_mailbox_kind(&self, name: &str) -> Option<&MailboxKind> {
-    self.dispatcher_mailbox_kinds.get(name).or_else(|| self.dispatcher_mailbox_kinds.get(self.default_dispatcher_id()))
+  /// Resolves the `mailbox-type` for a named dispatcher `name` as
+  /// `Mailboxes.getMailboxType` does (`Dispatchers.scala:225-232`,
+  /// `Mailboxes.scala:168-192,227-237,272-278`):
+  ///
+  /// - `hasMailboxType` is true when either `name` or the default dispatcher
+  ///   sets `mailbox-type` (via `Dispatchers.config` fallback).
+  /// - When `hasMailboxType` is true, `lookup(name)` reads `Mailboxes.config(name)`,
+  ///   which falls back to `default-mailbox` (`defaultMailboxConfig`), not
+  ///   `defaultDispatcherConfig`.
+  pub(crate) fn dispatcher_mailbox_kind(&self, name: &str, capacity: CapacityLimit) -> Option<Cow<'_, MailboxKind>> {
+    if let Some(kind) = self.dispatcher_mailbox_kinds.get(name) {
+      return Some(Cow::Borrowed(kind));
+    }
+    if self.dispatcher_mailbox_kinds.contains_key(self.default_dispatcher_id()) {
+      return Some(self.kind_with_capacity(DEFAULT_MAILBOX_ID, capacity));
+    }
+    None
   }
 
   pub(crate) fn dispatcher_executor_settings(&self, name: &str) -> Option<ExecutorSettings> {
@@ -306,7 +318,7 @@ impl DispatchSettings {
   pub(crate) fn select_mailbox<'a>(
     &'a self,
     mailbox: Option<&str>,
-    dispatcher_kind: Option<&'a MailboxKind>,
+    dispatcher_kind: Option<Cow<'a, MailboxKind>>,
     actor_requirement: Option<&MailboxRequirement>,
     dispatcher_requirement: Option<&MailboxRequirement>,
     capacity: CapacityLimit,
@@ -314,7 +326,7 @@ impl DispatchSettings {
   ) -> Result<(Cow<'a, MailboxKind>, CapacityLimit, PushTimeout), String> {
     let explicit = match mailbox.filter(|name| !name.is_empty()) {
       | Some(name) => Some(self.kind_with_capacity(name, capacity)),
-      | None => dispatcher_kind.map(Cow::Borrowed),
+      | None => dispatcher_kind,
     };
     if let Some(kind) = explicit {
       self.verify_mailbox_requirements(&kind, actor_requirement, dispatcher_requirement)?;
