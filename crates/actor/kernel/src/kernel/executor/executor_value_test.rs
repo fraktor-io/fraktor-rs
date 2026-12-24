@@ -12055,3 +12055,62 @@ fn abort_unstarted_child_tears_down_leftovers_prunes_orphans_and_unwinds_safely(
   unwind_exec.run_until_idle();
   assert!(weak_unwind.upgrade().is_none(), "unwinding abort must not retain Mailbox <-> ActorCell cycle");
 }
+
+#[test]
+fn abort_rejected_router_head_tracks_detached_routees_and_guards_active_count_on_unwind() {
+  use self::pooled_ticket_test::{pooled_executor, HeldPool};
+  use std::panic as std_panic;
+
+  // Detached started routees with unexecuted pooled tickets must be recorded
+  // in `orphaned_stopping` so `stop_all` / termination still gathers and
+  // closes them without leaking mailbox/cell cycles or active branch counts.
+  let pool = HeldPool::default();
+  let executor =
+    pooled_executor("RejectedRouterOrphan", &Arc::new(ChannelBoundary::new()), &pool, Arc::new(SpinLockFactory));
+  let head = executor.try_spawn_user(Props::empty(), Some("router-head")).expect("router head");
+  while pool.run_next() {}
+  let routee = executor.spawn_named_child(&head, Props::empty(), "routee").expect("started routee");
+  let weak_head = head.mailbox_weak();
+  let weak_routee = routee.mailbox_weak();
+  let routee_key = routee.key();
+
+  // Leave the routee's pooled ticket unexecuted, then abort the rejected head.
+  executor.abort_rejected_router_head(&head, None);
+  assert!(
+    executor.has_orphaned_stopping.load(Ordering::Acquire)
+      && executor.inner.with(|s| s.orphaned_stopping.contains_key(&routee_key)),
+    "detached started routee must be tracked in orphaned_stopping"
+  );
+
+  executor.stop_all();
+  assert!(routee.mailbox_is_closed(), "stop_all must close detached routee mailbox");
+  while pool.take_ticket() {}
+  drop((head, routee));
+  assert_eq!(executor.user_children.active_count(), 0, "stop_all must release detached routee branch count");
+  assert!(weak_head.upgrade().is_none(), "rejected router head must not retain Mailbox <-> ActorCell cycle");
+  assert!(weak_routee.upgrade().is_none(), "detached routee must not retain Mailbox <-> ActorCell cycle");
+
+  // Unwind safety: a panicking termination callback on a catcherless boundary
+  // must still decrement `active_in_branch` via `ActiveBranchGuard`.
+  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "RejectedRouterUnwind")));
+  let unwind_exec = Executor::new(root, Arc::new(ChannelBoundary::new()));
+  let unwind_head = unwind_exec.try_spawn_user(Props::empty(), Some("unwind-head")).expect("unwind head");
+  unwind_exec.run_until_idle();
+  let head_key = unwind_head.key();
+  unwind_exec.on_termination(move |terminated| {
+    assert_ne!(terminated.key(), head_key, "intentional termination callback unwind");
+  });
+  let weak_unwind_head = unwind_head.mailbox_weak();
+  let panicked = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
+    unwind_exec.abort_rejected_router_head(&unwind_head, None);
+  }));
+  assert!(panicked.is_err(), "termination callback panic must propagate without failure catcher");
+  assert_eq!(
+    unwind_exec.user_children.active_count(),
+    0,
+    "active_in_branch must still decrement when abort_rejected_router_head unwinds"
+  );
+  drop(unwind_head);
+  unwind_exec.run_until_idle();
+  assert!(weak_unwind_head.upgrade().is_none(), "unwinding rejected router abort must not retain cycle");
+}
