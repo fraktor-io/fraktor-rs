@@ -550,7 +550,11 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
 impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   fn self_ref(&self) -> ActorRef<Box<dyn Any + Send>> {
-    ActorRef::new(Arc::new(ErasedClassicRef::new(self.classic.self_ref(), self.classic.dead_letters(), tell_erased)))
+    ActorRef::new(Arc::new(ErasedClassicRef::spawned(self.classic.self_ref(), self.classic.dead_letters(), tell_erased)))
+  }
+
+  fn self_message_type(&self) -> Option<TypeId> {
+    Some(TypeId::of::<T>())
   }
 
   fn system(&self) -> &dyn ActorSystemView {

@@ -59,6 +59,13 @@ pub trait ErasedActorContext {
   /// Returns the reference of the actor, whose messages are boxed.
   fn self_ref(&self) -> ActorRef<Box<dyn Any + Send>>;
 
+  /// Returns the [`TypeId`] of the root actor's message type when the context
+  /// belongs to a kernel actor whose plain reference accepts messages of that
+  /// type directly without boxing.
+  fn self_message_type(&self) -> Option<TypeId> {
+    None
+  }
+
   /// Returns the actor system this actor belongs to.
   fn system(&self) -> &dyn ActorSystemView;
 
