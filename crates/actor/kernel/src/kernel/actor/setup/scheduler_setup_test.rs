@@ -19,19 +19,28 @@
 //! see it.
 
 use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use core::any::Any;
 use core::time::Duration;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use super::SchedulerSetup;
+use crate::kernel::actor::actor_system::configuration::LoggingSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::logging::{
+  filter::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
+  Info, LogEvent, LogLevel,
+};
 use crate::kernel::actor::scheduler::{
   Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
+use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
@@ -81,7 +90,7 @@ fn tag_of(scheduler: &Arc<dyn Scheduler>) -> Option<usize> {
 
 fn tagged_setup(created: &Arc<AtomicUsize>) -> ActorSystemSetup {
   let created = Arc::clone(created);
-  ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || {
+  ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move |_, _, _| {
     let tag = created.fetch_add(1, Ordering::SeqCst) + 1;
     Arc::new(TaggedScheduler { tag }) as Arc<dyn Scheduler>
   }))
@@ -128,4 +137,51 @@ fn a_system_without_a_scheduler_setup_runs_on_its_revolver_scheduler() {
   }
 
   system.terminate_and_run();
+}
+
+#[test]
+fn scheduler_factory_receives_settings_system_log_and_scheduler_thread_factory() {
+  let mut observer = ActorSystem::new("SchedulerFactoryObserver", Arc::new(ChannelBoundary::new()));
+  let logged = Arc::new(Mutex::new(Vec::<(String, Option<String>)>::new()));
+  let sink = Arc::clone(&logged);
+  let listener = observer.function_ref("info-listener", move |_sender, message| {
+    if let Some(info) = message.downcast_ref::<Info>() {
+      sink
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push((String::from(info.log_source()), info.message().map(String::from)));
+    }
+  });
+  let seen = Arc::new(Mutex::new(None::<(String, String)>));
+  let captured = Arc::clone(&seen);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Info))
+    .with_setup(LoggingFilterSetup::new(move |stream| {
+      stream.subscribe(Some(listener.clone()), EventClass::of::<Info>());
+      Arc::new(DefaultLoggingFilter::new(stream)) as Arc<dyn LoggingFilter>
+    }))
+    .with_setup(SchedulerSetup::new(move |settings, log, threads| {
+      let factory_name = (threads.as_ref() as &dyn Any)
+        .downcast_ref::<MonitorableThreadFactory>()
+        .expect("the scheduler receives a MonitorableThreadFactory")
+        .name()
+        .to_string();
+      *captured.lock().unwrap() = Some((settings.name().to_string(), factory_name));
+      log.log::<&str>(LogLevel::Info, "scheduler built", &[]);
+      Arc::new(TaggedScheduler { tag: 99 }) as Arc<dyn Scheduler>
+    }));
+
+  let mut system = ActorSystem::with_setup("tim", Arc::new(ChannelBoundary::new()), setup);
+  let recorded_seen = seen.lock().unwrap().clone();
+  assert_eq!(recorded_seen, Some((String::from("tim"), String::from("tim-scheduler"))));
+  let recorded_logs = logged.lock().unwrap().clone();
+  assert!(
+    recorded_logs.iter().any(|(source, message)| {
+      source == "org.apache.pekko.actor.ActorSystemImpl(tim)" && message.as_deref() == Some("scheduler built")
+    }),
+    "expected scheduler factory log on the system log: {recorded_logs:?}",
+  );
+
+  system.terminate_and_run();
+  observer.terminate_and_run();
 }

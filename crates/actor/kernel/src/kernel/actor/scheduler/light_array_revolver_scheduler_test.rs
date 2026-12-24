@@ -738,7 +738,7 @@ fn tick_wrap_around_executes_scheduled_tasks() {
 
 #[test]
 fn terminating_the_system_closes_its_injected_scheduler() {
-  let setup = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|| {
+  let setup = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|_, _, _| {
     Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::defaults(), Arc::new(ManualClock::new(0))))
       as Arc<dyn Scheduler>
   }));

@@ -234,7 +234,7 @@ impl Scheduler for Failing {
 fn a_scheduler_of_the_user_closes_once_after_the_callbacks_and_its_failure_does_not_keep_the_end() {
   let scheduler = Arc::new(Failing::default());
   let made = Arc::clone(&scheduler);
-  let setup = SchedulerSetup::new(move || Arc::clone(&made) as Arc<dyn Scheduler>);
+  let setup = SchedulerSetup::new(move |_, _, _| Arc::clone(&made) as Arc<dyn Scheduler>);
   let setup = ActorSystemSetup::empty().with_setup(setup);
   let mut system = ActorSystem::with_setup("customScheduler", Arc::new(ChannelBoundary::new()), setup);
   let (closes, seen) = (Arc::clone(&scheduler), Arc::new(AtomicUsize::new(usize::MAX)));

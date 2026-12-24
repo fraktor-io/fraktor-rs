@@ -694,7 +694,7 @@ const LONG_SHUTDOWN: Duration = Duration::from_secs(30_000_000);
 fn dispatcher_on_injected_wheel(configured: Duration, actual: Duration, calls: Arc<AtomicUsize>) -> ActorSystemSetup {
   let dispatchers = Dispatchers::with_defaults().with_shutdown_timeout(DEFAULT_DISPATCHER_ID, LONG_SHUTDOWN);
   ActorSystemSetup::empty().with_setup(dispatchers).with_setup(SchedulerSettings::new(configured)).with_setup(
-    SchedulerSetup::new(move || {
+    SchedulerSetup::new(move |_, _, _| {
       calls.fetch_add(1, Ordering::SeqCst);
       Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(actual), Arc::new(SystemClock::new())))
         as Arc<dyn Scheduler>
@@ -731,8 +731,8 @@ fn injected_wheel_accepts_a_dispatcher_timeout_beyond_the_configured_range() {
 fn injected_wheel_system(clock: Arc<dyn Clock>) -> (ActorSystem, Arc<LightArrayRevolverScheduler>) {
   let wheel = Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), clock));
   let injected = Arc::clone(&wheel);
-  let setup =
-    ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&injected) as Arc<dyn Scheduler>));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(SchedulerSetup::new(move |_, _, _| Arc::clone(&injected) as Arc<dyn Scheduler>));
   let system = ActorSystem::with_setup("InjectedWheel", Arc::new(ChannelBoundary::new()), setup);
   assert!(Arc::ptr_eq(&system.scheduler(), &(Arc::clone(&wheel) as Arc<dyn Scheduler>)));
   (system, wheel)

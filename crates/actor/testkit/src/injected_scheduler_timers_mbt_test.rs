@@ -187,8 +187,8 @@ impl InjectedSchedulerTimersDriver {
   fn build() -> Self {
     let (manual, live_tasks) = (Arc::new(ManualScheduler::new()), Arc::new(AtomicI64::new(0)));
     let counting = Arc::new(CountingScheduler(Arc::clone(&manual), Arc::clone(&live_tasks)));
-    let setup =
-      ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&counting) as Arc<dyn Scheduler>));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(SchedulerSetup::new(move |_, _, _| Arc::clone(&counting) as Arc<dyn Scheduler>));
     let mut system = ActorSystem::with_setup("InjectedSchedulerTimersMbt", Arc::new(ChannelBoundary::new()), setup);
     let clock = Arc::new(ControlledClock::default());
     system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);

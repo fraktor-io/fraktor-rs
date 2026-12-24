@@ -134,7 +134,7 @@ impl Clock for JumpingClock {
 fn start_with_a_task(reads: i32, runs: &Arc<AtomicU32>) -> (ActorSystem, Arc<JumpingClock>) {
   let clock = Arc::new(JumpingClock { reads_left: AtomicI32::new(i32::MAX) });
   let (used, runs) = (Arc::clone(&clock), Arc::clone(runs));
-  let wheel = move || {
+  let setup = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move |_, _, _| {
     let wheel = LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), Arc::<JumpingClock>::clone(&used));
     let runs = Arc::clone(&runs);
     let task = FnSchedulerTask::new(move || {
@@ -144,8 +144,7 @@ fn start_with_a_task(reads: i32, runs: &Arc<AtomicU32>) -> (ActorSystem, Arc<Jum
     while wheel.next_tick() == TickOutcome::Advanced {}
     used.reads_left.store(reads, Ordering::SeqCst);
     Arc::new(wheel) as Arc<dyn Scheduler>
-  };
-  let setup = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(wheel));
+  }));
   (ActorSystem::with_setup("StartWithATask", Arc::new(ChannelBoundary::new()), setup), clock)
 }
 

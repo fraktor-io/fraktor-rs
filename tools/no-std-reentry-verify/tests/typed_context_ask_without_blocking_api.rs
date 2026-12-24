@@ -116,7 +116,7 @@ impl HandScheduler {
   fn setup(self: &Arc<Self>) -> ActorSystemSetup {
     let scheduler = Arc::clone(self);
     ActorSystemSetup::empty()
-      .with_setup(SchedulerSetup::new(move || Arc::<HandScheduler>::clone(&scheduler) as Arc<dyn Scheduler>))
+      .with_setup(SchedulerSetup::new(move |_, _, _| Arc::<HandScheduler>::clone(&scheduler) as Arc<dyn Scheduler>))
   }
 
   fn refused() -> Result<Arc<dyn Cancellable>, ScheduleError> {

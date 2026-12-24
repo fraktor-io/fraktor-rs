@@ -384,7 +384,7 @@ impl Actor for Class {
 fn play(calls: &[Call]) -> Seen {
   let walk = Arc::new(Walk::new(calls));
   let held = Arc::clone(&walk.scheduler);
-  let supplied = SchedulerSetup::new(move || Arc::clone(&held) as Arc<dyn Scheduler>);
+  let supplied = SchedulerSetup::new(move |_, _, _| Arc::clone(&held) as Arc<dyn Scheduler>);
   let setup = ActorSystemSetup::empty().with_setup(supplied);
   let mut system = ActorSystem::with_setup("FsmConstruction", Arc::new(ChannelBoundary::new()), setup);
   let made = Arc::clone(&walk);

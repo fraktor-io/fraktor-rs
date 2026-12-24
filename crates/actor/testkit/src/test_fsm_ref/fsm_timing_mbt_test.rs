@@ -329,7 +329,7 @@ impl World {
   fn new(initial: i64, threads: Option<&Arc<Threads>>) -> Self {
     let scheduler = Arc::new(HeldScheduler::default());
     let held = Arc::clone(&scheduler);
-    let supplied = SchedulerSetup::new(move || Arc::clone(&held) as Arc<dyn Scheduler>);
+    let supplied = SchedulerSetup::new(move |_, _, _| Arc::clone(&held) as Arc<dyn Scheduler>);
     let setup = ActorSystemSetup::empty().with_setup(supplied);
     let mut system = match threads {
       | Some(threads) => TracedSystem::on_threads("FsmTimingOnThreads", setup, threads),

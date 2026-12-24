@@ -558,7 +558,7 @@ fn system_of(drive: &Drive, inline: &InlineExecutor, scheduler: &Arc<NotingSched
   };
   let scheduler = Arc::clone(scheduler);
   let setup = quiet_setup()
-    .with_setup(SchedulerSetup::new(move || Arc::clone(&scheduler) as Arc<dyn Scheduler>))
+    .with_setup(SchedulerSetup::new(move |_, _, _| Arc::clone(&scheduler) as Arc<dyn Scheduler>))
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(dispatchers);
   ActorSystem::with_setup("autoReceive", Arc::new(ChannelBoundary::new()), setup)

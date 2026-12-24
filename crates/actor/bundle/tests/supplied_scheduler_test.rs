@@ -122,7 +122,7 @@ impl Scheduler for HeldScheduler {
 fn system(name: &str, setup: ActorSystemSetup) -> (ActorSystem, Arc<HeldScheduler>) {
   let held = Arc::new(HeldScheduler::default());
   let scheduler = Arc::clone(&held);
-  let setup = setup.with_setup(SchedulerSetup::new(move || Arc::clone(&scheduler) as Arc<dyn Scheduler>));
+  let setup = setup.with_setup(SchedulerSetup::new(move |_, _, _| Arc::clone(&scheduler) as Arc<dyn Scheduler>));
   (ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup), held)
 }
 

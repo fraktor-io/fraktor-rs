@@ -302,7 +302,7 @@ const DELAY: Duration = Duration::from_millis(100);
 fn stepped_system(name: &str) -> (ActorSystem, Arc<SteppedScheduler>) {
   let scheduler = SteppedScheduler::new();
   let supplied = Arc::clone(&scheduler);
-  let setup = SchedulerSetup::new(move || Arc::clone(&supplied) as Arc<dyn Scheduler>);
+  let setup = SchedulerSetup::new(move |_, _, _| Arc::clone(&supplied) as Arc<dyn Scheduler>);
   let setup = ActorSystemSetup::empty().with_setup(setup);
   (ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup), scheduler)
 }
