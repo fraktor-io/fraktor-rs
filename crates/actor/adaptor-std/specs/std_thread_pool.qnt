@@ -69,9 +69,8 @@
 //     still does not fit on the thread that submits it
 //     (dispatch/AbstractDispatcher.scala:567-591 and
 //     dispatch/ThreadPoolBuilder.scala:319).
-//   - A dispatcher sets neither the keep-alive time nor whether the core times
-//     out (dispatch/AbstractDispatcher.scala:564-565). A pinned dispatcher always
-//     keeps its thread (dispatch/Dispatchers.scala:383-393).
+//   - A pinned dispatcher keeps its thread whatever its settings say
+//     (dispatch/Dispatchers.scala:383-393).
 //
 // One action is one section of the pool's lock, in which a thread may start, or a
 // notice, which the pool sends after it has let the lock go. A task is handed to

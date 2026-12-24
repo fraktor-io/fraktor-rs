@@ -1,0 +1,7 @@
+import ThreadPoolSettings
+
+#print axioms ThreadPoolSettings.Proofs.select_spec
+#print axioms ThreadPoolSettings.Proofs.a_fixed_size_goes_first
+#print axioms ThreadPoolSettings.Proofs.off_reads_the_bounds
+#print axioms ThreadPoolSettings.Proofs.the_factory_decides_last
+#print axioms ThreadPoolSettings.Proofs.another_executor_reads_no_size

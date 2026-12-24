@@ -21,11 +21,11 @@ use std::sync::{mpsc, Arc, Barrier};
 use std::time::Duration;
 
 use fraktor_actor_port::{
-  executor::{ExecutorKind, ExecutorSettings},
+  executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
   DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
 
-use super::ThreadPoolExecutorFactory;
+use super::{ThreadPoolConfig, ThreadPoolExecutorFactory};
 
 use std::thread;
 #[test]
@@ -90,11 +90,43 @@ fn create_with_settings_applies_fork_join_parallelism_bounds() {
 #[test]
 fn create_with_settings_applies_thread_pool_fixed_size() {
   let factory = ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap());
-  let settings = ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(2);
+  let two = FixedPoolSize::Threads(2);
+  let settings = ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(two);
   let executor = factory.create_with_settings("Factory-tp", &settings);
   let names = observe_concurrent_worker_names(&*executor, 2);
   assert_eq!(names.len(), 2, "expected 2 distinct worker threads, got {names:?}");
   executor.shutdown();
+}
+
+#[test]
+fn a_pool_for_another_executor_takes_only_the_parallelism_from_the_settings() {
+  let factory = ThreadPoolExecutorFactory::new(NonZeroUsize::MIN);
+  for executor in [ExecutorKind::Default, ExecutorKind::ForkJoin] {
+    let settings = ExecutorSettings::empty()
+      .with_executor(executor)
+      .with_parallelism_min(2)
+      .with_parallelism_max(2)
+      .with_fixed_pool_size(FixedPoolSize::Threads(0))
+      .with_keep_alive_time(Duration::ZERO);
+    let pool = factory.create_with_settings("Factory-other", &settings);
+    assert_eq!(observe_concurrent_worker_names(&*pool, 2).len(), 2, "{executor:?}");
+  }
+}
+
+/// A configuration that a pool refuses.
+const REFUSED: ThreadPoolConfig = ThreadPoolConfig::new(2).with_keep_alive_time(Duration::ZERO);
+
+#[test]
+#[should_panic(expected = "a thread pool whose core threads time out needs a keep-alive time above zero")]
+fn settings_leave_the_life_of_the_threads_to_the_configuration() {
+  let one = ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(1));
+  ThreadPoolExecutorFactory::with_config(REFUSED).create_with_settings("Factory-refused", &one);
+}
+
+#[test]
+fn a_pinned_executor_does_not_take_the_configuration() {
+  let executor = ThreadPoolExecutorFactory::with_config(REFUSED).create_pinned("Factory-pinned");
+  assert_eq!(observe_concurrent_worker_names(&*executor, 1).into_iter().collect::<Vec<_>>(), ["Factory-pinned-1"]);
 }
 
 #[test]

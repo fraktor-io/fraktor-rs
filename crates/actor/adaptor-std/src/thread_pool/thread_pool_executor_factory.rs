@@ -27,29 +27,37 @@ use super::{scaled_pool_size, ThreadPoolConfig, ThreadPoolExecutor};
 #[path = "thread_pool_executor_factory_test.rs"]
 mod tests;
 
-/// Makes a [`ThreadPoolExecutor`] of up to a given number of threads.
+/// Makes a [`ThreadPoolExecutor`] with a given [`ThreadPoolConfig`].
 ///
-/// Mirrors Pekko's `ThreadPoolExecutorConfigurator` with `fixed-pool-size`
-/// (`AbstractDispatcher.scala`); [`scaled_pool_size`]
-/// gives the number the way `ThreadPoolConfig.scaledPoolSize` does. The threads
-/// start with the tasks and end after 60 idle seconds ([`ThreadPoolConfig::new`]).
-/// The one thread of a pinned dispatcher stays.
+/// Mirrors Pekko's `ThreadPoolExecutorConfigurator` (`AbstractDispatcher.scala`);
+/// [`scaled_pool_size`] gives the number of threads the way
+/// `ThreadPoolConfig.scaledPoolSize` does. The one thread of a pinned dispatcher
+/// stays, whatever the configuration.
 ///
-/// It takes only the number of threads from a dispatcher's settings and always
-/// makes a [`ThreadPoolExecutor`], also when the settings name the
-/// `fork-join-executor`. Register a
+/// The settings of a dispatcher go ahead of the configuration, key by key. The
+/// factory always makes a [`ThreadPoolExecutor`], also when the settings name the
+/// `fork-join-executor`; the pool then has the threads that `parallelism-min`,
+/// `parallelism-factor`, and `parallelism-max` give, which live as long as the
+/// configuration says. Register a
 /// [`ForkJoinExecutorFactory`](super::ForkJoinExecutorFactory) to have the
 /// settings choose between the two.
 #[derive(Clone, Copy, Debug)]
 pub struct ThreadPoolExecutorFactory {
-  threads: NonZeroUsize,
+  config: ThreadPoolConfig,
 }
 
 impl ThreadPoolExecutorFactory {
-  /// A factory of pools of `threads` threads.
+  /// A factory of pools of up to `threads` threads, which end after 60 idle
+  /// seconds ([`ThreadPoolConfig::new`]).
   #[must_use]
   pub const fn new(threads: NonZeroUsize) -> Self {
-    Self { threads }
+    Self::with_config(ThreadPoolConfig::new(threads.get()))
+  }
+
+  /// A factory of pools as `config` describes them.
+  #[must_use]
+  pub const fn with_config(config: ThreadPoolConfig) -> Self {
+    Self { config }
   }
 
   /// A factory sized by Pekko v2.0.0's `default-blocking-io-dispatcher`
@@ -63,18 +71,22 @@ impl ThreadPoolExecutorFactory {
   /// Returns the most threads that each pool of this factory has.
   #[must_use]
   pub const fn threads(&self) -> NonZeroUsize {
-    self.threads
+    match NonZeroUsize::new(self.config.core()) {
+      | Some(threads) => threads,
+      | None => NonZeroUsize::MIN,
+    }
   }
 }
 
 impl DispatcherExecutorFactory for ThreadPoolExecutorFactory {
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ThreadPoolExecutor::new(name, ThreadPoolConfig::new(self.threads.get())))
+    Box::new(ThreadPoolExecutor::new(name, self.config))
   }
 
   fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
-    let threads = settings.resolve_threads(scaled_pool_size).unwrap_or(self.threads);
-    Box::new(ThreadPoolExecutor::new(name, ThreadPoolConfig::new(threads.get())))
+    let parallelism = settings.resolve_parallelism(scaled_pool_size);
+    let config = parallelism.map_or(self.config, |threads| self.config.with_core(threads.get()));
+    Box::new(ThreadPoolExecutor::new(name, config.with_settings(settings)))
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {

@@ -3395,7 +3395,7 @@
     "mbt": [
       "std-thread-pool-factory"
     ],
-    "scope": "ThreadPoolExecutorFactory::new reads back its threads, default_blocking_io_dispatcher has 16, create makes a pool that runs exactly that many tasks at once, create_pinned makes one of one thread, and create_with_settings takes a fixed-pool-size or, with no executor setting, the factory's threads. The std-thread-pool-factory MBT replays these on real pools and counts the tasks each runs at once."
+    "scope": "ThreadPoolExecutorFactory::new and with_config read back their threads, and default_blocking_io_dispatcher has 16. create makes a pool as the factory is configured, and create_pinned one whose only thread stays. create_with_settings takes the fixed-pool-size, the core-pool-size bounds, the keep-alive-time, and the allow-core-timeout of a dispatcher's section, key by key, then those of the fallback section, then the factory's, and refuses a fixed size of 0 and a core that times out after less than a millisecond. A ForkJoinExecutorFactory does the same when the section names the thread-pool-executor. The std-thread-pool-factory MBT replays these on real pools: it counts the threads that run tasks at the same time, and watches whether the idle ones end."
   },
   "stash-unstash-failure": {
     "pbt": [
