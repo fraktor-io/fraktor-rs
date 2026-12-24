@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `persistence_snapshot_store.qnt` against the real [`SnapshotStore`] actor (#2796).
+//! Replays `persistence_snapshot_store_contract.qnt` against the real [`SnapshotStore`] actor (#2796).
 
 use std::{
   future::{ready, Ready},
@@ -49,7 +49,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_snapshot_store.qnt";
+const SPEC: &str = "specs/interface/persistence_snapshot_store_contract.qnt";
 const STORE_ID: &str = "mbt.snapshot-store";
 const MAX_FAILURES: u32 = 2;
 

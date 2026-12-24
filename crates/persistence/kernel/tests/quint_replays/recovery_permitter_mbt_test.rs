@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `persistence_recovery_permitter.qnt` against the real [`RecoveryPermitter`] actor
+//! Replays `persistence_recovery_permitter_contract.qnt` against the real [`RecoveryPermitter`] actor
 //! (#2796).
 
 use std::{
@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_recovery_permitter.qnt";
+const SPEC: &str = "specs/interface/persistence_recovery_permitter_contract.qnt";
 const MAX_PERMITS: usize = 2;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
