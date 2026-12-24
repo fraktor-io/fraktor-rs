@@ -47,9 +47,10 @@
 //   attach that has not yet asked for its executor (`use`).
 // - unrun Drop: `dropTimer` is loss of the scheduler with a queued shutdown
 //   action. The action is dropped unrun and future schedules are refused.
-// - re-entry: shutting an executor down may drop the tasks it queued, whose
-//   inhabitants then leave; `leave` may follow any shutdown step, and the
-//   executor is shut down outside the lock that the decision took.
+// - unrun task drop (#2630): dropping an accepted task without running it does
+//   not decrement inhabitants (`AbstractDispatcher.scala:55-64, 208-218`);
+//   only task execution completion (normal or unwind) or submission failure
+//   detaches. The executor is still shut down outside the lock that decided it.
 //
 // Broken modes, each the negative control of one invariant:
 // - `noRecreate`: a shut down executor is not made again (no lazy delegate).

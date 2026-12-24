@@ -21,13 +21,14 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::UnsafeCell;
 use core::mem;
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
 use fraktor_actor_port::{
   execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution,
-  Runnable, WakeSignal,
+  Runnable, RunnableVTable, WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -331,15 +332,20 @@ impl LazyDispatcherExecutor {
   }
 
   /// Runs `task` on the executor, as an inhabitant that keeps the dispatcher
-  /// until it ends (`taskCleanup`, `AbstractDispatcher.scala:262`), and tries
-  /// once more when the executor refuses it or a concurrent `terminate()`
-  /// retires the generation before acceptance (`unbatchedExecute`,
-  /// `Dispatcher.executeTask`).
+  /// until it ends (`taskCleanup`, `AbstractDispatcher.scala:55-64, 208-218`),
+  /// and tries once more when the executor refuses it or a concurrent
+  /// `terminate()` retires the generation before acceptance
+  /// (`unbatchedExecute`, `Dispatcher.executeTask`).
+  ///
+  /// Matching Apache Pekko v2.0.0 (`AbstractDispatcher.scala:55-64, 208-218`),
+  /// the inhabitant leaves only when the task runs to completion (or unwinds)
+  /// or when submission fails (rejection or factory panic). Dropping an
+  /// accepted task without calling `run()` does not decrement inhabitants.
   ///
   /// # Errors
   ///
   /// Returns the task when the executor cannot be obtained or refuses it
-  /// twice. Its inhabitant leaves when the returned task is dropped.
+  /// twice. Its inhabitant leaves before `Err` is returned.
   pub(crate) fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     // Only the drop of the dispatcher itself finds it gone. The task is refused
     // then, before it counts as an inhabitant that nothing would remove.
@@ -347,16 +353,21 @@ impl LazyDispatcherExecutor {
       return Err(RejectedExecution::new(task));
     };
     self.attach();
-    let cleanup = TaskCleanup { target };
-    let invocation = Runnable::new(move || {
-      let cleanup = cleanup;
-      task.run();
-      drop(cleanup);
-    });
-    match self.try_execute(invocation) {
+    let inv =
+      Arc::new(TaskInvocation { target, task: UnsafeCell::new(Some(task)), detach_claimed: AtomicBool::new(false) });
+    let mut submit_guard = SubmitGuard { inv: Some(Arc::clone(&inv)) };
+    let raw = Arc::into_raw(inv).cast::<()>();
+    // SAFETY: `raw` is owned by this `Runnable`, which invokes either
+    // `run_invocation` or `drop_invocation` at most once.
+    let invocation = unsafe { Runnable::from_raw(raw, &INVOCATION_VTABLE) };
+    let result = match self.try_execute(invocation) {
       | Ok(()) => Ok(()),
       | Err(refused) => self.try_execute(refused.into_task()),
+    };
+    if result.is_ok() {
+      submit_guard.disarm();
     }
+    result
   }
 
   fn try_execute(&self, invocation: Runnable) -> Result<(), RejectedExecution> {
@@ -443,13 +454,90 @@ impl Drop for LazyDispatcherExecutor {
   }
 }
 
-/// The inhabitant of a task: it leaves when the task ends, or when the task
-/// is dropped without running.
-struct TaskCleanup {
+/// Shared single-allocation invocation state for a submitted task
+/// (`AbstractDispatcher.scala:55-64, 208-218`).
+///
+/// The `Runnable` created via `Runnable::from_raw` owns exclusive access to
+/// `task` (either `run_invocation` or `drop_invocation`, never both);
+/// `SubmitGuard` only inspects `detach_claimed` and `target`.
+struct TaskInvocation {
+  target: Arc<LazyDispatcherExecutor>,
+  task: UnsafeCell<Option<Runnable>>,
+  detach_claimed: AtomicBool,
+}
+
+// SAFETY: `task` is only ever accessed by the single `Runnable` owner (either
+// `run_invocation` or `drop_invocation`, mutually exclusive), never by
+// `SubmitGuard`, and `Runnable: Send`.
+unsafe impl Sync for TaskInvocation {}
+
+const INVOCATION_VTABLE: RunnableVTable = RunnableVTable { run: run_invocation, drop: drop_invocation };
+
+/// Runs the inner task and detaches its inhabitant on return or unwind if
+/// `SubmitGuard` has not already claimed the detach.
+///
+/// # Safety
+///
+/// `data` must come from `Arc::into_raw` on a `TaskInvocation` whose
+/// `Runnable` has not yet been run or dropped.
+unsafe fn run_invocation(data: *const ()) {
+  // SAFETY: `data` came from `Arc::into_raw` for this single `Runnable` owner.
+  let inv = unsafe { Arc::from_raw(data.cast::<TaskInvocation>()) };
+  let _cleanup = if !inv.detach_claimed.swap(true, Ordering::AcqRel) {
+    Some(RunCleanup { target: Arc::clone(&inv.target) })
+  } else {
+    None
+  };
+  // SAFETY: mutually exclusive with `drop_invocation`; `SubmitGuard` never
+  // touches `task`.
+  if let Some(task) = unsafe { (*inv.task.get()).take() } {
+    task.run();
+  }
+}
+
+/// Drops an unrun task without detaching its inhabitant (#2630).
+///
+/// # Safety
+///
+/// As for [`run_invocation`].
+unsafe fn drop_invocation(data: *const ()) {
+  // SAFETY: `data` came from `Arc::into_raw` for this single `Runnable` owner.
+  let inv = unsafe { Arc::from_raw(data.cast::<TaskInvocation>()) };
+  // SAFETY: mutually exclusive with `run_invocation`; `SubmitGuard` never
+  // touches `task`.
+  drop(unsafe { (*inv.task.get()).take() });
+}
+
+/// Detaches the task's inhabitant if submission fails or unwinds before
+/// `run_invocation` claims the detach (`AbstractDispatcher.scala:213-217`).
+struct SubmitGuard {
+  inv: Option<Arc<TaskInvocation>>,
+}
+
+impl SubmitGuard {
+  fn disarm(&mut self) {
+    self.inv = None;
+  }
+}
+
+impl Drop for SubmitGuard {
+  fn drop(&mut self) {
+    if let Some(inv) = self.inv.take() {
+      if !inv.detach_claimed.swap(true, Ordering::AcqRel) {
+        inv.target.detach();
+      }
+    }
+  }
+}
+
+/// Detaches the task's inhabitant when `TaskInvocation.run()` ends, normally
+/// or via unwind (`AbstractDispatcher.scala:55-64`). Not constructed unless
+/// the task actually runs.
+struct RunCleanup {
   target: Arc<LazyDispatcherExecutor>,
 }
 
-impl Drop for TaskCleanup {
+impl Drop for RunCleanup {
   fn drop(&mut self) {
     self.target.detach();
   }

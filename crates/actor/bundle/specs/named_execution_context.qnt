@@ -231,7 +231,7 @@ module named_execution_context {
   }
 
   // A queued pinned task is dropped without running, releasing its keep-alive
-  // reference (`TaskCleanup::drop` + `keep_alive` drop). If the context handle
+  // reference (`target` + `keep_alive` drop). If the context handle
   // was already dropped, this drops the final reference and shuts down the
   // dedicated executor once.
   action discardPinnedTask = all {
