@@ -73,7 +73,13 @@ impl Driver for Replay<Broadcast> {
   }
 }
 
-const WALKS: Walks = Walks { spec: "broadcast_hub_contract", broken: None, count: 1_000, steps: 20 };
+const WALKS: Walks = Walks {
+  path: "specs/broadcast_hub_contract.qnt",
+  spec: "broadcast_hub_contract",
+  broken: None,
+  count: 1_000,
+  steps: 20,
+};
 
 fn replay(walks: Walks) -> Outcome<Seen> {
   let log = SharedLog::default();
@@ -109,7 +115,8 @@ fn a_broadcast_hub_keeps_the_contract() {
   ]);
 }
 
-/// All broken versions of the spec but `completeBugKeepsWhatWaits`, to which the random walks hardly ever come.
+/// All broken versions of the spec but `completeBugKeepsWhatWaits`, to which the random walks
+/// hardly ever come.
 const BROKEN: [Broken; 19] = [
   Broken::new("askBugBeforeTheStart", &["hubAsks"], &[("askBugBeforeTheStart", &["producer"])]),
   // The hub may have been stopped since the producer completed.

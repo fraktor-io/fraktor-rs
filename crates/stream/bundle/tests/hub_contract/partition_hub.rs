@@ -253,7 +253,13 @@ impl Driver for Replay<Partition> {
   }
 }
 
-const WALKS: Walks = Walks { spec: "partition_hub_contract", broken: None, count: 1_000, steps: 20 };
+const WALKS: Walks = Walks {
+  path: "specs/interface/partition_hub_contract.qnt",
+  spec: "partition_hub_contract",
+  broken: None,
+  count: 1_000,
+  steps: 20,
+};
 
 fn replay(walks: Walks) -> Outcome<Seen> {
   let log = SharedLog::default();

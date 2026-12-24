@@ -1,6 +1,6 @@
 {
-  "spec": "crates/stream/bundle/specs/partition_hub_internals.qnt",
-  "main": "partition_hub_internals_verify",
+  "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+  "main": "partition_hub_impl_verify",
   "invariant": "invariant",
   "max_steps": 1,
   "timeout_sec": 240,

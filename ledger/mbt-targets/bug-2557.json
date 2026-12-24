@@ -1,8 +1,8 @@
 {
   "issue": 2557,
   "behavior": "The partitioner of a PartitionHub sees how many elements wait for each consumer",
-  "spec": "crates/stream/bundle/specs/partition_hub_internals.qnt",
-  "module": "partition_hub_internals",
+  "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+  "module": "partition_hub_impl",
   "run": "partitionerSeesTheQueueSizesTest",
   "replay": "stream-partition-hub",
   "evidence": {

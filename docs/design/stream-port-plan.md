@@ -304,7 +304,7 @@ Rust design: shared state lives in `Arc` (cross-thread boundary). `shutdown`/`ab
 
 Upstream: `MergeHub` (`scaladsl/Hub.scala:189`), `BroadcastHub` (`:540`), and `PartitionHub` (`:1003`) coordinate state via atomic references and per-producer/consumer async callbacks.
 
-Rust design: `BroadcastHub` is built from two stages that exchange async callbacks as in Pekko, so its wheel and its head belong to the hub stage alone. Only the registrations, the end of the hub, and the ring that the consumers read are shared (`crates/stream/bundle/specs/broadcast_hub_internals.qnt`). `MergeHub` is built from two stages in the same way: registrations and elements share one queue, and only that queue with the end of the hub is shared (`crates/stream/bundle/specs/merge_hub_internals.qnt`). `PartitionHub` is built like `BroadcastHub`, except that its consumers read from one queue each. The registrations, the end of the hub, and those queues are shared (`crates/stream/bundle/specs/partition_hub_internals.qnt`).
+Rust design: `BroadcastHub` is built from two stages that exchange async callbacks as in Pekko, so its wheel and its head belong to the hub stage alone. Only the registrations, the end of the hub, and the ring that the consumers read are shared (`crates/stream/bundle/specs/broadcast_hub_internals.qnt`). `MergeHub` is built from two stages in the same way: registrations and elements share one queue, and only that queue with the end of the hub is shared (`crates/stream/bundle/specs/merge_hub_internals.qnt`). `PartitionHub` is built like `BroadcastHub`, except that its consumers read from one queue each. The registrations, the end of the hub, and those queues are shared (`crates/stream/kernel/specs/impl/partition_hub_impl.qnt`).
 
 ### 2.14 `SubFlow`
 
@@ -340,7 +340,7 @@ Coverage of stream's lock by `lock-callback` is verified in three ways:
 | Crossing island boundaries without requiring `Sync` on elements (actor `Message` requires `Send + Sync`) | Unverified | Phase 3: if avoiding `Sync`, test wrapping elements in a `Send`-only container inside boundary messages |
 | Type-erased materialized-value stack preserves upstream `Keep` and `mapMaterializedValue` order | Unverified | Phase 3 (`GraphMatValueSpec`, `TraversalBuilderSpec`) |
 | `std` `catch` routes user-function panics to the decider and `Resume` advances to the next element | Unverified | Phase 4 (`FlowSupervisionSpec`) |
-| Shared queues of `PartitionHub` preserve upstream CAS observable ordering | Every order of the messages is modelled, and the runs are replayed on the real stages | `crates/stream/bundle/specs/partition_hub_internals.qnt` |
+| Shared queues of `PartitionHub` preserve upstream CAS observable ordering | Every order of the messages is modelled, and the runs are replayed on the real stages | `crates/stream/kernel/specs/impl/partition_hub_impl.qnt` |
 
 ---
 

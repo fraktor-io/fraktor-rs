@@ -14,10 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `partition_hub_internals.qnt` on the stages of a `PartitionHub`, one message at a time.
+//! Replays `partition_hub_impl.qnt` on the stages of a `PartitionHub`, one message at a time.
 //!
-//! After every step the replay compares what the producer, the partitioner and each downstream have seen,
-//! and how many messages wait for each stage.
+//! After every step the replay compares what the producer, the partitioner and each downstream have
+//! seen, and how many messages wait for each stage.
 
 use std::{
   io::Error,
@@ -36,7 +36,7 @@ use crate::{
   mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt},
 };
 
-const SPEC: &str = "../bundle/specs/partition_hub_internals.qnt";
+const SPEC: &str = "specs/impl/partition_hub_impl.qnt";
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -58,8 +58,8 @@ struct Shown {
   end2: String,
 }
 
-/// What the partitioner was shown last, and its answers: the identifier of a consumer, `DROPS` or `FAILS`
-/// for each element.
+/// What the partitioner was shown last, and its answers: the identifier of a consumer, `DROPS` or
+/// `FAILS` for each element.
 #[derive(Default)]
 struct Calls {
   element: Option<usize>,
@@ -103,10 +103,10 @@ impl Harness {
   }
 
   fn observe(&self) -> Shown {
-    let (audience, calls) = (&self.audience, self.calls());
+    let (audience, calls, producer) = (&self.audience, self.calls(), self.audience.producer());
     Shown {
-      asked: audience.producer().asked,
-      cancelled: audience.producer().cancelled,
+      asked: producer.asked,
+      cancelled: producer.cancelled,
       call: calls.element.map_or(-1, |element| i64::try_from(element).expect("a small number")),
       ids: calls.ids.clone(),
       sizes: calls.sizes.clone(),

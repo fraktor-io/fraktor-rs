@@ -1,8 +1,8 @@
 {
   "issue": 2474,
   "behavior": "A consumer that joins while other consumers of a completed PartitionHub still read stays attached, and gets neither an element nor the completion",
-  "spec": "crates/stream/bundle/specs/partition_hub_internals.qnt",
-  "module": "partition_hub_internals",
+  "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+  "module": "partition_hub_impl",
   "run": "newcomerDuringTheDrainWaitsTest",
   "replay": "stream-partition-hub",
   "evidence": {

@@ -4512,7 +4512,7 @@
       "stream-partition-hub"
     ],
     "quint": [
-      "crates/stream/bundle/specs/partition_hub_internals.qnt#invariant"
+      "crates/stream/kernel/specs/impl/partition_hub_impl.qnt#invariant"
     ],
     "scope": "The messages between a PartitionHub and its consumers, one at a time: start after a number of consumers, elements that wait for the first one, the partitioner with the ids and queue sizes, reports at half a buffer, wakeup, leaving before and after the answer of the hub, a partitioner that fails or names a consumer that is not attached, completion with and without consumers and newcomers in between, failure and stop."
   },
