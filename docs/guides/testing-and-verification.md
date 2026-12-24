@@ -124,6 +124,27 @@ For concurrent primitives that cannot be paused at intermediate states without a
 - If a new invariant exceeds its time budget, shrink the state space or quantification scope or split the spec; never raise the timeout solely to fit a new invariant. If an existing verification gap cannot be closed now, keep the requirement and link the GAP in `links.yaml` to a tracking issue.
 - Always parenthesize boolean expressions on the right-hand side of assignments (`x' = (a or b)`). Confirm `[ok]` on the valid spec and `[violation]` on the targeted invariant for the negative control. See [Parenthesizing Boolean RHS in Quint Assignments](../verification/spec-ambiguities-and-pitfalls.md#parenthesizing-boolean-expressions-on-the-rhs-of-quint-assignments).
 
+### Review Questions for a Quint Spec
+
+The `// spec-kind:` line of a spec decides which questions apply. The rules behind them are in [Spec kinds](../design/spec-kind.md).
+
+For an API spec (`interface`):
+
+1. Do the Pekko lines in its header, its `*Spec` tests first, support each promise?
+2. Does the change weaken or remove a promise? Which Pekko line shows that the old one was wrong?
+3. What does the replay leave out, and why? "fraktor differs" is no reason.
+4. Did the owner give the approval that a `CAUTION` cites, for this difference? `xtask spec-kind` checks only the form `(YYYY-MM-DD, #<issue>)`.
+
+For an internal spec (`boundary`, `impl`):
+
+1. Does it name the Pekko files and lines it follows? A structure that Pekko does not have goes to the owner before it is built.
+2. Does each step tell the contract what really happens in it?
+3. Does each positive run that `quint test` replays end in `.expect(... invariant)`?
+
+For a new spec that gets a row with a reason: is the reason one of [the cases the design allows](../design/spec-kind.md#51-when-a-new-spec-may-get-a-row)? They are an urgent bug fix, a contract that another open pull request is changing, a `quint verify` that does not fit its time limit with the contract, and a listed spec that has moved (`moved from <old path>`). "There is no contract yet" is no reason, because the contract can be written in the same pull request. A trial contract for `router_deadline_booking.qnt`, a model of 424 lines, took 67.
+
+Source: Owner (2026-12-24).
+
 ## 4. Bug Shift-Left
 
 For taxonomy, types, and checker details, see [Bug Shift-Left Definition](../design/bug-shift-left.md) and [Rule-to-Enforcement Mapping](../../AGENTS.md#rule-to-enforcement-mapping).

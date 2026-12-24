@@ -7,6 +7,7 @@
 - **Markdown の言語規約**：すべての `*.md` は既定で英語で書く。日本語訳を置く場合は `*.ja.md`（例：`README.md` / `README.ja.md`、`AGENTS.md` / `AGENTS.ja.md`、`docs/guides/coding-rules.md` / `docs/guides/coding-rules.ja.md`）とし、相互リンクを貼る。
 - **コミットメッセージ**：英語の Conventional Commits（`type(scope): subject`、例：`fix(ci): ...`、`feat(actor): ...`、`docs: ...`）を使う。AI の署名や `Co-Authored-By` トレーラーは付けない。
 - **Pull Request**：タイトル、本文、見出し、コメント、レビューのスレッド返信まですべて 100% 英語で書く。
+- **関連する作業は同じ PR に入れる**：PR が変更する範囲で一緒に済ませる作業（一覧にある仕様の分離、`Result` で返す形への変更、差異の記録の更新、パッケージを正しい場所へ移すような小さなリファクタリング）は、その PR に独立したコミットとして入れる。そのような PR は rebase でマージし、コミットを分けたまま `main` に残す。
 
 ## 開発・クリーンルーム・ライセンス規約
 
@@ -17,7 +18,10 @@
 - `port`・`kernel`・`kernel-domain`・`adaptor` の境界を守る。製品コードに試験用の処理を足さず、構造規約は `syn-check` の抑制なしで満たす。外部依存を最小限にし、`parking_lot` を追加しない。[Rust コーディング規約](docs/guides/coding-rules.ja.md)・[設計と Rust の構造規約](docs/guides/porting-and-design.ja.md#6-モジュール構造命名境界構造規約)
 - 原典 Spec を先に移す（テスト先行・RED 確認）。実時間を待つ試験には `FRAKTOR_TEST_TIME_FACTOR`（`dilated`）を適用する。[Spec 移植と試験](docs/guides/testing-and-verification.ja.md)
 - 変えた振る舞いを Quint で検証し、対象に応じて実経路の MBT と負の対照、純粋な判定の Lean 4 証明を同じ PR に入れる。後方互換シムや無言の既得権凍結（サイレントな grandfathering）は禁止する。新規 MBT 再生は `"mode": "quint-connect"` を標準とし、既存の `"mode": "fixture"` 登録は一時的に `mbt-replays/frozen-fixtures.lock` で凍結する（厳密非増加・変更時移行）。やむを得ず残る一時的な後方互換・凍結機構は、負債が埋没しないよう `tools/syn-check` と同じく毎回の実行で項目ごとの `warning[...]` 診断と GitHub Actions の `::warning::` アノテーションを継続出力し、残件が 0 になった時点で必ず削除する。新規の fixture 登録は `simulation`・`cli-replay`・`negative-control` の 3 カテゴリに限り、理由・実在する `generator`・[MBT Fixture 例外台帳](docs/verification/mbt-fixture-exceptions.ja.md)（および英語版台帳）との 1 対 1 同期を必須とする（#2158）。[Quint と MBT](docs/guides/testing-and-verification.ja.md#3-quint-と-mbt)・[Lean 4 と Aeneas](docs/guides/lean-aeneas.ja.md)
+- **API の仕様**：API の仕様（`// spec-kind: interface`）は、Apache Pekko v2.0.0 だけを読んで書く。`*Spec` の試験を先に読み、次に公開 API とその実装のコードを読む。モデルを書き終えるまで、その範囲の fraktor の実装は見ない。再生が失敗したら、実装を Pekko のコードと比べる。モデルを fraktor に合わせて緩めない。実装が間違っていれば、実装を直す。それでも実装のほうが妥当に見えるときは、例外も違いの理由も書かず、オーナーに相談する。
 - **API 用 spec の `CAUTION`**：API 用の `.qnt`（`// spec-kind: interface`）に、意図した Pekko との違いを英語の `CAUTION` で書くのは、オーナーがその違いを明示的に承認したときだけにする。承認は `(YYYY-MM-DD, #<issue>)` の形で示し、内部の項目番号や追跡番号は書かない。[Pekko のソースと意図した違い](docs/design/spec-kind.md#11-the-pekko-source-and-the-intended-differences)
+- **内部の仕様**：内部の仕様（`boundary`・`impl`）は、Pekko の内部の実装と実行モデルに従う範囲で、ある程度自由に書いてよい。属する契約を守り、ほかの仕様と同じように再生する。[契約](docs/design/spec-kind.md#4-contracts)
+- **まだ分離していない仕様**：[一覧](docs/design/spec-kind.md#5-the-list)にある仕様は、その仕様を変更する修正か機能追加の PR で分離し、仕様を分離するだけの PR は出さない。新しい仕様は最初から分離して書く。理由を書いて一覧に載せてよいのは、[次の 4 つの場合](docs/design/spec-kind.md#51-when-a-new-spec-may-get-a-row)だけである。緊急のバグ修正と一緒に入るとき、開いている別の PR が契約を変えているとき、契約を結ぶと `quint verify` が制限時間に収まらないとき、一覧にある仕様を移したとき（`moved from <前のパス>`）である。「契約がまだない」は理由にならない。[Quint の仕様のレビューで確かめること](docs/guides/testing-and-verification.ja.md#quint-の仕様のレビューで確かめること)
 - **Lean 4 の証明の 2 原則**：
   1. *入力をすべて含める*：不変条件と性質は、入力の全域（境界値・0・奇数・最大値・失敗する場合）で証明する。端の値や失敗する入力を外す、都合のよい仮定を足さない。
   2. *定理を実装から独立して書く（同語反復にしない）*：抽出した Rust の実装を言い換えただけの、いつでも成り立つ定理を書かない。定理は、実装とは独立に、Apache Pekko v2.0.0 のソースコードか対象領域の数学をもとに、`file:line` の引用を付けて書く。振る舞いについての定理では、その定理の元になる `.qnt` に引用を書く。[定理の文の出どころ](docs/guides/lean-aeneas.ja.md#2-定理の文の出どころマスターは-quint)
