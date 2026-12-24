@@ -556,12 +556,16 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
     && env["QUINT_RAN"] == "${{ needs.ci.outputs.quint-ran }}"
     && env["QUINT_SPECS"] == "${{ needs.ci.outputs.quint-specs }}"
     && env["PR_CI_QUINT_MBT_MODE"] == "${{ vars.PR_CI_QUINT_MBT_MODE }}"
+    && env["PR_CI_HOSTED_PLATFORM_CHECKS_MODE"] == "${{ vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE }}"
     && run.contains("MERGE_GROUP_PREFLIGHT_RESULT")
     && run.contains("MERGE_GROUP_TESTS_RESULT")
     && run.contains("FAST_GATES_RESULT")
     && run.contains("DOCS_CHECK_RESULT")
     && run.contains("if [[ \"$EVENT\" == pull_request && \"$PR_CI_QUINT_MBT_MODE\" == off ]]; then")
-    && run.contains("::warning::")
+    && run.contains("printf '::warning::%s\\n' \"$reason\"")
+    && run.contains("if [[ \"$EVENT\" == pull_request && \"$PR_CI_HOSTED_PLATFORM_CHECKS_MODE\" == off ]]; then")
+    && run.contains("PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off:")
+    && run.matches("printf '::warning::%s\\n' \"$hosted_reason\"").count() == 2
     && run.contains("if [[ \"$QUINT_RAN\" != true ]]; then")
     && run.contains("if [[ \"$QUINT_SPECS\" != false ]]; then")
 }
@@ -717,16 +721,25 @@ pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> boo
     "quint",
   ];
   let daily_guard = "(github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *')";
+  let hosted_guard = "!(github.event_name == 'pull_request' && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off')";
+  let hosted_platform_jobs = ["execution-host-link-check", "windows", "wasm-browser-runtime", "id-allocator"];
   let mg_ok = skipped_on_merge_group.iter().all(|id| {
     jobs.get(*id).and_then(|j| j["if"].as_str()).is_some_and(|cond| cond.contains("github.event_name != 'merge_group'"))
   });
   let daily_ok = ["windows", "id-allocator", "execution-host-link-check"]
     .iter()
     .all(|id| jobs.get(*id).and_then(|j| j["if"].as_str()).is_some_and(|cond| cond.contains(daily_guard)));
+  let hosted_ok = hosted_platform_jobs
+    .iter()
+    .all(|id| jobs.get(*id).and_then(|j| j["if"].as_str()).is_some_and(|cond| cond.contains(hosted_guard)));
+  let hosted_scoped_only_to_four = jobs.iter().all(|(id, j)| {
+    hosted_platform_jobs.contains(&id.as_str())
+      || !j["if"].as_str().is_some_and(|cond| cond.contains("PR_CI_HOSTED_PLATFORM_CHECKS_MODE"))
+  });
   let macos_ok = jobs
     .get("execution-host-link-check")
     .is_some_and(|j| j["runs-on"] == "macos-15-intel" && j.get("strategy").is_none());
-  mg_ok && daily_ok && macos_ok
+  mg_ok && daily_ok && hosted_ok && hosted_scoped_only_to_four && macos_ok
 }
 
 /// Structural contract for `lean-verify.yml`'s `veil-verify` job (#1353, #1983).

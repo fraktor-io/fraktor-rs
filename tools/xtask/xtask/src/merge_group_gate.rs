@@ -80,8 +80,10 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
   check_wf(root, "main-pr-ci.yml", &[
     "name: Fraktor CI Gate",
     "PR_CI_QUINT_MBT_MODE: ${{ vars.PR_CI_QUINT_MBT_MODE }}",
+    "PR_CI_HOSTED_PLATFORM_CHECKS_MODE: ${{ vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE }}",
     "if [[ \"$EVENT\" == merge_group ]]; then",
     "if [[ \"$EVENT\" == pull_request && \"$PR_CI_QUINT_MBT_MODE\" == off ]]; then",
+    "if [[ \"$EVENT\" == pull_request && \"$PR_CI_HOSTED_PLATFORM_CHECKS_MODE\" == off ]]; then",
     "::warning::",
     "if [[ \"$QUINT_RAN\" != true ]]; then",
   ])?;

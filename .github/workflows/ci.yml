@@ -1528,7 +1528,7 @@ jobs:
   # and frees self-hosted runner slots while still verifying both reports with `xtask wasm check-reports`.
   wasm-browser-runtime:
     needs: no-std-reentry
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.no-std-reentry.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.no-std-reentry.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && !(github.event_name == 'pull_request' && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1715,7 +1715,7 @@ jobs:
   # qemu-user, on armv5te, which has no 64-bit atomics.
   id-allocator:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') && !(github.event_name == 'pull_request' && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}
     runs-on: ubuntu-latest
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
@@ -1756,7 +1756,7 @@ jobs:
   # also links every scenario for `aarch64-apple-darwin` (#1974).
   execution-host-link-check:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && !(github.event_name == 'pull_request' && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}
     runs-on: macos-15-intel
     timeout-minutes: 17
     permissions:
@@ -1792,7 +1792,7 @@ jobs:
   # and its real-host test runs only on Windows.
   windows:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') && !(github.event_name == 'pull_request' && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}
     runs-on: windows-latest
     # About 3x the slowest successful run in the 200 runs up to 2026-12-04
     # 06:00 UTC, 5.4 minutes (#221). The 6 minutes before left no room for the runner's

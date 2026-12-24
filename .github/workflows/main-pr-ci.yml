@@ -73,6 +73,7 @@ jobs:
           QUINT_SPECS: ${{ needs.ci.outputs.quint-specs }}
           QUINT_RAN: ${{ needs.ci.outputs.quint-ran }}
           PR_CI_QUINT_MBT_MODE: ${{ vars.PR_CI_QUINT_MBT_MODE }}
+          PR_CI_HOSTED_PLATFORM_CHECKS_MODE: ${{ vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE }}
           DOCS_ONLY: ${{ needs.ci.outputs.docs-only }}
           DOCS_CHECK_RESULT: ${{ needs.ci.outputs.docs-check-result }}
           MERGE_GROUP_PREFLIGHT_RESULT: ${{ needs.ci.outputs.merge-group-preflight-result }}
@@ -139,6 +140,11 @@ jobs:
             reason='Heavy checks were skipped because the PR is a Draft: check, quint and the selected heavy jobs did not run. Marking the PR ready for review runs them on this head.'
             printf '::notice::%s\n' "$reason"
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+            if [[ "$PR_CI_HOSTED_PLATFORM_CHECKS_MODE" == off ]]; then
+              hosted_reason='PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off: pull_request hosted platform jobs (execution-host-link-check, windows, wasm-browser-runtime, id-allocator) are temporarily suspended. Unset PR_CI_HOSTED_PLATFORM_CHECKS_MODE or set it to on to restore.'
+              printf '::warning::%s\n' "$hosted_reason"
+              if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$hosted_reason" >> "$GITHUB_STEP_SUMMARY"; fi
+            fi
             exit 0
           fi
           if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$FAST_GATES_RESULT" != success ]]; then
@@ -166,6 +172,11 @@ jobs:
                 "$EVENT" "${QUINT_RAN:-<missing>}" >&2
               exit 1
             fi
+          fi
+          if [[ "$EVENT" == pull_request && "$PR_CI_HOSTED_PLATFORM_CHECKS_MODE" == off ]]; then
+            hosted_reason='PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off: pull_request hosted platform jobs (execution-host-link-check, windows, wasm-browser-runtime, id-allocator) are temporarily suspended. Unset PR_CI_HOSTED_PLATFORM_CHECKS_MODE or set it to on to restore.'
+            printf '::warning::%s\n' "$hosted_reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$hosted_reason" >> "$GITHUB_STEP_SUMMARY"; fi
           fi
           printf 'event=%s docs-only=%s full-check=%s quint-specs=%s quint-ran=%s pr-quint-mbt-mode=%s\n' \
             "$EVENT" "${DOCS_ONLY:-false}" "$FULL_CHECK" "$QUINT_SPECS" "${QUINT_RAN:-skipped}" "${PR_CI_QUINT_MBT_MODE:-on}"
