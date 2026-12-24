@@ -428,13 +428,15 @@ fn an_ask_rejects_each_mutant_of_its_pipe() {
     (model.first.failures, model.second.failures, model.first.queued, model.second.queued)
       != (rust.first.failures, rust.second.failures, rust.first.queued, rust.second.queued)
   };
-  let replies: fn(&PipeState, &PipeState) -> bool =
-    |model, rust| (model.first.replies, model.second.replies) != (rust.first.replies, rust.second.replies);
+  let replies: fn(&PipeState, &PipeState) -> bool = |model, rust| {
+    (model.first.replies, model.second.replies, model.first.queued, model.second.queued)
+      != (rust.first.replies, rust.second.replies, rust.first.queued, rust.second.queued)
+  };
   let observer: fn(&PipeState, &PipeState) -> bool = |model, rust| {
     (model.observer_deliveries, model.first.queued, model.first.failures)
       != (rust.observer_deliveries, rust.first.queued, rust.first.failures)
   };
-  let mutants: [RunMutant<'_, PipeState>; 7] = [
+  let mutants: [RunMutant<'_, PipeState>; 9] = [
     // #1452: the termination of the asked recipient's system leaves the
     // deadline running, so the pending ask still expires.
     RunMutant {
@@ -457,7 +459,7 @@ fn an_ask_rejects_each_mutant_of_its_pipe() {
     // #1863: a pre-deadline Status.Failure drops the recipients piped to before it.
     RunMutant {
       name: "fail-drops-the-piped",
-      from: "else if (outcome == Failed) { ...p, failures: p.failures + 1 }",
+      from: "else if (outcome == Failed) { ...p, queued: p.queued + 1 }",
       to: "else if (outcome == Failed) p",
       run: "pipeThenFailTest",
       at: "Fail",
@@ -499,6 +501,26 @@ fn an_ask_rejects_each_mutant_of_its_pipe() {
       run: "pipeThenLookThenDispatchTest",
       at: "Look",
       differs: observer,
+    },
+    // #2609: a reply to a piped ask delivers synchronously on the replying
+    // thread instead of queueing on the dispatcher.
+    RunMutant {
+      name: "reply-delivers-on-replier",
+      from: "if (outcome == Replied) { ...p, queued: p.queued + 1 }",
+      to: "if (outcome == Replied) { ...p, replies: p.replies + 1 }",
+      run: "replyThenExpireTest",
+      at: "Reply",
+      differs: replies,
+    },
+    // #2609: pipe_to after a reply delivers synchronously on the calling
+    // thread instead of queueing on the dispatcher.
+    RunMutant {
+      name: "pipe-after-reply-delivers-inline",
+      from: "else deliver({ ...p, piped: true }, outcome)",
+      to: "else if (outcome == Replied) { ...p, piped: true, replies: p.replies + 1 }\n    else deliver({ ...p, piped: true }, outcome)",
+      run: "replyThenExpireTest",
+      at: "PipeSecond",
+      differs: replies,
     },
   ];
   assert_rejects_run_mutants(SPEC, SEED, &mutants, PipeDriver::default);

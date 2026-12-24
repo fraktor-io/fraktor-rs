@@ -16,14 +16,18 @@
 
 //! Shared completion and timer coordination for one tail-chopping request.
 
+use alloc::boxed::Box;
+
 use fraktor_actor_kernel_domain::routing::TailChoppingStep;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::TailChoppingState;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::{ScatterGatherTimeoutKey, SharedTables};
 use crate::kernel::message::Message;
-use crate::kernel::sync::{LockCell, SpinLockFactory, Weak};
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 
 /// Coordinates candidate sends, interval timers, and single-winner completion
 /// for one [`TailChoppingRoutees`](super::TailChoppingRoutees) delivery.
@@ -31,10 +35,17 @@ pub(crate) struct TailChoppingRequest {
   state: LockCell<TailChoppingState>,
   dead_letters: ActorRef,
   system: Weak<SharedTables>,
+  context: Arc<dyn TaskExecutor>,
 }
 
 impl TailChoppingRequest {
-  pub(crate) fn new(routee_count: usize, sender: ActorRef, dead_letters: ActorRef, system: Weak<SharedTables>) -> Self {
+  pub(crate) fn new(
+    routee_count: usize,
+    sender: ActorRef,
+    dead_letters: ActorRef,
+    system: Weak<SharedTables>,
+    context: Arc<dyn TaskExecutor>,
+  ) -> Self {
     Self {
       state: LockCell::new(
         SpinLockFactory.new_lock(),
@@ -43,6 +54,7 @@ impl TailChoppingRequest {
       ),
       dead_letters,
       system,
+      context,
     }
   }
 
@@ -111,13 +123,19 @@ impl TailChoppingRequest {
   }
 
   /// Completes this request with `message`, invokes `on_completion` outside the
-  /// lock, cancels pending timers, and delivers the winning message to `sender`.
+  /// lock, cancels pending timers, and pipes the winning message to `sender` on
+  /// the router's dispatcher (`routing/TailChopping.scala:112`).
   pub(crate) fn complete_with(&self, message: Message, on_completion: impl FnOnce()) {
     let (winner, timers) = self.end();
     on_completion();
     self.cancel_timers(timers);
     if let Some(recipient) = winner {
-      recipient.send_message(message, self.dead_letters.clone());
+      let sender = self.dead_letters.clone();
+      ignore_unwind(|| {
+        self.context.execute(Box::new(move || {
+          recipient.send_message(message, sender);
+        }));
+      });
     }
   }
 

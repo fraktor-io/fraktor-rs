@@ -108,20 +108,25 @@ impl TailChoppingRoutees {
     };
     let shuffled = Arc::new(self.shuffled_routees());
     let sender_label = format!("{sender}");
-    let request =
-      Arc::new(TailChoppingRequest::new(shuffled.len(), sender, dead_letters.clone(), Arc::downgrade(&system)));
-    let expire_request = Arc::clone(&request);
-    let within_millis = self.within.as_millis();
-    let expire = Box::new(move || {
-      let cause = AskTimeoutException::new(format!("Ask timed out on [{sender_label}] after [{within_millis} ms]"));
-      expire_request.complete(Message::new(Status::failure(cause)));
-    });
     let context = self.context.clone().unwrap_or_else(|| {
       if system.runs_on_threads() {
         system.execution_context()
       } else {
         system.default_task_executor()
       }
+    });
+    let request = Arc::new(TailChoppingRequest::new(
+      shuffled.len(),
+      sender,
+      dead_letters.clone(),
+      Arc::downgrade(&system),
+      Arc::clone(&context),
+    ));
+    let expire_request = Arc::clone(&request);
+    let within_millis = self.within.as_millis();
+    let expire = Box::new(move || {
+      let cause = AskTimeoutException::new(format!("Ask timed out on [{sender_label}] after [{within_millis} ms]"));
+      expire_request.complete(Message::new(Status::failure(cause)));
     });
     let within_key = match system.arm_router_deadline(self.within, Some(&context), expire) {
       | Ok(key) => key,

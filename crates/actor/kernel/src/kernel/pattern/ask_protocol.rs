@@ -435,7 +435,7 @@ impl AskState {
         Piped::Settled(Message::new(Status::from_cause_arc(Arc::clone(cause))))
       },
       | (AskPipeDelivery::DeliverTimeout, Some(AskOutcome::TimedOut(cause))) => {
-        Piped::SettledTimeout(timed_out_failure(cause))
+        Piped::Settled(timed_out_failure(cause))
       },
       | _ => {
         self.pending.push(PipedRecipient { recipient, sender });
@@ -447,10 +447,8 @@ impl AskState {
 
 /// What `pipe_to` does with a recipient.
 enum Piped {
-  /// The ask has a reply or failure: send it now.
+  /// The ask has a reply, failure, or timeout: dispatch it on the dispatcher.
   Settled(Message),
-  /// The ask timed out: dispatch the timeout failure on the dispatcher.
-  SettledTimeout(Message),
   /// The ask is pending: the recipient waits for its end.
   Queued,
 }
@@ -460,9 +458,15 @@ fn timed_out_failure(cause: &AskTimeoutException) -> Message {
   Message::new(Status::failure(cause.clone()))
 }
 
-/// Dispatches `job` asynchronously on the target's actor system dispatcher
-/// (`PipeToSupport.scala:31-36`), falling back to the asked actor's system
-/// dispatcher when `target` has no system tables.
+/// Dispatches `job` asynchronously on the target's actor system default
+/// dispatcher (`PipeToSupport.scala:31-36`), falling back to the asked actor's
+/// system default dispatcher when `target` has no system tables.
+///
+/// Unlike Pekko's `PipeToSupport.pipeTo` which takes an implicit caller
+/// `ExecutionContext`, `AskFuture::pipe_to` takes no execution context and
+/// uses the recipient's system default dispatcher (or the asked system's
+/// default dispatcher as fallback) for replies, failures, and timeouts alike
+/// (#2609).
 fn dispatch_on_target(target: &ActorRef, fallback: Option<&Weak<SharedTables>>, job: impl FnOnce() + Send + 'static) {
   let tables = target.system_tables().or_else(|| fallback.and_then(Weak::upgrade));
   match tables {
@@ -541,18 +545,15 @@ impl ReplySink for AskSink {
           watchee.notify_temporary_reply_termination(&watcher);
         });
       }
-      for PipedRecipient { recipient, sender } in pending {
-        let message = forwarded.clone();
-        let target = recipient.clone();
-        dispatch_on_target(&target, self.asked_system.as_ref(), move || {
-          recipient.tell(message, sender);
-        });
-      }
     } else {
       TemporaryReply::<Self>::notify_watchers(sync_watchers, |notice| self.guard(notice));
-      for PipedRecipient { recipient, sender } in pending {
-        recipient.tell(forwarded.clone(), sender);
-      }
+    }
+    for PipedRecipient { recipient, sender } in pending {
+      let message = forwarded.clone();
+      let target = recipient.clone();
+      dispatch_on_target(&target, self.asked_system.as_ref(), move || {
+        recipient.tell(message, sender);
+      });
     }
     run_settles(settles);
   }
@@ -889,8 +890,7 @@ impl AskHandle {
     self.expire_if_due();
     let piped = self.slot.with(|state| state.pipe(recipient.clone(), sender.clone()));
     match piped {
-      | Piped::Settled(message) => recipient.tell(message, sender),
-      | Piped::SettledTimeout(message) => {
+      | Piped::Settled(message) => {
         let target = recipient.clone();
         dispatch_on_target(&target, self.asked_system.as_ref(), move || {
           recipient.tell(message, sender);
