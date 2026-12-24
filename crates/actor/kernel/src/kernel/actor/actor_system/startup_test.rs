@@ -74,6 +74,23 @@ fn new_and_try_with_setup_mark_actor_system_initialized() {
   configured.downgrade().assert_initialized();
 }
 
+/// `if (!terminating) loadExtensions()` (`ActorSystem.scala:1103-1104`): the
+/// system is handed over without its extensions, and goes on to end.
+#[test]
+fn a_system_told_to_end_while_it_starts_loads_no_extension() {
+  let system = ActorSystem::start("ToldToEnd", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty(), None);
+  system.terminate();
+
+  let mut is_loading = false;
+  let started = system.try_with_library_extensions(|_| {
+    is_loading = true;
+    Ok(())
+  });
+
+  assert!(started.is_ok(), "the start fails");
+  assert!(!is_loading, "the start goes on to the extensions");
+}
+
 const TICK: Duration = Duration::from_millis(10);
 
 /// A clock that stands at zero for the given number of reads and then shows a

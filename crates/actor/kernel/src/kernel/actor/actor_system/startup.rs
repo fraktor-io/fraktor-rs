@@ -372,14 +372,20 @@ impl ActorSystem {
   /// Creates the extensions libraries registered at link time and runs
   /// `after_library_extensions`, terminating the system on failure and
   /// marking startup initialization complete on success.
+  ///
+  /// Skips both when the system has been told to end while it started, as
+  /// `if (!terminating) loadExtensions()` does (`ActorSystem.scala:1103-1104`).
+  /// The caller gets the system, which goes on to end.
   pub(super) fn try_with_library_extensions(
     mut self,
     after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>,
   ) -> Result<Self, ExtensionError> {
-    let created = LibraryExtension::load_all_into(&mut self).and_then(|()| after_library_extensions(&mut self));
-    if let Err(error) = created {
-      self.terminate();
-      return Err(error);
+    if !self.executor.is_told_to_end() {
+      let created = LibraryExtension::load_all_into(&mut self).and_then(|()| after_library_extensions(&mut self));
+      if let Err(error) = created {
+        self.terminate();
+        return Err(error);
+      }
     }
     self.executor.mark_initialized();
     Ok(self)

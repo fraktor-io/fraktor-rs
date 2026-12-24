@@ -1189,6 +1189,9 @@ pub(crate) struct SharedTables {
   /// `DispatcherPrerequisites` names them.
   pub(super) locks: Arc<dyn LockFactory>,
   initialized: AtomicBool,
+  /// Whether somebody has told the system to end (`terminating`,
+  /// `ActorSystem.scala:1118`). It is set before the coordinated shutdown runs.
+  told_to_end: AtomicBool,
   pub(super) inner: LockCell<ExecutorState>,
 }
 
@@ -1476,6 +1479,7 @@ impl Executor {
         reservations,
         inner: LockCell::new(locks.new_lock(), "SharedTables::inner", state),
         initialized: AtomicBool::new(false),
+        told_to_end: AtomicBool::new(false),
         locks,
       };
       if let Some(settings) = setup.get::<DispatchSettings>() {
@@ -1505,6 +1509,17 @@ impl Executor {
   /// Returns whether actor system initialization has completed.
   pub(crate) fn is_initialized(&self) -> bool {
     self.shared.initialized.load(Ordering::Acquire)
+  }
+
+  /// Notes that the system has been told to end, as `terminate()` does first
+  /// (`ActorSystem.scala:1121`).
+  pub(crate) fn mark_told_to_end(&self) {
+    self.shared.told_to_end.store(true, Ordering::Release);
+  }
+
+  /// Returns whether the system has been told to end.
+  pub(crate) fn is_told_to_end(&self) -> bool {
+    self.shared.told_to_end.load(Ordering::Acquire)
   }
 }
 
@@ -5816,6 +5831,8 @@ impl SharedTables {
   /// termination callback - the call itself never stops an actor, runs a
   /// hook or closes the system.
   pub(crate) fn begin_termination(&self) {
+    // `finalTerminate` sets the flag as well (ActorSystem.scala:1144).
+    self.told_to_end.store(true, Ordering::Release);
     if self.is_terminated() {
       return;
     }
