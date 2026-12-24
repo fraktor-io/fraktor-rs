@@ -2331,6 +2331,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::child(&self, name: &st
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::children(&self) -> Vec<ActorRef>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::dispatcher(&self) -> Arc<dyn TaskExecutor>	detached-future
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::event_stream(&self) -> Option<EventStream>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::function_ref_unwatch(&mut self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef	gap-actor-executor
@@ -3577,6 +3578,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSet
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_random_factor(mut self, random_factor: f64) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersConfig::with_section(mut self, id: impl Into<String>, config: CircuitBreakerConfig) -> Self	circuit-breaker-registry-configuration
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreaker::upgrade(&self) -> Option<CircuitBreaker>	circuit-breaker-weak-handle
+pub fn fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture::start(work: impl Future<Output = T> + Send + 'static, dispatcher: Arc<dyn TaskExecutor>) -> Self	detached-future
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop(target: &ActorRef, timeout: Duration) -> GracefulStopFuture	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop_with(target: &ActorRef, timeout: Duration, stop_message: Message) -> GracefulStopFuture	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::seed_calculate_delay(seed: u64)	backoff-supervisor
@@ -9016,6 +9018,7 @@ pub mod fraktor_actor_kernel::kernel::message	namespace
 pub mod fraktor_actor_kernel::kernel::pattern	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::backoff	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker	namespace
+pub mod fraktor_actor_kernel::kernel::pattern::detached	namespace
 pub mod fraktor_actor_kernel::kernel::routing	namespace
 pub mod fraktor_actor_kernel::kernel::routing::broadcast	namespace
 pub mod fraktor_actor_kernel::kernel::routing::consistent_hashing	namespace
@@ -9549,6 +9552,7 @@ pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreake
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersRegistry	circuit-breaker-registry
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersRegistryId	circuit-breaker-registry
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreaker	circuit-breaker-weak-handle
+pub struct fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture<T>	detached-future
 pub struct fraktor_actor_kernel::kernel::routing::AskTimeoutException	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::BalancingRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::Broadcast	gap-actor-routing

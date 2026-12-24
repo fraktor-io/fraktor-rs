@@ -34,6 +34,7 @@ mod ask_protocol;
 mod ask_start;
 pub mod backoff;
 pub mod circuit_breaker;
+pub mod detached;
 mod error_message;
 #[cfg(feature = "blocking-api")]
 mod explicit_ask;

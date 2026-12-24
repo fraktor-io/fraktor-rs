@@ -141,6 +141,7 @@ mod deploy_construction_test;
 mod deployer_property_test;
 mod deployer_spec;
 mod deployment_wiring_test;
+mod detached_future_test;
 mod diagnostic_actor_logging_test;
 mod dispatch_failure_reporting_spec;
 mod dispatcher_actor_spec;
