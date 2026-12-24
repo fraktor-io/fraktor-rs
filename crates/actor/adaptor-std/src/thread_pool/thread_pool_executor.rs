@@ -17,17 +17,21 @@
 //! A pool of named threads that grows and shrinks with the tasks a dispatcher
 //! hands it.
 
-use std::io;
-use std::panic::{self, AssertUnwindSafe};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread;
-use std::time::Duration;
+use std::{
+  io,
+  panic::{self, AssertUnwindSafe},
+  sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+  thread,
+  time::Duration,
+};
 
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 
-use super::thread_pool_config::ThreadPoolConfig;
-use super::thread_pool_state::{Next, ThreadPoolState};
-use super::worker_loop::{run_tasks, Task};
+use super::{
+  thread_pool_config::ThreadPoolConfig,
+  thread_pool_state::{Next, SubmitOutcome, ThreadPoolState},
+  worker_loop::{run_tasks, Task},
+};
 
 #[cfg(test)]
 #[path = "thread_pool_executor_test.rs"]
@@ -41,20 +45,18 @@ mod tests;
 /// thread of a `PinnedDispatcher` (`PinnedDispatcher.scala:39-41`), with a queue
 /// that takes every task (`task-queue-size = -1`):
 ///
-/// - A new pool has no thread. While it has fewer than its core
-///   ([`ThreadPoolConfig`]), each task gets a new thread, also when another one is
-///   idle. After that the tasks wait in one queue, first in, first out.
-/// - A thread that stays idle for the keep-alive time ends. The threads of the
-///   core do so only while the core may time out.
-/// - The threads are named `<name>-<n>`, counting from 1, as Pekko's
-///   `MonitorableThreadFactory` names them (`ThreadPoolBuilder.scala:251`). A
-///   dispatcher passes `<system name>-<dispatcher id>` as `name`.
-/// - A task that panics ends its thread, and the pool starts a new one in its
-///   place. The panic's payload is dropped only after that, because its drop may
-///   wait for a task still queued.
-/// - After [`shutdown`](DispatcherExecutor::shutdown) the pool refuses new tasks,
-///   finishes the ones it took, and ends its threads. Dropping the pool shuts it
-///   down.
+/// - A new pool has no thread. While it has fewer than its core ([`ThreadPoolConfig`]), each task
+///   gets a new thread, also when another one is idle. After that the tasks wait in one queue,
+///   first in, first out.
+/// - A thread that stays idle for the keep-alive time ends. The threads of the core do so only
+///   while the core may time out.
+/// - The threads are named `<name>-<n>`, counting from 1, as Pekko's `MonitorableThreadFactory`
+///   names them (`ThreadPoolBuilder.scala:251`). A dispatcher passes `<system name>-<dispatcher
+///   id>` as `name`.
+/// - A task that panics ends its thread, and the pool starts a new one in its place. The panic's
+///   payload is dropped only after that, because its drop may wait for a task still queued.
+/// - After [`shutdown`](DispatcherExecutor::shutdown) the pool refuses new tasks, finishes the ones
+///   it took, and ends its threads. Dropping the pool shuts it down.
 ///
 /// When the operating system refuses a thread,
 /// [`execute`](DispatcherExecutor::execute) hands the task back with the reason, also
@@ -93,9 +95,11 @@ impl DispatcherExecutor for ThreadPoolExecutor {
   /// comes meanwhile would wait in the queue for a thread that the operating
   /// system may still refuse.
   fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
-    let waits = self.shared.lock().submit(task, |number| Shared::start_thread(&self.shared, number))?;
-    if waits {
-      self.shared.available.notify_one();
+    let outcome = self.shared.lock().submit(task, |number| Shared::start_thread(&self.shared, number))?;
+    match outcome {
+      | SubmitOutcome::Started => {},
+      | SubmitOutcome::Queued => self.shared.available.notify_one(),
+      | SubmitOutcome::RunOnCaller(task) => task.run(),
     }
     Ok(())
   }

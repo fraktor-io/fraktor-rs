@@ -16,12 +16,11 @@
 
 //! Unit tests for the steps of a thread pool, without its threads.
 
-use std::io;
-use std::time::Duration;
+use std::{io, num::NonZeroUsize, time::Duration};
 
 use fraktor_actor_port::Runnable;
 
-use super::{Next, ThreadPoolState};
+use super::{Next, SubmitOutcome, ThreadPoolState};
 use crate::thread_pool::ThreadPoolConfig;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(7);
@@ -41,7 +40,7 @@ fn grow(state: &mut ThreadPoolState) -> u64 {
     started = Some(number);
     Ok(())
   };
-  assert!(!state.submit(Runnable::new(|| {}), start).unwrap(), "the task waits");
+  assert!(matches!(state.submit(Runnable::new(|| {}), start).unwrap(), SubmitOutcome::Started), "the task waits");
   let number = started.expect("the pool starts a thread for the task");
   assert!(matches!(state.begin(number), Next::Run(_)), "the thread begins the task it was started for");
   number
@@ -49,7 +48,10 @@ fn grow(state: &mut ThreadPoolState) -> u64 {
 
 /// Hands over a task for which the pool starts no thread.
 fn queue_up(state: &mut ThreadPoolState) {
-  assert!(state.submit(Runnable::new(|| {}), |number| panic!("the pool starts the thread {number}")).unwrap());
+  assert!(matches!(
+    state.submit(Runnable::new(|| {}), |number| panic!("the pool starts the thread {number}")).unwrap(),
+    SubmitOutcome::Queued
+  ));
 }
 
 /// An operating system that starts no thread.
@@ -144,4 +146,28 @@ fn after_the_shutdown_only_a_task_that_waits_needs_a_thread_after_a_panic() {
   assert!(matches!(state.begin(started.expect("the pool leaves the task behind")), Next::Run(_)));
   state.replace(|number| panic!("the pool starts the thread {number}")).unwrap();
   assert!(state.is_at_full_throttle(), "the pool counts a thread that ended");
+}
+
+#[test]
+fn bounded_queue_grows_to_max_pool_size_then_runs_on_caller_and_rejects_after_shutdown() {
+  let config = ThreadPoolConfig::new(1)
+    .with_max_pool_size(2)
+    .with_task_queue_size(NonZeroUsize::new(1))
+    .with_keep_alive_time(KEEP_ALIVE)
+    .with_allow_core_timeout(false);
+  let mut state = ThreadPoolState::new(config);
+
+  // Task 1 starts the core thread.
+  assert_eq!(grow(&mut state), 1);
+  // Task 2 fits into the bounded queue of capacity 1.
+  queue_up(&mut state);
+  // Task 3 overflows the queue and starts a second thread up to max_pool_size = 2.
+  assert_eq!(grow(&mut state), 2);
+  // Task 4 finds both queue and max_pool_size full -> RunOnCaller.
+  let outcome = state.submit(Runnable::new(|| {}), |n| panic!("must not start thread {n}")).unwrap();
+  assert!(matches!(outcome, SubmitOutcome::RunOnCaller(_)));
+
+  // After shutdown, submission is rejected instead of running on caller.
+  state.shut_down();
+  assert!(state.submit(Runnable::new(|| {}), |n| panic!("must not start thread {n}")).is_err());
 }

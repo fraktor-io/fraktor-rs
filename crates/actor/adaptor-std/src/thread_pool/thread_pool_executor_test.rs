@@ -16,17 +16,20 @@
 
 //! Unit tests for the thread pool.
 
-use crate::tests::{dilated, in_a_process_without_threads};
-use std::cell::RefCell;
-use std::io;
-use std::panic;
-use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::{
+  cell::RefCell,
+  io,
+  num::NonZeroUsize,
+  panic,
+  sync::mpsc,
+  thread,
+  time::{Duration, Instant},
+};
 
 use fraktor_actor_port::{DispatcherExecutor, Runnable};
 
-use super::{Next, Shared, ThreadPoolConfig, ThreadPoolExecutor};
+use super::{Next, Shared, SubmitOutcome, ThreadPoolConfig, ThreadPoolExecutor};
+use crate::tests::{dilated, in_a_process_without_threads};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -346,7 +349,7 @@ fn the_panic_hook_hears_of_a_refused_thread_after_a_panic() {
   }
   let pool = pool_of(1);
   let mut state = pool.shared.lock();
-  assert!(!state.submit(Runnable::new(|| {}), |_| Ok(())).unwrap());
+  assert!(matches!(state.submit(Runnable::new(|| {}), |_| Ok(())).unwrap(), SubmitOutcome::Started));
   assert!(matches!(state.begin(1), Next::Run(_)));
   drop(state);
   let (sent, received) = mpsc::channel();
@@ -357,4 +360,39 @@ fn the_panic_hook_hears_of_a_refused_thread_after_a_panic() {
   let report = received.try_recv().expect("nobody hears of the refused thread");
   assert!(report.contains("failed to start a thread of pool: "), "{report}");
   assert!(pool.is_at_full_throttle(), "the pool counts a thread that did not start");
+}
+
+#[test]
+fn bounded_queue_full_runs_on_calling_thread_and_rejects_after_shutdown() {
+  let config = ThreadPoolConfig::new(1).with_max_pool_size(1).with_task_queue_size(NonZeroUsize::new(1));
+  let pool = ThreadPoolExecutor::new("bounded", config);
+  let (started_tx, started_rx) = mpsc::channel();
+  let (gate_tx, gate_rx) = mpsc::channel::<()>();
+
+  // Task 1 occupies the single core thread.
+  pool
+    .execute(Runnable::new(move || {
+      started_tx.send(()).unwrap();
+      gate_rx.recv().unwrap();
+    }))
+    .unwrap();
+  started_rx.recv_timeout(dilated(WAIT)).expect("worker started");
+
+  // Task 2 fills the bounded queue of capacity 1.
+  let (queued_tx, queued_rx) = mpsc::channel();
+  pool.execute(Runnable::new(move || queued_tx.send(thread::current().id()).unwrap())).unwrap();
+
+  // Task 3 overflows the full queue and runs synchronously on the calling thread.
+  let caller_id = thread::current().id();
+  let (caller_tx, caller_rx) = mpsc::channel();
+  pool.execute(Runnable::new(move || caller_tx.send(thread::current().id()).unwrap())).unwrap();
+  assert_eq!(caller_rx.try_recv().expect("task ran synchronously on caller"), caller_id);
+
+  // After shutdown, submission is rejected rather than running on the caller.
+  pool.shutdown();
+  assert!(pool.execute(Runnable::new(|| panic!("must not run after shutdown"))).is_err());
+
+  gate_tx.send(()).unwrap();
+  let worker_id = queued_rx.recv_timeout(dilated(WAIT)).expect("queued task finished");
+  assert_ne!(worker_id, caller_id);
 }

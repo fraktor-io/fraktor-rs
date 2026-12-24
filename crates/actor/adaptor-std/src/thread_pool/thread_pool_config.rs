@@ -16,9 +16,9 @@
 
 //! How many threads a thread pool uses, and how long an idle one stays.
 
-use std::time::Duration;
+use std::{num::NonZeroUsize, time::Duration};
 
-use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
+use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize, TaskQueueType};
 
 use super::config::scaled_pool_size;
 
@@ -28,25 +28,36 @@ mod tests;
 
 /// The settings of a [`ThreadPoolExecutor`](super::ThreadPoolExecutor).
 ///
-/// Mirrors the part of Pekko's `ThreadPoolConfig` (`ThreadPoolBuilder.scala`)
-/// that matters while the queue takes every task (`task-queue-size = -1`): the
-/// pool then never has more threads than its core.
+/// Mirrors Pekko's `ThreadPoolConfig` (`ThreadPoolBuilder.scala:42-66`) and
+/// `ThreadPoolExecutorConfigurator` (`AbstractDispatcher.scala:558-594`):
+/// core and maximum pool sizes, keep-alive timeout, core-thread expiry, and
+/// bounded or unbounded task queue settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThreadPoolConfig {
   core: usize,
+  max_pool_size: usize,
   keep_alive_time: Duration,
   allow_core_timeout: bool,
+  task_queue_size: Option<NonZeroUsize>,
+  task_queue_type: TaskQueueType,
 }
 
 impl ThreadPoolConfig {
-  /// A pool of up to `core` threads. A thread that stays idle for 60 seconds
-  /// ends, as with the defaults of `thread-pool-executor`
+  /// A pool of up to `core` threads with an unbounded queue. A thread that stays
+  /// idle for 60 seconds ends, as with the defaults of `thread-pool-executor`
   /// (`keep-alive-time` and `allow-core-timeout`, `reference.conf:537`, `581`).
   ///
   /// A `core` of 0 gives a pool of one thread.
   #[must_use]
   pub const fn new(core: usize) -> Self {
-    Self { core, keep_alive_time: Duration::from_secs(60), allow_core_timeout: true }
+    Self {
+      core,
+      max_pool_size: core,
+      keep_alive_time: Duration::from_secs(60),
+      allow_core_timeout: true,
+      task_queue_size: None,
+      task_queue_type: TaskQueueType::Linked,
+    }
   }
 
   /// The pool of a pinned dispatcher, whose one thread stays: Pekko's
@@ -71,9 +82,36 @@ impl ThreadPoolConfig {
     self
   }
 
+  /// Sets the maximum number of threads the pool may grow to when its bounded
+  /// task queue is full (`max-pool-size`, `reference.conf:560-571`).
+  /// Values below `core` are clamped to `core` at runtime.
+  #[must_use]
+  pub const fn with_max_pool_size(mut self, max_pool_size: usize) -> Self {
+    self.max_pool_size = max_pool_size;
+    self
+  }
+
+  /// Sets the bounded capacity of the task queue (`task-queue-size`,
+  /// `reference.conf:574`), or `None` for an unbounded queue.
+  #[must_use]
+  pub const fn with_task_queue_size(mut self, task_queue_size: Option<NonZeroUsize>) -> Self {
+    self.task_queue_size = task_queue_size;
+    self
+  }
+
+  /// Sets the task queue type (`task-queue-type`, `reference.conf:576`).
+  #[must_use]
+  pub const fn with_task_queue_type(mut self, task_queue_type: TaskQueueType) -> Self {
+    self.task_queue_type = task_queue_type;
+    self
+  }
+
   /// Sets how many threads the pool keeps for its tasks.
   pub(super) const fn with_core(mut self, core: usize) -> Self {
     self.core = core;
+    if self.max_pool_size < core {
+      self.max_pool_size = core;
+    }
     self
   }
 
@@ -98,6 +136,17 @@ impl ThreadPoolConfig {
       assert!(fixed != Some(FixedPoolSize::Threads(0)), "a thread pool cannot have a fixed-pool-size of 0");
       self.core = core;
     }
+    if let Some(max) = settings.resolve_max_pool_size(scaled_pool_size) {
+      self.max_pool_size = max.max(self.core);
+    } else if self.max_pool_size < self.core {
+      self.max_pool_size = self.core;
+    }
+    if let Some(queue_size) = settings.resolve_task_queue_size() {
+      self.task_queue_size = queue_size;
+    }
+    if let Some(queue_type) = settings.task_queue_type {
+      self.task_queue_type = queue_type;
+    }
     if let Some(time) = settings.keep_alive_time {
       self.keep_alive_time = Duration::new(time.as_secs(), time.subsec_millis() * 1_000_000);
     }
@@ -117,6 +166,19 @@ impl ThreadPoolConfig {
 
   pub(super) const fn core(self) -> usize {
     self.core
+  }
+
+  pub(super) const fn effective_max_pool_size(self) -> usize {
+    let bound = if self.max_pool_size > self.core { self.max_pool_size } else { self.core };
+    if bound == 0 {
+      1
+    } else {
+      bound
+    }
+  }
+
+  pub(super) const fn task_queue_size(self) -> Option<NonZeroUsize> {
+    self.task_queue_size
   }
 
   pub(super) const fn keep_alive_time(self) -> Duration {
