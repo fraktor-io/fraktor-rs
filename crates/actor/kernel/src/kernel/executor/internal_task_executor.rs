@@ -245,14 +245,17 @@ impl Drop for DeferredCompletionGuard {
 }
 
 /// Runs internal system continuations off the calling thread: queued in a
-/// shared list and handed a ticket on the system's default dispatcher pool
-/// when one is installed and open, or drained on the next manual drive
-/// outside the system's permit otherwise.
+/// shared list and handed a ticket on the system's internal dispatcher pool
+/// (`pekko.actor.internal-dispatcher`, falling back to the default dispatcher
+/// only when no separate internal executor exists) when a pool is installed, or
+/// drained on the next manual drive outside the system's permit otherwise.
 ///
 /// Plays the part of `system.dispatchers.internalDispatcher` for
 /// [`CoordinatedShutdown`](crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown)
-/// (`CoordinatedShutdown.scala:717`), so a waker never polls a shutdown task
-/// synchronously on the waking thread or while the system's permit is held.
+/// (`CoordinatedShutdown.scala:715-717,741-766`, `reference.conf:638-651`), and
+/// also runs the executor's empty pool-wake tasks (`hand_boundary_to_pool`,
+/// `hand_end_to_pool`, `hand_end_on`) so boundary handoffs and termination
+/// progress even while the default dispatcher is blocked.
 pub(crate) struct InternalTaskExecutor {
   this: Weak<Self>,
   state: LockCell<InternalTaskState>,
@@ -463,7 +466,7 @@ impl InternalTaskExecutor {
     let offerer = self.effective_context();
     let id = self.state.with(InternalTaskState::offer_ticket);
     let ticket = PoolTicket { executor: self.this.clone(), id, offerer, ran: false };
-    let accepted = matches!(catch_unwind(|| pool.execute_default(Runnable::new(move || ticket.run()))), Ok(Ok(())));
+    let accepted = matches!(catch_unwind(|| pool.execute_internal(Runnable::new(move || ticket.run()))), Ok(Ok(())));
     self.state.with(|state| state.answer_ticket(id, accepted))
   }
 }

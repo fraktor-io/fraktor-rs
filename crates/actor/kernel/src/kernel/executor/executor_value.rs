@@ -5283,7 +5283,8 @@ impl SharedTables {
       }
     }
     // Yield the worker after one finite batch so a 1-worker pool can run the
-    // submitted tickets, scheduling a follow-up ticket if more envelopes wait.
+    // submitted tickets, scheduling a follow-up ticket on the internal
+    // dispatcher if more envelopes wait.
     if self.boundary.has_pending() {
       self.internal_task_executor.execute(Box::new(|| {}));
     }
@@ -5294,7 +5295,7 @@ impl SharedTables {
   /// not run inline on the caller, settles the system after this call. Calls
   /// that come before that ticket starts share it.
   pub(crate) fn try_hand_end_to_pool(&self) -> bool {
-    self.manual.pool().is_some_and(|pool| pool.has_default_executor())
+    self.manual.pool().is_some_and(|pool| pool.has_internal_executor())
       && self.internal_task_executor.try_schedule_settle_async()
   }
 

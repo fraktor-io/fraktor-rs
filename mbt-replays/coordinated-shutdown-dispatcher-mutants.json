@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/coordinated_shutdown_dispatcher.qnt",
+  "source": "crates/actor/bundle/tests/coordinated_shutdown_dispatcher_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "coordinated_shutdown_dispatcher_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "negative",
+  "test": "coordinated_shutdown_dispatcher_rejects_default_dispatcher_mutant"
+}

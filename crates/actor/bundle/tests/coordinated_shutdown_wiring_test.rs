@@ -336,7 +336,7 @@ fn coordinated_shutdown_waker_runs_continuation_on_pool_thread_without_deadlocki
       active_tasks: Arc::clone(&active_tasks),
       inner: ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()),
     });
-    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let dispatchers = Dispatchers::with_defaults().with_executor(INTERNAL_DISPATCHER_ID, pool, Throughput::new(5));
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(dispatchers);
@@ -464,7 +464,12 @@ fn coordinated_shutdown_waker_does_not_deadlock_with_inline_bootstrap_execution_
 
     rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
       .expect("waking under future lock timed out with inline BootstrapSetup execution context");
-    system.run_until_idle();
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    while !result.is_completed() || !system.when_terminated().is_completed() {
+      assert!(Instant::now() < deadline, "CoordinatedShutdown did not finish after wake");
+      system.run_until_idle();
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+    }
     assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
     assert!(system.when_terminated().is_completed());
     drop(system);
@@ -546,7 +551,7 @@ fn coordinated_shutdown_terminate_in_receive_does_not_deadlock_with_active_pool_
   let (done_tx, done_rx) = mpsc::channel();
   let worker = thread::spawn(move || {
     let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
-    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let dispatchers = Dispatchers::with_defaults().with_executor(INTERNAL_DISPATCHER_ID, pool, Throughput::new(5));
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(dispatchers);
@@ -627,7 +632,7 @@ fn coordinated_shutdown_terminate_does_not_block_on_already_running_pool_task() 
   let (done_tx, done_rx) = mpsc::channel();
   let worker = thread::spawn(move || {
     let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
-    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let dispatchers = Dispatchers::with_defaults().with_executor(INTERNAL_DISPATCHER_ID, pool, Throughput::new(5));
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(dispatchers);
@@ -745,7 +750,12 @@ fn coordinated_shutdown_nested_tell_wake_does_not_deadlock_with_inline_bootstrap
       actor.tell("wake", actor.clone());
     }
 
-    system.run_until_idle();
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    while !result.is_completed() || !system.when_terminated().is_completed() {
+      assert!(Instant::now() < deadline, "CoordinatedShutdown did not finish after nested tell wake");
+      system.run_until_idle();
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+    }
     assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
     assert!(system.when_terminated().is_completed());
     drop(system);
@@ -830,7 +840,7 @@ fn coordinated_shutdown_panicking_default_executor_falls_back_to_manual_drive() 
       active_tasks: Arc::clone(&active_tasks),
       inner: ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(1).unwrap()),
     });
-    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
+    let dispatchers = Dispatchers::with_defaults().with_executor(INTERNAL_DISPATCHER_ID, factory, Throughput::new(5));
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(dispatchers);
@@ -876,7 +886,7 @@ fn coordinated_shutdown_panicking_default_executor_falls_back_to_manual_drive() 
     }
     assert!(!result.is_completed(), "task must be pending before wake");
 
-    // Arm the panic only for the wake's `execute_default` dispatch; must not
+    // Arm the panic only for the wake's `execute_internal` dispatch; must not
     // unwind out of `wake()` and must fall back to manual driving.
     panic_on_execute.store(true, Ordering::Release);
     waker.wake();
@@ -959,7 +969,7 @@ fn coordinated_shutdown_drop_under_future_lock_does_not_wait_for_active_pool_tas
   let (done_tx, done_rx) = mpsc::channel();
   let worker = thread::spawn(move || {
     let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
-    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let dispatchers = Dispatchers::with_defaults().with_executor(INTERNAL_DISPATCHER_ID, pool, Throughput::new(5));
     let limit = TestTimeFactor::from_env().dilated(Duration::from_millis(80));
     let shutdown = CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(limit);
     let setup = ActorSystemSetup::empty()
@@ -1313,4 +1323,111 @@ fn coordinated_shutdown_must_apply_per_reason_exit_process_and_exit_code_overrid
   );
   let (_, codes) = run_with_exit_recorder("exitProcessCustomOverride", custom_config, CustomExitReason);
   assert_eq!(codes, vec![42]);
+}
+
+// #2608: CoordinatedShutdown phases and timeouts must run on the internal
+// dispatcher (`CoordinatedShutdown.scala:715-717,741-766`,
+// `reference.conf:638-651`), so blocking the default dispatcher cannot stall
+// shutdown.
+#[test]
+fn a_shutdown_task_runs_on_the_internal_dispatcher() {
+  const SYSTEM_NAME: &str = "ShutdownInternalDispatcher";
+  let one_thread = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(1).unwrap()));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one_thread, Throughput::new(5));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), setup);
+
+  let (report, thread_names) = mpsc::channel();
+  let shutdown = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+  shutdown
+    .add_task("service-stop", "report-thread", move || {
+      let _ = report.send(thread::current().name().unwrap_or("").to_string());
+      ready(Ok(()))
+    })
+    .expect("the task is added");
+  let result = shutdown.run(UnknownReason);
+
+  let thread_name = thread_names
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+    .expect("the shutdown task ran");
+  let internal = format!("{SYSTEM_NAME}-{INTERNAL_DISPATCHER_ID}-");
+  assert!(thread_name.starts_with(&internal), "the task ran on {thread_name:?}, expected prefix {internal:?}");
+  let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  while !result.is_completed() {
+    assert!(Instant::now() < deadline, "CoordinatedShutdown did not complete");
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+  }
+  assert!(matches!(result.result(), Some(Ok(()))));
+}
+
+#[test]
+fn a_shutdown_task_runs_and_times_out_while_the_default_dispatcher_is_blocked() {
+  struct Blocker {
+    entered: Arc<Mutex<mpsc::Sender<()>>>,
+    release: Arc<Mutex<mpsc::Receiver<()>>>,
+  }
+
+  impl Actor for Blocker {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      self.entered.lock().unwrap().send(()).unwrap();
+      let _ = self.release.lock().unwrap().recv();
+      Ok(())
+    }
+  }
+
+  let one_thread = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(1).unwrap()));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one_thread, Throughput::new(5));
+  let mut config = CoordinatedShutdownConfig::default();
+  config.phases.insert(
+    "service-stop".to_owned(),
+    ShutdownPhaseConfig {
+      depends_on: ["service-requests-done".to_owned()].into(),
+      timeout: Some(TestTimeFactor::from_env().dilated(Duration::from_millis(50))),
+      recover: Some(true),
+      enabled: Some(true),
+    },
+  );
+  let settings = CoordinatedShutdownSettings::try_from(config).expect("valid config");
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatchers)
+    .with_setup(settings);
+  let mut system = ActorSystem::with_setup("ShutdownBlockedDefault", Arc::new(ChannelBoundary::new()), setup);
+
+  let (entered, has_entered) = mpsc::channel();
+  let (release, released) = mpsc::channel();
+  let entered = Arc::new(Mutex::new(entered));
+  let released = Arc::new(Mutex::new(released));
+  let blocker =
+    system.actor_of(Props::new(move || Blocker { entered: Arc::clone(&entered), release: Arc::clone(&released) }));
+  blocker.tell("block", system.dead_letters());
+  has_entered
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+    .expect("the actor holds the only default dispatcher thread");
+
+  let (ran_tx, ran_rx) = mpsc::channel();
+  let (after_timeout_tx, after_timeout_rx) = mpsc::channel();
+  let shutdown = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+  shutdown
+    .add_task("service-stop", "never-ends", move || {
+      let _ = ran_tx.send(());
+      Box::pin(future::pending())
+    })
+    .expect("task added");
+  shutdown
+    .add_task("before-cluster-shutdown", "after-timeout", move || {
+      let _ = after_timeout_tx.send(());
+      ready(Ok(()))
+    })
+    .expect("task added");
+  drop(shutdown.run(UnknownReason));
+
+  let ran = ran_rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(2)));
+  let after_timeout = after_timeout_rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(2)));
+
+  release.send(()).expect("the blocker actor still waits");
+  assert!(ran.is_ok(), "shutdown task did not run while the default dispatcher was blocked");
+  assert!(after_timeout.is_ok(), "phase timeout did not fire while the default dispatcher was blocked");
 }
