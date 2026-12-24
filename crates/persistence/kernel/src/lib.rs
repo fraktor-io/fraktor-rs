@@ -45,6 +45,7 @@ mod operation_timeout;
 mod operation_timeouts;
 pub mod permitter;
 pub mod replay;
+pub mod snapshot;
 
 use replay::{collect_replay, ReplayResult};
 
