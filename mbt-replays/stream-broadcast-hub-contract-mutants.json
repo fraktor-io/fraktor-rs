@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/bundle/specs/broadcast_hub_contract.qnt",
+  "source": "crates/stream/bundle/tests/hub_contract/broadcast_hub.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream",
+  "target": "hub_contract",
+  "test": "hub_contract::broadcast_hub::a_broadcast_hub_differs_from_each_broken_contract",
+  "job": "quint",
+  "step": "Stream bundle MBT"
+}
