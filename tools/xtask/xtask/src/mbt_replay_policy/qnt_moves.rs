@@ -248,14 +248,15 @@ fn canonicalize_file(spec_path: &str, source: &str) -> Option<CanonicalFile> {
 
 /// Memoized fail-closed verifier for content-preserving `.qnt` spec moves between `base` and HEAD.
 pub(super) struct QntMoveChecker<'a> {
-  root:  &'a Path,
-  base:  &'a str,
-  cache: BTreeMap<(String, String), bool>,
+  root:        &'a Path,
+  base:        &'a str,
+  move_cache:  BTreeMap<(String, String), bool>,
+  equiv_cache: BTreeMap<(String, String), bool>,
 }
 
 impl<'a> QntMoveChecker<'a> {
   pub(super) fn new(root: &'a Path, base: &'a str) -> Self {
-    Self { root, base, cache: BTreeMap::new() }
+    Self { root, base, move_cache: BTreeMap::new(), equiv_cache: BTreeMap::new() }
   }
 
   /// Return `Ok(true)` iff `base_spec -> head_spec` is a pure content-preserving `.qnt` move.
@@ -269,19 +270,21 @@ impl<'a> QntMoveChecker<'a> {
       return Ok(false);
     }
     let key = (base_spec.to_owned(), head_spec.to_owned());
-    if let Some(&cached) = self.cache.get(&key) {
+    if let Some(&cached) = self.move_cache.get(&key) {
       return Ok(cached);
     }
 
     // Must be a move: old path gone from working tree, new path absent at base.
-    if self.root.join(base_spec).exists() || git_show_bytes(self.root, self.base, head_spec)?.is_some() {
-      self.cache.insert(key, false);
+    if fs::symlink_metadata(self.root.join(base_spec)).is_ok()
+      || git_show_bytes(self.root, self.base, head_spec)?.is_some()
+    {
+      self.move_cache.insert(key, false);
       return Ok(false);
     }
 
     let mut visiting = BTreeSet::new();
     let matched = self.specs_equivalent(base_spec, head_spec, &mut visiting)?;
-    self.cache.insert(key, matched);
+    self.move_cache.insert(key, matched);
     Ok(matched)
   }
 
@@ -292,7 +295,7 @@ impl<'a> QntMoveChecker<'a> {
     visiting: &mut BTreeSet<(String, String)>,
   ) -> Result<bool, String> {
     let key = (base_path.to_owned(), head_path.to_owned());
-    if let Some(&cached) = self.cache.get(&key) {
+    if let Some(&cached) = self.equiv_cache.get(&key) {
       return Ok(cached);
     }
     if !visiting.insert(key.clone()) {
@@ -302,7 +305,7 @@ impl<'a> QntMoveChecker<'a> {
     let result = self.specs_equivalent_inner(base_path, head_path, visiting);
     visiting.remove(&key);
     if let Ok(matched) = result {
-      self.cache.insert(key, matched);
+      self.equiv_cache.insert(key, matched);
     }
     result
   }
