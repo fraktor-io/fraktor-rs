@@ -33,7 +33,6 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{
   condvar::CondvarSignalFactory,
   thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory},
-  SenderThreadTrampoline,
 };
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -258,20 +257,9 @@ pub(crate) struct House {
 }
 
 impl House {
-  /// A system that publishes a dead letter on the thread that raises it, as Pekko does. A user has
-  /// to ask for that, see `dead_letter_order.rs`.
+  /// A system that publishes dead letters on the thread that raises them by default, as Pekko does.
   /// `activity` counts the runs of the pools in `dispatchers`.
   pub(crate) fn open(dispatchers: Dispatchers, settings: DispatchSettings, activity: Arc<Activity>) -> Self {
-    let house = Self::with_default_publication(dispatchers, settings, activity);
-    house.system.set_dead_letter_trampoline(Arc::new(SenderThreadTrampoline::new()));
-    house
-  }
-
-  pub(crate) fn with_default_publication(
-    dispatchers: Dispatchers,
-    settings: DispatchSettings,
-    activity: Arc<Activity>,
-  ) -> Self {
     let (event_sender, events) = mpsc::channel();
     let (note_sender, notes) = mpsc::channel();
     let (decision_sender, decisions) = mpsc::channel();
