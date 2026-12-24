@@ -102,11 +102,19 @@ module actor_event_bus_order {
   var lastUnsubscribed: Set[int]
   var lastUnregisterDebug: Set[int]
   var lastSenders: Set[(int, str)]
+  var lastSubscribeAccepted: bool
+  var lastSubscribeWhileSelfSubscribed: bool
   var lastAction: str
 
   pure def recipients(m: Set[(int, int)], c: int): Set[int] = m.filter(p => p._1 == c).map(p => p._2)
 
   pure def classifiersOf(s: int): Set[int] = SAME_ACTOR.filter(p => p._2 == s).map(p => p._1)
+
+  // `monitors.contains(monitored)` in `ManagedActorClassification.associate`
+  // (`event/EventBus.scala:319-320`): a classifier that has subscribed to
+  // itself refuses further subscriptions until it unsubscribes itself.
+  pure def selfSubscribed(m: Set[(int, int)], c: int): bool =
+    SAME_ACTOR.exists(p => p._1 == c and m.contains((c, p._2)))
 
   // `dissociate(actor)`: both sides.
   pure def dissociateMembers(m: Set[(int, int)], s: int): Set[(int, int)] =
@@ -126,6 +134,8 @@ module actor_event_bus_order {
     lastUnsubscribed' = Set(),
     lastUnregisterDebug' = Set(),
     lastSenders' = Set(),
+    lastSubscribeAccepted' = false,
+    lastSubscribeWhileSelfSubscribed' = false,
     lastAction' = "init",
   }
 
@@ -142,9 +152,11 @@ module actor_event_bus_order {
 
   // `subscribe(s, c)`: the classifier's TreeSet keeps `s` at its place. A
   // stopped subscriber is dissociated when the new Register is processed;
-  // a pair the table holds answers `false` and registers nothing.
-  action subscribe(s: int, c: int): bool = all {
-    if (members.contains((c, s))) all {
+  // a pair the table holds or a classifier subscribed to itself answers
+  // `false` and registers nothing (`event/EventBus.scala:319-320`).
+  action subscribeWith(s: int, c: int, allowSelfSubscribed: bool, label: str): bool = all {
+    val alreadySelfSubscribed = selfSubscribed(members, c)
+    if (members.contains((c, s)) or (not(allowSelfSubscribed) and alreadySelfSubscribed)) all {
       members' = members,
       classifierKeys' = classifierKeys,
       sequenceBlocked' = sequenceBlocked,
@@ -152,6 +164,8 @@ module actor_event_bus_order {
       watched' = watched,
       lastDissociated' = Set(),
       lastUnregisterDebug' = Set(),
+      lastSubscribeAccepted' = false,
+      lastSubscribeWhileSelfSubscribed' = false,
     } else if (stopped.contains(s) and not(sequenceBlocked)) all {
       members' = dissociateMembers(members, s),
       classifierKeys' = classifierKeys.union(Set(c)).exclude(classifiersOf(s)),
@@ -160,6 +174,8 @@ module actor_event_bus_order {
       watched' = watched,
       lastDissociated' = Set(s),
       lastUnregisterDebug' = if (blocksSequence(s, classifierKeys.union(Set(c)))) Set() else Set(s),
+      lastSubscribeAccepted' = true,
+      lastSubscribeWhileSelfSubscribed' = alreadySelfSubscribed,
     } else all {
       members' = members.union(Set((c, s))),
       classifierKeys' = classifierKeys.union(Set(c)),
@@ -168,12 +184,21 @@ module actor_event_bus_order {
       watched' = if (sequenceBlocked) watched else watched.union(Set(s)),
       lastDissociated' = Set(),
       lastUnregisterDebug' = Set(),
+      lastSubscribeAccepted' = true,
+      lastSubscribeWhileSelfSubscribed' = alreadySelfSubscribed,
     },
     stopped' = stopped,
     lastUnsubscribed' = Set(),
     lastSenders' = Set(),
-    lastAction' = "subscribe",
+    lastAction' = label,
   }
+
+  action subscribe(s: int, c: int): bool = subscribeWith(s, c, false, "subscribe")
+
+  // Negative control of #2523: allow subscribing to a classifier that is
+  // already subscribed to itself.
+  action bugSubscribeSelfSubscribed(s: int, c: int): bool =
+    subscribeWith(s, c, true, "bugSubscribeSelfSubscribed")
 
   // `unsubscribe(s, c)`: the classifier's TreeSet drops `s`, if present.
   // A processed Unregister unwatches `s` and emits the `unregistered watch` Debug log
@@ -196,6 +221,8 @@ module actor_event_bus_order {
     stopped' = stopped,
     lastDissociated' = Set(),
     lastSenders' = Set(),
+    lastSubscribeAccepted' = false,
+    lastSubscribeWhileSelfSubscribed' = false,
     lastAction' = label,
   }
 
@@ -229,6 +256,8 @@ module actor_event_bus_order {
     lastUnsubscribed' = unregisteredByDissociation(s),
     lastUnregisterDebug' = unregisteredByDissociation(s),
     lastSenders' = Set(),
+    lastSubscribeAccepted' = false,
+    lastSubscribeWhileSelfSubscribed' = false,
     lastAction' = "unsubscribeAll",
   }
 
@@ -244,6 +273,8 @@ module actor_event_bus_order {
     lastUnsubscribed' = unregisteredByDissociation(s),
     lastUnregisterDebug' = unregisteredByDissociation(s),
     lastSenders' = Set(),
+    lastSubscribeAccepted' = false,
+    lastSubscribeWhileSelfSubscribed' = false,
     lastAction' = "bugUnsubscribeAllKeepsClassifier",
   }
 
@@ -259,6 +290,8 @@ module actor_event_bus_order {
     lastUnsubscribed' = unregisteredByDissociation(s),
     lastUnregisterDebug' = unregisteredByDissociation(s),
     lastSenders' = Set(),
+    lastSubscribeAccepted' = false,
+    lastSubscribeWhileSelfSubscribed' = false,
     lastAction' = "bugUnsubscribeAllKeepsWatch",
   }
 
@@ -287,6 +320,8 @@ module actor_event_bus_order {
     },
     lastUnsubscribed' = Set(),
     lastSenders' = Set(),
+    lastSubscribeAccepted' = false,
+    lastSubscribeWhileSelfSubscribed' = false,
     lastAction' = label,
   }
 
@@ -298,6 +333,7 @@ module actor_event_bus_order {
   // The broken shape: a new pair goes to the end of the classifier's delivery.
   action bugSubscribe(s: int, c: int): bool = all {
     not(stopped.contains(s)),
+    not(selfSubscribed(members, c)),
     members' = members.union(Set((c, s))),
     before' = if (members.contains((c, s))) before else before.union(recipients(members, c).map(x => (c, x, s))),
     classifierKeys' = classifierKeys.union(Set(c)),
@@ -308,6 +344,8 @@ module actor_event_bus_order {
     lastUnsubscribed' = Set(),
     lastUnregisterDebug' = Set(),
     lastSenders' = Set(),
+    lastSubscribeAccepted' = not(members.contains((c, s))),
+    lastSubscribeWhileSelfSubscribed' = false,
     lastAction' = "bugSubscribe",
   }
 
@@ -324,6 +362,8 @@ module actor_event_bus_order {
     lastUnsubscribed' = Set(),
     lastUnregisterDebug' = Set(),
     lastSenders' = recipients(members, c).filter(s => not(stopped.contains(s))).map(s => (s, sender)),
+    lastSubscribeAccepted' = false,
+    lastSubscribeWhileSelfSubscribed' = false,
     lastAction' = label,
   }
 
@@ -374,6 +414,12 @@ module actor_event_bus_order {
     any { subscribe(s, c), unsubscribe(s, c), bugStopKeepsClassifier(s) }
   }
 
+  action stepBugSubscribeSelfSubscribed = {
+    nondet s = SUBSCRIBERS.oneOf()
+    nondet c = CLASSIFIERS.oneOf()
+    any { bugSubscribeSelfSubscribed(s, c), unsubscribe(s, c) }
+  }
+
   // Each classifier delivers in the order of `ActorRef.compareTo`.
   val publishFollowsTheOrder = before.forall(p => p._2 < p._3)
 
@@ -393,12 +439,17 @@ module actor_event_bus_order {
   // Every subscriber the last `publish` reached got the event from no sender.
   val publishFromNoSender = lastSenders.forall(p => p._2 == "noSender")
 
+  // A classifier subscribed to itself refuses further subscriptions
+  // (`event/EventBus.scala:319-320`).
+  val selfSubscribedRefusesSubscribe = not(lastSubscribeWhileSelfSubscribed)
+
   val invariant =
     publishFollowsTheOrder
       and dissociatedOnBothSides
       and unsubscribeUnwatches
       and unsubscribeEmitsUnregisterDebug
       and publishFromNoSender
+      and selfSubscribedRefusesSubscribe
 
   // Reachability witnesses.
   val sawSubscribe = lastAction == "subscribe"
@@ -663,4 +714,32 @@ module actor_event_bus_order {
       .then(subscribe(0, 2))
       .then(bugUnsubscribeAllKeepsWatch(0))
       .expect(members == Set() and watched == Set(0) and not(unsubscribeUnwatches) and not(invariant))
+
+  // #2523: a classifier subscribed to itself refuses new subscribers while
+  // keeping earlier ones, and accepts new subscribers again once it unsubscribes itself.
+  run selfSubscribedClassifierRefusesLaterSubscribersTest =
+    init
+      .then(subscribe(0, 2))
+      .then(subscribe(3, 2))
+      .expect(lastSubscribeAccepted and members == Set((2, 0), (2, 3)) and invariant)
+      .then(subscribe(1, 2))
+      .expect(not(lastSubscribeAccepted) and members == Set((2, 0), (2, 3)) and invariant)
+      .then(publish(2))
+      .expect(lastSenders == Set((0, "noSender"), (3, "noSender")) and invariant)
+      .then(unsubscribe(3, 2))
+      .then(subscribe(1, 2))
+      .expect(lastSubscribeAccepted and members == Set((2, 0), (2, 1)) and invariant)
+
+  // Negative control of #2523: accepting a subscription to a self-subscribed
+  // classifier breaks the invariant.
+  run bugSubscribeSelfSubscribedBreaksTheInvariantTest =
+    init
+      .then(subscribe(3, 2))
+      .then(bugSubscribeSelfSubscribed(1, 2))
+      .expect(
+        lastSubscribeAccepted
+          and members == Set((2, 1), (2, 3))
+          and not(selfSubscribedRefusesSubscribe)
+          and not(invariant)
+      )
 }

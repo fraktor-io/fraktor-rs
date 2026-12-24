@@ -187,11 +187,12 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:28-60
   SCN-ES-015:
-    quint_runs: [actor_event_bus_order::publishIsInTheOrderTest, actor_event_bus_order::bugSubscriptionOrderInOrderIsUnseenTest]
-    quint_invariants: [actor_event_bus_order::publishFollowsTheOrder]
+    quint_runs: [actor_event_bus_order::publishIsInTheOrderTest, actor_event_bus_order::bugSubscriptionOrderInOrderIsUnseenTest, actor_event_bus_order::selfSubscribedClassifierRefusesLaterSubscribersTest]
+    quint_invariants: [actor_event_bus_order::publishFollowsTheOrder, actor_event_bus_order::selfSubscribedRefusesSubscribe]
     quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe]
     mbt_replays: [mbt-replays/actor-event-bus-order.json]
-    rust_tests: []
+    rust_tests:
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::self_subscribed_classifier_refuses_later_subscribers_until_it_unsubscribes
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:279-300
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
@@ -614,6 +615,10 @@ negative_control_runs:
     ears_ids: [EARS-ES-015]
     breaks: [actor_event_bus_order::publishFollowsTheOrder]
     mbt_replays: [mbt-replays/actor-event-bus-order-subscription-order.json]
+  actor_event_bus_order::bugSubscribeSelfSubscribedBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-015]
+    breaks: [actor_event_bus_order::selfSubscribedRefusesSubscribe]
+    mbt_replays: [mbt-replays/actor-event-bus-order-self-subscribed.json]
   actor_event_bus_order::bugStopKeepsClassifierBreaksTheInvariantTest:
     ears_ids: [EARS-ES-016]
     breaks: [actor_event_bus_order::dissociatedOnBothSides]
