@@ -100,7 +100,7 @@ impl TaskExecutor for DispatcherTaskExecutor {
     if self.dispatcher.takes_scheduled_work() {
       self.dispatcher.execute(task);
     } else {
-      task();
+      self.dispatcher.invocation(task).run();
     }
   }
 

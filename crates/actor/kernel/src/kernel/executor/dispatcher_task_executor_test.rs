@@ -130,3 +130,19 @@ fn runs_submitted_work_inline_without_threads() {
 
   assert!(*ran.lock());
 }
+
+#[test]
+fn inline_panic_logs_one_error_with_cause() {
+  let (executor, sink) = executor_with_sink();
+
+  executor.execute(Box::new(|| {
+    panic!("scheduled task boom");
+  }));
+
+  let events = sink.events.lock();
+  assert_eq!(events.len(), 1);
+  assert_eq!(events[0].level, LogLevel::Error);
+  assert_eq!(events[0].message.as_deref(), Some("scheduled task boom"));
+  assert_eq!(events[0].cause_name.as_deref(), Some(core::any::type_name::<&'static str>()));
+  assert!(events[0].cause_is_str);
+}

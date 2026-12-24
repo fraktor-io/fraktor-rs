@@ -35,6 +35,7 @@ use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
+use fraktor_actor_kernel::kernel::actor::logging::Error as LogError;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
   DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
 };
@@ -437,4 +438,86 @@ fn a_dispatcher_that_refuses_a_receive_timeout_does_not_stop_the_scheduler() {
 
   assert_eq!(wait(&reported), Report::Got("timeout"));
   assert!(refused.try_recv().is_err());
+}
+
+/// Regression test for #2396: a slow task scheduled with `default_task_executor()`
+/// runs on a default dispatcher thread and does not delay a second due task.
+#[test]
+fn default_task_executor_runs_second_task_without_waiting_for_slow_first_task() {
+  let system = system("SchedulerDefaultExecutorNoDelay", DispatchSettings::new());
+  let (timer_tx, timer_rx) = channel();
+  on_the_schedulers_thread(&system, Duration::from_millis(5), move || {
+    timer_tx.send(thread::current().id()).unwrap_or(());
+  });
+  let timer_thread = wait(&timer_rx);
+
+  let ((slow_started_tx, slow_started_rx), (release_tx, release_rx)) = (channel(), channel::<()>());
+  let release_rx = Mutex::new(release_rx);
+  let slow_task = Arc::new(FnSchedulerTask::new(move || {
+    slow_started_tx.send(thread::current().id()).unwrap_or(());
+    let _ended = release_rx.lock().expect("lock release").recv_timeout(dilated(LIMIT));
+  }));
+  drop(
+    system
+      .scheduler()
+      .schedule_once(Duration::from_millis(50), slow_task, system.default_task_executor())
+      .expect("schedule slow task"),
+  );
+
+  let (fast_tx, fast_rx) = channel();
+  let fast_task = Arc::new(FnSchedulerTask::new(move || {
+    fast_tx.send(thread::current().id()).unwrap_or(());
+  }));
+  drop(
+    system
+      .scheduler()
+      .schedule_once(Duration::from_millis(200), fast_task, system.default_task_executor())
+      .expect("schedule fast task"),
+  );
+
+  let slow_thread = wait(&slow_started_rx);
+  let fast_thread = wait(&fast_rx);
+  release_tx.send(()).unwrap_or(());
+
+  assert_ne!(slow_thread, timer_thread, "slow task must run on default dispatcher, not timer thread");
+  assert_ne!(fast_thread, timer_thread, "fast task must run on default dispatcher, not timer thread");
+}
+
+struct ErrorCollector(Sender<String>);
+
+impl Actor for ErrorCollector {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(err) = message.downcast_ref::<LogError>() {
+      let cause = err.cause_message().unwrap_or("").to_string();
+      drop(self.0.send(cause));
+    }
+    Ok(())
+  }
+}
+
+/// Regression test for #2396: a panicking task scheduled with `default_task_executor()`
+/// logs exactly one `Error` with the cause of that panic.
+#[test]
+fn default_task_executor_logs_one_error_with_cause_on_panic() {
+  let mut system = system("SchedulerDefaultExecutorPanic", DispatchSettings::new());
+  let (tx, rx) = channel();
+  let collector = system.actor_of(Props::new(move || ErrorCollector(tx.clone())));
+  system.event_stream().subscribe(Some(collector), EventClass::of::<LogError>());
+
+  let task = Arc::new(FnSchedulerTask::new(|| {
+    panic!("scheduled task failure #2396");
+  }));
+  drop(
+    system
+      .scheduler()
+      .schedule_once(Duration::from_millis(20), task, system.default_task_executor())
+      .expect("schedule panicking task"),
+  );
+
+  let first = wait(&rx);
+  assert_eq!(first, "scheduled task failure #2396");
+  assert!(
+    rx.recv_timeout(dilated(Duration::from_millis(150))).is_err(),
+    "expected exactly one Error log event for a panicking scheduled task"
+  );
 }
