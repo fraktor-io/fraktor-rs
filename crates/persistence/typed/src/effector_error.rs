@@ -14,74 +14,48 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Failures that an effector raises in its aggregate.
+//! Failures that an effector raises for invalid configuration, protocol misuse, or conversion errors.
 
 use alloc::string::String;
 use core::{error::Error, fmt};
 
-use fraktor_persistence_port::journal::JournalError;
-
-/// Why an effector failed the aggregate that uses it.
+/// Why an effector rejected an operation or failed outside a journal write/recovery failure.
 ///
-/// The aggregate fails with this value as its cause, so
-/// `Behaviors::supervise(..).on_failure::<EffectorError>(..)` can restart it, which recovers the
-/// state from the journal again.
-///
-/// Mirrors `org.apache.pekko.persistence.typed.EventRejectedException` in `PersistRejected`, and
-/// `org.apache.pekko.persistence.typed.internal.JournalFailureException` in `RecoveryFailed` and
-/// `PersistFailed`. Pekko raises them in `Running.scala:849-866`.
+/// Journal recovery and write failures raise [`JournalFailureError`](crate::JournalFailureError)
+/// (caught by `on_persist_failure`), and journal rejections raise
+/// [`EventRejectedError`](crate::EventRejectedError) (`Running.scala:849-866`,
+/// `EventSourcedBehaviorImpl.scala:253`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EffectorError {
-  /// The journal could not replay the events.
-  RecoveryFailed(JournalError),
-  /// The journal failed during a write, which it may still have stored.
-  PersistFailed(JournalError),
-  /// The journal refused to store the events, and stored none of them.
-  PersistRejected {
-    /// Sequence number of the first refused event.
-    sequence_nr: u64,
-    /// Reason that the journal gave.
-    reason: JournalError,
-  },
   /// An event could not be converted to or from its journal form.
   EventConversion(String),
-  /// The hidden store actor stopped without an answer.
-  StoreTerminated(String),
-  /// The aggregate asked to persist during recovery, during another write, or after it stopped.
+  /// A snapshot could not be converted to or from its snapshot store form.
+  SnapshotConversion(String),
+  /// The persistence plugin or retention configuration is invalid.
+  InvalidConfiguration(String),
+  /// The aggregate asked to persist or read state while recovery or another write is in flight,
+  /// or after it stopped.
   NotReady,
   /// A signal handler returned another behavior than `same`, `unhandled`, or `stopped`.
   ChangedBySignal,
-  /// A supervisor inside the effector wanted to restart the aggregate because of this failure.
-  RestartInside(String),
-  /// The callback of a write failed with this failure after the journal had stored the events.
-  CallbackFailed(String),
+  /// An interceptor prevented the post-persist continuation turn from reaching the aggregate.
+  CallbackNotInvoked(String),
 }
 
 impl fmt::Display for EffectorError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
-      | Self::RecoveryFailed(cause) => write!(f, "event recovery failed: {cause}"),
-      | Self::PersistFailed(cause) => write!(f, "persisting events failed: {cause}"),
-      | Self::PersistRejected { sequence_nr, reason } => {
-        write!(f, "events from sequence number {sequence_nr} were rejected: {reason}")
-      },
       | Self::EventConversion(reason) => write!(f, "event conversion failed: {reason}"),
-      | Self::StoreTerminated(reason) => write!(f, "event store actor terminated: {reason}"),
+      | Self::SnapshotConversion(reason) => write!(f, "snapshot conversion failed: {reason}"),
+      | Self::InvalidConfiguration(reason) => write!(f, "invalid persistence configuration: {reason}"),
       | Self::NotReady => f.write_str("the effector is not ready to persist"),
       | Self::ChangedBySignal => f.write_str(
         "a signal handler returned another behavior, but only events change the state: send a command to the aggregate \
          and persist an event from its handler",
       ),
-      | Self::RestartInside(cause) => write!(
-        f,
-        "a supervisor inside the effector cannot restart the aggregate yet, because the restart would miss stored \
-         events: put it around the whole effector: {cause}"
-      ),
-      | Self::CallbackFailed(cause) => write!(
-        f,
-        "the callback of stored events failed, so no behavior has their state, and a supervisor cannot resume the \
-         aggregate: {cause}"
-      ),
+      | Self::CallbackNotInvoked(reason) => {
+        write!(f, "the post-persist callback did not reach the aggregate: {reason}")
+      },
     }
   }
 }

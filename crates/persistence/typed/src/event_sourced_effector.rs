@@ -14,33 +14,36 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The handle through which an aggregate persists its events.
+//! The handle through which an event-sourced aggregate reads its state and persists events.
 
 use alloc::{
   boxed::Box,
+  string::ToString,
   sync::{Arc, Weak},
   vec,
   vec::Vec,
 };
-use core::{marker::PhantomData, num::NonZeroU64};
+use core::num::NonZeroU64;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, sync::Arc as KernelArc};
 use fraktor_actor_typed::{
-  actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
+use fraktor_persistence_kernel::journal::protocol::{AtomicWrite, PersistentEnvelope, WriteMessages};
 
 use crate::{
-  internal::{EffectorCell, EffectorHost, EventSourcedStoreActor, StoreMessage},
-  EffectorError, EventSourcedEffectorConfig,
+  internal::{apply_and_build_reprs, request_recovery_permit, BehaviorSetup, EffectorCell, EffectorHost, SharedStash},
+  EffectorError, EventSourcedEffectorConfig, JournalFailureError,
 };
 
-/// Persists the events of an aggregate that is an ordinary typed behavior, except that its signal
-/// handler cannot change the behavior.
+/// Persists events and exposes state for an aggregate backed by Apache Pekko v2.0.0's four-phase
+/// state machine (`RequestingRecoveryPermit` -> `ReplayingSnapshot` -> `ReplayingEvents` ->
+/// `Running`) on shared `/system` plugin actors and `/system/recoveryPermitter`.
 ///
-/// `S` is the aggregate's state, `E` its events and `M` its messages. They only have to be `Send`:
-/// the effector moves them and never copies them.
+/// `S` is the aggregate's state, `E` its events, and `M` its commands. They only need to be `Send`:
+/// state `S` stays owned inside the effector host and is borrowed through [`Self::with_state`], so
+/// `S` never needs `Clone` or `Sync`.
 ///
 /// ```
 /// use fraktor_actor_typed::{
@@ -52,116 +55,14 @@ use crate::{
 /// struct Added(u32);
 /// struct Add(u32);
 ///
-/// fn counter(total: u32, effector: EventSourcedEffector<u32, Added, Add>) -> Behavior<Add> {
+/// fn counter(effector: EventSourcedEffector<u32, Added, Add>) -> Behavior<Add> {
 ///   Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Add>, Add(amount)| {
-///     let next = effector.clone();
-///     effector.persist_event(ctx, Added(amount), move |_, Added(amount)| Ok(counter(total + amount, next)))
+///     effector.persist_event(ctx, Added(amount), |_, _| Ok(Behaviors::same()))
 ///   })
 /// }
 /// ```
-///
-/// A hidden child actor reads and writes the journal. Commands that arrive during recovery or a
-/// write wait in the order of arrival. When too many commands wait, the newest one is published as
-/// [`Dropped`](fraktor_actor_typed::eventstream::Dropped), as Pekko's default
-/// `StashOverflowStrategy.Drop` does (`StashManagement.scala:59-70`).
-///
-/// # Signals
-///
-/// A signal reaches the behavior at once, also during a write. Only events change the state, so a
-/// signal handler returns `same`, `unhandled`, or `stopped`, as Pekko's returns no behavior
-/// (`EventSourcedBehavior.scala:149`). Any other behavior fails the aggregate with
-/// [`EffectorError::ChangedBySignal`]. `stopped` stops the aggregate after the write and the
-/// commands that wait then, as a `PoisonPill` does, and later commands are unhandled. During
-/// recovery, signals other than `PreRestart` and `PostStop` wait, and reach the first behavior
-/// before the commands do.
-///
-/// To change the state when another actor ends, send the aggregate a command, and persist an event
-/// from its handler:
-///
-/// ```
-/// use fraktor_actor_typed::{
-///   actor_ref::ActorRef,
-///   behavior::{Behavior, Behaviors, Signal},
-///   context::ActorContext,
-/// };
-/// use fraktor_persistence_typed::EventSourcedEffector;
-///
-/// struct WorkerLost;
-/// struct NoteLostWorker;
-///
-/// fn pool(
-///   workers: u32,
-///   worker: ActorRef<()>,
-///   effector: EventSourcedEffector<u32, WorkerLost, NoteLostWorker>,
-/// ) -> Behavior<NoteLostWorker> {
-///   let watched = worker.clone();
-///   Behaviors::try_receive_with_signal(
-///     move |ctx: &mut dyn ActorContext<NoteLostWorker>, NoteLostWorker| {
-///       let (worker, next) = (worker.clone(), effector.clone());
-///       effector.persist_event(ctx, WorkerLost, move |_, WorkerLost| Ok(pool(workers - 1, worker, next)))
-///     },
-///     move |ctx: &mut dyn ActorContext<NoteLostWorker>, signal: &Signal| {
-///       if signal.terminated().is_some_and(|terminated| terminated.actor_ref() == &watched) {
-///         ctx.self_ref().tell(NoteLostWorker);
-///         return Ok(Behaviors::same());
-///       }
-///       Ok(Behaviors::unhandled())
-///     },
-///   )
-/// }
-/// ```
-///
-/// # A stash of the aggregate
-///
-/// The aggregate can keep commands in a [`StashBuffer`](fraktor_actor_typed::stash::StashBuffer) of
-/// its own. Inside the effector, an unstash returns before the behavior handles a message. The next
-/// message leaves the stash when the one before has been handled or its events are stored, as in
-/// Pekko's `Effect.unstashAll` (`StashManagement.scala:77-105`, `Running.scala:831-833`). It then
-/// reaches the behavior that is in place, before the commands that arrived during a write. A message
-/// that is stashed again waits for the next unstash. When a behavior unstashes while an earlier
-/// unstash still has messages to take, the new one goes first, and the earlier one then takes at
-/// most the messages that the stash held at that time. The messages count against the capacity of
-/// the stash until they leave it, and pass through the `wrap` of `unstash` only then.
-///
-/// # Interceptors inside the aggregate
-///
-/// `on_recovered` can return a behavior inside interceptors, such as `Behaviors::supervise`. They
-/// stay when a callback returns the next behavior, and a supervisor there also handles a failing
-/// callback.
-///
-/// A supervisor there cannot restart the aggregate yet. The behavior would start again with the state
-/// of the last recovery, without the events stored since. When a supervisor decides to restart, the
-/// aggregate fails with [`EffectorError::RestartInside`] instead, before the restart does anything.
-/// Put a supervisor that restarts around the whole effector. It recovers from the journal again, as
-/// in Pekko, which has no supervisor inside a persistent actor (`EventSourcedBehaviorImpl.scala:190-253`).
-///
-/// A supervisor can resume after a handler failed, because a handler has not changed the state. It
-/// cannot resume after a callback failed. The journal has stored the events then, but only the
-/// callback returns a behavior that knows them. The aggregate fails, and a supervisor inside the
-/// effector gets the failure first. Pekko applies the events to the state before it runs a side effect
-/// (`Running.scala:797-833, 1009-1041`).
-///
-/// # Stops and failures
-///
-/// Commands that still wait when the aggregate stops are discarded without a report, as in Pekko
-/// (`EventSourcedBehaviorImpl.scala:237-242`). Only when a handler or a callback returns `stopped`
-/// does the oldest of them go to dead letters, or the next message of an unstash that has not ended.
-/// The same goes for the messages in a stash of the aggregate. A restart discards them too, as in Pekko when a
-/// supervisor around the whole behavior restarts it. Pekko keeps them when its own
-/// `onPersistFailure` strategy restarts the actor, which has no counterpart here yet.
-///
-/// A failed recovery, a failed or rejected write, and a crash of the child fail the aggregate with
-/// [`EffectorError`]. Supervise the aggregate with a restart to recover it; a resume cannot, and the
-/// aggregate then discards every later command. That actor and its child stay alive until something
-/// stops them.
-///
-/// The aggregate also fails when a message leaves a stash but cannot reach the behavior that asked
-/// for it, for example because an interceptor does not pass the turn on. The message then stays in
-/// the stash. That failure is a plain [`ActorError`] and not an [`EffectorError`].
 pub struct EventSourcedEffector<S, E, M: 'static> {
-  cell: Weak<EffectorCell<E, M>>,
-  store: ActorRef<StoreMessage<E>>,
-  _state: PhantomData<fn(S)>,
+  cell: Weak<EffectorCell<S, E, M>>,
 }
 
 impl<S, E, M> EventSourcedEffector<S, E, M>
@@ -170,36 +71,72 @@ where
   E: Send + 'static,
   M: Send + 'static,
 {
-  /// Returns the behavior of an aggregate that recovers first and then runs what `on_recovered`
-  /// returns for the recovered state.
+  /// Returns the behavior of an aggregate that runs Pekko's four-phase lifecycle
+  /// (`RequestingRecoveryPermit` -> `ReplayingSnapshot` -> `ReplayingEvents` -> `Running`) and
+  /// constructs its command-handling behavior via `on_recovered`.
   ///
-  /// `on_recovered` runs once for each start of the aggregate.
+  /// When [`EventSourcedEffectorConfig::with_on_persist_failure`] is configured, the inner
+  /// lifecycle is supervised for [`JournalFailureError`] while the internal stash lives outside
+  /// that supervisor so waiting commands survive backoff restarts
+  /// (`EventSourcedBehaviorImpl.scala:145-146,253`).
   pub fn behavior<F>(config: EventSourcedEffectorConfig<S, E>, on_recovered: F) -> Behavior<M>
   where
-    F: Fn(&mut dyn ActorContext<M>, S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
+    F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
   {
     let config = Arc::new(config);
     let on_recovered = Arc::new(on_recovered);
-    Behaviors::setup(move |ctx: &mut dyn ActorContext<M>| {
-      let reply_to = ctx.self_ref().unsafe_upcast();
-      let store = ctx.spawn_anonymous(EventSourcedStoreActor::behavior(config.clone(), reply_to));
-      ctx.watch(&store);
-      let cell = Arc::new(EffectorCell::new(config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get)));
-      let effector = Self { cell: Arc::downgrade(&cell), store, _state: PhantomData };
-      Behavior::from_extensible(Arc::new(EffectorHost::new(cell, effector, on_recovered.clone())))
+    Behaviors::setup(move |_: &mut dyn ActorContext<M>| {
+      let stash = Arc::new(SharedStash::new(config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get)));
+      let inner_config = Arc::clone(&config);
+      let inner_on_recovered = Arc::clone(&on_recovered);
+      let inner_stash = Arc::clone(&stash);
+      let inner = Behaviors::try_setup(move |ctx: &mut dyn ActorContext<M>| {
+        let setup = BehaviorSetup::resolve(ctx, Arc::clone(&inner_config))?;
+        let initial_state = (inner_config.initial_state)();
+        let cell = Arc::new(EffectorCell::new(setup, Arc::clone(&inner_stash), initial_state));
+        request_recovery_permit(&cell);
+        let effector = Self { cell: Arc::downgrade(&cell) };
+        let host = EffectorHost::new(cell, effector, inner_on_recovered.clone());
+        Ok(Behavior::from_extensible(Arc::new(host)))
+      });
+      match &config.on_persist_failure {
+        | Some(strategy) => Behaviors::supervise(inner).on_failure::<JournalFailureError>(strategy.clone()),
+        | None => inner,
+      }
     })
   }
 
-  /// Persists `event`, and then runs `on_persisted` with it.
+  /// Borrows the aggregate's current state `&S` without holding any internal lock during `read`.
   ///
-  /// Return the result from the message handler. `on_persisted` runs exactly once, after the journal
-  /// has stored the event and before the aggregate handles another command, and returns the next
-  /// behavior; `same` keeps the behavior that handled the command. When the journal does not store
-  /// the event, `on_persisted` never runs.
+  /// Because state updates are applied via `apply_event` before post-persist callbacks run,
+  /// `with_state` always reflects all persisted events even if a post-persist side effect fails
+  /// under a resuming supervisor (`Running.scala:797-833,1009-1041`).
   ///
   /// # Errors
   ///
-  /// Returns [`EffectorError::NotReady`] when a write is already in flight or the aggregate stopped.
+  /// Returns [`EffectorError::NotReady`] if the aggregate has stopped or its state is currently
+  /// borrowed on the same call stack.
+  pub fn with_state<R>(&self, read: impl FnOnce(&S) -> R) -> Result<R, EffectorError> {
+    let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
+    let guard = cell.borrow_state();
+    let state = guard.as_ref().ok_or(EffectorError::NotReady)?;
+    Ok(read(state))
+  }
+
+  /// Returns the highest sequence number recovered or persisted by this incarnation
+  /// (`Running.WithSeqNrAccessible`).
+  #[must_use]
+  pub fn last_sequence_nr(&self) -> u64 {
+    self.cell.upgrade().map_or(0, |cell| cell.seq_nr())
+  }
+
+  /// Persists `event`, updates the aggregate state via `apply_event`, and runs `on_persisted`
+  /// once the journal (and any triggered snapshot) confirms the write.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`EffectorError::NotReady`] when a write or snapshot is already in flight or the
+  /// aggregate has stopped.
   pub fn persist_event<F>(
     &self,
     ctx: &mut dyn ActorContext<M>,
@@ -215,15 +152,15 @@ where
     })
   }
 
-  /// Persists `events` as one atomic batch, and then runs `on_persisted` with them.
+  /// Persists `events` as one atomic batch, updates state via `apply_event` before writing, and
+  /// runs `on_persisted` once the journal (and any triggered snapshot) confirms the write.
   ///
-  /// Works as [`Self::persist_event`]. Without any event nothing is written and `on_persisted` runs
-  /// at once.
+  /// Without any event nothing is written and `on_persisted` runs immediately.
   ///
   /// # Errors
   ///
-  /// Returns [`EffectorError::NotReady`] as [`Self::persist_event`] does, and the error of
-  /// `on_persisted` when `events` is empty.
+  /// Returns [`EffectorError::NotReady`] when a write or snapshot is already in flight or the
+  /// aggregate has stopped, or any error returned by `on_persisted` when `events` is empty.
   pub fn persist_events<F>(
     &self,
     ctx: &mut dyn ActorContext<M>,
@@ -238,18 +175,25 @@ where
       cell.ensure_ready()?;
       return on_persisted(ctx, events);
     }
-    cell.begin_persist(Box::new(on_persisted))?;
-    self.store.tell(StoreMessage::Persist(events));
+    cell.ensure_ready()?;
+    let (new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events)?;
+    let expected_events = reprs.len();
+    let payload: Vec<_> = reprs.into_iter().map(KernelArc::new).collect();
+    let atomic_write = AtomicWrite::new(payload).map_err(|err| EffectorError::EventConversion(err.to_string()))?;
+    cell.begin_persist(new_seq_nr, expected_events, should_snapshot, events, Box::new(on_persisted))?;
+    let self_classic = cell.setup.self_classic.clone();
+    let request = WriteMessages::new(
+      vec![PersistentEnvelope::Atomic(atomic_write)],
+      self_classic.clone(),
+      cell.setup.writer.instance_id,
+    );
+    cell.setup.journal.tell(request, self_classic);
     Ok(Behaviors::same())
-  }
-
-  pub(crate) const fn store(&self) -> &ActorRef<StoreMessage<E>> {
-    &self.store
   }
 }
 
 impl<S, E, M: 'static> Clone for EventSourcedEffector<S, E, M> {
   fn clone(&self) -> Self {
-    Self { cell: self.cell.clone(), store: self.store.clone(), _state: PhantomData }
+    Self { cell: self.cell.clone() }
   }
 }

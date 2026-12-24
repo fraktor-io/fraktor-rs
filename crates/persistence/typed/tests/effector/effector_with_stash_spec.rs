@@ -28,7 +28,8 @@ use fraktor_actor_typed::{
 use fraktor_persistence_typed::EventSourcedEffector;
 
 use crate::aggregate_fixture::{
-  config, lost_messages, note, run_until_idle, single_threaded_kit, Answer, Event, HeldJournal, Log, Restartable, State,
+  config, lost_messages, note, run_until_idle, test_kit_with_journal, Answer, Event, HeldJournal, Log, Restartable,
+  State,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,9 +131,9 @@ fn shop(state: Shop) -> Behavior<Order> {
 }
 
 /// An aggregate that starts with the number of its events, and a shut stash.
-fn recovering(journal: &HeldJournal, log: &Log) -> Behavior<Order> {
+fn recovering(log: &Log) -> Behavior<Order> {
   let log = log.clone();
-  EventSourcedEffector::behavior(config(journal), move |_, state: State, effector| {
+  EventSourcedEffector::behavior(config(), move |_, state: &State, effector| {
     let (counted, stash, log) = (state.0.len() as u64, StashBuffer::new(8), log.clone());
     Ok(shop(Shop { counted, stashing: true, effector, stash, log }))
   })
@@ -150,8 +151,9 @@ fn observe(name: &str, orders: &[Order]) -> Vec<String> {
 
 /// Works as [`observe`], and accepts `more` writes at the end.
 fn observe_writes(name: &str, orders: &[Order], more: usize) -> Vec<String> {
-  let (kit, journal, log) = (single_threaded_kit(name), HeldJournal::default(), Log::default());
-  let resumed = Behaviors::supervise(recovering(&journal, &log)).on_failure_any(SupervisorStrategy::resume());
+  let (journal, log) = (HeldJournal::default(), Log::default());
+  let kit = test_kit_with_journal(name, &journal);
+  let resumed = Behaviors::supervise(recovering(&log)).on_failure_any(SupervisorStrategy::resume());
   let aggregate = kit.spawn(resumed);
   run_until_idle(&kit);
   journal.answer(Answer::Accept);
@@ -241,9 +243,10 @@ fn should_report_one_command_of_the_unstash_after_a_stop_and_none_after_a_failed
   for (oldest, answer, dead_letters) in
     [(Order::Close, None, &["dead letter"][..]), (Order::Add, Some(Answer::Fail), &[])]
   {
-    let (kit, journal, log) = (single_threaded_kit("UnstashEnds"), HeldJournal::default(), Log::default());
+    let (journal, log) = (HeldJournal::default(), Log::default());
+    let kit = test_kit_with_journal("UnstashEnds", &journal);
     let lost = lost_messages::<Order>(&kit);
-    let aggregate = kit.spawn(recovering(&journal, &log));
+    let aggregate = kit.spawn(recovering(&log));
     run_until_idle(&kit);
     journal.answer(Answer::Accept);
     run_until_idle(&kit);
@@ -266,9 +269,9 @@ fn should_report_one_command_of_the_unstash_after_a_stop_and_none_after_a_failed
 /// command came from the stash (`Supervision.scala:78-79`, `StashBufferImpl.scala:210-212`).
 #[test]
 fn should_let_a_supervisor_around_the_effector_restart_after_an_unstashed_command_failed() {
-  let (kit, journal, log) = (single_threaded_kit("RestartFromUnstash"), HeldJournal::default(), Log::default());
-  let restarted =
-    Behaviors::supervise(recovering(&journal, &log)).on_failure::<Restartable>(SupervisorStrategy::restart());
+  let (journal, log) = (HeldJournal::default(), Log::default());
+  let kit = test_kit_with_journal("RestartFromUnstash", &journal);
+  let restarted = Behaviors::supervise(recovering(&log)).on_failure::<Restartable>(SupervisorStrategy::restart());
   let aggregate = kit.spawn(restarted);
   run_until_idle(&kit);
   journal.answer(Answer::Accept);
@@ -286,7 +289,8 @@ fn should_let_a_supervisor_around_the_effector_restart_after_an_unstashed_comman
 /// have seen the message before, also when one of them changes the message type.
 #[test]
 fn should_show_an_unstashed_message_only_to_the_interceptors_of_the_behavior_that_handles_it() {
-  let (kit, journal, log) = (single_threaded_kit("UnstashInterceptors"), HeldJournal::default(), Log::default());
+  let (journal, log) = (HeldJournal::default(), Log::default());
+  let kit = test_kit_with_journal("UnstashInterceptors", &journal);
   let monitor = |what: &'static str| {
     let log = log.clone();
     kit.spawn(Behaviors::receive_message(move |number: u64| {
@@ -295,7 +299,7 @@ fn should_show_an_unstashed_message_only_to_the_interceptors_of_the_behavior_tha
     }))
   };
   let (outside, inside, handled) = (monitor("outside"), monitor("inside"), log.clone());
-  let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, _| {
+  let aggregate = kit.spawn(EventSourcedEffector::behavior(config(), move |_, _, _| {
     let stash = StashBuffer::new(8);
     let (inside, handled) = (inside.clone(), handled.clone());
     let stashing = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<u64>, number: u64| {
@@ -353,10 +357,11 @@ fn opening_again(log: Log, count: usize) -> Behavior<u64> {
 fn should_wrap_a_message_once_when_the_stash_is_opened_again_before_it_left() {
   let expected = ["handled 11", "left 2", "left 3", "left 4", "handled 22", "left 3", "left 4", "handled 13", "left 4"];
   for in_effector in [false, true] {
-    let (kit, journal, log) = (single_threaded_kit("WrapOnce"), HeldJournal::default(), Log::default());
+    let (journal, log) = (HeldJournal::default(), Log::default());
+    let kit = test_kit_with_journal("WrapOnce", &journal);
     let inner = log.clone();
     let actor = if in_effector {
-      kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, _| Ok(opening_again(inner.clone(), 2))))
+      kit.spawn(EventSourcedEffector::behavior(config(), move |_, _, _| Ok(opening_again(inner.clone(), 2))))
     } else {
       kit.spawn(opening_again(inner, 2))
     };
@@ -378,9 +383,10 @@ fn should_wrap_a_message_once_when_the_stash_is_opened_again_before_it_left() {
 /// the stash.
 #[test]
 fn should_unstash_inside_a_transformer_of_every_message() {
-  let (kit, journal, log) = (single_threaded_kit("UnstashAnyMessage"), HeldJournal::default(), Log::default());
+  let (journal, log) = (HeldJournal::default(), Log::default());
+  let kit = test_kit_with_journal("UnstashAnyMessage", &journal);
   let inner = log.clone();
-  let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, _| {
+  let aggregate = kit.spawn(EventSourcedEffector::behavior(config(), move |_, _, _| {
     let to_number = |message: Box<dyn Any + Send>| message.downcast::<u64>().ok().map(|number| *number);
     Ok(opening_again(inner.clone(), 2).transform_messages(to_number))
   }));

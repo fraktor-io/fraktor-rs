@@ -32,17 +32,23 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
 };
 use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_persistence_kernel::{
+  extension::{PersistenceSetup, PluginSettings},
+  journal::AsyncWriteJournal,
+};
 use fraktor_persistence_testkit::dilated;
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
-  aggregate_fixture::{recovering_in, supervised, Answer, Command, Entry, HeldJournal, Log, Watched},
+  aggregate_fixture::{
+    recovering_in, supervised, Answer, Command, Entry, HeldJournal, Log, Watched, HELD_JOURNAL_PLUGIN,
+  },
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, ReplayDriver},
   persistence_typed_effector_mbt_test::{command, fire_twice},
 };
 
-const SPEC: &str = "specs/persistence_typed_effector.qnt";
+const SPEC: &str = "specs/interface/persistence_typed_effector_contract.qnt";
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// What the aggregate did. Lost commands and the end of the aggregate are left to the replay that drives
@@ -93,11 +99,21 @@ struct Pooled {
 impl Pooled {
   fn start() -> Self {
     let (journal, log) = (HeldJournal::default(), Log::default());
-    let aggregate = recovering_in(&journal, &log, &Watched::default(), supervised);
+    let aggregate = recovering_in(&log, &Watched::default(), supervised);
     let boundary = ChannelBoundary::new();
     let threads = boundary.default_dispatcher_executor_factory().expect("the boundary runs dispatchers");
     let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5));
-    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+    let journal_for_plugin = journal.clone();
+    let plugin = PluginSettings::new(move |_, _| {
+      let journal = journal_for_plugin.clone();
+      Ok(AsyncWriteJournal::props(move || journal.clone()))
+    });
+    let persistence =
+      PersistenceSetup::new().with_plugin(HELD_JOURNAL_PLUGIN, plugin).with_default_journal(HELD_JOURNAL_PLUGIN);
+    let setup = ActorSystemSetup::empty()
+      .with_setup(std_dispatcher_prerequisites())
+      .with_setup(dispatchers)
+      .with_setup(persistence);
     let system = ActorSystem::with_setup(aggregate, "PooledEffectorMbt", Arc::new(boundary), setup);
     Self { system, journal, log, sent: 0 }
   }

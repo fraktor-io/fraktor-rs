@@ -1,9 +1,10 @@
 // spec-kind: interface
-// The stash of the aggregate in `persistence_typed_effector.qnt`. That file lists the Pekko v2.0.0
-// sources and the deliberate differences. Those of the stash are `StashManagement.scala:77-105, 142-163`,
-// `Running.scala:831-833, 1034-1036`, and `StashBufferImpl.scala:173-215`.
-module persistence_typed_effector_stash {
-  import persistence_typed_effector_model.* from "./persistence_typed_effector"
+// The stash of the aggregate in `persistence_typed_effector_contract.qnt`. That file lists the Pekko
+// v2.0.0 sources and the intended differences. Those of the stash are
+// `StashManagement.scala:77-105, 142-163`, `Running.scala:831-833, 1034-1036`, and
+// `StashBufferImpl.scala:173-215`.
+module persistence_typed_effector_stash_contract {
+  import persistence_typed_effector_model.* from "./persistence_typed_effector_contract"
 
   // The write of an unstashed command ends before the next one leaves the stash.
   run unstashWaitsForWriteTest = init.then(recover).then(send("StashPersist")).then(send("StashRead"))
@@ -51,7 +52,7 @@ module persistence_typed_effector_stash {
 // `persistence_typed_effector_writes` and `persistence_typed_effector_signals_steps` check those without a
 // stash.
 module persistence_typed_effector_stash_steps {
-  import persistence_typed_effector_steps.* from "./persistence_typed_effector"
+  import persistence_typed_effector_steps.* from "./persistence_typed_effector_contract"
 
   action init = initStashed(Set("StashRead", "StashPersist", "StashAgain", "StashUnstash", "StashUnstashOne"))
   action step = stepWith(Set("Read", "StashAgain", "UnstashAll", "UnstashTwo"), Set("Send", "Store"))

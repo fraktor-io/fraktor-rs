@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Typed event sourcing: an aggregate stays an ordinary typed behavior and persists its events
-//! through an [`EventSourcedEffector`] (#886, #947).
+//! Typed event sourcing: an aggregate runs Apache Pekko v2.0.0's four-phase persistence state
+//! machine (`RequestingRecoveryPermit` -> `ReplayingSnapshot` -> `ReplayingEvents` -> `Running`)
+//! on shared `/system` plugin actors through an [`EventSourcedEffector`] (#886, #947, #2797).
 
 #![no_std]
 #![deny(missing_docs, clippy::missing_errors_doc, clippy::missing_panics_doc, clippy::doc_markdown)]
@@ -25,11 +26,20 @@ extern crate alloc;
 
 mod effector_error;
 mod event_adapter;
+mod event_rejected_error;
 mod event_sourced_effector;
 mod event_sourced_effector_config;
 mod internal;
+mod journal_failure_error;
+mod recovery_timed_out_error;
+pub mod signal;
+mod snapshot_adapter;
 
 pub use effector_error::EffectorError;
 pub use event_adapter::EventAdapter;
+pub use event_rejected_error::EventRejectedError;
 pub use event_sourced_effector::EventSourcedEffector;
 pub use event_sourced_effector_config::EventSourcedEffectorConfig;
+pub use journal_failure_error::JournalFailureError;
+pub use recovery_timed_out_error::RecoveryTimedOutError;
+pub use snapshot_adapter::SnapshotAdapter;

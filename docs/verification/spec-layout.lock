@@ -342,9 +342,6 @@ crates/persistence/port/specs/persistence_read_journal_port.qnt
 crates/persistence/port/specs/persistence_snapshot_port.qnt
 crates/persistence/port/specs/persistence_state_error.qnt
 crates/persistence/port/specs/persistence_state_port.qnt
-crates/persistence/typed/specs/persistence_typed_effector.qnt
-crates/persistence/typed/specs/persistence_typed_effector_signals.qnt
-crates/persistence/typed/specs/persistence_typed_effector_stash.qnt
 crates/remote/kernel/specs/death_watch_heartbeat.qnt
 crates/remote/kernel/specs/remote_association.qnt
 crates/remote/kernel/specs/remote_compression.qnt

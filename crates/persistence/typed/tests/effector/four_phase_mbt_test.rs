@@ -1,0 +1,771 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! `quint-connect` model-based test replays and negative controls for
+//! `persistence_typed_four_phase_contract.qnt` against real `EventSourcedEffector`,
+//! `/system/recoveryPermitter`, `AsyncWriteJournal`, `SnapshotStore`, and `ManualTime`.
+
+use std::{
+  collections::VecDeque,
+  future::{poll_fn, ready, Future, Ready},
+  marker::PhantomData,
+  num::NonZeroU64,
+  pin::Pin,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
+  task::{Poll, Waker},
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  adapter::typed::TypedActorRefOps,
+  behavior::{Behaviors, Signal, SupervisorStrategy},
+  context::ActorContext,
+};
+use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
+use fraktor_persistence_kernel::{
+  extension::{PersistenceSetup, PluginSettings},
+  journal::{AsyncWriteJournal, JournalSettings},
+  snapshot::{SnapshotStore, SnapshotStoreSettings},
+};
+use fraktor_persistence_port::{
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
+  snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
+};
+use fraktor_persistence_typed::{
+  signal::{EffectorSignal, EventSourcedSignal},
+  EventSourcedEffector, EventSourcedEffectorConfig, SnapshotAdapter,
+};
+use fraktor_testkit_typed::ManualTime;
+use quint_connect::{Config, Driver, Result as QuintResult, State as QuintState, Step};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+  aggregate_fixture::{run_until_idle, test_kit_with_setup, Event, IdAdapter, State, TestKit},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, ReplayDriver},
+};
+
+const SPEC: &str = "specs/interface/persistence_typed_four_phase_contract.qnt";
+const JOURNAL_ID: &str = "mbt.journal";
+const SNAPSHOT_ID: &str = "mbt.snapshot";
+const PIDS: [&str; 2] = ["entity-0", "entity-1"];
+const BACKOFF_DELAY: Duration = Duration::from_secs(1);
+const RECOVERY_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug)]
+enum Reply {
+  Ok,
+  Fail,
+  Reject,
+}
+
+#[derive(Default)]
+struct TaggedSlot {
+  pid: String,
+  reply: Option<Reply>,
+  waker: Option<Waker>,
+}
+
+#[derive(Clone, Default)]
+struct TaggedGate {
+  hold: Arc<Mutex<bool>>,
+  queue: Arc<Mutex<VecDeque<Arc<Mutex<TaggedSlot>>>>>,
+}
+
+impl TaggedGate {
+  fn set_hold(&self, hold: bool) {
+    *self.hold.lock().expect("hold") = hold;
+  }
+
+  fn has_pending_for(&self, pid: &str) -> bool {
+    self.queue.lock().expect("queue").iter().any(|slot| slot.lock().expect("slot").pid == pid)
+  }
+
+  fn release_for(&self, pid: &str, reply: Reply) {
+    let slot = {
+      let mut q = self.queue.lock().expect("queue");
+      let idx = q
+        .iter()
+        .position(|s| s.lock().expect("slot").pid == pid)
+        .unwrap_or_else(|| panic!("no gated call waiting for {pid}"));
+      q.remove(idx).expect("slot")
+    };
+    let waker = {
+      let mut guard = slot.lock().expect("slot");
+      guard.reply = Some(reply);
+      guard.waker.take()
+    };
+    if let Some(waker) = waker {
+      waker.wake();
+    }
+  }
+
+  fn discard_for(&self, pid: &str) {
+    self.queue.lock().expect("queue").retain(|s| s.lock().expect("slot").pid != pid);
+  }
+
+  fn gate<T: Send + 'static>(
+    &self,
+    pid: &str,
+    finish: impl FnOnce(Reply) -> T + Send + 'static,
+  ) -> Pin<Box<dyn Future<Output = T> + Send>> {
+    if !*self.hold.lock().expect("hold") {
+      return Box::pin(ready(finish(Reply::Ok)));
+    }
+    let slot = Arc::new(Mutex::new(TaggedSlot { pid: pid.to_owned(), reply: None, waker: None }));
+    self.queue.lock().expect("queue").push_back(Arc::clone(&slot));
+    Box::pin(async move {
+      let reply = poll_fn(|cx| {
+        let mut guard = slot.lock().expect("slot");
+        match guard.reply.take() {
+          | Some(r) => Poll::Ready(r),
+          | None => {
+            guard.waker = Some(cx.waker().clone());
+            Poll::Pending
+          },
+        }
+      })
+      .await;
+      finish(reply)
+    })
+  }
+}
+
+#[derive(Clone, Default)]
+struct MbtJournal {
+  rows: Arc<Mutex<Vec<JournalRecord>>>,
+  deleted_to: Arc<Mutex<[u64; 2]>>,
+  read_gate: TaggedGate,
+  write_gate: TaggedGate,
+}
+
+impl JournalPort for MbtJournal {
+  type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
+  type HighestSeqNrFuture<'a> = Pin<Box<dyn Future<Output = Result<u64, JournalError>> + Send>>;
+  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
+  type WriteFuture<'a> = Pin<Box<dyn Future<Output = WriteResult> + Send>>;
+
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+    let pid = batches.first().map_or_else(String::new, |b| b.persistence_id().to_owned());
+    let rows = Arc::clone(&self.rows);
+    self.write_gate.gate(&pid, move |reply| match reply {
+      | Reply::Ok => {
+        let out = batches
+          .into_iter()
+          .map(|batch| {
+            rows.lock().expect("rows").extend(batch.into_records());
+            Ok(())
+          })
+          .collect();
+        Ok(out)
+      },
+      | Reply::Reject => Ok(vec![Err(JournalError::Rejected("rejected".into()))]),
+      | Reply::Fail => Err(JournalError::IoFailure("write io failure".into())),
+    })
+  }
+
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    let matching: Vec<_> = self
+      .rows
+      .lock()
+      .expect("rows")
+      .iter()
+      .filter(|r| r.persistence_id == persistence_id && (from_sequence_nr..=to_sequence_nr).contains(&r.sequence_nr))
+      .take(max as usize)
+      .cloned()
+      .collect();
+    ready(matching.into_iter().try_for_each(recovery_callback))
+  }
+
+  fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
+    if let Some(idx) = PIDS.iter().position(|p| *p == persistence_id) {
+      let mut guard = self.deleted_to.lock().expect("deleted");
+      guard[idx] = guard[idx].max(to_sequence_nr);
+    }
+    self.rows.lock().expect("rows").retain(|r| r.persistence_id != persistence_id || r.sequence_nr > to_sequence_nr);
+    ready(Ok(()))
+  }
+
+  fn read_highest_sequence_nr<'a>(&'a self, persistence_id: &'a str, _: u64) -> Self::HighestSeqNrFuture<'a> {
+    let rows = Arc::clone(&self.rows);
+    let pid = persistence_id.to_owned();
+    self.read_gate.gate(persistence_id, move |reply| match reply {
+      | Reply::Ok => {
+        let max_seq =
+          rows.lock().expect("rows").iter().filter(|r| r.persistence_id == pid).map(|r| r.sequence_nr).max();
+        Ok(max_seq.unwrap_or(0))
+      },
+      | Reply::Fail | Reply::Reject => Err(JournalError::IoFailure("read io failure".into())),
+    })
+  }
+}
+
+#[derive(Clone, Default)]
+struct MbtSnapshotStore {
+  snapshots: Arc<Mutex<Vec<SnapshotRecord>>>,
+  load_gate: TaggedGate,
+  save_gate: TaggedGate,
+}
+
+impl SnapshotStorePort for MbtSnapshotStore {
+  type DeleteFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type DeleteManyFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type LoadFuture<'a> = Pin<Box<dyn Future<Output = Result<Option<SnapshotRecord>, SnapshotError>> + Send>>;
+  type SaveFuture<'a> = Pin<Box<dyn Future<Output = Result<(), SnapshotError>> + Send>>;
+
+  fn load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
+    let snaps = Arc::clone(&self.snapshots);
+    let pid = persistence_id.to_owned();
+    self.load_gate.gate(persistence_id, move |reply| match reply {
+      | Reply::Ok => {
+        let found = snaps
+          .lock()
+          .expect("snaps")
+          .iter()
+          .filter(|s| s.persistence_id == pid && s.sequence_nr <= criteria.max_sequence_nr)
+          .max_by_key(|s| s.sequence_nr)
+          .cloned();
+        Ok(found)
+      },
+      | Reply::Fail | Reply::Reject => Err(SnapshotError::IoFailure("snap load failure".into())),
+    })
+  }
+
+  fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+    let pid = snapshot.persistence_id.clone();
+    let snaps = Arc::clone(&self.snapshots);
+    self.save_gate.gate(&pid, move |reply| match reply {
+      | Reply::Ok => {
+        snaps.lock().expect("snaps").push(snapshot);
+        Ok(())
+      },
+      | Reply::Fail | Reply::Reject => Err(SnapshotError::IoFailure("snap save failure".into())),
+    })
+  }
+
+  fn delete_snapshot<'a>(&'a self, pid: &'a str, seq: u64, _: Option<u64>) -> Self::DeleteFuture<'a> {
+    self.snapshots.lock().expect("snaps").retain(|s| !(s.persistence_id == pid && s.sequence_nr == seq));
+    ready(Ok(()))
+  }
+
+  fn delete_snapshots<'a>(&'a self, pid: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+    self
+      .snapshots
+      .lock()
+      .expect("snaps")
+      .retain(|s| !(s.persistence_id == pid && s.sequence_nr <= criteria.max_sequence_nr));
+    ready(Ok(()))
+  }
+}
+
+struct CsvAdapter;
+
+impl SnapshotAdapter<State> for CsvAdapter {
+  fn adapt_to_journal(&self, state: &State) -> Message {
+    Message::new(state.0.iter().map(u64::to_string).collect::<Vec<_>>().join(","))
+  }
+
+  fn adapt_from_journal(&self, from: &Message) -> Result<State, ActorError> {
+    let text = from.downcast_ref::<String>().ok_or_else(|| ActorError::message("not string"))?;
+    if text.is_empty() {
+      return Ok(State(Vec::new(), PhantomData));
+    }
+    let vals = text
+      .split(',')
+      .map(|s| s.parse::<u64>().map_err(|_| ActorError::message("bad u64")))
+      .collect::<Result<Vec<_>, _>>()?;
+    Ok(State(vals, PhantomData))
+  }
+}
+
+enum Cmd {
+  Add(u64),
+  Read,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Observed {
+  optional_snap: bool,
+  backoff: bool,
+  seeded: usize,
+  delete_events: bool,
+  phase: [String; 2],
+  permit_holder: i64,
+  state_len: [usize; 2],
+  snap_seq: [u64; 2],
+  deleted_events_to: [u64; 2],
+  stashed_count: [usize; 2],
+  post_rec_snap: [bool; 2],
+  signals: Vec<String>,
+}
+
+struct FourPhaseWorld {
+  kit: Option<TestKit>,
+  time: Option<ManualTime>,
+  journal: MbtJournal,
+  snaps: MbtSnapshotStore,
+  optional_snap: bool,
+  backoff: bool,
+  seeded: usize,
+  delete_events: bool,
+  actors: [Option<ActorRef<Cmd>>; 2],
+  watched: [Option<ActorRef<()>>; 2],
+  recovered_once: [Arc<AtomicUsize>; 2],
+  state_len: [Arc<AtomicUsize>; 2],
+  sent_reads: [usize; 2],
+  handled_reads: [Arc<AtomicUsize>; 2],
+  post_rec_snap: [bool; 2],
+  backing_off: [bool; 2],
+  signals: Arc<Mutex<Vec<String>>>,
+  next_val: u64,
+}
+
+impl FourPhaseWorld {
+  fn new() -> Self {
+    Self {
+      kit: None,
+      time: None,
+      journal: MbtJournal::default(),
+      snaps: MbtSnapshotStore::default(),
+      optional_snap: false,
+      backoff: false,
+      seeded: 0,
+      delete_events: false,
+      actors: [None, None],
+      watched: [None, None],
+      recovered_once: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
+      state_len: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
+      sent_reads: [0, 0],
+      handled_reads: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
+      post_rec_snap: [false, false],
+      backing_off: [false, false],
+      signals: Arc::new(Mutex::new(Vec::new())),
+      next_val: 1,
+    }
+  }
+
+  fn setup_world(&mut self, optional_snap: bool, backoff: bool, seeded: usize, delete_events: bool) {
+    self.optional_snap = optional_snap;
+    self.backoff = backoff;
+    self.seeded = seeded;
+    self.delete_events = delete_events;
+    let j = self.journal.clone();
+    let s = self.snaps.clone();
+    let journal_plugin = PluginSettings::new(move |_, _| {
+      let j = j.clone();
+      Ok(AsyncWriteJournal::props(move || j.clone()))
+    })
+    .with_journal(JournalSettings::new().with_recovery_event_timeout(RECOVERY_TIMEOUT));
+    let snapshot_plugin = PluginSettings::new(move |_, _| {
+      let s = s.clone();
+      Ok(SnapshotStore::props(move || s.clone()))
+    })
+    .with_snapshot_store(SnapshotStoreSettings::new().with_snapshot_is_optional(optional_snap));
+    let persistence = PersistenceSetup::new()
+      .with_plugin(JOURNAL_ID, journal_plugin)
+      .with_default_journal(JOURNAL_ID)
+      .with_plugin(SNAPSHOT_ID, snapshot_plugin)
+      .with_default_snapshot_store(SNAPSHOT_ID)
+      .with_max_concurrent_recoveries(1);
+    let kit = test_kit_with_setup("FourPhaseMbt", ManualTime::config().with_setup(persistence));
+    let time = ManualTime::from_system(kit.system());
+
+    // Seed entity 0 before enabling gates so recovery observes seeded events cleanly.
+    if seeded > 0 {
+      let seed_cfg = EventSourcedEffectorConfig::new(
+        PIDS[0],
+        || State(Vec::new(), PhantomData),
+        |mut st: State, ev: &Event| {
+          st.0.push(ev.0);
+          st
+        },
+        IdAdapter,
+      )
+      .with_recovery(Recovery::None);
+      let seeder = kit.spawn(EventSourcedEffector::behavior(seed_cfg, |_, _, eff| {
+        Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Cmd>, cmd: Cmd| match cmd {
+          | Cmd::Add(v) => eff.persist_event(ctx, Event(v, PhantomData), |_, _| Ok(Behaviors::same())),
+          | Cmd::Read => Ok(Behaviors::same()),
+        }))
+      }));
+      run_until_idle(&kit);
+      for i in 1..=seeded {
+        seeder.tell(Cmd::Add(i as u64));
+      }
+      run_until_idle(&kit);
+      kit.stop(&seeder);
+      run_until_idle(&kit);
+    }
+
+    self.journal.read_gate.set_hold(true);
+    self.journal.write_gate.set_hold(true);
+    self.snaps.load_gate.set_hold(true);
+    self.snaps.save_gate.set_hold(true);
+    self.time = Some(time);
+    self.kit = Some(kit);
+  }
+
+  fn spawn_entity(&mut self, id: usize) {
+    let kit = self.kit.as_ref().expect("kit");
+    let watched = kit.spawn(Behaviors::receive_message(|()| Behaviors::stopped()));
+    let watched_ref = watched.clone();
+    self.watched[id] = Some(watched);
+
+    let sigs = Arc::clone(&self.signals);
+    let mut cfg = EventSourcedEffectorConfig::new(
+      PIDS[id],
+      || State(Vec::new(), PhantomData),
+      |mut st: State, ev: &Event| {
+        st.0.push(ev.0);
+        st
+      },
+      IdAdapter,
+    )
+    .with_stash_capacity(NonZeroU64::new(3).expect("non-zero"))
+    .with_snapshot_adapter(CsvAdapter)
+    .with_retention(RetentionCriteria::snapshot_every(2, 1, self.delete_events).expect("valid"))
+    .with_signal_handler(move |_, sig| match sig {
+      | EffectorSignal::Actor(Signal::Terminated(_)) => {
+        sigs.lock().expect("sigs").push("TerminatedDeathPact".into());
+        Ok(false)
+      },
+      | EffectorSignal::Persistence(es) => {
+        let name = match es {
+          | EventSourcedSignal::RecoveryCompleted => "RecoveryCompleted",
+          | EventSourcedSignal::RecoveryFailed(_) => "RecoveryFailed",
+          | EventSourcedSignal::JournalPersistFailed(_) => "JournalPersistFailed",
+          | EventSourcedSignal::JournalPersistRejected(_) => "JournalPersistRejected",
+          | EventSourcedSignal::SnapshotCompleted(_) => "SnapshotCompleted",
+          | EventSourcedSignal::DeleteEventsCompleted { .. } => "DeleteEventsCompleted",
+          | EventSourcedSignal::DeleteSnapshotsCompleted(_) => "DeleteSnapshotsCompleted",
+          | _ => return Ok(true),
+        };
+        sigs.lock().expect("sigs").push(name.into());
+        Ok(true)
+      },
+      | _ => Ok(true),
+    });
+    if self.backoff {
+      cfg = cfg.with_on_persist_failure(SupervisorStrategy::restart_with_backoff(BACKOFF_DELAY, BACKOFF_DELAY, 0.0));
+    }
+    let rec_flag = Arc::clone(&self.recovered_once[id]);
+    let st_len = Arc::clone(&self.state_len[id]);
+    let reads = Arc::clone(&self.handled_reads[id]);
+    let inner = EventSourcedEffector::behavior(cfg, move |_, state: &State, eff| {
+      rec_flag.fetch_add(1, Ordering::SeqCst);
+      st_len.store(state.0.len(), Ordering::SeqCst);
+      let st_len = Arc::clone(&st_len);
+      let reads = Arc::clone(&reads);
+      Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Cmd>, cmd: Cmd| match cmd {
+        | Cmd::Add(v) => {
+          let st_len = Arc::clone(&st_len);
+          let eff_for_cb = eff.clone();
+          eff.persist_event(ctx, Event(v, PhantomData), move |_, _| {
+            let len = eff_for_cb.with_state(|s| s.0.len())?;
+            st_len.store(len, Ordering::SeqCst);
+            Ok(Behaviors::same())
+          })
+        },
+        | Cmd::Read => {
+          reads.fetch_add(1, Ordering::SeqCst);
+          Ok(Behaviors::same())
+        },
+      }))
+    });
+    let actor = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<Cmd>| {
+      ctx.watch(&watched_ref);
+      inner.clone()
+    }));
+    self.actors[id] = Some(actor);
+    run_until_idle(kit);
+  }
+
+  fn is_terminated(&self, id: usize) -> bool {
+    let Some(actor) = self.actors[id].as_ref() else {
+      return false;
+    };
+    let kit = self.kit.as_ref().expect("kit");
+    let classic = actor.to_classic().expect("classic");
+    kit.system().classic().is_actor_terminated(&classic)
+  }
+
+  fn entity_phase(&self, id: usize) -> String {
+    if self.actors[id].is_none() {
+      return "NotStarted".into();
+    }
+    if self.is_terminated(id) {
+      return "Stopped".into();
+    }
+    let pid = PIDS[id];
+    if self.snaps.load_gate.has_pending_for(pid) {
+      return "LoadSnap".into();
+    }
+    if self.journal.read_gate.has_pending_for(pid) {
+      return "Replay".into();
+    }
+    if self.snaps.save_gate.has_pending_for(pid) {
+      return "StoringSnap".into();
+    }
+    if self.journal.write_gate.has_pending_for(pid) {
+      return "Persisting".into();
+    }
+    if self.backing_off[id] {
+      return "BackingOff".into();
+    }
+    if self.recovered_once[id].load(Ordering::SeqCst) > 0 {
+      return "Running".into();
+    }
+    "WaitPermit".into()
+  }
+}
+
+impl ReplayDriver for FourPhaseWorld {}
+
+impl Driver for FourPhaseWorld {
+  type State = Observed;
+
+  fn config() -> Config {
+    Config { state: &[], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    match step.action_taken.as_str() {
+      | "Init" => {
+        let opt = pick::<bool>(step, "optionalSnap");
+        let bo = pick::<bool>(step, "backoff");
+        let seeded = pick::<usize>(step, "seeded");
+        let del = pick::<bool>(step, "deleteEvents");
+        self.setup_world(opt, bo, seeded, del);
+      },
+      | "Start" => self.spawn_entity(pick::<usize>(step, "id")),
+      | "SnapLoadOk" => {
+        let id = pick::<usize>(step, "id");
+        self.snaps.load_gate.release_for(PIDS[id], Reply::Ok);
+        run_until_idle(self.kit.as_ref().expect("kit"));
+      },
+      | "SnapLoadFail" => {
+        let id = pick::<usize>(step, "id");
+        self.snaps.load_gate.release_for(PIDS[id], Reply::Fail);
+        run_until_idle(self.kit.as_ref().expect("kit"));
+        if !self.optional_snap && self.backoff && !self.is_terminated(id) {
+          self.backing_off[id] = true;
+        }
+      },
+      | "ReplayOk" => {
+        let id = pick::<usize>(step, "id");
+        self.journal.read_gate.release_for(PIDS[id], Reply::Ok);
+        run_until_idle(self.kit.as_ref().expect("kit"));
+        if self.snaps.save_gate.has_pending_for(PIDS[id]) {
+          self.post_rec_snap[id] = true;
+        }
+      },
+      | "RecoveryTimeout" => {
+        let id = pick::<usize>(step, "id");
+        self.time.as_ref().expect("time").time_passes(RECOVERY_TIMEOUT + Duration::from_secs(1));
+        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.snaps.load_gate.discard_for(PIDS[id]);
+        self.journal.read_gate.discard_for(PIDS[id]);
+        if self.backoff && !self.is_terminated(id) {
+          self.backing_off[id] = true;
+        }
+      },
+      | "RecoveryTerminated" => {
+        let id = pick::<usize>(step, "id");
+        self.watched[id].as_ref().expect("watched").tell(());
+        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.snaps.load_gate.discard_for(PIDS[id]);
+        self.journal.read_gate.discard_for(PIDS[id]);
+      },
+      | "SendCmd" => {
+        let id = pick::<usize>(step, "id");
+        let kind = pick::<String>(step, "kind");
+        let actor = self.actors[id].as_ref().expect("actor");
+        match kind.as_str() {
+          | "Add" => {
+            let v = self.next_val;
+            self.next_val += 1;
+            actor.tell(Cmd::Add(v));
+          },
+          | "Read" => {
+            self.sent_reads[id] += 1;
+            actor.tell(Cmd::Read);
+          },
+          | other => panic!("unknown cmd kind {other}"),
+        }
+        run_until_idle(self.kit.as_ref().expect("kit"));
+      },
+      | "WriteOk" => {
+        let id = pick::<usize>(step, "id");
+        self.journal.write_gate.release_for(PIDS[id], Reply::Ok);
+        run_until_idle(self.kit.as_ref().expect("kit"));
+        // State update already happened on persist; reflect live stored length if snapshotting.
+        if self.snaps.save_gate.has_pending_for(PIDS[id]) {
+          let stored = self.journal.rows.lock().expect("rows").iter().filter(|r| r.persistence_id == PIDS[id]).count()
+            + self.journal.deleted_to.lock().expect("deleted")[id] as usize;
+          self.state_len[id].store(stored, Ordering::SeqCst);
+        }
+      },
+      | "WriteFail" => {
+        let id = pick::<usize>(step, "id");
+        self.journal.write_gate.release_for(PIDS[id], Reply::Fail);
+        run_until_idle(self.kit.as_ref().expect("kit"));
+        if self.backoff && !self.is_terminated(id) {
+          self.backing_off[id] = true;
+        }
+      },
+      | "WriteReject" => {
+        let id = pick::<usize>(step, "id");
+        self.journal.write_gate.release_for(PIDS[id], Reply::Reject);
+        run_until_idle(self.kit.as_ref().expect("kit"));
+      },
+      | "SnapSaveOk" => {
+        let id = pick::<usize>(step, "id");
+        self.post_rec_snap[id] = false;
+        self.snaps.save_gate.release_for(PIDS[id], Reply::Ok);
+        run_until_idle(self.kit.as_ref().expect("kit"));
+      },
+      | "BackoffElapsed" => {
+        let id = pick::<usize>(step, "id");
+        self.backing_off[id] = false;
+        self.recovered_once[id].store(0, Ordering::SeqCst);
+        self.time.as_ref().expect("time").time_passes(BACKOFF_DELAY + Duration::from_secs(1));
+        run_until_idle(self.kit.as_ref().expect("kit"));
+      },
+      | other => panic!("unknown action {other}"),
+    }
+    Ok(())
+  }
+}
+
+impl QuintState<FourPhaseWorld> for Observed {
+  fn from_driver(d: &FourPhaseWorld) -> QuintResult<Self> {
+    let phase = [d.entity_phase(0), d.entity_phase(1)];
+    let permit_holder = if matches!(phase[0].as_str(), "LoadSnap" | "Replay") {
+      0
+    } else if matches!(phase[1].as_str(), "LoadSnap" | "Replay") {
+      1
+    } else {
+      -1
+    };
+    let snap_seq = [0, 1].map(|i| {
+      d.snaps
+        .snapshots
+        .lock()
+        .expect("snaps")
+        .iter()
+        .filter(|s| s.persistence_id == PIDS[i])
+        .map(|s| s.sequence_nr)
+        .max()
+        .unwrap_or(0)
+    });
+    let stashed_count = [0, 1].map(|i| {
+      if phase[i] == "Stopped" {
+        0
+      } else {
+        d.sent_reads[i].saturating_sub(d.handled_reads[i].load(Ordering::SeqCst))
+      }
+    });
+    Ok(Self {
+      optional_snap: d.optional_snap,
+      backoff: d.backoff,
+      seeded: d.seeded,
+      delete_events: d.delete_events,
+      phase,
+      permit_holder,
+      state_len: [d.state_len[0].load(Ordering::SeqCst), d.state_len[1].load(Ordering::SeqCst)],
+      snap_seq,
+      deleted_events_to: *d.journal.deleted_to.lock().expect("deleted"),
+      stashed_count,
+      post_rec_snap: d.post_rec_snap,
+      signals: d.signals.lock().expect("sigs").clone(),
+    })
+  }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn four_phase_replays_all_runs() {
+  let runs = [
+    ("permitQueueAndTransferTest", 7),
+    ("optionalSnapshotFallbackTest", 4),
+    ("postRecoverySnapshotNoDeleteTest", 5),
+    ("retentionSnapshotAndDeleteTest", 14),
+    ("backoffPreservesStashAndRejectStopsTest", 12),
+    ("recoveryTimeoutReturnsPermitTest", 4),
+    ("recoveryTimeoutAndSignalDeathPactTest", 6),
+  ];
+  replay_mbt(SPEC, &runs, FourPhaseWorld::new);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn four_phase_rejects_broken_traces() {
+  let mutants = [
+    Mutant {
+      name: "BugTwoConcurrentPermits",
+      run: "permitQueueAndTransferTest",
+      edits: &[(
+        "lastAction' = Start({ id: id }),\n    optionalSnap' = optionalSnap, backoff' = backoff, seeded' = seeded, deleteEvents' = deleteEvents,\n    phase' = setAt(phase, id, if (permitHolder == -1) \"LoadSnap\" else \"WaitPermit\"),",
+        "lastAction' = Start({ id: id }),\n    optionalSnap' = optionalSnap, backoff' = backoff, seeded' = seeded, deleteEvents' = deleteEvents,\n    phase' = setAt(phase, id, \"LoadSnap\"),",
+      )],
+      violates: ("permitBound", "startEntity"),
+      diverges: "permitQueueAndTransferTest step 2 Start.phase: expected [\"LoadSnap\",\"LoadSnap\"], got [\"LoadSnap\",\"WaitPermit\"]",
+    },
+    Mutant {
+      name: "BugPermitLeakOnTimeout",
+      run: "recoveryTimeoutReturnsPermitTest",
+      edits: &[(
+        "val released = grantIfWaiting(setAt(phase, id, nextPhase), id)\n    all {\n      ENTITIES.contains(id),\n      isRecovering(phase[id]),\n      lastAction' = RecoveryTimeout({ id: id }),",
+        "val released = { phases: setAt(phase, id, nextPhase), holder: -1 }\n    all {\n      ENTITIES.contains(id),\n      isRecovering(phase[id]),\n      lastAction' = RecoveryTimeout({ id: id }),",
+      )],
+      violates: ("noStarvedWaiter", "recoveryTimeout"),
+      diverges: "recoveryTimeoutReturnsPermitTest step 3 RecoveryTimeout.permitHolder: expected -1, got 1",
+    },
+    Mutant {
+      name: "BugRejectBacksOff",
+      run: "backoffPreservesStashAndRejectStopsTest",
+      edits: &[(
+        "lastAction' = WriteReject({ id: id }),\n    optionalSnap' = optionalSnap, backoff' = backoff, seeded' = seeded, deleteEvents' = deleteEvents,\n    phase' = setAt(phase, id, \"Stopped\"),",
+        "lastAction' = WriteReject({ id: id }),\n    optionalSnap' = optionalSnap, backoff' = backoff, seeded' = seeded, deleteEvents' = deleteEvents,\n    phase' = setAt(phase, id, if (backoff) \"BackingOff\" else \"Stopped\"),",
+      )],
+      violates: ("rejectionStops", "writeReject"),
+      diverges: "backoffPreservesStashAndRejectStopsTest step 11 WriteReject.phase: expected [\"BackingOff\",\"NotStarted\"], got [\"Stopped\",\"NotStarted\"]",
+    },
+    Mutant {
+      name: "BugDeleteExceedsSnapshot",
+      run: "retentionSnapshotAndDeleteTest",
+      edits: &[(
+        "deletedEventsTo' = if (delUpper > 0) setAt(deletedEventsTo, id, delUpper) else deletedEventsTo,",
+        "deletedEventsTo' = setAt(deletedEventsTo, id, seq + 1),",
+      )],
+      violates: ("deletedWithinSnapshot", "snapSaveOk"),
+      diverges: "retentionSnapshotAndDeleteTest step 8 SnapSaveOk.deletedEventsTo: expected [3,0], got [0,0]",
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, FourPhaseWorld::new);
+}

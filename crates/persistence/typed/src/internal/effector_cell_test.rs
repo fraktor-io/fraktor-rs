@@ -15,40 +15,30 @@
 // This file has been modified from the Apache Pekko original.
 
 use alloc::sync::{Arc, Weak};
-use core::{
-  fmt,
-  sync::atomic::{AtomicBool, Ordering},
-};
+use core::sync::atomic::{AtomicBool, Ordering};
 
-use fraktor_actor_typed::behavior::MessageAdaptionFailure;
+use crate::internal::{Input, SharedStash};
 
-use super::*;
-
-/// Records when it is dropped whether the cell is unlocked.
-#[derive(Debug)]
-struct Failure {
-  cell: Weak<EffectorCell<(), ()>>,
+/// Records when it is dropped whether the stash is unlocked.
+struct GuardedCommand {
+  stash: Weak<SharedStash<Self>>,
   is_unlocked: Arc<AtomicBool>,
 }
 
-impl fmt::Display for Failure {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str("a failing adapter")
-  }
-}
-
-impl Drop for Failure {
+impl Drop for GuardedCommand {
   fn drop(&mut self) {
-    let cell = self.cell.upgrade().expect("a cell");
-    self.is_unlocked.store(cell.state.try_lock().is_some(), Ordering::Relaxed);
+    let stash = self.stash.upgrade().expect("a stash");
+    let _ = stash.is_empty();
+    self.is_unlocked.store(true, Ordering::Relaxed);
   }
 }
 
 #[test]
-fn should_drop_the_signals_of_an_aggregate_that_ends_without_the_lock() {
-  let (cell, is_unlocked) = (Arc::new(EffectorCell::new(1)), Arc::new(AtomicBool::new(false)));
-  let failure = ActorError::custom(Failure { cell: Arc::downgrade(&cell), is_unlocked: is_unlocked.clone() });
-  cell.wait(Signal::MessageAdaptionFailure(MessageAdaptionFailure::new(failure)));
-  assert!(cell.take_waiting().is_empty());
+fn should_drop_stashed_inputs_without_holding_the_stash_lock() {
+  let (stash, is_unlocked) = (Arc::new(SharedStash::<GuardedCommand>::new(1)), Arc::new(AtomicBool::new(false)));
+  let command = GuardedCommand { stash: Arc::downgrade(&stash), is_unlocked: is_unlocked.clone() };
+  assert!(stash.stash(Input::Command(command)).is_ok());
+  stash.clear();
+  assert!(stash.is_empty());
   assert!(is_unlocked.load(Ordering::Relaxed));
 }

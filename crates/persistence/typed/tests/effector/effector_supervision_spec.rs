@@ -14,12 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Supervisors inside and around the effector, and the state after they acted.
-//!
-//! Pekko has no supervisor inside a persistent actor. Its nearest rules are that a restart recovers
-//! from the journal again (`EventSourcedBehaviorImpl.scala:190-253`, `Supervision.scala:396-417`), and
-//! that the children it stops never include the journal, a system actor (`Supervision.scala:425-432`,
-//! `Persistence.scala:362-424`). The effector refuses a restart inside it until it can recover (#2533).
+//! Supervisors inside and around the effector, state-update vs side-effect separation, and
+//! inner restarts preserving stored state (`Running.scala:797-833,1009-1041`, `#2533`).
 
 use std::{marker::PhantomData, sync::Arc, time::Duration};
 
@@ -34,9 +30,8 @@ use fraktor_persistence_typed::EventSourcedEffector;
 use fraktor_testkit_typed::ManualTime;
 
 use crate::aggregate_fixture::{
-  config, lost_commands, note, plain, recovering_in, restarting, resuming, run_until_idle, single_threaded_kit,
-  single_threaded_kit_with, stopping, supervised, Answer, Command, Event, Fixture, HeldJournal, Kind, Reaction,
-  Restartable, Wrap,
+  config, lost_commands, persistence_setup, plain, restarting, resuming, run_until_idle, stopping, supervised,
+  test_kit_with_journal, test_kit_with_setup, Answer, Command, Event, Fixture, HeldJournal, Kind, Reaction, Wrap,
 };
 
 const BACKOFF: Duration = Duration::from_secs(1);
@@ -50,31 +45,17 @@ fn poison(fixture: &Fixture, aggregate: &ActorRef<Command>) {
   run_until_idle(&fixture.kit);
 }
 
-/// The outer supervisor handles the failure that the refused restart leaves.
-fn restarting_inside_resume(aggregate: Behavior<Command>) -> Behavior<Command> {
-  let restarting: Behavior<Command> =
-    Behaviors::supervise(aggregate).on_failure::<Restartable>(SupervisorStrategy::restart());
-  resuming(restarting)
-}
-
+/// Inner restart supervisors keep all stored events because state lives in the effector host
+/// and `/system` plugin actors are never stopped when user children stop (#2533).
 #[test]
-fn should_fail_when_a_supervisor_inside_the_effector_wants_to_restart() {
-  let cases: [(&str, Wrap, Option<Kind>, &str); 7] = [
-    ("restart", restarting, Some(Kind::FailRestart), "a restartable failure"),
-    ("restart", restarting, Some(Kind::Panic), "a panicking handler"),
-    ("restart after a signal", restarting, None, "a failing signal handler"),
-    ("backoff", backing_off, Some(Kind::FailRestart), "a restartable failure"),
-    ("backoff after a signal", backing_off, None, "a failing signal handler"),
-    ("restart that keeps the children", supervised, Some(Kind::FailRestart), "a restartable failure"),
-    (
-      "restart inside a resume",
-      restarting_inside_resume,
-      Some(Kind::FailRestart),
-      "another supervisor handled the failure",
-    ),
-  ];
-  for (case, inside, command, cause) in cases {
-    let fixture = Fixture::watching("RestartInside", &[Reaction::Crash]);
+fn should_keep_stored_events_when_a_supervisor_inside_the_effector_restarts() {
+  for (case, inside, command) in [
+    ("restart", restarting as Wrap, Some(Kind::FailRestart)),
+    ("restart on panic", restarting, Some(Kind::Panic)),
+    ("restart after a signal", restarting, None),
+    ("restart keeping children", supervised, Some(Kind::FailRestart)),
+  ] {
+    let fixture = Fixture::watching("RestartInsidePreservesState", &[Reaction::Crash]);
     let (aggregate, ends) = fixture.spawn_child(inside, plain);
     fixture.answer(Answer::Accept);
     fixture.send(&aggregate, Kind::Persist, 1);
@@ -84,105 +65,52 @@ fn should_fail_when_a_supervisor_inside_the_effector_wants_to_restart() {
       | Some(kind) => fixture.send(&aggregate, kind, 2),
       | None => fixture.stop_watched(0),
     }
-    assert!(fixture.has_stopped(&aggregate), "{case}");
-    let ends = ends.lock().expect("ends");
-    assert!(ends.len() == 1 && ends[0].contains("cannot restart the aggregate yet"), "{case}: {ends:?}");
-    assert!(ends[0].ends_with(cause), "{case}: {ends:?}");
-    assert_eq!(fixture.take_log().len(), 1, "{case}: the behavior handles nothing after its failure");
+    assert!(!fixture.has_stopped(&aggregate), "{case}");
+    assert!(ends.lock().expect("ends").is_empty(), "{case}");
+    fixture.send(&aggregate, Kind::Read, 3);
+    assert_eq!(fixture.held(), [1], "{case}: stored events survive inner restart");
   }
 }
 
 #[test]
-fn should_fail_when_a_supervisor_that_a_callback_returned_wants_to_restart() {
-  let fixture = Fixture::new("RestartInsideLater");
-  let (aggregate, ends) = fixture.spawn_child(plain, plain);
+fn should_preserve_stored_events_across_backoff_restart_inside_effector() {
+  let journal = HeldJournal::default();
+  let setup = ManualTime::config().with_setup(persistence_setup(&journal));
+  let kit = test_kit_with_setup("InnerBackoff", setup);
+  let time = ManualTime::from_system(kit.system());
+  let fixture = Fixture::over(kit, journal, &[]);
+  let (aggregate, ends) = fixture.spawn_child(backing_off, plain);
   fixture.answer(Answer::Accept);
-  fixture.send(&aggregate, Kind::PersistSupervised, 1);
+  fixture.send(&aggregate, Kind::Persist, 1);
   fixture.answer(Answer::Accept);
-  fixture.send(&aggregate, Kind::Persist, 2);
-  fixture.answer(Answer::Accept);
-  fixture.send(&aggregate, Kind::FailResume, 3);
-  assert_eq!(fixture.held(), [1, 2]);
-  fixture.send(&aggregate, Kind::FailRestart, 4);
-  assert!(ends.lock().expect("ends")[0].contains("cannot restart the aggregate yet"));
-}
-
-/// The effector cannot look inside `transform_messages`, but the supervisor in there still asks.
-#[test]
-fn should_fail_when_a_supervisor_inside_transform_messages_wants_to_restart() {
-  struct Inner;
-  let transformed: Wrap = |_| {
-    let failing = Behaviors::try_receive_with_signal(
-      |_: &mut dyn ActorContext<Inner>, _: Inner| Err(ActorError::message("a failing handler")),
-      |_: &mut dyn ActorContext<Inner>, signal: &Signal| match signal.terminated() {
-        | Some(_) => Err(ActorError::message("a failing signal handler")),
-        | None => Ok(Behaviors::unhandled()),
-      },
-    );
-    let restarting: Behavior<Inner> = Behaviors::supervise(failing).on_failure_any(SupervisorStrategy::restart());
-    restarting.transform_messages(|_: Command| Some(Inner))
-  };
-  for by_signal in [false, true] {
-    let fixture = Fixture::watching("RestartInsideTransform", &[Reaction::Note]);
-    let (aggregate, ends) = fixture.spawn_child(transformed, plain);
-    fixture.answer(Answer::Accept);
-    if by_signal {
-      fixture.stop_watched(0);
-    } else {
-      fixture.send(&aggregate, Kind::Read, 1);
-    }
-    let ends = ends.lock().expect("ends");
-    assert!(ends.len() == 1 && ends[0].contains("cannot restart the aggregate yet"), "{by_signal}: {ends:?}");
-  }
-}
-
-/// A supervisor around the effector resumes, so the aggregate stays alive for a late restart.
-#[test]
-fn should_never_restart_when_the_backoff_of_a_refused_restart_has_passed() {
-  let fixture = Fixture::over(single_threaded_kit_with("RefusedBackoff", ManualTime::config()), &[]);
-  let time = ManualTime::from_system(fixture.kit.system());
-  let log = fixture.log.clone();
-  let recovering = recovering_in(&fixture.journal, &fixture.log, &fixture.watched, move |aggregate| {
-    let log = log.clone();
-    backing_off(Behaviors::setup(move |_: &mut dyn ActorContext<Command>| {
-      note(&log, "started", 0);
-      aggregate.clone()
-    }))
-  });
-  let aggregate = fixture.kit.spawn(resuming(recovering));
+  fixture.send(&aggregate, Kind::Crash, 2);
+  time.time_passes(BACKOFF * 2);
   run_until_idle(&fixture.kit);
-  fixture.answer(Answer::Accept);
-  fixture.send(&aggregate, Kind::Crash, 1);
-  time.time_passes(BACKOFF * 10);
-  run_until_idle(&fixture.kit);
-  fixture.send(&aggregate, Kind::Read, 2);
+  fixture.send(&aggregate, Kind::Read, 3);
   assert!(!fixture.has_stopped(&aggregate));
-  assert_eq!(fixture.take_log(), ["started 0", "handled 1"]);
+  assert!(ends.lock().expect("ends").is_empty());
+  assert_eq!(fixture.held(), [1]);
 }
 
-/// The effector refuses restarts only while it runs the aggregate, whatever way that ends.
 #[test]
 fn should_let_a_supervisor_around_the_effector_restart_after_any_failure() {
-  for inside in [plain as Wrap, restarting] {
-    for failure in [Kind::Crash, Kind::Panic, Kind::PersistThenFail] {
-      let fixture = Fixture::new("RestartAround");
-      let (aggregate, _) = fixture.spawn_child(inside, restarting);
-      fixture.answer(Answer::Accept);
-      fixture.send(&aggregate, Kind::Persist, 1);
-      fixture.answer(Answer::Accept);
-      let mut stored = vec![1];
-      for id in [2, 3] {
-        fixture.send(&aggregate, failure, id);
-        if failure == Kind::PersistThenFail {
-          fixture.answer(Answer::Accept);
-          stored.push(id);
-        }
-        // The new store reads the journal.
+  for failure in [Kind::Crash, Kind::Panic, Kind::PersistThenFail] {
+    let fixture = Fixture::new("RestartAround");
+    let (aggregate, _) = fixture.spawn_child(plain, restarting);
+    fixture.answer(Answer::Accept);
+    fixture.send(&aggregate, Kind::Persist, 1);
+    fixture.answer(Answer::Accept);
+    let mut stored = vec![1];
+    for id in [2, 3] {
+      fixture.send(&aggregate, failure, id);
+      if failure == Kind::PersistThenFail {
         fixture.answer(Answer::Accept);
+        stored.push(id);
       }
-      fixture.send(&aggregate, Kind::Read, 4);
-      assert_eq!(fixture.held(), stored, "{failure:?}");
+      fixture.answer(Answer::Accept);
     }
+    fixture.send(&aggregate, Kind::Read, 4);
+    assert_eq!(fixture.held(), stored, "{failure:?}");
   }
 }
 
@@ -200,7 +128,6 @@ fn should_keep_the_state_when_a_supervisor_resumes_after_a_handler_failed() {
     fixture.send(&aggregate, Kind::Persist, 4);
     assert_eq!(fixture.held(), [1]);
     fixture.answer(Answer::Accept);
-    // The supervisor inside is still there after the writes.
     fixture.send(&aggregate, Kind::Crash, 5);
     fixture.send(&aggregate, Kind::Read, 6);
     assert_eq!(fixture.held(), [1, 4]);
@@ -208,29 +135,22 @@ fn should_keep_the_state_when_a_supervisor_resumes_after_a_handler_failed() {
   }
 }
 
-/// Pekko applies the events to the state before a side effect can fail (`Running.scala:797-833,
-/// 1009-1041`). Here the callback returns the new state, so without it the old state would go on.
+/// Pekko applies events to state before running post-persist side effects
+/// (`Running.scala:797-833, 1009-1041`). Resuming after a callback fails keeps the updated state.
 #[test]
-fn should_not_resume_after_a_callback_failed() {
-  let fixture = Fixture::new("CallbackFailsInside");
-  let (aggregate, ends) = fixture.spawn_child(resuming, plain);
-  fixture.answer(Answer::Accept);
-  fixture.send(&aggregate, Kind::PersistThenFail, 1);
-  fixture.send(&aggregate, Kind::Read, 2);
-  fixture.answer(Answer::Accept);
-  assert!(fixture.has_stopped(&aggregate));
-  let ends = ends.lock().expect("ends");
-  assert!(ends[0].contains("the callback of stored events failed") && ends[0].ends_with("a resumable failure"));
-  assert_eq!(fixture.take_log(), ["handled 1", "fired 1"]);
-
-  let fixture = Fixture::new("CallbackFailsAround");
-  let (aggregate, _) = fixture.spawn_child(plain, resuming);
-  fixture.answer(Answer::Accept);
-  fixture.send(&aggregate, Kind::PersistThenFail, 1);
-  fixture.answer(Answer::Accept);
-  fixture.send(&aggregate, Kind::Read, 2);
-  assert!(!fixture.has_stopped(&aggregate));
-  assert_eq!(fixture.take_log(), ["handled 1", "fired 1"]);
+fn should_resume_with_updated_state_after_a_callback_failed() {
+  for (inside, around) in [(resuming as Wrap, plain as Wrap), (plain, resuming)] {
+    let fixture = Fixture::new("CallbackFailsResume");
+    let (aggregate, ends) = fixture.spawn_child(inside, around);
+    fixture.answer(Answer::Accept);
+    fixture.send(&aggregate, Kind::PersistThenFail, 1);
+    fixture.send(&aggregate, Kind::Read, 2);
+    fixture.answer(Answer::Accept);
+    assert!(!fixture.has_stopped(&aggregate));
+    assert!(ends.lock().expect("ends").is_empty());
+    fixture.send(&aggregate, Kind::Read, 3);
+    assert_eq!(fixture.held(), [1], "updated state is visible after callback failure resume");
+  }
 }
 
 #[test]
@@ -243,9 +163,8 @@ fn should_give_the_failure_of_a_callback_to_the_supervisor_inside_the_effector()
   assert_eq!(*ends.lock().expect("ends"), ["failed: a resumable failure"]);
 }
 
-/// After a write, Pekko handles a command also when a `PoisonPill` waits, then one waiting command after
-/// the other, and stops after the last (`Running.scala:268-277, 1020-1023`). Neither another `PoisonPill`
-/// nor a signal goes on with the waiting commands (`Running.scala:287-294`).
+/// After a write, Pekko handles a command also when a `PoisonPill` waits, then one waiting command
+/// after the other, and stops after the last (`Running.scala:268-277, 1020-1023`).
 #[test]
 fn should_stop_after_a_waiting_command_failed_and_a_supervisor_around_the_effector_resumed() {
   for next in [Kind::Read, Kind::Persist] {
@@ -282,7 +201,6 @@ fn should_stop_after_a_waiting_command_failed_and_a_supervisor_around_the_effect
   }
 }
 
-/// A handler that returns `stopped` for a signal works as a `PoisonPill` does.
 #[test]
 fn should_keep_a_stop_by_a_signal_until_the_next_command_after_a_resume() {
   let fixture = Fixture::watching("ResumeBeforeSignalStop", &[Reaction::Stop]);
@@ -300,8 +218,6 @@ fn should_keep_a_stop_by_a_signal_until_the_next_command_after_a_resume() {
   assert!(fixture.has_stopped(&aggregate));
 }
 
-/// With no command left, a `PoisonPill` stops at once (`Running.scala:289`), also when the last command that
-/// waited or left the stash failed.
 #[test]
 fn should_stop_at_once_at_a_poison_pill_when_the_last_waiting_command_failed() {
   for (before, pill_first) in [(Kind::Read, false), (Kind::Read, true), (Kind::StashFail, false)] {
@@ -321,32 +237,29 @@ fn should_stop_at_once_at_a_poison_pill_when_the_last_waiting_command_failed() {
   }
 }
 
-/// A resume keeps an aggregate alive that has failed and can handle nothing. A `PoisonPill` ends it.
 #[test]
 fn should_stop_a_failed_aggregate_that_a_supervisor_around_the_effector_resumed() {
-  for (kind, answer) in [(Kind::PersistThenFail, Answer::Accept), (Kind::Persist, Answer::Fail)] {
-    for pill_first in [false, true] {
-      let fixture = Fixture::new("StopAfterFailure");
-      let (aggregate, _) = fixture.spawn_child(plain, resuming);
-      fixture.answer(Answer::Accept);
-      fixture.send(&aggregate, kind, 1);
-      if pill_first {
-        poison(&fixture, &aggregate);
-      }
-      fixture.answer(answer);
-      assert!(!fixture.has_stopped(&aggregate), "{kind:?}");
+  for pill_first in [false, true] {
+    let fixture = Fixture::new("StopAfterFailure");
+    let (aggregate, _) = fixture.spawn_child(plain, resuming);
+    fixture.answer(Answer::Accept);
+    fixture.send(&aggregate, Kind::Persist, 1);
+    if pill_first {
       poison(&fixture, &aggregate);
-      assert!(fixture.has_stopped(&aggregate), "{kind:?}, {pill_first}");
     }
+    fixture.answer(Answer::Fail);
+    assert!(!fixture.has_stopped(&aggregate));
+    poison(&fixture, &aggregate);
+    assert!(fixture.has_stopped(&aggregate), "{pill_first}");
   }
 }
 
-/// Without a first behavior the aggregate can handle nothing, so a resume does not bring it back.
 #[test]
 fn should_stop_an_aggregate_whose_first_behavior_failed_and_that_a_supervisor_around_the_effector_resumed() {
   for failure in ["an error", "a panic", "a setup"] {
-    let (kit, journal) = (single_threaded_kit("FirstBehaviorFails"), HeldJournal::default());
-    let recovering = EventSourcedEffector::behavior(config(&journal), move |_, _, _| match failure {
+    let journal = HeldJournal::default();
+    let kit = test_kit_with_journal("FirstBehaviorFails", &journal);
+    let recovering = EventSourcedEffector::behavior(config(), move |_, _, _| match failure {
       | "an error" => Err(ActorError::message("a failing recovery handler")),
       | "a panic" => panic!("a panicking recovery handler"),
       | _ => Ok(Behaviors::setup(|_: &mut dyn ActorContext<Command>| panic!("a panicking setup"))),
@@ -362,18 +275,17 @@ fn should_stop_an_aggregate_whose_first_behavior_failed_and_that_a_supervisor_ar
     assert_eq!(*lost.lock().expect("lost"), ["dead letter"], "{failure}");
     let classic = aggregate.to_classic().expect("a classic reference");
     assert!(!kit.system().classic().is_actor_terminated(&classic), "{failure}");
-    let handles = journal.handles();
     aggregate.unsafe_upcast::<PoisonPill>().tell(PoisonPill);
     run_until_idle(&kit);
     assert!(kit.system().classic().is_actor_terminated(&classic), "{failure}");
-    assert!(journal.handles() < handles, "{failure}: the store stops with the aggregate");
   }
 }
 
 #[test]
 fn should_release_the_waiting_commands_after_a_failure_that_a_supervisor_around_the_effector_resumed() {
-  let (kit, journal, waiting) = (single_threaded_kit("ReleaseWaiting"), HeldJournal::default(), Arc::new(()));
-  let recovering = EventSourcedEffector::behavior(config(&journal), |_, _, effector| {
+  let (journal, waiting) = (HeldJournal::default(), Arc::new(()));
+  let kit = test_kit_with_journal("ReleaseWaiting", &journal);
+  let recovering = EventSourcedEffector::behavior(config(), |_, _, effector| {
     Ok(Behaviors::try_receive_with_signal(
       move |ctx: &mut dyn ActorContext<Option<Arc<()>>>, command| match command {
         | None => effector.persist_event(ctx, Event(1, PhantomData), |_, _| Ok(Behaviors::same())),
@@ -395,4 +307,41 @@ fn should_release_the_waiting_commands_after_a_failure_that_a_supervisor_around_
   let classic = aggregate.to_classic().expect("a classic reference");
   assert!(!kit.system().classic().is_actor_terminated(&classic));
   assert_eq!(Arc::strong_count(&waiting), 1);
+}
+
+/// Also verify that restarting inside `transform_messages` keeps all stored events (#2533).
+#[test]
+fn should_keep_stored_events_when_restarting_inside_transform_messages() {
+  struct Inner(Kind);
+  let fixture = Fixture::new("RestartInsideTransform");
+  let log = fixture.log.clone();
+  let recovering: Behavior<Command> = EventSourcedEffector::behavior(config(), move |_, _, effector| {
+    let log = log.clone();
+    let inner_eff = effector.clone();
+    let failing = Behaviors::try_receive(move |_: &mut dyn ActorContext<Inner>, Inner(kind)| match kind {
+      | Kind::FailRestart => Err(ActorError::message("restart inner")),
+      | _ => {
+        *log.held.lock().expect("held") = inner_eff.with_state(|s| s.0.clone())?;
+        Ok(Behaviors::same())
+      },
+    });
+    let restarting: Behavior<Inner> = Behaviors::supervise(failing).on_failure_any(SupervisorStrategy::restart());
+    let transformed = restarting.transform_messages(|cmd: Command| Some(Inner(cmd.kind)));
+    Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Command>, cmd: Command| match cmd.kind {
+      | Kind::Persist => {
+        let next_transformed = transformed.clone();
+        effector.persist_event(ctx, Event(cmd.id, PhantomData), move |_, _| Ok(next_transformed))
+      },
+      | _ => ctx.try_delegate(transformed.clone(), cmd),
+    }))
+  });
+  let aggregate = fixture.kit.spawn(recovering);
+  run_until_idle(&fixture.kit);
+  fixture.answer(Answer::Accept);
+  fixture.send(&aggregate, Kind::Persist, 1);
+  fixture.answer(Answer::Accept);
+  fixture.send(&aggregate, Kind::FailRestart, 2);
+  fixture.send(&aggregate, Kind::Read, 3);
+  assert!(!fixture.has_stopped(&aggregate));
+  assert_eq!(fixture.held(), [1]);
 }

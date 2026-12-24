@@ -37,6 +37,10 @@ impl TypeMismatchMessage {
     Self { message }
   }
 
+  pub(crate) const fn message(&self) -> &Message {
+    &self.message
+  }
+
   pub(crate) fn downcast_ref<M: Any + Send + Sync + 'static>(&self) -> Option<&M> {
     self.message.downcast_ref::<M>()
   }

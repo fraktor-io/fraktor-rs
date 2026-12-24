@@ -14,14 +14,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The text of a failure inside another one.
+//! Target of a snapshot deletion signal.
 
-use alloc::string::{String, ToString};
+use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::context::ActorContext;
+use super::SnapshotMetadata;
 
-/// Returns the text of `error`, for a panic the one that the actor system finds in its payload.
-pub(crate) fn failure_text<M: 'static>(ctx: &mut dyn ActorContext<M>, error: &ActorError) -> String {
-  ctx.log().describe_failure(error).map_or_else(|| error.to_string(), |described| described.to_string())
+/// Identifies whether a snapshot deletion targeted one snapshot or a selection range
+/// (`EventSourcedSignal.scala:155-171`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeletionTarget {
+  /// A single snapshot identified by its metadata.
+  Individual(SnapshotMetadata),
+  /// All snapshots matching the given selection criteria.
+  Criteria(SnapshotSelectionCriteria),
 }

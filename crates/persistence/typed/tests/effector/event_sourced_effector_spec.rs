@@ -14,8 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What an aggregate observes of its effector. `persistence_typed_effector_mbt_test.rs` covers the
-//! order of commands and continuations, the stash, and the ways a write ends.
+//! What an aggregate observes of its effector on shared `/system` plugin actors.
 
 use std::{
   env,
@@ -32,17 +31,15 @@ use fraktor_actor_typed::{
   context::ActorContext,
 };
 use fraktor_persistence_port::PersistencePluginId;
-use fraktor_persistence_testkit::memory::InMemoryPluginRegistry;
 use fraktor_persistence_typed::{EffectorError, EventSourcedEffector, EventSourcedEffectorConfig};
 
 use crate::aggregate_fixture::{
-  aggregate, config, lost_commands, note, recovering, run_until_idle, single_threaded_kit, Answer, Event, Fixture,
-  HeldJournal, IdAdapter, Kind, Log, MoveOnly, Tools,
+  aggregate, config, lost_commands, note, recovering, run_until_idle, test_kit_with_journal, Answer, Event, Fixture,
+  HeldJournal, IdAdapter, Kind, Log, MoveOnly, Tools, HELD_JOURNAL_PLUGIN,
 };
 
 #[test]
 fn should_recover_the_stored_events_in_a_new_aggregate() {
-  // Each command stores the events from its id on: `Persist` and `Batch` one and two of them.
   let histories: [(&[(Kind, u64)], u64); 4] = [
     (&[], 0),
     (&[(Kind::Persist, 1)], 1),
@@ -76,13 +73,13 @@ fn should_recover_the_stored_events_in_a_new_aggregate() {
 fn should_store_what_the_configuration_and_the_adapter_name() {
   for (writer, millis) in [("writer-a", 0), ("writer-b", 42), ("writer-c", u64::MAX)] {
     let fixture = Fixture::new("Configuration");
-    let configured = config(&fixture.journal)
+    let configured = config()
       .with_writer_id(writer)
       .with_clock(move || millis)
-      .with_journal_plugin(PersistencePluginId::new("held").expect("a plugin id"));
+      .with_journal_plugin(PersistencePluginId::new(HELD_JOURNAL_PLUGIN).expect("a plugin id"));
     let log = fixture.log.clone();
-    let aggregate = fixture.kit.spawn(EventSourcedEffector::behavior(configured, move |_, state, effector| {
-      Ok(aggregate(state, Tools::new(effector, log.clone(), Default::default())))
+    let aggregate = fixture.kit.spawn(EventSourcedEffector::behavior(configured, move |_, _, effector| {
+      Ok(aggregate(Tools::new(effector, log.clone(), Default::default())))
     }));
     run_until_idle(&fixture.kit);
     fixture.answer(Answer::Accept);
@@ -99,22 +96,20 @@ fn should_store_what_the_configuration_and_the_adapter_name() {
 /// As `PersistenceId.scala:159-160`.
 #[test]
 fn should_refuse_a_blank_persistence_id() {
-  // Java's `trim` removes the characters up to U+0020, and no other white space.
   let ids = [("", false), (" \t\n", false), ("\u{1}", false), ("\u{3000}", true), (" orders ", true)];
   for (id, is_valid) in ids {
-    let created = panic::catch_unwind(|| {
-      EventSourcedEffectorConfig::new(id, || (), |(), _: &Event| (), IdAdapter, InMemoryPluginRegistry::new)
-    });
+    let created = panic::catch_unwind(|| EventSourcedEffectorConfig::new(id, || (), |(), _: &Event| (), IdAdapter));
     assert_eq!(created.is_ok(), is_valid, "{id:?}");
   }
 }
 
-/// A `PostStop` or `PreRestart` handler cannot persist, because the store ends with the aggregate.
+/// A `PostStop` or `PreRestart` handler cannot persist, because the incarnation ends with the aggregate.
 #[test]
 fn should_not_be_ready_while_the_aggregate_ends() {
-  let (kit, journal, log) = (single_threaded_kit("NotReadyAtTheEnd"), HeldJournal::default(), Log::default());
+  let (journal, log) = (HeldJournal::default(), Log::default());
+  let kit = test_kit_with_journal("NotReadyAtTheEnd", &journal);
   let notes = log.clone();
-  let recovering = EventSourcedEffector::behavior(config(&journal), move |_, _, effector| {
+  let recovering = EventSourcedEffector::behavior(config(), move |_, _, effector| {
     let notes = notes.clone();
     Ok(Behaviors::try_receive_with_signal(
       |_: &mut dyn ActorContext<bool>, fails: bool| match fails {
@@ -160,7 +155,6 @@ fn should_recover_again_when_a_failure_restarts_the_aggregate() {
   let ends = [
     (Answer::Reject, &["recovered 1"] as &[&str]),
     (Answer::Fail, &["recovered 1"]),
-    // The outcome of a failed write is uncertain: the event is there, but its continuation never ran.
     (Answer::FailStored, &["recovered 1", "recovered 2"]),
     (Answer::Panic, &["recovered 1"]),
   ];
@@ -225,26 +219,25 @@ fn should_fail_a_second_write_while_one_is_in_flight() {
     let aggregate = fixture.spawn();
     fixture.answer(Answer::Accept);
     fixture.send(&aggregate, second, 1);
-    // The aggregate restarted, so its new store reads the journal.
+    // The first write is still in flight on the journal; answer it, then answer the restart recovery.
+    fixture.answer(Answer::Accept);
     fixture.answer(Answer::Accept);
     fixture.send(&aggregate, Kind::Read, 2);
-    assert_eq!(fixture.take_log(), ["handled 1", "handled 2"], "{second:?}");
+    assert_eq!(fixture.take_log(), ["handled 1", "recovered 1", "handled 2"], "{second:?}");
   }
 }
 
 #[test]
-fn should_stop_the_store_of_a_restarted_aggregate_whose_children_survive() {
+fn should_keep_using_shared_system_journal_across_restarts_keeping_children() {
   let fixture = Fixture::new("RestartKeepingChildren");
   let strategy = SupervisorStrategy::restart().with_stop_children(false);
-  let recovering = recovering(&fixture.journal, &fixture.log, &fixture.watched);
+  let recovering = recovering(&fixture.log, &fixture.watched);
   let aggregate = fixture.kit.spawn(Behaviors::supervise(recovering).on_failure::<EffectorError>(strategy));
   run_until_idle(&fixture.kit);
   fixture.answer(Answer::Accept);
-  let handles = fixture.journal.handles();
   for restart in 1..=3 {
     fixture.send(&aggregate, Kind::Crash, restart);
     fixture.answer(Answer::Accept);
-    assert_eq!(fixture.journal.handles(), handles, "restart {restart}");
   }
   fixture.send(&aggregate, Kind::Persist, 4);
   fixture.answer(Answer::Accept);
@@ -293,9 +286,10 @@ fn should_release_the_aggregate_when_it_stops() {
 #[test]
 fn should_accept_messages_that_are_neither_clone_nor_sync() {
   struct OnlyMoves(MoveOnly);
-  let (kit, journal, log) = (single_threaded_kit("OnlyMoves"), HeldJournal::default(), Log::default());
+  let (journal, log) = (HeldJournal::default(), Log::default());
+  let kit = test_kit_with_journal("OnlyMoves", &journal);
   let handled = log.clone();
-  let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, _| {
+  let aggregate = kit.spawn(EventSourcedEffector::behavior(config(), move |_, _, _| {
     let handled = handled.clone();
     Ok(Behaviors::receive_message(move |OnlyMoves(_)| {
       note(&handled, "handled", 1);

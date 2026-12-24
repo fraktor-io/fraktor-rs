@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The behavior that runs the callback of a write inside the aggregate's interceptors.
+//! The behavior that runs the post-persist side-effect callback inside the aggregate's interceptors.
 
 use alloc::{boxed::Box, string::ToString, sync::Arc};
 use core::any::Any;
@@ -27,25 +27,20 @@ use fraktor_actor_typed::{
 };
 use spin::Mutex;
 
-use crate::{internal::failure_text, EffectorError};
+use crate::EffectorError;
 
-/// The callback of a write with its events.
+/// The side-effect callback of a write with its stored events and updated state.
 pub(crate) type StoredContinuation<M> =
   Box<dyn FnOnce(&mut dyn ActorContext<M>) -> Result<Behavior<M>, ActorError> + Send>;
 
-/// A callback that waits to run, and how it failed.
-struct Callback<M: 'static> {
-  continuation: Option<StoredContinuation<M>>,
-  failure: Option<ActorError>,
-}
-
-/// Stands for the innermost behavior of an aggregate while the callback of a write runs.
+/// Stands for the innermost behavior of an aggregate while the post-persist callback runs.
 ///
-/// The interceptors around it treat the callback as they treat a command: they wrap the behavior
-/// that it returns, and a supervisor handles its failure.
+/// State updates have already been applied to the host's state before this callback runs
+/// (`Running.scala:558-566,797-833,1009-1041`), so if a supervisor resumes after the callback
+/// fails, the aggregate continues with the updated state intact.
 pub(crate) struct ContinuationBehavior<M: 'static> {
   inner: Behavior<M>,
-  callback: Arc<Mutex<Callback<M>>>,
+  continuation: Arc<Mutex<Option<StoredContinuation<M>>>>,
 }
 
 impl<M: Send + 'static> ContinuationBehavior<M> {
@@ -54,34 +49,25 @@ impl<M: Send + 'static> ContinuationBehavior<M> {
   ///
   /// # Errors
   ///
-  /// Returns [`EffectorError::CallbackFailed`] when a supervisor resumes after the callback failed, or an
-  /// interceptor does not pass the turn on.
-  /// `current` does not know the stored events, whereas Pekko applies them to the state before it runs
-  /// a side effect (`Running.scala:797-833, 1009-1041`).
+  /// Returns [`EffectorError::CallbackNotInvoked`] when an interceptor drops the turn, or the
+  /// callback's error if no supervisor inside `current` handled it.
   pub(crate) fn run(
     ctx: &mut dyn ActorContext<M>,
     current: &Behavior<M>,
     continuation: StoredContinuation<M>,
   ) -> Result<Behavior<M>, ActorError> {
-    let callback = Arc::new(Mutex::new(Callback { continuation: Some(continuation), failure: None }));
+    let slot = Arc::new(Mutex::new(Some(continuation)));
     let due = current
-      .map_innermost(&mut |inner| Behavior::from_extensible(Arc::new(Self { inner, callback: callback.clone() })));
+      .map_innermost(&mut |inner| Behavior::from_extensible(Arc::new(Self { inner, continuation: slot.clone() })));
     let next = due.interpret_any_message(ctx, Box::new(EffectorTurn))?.canonicalize(current, ctx)?;
-    let (kept_back, failure) = {
-      let mut callback = callback.lock();
-      (callback.continuation.take(), callback.failure.take())
-    };
-    if kept_back.is_some() {
-      return Err(EffectorError::CallbackFailed("an interceptor kept it back".to_string()).into());
+    if slot.lock().take().is_some() {
+      return Err(EffectorError::CallbackNotInvoked("an interceptor kept it back".to_string()).into());
     }
-    match failure {
-      | Some(failure) if next.is_alive() => Err(EffectorError::CallbackFailed(failure_text(ctx, &failure)).into()),
-      | _ => Ok(next),
-    }
+    Ok(next)
   }
 
   fn fire(&self, ctx: &mut dyn ActorContext<M>) -> Option<Result<Behavior<M>, ActorError>> {
-    let mut continuation = Some(self.callback.lock().continuation.take()?);
+    let mut continuation = Some(self.continuation.lock().take()?);
     let mut outcome = Ok(Behaviors::same());
     let caught = execution_host().catch(&mut || {
       if let Some(continuation) = continuation.take() {
@@ -89,9 +75,6 @@ impl<M: Send + 'static> ContinuationBehavior<M> {
       }
     });
     let outcome = caught.map_err(ActorError::from_panic_payload).and(outcome);
-    if let Err(failure) = &outcome {
-      self.callback.lock().failure = Some(failure.clone());
-    }
     Some(outcome.map(|next| if next.is_same() || next.is_unhandled() { self.inner.clone() } else { next }))
   }
 }

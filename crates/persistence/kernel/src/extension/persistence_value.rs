@@ -38,7 +38,9 @@ use super::{
   lazy_value::LazyValue, plugin_holder::PluginHolder, plugin_holder_extension_id::PluginHolderExtensionId,
   PersistenceExtension, PersistenceSetup, PluginSettings,
 };
-use crate::{adapter::EventAdapters, permitter::RecoveryPermitter};
+use crate::{
+  adapter::EventAdapters, journal::JournalSettings, permitter::RecoveryPermitter, snapshot::SnapshotStoreSettings,
+};
 
 /// The plugin that takes the place of a snapshot store that is not configured.
 const NO_SNAPSHOT_STORE: &str = "pekko.persistence.no-snapshot-store";
@@ -171,6 +173,38 @@ impl Persistence {
     }
     let default = self.default_snapshot_store.get_or_create(|| self.find_default_snapshot_store())?;
     self.actor_for(&default, "Snapshot store")
+  }
+
+  /// Returns the [`JournalSettings`] of the journal at `journal_plugin_id`, or of the
+  /// default journal when the id is empty (`Persistence.journalConfigFor`, `BehaviorSetup.scala:134-137`).
+  ///
+  /// Hidden, because Pekko keeps it for its own modules (`private[pekko]`).
+  ///
+  /// # Errors
+  ///
+  /// Fails when the journal is not configured.
+  #[doc(hidden)]
+  pub fn journal_settings_for(&self, journal_plugin_id: &str) -> Result<JournalSettings, ExtensionError> {
+    let config_path = self.journal_path(journal_plugin_id)?;
+    Ok(self.plugin(config_path, "Journal")?.journal().clone())
+  }
+
+  /// Returns the [`SnapshotStoreSettings`] of the snapshot store at `snapshot_plugin_id`,
+  /// or of the default snapshot store when the id is empty (`Persistence.configFor`,
+  /// `BehaviorSetup.scala:88-91`).
+  ///
+  /// Hidden, because Pekko keeps it for its own modules (`private[pekko]`).
+  ///
+  /// # Errors
+  ///
+  /// Fails when the snapshot store is not configured.
+  #[doc(hidden)]
+  pub fn snapshot_store_settings_for(&self, snapshot_plugin_id: &str) -> Result<SnapshotStoreSettings, ExtensionError> {
+    if !snapshot_plugin_id.is_empty() {
+      return Ok(self.plugin(snapshot_plugin_id, "Snapshot store")?.snapshot_store().clone());
+    }
+    let default = self.default_snapshot_store.get_or_create(|| self.find_default_snapshot_store())?;
+    Ok(self.plugin(&default, "Snapshot store")?.snapshot_store().clone())
   }
 
   /// Returns `journal_plugin_id`, or the default journal in place of an empty

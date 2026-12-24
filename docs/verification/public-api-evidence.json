@@ -2177,17 +2177,21 @@
       "persistence-typed-effector",
       "persistence-typed-effector-pool",
       "persistence-typed-effector-signals",
-      "persistence-typed-effector-stash"
+      "persistence-typed-effector-stash",
+      "persistence-typed-four-phase"
     ],
     "pbt": [
-      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_again_when_a_failure_restarts_the_aggregate"
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_again_when_a_failure_restarts_the_aggregate",
+      "crates/persistence/typed/tests/effector/four_phase_pekko_spec.rs#should_run_retention_and_respect_only_one_snapshot_and_skip_overlapping",
+      "crates/persistence/typed/tests/effector/four_phase_pekko_spec.rs#should_timeout_stalled_snapshot_load_and_event_replay"
     ],
     "quint": [
-      "crates/persistence/typed/specs/persistence_typed_effector.qnt#invariant",
-      "crates/persistence/typed/specs/persistence_typed_effector_signals.qnt#invariant",
-      "crates/persistence/typed/specs/persistence_typed_effector_stash.qnt#invariant"
+      "crates/persistence/typed/specs/interface/persistence_typed_effector_contract.qnt#invariant",
+      "crates/persistence/typed/specs/interface/persistence_typed_effector_signals_contract.qnt#invariant",
+      "crates/persistence/typed/specs/interface/persistence_typed_effector_stash_contract.qnt#invariant",
+      "crates/persistence/typed/specs/interface/persistence_typed_four_phase_contract.qnt#invariant"
     ],
-    "scope": "Recover an aggregate through its hidden store actor, keep commands waiting in order during recovery and writes up to the stash capacity, run each continuation once after its events are stored, and fail the aggregate without the continuation when the journal rejects, fails, or crashes, in a real actor system."
+    "scope": "Drive the Pekko 4-phase state machine (RequestingRecoveryPermit, ReplayingSnapshot, ReplayingEvents, Running) over shared /system plugin actors, keep commands stashed in order across recovery/writes/snapshots/onPersistFailure backoff, separate state updates from side effects, emit EventSourcedSignal notifications, enforce retention and recovery timeouts, and fail on rejected writes."
   },
   "persistence-typed-effector-config": {
     "pbt": [
@@ -2195,7 +2199,7 @@
       "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_store_what_the_configuration_and_the_adapter_name",
       "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_refuse_a_blank_persistence_id"
     ],
-    "scope": "Store events in their journal form with the configured writer, clock, journal plugin, and adapter manifest, and fold what the adapter reads back over the initial state."
+    "scope": "Configure persistence id, writer id, clock, shared journal/snapshot plugins, event/snapshot adapters, snapshot_when, retention criteria, taggers, recovery bounds, onPersistFailure backoff, and signal handlers."
   },
   "persistence-write-failure": {
     "mbt": [
