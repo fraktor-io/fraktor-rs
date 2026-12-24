@@ -5344,7 +5344,11 @@ impl SharedTables {
       fatal.disarm();
       return false;
     };
+    let is_envelope = matches!(task, ManualTask::Envelope(_));
     let delivered = self.run_in_frame(task, budget);
+    if is_envelope && self.settle_attention.needs_settle() {
+      self.inner.with(|s| s.lifecycle.note_user_boundary_envelope_done());
+    }
     let turn_ready = turn.is_some_and(Turn::finish);
     let run_ready = in_run.leave();
     // The work is done, and the settles below decide by what is left.
@@ -5934,6 +5938,13 @@ impl SharedTables {
         return None;
       }
       if s.lifecycle.end().is_none() {
+        // A failure already queued for `/user` is a system message that
+        // precedes `Terminate` in Pekko (`Mailbox.scala:303-317`,
+        // `FaultHandling.scala:180-212`), so `/user` decides it before
+        // `UserBranch` marks `/user` down (#2611).
+        if !start_now && self.manual.has_pending_user_failures() {
+          return None;
+        }
         s.lifecycle.clear_reservation();
         let order = s.lifecycle.termination_order();
         let (first, listener) = match s.lifecycle.system_guardian_phase() {
@@ -5981,6 +5992,9 @@ impl SharedTables {
           // at once, inside this call, and no other drive may come to see that
           // the stage is complete then.
           if idle {
+            if end.stage == EndStage::UserBranch {
+              self.inner.with(|s| s.lifecycle.set_user_boundary_remaining(0));
+            }
             self.stop_again(end.stage);
           }
           if !idle || !self.end_stage_complete(end.stage) {
@@ -6087,7 +6101,7 @@ impl SharedTables {
   fn end_stage_complete(&self, stage: EndStage) -> bool {
     self.manual.drive_by_hand();
     match stage {
-      | EndStage::UserBranch => self.branch_complete(&self.user_guardian().clone()),
+      | EndStage::UserBranch => self.user_branch_complete(),
       | EndStage::SystemBranch(_) => self.branch_complete(&self.system_guardian.clone()),
       | EndStage::RootBranch => self.branch_complete(&self.root_guardian.clone()),
       | EndStage::UserNotices => self.are_notices_delivered() && !self.inner.with(|s| s.lifecycle.is_user_end_queued()),
@@ -6100,6 +6114,41 @@ impl SharedTables {
         true
       }),
       | EndStage::Finish => true,
+    }
+  }
+
+  /// Returns whether `/user`'s branch has stopped and, on a hand-driven
+  /// system, any one-time snapshot of envelopes waiting at the boundary for
+  /// `/user` has been delivered to dead letters while `/system` subscribers
+  /// are still open (#2611; `FaultHandling.scala:247-276`,
+  /// `Mailbox.scala:354-368`, `ActorRefProvider.scala:345-376`).
+  fn user_branch_complete(&self) -> bool {
+    if !self.branch_complete(&self.user_guardian().clone()) {
+      return false;
+    }
+    if self.manual.pool().is_some() {
+      return true;
+    }
+    if self.inner.with(|s| s.lifecycle.start_user_boundary_drain()) {
+      self.drain_boundary_snapshot_for_user_end();
+      let pending = self.manual.pending_envelopes();
+      if pending > 0 {
+        self.inner.with(|s| s.lifecycle.set_user_boundary_remaining(pending));
+      }
+    }
+    self.inner.with(|s| s.lifecycle.user_boundary_remaining() == 0)
+  }
+
+  /// Moves a bounded snapshot of envelopes currently waiting at the boundary
+  /// into the manual queue so `/user` dead-letter delivery runs before
+  /// `/system` stops its subscribers without stalling if another thread keeps
+  /// filling the boundary (#2611).
+  fn drain_boundary_snapshot_for_user_end(&self) {
+    const USER_END_BOUNDARY_SNAPSHOT: usize = 64;
+    for _ in 0..USER_END_BOUNDARY_SNAPSHOT {
+      if !self.take_one_from_boundary() {
+        break;
+      }
     }
   }
 

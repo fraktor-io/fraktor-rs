@@ -88,6 +88,12 @@ pub(in super::super) struct SystemLifecycle {
   system_guardian_phase: SystemGuardianPhase,
   // The end of `/user`, while `/system` has yet to take that message.
   user_end: Option<Message>,
+  // Whether the one-time snapshot of hand-driven boundary envelopes waiting
+  // for `/user` has been moved into the manual queue (#2611).
+  user_boundary_drained: bool,
+  // How many snapshot envelopes remain to be delivered before `/user` hands
+  // off to `/system` (#2611).
+  user_boundary_remaining: usize,
   termination_order: TerminationOrder,
   termination_reserved: bool,
   end_requested: bool,
@@ -143,6 +149,8 @@ impl SystemLifecycle {
       root_guardian_down: false,
       system_guardian_phase: SystemGuardianPhase::Active,
       user_end: None,
+      user_boundary_drained: false,
+      user_boundary_remaining: 0,
       termination_order: TerminationOrder::UserFirst,
       termination_reserved: false,
       end_requested: false,
@@ -262,6 +270,34 @@ impl SystemLifecycle {
   /// before, for the caller to drop outside the lock.
   pub(in super::super) const fn keep_user_end(&mut self, end: Option<Message>) -> Option<Message> {
     mem::replace(&mut self.user_end, end)
+  }
+
+  /// Records that `/user`'s end has taken its one-time boundary snapshot,
+  /// returning `true` only on the first call (#2611).
+  pub(in super::super) const fn start_user_boundary_drain(&mut self) -> bool {
+    if self.user_boundary_drained {
+      return false;
+    }
+    self.user_boundary_drained = true;
+    true
+  }
+
+  /// Sets how many snapshot envelopes remain before `/user` hands off to
+  /// `/system` (#2611).
+  pub(in super::super) const fn set_user_boundary_remaining(&mut self, remaining: usize) {
+    self.user_boundary_remaining = remaining;
+  }
+
+  /// Notes that one envelope has been delivered during `/user`'s boundary
+  /// drain (#2611).
+  pub(in super::super) const fn note_user_boundary_envelope_done(&mut self) {
+    self.user_boundary_remaining = self.user_boundary_remaining.saturating_sub(1);
+  }
+
+  /// Returns how many snapshot envelopes remain before `/user` hands off to
+  /// `/system` (#2611).
+  pub(in super::super) const fn user_boundary_remaining(&self) -> usize {
+    self.user_boundary_remaining
   }
 
   /// Returns whether the end of `/user` is on its way to the system guardian.

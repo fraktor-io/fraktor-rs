@@ -474,3 +474,152 @@ fn a_task_of_a_single_driver_takes_no_more_lock_sections_than_before() {
 
   assert!(per_task <= 8, "{per_task} lock sections for a task");
 }
+
+// #2611: Messages waiting at the shard boundary for `/user` when a hand-driven
+// system ends via `stop(&user)` or `terminate()`, or sent from `post_stop` of
+// the last child of `/user`, must reach a `DeadLetter` subscriber below
+// `/system`.
+#[test]
+fn hand_driven_user_boundary_messages_reach_system_dead_letter_subscriber() {
+  use crate::kernel::actor::actor_system::ActorSystem;
+  use crate::kernel::actor::dead_letter::DeadLetter;
+  use crate::kernel::actor::supervision::FailureCause;
+  use crate::kernel::event::EventClass;
+
+  struct DeadLetterCounter(Arc<AtomicUsize>);
+  impl Actor for DeadLetterCounter {
+    fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if message.downcast_ref::<DeadLetter>().is_some() {
+        self.0.fetch_add(1, Ordering::AcqRel);
+      }
+      Ok(())
+    }
+  }
+
+  for use_terminate in [false, true] {
+    for count in [1usize, 2, 3, 5] {
+      let mut system = ActorSystem::with_setup(
+        "UserBoundaryDeadLetters",
+        Arc::new(ChannelBoundary::new()),
+        ActorSystemSetup::empty(),
+      );
+      let seen = Arc::new(AtomicUsize::new(0));
+      let seen_actor = Arc::clone(&seen);
+      let sub = system
+        .system_actor_of(Props::new(move || DeadLetterCounter(Arc::clone(&seen_actor))), "dl-sub")
+        .unwrap();
+      system.event_stream().subscribe(Some(sub), EventClass::of::<DeadLetter>());
+      system.run_until_idle();
+      let user = system.guardian();
+      for i in 0..count {
+        user.tell(i, user.no_sender());
+      }
+      if use_terminate {
+        drop(system.terminate());
+      } else {
+        system.stop(&user);
+      }
+      system.run_until_idle();
+      assert!(
+        system.when_terminated().is_completed(),
+        "system terminated (use_terminate={use_terminate}, count={count})"
+      );
+      assert_eq!(
+        seen.load(Ordering::Acquire),
+        count,
+        "subscriber below /system must see all {count} DeadLetters (use_terminate={use_terminate})"
+      );
+    }
+  }
+
+  // Case 3: Last child of `/user` sends messages to `/user` from `post_stop`.
+  struct PostStopSender {
+    user: ActorRef,
+    count: usize,
+  }
+  impl Actor for PostStopSender {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+    fn post_stop(&mut self) -> Result<(), ActorError> {
+      for i in 0..self.count {
+        self.user.tell(i, self.user.no_sender());
+      }
+      Ok(())
+    }
+  }
+  let mut system = ActorSystem::with_setup(
+    "UserPostStopDeadLetters",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty(),
+  );
+  let seen = Arc::new(AtomicUsize::new(0));
+  let seen_actor = Arc::clone(&seen);
+  let user = system.guardian();
+  let sub = system
+    .system_actor_of(Props::new(move || DeadLetterCounter(Arc::clone(&seen_actor))), "dl-sub")
+    .unwrap();
+  system.event_stream().subscribe(Some(sub), EventClass::of::<DeadLetter>());
+  let _child = system.actor_of(Props::new(move || PostStopSender { user: user.clone(), count: 3 }));
+  system.run_until_idle();
+  drop(system.terminate());
+  system.run_until_idle();
+  assert!(system.when_terminated().is_completed());
+  assert_eq!(seen.load(Ordering::Acquire), 3, "subscriber below /system must see DeadLetters sent from post_stop");
+
+  // Case 4: Failure waiting for `/user` when `terminate()` is requested runs
+  // `/user`'s supervision decision before `/user` stops.
+  struct RestartCountingFailingActor {
+    restarts: Arc<AtomicUsize>,
+  }
+  impl Actor for RestartCountingFailingActor {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      Err(ActorError::message("boom"))
+    }
+    fn pre_restart(&mut self, _: &mut ActorContext<'_>, _: &FailureCause, _: Option<&Message>) -> Result<(), ActorError> {
+      self.restarts.fetch_add(1, Ordering::AcqRel);
+      Ok(())
+    }
+  }
+  let restarts = Arc::new(AtomicUsize::new(0));
+  let restarts_actor = Arc::clone(&restarts);
+  let mut system = ActorSystem::with_setup(
+    "UserFailureBeforeTerminate",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty(),
+  );
+  let child = system.actor_of(Props::new(move || RestartCountingFailingActor { restarts: Arc::clone(&restarts_actor) }));
+  system.run_until_idle();
+  child.tell("fail", child.no_sender());
+  assert!(system.run_one());
+  drop(system.terminate());
+  system.run_until_idle();
+  assert!(system.when_terminated().is_completed());
+  assert_eq!(restarts.load(Ordering::Acquire), 1, "/user must decide queued failure before stopping");
+
+  // Case 5: Continuously filled boundary still ends without waiting forever.
+  let mut system = ActorSystem::with_setup(
+    "UserBoundaryFlood",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty(),
+  );
+  let user = system.guardian();
+  let flood_stop = Arc::new(AtomicBool::new(false));
+  let flood_flag = Arc::clone(&flood_stop);
+  let flood_user = user.clone();
+  let flood = thread::spawn(move || {
+    while !flood_flag.load(Ordering::Acquire) {
+      flood_user.tell("flood", flood_user.no_sender());
+      thread::yield_now();
+    }
+  });
+  drop(system.terminate());
+  let mut steps = 0usize;
+  while !system.when_terminated().is_completed() && steps < 2_000 {
+    let _ = system.run_one();
+    steps += 1;
+  }
+  flood_stop.store(true, Ordering::Release);
+  flood.join().expect("flood thread stops");
+  assert!(system.when_terminated().is_completed(), "system must terminate even under continuous boundary sends");
+}

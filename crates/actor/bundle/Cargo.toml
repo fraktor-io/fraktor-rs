@@ -459,6 +459,10 @@ name = "user_guardian_child_terminated_spec"
 path = "tests/user_guardian_child_terminated_spec.rs"
 
 [[test]]
+name = "user_boundary_end_mbt_test"
+path = "tests/user_boundary_end_mbt_test.rs"
+
+[[test]]
 name = "primitive_serializer_bounds_and_null_mbt_test"
 path = "tests/primitive_serializer_bounds_and_null_mbt_test.rs"
 

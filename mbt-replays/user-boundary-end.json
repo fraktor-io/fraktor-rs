@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/user_boundary_end.qnt",
+  "source": "crates/actor/bundle/tests/user_boundary_end_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "user_boundary_end_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "user-boundary-end-mutants"
+  ],
+  "test": "user_boundary_end_matches_quint_spec"
+}
