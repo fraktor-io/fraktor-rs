@@ -43,7 +43,7 @@ use crate::{
     attributes::{Attributes, DispatcherAttribute},
     error::StreamError,
     fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
-    materializer::RetainedRegistry,
+    materializer::{MaterializerSettings, RetainedRegistry},
     sync::{Arc, LockCell},
   },
 };
@@ -62,6 +62,7 @@ pub struct StreamSupervisor {
   actor: ActorRef,
   event_stream: EventStream,
   task_executor: Arc<dyn TaskExecutor>,
+  stage_errors_default_log_level: LogLevel,
   clock: Option<SharedClock>,
   drain_batch: usize,
   aborts: Arc<LockCell<SupervisorAborts>>,
@@ -103,12 +104,17 @@ impl StreamSupervisor {
     let retained_registry = Arc::new(RetainedRegistry::new());
     let props = Self::supervisor_props(attributes, aborts.clone(), have_shut_down.clone(), retained_registry.clone());
     let actor = weak.system_actor_of(props, Self::next_name().as_str())?;
+    let stage_errors_default_log_level = system
+      .setup()
+      .get::<MaterializerSettings>()
+      .map_or(LogLevel::Error, MaterializerSettings::stage_errors_default_log_level);
     let clock = system.monotonic_clock().map(SharedClock::new);
     Ok(Self {
       system: weak,
       actor,
       event_stream: system.event_stream(),
       task_executor: system.execution_context(),
+      stage_errors_default_log_level,
       clock,
       drain_batch: DEFAULT_DRAIN_BATCH,
       aborts,
@@ -142,12 +148,17 @@ impl StreamSupervisor {
     )?;
     let event_stream = system.event_stream().unwrap_or_else(|| EventStream::new(system.clone(), false));
     let task_executor = system.default_task_executor();
+    let stage_errors_default_log_level = system
+      .setup()
+      .get::<MaterializerSettings>()
+      .map_or(LogLevel::Error, MaterializerSettings::stage_errors_default_log_level);
     let clock = system.monotonic_clock().map(SharedClock::new);
     Ok(Self {
       system: system.clone(),
       actor,
       event_stream,
       task_executor,
+      stage_errors_default_log_level,
       clock,
       drain_batch: DEFAULT_DRAIN_BATCH,
       aborts,
@@ -177,12 +188,17 @@ impl StreamSupervisor {
     let event_stream =
       context.event_stream().or_else(|| weak.event_stream()).unwrap_or_else(|| EventStream::new(weak.clone(), false));
     let task_executor = weak.default_task_executor();
+    let stage_errors_default_log_level = weak
+      .setup()
+      .get::<MaterializerSettings>()
+      .map_or(LogLevel::Error, MaterializerSettings::stage_errors_default_log_level);
     let clock = weak.monotonic_clock().map(SharedClock::new);
     Ok(Self {
       system: weak,
       actor,
       event_stream,
       task_executor,
+      stage_errors_default_log_level,
       clock,
       drain_batch: DEFAULT_DRAIN_BATCH,
       aborts,
@@ -237,6 +253,12 @@ impl StreamSupervisor {
   #[must_use]
   pub(crate) fn task_executor(&self) -> Arc<dyn TaskExecutor> {
     Arc::clone(&self.task_executor)
+  }
+
+  /// Returns the configured `pekko.stream.materializer.stage-errors-default-log-level`.
+  #[must_use]
+  pub const fn stage_errors_default_log_level(&self) -> LogLevel {
+    self.stage_errors_default_log_level
   }
 
   /// Returns the system's monotonic clock for stage timers, when available.

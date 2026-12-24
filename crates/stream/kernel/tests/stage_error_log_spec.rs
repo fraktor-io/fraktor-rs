@@ -32,20 +32,27 @@ mod support {
 
 use std::{any::type_name, error::Error, fmt, sync::Arc};
 
-use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel};
-use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  boundary::{Subscriber, Subscription},
-  dsl::{Sink, Source},
-  error::StreamError,
-  graph_ops::{GraphDsl, GraphStage, TypedFlow},
-  interpreter::GraphInterpreter,
-  materializer::StreamMaterializer,
-  operators::{DoOnFirstStage, FlowStage, TypedFlowStage},
-  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
-  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
-  traversal::NotUsed,
+use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup};
+use fraktor_stream_kernel::{
+  async_map::{
+    map_async::MapAsyncStage,
+    map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
+    map_async_unordered::MapAsyncUnorderedStage,
+  },
+  kernel::{
+    attributes::Attributes,
+    boundary::{Subscriber, Subscription},
+    dsl::{Sink, Source},
+    error::StreamError,
+    graph_ops::{GraphDsl, GraphStage, TypedFlow},
+    interpreter::GraphInterpreter,
+    materializer::{MaterializerSettings, StreamMaterializer},
+    operators::{DoOnFirstStage, FlowStage, TypedFlowStage},
+    shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
+    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+    supervision::SupervisionDecider,
+    traversal::NotUsed,
+  },
 };
 use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 use support::{CapturedLog, LogProbe, TestSystem};
@@ -563,5 +570,89 @@ fn a_stage_attached_by_via_stage_logs_at_its_level() {
     let source = Source::from_vec(vec![1]).via_stage(FailingFlow).with_attributes(on_failure(level));
     let () = source.run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
     assert_eq!(summary(&probe.wait_for(1)), [(level, "Error in stage [failing]: boom", cause)]);
+  }
+}
+
+/// `pekko.stream.materializer.stage-errors-default-log-level` (`reference.conf:57-60`,
+/// `Attributes.scala:719-733`, #2577) sets the default log level for stages without a
+/// `LogLevels` attribute, while an explicit `LogLevels` attribute on the stage still wins.
+#[test]
+fn configured_stage_errors_default_log_level_applies_and_stage_attribute_wins() {
+  // Warning default applies when stage has no LogLevels attribute.
+  let setup = ActorSystemSetup::empty().with_setup(
+    MaterializerSettings::defaults().with_stage_errors_default_log_level_str("warning").expect("parse warning"),
+  );
+  let (mut system, supervisor) = TestSystem::start_with_setup("StageErrorLog-CfgWarn", setup);
+  let probe = LogProbe::attach(&mut system);
+  let mut interpreter = graph_of(FailingSource::on_pull(boom), Attributes::none(), None::<TypedFlow<FailingFlow>>)
+    .with_supervisor(supervisor);
+  interpreter.init();
+  interpreter.execute(100);
+  assert_eq!(summary(&probe.wait_for(1)), [(LogLevel::Warning, "Error in stage [failing]: boom", Some("boom"))]);
+
+  // Off default logs nothing when stage has no LogLevels attribute.
+  let setup = ActorSystemSetup::empty()
+    .with_setup(MaterializerSettings::defaults().with_stage_errors_default_log_level(LogLevel::Off));
+  let (mut system, supervisor) = TestSystem::start_with_setup("StageErrorLog-CfgOff", setup);
+  let probe = LogProbe::attach(&mut system);
+  let mut interpreter = graph_of(FailingSource::on_pull(boom), Attributes::none(), None::<TypedFlow<FailingFlow>>)
+    .with_supervisor(supervisor);
+  interpreter.init();
+  interpreter.execute(100);
+  assert_eq!(summary(&probe.wait_for(0)), []);
+
+  // Explicit LogLevels attribute on the stage wins over configured Off default.
+  let setup = ActorSystemSetup::empty()
+    .with_setup(MaterializerSettings::defaults().with_stage_errors_default_log_level(LogLevel::Off));
+  let (mut system, supervisor) = TestSystem::start_with_setup("StageErrorLog-CfgWin", setup);
+  let probe = LogProbe::attach(&mut system);
+  let mut interpreter =
+    graph_of(FailingSource::on_pull(boom), on_failure(LogLevel::Info), None::<TypedFlow<FailingFlow>>)
+      .with_supervisor(supervisor);
+  interpreter.init();
+  interpreter.execute(100);
+  assert_eq!(summary(&probe.wait_for(1)), [(LogLevel::Info, "Error in stage [failing]: boom", None)]);
+}
+
+/// `MapAsync`, `MapAsyncUnordered`, and `MapAsyncPartitioned` use the configured
+/// `stage-errors-default-log-level` when logging resumed supervision failures (#2577).
+#[test]
+fn async_map_operators_use_configured_stage_errors_default_log_level() {
+  use std::future::ready;
+  let setup = ActorSystemSetup::empty()
+    .with_setup(MaterializerSettings::defaults().with_stage_errors_default_log_level(LogLevel::Warning));
+  let (mut system, supervisor) = TestSystem::start_with_setup("StageErrorLog-AsyncMapDefault", setup);
+  let probe = LogProbe::attach(&mut system);
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  let resume = Attributes::supervision_strategy(SupervisionDecider::resuming());
+
+  let map_async = MapAsyncStage::new(1, |_: i32| Ok(ready(Err::<i32, _>(StreamError::from_message("ma-boom")))));
+  let () = Source::single(1)
+    .via_stage(map_async)
+    .with_attributes(resume.clone())
+    .run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+
+  let map_async_unordered =
+    MapAsyncUnorderedStage::new(1, |_: i32| Ok(ready(Err::<i32, _>(StreamError::from_message("mau-boom")))));
+  let () = Source::single(1)
+    .via_stage(map_async_unordered)
+    .with_attributes(resume.clone())
+    .run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+
+  let map_async_partitioned = MapAsyncPartitionedStage::new(
+    1,
+    PartitionOrder::Ordered,
+    |v: &i32| Ok(*v),
+    |_: i32, _: i32| Ok(ready(Err::<Option<i32>, _>(StreamError::from_message("map-boom")))),
+  );
+  let () = Source::single(1)
+    .via_stage(map_async_partitioned)
+    .with_attributes(resume)
+    .run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+
+  let logs = probe.wait_for(3);
+  assert_eq!(logs.len(), 3, "expected 3 resumed-failure logs, got {logs:?}");
+  for log in &logs {
+    assert_eq!(log.level, LogLevel::Warning, "expected Warning default level, got {log:?}");
   }
 }
