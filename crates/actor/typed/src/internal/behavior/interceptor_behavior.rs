@@ -16,9 +16,13 @@
 
 //! A behavior wrapped in an interceptor.
 
+#[cfg(test)]
+#[path = "interceptor_behavior_test.rs"]
+mod tests;
+
 use alloc::{boxed::Box, sync::Arc};
 use core::{
-  any::{Any, TypeId},
+  any::{type_name, Any, TypeId},
   fmt,
 };
 
@@ -37,6 +41,17 @@ use crate::{
     supervision::SupervisorSignal,
   },
 };
+
+/// Moves `value` from `A` to `B` without heap allocation when `A` and `B` are
+/// the same concrete type.
+fn cast_same_type<A: 'static, B: 'static>(value: A) -> B {
+  let mut src = Some(value);
+  let mut dst: Option<B> = None;
+  if let Some(src_ref) = (&mut src as &mut dyn Any).downcast_mut::<Option<B>>() {
+    dst = src_ref.take();
+  }
+  dst.expect("O equals I")
+}
 
 /// An interceptor and the behavior it intercepts.
 ///
@@ -83,8 +98,17 @@ impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
   }
 
   fn deduplicate(&self, result: Behavior<I>, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<O>, ActorError> {
-    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    if matches!(
+      InterceptorDecision::decide_deduplicate(result.is_unhandled(), result.is_same(), result.is_alive(), false),
+      InterceptorDecision::ReturnUnwrapped
+    ) {
+      return Ok(result.into_special_or_terminal::<O>());
+    }
+    if !result.needs_start() {
+      return Ok(Behavior::intercepted(Arc::new(self.replace_nested(result))));
+    }
     let started = if let Some(erased) = ctx.as_erased_context() {
+      let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
       let mut view = ErasedContextView::<I>::with_nested(
         erased,
         &self.nested,
@@ -93,9 +117,9 @@ impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
       );
       result.start(&mut view)?
     } else if TypeId::of::<O>() == TypeId::of::<I>() {
-      let same_typed: Behavior<O> = *(Box::new(result) as Box<dyn Any>).downcast::<Behavior<O>>().expect("O equals I");
+      let same_typed: Behavior<O> = cast_same_type(result);
       let started_o = same_typed.start(ctx)?;
-      *(Box::new(started_o) as Box<dyn Any>).downcast::<Behavior<I>>().expect("O equals I")
+      cast_same_type(started_o)
     } else {
       panic!("ActorContext must support erased context view for heterogeneous deduplicate");
     };
@@ -109,14 +133,14 @@ impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
     let duplicate = started.exists_interceptor_in_stack(&|other| interceptor.is_same(other));
     match InterceptorDecision::decide_deduplicate(false, false, true, duplicate) {
       | InterceptorDecision::ReturnUnwrapped => {
-        let boxed: Box<dyn Any> = Box::new(started);
-        match boxed.downcast::<Behavior<O>>() {
-          | Ok(same_typed) => Ok(*same_typed),
-          | Err(_) => panic!(
+        if TypeId::of::<O>() == TypeId::of::<I>() {
+          Ok(cast_same_type(started))
+        } else {
+          panic!(
             "duplicate interceptor matched across incompatible outer/inner message types ({} vs {})",
-            core::any::type_name::<O>(),
-            core::any::type_name::<I>(),
-          ),
+            type_name::<O>(),
+            type_name::<I>(),
+          )
         }
       },
       | _ => Ok(Behavior::intercepted(Arc::new(self.replace_nested(started)))),
@@ -126,8 +150,11 @@ impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
 
 impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for InterceptorBehavior<O, I> {
   fn start_nested(&self, ctx: &mut dyn ActorContext<O>) -> Result<Option<Behavior<O>>, ActorError> {
-    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    if !self.nested.needs_start() {
+      return Ok(None);
+    }
     let started = if let Some(erased) = ctx.as_erased_context() {
+      let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
       let mut view = ErasedContextView::<I>::with_nested(
         erased,
         &self.nested,
@@ -136,10 +163,9 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
       );
       self.nested.clone().start(&mut view)?
     } else if TypeId::of::<O>() == TypeId::of::<I>() {
-      let same_typed: Behavior<O> =
-        *(Box::new(self.nested.clone()) as Box<dyn Any>).downcast::<Behavior<O>>().expect("O equals I");
+      let same_typed: Behavior<O> = cast_same_type(self.nested.clone());
       let started_o = same_typed.start(ctx)?;
-      *(Box::new(started_o) as Box<dyn Any>).downcast::<Behavior<I>>().expect("O equals I")
+      cast_same_type(started_o)
     } else {
       panic!("ActorContext must support erased context view for heterogeneous start");
     };
@@ -156,8 +182,7 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
       | PartialReceive::Handled(result) => Ok(PartialReceive::Handled(self.deduplicate(result, ctx)?)),
       | PartialReceive::Unhandled(declined) => {
         if TypeId::of::<O>() == TypeId::of::<I>() {
-          let declined_o = *(Box::new(declined) as Box<dyn Any>).downcast::<O>().expect("O equals I");
-          Ok(PartialReceive::Unhandled(declined_o))
+          Ok(PartialReceive::Unhandled(cast_same_type(declined)))
         } else {
           Ok(PartialReceive::Handled(Behavior::unhandled()))
         }

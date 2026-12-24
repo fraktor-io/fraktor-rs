@@ -314,6 +314,14 @@ impl<T: 'static> Behavior<T> {
     Behaviors::supervise(self).on_failure_any(strategy)
   }
 
+  /// Returns whether [`Self::start`] can transform this behavior.
+  ///
+  /// Only deferred and intercepted behaviors do work in [`Self::start`]; every
+  /// other kind is already started and returns itself unchanged.
+  pub(crate) const fn needs_start(&self) -> bool {
+    matches!(self.kind, Kind::Deferred(_) | Kind::Intercepted(_))
+  }
+
   /// Starts this behavior: builds a deferred behavior, including one nested
   /// in an interceptor.
   ///

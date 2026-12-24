@@ -16,7 +16,6 @@
 
 //! The intercepted behavior, seen from `around_receive`.
 
-use alloc::boxed::Box;
 use core::any::{Any, TypeId};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -26,6 +25,17 @@ use crate::{
   context::ActorContext,
   internal::context::erased::{ErasedContextView, RewrapBehaviorFn},
 };
+
+/// Moves `value` from `A` to `B` without heap allocation when `A` and `B` are
+/// the same concrete type.
+fn cast_same_type<A: 'static, B: 'static>(value: A) -> B {
+  let mut src = Some(value);
+  let mut dst: Option<B> = None;
+  if let Some(src_ref) = (&mut src as &mut dyn Any).downcast_mut::<Option<B>>() {
+    dst = src_ref.take();
+  }
+  dst.expect("O equals T")
+}
 
 /// Passes a message on to the intercepted behavior.
 ///
@@ -57,11 +67,10 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
       return self.nested.interpret_message(&mut view, message);
     }
     if TypeId::of::<O>() == TypeId::of::<T>() {
-      let nested: Behavior<O> =
-        *(Box::new(self.nested.clone()) as Box<dyn Any>).downcast::<Behavior<O>>().expect("O equals T");
-      let message_o: O = *(Box::new(message) as Box<dyn Any>).downcast::<O>().expect("O equals T");
+      let nested = (self.nested as &dyn Any).downcast_ref::<Behavior<O>>().expect("O equals T");
+      let message_o: O = cast_same_type(message);
       let next = nested.interpret_message(ctx, message_o)?;
-      return Ok(*(Box::new(next) as Box<dyn Any>).downcast::<PartialReceive<T>>().expect("O equals T"));
+      return Ok(cast_same_type(next));
     }
     panic!("ActorContext must support erased context view for heterogeneous interception");
   }
@@ -84,10 +93,9 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
       return self.nested.interpret_signal(&mut view, &Signal::PreRestart);
     }
     if TypeId::of::<O>() == TypeId::of::<T>() {
-      let nested: Behavior<O> =
-        *(Box::new(self.nested.clone()) as Box<dyn Any>).downcast::<Behavior<O>>().expect("O equals T");
+      let nested = (self.nested as &dyn Any).downcast_ref::<Behavior<O>>().expect("O equals T");
       let next = nested.interpret_signal(ctx, &Signal::PreRestart)?;
-      return Ok(*(Box::new(next) as Box<dyn Any>).downcast::<Behavior<T>>().expect("O equals T"));
+      return Ok(cast_same_type(next));
     }
     panic!("ActorContext must support erased context view for heterogeneous interception");
   }
