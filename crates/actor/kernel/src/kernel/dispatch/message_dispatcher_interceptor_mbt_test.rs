@@ -835,7 +835,6 @@ fn system_drop_unregisters_actor_once() {
   let interceptor: Arc<dyn MessageDispatcherInterceptor> =
     Arc::new(Interceptor { counts: Arc::clone(&counts), register_gate: None });
   let dispatchers = Dispatchers::with_defaults()
-    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(HeldFactory(Arc::clone(&held))), Throughput::new(1))
     .with_executor(TEST_DISPATCHER, Arc::new(HeldFactory(Arc::clone(&held))), Throughput::new(1))
     .with_interceptor(TEST_DISPATCHER, Arc::clone(&interceptor));
   let setup = ActorSystemSetup::empty()
@@ -858,7 +857,7 @@ fn system_drop_unregisters_actor_once() {
     })
     .with_dispatcher(TEST_DISPATCHER),
   );
-  held.run_turn_of_user();
+  system.run_until_idle();
   actor.tell("message", system.dead_letters());
   drop(actor);
   drop(system);

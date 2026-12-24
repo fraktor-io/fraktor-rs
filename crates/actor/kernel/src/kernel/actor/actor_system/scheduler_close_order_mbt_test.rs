@@ -32,7 +32,7 @@
 //! scheduler is open is read from the wheel. Only how many callbacks and
 //! tasks the replay asked for is the driver's bookkeeping.
 
-use alloc::{boxed::Box, format, string::String};
+use alloc::{boxed::Box, format, string::String, vec};
 use core::result::Result as CoreResult;
 use core::time::Duration;
 
@@ -50,6 +50,7 @@ use serde::Deserialize;
 
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
+use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use crate::kernel::actor::scheduler::{
   FnSchedulerTask, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
@@ -244,8 +245,10 @@ impl Rig {
         Arc::new(ThreadPerTaskFactory),
         Throughput::new(5),
       );
-      let setup =
-        ActorSystemSetup::empty().with_setup(DispatcherPrerequisites::new(Arc::new(Signals))).with_setup(dispatchers);
+      let setup = ActorSystemSetup::empty()
+        .with_setup(DispatcherPrerequisites::new(Arc::new(Signals)))
+        .with_setup(dispatchers)
+        .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
       ActorSystem::with_setup("SchedulerCloseOrder", boundary, setup)
     } else {
       ActorSystem::new("SchedulerCloseOrder", boundary)
