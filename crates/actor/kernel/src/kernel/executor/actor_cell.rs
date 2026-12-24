@@ -409,6 +409,12 @@ impl ActorCell {
     &mut self.local.death_watch
   }
 
+  /// Returns the stash and mailbox capacity limits of this cell.
+  #[cfg(test)]
+  pub(crate) fn capacities(&self) -> (CapacityLimit, CapacityLimit) {
+    self.local.capacities
+  }
+
   /// Takes every stashed envelope out of this cell.
   pub(crate) fn take_stash(&mut self) -> Vec<(u64, Envelope)> {
     mem::take(&mut self.local.stash)

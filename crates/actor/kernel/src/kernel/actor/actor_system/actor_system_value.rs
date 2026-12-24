@@ -630,7 +630,7 @@ impl ActorSystem {
       match coordinated.filter(|coordinated| coordinated.terminates_system()) {
         | Some(coordinated) => {
           let (_future, started) = coordinated.run_from_reporting_start(ActorSystemTerminateReason, None);
-          if started {
+          if started && !self.executor.has_pool() {
             self.executor.drain_internal_tasks();
           }
         },

@@ -5258,10 +5258,21 @@ impl SharedTables {
   /// system has to follow (#2317, #2543). An executor that runs the task
   /// inline leaves it to the caller's drive (#1229), and without a pool that
   /// drive is all there is.
+  /// Returns whether the system's default dispatcher is backed by a pool.
+  pub(crate) fn has_pool(&self) -> bool {
+    self.manual.pool().is_some()
+  }
+
   fn hand_end_to_pool(&self) {
     if self.manual.pool().is_some() {
       self.internal_task_executor.execute(Box::new(|| {}));
     }
+  }
+
+  /// Tries to hand deferred end-of-system work to a pool thread. Returns
+  /// `true` when the pool accepted the ticket for asynchronous execution.
+  fn try_hand_end_to_pool(&self) -> bool {
+    self.manual.pool().is_some() && self.internal_task_executor.try_execute_async(Box::new(|| {}))
   }
 
   /// Lets the end of the system go on, once a place in the count of the live work
@@ -6420,6 +6431,14 @@ impl SharedTables {
   /// Every ticket ends a call, so it reads the attention first and takes no
   /// lock while it is lowered (#94). Only a close leaves anything here, and
   /// each close raises the attention ([`close_routes`](Self::close_routes)).
+  /// Returns whether deferred termination callbacks or completion wait to run.
+  fn has_deferred_end(&self) -> bool {
+    if !self.settle_attention.needs_settle() {
+      return false;
+    }
+    self.inner.with(|s| !s.drained_system_callbacks.is_empty() || s.lifecycle.has_deferred_completion())
+  }
+
   fn take_deferred_end(&self) -> (Vec<SystemTerminationCallback>, bool) {
     if !self.settle_attention.needs_settle() {
       return (Vec::new(), false);
@@ -8155,6 +8174,10 @@ impl Executor {
   /// Runs `work` on `executor`, settling deferred termination, fatal shutdown,
   /// and system termination callbacks outside locks (#1224).
   pub(crate) fn lend<R>(executor: &Executor, work: impl FnOnce(&Executor) -> R) -> R {
+    Self::lend_inner(executor, work, false)
+  }
+
+  fn lend_inner<R>(executor: &Executor, work: impl FnOnce(&Executor) -> R, on_pool_thread: bool) -> R {
     // Declared first, so it looks after everything the call does.
     let _wake = WakeWaiters { shared: executor };
     let result = match catch_unwind(|| {
@@ -8169,6 +8192,16 @@ impl Executor {
     };
     executor.finish_fatal_termination();
     executor.finish_if_ready();
+    // On a pooled system, termination callbacks must execute on the default
+    // dispatcher rather than inline on an arbitrary caller thread
+    // (`ActorSystem.scala:1031,1335-1363`). If a pool thread accepts the
+    // handoff, leave deferred end work for `settle_on_pool`.
+    if !on_pool_thread && executor.has_deferred_end() && executor.try_hand_end_to_pool() {
+      return match result {
+        | Ok(value) => value,
+        | Err(payload) => execution_host::resume_panic(payload),
+      };
+    }
     let (callbacks, pending_completion) = executor.take_deferred_end();
     let pending_completion = pending_completion.then(|| executor.pending_completion());
     let has_deferred = pending_completion.is_some() || !callbacks.is_empty();
@@ -8236,10 +8269,14 @@ impl Executor {
   /// Moves the end of the system on where a thread of the pools has drained
   /// the internal tasks, as it does where a run returns (#2317).
   pub(super) fn settle_on_pool(executor: &Executor) {
-    Self::lend(executor, |executor| {
-      executor.settle_after_run();
-      executor.hand_boundary_to_pool();
-    });
+    Self::lend_inner(
+      executor,
+      |executor| {
+        executor.settle_after_run();
+        executor.hand_boundary_to_pool();
+      },
+      true,
+    );
   }
 
   /// Drives the system with `run`, and runs the internal tasks that wait
