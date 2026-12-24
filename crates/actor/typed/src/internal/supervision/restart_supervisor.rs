@@ -519,6 +519,15 @@ impl<T: Send + 'static> RestartSupervisor<T> {
         Ok(Behavior::failed(error))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
+        if let Some(target_behavior) = ctx.take_behavior_on_failure() {
+          if let Err(pre_err) =
+            FailureMatcher::run_intercepted(|| target_behavior.interpret_signal(ctx, &Signal::PreRestart))
+          {
+            let logger = ctx.log();
+            let pre_err = logger.describe_failure(&pre_err).unwrap_or(pre_err);
+            logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(pre_err)), None);
+          }
+        }
         FailureMatcher::log_failure(
           ctx,
           self.config.logging_enabled,
