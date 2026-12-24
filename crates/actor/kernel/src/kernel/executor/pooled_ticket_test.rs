@@ -423,8 +423,8 @@ fn a_hand_over_that_unwinds_at_the_end_of_a_run_ends_the_system() {
   assert!(executor.is_terminated(), "the system ends");
 }
 
-/// Another thread calls into the system after a delivery has escaped its run
-/// and before the call that ran it handles the failure. That call closes the
+/// Another thread calls into the system after a non-delivery fatal unwind has
+/// left every call (`480-fatal-unwind-callback.yaml`). That call closes the
 /// system although nobody asked for the end. The close raises the attention,
 /// so the end of a call, which looks for what a close left only while it is
 /// raised, misses no close.
@@ -436,9 +436,9 @@ fn a_close_nobody_asked_for_raises_the_attention_and_completes_the_end() {
 
   let escaped = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
     Executor::lend(&executor, |executor| {
-      drop(FatalOnUnwind::delivery(executor));
+      drop(FatalOnUnwind::new(executor));
       thread::spawn(move || Executor::lend(&other, |_| ())).join().unwrap();
-      panic!("the delivery escapes");
+      panic!("the non-delivery unwind escapes");
     })
   }));
 
@@ -446,4 +446,63 @@ fn a_close_nobody_asked_for_raises_the_attention_and_completes_the_end() {
   assert!(executor.is_terminated(), "the other thread's call closes the system");
   assert!(executor.settle_attention.needs_settle(), "the close raises the attention");
   assert!(executor.termination_future().is_completed(), "the end is complete");
+}
+
+// #2612: A call of another thread between an escaped fatal delivery and its
+// handler in `Executor::lend` must not close the system early without running
+// `post_stop` on other actors and termination callbacks.
+#[test]
+fn other_thread_call_between_fatal_delivery_and_handler_preserves_post_stop_and_callbacks() {
+  struct PostStopCounter(Arc<AtomicUsize>);
+  impl Actor for PostStopCounter {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+    fn post_stop(&mut self) -> Result<(), ActorError> {
+      self.0.fetch_add(1, Ordering::AcqRel);
+      Ok(())
+    }
+  }
+
+  let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "EscapedDeliveryConcurrentCall")));
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
+  let setup = ActorSystemSetup::empty();
+  let parts = SystemParts::new("EscapedDeliveryConcurrentCall", &boundary, &setup, None);
+  let executor = Arc::new_cyclic(|own| {
+    let fatal = FatalErrorSettings::new(false);
+    Executor::new_for_system(root, boundary, parts, None, fatal, &setup, None, own.clone(), None)
+  });
+  let post_stops = Arc::new(AtomicUsize::new(0));
+  let callbacks = Arc::new(AtomicUsize::new(0));
+  let ps = Arc::clone(&post_stops);
+  let _other_actor = executor.try_spawn_user(Props::new(move || PostStopCounter(Arc::clone(&ps))), None).unwrap();
+  executor.run_until_idle();
+  let cb = Arc::clone(&callbacks);
+  Executor::register_on_termination(&executor, move || {
+    cb.fetch_add(1, Ordering::AcqRel);
+  })
+  .expect("callback registered");
+
+  let other = Arc::clone(&executor);
+  let other_saw_closed = Arc::new(AtomicBool::new(true));
+  let other_closed = Arc::clone(&other_saw_closed);
+  let escaped = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
+    Executor::lend(&executor, |executor| {
+      drop(FatalOnUnwind::delivery(executor));
+      thread::spawn(move || {
+        Executor::lend(&other, |e| {
+          other_closed.store(e.is_terminated(), Ordering::Release);
+        });
+      })
+      .join()
+      .unwrap();
+      panic!("the delivery escapes");
+    })
+  }));
+
+  assert!(escaped.is_err(), "the failure reaches the caller");
+  assert!(!other_saw_closed.load(Ordering::Acquire), "other thread must not shortcut-close before handler");
+  assert!(executor.is_terminated(), "handler completes fatal shutdown");
+  assert_eq!(post_stops.load(Ordering::Acquire), 1, "other actor must run post_stop");
+  assert_eq!(callbacks.load(Ordering::Acquire), 1, "termination callback must run once");
 }
