@@ -38,7 +38,7 @@ use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::message_queue::{
-  BoundedQueue, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue,
+  BoundedQueue, ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue, UnboundedQueue,
 };
 use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use crate::kernel::message::{Envelope, Message};
@@ -489,4 +489,123 @@ fn gather_overflow_preserves_fifo_order_across_intervening_self_send() {
   assert_eq!(*cap2.dequeue().unwrap().message().downcast_ref::<&'static str>().unwrap(), "C");
   assert_eq!(*cap2.dequeue().unwrap().message().downcast_ref::<&'static str>().unwrap(), "D");
   assert!(!cap2.has_messages());
+}
+
+/// If a custom queue factory reenters the same actor while creating a sending
+/// thread's first queue, the superseded queue must be dropped outside the
+/// `CallingThreadQueue::queues` lock so its `Drop` can query or send to the
+/// mailbox without deadlocking.
+#[test]
+fn reentrant_queue_factory_drops_superseded_queue_outside_registry_lock() {
+  struct ReentrantDropQueue {
+    inner: Arc<dyn MessageQueue>,
+    on_drop_target: Option<(ActorRef, ActorRef)>,
+    dropped: AllocArc<AtomicBool>,
+  }
+
+  impl Drop for ReentrantDropQueue {
+    fn drop(&mut self) {
+      if let Some((actor, sender)) = self.on_drop_target.take() {
+        let _ = actor.mailbox_endpoint().expect("mailbox").has_messages();
+        actor.tell("from-superseded-drop", sender);
+        self.dropped.store(true, Ordering::SeqCst);
+      }
+    }
+  }
+
+  impl MessageQueue for ReentrantDropQueue {
+    fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+      self.inner.enqueue_classified(envelope)
+    }
+
+    fn dequeue(&self) -> Option<Envelope> {
+      self.inner.dequeue()
+    }
+
+    fn has_messages(&self) -> bool {
+      self.inner.has_messages()
+    }
+
+    fn number_of_messages(&self) -> usize {
+      self.inner.number_of_messages()
+    }
+
+    fn drain(&self) -> Vec<Envelope> {
+      self.inner.drain()
+    }
+  }
+
+  struct ReentrantFactory {
+    target: AllocArc<StdMutex<Option<(ActorRef, ActorRef)>>>,
+    trigger: AllocArc<AtomicBool>,
+    superseded_dropped: AllocArc<AtomicBool>,
+  }
+
+  impl MessageQueueFactory for ReentrantFactory {
+    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+      let inner: Arc<dyn MessageQueue> = Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>);
+      if self.trigger.swap(false, Ordering::SeqCst) {
+        let pair = self.target.lock().unwrap().clone();
+        if let Some((actor, sender)) = pair.clone() {
+          // Reentrantly populates this thread's registry entry before outer factory returns.
+          actor.tell("from-nested-factory", sender);
+        }
+        return Arc::from(Box::new(ReentrantDropQueue {
+          inner,
+          on_drop_target: pair,
+          dropped: AllocArc::clone(&self.superseded_dropped),
+        }) as Box<dyn MessageQueue>);
+      }
+      inner
+    }
+  }
+
+  struct Recorder {
+    handled: AllocArc<StdMutex<Vec<&'static str>>>,
+  }
+  impl Actor for Recorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      let label = *message.downcast_ref::<&'static str>().expect("str label");
+      self.handled.lock().unwrap().push(label);
+      Ok(())
+    }
+  }
+
+  const FACTORY_MAILBOX: &str = "reentrant-factory-mailbox";
+  let target = AllocArc::new(StdMutex::new(None));
+  let trigger = AllocArc::new(AtomicBool::new(false));
+  let superseded_dropped = AllocArc::new(AtomicBool::new(false));
+  let factory = Arc::new(ReentrantFactory {
+    target: AllocArc::clone(&target),
+    trigger: AllocArc::clone(&trigger),
+    superseded_dropped: AllocArc::clone(&superseded_dropped),
+  });
+  let dispatchers = Dispatchers::with_defaults()
+    .with_config_if_absent(DispatcherConfig { id: String::from(CALLING_ID), kind: DispatcherKind::CallingThread });
+  let mut mailboxes = DispatchSettings::default();
+  mailboxes.set_mailbox_kind(FACTORY_MAILBOX, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(mailboxes);
+  let mut system = ActorSystem::with_setup("CallingPerThreadFactoryDrop", Arc::new(ChannelBoundary::new()), setup);
+
+  let handled = AllocArc::new(StdMutex::new(Vec::new()));
+  let handled_actor = AllocArc::clone(&handled);
+  let actor = system.actor_of(
+    Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) })
+      .with_dispatcher(CALLING_ID)
+      .with_mailbox(FACTORY_MAILBOX),
+  );
+  system.run_until_idle();
+
+  let no_sender = system.dead_letters();
+  *target.lock().unwrap() = Some((actor.clone(), no_sender.clone()));
+  trigger.store(true, Ordering::SeqCst);
+
+  // Send from a fresh thread so `own_queue` invokes `ReentrantFactory::create_queue`.
+  thread::spawn(move || actor.tell("from-outer", no_sender)).join().unwrap();
+
+  assert!(superseded_dropped.load(Ordering::SeqCst), "superseded queue must have been dropped");
+  let seen = handled.lock().unwrap().clone();
+  assert!(seen.contains(&"from-nested-factory"), "nested factory send must be delivered: {seen:?}");
+  assert!(seen.contains(&"from-superseded-drop"), "drop send must be delivered: {seen:?}");
+  assert!(seen.contains(&"from-outer"), "outer send must be delivered: {seen:?}");
 }

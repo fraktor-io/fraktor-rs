@@ -82,7 +82,15 @@ impl CallingThreadQueue {
       return existing;
     }
     let created = (self.factory)();
-    self.queues.with(|map| Arc::clone(map.entry(key).or_insert(created)))
+    let (queue, superseded) = self.queues.with(|map| match map.get(&key) {
+      | Some(existing) => (Arc::clone(existing), Some(created)),
+      | None => {
+        map.insert(key, Arc::clone(&created));
+        (created, None)
+      },
+    });
+    drop(superseded);
+    queue
   }
 
   fn existing_own_queue(&self) -> Option<Arc<dyn MessageQueue>> {
