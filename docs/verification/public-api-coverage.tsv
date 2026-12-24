@@ -4207,6 +4207,7 @@ pub fn fraktor_actor_typed::context::SentAsk::response_type_name(&self) -> &'sta
 pub fn fraktor_actor_typed::context::SentAsk::target(&self) -> &ActorRef<Infallible>	gap-typed-runtime
 pub fn fraktor_actor_typed::delivery::ConsumerController::create() -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::delivery::ConsumerController::with_window(size: u32) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed::delivery::NotLocalException::message(&self) -> &str	stored-value
 pub fn fraktor_actor_typed::delivery::ProducerController::create(producer_id: impl Into<String>) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::eventstream::DeadLetter::classic(&self) -> &ClassicDeadLetter	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::DeadLetter::from_classic(classic: ClassicDeadLetter) -> Self	gap-actor-event
@@ -9683,6 +9684,7 @@ pub struct fraktor_actor_typed::delivery::Confirmed	typed-delivery
 pub struct fraktor_actor_typed::delivery::ConsumerController<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::Delivery<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::MessageWithConfirmation<T>	typed-delivery
+pub struct fraktor_actor_typed::delivery::NotLocalException	data-value
 pub struct fraktor_actor_typed::delivery::ProducerController<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::RequestNext<T>	typed-delivery
 pub struct fraktor_actor_typed::eventstream::DeadLetter	gap-actor-event
