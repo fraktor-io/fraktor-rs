@@ -17,13 +17,21 @@
 //! Regression tests for [`ActorSystem`] startup initialization state.
 
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::result::Result as CoreResult;
 use core::time::Duration;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Mutex as StdMutex;
+use std::thread::{self, JoinHandle};
 
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
-use fraktor_actor_port::{Clock, ProcessExit};
+use fraktor_actor_port::{
+  Clock, DispatcherExecutor, DispatcherExecutorFactory, ProcessExit, RejectedExecution, Runnable, WakeSignal,
+  WakeSignalFactory,
+};
 use portable_atomic::{AtomicI32, AtomicU32, Ordering};
 
 use crate::kernel::{
@@ -36,11 +44,13 @@ use crate::kernel::{
     extension::ExtensionStartup,
     scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler},
     setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup, SchedulerSetup},
+    Props,
   },
+  dispatch::{DispatcherPrerequisites, Dispatchers},
   executor::ShardBoundary,
   message::Envelope,
   sync::Arc,
-  tests::ChannelBoundary,
+  tests::{ChannelBoundary, CondvarSignal},
 };
 
 #[test]
@@ -244,4 +254,142 @@ fn a_refused_scheduler_thread_fails_the_start_and_leaves_no_system() {
 #[should_panic(expected = "unable to start the thread of the scheduler: no thread is left")]
 fn a_refused_scheduler_thread_panics_out_of_a_constructor_without_a_result() {
   ActorSystem::new("refused", Arc::new(ExhaustedBoundary::new()));
+}
+
+struct RecordingSpawner {
+  events: Arc<StdMutex<Vec<String>>>,
+  handles: Arc<StdMutex<Vec<JoinHandle<()>>>>,
+}
+
+impl ThreadSpawner for RecordingSpawner {
+  fn spawn(&self, name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+    self.events.lock().unwrap().push(format!("thread:{name}"));
+    let handle =
+      thread::Builder::new().name(name.to_string()).spawn(task).map_err(|error| NoThread::new(Box::new(error)))?;
+    self.handles.lock().unwrap().push(handle);
+    Ok(())
+  }
+}
+
+struct RecordingBoundary {
+  channel: ChannelBoundary,
+  spawner: Arc<RecordingSpawner>,
+}
+
+impl RecordingBoundary {
+  fn new(events: Arc<StdMutex<Vec<String>>>) -> (Self, Arc<StdMutex<Vec<JoinHandle<()>>>>) {
+    let handles = Arc::new(StdMutex::new(Vec::new()));
+    let spawner = Arc::new(RecordingSpawner { events, handles: Arc::clone(&handles) });
+    (Self { channel: ChannelBoundary::new(), spawner }, handles)
+  }
+}
+
+impl ShardBoundary for RecordingBoundary {
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.channel.monotonic_time()
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::<RecordingSpawner>::clone(&self.spawner))
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.channel.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.channel.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.channel.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.channel.has_pending()
+  }
+
+  fn close(&self) {
+    self.channel.close();
+  }
+}
+
+struct StartupCondvarSignals;
+
+impl WakeSignalFactory for StartupCondvarSignals {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(CondvarSignal::new())
+  }
+}
+
+struct NoopDispatcherExecutor;
+
+impl DispatcherExecutor for NoopDispatcherExecutor {
+  fn execute(&self, _task: Runnable) -> CoreResult<(), RejectedExecution> {
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+struct RecordingPinnedFactory(Arc<StdMutex<Vec<String>>>);
+
+impl DispatcherExecutorFactory for RecordingPinnedFactory {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(NoopDispatcherExecutor)
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.0.lock().unwrap().push(format!("pinned:{name}"));
+    Box::new(NoopDispatcherExecutor)
+  }
+}
+
+/// `ActorSystem.scala:996-1017`: the scheduler thread starts before provider,
+/// dispatcher, and guardian construction, so a pinned guardian factory runs
+/// after the scheduler thread has already been spawned.
+#[test]
+fn the_scheduler_thread_starts_before_a_pinned_user_guardian_factory_runs() {
+  let events = Arc::new(StdMutex::new(Vec::new()));
+  let (boundary, handles) = RecordingBoundary::new(Arc::clone(&events));
+  let dispatchers =
+    Dispatchers::with_defaults().with_pinned("pinned-guardian", Arc::new(RecordingPinnedFactory(Arc::clone(&events))));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(StartupCondvarSignals)))
+    .with_setup(dispatchers);
+  let guardian = Props::empty().with_dispatcher("pinned-guardian");
+
+  let system = ActorSystem::with_guardian("pinned-order", Arc::new(boundary), setup, guardian);
+  assert_eq!(
+    *events.lock().unwrap(),
+    ["thread:pinned-order-scheduler-1", "pinned:pinned-order-pinned-guardian"],
+    "the scheduler thread must start before guardian mailbox creation runs"
+  );
+  drop(system);
+  for handle in handles.lock().unwrap().drain(..) {
+    handle.join().expect("scheduler thread exits cleanly");
+  }
+}
+
+/// `ActorSystem.scala:1007-1011`: if guardian/provider construction throws
+/// after the scheduler started, the scheduler is closed on unwind so its
+/// thread exits cleanly.
+#[test]
+fn a_failed_guardian_install_closes_the_already_started_scheduler_thread() {
+  let events = Arc::new(StdMutex::new(Vec::new()));
+  let (boundary, handles) = RecordingBoundary::new(Arc::clone(&events));
+  let setup = ActorSystemSetup::empty().with_setup(DispatcherPrerequisites::new(Arc::new(StartupCondvarSignals)));
+  let guardian = Props::empty().with_mailbox("missing-mailbox");
+
+  let outcome = catch_unwind(AssertUnwindSafe(|| {
+    ActorSystem::with_guardian("failed-guardian", Arc::new(boundary), setup, guardian)
+  }));
+
+  assert!(outcome.is_err(), "unconfigured guardian mailbox must abort startup");
+  assert_eq!(*events.lock().unwrap(), ["thread:failed-guardian-scheduler-1"]);
+  let spawned: Vec<_> = handles.lock().unwrap().drain(..).collect();
+  assert_eq!(spawned.len(), 1);
+  for handle in spawned {
+    handle.join().expect("scheduler thread must exit when startup unwinds");
+  }
 }

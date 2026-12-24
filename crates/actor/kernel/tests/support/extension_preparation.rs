@@ -229,7 +229,6 @@ fn observed_setup(prepared: bool) -> ActorSystemSetup {
   ActorSystemSetup::empty()
     .with_setup(LoggingFilterSetup::new(|stream| {
       observe("filter");
-      stream.start_unsubscriber();
       Arc::new(DefaultLoggingFilter::new(stream))
     }))
     .with_setup(LoggersSetup::defaults().with_loggers(vec![logger]))

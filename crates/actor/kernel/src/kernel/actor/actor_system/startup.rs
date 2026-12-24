@@ -32,12 +32,12 @@ use fraktor_actor_port::{supervision::FailureCatcher, DeadLetterTrampoline};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_system::actor_system_value::ActorSystem;
-use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::LoggingSettings;
 use crate::kernel::actor::actor_system::extensions::ExtensionAccess;
 use crate::kernel::actor::actor_system::weak_actor_system::WeakActorSystem;
 use crate::kernel::actor::actor_system::InvalidActorSystemNameException;
+use crate::kernel::actor::actor_system::SystemParts;
 use crate::kernel::actor::actor_system::SystemPlatform;
 use crate::kernel::actor::dead_letter::AllDeadLetters;
 use crate::kernel::actor::dead_letter::DeadLetter;
@@ -50,7 +50,7 @@ use crate::kernel::actor::extension::ExtensionPreparation;
 use crate::kernel::actor::extension::LibraryExtension;
 use crate::kernel::actor::logging::LoggersSetup;
 use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
-use crate::kernel::actor::scheduler::SystemScheduler;
+use crate::kernel::actor::scheduler::Scheduler;
 use crate::kernel::actor::setup::ActorProtocol;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::setup::BootstrapSetup;
@@ -62,7 +62,6 @@ use crate::kernel::actor::Props;
 use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::dispatch::Dispatchers;
-use crate::kernel::event::EventStream;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
@@ -220,18 +219,34 @@ impl ActorSystem {
     let fatal_error_settings = setup.get::<FatalErrorSettings>().copied().unwrap_or_default();
     let failure_catcher = failure_catcher.map(|catcher| Self::described(catcher, &setup));
     let boundary_weak = Arc::downgrade(&boundary);
-    let scheduler = SystemScheduler::new(&setup, &boundary, failure_catcher.clone());
+    let parts = SystemParts::new(name, &boundary, &setup, failure_catcher.clone());
+    // Pekko stops the scheduler when provider or later constructor work throws
+    // (`ActorSystem.scala:1007-1011`). Once `Self` is built below, its `Drop`
+    // owns teardown instead.
+    let mut stop_scheduler =
+      StopSchedulerOnUnwind::new(Arc::clone(&parts.scheduler.wheel), parts.scheduler.custom.clone());
     if let Some(dispatchers) = setup.get::<Dispatchers>() {
-      dispatchers.validate_shutdown_timeouts(scheduler.wheel.tick_duration())?;
+      dispatchers.validate_shutdown_timeouts(parts.scheduler.wheel.tick_duration())?;
       dispatchers.validate_interceptors()?;
     }
+    // Pekko makes the scheduler, and so starts its thread, before the
+    // provider, dispatchers, guardians, loggers, and extensions
+    // (ActorSystem.scala:996-1017, LightArrayRevolverScheduler.scala:267, 373).
+    // What they schedule runs while the system still starts, the thread has
+    // the first number, and `drives_itself()` is already true before any actor
+    // can exist or register a receive timeout.
+    if parts.scheduler.custom.is_none() {
+      Self::start_scheduler_thread(name, &parts.scheduler.wheel, &parts.platform, &setup)?;
+    }
+    let event_stream = parts.event_stream.clone();
+    let logging_filter = Arc::clone(&parts.logging_filter);
     let extensions = ExtensionAccess::owned(&setup);
     let protocol = setup.get::<BootstrapSetup>().and_then(BootstrapSetup::protocol).unwrap_or(DEFAULT_LOCAL_PROTOCOL);
     let executor = Arc::new_cyclic(|self_handle| {
       Executor::new_for_system(
         Self::root_path(protocol, name),
         boundary,
-        scheduler,
+        parts,
         failure_catcher,
         fatal_error_settings,
         &setup,
@@ -255,15 +270,8 @@ impl ActorSystem {
       Arc::downgrade(&default_task_executor),
     )
     .with_custom_scheduler(custom_scheduler.as_ref().map(Arc::downgrade));
-    let debug = setup.get::<DebugSettings>().copied().unwrap_or_else(DebugSettings::defaults);
-    let logging = setup.get::<LoggingSettings>().copied().unwrap_or_else(LoggingSettings::defaults);
-    // Pekko ActorSystem.scala:984-985 makes the stream and starts its stdout
-    // logger, so the scheduler's tick warning (:996) is printed.
-    let event_stream = EventStream::new(system, debug.event_stream());
-    event_stream.start_stdout_logger(logging.stdout_log_level());
-    event_stream.set_logger_startup_timeout(logging.logger_startup_timeout());
+    event_stream.join_system(system);
     Executor::lend(&executor, |executor| executor.set_event_stream(event_stream.clone()));
-    event_stream.apply_logging_filter_setup(&setup);
     Executor::lend(&executor, |executor| executor.set_dead_letter_bus(event_stream.downgrade()));
     // The four dead letter classes are subclasses of the AllDeadLetters
     // channel, as the trait links declare in Pekko.
@@ -272,15 +280,8 @@ impl ActorSystem {
     event_stream.declare_subclass::<Dropped, AllDeadLetters>();
     event_stream.declare_subclass::<UnhandledMessage, AllDeadLetters>();
     let platform = executor.platform().clone();
-    // Pekko makes the scheduler, and so starts its thread, before the guardians,
-    // the loggers, and the extensions (ActorSystem.scala:996,
-    // LightArrayRevolverScheduler.scala:267, 373). What they schedule runs while
-    // the system still starts, and the thread has the first number. A refusal
-    // throws out of the constructor, where no system can end yet. So the thread
-    // starts before the value whose drop ends the system.
-    if custom_scheduler.is_none() {
-      Self::start_scheduler_thread(name, &scheduler, &platform, &setup)?;
-    }
+    event_stream.set_logging_filter(logging_filter);
+    stop_scheduler.disarm();
     let mut system = Self {
       name: name.to_string(),
       executor,
@@ -316,6 +317,7 @@ impl ActorSystem {
     // (ActorRefProvider.scala:626). On failure, _start terminates the system
     // and rethrows the ConfigurationException.
     let loggers_setup = system.setup.get::<LoggersSetup>().cloned().unwrap_or_default();
+    let logging = system.setup.get::<LoggingSettings>().copied().unwrap_or_else(LoggingSettings::defaults);
     if let Err(error) = system.event_stream.start_configured_loggers(&loggers_setup, logging.log_level()) {
       system.terminate();
       return Err(error);
@@ -347,8 +349,8 @@ impl ActorSystem {
     // work behind. When the default dispatcher has an executor, the
     // `Create` runs on its thread instead and nothing here waits for it,
     // as Pekko's `systemActorOf` for the listener does not (#256).
-    // A logging filter factory that started the unsubscriber leaves the
-    // listener's watch behind a debug publication, which this drain sends.
+    // A logger that started the unsubscriber leaves the listener's watch
+    // behind a debug publication, which this drain sends.
     system.run_until_idle();
     Ok(system)
   }
@@ -470,5 +472,34 @@ impl ActorSystem {
   fn root_path(protocol: ActorProtocol, name: &str) -> ActorPath {
     let root = RootActorPath::new(Address::new(protocol.as_str(), name));
     ActorPath::from_root(root)
+  }
+}
+
+/// Closes a scheduler created during startup if construction fails or unwinds
+/// before [`ActorSystem`] takes ownership (`ActorSystem.scala:1007-1011`).
+struct StopSchedulerOnUnwind {
+  wheel: Option<Arc<LightArrayRevolverScheduler>>,
+  custom: Option<Arc<dyn Scheduler>>,
+}
+
+impl StopSchedulerOnUnwind {
+  fn new(wheel: Arc<LightArrayRevolverScheduler>, custom: Option<Arc<dyn Scheduler>>) -> Self {
+    Self { wheel: Some(wheel), custom }
+  }
+
+  fn disarm(&mut self) {
+    self.wheel = None;
+    self.custom = None;
+  }
+}
+
+impl Drop for StopSchedulerOnUnwind {
+  fn drop(&mut self) {
+    if let Some(custom) = self.custom.take() {
+      custom.close();
+    }
+    if let Some(wheel) = self.wheel.take() {
+      wheel.close();
+    }
   }
 }

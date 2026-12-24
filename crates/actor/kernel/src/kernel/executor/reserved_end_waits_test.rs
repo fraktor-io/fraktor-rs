@@ -209,10 +209,10 @@ pub(super) fn hand_driven_executor_on(name: &str, boundary: Arc<dyn ShardBoundar
     .with_setup(settings);
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let catcher: Arc<dyn FailureCatcher> = Arc::new(UnwindCatcher);
-  let scheduler = SystemScheduler::new(&setup, &boundary, Some(Arc::clone(&catcher)));
+  let parts = SystemParts::new(name, &boundary, &setup, Some(Arc::clone(&catcher)));
   Arc::new_cyclic(|own| {
     let fatal = FatalErrorSettings::new(false);
-    Executor::new_for_system(root, boundary, scheduler, Some(catcher), fatal, &setup, None, own.clone(), None)
+    Executor::new_for_system(root, boundary, parts, Some(catcher), fatal, &setup, None, own.clone(), None)
   })
 }
 

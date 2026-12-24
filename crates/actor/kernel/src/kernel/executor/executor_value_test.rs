@@ -2040,18 +2040,8 @@ impl Executor {
     _user_guardian_provided: bool,
   ) -> Self {
     let setup = setup::ActorSystemSetup::empty().with_setup(scheduler_settings);
-    let scheduler = SystemScheduler::new(&setup, &boundary, failure_catcher.clone());
-    Self::new_for_system(
-      root,
-      boundary,
-      scheduler,
-      failure_catcher,
-      fatal_error_settings,
-      &setup,
-      None,
-      Weak::new(),
-      None,
-    )
+    let parts = SystemParts::new(root.root().address().system(), &boundary, &setup, failure_catcher.clone());
+    Self::new_for_system(root, boundary, parts, failure_catcher, fatal_error_settings, &setup, None, Weak::new(), None)
   }
 
   pub(crate) fn new(root: ActorPath, boundary: Arc<dyn ShardBoundary>) -> Self {
@@ -11009,11 +10999,11 @@ mod active_runs_termination_c7_tests {
       .with_setup(dispatchers);
     let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "DelayedBoundary")));
     let shard = Arc::clone(&boundary) as Arc<dyn ShardBoundary>;
-    let scheduler = SystemScheduler::new(&setup, &shard, None);
+    let parts = SystemParts::new(root.root().address().system(), &shard, &setup, None);
     let executor = Executor::new_for_system(
       root,
       shard,
-      scheduler,
+      parts,
       None,
       FatalErrorSettings::defaults(),
       &setup,
@@ -11232,11 +11222,11 @@ mod active_runs_termination_c7_tests {
       .with_setup(dispatchers);
     let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "BoundedBatch")));
     let shard = Arc::clone(&boundary) as Arc<dyn ShardBoundary>;
-    let scheduler = SystemScheduler::new(&setup, &shard, None);
+    let parts = SystemParts::new(root.root().address().system(), &shard, &setup, None);
     let executor = Executor::new_for_system(
       root,
       shard,
-      scheduler,
+      parts,
       None,
       FatalErrorSettings::defaults(),
       &setup,
