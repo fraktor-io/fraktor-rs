@@ -625,8 +625,10 @@ fn supplied_threaded_scheduler_hands_off_tasks_without_default_pool() {
   );
 }
 
+type PendingScheduledTask = (Arc<dyn SchedulerTask>, Arc<dyn TaskExecutor>);
+
 struct HandDrivenSuppliedScheduler {
-  pending: Mutex<Vec<(Arc<dyn SchedulerTask>, Arc<dyn TaskExecutor>)>>,
+  pending: Mutex<Vec<PendingScheduledTask>>,
 }
 
 impl HandDrivenSuppliedScheduler {
