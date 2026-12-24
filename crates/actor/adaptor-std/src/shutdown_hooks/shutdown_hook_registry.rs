@@ -120,20 +120,21 @@ impl ShutdownHookRegistry {
   /// Starts shutdown and runs all currently registered hooks once.
   ///
   /// Returns `true` if this call initiated the shutdown transition, or `false`
-  /// if shutdown had already begun. When multiple hooks are registered, they
-  /// run concurrently on dedicated threads (mirroring JVM
-  /// `Runtime.addShutdownHook`) and this call waits for all of them to finish.
-  /// A later call made while those hooks run blocks until they finish, as
-  /// `Runtime.exit` does once shutdown hooks are running, unless it comes from
-  /// inside a running hook, which would otherwise wait on itself.
+  /// if shutdown had already begun. Every registered hook runs on a dedicated
+  /// thread (mirroring JVM `Runtime.addShutdownHook`,
+  /// `actor/CoordinatedShutdown.scala:380-383, 831-842`) and this call waits
+  /// for all of them to finish. A later call made while those hooks run blocks
+  /// until they finish, as `Runtime.exit` does once shutdown hooks are running,
+  /// unless it comes from inside a running hook, which would otherwise wait on
+  /// itself.
   ///
-  /// A hook whose worker thread cannot be spawned runs on the calling thread
-  /// after the first hook returns, so hooks must not wait for one another: a
-  /// hook that does could keep shutdown in the running phase indefinitely.
+  /// A hook whose worker thread cannot be spawned falls back to running on the
+  /// calling thread, so hooks must not wait for one another: a hook that does
+  /// could keep shutdown in the running phase indefinitely.
   pub(crate) fn run_hooks(&self) -> bool {
     let mut state = self.lock_state();
     if state.phase != Phase::Open {
-      if !RUNNING_HOOK.with(Cell::get) {
+      if !RUNNING_HOOK.try_with(Cell::get).unwrap_or(false) {
         while state.phase == Phase::Running {
           state = self.completed.wait(state).unwrap_or_else(PoisonError::into_inner);
         }
@@ -152,11 +153,7 @@ impl ShutdownHookRegistry {
   }
 }
 
-fn run_concurrently(mut entries: impl Iterator<Item = RegisteredHook>) {
-  let Some(first) = entries.next() else {
-    return;
-  };
-
+fn run_concurrently(entries: impl Iterator<Item = RegisteredHook>) {
   let mut handles = Vec::new();
   let mut fallback = Vec::new();
   for entry in entries {
@@ -180,7 +177,6 @@ fn run_concurrently(mut entries: impl Iterator<Item = RegisteredHook>) {
     }
   }
 
-  run_isolated(first.hook);
   for hook in fallback {
     run_isolated(hook);
   }
@@ -189,10 +185,14 @@ fn run_concurrently(mut entries: impl Iterator<Item = RegisteredHook>) {
   }
 }
 
+fn set_running_hook(running: bool) {
+  if let Ok(()) = RUNNING_HOOK.try_with(|flag| flag.set(running)) {}
+}
+
 fn run_isolated(hook: Box<dyn FnOnce() + Send + 'static>) {
-  RUNNING_HOOK.with(|running| running.set(true));
+  set_running_hook(true);
   discard_unwind(panic::catch_unwind(AssertUnwindSafe(hook)));
-  RUNNING_HOOK.with(|running| running.set(false));
+  set_running_hook(false);
 }
 
 /// Discards a caught panic, whose payload may panic again while it drops.

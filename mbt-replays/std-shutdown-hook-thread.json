@@ -1,0 +1,19 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/boundary/std_shutdown_hook_thread_boundary.qnt",
+  "source": "crates/actor/adaptor-std/src/shutdown_hooks/shutdown_hook_thread_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/shutdown_hooks/shutdown_hook_registry.rs"
+  ],
+  "role": "positive",
+  "negative_controls": [
+    "std-shutdown-hook-thread-mutants"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-std",
+  "target": "fraktor_actor_adaptor_std",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "shutdown_hooks::shutdown_hook_registry::tests::shutdown_hook_thread_mbt_test::std_shutdown_hook_thread_matches_quint_spec"
+}
