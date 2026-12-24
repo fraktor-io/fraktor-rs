@@ -172,7 +172,7 @@ fn a_blocked_ask_watcher_does_not_delay_another_ask_deadline() {
   assert_eq!(delivered, 1, "a blocked watcher delayed another ask's deadline notice");
 }
 #[test]
-fn pipe_to_before_the_reply_sends_the_reply_once_it_arrives() {
+fn pipe_to_before_the_reply_dispatches_the_reply_once_it_arrives() {
   let mut system = system();
 
   let ask_sender = AskSender::default();
@@ -191,6 +191,7 @@ fn pipe_to_before_the_reply_sends_the_reply_once_it_arrives() {
 
   let sender = ask_sender.take();
   sender.tell("answer", sender.clone());
+  system.run_until_idle();
 
   let received = sink.take();
   assert_eq!(received.len(), 1, "the reply should be piped exactly once");
@@ -198,7 +199,7 @@ fn pipe_to_before_the_reply_sends_the_reply_once_it_arrives() {
 }
 
 #[test]
-fn pipe_to_after_the_reply_sends_the_reply_at_once() {
+fn pipe_to_after_the_reply_dispatches_the_reply() {
   let mut system = system();
 
   let ask_sender = AskSender::default();
@@ -217,6 +218,7 @@ fn pipe_to_after_the_reply_sends_the_reply_at_once() {
   assert!(future.is_completed(), "the reply should have arrived before pipe_to");
 
   future.pipe_to(recipient);
+  system.run_until_idle();
 
   let received = sink.take();
   assert_eq!(received.len(), 1, "the reply should be piped exactly once");

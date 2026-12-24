@@ -6,9 +6,9 @@
 // `future.andThen { case Success(r) => recipient ! r; case Failure(f) => recipient ! Status.Failure(f) }(executionContext)`,
 // sending a successful result as it is and a failed one as Status.Failure,
 // once, whenever the future completes, before or after the pipe, and
-// dispatching the delivery on the execution context (dispatcher) rather than
-// synchronously on the observer thread (`is_completed`, `try_await_result`,
-// `AskFuture::poll`, #164). An ask's future completes once: with the first
+// dispatching every delivery (reply, failure, or timeout) on the execution
+// context (dispatcher) rather than synchronously on the replying, calling, or
+// observer thread (#164, #2609). An ask's future completes once: with the first
 // reply (a normal value, Status.Success, or Status.Failure per
 // AskSupport.scala L621-629), or with AskTimeoutException at its deadline,
 // which the scheduler runs with nobody waiting (AskSupport.scala L727-745).
@@ -17,7 +17,7 @@
 // without running it (LightArrayRevolverScheduler.scala L188-210), so an ask
 // that is pending then never expires, and a later reply still completes it
 // (#1452). The recipients piped to live in another system whose dispatcher
-// drains queued timeout deliveries asynchronously (`Dispatch`).
+// drains queued deliveries asynchronously (`Dispatch`).
 module ask_pipe_timeout {
   type Outcome = Pending | Replied | Failed | TimedOut
   type Action = Start | PipeFirst | PipeSecond | Reply | Fail | Expire | Look | Dispatch | Terminate
@@ -58,20 +58,22 @@ module ask_pipe_timeout {
     outcome == Failed or outcome == TimedOut
 
   // What a recipient gets when the ask completes with `outcome`.
-  // Timeout deliveries are queued on the dispatcher (`queued`), never run
-  // synchronously on the observer thread (#164).
+  // Every delivery (reply, failure, or timeout) is queued on the dispatcher
+  // (`queued`), never run synchronously on the replying, calling, or observer
+  // thread (#164, #2609).
   pure def deliver(p: Piped, outcome: Outcome): Piped =
-    if (outcome == Replied) { ...p, replies: p.replies + 1 }
-    else if (outcome == Failed) { ...p, failures: p.failures + 1 }
+    if (outcome == Replied) { ...p, queued: p.queued + 1 }
+    else if (outcome == Failed) { ...p, queued: p.queued + 1 }
     else if (outcome == TimedOut) { ...p, queued: p.queued + 1 }
     else p
 
-  // Drains queued timeout deliveries on the dispatcher.
-  pure def drain(p: Piped): Piped =
-    { ...p, failures: p.failures + p.queued, queued: 0 }
+  // Drains queued deliveries on the dispatcher.
+  pure def drain(p: Piped, outcome: Outcome): Piped =
+    if (outcome == Replied) { ...p, replies: p.replies + p.queued, queued: 0 }
+    else if (isFailureOutcome(outcome)) { ...p, failures: p.failures + p.queued, queued: 0 }
+    else p
 
-  // A pipe to a completed ask sends its result (or queues timeout delivery on
-  // the dispatcher).
+  // A pipe to a completed ask queues its result on the dispatcher.
   pure def pipe(p: Piped, outcome: Outcome): Piped =
     if (p.piped) p
     else if (outcome == Pending) { ...p, piped: true }
@@ -104,9 +106,9 @@ module ask_pipe_timeout {
     s.outcome != TimedOut,
     transition(if (s.systemTerminated) s else complete(s, TimedOut), Look),
   }
-  // The dispatcher runs all queued timeout deliveries.
+  // The dispatcher runs all queued deliveries.
   action dispatch: bool =
-    transition({ ...s, first: drain(s.first), second: drain(s.second) }, Dispatch)
+    transition({ ...s, first: drain(s.first, s.outcome), second: drain(s.second, s.outcome) }, Dispatch)
   action terminate: bool = all {
     not(s.systemTerminated),
     s' = { ...s, systemTerminated: true },
@@ -117,12 +119,11 @@ module ask_pipe_timeout {
 
   // Each piped recipient gets exactly one message once the ask has completed:
   // a failure (delivered or queued on the dispatcher) when the ask failed with
-  // Status.Failure or timed out, and a reply when it succeeded.
+  // Status.Failure or timed out, and a reply (delivered or queued) when it succeeded.
   pure def received(p: Piped, outcome: Outcome): bool = all {
     p.replies + p.failures + p.queued == (if (p.piped and outcome != Pending) 1 else 0),
-    p.failures + p.queued == (if (p.piped and isFailureOutcome(outcome)) 1 else 0),
-    p.queued == 0 or outcome == TimedOut,
-    p.replies == (if (p.piped and outcome == Replied) 1 else 0),
+    p.failures + (if (isFailureOutcome(outcome)) p.queued else 0) == (if (p.piped and isFailureOutcome(outcome)) 1 else 0),
+    p.replies + (if (outcome == Replied) p.queued else 0) == (if (p.piped and outcome == Replied) 1 else 0),
   }
 
   val deliveryConsistency: bool =
@@ -174,6 +175,27 @@ module ask_pipe_timeout {
         + (if (s.second.piped) 1 else 0),
     }, Look),
   }
+  action bugReplyDeliversOnReplier: bool = all {
+    s.outcome == Pending,
+    transition({
+      ...s,
+      outcome: Replied,
+      first: if (s.first.piped) { ...s.first, replies: s.first.replies + 1 } else s.first,
+      second: if (s.second.piped) { ...s.second, replies: s.second.replies + 1 } else s.second,
+      observerDeliveries: s.observerDeliveries
+        + (if (s.first.piped) 1 else 0)
+        + (if (s.second.piped) 1 else 0),
+    }, Reply),
+  }
+  action bugPipeAfterReplyDeliversInline: bool = all {
+    not(s.first.piped),
+    s.outcome == Replied,
+    transition({
+      ...s,
+      first: { ...s.first, piped: true, replies: s.first.replies + 1 },
+      observerDeliveries: s.observerDeliveries + 1,
+    }, PipeFirst),
+  }
 
   run pipeThenExpireTest = init
     .then(pipeFirst).expect(s.outcome == Pending and s.first.failures == 0 and s.first.queued == 0 and invariant)
@@ -200,9 +222,11 @@ module ask_pipe_timeout {
 
   run replyThenExpireTest = init
     .then(pipeFirst)
-    .then(reply).expect(s.outcome == Replied and s.first.replies == 1 and invariant)
+    .then(reply).expect(s.outcome == Replied and s.first.queued == 1 and s.first.replies == 0 and invariant)
+    .then(dispatch).expect(s.outcome == Replied and s.first.queued == 0 and s.first.replies == 1 and invariant)
     .then(expire).expect(s.outcome == Replied and s.first.failures == 0 and s.first.queued == 0 and invariant)
-    .then(pipeSecond).expect(s.second.replies == 1 and s.second.failures == 0 and invariant)
+    .then(pipeSecond).expect(s.second.queued == 1 and s.second.replies == 0 and invariant)
+    .then(dispatch).expect(s.second.queued == 0 and s.second.replies == 1 and s.second.failures == 0 and invariant)
 
   run expireThenReplyTest = init
     .then(pipeFirst)
@@ -214,8 +238,10 @@ module ask_pipe_timeout {
     .then(pipeFirst)
     .then(terminate).expect(s.outcome == Pending and s.systemTerminated and terminatedWhilePending and invariant)
     .then(expire).expect(s.outcome == Pending and s.first.failures == 0 and s.first.queued == 0 and noExpiryAfterTermination and invariant)
-    .then(reply).expect(s.outcome == Replied and s.first.replies == 1 and noExpiryAfterTermination and invariant)
-    .then(pipeSecond).expect(s.second.replies == 1 and s.second.failures == 0 and invariant)
+    .then(reply).expect(s.outcome == Replied and s.first.queued == 1 and noExpiryAfterTermination and invariant)
+    .then(dispatch).expect(s.outcome == Replied and s.first.replies == 1 and noExpiryAfterTermination and invariant)
+    .then(pipeSecond).expect(s.second.queued == 1 and s.second.failures == 0 and invariant)
+    .then(dispatch).expect(s.second.replies == 1 and s.second.failures == 0 and invariant)
 
   run expireThenTerminateTest = init
     .then(pipeFirst)
@@ -228,54 +254,70 @@ module ask_pipe_timeout {
 
   run pipeThenFailTest = init
     .then(pipeFirst).expect(s.outcome == Pending and s.first.failures == 0 and invariant)
-    .then(failReply).expect(s.outcome == Failed and s.first.failures == 1 and s.first.replies == 0 and invariant)
-    .then(pipeSecond).expect(s.second.failures == 1 and s.second.replies == 0 and invariant)
+    .then(failReply).expect(s.outcome == Failed and s.first.queued == 1 and s.first.failures == 0 and s.first.replies == 0 and invariant)
+    .then(dispatch).expect(s.outcome == Failed and s.first.queued == 0 and s.first.failures == 1 and s.first.replies == 0 and invariant)
+    .then(pipeSecond).expect(s.second.queued == 1 and s.second.failures == 0 and s.second.replies == 0 and invariant)
+    .then(dispatch).expect(s.second.queued == 0 and s.second.failures == 1 and s.second.replies == 0 and invariant)
     .then(expire).expect(s.outcome == Failed and s.first.failures == 1 and s.second.failures == 1 and invariant)
     .then(reply).expect(s.outcome == Failed and s.first.replies == 0 and s.second.replies == 0 and invariant)
 
   run failThenPipeTest = init
     .then(failReply).expect(s.outcome == Failed and invariant)
-    .then(pipeFirst).expect(s.first.failures == 1 and s.first.replies == 0 and invariant)
+    .then(pipeFirst).expect(s.first.queued == 1 and s.first.failures == 0 and s.first.replies == 0 and invariant)
+    .then(dispatch).expect(s.first.queued == 0 and s.first.failures == 1 and s.first.replies == 0 and invariant)
     .then(expire).expect(s.outcome == Failed and s.first.failures == 1 and invariant)
 
   run terminateThenFailTest = init
     .then(pipeFirst)
     .then(terminate).expect(s.outcome == Pending and s.systemTerminated and invariant)
     .then(expire).expect(s.outcome == Pending and s.first.failures == 0 and invariant)
-    .then(failReply).expect(s.outcome == Failed and s.first.failures == 1 and s.first.replies == 0 and invariant)
-    .then(pipeSecond).expect(s.second.failures == 1 and s.second.replies == 0 and invariant)
+    .then(failReply).expect(s.outcome == Failed and s.first.queued == 1 and s.first.replies == 0 and invariant)
+    .then(dispatch).expect(s.outcome == Failed and s.first.failures == 1 and s.first.replies == 0 and invariant)
+    .then(pipeSecond).expect(s.second.queued == 1 and s.second.replies == 0 and invariant)
+    .then(dispatch).expect(s.second.failures == 1 and s.second.replies == 0 and invariant)
 
-  // Negative controls (#1863, #164): broken transitions must violate `invariant`.
+  // Negative controls (#1863, #164, #2609): broken transitions must violate `invariant`.
   run doubleCompleteReplyViolatesInvariantTest = init
     .then(pipeFirst)
-    .then(reply).expect(s.outcome == Replied and s.first.replies == 1 and invariant)
-    .then(bugDoubleCompleteReply).expect(s.first.replies == 2 and not(invariant))
+    .then(reply).expect(s.outcome == Replied and s.first.queued == 1 and invariant)
+    .then(dispatch).expect(s.outcome == Replied and s.first.replies == 1 and invariant)
+    .then(bugDoubleCompleteReply).expect(s.first.replies == 1 and s.first.queued == 1 and not(invariant))
 
   run replyAfterTimeoutViolatesInvariantTest = init
     .then(pipeFirst)
     .then(expire).expect(s.outcome == TimedOut and s.first.queued == 1 and invariant)
     .then(dispatch).expect(s.outcome == TimedOut and s.first.failures == 1 and invariant)
-    .then(bugDoubleCompleteReply).expect(s.first.replies == 1 and s.first.failures == 1 and not(invariant))
+    .then(bugDoubleCompleteReply).expect(s.first.queued == 1 and s.first.failures == 1 and not(invariant))
 
   run expireAfterFailViolatesInvariantTest = init
     .then(pipeFirst)
-    .then(failReply).expect(s.outcome == Failed and s.first.failures == 1 and invariant)
+    .then(failReply).expect(s.outcome == Failed and s.first.queued == 1 and invariant)
+    .then(dispatch).expect(s.outcome == Failed and s.first.failures == 1 and invariant)
     .then(bugExpireAfterFailure).expect(s.first.failures == 1 and s.first.queued == 1 and not(invariant))
 
   run failDropsPipedViolatesInvariantTest = init
     .then(pipeFirst)
-    .then(bugFailDropsPiped).expect(s.outcome == Failed and s.first.failures == 0 and not(invariant))
+    .then(bugFailDropsPiped).expect(s.outcome == Failed and s.first.queued == 0 and s.first.failures == 0 and not(invariant))
 
   run pipeAfterFailSilentViolatesInvariantTest = init
     .then(failReply).expect(s.outcome == Failed and invariant)
-    .then(bugPipeAfterFailSilent).expect(s.outcome == Failed and s.first.piped and s.first.failures == 0 and not(invariant))
+    .then(bugPipeAfterFailSilent).expect(s.outcome == Failed and s.first.piped and s.first.queued == 0 and s.first.failures == 0 and not(invariant))
 
   run failDeliveredAsReplyViolatesInvariantTest = init
     .then(pipeFirst)
     .then(bugFailDeliveredAsReply).expect(s.outcome == Failed and s.first.replies == 1 and s.first.failures == 0 and not(invariant))
+
   run lookDeliversOnObserverViolatesInvariantTest = init
     .then(pipeFirst)
     .then(bugLookDeliversOnObserver).expect(s.outcome == TimedOut and s.observerDeliveries == 1 and not(invariant))
+
+  run replyDeliversOnReplierViolatesInvariantTest = init
+    .then(pipeFirst)
+    .then(bugReplyDeliversOnReplier).expect(s.outcome == Replied and s.first.replies == 1 and s.observerDeliveries == 1 and not(invariant))
+
+  run pipeAfterReplyDeliversInlineViolatesInvariantTest = init
+    .then(reply).expect(s.outcome == Replied and invariant)
+    .then(bugPipeAfterReplyDeliversInline).expect(s.outcome == Replied and s.first.replies == 1 and s.observerDeliveries == 1 and not(invariant))
 
   // Negative control (#129): firing an unelapsed deadline after termination
   // must violate `noExpiryAfterTermination` (and therefore `invariant`).
