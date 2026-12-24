@@ -204,6 +204,8 @@ pub(super) const SUITES: &[Suite] = &[
       "-p",
       "fraktor-actor",
       "--test",
+      "actor_mailbox_spec",
+      "--test",
       "actor_selection_ask_mbt",
       "--test",
       "auto_receive",

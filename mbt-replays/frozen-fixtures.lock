@@ -367,8 +367,6 @@ mbt-replays/logging-test-kit.json
 mbt-replays/mailbox-close-drain-mutants.json
 mbt-replays/mailbox-close-drain.json
 mbt-replays/mailbox-dead-letter-routing-mutants.json
-mbt-replays/mailbox-selection-mutants.json
-mbt-replays/mailbox-selection.json
 mbt-replays/makers-contract-negative.json
 mbt-replays/makers-contract.json
 mbt-replays/manual-time-advance-before-drain.json

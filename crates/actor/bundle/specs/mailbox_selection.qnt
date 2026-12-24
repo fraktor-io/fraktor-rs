@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// Pekko v2.0.0: Mailboxes.scala:157-212 and reference.conf:703-731.
+// Pekko v2.0.0: Dispatchers.scala:225-232, Mailboxes.scala:157-212 and reference.conf:703-731.
 // The control-aware traits inherit multiple consumer semantics (Mailbox.scala:538,897,918-923).
 module mailbox_queue_selection {
   // A zero in the input means the configuration leaves that capacity unset.
@@ -12,12 +12,14 @@ module mailbox_queue_selection {
     balancing: bool,
     overflowAttempts: int,
     dispatcherKind: str,
+    defaultDispatcherKind: str,
     defaultKind: str,
     mailboxCaps: Capacities,
     dispatcherCaps: Capacities,
     defaultCaps: Capacities,
     actorNeed: str,
     dispatcherNeed: str,
+    defaultDispatcherNeed: str,
     actorBinding: str,
     dispatcherBinding: str,
   }
@@ -26,16 +28,16 @@ module mailbox_queue_selection {
     | Fixed | NoFallback | SkipExplicitDispatcherCheck | RejectBalancingControl
     | IgnoreDefaultKind | IgnoreEmptyDispatcherStash | SkipDefaultStash
     | PreferDefaultMailboxStash | SkipBuiltinLookup | SkipBuiltinInheritance
-    | SkipDefaultDispatcherRequirement
+    | SkipDefaultDispatcherRequirement | SkipNamedDispatcherFallback
 
   pure val unset = { mailbox: 0, stash: 0 }
   pure val defaultBoundedCapacity = 1000
 
   pure def request(name: str): Request = {
     name: name, mailbox: "", dispatcher: "omitted", balancing: false, overflowAttempts: defaultBoundedCapacity + 2,
-    dispatcherKind: "",
+    dispatcherKind: "", defaultDispatcherKind: "",
     defaultKind: "unbounded", mailboxCaps: unset, dispatcherCaps: unset, defaultCaps: { ...unset, mailbox: 2 },
-    actorNeed: "", dispatcherNeed: "", actorBinding: "", dispatcherBinding: "",
+    actorNeed: "", dispatcherNeed: "", defaultDispatcherNeed: "", actorBinding: "", dispatcherBinding: "",
   }
 
   pure val fifo = ["first", "control", "last"]
@@ -91,19 +93,25 @@ module mailbox_queue_selection {
   pure def chooseQueue(r: Request, mode: Mode): Queue = {
     val named = r.dispatcher == "named"
     val capacity = if (named and r.dispatcherCaps.mailbox > 0) r.dispatcherCaps.mailbox else r.defaultCaps.mailbox
+    val effectiveKind = if (r.dispatcherKind != "") r.dispatcherKind
+      else if (mode == SkipNamedDispatcherFallback) ""
+      else r.defaultDispatcherKind
     val chosen = if (r.mailbox != "") namedMailbox(r, r.mailbox, mode)
-      else withCapacity(r.dispatcherKind, capacity)
+      else withCapacity(effectiveKind, capacity)
+    val rawDispatcherNeed = if (r.dispatcherNeed != "") r.dispatcherNeed
+      else if (mode == SkipNamedDispatcherFallback) ""
+      else r.defaultDispatcherNeed
     val skipDefaultRequirement = mode == SkipDefaultDispatcherRequirement
       and r.dispatcher == "omitted" and r.mailbox == "" and r.actorNeed == ""
     val dispatcher = if (skipDefaultRequirement) ""
-      else if (r.balancing and r.dispatcherNeed == "") "multiple-consumer"
-      else r.dispatcherNeed
+      else if (r.balancing and rawDispatcherNeed == "") "multiple-consumer"
+      else rawDispatcherNeed
     val canBalance = dispatcher == "multiple-consumer"
       or (mode != RejectBalancingControl and controlRequirements.contains(dispatcher))
     val actorMailbox = namedMailbox(r, boundMailbox(r.actorNeed, r.actorBinding), mode)
     val actorQueue = verified(actorMailbox, r.actorNeed, dispatcher)
     if (r.balancing and not(canBalance)) missingQueue
-    else if (r.mailbox != "" or (named and r.dispatcherKind != "")) {
+    else if (r.mailbox != "" or (named and effectiveKind != "")) {
       val required = if (mode == SkipExplicitDispatcherCheck) "" else dispatcher
       verified(chosen, r.actorNeed, required)
     } else if (r.actorNeed != "" and (actorQueue.kind != "missing" or mode == NoFallback)) actorQueue
@@ -204,6 +212,14 @@ module mailbox_selection {
     ({ ...request("builtin-bounded-control-default-1000"), mailbox: "bounded-control", defaultKind: "", defaultCaps: unset },
        outcome(priority, 1001, 0)),
     ({ ...request("builtin-logger"), mailbox: "logger" }, outcome(fifo, 0, 0)),
+    ({ ...request("named-dispatcher-inherits-default-requirement"), dispatcher: "named",
+       defaultDispatcherNeed: "bounded" }, outcome(boundedFifo, 3, 0)),
+    ({ ...request("named-dispatcher-inherits-default-requirement-conflict"), dispatcher: "named",
+       defaultDispatcherNeed: "bounded", actorNeed: "deque" }, outcome(rejected, 0, 0)),
+    ({ ...request("named-dispatcher-inherits-default-kind"), dispatcher: "named",
+       defaultDispatcherKind: "unbounded", actorNeed: "deque" }, outcome(rejected, 0, 0)),
+    ({ ...request("named-dispatcher-own-requirement-overrides-default"), dispatcher: "named",
+       defaultDispatcherNeed: "bounded", dispatcherNeed: "control" }, outcome(priority, 0, 0)),
   ]
 
   var cursor: int
@@ -230,6 +246,7 @@ module mailbox_selection {
   action withDefaultMailboxStashFirst = create(PreferDefaultMailboxStash)
   action withoutBuiltinLookup = create(SkipBuiltinLookup)
   action withoutBuiltinInheritance = create(SkipBuiltinInheritance)
+  action withoutNamedDispatcherFallback = create(SkipNamedDispatcherFallback)
 
   val invariant = if (cursor == 0) true else observed == cases.nth(cursor - 1)._2
   val complete = cursor == cases.length()
@@ -287,4 +304,12 @@ module mailbox_selection {
     init.then(3.reps(_ => withoutBuiltinInheritance.expect(invariant)))
       .then(withoutBuiltinInheritance)
       .expect(not(invariant) and input.name == "builtin-bounded-deque-inherits-default" and observed == outcome(fifo, 1001, 0))
+
+  run withoutNamedDispatcherFallbackBreaksInvariantTest =
+    init.then(26.reps(_ => withoutNamedDispatcherFallback.expect(invariant)))
+      .then(withoutNamedDispatcherFallback)
+      .expect(
+        not(invariant) and input.name == "named-dispatcher-inherits-default-requirement"
+          and observed == outcome(fifo, 0, 0)
+      )
 }

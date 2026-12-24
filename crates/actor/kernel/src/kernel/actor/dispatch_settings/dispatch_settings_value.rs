@@ -246,20 +246,38 @@ impl DispatchSettings {
     Some(CapacityLimit::from_count(capacity))
   }
 
+  /// The concrete id that `pekko.actor.default-dispatcher` resolves to when
+  /// aliased in this table, or `DEFAULT_DISPATCHER_ID` itself otherwise.
+  fn default_dispatcher_id(&self) -> &str {
+    match self.resolve_dispatcher_with_fallback(DEFAULT_DISPATCHER_ID, |_| false) {
+      | Ok(Some((terminal, _))) => terminal,
+      | _ => DEFAULT_DISPATCHER_ID,
+    }
+  }
+
+  /// Returns the `mailbox-type` configured for dispatcher `name`, falling back
+  /// to the default dispatcher's `mailbox-type` (`Dispatchers.scala:225-232`,
+  /// `Mailboxes.scala:168-170`).
   pub(crate) fn dispatcher_mailbox_kind(&self, name: &str) -> Option<&MailboxKind> {
-    self.dispatcher_mailbox_kinds.get(name)
+    self.dispatcher_mailbox_kinds.get(name).or_else(|| self.dispatcher_mailbox_kinds.get(self.default_dispatcher_id()))
   }
 
   pub(crate) fn dispatcher_executor_settings(&self, name: &str) -> Option<ExecutorSettings> {
     self.dispatcher_executor_settings.get(name).copied()
   }
 
+  /// Returns the `mailbox-requirement` configured for dispatcher `name`,
+  /// falling back to the default dispatcher's requirement
+  /// (`Dispatchers.scala:225-232`, `Mailboxes.scala:164-166`).
   pub(crate) fn dispatcher_mailbox_requirement(
     &self,
     name: &str,
     balancing: bool,
   ) -> Result<Option<&MailboxRequirement>, String> {
-    let requirement = self.dispatcher_mailbox_requirements.get(name);
+    let requirement = self
+      .dispatcher_mailbox_requirements
+      .get(name)
+      .or_else(|| self.dispatcher_mailbox_requirements.get(self.default_dispatcher_id()));
     if !balancing {
       return Ok(requirement);
     }

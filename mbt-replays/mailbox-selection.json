@@ -4,15 +4,13 @@
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "positive",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [
     "mailbox-selection-mutants"
   ],
   "package": "fraktor-actor",
   "target": "actor_mailbox_spec",
   "test": "mailbox_selection_matches_quint",
-  "job": "check",
-  "step": "cargo test",
-  "fixture": "crates/actor/bundle/tests/fixtures/mailbox_selection.json",
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+  "job": "quint",
+  "step": "Actor bundle MBT"
 }

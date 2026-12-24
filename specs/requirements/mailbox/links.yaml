@@ -700,6 +700,11 @@ negative_control_runs:
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  mailbox_selection::withoutNamedDispatcherFallbackBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withoutDispatcherCheckBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
